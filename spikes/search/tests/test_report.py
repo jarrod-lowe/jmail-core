@@ -500,9 +500,51 @@ def test_synthetic_non_ranking_red_still_red():
     assert final_verdict(s2, stage1=stage1_summary()).colour == "red"
 
 
-def test_synthetic_text_only_enron_decides_as_measured():
-    s2 = with_("m4.enron_overall", 0.7, synthetic_step())
-    assert final_verdict(s2, stage1=stage1_summary()).colour == "amber"
+def test_synthetic_enron_failure_needs_real_confirmation():
+    # Text-only Enron scoring at a synthetic step stands in for hybrid: a
+    # failure there needs the real-embedding confirmation, never red at once.
+    s2 = with_("m4.enron_overall", 0.6, synthetic_step())
+    v = final_verdict(s2, stage1=stage1_summary())
+    assert v.colour == "pending", v.reasons
+    assert any("make spike-confirm STEP=a" in f for f in v.followups)
+
+
+def _low_keyword_like(value):
+    return {f"m4.styles.{k}": value for k in ("keyword", "codes", "filters", "sender")}
+
+
+# Every ranking mark: (name, failing values, colour on a real step).
+# A synthetic step's failure on a mark it measures with synthetic vectors is
+# pending; on a mark it takes from real stage 1 it is recorded only (green).
+RANKING_MARKS = [
+    ("keyword", {"m4.styles.keyword": 0.8}, "amber", "pending"),
+    ("codes", {"m4.styles.codes": 0.8}, "amber", "pending"),
+    ("filters", {"m4.styles.filters": 0.8}, "amber", "pending"),
+    ("sender", {"m4.styles.sender": 0.8}, "amber", "pending"),
+    ("overall amber", {"m4.overall": 0.7, **_low_keyword_like(0.75)}, "amber", "pending"),
+    ("overall red", {"m4.overall": 0.6, **_low_keyword_like(0.5)}, "red", "pending"),
+    ("enron amber", {"m4.enron_overall": 0.7}, "amber", "pending"),
+    ("enron red", {"m4.enron_overall": 0.6}, "red", "pending"),
+    ("paraphrase", {"m4.styles.paraphrase": 0.6}, "red", "green"),
+    ("meaning", {"m4.styles.meaning": 0.6}, "red", "green"),
+    ("topics mean", {"m4.topics.hybrid_ndcg": 0.5}, "amber", "green"),
+    ("topics vs best", {"m4.topics.best_single_ndcg": 0.8}, "amber", "green"),
+]
+
+
+@pytest.mark.parametrize(
+    "name,values,real,synthetic", RANKING_MARKS, ids=[r[0] for r in RANKING_MARKS]
+)
+def test_every_ranking_mark_real_bands_and_synthetic_confirmation(name, values, real, synthetic):
+    s = green_summary()
+    for path, value in values.items():
+        s = with_(path, value, s)
+    assert final_verdict(s).colour == real
+    s["vectors"] = "synthetic"
+    v = final_verdict(s, stage1=stage1_summary())
+    assert v.colour == synthetic, v.reasons
+    if synthetic == "pending":
+        assert any("make spike-confirm" in f for f in v.followups)
 
 
 @pytest.mark.parametrize(

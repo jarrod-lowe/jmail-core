@@ -413,7 +413,13 @@ def combine_synthetic(stage1: dict[str, Any], step: dict[str, Any]) -> dict[str,
 
 
 RANK = {"green": 0, "amber": 1, "red": 2, None: 1}
-RANKING_PATHS = (*(f"m4.styles.{k}" for k in KEYWORD_LIKE), "m4.overall")
+# Ranking marks a synthetic step measures with synthetic vectors in play: the
+# keyword-like styles (hybrid), overall (their mean with stage 1's semantic
+# styles) and Enron known-item (text-only, standing in for hybrid). A failure on
+# any of them needs the real-embedding confirmation before it decides. The
+# semantic styles and topic marks are taken from real stage 1, so they decide
+# as measured there.
+RANKING_PATHS = (*(f"m4.styles.{k}" for k in KEYWORD_LIKE), "m4.overall", "m4.enron_overall")
 
 
 def _near_threshold(m1: dict[str, Any]) -> list[str]:
