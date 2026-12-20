@@ -1,0 +1,25 @@
+You are helping test an email search engine. Below is one email (the target)
+and the subjects of a few similar emails in the same mailbox.
+
+Write ONE search query that a person who half remembers the target would type
+to find it, in this style: {style_name}.
+Style rules: {style_rules}
+
+The query should pick out the target rather than the similar emails.
+{avoid}
+Reply with JSON only, in this shape:
+{shape}
+
+<target>
+Subject: {subject}
+From: {from_name} <{from_addr}>
+Date: {date}
+Labels: {labels}
+Codes found in it: {codes}
+
+{body}
+</target>
+
+<similar_subjects>
+{neighbours}
+</similar_subjects>

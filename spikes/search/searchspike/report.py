@@ -2,9 +2,9 @@
 
 A summary is a plain dict of figures (see tests/test_report.py for its
 shape). Red is checked first, then green; anything else is amber, with the
-follow-up for each mark it missed. "pending" means the verdict must wait: the
-FTS5 baseline is void for this step, or a synthetic-vector step needs a
-real-embedding rerun before ranking or latency can decide. Values are taken after any mitigation in
+follow-up for each mark it missed. Verdicts use fixed pass marks only (no
+external baseline). "pending" means the verdict must wait: a synthetic-vector
+step needs a real-embedding rerun before ranking or latency can decide. Values are taken after any mitigation in
 our code (codes field, phrase post-filter, own fusion), so "with no fix in our
 code" is already accounted for.
 """
@@ -41,7 +41,7 @@ USD_GREEN, USD_RED = 15, 30
 
 FOLLOWUP_NARROW = (
     "Narrow class {name}: design (but don't build) E for that class only, "
-    "for example a per-account FTS5 file of extracted codes and phrases."
+    "for example a small per-account index file of extracted codes and phrases."
 )
 FOLLOWUP_LATENCY = (
     "Latency headroom: record as a risk and re-measure end to end in the first "
@@ -77,12 +77,6 @@ def _get(s: dict[str, Any], path: str) -> Any:
     return node
 
 
-def fts_valid(s: dict[str, Any]) -> bool:
-    """FTS5-relative marks count only if FTS5 held exactly S3 Vectors' corpus."""
-    count, fts = _get(s, "corpus_count"), _get(s, "m4.fts_corpus_count")
-    return _get(s, "m4.fts_ok") is True and count is not None and fts == count
-
-
 def _pct(x: float | None) -> str:
     return "not measured" if x is None else f"{x * 100:.1f}%"
 
@@ -110,9 +104,6 @@ def _red_reasons(s: dict[str, Any], final: bool) -> list[str]:
         lt("m2.restrictive_recall", 1.0, "a restrictive filter missed results")
     lt("m3.rare_word", 0.75, "M3 rare words below 75%")
     lt("m4.overall", 0.65, "known-item hybrid success@10 below 65%")
-    overall, fts = _get(s, "m4.overall"), _get(s, "m4.fts_overall")
-    if fts_valid(s) and overall is not None and fts is not None and fts - overall > 0.15:
-        r.append("hybrid more than 15 points behind FTS5")
     if _get(s, "m7.pass") is False:
         r.append("deletes not effective at once")
     gt("m1.warm_p95_e2e", WARM_RED, "warm p95 over 2 s")
@@ -125,10 +116,6 @@ def _red_reasons(s: dict[str, Any], final: bool) -> list[str]:
 
 def _checks(s: dict[str, Any], final: bool) -> list[Check]:
     c: list[Check] = []
-    valid = fts_valid(s)
-
-    def fts_check(label: str, mark: str, value: str, met: bool | None) -> None:
-        c.append(Check(label, mark, value, met) if valid else Check(label, mark, "void", None))
 
     def at_least(label: str, path: str, mark: float, fmt=_pct, mark_text: str | None = None):
         v = _get(s, path)
@@ -165,36 +152,9 @@ def _checks(s: dict[str, Any], final: bool) -> list[Check]:
     for name, mark in M4_MARKS.items():
         at_least(f"M4 {name} (hybrid success@10)", f"m4.styles.{name}", mark)
     at_least("M4 overall success@10", "m4.overall", 0.80)
-    for name in KEYWORD_LIKE:
-        h, f = _get(s, f"m4.styles.{name}"), _get(s, f"m4.fts_styles.{name}")
-        gap = None if h is None or f is None else f - h
-        fts_check(
-            f"M4 {name}: points behind FTS5",
-            "≤ 5",
-            "not measured" if gap is None else f"{gap * 100:.1f}",
-            None if gap is None else gap <= 0.05,
-        )
-    h, f = _get(s, "m4.overall"), _get(s, "m4.fts_overall")
-    gap = None if h is None or f is None else f - h
-    fts_check(
-        "M4 overall: points behind FTS5",
-        "≤ 5",
-        "not measured" if gap is None else f"{gap * 100:.1f}",
-        None if gap is None else gap <= 0.05,
-    )
     topics = _get(s, "m4.topics")
     if topics and not topics.get("indicative_only"):
-        hy, ft, best = (
-            topics.get("hybrid_ndcg"),
-            topics.get("fts_ndcg"),
-            topics.get("best_single_ndcg"),
-        )
-        fts_check(
-            "M4 topics nDCG@10 vs FTS5",
-            "within 10%",
-            f"{hy} vs {ft}",
-            None if hy is None or ft is None else hy >= 0.9 * ft,
-        )
+        hy, best = topics.get("hybrid_ndcg"), topics.get("best_single_ndcg")
         c.append(
             Check(
                 "M4 topics nDCG@10 vs best single mode",
@@ -255,16 +215,6 @@ def _verdict(s: dict[str, Any], final: bool) -> Verdict:
     red = _red_reasons(s, final)
     if red:
         return Verdict("red", red, [], checks)
-    if not fts_valid(s):
-        return Verdict(
-            "pending",
-            [
-                "FTS5 baseline void: it failed or didn't hold exactly the corpus S3 Vectors "
-                "holds at this step, so FTS5-relative marks wait for its rerun"
-            ],
-            ["Rerun the FTS5 baseline on this step's corpus, then re-run report."],
-            checks,
-        )
     missed = [f"{c.label}: {c.value} (mark {c.mark})" for c in checks if c.met is not True]
     if not missed:
         return Verdict("green", [], [], checks)
@@ -279,7 +229,7 @@ def stage1_verdict(s: dict[str, Any]) -> Verdict:
 
 
 SEMANTIC_STYLES = ("paraphrase", "meaning")
-RANKING_RED = ("known-item hybrid success@10 below 65%", "hybrid more than 15 points behind FTS5")
+RANKING_RED = ("known-item hybrid success@10 below 65%",)
 LATENCY_RED = ("warm p95 over 2 s", "cold p95 over 3 s")
 FOLLOWUP_REAL = (
     "Synthetic vectors can't set this verdict: embed step A for real (about $1.30 "
@@ -292,8 +242,7 @@ def combine_synthetic(stage1: dict[str, Any], step: dict[str, Any]) -> dict[str,
 
     Paraphrase and meaning come from stage 1 (real vectors); the keyword-like
     styles from the synthetic step. Overall hybrid success@10 is the mean of the
-    combined styles (50 queries each); FTS5 overall is the step's own, on the
-    same corpus, so the gap compares like with like on the FTS side.
+    combined styles (50 queries each).
     """
     out = copy.deepcopy(step)
     styles = out["m4"]["styles"]
@@ -302,9 +251,6 @@ def combine_synthetic(stage1: dict[str, Any], step: dict[str, Any]) -> dict[str,
         styles[k] = _get(stage1, f"m4.styles.{k}")
     values = [v for v in styles.values() if v is not None]
     out["m4"]["overall"] = sum(values) / len(values) if values else None
-    fts = [v for v in (out["m4"].get("fts_styles") or {}).values() if v is not None]
-    if fts:
-        out["m4"]["fts_overall"] = sum(fts) / len(fts)
     return out
 
 

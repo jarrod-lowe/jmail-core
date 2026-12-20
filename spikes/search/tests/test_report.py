@@ -42,27 +42,14 @@ def green_summary():
                 "paraphrase": 0.8,
                 "meaning": 0.8,
             },
-            "fts_styles": {
-                "keyword": 0.95,
-                "codes": 0.9,
-                "filters": 0.95,
-                "sender": 0.9,
-                "paraphrase": 0.4,
-                "meaning": 0.3,
-            },
             "overall": 0.88,
-            "fts_overall": 0.75,
             "topics": {
                 "hybrid_ndcg": 0.7,
-                "fts_ndcg": 0.65,
                 "best_single_ndcg": 0.7,
                 "indicative_only": False,
             },
             "enron_overall": 0.85,
-            "fts_corpus_count": 17685,
-            "fts_ok": True,
         },
-        "corpus_count": 17685,
         "m5": {"pass": True},
         "m7": {"pass": True},
         "m8": {"hours_500k": 15, "usd_500k": 10},
@@ -91,7 +78,6 @@ def test_all_green():
         ("m2.selective_recall", 0.95),
         ("m3.rare_word", 0.74),
         ("m4.overall", 0.64),
-        ("m4.fts_overall", 0.88 + 0.16),
         ("m7.pass", False),
         ("m1.warm_p95_e2e", 2.01),
         ("m1.cold_p95_e2e", 3.01),
@@ -141,7 +127,7 @@ def test_topics_alone_amber():
 def test_indicative_topics_ignored():
     s = with_(
         "m4.topics",
-        {"hybrid_ndcg": 0.1, "fts_ndcg": 0.9, "best_single_ndcg": 0.9, "indicative_only": True},
+        {"hybrid_ndcg": 0.1, "best_single_ndcg": 0.9, "indicative_only": True},
     )
     assert stage1_verdict(s).colour == "green"
 
@@ -154,11 +140,6 @@ def test_catch_all_anything_not_green_or_red_is_amber():
     assert v.colour == "amber"
     v = final_verdict(with_("m4.enron_overall", 0.7))
     assert v.colour == "amber"
-
-
-def test_fts_gap_on_keyword_style_blocks_green():
-    s = with_("m4.fts_styles.codes", 0.96)
-    assert stage1_verdict(s).colour == "amber"
 
 
 def test_topup_styles_within_five_points():
@@ -205,34 +186,6 @@ def test_render_report_missing_measure_is_shown_not_hidden():
     assert "not measured" in render_report("stage1", s, v)
 
 
-# --- FTS5 on exactly the corpus S3 Vectors holds (plan, M4 FTS5 baseline) ---
-
-
-@pytest.mark.parametrize(
-    "path,value",
-    [("m4.fts_ok", False), ("m4.fts_corpus_count", 17685 - 1), ("m4.fts_corpus_count", None)],
-)
-def test_fts_relative_marks_void_and_verdict_waits(path, value):
-    s = with_(path, value)
-    for fn in (stage1_verdict, final_verdict):
-        v = fn(s)
-        assert v.colour == "pending", v.reasons
-        assert any("FTS5" in r for r in v.reasons)
-        gaps = [c for c in v.checks if "FTS5" in c.label]
-        assert gaps and all(c.met is None and c.value == "void" for c in gaps)
-    assert "**Verdict: PENDING**" in render_report("stage1", s, stage1_verdict(s))
-
-
-def test_void_fts_does_not_hide_an_independent_red():
-    s = with_("m4.fts_ok", False, with_("m2.precision", 0.9))
-    assert stage1_verdict(s).colour == "red"
-
-
-def test_void_fts_ignores_the_fts_red_rule():
-    s = with_("m4.fts_ok", False, with_("m4.fts_overall", 1.0))
-    assert stage1_verdict(s).colour == "pending"
-
-
 # --- Synthetic vectors can't decide quality on their own (plan, section 6) ---
 
 
@@ -267,7 +220,7 @@ def test_synthetic_ranking_failure_needs_real_rerun():
 
 
 def test_synthetic_ranking_red_also_needs_real_rerun():
-    s2 = with_("m4.fts_overall", 1.0, synthetic_step(keyword=0.5, codes=0.5, filters=0.5))
+    s2 = synthetic_step(keyword=0.3, codes=0.3, filters=0.3, sender=0.3)
     v = final_verdict(s2, stage1=green_summary())
     assert v.colour == "pending"
 
@@ -289,3 +242,8 @@ def test_synthetic_latency_near_threshold_needs_real_rerun(warm, cold):
 def test_synthetic_without_stage1_is_an_error():
     with pytest.raises(ValueError):
         final_verdict(synthetic_step())
+
+
+def test_no_external_baseline_in_checks():
+    labels = " ".join(c.label for c in final_verdict(green_summary()).checks)
+    assert "FTS" not in labels and "SQLite" not in labels

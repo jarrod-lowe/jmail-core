@@ -1,0 +1,12 @@
+You are helping test an email search engine. Below are subjects of emails
+that an embedding model grouped together in one mailbox.
+
+Propose ONE short topic search a person might type to find everything on
+this subject (for example "the kitchen renovation" or "school fees").
+Don't copy a whole subject line.
+
+Reply with JSON only: {{"query": "..."}}
+
+<subjects>
+{subjects}
+</subjects>
