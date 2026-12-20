@@ -70,7 +70,7 @@ an empty string on the CodeBuild project and rerun.
 | 9 | `make spike-results`, decide | Read `data/results/vectors=<mode>/stage2a/report.md`. Its notes give the step A decision: `stop` (green), `run-step-b`, `decide-now`, or `confirm-real` | free | |
 | 9a | `make spike-confirm STEP=a` (only if the verdict is pending, `confirm-real`) | Embeds step A's corpus for real into a fresh `spike-confirm-a` index and re-runs the benchmarks there (about 3 hours of embedding, plus benchmarks and cold probes); its report (`vectors=real/confirm-a/`) replaces the pending verdict | about $3 to $4.50 | yes, as step 4 |
 | 10 | `make spike-stage2b VECTORS=...` (only if step A says `run-step-b`) | Adds the rest of Enron (about 535k vectors in all) | about $12 real | yes, as step 4 |
-| 10a | `make spike-confirm STEP=b` (only if step B's verdict is pending) | As 9a, for all of Enron, into `spike-confirm-b` (about 23 hours) | about $14 | yes, as step 4 |
+| 10a | `make spike-confirm STEP=b` (only if step B's verdict is pending) | As 9a, for all of Enron, into `spike-confirm-b` (about 23 hours); if step A's real-mode Enron queries don't exist yet (no 9a or real step A), it generates them first | about $14 | yes, as step 4 |
 | 11 | `make spike-teardown DRY_RUN=1` | Lists what teardown would remove; changes nothing | free | yes |
 | 12 | `make spike-teardown` | Removes everything in the plan's order (below), then runs the inventory | free | rerun it if it stops part way |
 | 13 | `make spike-inventory` | Proves nothing is left; exits non-zero if anything is | free | yes |
@@ -154,6 +154,10 @@ measured in. Only real-mode measurements set quality verdicts.
 - **Green:** every mark met. **Red:** any red mark (the reasons list
   them). **Amber:** anything else, including a mark that wasn't
   measured; each amber reason has a follow-up.
+- A mark that wasn't measured is never dropped: it shows as "not
+  measured", is listed under "WARNING: marks not measured" at the top of
+  the report, and is printed as a `WARNING:` line in the build log, with
+  any missing inputs (for example step A's Enron query sets) named.
 - **Pending** (synthetic steps only): synthetic vectors would make a
   ranking mark worse than stage 1, or vector or hybrid latency is within
   20% of a threshold. Run `make spike-confirm STEP=a|b` (steps 9a, 10a)

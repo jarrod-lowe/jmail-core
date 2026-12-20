@@ -245,7 +245,7 @@ def test_cold_red_needs_two_probes_over_3s(over, colour):
 
 
 def test_missing_measure_is_not_green():
-    for path in ("m5", "m7", "m1.cold_p95_e2e", "m2.person_ok", "m8"):
+    for path in ("m5", "m7", "m1.cold_p95_e2e", "m2.person_ok", "m8", "m4.enron_overall"):
         v = final_verdict(with_(path, DELETE))
         assert v.colour == "amber", path
         assert any("Re-measure" in f for f in v.followups)
@@ -647,3 +647,22 @@ def test_render_report_shows_strict_beside_cluster_accepted():
     md = render_report("stage2a", s, final_verdict(s))
     assert "strict beside cluster-accepted" in md
     assert "| keyword | 90.0% | 95.0% |" in md
+
+
+def test_missing_enron_mark_is_listed_not_dropped():
+    v = final_verdict(with_("m4.enron_overall", DELETE))
+    enron = [c for c in v.checks if c.path == "m4.enron_overall"]
+    assert enron and enron[0].met is None
+
+
+def test_report_warns_loudly_about_unmeasured_marks():
+    s = with_("m4.enron_overall", DELETE)
+    s["warnings"] = ["Enron known-item queries are missing"]
+    md = render_report("confirm-b", s, final_verdict(s))
+    head = md.split("| Measure |")[0]
+    assert "WARNING" in head
+    assert "Enron known-item queries are missing" in head
+    assert "M4 Enron known-item overall" in head
+    assert "WARNING" not in render_report(
+        "stage2a", green_summary(), final_verdict(green_summary())
+    )

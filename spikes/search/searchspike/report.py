@@ -291,7 +291,7 @@ def _checks(s: dict[str, Any], final: bool) -> list[Check]:
         lambda v: v >= OVERALL_GREEN - EPS, lambda v: v < OVERALL_RED - EPS, "broad"
     )
     add("M4 overall success@10", "m4.overall", "≥ 80% (red < 65%)", _pct, overall_bands)
-    if final and _get(s, "m4.enron_overall") is not None:
+    if final:  # every Enron step has Enron queries; unmeasured if they're missing
         add(
             "M4 Enron known-item overall",
             "m4.enron_overall",
@@ -566,6 +566,15 @@ def render_report(stage: str, s: dict[str, Any], v: Verdict) -> str:
         "",
         "Figures only: no message text, queries or grades appear here.",
         "",
+    ]
+    unmeasured = [c.label for c in v.checks if c.met is None]
+    warnings = list(s.get("warnings") or [])
+    if unmeasured or warnings:
+        lines += ["## WARNING: marks not measured", ""]
+        lines += [f"- WARNING: {w}" for w in warnings]
+        lines += [f"- WARNING: {label} was not measured." for label in unmeasured]
+        lines.append("")
+    lines += [
         "| Measure | Mark | Value | Met | Vectors, index, stage |",
         "| --- | --- | --- | --- | --- |",
     ]

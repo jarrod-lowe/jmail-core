@@ -220,3 +220,127 @@ def test_confirm_stage_loads_whole_corpus():
 
     assert NEW_SETS["confirm-a"] == ["jmap", "needles", "enron-a"]
     assert NEW_SETS["confirm-b"] == STAGE_SETS["stage2b"]
+
+
+def _put_queries(ctx, mode, stage, name, items):
+    from searchspike import paths
+
+    ctx.store.put_json(paths.queries_key(mode, stage, name), items)
+
+
+def test_confirm_b_generates_real_step_a_enron_queries_when_absent(monkeypatch):
+    from searchspike import evaluate, paths
+
+    ctx = _ctx("real", "spike-confirm-b")
+    _put_queries(ctx, "real", "stage1", "known-item.json", [{"target": "jmap:1"}])
+    _put_queries(ctx, "real", "stage1", "topics.json", [{"query": "q"}])
+    # Synthetic step A queries exist, but they can't stand in for real ones.
+    _put_queries(ctx, "synthetic", "stage2a", "known-item.json", [{"target": "enron:1"}])
+    calls = []
+
+    def fake_generate(ctx, stage, source, key, styles, per_style):
+        calls.append((stage, source, key, per_style))
+        ctx.store.put_json(key, [{"target": "enron:2"}])
+
+    def fake_topics(ctx, stage):
+        calls.append((stage, "topics"))
+
+    monkeypatch.setattr(evaluate, "_generate", fake_generate)
+    monkeypatch.setattr(evaluate, "gen_topics", fake_topics)
+    evaluate.gen_queries(ctx, "confirm-b")
+    assert (
+        "confirm-b",
+        "enron-a",
+        paths.queries_key("real", "stage2a", "known-item.json"),
+        20,
+    ) in calls
+    assert ("confirm-b", "topics") in calls
+
+
+def test_gen_topics_for_a_later_step_writes_step_a_topics(monkeypatch):
+    import numpy as np
+
+    from searchspike import evaluate, paths
+
+    ctx = _ctx("real", "spike-confirm-b")
+    recs = [{"key": f"enron:{i}", "subject": f"s{i}"} for i in range(400)]
+    monkeypatch.setattr(evaluate, "iter_records", lambda store, s: iter(recs))
+    rng = np.random.default_rng(0)
+    vecs = rng.normal(size=(400, 8)).astype(np.float32)
+    vecs /= np.linalg.norm(vecs, axis=1, keepdims=True)
+    monkeypatch.setattr(evaluate, "_set_vectors", lambda ctx, s, n: vecs)
+
+    class FakeLlm:
+        def complete(self, prompt, cache_key):
+            return '{"query": "a topic"}'
+
+    monkeypatch.setattr(evaluate, "llm_for", lambda ctx, stage: FakeLlm())
+    evaluate.gen_topics(ctx, "confirm-b")
+    got = ctx.store.get_json(paths.queries_key("real", "stage2a", "topics.json"))
+    assert len(got) == 10
+
+
+def test_missing_query_inputs_names_absent_sets():
+    from searchspike import evaluate, paths
+
+    ctx = _ctx("real", "spike-confirm-b")
+    _put_queries(ctx, "real", "stage1", "known-item.json", [{"target": "jmap:1"}])
+    assert evaluate.missing_query_inputs(ctx, "confirm-b", "known-item.json") == [
+        paths.queries_key("real", "stage2a", "known-item.json")
+    ]
+    assert evaluate.missing_query_inputs(ctx, "stage1", "known-item.json") == []
+    assert len(evaluate.missing_query_inputs(ctx, "confirm-b", "topics.json")) == 2
+
+
+def _m4_result(**extra):
+    out = {
+        "styles": {"keyword": 0.9},
+        "overall": 0.9,
+        "strict": {"styles": {}, "overall": None},
+        "modes": {},
+    }
+    out.update(extra)
+    return out
+
+
+def test_summary_warns_when_enron_known_item_mark_has_no_inputs(capsys):
+    from searchspike import evaluate, paths
+
+    ctx = _ctx("real", "spike-confirm-b")
+    ctx.store.put_json(paths.results_key("real", "confirm-b", "m4.json"), _m4_result())
+    s = evaluate.summary(ctx, "confirm-b")
+    assert "enron_overall" in s["m4"] and s["m4"]["enron_overall"] is None
+    assert any("Enron known-item" in w for w in s["warnings"])
+    assert "WARNING" in capsys.readouterr().err
+
+
+def test_summary_marks_topics_unmeasured_when_a_topic_set_was_missing(capsys):
+    from searchspike import evaluate, paths
+
+    ctx = _ctx("real", "spike-confirm-b")
+    ctx.store.put_json(
+        paths.results_key("real", "confirm-b", "m4.json"), _m4_result(enron_overall=0.9)
+    )
+    missing = paths.queries_key("real", "stage2a", "topics.json")
+    ctx.store.put_json(
+        paths.results_key("real", "confirm-b", "topics.json"),
+        {"hybrid_ndcg": 0.7, "best_single_ndcg": 0.7, "missing_inputs": [missing]},
+    )
+    s = evaluate.summary(ctx, "confirm-b")
+    assert s["m4"]["topics"]["hybrid_ndcg"] is None
+    assert any(missing in w for w in s["warnings"])
+    assert "WARNING" in capsys.readouterr().err
+
+
+def test_summary_without_missing_inputs_has_no_warnings():
+    from searchspike import evaluate, paths
+
+    ctx = _ctx("real")
+    ctx.store.put_json(paths.results_key("real", "stage1", "m4.json"), _m4_result())
+    ctx.store.put_json(
+        paths.results_key("real", "stage1", "topics.json"),
+        {"hybrid_ndcg": 0.7, "best_single_ndcg": 0.7, "missing_inputs": []},
+    )
+    s = evaluate.summary(ctx, "stage1")
+    assert s["warnings"] == []
+    assert "enron_overall" not in s["m4"]

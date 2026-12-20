@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import random
 import re
+import sys
 import tempfile
 import time
 from collections import Counter, defaultdict
@@ -185,11 +186,9 @@ def gen_queries(ctx: Ctx, stage: str) -> None:
 
     Every Enron step (and its confirmation) re-uses step A's queries from the
     same vector mode, since generation shows each target's nearest neighbours.
+    A later step run without step A in its mode (confirm B without confirm A,
+    say) generates step A's sets here; sets that exist are kept.
     """
-    if query_stage(stage) != stage and not stage.startswith("confirm"):
-        return
-    if stage == "confirm-b":
-        return
     qstage = query_stage(stage)
     source = "jmap" if qstage == "stage1" else "enron-a"
     key = queries_key(ctx.mode(stage), qstage, "known-item.json")
@@ -364,12 +363,33 @@ class Searcher:
         }
 
 
+def _query_sets(ctx: Ctx, stage: str, name: str) -> list[str]:
+    """The generated query sets a stage's marks need: personal ones from stage 1,
+    and from step A in this run's mode for every Enron step."""
+    keys = [queries_key("real", "stage1", name)]
+    if stage != "stage1":
+        keys.append(queries_key(ctx.mode(stage), "stage2a", name))
+    return keys
+
+
+def missing_query_inputs(ctx: Ctx, stage: str, name: str) -> list[str]:
+    """Query sets the stage's marks need that are absent or empty."""
+    return [
+        k
+        for k in _query_sets(ctx, stage, name)
+        if not (ctx.store.exists(k) and ctx.store.get_json(k))
+    ]
+
+
+def warn(msg: str) -> None:
+    print(f"WARNING: {msg}", file=sys.stderr, flush=True)
+
+
 def _all_known_items(ctx: Ctx, stage: str) -> list[dict[str, Any]]:
     """Personal queries from stage 1, Enron ones from step A in this run's mode,
     and this stage's own near-miss top-ups."""
-    keys = [queries_key("real", "stage1", "known-item.json")]
+    keys = _query_sets(ctx, stage, "known-item.json")
     if stage != "stage1":
-        keys.append(queries_key(ctx.mode(stage), "stage2a", "known-item.json"))
         keys.append(_q(ctx, stage, "known-item-topup.json"))
     qs: list[dict[str, Any]] = []
     for key in keys:
@@ -863,6 +883,9 @@ def m4_known_item(ctx, stage, search) -> dict[str, Any]:
             ctx.store.put_json(runs_key, runs)
     ctx.store.put_json(runs_key, runs)
     summary = summarise_m4(runs, stage, ctx.cfg.vectors)
+    summary["missing_inputs"] = missing_query_inputs(ctx, stage, "known-item.json")
+    for k in summary["missing_inputs"]:
+        warn(f"{stage}: known-item queries {k} are missing; their marks are not measured")
     done_key = _q(ctx, stage, "topup-done.json")
     if not ctx.store.exists(done_key):
         # Near misses, at every stage: a style within 5 points of its mark gets
@@ -1061,10 +1084,10 @@ def judge(ctx: Ctx, stage: str) -> None:
     if ctx.store.exists(key):
         return
     topics: list[dict[str, Any]] = []
-    keys = [queries_key("real", "stage1", "topics.json")]
-    if stage != "stage1":
-        keys.append(queries_key(ctx.mode(stage), "stage2a", "topics.json"))
-    for tk in keys:
+    missing = missing_query_inputs(ctx, stage, "topics.json")
+    for tk in missing:
+        warn(f"{stage}: topic queries {tk} are missing; the topic marks are not measured")
+    for tk in _query_sets(ctx, stage, "topics.json"):
         if ctx.store.exists(tk):
             topics += ctx.store.get_json(tk)
     search = Searcher(ctx)
@@ -1097,6 +1120,7 @@ def judge(ctx: Ctx, stage: str) -> None:
             p5[mode].append(precision_at_k(g, 5))
     out = {
         "n": len(topics),
+        "missing_inputs": missing,
         "ndcg": {m: mean(v) for m, v in per_mode.items()},
         "p5": {m: mean(v) for m, v in p5.items()},
         "disagree_by_2": mean(disagreements),
@@ -1173,6 +1197,7 @@ def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
         "vectors": ctx.mode(stage),
         "index": ctx.cfg.index,
         "notes": [],
+        "warnings": [],
     }
     if m1:
         cold_p95 = (cold_r or {}).get("cold_p95_e2e")
@@ -1201,14 +1226,35 @@ def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
         s["m3"] = m3["classes"]
     if m4:
         s["m4"] = {"styles": m4["styles"], "overall": m4["overall"], "strict": m4.get("strict")}
-        if "enron_overall" in m4:
-            s["m4"]["enron_overall"] = m4["enron_overall"]
+        for k in m4.get("missing_inputs") or []:
+            s["warnings"].append(f"Known-item queries {k} were missing when M4 ran.")
+        if stage != "stage1":
+            # Every Enron step needs this mark: never drop it, report it unmeasured.
+            s["m4"]["enron_overall"] = m4.get("enron_overall")
+            if s["m4"]["enron_overall"] is None:
+                s["warnings"].append(
+                    "M4 Enron known-item overall is not measured: no Enron known-item queries "
+                    f"were scored. Generate them (`gen-queries` for {stage}), delete this "
+                    "stage's m4.json and m4-runs.json, and rerun bench and report."
+                )
         if topics:
             s["m4"]["topics"] = {
                 "hybrid_ndcg": topics["hybrid_ndcg"],
                 "best_single_ndcg": topics["best_single_ndcg"],
                 "indicative_only": bool(review.get("indicative_only")),
             }
+            if topics.get("missing_inputs"):
+                s["m4"]["topics"].update(hybrid_ndcg=None, best_single_ndcg=None)
+                for k in topics["missing_inputs"]:
+                    s["warnings"].append(
+                        f"Topic queries {k} were missing when judge ran, so the topic marks "
+                        "are not measured: generate them, delete this stage's topics.json "
+                        "and rerun judge and report."
+                    )
+        else:
+            s["warnings"].append(
+                "Topics were not judged for this stage, so the topic marks are not measured."
+            )
     if m5:
         s["m5"] = {"pass": m5["pass"]}
     if m7:
@@ -1220,6 +1266,8 @@ def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
         }
     if not review:
         s["notes"].append("Optional human review not done; model results are unchecked.")
+    for w in s["warnings"]:
+        warn(f"{stage}: {w}")
     return s
 
 

@@ -41,7 +41,18 @@ STAGES = {
         "cold",
         "report",
     ],
-    "stage2b": ["fetch-enron", "parse", "embed", "load", "bench", "judge", "cold", "report"],
+    # gen-queries only fills in step A's query sets if this vector mode lacks them.
+    "stage2b": [
+        "fetch-enron",
+        "parse",
+        "embed",
+        "load",
+        "gen-queries",
+        "bench",
+        "judge",
+        "cold",
+        "report",
+    ],
     # Real-embedding confirmation of a synthetic step, in a fresh index.
     "confirm-a": [
         "parse",
@@ -54,7 +65,17 @@ STAGES = {
         "cold",
         "report",
     ],
-    "confirm-b": ["parse", "embed", "create", "load", "bench", "judge", "cold", "report"],
+    "confirm-b": [
+        "parse",
+        "embed",
+        "create",
+        "load",
+        "gen-queries",
+        "bench",
+        "judge",
+        "cold",
+        "report",
+    ],
 }
 LOCAL_ONLY = {"needles", "teardown", "inventory", "review", "results", "status"}
 
