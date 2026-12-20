@@ -923,3 +923,20 @@ def test_report_shows_the_ambiguity_adjusted_figure_beside_strict():
 
     md = render_report("stage1", s, stage1_verdict(s))
     assert "Ambiguity-adjusted" in md and "95.0%" in md
+
+
+def test_stage1_judge_check_makes_later_topic_marks_indicative_only():
+    from searchspike import evaluate, paths
+
+    ctx = _ctx("synthetic")
+    ctx.store.put_json(
+        paths.results_key("real", "stage1", "review.json"), {"indicative_only": True}
+    )
+    for name, body in (
+        ("m4.json", _m4_result(enron_overall=0.9)),
+        ("topics.json", {"hybrid_ndcg": 0.7, "best_single_ndcg": 0.7, "missing_inputs": []}),
+    ):
+        ctx.store.put_json(paths.results_key("synthetic", "stage2a", name), body)
+    s = evaluate.summary(ctx, "stage2a")
+    assert s["m4"]["topics"]["indicative_only"] is True
+    assert not any("review not done" in n for n in s["notes"])

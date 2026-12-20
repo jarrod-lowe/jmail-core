@@ -1464,6 +1464,11 @@ def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
     )
     m7, m8, cold_r, topics = get("m7.json"), get("m8.json"), get("cold.json"), get("topics.json")
     review = get("review.json") or {}
+    if not review and stage != "stage1":
+        # The optional human checks run once, on stage 1's queries and grades: a
+        # judge found indicative only there stays indicative only.
+        key = results_key("real", "stage1", "review.json")
+        review = ctx.store.get_json(key) if ctx.store.exists(key) else {}
     s: dict[str, Any] = {
         "stage": stage,
         "vectors": ctx.mode(stage),
