@@ -74,3 +74,14 @@ def test_percentile():
     assert percentile(xs, 50) == pytest.approx(50.5)
     assert percentile(xs, 95) == pytest.approx(95.05)
     assert percentile([], 50) is None
+
+
+def test_weighted_kappa():
+    from searchspike.metrics import exact_agreement, weighted_kappa
+
+    a = [0, 1, 2, 2, 1, 0]
+    assert weighted_kappa(a, a) == pytest.approx(1.0)
+    assert exact_agreement(a, a) == 1.0
+    assert weighted_kappa([0, 0, 2, 2], [2, 2, 0, 0]) < 0
+    assert 0 < weighted_kappa([0, 1, 2, 2, 1], [0, 1, 2, 1, 1]) < 1
+    assert exact_agreement([0, 1], [0, 2]) == 0.5

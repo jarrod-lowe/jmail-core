@@ -72,3 +72,23 @@ def percentile(values: Sequence[float], q: float) -> float | None:
     pos = (len(xs) - 1) * q / 100
     lo, hi = math.floor(pos), math.ceil(pos)
     return xs[lo] + (xs[hi] - xs[lo]) * (pos - lo)
+
+
+def exact_agreement(a: Sequence[int], b: Sequence[int]) -> float:
+    return sum(x == y for x, y in zip(a, b, strict=True)) / len(a) if a else 0.0
+
+
+def weighted_kappa(a: Sequence[int], b: Sequence[int], levels: int = 3) -> float:
+    """Cohen's kappa with linear weights, for 0/1/2 grades."""
+    n = len(a)
+    if n == 0:
+        return 0.0
+    obs = [[0.0] * levels for _ in range(levels)]
+    for x, y in zip(a, b, strict=True):
+        obs[x][y] += 1 / n
+    pa = [sum(row) for row in obs]
+    pb = [sum(obs[i][j] for i in range(levels)) for j in range(levels)]
+    w = [[abs(i - j) / (levels - 1) for j in range(levels)] for i in range(levels)]
+    do = sum(w[i][j] * obs[i][j] for i in range(levels) for j in range(levels))
+    de = sum(w[i][j] * pa[i] * pb[j] for i in range(levels) for j in range(levels))
+    return 1 - do / de if de else 1.0

@@ -1,0 +1,376 @@
+"""Thin boto3 adapters: Titan embeddings, the S3 Vectors index, and the cloud
+side of teardown and inventory. The logic that matters is in the pure modules;
+these only translate calls.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import time
+from pathlib import Path
+from typing import Any
+
+import boto3
+from botocore.config import Config as BotoConfig
+
+from .metadata import NON_FILTERABLE_KEYS, TEXT_SEARCH_CONFIG, to_vector_metadata
+from .throttle import TokenRateLimiter
+
+TAGS = {"jmail:spike": "search"}
+TEXT_FIELDS = [c["metadataKey"] for c in TEXT_SEARCH_CONFIG]
+SPIKE_DIR = Path(__file__).resolve().parent.parent
+
+
+def session(region: str) -> boto3.Session:
+    return boto3.Session(region_name=region)
+
+
+def client(sess: boto3.Session, name: str) -> Any:
+    return sess.client(name, config=BotoConfig(retries={"max_attempts": 10, "mode": "adaptive"}))
+
+
+class TitanEmbedder:
+    MAX_CHARS = 30_000  # about 8,000 tokens; Titan V2 takes up to 8,192
+
+    def __init__(self, bedrock_runtime: Any, model_id: str, limiter: TokenRateLimiter) -> None:
+        self.client = bedrock_runtime
+        self.model_id = model_id
+        self.limiter = limiter
+        self.tokens = 0
+
+    def embed(self, text: str) -> list[float]:
+        text = (text or " ")[: self.MAX_CHARS]
+        self.limiter.acquire(max(1, len(text) // 4))
+        resp = self.client.invoke_model(
+            modelId=self.model_id,
+            body=json.dumps({"inputText": text, "dimensions": 1024, "normalize": True}),
+            contentType="application/json",
+            accept="application/json",
+        )
+        out = json.loads(resp["body"].read())
+        self.tokens += int(out.get("inputTextTokenCount", 0))
+        return out["embedding"]
+
+
+class S3VIndex:
+    def __init__(self, s3v: Any, bucket: str, index: str) -> None:
+        self.c = s3v
+        self.bucket = bucket
+        self.index = index
+
+    def exists(self) -> bool:
+        names = [i["indexName"] for i in self.c.list_indexes(
+            vectorBucketName=self.bucket, prefix=self.index).get("indexes", [])]
+        return self.index in names
+
+    def create(self) -> None:
+        if self.exists():
+            return
+        self.c.create_index(
+            vectorBucketName=self.bucket,
+            indexName=self.index,
+            dataType="float32",
+            dimension=1024,
+            distanceMetric="cosine",
+            metadataConfiguration={
+                "nonFilterableMetadataKeys": NON_FILTERABLE_KEYS,
+                "textSearchConfigurations": TEXT_SEARCH_CONFIG,
+            },
+            tags=TAGS,
+        )
+
+    def describe(self) -> dict[str, Any]:
+        return self.c.get_index(vectorBucketName=self.bucket, indexName=self.index)["index"]
+
+    def wait_active(self, timeout_s: int = 6 * 3600) -> float:
+        t0 = time.time()
+        while time.time() - t0 < timeout_s:
+            idx = self.describe()
+            confs = idx.get("metadataConfiguration", {}).get("textSearchConfigurations", [])
+            if all(c.get("status", "ACTIVE") == "ACTIVE" for c in confs):
+                return time.time() - t0
+            time.sleep(20)
+        raise TimeoutError(f"index {self.index} text fields still BUILDING")
+
+    def put_records(self, recs: list[dict[str, Any]], vectors: Any) -> float:
+        t0 = time.perf_counter()
+        for i in range(0, len(recs), 500):
+            batch = [
+                {"key": r["key"], "data": {"float32": [float(x) for x in v]},
+                 "metadata": to_vector_metadata(r)}
+                for r, v in zip(recs[i : i + 500], vectors[i : i + 500], strict=True)
+            ]
+            self.c.put_vectors(vectorBucketName=self.bucket, indexName=self.index, vectors=batch)
+        return time.perf_counter() - t0
+
+    def put_raw(self, vectors: list[dict[str, Any]]) -> None:
+        for i in range(0, len(vectors), 500):
+            self.c.put_vectors(vectorBucketName=self.bucket, indexName=self.index,
+                               vectors=vectors[i : i + 500])
+
+    def delete(self, keys: list[str]) -> None:
+        for i in range(0, len(keys), 500):
+            self.c.delete_vectors(vectorBucketName=self.bucket, indexName=self.index,
+                                  keys=keys[i : i + 500])
+
+    def get(self, keys: list[str], data: bool = False, metadata: bool = False) -> list[dict]:
+        out: list[dict] = []
+        for i in range(0, len(keys), 100):
+            out += self.c.get_vectors(vectorBucketName=self.bucket, indexName=self.index,
+                                      keys=keys[i : i + 100], returnData=data,
+                                      returnMetadata=metadata).get("vectors", [])
+        return out
+
+    def query(
+        self,
+        text: str | None = None,
+        vector: list[float] | None = None,
+        flt: dict[str, Any] | None = None,
+        top_k: int = 100,
+        metadata: bool = False,
+        scores: bool = False,
+        fields: list[str] | None = None,
+    ) -> tuple[list[dict[str, Any]], float]:
+        """Returns results and the S3 Vectors time in seconds (pages through nextToken)."""
+        kw: dict[str, Any] = {"vectorBucketName": self.bucket, "indexName": self.index,
+                              "returnMetadata": metadata, "returnScores": scores}
+        if vector is not None:
+            kw["queryVector"] = {"float32": vector}
+        if text:
+            kw["queryTexts"] = [{"text": text[:1024], "metadataKey": f}
+                                for f in (fields or TEXT_FIELDS)]
+        if flt:
+            kw["filter"] = flt
+        results: list[dict[str, Any]] = []
+        token = None
+        t0 = time.perf_counter()
+        while len(results) < top_k:
+            page = dict(kw, topK=top_k)
+            if token:
+                page["nextToken"] = token
+            resp = self.c.query_vectors(**page)
+            results += resp.get("vectors", [])
+            token = resp.get("nextToken")
+            if not token:
+                break
+        return results[:top_k], time.perf_counter() - t0
+
+
+class DeltestIndex:
+    """Adapts S3VIndex to run_delete_test, embedding the delete-test records."""
+
+    def __init__(self, index: S3VIndex, embedder: TitanEmbedder) -> None:
+        self.index = index
+        self.embedder = embedder
+
+    def put(self, recs: list[dict[str, Any]]) -> None:
+        self.index.put_records(recs, [self.embedder.embed(r["embed_text"]) for r in recs])
+
+    def delete(self, keys: list[str]) -> None:
+        self.index.delete(keys)
+
+    def get(self, keys: list[str]) -> list[str]:
+        return [v["key"] for v in self.index.get(keys)]
+
+    def text_query(self, token: str) -> list[str]:
+        res, _ = self.index.query(text=token, top_k=10)
+        return [r["key"] for r in res]
+
+
+class AwsCloud:
+    """The real side of teardown and inventory (see tests/fakecloud.py)."""
+
+    PROJECT = "jmail-spike-search"
+    LOG_GROUP = "/aws/codebuild/jmail-spike-search"
+    ROLE_PATH = "/jmail-spike/"
+
+    def __init__(self, sess: boto3.Session, account_id: str, vector_bucket: str | None,
+                 results_dir: Path, tf_vars: list[str]) -> None:
+        self.s = sess
+        self.account = account_id
+        self.bucket = f"jmail-spike-search-{account_id}"
+        self.vector_bucket = vector_bucket
+        self.results_dir = results_dir
+        self.tf_vars = tf_vars
+        self.cb = client(sess, "codebuild")
+        self.s3 = client(sess, "s3")
+        self.s3v = client(sess, "s3vectors")
+
+    # --- teardown ---
+    def running_builds(self) -> list[str]:
+        ids = self.list_builds()
+        if not ids:
+            return []
+        builds = self.cb.batch_get_builds(ids=ids[:100]).get("builds", [])
+        return [b["id"] for b in builds if b.get("buildStatus") == "IN_PROGRESS"]
+
+    def stop_build(self, build_id: str) -> None:
+        self.cb.stop_build(id=build_id)
+
+    def fetch_results(self) -> bool:
+        from .results import fetch_results
+
+        try:
+            fetch_results(self.s, self.bucket, self.results_dir, self.PROJECT, self.LOG_GROUP)
+            return True
+        except Exception as exc:  # reported, and teardown refuses unless FORCE=1
+            print(f"fetching results failed: {exc}")
+            return False
+
+    def results_present(self) -> bool:
+        return any(self.results_dir.glob("*/report.md"))
+
+    def list_indexes(self) -> list[str]:
+        if not self.vector_bucket or not self._vector_bucket_exists():
+            return []
+        out, token = [], None
+        while True:
+            kw = {"vectorBucketName": self.vector_bucket}
+            if token:
+                kw["nextToken"] = token
+            resp = self.s3v.list_indexes(**kw)
+            out += [i["indexName"] for i in resp.get("indexes", [])]
+            token = resp.get("nextToken")
+            if not token:
+                return out
+
+    def delete_index(self, name: str) -> float:
+        t0 = time.perf_counter()
+        self.s3v.delete_index(vectorBucketName=self.vector_bucket, indexName=name)
+        return time.perf_counter() - t0
+
+    def _bucket_exists(self) -> bool:
+        try:
+            self.s3.head_bucket(Bucket=self.bucket, ExpectedBucketOwner=self.account)
+            return True
+        except self.s3.exceptions.ClientError:
+            return False
+
+    def list_object_versions(self) -> list[tuple[str, str]]:
+        if not self._bucket_exists():
+            return []
+        out: list[tuple[str, str]] = []
+        for page in self.s3.get_paginator("list_object_versions").paginate(Bucket=self.bucket):
+            for v in page.get("Versions", []) + page.get("DeleteMarkers", []):
+                out.append((v["Key"], v["VersionId"]))
+        return out
+
+    def delete_object_versions(self, batch: list[tuple[str, str]]) -> None:
+        self.s3.delete_objects(Bucket=self.bucket, Delete={
+            "Objects": [{"Key": k, "VersionId": v} for k, v in batch], "Quiet": True})
+
+    def list_multipart_uploads(self) -> list[tuple[str, str]]:
+        if not self._bucket_exists():
+            return []
+        resp = self.s3.list_multipart_uploads(Bucket=self.bucket)
+        return [(u["Key"], u["UploadId"]) for u in resp.get("Uploads", [])]
+
+    def abort_multipart_upload(self, key: str, upload_id: str) -> None:
+        self.s3.abort_multipart_upload(Bucket=self.bucket, Key=key, UploadId=upload_id)
+
+    def list_builds(self) -> list[str]:
+        if not self.codebuild_projects():
+            return []
+        out: list[str] = []
+        for page in self.cb.get_paginator("list_builds_for_project").paginate(
+            projectName=self.PROJECT
+        ):
+            out += page.get("ids", [])
+        return out
+
+    def batch_delete_builds(self, ids: list[str]) -> None:
+        self.cb.batch_delete_builds(ids=ids)
+
+    def terraform_destroy(self) -> None:
+        subprocess.run(
+            ["terraform", f"-chdir={SPIKE_DIR / 'infra'}", "destroy", "-auto-approve",
+             *self.tf_vars],
+            check=True,
+        )
+
+    def local_paths(self) -> list[str]:
+        candidates = ["infra/terraform.tfstate", "infra/terraform.tfstate.backup",
+                      "infra/.terraform", "data"]
+        return [p for p in candidates if (SPIKE_DIR / p).exists()]
+
+    def delete_local_path(self, path: str) -> None:
+        full = (SPIKE_DIR / path).resolve()
+        if SPIKE_DIR not in full.parents:
+            raise ValueError(f"refusing to delete outside the spike folder: {full}")
+        if full.is_dir():
+            shutil.rmtree(full)
+        else:
+            full.unlink(missing_ok=True)
+
+    # --- inventory ---
+    def tagged_resources(self) -> list[str]:
+        tag = client(self.s, "resourcegroupstaggingapi")
+        out: list[str] = []
+        for page in tag.get_paginator("get_resources").paginate(
+            TagFilters=[{"Key": "jmail:spike", "Values": ["search"]}]
+        ):
+            out += [r["ResourceARN"] for r in page.get("ResourceTagMappingList", [])]
+        return out
+
+    def resource_exists(self, arn: str) -> bool:
+        service = arn.split(":")[2]
+        name = arn.split(":")[-1].split("/")[-1]
+        checks = {
+            "codebuild": lambda: bool(self.codebuild_projects()),
+            "s3": self._bucket_exists,
+            "s3vectors": lambda: bool(self.vector_buckets()),
+            "logs": lambda: bool(self.log_groups()),
+            "iam": lambda: bool(self.iam_roles()),
+            "budgets": lambda: bool(self.budgets()),
+        }
+        check = checks.get(service)
+        return check() if check else bool(name)  # unknown kinds count as found
+
+    def codebuild_projects(self) -> list[str]:
+        names = self.cb.batch_get_projects(names=[self.PROJECT]).get("projects", [])
+        return [p["name"] for p in names]
+
+    def builds_for_project(self) -> list[str]:
+        return self.list_builds()
+
+    def iam_roles(self) -> list[str]:
+        iam = client(self.s, "iam")
+        return [r["RoleName"] for r in iam.list_roles(PathPrefix=self.ROLE_PATH).get("Roles", [])]
+
+    def bucket_exists(self) -> bool:
+        return self._bucket_exists()
+
+    def _vector_bucket_exists(self) -> bool:
+        return self.vector_bucket in self.vector_buckets()
+
+    def vector_buckets(self) -> list[str]:
+        resp = self.s3v.list_vector_buckets(prefix="jmail-spike")
+        return [b["vectorBucketName"] for b in resp.get("vectorBuckets", [])]
+
+    def vector_indexes(self, bucket: str) -> list[str]:
+        resp = self.s3v.list_indexes(vectorBucketName=bucket)
+        return [i["indexName"] for i in resp.get("indexes", [])]
+
+    def log_groups(self) -> list[str]:
+        logs = client(self.s, "logs")
+        resp = logs.describe_log_groups(logGroupNamePrefix="/aws/codebuild/jmail-spike")
+        return [g["logGroupName"] for g in resp.get("logGroups", [])]
+
+    def budgets(self) -> list[str]:
+        b = client(self.s, "budgets")
+        resp = b.describe_budgets(AccountId=self.account)
+        return [x["BudgetName"] for x in resp.get("Budgets", [])
+                if x["BudgetName"].startswith("jmail-spike")]
+
+    def bedrock_jobs(self) -> list[str]:
+        bedrock = client(self.s, "bedrock")
+        resp = bedrock.list_model_invocation_jobs(nameContains="jmail-spike")
+        return [j["jobName"] for j in resp.get("invocationJobSummaries", [])]
+
+    def ssm_parameters(self) -> list[str]:
+        ssm = client(self.s, "ssm")
+        resp = ssm.describe_parameters(ParameterFilters=[
+            {"Key": "Path", "Option": "Recursive", "Values": ["/jmail-spike/"]}])
+        return [p["Name"] for p in resp.get("Parameters", [])]

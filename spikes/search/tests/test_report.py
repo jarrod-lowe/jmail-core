@@ -256,3 +256,61 @@ def test_synthetic_without_stage1_is_an_error():
 def test_no_external_baseline_in_checks():
     labels = " ".join(c.label for c in final_verdict(green_summary()).checks)
     assert "FTS" not in labels and "SQLite" not in labels
+
+
+# --- M5 in the final verdict, never red on its own ---
+
+
+def test_final_m5_miss_is_amber_with_highlighter_followup():
+    v = final_verdict(with_("m5.pass", False))
+    assert v.colour == "amber"
+    assert any("highlighter" in f for f in v.followups)
+
+
+def test_final_takes_m5_from_stage1_when_step_lacks_it():
+    s2 = green_summary()
+    del s2["m5"]
+    assert final_verdict(s2, stage1=green_summary()).colour == "green"
+    assert final_verdict(s2, stage1=with_("m5.pass", False)).colour == "amber"
+    assert final_verdict(s2).colour == "amber"  # not measured anywhere
+
+
+def test_m5_fail_with_independent_red_is_red():
+    assert final_verdict(with_("m5.pass", False, with_("m7.pass", False))).colour == "red"
+
+
+# --- 500k projection ---
+
+
+def test_projection_real_step():
+    from searchspike.report import project_500k
+
+    p = project_500k(loaded=100_000, load_seconds=3600, load_usd=0.25, tokens_per_message=500,
+                     embed_tokens_per_min=280_000)
+    assert p["load_hours"] == pytest.approx(5.0)
+    assert p["embed_hours"] == pytest.approx(500 * 500_000 / 280_000 / 60)
+    assert p["usd"] == pytest.approx(1.25 + 500 * 500_000 / 1e6 * 0.026)
+    assert p["hours"] == pytest.approx(p["load_hours"] + p["embed_hours"])
+
+
+def test_projection_caps_embedding_rate_at_quota():
+    from searchspike.report import project_500k
+
+    p = project_500k(loaded=1000, load_seconds=1, load_usd=0, tokens_per_message=600,
+                     embed_tokens_per_min=900_000)
+    assert p["embed_tokens_per_min"] == 300_000
+
+
+def test_synthetic_projection_uses_stage1_throughput_and_local_tokens():
+    from searchspike.report import synthetic_projection
+
+    stage1 = {"m8": {"embed_tokens": 25_000_000, "embed_chars": 100_000_000,
+                     "embed_seconds": 6000}}
+    step = {"m8": {"loaded": 100_000, "load_seconds": 7200, "load_usd": 0.25,
+                   "added_chars": 200_000_000, "added_messages": 100_000,
+                   "observed_hours_500k": 2.0}}
+    p = synthetic_projection(stage1, step)
+    # 0.25 tokens a char (stage 1), 2,000 chars a message -> 500 tokens a message
+    assert p["tokens_per_message"] == pytest.approx(500)
+    assert p["embed_tokens_per_min"] == pytest.approx(250_000)  # 25M tokens in 100 min
+    assert p["hours"] > 10  # not the synthetic step's observed 2 h

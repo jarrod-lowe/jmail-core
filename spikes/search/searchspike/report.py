@@ -47,6 +47,10 @@ FOLLOWUP_LATENCY = (
     "Latency headroom: record as a risk and re-measure end to end in the first "
     "working slice (0.1); over 2 s warm there counts as red."
 )
+FOLLOWUP_HIGHLIGHT = (
+    "Highlighting: record which cases failed, and make improving the highlighter (or "
+    "storing pre-computed snippets) a task in the chosen candidate's first slice."
+)
 FOLLOWUP_INGEST = (
     "Ingestion headroom: design the Gmail import as a multi-day, resumable job with its own budget."
 )
@@ -207,6 +211,8 @@ def _followups(s: dict[str, Any], checks: list[Check], final: bool) -> list[str]
             usd is not None and USD_GREEN <= usd <= USD_RED
         ):
             f.append(FOLLOWUP_INGEST)
+    if _get(s, "m5.pass") is not True:
+        f.append(FOLLOWUP_HIGHLIGHT)
     for name in NARROW_M3:
         v = _get(s, f"m3.{name}")
         if v is not None and v < M3_MARKS[name]:
@@ -263,6 +269,8 @@ def combine_synthetic(stage1: dict[str, Any], step: dict[str, Any]) -> dict[str,
 
 
 def final_verdict(s: dict[str, Any], stage1: dict[str, Any] | None = None) -> Verdict:
+    if "m5" not in s and stage1 is not None and "m5" in stage1:
+        s = dict(s, m5=stage1["m5"])  # highlighting is recorded in stage 1
     if s.get("vectors") != "synthetic":
         return _verdict(s, final=True)
     if stage1 is None:
@@ -376,3 +384,53 @@ def render_report(stage: str, s: dict[str, Any], v: Verdict) -> str:
     if extra:
         lines += ["", "## Notes", ""] + [f"- {n}" for n in extra]
     return "\n".join(lines) + "\n"
+
+
+TITAN_USD_PER_M = 0.026
+EMBED_QUOTA_TPM = 300_000
+TARGET_MESSAGES = 500_000
+
+
+def project_500k(
+    loaded: int,
+    load_seconds: float,
+    load_usd: float,
+    tokens_per_message: float,
+    embed_tokens_per_min: float,
+    target: int = TARGET_MESSAGES,
+) -> dict[str, float]:
+    """Project a 500k import: loading extrapolated, plus embedding at a capped rate."""
+    rate = min(embed_tokens_per_min, EMBED_QUOTA_TPM)
+    tokens = tokens_per_message * target
+    load_hours = load_seconds / loaded * target / 3600
+    embed_hours = tokens / rate / 60
+    embed_usd = tokens / 1e6 * TITAN_USD_PER_M
+    return {
+        "load_hours": load_hours,
+        "embed_hours": embed_hours,
+        "hours": load_hours + embed_hours,
+        "embed_usd": embed_usd,
+        "usd": load_usd / loaded * target + embed_usd,
+        "tokens_per_message": tokens_per_message,
+        "embed_tokens_per_min": rate,
+    }
+
+
+def synthetic_projection(stage1: dict[str, Any], step: dict[str, Any]) -> dict[str, float]:
+    """With synthetic vectors the projection still includes real embedding.
+
+    Tokens per added message are counted locally: Titan's tokeniser isn't
+    published, so characters are converted with stage 1's measured tokens per
+    character. The rate is stage 1's measured embedding throughput, capped at
+    the quota. The synthetic step's own observed throughput is never used.
+    """
+    m1, m = stage1["m8"], step["m8"]
+    tokens_per_char = m1["embed_tokens"] / m1["embed_chars"]
+    tpm = m1["embed_tokens"] / (m1["embed_seconds"] / 60)
+    return project_500k(
+        loaded=m["loaded"],
+        load_seconds=m["load_seconds"],
+        load_usd=m["load_usd"],
+        tokens_per_message=m["added_chars"] / m["added_messages"] * tokens_per_char,
+        embed_tokens_per_min=tpm,
+    )
