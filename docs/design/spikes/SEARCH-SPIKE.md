@@ -539,9 +539,15 @@ other choice.
 
 ### M7. Delete (must have, quick)
 
-`DeleteVectors` on 100 keys, then at once: `GetVectors` returns nothing,
-and a query for each needle's unique token doesn't return it. Pass: 100%,
-immediately. Physical purge happens inside AWS's managed storage and
+Use **100 dedicated delete-test records**, never the main corpus or the
+needles: synthetic messages, each with its own unique token, keyed and
+tagged as a separate set (`set=deltest`) and excluded from every ranking
+target and every filter's ground truth. Load a fresh batch just before
+M7 at each stage, then `DeleteVectors` on those 100 keys and check at
+once: `GetVectors` returns nothing, and a query for each record's unique
+token doesn't return it. Pass: 100%, immediately. The main corpus and
+its checkpoints are never touched, so later steps compare the intended
+corpora. Physical purge happens inside AWS's managed storage and
 can't be observed. Record what the docs say, for the 7-day "gone for
 good" horizon (D2). `DeleteIndex` is the account purge: time it at
 teardown.
