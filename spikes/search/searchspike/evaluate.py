@@ -1023,6 +1023,7 @@ def m4_known_item(ctx, stage, search) -> dict[str, Any]:
                 scores=mode != "vector",
             )
             runs[qid][mode] = r["keys"]
+            runs[qid][f"{mode}_e2e"] = r["e2e"]
             if mode != "vector":
                 runs[qid][f"{mode}_bm25"] = [
                     bool((x.get("scores") or {}).get("bm25Scores")) for x in r["results"]
@@ -1056,32 +1057,73 @@ def m4_known_item(ctx, stage, search) -> dict[str, Any]:
     return summary
 
 
+RRF_K = 60
+
+
+def own_fusion(text: list[str], hybrid: list[str], k: int = 10) -> list[str]:
+    """Own fusion (plan, M3 mitigations): text-only and hybrid run in parallel and
+    merged in our code by reciprocal rank (1 / (60 + rank), summed)."""
+    score: dict[str, float] = defaultdict(float)
+    for ranked in (hybrid, text):
+        for i, key in enumerate(ranked, 1):
+            score[key] += 1 / (RRF_K + i)
+    order = list(dict.fromkeys([*hybrid, *text]))
+    return sorted(order, key=lambda key: -score[key])[:k]
+
+
+def _ranked(r: dict[str, Any], mode: str) -> list[str]:
+    return own_fusion(r["text"], r["hybrid"]) if mode == "fusion" else r[mode]
+
+
 def summarise_m4(runs: dict[str, Any], stage: str, vectors: str) -> dict[str, Any]:
     personal = {k: v for k, v in runs.items() if v["set"] == "jmap"}
     enron = {k: v for k, v in runs.items() if v["set"].startswith("enron")}
     out: dict[str, Any] = {"modes": {}, "styles": {}, "n": len(personal)}
-    for mode in MODES:
+    for mode in (*MODES, "fusion"):
         by_style: dict[str, list[int]] = defaultdict(list)
-        s5, rr = [], []
+        s5: dict[str, list[int]] = defaultdict(list)
+        rr: dict[str, list[float]] = defaultdict(list)
         for r in personal.values():
-            hits = set(r["hits"])
-            by_style[r["style"]].append(_hit(r[mode], hits, 10))
-            s5.append(_hit(r[mode], hits, 5))
-            rr.append(reciprocal_rank(r[mode], hits))
+            hits, ranked = set(r["hits"]), _ranked(r, mode)
+            by_style[r["style"]].append(_hit(ranked, hits, 10))
+            s5[r["style"]].append(_hit(ranked, hits, 5))
+            rr[r["style"]].append(reciprocal_rank(ranked, hits))
         allv = [v for vs in by_style.values() for v in vs]
         out["modes"][mode] = {
             "success10": mean(allv),
-            "success5": mean(s5),
-            "mrr": mean(rr),
+            "success5": mean([v for vs in s5.values() for v in vs]),
+            "mrr": mean([v for vs in rr.values() for v in vs]),
             "ci": proportion_ci(mean(allv), len(allv)),
             "styles": {
-                s: {"success10": mean(v), "n": len(v), "ci": proportion_ci(mean(v), len(v))}
+                s: {
+                    "success10": mean(v),
+                    "success5": mean(s5[s]),
+                    "mrr": mean(rr[s]),
+                    "n": len(v),
+                    "ci": proportion_ci(mean(v), len(v)),
+                }
                 for s, v in by_style.items()
             },
         }
-    out["styles"] = {s: v["success10"] for s, v in out["modes"]["hybrid"]["styles"].items()}
-    # Each style weighs the same, so a near-miss top-up only refines its own style.
-    out["overall"] = mean(list(out["styles"].values())) if out["styles"] else None
+    hyb = {s: v["success10"] for s, v in out["modes"]["hybrid"]["styles"].items()}
+    fus = {s: v["success10"] for s, v in out["modes"]["fusion"]["styles"].items()}
+    out["styles_hybrid"], out["styles_fusion"] = hyb, fus
+    # Own fusion may stand in for hybrid on any mark (plan, M4 pass marks): each
+    # style's mark takes the better of the two; overall takes hybrid's or
+    # fusion's mean whole, so it is never a per-style mix. Each style weighs
+    # the same, so a near-miss top-up only refines its own style.
+    out["styles"] = {s: max(hyb[s], fus[s]) for s in hyb}
+    out["fusion_used"] = [s for s in hyb if fus[s] > hyb[s]]
+    out["overall"] = max(mean(list(hyb.values())), mean(list(fus.values()))) if hyb else None
+    par = [
+        max(r["hybrid_e2e"], r["text_e2e"])
+        for r in personal.values()
+        if r.get("hybrid_e2e") is not None and r.get("text_e2e") is not None
+    ]
+    out["fusion_e2e_p95"] = percentile(par, 95)
+    out["hybrid_e2e_p95"] = percentile(
+        [r["hybrid_e2e"] for r in personal.values() if r.get("hybrid_e2e") is not None], 95
+    )
     strict: dict[str, list[int]] = defaultdict(list)
     for r in personal.values():
         strict[r["style"]].append(_hit(r["hybrid"], {r.get("target") or r["hits"][0]}, 10))
@@ -1107,6 +1149,10 @@ def summarise_m4(runs: dict[str, Any], stage: str, vectors: str) -> dict[str, An
         scored = [r for r in enron.values() if not synthetic or r["style"] in KEYWORD_LIKE]
         hits = [_hit(r[mode], set(r["hits"])) for r in scored]
         out["enron_overall"] = mean(hits) if hits else None  # unmeasured, never 0%
+        if hits and not synthetic:  # own fusion may stand in for hybrid
+            fused = mean([_hit(_ranked(r, "fusion"), set(r["hits"])) for r in scored])
+            if fused > out["enron_overall"]:
+                out["enron_overall"], mode = fused, "fusion"
         out["enron_mode"] = mode
         out["enron_n"] = len(scored)
     return out
@@ -1433,6 +1479,18 @@ def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
         s["m3"] = m3["classes"]
     if m4:
         s["m4"] = {"styles": m4["styles"], "overall": m4["overall"], "strict": m4.get("strict")}
+        if m4.get("fusion_used"):
+            p95 = m4.get("fusion_e2e_p95")
+            s["notes"].append(
+                "Own fusion (text-only and hybrid in parallel, merged in our code) stands in "
+                f"for hybrid on: {', '.join(m4['fusion_used'])}; its warm p95 end to end is "
+                + ("not measured" if p95 is None else f"{p95:.2f} s")
+                + (
+                    f" against hybrid's {m4['hybrid_e2e_p95']:.2f} s."
+                    if m4.get("hybrid_e2e_p95") is not None
+                    else "."
+                )
+            )
         for k in m4.get("missing_inputs") or []:
             s["warnings"].append(f"Known-item queries {k} were missing when M4 ran.")
         if stage != "stage1":

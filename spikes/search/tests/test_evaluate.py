@@ -811,3 +811,60 @@ def test_m3_records_the_phrase_postfilter_latency():
     out = _score_m3(_PhraseSearch(), cases)
     assert out["classes"]["phrase"] == 1.0
     assert out["phrase_postfilter_ms"]["p95"] is not None
+
+
+def test_own_fusion_merges_text_and_hybrid_by_reciprocal_rank():
+    from searchspike.evaluate import own_fusion
+
+    assert own_fusion(["a", "b"], ["b", "c"]) == ["b", "a", "c"]
+    assert len(own_fusion([f"t{i}" for i in range(10)], [f"h{i}" for i in range(10)])) == 10
+
+
+def _run(style, hits, hybrid, text, **kw):
+    return {
+        "style": style,
+        "set": "jmap",
+        "hits": hits,
+        "target": hits[0],
+        "hybrid": hybrid,
+        "text": text,
+        "vector": [],
+        **kw,
+    }
+
+
+def test_own_fusion_stands_in_for_hybrid_on_a_style_mark():
+    runs = {
+        "a": _run("meaning", ["t"], ["x"], ["t"], hybrid_e2e=0.3, text_e2e=0.2),
+        "b": _run("keyword", ["u"], ["u"], [], hybrid_e2e=0.4, text_e2e=0.5),
+    }
+    s = summarise_m4(runs, "stage1", "real")
+    assert s["styles_hybrid"] == {"meaning": 0.0, "keyword": 1.0}
+    assert s["styles_fusion"] == {"meaning": 1.0, "keyword": 1.0}
+    assert s["styles"] == {"meaning": 1.0, "keyword": 1.0}
+    assert s["fusion_used"] == ["meaning"]
+    # Run in parallel: a query takes as long as the slower of the two.
+    assert s["fusion_e2e_p95"] == 0.5
+
+
+def test_overall_takes_hybrid_or_fusion_whole_never_mixed_per_style():
+    others = [f"o{i}" for i in range(10)]
+    runs = {
+        # hybrid finds t at rank 10; fused with ten other text results it drops out
+        "a": _run("keyword", ["t"], [f"h{i}" for i in range(9)] + ["t"], others),
+        # hybrid misses u; text has it first, so fusion finds it
+        "b": _run("meaning", ["u"], ["x"], ["u"]),
+    }
+    s = summarise_m4(runs, "stage1", "real")
+    assert s["styles"] == {"keyword": 1.0, "meaning": 1.0}  # each mark may use either
+    assert s["overall"] == 0.5  # but overall is hybrid's or fusion's, not a mix
+
+
+def test_summary_notes_where_own_fusion_stood_in(capsys):
+    from searchspike import evaluate, paths
+
+    ctx = _ctx()
+    m4 = dict(_m4_result(), fusion_used=["meaning"], fusion_e2e_p95=0.61, hybrid_e2e_p95=0.5)
+    ctx.store.put_json(paths.results_key("real", "stage1", "m4.json"), m4)
+    s = evaluate.summary(ctx, "stage1")
+    assert any("Own fusion" in n and "meaning" in n and "0.61" in n for n in s["notes"])
