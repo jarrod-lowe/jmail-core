@@ -21,7 +21,7 @@ LOCAL_ENV = SPIKE_BUCKET=$(BUCKET) SPIKE_VECTOR_BUCKET=$(VECTOR_BUCKET) \
 	LLM_MODEL_ID=$${LLM_MODEL_ID:-au.anthropic.claude-haiku-5-5} VECTORS=$(VECTORS)
 
 .PHONY: test lint fmt aws-profile spike-preflight spike-plan spike-infra spike-upload \
-	spike-upload-enron spike-stage1 spike-stage2a spike-stage2b spike-confirm spike-run spike-local \
+	spike-stage1 spike-stage2a spike-stage2b spike-confirm spike-run spike-local \
 	spike-status spike-logs spike-stop spike-results spike-review spike-teardown \
 	spike-inventory
 
@@ -70,11 +70,6 @@ spike-upload: aws-profile
 	zip -qr dist/spike.zip buildspec.yml pyproject.toml uv.lock spike.py needles.json \
 		searchspike prompts -x '*/__pycache__/*'
 	aws s3 cp --only-show-errors dist/spike.zip s3://$(BUCKET)/source/spike.zip
-
-## Upload a hand-downloaded Enron archive: make spike-upload-enron ENRON_TGZ=path
-spike-upload-enron: aws-profile
-	@test -f "$(ENRON_TGZ)" || { echo "Set ENRON_TGZ to the downloaded .tgz"; exit 1; }
-	aws s3 cp "$(ENRON_TGZ)" s3://$(BUCKET)/raw/enron/enron_mail_20150507.tgz
 
 spike-stage1:
 	$(MAKE) spike-run STEP=stage1 STAGE=stage1

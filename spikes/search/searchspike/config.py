@@ -46,7 +46,6 @@ class Config:
     llm_price_in: float = 0.11
     llm_price_out: float = 0.55
     llm_effort: str = "low"
-    enron_url: str = "https://www.cs.cmu.edu/~enron/enron_mail_20150507.tgz"
     seed: int = 20261221
     vectors: str = "real"
     cold_probes: int = 5
@@ -75,7 +74,6 @@ class Config:
             "llm_price_in": ("LLM_PRICE_IN", float),
             "llm_price_out": ("LLM_PRICE_OUT", float),
             "llm_effort": ("LLM_EFFORT", str),
-            "enron_url": ("ENRON_URL", str),
             "seed": ("SPIKE_SEED", int),
             "vectors": ("VECTORS", str),
             "cold_probes": ("COLD_PROBES", int),

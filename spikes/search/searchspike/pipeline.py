@@ -26,7 +26,16 @@ from boto3.dynamodb.types import TypeDeserializer
 from . import aws
 from .checkpoint import PagedCursor, Progress, run_units
 from .config import S3V_PUT_PER_GB, STAGE_CAPS, TITAN_PRICE_PER_M, Config
-from .enron import iter_maildir_tar, sample_mailboxes
+from .enron import (
+    ENRON_NAME,
+    ENRON_SHA256,
+    ENRON_SIZE,
+    ENRON_URL,
+    download_verified,
+    iter_maildir_tar,
+    sample_mailboxes,
+    verify_archive,
+)
 from .metadata import to_vector_metadata, total_size
 from .mime import parse_message
 from .paths import loaded_key, run_mode, set_mode, vector_key, vector_prefix
@@ -53,7 +62,7 @@ NEW_SETS = {
     "confirm-a": STAGE_SETS["confirm-a"],
     "confirm-b": STAGE_SETS["confirm-b"],
 }
-ENRON_KEY = "raw/enron/enron_mail_20150507.tgz"
+ENRON_KEY = f"raw/enron/{ENRON_NAME}"
 ENRON_STEP_A = 100_000
 
 
@@ -202,23 +211,21 @@ def extract_jmap(ctx: Ctx) -> None:
     ctx.progress.finish("extract-jmap")
 
 
+def _open_https(url: str) -> Any:
+    if not url.startswith("https://"):
+        raise ValueError("the Enron source must be https")
+    req = urllib.request.Request(url, headers={"User-Agent": "search-spike"})  # noqa: S310
+    return urllib.request.urlopen(req, timeout=120)  # noqa: S310 (fixed https URL)
+
+
 def fetch_enron(ctx: Ctx) -> None:
+    """Download the Enron archive once, verify it, and keep it in the spike bucket."""
     if ctx.store.exists(ENRON_KEY):
         print("Enron archive already in the spike bucket")
         return
-    try:
-        if not ctx.cfg.enron_url.startswith("https://"):
-            raise ValueError("ENRON_URL must be https")
-        req = urllib.request.Request(  # noqa: S310 (https only, checked above)
-            ctx.cfg.enron_url, headers={"User-Agent": "search-spike"}
-        )
-        with urllib.request.urlopen(req, timeout=120) as resp:  # noqa: S310 (fixed https URL)
-            ctx.client("s3").upload_fileobj(resp, ctx.cfg.bucket, ENRON_KEY)
-    except Exception as exc:
-        raise RuntimeError(
-            f"Enron download failed ({exc}). Download it by hand and run "
-            "`make spike-upload-enron ENRON_TGZ=/path/to/file.tgz`, then rerun."
-        ) from exc
+    with tempfile.TemporaryDirectory(prefix="spike-enron-") as tmp:
+        path = download_verified(_open_https, ENRON_URL, tmp)
+        ctx.client("s3").upload_file(str(path), ctx.cfg.bucket, ENRON_KEY)
     ctx.progress.finish("fetch-enron")
 
 
@@ -261,10 +268,12 @@ def parse_needles(ctx: Ctx) -> None:
 
 
 def _local_enron(ctx: Ctx) -> Path:
-    path = Path(tempfile.gettempdir()) / "spike-enron" / "enron.tgz"
+    """The archive in its own folder, re-verified before every use."""
+    path = Path(tempfile.gettempdir()) / "spike-enron" / ENRON_NAME
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
         ctx.client("s3").download_file(ctx.cfg.bucket, ENRON_KEY, str(path))
+    verify_archive(path, ENRON_SIZE, ENRON_SHA256)
     return path
 
 
