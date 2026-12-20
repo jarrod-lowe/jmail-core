@@ -107,6 +107,7 @@ def _red_reasons(s: dict[str, Any], final: bool) -> list[str]:
     lt("m2.selective_recall", 1.0, "a selective filter missed results")
     if final:
         lt("m2.restrictive_recall", 1.0, "a restrictive filter missed results")
+    lt("m2.text_filter_recall", 0.85, "text plus filter recall below 85%")
     lt("m3.rare_word", 0.75, "M3 rare words below 75%")
     lt("m4.overall", 0.65, "known-item hybrid success@10 below 65%")
     if _get(s, "m7.pass") is False:

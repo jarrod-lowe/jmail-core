@@ -330,3 +330,15 @@ def test_synthetic_projection_uses_stage1_throughput_and_local_tokens():
     assert p["tokens_per_message"] == pytest.approx(500)
     assert p["embed_tokens_per_min"] == pytest.approx(250_000)  # 25M tokens in 100 min
     assert p["hours"] > 10  # not the synthetic step's observed 2 h
+
+
+# --- M2 text plus filter recall decides (green >= 95%, amber 85-95%, red < 85%) ---
+
+
+@pytest.mark.parametrize(
+    "value,colour", [(0.95, "green"), (0.949, "amber"), (0.85, "amber"), (0.849, "red")]
+)
+def test_text_filter_recall_bands(value, colour):
+    s = with_("m2.text_filter_recall", value)
+    assert stage1_verdict(s).colour == colour
+    assert final_verdict(s).colour == colour
