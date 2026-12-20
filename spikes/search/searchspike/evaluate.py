@@ -508,6 +508,7 @@ def m1_latency(ctx, stage, recs, gt, search) -> dict[str, Any]:
             s3v.append(r["s3v"])
             e2e.append(r["e2e"])
         out["shapes"][name] = {
+            "mode": mode,
             "s3v_p50": percentile(s3v, 50),
             "s3v_p95": percentile(s3v, 95),
             "e2e_p50": percentile(e2e, 50),
@@ -527,6 +528,31 @@ def m1_latency(ctx, stage, recs, gt, search) -> dict[str, Any]:
         "warm_p95_e2e": max(v["e2e_p95"] for v in vec),
         "topk1000_p95": out["topk1000_p95"],
     }
+    return out
+
+
+def shape_is_vector_dependent(name: str, shape: dict[str, Any]) -> bool:
+    """Whether an M1 shape embeds the query or ranks by vector. Older results
+    have no mode: the shape's name says it (``1-text``, ``8-text-restrictive``)."""
+    mode = shape.get("mode") or name.split("-")[1]
+    return mode != "text"
+
+
+def m1_measurements(m1: dict[str, Any], cold_p95: float | None) -> list[dict[str, Any]]:
+    """Every M1 figure per shape and statistic, flagged when it depends on vectors,
+    so a synthetic step defers only the failures synthetic vectors could cause."""
+    out = []
+    for name, sh in m1["shapes"].items():
+        vd = shape_is_vector_dependent(name, sh)
+        for stat, key in (("warm_p50_s3v", "s3v_p50"), ("warm_p95_e2e", "e2e_p95")):
+            out.append({"stat": stat, "shape": name, "value": sh[key], "vector_dependent": vd})
+    # The top-K run and the cold probes are hybrid queries.
+    for stat, shape, value in (
+        ("topk1000_p95", "topk1000", m1.get("topk1000_p95")),
+        ("cold_p95_e2e", "cold", cold_p95),
+    ):
+        if value is not None:
+            out.append({"stat": stat, "shape": shape, "value": value, "vector_dependent": True})
     return out
 
 
@@ -1237,6 +1263,7 @@ def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
             "cold_over_3s": cold_over(cold_r),
             "shapes": {k: v["e2e_p95"] for k, v in m1["shapes"].items()},
             "vector_dependent": dict(m1.get("vector_dependent") or {}, cold_p95_e2e=cold_p95),
+            "measurements": m1_measurements(m1, cold_p95),
         }
     if m2:
         s["m2"] = {

@@ -383,3 +383,45 @@ def test_real_enron_known_item_scores_every_style_on_hybrid():
 def test_synthetic_enron_without_keyword_like_queries_is_unmeasured():
     runs = {k: v for k, v in _enron_runs().items() if v["style"] in ("paraphrase", "meaning")}
     assert summarise_m4(runs, "stage2a", "synthetic")["enron_overall"] is None
+
+
+def test_summary_gives_m1_per_shape_measurements_with_vector_dependence():
+    from searchspike import evaluate, paths
+
+    ctx = _ctx("synthetic")
+    shape = {"s3v_p50": 0.1, "s3v_p95": 0.2, "e2e_p50": 0.3, "e2e_p95": 0.4}
+    m1 = {
+        "shapes": {
+            "1-text": dict(shape, e2e_p95=3.0),
+            "3-hybrid": dict(shape, s3v_p50=0.35),
+            "8-text-restrictive": shape,
+        },
+        "topk1000_p95": 1.0,
+        "warm_p50_s3v": 0.35,
+        "warm_p95_e2e": 3.0,
+    }
+    ctx.store.put_json(paths.results_key("synthetic", "stage2a", "m1.json"), m1)
+    ctx.store.put_json(
+        paths.results_key("synthetic", "stage2a", "cold.json"),
+        {"probes": [{"e2e": 1.0}], "cold_p95_e2e": 1.0},
+    )
+    got = {
+        (m["stat"], m["shape"]): (m["value"], m["vector_dependent"])
+        for m in evaluate.summary(ctx, "stage2a")["m1"]["measurements"]
+    }
+    assert got[("warm_p95_e2e", "1-text")] == (3.0, False)
+    assert got[("warm_p50_s3v", "1-text")] == (0.1, False)
+    assert got[("warm_p95_e2e", "8-text-restrictive")] == (0.4, False)
+    assert got[("warm_p50_s3v", "3-hybrid")] == (0.35, True)
+    assert got[("topk1000_p95", "topk1000")] == (1.0, True)
+    assert got[("cold_p95_e2e", "cold")] == (1.0, True)
+
+
+def test_m1_shape_mode_is_recorded_and_read_back():
+    from searchspike import evaluate
+
+    assert evaluate.shape_is_vector_dependent("2-vector", {}) is True
+    assert evaluate.shape_is_vector_dependent("1-text", {}) is False
+    assert evaluate.shape_is_vector_dependent("8-text-restrictive", {}) is False
+    assert evaluate.shape_is_vector_dependent("x", {"mode": "hybrid"}) is True
+    assert evaluate.shape_is_vector_dependent("x", {"mode": "text"}) is False

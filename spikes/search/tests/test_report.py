@@ -576,6 +576,127 @@ def test_synthetic_text_only_latency_decides_as_measured():
     assert final_verdict(s2, stage1=stage1_summary()).colour == "green"
 
 
+def _lat(stat, shape, value, vd):
+    return {"stat": stat, "shape": shape, "value": value, "vector_dependent": vd}
+
+
+def latency_step(measurements, cold_over=0):
+    """A synthetic step whose M1 aggregates are the maxima of per-shape measurements."""
+    s = synthetic_step()
+    m1 = s["m1"]
+    m1["measurements"] = measurements
+    for stat in ("warm_p50_s3v", "warm_p95_e2e", "cold_p95_e2e", "topk1000_p95"):
+        vals = [m["value"] for m in measurements if m["stat"] == stat]
+        if vals:
+            m1[stat] = max(vals)
+    m1["cold_over_3s"] = cold_over
+    return s
+
+
+TEXT_P95 = "warm_p95_e2e", "1-text"
+HYB_P95 = "warm_p95_e2e", "3-hybrid"
+HYB_P50 = "warm_p50_s3v", "3-hybrid"
+COLD = "cold_p95_e2e", "cold"
+
+# Only a failing measurement that depends on vectors (and ran with synthetic
+# ones) can defer to the confirmation; a text-only red decides as measured.
+LATENCY_MIXES = [
+    (
+        "text red, vector p50 near",
+        [_lat(*TEXT_P95, 3.0, False), _lat(*HYB_P50, 0.35, True)],
+        0,
+        "red",
+    ),
+    (
+        "text red, vector p95 near",
+        [_lat(*TEXT_P95, 3.0, False), _lat(*HYB_P95, 2.3, True)],
+        0,
+        "red",
+    ),
+    ("text red, vector green", [_lat(*TEXT_P95, 3.0, False), _lat(*HYB_P95, 0.5, True)], 0, "red"),
+    (
+        "vector red near, text green",
+        [_lat(*TEXT_P95, 0.5, False), _lat(*HYB_P95, 2.3, True)],
+        0,
+        "pending",
+    ),
+    (
+        "vector red far, text green",
+        [_lat(*TEXT_P95, 0.5, False), _lat(*HYB_P95, 3.0, True)],
+        0,
+        "red",
+    ),
+    (
+        "vector red near, other vector red far",
+        [_lat(*HYB_P95, 2.3, True), _lat("warm_p95_e2e", "4-hybrid-date-person", 3.0, True)],
+        0,
+        "red",
+    ),
+    ("text near miss only", [_lat(*TEXT_P95, 1.0, False), _lat(*HYB_P95, 0.5, True)], 0, "green"),
+    (
+        "text amber, vector green",
+        [_lat(*TEXT_P95, 1.5, False), _lat(*HYB_P95, 0.5, True)],
+        0,
+        "amber",
+    ),
+    (
+        "text amber, vector p50 near",
+        [_lat(*TEXT_P95, 1.5, False), _lat(*HYB_P50, 0.35, True)],
+        0,
+        "pending",
+    ),
+    (
+        "vector p95 near green",
+        [_lat(*TEXT_P95, 0.5, False), _lat(*HYB_P95, 1.0, True)],
+        0,
+        "pending",
+    ),
+    (
+        "cold red near, text green",
+        [_lat(*TEXT_P95, 0.5, False), _lat(*COLD, 3.2, True)],
+        2,
+        "pending",
+    ),
+    ("cold red far", [_lat(*TEXT_P95, 0.5, False), _lat(*COLD, 4.0, True)], 2, "red"),
+    ("cold red near, text red", [_lat(*TEXT_P95, 2.5, False), _lat(*COLD, 3.2, True)], 2, "red"),
+    (
+        "text restrictive red, cold near",
+        [_lat("warm_p95_e2e", "8-text-restrictive", 2.6, False), _lat(*COLD, 1.7, True)],
+        0,
+        "red",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    "name,measurements,cold_over,colour", LATENCY_MIXES, ids=[r[0] for r in LATENCY_MIXES]
+)
+def test_synthetic_latency_defers_only_vector_dependent_failures(
+    name, measurements, cold_over, colour
+):
+    v = final_verdict(latency_step(measurements, cold_over), stage1=stage1_summary())
+    assert v.colour == colour, v.reasons
+
+
+def test_synthetic_text_only_red_names_the_text_shape():
+    s2 = latency_step([_lat(*TEXT_P95, 3.0, False), _lat(*HYB_P50, 0.35, True)])
+    v = final_verdict(s2, stage1=stage1_summary())
+    assert v.colour == "red"
+    assert any("1-text" in r for r in v.reasons), v.reasons
+
+
+def test_synthetic_near_reason_names_the_vector_shape():
+    s2 = latency_step([_lat(*TEXT_P95, 0.5, False), _lat(*HYB_P95, 2.3, True)])
+    v = final_verdict(s2, stage1=stage1_summary())
+    assert any("3-hybrid" in r for r in v.reasons), v.reasons
+
+
+def test_real_step_latency_never_pending():
+    s = latency_step([_lat(*TEXT_P95, 0.5, False), _lat(*HYB_P95, 2.3, True)])
+    s["vectors"] = "real"
+    assert final_verdict(s).colour == "red"
+
+
 def test_synthetic_without_stage1_is_an_error():
     with pytest.raises(ValueError):
         final_verdict(synthetic_step())

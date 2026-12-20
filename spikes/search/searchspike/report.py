@@ -422,16 +422,74 @@ RANK = {"green": 0, "amber": 1, "red": 2, None: 1}
 RANKING_PATHS = (*(f"m4.styles.{k}" for k in KEYWORD_LIKE), "m4.overall", "m4.enron_overall")
 
 
-def _near_threshold(m1: dict[str, Any]) -> list[str]:
+def latency_measurements(m1: dict[str, Any]) -> list[dict[str, Any]]:
+    """Every M1 latency figure, per query shape and statistic.
+
+    Each is {"stat", "shape", "value", "vector_dependent"}: vector_dependent is
+    true for shapes that embed the query or rank by vector (vector, hybrid, the
+    top-K run and the cold probes). Summaries without per-shape figures fall
+    back to the aggregates: an aggregate above its vector-dependent maximum came
+    from a text-only shape; one with no vector-dependent figure can't be
+    attributed, so it is treated as vector-dependent.
+    """
+    if m1.get("measurements") is not None:
+        return list(m1["measurements"])
     vd = m1.get("vector_dependent") or {}
-    near = []
-    for key, thresholds in LATENCY_THRESHOLDS.items():
-        v = vd.get(key, m1.get(key))
-        if v is None:
-            continue
-        if any((1 - NEAR) * t - EPS <= v <= (1 + NEAR) * t + EPS for t in thresholds):
-            near.append(f"vector or hybrid {key} {v:.2f} s is within 20% of a threshold")
-    return near
+    out = []
+    for stat in LATENCY_THRESHOLDS:
+        agg, vec = m1.get(stat), vd.get(stat)
+        if vec is not None:
+            out.append(
+                {"stat": stat, "shape": "vector or hybrid", "value": vec, "vector_dependent": True}
+            )
+            if agg is not None and agg > vec + EPS:
+                out.append(
+                    {"stat": stat, "shape": "text only", "value": agg, "vector_dependent": False}
+                )
+        elif agg is not None:
+            out.append(
+                {"stat": stat, "shape": "all shapes", "value": agg, "vector_dependent": True}
+            )
+    return out
+
+
+def _near(m: dict[str, Any]) -> bool:
+    v = m["value"]
+    return any(
+        (1 - NEAR) * t - EPS <= v <= (1 + NEAR) * t + EPS for t in LATENCY_THRESHOLDS[m["stat"]]
+    )
+
+
+def _latency_red(m: dict[str, Any], m1: dict[str, Any]) -> bool:
+    """Whether this one measurement would make its M1 mark red."""
+    if m["stat"] == "warm_p95_e2e":
+        return m["value"] > WARM_RED + EPS
+    if m["stat"] == "cold_p95_e2e":
+        return m["value"] > COLD_GREEN + EPS and (m1.get("cold_over_3s") or 0) >= 2
+    return False  # warm p50 and top-K 1,000 are never red on their own
+
+
+def _deferrable(m: dict[str, Any]) -> bool:
+    """A synthetic step's measurement that waits for confirmation before deciding."""
+    return bool(m["vector_dependent"]) and _near(m)
+
+
+def _near_threshold(m1: dict[str, Any]) -> list[str]:
+    return [
+        f"vector or hybrid {m['stat']} ({m['shape']}) {m['value']:.2f} s is within 20% of a "
+        "threshold"
+        for m in latency_measurements(m1)
+        if _deferrable(m)
+    ]
+
+
+def _decisive_latency_reds(m1: dict[str, Any]) -> list[str]:
+    """M1 reds from measurements that decide as measured at a synthetic step."""
+    return [
+        f"M1 {m['stat']} ({m['shape']}): {m['value']:.2f} s"
+        for m in latency_measurements(m1)
+        if _latency_red(m, m1) and not _deferrable(m)
+    ]
 
 
 def _confirm_followup(stage: str) -> str:
@@ -458,13 +516,21 @@ def final_verdict(s: dict[str, Any], stage1: dict[str, Any] | None = None) -> Ve
         for c in v.checks
         if c.path in RANKING_PATHS and RANK[c.band] > RANK[base.get(c.path, "green")]
     ]
-    near = _near_threshold(s.get("m1") or {})
+    m1 = s.get("m1") or {}
+    near = _near_threshold(m1)
+    # A mark defers only if its failing measurement depends on synthetic vectors:
+    # ranking marks (measured with them in play) and vector or hybrid latency
+    # near a threshold. Every other red, text-only latency included, decides.
     decisive_red = [
         _describe(c)
         for c in v.checks
-        if c.band == "red"
-        and c.path not in RANKING_PATHS
-        and not (c.path.startswith("m1.") and near)
+        if c.band == "red" and c.path not in RANKING_PATHS and not c.path.startswith("m1.")
+    ] + _decisive_latency_reds(m1)
+    measured = {m["stat"] for m in latency_measurements(m1)}
+    decisive_red += [  # a red latency mark with no per-shape figure can't be deferred
+        _describe(c)
+        for c in v.checks
+        if c.band == "red" and c.path.startswith("m1.") and c.path[3:] not in measured
     ]
     if decisive_red:
         return Verdict("red", decisive_red, [], v.checks)
