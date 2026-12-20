@@ -29,6 +29,7 @@ from .config import S3V_PUT_PER_GB, STAGE_CAPS, TITAN_PRICE_PER_M, Config
 from .enron import iter_maildir_tar, sample_mailboxes
 from .metadata import to_vector_metadata, total_size
 from .mime import parse_message
+from .paths import loaded_key, run_mode, set_mode, vector_key, vector_prefix
 from .records import enron_record, jmap_record, needle_record
 from .synthetic import perturbed_vectors
 from .throttle import TokenRateLimiter
@@ -36,10 +37,21 @@ from .throttle import TokenRateLimiter
 SPIKE_DIR = Path(__file__).resolve().parent.parent
 SHARD = 5000
 CHUNK = 500
-STAGE_SETS = {
+STAGE_SETS = {  # everything in the index at that point
     "stage1": ["jmap", "needles"],
     "stage2a": ["jmap", "needles", "enron-a"],
     "stage2b": ["jmap", "needles", "enron-a", "enron-b"],
+    "confirm-a": ["jmap", "needles", "enron-a"],
+    "confirm-b": ["jmap", "needles", "enron-a", "enron-b"],
+}
+# What each stage embeds and loads. A confirmation loads its step's whole
+# corpus into a fresh index; stage 1's real vectors are reused, not re-embedded.
+NEW_SETS = {
+    "stage1": ["jmap", "needles"],
+    "stage2a": ["enron-a"],
+    "stage2b": ["enron-b"],
+    "confirm-a": STAGE_SETS["confirm-a"],
+    "confirm-b": STAGE_SETS["confirm-b"],
 }
 ENRON_KEY = "raw/enron/enron_mail_20150507.tgz"
 ENRON_STEP_A = 100_000
@@ -56,6 +68,13 @@ class Ctx:
         if name not in self._clients:
             self._clients[name] = aws.client(self.sess, name)
         return self._clients[name]
+
+    def mode(self, stage: str) -> str:
+        """The run's vector mode: stage 1 and confirmations are always real."""
+        return run_mode(self.cfg.vectors, stage)
+
+    def set_mode(self, set_name: str) -> str:
+        return set_mode(self.cfg.vectors, set_name)
 
     @property
     def progress(self) -> Progress:
@@ -288,7 +307,7 @@ def estimate(ctx: Ctx, stage: str, new_sets: list[str]) -> dict[str, Any]:
         for r in iter_records(ctx.store, s):
             count += 1
             size += total_size(to_vector_metadata(r)) + 4096
-            if not (ctx.cfg.vectors == "synthetic" and s.startswith("enron")):
+            if ctx.set_mode(s) == "real":
                 tokens += len(r.get("embed_text", "")) // 4
     est = {
         "messages": count,
@@ -307,7 +326,12 @@ def estimate(ctx: Ctx, stage: str, new_sets: list[str]) -> dict[str, Any]:
 
 
 def parse(ctx: Ctx, stage: str) -> None:
-    new = {"stage1": ["jmap", "needles"], "stage2a": ["enron-a"], "stage2b": ["enron-b"]}[stage]
+    if stage.startswith("confirm"):
+        # Already parsed by its step: only estimate the Enron embedding it adds.
+        estimate(ctx, stage, [s for s in NEW_SETS[stage] if s.startswith("enron")])
+        ctx.progress.finish(f"parse-{stage}")
+        return
+    new = NEW_SETS[stage]
     for s in new:
         if s == "jmap":
             parse_jmap(ctx)
@@ -330,14 +354,9 @@ def _chunks_of(store: Any, set_name: str) -> Iterator[tuple[str, int, list[dict[
             yield name, c // CHUNK, recs[c : c + CHUNK]
 
 
-def _vector_key(set_name: str, shard: str, chunk: int) -> str:
-    return f"vectors/{set_name}/{shard}/chunk-{chunk:03d}.npy"
-
-
 def jmap_vectors(store: Any) -> np.ndarray:
-    arrays = [
-        npy_load(store.get_bytes(k)) for k in store.list("vectors/jmap/") if k.endswith(".npy")
-    ]
+    keys = store.list(vector_prefix("real", "jmap"))
+    arrays = [npy_load(store.get_bytes(k)) for k in keys if k.endswith(".npy")]
     if not arrays:
         raise RuntimeError("no JMAP vectors yet: synthetic vectors are perturbed copies of them")
     return np.concatenate(arrays)
@@ -350,13 +369,13 @@ def _seed_for(*parts: object) -> int:
 
 def embed(ctx: Ctx, stage: str) -> None:
     """Embed each chunk; a stats file beside each chunk feeds M8."""
-    sets = {"stage1": ["jmap", "needles"], "stage2a": ["enron-a"], "stage2b": ["enron-b"]}[stage]
-    for s in sets:
-        synthetic = ctx.cfg.vectors == "synthetic" and s.startswith("enron")
+    for s in NEW_SETS[stage]:
+        mode = ctx.set_mode(s)
+        synthetic = mode == "synthetic"
         base = jmap_vectors(ctx.store) if synthetic else None
         done = 0
         for shard, chunk, recs in _chunks_of(ctx.store, s):
-            key = _vector_key(s, shard, chunk)
+            key = vector_key(mode, s, shard, chunk)
             done += len(recs)
             if ctx.store.exists(key):
                 continue
@@ -385,9 +404,9 @@ def embed(ctx: Ctx, stage: str) -> None:
         ctx.progress.finish(f"embed-{s}")
 
 
-def embed_stats(store: Any, set_name: str) -> dict[str, float]:
+def embed_stats(store: Any, mode: str, set_name: str) -> dict[str, float]:
     total = {"count": 0, "chars": 0, "tokens": 0, "seconds": 0.0}
-    for key in store.list(f"vectors/{set_name}/"):
+    for key in store.list(vector_prefix(mode, set_name)):
         if key.endswith(".json"):
             st = store.get_json(key)
             for k in total:
@@ -399,23 +418,25 @@ def create(ctx: Ctx) -> None:
     idx = ctx.index()
     idx.create()
     waited = idx.wait_active()
-    ctx.store.put_json("state/index.json", {"index": ctx.cfg.index, "waited_s": waited})
+    ctx.store.put_json(f"state/index-{ctx.cfg.index}.json", {"waited_s": waited})
 
 
 def load(ctx: Ctx, stage: str) -> None:
-    sets = {"stage1": ["jmap", "needles"], "stage2a": ["enron-a"], "stage2b": ["enron-b"]}[stage]
     idx = ctx.index()
     t_start = time.time()
     loaded = 0
-    for s in sets:
+    for s in NEW_SETS[stage]:
+        mode = ctx.set_mode(s)
         for shard, chunk, recs in _chunks_of(ctx.store, s):
-            marker = f"loaded/{ctx.cfg.index}/{s}/{shard}/chunk-{chunk:03d}.json"
+            marker = loaded_key(mode, ctx.cfg.index, s, shard, chunk)
             if ctx.store.exists(marker):
                 continue
-            vecs = npy_load(ctx.store.get_bytes(_vector_key(s, shard, chunk)))
+            vecs = npy_load(ctx.store.get_bytes(vector_key(mode, s, shard, chunk)))
             secs = idx.put_records(recs, vecs)
             ctx.store.put_json(marker, {"count": len(recs), "seconds": secs})
             loaded += len(recs)
             ctx.progress.update(f"load-{stage}", done=loaded)
-    ctx.store.put_json(f"state/load-{stage}.json", {"wall_s": time.time() - t_start})
+    ctx.store.put_json(
+        f"state/{ctx.cfg.index}-load-{stage}.json", {"wall_s": time.time() - t_start}
+    )
     ctx.progress.finish(f"load-{stage}")

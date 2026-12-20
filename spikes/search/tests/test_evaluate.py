@@ -165,3 +165,58 @@ def test_summarise_m4_reports_strict_beside_cluster_accepted():
     assert s["strict"]["styles"] == {"keyword": 0.5, "codes": 0.0}
     assert s["overall"] == 0.5  # mean of styles: each style weighs the same
     assert s["strict"]["overall"] == 0.25
+
+
+def test_text_filter_truth_is_stemmed_like_the_highlighter():
+    from searchspike.evaluate import text_filter_truth
+
+    msgs = [
+        {"key": "a", "subject": "Invoices attached", "body": ""},
+        {"key": "b", "subject": "", "body": "the invoice is due"},
+        {"key": "c", "subject": "", "body": "invoicing software"},  # Snowball: invoic
+        {"key": "d", "subject": "", "body": "nothing here"},
+    ]
+    assert text_filter_truth(msgs, "invoice") == {"a", "b", "c"}
+
+
+def _ctx(vectors="real", index="spike-main"):
+    import dataclasses
+
+    cfg = Config.from_env(
+        {
+            "SPIKE_BUCKET": "b",
+            "SPIKE_VECTOR_BUCKET": "v",
+            "JMAP_BLOB_BUCKET": "x",
+            "JMAP_ACCOUNT_ID": "auto",
+            "LLM_MODEL_ID": "au.anthropic.claude-haiku-5-5",
+            "VECTORS": vectors,
+        }
+    )
+    return Ctx(cfg=dataclasses.replace(cfg, index=index), store=MemoryStore())
+
+
+def test_synthetic_embed_writes_under_its_mode_and_reads_real_jmap():
+    import numpy as np
+
+    from searchspike import paths
+    from searchspike.pipeline import embed, gz_json_lines, npy_bytes
+
+    ctx = _ctx("synthetic")
+    base = np.eye(4, 1024, dtype=np.float32)
+    ctx.store.put_bytes(paths.vector_key("real", "jmap", "shard-00000", 0), npy_bytes(base))
+    recs = [{"key": f"enron:{i}", "embed_text": "x" * 40} for i in range(3)]
+    ctx.store.put_bytes("parsed/enron-a/shard-00000.jsonl.gz", gz_json_lines(recs))
+    embed(ctx, "stage2a")
+    assert ctx.store.exists(paths.vector_key("synthetic", "enron-a", "shard-00000", 0))
+    assert not ctx.store.list(paths.vector_prefix("real", "enron-a"))
+    # A real run of the same step finds nothing to skip on.
+    real = _ctx("real")
+    real.store = ctx.store
+    assert not real.store.list(paths.vector_prefix(real.set_mode("enron-a"), "enron-a"))
+
+
+def test_confirm_stage_loads_whole_corpus():
+    from searchspike.pipeline import NEW_SETS, STAGE_SETS
+
+    assert NEW_SETS["confirm-a"] == ["jmap", "needles", "enron-a"]
+    assert NEW_SETS["confirm-b"] == STAGE_SETS["stage2b"]

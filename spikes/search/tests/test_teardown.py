@@ -121,3 +121,20 @@ def test_inventory_checks_never_created_kinds():
     c.extra["bedrock_jobs"] = ["jmail-spike-x"]
     c.extra["ssm"] = ["/jmail-spike/x"]
     assert len(run_inventory(c)) == 2
+
+
+def test_teardown_deletes_confirmation_indexes():
+    c = FakeCloud()
+    names = ["spike-main", "spike-confirm-a", "spike-confirm-b"]
+    c.indexes = list(names)
+    lines = Teardown(c).run()
+    assert not c.indexes
+    for name in names:
+        assert any(f"delete index {name}" in line for line in lines), name
+
+
+def test_inventory_finds_leftover_confirmation_indexes():
+    c = FakeCloud()
+    c.indexes = ["spike-confirm-a", "spike-confirm-b"]
+    findings = "\n".join(run_inventory(c))
+    assert "index spike-confirm-a" in findings and "index spike-confirm-b" in findings

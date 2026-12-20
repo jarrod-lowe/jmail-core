@@ -175,8 +175,9 @@ data "aws_iam_policy_document" "build" {
     resources = [aws_s3_bucket.spike.arn, "${aws_s3_bucket.spike.arn}/*"]
   }
   statement {
-    sid       = "OwnVectorBucket"
-    actions   = ["s3vectors:*"]
+    sid     = "OwnVectorBucket"
+    actions = ["s3vectors:*"]
+    # index/* covers spike-main and the confirmation indexes spike-confirm-a and -b.
     resources = [aws_s3vectors_vector_bucket.spike.vector_bucket_arn, "${aws_s3vectors_vector_bucket.spike.vector_bucket_arn}/index/*"]
   }
   statement {

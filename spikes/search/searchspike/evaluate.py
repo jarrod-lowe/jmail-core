@@ -1,5 +1,6 @@
 """Evaluation steps: ground truth, query generation, benchmarks (M1-M9), model
-judging, cold probes and the stage report. Results go to results/<stage>/;
+judging, cold probes and the stage report. Results go to
+results/vectors=<mode>/<stage>/;
 generated queries and grades quote personal mail, so they stay in the spike
 bucket (queries/, grades/) and data/, never in git.
 """
@@ -21,7 +22,7 @@ from .aws import DeltestIndex, LabeltestIndex
 from .config import LLM_CAP_PER_STAGE, S3V_PUT_PER_GB
 from .deltest import run_delete_test
 from .groundtruth import GroundTruth
-from .highlight import highlight
+from .highlight import highlight, tokens
 from .hits import accepted_hits
 from .judge import grade_pool, pool_results
 from .labeltest import run_label_test
@@ -38,7 +39,17 @@ from .metrics import (
     reciprocal_rank,
     success_at_k,
 )
+from .paths import (
+    grades_key,
+    llm_prefix,
+    loaded_prefix,
+    queries_key,
+    query_stage,
+    results_key,
+    vector_prefix,
+)
 from .pipeline import (
+    NEW_SETS,
     STAGE_SETS,
     Ctx,
     _seed_for,
@@ -53,7 +64,9 @@ from .report import (
     render_report,
     stage1_verdict,
     stage2a_decision,
+    topup_m3_classes,
     topup_styles,
+    topup_text_filter,
 )
 from .sampling import near_duplicate_clusters, stratified_sample
 from .testsets import is_test_key, is_test_record
@@ -63,20 +76,27 @@ PER_STYLE = {"stage1": 50, "stage2a": 20}
 BODY_SETS = {"jmap", "needles", "enron-a"}  # bodies kept in memory (targets come from these)
 
 
-def _res(stage: str, name: str) -> str:
-    return f"results/{stage}/{name}"
+def _res(ctx: Ctx, stage: str, name: str) -> str:
+    return results_key(ctx.mode(stage), stage, name)
+
+
+def _q(ctx: Ctx, stage: str, name: str) -> str:
+    """Queries and benchmark checkpoints, keyed by the run's vector mode."""
+    return queries_key(ctx.mode(stage), stage, name)
 
 
 def llm_for(ctx: Ctx, stage: str) -> Llm:
+    mode = ctx.mode(stage)
     return Llm(
         ctx.client("bedrock-runtime"),
         ctx.cfg.llm_model_id,
         ctx.store,
-        f"state/llm-{stage}.json",
+        f"{llm_prefix(mode, stage)}.json",
         ctx.cfg.llm_price_in,
         ctx.cfg.llm_price_out,
         LLM_CAP_PER_STAGE,
         ctx.cfg.llm_effort,
+        cache_prefix=f"llm-cache/vectors={mode}/",
     )
 
 
@@ -160,67 +180,79 @@ def to_filter(f: dict[str, Any]) -> dict[str, Any] | None:
     return parts[0] if len(parts) == 1 else {"$and": parts}
 
 
-def gen_queries(ctx: Ctx, stage: str, styles: list[str] | None = None, extra: int = 0) -> None:
-    """Known-item queries (and topic queries in stage 1). Stage 2b re-uses earlier sets."""
-    if stage == "stage2b":
+def gen_queries(ctx: Ctx, stage: str) -> None:
+    """Known-item and topic queries: personal in stage 1, Enron at step A.
+
+    Every Enron step (and its confirmation) re-uses step A's queries from the
+    same vector mode, since generation shows each target's nearest neighbours.
+    """
+    if query_stage(stage) != stage and not stage.startswith("confirm"):
         return
-    key = f"queries/{stage}/known-item.json"
+    if stage == "confirm-b":
+        return
+    qstage = query_stage(stage)
+    source = "jmap" if qstage == "stage1" else "enron-a"
+    key = queries_key(ctx.mode(stage), qstage, "known-item.json")
     existing = ctx.store.get_json(key) if ctx.store.exists(key) else []
-    if existing and not extra:
+    if existing:
         print(f"{len(existing)} known-item queries already generated")
     else:
-        source = "jmap" if stage == "stage1" else "enron-a"
-        recs = [r for r in iter_records(ctx.store, source)]
-        recs_all = recs + (list(iter_records(ctx.store, "needles")) if stage == "stage1" else [])
-        df = doc_freq(recs_all)
-        rare = {w for w, n in df.items() if n < 20}
-        clusters = near_duplicate_clusters(recs)
-        vec_keys = [r["key"] for r in recs]
-        vecs = _set_vectors(ctx, source, len(recs))
-        subjects = {r["key"]: r.get("subject", "") for r in recs}
-        by_key = {r["key"]: r for r in recs}
-        llm = llm_for(ctx, stage)
-        per_style = extra or PER_STYLE[stage]
-        used = {q["target"] for q in existing}
-        out = list(existing)
-        rng_seed = ctx.cfg.seed + len(existing)
-        rejections: Counter[str] = Counter()
-        for style in styles or list(STYLES):
-            pool = stratified_sample(
-                recs, per_style * 4, seed=_seed_for(rng_seed, style), exclude=used
+        _generate(ctx, stage, source, key, list(STYLES), PER_STYLE[qstage])
+    gen_topics(ctx, stage)
+
+
+def _generate(
+    ctx: Ctx, stage: str, source: str, key: str, styles: list[str], per_style: int
+) -> None:
+    """Generate per_style queries for each style and append them to `key`."""
+    existing = ctx.store.get_json(key) if ctx.store.exists(key) else []
+    recs = list(iter_records(ctx.store, source))
+    recs_all = recs + (list(iter_records(ctx.store, "needles")) if source == "jmap" else [])
+    df = doc_freq(recs_all)
+    rare = {w for w, n in df.items() if n < 20}
+    clusters = near_duplicate_clusters(recs)
+    vec_keys = [r["key"] for r in recs]
+    vecs = _set_vectors(ctx, source, len(recs))
+    subjects = {r["key"]: r.get("subject", "") for r in recs}
+    by_key = {r["key"]: r for r in recs}
+    llm = llm_for(ctx, stage)
+    used = {q["target"] for q in _all_known_items(ctx, stage)} | {q["target"] for q in existing}
+    out = list(existing)
+    rng_seed = ctx.cfg.seed + len(used)
+    rejections: Counter[str] = Counter()
+    for style in styles:
+        pool = stratified_sample(recs, per_style * 4, seed=_seed_for(rng_seed, style), exclude=used)
+        accepted = 0
+        for target in pool:
+            if accepted >= per_style:
+                break
+            q = generate_known_item(
+                llm,
+                target,
+                style,
+                _neighbours(vecs, vec_keys, subjects, target["key"]),
+                rare,
+                _validate_filters,
             )
-            accepted = 0
-            for target in pool:
-                if accepted >= per_style:
-                    break
-                q = generate_known_item(
-                    llm,
-                    target,
-                    style,
-                    _neighbours(vecs, vec_keys, subjects, target["key"]),
-                    rare,
-                    _validate_filters,
-                )
-                if q is None:
-                    rejections[style] += 1
-                    continue
-                cluster = sorted(clusters[target["key"]])
-                q["cluster"] = cluster
-                q["hits"] = accepted_hits(q, [by_key[k] for k in cluster if k in by_key])
-                q["set"] = source
-                q["topup"] = bool(extra)
-                out.append(q)
-                used.add(target["key"])
-                accepted += 1
-                rejections[style] += q["rejections"]
-        ctx.store.put_json(key, out)
-        ctx.store.put_json(_res(stage, "query-rejections.json"), dict(rejections))
-    if stage == "stage1" or stage == "stage2a":
-        gen_topics(ctx, stage)
+            if q is None:
+                rejections[style] += 1
+                continue
+            cluster = sorted(clusters[target["key"]])
+            q["cluster"] = cluster
+            q["hits"] = accepted_hits(q, [by_key[k] for k in cluster if k in by_key])
+            q["set"] = source
+            q["topup"] = bool(existing)
+            out.append(q)
+            used.add(target["key"])
+            accepted += 1
+            rejections[style] += q["rejections"]
+    ctx.store.put_json(key, out)
+    ctx.store.put_json(_res(ctx, stage, f"query-rejections-{len(existing)}.json"), dict(rejections))
 
 
 def _set_vectors(ctx: Ctx, set_name: str, expected: int) -> np.ndarray:
-    keys = [k for k in ctx.store.list(f"vectors/{set_name}/") if k.endswith(".npy")]
+    prefix = vector_prefix(ctx.set_mode(set_name), set_name)
+    keys = [k for k in ctx.store.list(prefix) if k.endswith(".npy")]
     vecs = np.concatenate([npy_load(ctx.store.get_bytes(k)) for k in keys])
     if len(vecs) != expected:
         raise RuntimeError(f"{set_name}: {len(vecs)} vectors for {expected} records")
@@ -242,11 +274,12 @@ def kmeans(vecs: np.ndarray, k: int, seed: int, rounds: int = 25) -> np.ndarray:
 
 
 def gen_topics(ctx: Ctx, stage: str) -> None:
-    key = f"queries/{stage}/topics.json"
+    qstage = query_stage(stage)
+    key = queries_key(ctx.mode(stage), qstage, "topics.json")
     if ctx.store.exists(key):
         return
-    source = "jmap" if stage == "stage1" else "enron-a"
-    count = 20 if stage == "stage1" else 10
+    source = "jmap" if qstage == "stage1" else "enron-a"
+    count = 20 if qstage == "stage1" else 10
     recs = list(iter_records(ctx.store, source))
     vecs = _set_vectors(ctx, source, len(recs))
     labels = kmeans(vecs, 60, ctx.cfg.seed)
@@ -265,7 +298,7 @@ def gen_topics(ctx: Ctx, stage: str) -> None:
     for c in chosen:
         subjects = rng.sample(by_cluster[c], min(15, len(by_cluster[c])))
         reply = llm.complete(
-            tpl.format(subjects="\n".join(subjects)), cache_key=f"topic:{stage}:{c}"
+            tpl.format(subjects="\n".join(subjects)), cache_key=f"topic:{qstage}:{c}"
         )
         try:
             topics.append(
@@ -331,13 +364,22 @@ class Searcher:
         }
 
 
-def _stage_queries(ctx: Ctx, stage: str) -> list[dict[str, Any]]:
-    qs = []
-    for s in ("stage1", "stage2a"):
-        key = f"queries/{s}/known-item.json"
-        if ctx.store.exists(key) and (s == "stage1" or stage != "stage1"):
+def _all_known_items(ctx: Ctx, stage: str) -> list[dict[str, Any]]:
+    """Personal queries from stage 1, Enron ones from step A in this run's mode,
+    and this stage's own near-miss top-ups."""
+    keys = [queries_key("real", "stage1", "known-item.json")]
+    if stage != "stage1":
+        keys.append(queries_key(ctx.mode(stage), "stage2a", "known-item.json"))
+        keys.append(_q(ctx, stage, "known-item-topup.json"))
+    qs: list[dict[str, Any]] = []
+    for key in keys:
+        if ctx.store.exists(key):
             qs += ctx.store.get_json(key)
     return qs
+
+
+def _stage_queries(ctx: Ctx, stage: str) -> list[dict[str, Any]]:
+    return _all_known_items(ctx, stage)
 
 
 # --- benchmarks ---
@@ -359,13 +401,15 @@ def bench(ctx: Ctx, stage: str) -> None:
         ("m9", lambda: m9_backfill(ctx, stage)),
     ]
     for name, fn in steps:
-        key = _res(stage, f"{name}.json")
+        key = _res(ctx, stage, f"{name}.json")
         if ctx.store.exists(key):
             continue
         if name == "m5" and stage != "stage1":
             continue  # recorded in stage 1
         if name == "m9" and stage != "stage2b":
             continue
+        if name in ("m6", "m9") and stage.startswith("confirm"):
+            continue  # informational; a confirmation re-runs what decides
         print(f"bench {stage}: {name}")
         ctx.store.put_json(key, fn())
         ctx.progress.update(f"bench-{stage}", done=name)
@@ -507,35 +551,65 @@ def m2_filters(ctx, stage, recs, gt, search) -> dict[str, Any]:
         out["restrictive_recall"] = recall(
             [{"labels": f} for f in rng.sample(folders, k=min(20, len(folders)))], 1000
         )
-    out["text_filter_recall"] = _text_filter_recall(rng, recs, search, gt)
+    found, want, used = _text_filter_recall(rng, recs, search)
+    recall_tf = found / want if want else None
+    out["text_filter_topped_up"] = topup_text_filter(recall_tf)
+    if out["text_filter_topped_up"]:  # within 3 points of 95% or 85%: 20 more queries
+        f2, w2, _ = _text_filter_recall(rng, recs, search, exclude=used)
+        found, want = found + f2, want + w2
+        recall_tf = found / want if want else None
+    out["text_filter_recall"] = recall_tf
+    out["text_filter_expected"] = want
     out.update(_limits(search, gt))
     out["person_across_types"] = _person_across_types(search)
     return out
 
 
-def _text_filter_recall(rng, recs, search, gt) -> float | None:
+def stems(text: str) -> set[str]:
+    """Tokenised and stemmed as the highlighter does (M5)."""
+    return {t.stem for t in tokens(text)}
+
+
+def text_filter_truth(msgs: list[dict[str, Any]], term: str) -> set[str]:
+    """Messages whose subject or body contains the term, after stemming."""
+    stem = next(iter(stems(term)), term)
+    return {m["key"] for m in msgs if stem in stems(f"{m.get('subject', '')} {m.get('body', '')}")}
+
+
+def _text_filter_recall(
+    rng, recs, search, n: int = 20, exclude: set[str] | None = None
+) -> tuple[int, int, set[str]]:
+    """Pooled recall of single-term text queries under a sender filter.
+
+    Returns found, expected and the senders used (so a top-up can avoid them).
+    """
+    exclude = exclude or set()
     by_sender: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for r in recs:
         if r.get("body") and r.get("from") and r.get("set") == "jmap":
             by_sender[r["from"]].append(r)
-    candidates = sorted(s for s, rs in by_sender.items() if 10 <= len(rs) <= 80)
+    candidates = sorted(
+        s for s, rs in by_sender.items() if 10 <= len(rs) <= 80 and s not in exclude
+    )
     found = want = 0
-    for sender in rng.sample(candidates, k=min(20, len(candidates))):
+    used: set[str] = set()
+    for sender in rng.sample(candidates, k=min(n, len(candidates))):
         msgs = by_sender[sender]
         counts = Counter(w for m in msgs for w in set(_words(m["subject"] + " " + m["body"])))
         terms = [w for w, c in counts.items() if 3 <= c <= 40 and len(w) > 4]
         if not terms:
             continue
+        used.add(sender)
         term = rng.choice(sorted(terms))
-        truth = {m["key"] for m in msgs if term in _words(m["subject"] + " " + m["body"])}
+        truth = text_filter_truth(msgs, term)
         keys = set(
             search.run(
-                "text", term, flt={"from": sender}, top_k=100, fields=["subject", "body_std"]
+                "text", term, flt={"from": sender}, top_k=100, fields=["subject", "body_en"]
             )["keys"]
         )
         want += len(truth)
         found += len(truth & keys)
-    return found / want if want else None
+    return found, want, used
 
 
 def _accepts(search, flt) -> tuple[bool, str]:
@@ -583,9 +657,34 @@ def _hit(keys: list[str], hits: set[str], k: int = 10) -> int:
     return success_at_k(keys, hits, k)
 
 
+M3_WANT = {
+    "rare_word": 50,
+    "phrase": 30,
+    "codes": 50,
+    "email": 30,
+    "stemming": 20,
+    "non_english": 30,
+}
+
+
 def m3_bm25(ctx, stage, recs, search) -> dict[str, Any]:
-    cases = m3_cases(ctx, stage, recs)
-    ctx.store.put_json(f"queries/{stage}/m3-cases.json", cases)
+    cases = m3_cases(ctx, recs, M3_WANT, set(), seed_offset=3)
+    out = _score_m3(search, cases)
+    # Near misses: a class within 5 points of its mark is doubled with new targets.
+    near = topup_m3_classes(out["classes"])
+    if near:
+        used = {c["target"] for items in cases.values() for c in items}
+        extra = m3_cases(ctx, recs, {c: M3_WANT[c] for c in near}, used, seed_offset=4)
+        for cls, items in extra.items():
+            cases[cls] = cases.get(cls, []) + items
+        out = _score_m3(search, cases)
+    out["topped_up"] = near
+    ctx.store.put_json(_q(ctx, stage, "m3-cases.json"), cases)
+    out["probes"] = m3_probes(search)
+    return out
+
+
+def _score_m3(search, cases: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
     out: dict[str, Any] = {"classes": {}, "raw": {}, "analyzers": {}}
     for cls, items in cases.items():
         ok = ok_raw = 0
@@ -625,7 +724,6 @@ def m3_bm25(ctx, stage, recs, search) -> dict[str, Any]:
             if per_field:
                 out["analyzers"][cls] = {k: v / n for k, v in per_field.items()}
         out.setdefault("counts", {})[cls] = len(items)
-    out["probes"] = m3_probes(search)
     return out
 
 
@@ -645,15 +743,18 @@ def phrase_postfilter(search: Searcher, query: str) -> list[str]:
     return exact + rest
 
 
-def m3_cases(ctx, stage, recs) -> dict[str, list[dict[str, Any]]]:
-    rng = random.Random(ctx.cfg.seed + 3)
-    jmap = [r for r in recs if r.get("set") == "jmap" and r.get("body")]
-    needles = [r for r in recs if r.get("set") == "needles"]
+def m3_cases(
+    ctx, recs, want: dict[str, int], exclude: set[str], seed_offset: int
+) -> dict[str, list[dict[str, Any]]]:
+    """Known-item cases for the classes in `want`, avoiding targets in `exclude`."""
+    rng = random.Random(ctx.cfg.seed + seed_offset)
+    jmap = [r for r in recs if r.get("set") == "jmap" and r.get("body") and r["key"] not in exclude]
+    needles = [r for r in recs if r.get("set") == "needles" and r["key"] not in exclude]
     df = doc_freq(jmap + needles)
     clusters = near_duplicate_clusters(jmap) if jmap else {}
     cases: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for r in rng.sample(jmap, k=len(jmap)):
-        if len(cases["rare_word"]) >= 50:
+    for r in rng.sample(jmap, k=len(jmap)) if "rare_word" in want else []:
+        if len(cases["rare_word"]) >= want["rare_word"]:
             break
         words = [
             w for w in set(_words(r["subject"] + " " + r["body"])) if df[w] == 1 and len(w) > 4
@@ -666,8 +767,8 @@ def m3_cases(ctx, stage, recs) -> dict[str, list[dict[str, Any]]]:
                     "hits": sorted(clusters.get(r["key"], {r["key"]})),
                 }
             )
-    for r in rng.sample(jmap, k=len(jmap)):
-        if len(cases["phrase"]) >= 30:
+    for r in rng.sample(jmap, k=len(jmap)) if "phrase" in want else []:
+        if len(cases["phrase"]) >= want["phrase"]:
             break
         toks = _words(r["body"])
         for i in range(len(toks) - 1):
@@ -683,20 +784,26 @@ def m3_cases(ctx, stage, recs) -> dict[str, list[dict[str, Any]]]:
     by_class = defaultdict(list)
     for n in needles:
         by_class[n.get("needle_class")].append(n)
-    for cls, want in (("codes", 50), ("email", 30), ("stemming", 20), ("non_english", 30)):
-        for n in rng.sample(by_class[cls], k=min(want, len(by_class[cls]))):
+    for cls in ("codes", "email", "stemming", "non_english"):
+        if cls not in want:
+            continue
+        for n in rng.sample(by_class[cls], k=min(want[cls], len(by_class[cls]))):
             if cls == "stemming":
                 q = n["needle_query"].split()[0]
                 hits = [n["key"]]
             elif cls == "non_english":
                 q = n["needle_query"]
-                hits = [x["key"] for x in by_class[cls] if x.get("lang") == n.get("lang")]
+                hits = [
+                    x["key"]
+                    for x in recs
+                    if x.get("needle_class") == cls and x.get("lang") == n.get("lang")
+                ]
             else:
                 q, hits = n["needle_query"], [n["key"]]
             cases[cls].append({"target": n["key"], "query": q, "hits": hits})
     # email addresses from real mail bodies too
-    for r in jmap:
-        if len(cases["email"]) >= 60:
+    for r in jmap if "email" in want else []:
+        if len(cases["email"]) >= 2 * want["email"]:
             break
         for addr in re.findall(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", r["body"]):
             holders = [x["key"] for x in jmap if addr in x["body"]]
@@ -725,7 +832,7 @@ def m3_probes(search: Searcher) -> dict[str, Any]:
 
 def m4_known_item(ctx, stage, search) -> dict[str, Any]:
     queries = _stage_queries(ctx, stage)
-    runs_key = f"queries/{stage}/m4-runs.json"
+    runs_key = _q(ctx, stage, "m4-runs.json")
     runs: dict[str, Any] = ctx.store.get_json(runs_key) if ctx.store.exists(runs_key) else {}
     for i, q in enumerate(queries):
         qid = f"{q['set']}:{q['target']}:{q['style']}"
@@ -756,12 +863,24 @@ def m4_known_item(ctx, stage, search) -> dict[str, Any]:
             ctx.store.put_json(runs_key, runs)
     ctx.store.put_json(runs_key, runs)
     summary = summarise_m4(runs, stage, ctx.cfg.vectors)
-    if stage == "stage1" and not ctx.store.exists(f"queries/{stage}/topup-done.json"):
+    done_key = _q(ctx, stage, "topup-done.json")
+    if not ctx.store.exists(done_key):
+        # Near misses, at every stage: a style within 5 points of its mark gets
+        # 50 more personal queries. With synthetic vectors the semantic styles
+        # are recorded only, so they aren't topped up.
         styles = topup_styles(summary["styles"])
-        ctx.store.put_json(f"queries/{stage}/topup-done.json", {"styles": styles})
+        if ctx.mode(stage) == "synthetic":
+            styles = [st for st in styles if st not in ("paraphrase", "meaning")]
         if styles:
             print(f"topping up styles within 5 points of their mark: {styles}")
-            gen_queries(ctx, stage, styles=styles, extra=50)
+            key = (
+                queries_key("real", "stage1", "known-item.json")
+                if stage == "stage1"
+                else _q(ctx, stage, "known-item-topup.json")
+            )
+            _generate(ctx, stage, "jmap", key, styles, 50)
+        ctx.store.put_json(done_key, {"styles": styles})
+        if styles:
             return m4_known_item(ctx, stage, search)
     return summary
 
@@ -816,7 +935,7 @@ def summarise_m4(runs: dict[str, Any], stage: str, vectors: str) -> dict[str, An
 
 
 def m5_highlight(ctx, stage) -> dict[str, Any]:
-    runs = ctx.store.get_json(f"queries/{stage}/m4-runs.json")
+    runs = ctx.store.get_json(_q(ctx, stage, "m4-runs.json"))
     queries = {f"{q['set']}:{q['target']}:{q['style']}": q for q in _stage_queries(ctx, stage)}
     search = Searcher(ctx)
     bm25_hits = matched = vector_only_none = vector_total = 0
@@ -842,7 +961,8 @@ def m5_highlight(ctx, stage) -> dict[str, Any]:
                 vector_only_none += h.matches == 0
     # Snippets quote personal mail: a separate file, never copied into git.
     ctx.store.put_bytes(
-        _res(stage, "m5-snippets.md"), ("\n\n".join(f"- {s}" for s in snippets) + "\n").encode()
+        _res(ctx, stage, "m5-snippets.md"),
+        ("\n\n".join(f"- {s}" for s in snippets) + "\n").encode(),
     )
     coverage = matched / bm25_hits if bm25_hits else None
     p95_ms = percentile(times, 95)
@@ -865,15 +985,15 @@ def m7_delete(ctx, stage, search) -> dict[str, Any]:
 
 
 def m8_ingest(ctx, stage) -> dict[str, Any]:
-    sets = {"stage1": ["jmap", "needles"], "stage2a": ["enron-a"], "stage2b": ["enron-b"]}[stage]
+    sets = NEW_SETS[stage]
     loaded = load_s = 0.0
     for s in sets:
-        for key in ctx.store.list(f"loaded/{ctx.cfg.index}/{s}/"):
+        for key in ctx.store.list(loaded_prefix(ctx.set_mode(s), ctx.cfg.index, s)):
             m = ctx.store.get_json(key)
             loaded += m["count"]
             load_s += m["seconds"]
     emb = {
-        k: sum(embed_stats(ctx.store, s)[k] for s in sets)
+        k: sum(embed_stats(ctx.store, ctx.set_mode(s), s)[k] for s in sets)
         for k in ("count", "chars", "tokens", "seconds")
     }
     est = ctx.store.get_json(f"state/estimate-{stage}.json")
@@ -891,8 +1011,8 @@ def m8_ingest(ctx, stage) -> dict[str, Any]:
         "put_gb": est["put_gb"],
         "put_usd_per_gb": S3V_PUT_PER_GB,
     }
-    synthetic = ctx.cfg.vectors == "synthetic" and stage != "stage1"
-    s1 = out if stage == "stage1" else ctx.store.get_json(_res("stage1", "m8.json"))
+    synthetic = ctx.mode(stage) == "synthetic"
+    s1 = out if stage == "stage1" else ctx.store.get_json(_res(ctx, "stage1", "m8.json"))
     out.update(import_projection(s1, out, synthetic))
     return out
 
@@ -913,7 +1033,7 @@ def m9_backfill(ctx, stage) -> dict[str, Any]:
 
 
 def cold(ctx: Ctx, stage: str) -> None:
-    key = _res(stage, "cold.json")
+    key = _res(ctx, stage, "cold.json")
     data = ctx.store.get_json(key) if ctx.store.exists(key) else {"probes": []}
     n = ctx.cfg.cold_probes if stage == "stage1" else 2 * ctx.cfg.cold_probes
     search = Searcher(ctx)
@@ -937,13 +1057,15 @@ def cold(ctx: Ctx, stage: str) -> None:
 
 
 def judge(ctx: Ctx, stage: str) -> None:
-    key = _res(stage, "topics.json")
+    key = _res(ctx, stage, "topics.json")
     if ctx.store.exists(key):
         return
     topics: list[dict[str, Any]] = []
-    for s in ("stage1", "stage2a"):
-        tk = f"queries/{s}/topics.json"
-        if ctx.store.exists(tk) and (s == "stage1" or stage != "stage1"):
+    keys = [queries_key("real", "stage1", "topics.json")]
+    if stage != "stage1":
+        keys.append(queries_key(ctx.mode(stage), "stage2a", "topics.json"))
+    for tk in keys:
+        if ctx.store.exists(tk):
             topics += ctx.store.get_json(tk)
     search = Searcher(ctx)
     llm = llm_for(ctx, stage)
@@ -961,10 +1083,11 @@ def judge(ctx: Ctx, stage: str) -> None:
                 docs[x["key"]] = {"subject": md.get("subject", ""), "body": md.get("body_en", "")}
         bodies = {k: d["body"] for k, d in docs.items()}
         pool = pool_results(runs, bodies)
-        gkey = f"grades/topic-{t['query'][:40]}-{i}.json"
-        known = ctx.store.get_json(gkey) if ctx.store.exists(gkey) else {}
+        # Grades carry over by message for the same query, within one vector mode.
+        gkey = grades_key(ctx.mode(stage), t["query"])
+        known = ctx.store.get_json(gkey)["grades"] if ctx.store.exists(gkey) else {}
         grades, dis = grade_pool(llm, t["query"], pool, docs, seed=ctx.cfg.seed + i, known=known)
-        ctx.store.put_json(gkey, grades)
+        ctx.store.put_json(gkey, {"query": t["query"], "grades": grades})
         disagreements.append(dis)
         body_to_grade = {bodies.get(k, k): g for k, g in grades.items()}
         pool_grades = list(grades.values())
@@ -985,7 +1108,7 @@ def judge(ctx: Ctx, stage: str) -> None:
 
 
 def ambiguity_checks(ctx: Ctx, stage: str, llm: Llm, limit: int = 150) -> dict[str, Any]:
-    runs = ctx.store.get_json(f"queries/{stage}/m4-runs.json")
+    runs = ctx.store.get_json(_q(ctx, stage, "m4-runs.json"))
     qs = {f"{q['set']}:{q['target']}:{q['style']}": q for q in _stage_queries(ctx, stage)}
     misses = [
         (k, r)
@@ -1013,7 +1136,7 @@ def ambiguity_checks(ctx: Ctx, stage: str, llm: Llm, limit: int = 150) -> dict[s
                 other_subject=o.get("subject", ""),
                 other_body=(o.get("body_en") or "")[:3000],
             ),
-            cache_key=f"ambig:{qid}",
+            cache_key=f"ambig:{stage}:{qid}",
         )
         try:
             equivalent += bool(parse_json_reply(reply).get("just_as_good"))
@@ -1033,7 +1156,7 @@ def ambiguity_checks(ctx: Ctx, stage: str, llm: Llm, limit: int = 150) -> dict[s
 
 def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
     def get(name: str) -> dict[str, Any] | None:
-        key = _res(stage, name)
+        key = _res(ctx, stage, name)
         return ctx.store.get_json(key) if ctx.store.exists(key) else None
 
     m1, m2, m3, m4, m5 = (
@@ -1047,7 +1170,7 @@ def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
     review = get("review.json") or {}
     s: dict[str, Any] = {
         "stage": stage,
-        "vectors": "real" if stage == "stage1" else ctx.cfg.vectors,
+        "vectors": ctx.mode(stage),
         "index": ctx.cfg.index,
         "notes": [],
     }
@@ -1114,28 +1237,34 @@ def report(ctx: Ctx, stage: str) -> str:
         v = stage1_verdict(s)
     else:
         v = final_verdict(s, stage1=stage1)
-        if stage == "stage2a" and stage1:
+        if stage in ("stage2a", "confirm-a") and stage1:
             s["notes"].append(
                 "Step A decision: "
-                + stage2a_decision(stage1, s, synthetic=ctx.cfg.vectors == "synthetic")
+                + stage2a_decision(stage1, s, synthetic=ctx.mode(stage) == "synthetic")
+            )
+        if stage.startswith("confirm"):
+            s["notes"].append(
+                "Real-embedding confirmation in a fresh index: this verdict replaces the "
+                "synthetic step's pending one."
             )
     md = render_report(stage, s, v)
-    ctx.store.put_bytes(_res(stage, "report.md"), md.encode())
+    ctx.store.put_bytes(_res(ctx, stage, "report.md"), md.encode())
     ctx.store.put_json(
-        _res(stage, "summary.json"), {"summary": s, "verdict": v.colour, "reasons": v.reasons}
+        _res(ctx, stage, "summary.json"), {"summary": s, "verdict": v.colour, "reasons": v.reasons}
     )
     m4 = (
-        ctx.store.get_json(_res(stage, "m4.json"))
-        if ctx.store.exists(_res(stage, "m4.json"))
+        ctx.store.get_json(_res(ctx, stage, "m4.json"))
+        if ctx.store.exists(_res(ctx, stage, "m4.json"))
         else None
     )
     if m4:
         lines = ["mode,style,success10,n"]
         for mode, d in m4["modes"].items():
             lines += [f"{mode},{st},{x['success10']:.4f},{x['n']}" for st, x in d["styles"].items()]
-        ctx.store.put_bytes(_res(stage, "m4-styles.csv"), ("\n".join(lines) + "\n").encode())
+        ctx.store.put_bytes(_res(ctx, stage, "m4-styles.csv"), ("\n".join(lines) + "\n").encode())
     print(md)
-    print(f"VERDICT {stage}: {v.colour.upper()}  (s3://{ctx.cfg.bucket}/results/{stage}/)")
+    where = _res(ctx, stage, "")
+    print(f"VERDICT {stage}: {v.colour.upper()}  (s3://{ctx.cfg.bucket}/{where})")
     return v.colour
 
 
@@ -1144,7 +1273,7 @@ def review(ctx: Ctx, stage: str = "stage1") -> None:
     from .metrics import exact_agreement, weighted_kappa
 
     rng = random.Random(ctx.cfg.seed + 9)
-    qs = ctx.store.get_json(f"queries/{stage}/known-item.json")
+    qs = _all_known_items(ctx, stage)
     by_style = defaultdict(list)
     for q in qs:
         by_style[q["style"]].append(q)
@@ -1156,10 +1285,9 @@ def review(ctx: Ctx, stage: str = "stage1") -> None:
             total += 1
             plausible += ans.startswith("y")
     grades = []
-    for key in ctx.store.list("grades/"):
+    for key in ctx.store.list(f"grades/vectors={ctx.mode(stage)}/"):
         g = ctx.store.get_json(key)
-        topic = key.split("topic-", 1)[-1].rsplit("-", 1)[0]
-        grades += [(topic, k, v) for k, v in g.items()]
+        grades += [(g["query"], k, v) for k, v in g["grades"].items()]
     sample = rng.sample(grades, k=min(30, len(grades)))
     idx = ctx.index()
     human, model = [], []
@@ -1181,5 +1309,5 @@ def review(ctx: Ctx, stage: str = "stage1") -> None:
         "judge_exact": agree,
         "indicative_only": bool(human) and ((kappa or 0) < 0.4 or (agree or 0) < 0.6),
     }
-    ctx.store.put_json(_res(stage, "review.json"), out)
+    ctx.store.put_json(_res(ctx, stage, "review.json"), out)
     print(json.dumps(out, indent=1))

@@ -21,7 +21,7 @@ LOCAL_ENV = SPIKE_BUCKET=$(BUCKET) SPIKE_VECTOR_BUCKET=$(VECTOR_BUCKET) \
 	LLM_MODEL_ID=$${LLM_MODEL_ID:-au.anthropic.claude-haiku-5-5} VECTORS=$(VECTORS)
 
 .PHONY: test lint fmt aws-profile spike-preflight spike-plan spike-infra spike-upload \
-	spike-upload-enron spike-stage1 spike-stage2a spike-stage2b spike-run spike-local \
+	spike-upload-enron spike-stage1 spike-stage2a spike-stage2b spike-confirm spike-run spike-local \
 	spike-status spike-logs spike-stop spike-results spike-review spike-teardown \
 	spike-inventory
 
@@ -84,6 +84,12 @@ spike-stage2a:
 
 spike-stage2b:
 	$(MAKE) spike-run STEP=stage2b STAGE=stage2b VECTORS=$(VECTORS)
+
+## Real-embedding confirmation of a synthetic step, into a fresh spike-confirm-a or -b
+## index: make spike-confirm STEP=a (or b)
+spike-confirm:
+	@case "$(STEP)" in a|b) ;; *) echo "Set STEP=a or STEP=b"; exit 1;; esac
+	$(MAKE) spike-run STEP=confirm-$(STEP) STAGE=confirm-$(STEP) VECTORS=real
 
 ## Start a build for one step: make spike-run STEP=embed STAGE=stage1
 spike-run: spike-upload

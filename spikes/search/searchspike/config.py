@@ -9,7 +9,13 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-STAGE_CAPS = {"stage1": 8.0, "stage2a": 10.0, "stage2b": 15.0}  # USD, parse estimate
+STAGE_CAPS = {  # USD, parse estimate
+    "stage1": 8.0,
+    "stage2a": 10.0,
+    "stage2b": 15.0,
+    "confirm-a": 10.0,
+    "confirm-b": 15.0,
+}
 LLM_CAP_PER_STAGE = 3.0
 TITAN_PRICE_PER_M = 0.026  # USD per million tokens, Sydney (Price List, 2026-12-21)
 S3V_PUT_PER_GB = 0.219

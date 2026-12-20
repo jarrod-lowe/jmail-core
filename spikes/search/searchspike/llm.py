@@ -44,6 +44,7 @@ class Llm:
         cap_usd: float,
         effort: str = "low",
         max_tokens: int = 1024,
+        cache_prefix: str = "llm-cache/",
     ) -> None:
         self.client = client
         self.model_id = model_id
@@ -54,6 +55,7 @@ class Llm:
         self.cap = cap_usd
         self.effort = effort
         self.max_tokens = max_tokens
+        self.cache_prefix = cache_prefix
         self.ledger = (
             store.get_json(ledger)
             if store.exists(ledger)
@@ -66,7 +68,7 @@ class Llm:
 
     def _cache_key(self, key: str) -> str:
         digest = hashlib.sha256(f"{self.model_id}|{key}".encode()).hexdigest()[:32]
-        return f"llm-cache/{digest}.json"
+        return f"{self.cache_prefix}{digest}.json"
 
     def complete(self, prompt: str, cache_key: str, system: str | None = None) -> str:
         ck = self._cache_key(cache_key)

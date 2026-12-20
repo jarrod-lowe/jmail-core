@@ -48,4 +48,21 @@ def test_bad_vectors_value():
 
 
 def test_caps():
-    assert STAGE_CAPS == {"stage1": 8.0, "stage2a": 10.0, "stage2b": 15.0}
+    assert STAGE_CAPS == {
+        "stage1": 8.0,
+        "stage2a": 10.0,
+        "stage2b": 15.0,
+        "confirm-a": 10.0,
+        "confirm-b": 15.0,
+    }
+
+
+def test_stage_config_points_confirmations_at_fresh_indexes():
+    from searchspike.cli import stage_config
+
+    cfg = Config.from_env(env())
+    assert stage_config(cfg, "stage2a").index == "spike-main"
+    assert stage_config(cfg, "confirm-a").index == "spike-confirm-a"
+    assert stage_config(cfg, "confirm-b").index == "spike-confirm-b"
+    with pytest.raises(ConfigError):
+        stage_config(Config.from_env(env(VECTORS="synthetic")), "confirm-a")

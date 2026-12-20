@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import os
 import sys
 from pathlib import Path
@@ -11,6 +12,7 @@ from . import evaluate, pipeline
 from .checkpoint import LocalStore, MirroredStore, Progress, S3Store
 from .config import Config, ConfigError
 from .inventory import run_inventory
+from .paths import confirm_index
 from .teardown import Teardown, TeardownRefused
 
 SPIKE_DIR = Path(__file__).resolve().parent.parent
@@ -40,6 +42,19 @@ STAGES = {
         "report",
     ],
     "stage2b": ["fetch-enron", "parse", "embed", "load", "bench", "cold", "report"],
+    # Real-embedding confirmation of a synthetic step, in a fresh index.
+    "confirm-a": [
+        "parse",
+        "embed",
+        "create",
+        "load",
+        "gen-queries",
+        "bench",
+        "judge",
+        "cold",
+        "report",
+    ],
+    "confirm-b": ["parse", "embed", "create", "load", "bench", "judge", "cold", "report"],
 }
 LOCAL_ONLY = {"needles", "teardown", "inventory", "review", "results", "status"}
 
@@ -48,10 +63,20 @@ def _account(sess) -> str:
     return sess.client("sts").get_caller_identity()["Account"]
 
 
-def build_ctx(args) -> pipeline.Ctx:
+def stage_config(cfg: Config, stage: str) -> Config:
+    """A confirmation runs real embeddings into its own fresh index."""
+    index = confirm_index(stage)
+    if index is None:
+        return cfg
+    if cfg.vectors != "real":
+        raise ConfigError(f"{stage} is a real-embedding confirmation: set VECTORS=real")
+    return dataclasses.replace(cfg, index=index)
+
+
+def build_ctx(args, stage: str) -> pipeline.Ctx:
     from .aws import session
 
-    cfg = Config.from_env()
+    cfg = stage_config(Config.from_env(), stage)
     sess = session(cfg.region)
     store = S3Store(sess.client("s3"), cfg.bucket)
     if args.cache:
@@ -197,7 +222,7 @@ def main(argv: list[str] | None = None) -> None:
             )
             print(f"fetched {n} result files to data/results/")
             return
-        ctx = build_ctx(args)
+        ctx = build_ctx(args, args.step if args.step in STAGES else args.stage)
         if args.step == "status":
             print(Progress(ctx.store).summary())
             return

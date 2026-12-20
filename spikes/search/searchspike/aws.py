@@ -269,7 +269,7 @@ class AwsCloud:
             return False
 
     def results_present(self) -> bool:
-        return any(self.results_dir.glob("*/report.md"))
+        return any(self.results_dir.glob("vectors=*/*/report.md"))
 
     def list_indexes(self) -> list[str]:
         if not self.vector_bucket or not self._vector_bucket_exists():
