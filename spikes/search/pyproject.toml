@@ -1,0 +1,33 @@
+[project]
+name = "searchspike"
+version = "0.1.0"
+description = "Spike 1: is S3 Vectors hybrid search good enough? (throwaway tooling)"
+requires-python = ">=3.12"
+dependencies = [
+  "boto3>=1.44.4",
+  "beautifulsoup4>=4.12",
+  "numpy>=2.0",
+  "snowballstemmer>=2.2",
+  "datasketch>=1.6",
+]
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.8"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF"]
+ignore = ["S101", "S311", "S603", "S607", "S608", "RUF001", "RUF002", "RUF003"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S105", "S106", "S108"]
