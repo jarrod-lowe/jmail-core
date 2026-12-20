@@ -674,3 +674,63 @@ def test_m5_records_the_metadata_payload_for_100_results():
     res = [_bm25_result("a", subject="", from_display="", body_en="x" * 1000)]
     out = measure_highlighting(_FakeHighlightSearch({"hybrid": res, "text": res}), ["q"])
     assert 100_000 < out["payload_bytes_per_100"] < 110_000
+
+
+def _enron_folder_recs():
+    recs = []
+    for box, n in (("allen-p", 900), ("beck-s", 120)):
+        for i in range(n):
+            recs.append(
+                {
+                    "key": f"enron:{box}/{i}",
+                    "set": "enron-a",
+                    "from": f"s{i % 7}@enron.com",
+                    "labels": [f"{box}/projects"],
+                    "date": 1_000_000 + i * 3600,
+                    "subject": "",
+                    "body": "",
+                }
+            )
+    recs += [
+        {"key": f"jmap:{i}", "set": "jmap", "labels": ["Inbox"], "date": 5, "from": "a@x"}
+        for i in range(300)
+    ]
+    return recs
+
+
+def test_m1_shape_7_is_an_enron_folder_plus_a_date_range_matching_a_few_hundred():
+    import random
+
+    from searchspike.evaluate import restrictive_folder_filters
+    from searchspike.groundtruth import GroundTruth
+
+    recs = _enron_folder_recs()
+    gt = GroundTruth()
+    gt.load(recs)
+    filters = restrictive_folder_filters(recs, gt, random.Random(1))
+    assert filters
+    for f in filters:
+        label, rng = f["$and"][0]["labels"], f["$and"][1]["date"]
+        assert label == "allen-p/projects"  # beck-s has too few; JMAP isn't Enron
+        assert "$gte" in rng and "$lte" in rng
+        assert 200 <= len(gt.matching(f)) <= 500
+
+
+def test_m1_shape_8_uses_a_term_common_elsewhere_under_a_3_to_50_filter():
+    import random
+
+    from searchspike.evaluate import restrictive_text_cases
+    from searchspike.groundtruth import GroundTruth
+
+    recs = [
+        {"key": f"r{i}", "set": "jmap", "from": "rare@x.com", "body": "meeting notes zebra"}
+        for i in range(5)
+    ]
+    recs += [
+        {"key": f"c{i}", "set": "jmap", "from": f"bulk{i % 2}@x.com", "body": "meeting agenda"}
+        for i in range(200)
+    ]
+    gt = GroundTruth()
+    gt.load(recs)
+    cases = restrictive_text_cases(recs, gt, random.Random(1), n=3, common=100)
+    assert cases == [("meeting", {"from": "rare@x.com"})] * 3

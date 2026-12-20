@@ -483,6 +483,55 @@ def _top_addresses(gt: GroundTruth, n: int) -> list[str]:
     return [r[0] for r in rows if r[0]]
 
 
+def restrictive_folder_filters(
+    recs: list[dict[str, Any]], gt: GroundTruth, rng: random.Random, lo: int = 200, hi: int = 500
+) -> list[dict[str, Any]]:
+    """M1 shape 7: one Enron mailbox's folder plus a date range, matching a few
+    hundred messages (lo to hi). Folders too small are skipped; a larger one
+    gets a date window over about (lo + hi) / 2 of its messages."""
+    dates: dict[str, list[int]] = defaultdict(list)
+    for r in recs:
+        if str(r.get("set", "")).startswith("enron") and r.get("date") and not is_test_record(r):
+            for label in r.get("labels") or []:
+                dates[label].append(int(r["date"]))
+    out = []
+    for label in sorted(dates):
+        ds = sorted(dates[label])
+        if len(ds) < lo:
+            continue
+        want = min(len(ds), (lo + hi) // 2)
+        i = rng.randrange(len(ds) - want + 1)
+        flt = {"$and": [{"labels": label}, {"date": {"$gte": ds[i], "$lte": ds[i + want - 1]}}]}
+        if lo <= len(gt.matching(flt)) <= hi:
+            out.append(flt)
+    return out
+
+
+def restrictive_text_cases(
+    recs: list[dict[str, Any]], gt: GroundTruth, rng: random.Random, n: int = 30, common: int = 100
+) -> list[tuple[str, dict[str, Any]]]:
+    """M1 shape 8: a single term under a filter matching 3 to 50 messages, where
+    the term is also common elsewhere (in at least `common` other messages)."""
+    df = doc_freq([r for r in recs if not is_test_record(r)])
+    by_sender: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for r in recs:
+        if r.get("from") and not is_test_record(r):
+            by_sender[r["from"]].append(r)
+    eligible = []
+    for sender in _senders(gt, 3, 50):
+        local = Counter(
+            w
+            for m in by_sender[sender]
+            for w in set(_words(f"{m.get('subject', '')} {m.get('body', '')}"))
+        )
+        outside = {w: df[w] - c for w, c in local.items() if df[w] - c >= common}
+        if outside:
+            term = max(sorted(outside), key=lambda w: outside[w])
+            eligible.append((term, {"from": sender}))
+    rng.shuffle(eligible)
+    return [eligible[i % len(eligible)] for i in range(n)] if eligible else []
+
+
 def m1_latency(ctx, stage, recs, gt, search) -> dict[str, Any]:
     rng = random.Random(ctx.cfg.seed)
     texts = [q["query"] for q in _stage_queries(ctx, "stage1") if q["style"] == "keyword"]
@@ -491,36 +540,49 @@ def m1_latency(ctx, stage, recs, gt, search) -> dict[str, Any]:
     lo_d, hi_d = dates[len(dates) // 4], dates[3 * len(dates) // 4]
     top5, top20 = _top_addresses(gt, 5), _top_addresses(gt, 20)
     selective = _senders(gt, 8, 12) or _senders(gt, 3, 50)
-    shapes: dict[str, tuple[str, Any]] = {
-        "1-text": ("text", lambda: None),
-        "2-vector": ("vector", lambda: None),
-        "3-hybrid": ("hybrid", lambda: None),
+
+    def each(flt: Any) -> list[tuple[str, Any]]:
+        return [(t, flt() if callable(flt) else flt) for t in texts]
+
+    shapes: dict[str, tuple[str, list[tuple[str, Any]]]] = {
+        "1-text": ("text", each(None)),
+        "2-vector": ("vector", each(None)),
+        "3-hybrid": ("hybrid", each(None)),
         "4-hybrid-date-person": (
             "hybrid",
-            lambda: {"$and": [{"date": {"$gte": lo_d, "$lte": hi_d}}, {"from": {"$in": top5}}]},
+            each({"$and": [{"date": {"$gte": lo_d, "$lte": hi_d}}, {"from": {"$in": top5}}]}),
         ),
-        "5-hybrid-selective": ("hybrid", lambda: {"from": rng.choice(selective)}),
+        "5-hybrid-selective": ("hybrid", each(lambda: {"from": rng.choice(selective)})),
         "6-hybrid-broad-person": (
             "hybrid",
-            lambda: {"$or": [{"from": {"$in": top20}}, {"to": {"$in": top20}}]},
+            each({"$or": [{"from": {"$in": top20}}, {"to": {"$in": top20}}]}),
         ),
     }
     if stage != "stage1":
-        folders = _label_counts(gt, 200, 500)
-        shapes["7-hybrid-restrictive"] = ("hybrid", lambda: {"labels": rng.choice(folders)})
-        few = _senders(gt, 3, 50)
-        shapes["8-text-restrictive"] = ("text", lambda: {"from": rng.choice(few)})
-    out: dict[str, Any] = {"shapes": {}}
-    for name, (mode, flt) in shapes.items():
-        s3v, e2e = [], []
-        for t in texts:
-            r = search.run(mode, t, flt=flt(), top_k=10, fresh_embed=True)
+        folders = restrictive_folder_filters(recs, gt, rng)
+        if folders:
+            shapes["7-hybrid-restrictive"] = ("hybrid", each(lambda: rng.choice(folders)))
+        few = restrictive_text_cases(recs, gt, rng, n=len(texts))
+        if few:
+            shapes["8-text-restrictive"] = ("text", few)
+    missing = [n for n in ("7-hybrid-restrictive", "8-text-restrictive") if n not in shapes]
+    if stage != "stage1":
+        for n in missing:
+            warn(f"{stage}: M1 shape {n} has no filter matching its definition; not measured")
+    out: dict[str, Any] = {"shapes": {}, "missing_shapes": missing if stage != "stage1" else []}
+    for name, (mode, cases) in shapes.items():
+        s3v, emb, e2e = [], [], []
+        for t, flt in cases:
+            r = search.run(mode, t, flt=flt, top_k=10, fresh_embed=True)
             s3v.append(r["s3v"])
+            emb.append(r["embed"])
             e2e.append(r["e2e"])
         out["shapes"][name] = {
             "mode": mode,
             "s3v_p50": percentile(s3v, 50),
             "s3v_p95": percentile(s3v, 95),
+            "embed_p50": percentile(emb, 50),
+            "embed_p95": percentile(emb, 95),
             "e2e_p50": percentile(e2e, 50),
             "e2e_p95": percentile(e2e, 95),
         }
