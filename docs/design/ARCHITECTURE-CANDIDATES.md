@@ -771,7 +771,7 @@ Each takes about 1–3 days, except the small checks in 7 and 8.
    [spikes/SEARCH-SPIKE.md](spikes/SEARCH-SPIKE.md)). The previous system
    holds only 16,701 emails (test only; prod was never deployed), so it is
    staged. Stage 1 tests quality on its 16,685 real emails plus about
-   1,000 synthetic "needles" (about $4, 15 hours, 2 days) and stops if
+   1,000 synthetic "needles" (about $4, 14 hours, 2 days) and stops if
    red. Ranking is scored on about 300 known-item queries that Claude
    Haiku generates from sampled messages, plus about 20 topic queries it
    grades, all through Bedrock's `au.` profile so personal mail stays in

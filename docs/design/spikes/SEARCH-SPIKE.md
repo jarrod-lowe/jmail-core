@@ -6,7 +6,9 @@ human). Not yet run. This is spike 1 in
 [ARCHITECTURE-CANDIDATES.md](../ARCHITECTURE-CANDIDATES.md), scaled down to
 fit practical limits on cost, time and complexity. It decides D4: whether
 S3 Vectors is the search engine, or whether we fall back to per-account
-index files (E).
+index files (E). The spike judges S3 Vectors against fixed pass marks
+only, without running a comparison engine; E is the fallback design, not
+something measured here.
 
 ## In short
 
@@ -38,7 +40,7 @@ index files (E).
   about **$5** if it stops at 118k, about **$17.50** to 535k, or about
   **$7** for both steps with synthetic vectors. A $30 account budget
   alarm over the whole spike.
-- **Time:** stage 1 about **15 hours of effort**, all but about 0.75 of
+- **Time:** stage 1 about **14 hours of effort**, all but about 0.75 of
   them the agent's, and about 7.5 hours unattended, timeboxed to 2
   working days. Stage 2 about **4 hours of effort** (about 0.25 the
   human's), plus about 12 hours unattended for the 118k step and about
@@ -348,9 +350,10 @@ first and later results (a score cut-off could trim weak OR matches).
 
 ### M4. Hybrid ranking quality (must have, can shrink)
 
-The human neither writes nor judges queries. Four systems are compared
-on every query: S3 Vectors hybrid, S3 Vectors text-only (BM25), S3
-Vectors vector-only (semantic) and the FTS5 baseline (below).
+The human neither writes nor judges queries. Three S3 Vectors modes are
+run on every query: hybrid, text-only (BM25) and vector-only (semantic).
+Hybrid is the one judged against the pass marks; the single modes show
+what fusion adds or loses.
 
 **The model.** Claude Haiku 5.5 on Bedrock, called **only** through the
 `au.` cross-Region inference profile, which keeps requests inside
@@ -407,19 +410,19 @@ judging is needed.
   in sender plus topic. A query that fails is regenerated, up to three
   times, and then the target is replaced. The rejection rate per style
   is reported. The keyword, filter and code styles may copy freely.
-- **Ambiguity check:** when a system misses, Haiku is shown the query,
-  the target and that system's top result, and asked whether the top
+- **Ambiguity check:** when a mode misses, Haiku is shown the query,
+  the target and that mode's top result, and asked whether the top
   result answers the query just as well. Report strict success (the
   decider) and this adjusted figure beside it. A large gap means the
   generator wrote vague queries, not that search failed.
-- **Metrics:** success@5, success@10 and MRR, per system, per style and
-  overall, with 95% intervals, and paired differences between systems
+- **Metrics:** success@5, success@10 and MRR, per mode, per style and
+  overall, with 95% intervals, and paired differences between modes
   (bootstrap over queries).
 - **Why 300 generated beats 40 hand-judged:** at a true rate of 85%, 40
   queries give a 95% interval of about ±11 points overall and ±18–20
   points for a class of 10–15, too wide to tell 75% from 90%. 300 give
   about ±4 points overall and about ±10 per style of 50, and comparing
-  systems on the same queries (paired) narrows the differences further.
+  modes on the same queries (paired) narrows the differences further.
   The answers are exact, so there's no judging noise, and more queries
   cost cents: **if a style lands within 5 points of its pass mark,
   generate 50 more for that style and re-run before deciding.**
@@ -433,14 +436,14 @@ renovation"), which known-item queries miss.
   corpus's vectors (k-means, about 60 clusters), show Haiku a sample of
   subjects from each cluster, and have it propose a topic query a person
   might type. Pick 20 across cluster sizes.
-- **Pool** the top 10 from each of the four systems, deduplicate
+- **Pool** the top 10 from each of the three modes, deduplicate
   (collapsing identical bodies) and grade each result 0 (unrelated),
   1 (related) or 2 (what the person wanted). Haiku sees the query and
-  five results at a time, without knowing which system found them.
+  five results at a time, without knowing which mode found them.
   **Position bias** is reduced by shuffling: every result is graded
   twice, in different random batches and positions, and the two grades
   are averaged; the share where they disagree by 2 is reported.
-- **Metric:** nDCG@10 per system, with P@5 recorded.
+- **Metric:** nDCG@10 per mode, with P@5 recorded.
 - **Limits:** a model judge can favour results that look like what an
   embedding model would retrieve, and it judges relevance without the
   owner's memory of what mattered. So these figures support, but don't
@@ -479,46 +482,29 @@ top 10.
 Targets for hybrid success@10, per style. The keyword-like styles match
 M3's known-item marks, since a person typing words from the message
 should find it; the vague styles are set lower, because a description
-can fit several messages. The FTS5 baseline is the comparator: it's
-roughly what fallback E would give, so hybrid mustn't lose to it where
-exact words matter, and should beat it where they don't.
+can fit several messages. The marks are fixed in advance; nothing is
+scored against another engine.
 
-| Style | Pass (hybrid success@10) | Against FTS5 |
-| --- | --- | --- |
-| Exact keyword or phrase | ≥ 90% | no more than 5 points worse |
-| Codes and IDs | ≥ 85% | no more than 5 points worse |
-| Filters plus text | ≥ 90% | no more than 5 points worse |
-| Sender plus topic | ≥ 85% | no more than 5 points worse |
-| Paraphrase or vague | ≥ 70% | recorded; expected to be well ahead |
-| Meaning-based | ≥ 70% | recorded; expected to be well ahead |
+| Style | Pass (hybrid success@10) |
+| --- | --- |
+| Exact keyword or phrase | ≥ 90% |
+| Codes and IDs | ≥ 85% |
+| Filters plus text | ≥ 90% |
+| Sender plus topic | ≥ 85% |
+| Paraphrase or vague | ≥ 70% |
+| Meaning-based | ≥ 70% |
 
 | Measure | Green | Red |
 | --- | --- | --- |
 | Hybrid success@10, every style | each style's pass mark | |
 | Hybrid success@10, all known-item queries | ≥ 80% | < 65% |
-| Hybrid against FTS5, all known-item queries | no more than 5 points worse | > 15 points worse, with no fix in our code |
 | Hybrid nDCG@10 (topics) against the best single mode | within 5% or better | > 15% worse, with no own-fusion fix |
-| Hybrid nDCG@10 (topics) against FTS5 | within 10% | > 20% worse (unless indicative only) |
+| Hybrid nDCG@10 (topics), mean | ≥ 0.6 | none: below 0.6 is amber |
 
-If hybrid doesn't beat FTS5 on the paraphrase and meaning styles, it
-isn't a red for S3 Vectors, but it means semantic search isn't earning
-its place. Record it for the candidate choice, since that weakens the
-case against E. MRR is recorded and breaks ties between fusion options.
-
-**FTS5 baseline (must have, 1 hour):** load the same text into a local
-SQLite FTS5 table (`porter unicode61`) and run the same queries. This is
-roughly what fallback E would deliver, so the comparison is direct. It
-also gives a `highlight()` reference for M5. It runs in the build on
-**exactly the corpus S3 Vectors holds at each step**: the stage 1 corpus
-(17.7k messages), then the whole index at each stage 2 step (118k, and
-535k if run). This is mandatory whenever an FTS5-relative mark feeds a
-verdict, because comparing S3 Vectors over 118k–535k messages with FTS5
-over 17.7k would give the personal queries distractors in only one
-system and leave the Enron targets unreachable in FTS5. Loading 535k
-messages into SQLite takes minutes in the same build, so it costs
-little. If a step's FTS5 run fails, that step's FTS5-relative marks are
-void, not compared with an older run, and the verdict waits for the
-rerun.
+The topic marks follow Part 2's limits: hybrid's absolute nDCG@10 can
+only turn green to amber, and both topic marks drop out if the judge is
+found indicative only. MRR is recorded and breaks ties between fusion
+options.
 
 ### M5. Highlighting (must have, light)
 
@@ -531,10 +517,8 @@ the `body_en` text returned in metadata:
   window.
 - Measure, over the top 10 of all M4 queries: the share of BM25 hits
   where the highlighter finds at least one match (pass ≥ 95%); time per
-  result (pass ≤ 5 ms); and agreement with FTS5's `highlight()` on the
-  same messages (the share of FTS5's marked tokens we also mark; pass
-  ≥ 90%). Twenty side-by-side snippets go in the report for anyone who
-  wants to look; nothing waits for that.
+  result (pass ≤ 5 ms). Twenty sample snippets go in the report for
+  anyone who wants to look; nothing waits for that.
 - Vector-only hits may have nothing to highlight. That's expected: show
   the preview or summary instead. Record how often it happens.
 - Note the payload size: returning `body_en` for 100 results can exceed
@@ -807,9 +791,9 @@ these):
 | --- | --- | --- | --- |
 | Known-item generation | 300 targets, about 420 calls with regenerations, about 2,500 in and 400 out each | 1.05M / 0.17M | $0.21 |
 | Topic queries | 60 clusters, one call each | 0.1M / 0.02M | $0.02 |
-| Topic grading | about 500 pooled results, each graded twice, five a call: about 200 calls of 5,500 in and 600 out | 1.1M / 0.12M | $0.19 |
+| Topic grading | about 400 pooled results, each graded twice, five a call: about 160 calls of 5,500 in and 600 out | 0.9M / 0.1M | $0.15 |
 | Ambiguity checks | about 100 misses × 3,000 in | 0.3M / 0.03M | $0.05 |
-| **Total** | | about 2.5M / 0.35M | **about $0.50** |
+| **Total** | | about 2.35M / 0.32M | **about $0.45** |
 
 ### Stage 1 (about 17.7k vectors)
 
@@ -819,7 +803,7 @@ these):
 | S3 Vectors PUT and storage | 17.7k × about 9 KB ≈ 0.16 GB | $0.05 |
 | Queries and M6 rewrites | about 5k queries; a few thousand rewrites | $0.20 |
 | JMAP extraction and staging | about 17k GETs; S3 storage of about 1 GB for a month | $0.10 |
-| Haiku generation and grading | as above | $0.50 |
+| Haiku generation and grading | as above | $0.45 |
 | CodeBuild | about 7.5 h (extract 0.5, embed 1.5, load and warm bench 1.5, query generation and grading 0.5, 5 cold probes 3, M6/M7 0.5) | $2.05 |
 | Reserve | one schema reload (PUT again, about 1 h of build) | $0.35 |
 | **Stage 1 total** | | **about $4** |
@@ -857,15 +841,13 @@ of scope here).
 | Topic queries, pooling, shuffled grading, nDCG, review prompt (M4 parts 2–3) | agent | 1.5 |
 | Stage 1 build | unattended | (about 7.5 elapsed) |
 | Highlighting prototype (M5), M6 | agent | 2 |
-| FTS5 baseline | agent | 1 |
 | Write up stage 1 | agent | 1 |
 | Read the report and decide | human | 0.5 |
-| **Total** | about 0.75 h human, 14.5 h agent | **about 15 h** |
+| **Total** | about 0.75 h human, 13.5 h agent | **about 14 h** |
 | Optional realism review and judge spot-check | human | (under 1) |
 
 **Timebox: 2 working days, 16 hours of effort.** The build can run
-overnight; the agent writes the highlighter and FTS5 baseline while it
-runs.
+overnight; the agent writes the highlighter while it runs.
 
 ### Stage 2
 
@@ -901,9 +883,8 @@ Shrinking the known-item set saves little (it's agent time and cents),
 so keep it at 50 a style.
 
 Never cut: M1 at the largest step run, M2 (including restrictive
-filters), M3's codes and phrases, M4's known-item queries and the FTS5
-baseline they're compared with (always on the same corpus as S3 Vectors
-at that step), M7, and the teardown inventory.
+filters), M3's codes and phrases, M4's known-item queries, M7, and the
+teardown inventory.
 
 ## 6. Decision rule
 
@@ -916,9 +897,8 @@ at that step), M7, and the teardown inventory.
 - M3 meets every pass mark, with mitigations in our code allowed (the
   `codes` field, phrase post-filter).
 - M4 known-item: every style meets its hybrid success@10 pass mark,
-  overall success@10 is ≥ 80%, and hybrid is no more than 5 points
-  behind FTS5 overall or on any keyword-like style.
-- M4 topics: hybrid nDCG@10 within 10% of FTS5 and within 5% of the best
+  and overall success@10 is ≥ 80%.
+- M4 topics: hybrid nDCG@10 is at least 0.6 and within 5% of the best
   single mode (skipped if the judge was found indicative only).
 - M5 and M7 pass.
 - M1 at 17.7k passes. (At this size it can't prove scale, but a failure
@@ -939,9 +919,9 @@ amber, and stage 2 runs.
 
 **Stop, red** if any of: a wrong result from a filter or a missed result
 on a selective filter; M3 rare words < 75%; overall known-item hybrid
-success@10 < 65%, or more than 15 points behind FTS5, with no fix in
-our code; deletes not effective at once; or M1 failing (warm p95 > 2 s
-or cold p95 > 3 s) even at 17.7k. Skip stage 2 and go to E (below).
+success@10 < 65%, with no fix in our code; deletes not effective at
+once; or M1 failing (warm p95 > 2 s or cold p95 > 3 s) even at 17.7k.
+Skip stage 2 and go to E (below).
 
 A style within 5 points of a mark is topped up with 50 more generated
 queries before it counts either way (see M4).
@@ -1017,7 +997,7 @@ with the follow-up for whichever mark it missed.
 - Any wrong result from a filter, or missed results on selective or
   restrictive filters.
 - M3 rare words < 75%, or overall known-item hybrid success@10 < 65%,
-  or more than 15 points behind FTS5, with no fix in our code.
+  with no fix in our code.
 - Ingestion is impractical (over 72 hours or over $30 for 500k).
 - Deletes aren't effective at once.
 
@@ -1035,9 +1015,9 @@ are artificial distractors for the paraphrase and meaning styles. The
 final rule therefore treats ranking results from a synthetic-vector
 step as follows:
 
-- The paraphrase and meaning styles, and overall hybrid success@10 and
-  its gap to FTS5, are taken from stage 1 (real vectors) plus the
-  synthetic step's keyword-like styles. The synthetic step's paraphrase
+- The paraphrase and meaning styles, and overall hybrid success@10,
+  are taken from stage 1 (real vectors) plus the synthetic step's
+  keyword-like styles. The synthetic step's paraphrase
   and meaning results are recorded but don't count.
 - If the synthetic step would still turn a passing result amber or red
   on ranking, embed step A for real (about $1.30 and 3 hours) and
