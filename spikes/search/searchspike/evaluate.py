@@ -690,11 +690,11 @@ def m2_filters(ctx, stage, recs, gt, search) -> dict[str, Any]:
         out["restrictive_recall"] = recall(
             [{"labels": f} for f in rng.sample(folders, k=min(20, len(folders)))], 1000
         )
-    found, want, used = _text_filter_recall(rng, recs, search)
+    found, want, used = _text_filter_recall(rng, recs, search, gt)
     recall_tf = found / want if want else None
     out["text_filter_topped_up"] = topup_text_filter(recall_tf)
     if out["text_filter_topped_up"]:  # within 3 points of 95% or 85%: 20 more queries
-        f2, w2, _ = _text_filter_recall(rng, recs, search, exclude=used)
+        f2, w2, _ = _text_filter_recall(rng, recs, search, gt, exclude=used)
         found, want = found + f2, want + w2
         recall_tf = found / want if want else None
     out["text_filter_recall"] = recall_tf
@@ -716,19 +716,27 @@ def text_filter_truth(msgs: list[dict[str, Any]], term: str) -> set[str]:
 
 
 def _text_filter_recall(
-    rng, recs, search, n: int = 20, exclude: set[str] | None = None
+    rng, recs, search, gt: GroundTruth, n: int = 20, exclude: set[str] | None = None
 ) -> tuple[int, int, set[str]]:
     """Pooled recall of single-term text queries under a sender filter.
 
-    Returns found, expected and the senders used (so a top-up can avoid them).
+    The true set is every message the filter matches in SQLite whose indexed
+    subject or body holds the term, so a sender is used only if the text of
+    all its matching messages is known. Returns found, expected and the
+    senders used (so a top-up can avoid them).
     """
     exclude = exclude or set()
     by_sender: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for r in recs:
-        if r.get("body") and r.get("from") and r.get("set") == "jmap":
+        if r.get("from") and r.get("set") in BODY_SETS and not is_test_record(r):
             by_sender[r["from"]].append(indexed_view(r))
     candidates = sorted(
-        s for s, rs in by_sender.items() if 10 <= len(rs) <= 80 and s not in exclude
+        s
+        for s, rs in by_sender.items()
+        if 10 <= len(rs) <= 80
+        and s not in exclude
+        and any(m.get("set") == "jmap" for m in rs)
+        and len(gt.matching({"from": s})) == len(rs)
     )
     found = want = 0
     used: set[str] = set()

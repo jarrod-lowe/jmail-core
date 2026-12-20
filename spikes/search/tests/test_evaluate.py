@@ -734,3 +734,28 @@ def test_m1_shape_8_uses_a_term_common_elsewhere_under_a_3_to_50_filter():
     gt.load(recs)
     cases = restrictive_text_cases(recs, gt, random.Random(1), n=3, common=100)
     assert cases == [("meeting", {"from": "rare@x.com"})] * 3
+
+
+def test_text_filter_truth_covers_every_message_the_filter_matches():
+    """The true set is every message matching the filter in SQLite, not only JMAP ones."""
+    import random
+
+    from searchspike.evaluate import _text_filter_recall
+    from searchspike.groundtruth import GroundTruth
+
+    recs = [
+        {"key": f"j{i}", "set": "jmap", "from": "s@x.com", "subject": "", "body": "ok"}
+        for i in range(12)
+    ]
+    for i in range(3):
+        recs[i]["body"] = "the gazebo"
+    recs.append({"key": "n1", "set": "needles", "from": "s@x.com", "subject": "gazebo", "body": ""})
+    gt = GroundTruth()
+    gt.load(recs)
+
+    class Search:
+        def run(self, mode, text, flt=None, **kw):
+            return {"keys": ["j0", "j1", "j2"]}
+
+    found, want, _ = _text_filter_recall(random.Random(0), recs, Search(), gt)
+    assert (found, want) == (3, 4)
