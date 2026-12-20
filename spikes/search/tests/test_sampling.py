@@ -55,3 +55,19 @@ def test_near_duplicate_clusters():
     clusters = near_duplicate_clusters(recs)
     assert clusters["a"] == clusters["b"] == {"a", "b"}
     assert clusters["c"] == {"c"}
+
+
+def test_enron_targets_are_spread_across_mailboxes():
+    recs = [
+        {
+            "key": f"enron:{box}/{i}",
+            "set": "enron-a",
+            "mailbox": box,
+            "date": 1_000_000_000,
+            "body": "word " * 50,
+        }
+        for box, n in (("big", 400), ("b", 10), ("c", 10), ("d", 10))
+        for i in range(n)
+    ]
+    picked = stratified_sample(recs, 8, seed=1)
+    assert {r["mailbox"] for r in picked} == {"big", "b", "c", "d"}

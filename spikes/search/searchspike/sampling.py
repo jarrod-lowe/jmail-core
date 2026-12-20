@@ -29,6 +29,8 @@ def stratum(rec: dict[str, Any], terciles: tuple[int, int]) -> tuple[str, ...]:
         length,
         rec.get("lang") or "und",
         "att" if rec.get("has_attachment") else "noatt",
+        # Enron targets are spread across mailboxes too (plan, M4 stage 2).
+        *((rec["mailbox"],) if rec.get("mailbox") else ()),
     )
 
 
