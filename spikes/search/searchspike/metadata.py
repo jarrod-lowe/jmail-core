@@ -125,6 +125,34 @@ def to_vector_metadata(rec: dict[str, Any]) -> dict[str, Any]:
     return md
 
 
+def indexed_view(rec: dict[str, Any]) -> dict[str, Any]:
+    """The record as S3 Vectors stores it, via to_vector_metadata().
+
+    Subject, body, codes, display name and the filterable fields are replaced
+    by what the index holds (the body cut to 32 KiB, recipients that fit, and
+    so on); every other key is kept. Ground truth and query generation read
+    only this view, so a query is never built from text the index never saw.
+    Idempotent: a view's view is itself.
+    """
+    md = to_vector_metadata(rec)
+    out = dict(rec)
+    out["subject"] = md["subject"]
+    out["body"] = md["body_en"]
+    out["codes"] = md.get("codes") or ""
+    out["from_name"] = md.get("from_display") or ""
+    out["to"] = md.get("to") or []
+    for key in ("from", "labels", "threadId"):
+        if key in md:
+            out[key] = md[key]
+    return out
+
+
+def indexed_text(rec: dict[str, Any]) -> str:
+    """Subject and body as indexed, for matching query text against a record."""
+    view = indexed_view(rec)
+    return f"{view['subject']}\n{view['body']}"
+
+
 def count_conditions(flt: Any, mode: str = "operator") -> int:
     """Count filter constraints: per operator, or per value (each $in item)."""
     if isinstance(flt, list):

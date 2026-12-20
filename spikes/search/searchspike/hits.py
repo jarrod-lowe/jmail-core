@@ -13,6 +13,8 @@ import re
 import time
 from typing import Any
 
+from .metadata import indexed_text
+
 _QUOTED = re.compile(r'"([^"]+)"')
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _NUMBERISH = re.compile(r"[\w.,+/-]*\d[\w.,+/-]*")
@@ -68,7 +70,7 @@ def accepted_hits(query: dict[str, Any], cluster: list[dict[str, Any]]) -> list[
     flt = query.get("filters") if query["style"] == "filters" else None
     out = {target}
     for rec in cluster:
-        text = f"{rec.get('subject', '')}\n{rec.get('body', '')}"
+        text = indexed_text(rec)  # only what the index holds can match
         if all(_contains(text, p) for p in parts) and satisfies_filters(rec, flt):
             out.add(rec["key"])
     return sorted(out)

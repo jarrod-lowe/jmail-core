@@ -546,3 +546,40 @@ def test_confirm_estimate_covers_every_put_but_embeds_only_enron(monkeypatch):
     est = ctx.store.get_json("state/estimate-confirm-a.json")
     assert est["messages"] == sum(SETS.values())
     assert est["embed_tokens"] == SETS["enron-a"] * 100
+
+
+# --- ground truth comes from the indexed text only ---
+
+PAD = "w " * (32 * 1024 // 2)  # tokenless filler that fills the 32 KiB body field
+
+
+def test_text_filter_truth_ignores_text_past_the_indexed_cutoff():
+    from searchspike.evaluate import text_filter_truth
+
+    msgs = [
+        {"key": "a", "subject": "", "body": "the invoice is due"},
+        {"key": "b", "subject": "", "body": PAD + " invoice"},
+    ]
+    assert text_filter_truth(msgs, "invoice") == {"a"}
+
+
+def test_m3_never_chooses_words_past_the_indexed_cutoff():
+    from types import SimpleNamespace
+
+    from searchspike.evaluate import m3_cases
+
+    def rec(key, body):
+        return {"key": key, "set": "jmap", "subject": "hello there", "body": body}
+
+    recs = [
+        rec("long", PAD + " zebrafinch past@example.com"),
+        rec("a", "plain words here"),
+        rec("b", "plain words here again"),
+    ]
+    for seed in range(5):
+        ctx = SimpleNamespace(cfg=SimpleNamespace(seed=seed))
+        cases = m3_cases(ctx, recs, {"rare_word": 5, "email": 5}, set(), seed_offset=3)
+        queries = [c["query"] for cs in cases.values() for c in cs]
+        assert "zebrafinch" not in queries
+        assert "past@example.com" not in queries
+        assert all(c["target"] != "long" for cs in cases.values() for c in cs)

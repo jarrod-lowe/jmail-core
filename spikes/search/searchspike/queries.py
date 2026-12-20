@@ -9,6 +9,7 @@ from typing import Any
 
 from .leakage import check_leakage
 from .llm import parse_json_reply
+from .metadata import indexed_view
 
 PROMPTS = Path(__file__).resolve().parent.parent / "prompts"
 MAX_ATTEMPTS = 4  # one try and up to three regenerations
@@ -85,7 +86,12 @@ def generate_known_item(
     rare: set[str],
     validate_filters: Callable[[dict[str, Any], dict[str, Any]], bool],
 ) -> dict[str, Any] | None:
-    """Returns the accepted query, or None if the target must be replaced."""
+    """Returns the accepted query, or None if the target must be replaced.
+
+    The model sees, and filters are checked against, only the indexed view of
+    the target, so it can't write a query from text the index never saw.
+    """
+    target = indexed_view(target)
     if style == "codes" and not (target.get("codes") or "").strip():
         return None
     spec = STYLES[style]

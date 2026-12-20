@@ -100,3 +100,12 @@ def test_structured_filters_must_hold(member, accepted):
 def test_target_always_counts_even_if_check_is_strict():
     q = {"query": "order 999", "style": "keyword", "target": "t"}
     assert accepted_hits(q, CLUSTER) == ["t"]
+
+
+def test_cluster_member_matching_only_past_the_indexed_cutoff_is_not_a_hit():
+    from searchspike.metadata import BODY_LIMIT
+
+    member = receipt("b", "000")
+    member["body"] = "w " * (BODY_LIMIT // 2) + "Order 113-4829301-2217465"
+    q = {"query": "order 113-4829301-2217465", "style": "keyword", "target": "t"}
+    assert accepted_hits(q, [CLUSTER[0], member]) == ["t"]

@@ -1,8 +1,11 @@
 """Metadata mapping and S3 Vectors limits (written before searchspike.metadata)."""
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from searchspike.metadata import (
+    BODY_LIMIT,
     FILTERABLE_LIMIT,
     MAX_CONDITIONS,
     NON_FILTERABLE_KEYS,
@@ -12,6 +15,8 @@ from searchspike.metadata import (
     check_filter,
     count_conditions,
     filterable_size,
+    indexed_text,
+    indexed_view,
     person_filter,
     to_vector_metadata,
     total_size,
@@ -124,3 +129,42 @@ def test_forty_address_person_fits():
     addrs = [f"a{i}@x.com" for i in range(40)]
     check_filter(person_filter(addrs), mode="operator")
     check_filter(person_filter(addrs), mode="value")
+
+
+# --- the indexed projection: the only text ground truth and queries may use ---
+
+PAST_CUTOFF = "w " * (BODY_LIMIT // 2) + "zebrafinch"
+
+
+def test_indexed_view_is_what_the_index_stores():
+    rec = record(body=PAST_CUTOFF, subject="s" * 5000, from_name="n" * 5000)
+    md = to_vector_metadata(rec)
+    view = indexed_view(rec)
+    assert view["body"] == md["body_en"] == md["body_std"]
+    assert view["subject"] == md["subject"]
+    assert view["codes"] == md["codes"]
+    assert view["from_name"] == md["from_display"]
+    assert "zebrafinch" not in view["body"]
+    assert "zebrafinch" not in indexed_text(rec)
+    assert view["key"] == rec["key"]  # everything else carried over
+
+
+def test_indexed_view_keeps_only_the_recipients_that_fit():
+    many = [f"person{i:05d}@example.com" for i in range(3000)]
+    view = indexed_view(record(to=many))
+    assert view["to"] == to_vector_metadata(record(to=many))["to"]
+    assert len(view["to"]) < len(many)
+
+
+def test_indexed_view_of_a_sparse_record():
+    view = indexed_view({"key": "k"})
+    assert view["body"] == view["subject"] == view["codes"] == view["from_name"] == ""
+    assert view["to"] == []
+
+
+@given(st.text(max_size=200), st.integers(min_value=0, max_value=40000))
+@settings(max_examples=25, deadline=None)
+def test_indexed_view_is_idempotent(subject, pad):
+    rec = record(subject=subject, body="é" * pad + " tail", codes="c " * (pad // 4))
+    once = indexed_view(rec)
+    assert indexed_view(once) == once

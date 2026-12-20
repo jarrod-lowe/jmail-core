@@ -96,3 +96,32 @@ def test_bad_json_counts_as_rejection():
     llm = FakeLlm(["nonsense", json.dumps({"query": "faucet fix price"})])
     q = generate_known_item(llm, TARGET, "meaning", [], set(), lambda f, t: True)
     assert q["query"] == "faucet fix price"
+
+
+def test_model_sees_only_the_indexed_codes():
+    # A record over the 100 KB metadata limit has its codes cut: a code the
+    # index dropped can't be offered to the model as a query.
+    from searchspike.metadata import indexed_view
+
+    codes = " ".join(f"C{i:06d}" for i in range(12000))
+    t = dict(TARGET, body="w " * 30000, codes=codes)
+    kept = indexed_view(t)["codes"]
+    assert len(kept) < len(codes)
+    llm = FakeLlm([json.dumps({"query": "C000001"})])
+    generate_known_item(llm, t, "codes", [], set(), lambda f, t: True)
+    prompt = llm.prompts[0][1]
+    assert kept in prompt
+    assert codes.split()[-1] not in prompt
+
+
+def test_filters_are_validated_against_the_indexed_recipients():
+    from searchspike.metadata import indexed_view
+
+    many = [f"person{i:05d}@example.com" for i in range(3000)]
+    t = dict(TARGET, to=many)
+    dropped = many[-1]
+    assert dropped not in indexed_view(t)["to"]
+    seen = []
+    llm = FakeLlm([json.dumps({"query": "tap", "filters": {"person": dropped}})] * 4)
+    generate_known_item(llm, t, "filters", [], set(), lambda f, tg: seen.append(tg) or False)
+    assert dropped not in seen[0]["to"]

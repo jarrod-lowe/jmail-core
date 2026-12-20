@@ -29,7 +29,7 @@ from .hits import accepted_hits
 from .judge import body_identity, grade_pool, pool_results, ranked_grades, topic_ndcg
 from .labeltest import run_label_test
 from .llm import Llm, parse_json_reply
-from .metadata import MAX_CONDITIONS, person_filter
+from .metadata import MAX_CONDITIONS, indexed_text, indexed_view, person_filter
 from .metrics import (
     bootstrap_ci,
     mean,
@@ -107,9 +107,12 @@ def llm_for(ctx: Ctx, stage: str) -> Llm:
 
 
 def load_records(ctx: Ctx, stage: str) -> list[dict[str, Any]]:
+    """Each stage set's records as indexed (metadata.indexed_view): ground truth
+    and test cases are built only from what S3 Vectors holds."""
     out = []
     for s in STAGE_SETS[stage]:
         for r in iter_records(ctx.store, s):
+            r = indexed_view(r)
             if s not in BODY_SETS:
                 r = {k: v for k, v in r.items() if k not in ("body", "embed_text")}
             out.append(r)
@@ -225,8 +228,9 @@ def _generate(
 ) -> None:
     """Generate per_style queries for each style and append them to `key`."""
     existing = ctx.store.get_json(key) if ctx.store.exists(key) else []
-    recs = list(iter_records(ctx.store, source))
-    recs_all = recs + (list(iter_records(ctx.store, "needles")) if source == "jmap" else [])
+    recs = [indexed_view(r) for r in iter_records(ctx.store, source)]
+    needles = iter_records(ctx.store, "needles") if source == "jmap" else []
+    recs_all = recs + [indexed_view(r) for r in needles]
     df = doc_freq(recs_all)
     rare = {w for w, n in df.items() if n < 20}
     clusters = near_duplicate_clusters(recs)
@@ -299,7 +303,7 @@ def gen_topics(ctx: Ctx, stage: str) -> None:
         return
     source = "jmap" if qstage == "stage1" else "enron-a"
     count = 20 if qstage == "stage1" else 10
-    recs = list(iter_records(ctx.store, source))
+    recs = [indexed_view(r) for r in iter_records(ctx.store, source)]
     vecs = _set_vectors(ctx, source, len(recs))
     labels = kmeans(vecs, 60, ctx.cfg.seed)
     by_cluster: dict[int, list[str]] = defaultdict(list)
@@ -641,9 +645,9 @@ def stems(text: str) -> set[str]:
 
 
 def text_filter_truth(msgs: list[dict[str, Any]], term: str) -> set[str]:
-    """Messages whose subject or body contains the term, after stemming."""
+    """Messages whose indexed subject or body contains the term, after stemming."""
     stem = next(iter(stems(term)), term)
-    return {m["key"] for m in msgs if stem in stems(f"{m.get('subject', '')} {m.get('body', '')}")}
+    return {m["key"] for m in msgs if stem in stems(indexed_text(m))}
 
 
 def _text_filter_recall(
@@ -657,7 +661,7 @@ def _text_filter_recall(
     by_sender: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for r in recs:
         if r.get("body") and r.get("from") and r.get("set") == "jmap":
-            by_sender[r["from"]].append(r)
+            by_sender[r["from"]].append(indexed_view(r))
     candidates = sorted(
         s for s, rs in by_sender.items() if 10 <= len(rs) <= 80 and s not in exclude
     )
@@ -818,8 +822,16 @@ def m3_cases(
 ) -> dict[str, list[dict[str, Any]]]:
     """Known-item cases for the classes in `want`, avoiding targets in `exclude`."""
     rng = random.Random(ctx.cfg.seed + seed_offset)
-    jmap = [r for r in recs if r.get("set") == "jmap" and r.get("body") and r["key"] not in exclude]
-    needles = [r for r in recs if r.get("set") == "needles" and r["key"] not in exclude]
+    # Words, phrases and addresses come from the indexed text only: one past
+    # the 32 KiB body cut would be an unanswerable query, a false red.
+    jmap = [
+        indexed_view(r)
+        for r in recs
+        if r.get("set") == "jmap" and r.get("body") and r["key"] not in exclude
+    ]
+    needles = [
+        indexed_view(r) for r in recs if r.get("set") == "needles" and r["key"] not in exclude
+    ]
     df = doc_freq(jmap + needles)
     clusters = near_duplicate_clusters(jmap) if jmap else {}
     cases: dict[str, list[dict[str, Any]]] = defaultdict(list)
