@@ -1,0 +1,74 @@
+"""Retrieval metrics: success@k, MRR, nDCG, P@k, intervals, percentiles."""
+
+from __future__ import annotations
+
+import math
+import random
+from collections.abc import Sequence
+
+
+def success_at_k(ranked: Sequence[str], hits: set[str], k: int) -> int:
+    return int(any(key in hits for key in ranked[:k]))
+
+
+def reciprocal_rank(ranked: Sequence[str], hits: set[str]) -> float:
+    for i, key in enumerate(ranked, 1):
+        if key in hits:
+            return 1 / i
+    return 0.0
+
+
+def dcg(grades: Sequence[float]) -> float:
+    """Exponential gain (2^g - 1), so a 2 ("what they wanted") outweighs two 1s."""
+    return sum((2**g - 1) / math.log2(i + 2) for i, g in enumerate(grades))
+
+
+def ndcg_at_k(grades: Sequence[float], pool_grades: Sequence[float], k: int) -> float:
+    ideal = dcg(sorted(pool_grades, reverse=True)[:k])
+    return dcg(list(grades)[:k]) / ideal if ideal > 0 else 0.0
+
+
+def precision_at_k(grades: Sequence[float], k: int, relevant_at: float = 1) -> float:
+    return sum(1 for g in list(grades)[:k] if g >= relevant_at) / k
+
+
+def mean(values: Sequence[float]) -> float:
+    return sum(values) / len(values) if values else 0.0
+
+
+def proportion_ci(p: float, n: int, z: float = 1.96) -> tuple[float, float]:
+    if n <= 0:
+        return 0.0, 1.0
+    half = z * math.sqrt(p * (1 - p) / n)
+    return max(0.0, p - half), min(1.0, p + half)
+
+
+def bootstrap_ci(
+    values: Sequence[float], seed: int = 0, rounds: int = 2000, alpha: float = 0.05
+) -> tuple[float, float]:
+    if not values:
+        return 0.0, 0.0
+    rng = random.Random(seed)
+    n = len(values)
+    stats = sorted(mean([values[rng.randrange(n)] for _ in range(n)]) for _ in range(rounds))
+    return stats[int(rounds * alpha / 2)], stats[int(rounds * (1 - alpha / 2)) - 1]
+
+
+def paired_bootstrap_diff(
+    a: Sequence[float], b: Sequence[float], seed: int = 0, rounds: int = 2000
+) -> tuple[float, float, float]:
+    if len(a) != len(b):
+        raise ValueError("paired samples must have the same length")
+    diffs = [x - y for x, y in zip(a, b, strict=True)]
+    lo, hi = bootstrap_ci(diffs, seed=seed, rounds=rounds)
+    return mean(diffs), lo, hi
+
+
+def percentile(values: Sequence[float], q: float) -> float | None:
+    """Linear interpolation between closest ranks (numpy's default)."""
+    if not values:
+        return None
+    xs = sorted(values)
+    pos = (len(xs) - 1) * q / 100
+    lo, hi = math.floor(pos), math.ceil(pos)
+    return xs[lo] + (xs[hi] - xs[lo]) * (pos - lo)
