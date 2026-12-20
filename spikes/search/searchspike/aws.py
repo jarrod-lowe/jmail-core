@@ -360,15 +360,11 @@ class AwsCloud:
         )
 
     def local_paths(self) -> list[str]:
-        candidates = [
-            "infra/terraform.tfstate",
-            "infra/terraform.tfstate.backup",
-            "infra/.terraform",
-            "infra/tfplan",
-            "dist",
-            "data",
-        ]
-        return [p for p in candidates if (SPIKE_DIR / p).exists()]
+        # infra/terraform.tfstate* (the plan's pattern): the state, its backup and
+        # any timestamped backups Terraform leaves.
+        states = sorted(f"infra/{p.name}" for p in (SPIKE_DIR / "infra").glob("terraform.tfstate*"))
+        candidates = ["infra/.terraform", "infra/tfplan", "dist", "data"]
+        return states + [p for p in candidates if (SPIKE_DIR / p).exists()]
 
     def delete_local_path(self, path: str) -> None:
         full = (SPIKE_DIR / path).resolve()

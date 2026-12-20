@@ -138,3 +138,24 @@ def test_inventory_finds_leftover_confirmation_indexes():
     c.indexes = ["spike-confirm-a", "spike-confirm-b"]
     findings = "\n".join(run_inventory(c))
     assert "index spike-confirm-a" in findings and "index spike-confirm-b" in findings
+
+
+def test_local_paths_cover_every_terraform_state_file(tmp_path, monkeypatch):
+    from searchspike import aws
+
+    monkeypatch.setattr(aws, "SPIKE_DIR", tmp_path)
+    (tmp_path / "infra").mkdir()
+    for name in (
+        "terraform.tfstate",
+        "terraform.tfstate.backup",
+        "terraform.tfstate.1767225600.backup",
+    ):
+        (tmp_path / "infra" / name).write_text("{}")
+    (tmp_path / "data" / "scratch").mkdir(parents=True)
+    cloud = aws.AwsCloud.__new__(aws.AwsCloud)
+    assert sorted(cloud.local_paths()) == [
+        "data",
+        "infra/terraform.tfstate",
+        "infra/terraform.tfstate.1767225600.backup",
+        "infra/terraform.tfstate.backup",
+    ]
