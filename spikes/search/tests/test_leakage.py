@@ -32,8 +32,13 @@ def test_rare_token_copy_fails():
 
 
 def test_exempt_sender_names_not_counted():
-    r = check_leakage("Sam about the sink repair price", TARGET_SUBJECT,
-                      TARGET_BODY + " Sam", RARE, exempt={"sam"})
+    r = check_leakage(
+        "Sam about the sink repair price",
+        TARGET_SUBJECT,
+        TARGET_BODY + " Sam",
+        RARE,
+        exempt={"sam"},
+    )
     assert r.ok, r.reasons
 
 

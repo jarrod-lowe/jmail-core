@@ -97,9 +97,7 @@ def _walk(msg: EmailMessage) -> tuple[str, bool]:
             continue
         disposition = (part.get_content_disposition() or "").lower()
         ctype = part.get_content_type()
-        if disposition == "attachment" or (
-            part.get_filename() and not ctype.startswith("text/")
-        ):
+        if disposition == "attachment" or (part.get_filename() and not ctype.startswith("text/")):
             attachment = True
             continue
         if ctype == "text/plain":

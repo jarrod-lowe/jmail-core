@@ -52,6 +52,7 @@ def test_run_units_skips_done_and_resumes_after_failure():
             if i == fail_at:
                 raise RuntimeError("boom")
             return f"out{i}".encode()
+
         return fn
 
     units = [(f"out/{i}", work(i, fail_at=2)) for i in range(4)]

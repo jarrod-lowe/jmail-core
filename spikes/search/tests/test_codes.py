@@ -21,8 +21,13 @@ def test_flight_code():
 
 def test_email_and_domain():
     t = toks("write to jane.doe+billing@example.co.nz today")
-    assert {"jane.doe+billing@example.co.nz", "jane.doe+billing", "jane.doe", "example.co.nz",
-            "example"} <= t
+    assert {
+        "jane.doe+billing@example.co.nz",
+        "jane.doe+billing",
+        "jane.doe",
+        "example.co.nz",
+        "example",
+    } <= t
 
 
 def test_amounts():
