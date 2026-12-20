@@ -157,6 +157,14 @@ def _checks(s: dict[str, Any], final: bool) -> list[Check]:
         hy, best = topics.get("hybrid_ndcg"), topics.get("best_single_ndcg")
         c.append(
             Check(
+                "M4 topics hybrid nDCG@10, mean",
+                "≥ 0.6",
+                "not measured" if hy is None else f"{hy:.3f}",
+                None if hy is None else hy >= 0.6,
+            )
+        )
+        c.append(
+            Check(
                 "M4 topics nDCG@10 vs best single mode",
                 "within 5%",
                 f"{hy} vs {best}",

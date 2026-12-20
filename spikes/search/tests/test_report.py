@@ -124,6 +124,15 @@ def test_topics_alone_amber():
     assert stage1_verdict(s).colour == "amber"
 
 
+def test_topic_ndcg_below_absolute_mark_is_amber_never_red():
+    s = with_("m4.topics.best_single_ndcg", 0.55, with_("m4.topics.hybrid_ndcg", 0.55))
+    v = stage1_verdict(s)
+    assert v.colour == "amber"
+    assert any("nDCG@10, mean" in r for r in v.reasons)
+    s = with_("m4.topics.best_single_ndcg", 0.05, with_("m4.topics.hybrid_ndcg", 0.05))
+    assert final_verdict(s).colour == "amber"
+
+
 def test_indicative_topics_ignored():
     s = with_(
         "m4.topics",
