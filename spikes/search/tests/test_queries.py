@@ -125,3 +125,10 @@ def test_filters_are_validated_against_the_indexed_recipients():
     llm = FakeLlm([json.dumps({"query": "tap", "filters": {"person": dropped}})] * 4)
     generate_known_item(llm, t, "filters", [], set(), lambda f, tg: seen.append(tg) or False)
     assert dropped not in seen[0]["to"]
+
+
+def test_sender_names_are_exempt_as_the_guard_tokenises_them():
+    t = dict(TARGET, from_name="O'Brien, Jane", body="the plumber quoted $250. O'Brien")
+    llm = FakeLlm([json.dumps({"query": "O'Brien about the sink repair price"})])
+    q = generate_known_item(llm, t, "sender", [], {"o'brien"}, lambda f, t: True)
+    assert q is not None and q["attempts"] == 1

@@ -28,6 +28,7 @@ from .highlight import highlight, tokens
 from .hits import accepted_hits
 from .judge import body_identity, grade_pool, pool_results, ranked_grades, topic_ndcg
 from .labeltest import run_label_test
+from .leakage import rare_tokens
 from .llm import Llm, parse_json_reply
 from .metadata import MAX_CONDITIONS, indexed_text, indexed_view, person_filter
 from .metrics import (
@@ -143,10 +144,12 @@ def _remove_sqlite(path: Path) -> None:
 
 
 def _words(text: str) -> list[str]:
+    """Plain words for M3 cases (not the leakage guard: see leakage.words)."""
     return re.findall(r"[a-zà-ÿ]{3,}", (text or "").lower())
 
 
 def doc_freq(recs: list[dict[str, Any]]) -> Counter[str]:
+    """M3 document frequencies over _words(); the leakage guard uses leakage.rare_tokens."""
     df: Counter[str] = Counter()
     for r in recs:
         df.update(set(_words(r.get("subject", "") + " " + r.get("body", ""))))
@@ -231,8 +234,8 @@ def _generate(
     recs = [indexed_view(r) for r in iter_records(ctx.store, source)]
     needles = iter_records(ctx.store, "needles") if source == "jmap" else []
     recs_all = recs + [indexed_view(r) for r in needles]
-    df = doc_freq(recs_all)
-    rare = {w for w, n in df.items() if n < 20}
+    # Tokenised exactly as check_leakage() does, so identifiers like AB1234 count.
+    rare = rare_tokens(f"{r.get('subject', '')} {r.get('body', '')}" for r in recs_all)
     clusters = near_duplicate_clusters(recs)
     vec_keys = [r["key"] for r in recs]
     vecs = _set_vectors(ctx, source, len(recs))

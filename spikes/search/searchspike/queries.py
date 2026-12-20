@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from .leakage import check_leakage
+from .leakage import check_leakage, words
 from .llm import parse_json_reply
 from .metadata import indexed_view
 
@@ -95,7 +95,7 @@ def generate_known_item(
     if style == "codes" and not (target.get("codes") or "").strip():
         return None
     spec = STYLES[style]
-    exempt = set((target.get("from_name") or "").lower().split()) if style == "sender" else set()
+    exempt = set(words(target.get("from_name") or "")) if style == "sender" else set()
     reasons: list[str] = []
     avoid = ""
     for attempt in range(1, MAX_ATTEMPTS + 1):

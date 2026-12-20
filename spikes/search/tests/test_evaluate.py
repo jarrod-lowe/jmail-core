@@ -583,3 +583,32 @@ def test_m3_never_chooses_words_past_the_indexed_cutoff():
         assert "zebrafinch" not in queries
         assert "past@example.com" not in queries
         assert all(c["target"] != "long" for cs in cases.values() for c in cs)
+
+
+def test_generation_guards_rare_identifiers(monkeypatch):
+    from searchspike import evaluate, paths
+
+    ctx = _ctx("real", "spike-main")
+    target = {
+        "key": "jmap:t",
+        "set": "jmap",
+        "subject": "Parcel dispatched",
+        "body": "Your parcel AB1234 has been dispatched.",
+    }
+    recs = [target] + [
+        {"key": f"jmap:{i}", "set": "jmap", "subject": "Garden", "body": f"note {i} on beds"}
+        for i in range(30)
+    ]
+    monkeypatch.setattr(
+        evaluate, "iter_records", lambda store, s: iter(recs if s == "jmap" else [])
+    )
+    monkeypatch.setattr(evaluate, "_set_vectors", lambda ctx, s, n: __import__("numpy").eye(n))
+    monkeypatch.setattr(evaluate, "llm_for", lambda ctx, stage: None)
+    monkeypatch.setattr(evaluate, "stratified_sample", lambda recs, n, seed, exclude: recs[:1])
+    seen = []
+    monkeypatch.setattr(
+        evaluate, "generate_known_item", lambda llm, t, style, nb, rare, v: seen.append(rare)
+    )
+    key = paths.queries_key("real", "stage1", "known-item.json")
+    evaluate._generate(ctx, "stage1", "jmap", key, ["paraphrase"], 1)
+    assert "ab1234" in seen[0]

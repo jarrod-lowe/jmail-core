@@ -3,11 +3,17 @@
 A query fails if it shares any word 3-gram with the target's subject or body,
 if more than 30% of its content words appear in the target, or if it copies a
 rare token (one found in fewer than 20 messages).
+
+All tokenising here goes through words(): the guard, the document
+frequencies behind "rare" and the sender-name exemption must split text the
+same way, or a rare identifier such as AB1234 slips past the rare check.
 """
 
 from __future__ import annotations
 
 import re
+from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 STOPWORDS = set(
@@ -135,10 +141,24 @@ STOPWORDS = set(
     ]
 )
 MAX_CONTENT_SHARE = 0.30
+RARE_BELOW = 20  # a token in fewer messages than this is rare
 
 
 def words(text: str) -> list[str]:
     return re.findall(r"[\w']+", text.lower())
+
+
+def doc_freq(texts: Iterable[str]) -> Counter[str]:
+    """How many of the texts contain each token, tokenised as the guard does."""
+    df: Counter[str] = Counter()
+    for text in texts:
+        df.update(set(words(text)))
+    return df
+
+
+def rare_tokens(texts: Iterable[str]) -> set[str]:
+    """Tokens found in fewer than RARE_BELOW of the texts (one text per message)."""
+    return {w for w, n in doc_freq(texts).items() if n < RARE_BELOW}
 
 
 def content_words(text: str) -> list[str]:

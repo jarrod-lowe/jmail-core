@@ -1,4 +1,7 @@
-from searchspike.leakage import check_leakage, content_words
+from hypothesis import given
+from hypothesis import strategies as st
+
+from searchspike.leakage import check_leakage, content_words, doc_freq, rare_tokens, words
 
 TARGET_SUBJECT = "Quote for kitchen tap replacement"
 TARGET_BODY = (
@@ -51,3 +54,33 @@ def test_thirty_percent_boundary_is_allowed():
 
 def test_content_words_drop_stopwords():
     assert content_words("the email about the plumber") == ["email", "plumber"]
+
+
+# --- document frequencies use the guard's own tokeniser ---
+
+PARCEL = (
+    "Your parcel AB1234 has been dispatched. Tracking confirmation will follow.",
+    "Parcel dispatched",
+)
+
+
+def test_rare_identifier_copied_into_a_guarded_query_is_rejected():
+    corpus = [f"{PARCEL[1]} {PARCEL[0]}"] + [f"Weekly note {i} about the garden" for i in range(30)]
+    rare = rare_tokens(corpus)
+    assert "ab1234" in rare
+    r = check_leakage("locate tracking confirmation about AB1234", PARCEL[1], PARCEL[0], rare)
+    assert not r.ok
+    assert any("rare" in x and "ab1234" in x for x in r.reasons)
+
+
+def test_rare_tokens_are_those_in_fewer_than_twenty_messages():
+    corpus = ["common word"] * 20 + ["common rarer"] * 19
+    assert rare_tokens(corpus) == {"rarer"}
+
+
+@given(st.lists(st.text(), max_size=5))
+def test_df_tokeniser_agrees_with_the_guard(texts):
+    df = doc_freq(texts)
+    assert set(df) == {w for t in texts for w in words(t)}
+    for w, n in df.items():
+        assert n == sum(w in words(t) for t in texts)
