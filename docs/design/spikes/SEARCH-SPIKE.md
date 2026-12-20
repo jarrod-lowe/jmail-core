@@ -508,9 +508,17 @@ case against E. MRR is recorded and breaks ties between fusion options.
 **FTS5 baseline (must have, 1 hour):** load the same text into a local
 SQLite FTS5 table (`porter unicode61`) and run the same queries. This is
 roughly what fallback E would deliver, so the comparison is direct. It
-also gives a `highlight()` reference for M5. It runs in the build on the
-stage 1 corpus (17.7k messages is small), and on the whole index in
-stage 2 if time allows.
+also gives a `highlight()` reference for M5. It runs in the build on
+**exactly the corpus S3 Vectors holds at each step**: the stage 1 corpus
+(17.7k messages), then the whole index at each stage 2 step (118k, and
+535k if run). This is mandatory whenever an FTS5-relative mark feeds a
+verdict, because comparing S3 Vectors over 118k–535k messages with FTS5
+over 17.7k would give the personal queries distractors in only one
+system and leave the Enron targets unreachable in FTS5. Loading 535k
+messages into SQLite takes minutes in the same build, so it costs
+little. If a step's FTS5 run fails, that step's FTS5-relative marks are
+void, not compared with an older run, and the verdict waits for the
+rerun.
 
 ### M5. Highlighting (must have, light)
 
@@ -894,7 +902,8 @@ so keep it at 50 a style.
 
 Never cut: M1 at the largest step run, M2 (including restrictive
 filters), M3's codes and phrases, M4's known-item queries and the FTS5
-baseline they're compared with, M7, and the teardown inventory.
+baseline they're compared with (always on the same corpus as S3 Vectors
+at that step), M7, and the teardown inventory.
 
 ## 6. Decision rule
 
@@ -1020,9 +1029,22 @@ vector search fails too, search needs a wider rethink: OpenSearch
 NextGen's cold start or Aurora's standing cost would come back for
 review.
 
-If stage 2 used synthetic vectors and vector-only or hybrid latency is
-within 20% of a threshold, embed step A for real (about $1.30 and 3
-hours) before calling it.
+**Synthetic vectors can't decide quality on their own.** With synthetic
+vectors, the Enron vectors are near copies of personal ones, so they
+are artificial distractors for the paraphrase and meaning styles. The
+final rule therefore treats ranking results from a synthetic-vector
+step as follows:
+
+- The paraphrase and meaning styles, and overall hybrid success@10 and
+  its gap to FTS5, are taken from stage 1 (real vectors) plus the
+  synthetic step's keyword-like styles. The synthetic step's paraphrase
+  and meaning results are recorded but don't count.
+- If the synthetic step would still turn a passing result amber or red
+  on ranking, embed step A for real (about $1.30 and 3 hours) and
+  re-run before calling it. Only a real-embedding result can set a
+  quality verdict.
+- If vector-only or hybrid latency is within 20% of a threshold, the
+  same real-embedding rerun applies before latency decides.
 
 ## 7. Teardown and inventory
 
