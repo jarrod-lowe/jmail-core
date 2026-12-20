@@ -473,7 +473,10 @@ renovation"), which known-item queries miss.
   **Position bias** is reduced by shuffling: every result is graded
   twice, in different random batches and positions, and the two grades
   are averaged; the share where they disagree by 2 is reported.
-- **Metric:** nDCG@10 per mode, with P@5 recorded.
+- **Metric:** nDCG@10 per mode, with P@5 recorded. Scoring collapses
+  identical bodies as grading does: the ideal ranking holds one result
+  per body, and in each mode's ranking a result whose body repeats one
+  ranked above it counts as unrelated (0), so nDCG stays within 0 to 1.
 - **Limits:** a model judge can favour results that look like what an
   embedding model would retrieve, and it judges relevance without the
   owner's memory of what mattered. So these figures support, but don't

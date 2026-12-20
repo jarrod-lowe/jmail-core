@@ -5,6 +5,7 @@ dist/
 .venv/
 .pytest_cache/
 .ruff_cache/
+.hypothesis/
 infra/.terraform/
 infra/terraform.tfstate*
 infra/*.tfvars

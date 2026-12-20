@@ -25,14 +25,13 @@ from .deltest import run_delete_test
 from .groundtruth import GroundTruth
 from .highlight import highlight, tokens
 from .hits import accepted_hits
-from .judge import grade_pool, pool_results
+from .judge import body_identity, grade_pool, pool_results, ranked_grades, topic_ndcg
 from .labeltest import run_label_test
 from .llm import Llm, parse_json_reply
 from .metadata import MAX_CONDITIONS, person_filter
 from .metrics import (
     bootstrap_ci,
     mean,
-    ndcg_at_k,
     paired_bootstrap_diff,
     percentile,
     precision_at_k,
@@ -1112,12 +1111,12 @@ def judge(ctx: Ctx, stage: str) -> None:
         grades, dis = grade_pool(llm, t["query"], pool, docs, seed=ctx.cfg.seed + i, known=known)
         ctx.store.put_json(gkey, {"query": t["query"], "grades": grades})
         disagreements.append(dis)
-        body_to_grade = {bodies.get(k, k): g for k, g in grades.items()}
-        pool_grades = list(grades.values())
+        # Scored with identical bodies collapsed, as the pool was graded.
+        for mode, v in topic_ndcg(runs, bodies, pool, grades, 10).items():
+            per_mode[mode].append(v)
+        by_body = {body_identity(k, bodies): grades.get(k, 0.0) for k in pool}
         for mode in MODES:
-            g = [grades.get(k, body_to_grade.get(bodies.get(k, k), 0)) for k in runs[mode]]
-            per_mode[mode].append(ndcg_at_k(g, pool_grades, 10))
-            p5[mode].append(precision_at_k(g, 5))
+            p5[mode].append(precision_at_k(ranked_grades(runs[mode], bodies, by_body, 10), 5))
     out = {
         "n": len(topics),
         "missing_inputs": missing,
