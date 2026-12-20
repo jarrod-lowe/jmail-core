@@ -1362,6 +1362,14 @@ forced a change to this plan, or settled something it left open
   informational).
 - **M9** adds full-text search on `from` (a filterable string already in
   every vector) and times its backfill.
+- **Language routing fits four languages.** Each routed language needs
+  its own full-text field, and an index takes ten: five are used
+  (`subject`, `body_en`, `body_std`, `codes`, `from_display`) and M9 adds
+  one. So a body detected as German, French, Spanish or Japanese is also
+  stored in `body_de`, `body_fr`, `body_es` or `body_ja` under that
+  language's analyzer; Dutch and Māori fall back to `body_std`. Default
+  queries search every field at once (nine). The analyzer language codes
+  are unverified until `create` runs.
 
 ## Results
 

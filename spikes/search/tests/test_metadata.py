@@ -59,7 +59,8 @@ def test_mapping_matches_plan_table():
 
 
 def test_non_filterable_and_text_config():
-    assert set(NON_FILTERABLE_KEYS) == {"body_en", "body_std", "codes", "from_display"}
+    routed = {"body_de", "body_fr", "body_es", "body_ja"}
+    assert set(NON_FILTERABLE_KEYS) == {"body_en", "body_std", "codes", "from_display"} | routed
     assert len(NON_FILTERABLE_KEYS) <= 10
     cfg = {c["metadataKey"]: c.get("language") for c in TEXT_SEARCH_CONFIG}
     assert cfg == {
@@ -68,8 +69,30 @@ def test_non_filterable_and_text_config():
         "body_std": None,
         "codes": None,
         "from_display": None,
+        "body_de": "de",
+        "body_fr": "fr",
+        "body_es": "es",
+        "body_ja": "ja",
     }
-    assert len(TEXT_SEARCH_CONFIG) <= 10
+    # Ten full-text fields at most, and M9 adds one more to the loaded index.
+    assert len(TEXT_SEARCH_CONFIG) + 1 <= 10
+
+
+def test_language_routing_copies_the_body_to_its_language_field():
+    md = to_vector_metadata(record(body="Bitte überweisen Sie den Betrag.", lang="de"))
+    assert md["body_de"] == md["body_en"] == md["body_std"]
+    assert not any(
+        k.startswith("body_") and k not in ("body_en", "body_std", "body_de") for k in md
+    )
+    for lang in ("en", "mi", "nl", None):  # no field of their own: English and standard
+        md = to_vector_metadata(record(lang=lang))
+        assert {k for k in md if k.startswith("body_")} == {"body_en", "body_std"}
+
+
+def test_a_routed_body_is_cut_with_the_others_to_fit():
+    md = to_vector_metadata(record(body="wort " * 40_000, lang="de"))
+    assert total_size(md) <= TOTAL_LIMIT
+    assert md["body_de"] == md["body_en"]
 
 
 def test_empty_values_are_omitted_not_sent_empty():

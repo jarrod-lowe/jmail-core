@@ -30,7 +30,14 @@ from .judge import body_identity, grade_pool, pool_results, ranked_grades, topic
 from .labeltest import run_label_test
 from .leakage import rare_tokens
 from .llm import Llm, parse_json_reply
-from .metadata import MAX_CONDITIONS, indexed_text, indexed_view, person_filter, total_size
+from .metadata import (
+    MAX_CONDITIONS,
+    ROUTED_LANGS,
+    indexed_text,
+    indexed_view,
+    person_filter,
+    total_size,
+)
 from .metrics import (
     bootstrap_ci,
     mean,
@@ -837,6 +844,7 @@ def _score_m3(search, cases: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
     for cls, items in cases.items():
         ok = ok_raw = 0
         per_field: Counter[str] = Counter()
+        field_n: Counter[str] = Counter()
         for c in items:
             hits = set(c["hits"])
             if cls == "stemming":
@@ -859,10 +867,12 @@ def _score_m3(search, cases: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
                 keys, added_s = phrase_postfilter(search, c["query"])
                 postfilter_ms.append(added_s * 1000)
             ok += _hit(keys, hits)
-            if cls == "non_english":
-                for field in ("body_en", "body_std"):
+            if cls == "non_english":  # each analyzer, the routed language's included
+                routed = [f"body_{c['lang']}"] if c.get("lang") in ROUTED_LANGS else []
+                for field in ("body_en", "body_std", *routed):
                     r2 = search.run("text", c["query"], top_k=10, fields=[field])
                     per_field[field] += _hit(r2["keys"], hits)
+                    field_n[field] += 1
         n = len(items) or 1
         if cls == "stemming":
             out["classes"][cls] = per_field["body_en"] / n
@@ -871,7 +881,7 @@ def _score_m3(search, cases: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
             out["classes"][cls] = ok / n
             out["raw"][cls] = ok_raw / n
             if per_field:
-                out["analyzers"][cls] = {k: v / n for k, v in per_field.items()}
+                out["analyzers"][cls] = {k: v / field_n[k] for k, v in per_field.items()}
         out.setdefault("counts", {})[cls] = len(items)
     # The phrase post-filter's added latency (plan, M3 mitigations).
     out["phrase_postfilter_ms"] = {
@@ -975,7 +985,7 @@ def m3_cases(
                 ]
             else:
                 q, hits = n["needle_query"], [n["key"]]
-            cases[cls].append({"target": n["key"], "query": q, "hits": hits})
+            cases[cls].append({"target": n["key"], "query": q, "hits": hits, "lang": n.get("lang")})
     if real_emails:
         cases["email"] += real_emails
     return dict(cases)

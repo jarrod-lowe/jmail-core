@@ -18,13 +18,26 @@ STRING_LIMIT = 2 * 1024
 BODY_LIMIT = 32 * 1024
 MAX_CONDITIONS = 100
 
-NON_FILTERABLE_KEYS = ["body_en", "body_std", "codes", "from_display"]
+# Language routing (plan, M3 mitigations): a body in one of these detected
+# languages is also stored in body_<lang>, under that language's analyzer.
+# Only four fit: ten full-text fields at most, five used above and one more
+# added by M9. They are the needles' languages that have an analyzer, less
+# Dutch, which falls back to body_std (as Maori does).
+ROUTED_LANGS = ("de", "fr", "es", "ja")
+NON_FILTERABLE_KEYS = [
+    "body_en",
+    "body_std",
+    "codes",
+    "from_display",
+    *(f"body_{lang}" for lang in ROUTED_LANGS),
+]
 TEXT_SEARCH_CONFIG: list[dict[str, str]] = [
     {"metadataKey": "subject", "language": "en"},
     {"metadataKey": "body_en", "language": "en"},
     {"metadataKey": "body_std"},
     {"metadataKey": "codes"},
     {"metadataKey": "from_display"},
+    *({"metadataKey": f"body_{lang}", "language": lang} for lang in ROUTED_LANGS),
 ]
 FILTERABLE_KEYS = [
     "set",
@@ -107,8 +120,11 @@ def to_vector_metadata(rec: dict[str, Any]) -> dict[str, Any]:
             md["to"] = kept
 
     body = truncate_utf8(rec.get("body") or "", BODY_LIMIT)
-    md["body_en"] = body
-    md["body_std"] = body
+    bodies = ["body_en", "body_std"]
+    if rec.get("lang") in ROUTED_LANGS:
+        bodies.append(f"body_{rec['lang']}")
+    for key in bodies:
+        md[key] = body
     if rec.get("codes"):
         md["codes"] = rec["codes"]
     if rec.get("from_name"):
@@ -120,8 +136,10 @@ def to_vector_metadata(rec: dict[str, Any]) -> dict[str, Any]:
         if md.get("codes") and len(md["codes"].encode()) > 4096:
             md["codes"] = truncate_utf8(md["codes"], max(4096, len(md["codes"].encode()) - over))
             continue
-        cut = len(md["body_en"].encode()) - (over // 2 + 64)
-        md["body_en"] = md["body_std"] = truncate_utf8(md["body_en"], max(0, cut))
+        cut = len(md["body_en"].encode()) - (over // len(bodies) + 64)
+        body = truncate_utf8(md["body_en"], max(0, cut))
+        for key in bodies:
+            md[key] = body
     return md
 
 

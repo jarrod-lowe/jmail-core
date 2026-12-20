@@ -940,3 +940,27 @@ def test_stage1_judge_check_makes_later_topic_marks_indicative_only():
     s = evaluate.summary(ctx, "stage2a")
     assert s["m4"]["topics"]["indicative_only"] is True
     assert not any("review not done" in n for n in s["notes"])
+
+
+def test_m3_non_english_records_the_routed_language_field():
+    from searchspike.evaluate import _score_m3
+
+    class Search:
+        def __init__(self):
+            self.fields = []
+
+        def run(self, mode, text, top_k=10, fields=None, **kw):
+            self.fields.append(tuple(fields or ()))
+            return {"keys": ["n1"] if fields in (None, ["body_de"]) else [], "results": []}
+
+    search = Search()
+    cases = {
+        "non_english": [
+            {"target": "n1", "query": "überweisen", "hits": ["n1"], "lang": "de"},
+            {"target": "n2", "query": "marae", "hits": ["n2"], "lang": "mi"},
+        ]
+    }
+    out = _score_m3(search, cases)
+    assert ("body_de",) in search.fields
+    assert out["analyzers"]["non_english"]["body_de"] == 1.0  # over the German cases only
+    assert out["analyzers"]["non_english"]["body_std"] == 0.0
