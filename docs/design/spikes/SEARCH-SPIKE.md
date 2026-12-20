@@ -400,9 +400,16 @@ judging is needed.
   attachments, with a minimum per stratum so rare cells (non-English,
   attachments) aren't left out. Skip messages with almost no text.
   Near-duplicates are found with MinHash over word 5-grams (Jaccard
-  ≥ 0.8); **any message in the target's cluster counts as a hit**, so
-  the right answer is unambiguous. A fixed seed makes the sample
-  repeatable.
+  ≥ 0.8). **Another message in the target's cluster counts as a hit
+  only if it also satisfies everything identifying in the query:** each
+  code, ID, number, email address or quoted phrase the query contains,
+  and each structured filter (sender, date range, label). Templated mail
+  (receipts or notifications that differ only in an order number) forms
+  clusters whose members answer different queries, so for the codes/IDs
+  style only the target itself counts. The report gives strict success
+  (the target itself) beside cluster-accepted success, and the verdict
+  uses cluster-accepted success under these rules. A fixed seed makes
+  the sample repeatable.
 - **Styles,** 50 targets each:
 
 | Style | Example | Copying from the target |
