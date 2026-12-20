@@ -1,6 +1,7 @@
 """Pure parts of the evaluation glue, run offline."""
 
 import time
+from collections import Counter
 
 import pytest
 
@@ -642,7 +643,7 @@ def test_m5_counts_subject_and_sender_matches_as_coverage():
     search = _FakeHighlightSearch({"hybrid": results, "text": results})
     out = measure_highlighting(search, ["plumber"])
     assert out["coverage"] == 1.0
-    assert out["bm25_hits"] == 3
+    assert out["bm25_hits"] == 6
 
 
 def test_m5_times_all_three_fields_per_result(monkeypatch):
@@ -652,6 +653,24 @@ def test_m5_times_all_three_fields_per_result(monkeypatch):
     seen = []
     monkeypatch.setattr(ev, "highlight", lambda q, text: seen.append(text) or Highlight("", 0, 0))
     res = [_bm25_result("a", subject="S", from_display="F", body_en="B")]
-    out = ev.measure_highlighting(_FakeHighlightSearch({"hybrid": res}), ["x"])
+    out = ev.measure_highlighting(_FakeHighlightSearch({"hybrid": res, "text": []}), ["x"])
     assert seen == ["S", "F", "B"]
     assert len(out["times_ms"]) == 1
+
+
+def test_m5_runs_text_only_and_hybrid_top_10_of_every_query():
+    from searchspike.evaluate import measure_highlighting
+
+    search = _FakeHighlightSearch({"hybrid": [], "text": []})
+    measure_highlighting(search, [f"q{i}" for i in range(350)])
+    modes = Counter(c[0] for c in search.calls)
+    assert modes == {"hybrid": 350, "text": 350}
+    assert all(c[2]["top_k"] == 10 and c[2]["metadata"] for c in search.calls)
+
+
+def test_m5_records_the_metadata_payload_for_100_results():
+    from searchspike.evaluate import measure_highlighting
+
+    res = [_bm25_result("a", subject="", from_display="", body_en="x" * 1000)]
+    out = measure_highlighting(_FakeHighlightSearch({"hybrid": res, "text": res}), ["q"])
+    assert 100_000 < out["payload_bytes_per_100"] < 110_000

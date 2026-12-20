@@ -30,7 +30,7 @@ from .judge import body_identity, grade_pool, pool_results, ranked_grades, topic
 from .labeltest import run_label_test
 from .leakage import rare_tokens
 from .llm import Llm, parse_json_reply
-from .metadata import MAX_CONDITIONS, indexed_text, indexed_view, person_filter
+from .metadata import MAX_CONDITIONS, indexed_text, indexed_view, person_filter, total_size
 from .metrics import (
     bootstrap_ci,
     mean,
@@ -1047,15 +1047,18 @@ def highlight_result(query: str, md: dict[str, Any]) -> tuple[int, str]:
 
 
 def measure_highlighting(search: Any, queries: list[str]) -> dict[str, Any]:
-    """M5 over the hybrid top 10 of each query: coverage of BM25 hits, and the
-    time per result to highlight all its fields."""
+    """M5 over the text-only and hybrid top 10 of each query: coverage of BM25
+    hits, the time per result to highlight all its fields, and the metadata
+    payload a page of 100 results would carry."""
     bm25_hits = matched = vector_only_none = vector_total = 0
     times: list[float] = []
+    sizes: list[int] = []
     snippets: list[str] = []
-    for query in queries:
-        res = search.run("hybrid", query, top_k=10, metadata=True, scores=True)
+    for query, mode in ((q, m) for q in queries for m in ("text", "hybrid")):
+        res = search.run(mode, query, top_k=10, metadata=True, scores=True)
         for x in res["results"]:
             md = x.get("metadata") or {}
+            sizes.append(total_size(md))
             t0 = time.perf_counter()
             matches, snippet = highlight_result(query, md)
             times.append((time.perf_counter() - t0) * 1000)
@@ -1075,6 +1078,8 @@ def measure_highlighting(search: Any, queries: list[str]) -> dict[str, Any]:
         "bm25_hits": bm25_hits,
         "vector_only_nothing_share": vector_only_none / vector_total if vector_total else None,
         "pass": coverage is not None and coverage >= 0.95 and (p95_ms or 0) <= 5,
+        # Returning body_en for 100 results can pass the 500 KB free per query.
+        "payload_bytes_per_100": 100 * mean(sizes) if sizes else None,
         "times_ms": times,
         "snippets": snippets,
     }
@@ -1083,7 +1088,7 @@ def measure_highlighting(search: Any, queries: list[str]) -> dict[str, Any]:
 def m5_highlight(ctx, stage) -> dict[str, Any]:
     runs = ctx.store.get_json(_q(ctx, stage, "m4-runs.json"))
     queries = {f"{q['set']}:{q['target']}:{q['style']}": q for q in _stage_queries(ctx, stage)}
-    texts = [queries[qid]["query"] for qid in list(runs)[:300] if qid in queries]
+    texts = [queries[qid]["query"] for qid in runs if qid in queries]  # all M4 queries
     out = measure_highlighting(Searcher(ctx), texts)
     snippets = out.pop("snippets")
     out.pop("times_ms")
