@@ -59,6 +59,7 @@ from .pipeline import (
 )
 from .queries import PROMPTS, STYLES, generate_known_item
 from .report import (
+    KEYWORD_LIKE,
     final_verdict,
     import_projection,
     render_report,
@@ -881,7 +882,7 @@ def m4_known_item(ctx, stage, search) -> dict[str, Any]:
         if i % 25 == 0:
             ctx.store.put_json(runs_key, runs)
     ctx.store.put_json(runs_key, runs)
-    summary = summarise_m4(runs, stage, ctx.cfg.vectors)
+    summary = summarise_m4(runs, stage, ctx.mode(stage))
     summary["missing_inputs"] = missing_query_inputs(ctx, stage, "known-item.json")
     for k in summary["missing_inputs"]:
         warn(f"{stage}: known-item queries {k} are missing; their marks are not measured")
@@ -950,9 +951,16 @@ def summarise_m4(runs: dict[str, Any], stage: str, vectors: str) -> dict[str, An
         if a:
             out[f"hybrid_minus_{other}"] = paired_bootstrap_diff(a, b)
     if enron:
-        mode = "text" if vectors == "synthetic" else "hybrid"
-        out["enron_overall"] = mean([_hit(r[mode], set(r["hits"])) for r in enron.values()])
+        # With synthetic vectors the Enron queries are scored text-only, over the
+        # four keyword-like styles (plan, section 6): text-only can't answer the
+        # paraphrase and meaning styles, so they'd pull the mark down unfairly.
+        synthetic = vectors == "synthetic"
+        mode = "text" if synthetic else "hybrid"
+        scored = [r for r in enron.values() if not synthetic or r["style"] in KEYWORD_LIKE]
+        hits = [_hit(r[mode], set(r["hits"])) for r in scored]
+        out["enron_overall"] = mean(hits) if hits else None  # unmeasured, never 0%
         out["enron_mode"] = mode
+        out["enron_n"] = len(scored)
     return out
 
 

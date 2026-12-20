@@ -344,3 +344,42 @@ def test_summary_without_missing_inputs_has_no_warnings():
     s = evaluate.summary(ctx, "stage1")
     assert s["warnings"] == []
     assert "enron_overall" not in s["m4"]
+
+
+def _enron_runs():
+    """One Enron query per style: text finds only the keyword-like ones."""
+    runs = {}
+    for style in ("keyword", "codes", "filters", "sender", "paraphrase", "meaning"):
+        semantic = style in ("paraphrase", "meaning")
+        runs[f"enron-a:{style}"] = {
+            "style": style,
+            "set": "enron-a",
+            "hits": [style],
+            "hybrid": [style],
+            "text": ["x"] if semantic else [style],
+            "vector": [style],
+        }
+    return runs
+
+
+def test_synthetic_enron_known_item_scores_keyword_like_styles_only():
+    # Plan, section 6: with synthetic vectors the Enron known-item queries are
+    # scored text-only, over the four keyword-like styles.
+    s = summarise_m4(_enron_runs(), "stage2a", "synthetic")
+    assert s["enron_mode"] == "text"
+    assert s["enron_overall"] == 1.0
+    assert s["enron_n"] == 4
+
+
+def test_real_enron_known_item_scores_every_style_on_hybrid():
+    runs = _enron_runs()
+    runs["enron-a:meaning"]["hybrid"] = ["x"]
+    s = summarise_m4(runs, "stage2a", "real")
+    assert s["enron_mode"] == "hybrid"
+    assert s["enron_overall"] == pytest.approx(5 / 6)
+    assert s["enron_n"] == 6
+
+
+def test_synthetic_enron_without_keyword_like_queries_is_unmeasured():
+    runs = {k: v for k, v in _enron_runs().items() if v["style"] in ("paraphrase", "meaning")}
+    assert summarise_m4(runs, "stage2a", "synthetic")["enron_overall"] is None
