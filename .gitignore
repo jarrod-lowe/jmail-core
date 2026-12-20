@@ -1,0 +1,8 @@
+.playwright-mcp/
+__pycache__/
+.terraform/
+*.tfstate*
+data/
+results/
+docs/design/page/index.html
+.claude/worktrees/
