@@ -93,9 +93,12 @@ parsed, never extracted or executed, and tar members with absolute or
 
 `make spike-run STEP=<step> STAGE=<stage>` starts a build for one step:
 `extract-jmap`, `fetch-enron`, `parse`, `embed`, `create`, `load`,
-`gen-queries`, `bench`, `judge`, `cold` or `report`, with `STAGE` one of
-`stage1`, `stage2a`, `stage2b`, `confirm-a` or `confirm-b` (the
-confirmations need `VECTORS=real`).
+`gen-queries`, `bench`, `judge`, `cold`, `m9` or `report`, with `STAGE`
+one of `stage1`, `stage2a`, `stage2b`, `confirm-a` or `confirm-b` (the
+confirmations need `VECTORS=real`). Step B's benchmarks include M9 (the
+field backfill, informational); if stage 2 stops at step A, run it as a
+short extra build, `make spike-run STEP=m9 STAGE=stage2a`, then rerun
+`report`.
 `make spike-local STEP=... STAGE=...` runs it on the laptop against the
 same S3 state, mirrored to `data/`. Every step skips work whose output
 already exists, so a rerun is always safe. Everything that depends on

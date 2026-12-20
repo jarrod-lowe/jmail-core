@@ -117,6 +117,7 @@ def run_step(ctx: pipeline.Ctx, step: str, stage: str) -> None:
         "bench": lambda: evaluate.bench(ctx, stage),
         "judge": lambda: evaluate.judge(ctx, stage),
         "cold": lambda: evaluate.cold(ctx, stage),
+        "m9": lambda: evaluate.m9(ctx, stage),
         "report": lambda: evaluate.report(ctx, stage),
     }
     if step not in steps:

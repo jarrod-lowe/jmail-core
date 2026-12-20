@@ -1304,6 +1304,17 @@ def m9_backfill(ctx, stage) -> dict[str, Any]:
     return {"field": "from", "building_to_active_s": waited, "wall_s": time.time() - t0}
 
 
+def m9(ctx: Ctx, stage: str) -> None:
+    """M9 on its own: the stage 2b bench runs it, but if stage 2 stops at step A
+    the plan adds it in a short extra build (`make spike-run STEP=m9
+    STAGE=stage2a`). Informational; skipped if already recorded."""
+    if stage not in ("stage2a", "stage2b"):
+        raise SystemExit("M9 runs at the last stage 2 step run: STAGE=stage2a or stage2b")
+    key = _res(ctx, stage, "m9.json")
+    if not ctx.store.exists(key):
+        ctx.store.put_json(key, m9_backfill(ctx, stage))
+
+
 # --- cold probes ---
 
 
