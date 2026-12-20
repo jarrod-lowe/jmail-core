@@ -64,11 +64,13 @@ an empty string on the CodeBuild project and rerun.
 | 4 | `make spike-stage1` | Uploads the runner and starts the stage 1 build (about 7.5 hours unattended) | about $4 | yes: `make spike-stop`, then rerun step 4; it resumes |
 | 5 | `make spike-status` | Build phase, progress (for example `embed-jmap 8,500`) and the last 20 log lines. `make spike-logs` follows the log | free | yes |
 | 6 | `make spike-results` | Copies `results/` and the build logs to `data/results/` (git-ignored) | free | yes |
-| 7 | Decide | Read `data/results/stage1/report.md`. Red: go to teardown. Green or amber: stage 2. Pending: it says what must be rerun | free | |
+| 7 | Decide | Read `data/results/vectors=real/stage1/report.md`. Red: go to teardown. Green or amber: stage 2 | free | |
 | 7a | `make spike-review` (optional) | Terminal prompts: query realism (about 10 minutes) and a judge spot-check (about 30 minutes); then rerun `make spike-run STEP=report STAGE=stage1` | free | yes |
-| 8 | `make spike-stage2a VECTORS=synthetic` (or `real`) | Fetches Enron, adds about 100k messages and re-runs the evaluation (about 9 to 12 hours) | about $5.25 real; synthetic about $7 for both steps | yes, as step 4 |
-| 9 | `make spike-results`, decide | The report's notes give the step A decision: stop, run step B, or decide now | free | |
-| 10 | `make spike-stage2b VECTORS=...` (only if step A says so) | Adds the rest of Enron (about 535k vectors in all) | about $12 real | yes, as step 4 |
+| 8 | `make spike-stage2a VECTORS=synthetic` (or `real`) | Fetches and verifies Enron, adds about 100k messages and re-runs the evaluation (about 9 to 12 hours) | about $5.25 real; synthetic about $7 for both steps | yes, as step 4 |
+| 9 | `make spike-results`, decide | Read `data/results/vectors=<mode>/stage2a/report.md`. Its notes give the step A decision: `stop` (green), `run-step-b`, `decide-now`, or `confirm-real` | free | |
+| 9a | `make spike-confirm STEP=a` (only if the verdict is pending, `confirm-real`) | Embeds step A's corpus for real into a fresh `spike-confirm-a` index and re-runs the benchmarks there (about 3 hours of embedding, plus benchmarks and cold probes); its report (`vectors=real/confirm-a/`) replaces the pending verdict | about $3 to $4.50 | yes, as step 4 |
+| 10 | `make spike-stage2b VECTORS=...` (only if step A says `run-step-b`) | Adds the rest of Enron (about 535k vectors in all) | about $12 real | yes, as step 4 |
+| 10a | `make spike-confirm STEP=b` (only if step B's verdict is pending) | As 9a, for all of Enron, into `spike-confirm-b` (about 23 hours) | about $14 | yes, as step 4 |
 | 11 | `make spike-teardown DRY_RUN=1` | Lists what teardown would remove; changes nothing | free | yes |
 | 12 | `make spike-teardown` | Removes everything in the plan's order (below), then runs the inventory | free | rerun it if it stops part way |
 | 13 | `make spike-inventory` | Proves nothing is left; exits non-zero if anything is | free | yes |
@@ -76,28 +78,35 @@ an empty string on the CodeBuild project and rerun.
 A few days after teardown, check Cost Explorer for spike charges after
 the teardown date.
 
-### If the Enron download fails
+### Enron source
 
-CMU didn't answer automated fetches when this was planned. If the stage 2
-build stops with "Enron download failed", download
-`enron_mail_20150507.tgz` once (CMU in a browser, or the Academic
-Torrents mirror), run
-`make spike-upload-enron ENRON_TGZ=/path/to/file.tgz`, and rerun step 8.
-The archive is streamed and parsed, never unpacked or executed.
+`fetch-enron` downloads `enron_mail_20150507.tar.gz` from one source, a
+third-party Hugging Face copy of CMU's archive (CMU's own site timed out
+on 2026-12-21), into its own empty folder. It checks the size
+(443,254,787 bytes) and SHA-256 (in `searchspike/enron.py`) before use,
+and again before each parse, and stops with "Enron archive ..." on a
+mismatch: don't work around that, ask. The archive is streamed and
+parsed, never extracted or executed, and tar members with absolute or
+`..` paths are skipped.
 
 ### Running a single step
 
 `make spike-run STEP=<step> STAGE=<stage>` starts a build for one step:
 `extract-jmap`, `fetch-enron`, `parse`, `embed`, `create`, `load`,
-`gen-queries`, `bench`, `judge`, `cold` or `report`.
+`gen-queries`, `bench`, `judge`, `cold` or `report`, with `STAGE` one of
+`stage1`, `stage2a`, `stage2b`, `confirm-a` or `confirm-b` (the
+confirmations need `VECTORS=real`).
 `make spike-local STEP=... STAGE=...` runs it on the laptop against the
 same S3 state, mirrored to `data/`. Every step skips work whose output
-already exists, so a rerun is always safe.
+already exists, so a rerun is always safe. Everything that depends on
+the vectors is stored under `vectors=real` or `vectors=synthetic`, so a
+run in one mode never skips on the other mode's output.
 
 ## Guard rails while it runs
 
 - `parse` estimates embedding and PUT cost and stops a stage over its cap
-  ($8 for stage 1, $10 for step A, $15 for step B).
+  ($8 for stage 1, $10 for step A and its confirmation, $15 for step B
+  and its confirmation).
 - Model calls stop at $3 a stage; every reply is saved, so a rerun
   doesn't pay twice.
 - Embedding throttles itself to 280,000 tokens a minute (the Titan quota
@@ -105,8 +114,9 @@ already exists, so a rerun is always safe.
 - The build times out at 36 hours, and only one runs at a time.
 - The budget alerts at the usual spend plus $10 and $20 (actual) and plus
   $30 (forecast). Budgets only alert: the caps above stop spend.
-- M7 deletes only 100 fresh `set=deltest` records per stage, never the
-  corpus or the needles.
+- M7 deletes only 100 fresh `set=deltest` records per stage, and M6
+  relabels only fresh `set=labeltest` threads (1, 10 and 100 messages),
+  deleted afterwards. Neither touches the corpus or the needles.
 
 ## Teardown order
 
@@ -116,7 +126,8 @@ already exists, so a rerun is always safe.
 2. Copies results and build logs to `data/results/`, and refuses to go
    on without a final report unless `FORCE=1`. The log group stays until
    this succeeds.
-3. Deletes the vector indexes (timed, for M7) and checks none remain.
+3. Deletes the vector indexes, `spike-main` and any `spike-confirm-a`
+   or `spike-confirm-b` (timed, for M7), and checks none remain.
 4. Deletes every object version and delete marker in the spike bucket,
    and aborts incomplete uploads.
 5. Deletes the CodeBuild build records.
@@ -130,10 +141,36 @@ already exists, so a rerun is always safe.
 The inventory checks the tagging API (re-checking each hit with the
 service's own API), then by name: the CodeBuild project and its builds,
 IAM roles under `/jmail-spike/`, the spike bucket, vector buckets starting
-`jmail-spike` and their indexes, the log group, the budget, Bedrock batch
+`jmail-spike` and every index in them (including the confirmation
+indexes), the log group, the budget, Bedrock batch
 jobs and SSM parameters (neither should exist), and local leftovers.
 
+## Reading a report
+
+Each report has a verdict, then a table of every pass mark: its mark,
+value, whether it was met, and the vector mode, index and stage it was
+measured in. Only real-mode measurements set quality verdicts.
+
+- **Green:** every mark met. **Red:** any red mark (the reasons list
+  them). **Amber:** anything else, including a mark that wasn't
+  measured; each amber reason has a follow-up.
+- **Pending** (synthetic steps only): synthetic vectors would make a
+  ranking mark worse than stage 1, or vector or hybrid latency is within
+  20% of a threshold. Run `make spike-confirm STEP=a|b` (steps 9a, 10a)
+  and decide on that report.
+- Known-item success is shown strict (the target only) beside
+  cluster-accepted (near-duplicates that match every identifier and
+  filter in the query); the verdict uses cluster-accepted.
+- M8's verdict is S3 Vectors loading only (500k messages: green at most
+  4 hours and $5, amber to 24 hours or $15; the marks are
+  `LOADING_MARKS` in `searchspike/config.py`). Embedding time and cost
+  appear as an import-planning figure, not a verdict input.
+
 ## Where results live
+
+Reports and figures are under `results/vectors=<mode>/<stage>/` in the
+spike bucket, and `data/results/` on the laptop after
+`make spike-results`.
 
 Everything that quotes personal mail (the corpus, generated queries,
 model grades, highlight snippets, review answers) stays in the spike

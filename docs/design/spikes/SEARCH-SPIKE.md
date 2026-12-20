@@ -103,7 +103,7 @@ latency with filters as the index grows towards 500k.
   scale, and it's personal: it stays out of git, stays in Australia and
   is deleted afterwards.
 - **Enron (CMU, 2015-05-07 version):** about 517k messages (LDC says
-  517,431) from 150 mailboxes; about 423 MB as `.tgz`, about 1.4 GB
+  517,431) from 150 mailboxes; about 443 MB as `.tar.gz`, about 1.4 GB
   unpacked, in maildir format. It matches the target scale, it's real
   email between real people, and folder names can serve as labels. It's
   public domain (released by FERC). But it's corporate mail from
@@ -192,14 +192,16 @@ through the laptop except the Enron fallback below.
   uses SSE-S3, so no KMS permission is needed. Cost: about 17k GETs, well
   under $0.10, with no transfer charge inside the Region. The existing
   vectors (about 282) aren't used.
-- **Enron:** `https://www.cs.cmu.edu/~enron/enron_mail_20150507.tgz`. The
-  CMU site didn't answer automated fetches on 2026-12-21 (tried twice).
-  The build tries it first. If it fails, the human downloads the file
-  once (from CMU in a browser, Academic Torrents `4697a6e1…`, or an
-  `emails.csv` copy on Kaggle or Hugging Face) and copies it to the
-  spike bucket with `make spike-upload-enron` (a resumable multipart
-  upload of about 423 MB). Unpack it in its own empty folder. Treat it as
-  untrusted data: parse it, never execute it.
+- **Enron:** one source, a Hugging Face copy of CMU's archive,
+  `https://huggingface.co/datasets/SnowZeng/enron_mail/resolve/main/enron_mail_20150507.tar.gz`
+  (CMU's own site timed out on HTTPS and HTTP on 2026-12-21). It is a
+  third-party copy, so the build checks it against a fixed size
+  (443,254,787 bytes) and SHA-256 (`b3da1b3f…5cd748ca7`, in full in
+  `searchspike/enron.py`) and fails loudly on a mismatch; there is no
+  official CMU checksum to compare against, but its 517,401 maildir
+  files match the known count. It is downloaded into its own empty
+  folder and treated as untrusted data: streamed and parsed, never
+  extracted or executed, with absolute or `..` member paths skipped.
 - **Needles:** generated once, locally, by the agent writing the script,
   and stored as `needles.json` next to it, each with the query that
   should find it. They are synthetic, so they can live in git.
@@ -848,7 +850,6 @@ Run from `spikes/search/`, all with `AWS_PROFILE=ses-mail` and
 | `make spike-plan` | `terraform init` and `plan` in `infra/`, saved for review |
 | `make spike-infra` | apply the saved plan |
 | `make spike-upload` | zip the script to `source/spike.zip` (every run target depends on it) |
-| `make spike-upload-enron` | upload a hand-downloaded Enron `.tgz`, if CMU won't answer |
 | `make spike-stage1` | start a build with `SPIKE_STEP=stage1` |
 | `make spike-stage2a VECTORS=real\|synthetic` | add about 100k Enron and benchmark |
 | `make spike-stage2b VECTORS=real\|synthetic` | add the rest of Enron and benchmark |
@@ -968,7 +969,7 @@ overnight; the agent writes the highlighter while it runs.
 | Step A build | unattended | (about 11.75 elapsed; about 8.75 with synthetic vectors) |
 | Step B build, if needed | unattended | (about 20.5 elapsed; about 8.5 with synthetic vectors) |
 | Write up, run teardown and inventory | agent | 1 |
-| Start builds, decide, confirm teardown (plus about 10 minutes to fetch Enron by hand if CMU won't answer) | human | 0.25 |
+| Start builds, decide, confirm teardown | human | 0.25 |
 | **Total** | about 0.25 h human, 3.5 h agent | **about 3.75 h** |
 
 **Timebox: 2 more working days, 6 hours of effort.** Stop at the timebox
@@ -1309,14 +1310,53 @@ forced a change to this plan, or settled something it left open
 - **Enron labels are `mailbox/folder`**, so "one mailbox's user folder"
   (M1 shape 7, M2 restrictive recall) is a single filter.
 - **A `set` metadata key** (`jmap`, `needles`, `enron-a`, `enron-b`,
-  `deltest`) marks each record's source, so M7's delete-test records are
-  a separate set.
-- **Tokens for the synthetic projection:** Titan's tokeniser isn't
-  published, so tokens per added message are the added characters times
-  stage 1's measured tokens per character.
-- **"Pending" verdict:** besides green, amber and red, the report can say
-  "pending" when a synthetic-vector step needs the real-embedding rerun
-  before ranking or latency can decide.
+  `deltest`, `labeltest`) marks each record's source, so M6's and M7's
+  test records are separate sets, excluded together from targets,
+  ground truth and generated queries.
+- **The decision rule is one table of checks.** Every pass mark in
+  section 2 becomes a check with a green, amber or red band (or "not
+  measured", which can't be green); the verdict is red if any band is
+  red, green if all are green, and amber otherwise, with one follow-up
+  per amber reason. The M8 loading marks live in one place
+  (`LOADING_MARKS` in `searchspike/config.py`). A cut topic set is
+  recorded as `cut`, which takes the topic marks out of the verdict.
+- **Overall known-item success is the mean of the six styles**, so a
+  near-miss top-up of 50 queries refines only its own style instead of
+  weighting it double. The same rule combines a synthetic step's
+  keyword-like styles with stage 1's semantic ones.
+- **Near-miss top-ups at stage 2** add personal queries for the style
+  (or targets for the M3 class) in that stage's own file, keyed by
+  vector mode; stage 1's set is never changed after stage 1. With
+  synthetic vectors the paraphrase and meaning styles aren't topped up,
+  since they don't count.
+- **Text plus filter recall** is measured on `subject` and `body_en`
+  (the stemmed fields), to match its ground truth, which is stemmed as
+  the highlighter does.
+- **Cluster hits** use the identifiers in the query text (quoted
+  phrases, email addresses and any token containing a digit, matched
+  with or without separators) and, for the filters style, the
+  structured filters.
+- **Tokens for the planning figure:** Titan's tokeniser isn't
+  published, so a synthetic step's own tokens per message are its
+  characters times stage 1's measured tokens per character (reported
+  beside the planning figure, which uses stage 1's tokens per message).
+- **"Pending" verdict:** besides green, amber and red, a synthetic step
+  can be "pending": it would make a vector-dependent ranking mark (a
+  keyword-like style or overall personal success) worse than stage 1's
+  band, or its vector or hybrid latency is within 20% of a threshold.
+  The report then names `make spike-confirm STEP=a|b`. A red from
+  anything else (filters, deletes, BM25 quality, loading, text-only
+  latency) still decides at once. Step A returns `confirm-real` in that
+  case.
+- **Store layout by vector mode:** `vectors/vectors=<mode>/`,
+  `loaded/vectors=<mode>/<index>/`, `queries/vectors=<mode>/`,
+  `grades/vectors=<mode>/`, the model's ledger and reply cache, and
+  `results/vectors=<mode>/<stage>/`. A confirmation writes its results
+  as stage `confirm-a` or `confirm-b`, and re-uses (or makes) step A's
+  real-mode Enron queries.
+- **M6 at every stage:** the label-test threads are cheap to load and
+  delete, so M6 runs at each stage, not only stage 1 (still
+  informational).
 - **M9** adds full-text search on `from` (a filterable string already in
   every vector) and times its backfill.
 
@@ -1341,9 +1381,11 @@ Checked 2026-12-21 unless another date is given.
   results, boto3 ≥ 1.44.4.
 - AWS, [S3 Vectors tagging][s3vt]: vector buckets and indexes take tags,
   including at creation.
-- CMU, [Enron Email Dataset][cmu] (the 2015-05-07 version; the site didn't
-  answer on 2026-12-21); the [Academic Torrents mirror][at] (about
-  443 MB); LDC, [LDC2007T22][ldc] (517,431 messages); Wikipedia,
+- CMU, [Enron Email Dataset][cmu] (the 2015-05-07 version; the site
+  timed out on 2026-12-21); the [Hugging Face copy][hfe] the build uses
+  (a third-party copy, verified by size and SHA-256, not against an
+  official CMU checksum; 517,401 maildir files, matching the known
+  count); the [Academic Torrents mirror][at] (about 443 MB); LDC, [LDC2007T22][ldc] (517,431 messages); Wikipedia,
   [Enron Corpus][wp] (public domain after FERC's release).
 - AWS, [Bedrock endpoints and quotas][bq]: Titan Text Embeddings V2
   on-demand 6,000 requests and 300,000 tokens a minute, not adjustable;
@@ -1387,6 +1429,7 @@ Checked 2026-12-21 unless another date is given.
 [cm]: https://dev.classmethod.jp/en/articles/s3-vector-hybrid/
 [s3vt]: https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-tags.html
 [cmu]: https://www.cs.cmu.edu/~enron/
+[hfe]: https://huggingface.co/datasets/SnowZeng/enron_mail
 [at]: https://academictorrents.com/details/4697a6e1e7841602651b087d84f904d43590d4ff
 [ldc]: https://catalog.ldc.upenn.edu/LDC2007T22
 [wp]: https://en.wikipedia.org/wiki/Enron_Corpus
