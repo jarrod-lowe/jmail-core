@@ -47,11 +47,10 @@ from .pipeline import (
 from .queries import PROMPTS, STYLES, generate_known_item
 from .report import (
     final_verdict,
-    project_500k,
+    import_projection,
     render_report,
     stage1_verdict,
     stage2a_decision,
-    synthetic_projection,
     topup_styles,
 )
 from .sampling import near_duplicate_clusters, stratified_sample
@@ -431,6 +430,14 @@ def m1_latency(ctx, stage, recs, gt, search) -> dict[str, Any]:
     out["topk100_p95"] = percentile(small, 95)
     out["warm_p50_s3v"] = max(v["s3v_p50"] for v in out["shapes"].values())
     out["warm_p95_e2e"] = max(v["e2e_p95"] for v in out["shapes"].values())
+    vec = [out["shapes"][n] for n, (mode, _) in shapes.items() if mode != "text"]
+    # Vector and hybrid shapes only: with synthetic vectors these are the less
+    # trustworthy figures (plan, "Synthetic vectors can't decide quality").
+    out["vector_dependent"] = {
+        "warm_p50_s3v": max(v["s3v_p50"] for v in vec),
+        "warm_p95_e2e": max(v["e2e_p95"] for v in vec),
+        "topk1000_p95": out["topk1000_p95"],
+    }
     return out
 
 
@@ -545,11 +552,20 @@ def _limits(search, gt) -> dict[str, Any]:
     out["person_40"] = _accepts(search, person_filter(addrs[:40]))
     return {
         "limits": {k: {"accepted": v[0], "error": v[1]} for k, v in out.items()},
-        "limits_ok": out["person_40"][0],
+        "limits_ok": limits_ok(out),
         "in_values_counted": "per value"
         if not out["in_101"][0] and out["in_100"][0]
         else ("per operator" if out["in_101"][0] else "unclear"),
     }
+
+
+def limits_ok(out: dict[str, tuple[bool, str]]) -> bool:
+    """100 constraints work, 101 are rejected cleanly, and a 40-address person fits.
+
+    The `$or` form is the one whose constraint count is unambiguous; how `$in`
+    values are counted is recorded separately.
+    """
+    return out["or_100"][0] and not out["or_101"][0] and out["person_40"][0]
 
 
 def _person_across_types(search) -> dict[str, Any]:
@@ -869,7 +885,7 @@ def m8_ingest(ctx, stage) -> dict[str, Any]:
         for k in ("count", "chars", "tokens", "seconds")
     }
     est = ctx.store.get_json(f"state/estimate-{stage}.json")
-    load_usd = est["put_usd"]
+    load_usd = est["put_usd"]  # PutVectors is billed by size, so the estimate is the charge
     out = {
         "loaded": loaded,
         "load_seconds": load_s,
@@ -884,16 +900,8 @@ def m8_ingest(ctx, stage) -> dict[str, Any]:
         "put_usd_per_gb": S3V_PUT_PER_GB,
     }
     synthetic = ctx.cfg.vectors == "synthetic" and stage != "stage1"
-    if synthetic:
-        s1 = ctx.store.get_json(_res("stage1", "m8.json"))
-        proj = synthetic_projection({"m8": s1}, {"m8": out})
-    else:
-        tpm = emb["tokens"] / (emb["seconds"] / 60) if emb["seconds"] else 0
-        proj = project_500k(
-            loaded, load_s, load_usd, emb["tokens"] / emb["count"] if emb["count"] else 0, tpm or 1
-        )
-    out["projection_500k"] = proj
-    out["hours_500k"], out["usd_500k"] = proj["hours"], proj["usd"]
+    s1 = out if stage == "stage1" else ctx.store.get_json(_res("stage1", "m8.json"))
+    out.update(import_projection(s1, out, synthetic))
     return out
 
 
@@ -1048,14 +1056,19 @@ def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
     s: dict[str, Any] = {
         "stage": stage,
         "vectors": "real" if stage == "stage1" else ctx.cfg.vectors,
+        "index": ctx.cfg.index,
         "notes": [],
     }
     if m1:
+        cold_p95 = (cold_r or {}).get("cold_p95_e2e")
         s["m1"] = {
             "warm_p50_s3v": m1["warm_p50_s3v"],
             "warm_p95_e2e": m1["warm_p95_e2e"],
             "topk1000_p95": m1["topk1000_p95"],
-            "cold_p95_e2e": (cold_r or {}).get("cold_p95_e2e"),
+            "cold_p95_e2e": cold_p95,
+            "cold_over_3s": cold_over(cold_r),
+            "shapes": {k: v["e2e_p95"] for k, v in m1["shapes"].items()},
+            "vector_dependent": dict(m1.get("vector_dependent") or {}, cold_p95_e2e=cold_p95),
         }
     if m2:
         s["m2"] = {
@@ -1068,6 +1081,7 @@ def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
                 "limits_ok",
             )
         }
+        s["m2"]["person_ok"] = (m2.get("person_across_types") or {}).get("pass")
     if m3:
         s["m3"] = m3["classes"]
     if m4:
@@ -1085,10 +1099,20 @@ def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
     if m7:
         s["m7"] = {"pass": m7["pass"]}
     if m8:
-        s["m8"] = {"hours_500k": m8["hours_500k"], "usd_500k": m8["usd_500k"]}
+        s["m8"] = {
+            k: m8.get(k)
+            for k in ("load_hours_500k", "load_usd_500k", "planning", "planning_step_tokens")
+        }
     if not review:
         s["notes"].append("Optional human review not done; model results are unchecked.")
     return s
+
+
+def cold_over(cold_r: dict[str, Any] | None, limit: float = 3.0) -> int | None:
+    """How many cold probes took over 3 s end to end (red needs two)."""
+    if not cold_r:
+        return None
+    return sum(1 for p in cold_r.get("probes", []) if p["e2e"] > limit)
 
 
 def report(ctx: Ctx, stage: str) -> str:

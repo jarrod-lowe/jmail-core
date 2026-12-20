@@ -1,29 +1,49 @@
-"""Decision rule (SEARCH-SPIKE.md section 6) and report rendering."""
+"""Decision rule (SEARCH-SPIKE.md section 6) and report rendering.
+
+Table-driven: one case per band edge of every pass mark, for stage 1 and the
+final rule. A result exactly on a mark meets it.
+"""
 
 import copy
 
 import pytest
 
+from searchspike import config
 from searchspike.report import (
     adverse_trends,
     combine_synthetic,
     final_verdict,
+    import_projection,
+    project_500k,
     render_report,
     stage1_verdict,
     stage2a_decision,
+    topup_m3_classes,
     topup_styles,
+    topup_text_filter,
 )
 
 
 def green_summary():
     return {
-        "m1": {"warm_p50_s3v": 0.2, "warm_p95_e2e": 0.8, "cold_p95_e2e": 1.5, "topk1000_p95": 1.0},
+        "stage": "stage2a",
+        "index": "spike-main",
+        "vectors": "real",
+        "m1": {
+            "warm_p50_s3v": 0.2,
+            "warm_p95_e2e": 0.8,
+            "cold_p95_e2e": 1.5,
+            "cold_over_3s": 0,
+            "topk1000_p95": 1.0,
+            "shapes": {"1-text": 0.5, "3-hybrid": 0.8},
+        },
         "m2": {
             "precision": 1.0,
             "selective_recall": 1.0,
             "restrictive_recall": 1.0,
             "text_filter_recall": 0.98,
             "limits_ok": True,
+            "person_ok": True,
         },
         "m3": {
             "rare_word": 0.95,
@@ -43,17 +63,22 @@ def green_summary():
                 "meaning": 0.8,
             },
             "overall": 0.88,
-            "topics": {
-                "hybrid_ndcg": 0.7,
-                "best_single_ndcg": 0.7,
-                "indicative_only": False,
-            },
+            "topics": {"hybrid_ndcg": 0.7, "best_single_ndcg": 0.7, "indicative_only": False},
             "enron_overall": 0.85,
         },
         "m5": {"pass": True},
         "m7": {"pass": True},
-        "m8": {"hours_500k": 15, "usd_500k": 10},
+        "m8": {"load_hours_500k": 2.0, "load_usd_500k": 2.0},
     }
+
+
+def stage1_summary():
+    s = green_summary()
+    s["stage"] = "stage1"
+    for k in ("restrictive_recall",):
+        del s["m2"][k]
+    del s["m4"]["enron_overall"]
+    return s
 
 
 def with_(path, value, base=None):
@@ -62,93 +87,237 @@ def with_(path, value, base=None):
     *head, last = path.split(".")
     for p in head:
         node = node[p]
-    node[last] = value
+    if value is DELETE:
+        del node[last]
+    else:
+        node[last] = value
     return s
 
 
+DELETE = object()
+
+
 def test_all_green():
-    assert stage1_verdict(green_summary()).colour == "green"
+    assert stage1_verdict(stage1_summary()).colour == "green"
     assert final_verdict(green_summary()).colour == "green"
 
 
-@pytest.mark.parametrize(
-    "path,value",
-    [
-        ("m2.precision", 0.99),
-        ("m2.selective_recall", 0.95),
-        ("m3.rare_word", 0.74),
-        ("m4.overall", 0.64),
-        ("m7.pass", False),
-        ("m1.warm_p95_e2e", 2.01),
-        ("m1.cold_p95_e2e", 3.01),
-    ],
-)
-def test_stage1_red(path, value):
-    v = stage1_verdict(with_(path, value))
-    assert v.colour == "red", v.reasons
+# One row per band edge: (path, value, stage 1 colour, final colour).
+# "-" means the mark isn't judged at that point (green summary stays green).
+EDGES = [
+    # M1 warm p50: green <= 400 ms, amber above, never red on its own
+    ("m1.warm_p50_s3v", 0.4, "green", "green"),
+    ("m1.warm_p50_s3v", 0.401, "amber", "amber"),
+    ("m1.warm_p50_s3v", 5.0, "amber", "amber"),
+    # M1 warm p95: green <= 1.2 s, amber to 2 s, red above
+    ("m1.warm_p95_e2e", 1.2, "green", "green"),
+    ("m1.warm_p95_e2e", 1.201, "amber", "amber"),
+    ("m1.warm_p95_e2e", 2.0, "amber", "amber"),
+    ("m1.warm_p95_e2e", 2.001, "red", "red"),
+    # M1 cold p95: green <= 2 s; amber above (red needs two probes over 3 s)
+    ("m1.cold_p95_e2e", 2.0, "green", "green"),
+    ("m1.cold_p95_e2e", 2.01, "amber", "amber"),
+    ("m1.cold_p95_e2e", 3.5, "amber", "amber"),  # no probe count: can't prove two
+    # M1 top-K 1,000: green <= 1.5 s, amber above, never red
+    ("m1.topk1000_p95", 1.5, "green", "green"),
+    ("m1.topk1000_p95", 1.501, "amber", "amber"),
+    ("m1.topk1000_p95", 9.0, "amber", "amber"),
+    # M2
+    ("m2.precision", 0.999, "red", "red"),
+    ("m2.selective_recall", 0.99, "red", "red"),
+    ("m2.restrictive_recall", 0.99, "-", "red"),
+    ("m2.text_filter_recall", 0.95, "green", "green"),
+    ("m2.text_filter_recall", 0.949, "amber", "amber"),
+    ("m2.text_filter_recall", 0.85, "amber", "amber"),
+    ("m2.text_filter_recall", 0.849, "red", "red"),
+    ("m2.limits_ok", False, "amber", "amber"),
+    ("m2.person_ok", False, "amber", "amber"),
+    # M3 rare words (broad): green >= 90%, amber 75-90%, red < 75%
+    ("m3.rare_word", 0.90, "green", "green"),
+    ("m3.rare_word", 0.899, "amber", "amber"),
+    ("m3.rare_word", 0.75, "amber", "amber"),
+    ("m3.rare_word", 0.749, "red", "red"),
+    # M3 narrow classes: amber below the mark, never red
+    ("m3.phrase", 0.80, "green", "green"),
+    ("m3.phrase", 0.799, "amber", "amber"),
+    ("m3.codes", 0.85, "green", "green"),
+    ("m3.codes", 0.849, "amber", "amber"),
+    ("m3.email", 0.85, "green", "green"),
+    ("m3.email", 0.849, "amber", "amber"),
+    ("m3.stemming", 0.90, "green", "green"),
+    ("m3.stemming", 0.899, "amber", "amber"),
+    ("m3.non_english", 0.70, "green", "green"),
+    ("m3.non_english", 0.699, "amber", "amber"),
+    ("m3.non_english", 0.0, "amber", "amber"),
+    # M4 keyword-like styles: amber below the mark
+    ("m4.styles.keyword", 0.90, "green", "green"),
+    ("m4.styles.keyword", 0.899, "amber", "amber"),
+    ("m4.styles.codes", 0.85, "green", "green"),
+    ("m4.styles.codes", 0.849, "amber", "amber"),
+    ("m4.styles.filters", 0.90, "green", "green"),
+    ("m4.styles.filters", 0.899, "amber", "amber"),
+    ("m4.styles.sender", 0.85, "green", "green"),
+    ("m4.styles.sender", 0.849, "amber", "amber"),
+    # M4 paraphrase and meaning: red below the mark
+    ("m4.styles.paraphrase", 0.70, "green", "green"),
+    ("m4.styles.paraphrase", 0.699, "red", "red"),
+    ("m4.styles.meaning", 0.70, "green", "green"),
+    ("m4.styles.meaning", 0.699, "red", "red"),
+    # M4 overall personal: green >= 80%, amber 65-80%, red < 65%
+    ("m4.overall", 0.80, "green", "green"),
+    ("m4.overall", 0.799, "amber", "amber"),
+    ("m4.overall", 0.65, "amber", "amber"),
+    ("m4.overall", 0.649, "red", "red"),
+    # M4 Enron overall (final only, if run): same bands
+    ("m4.enron_overall", 0.80, "-", "green"),
+    ("m4.enron_overall", 0.799, "-", "amber"),
+    ("m4.enron_overall", 0.65, "-", "amber"),
+    ("m4.enron_overall", 0.649, "-", "red"),
+    # M4 topics: required for green, never red
+    ("m4.topics.hybrid_ndcg", 0.6, "amber", "amber"),  # 0.6 vs best 0.7: > 5% worse
+    ("m4.topics.best_single_ndcg", 0.05, "green", "green"),
+    # M5 and M7
+    ("m5.pass", False, "amber", "amber"),
+    ("m7.pass", False, "red", "red"),
+    # M8 loading (final only): green <= 4 h and <= $5, amber to 24 h / $15, red above
+    ("m8.load_hours_500k", 4.0, "-", "green"),
+    ("m8.load_hours_500k", 4.01, "-", "amber"),
+    ("m8.load_hours_500k", 24.0, "-", "amber"),
+    ("m8.load_hours_500k", 24.01, "-", "red"),
+    ("m8.load_usd_500k", 5.0, "-", "green"),
+    ("m8.load_usd_500k", 5.01, "-", "amber"),
+    ("m8.load_usd_500k", 15.0, "-", "amber"),
+    ("m8.load_usd_500k", 15.01, "-", "red"),
+]
 
 
-@pytest.mark.parametrize(
-    "path,value",
-    [("m2.restrictive_recall", 0.99), ("m8.hours_500k", 73), ("m8.usd_500k", 31)],
-)
-def test_final_red_extra(path, value):
-    assert final_verdict(with_(path, value)).colour == "red"
+@pytest.mark.parametrize("path,value,stage1,final", EDGES)
+def test_band_edges(path, value, stage1, final):
+    s1 = with_(path, value, stage1_summary()) if not path.startswith(("m8", "m4.enron")) else None
+    if path == "m2.restrictive_recall":
+        s1 = None
+    if s1 is not None:
+        v = stage1_verdict(s1)
+        assert v.colour == stage1, (v.reasons, v.checks)
+    v = final_verdict(with_(path, value))
+    assert v.colour == final, v.reasons
 
 
-@pytest.mark.parametrize("warm,cold", [(1.21, 1.5), (2.0, 1.5), (0.8, 2.01), (0.8, 3.0)])
-def test_latency_headroom_band_is_amber(warm, cold):
-    s = with_("m1.cold_p95_e2e", cold, with_("m1.warm_p95_e2e", warm))
-    for fn in (stage1_verdict, final_verdict):
-        v = fn(s)
-        assert v.colour == "amber", v.reasons
-        assert any("headroom" in f.lower() for f in v.followups)
-
-
-@pytest.mark.parametrize("hours,usd", [(24, 10), (72, 10), (15, 15), (15, 30)])
-def test_ingestion_headroom_band_is_amber(hours, usd):
-    s = with_("m8.usd_500k", usd, with_("m8.hours_500k", hours))
-    v = final_verdict(s)
-    assert v.colour == "amber", v.reasons
-    assert any("multi-day" in f for f in v.followups)
-
-
-def test_narrow_class_is_amber_with_design_followup():
-    v = final_verdict(with_("m3.codes", 0.7))
-    assert v.colour == "amber"
-    assert any("design (but don't build) E" in f for f in v.followups)
-
-
-def test_topics_alone_amber():
-    s = with_("m4.topics.hybrid_ndcg", 0.5)
-    assert stage1_verdict(s).colour == "amber"
-
-
-def test_topic_ndcg_below_absolute_mark_is_amber_never_red():
-    s = with_("m4.topics.best_single_ndcg", 0.55, with_("m4.topics.hybrid_ndcg", 0.55))
-    v = stage1_verdict(s)
-    assert v.colour == "amber"
-    assert any("nDCG@10, mean" in r for r in v.reasons)
-    s = with_("m4.topics.best_single_ndcg", 0.05, with_("m4.topics.hybrid_ndcg", 0.05))
-    assert final_verdict(s).colour == "amber"
-
-
-def test_indicative_topics_ignored():
-    s = with_(
-        "m4.topics",
-        {"hybrid_ndcg": 0.1, "best_single_ndcg": 0.9, "indicative_only": True},
-    )
+def test_stage1_ignores_final_only_marks():
+    s = stage1_summary()
+    s["m2"]["restrictive_recall"] = 0.5
+    s["m4"]["enron_overall"] = 0.1
+    s["m8"] = {"load_hours_500k": 100, "load_usd_500k": 100}
     assert stage1_verdict(s).colour == "green"
 
 
-def test_catch_all_anything_not_green_or_red_is_amber():
-    # Paraphrase below its mark is not in the amber list explicitly, nor red.
-    v = stage1_verdict(with_("m4.styles.paraphrase", 0.6))
-    assert v.colour == "amber"
-    v = stage1_verdict(with_("m5.pass", False))
-    assert v.colour == "amber"
-    v = final_verdict(with_("m4.enron_overall", 0.7))
-    assert v.colour == "amber"
+@pytest.mark.parametrize("hybrid,best,colour", [(0.6, 0.63, "green"), (0.61, 0.65, "amber")])
+def test_topics_within_five_percent_of_best(hybrid, best, colour):
+    s = with_("m4.topics.best_single_ndcg", best, with_("m4.topics.hybrid_ndcg", hybrid))
+    assert final_verdict(s).colour == colour
+
+
+@pytest.mark.parametrize("hybrid,colour", [(0.6, "green"), (0.599, "amber")])
+def test_topics_absolute_mark(hybrid, colour):
+    s = with_("m4.topics.best_single_ndcg", hybrid, with_("m4.topics.hybrid_ndcg", hybrid))
+    assert final_verdict(s).colour == colour
+
+
+def test_topics_never_red():
+    s = with_("m4.topics.best_single_ndcg", 0.9, with_("m4.topics.hybrid_ndcg", 0.01))
+    assert stage1_verdict(s).colour == "amber"
+    assert final_verdict(s).colour == "amber"
+
+
+def test_topics_required_for_green_unless_cut_or_indicative():
+    assert final_verdict(with_("m4.topics", DELETE)).colour == "amber"
+    s = with_("m4.topics", {"cut": True})
+    assert final_verdict(s).colour == "green"
+    s = with_("m4.topics", {"hybrid_ndcg": 0.1, "best_single_ndcg": 0.9, "indicative_only": True})
+    assert stage1_verdict(s).colour == "green"
+
+
+@pytest.mark.parametrize("over,colour", [(0, "amber"), (1, "amber"), (2, "red"), (3, "red")])
+def test_cold_red_needs_two_probes_over_3s(over, colour):
+    s = with_("m1.cold_over_3s", over, with_("m1.cold_p95_e2e", 3.4))
+    assert stage1_verdict(s).colour == colour
+    assert final_verdict(s).colour == colour
+
+
+def test_missing_measure_is_not_green():
+    for path in ("m5", "m7", "m1.cold_p95_e2e", "m2.person_ok", "m8"):
+        v = final_verdict(with_(path, DELETE))
+        assert v.colour == "amber", path
+        assert any("Re-measure" in f for f in v.followups)
+
+
+# Every amber reason has its follow-up.
+FOLLOWUPS = [
+    ("m3.codes", 0.5, "design (but don't build) E"),
+    ("m4.styles.codes", 0.5, "design (but don't build) E"),
+    ("m3.rare_word", 0.8, "own fusion"),
+    ("m4.styles.keyword", 0.8, "own fusion"),
+    ("m4.styles.sender", 0.8, "own fusion"),
+    ("m4.styles.filters", 0.8, "own fusion"),
+    ("m4.overall", 0.7, "own fusion"),
+    ("m4.enron_overall", 0.7, "own fusion"),
+    ("m4.topics.hybrid_ndcg", 0.3, "owner judge"),
+    ("m1.warm_p95_e2e", 1.5, "Latency headroom"),
+    ("m1.warm_p50_s3v", 0.5, "Latency headroom"),
+    ("m1.cold_p95_e2e", 2.5, "Latency headroom"),
+    ("m1.topk1000_p95", 2.0, "Latency headroom"),
+    ("m1.topk1000_p95", 3.01, "top 100"),
+    ("m8.load_hours_500k", 10, "Loading headroom"),
+    ("m8.load_usd_500k", 10, "Loading headroom"),
+    ("m5.pass", False, "highlighter"),
+    ("m2.text_filter_recall", 0.9, "over-fetch"),
+    ("m2.limits_ok", False, "split"),
+    ("m2.person_ok", False, "split"),
+]
+
+
+@pytest.mark.parametrize("path,value,text", FOLLOWUPS)
+def test_amber_reason_has_followup(path, value, text):
+    v = final_verdict(with_(path, value))
+    assert v.colour == "amber", v.reasons
+    assert any(text in f for f in v.followups), v.followups
+
+
+def test_top_k_limit_only_over_3s():
+    v = final_verdict(with_("m1.topk1000_p95", 2.0))
+    assert not any("top 100" in f for f in v.followups)
+
+
+def test_red_lists_every_red_reason():
+    s = with_("m7.pass", False, with_("m2.precision", 0.9))
+    v = final_verdict(s)
+    assert v.colour == "red" and len(v.reasons) == 2
+
+
+def test_m5_fail_with_independent_red_is_red():
+    assert final_verdict(with_("m5.pass", False, with_("m7.pass", False))).colour == "red"
+
+
+def test_final_takes_m5_from_stage1_when_step_lacks_it():
+    s2 = with_("m5", DELETE)
+    assert final_verdict(s2, stage1=stage1_summary()).colour == "green"
+    assert final_verdict(s2, stage1=with_("m5.pass", False, stage1_summary())).colour == "amber"
+    assert final_verdict(s2).colour == "amber"  # not measured anywhere
+
+
+def test_loading_marks_live_in_one_config_place(monkeypatch):
+    s = with_("m8.load_hours_500k", 6.0)
+    assert final_verdict(s).colour == "amber"
+    monkeypatch.setitem(config.LOADING_MARKS, "green_hours", 8)
+    assert final_verdict(s).colour == "green"
+
+
+def test_no_external_baseline_in_checks():
+    labels = " ".join(c.label for c in final_verdict(green_summary()).checks)
+    assert "FTS" not in labels and "SQLite" not in labels
+
+
+# --- near-miss top-ups ---
 
 
 def test_topup_styles_within_five_points():
@@ -156,46 +325,74 @@ def test_topup_styles_within_five_points():
     assert topup_styles(styles) == ["keyword", "paraphrase"]
 
 
-def test_adverse_trends():
+def test_topup_m3_classes():
+    classes = {
+        "rare_word": 0.78,  # within 5 of 75%
+        "phrase": 0.84,  # within 5 of 80%
+        "codes": 0.95,  # 10 over
+        "email": 0.80,  # exactly 5 under 85%
+        "stemming": 0.84,  # 6 under
+        "non_english": 0.70,
+    }
+    assert topup_m3_classes(classes) == ["rare_word", "phrase", "email", "non_english"]
+    assert topup_m3_classes({"rare_word": 0.85}) == ["rare_word"]  # within 5 of 90%
+    assert topup_m3_classes({"rare_word": 0.83}) == []
+
+
+@pytest.mark.parametrize(
+    "value,top_up",
+    [
+        (0.99, False),
+        (0.98, True),
+        (0.95, True),
+        (0.92, True),
+        (0.91, False),
+        (0.88, True),
+        (0.82, True),
+        (0.81, False),
+        (None, False),
+    ],
+)
+def test_topup_text_filter(value, top_up):
+    assert topup_text_filter(value) is top_up
+
+
+# --- stage 2 step A ---
+
+
+def test_adverse_trends_none_when_unchanged():
     s1 = green_summary()
     assert adverse_trends(s1, copy.deepcopy(s1)) == []
-    s2 = with_("m1.warm_p95_e2e", 0.8 * 1.51)
-    assert any("warm p95" in t for t in adverse_trends(s1, s2))
-    s2 = with_("m3.phrase", 0.79)
-    assert any("phrase" in t for t in adverse_trends(s1, s2))
-    s2 = with_("m4.styles.paraphrase", 0.69)
+
+
+def test_adverse_trend_per_shape_warm_p95():
+    s1 = green_summary()
+    assert adverse_trends(s1, with_("m1.shapes.1-text", 0.75)) == []  # +50% exactly
+    assert any("1-text" in t for t in adverse_trends(s1, with_("m1.shapes.1-text", 0.76)))
+
+
+def test_adverse_trend_top_k():
+    s1 = green_summary()
+    assert adverse_trends(s1, with_("m1.topk1000_p95", 1.5)) == []
+    assert any("top-K" in t for t in adverse_trends(s1, with_("m1.topk1000_p95", 1.51)))
+
+
+def test_adverse_trend_m3_and_m4():
+    s1 = green_summary()
+    assert adverse_trends(s1, with_("m3.phrase", 0.80)) == []  # 5 points exactly
+    assert adverse_trends(s1, with_("m3.phrase", 0.799))
+    assert adverse_trends(s1, with_("m4.overall", 0.83)) == []
+    assert adverse_trends(s1, with_("m4.overall", 0.829))
+    assert adverse_trends(s1, with_("m4.styles.sender", 0.80)) == []
+    assert adverse_trends(s1, with_("m4.styles.sender", 0.799))
+
+
+def test_adverse_trend_synthetic_ignores_semantic_drop():
+    s1 = green_summary()
+    s2 = with_("m4.styles.paraphrase", 0.5)
+    s2["m4"]["overall"] = 0.8
     assert adverse_trends(s1, s2, synthetic=False)
     assert adverse_trends(s1, s2, synthetic=True) == []
-
-
-def test_stage2a_decision():
-    s1 = green_summary()
-    assert stage2a_decision(s1, copy.deepcopy(s1)) == "stop"
-    s2 = with_("m1.warm_p95_e2e", 1.15)  # +44% on 0.8, within marks: no trend
-    assert stage2a_decision(s1, s2) == "stop"
-    s1_fast = with_("m1.warm_p95_e2e", 0.7)
-    assert stage2a_decision(s1_fast, with_("m1.warm_p95_e2e", 1.19)) == "run-step-b"
-    assert stage2a_decision(s1, with_("m3.rare_word", 0.5)) == "decide-now"
-
-
-def test_render_report_has_verdict_and_marks():
-    s = with_("m3.codes", 0.7)
-    md = render_report("stage1", s, stage1_verdict(s))
-    assert "# Search spike results: stage1" in md
-    assert "**Verdict: AMBER**" in md
-    assert "| M3 codes | ≥ 85% | 70.0% | no |" in md
-    assert "Follow-ups" in md
-
-
-def test_render_report_missing_measure_is_shown_not_hidden():
-    s = green_summary()
-    del s["m5"]
-    v = stage1_verdict(s)
-    assert v.colour == "amber"
-    assert "not measured" in render_report("stage1", s, v)
-
-
-# --- Synthetic vectors can't decide quality on their own (plan, section 6) ---
 
 
 def synthetic_step(**styles):
@@ -205,47 +402,136 @@ def synthetic_step(**styles):
     return s
 
 
-def test_combine_synthetic_takes_semantic_styles_from_stage1():
-    s1 = green_summary()
+S1 = stage1_summary()
+STEP_A = [
+    ("green, no trend", green_summary(), False, "stop"),
+    ("green, trend", with_("m1.shapes.3-hybrid", 1.21), False, "run-step-b"),
+    ("red", with_("m7.pass", False), False, "decide-now"),
+    ("amber latency", with_("m1.warm_p95_e2e", 1.5), False, "run-step-b"),
+    ("amber loading", with_("m8.load_hours_500k", 6), False, "run-step-b"),
+    ("amber narrow class", with_("m3.codes", 0.5), False, "run-step-b"),
+    ("amber highlighting only", with_("m5.pass", False), False, "decide-now"),
+    ("amber limits only", with_("m2.limits_ok", False), False, "decide-now"),
+    (
+        "amber limits and a trend",
+        with_("m2.limits_ok", False, with_("m1.shapes.3-hybrid", 1.21)),
+        False,
+        "run-step-b",
+    ),
+    ("synthetic ranking drop", synthetic_step(keyword=0.8), True, "confirm-real"),
+    (
+        "synthetic red outside ranking",
+        with_("m7.pass", False, synthetic_step()),
+        True,
+        "decide-now",
+    ),
+]
+
+
+@pytest.mark.parametrize("name,s2a,synthetic,want", STEP_A, ids=[r[0] for r in STEP_A])
+def test_stage2a_decision(name, s2a, synthetic, want):
+    assert stage2a_decision(S1, s2a, synthetic=synthetic) == want
+
+
+# --- synthetic vectors can't decide quality on their own ---
+
+
+def test_combine_synthetic_takes_semantic_styles_and_topics_from_stage1():
+    s1 = stage1_summary()
+    s1["m4"]["topics"]["hybrid_ndcg"] = 0.66
     s2 = synthetic_step(paraphrase=0.2, meaning=0.1, keyword=0.92)
+    s2["m4"]["topics"]["hybrid_ndcg"] = 0.1
     c = combine_synthetic(s1, s2)
     st = c["m4"]["styles"]
     assert st["paraphrase"] == 0.8 and st["meaning"] == 0.8
     assert st["keyword"] == 0.92
     assert c["m4"]["overall"] == pytest.approx(sum(st.values()) / 6)
-    assert c["m4"]["synthetic_recorded"] == {"paraphrase": 0.2, "meaning": 0.1}
+    assert c["m4"]["synthetic_recorded"]["paraphrase"] == 0.2
+    assert c["m4"]["topics"]["hybrid_ndcg"] == 0.66
+    assert c["m4"]["synthetic_recorded"]["topics"]["hybrid_ndcg"] == 0.1
     assert s2["m4"]["styles"]["paraphrase"] == 0.2  # input untouched
 
 
 def test_synthetic_semantic_drop_alone_stays_green():
-    v = final_verdict(synthetic_step(paraphrase=0.2, meaning=0.1), stage1=green_summary())
+    v = final_verdict(synthetic_step(paraphrase=0.2, meaning=0.1), stage1=stage1_summary())
     assert v.colour == "green", v.reasons
 
 
-def test_synthetic_ranking_failure_needs_real_rerun():
-    v = final_verdict(synthetic_step(keyword=0.80), stage1=green_summary())
+def test_synthetic_checks_record_vector_mode():
+    v = final_verdict(synthetic_step(), stage1=stage1_summary())
+    by_label = {c.label: c.vectors for c in v.checks}
+    assert by_label["M4 paraphrase (hybrid success@10)"].startswith("real")
+    assert "stage1" in by_label["M4 paraphrase (hybrid success@10)"]
+    assert by_label["M4 keyword (hybrid success@10)"].startswith("synthetic")
+    assert by_label["M3 rare word"].startswith("synthetic")
+
+
+def test_real_checks_record_vector_mode_and_index():
+    v = final_verdict(green_summary())
+    assert all(c.vectors == "real, spike-main, stage2a" for c in v.checks if c.label != "M5 pass")
+
+
+def test_synthetic_ranking_drop_needs_real_confirmation():
+    v = final_verdict(synthetic_step(keyword=0.80), stage1=stage1_summary())
     assert v.colour == "pending"
-    assert any("embed step A for real" in f for f in v.followups)
+    assert any("make spike-confirm STEP=a" in f for f in v.followups)
 
 
-def test_synthetic_ranking_red_also_needs_real_rerun():
+def test_synthetic_step_b_confirmation_names_step_b():
+    s2 = synthetic_step(keyword=0.80)
+    s2["stage"] = "stage2b"
+    v = final_verdict(s2, stage1=stage1_summary())
+    assert any("STEP=b" in f for f in v.followups)
+
+
+def test_synthetic_ranking_red_needs_real_confirmation():
     s2 = synthetic_step(keyword=0.3, codes=0.3, filters=0.3, sender=0.3)
-    v = final_verdict(s2, stage1=green_summary())
-    assert v.colour == "pending"
+    assert final_verdict(s2, stage1=stage1_summary()).colour == "pending"
+
+
+def test_synthetic_no_confirmation_when_stage1_already_in_that_band():
+    s1 = with_("m4.styles.keyword", 0.85, stage1_summary())
+    v = final_verdict(synthetic_step(keyword=0.84), stage1=s1)
+    assert v.colour == "amber", v.reasons
 
 
 def test_synthetic_non_ranking_red_still_red():
-    s2 = with_("m2.precision", 0.9, synthetic_step())
-    assert final_verdict(s2, stage1=green_summary()).colour == "red"
+    s2 = with_("m2.precision", 0.9, synthetic_step(keyword=0.5))
+    assert final_verdict(s2, stage1=stage1_summary()).colour == "red"
 
 
-@pytest.mark.parametrize("warm,cold", [(0.97, 1.0), (0.5, 1.61)])
-def test_synthetic_latency_near_threshold_needs_real_rerun(warm, cold):
+def test_synthetic_text_only_enron_decides_as_measured():
+    s2 = with_("m4.enron_overall", 0.7, synthetic_step())
+    assert final_verdict(s2, stage1=stage1_summary()).colour == "amber"
+
+
+@pytest.mark.parametrize(
+    "vd,colour",
+    [
+        ({"warm_p95_e2e": 0.95}, "green"),  # under 80% of 1.2 s
+        ({"warm_p95_e2e": 0.97}, "pending"),  # within 20% of 1.2 s
+        ({"warm_p95_e2e": 2.3}, "pending"),  # within 20% of 2 s
+        ({"warm_p95_e2e": 3.0}, "red"),  # far over: decides
+        ({"cold_p95_e2e": 1.61}, "pending"),
+        ({"warm_p50_s3v": 0.33}, "pending"),
+        ({"topk1000_p95": 1.3}, "pending"),
+    ],
+)
+def test_synthetic_vector_latency_near_threshold_needs_confirmation(vd, colour):
     s2 = synthetic_step()
-    s2["m1"]["warm_p95_e2e"], s2["m1"]["cold_p95_e2e"] = warm, cold
-    v = final_verdict(s2, stage1=green_summary())
-    assert v.colour == "pending"
-    assert any("embed step A for real" in f for f in v.followups)
+    base = {"warm_p50_s3v": 0.2, "warm_p95_e2e": 0.8, "cold_p95_e2e": 1.5, "topk1000_p95": 1.0}
+    s2["m1"]["vector_dependent"] = dict(base, **vd)
+    s2["m1"].update({k: max(s2["m1"][k], v) for k, v in vd.items()})
+    if vd.get("warm_p95_e2e", 0) > 2:
+        s2["m1"]["cold_over_3s"] = 0
+    assert final_verdict(s2, stage1=stage1_summary()).colour == colour
+
+
+def test_synthetic_text_only_latency_decides_as_measured():
+    s2 = synthetic_step()
+    s2["m1"]["warm_p95_e2e"] = 1.0  # a text shape near 1.2 s
+    s2["m1"]["vector_dependent"] = {"warm_p95_e2e": 0.5}
+    assert final_verdict(s2, stage1=stage1_summary()).colour == "green"
 
 
 def test_synthetic_without_stage1_is_an_error():
@@ -253,38 +539,36 @@ def test_synthetic_without_stage1_is_an_error():
         final_verdict(synthetic_step())
 
 
-def test_no_external_baseline_in_checks():
-    labels = " ".join(c.label for c in final_verdict(green_summary()).checks)
-    assert "FTS" not in labels and "SQLite" not in labels
+# --- report rendering ---
 
 
-# --- M5 in the final verdict, never red on its own ---
+def test_render_report_has_verdict_marks_and_vectors():
+    s = with_("m3.codes", 0.7, stage1_summary())
+    md = render_report("stage1", s, stage1_verdict(s))
+    assert "# Search spike results: stage1" in md
+    assert "**Verdict: AMBER**" in md
+    assert "| M3 codes | ≥ 85% | 70.0% | no | real, spike-main, stage1 |" in md
+    assert "Follow-ups" in md
 
 
-def test_final_m5_miss_is_amber_with_highlighter_followup():
-    v = final_verdict(with_("m5.pass", False))
+def test_render_report_missing_measure_is_shown_not_hidden():
+    s = with_("m5", DELETE, stage1_summary())
+    v = stage1_verdict(s)
     assert v.colour == "amber"
-    assert any("highlighter" in f for f in v.followups)
+    assert "not measured" in render_report("stage1", s, v)
 
 
-def test_final_takes_m5_from_stage1_when_step_lacks_it():
-    s2 = green_summary()
-    del s2["m5"]
-    assert final_verdict(s2, stage1=green_summary()).colour == "green"
-    assert final_verdict(s2, stage1=with_("m5.pass", False)).colour == "amber"
-    assert final_verdict(s2).colour == "amber"  # not measured anywhere
+def test_render_report_gives_import_planning_figure():
+    s = green_summary()
+    s["m8"]["planning"] = {"hours": 42.0, "usd": 20.0, "tokens_per_message": 1500}
+    md = render_report("stage2a", s, final_verdict(s))
+    assert "Import-planning figure" in md and "42.0 h" in md
 
 
-def test_m5_fail_with_independent_red_is_red():
-    assert final_verdict(with_("m5.pass", False, with_("m7.pass", False))).colour == "red"
+# --- M8: loading judged, embedding reported ---
 
 
-# --- 500k projection ---
-
-
-def test_projection_real_step():
-    from searchspike.report import project_500k
-
+def test_project_500k_splits_loading_and_embedding():
     p = project_500k(
         loaded=100_000,
         load_seconds=3600,
@@ -293,52 +577,65 @@ def test_projection_real_step():
         embed_tokens_per_min=280_000,
     )
     assert p["load_hours"] == pytest.approx(5.0)
+    assert p["load_usd"] == pytest.approx(1.25)
     assert p["embed_hours"] == pytest.approx(500 * 500_000 / 280_000 / 60)
     assert p["usd"] == pytest.approx(1.25 + 500 * 500_000 / 1e6 * 0.026)
     assert p["hours"] == pytest.approx(p["load_hours"] + p["embed_hours"])
 
 
-def test_projection_caps_embedding_rate_at_quota():
-    from searchspike.report import project_500k
-
+def test_project_500k_caps_embedding_rate_at_quota():
     p = project_500k(
-        loaded=1000,
-        load_seconds=1,
-        load_usd=0,
-        tokens_per_message=600,
-        embed_tokens_per_min=900_000,
+        loaded=1000, load_seconds=1, load_usd=0, tokens_per_message=600, embed_tokens_per_min=9e5
     )
     assert p["embed_tokens_per_min"] == 300_000
 
 
-def test_synthetic_projection_uses_stage1_throughput_and_local_tokens():
-    from searchspike.report import synthetic_projection
+STAGE1_M8 = {
+    "loaded": 17_700,
+    "load_seconds": 600,
+    "load_usd": 0.05,
+    "embed_tokens": 25_000_000,
+    "embed_chars": 100_000_000,
+    "embed_seconds": 6000,
+    "added_messages": 16_700,
+    "added_chars": 100_000_000,
+}
 
-    stage1 = {"m8": {"embed_tokens": 25_000_000, "embed_chars": 100_000_000, "embed_seconds": 6000}}
+
+def test_import_projection_real_step_uses_personal_tokens_per_message():
     step = {
-        "m8": {
-            "loaded": 100_000,
-            "load_seconds": 7200,
-            "load_usd": 0.25,
-            "added_chars": 200_000_000,
-            "added_messages": 100_000,
-            "observed_hours_500k": 2.0,
-        }
+        "loaded": 100_000,
+        "load_seconds": 3600,
+        "load_usd": 0.25,
+        "embed_tokens": 50_000_000,
+        "embed_chars": 200_000_000,
+        "embed_seconds": 12_000,
+        "added_messages": 100_000,
+        "added_chars": 200_000_000,
     }
-    p = synthetic_projection(stage1, step)
-    # 0.25 tokens a char (stage 1), 2,000 chars a message -> 500 tokens a message
-    assert p["tokens_per_message"] == pytest.approx(500)
-    assert p["embed_tokens_per_min"] == pytest.approx(250_000)  # 25M tokens in 100 min
-    assert p["hours"] > 10  # not the synthetic step's observed 2 h
+    p = import_projection(STAGE1_M8, step, synthetic=False)
+    assert p["load_hours_500k"] == pytest.approx(5.0)
+    assert p["load_usd_500k"] == pytest.approx(1.25)
+    s1_tpm = 25_000_000 / 16_700
+    assert p["planning"]["tokens_per_message"] == pytest.approx(s1_tpm)
+    assert p["planning"]["embed_tokens_per_min"] == pytest.approx(250_000)  # the step's rate
+    assert p["planning_step_tokens"]["tokens_per_message"] == pytest.approx(500)
 
 
-# --- M2 text plus filter recall decides (green >= 95%, amber 85-95%, red < 85%) ---
-
-
-@pytest.mark.parametrize(
-    "value,colour", [(0.95, "green"), (0.949, "amber"), (0.85, "amber"), (0.849, "red")]
-)
-def test_text_filter_recall_bands(value, colour):
-    s = with_("m2.text_filter_recall", value)
-    assert stage1_verdict(s).colour == colour
-    assert final_verdict(s).colour == colour
+def test_import_projection_synthetic_step():
+    step = {
+        "loaded": 100_000,
+        "load_seconds": 7200,
+        "load_usd": 0.25,
+        "embed_tokens": 0,
+        "embed_chars": 200_000_000,
+        "embed_seconds": 10,
+        "added_messages": 100_000,
+        "added_chars": 200_000_000,
+    }
+    p = import_projection(STAGE1_M8, step, synthetic=True)
+    assert p["load_hours_500k"] == pytest.approx(10.0)  # measured loading decides
+    assert p["planning"]["embed_tokens_per_min"] == pytest.approx(250_000)  # stage 1's
+    assert p["planning"]["hours"] > 40
+    # added messages counted locally: 2,000 chars a message at 0.25 tokens a char
+    assert p["planning_step_tokens"]["tokens_per_message"] == pytest.approx(500)

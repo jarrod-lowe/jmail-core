@@ -1,20 +1,28 @@
 """The decision rule (SEARCH-SPIKE.md section 6) and the stage report.
 
 A summary is a plain dict of figures (see tests/test_report.py for its
-shape). Red is checked first, then green; anything else is amber, with the
-follow-up for each mark it missed. Verdicts use fixed pass marks only (no
-external baseline). "pending" means the verdict must wait: a synthetic-vector
-step needs a real-embedding rerun before ranking or latency can decide.
-Values are taken after any mitigation in our code (codes field, phrase
-post-filter, own fusion), so "with no fix in our code" is already accounted
-for.
+shape). Every pass mark becomes a Check with a band: green, amber or red (or
+None when it wasn't measured). Any red band makes the verdict red; all green
+makes it green; anything else is amber, "not green, not red", with the
+follow-up for each amber reason. Verdicts use fixed pass marks only (no
+external baseline).
+
+"pending" means the verdict must wait for the real-embedding confirmation: a
+synthetic-vector step would change a ranking result, or its vector or hybrid
+latency is within 20% of a threshold. Only real-mode measurements set quality
+verdicts. Values are taken after any mitigation in our code (codes field,
+phrase post-filter, own fusion), so "with no fix in our code" is already
+accounted for.
 """
 
 from __future__ import annotations
 
 import copy
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
+
+from .config import EMBED_QUOTA_TPM, LOADING_MARKS, TITAN_PRICE_PER_M
 
 M3_MARKS = {
     "rare_word": 0.90,
@@ -24,6 +32,7 @@ M3_MARKS = {
     "stemming": 0.90,
     "non_english": 0.70,
 }
+M3_RARE_RED = 0.75
 M4_MARKS = {
     "keyword": 0.90,
     "codes": 0.85,
@@ -33,28 +42,71 @@ M4_MARKS = {
     "meaning": 0.70,
 }
 KEYWORD_LIKE = ["keyword", "codes", "filters", "sender"]
-NARROW_M3 = {"phrase", "codes", "email", "non_english", "stemming"}
+SEMANTIC_STYLES = ("paraphrase", "meaning")
+OVERALL_GREEN, OVERALL_RED = 0.80, 0.65
+TEXT_FILTER_GREEN, TEXT_FILTER_RED = 0.95, 0.85
+TOPIC_NDCG, TOPIC_RELATIVE = 0.6, 0.05
 
+WARM_P50 = 0.4
 WARM_GREEN, WARM_RED = 1.2, 2.0
 COLD_GREEN, COLD_RED = 2.0, 3.0
-HOURS_GREEN, HOURS_RED = 24, 72
-USD_GREEN, USD_RED = 15, 30
+TOPK_GREEN, TOPK_LIMIT = 1.5, 3.0
+LATENCY_THRESHOLDS = {
+    "warm_p50_s3v": (WARM_P50,),
+    "warm_p95_e2e": (WARM_GREEN, WARM_RED),
+    "cold_p95_e2e": (COLD_GREEN, COLD_RED),
+    "topk1000_p95": (TOPK_GREEN, TOPK_LIMIT),
+}
+NEAR = 0.20  # vector latency within 20% of a threshold needs real embeddings
+EPS = 1e-9
 
-FOLLOWUP_NARROW = (
-    "Narrow class {name}: design (but don't build) E for that class only, "
-    "for example a small per-account index file of extracted codes and phrases."
-)
-FOLLOWUP_LATENCY = (
-    "Latency headroom: record as a risk and re-measure end to end in the first "
-    "working slice (0.1); over 2 s warm there counts as red."
-)
-FOLLOWUP_HIGHLIGHT = (
-    "Highlighting: record which cases failed, and make improving the highlighter (or "
-    "storing pre-computed snippets) a task in the chosen candidate's first slice."
-)
-FOLLOWUP_INGEST = (
-    "Ingestion headroom: design the Gmail import as a multi-day, resumable job with its own budget."
-)
+# Amber reasons and their follow-ups (plan, "Final rule").
+FOLLOWUPS = {
+    "narrow": (
+        "Narrow class: design (but don't build) E for that query class only, for example "
+        "a small per-account index file of extracted codes and phrases, queried only when "
+        "the query contains quotes or a code."
+    ),
+    "broad": (
+        "Broad shortfall: design own fusion (text-only and hybrid in parallel, merged in our "
+        "code) and re-run the known-item set in the first working slice (0.1); still under "
+        "the mark there counts as red for full text."
+    ),
+    "topics": (
+        "Topics: have the owner judge a sample of topic results in the first slice; if hybrid "
+        "still trails the best single mode by more than 5%, design own fusion for topic-like "
+        "queries."
+    ),
+    "latency": (
+        "Latency headroom: record as a risk and re-measure search end to end in the first "
+        "slice; over 2 s warm there counts as red for latency."
+    ),
+    "topk_limit": (
+        "Top-K 1,000 is over 3 s: date sort and post-filters work on the top 100 only, "
+        "written into the design as a limit."
+    ),
+    "loading": (
+        "Loading headroom: design the Gmail import's loading as a resumable, rate-limited job "
+        "with its own budget, and re-measure loading throughput in the first slice."
+    ),
+    "text_filter": (
+        "Text plus filter recall: record the missed cases; over-fetch filtered text queries "
+        "(a larger top-K, then trim) and re-measure in the first slice; still under 95% there "
+        "means designing E for filtered text queries."
+    ),
+    "highlight": (
+        "Highlighting: record which cases failed, and make improving the highlighter (or "
+        "storing pre-computed snippets) a task in the first slice, re-measured there."
+    ),
+    "limits": (
+        "Limits or person filter: cap filters at 100 constraints in our code, and split a "
+        "larger or cross-type person filter into parallel queries merged in our code; time "
+        "it in the first slice."
+    ),
+    "unmeasured": "Re-measure the marks that weren't measured before relying on the verdict.",
+}
+# Amber reasons that don't depend on index size: decided at step A (plan, step A).
+SIZE_INDEPENDENT = {"highlight", "limits"}
 
 
 @dataclass
@@ -62,7 +114,14 @@ class Check:
     label: str
     mark: str
     value: str
-    met: bool | None  # None: not measured
+    band: str | None  # green, amber, red, or None when not measured
+    reason: str = ""  # amber reason (a FOLLOWUPS key)
+    vectors: str = ""  # vector mode, index and stage of the measurement
+    path: str = ""
+
+    @property
+    def met(self) -> bool | None:
+        return None if self.band is None else self.band == "green"
 
 
 @dataclass
@@ -82,286 +141,418 @@ def _get(s: dict[str, Any], path: str) -> Any:
     return node
 
 
-def _pct(x: float | None) -> str:
+def _pct(x: Any) -> str:
     return "not measured" if x is None else f"{x * 100:.1f}%"
 
 
-def _secs(x: float | None) -> str:
+def _secs(x: Any) -> str:
     return "not measured" if x is None else f"{x:.2f} s"
 
 
-def _red_reasons(s: dict[str, Any], final: bool) -> list[str]:
-    r = []
+def _num(x: Any) -> str:
+    return "not measured" if x is None else f"{x:.3f}"
 
-    def lt(path: str, mark: float, text: str) -> None:
-        v = _get(s, path)
-        if v is not None and v < mark:
-            r.append(text)
 
-    def gt(path: str, mark: float, text: str) -> None:
-        v = _get(s, path)
-        if v is not None and v > mark:
-            r.append(text)
+def _flag(x: Any) -> str:
+    return "not measured" if x is None else ("pass" if x else "fail")
 
-    lt("m2.precision", 1.0, "a filter returned a wrong result")
-    lt("m2.selective_recall", 1.0, "a selective filter missed results")
-    if final:
-        lt("m2.restrictive_recall", 1.0, "a restrictive filter missed results")
-    lt("m2.text_filter_recall", 0.85, "text plus filter recall below 85%")
-    lt("m3.rare_word", 0.75, "M3 rare words below 75%")
-    lt("m4.overall", 0.65, "known-item hybrid success@10 below 65%")
-    if _get(s, "m7.pass") is False:
-        r.append("deletes not effective at once")
-    gt("m1.warm_p95_e2e", WARM_RED, "warm p95 over 2 s")
-    gt("m1.cold_p95_e2e", COLD_RED, "cold p95 over 3 s")
-    if final:
-        gt("m8.hours_500k", HOURS_RED, "500k import over 72 hours")
-        gt("m8.usd_500k", USD_RED, "500k import over $30")
-    return r
+
+def _hours(x: Any) -> str:
+    return "not measured" if x is None else f"{x:.1f} h"
+
+
+def _usd(x: Any) -> str:
+    return "not measured" if x is None else f"${x:.2f}"
+
+
+def _provenance(s: dict[str, Any]) -> str:
+    return f"{s.get('vectors', 'real')}, {s.get('index', 'spike-main')}, {s.get('stage', '?')}"
 
 
 def _checks(s: dict[str, Any], final: bool) -> list[Check]:
+    """Every pass mark the rule judges at this point, with its band."""
     c: list[Check] = []
+    default_src = _provenance(s)
+    sources: dict[str, str] = s.get("provenance", {})
 
-    def at_least(label: str, path: str, mark: float, fmt=_pct, mark_text: str | None = None):
+    def add(label, path, mark, fmt, band_of: Callable[[Any], tuple[str, str]]):
         v = _get(s, path)
-        c.append(
-            Check(
-                label, mark_text or f"≥ {mark * 100:.0f}%", fmt(v), None if v is None else v >= mark
-            )
-        )
+        band, reason = (None, "unmeasured") if v is None else band_of(v)
+        src = next((sources[p] for p in sources if path == p or path.startswith(p + ".")), None)
+        c.append(Check(label, mark, fmt(v), band, reason, src or default_src, path))
 
-    def at_most(label: str, path: str, mark: float, fmt=_secs, mark_text: str | None = None):
-        v = _get(s, path)
-        c.append(Check(label, mark_text or f"≤ {mark}", fmt(v), None if v is None else v <= mark))
+    def bands(green_ok, red_if=None, reason=""):
+        def fn(v):
+            if green_ok(v):
+                return "green", ""
+            if red_if is not None and red_if(v):
+                return "red", reason
+            return "amber", reason
 
-    at_most("M1 warm p50, S3 Vectors call", "m1.warm_p50_s3v", 0.4, mark_text="≤ 0.4 s")
-    at_most("M1 warm p95, end to end", "m1.warm_p95_e2e", WARM_GREEN, mark_text="≤ 1.2 s")
-    at_most("M1 cold p95, end to end", "m1.cold_p95_e2e", COLD_GREEN, mark_text="≤ 2 s")
-    at_most("M1 top-K 1,000 warm p95", "m1.topk1000_p95", 1.5, mark_text="≤ 1.5 s")
-    at_least("M2 precision", "m2.precision", 1.0)
-    at_least("M2 selective recall", "m2.selective_recall", 1.0)
-    if final:
-        at_least("M2 restrictive recall", "m2.restrictive_recall", 1.0)
-    at_least("M2 text plus filter recall", "m2.text_filter_recall", 0.95)
-    lim = _get(s, "m2.limits_ok")
-    c.append(
-        Check(
-            "M2 limits (40-address person)",
-            "fits",
-            str(lim) if lim is not None else "not measured",
-            lim,
-        )
+        return fn
+
+    # M1
+    m1 = s.get("m1") or {}
+    add(
+        "M1 warm p50, S3 Vectors call",
+        "m1.warm_p50_s3v",
+        "≤ 0.4 s",
+        _secs,
+        bands(lambda v: v <= WARM_P50 + EPS, reason="latency"),
     )
-    for name, mark in M3_MARKS.items():
-        at_least(f"M3 {name.replace('_', ' ')}", f"m3.{name}", mark)
-    for name, mark in M4_MARKS.items():
-        at_least(f"M4 {name} (hybrid success@10)", f"m4.styles.{name}", mark)
-    at_least("M4 overall success@10", "m4.overall", 0.80)
-    topics = _get(s, "m4.topics")
-    if topics and not topics.get("indicative_only"):
-        hy, best = topics.get("hybrid_ndcg"), topics.get("best_single_ndcg")
-        c.append(
-            Check(
-                "M4 topics hybrid nDCG@10, mean",
-                "≥ 0.6",
-                "not measured" if hy is None else f"{hy:.3f}",
-                None if hy is None else hy >= 0.6,
-            )
-        )
-        c.append(
-            Check(
-                "M4 topics nDCG@10 vs best single mode",
-                "within 5%",
-                f"{hy} vs {best}",
-                None if hy is None or best is None else hy >= 0.95 * best,
-            )
-        )
-    if final and _get(s, "m4.enron_overall") is not None:
-        at_least("M4 Enron known-item overall", "m4.enron_overall", 0.80)
-    for m in ("m5", "m7"):
-        v = _get(s, f"{m}.pass")
-        c.append(Check(f"{m.upper()} pass", "pass", "not measured" if v is None else str(v), v))
+    add(
+        "M1 warm p95, end to end",
+        "m1.warm_p95_e2e",
+        "≤ 1.2 s",
+        _secs,
+        bands(lambda v: v <= WARM_GREEN + EPS, lambda v: v > WARM_RED + EPS, "latency"),
+    )
+    over = m1.get("cold_over_3s") or 0
+    add(
+        "M1 cold p95, end to end",
+        "m1.cold_p95_e2e",
+        "≤ 2 s (red: two probes > 3 s)",
+        _secs,
+        bands(lambda v: v <= COLD_GREEN + EPS, lambda v: over >= 2, "latency"),
+    )
+    add(
+        "M1 top-K 1,000 warm p95",
+        "m1.topk1000_p95",
+        "≤ 1.5 s",
+        _secs,
+        bands(
+            lambda v: v <= TOPK_GREEN + EPS,
+            reason="latency" if (m1.get("topk1000_p95") or 0) <= TOPK_LIMIT else "topk_limit",
+        ),
+    )
+    # M2
+    add("M2 precision", "m2.precision", "100%", _pct, bands(lambda v: v >= 1 - EPS, lambda v: True))
+    add(
+        "M2 selective recall",
+        "m2.selective_recall",
+        "100%",
+        _pct,
+        bands(lambda v: v >= 1 - EPS, lambda v: True),
+    )
     if final:
-        at_most(
-            "M8 500k import hours",
-            "m8.hours_500k",
-            HOURS_GREEN - 1e-9,
-            fmt=lambda x: "not measured" if x is None else f"{x:.1f} h",
-            mark_text="< 24 h",
+        add(
+            "M2 restrictive recall",
+            "m2.restrictive_recall",
+            "100%",
+            _pct,
+            bands(lambda v: v >= 1 - EPS, lambda v: True),
         )
-        at_most(
-            "M8 500k import cost",
-            "m8.usd_500k",
-            USD_GREEN - 1e-9,
-            fmt=lambda x: "not measured" if x is None else f"${x:.2f}",
-            mark_text="< $15",
+    add(
+        "M2 text plus filter recall",
+        "m2.text_filter_recall",
+        "≥ 95% (red < 85%)",
+        _pct,
+        bands(
+            lambda v: v >= TEXT_FILTER_GREEN - EPS,
+            lambda v: v < TEXT_FILTER_RED - EPS,
+            "text_filter",
+        ),
+    )
+    add(
+        "M2 limits (100 work, 101 rejected, 40-address person)",
+        "m2.limits_ok",
+        "pass",
+        _flag,
+        bands(lambda v: v is True, reason="limits"),
+    )
+    add(
+        "M2 person across address types",
+        "m2.person_ok",
+        "pass",
+        _flag,
+        bands(lambda v: v is True, reason="limits"),
+    )
+    # M3
+    for name, mark in M3_MARKS.items():
+        if name == "rare_word":
+            fn = bands(lambda v, m=mark: v >= m - EPS, lambda v: v < M3_RARE_RED - EPS, "broad")
+            mark_text = "≥ 90% (red < 75%)"
+        else:
+            fn = bands(lambda v, m=mark: v >= m - EPS, reason="narrow")
+            mark_text = f"≥ {mark * 100:.0f}%"
+        add(f"M3 {name.replace('_', ' ')}", f"m3.{name}", mark_text, _pct, fn)
+    # M4 known-item
+    for name, mark in M4_MARKS.items():
+        if name in SEMANTIC_STYLES:
+            fn = bands(lambda v, m=mark: v >= m - EPS, lambda v: True)
+            mark_text = f"≥ {mark * 100:.0f}% (red below)"
+        else:
+            fn = bands(
+                lambda v, m=mark: v >= m - EPS, reason="narrow" if name == "codes" else "broad"
+            )
+            mark_text = f"≥ {mark * 100:.0f}%"
+        add(f"M4 {name} (hybrid success@10)", f"m4.styles.{name}", mark_text, _pct, fn)
+    overall_bands = bands(
+        lambda v: v >= OVERALL_GREEN - EPS, lambda v: v < OVERALL_RED - EPS, "broad"
+    )
+    add("M4 overall success@10", "m4.overall", "≥ 80% (red < 65%)", _pct, overall_bands)
+    if final and _get(s, "m4.enron_overall") is not None:
+        add(
+            "M4 Enron known-item overall",
+            "m4.enron_overall",
+            "≥ 80% (red < 65%)",
+            _pct,
+            overall_bands,
+        )
+    topics = _get(s, "m4.topics")
+    if not (topics and (topics.get("indicative_only") or topics.get("cut"))):
+        add(
+            "M4 topics hybrid nDCG@10, mean",
+            "m4.topics.hybrid_ndcg",
+            "≥ 0.6",
+            _num,
+            bands(lambda v: v >= TOPIC_NDCG - EPS, reason="topics"),
+        )
+        best = _get(s, "m4.topics.best_single_ndcg")
+        add(
+            "M4 topics nDCG@10 vs best single mode",
+            "m4.topics.hybrid_ndcg",
+            f"within 5% of {_num(best)}",
+            _num,
+            bands(
+                lambda v: best is not None and v >= (1 - TOPIC_RELATIVE) * best - EPS,
+                reason="topics",
+            ),
+        )
+    # M5, M7
+    add(
+        "M5 pass",
+        "m5.pass",
+        "coverage ≥ 95%, ≤ 5 ms",
+        _flag,
+        bands(lambda v: v is True, reason="highlight"),
+    )
+    add("M7 pass", "m7.pass", "100%, at once", _flag, bands(lambda v: v is True, lambda v: True))
+    # M8 loading (final only; stage 1 records it)
+    if final:
+        lm = LOADING_MARKS
+        add(
+            "M8 loading 500k, hours",
+            "m8.load_hours_500k",
+            f"≤ {lm['green_hours']:g} h",
+            _hours,
+            bands(
+                lambda v: v <= lm["green_hours"] + EPS,
+                lambda v: v > lm["red_hours"] + EPS,
+                "loading",
+            ),
+        )
+        add(
+            "M8 loading 500k, cost",
+            "m8.load_usd_500k",
+            f"≤ ${lm['green_usd']:g}",
+            _usd,
+            bands(
+                lambda v: v <= lm["green_usd"] + EPS, lambda v: v > lm["red_usd"] + EPS, "loading"
+            ),
         )
     return c
 
 
-def _followups(s: dict[str, Any], checks: list[Check], final: bool) -> list[str]:
-    f: list[str] = []
-    warm, cold = _get(s, "m1.warm_p95_e2e"), _get(s, "m1.cold_p95_e2e")
-    if (warm is not None and WARM_GREEN < warm <= WARM_RED) or (
-        cold is not None and COLD_GREEN < cold <= COLD_RED
-    ):
-        f.append(FOLLOWUP_LATENCY)
-    if final:
-        hours, usd = _get(s, "m8.hours_500k"), _get(s, "m8.usd_500k")
-        if (hours is not None and HOURS_GREEN <= hours <= HOURS_RED) or (
-            usd is not None and USD_GREEN <= usd <= USD_RED
-        ):
-            f.append(FOLLOWUP_INGEST)
-    if _get(s, "m5.pass") is not True:
-        f.append(FOLLOWUP_HIGHLIGHT)
-    for name in NARROW_M3:
-        v = _get(s, f"m3.{name}")
-        if v is not None and v < M3_MARKS[name]:
-            f.append(FOLLOWUP_NARROW.format(name=f"M3 {name}"))
-    for name in KEYWORD_LIKE:
-        v = _get(s, f"m4.styles.{name}")
-        if v is not None and v < M4_MARKS[name]:
-            f.append(FOLLOWUP_NARROW.format(name=f"M4 {name}"))
-    return f
+def _followups(checks: list[Check]) -> list[str]:
+    reasons: list[str] = []
+    for c in checks:
+        if c.band != "green" and c.reason and c.reason not in reasons:
+            reasons.append(c.reason)
+            if c.reason == "topk_limit" and "latency" not in reasons:
+                reasons.append("latency")
+    order = list(FOLLOWUPS)
+    return [FOLLOWUPS[r] for r in sorted(reasons, key=order.index)]
+
+
+def _describe(c: Check) -> str:
+    return f"{c.label}: {c.value} (mark {c.mark})"
 
 
 def _verdict(s: dict[str, Any], final: bool) -> Verdict:
     checks = _checks(s, final)
-    red = _red_reasons(s, final)
+    red = [_describe(c) for c in checks if c.band == "red"]
     if red:
         return Verdict("red", red, [], checks)
-    missed = [f"{c.label}: {c.value} (mark {c.mark})" for c in checks if c.met is not True]
+    missed = [_describe(c) for c in checks if c.band != "green"]
     if not missed:
         return Verdict("green", [], [], checks)
-    followups = _followups(s, checks, final)
-    if not followups:
-        followups = ["Re-measure or top up the missed marks before relying on them."]
-    return Verdict("amber", missed, followups, checks)
+    return Verdict("amber", missed, _followups(checks), checks)
 
 
 def stage1_verdict(s: dict[str, Any]) -> Verdict:
     return _verdict(s, final=False)
 
 
-SEMANTIC_STYLES = ("paraphrase", "meaning")
-RANKING_RED = ("known-item hybrid success@10 below 65%",)
-LATENCY_RED = ("warm p95 over 2 s", "cold p95 over 3 s")
-FOLLOWUP_REAL = (
-    "Synthetic vectors can't set this verdict: embed step A for real (about $1.30 "
-    "and 3 hours) and re-run before calling it."
-)
+# --- synthetic vectors ---
 
 
 def combine_synthetic(stage1: dict[str, Any], step: dict[str, Any]) -> dict[str, Any]:
-    """Ranking figures for a synthetic-vector step (plan, section 6).
+    """Quality figures for a synthetic-vector step (plan, section 6).
 
-    Paraphrase and meaning come from stage 1 (real vectors); the keyword-like
-    styles from the synthetic step. Overall hybrid success@10 is the mean of the
-    combined styles (50 queries each).
+    Paraphrase, meaning and the topic marks come from stage 1 (real vectors);
+    the keyword-like styles from the synthetic step. Overall hybrid success@10
+    is the mean of the combined styles (each style weighted equally).
     """
     out = copy.deepcopy(step)
-    styles = out["m4"]["styles"]
-    out["m4"]["synthetic_recorded"] = {k: styles.get(k) for k in SEMANTIC_STYLES}
+    m4 = out.setdefault("m4", {})
+    styles = m4.setdefault("styles", {})
+    m4["synthetic_recorded"] = {k: styles.get(k) for k in SEMANTIC_STYLES}
+    m4["synthetic_recorded"]["topics"] = m4.get("topics")
+    src = f"real, {stage1.get('index', 'spike-main')}, stage1"
+    prov = out.setdefault("provenance", {})
     for k in SEMANTIC_STYLES:
         styles[k] = _get(stage1, f"m4.styles.{k}")
+        prov[f"m4.styles.{k}"] = src
+    m4["topics"] = copy.deepcopy(_get(stage1, "m4.topics"))
+    prov["m4.topics"] = src
     values = [v for v in styles.values() if v is not None]
-    out["m4"]["overall"] = sum(values) / len(values) if values else None
+    m4["overall"] = sum(values) / len(values) if values else None
+    prov["m4.overall"] = f"{step.get('vectors')} keyword-like styles plus real stage 1 semantic"
     return out
+
+
+RANK = {"green": 0, "amber": 1, "red": 2, None: 1}
+RANKING_PATHS = (*(f"m4.styles.{k}" for k in KEYWORD_LIKE), "m4.overall")
+
+
+def _near_threshold(m1: dict[str, Any]) -> list[str]:
+    vd = m1.get("vector_dependent") or {}
+    near = []
+    for key, thresholds in LATENCY_THRESHOLDS.items():
+        v = vd.get(key, m1.get(key))
+        if v is None:
+            continue
+        if any((1 - NEAR) * t - EPS <= v <= (1 + NEAR) * t + EPS for t in thresholds):
+            near.append(f"vector or hybrid {key} {v:.2f} s is within 20% of a threshold")
+    return near
+
+
+def _confirm_followup(stage: str) -> str:
+    step = "b" if stage.endswith("b") else "a"
+    return (
+        f"Synthetic vectors can't set this verdict: run `make spike-confirm STEP={step}` "
+        f"(step {step.upper()} embedded for real in a fresh spike-confirm-{step} index) and "
+        "decide on that."
+    )
 
 
 def final_verdict(s: dict[str, Any], stage1: dict[str, Any] | None = None) -> Verdict:
     if "m5" not in s and stage1 is not None and "m5" in stage1:
-        s = dict(s, m5=stage1["m5"])  # highlighting is recorded in stage 1
+        s = dict(s, m5=stage1["m5"])  # highlighting is measured in stage 1 only
+        s["provenance"] = dict(s.get("provenance", {}), m5=_provenance(stage1))
     if s.get("vectors") != "synthetic":
         return _verdict(s, final=True)
     if stage1 is None:
         raise ValueError("a synthetic-vector step needs the stage 1 summary to be judged")
-    combined = combine_synthetic(stage1, s)
-    v = _verdict(combined, final=True)
-    needs_real = False
-    if v.colour == "red" and all(r in RANKING_RED + LATENCY_RED for r in v.reasons):
-        needs_real = True
-    if v.colour == "amber" and any(
-        c.label.startswith("M4") and c.met is not True for c in v.checks
-    ):
-        needs_real = True
-    warm, cold = _get(s, "m1.warm_p95_e2e"), _get(s, "m1.cold_p95_e2e")
-    if (warm is not None and warm >= 0.8 * WARM_GREEN) or (
-        cold is not None and cold >= 0.8 * COLD_GREEN
-    ):
-        needs_real = v.colour != "red" or needs_real
-    if needs_real:
-        return Verdict(
-            "pending", v.reasons or ["latency within 20% of a threshold"], [FOLLOWUP_REAL], v.checks
-        )
+    v = _verdict(combine_synthetic(stage1, s), final=True)
+    base = {c.path: c.band for c in stage1_verdict(stage1).checks}
+    worse = [
+        _describe(c)
+        for c in v.checks
+        if c.path in RANKING_PATHS and RANK[c.band] > RANK[base.get(c.path, "green")]
+    ]
+    near = _near_threshold(s.get("m1") or {})
+    decisive_red = [
+        _describe(c)
+        for c in v.checks
+        if c.band == "red"
+        and c.path not in RANKING_PATHS
+        and not (c.path.startswith("m1.") and near)
+    ]
+    if decisive_red:
+        return Verdict("red", decisive_red, [], v.checks)
+    if worse or near:
+        return Verdict("pending", worse + near, [_confirm_followup(s.get("stage", ""))], v.checks)
     return v
 
 
+# --- near-miss top-ups ---
+
+
+def _within(v: float, mark: float, points: float) -> bool:
+    return abs(v - mark) <= points + EPS
+
+
 def topup_styles(styles: dict[str, float]) -> list[str]:
-    """Styles within 5 points of their mark get 50 more queries before counting."""
-    return [n for n, v in styles.items() if n in M4_MARKS and abs(v - M4_MARKS[n]) <= 0.05]
+    """M4 styles within 5 points of their mark get 50 more queries before counting."""
+    return [n for n, v in styles.items() if n in M4_MARKS and _within(v, M4_MARKS[n], 0.05)]
+
+
+def topup_m3_classes(classes: dict[str, float]) -> list[str]:
+    """M3 classes within 5 points of their pass mark (or rare words of 75%) are doubled."""
+    out = []
+    for n, v in classes.items():
+        if n not in M3_MARKS or v is None:
+            continue
+        if _within(v, M3_MARKS[n], 0.05) or (n == "rare_word" and _within(v, M3_RARE_RED, 0.05)):
+            out.append(n)
+    return out
+
+
+def topup_text_filter(recall: float | None) -> bool:
+    """Text plus filter recall within 3 points of 95% or 85% gets 20 more queries."""
+    if recall is None:
+        return False
+    return _within(recall, TEXT_FILTER_GREEN, 0.03) or _within(recall, TEXT_FILTER_RED, 0.03)
+
+
+# --- stage 2, step A ---
 
 
 def adverse_trends(s1: dict[str, Any], s2: dict[str, Any], synthetic: bool = False) -> list[str]:
+    """The plan's adverse trends from stage 1 to step A (section 6)."""
     t: list[str] = []
-    w1, w2 = _get(s1, "m1.warm_p95_e2e"), _get(s2, "m1.warm_p95_e2e")
-    if w2 is not None and (w2 > WARM_GREEN or (w1 and w2 > 1.5 * w1)):
-        t.append(f"warm p95 {w1} s -> {w2} s")
-    c2 = _get(s2, "m1.cold_p95_e2e")
-    if c2 is not None and c2 > COLD_GREEN:
-        t.append(f"cold p95 {c2} s above 2 s")
-    for path in ("m2.selective_recall", "m2.restrictive_recall"):
-        v = _get(s2, path)
-        if v is not None and v < 1.0:
-            t.append(f"{path} {v}")
-    v = _get(s2, "m2.text_filter_recall")
-    if v is not None and v < 0.95:
-        t.append(f"text plus filter recall {v}")
+    sh1, sh2 = _get(s1, "m1.shapes") or {}, _get(s2, "m1.shapes") or {}
+    pairs = [(f"shape {k}", sh1[k], sh2[k]) for k in sorted(sh1) if k in sh2]
+    if not pairs:
+        pairs = [("warm p95", _get(s1, "m1.warm_p95_e2e"), _get(s2, "m1.warm_p95_e2e"))]
+    pairs.append(("top-K 1,000", _get(s1, "m1.topk1000_p95"), _get(s2, "m1.topk1000_p95")))
+    for name, a, b in pairs:
+        if a and b is not None and b > 1.5 * a + EPS:
+            t.append(f"{name} warm p95 up {(b / a - 1) * 100:.0f}% ({a:.2f} s -> {b:.2f} s)")
     for name in M3_MARKS:
         a, b = _get(s1, f"m3.{name}"), _get(s2, f"m3.{name}")
-        if a is not None and b is not None and a - b > 0.05:
+        if a is not None and b is not None and a - b > 0.05 + EPS:
             t.append(f"M3 {name} down {(a - b) * 100:.1f} points")
+    if synthetic and _get(s2, "m4.styles"):
+        # Synthetic filler vectors make the semantic styles pessimistic: a drop
+        # confined to them is not an adverse trend, so they come from stage 1.
+        s2 = combine_synthetic(s1, s2)
     a, b = _get(s1, "m4.overall"), _get(s2, "m4.overall")
-    style_drops = []
+    if a is not None and b is not None and a - b > 0.05 + EPS:
+        t.append(f"known-item overall down {(a - b) * 100:.1f} points")
     for name in M4_MARKS:
         x, y = _get(s1, f"m4.styles.{name}"), _get(s2, f"m4.styles.{name}")
-        if x is not None and y is not None and x - y > 0.10:
-            style_drops.append(name)
-    overall_drop = a is not None and b is not None and a - b > 0.05
-    if synthetic and set(style_drops) <= {"paraphrase", "meaning"}:
-        # Synthetic filler vectors make the semantic styles pessimistic: a drop
-        # confined to them is not an adverse trend (plan, section 6).
-        style_drops = []
-        if _only_semantic(s1, s2):
-            overall_drop = False
-    if overall_drop:
-        t.append(f"known-item overall down {(a - b) * 100:.1f} points")
-    t += [f"M4 {n} down more than 10 points" for n in style_drops]
+        if x is not None and y is not None and x - y > 0.10 + EPS:
+            t.append(f"M4 {name} down {(x - y) * 100:.1f} points")
     return t
 
 
-def _only_semantic(s1: dict[str, Any], s2: dict[str, Any]) -> bool:
-    for name in M4_MARKS:
-        if name in ("paraphrase", "meaning"):
-            continue
-        x, y = _get(s1, f"m4.styles.{name}"), _get(s2, f"m4.styles.{name}")
-        if x is not None and y is not None and x - y > 0.05:
-            return False
-    return True
-
-
 def stage2a_decision(s1: dict[str, Any], s2a: dict[str, Any], synthetic: bool = False) -> str:
-    """'decide-now' if a pass mark failed, 'run-step-b' on an adverse trend, else 'stop'.
+    """'decide-now', 'run-step-b', 'stop' (green at 118k) or 'confirm-real'.
 
-    M8's 500k marks are excluded here: at step A they are extrapolated.
+    Red decides at once. A synthetic step that can't decide needs the
+    real-embedding confirmation. Green with no adverse trend stops. An amber
+    whose only reasons don't depend on index size (highlighting, the M2
+    limits) is decided now unless something trends the wrong way; any other
+    amber, or green with an adverse trend, runs step B.
     """
-    checks = final_verdict(s2a).checks
-    if _red_reasons(s2a, final=True) or any(
-        c.met is False for c in checks if not c.label.startswith("M8")
-    ):
+    v = final_verdict(s2a, stage1=s1)
+    if v.colour == "red":
         return "decide-now"
-    return "run-step-b" if adverse_trends(s1, s2a, synthetic) else "stop"
+    if v.colour == "pending":
+        return "confirm-real"
+    trends = adverse_trends(s1, s2a, synthetic)
+    if v.colour == "green":
+        return "run-step-b" if trends else "stop"
+    reasons = {c.reason for c in v.checks if c.band != "green"}
+    if reasons <= SIZE_INDEPENDENT and not trends:
+        return "decide-now"
+    return "run-step-b"
+
+
+# --- report ---
 
 
 def render_report(stage: str, s: dict[str, Any], v: Verdict) -> str:
@@ -370,31 +561,50 @@ def render_report(stage: str, s: dict[str, Any], v: Verdict) -> str:
         "",
         f"**Verdict: {v.colour.upper()}**",
         "",
+        f"Vectors: {s.get('vectors', 'real')}; index: {s.get('index', 'spike-main')}. "
+        "Only real-mode measurements set quality verdicts.",
+        "",
         "Figures only: no message text, queries or grades appear here.",
         "",
-        "| Measure | Mark | Value | Met |",
-        "| --- | --- | --- | --- |",
+        "| Measure | Mark | Value | Met | Vectors, index, stage |",
+        "| --- | --- | --- | --- | --- |",
     ]
     for c in v.checks:
         met = "not measured" if c.met is None else ("yes" if c.met else "no")
-        lines.append(f"| {c.label} | {c.mark} | {c.value} | {met} |")
+        lines.append(f"| {c.label} | {c.mark} | {c.value} | {met} | {c.vectors} |")
     if v.reasons:
         lines += ["", "## Reasons", ""] + [f"- {r}" for r in v.reasons]
     if v.followups:
         lines += ["", "## Follow-ups", ""] + [f"- {f}" for f in v.followups]
+    plan = _get(s, "m8.planning")
+    if plan:
+        lines += [
+            "",
+            "## Import-planning figure (not a verdict input)",
+            "",
+            f"- A 500k personal import, loading plus real embedding: {_hours(plan.get('hours'))}, "
+            f"{_usd(plan.get('usd'))}, at {plan.get('tokens_per_message', 0):,.0f} tokens a "
+            "message (stage 1's measured rate).",
+        ]
+        alt = _get(s, "m8.planning_step_tokens")
+        if alt:
+            lines.append(
+                f"- At this step's own tokens a message ({alt.get('tokens_per_message', 0):,.0f}): "
+                f"{_hours(alt.get('hours'))}, {_usd(alt.get('usd'))}."
+            )
     extra = s.get("notes")
     if extra:
         lines += ["", "## Notes", ""] + [f"- {n}" for n in extra]
     return "\n".join(lines) + "\n"
 
 
-TITAN_USD_PER_M = 0.026
-EMBED_QUOTA_TPM = 300_000
+# --- M8 projection ---
+
 TARGET_MESSAGES = 500_000
 
 
 def project_500k(
-    loaded: int,
+    loaded: float,
     load_seconds: float,
     load_usd: float,
     tokens_per_message: float,
@@ -402,37 +612,54 @@ def project_500k(
     target: int = TARGET_MESSAGES,
 ) -> dict[str, float]:
     """Project a 500k import: loading extrapolated, plus embedding at a capped rate."""
-    rate = min(embed_tokens_per_min, EMBED_QUOTA_TPM)
+    rate = min(embed_tokens_per_min, EMBED_QUOTA_TPM) or EMBED_QUOTA_TPM
     tokens = tokens_per_message * target
-    load_hours = load_seconds / loaded * target / 3600
+    load_hours = load_seconds / loaded * target / 3600 if loaded else 0.0
+    load_cost = load_usd / loaded * target if loaded else 0.0
     embed_hours = tokens / rate / 60
-    embed_usd = tokens / 1e6 * TITAN_USD_PER_M
+    embed_usd = tokens / 1e6 * TITAN_PRICE_PER_M
     return {
         "load_hours": load_hours,
+        "load_usd": load_cost,
         "embed_hours": embed_hours,
-        "hours": load_hours + embed_hours,
         "embed_usd": embed_usd,
-        "usd": load_usd / loaded * target + embed_usd,
+        "hours": load_hours + embed_hours,
+        "usd": load_cost + embed_usd,
         "tokens_per_message": tokens_per_message,
         "embed_tokens_per_min": rate,
     }
 
 
-def synthetic_projection(stage1: dict[str, Any], step: dict[str, Any]) -> dict[str, float]:
-    """With synthetic vectors the projection still includes real embedding.
+def import_projection(
+    stage1_m8: dict[str, Any], step_m8: dict[str, Any], synthetic: bool
+) -> dict[str, Any]:
+    """M8 for one step: the loading figures the verdict uses, and the import-planning figure.
 
-    Tokens per added message are counted locally: Titan's tokeniser isn't
-    published, so characters are converted with stage 1's measured tokens per
-    character. The rate is stage 1's measured embedding throughput, capped at
-    the quota. The synthetic step's own observed throughput is never used.
+    Loading (PutVectors only) is extrapolated from this step. The planning figure
+    adds real embedding at stage 1's measured tokens per message (personal mail),
+    at this step's measured embedding rate, or stage 1's for a synthetic step
+    (capped at the quota). The step's own tokens per message are reported beside
+    it; for a synthetic step they are counted locally as characters times stage
+    1's tokens per character, since Titan's tokeniser isn't published.
     """
-    m1, m = stage1["m8"], step["m8"]
-    tokens_per_char = m1["embed_tokens"] / m1["embed_chars"]
-    tpm = m1["embed_tokens"] / (m1["embed_seconds"] / 60)
-    return project_500k(
-        loaded=m["loaded"],
-        load_seconds=m["load_seconds"],
-        load_usd=m["load_usd"],
-        tokens_per_message=m["added_chars"] / m["added_messages"] * tokens_per_char,
-        embed_tokens_per_min=tpm,
-    )
+    s1_tokens, s1_msgs = stage1_m8["embed_tokens"], stage1_m8["added_messages"]
+    s1_tpm = s1_tokens / s1_msgs if s1_msgs else 0.0
+    s1_rate = s1_tokens / (stage1_m8["embed_seconds"] / 60) if stage1_m8["embed_seconds"] else 0
+    msgs = step_m8["added_messages"]
+    if synthetic or not step_m8.get("embed_tokens"):
+        rate = s1_rate
+        per_char = s1_tokens / stage1_m8["embed_chars"] if stage1_m8["embed_chars"] else 0
+        step_tpm = step_m8["added_chars"] / msgs * per_char if msgs else 0.0
+    else:
+        secs = step_m8["embed_seconds"]
+        rate = step_m8["embed_tokens"] / (secs / 60) if secs else s1_rate
+        step_tpm = step_m8["embed_tokens"] / msgs if msgs else 0.0
+    loading = (step_m8["loaded"], step_m8["load_seconds"], step_m8["load_usd"])
+    planning = project_500k(*loading, tokens_per_message=s1_tpm, embed_tokens_per_min=rate)
+    step_based = project_500k(*loading, tokens_per_message=step_tpm, embed_tokens_per_min=rate)
+    return {
+        "load_hours_500k": planning["load_hours"],
+        "load_usd_500k": planning["load_usd"],
+        "planning": planning,
+        "planning_step_tokens": step_based,
+    }

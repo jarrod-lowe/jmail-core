@@ -2,9 +2,18 @@
 
 import time
 
+import pytest
+
 from searchspike.checkpoint import MemoryStore
 from searchspike.config import Config
-from searchspike.evaluate import _validate_filters, kmeans, summarise_m4, to_filter
+from searchspike.evaluate import (
+    _validate_filters,
+    cold_over,
+    kmeans,
+    limits_ok,
+    summarise_m4,
+    to_filter,
+)
 from searchspike.pipeline import Ctx, estimate, iter_records, parse_needles
 
 
@@ -99,3 +108,23 @@ def test_parse_needles_and_estimate_offline():
     est = estimate(ctx, "stage1", ["needles"])
     assert est["messages"] == 1000 and est["usd"] < 0.1
     assert ctx.store.exists("state/estimate-stage1.json")
+
+
+@pytest.mark.parametrize(
+    "or100,or101,p40,ok",
+    [
+        (True, False, True, True),
+        (False, False, True, False),
+        (True, True, True, False),
+        (True, False, False, False),
+    ],
+)
+def test_limits_ok_needs_100_working_101_rejected_and_40_addresses(or100, or101, p40, ok):
+    out = {"or_100": (or100, ""), "or_101": (or101, "err"), "person_40": (p40, "")}
+    assert limits_ok(out) is ok
+
+
+def test_cold_over_counts_probes_over_3s():
+    assert cold_over(None) is None
+    probes = [{"e2e": x} for x in (1.0, 3.0, 3.01, 4.5)]
+    assert cold_over({"probes": probes}) == 2

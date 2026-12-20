@@ -13,6 +13,12 @@ STAGE_CAPS = {"stage1": 8.0, "stage2a": 10.0, "stage2b": 15.0}  # USD, parse est
 LLM_CAP_PER_STAGE = 3.0
 TITAN_PRICE_PER_M = 0.026  # USD per million tokens, Sydney (Price List, 2026-12-21)
 S3V_PUT_PER_GB = 0.219
+EMBED_QUOTA_TPM = 300_000  # Titan V2 on-demand tokens a minute (not adjustable)
+
+# M8 pass marks (SEARCH-SPIKE.md M8): loading 500k messages into S3 Vectors
+# (PutVectors time and cost, embedding excluded). Green at or under the green
+# marks, amber up to the red marks, red beyond. Change them here only.
+LOADING_MARKS = {"green_hours": 4.0, "green_usd": 5.0, "red_hours": 24.0, "red_usd": 15.0}
 
 
 class ConfigError(RuntimeError):
