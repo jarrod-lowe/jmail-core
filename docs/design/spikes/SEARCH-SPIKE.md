@@ -557,6 +557,11 @@ the subject, sender name and `body_en` text returned in metadata:
 There's no partial metadata update. Measure `GetVectors` plus `PutVectors`
 (same key, full replacement) for threads of 1, 10 and 100 messages:
 latency, and whether the old labels are gone from filters immediately.
+Like M7, it uses **dedicated label-test records** (synthetic threads,
+tagged `set=labeltest` and excluded from every ranking target, filter
+ground truth and generated query), loaded fresh at each stage and
+deleted afterwards. It never rewrites the main corpus, so later filter
+and label tests see the original metadata.
 **Informational:** it has no pass mark and doesn't affect the verdict,
 so cutting it changes nothing.
 
@@ -586,32 +591,39 @@ teardown.
 
 Record wall-clock time and cost for embedding and for loading each step,
 embedding tokens per message, and `PutVectors` throughput (the limit is
-2,500 vectors a second). Pass: a 500k import, measured at step B or
-extrapolated from step A, completes in under 24 hours for under $15.
-From 24 to 72 hours, or $15 to $30, is amber (a headroom band); over
-72 hours or over $30 is red. Stage 1 records M8 but doesn't decide on
-it.
+2,500 vectors a second). **The pass marks judge S3 Vectors loading
+only** (`PutVectors` time and cost, not embedding): loading 500k
+messages, measured at step B or extrapolated from step A, takes at most
+4 hours and costs at most $5. Up to 24 hours or $15 is amber (a
+headroom band); more than that is red. Stage 1 records M8 but doesn't
+decide on it.
+
+**Embedding is reported, not judged.** Embedding time and cost for a
+500k import are set by Bedrock's fixed Titan quota, which every
+candidate shares, so they say nothing about S3 Vectors. The report
+gives them as an **import-planning figure** for the chosen candidate's
+Gmail import design, beside the loading verdict.
 
 **The projection uses personal mail's tokens per message.** A 500k
 personal mailbox looks like the JMAP corpus (about 1,500 tokens a
 message), not Enron (about 500). The embedding part of every projection
 uses stage 1's measured tokens per message; the Enron-based figure is
 reported beside it. At the 300,000-token quota that is about 750M
-tokens, about 42 hours and about $20, so expect amber on ingestion: the
-embedding quota, not S3 Vectors, sets it, and the amber follow-up (a
-multi-day import) is the answer.
+tokens, about 42 hours and about $20: a multi-day import, which the
+import design must plan for, but not a verdict on S3 Vectors.
 
-**With synthetic vectors, the projection still includes real
-embedding.** A synthetic-vector step measures loading only, so its
-500k projection is the sum of: loading time and cost extrapolated from
-that step; plus embedding time from stage 1's measured tokens per
+**With synthetic vectors, the import-planning figure still includes
+real embedding.** A synthetic-vector step measures loading only, which
+is all the loading verdict needs. Its 500k import-planning figure is
+the sum of: loading time and cost extrapolated from that step; plus
+embedding time from stage 1's measured tokens per
 message (above; the added messages' own count, made with the same
 tokeniser without calling Bedrock, is reported beside it) divided by
 the stage 1 measured embedding throughput (capped
 at the 300,000 tokens a minute quota); plus embedding charges for those
-tokens at the Titan V2 price in section 4. The verdict uses this
-combined projection, never the synthetic step's observed throughput on
-its own.
+tokens at the Titan V2 price in section 4. The planning figure uses
+this combined projection, never the synthetic step's observed
+throughput on its own.
 
 **The embedding bottleneck is tokens, not requests.** Titan Text
 Embeddings V2's default on-demand quotas are 6,000 requests and
@@ -1079,8 +1091,8 @@ near-miss top-ups first.
 - M4 topics still meet both marks (unless the judge was found
   indicative only, or the topic queries were cut).
 - M5 (highlighting, from stage 1) passes.
-- M7 passes, and M8's projection is a 500k import under 24 hours and
-  $15.
+- M7 passes, and M8's projection loads 500k messages into S3 Vectors in
+  at most 4 hours for at most $5 (embedding excluded).
 
 M6 and M9 are informational and don't affect the verdict.
 
@@ -1100,8 +1112,8 @@ outcome that is neither green nor red is amber. The amber reasons:
 - latency is in the **headroom band**: warm p95 above 1.2 s but at most
   2 s, cold p95 above 2 s but at most 3 s (or one probe over 3 s), warm
   p50 above 400 ms, or top-K 1,000 p95 above 1.5 s;
-- ingestion is in its **headroom band**: a 500k import takes 24 to 72
-  hours, or costs $15 to $30;
+- loading is in its **headroom band**: loading 500k messages takes
+  more than 4 and up to 24 hours, or costs more than $5 and up to $15;
 - M5 (highlighting) misses its coverage or processing-time mark;
 - text plus filter recall is at least 85% but under 95%;
 - the M2 limits or the person filter fail.
@@ -1125,8 +1137,9 @@ each amber reason:
   as red for latency. If top-K 1,000 is over 3 s, date sort and
   post-filters work on the top 100 only, written into the design as a
   limit.
-- **Ingestion headroom:** design the Gmail import as a multi-day,
-  resumable job with its own budget, rather than one overnight run.
+- **Loading headroom:** design the Gmail import's loading as a
+  resumable, rate-limited job with its own budget, and re-measure
+  loading throughput in the chosen candidate's first slice.
 - **Text plus filter recall:** record the missed cases. In the design,
   over-fetch filtered text queries (a larger top-K, then trim) and
   re-measure recall in the first slice. If it is still under 95% there,
@@ -1148,7 +1161,8 @@ each amber reason:
 - M3 rare words < 75%, or overall known-item hybrid success@10
   (personal, or Enron if run) < 65%, with no fix in our code.
 - The paraphrase or meaning style under its mark even with own fusion.
-- Ingestion is impractical (over 72 hours or over $30 for 500k).
+- Loading is impractical: loading 500k messages into S3 Vectors takes
+  over 24 hours or costs over $15 (embedding excluded).
 - Deletes aren't effective at once.
 
 → Use E (per-account Tantivy or SQLite FTS5 files on S3, queried by a
@@ -1174,7 +1188,8 @@ synthetic-vector step as follows:
   keyword-like styles.
 - The topic marks are taken from stage 1; the synthetic step's topic
   results are recorded only.
-- M8's projection includes real embedding (see M8).
+- M8's loading verdict uses the synthetic step's measured loading;
+  its import-planning figure includes real embedding (see M8).
 - If the synthetic step would still turn a passing result amber or red
   on ranking, run the real-embedding confirmation for that step (see
   section 3) before calling it. Only a real-embedding result can set a
