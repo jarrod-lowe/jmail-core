@@ -5,3 +5,4 @@ __pycache__/
 data/
 results/
 docs/design/page/index.html
+.claude/worktrees/

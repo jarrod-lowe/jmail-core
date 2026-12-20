@@ -915,13 +915,18 @@ baseline they're compared with, M7, and the teardown inventory.
 - M1 at 17.7k passes. (At this size it can't prove scale, but a failure
   here won't get better with more data.)
 
-**Proceed, flagged amber** if M1, M2 and M7 pass, the paraphrase and
+**Proceed, flagged amber** if M2 and M7 pass, the paraphrase and
 meaning styles meet their marks, and overall known-item success@10 is
 at least 70%, but one **narrow** class fails even with mitigations (for
 example exact phrases, codes or non-English text, in M3 or as an M4
 style). Topic nDCG@10 failing its marks on its own also gives amber,
-not red. Stage 2 still runs, because the amber design also depends on
-scale.
+not red. So does latency in the **headroom band** (warm p95 above 1.2 s
+but at most 2 s, or cold p95 above 2 s but at most 3 s): it still meets
+the concept's 2 s target, but with little margin. Stage 2 still runs,
+because the amber design also depends on scale.
+
+**No gaps:** any stage 1 outcome that is neither green nor red is
+amber, and stage 2 runs.
 
 **Stop, red** if any of: a wrong result from a filter or a missed result
 on a selective filter; M3 rare words < 75%; overall known-item hybrid
@@ -970,16 +975,32 @@ nothing.
 → Adopt S3 Vectors as in the candidates, with the mitigations that turned
 out to be needed written into the design. E is dropped.
 
-**Amber, "fine, with per-account index files as backup for X."** M1, M2
+**Amber, "fine, with per-account index files as backup for X."** M2
 and M7 pass, the paraphrase and meaning styles meet their marks, and
-overall known-item success@10 is at least 70%, but one **narrow** class
-fails even with mitigations, or only the topic nDCG@10 marks fail.
+overall known-item success@10 is at least 70%, but one or more of:
 
-→ Adopt S3 Vectors. Put search behind a seam in the API, and design (but
-don't build) E for that query class only: for example a small
-per-account FTS5 or Tantivy file holding just the extracted codes and
-phrases, queried only when the query contains quotes or a code. Build it
-when the gap bites in daily use.
+- one **narrow** class fails even with mitigations, or only the topic
+  nDCG@10 marks fail;
+- latency is in the **headroom band**: warm p95 above 1.2 s but at most
+  2 s, or cold p95 above 2 s but at most 3 s;
+- ingestion is in its **headroom band**: a 500k import takes 24 to 72
+  hours, or costs $15 to $30.
+
+→ Adopt S3 Vectors, with search behind a seam in the API. Then, for
+each amber reason:
+
+- **A narrow class:** design (but don't build) E for that query class
+  only: for example a small per-account FTS5 or Tantivy file holding
+  just the extracted codes and phrases, queried only when the query
+  contains quotes or a code. Build it when the gap bites in daily use.
+- **Latency headroom:** record it as a risk, and re-measure search
+  end to end in the chosen candidate's first working slice (0.1). If it
+  exceeds 2 s warm there, treat it as red for latency.
+- **Ingestion headroom:** design the Gmail import as a multi-day,
+  resumable job with its own budget, rather than one overnight run.
+
+**No gaps:** any final outcome that is neither green nor red is amber,
+with the follow-up for whichever mark it missed.
 
 **Red, "switch to the fallback."** Any of:
 

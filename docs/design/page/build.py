@@ -1,5 +1,6 @@
 import re
 import sys
+import urllib.parse
 
 import markdown
 
@@ -206,5 +207,16 @@ html = f"""<!DOCTYPE html>
 </body>
 </html>
 """
+# The page is viewed away from the repository, so relative document links
+# point at the files on GitHub, resolved against the Markdown's folder.
+REPO_DOCS = "https://github.com/jarrod-lowe/jmail-core/blob/main/docs/design/"
+
+
+def rebase(m):
+    return 'href="' + urllib.parse.urljoin(REPO_DOCS, m.group(1)) + '"'
+
+
+html = re.sub(r'href="(?!#|[a-z][a-z0-9+.-]*:|//)([^"]+)"', rebase, html)
+
 open(OUT, "w").write(html)
 print("ok", len(html))
