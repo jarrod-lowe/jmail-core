@@ -15,3 +15,10 @@
 - E1: wanted, but within practical cost/time/complexity. Asked how many messages are in the jmap system now.
 - E2 (cold start): postponed until we know whether DynamoDB has a problem that needs resolving.
 - E4 (DSQL cost / PITR window): answer by doc research if possible; otherwise postpone until we know it would solve a real problem.
+
+## Search spike decisions (2026-12-21)
+
+- The spike judges S3 Vectors against fixed pass marks only; no SQLite FTS5 comparison.
+- Queries are generated (known-item) and model-judged; human review is optional.
+- M8 judges S3 Vectors loading only; embedding time/cost is an import-planning figure.
+- The spike runs in the ses-mail AWS account (where the old JMAP test data lives); the Haiku 5.5 `au.` token quota increase was requested there.
