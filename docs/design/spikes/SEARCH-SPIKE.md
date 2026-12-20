@@ -559,6 +559,17 @@ embedding tokens per message, and `PutVectors` throughput (the limit is
 2,500 vectors a second). Pass: a 500k import, measured at step B or
 extrapolated from step A, completes in under 24 hours for under $15.
 
+**With synthetic vectors, the projection still includes real
+embedding.** A synthetic-vector step measures loading only, so its
+500k projection is the sum of: loading time and cost extrapolated from
+that step; plus embedding time from the measured tokens per message of
+the added messages (counted with the same tokeniser, without calling
+Bedrock) divided by the stage 1 measured embedding throughput (capped
+at the 300,000 tokens a minute quota); plus embedding charges for those
+tokens at the Titan V2 price in section 4. The verdict uses this
+combined projection, never the synthetic step's observed throughput on
+its own.
+
 **The embedding bottleneck is tokens, not requests.** Titan Text
 Embeddings V2's default on-demand quotas are 6,000 requests and
 **300,000 tokens a minute**, and neither is adjustable (Bedrock quotas
@@ -965,6 +976,7 @@ nothing.
 - M3 and M4 still meet their pass marks: every known-item style on the
   personal queries, and overall success@10 ≥ 80% on the Enron known-item
   queries too (text-only if vectors were synthetic).
+- M5 (highlighting, recorded in stage 1) passes.
 - M7 passes, and M8 shows a 500k import under 24 hours and $15.
 
 → Adopt S3 Vectors as in the candidates, with the mitigations that turned
@@ -979,7 +991,8 @@ overall known-item success@10 is at least 70%, but one or more of:
 - latency is in the **headroom band**: warm p95 above 1.2 s but at most
   2 s, or cold p95 above 2 s but at most 3 s;
 - ingestion is in its **headroom band**: a 500k import takes 24 to 72
-  hours, or costs $15 to $30.
+  hours, or costs $15 to $30;
+- M5 (highlighting) misses its coverage or processing-time mark.
 
 → Adopt S3 Vectors, with search behind a seam in the API. Then, for
 each amber reason:
@@ -993,6 +1006,10 @@ each amber reason:
   exceeds 2 s warm there, treat it as red for latency.
 - **Ingestion headroom:** design the Gmail import as a multi-day,
   resumable job with its own budget, rather than one overnight run.
+- **Highlighting:** highlighting is our code, not S3 Vectors, so it
+  can't make the result red on its own. Record which cases failed, and
+  make improving the highlighter (or storing pre-computed snippets) a
+  task in the chosen candidate's first slice, re-measured there.
 
 **No gaps:** any final outcome that is neither green nor red is amber,
 with the follow-up for whichever mark it missed.
