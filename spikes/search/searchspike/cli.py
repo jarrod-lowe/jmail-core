@@ -41,7 +41,7 @@ STAGES = {
         "cold",
         "report",
     ],
-    "stage2b": ["fetch-enron", "parse", "embed", "load", "bench", "cold", "report"],
+    "stage2b": ["fetch-enron", "parse", "embed", "load", "bench", "judge", "cold", "report"],
     # Real-embedding confirmation of a synthetic step, in a fresh index.
     "confirm-a": [
         "parse",
