@@ -11,9 +11,10 @@ import json
 import random
 import re
 import sys
-import tempfile
 import time
 from collections import Counter, defaultdict
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -46,6 +47,7 @@ from .paths import (
     queries_key,
     query_stage,
     results_key,
+    scratch_dir,
     vector_prefix,
 )
 from .pipeline import (
@@ -111,12 +113,27 @@ def load_records(ctx: Ctx, stage: str) -> list[dict[str, Any]]:
     return out
 
 
-def ground_truth(recs: list[dict[str, Any]]) -> GroundTruth:
-    path = Path(tempfile.gettempdir()) / f"spike-gt-{len(recs)}.sqlite"
-    path.unlink(missing_ok=True)
+@contextmanager
+def ground_truth(recs: list[dict[str, Any]]) -> Iterator[GroundTruth]:
+    """SQLite ground truth under data/scratch/, removed once benchmarking ends.
+
+    It holds personal-mail metadata (subjects, addresses, labels), so it lives
+    only under the managed data/ folder and never outlasts the bench step.
+    """
+    path = scratch_dir() / f"spike-gt-{len(recs)}.sqlite"
+    _remove_sqlite(path)
     gt = GroundTruth(str(path))
-    gt.load(recs)
-    return gt
+    try:
+        gt.load(recs)
+        yield gt
+    finally:
+        gt.close()
+        _remove_sqlite(path)
+
+
+def _remove_sqlite(path: Path) -> None:
+    for p in (path, *(path.with_name(path.name + s) for s in ("-journal", "-wal", "-shm"))):
+        p.unlink(missing_ok=True)
 
 
 def _words(text: str) -> list[str]:
@@ -407,7 +424,12 @@ def _stage_queries(ctx: Ctx, stage: str) -> list[dict[str, Any]]:
 
 def bench(ctx: Ctx, stage: str) -> None:
     recs = load_records(ctx, stage)
-    gt = ground_truth(recs)
+    with ground_truth(recs) as gt:
+        _bench(ctx, stage, recs, gt)
+    ctx.progress.finish(f"bench-{stage}")
+
+
+def _bench(ctx: Ctx, stage: str, recs: list[dict[str, Any]], gt: GroundTruth) -> None:
     search = Searcher(ctx)
     steps = [
         ("m1", lambda: m1_latency(ctx, stage, recs, gt, search)),
@@ -433,7 +455,6 @@ def bench(ctx: Ctx, stage: str) -> None:
         print(f"bench {stage}: {name}")
         ctx.store.put_json(key, fn())
         ctx.progress.update(f"bench-{stage}", done=name)
-    ctx.progress.finish(f"bench-{stage}")
 
 
 def _senders(gt: GroundTruth, lo: int, hi: int) -> list[str]:

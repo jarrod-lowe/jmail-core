@@ -12,8 +12,22 @@ always real mode.
 from __future__ import annotations
 
 import hashlib
+from pathlib import Path
 
 MODES = ("real", "synthetic")
+SPIKE_DIR = Path(__file__).resolve().parent.parent
+# The one local folder the spike writes to: teardown deletes it and inventory
+# reports it (AwsCloud.local_paths). Never the system temp dir or a home cache.
+DATA_DIR = SPIKE_DIR / "data"
+
+
+def scratch_dir() -> Path:
+    """Scratch files (ground truth, the Enron archive) under data/scratch/."""
+    d = DATA_DIR / "scratch"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
 CONFIRM = {"confirm-a": "spike-confirm-a", "confirm-b": "spike-confirm-b"}
 
 

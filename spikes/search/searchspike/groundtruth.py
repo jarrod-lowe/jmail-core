@@ -82,6 +82,7 @@ def filter_to_sql(flt: dict[str, Any]) -> tuple[str, list[Any]]:
 
 class GroundTruth:
     def __init__(self, path: str = ":memory:") -> None:
+        self.path = path
         self.db = sqlite3.connect(path)
         self.db.executescript(
             "CREATE TABLE IF NOT EXISTS docs(key TEXT PRIMARY KEY, type TEXT, sender TEXT,"
@@ -127,3 +128,6 @@ class GroundTruth:
         where, params = filter_to_sql(flt)
         sql = f"SELECT 1 FROM docs d WHERE d.key = ? AND {where}"
         return self.db.execute(sql, [key, *params]).fetchone() is not None
+
+    def close(self) -> None:
+        self.db.close()

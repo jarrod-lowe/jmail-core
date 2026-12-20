@@ -38,7 +38,7 @@ from .enron import (
 )
 from .metadata import to_vector_metadata, total_size
 from .mime import parse_message
-from .paths import loaded_key, run_mode, set_mode, vector_key, vector_prefix
+from .paths import loaded_key, run_mode, scratch_dir, set_mode, vector_key, vector_prefix
 from .records import enron_record, jmap_record, needle_record
 from .synthetic import perturbed_vectors
 from .throttle import TokenRateLimiter
@@ -223,7 +223,7 @@ def fetch_enron(ctx: Ctx) -> None:
     if ctx.store.exists(ENRON_KEY):
         print("Enron archive already in the spike bucket")
         return
-    with tempfile.TemporaryDirectory(prefix="spike-enron-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="spike-enron-", dir=scratch_dir()) as tmp:
         path = download_verified(_open_https, ENRON_URL, tmp)
         ctx.client("s3").upload_file(str(path), ctx.cfg.bucket, ENRON_KEY)
     ctx.progress.finish("fetch-enron")
@@ -269,7 +269,7 @@ def parse_needles(ctx: Ctx) -> None:
 
 def _local_enron(ctx: Ctx) -> Path:
     """The archive in its own folder, re-verified before every use."""
-    path = Path(tempfile.gettempdir()) / "spike-enron" / ENRON_NAME
+    path = scratch_dir() / "enron" / ENRON_NAME
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
         ctx.client("s3").download_file(ctx.cfg.bucket, ENRON_KEY, str(path))
