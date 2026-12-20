@@ -128,3 +128,40 @@ def test_cold_over_counts_probes_over_3s():
     assert cold_over(None) is None
     probes = [{"e2e": x} for x in (1.0, 3.0, 3.01, 4.5)]
     assert cold_over({"probes": probes}) == 2
+
+
+def test_summarise_m4_reports_strict_beside_cluster_accepted():
+    runs = {
+        "a": {
+            "style": "keyword",
+            "set": "jmap",
+            "target": "t1",
+            "hits": ["t1", "d1"],
+            "hybrid": ["d1"],
+            "text": [],
+            "vector": [],
+        },
+        "b": {
+            "style": "keyword",
+            "set": "jmap",
+            "target": "t2",
+            "hits": ["t2"],
+            "hybrid": ["t2"],
+            "text": [],
+            "vector": [],
+        },
+        "c": {
+            "style": "codes",
+            "set": "jmap",
+            "target": "t3",
+            "hits": ["t3"],
+            "hybrid": ["x"],
+            "text": [],
+            "vector": [],
+        },
+    }
+    s = summarise_m4(runs, "stage1", "real")
+    assert s["styles"] == {"keyword": 1.0, "codes": 0.0}
+    assert s["strict"]["styles"] == {"keyword": 0.5, "codes": 0.0}
+    assert s["overall"] == 0.5  # mean of styles: each style weighs the same
+    assert s["strict"]["overall"] == 0.25

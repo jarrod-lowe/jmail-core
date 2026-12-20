@@ -639,3 +639,11 @@ def test_import_projection_synthetic_step():
     assert p["planning"]["hours"] > 40
     # added messages counted locally: 2,000 chars a message at 0.25 tokens a char
     assert p["planning_step_tokens"]["tokens_per_message"] == pytest.approx(500)
+
+
+def test_render_report_shows_strict_beside_cluster_accepted():
+    s = green_summary()
+    s["m4"]["strict"] = {"styles": {"keyword": 0.9}, "overall": 0.8}
+    md = render_report("stage2a", s, final_verdict(s))
+    assert "strict beside cluster-accepted" in md
+    assert "| keyword | 90.0% | 95.0% |" in md

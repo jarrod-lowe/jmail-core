@@ -22,6 +22,7 @@ from .config import LLM_CAP_PER_STAGE, S3V_PUT_PER_GB
 from .deltest import run_delete_test
 from .groundtruth import GroundTruth
 from .highlight import highlight
+from .hits import accepted_hits
 from .judge import grade_pool, pool_results
 from .llm import Llm, parse_json_reply
 from .metadata import MAX_CONDITIONS, person_filter
@@ -175,6 +176,7 @@ def gen_queries(ctx: Ctx, stage: str, styles: list[str] | None = None, extra: in
         vec_keys = [r["key"] for r in recs]
         vecs = _set_vectors(ctx, source, len(recs))
         subjects = {r["key"]: r.get("subject", "") for r in recs}
+        by_key = {r["key"]: r for r in recs}
         llm = llm_for(ctx, stage)
         per_style = extra or PER_STYLE[stage]
         used = {q["target"] for q in existing}
@@ -200,7 +202,9 @@ def gen_queries(ctx: Ctx, stage: str, styles: list[str] | None = None, extra: in
                 if q is None:
                     rejections[style] += 1
                     continue
-                q["hits"] = sorted(clusters[target["key"]])
+                cluster = sorted(clusters[target["key"]])
+                q["cluster"] = cluster
+                q["hits"] = accepted_hits(q, [by_key[k] for k in cluster if k in by_key])
                 q["set"] = source
                 q["topup"] = bool(extra)
                 out.append(q)
@@ -728,7 +732,12 @@ def m4_known_item(ctx, stage, search) -> dict[str, Any]:
         if qid in runs:
             continue
         flt = to_filter(q.get("filters") or {}) if q["style"] == "filters" else None
-        runs[qid] = {"style": q["style"], "set": q["set"], "hits": q["hits"]}
+        runs[qid] = {
+            "style": q["style"],
+            "set": q["set"],
+            "hits": q["hits"],
+            "target": q["target"],
+        }
         for mode in MODES:
             r = search.run(
                 mode,
@@ -781,7 +790,16 @@ def summarise_m4(runs: dict[str, Any], stage: str, vectors: str) -> dict[str, An
             },
         }
     out["styles"] = {s: v["success10"] for s, v in out["modes"]["hybrid"]["styles"].items()}
-    out["overall"] = out["modes"]["hybrid"]["success10"]
+    # Each style weighs the same, so a near-miss top-up only refines its own style.
+    out["overall"] = mean(list(out["styles"].values())) if out["styles"] else None
+    strict: dict[str, list[int]] = defaultdict(list)
+    for r in personal.values():
+        strict[r["style"]].append(_hit(r["hybrid"], {r.get("target") or r["hits"][0]}, 10))
+    strict_styles = {s: mean(v) for s, v in strict.items()}
+    out["strict"] = {
+        "styles": strict_styles,
+        "overall": mean(list(strict_styles.values())) if strict_styles else None,
+    }
     out["overall_bootstrap"] = bootstrap_ci(
         [_hit(r["hybrid"], set(r["hits"])) for r in personal.values()]
     )
@@ -1085,7 +1103,7 @@ def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
     if m3:
         s["m3"] = m3["classes"]
     if m4:
-        s["m4"] = {"styles": m4["styles"], "overall": m4["overall"]}
+        s["m4"] = {"styles": m4["styles"], "overall": m4["overall"], "strict": m4.get("strict")}
         if "enron_overall" in m4:
             s["m4"]["enron_overall"] = m4["enron_overall"]
         if topics:

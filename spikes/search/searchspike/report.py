@@ -576,6 +576,22 @@ def render_report(stage: str, s: dict[str, Any], v: Verdict) -> str:
         lines += ["", "## Reasons", ""] + [f"- {r}" for r in v.reasons]
     if v.followups:
         lines += ["", "## Follow-ups", ""] + [f"- {f}" for f in v.followups]
+    strict = _get(s, "m4.strict")
+    if strict:
+        lines += [
+            "",
+            "## Known-item hybrid success@10: strict beside cluster-accepted",
+            "",
+            "Strict counts the target only; cluster-accepted (the verdict's figure) also counts "
+            "near-duplicates that satisfy every identifier and filter in the query.",
+            "",
+            "| Style | Strict | Cluster-accepted |",
+            "| --- | --- | --- |",
+        ]
+        accepted = _get(s, "m4.styles") or {}
+        for name, v in (strict.get("styles") or {}).items():
+            lines.append(f"| {name} | {_pct(v)} | {_pct(accepted.get(name))} |")
+        lines.append(f"| overall | {_pct(strict.get('overall'))} | {_pct(_get(s, 'm4.overall'))} |")
     plan = _get(s, "m8.planning")
     if plan:
         lines += [
