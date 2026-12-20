@@ -26,7 +26,18 @@ TEXT_SEARCH_CONFIG: list[dict[str, str]] = [
     {"metadataKey": "codes"},
     {"metadataKey": "from_display"},
 ]
-FILTERABLE_KEYS = ["set", "type", "from", "to", "date", "labels", "read", "flagged", "threadId", "subject"]
+FILTERABLE_KEYS = [
+    "set",
+    "type",
+    "from",
+    "to",
+    "date",
+    "labels",
+    "read",
+    "flagged",
+    "threadId",
+    "subject",
+]
 
 
 class FilterTooLarge(ValueError):

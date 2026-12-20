@@ -4,9 +4,10 @@ A summary is a plain dict of figures (see tests/test_report.py for its
 shape). Red is checked first, then green; anything else is amber, with the
 follow-up for each mark it missed. Verdicts use fixed pass marks only (no
 external baseline). "pending" means the verdict must wait: a synthetic-vector
-step needs a real-embedding rerun before ranking or latency can decide. Values are taken after any mitigation in
-our code (codes field, phrase post-filter, own fusion), so "with no fix in our
-code" is already accounted for.
+step needs a real-embedding rerun before ranking or latency can decide.
+Values are taken after any mitigation in our code (codes field, phrase
+post-filter, own fusion), so "with no fix in our code" is already accounted
+for.
 """
 
 from __future__ import annotations

@@ -1,10 +1,17 @@
 """An in-memory stand-in for the AWS side of teardown and inventory."""
 
+from typing import ClassVar
+
 
 class FakeCloud:
-    MUTATORS = {
-        "stop_build", "fetch_results", "delete_index", "delete_object_versions",
-        "abort_multipart_upload", "batch_delete_builds", "terraform_destroy",
+    MUTATORS: ClassVar[set[str]] = {
+        "stop_build",
+        "fetch_results",
+        "delete_index",
+        "delete_object_versions",
+        "abort_multipart_upload",
+        "batch_delete_builds",
+        "terraform_destroy",
         "delete_local_path",
     }
 

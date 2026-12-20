@@ -10,8 +10,15 @@ import sqlite3
 from collections.abc import Iterable
 from typing import Any
 
-SCALARS = {"type": "type", "from": "sender", "date": "date", "read": "read",
-           "flagged": "flagged", "threadId": "thread", "subject": "subject"}
+SCALARS = {
+    "type": "type",
+    "from": "sender",
+    "date": "date",
+    "read": "read",
+    "flagged": "flagged",
+    "threadId": "thread",
+    "subject": "subject",
+}
 ARRAYS = {"to": "recipients", "labels": "labels"}
 OPS = {"$eq": "=", "$ne": "!=", "$gt": ">", "$gte": ">=", "$lt": "<", "$lte": "<="}
 
@@ -89,15 +96,25 @@ class GroundTruth:
                 continue  # delete-test records never count in any filter's truth
             self.db.execute(
                 "INSERT OR REPLACE INTO docs VALUES (?,?,?,?,?,?,?,?)",
-                (r["key"], r.get("type"), r.get("from"), r.get("date"), int(bool(r.get("read"))),
-                 int(bool(r.get("flagged"))), r.get("threadId"), r.get("subject")),
+                (
+                    r["key"],
+                    r.get("type"),
+                    r.get("from"),
+                    r.get("date"),
+                    int(bool(r.get("read"))),
+                    int(bool(r.get("flagged"))),
+                    r.get("threadId"),
+                    r.get("subject"),
+                ),
             )
             self.db.execute("DELETE FROM recipients WHERE key = ?", (r["key"],))
             self.db.execute("DELETE FROM labels WHERE key = ?", (r["key"],))
-            self.db.executemany("INSERT INTO recipients VALUES (?, ?)",
-                                [(r["key"], a) for a in r.get("to") or []])
-            self.db.executemany("INSERT INTO labels VALUES (?, ?)",
-                                [(r["key"], x) for x in r.get("labels") or []])
+            self.db.executemany(
+                "INSERT INTO recipients VALUES (?, ?)", [(r["key"], a) for a in r.get("to") or []]
+            )
+            self.db.executemany(
+                "INSERT INTO labels VALUES (?, ?)", [(r["key"], x) for x in r.get("labels") or []]
+            )
         self.db.commit()
 
     def matching(self, flt: dict[str, Any]) -> set[str]:

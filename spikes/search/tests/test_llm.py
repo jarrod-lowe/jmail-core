@@ -18,15 +18,24 @@ class FakeBedrock:
         self.model_ids.append(modelId)
         self.bodies.append(json.loads(body))
         text = self.replies.pop(0)
-        out = {"content": [{"type": "text", "text": text}],
-               "usage": {"input_tokens": self.usage[0], "output_tokens": self.usage[1]}}
+        out = {
+            "content": [{"type": "text", "text": text}],
+            "usage": {"input_tokens": self.usage[0], "output_tokens": self.usage[1]},
+        }
         return {"body": io.BytesIO(json.dumps(out).encode())}
 
 
 def make(client, cap=3.0, store=None):
-    return Llm(client, model_id="arn:profile/au.x", store=store or MemoryStore(),
-               ledger="state/llm-stage1.json", price_in=0.11, price_out=0.55, cap_usd=cap,
-               effort="low")
+    return Llm(
+        client,
+        model_id="arn:profile/au.x",
+        store=store or MemoryStore(),
+        ledger="state/llm-stage1.json",
+        price_in=0.11,
+        price_out=0.55,
+        cap_usd=cap,
+        effort="low",
+    )
 
 
 def test_request_shape_and_cost():

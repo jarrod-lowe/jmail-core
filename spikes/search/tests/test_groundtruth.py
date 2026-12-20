@@ -5,13 +5,42 @@ from searchspike.groundtruth import GroundTruth, filter_to_sql
 
 def recs():
     return [
-        {"key": "a", "type": "email", "from": "sam@x.com", "to": ["jo@x.com"], "date": 100,
-         "labels": ["inbox"], "read": True, "flagged": False, "threadId": "t1", "subject": "s"},
-        {"key": "b", "type": "rss", "from": "feed:blog", "to": [], "date": 200,
-         "labels": ["feeds"], "read": False, "flagged": True, "threadId": "t2", "subject": "s"},
-        {"key": "c", "type": "email", "from": "jo@x.com", "to": ["sam@x.com", "z@x.com"],
-         "date": 300, "labels": ["inbox", "work"], "read": False, "flagged": False,
-         "threadId": "t1", "subject": "s"},
+        {
+            "key": "a",
+            "type": "email",
+            "from": "sam@x.com",
+            "to": ["jo@x.com"],
+            "date": 100,
+            "labels": ["inbox"],
+            "read": True,
+            "flagged": False,
+            "threadId": "t1",
+            "subject": "s",
+        },
+        {
+            "key": "b",
+            "type": "rss",
+            "from": "feed:blog",
+            "to": [],
+            "date": 200,
+            "labels": ["feeds"],
+            "read": False,
+            "flagged": True,
+            "threadId": "t2",
+            "subject": "s",
+        },
+        {
+            "key": "c",
+            "type": "email",
+            "from": "jo@x.com",
+            "to": ["sam@x.com", "z@x.com"],
+            "date": 300,
+            "labels": ["inbox", "work"],
+            "read": False,
+            "flagged": False,
+            "threadId": "t1",
+            "subject": "s",
+        },
     ]
 
 

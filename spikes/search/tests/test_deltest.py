@@ -29,16 +29,22 @@ def test_set_is_filterable_metadata():
 
 def test_excluded_from_ground_truth():
     gt = GroundTruth()
-    recs = generate_deltest("stage1")[:3] + [
-        {"key": "jmap:1", "set": "jmap", "type": "email", "from": "a@x.com", "labels": []}]
+    jmap = {"key": "jmap:1", "set": "jmap", "type": "email", "from": "a@x.com", "labels": []}
+    recs = [*generate_deltest("stage1")[:3], jmap]
     gt.load(recs)
     assert gt.matching({"type": "email"}) == {"jmap:1"}
 
 
 def test_excluded_from_ranking_targets():
     recs = generate_deltest("stage1") + [
-        {"key": f"jmap:{i}", "set": "jmap", "body": "some words here for a target " * 3,
-         "date": 1700000000} for i in range(10)]
+        {
+            "key": f"jmap:{i}",
+            "set": "jmap",
+            "body": "some words here for a target " * 3,
+            "date": 1700000000,
+        }
+        for i in range(10)
+    ]
     sample = stratified_sample(recs, 50, seed=1)
     assert sample and all(not r["key"].startswith("deltest:") for r in sample)
 
@@ -89,6 +95,7 @@ def test_run_delete_test_detects_lingering():
 def test_refuses_to_delete_non_deltest_keys():
     idx = FakeIndex(["jmap:1"])
     with pytest.raises(UnsafeDelete):
-        run_delete_test(idx, "stage1", records=[{"key": "jmap:1", "set": "jmap",
-                                                 "unique": "x", "body": "x"}])
+        run_delete_test(
+            idx, "stage1", records=[{"key": "jmap:1", "set": "jmap", "unique": "x", "body": "x"}]
+        )
     assert "jmap:1" in idx.vectors

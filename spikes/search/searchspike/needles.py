@@ -15,22 +15,51 @@ DOMAINS = ["example.com", "example.org", "example.net", "example.co.nz"]
 SHOPS = ["Kiwi Hardware", "Harbour Books", "Southern Outdoor", "Tui Electronics"]
 
 NON_ENGLISH = {
-    "mi": [("Hui whānau", "Kia ora koutou, ka tū te hui whānau ki te marae ā te Rātapu. "
-            "Nau mai ki te kai {w}.", "marae")],
-    "de": [("Rechnung", "Guten Tag, die Rechnung für die Reparatur ist noch nicht bezahlt. "
-            "Bitte überweisen Sie den Betrag bis Freitag. Stichwort {w}.", "überweisen")],
+    "mi": [
+        (
+            "Hui whānau",
+            "Kia ora koutou, ka tū te hui whānau ki te marae ā te Rātapu. Nau mai ki te kai {w}.",
+            "marae",
+        )
+    ],
+    "de": [
+        (
+            "Rechnung",
+            "Guten Tag, die Rechnung für die Reparatur ist noch nicht bezahlt. "
+            "Bitte überweisen Sie den Betrag bis Freitag. Stichwort {w}.",
+            "überweisen",
+        )
+    ],
     "ja": [("会議のお知らせ", "明日の会議は午後三時からです。資料は{w}に置きました。", "会議")],
-    "fr": [("Réservation", "Bonjour, nous avons bien reçu votre réservation pour la "
-            "chambre double. Le code est {w}.", "réservation")],
-    "es": [("Factura", "Hola, adjuntamos la factura del mes pasado con el código {w}.",
-            "factura")],
-    "nl": [("Afspraak", "Beste, de afspraak bij de tandarts is verplaatst naar dinsdag. "
-            "Kenmerk {w}.", "tandarts")],
+    "fr": [
+        (
+            "Réservation",
+            "Bonjour, nous avons bien reçu votre réservation pour la "
+            "chambre double. Le code est {w}.",
+            "réservation",
+        )
+    ],
+    "es": [("Factura", "Hola, adjuntamos la factura del mes pasado con el código {w}.", "factura")],
+    "nl": [
+        (
+            "Afspraak",
+            "Beste, de afspraak bij de tandarts is verplaatst naar dinsdag. Kenmerk {w}.",
+            "tandarts",
+        )
+    ],
 }
-STEMS = [("invoices", "invoice"), ("receipts", "receipt"), ("bookings", "booking"),
-         ("payments", "payment"), ("renewals", "renewal"), ("deliveries", "delivery"),
-         ("appointments", "appointment"), ("quotes", "quote"), ("tickets", "ticket"),
-         ("reminders", "reminder")]
+STEMS = [
+    ("invoices", "invoice"),
+    ("receipts", "receipt"),
+    ("bookings", "booking"),
+    ("payments", "payment"),
+    ("renewals", "renewal"),
+    ("deliveries", "delivery"),
+    ("appointments", "appointment"),
+    ("quotes", "quote"),
+    ("tickets", "ticket"),
+    ("reminders", "reminder"),
+]
 
 
 def _person(rng: random.Random) -> tuple[str, str]:
@@ -90,18 +119,22 @@ def generate_needles(seed: int = 20261221, total: int = 1000) -> list[dict[str, 
             subject, body, word = items[0]
             unique = _word(rng)
             n = _base(rng, i, "non_english")
-            n.update(lang=lang, subject=subject, body=body.format(w=unique), query=word,
-                     unique=unique)
+            n.update(
+                lang=lang, subject=subject, body=body.format(w=unique), query=word, unique=unique
+            )
             add(n)
     # Stemming: 40; the query is a plural the text only has in the singular.
     for k in range(40):
         plural, singular = STEMS[k % len(STEMS)]
         unique = _word(rng)
         n = _base(rng, i, "stemming")
-        n.update(subject=f"Your {singular} {unique}",
-                 body=f"Here is the {singular} we discussed, reference {unique}. "
-                      f"Let us know if anything is wrong.",
-                 query=f"{plural} {unique}", unique=unique)
+        n.update(
+            subject=f"Your {singular} {unique}",
+            body=f"Here is the {singular} we discussed, reference {unique}. "
+            f"Let us know if anything is wrong.",
+            query=f"{plural} {unique}",
+            unique=unique,
+        )
         add(n)
     # Email addresses and domains: 80.
     for _ in range(80):
@@ -109,9 +142,12 @@ def generate_needles(seed: int = 20261221, total: int = 1000) -> list[dict[str, 
         local, domain = addr.split("@")
         tagged = f"{local}+{_word(rng, 5)}@{domain}"
         n = _base(rng, i, "email")
-        n.update(subject="Updated contact details",
-                 body=f"Please use {tagged} for billing from now on. Thanks, {name}",
-                 query=tagged, unique=tagged)
+        n.update(
+            subject="Updated contact details",
+            body=f"Please use {tagged} for billing from now on. Thanks, {name}",
+            query=tagged,
+            unique=tagged,
+        )
         add(n)
     # Person with an email and an rss feed address (M2 person across types).
     for k in range(4):
@@ -119,8 +155,12 @@ def generate_needles(seed: int = 20261221, total: int = 1000) -> list[dict[str, 
         n["from"] = "jane.doe@example.co.nz" if k % 2 == 0 else "feed:jane-doe-blog"
         n["type"] = "email" if k % 2 == 0 else "rss"
         unique = _word(rng)
-        n.update(subject=f"Garden notes {unique}", body=f"Notes on the garden, {unique}.",
-                 query=unique, unique=unique)
+        n.update(
+            subject=f"Garden notes {unique}",
+            body=f"Notes on the garden, {unique}.",
+            query=unique,
+            unique=unique,
+        )
         add(n)
     # Codes and numbers: the rest.
     while len(out) < total:

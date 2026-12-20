@@ -2,8 +2,14 @@ from searchspike.sampling import near_duplicate_clusters, stratified_sample, str
 
 
 def rec(i, **kw):
-    r = {"key": f"k{i}", "date": 1_600_000_000 + i * 86400 * 30, "bulk": i % 3 == 0,
-         "body": "word " * (10 + i * 7), "lang": "en", "has_attachment": False}
+    r = {
+        "key": f"k{i}",
+        "date": 1_600_000_000 + i * 86400 * 30,
+        "bulk": i % 3 == 0,
+        "body": "word " * (10 + i * 7),
+        "lang": "en",
+        "has_attachment": False,
+    }
     r.update(kw)
     return r
 

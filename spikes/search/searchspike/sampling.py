@@ -18,9 +18,7 @@ def word_count(text: str) -> int:
 
 
 def stratum(rec: dict[str, Any], terciles: tuple[int, int]) -> tuple[str, ...]:
-    year = (
-        str(datetime.fromtimestamp(rec["date"], UTC).year) if rec.get("date") else "unknown"
-    )
+    year = str(datetime.fromtimestamp(rec["date"], UTC).year) if rec.get("date") else "unknown"
     n = word_count(rec.get("body", ""))
     length = "short" if n <= terciles[0] else "medium" if n <= terciles[1] else "long"
     return (

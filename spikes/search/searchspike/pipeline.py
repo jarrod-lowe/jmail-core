@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import gzip
+import hashlib
 import io
 import json
 import tempfile
@@ -66,7 +67,8 @@ class Ctx:
     def embedder(self) -> aws.TitanEmbedder:
         if "embedder" not in self._clients:
             self._clients["embedder"] = aws.TitanEmbedder(
-                self.client("bedrock-runtime"), self.cfg.embed_model_id,
+                self.client("bedrock-runtime"),
+                self.cfg.embed_model_id,
                 TokenRateLimiter(self.cfg.embed_tpm),
             )
         return self._clients["embedder"]
@@ -140,8 +142,10 @@ def extract_jmap(ctx: Ctx) -> None:
                 "FilterExpression": "attribute_not_exists(deletedAt)",
                 "ProjectionExpression": "emailId, blobId, threadId, mailboxIds, keywords, "
                 "receivedAt",
-                "ExpressionAttributeValues": {":pk": {"S": f"ACCOUNT#{account}"},
-                                              ":e": {"S": "EMAIL#"}},
+                "ExpressionAttributeValues": {
+                    ":pk": {"S": f"ACCOUNT#{account}"},
+                    ":e": {"S": "EMAIL#"},
+                },
             }
             if start:
                 kw["ExclusiveStartKey"] = start
@@ -160,18 +164,21 @@ def extract_jmap(ctx: Ctx) -> None:
         def fn() -> bytes:
             out = []
             for meta in read_json_lines(ctx.store.get_bytes(items_key)):
-                obj = s3.get_object(Bucket=ctx.cfg.jmap_blob_bucket,
-                                    Key=f"{account}/{meta['blobId']}")
+                obj = s3.get_object(
+                    Bucket=ctx.cfg.jmap_blob_bucket, Key=f"{account}/{meta['blobId']}"
+                )
                 out.append(dict(meta, raw=base64.b64encode(obj["Body"].read()).decode()))
             return gz_json_lines(out)
+
         return fn
 
     items = ctx.store.list("raw/jmap/items-")
     run_units(
         ctx.store,
         ((k.replace("items-", "mime-"), fetch(k)) for k in items),
-        on_done=lambda k: ctx.progress.update("extract-jmap", done=len(
-            ctx.store.list("raw/jmap/mime-")), total=len(items)),
+        on_done=lambda k: ctx.progress.update(
+            "extract-jmap", done=len(ctx.store.list("raw/jmap/mime-")), total=len(items)
+        ),
     )
     ctx.progress.finish("extract-jmap")
 
@@ -181,7 +188,11 @@ def fetch_enron(ctx: Ctx) -> None:
         print("Enron archive already in the spike bucket")
         return
     try:
-        req = urllib.request.Request(ctx.cfg.enron_url, headers={"User-Agent": "search-spike"})
+        if not ctx.cfg.enron_url.startswith("https://"):
+            raise ValueError("ENRON_URL must be https")
+        req = urllib.request.Request(  # noqa: S310 (https only, checked above)
+            ctx.cfg.enron_url, headers={"User-Agent": "search-spike"}
+        )
         with urllib.request.urlopen(req, timeout=120) as resp:  # noqa: S310 (fixed https URL)
             ctx.client("s3").upload_fileobj(resp, ctx.cfg.bucket, ENRON_KEY)
     except Exception as exc:
@@ -212,13 +223,15 @@ def parse_jmap(ctx: Ctx) -> None:
                 parsed = parse_message(base64.b64decode(item.pop("raw")))
                 out.append(jmap_record(item, parsed))
             return gz_json_lines(out)
+
         return fn
 
     mime = ctx.store.list("raw/jmap/mime-")
     if not mime:
         raise RuntimeError("no extracted JMAP messages; run extract-jmap first")
-    run_units(ctx.store, ((f"parsed/jmap/shard-{i:05d}.jsonl.gz", fn_for(k))
-                          for i, k in enumerate(mime)))
+    run_units(
+        ctx.store, ((f"parsed/jmap/shard-{i:05d}.jsonl.gz", fn_for(k)) for i, k in enumerate(mime))
+    )
 
 
 def parse_needles(ctx: Ctx) -> None:
@@ -242,8 +255,7 @@ def enron_split(ctx: Ctx) -> dict[str, list[str]]:
         return ctx.store.get_json(key)
     counts: Counter[str] = Counter(m for m, *_ in iter_maildir_tar(_local_enron(ctx)))
     a = sample_mailboxes(dict(counts), ENRON_STEP_A, seed=ctx.cfg.seed)
-    split = {"enron-a": a, "enron-b": sorted(set(counts) - set(a)),
-             "counts": dict(counts)}  # type: ignore[dict-item]
+    split = {"enron-a": a, "enron-b": sorted(set(counts) - set(a)), "counts": dict(counts)}  # type: ignore[dict-item]
     ctx.store.put_json(key, split)
     return split
 
@@ -323,13 +335,21 @@ def _vector_key(set_name: str, shard: str, chunk: int) -> str:
 
 
 def jmap_vectors(store: Any) -> np.ndarray:
-    arrays = [npy_load(store.get_bytes(k)) for k in store.list("vectors/jmap/")]
+    arrays = [
+        npy_load(store.get_bytes(k)) for k in store.list("vectors/jmap/") if k.endswith(".npy")
+    ]
     if not arrays:
         raise RuntimeError("no JMAP vectors yet: synthetic vectors are perturbed copies of them")
     return np.concatenate(arrays)
 
 
+def _seed_for(*parts: object) -> int:
+    digest = hashlib.sha256("|".join(map(str, parts)).encode()).digest()
+    return int.from_bytes(digest[:4], "big")
+
+
 def embed(ctx: Ctx, stage: str) -> None:
+    """Embed each chunk; a stats file beside each chunk feeds M8."""
     sets = {"stage1": ["jmap", "needles"], "stage2a": ["enron-a"], "stage2b": ["enron-b"]}[stage]
     for s in sets:
         synthetic = ctx.cfg.vectors == "synthetic" and s.startswith("enron")
@@ -340,19 +360,39 @@ def embed(ctx: Ctx, stage: str) -> None:
             done += len(recs)
             if ctx.store.exists(key):
                 continue
+            chars = sum(len(r.get("embed_text", "")) for r in recs)
+            t0 = time.time()
             if synthetic:
-                seed = ctx.cfg.seed + hash((s, shard, chunk)) % 1_000_000
-                arr = perturbed_vectors(base, len(recs), seed=seed)
+                arr = perturbed_vectors(
+                    base, len(recs), seed=_seed_for(ctx.cfg.seed, s, shard, chunk)
+                )
+                tokens = 0
             else:
                 e = ctx.embedder()
+                before = e.tokens
                 arr = np.array([e.embed(r["embed_text"]) for r in recs], dtype=np.float32)
+                tokens = e.tokens - before
+            stats = {
+                "count": len(recs),
+                "chars": chars,
+                "tokens": tokens,
+                "seconds": time.time() - t0,
+                "synthetic": synthetic,
+            }
+            ctx.store.put_json(key.replace(".npy", ".json"), stats)
             ctx.store.put_bytes(key, npy_bytes(arr))
             ctx.progress.update(f"embed-{s}", done=done)
-        if ctx.cfg.vectors == "real" or not s.startswith("enron"):
-            ctx.store.put_json(f"state/embed-tokens-{s}.json",
-                               {"tokens": ctx.embedder().tokens if "embedder" in ctx._clients
-                                else 0})
         ctx.progress.finish(f"embed-{s}")
+
+
+def embed_stats(store: Any, set_name: str) -> dict[str, float]:
+    total = {"count": 0, "chars": 0, "tokens": 0, "seconds": 0.0}
+    for key in store.list(f"vectors/{set_name}/"):
+        if key.endswith(".json"):
+            st = store.get_json(key)
+            for k in total:
+                total[k] += st.get(k, 0)
+    return total
 
 
 def create(ctx: Ctx) -> None:

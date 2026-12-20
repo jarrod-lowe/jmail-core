@@ -61,8 +61,12 @@ class S3VIndex:
         self.index = index
 
     def exists(self) -> bool:
-        names = [i["indexName"] for i in self.c.list_indexes(
-            vectorBucketName=self.bucket, prefix=self.index).get("indexes", [])]
+        names = [
+            i["indexName"]
+            for i in self.c.list_indexes(vectorBucketName=self.bucket, prefix=self.index).get(
+                "indexes", []
+            )
+        ]
         return self.index in names
 
     def create(self) -> None:
@@ -98,8 +102,11 @@ class S3VIndex:
         t0 = time.perf_counter()
         for i in range(0, len(recs), 500):
             batch = [
-                {"key": r["key"], "data": {"float32": [float(x) for x in v]},
-                 "metadata": to_vector_metadata(r)}
+                {
+                    "key": r["key"],
+                    "data": {"float32": [float(x) for x in v]},
+                    "metadata": to_vector_metadata(r),
+                }
                 for r, v in zip(recs[i : i + 500], vectors[i : i + 500], strict=True)
             ]
             self.c.put_vectors(vectorBucketName=self.bucket, indexName=self.index, vectors=batch)
@@ -107,20 +114,26 @@ class S3VIndex:
 
     def put_raw(self, vectors: list[dict[str, Any]]) -> None:
         for i in range(0, len(vectors), 500):
-            self.c.put_vectors(vectorBucketName=self.bucket, indexName=self.index,
-                               vectors=vectors[i : i + 500])
+            self.c.put_vectors(
+                vectorBucketName=self.bucket, indexName=self.index, vectors=vectors[i : i + 500]
+            )
 
     def delete(self, keys: list[str]) -> None:
         for i in range(0, len(keys), 500):
-            self.c.delete_vectors(vectorBucketName=self.bucket, indexName=self.index,
-                                  keys=keys[i : i + 500])
+            self.c.delete_vectors(
+                vectorBucketName=self.bucket, indexName=self.index, keys=keys[i : i + 500]
+            )
 
     def get(self, keys: list[str], data: bool = False, metadata: bool = False) -> list[dict]:
         out: list[dict] = []
         for i in range(0, len(keys), 100):
-            out += self.c.get_vectors(vectorBucketName=self.bucket, indexName=self.index,
-                                      keys=keys[i : i + 100], returnData=data,
-                                      returnMetadata=metadata).get("vectors", [])
+            out += self.c.get_vectors(
+                vectorBucketName=self.bucket,
+                indexName=self.index,
+                keys=keys[i : i + 100],
+                returnData=data,
+                returnMetadata=metadata,
+            ).get("vectors", [])
         return out
 
     def query(
@@ -134,13 +147,18 @@ class S3VIndex:
         fields: list[str] | None = None,
     ) -> tuple[list[dict[str, Any]], float]:
         """Returns results and the S3 Vectors time in seconds (pages through nextToken)."""
-        kw: dict[str, Any] = {"vectorBucketName": self.bucket, "indexName": self.index,
-                              "returnMetadata": metadata, "returnScores": scores}
+        kw: dict[str, Any] = {
+            "vectorBucketName": self.bucket,
+            "indexName": self.index,
+            "returnMetadata": metadata,
+            "returnScores": scores,
+        }
         if vector is not None:
             kw["queryVector"] = {"float32": vector}
         if text:
-            kw["queryTexts"] = [{"text": text[:1024], "metadataKey": f}
-                                for f in (fields or TEXT_FIELDS)]
+            kw["queryTexts"] = [
+                {"text": text[:1024], "metadataKey": f} for f in (fields or TEXT_FIELDS)
+            ]
         if flt:
             kw["filter"] = flt
         results: list[dict[str, Any]] = []
@@ -186,8 +204,14 @@ class AwsCloud:
     LOG_GROUP = "/aws/codebuild/jmail-spike-search"
     ROLE_PATH = "/jmail-spike/"
 
-    def __init__(self, sess: boto3.Session, account_id: str, vector_bucket: str | None,
-                 results_dir: Path, tf_vars: list[str]) -> None:
+    def __init__(
+        self,
+        sess: boto3.Session,
+        account_id: str,
+        vector_bucket: str | None,
+        results_dir: Path,
+        tf_vars: list[str],
+    ) -> None:
         self.s = sess
         self.account = account_id
         self.bucket = f"jmail-spike-search-{account_id}"
@@ -258,8 +282,10 @@ class AwsCloud:
         return out
 
     def delete_object_versions(self, batch: list[tuple[str, str]]) -> None:
-        self.s3.delete_objects(Bucket=self.bucket, Delete={
-            "Objects": [{"Key": k, "VersionId": v} for k, v in batch], "Quiet": True})
+        self.s3.delete_objects(
+            Bucket=self.bucket,
+            Delete={"Objects": [{"Key": k, "VersionId": v} for k, v in batch], "Quiet": True},
+        )
 
     def list_multipart_uploads(self) -> list[tuple[str, str]]:
         if not self._bucket_exists():
@@ -285,14 +311,23 @@ class AwsCloud:
 
     def terraform_destroy(self) -> None:
         subprocess.run(
-            ["terraform", f"-chdir={SPIKE_DIR / 'infra'}", "destroy", "-auto-approve",
-             *self.tf_vars],
+            [
+                "terraform",
+                f"-chdir={SPIKE_DIR / 'infra'}",
+                "destroy",
+                "-auto-approve",
+                *self.tf_vars,
+            ],
             check=True,
         )
 
     def local_paths(self) -> list[str]:
-        candidates = ["infra/terraform.tfstate", "infra/terraform.tfstate.backup",
-                      "infra/.terraform", "data"]
+        candidates = [
+            "infra/terraform.tfstate",
+            "infra/terraform.tfstate.backup",
+            "infra/.terraform",
+            "data",
+        ]
         return [p for p in candidates if (SPIKE_DIR / p).exists()]
 
     def delete_local_path(self, path: str) -> None:
@@ -361,8 +396,11 @@ class AwsCloud:
     def budgets(self) -> list[str]:
         b = client(self.s, "budgets")
         resp = b.describe_budgets(AccountId=self.account)
-        return [x["BudgetName"] for x in resp.get("Budgets", [])
-                if x["BudgetName"].startswith("jmail-spike")]
+        return [
+            x["BudgetName"]
+            for x in resp.get("Budgets", [])
+            if x["BudgetName"].startswith("jmail-spike")
+        ]
 
     def bedrock_jobs(self) -> list[str]:
         bedrock = client(self.s, "bedrock")
@@ -371,6 +409,7 @@ class AwsCloud:
 
     def ssm_parameters(self) -> list[str]:
         ssm = client(self.s, "ssm")
-        resp = ssm.describe_parameters(ParameterFilters=[
-            {"Key": "Path", "Option": "Recursive", "Values": ["/jmail-spike/"]}])
+        resp = ssm.describe_parameters(
+            ParameterFilters=[{"Key": "Path", "Option": "Recursive", "Values": ["/jmail-spike/"]}]
+        )
         return [p["Name"] for p in resp.get("Parameters", [])]

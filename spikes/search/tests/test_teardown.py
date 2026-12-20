@@ -14,8 +14,13 @@ def test_full_teardown_order():
     c = FakeCloud()
     Teardown(c).run()
     order = [
-        "stop_build", "fetch_results", "delete_index", "delete_object_versions",
-        "batch_delete_builds", "terraform_destroy", "delete_local_path",
+        "stop_build",
+        "fetch_results",
+        "delete_index",
+        "delete_object_versions",
+        "batch_delete_builds",
+        "terraform_destroy",
+        "delete_local_path",
     ]
     positions = [first(c.calls, n) for n in order]
     assert positions == sorted(positions), c.calls
@@ -29,9 +34,15 @@ def test_dry_run_changes_nothing_and_says_what_it_would_do():
     lines = Teardown(c, dry_run=True).run()
     assert not set(c.calls) & FakeCloud.MUTATORS
     text = "\n".join(lines)
-    for expected in ("stop build b-running", "delete index spike-main",
-                     "delete 2,500 object versions", "abort upload raw/enron.tgz",
-                     "delete 3 build records", "terraform destroy", "delete local data"):
+    for expected in (
+        "stop build b-running",
+        "delete index spike-main",
+        "delete 2,500 object versions",
+        "abort upload raw/enron.tgz",
+        "delete 3 build records",
+        "terraform destroy",
+        "delete local data",
+    ):
         assert expected in text, text
     assert c.indexes and c.versions and c.tf_resources
 
@@ -80,9 +91,18 @@ def test_inventory_clean_after_teardown():
 def test_inventory_finds_everything_before_teardown():
     c = FakeCloud()
     findings = "\n".join(run_inventory(c))
-    for needle in ("jmail-spike-search", "build records", "IAM role", "bucket",
-                   "vector bucket", "index spike-main", "log group", "budget",
-                   "infra/terraform.tfstate", "data"):
+    for needle in (
+        "jmail-spike-search",
+        "build records",
+        "IAM role",
+        "bucket",
+        "vector bucket",
+        "index spike-main",
+        "log group",
+        "budget",
+        "infra/terraform.tfstate",
+        "data",
+    ):
         assert needle in findings, needle
 
 

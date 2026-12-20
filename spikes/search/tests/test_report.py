@@ -285,8 +285,13 @@ def test_m5_fail_with_independent_red_is_red():
 def test_projection_real_step():
     from searchspike.report import project_500k
 
-    p = project_500k(loaded=100_000, load_seconds=3600, load_usd=0.25, tokens_per_message=500,
-                     embed_tokens_per_min=280_000)
+    p = project_500k(
+        loaded=100_000,
+        load_seconds=3600,
+        load_usd=0.25,
+        tokens_per_message=500,
+        embed_tokens_per_min=280_000,
+    )
     assert p["load_hours"] == pytest.approx(5.0)
     assert p["embed_hours"] == pytest.approx(500 * 500_000 / 280_000 / 60)
     assert p["usd"] == pytest.approx(1.25 + 500 * 500_000 / 1e6 * 0.026)
@@ -296,19 +301,30 @@ def test_projection_real_step():
 def test_projection_caps_embedding_rate_at_quota():
     from searchspike.report import project_500k
 
-    p = project_500k(loaded=1000, load_seconds=1, load_usd=0, tokens_per_message=600,
-                     embed_tokens_per_min=900_000)
+    p = project_500k(
+        loaded=1000,
+        load_seconds=1,
+        load_usd=0,
+        tokens_per_message=600,
+        embed_tokens_per_min=900_000,
+    )
     assert p["embed_tokens_per_min"] == 300_000
 
 
 def test_synthetic_projection_uses_stage1_throughput_and_local_tokens():
     from searchspike.report import synthetic_projection
 
-    stage1 = {"m8": {"embed_tokens": 25_000_000, "embed_chars": 100_000_000,
-                     "embed_seconds": 6000}}
-    step = {"m8": {"loaded": 100_000, "load_seconds": 7200, "load_usd": 0.25,
-                   "added_chars": 200_000_000, "added_messages": 100_000,
-                   "observed_hours_500k": 2.0}}
+    stage1 = {"m8": {"embed_tokens": 25_000_000, "embed_chars": 100_000_000, "embed_seconds": 6000}}
+    step = {
+        "m8": {
+            "loaded": 100_000,
+            "load_seconds": 7200,
+            "load_usd": 0.25,
+            "added_chars": 200_000_000,
+            "added_messages": 100_000,
+            "observed_hours_500k": 2.0,
+        }
+    }
     p = synthetic_projection(stage1, step)
     # 0.25 tokens a char (stage 1), 2,000 chars a message -> 500 tokens a message
     assert p["tokens_per_message"] == pytest.approx(500)

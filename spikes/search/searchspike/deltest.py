@@ -23,25 +23,27 @@ def generate_deltest(stage: str, n: int = 100) -> list[dict[str, Any]]:
     out = []
     for i in range(n):
         token = "dt" + hashlib.sha256(f"deltest|{stage}|{i}".encode()).hexdigest()[:14]
-        out.append({
-            "key": f"{PREFIX}{stage}:{i:03d}",
-            "set": DELTEST_SET,
-            "source": DELTEST_SET,
-            "type": "email",
-            "from": "deltest@example.com",
-            "from_name": "Delete Test",
-            "to": ["owner@example.com"],
-            "date": 1767225600,
-            "labels": ["deltest"],
-            "read": True,
-            "flagged": False,
-            "threadId": f"deltest-{stage}-{i}",
-            "subject": f"Delete test {token}",
-            "body": f"This record exists only to be deleted. Token {token}.",
-            "embed_text": f"Delete test {token}",
-            "codes": token,
-            "unique": token,
-        })
+        out.append(
+            {
+                "key": f"{PREFIX}{stage}:{i:03d}",
+                "set": DELTEST_SET,
+                "source": DELTEST_SET,
+                "type": "email",
+                "from": "deltest@example.com",
+                "from_name": "Delete Test",
+                "to": ["owner@example.com"],
+                "date": 1767225600,
+                "labels": ["deltest"],
+                "read": True,
+                "flagged": False,
+                "threadId": f"deltest-{stage}-{i}",
+                "subject": f"Delete test {token}",
+                "body": f"This record exists only to be deleted. Token {token}.",
+                "embed_text": f"Delete test {token}",
+                "codes": token,
+                "unique": token,
+            }
+        )
     return out
 
 

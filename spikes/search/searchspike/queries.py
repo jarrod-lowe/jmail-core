@@ -33,8 +33,7 @@ STYLES: dict[str, dict[str, Any]] = {
     },
     "sender": {
         "name": "sender plus topic",
-        "rules": "the sender's name (as a person would say it) plus the topic in your own "
-        "words.",
+        "rules": "the sender's name (as a person would say it) plus the topic in your own words.",
         "guarded": True,
     },
     "filters": {
@@ -112,9 +111,11 @@ def generate_known_item(
             )
             if not check.ok:
                 reasons += check.reasons
-                avoid = "A previous attempt was rejected because it " + "; ".join(
-                    check.reasons
-                ) + ". Use different words."
+                avoid = (
+                    "A previous attempt was rejected because it "
+                    + "; ".join(check.reasons)
+                    + ". Use different words."
+                )
                 continue
         if style == "filters" and not validate_filters(filters, target):
             reasons.append("filters not true of the target")

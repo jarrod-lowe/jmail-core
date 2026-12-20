@@ -1,0 +1,101 @@
+"""Pure parts of the evaluation glue, run offline."""
+
+import time
+
+from searchspike.checkpoint import MemoryStore
+from searchspike.config import Config
+from searchspike.evaluate import _validate_filters, kmeans, summarise_m4, to_filter
+from searchspike.pipeline import Ctx, estimate, iter_records, parse_needles
+
+
+def epoch(d):
+    return int(time.mktime(time.strptime(d, "%Y-%m-%d")))
+
+
+TARGET = {"from": "sam@x.com", "to": ["me@x.com"], "labels": ["inbox"], "date": epoch("2025-03-15")}
+
+
+def test_validate_filters():
+    ok = {"person": "sam@x.com", "after": "2025-02-01", "before": "2025-04-30"}
+    assert _validate_filters(ok, TARGET)
+    assert not _validate_filters({"person": "zz@x.com"}, TARGET)
+    assert not _validate_filters({"after": "2025-03-10", "before": "2025-03-20"}, TARGET)  # tight
+    assert not _validate_filters({"after": "2025-04-01"}, TARGET)  # not true of target
+    assert not _validate_filters({"label": "work"}, TARGET)
+    assert not _validate_filters({}, TARGET)
+
+
+def test_to_filter():
+    f = to_filter({"person": "Sam@x.com", "label": "inbox", "after": "2025-02-01"})
+    assert f["$and"][0] == {
+        "$or": [{"from": {"$in": ["sam@x.com"]}}, {"to": {"$in": ["sam@x.com"]}}]
+    }
+    assert {"labels": "inbox"} in f["$and"]
+    assert to_filter({}) is None
+
+
+def test_summarise_m4():
+    runs = {
+        "a": {
+            "style": "keyword",
+            "set": "jmap",
+            "hits": ["t1"],
+            "hybrid": ["t1"],
+            "text": ["x"],
+            "vector": ["t1"],
+        },
+        "b": {
+            "style": "meaning",
+            "set": "jmap",
+            "hits": ["t2"],
+            "hybrid": ["x", "t2"],
+            "text": ["x"],
+            "vector": ["t2"],
+        },
+        "c": {
+            "style": "keyword",
+            "set": "enron-a",
+            "hits": ["e1"],
+            "hybrid": ["z"],
+            "text": ["e1"],
+            "vector": ["z"],
+        },
+    }
+    s = summarise_m4(runs, "stage2a", "synthetic")
+    assert s["styles"] == {"keyword": 1.0, "meaning": 1.0}
+    assert s["modes"]["text"]["success10"] == 0
+    assert s["modes"]["hybrid"]["mrr"] == 0.75
+    assert s["enron_overall"] == 1.0 and s["enron_mode"] == "text"  # text-only when synthetic
+
+
+def test_kmeans_separates_clusters():
+    import numpy as np
+
+    rng = np.random.default_rng(0)
+    a = rng.normal(size=(20, 8)) * 0.01 + np.eye(8)[0]
+    b = rng.normal(size=(20, 8)) * 0.01 + np.eye(8)[1]
+    v = np.vstack([a, b])
+    v /= np.linalg.norm(v, axis=1, keepdims=True)
+    labels = kmeans(v.astype(np.float32), 2, seed=1)
+    assert len(set(labels[:20])) == 1 and len(set(labels[20:])) == 1
+    assert labels[0] != labels[20]
+
+
+def test_parse_needles_and_estimate_offline():
+    cfg = Config.from_env(
+        {
+            "SPIKE_BUCKET": "b",
+            "SPIKE_VECTOR_BUCKET": "v",
+            "JMAP_BLOB_BUCKET": "x",
+            "JMAP_ACCOUNT_ID": "auto",
+            "LLM_MODEL_ID": "au.anthropic.claude-haiku-5-5",
+        }
+    )
+    ctx = Ctx(cfg=cfg, store=MemoryStore())
+    parse_needles(ctx)
+    parse_needles(ctx)  # idempotent
+    recs = list(iter_records(ctx.store, "needles"))
+    assert len(recs) == 1000 and all(r["set"] == "needles" for r in recs)
+    est = estimate(ctx, "stage1", ["needles"])
+    assert est["messages"] == 1000 and est["usd"] < 0.1
+    assert ctx.store.exists("state/estimate-stage1.json")

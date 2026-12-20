@@ -98,9 +98,7 @@ class Teardown:
                     self.cloud.batch_delete_builds(batch)
 
     def destroy(self) -> None:
-        self.say(
-            "terraform destroy (CodeBuild project, IAM role, buckets, log group, budget)"
-        )
+        self.say("terraform destroy (CodeBuild project, IAM role, buckets, log group, budget)")
         if not self.dry_run:
             self.cloud.terraform_destroy()
 
