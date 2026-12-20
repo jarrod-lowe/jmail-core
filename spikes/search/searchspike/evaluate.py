@@ -833,6 +833,7 @@ def m3_bm25(ctx, stage, recs, search) -> dict[str, Any]:
 
 def _score_m3(search, cases: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
     out: dict[str, Any] = {"classes": {}, "raw": {}, "analyzers": {}}
+    postfilter_ms: list[float] = []
     for cls, items in cases.items():
         ok = ok_raw = 0
         per_field: Counter[str] = Counter()
@@ -855,7 +856,8 @@ def _score_m3(search, cases: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
             res = search.run("text", c["query"], top_k=10)
             keys = res["keys"]
             if cls == "phrase":
-                keys = phrase_postfilter(search, c["query"])
+                keys, added_s = phrase_postfilter(search, c["query"])
+                postfilter_ms.append(added_s * 1000)
             ok += _hit(keys, hits)
             if cls == "non_english":
                 for field in ("body_en", "body_std"):
@@ -871,23 +873,28 @@ def _score_m3(search, cases: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
             if per_field:
                 out["analyzers"][cls] = {k: v / n for k, v in per_field.items()}
         out.setdefault("counts", {})[cls] = len(items)
+    # The phrase post-filter's added latency (plan, M3 mitigations).
+    out["phrase_postfilter_ms"] = {
+        "p50": percentile(postfilter_ms, 50),
+        "p95": percentile(postfilter_ms, 95),
+    }
     return out
 
 
-def phrase_postfilter(search: Searcher, query: str) -> list[str]:
-    """Fetch the top 200 by BM25 and put results containing the exact phrase first."""
-    phrase = query.strip('"').lower()
+def phrase_postfilter(search: Searcher, query: str) -> tuple[list[str], float]:
+    """Fetch the top 200 by BM25 and put results containing the exact phrase
+    (its words adjacent, as M3 cases are chosen) first. Returns the keys and
+    the added time in seconds."""
+    phrase = " ".join(_words(query))
     t0 = time.perf_counter()
-    res = search.run("text", phrase, top_k=200, metadata=True)
-    exact = [
-        r["key"]
-        for r in res["results"]
-        if phrase in (r.get("metadata", {}).get("body_en", "") or "").lower()
-        or phrase in (r.get("metadata", {}).get("subject", "") or "").lower()
-    ]
+    res = search.run("text", query.strip('"'), top_k=200, metadata=True)
+    exact = []
+    for r in res["results"]:
+        md = r.get("metadata") or {}
+        if any(phrase in " ".join(_words(md.get(f) or "")) for f in ("subject", "body_en")):
+            exact.append(r["key"])
     rest = [k for k in res["keys"] if k not in exact]
-    search.last_postfilter_s = time.perf_counter() - t0  # type: ignore[attr-defined]
-    return exact + rest
+    return exact + rest, time.perf_counter() - t0
 
 
 def m3_cases(
@@ -939,10 +946,23 @@ def m3_cases(
     by_class = defaultdict(list)
     for n in needles:
         by_class[n.get("needle_class")].append(n)
+    # Email addresses: half from real mail bodies, the rest from the needles.
+    real_emails: list[dict[str, Any]] = []
+    for r in jmap if "email" in want else []:
+        if len(real_emails) >= want["email"] // 2:
+            break
+        for addr in re.findall(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", r["body"]):
+            holders = [x["key"] for x in jmap if addr in x["body"]]
+            if len(holders) <= 3:
+                real_emails.append({"target": r["key"], "query": addr.lower(), "hits": holders})
+                break
+    quota = {c: want.get(c, 0) for c in ("codes", "email", "stemming", "non_english")}
+    if "email" in want:
+        quota["email"] = want["email"] - len(real_emails)
     for cls in ("codes", "email", "stemming", "non_english"):
         if cls not in want:
             continue
-        for n in rng.sample(by_class[cls], k=min(want[cls], len(by_class[cls]))):
+        for n in rng.sample(by_class[cls], k=min(quota[cls], len(by_class[cls]))):
             if cls == "stemming":
                 q = n["needle_query"].split()[0]
                 hits = [n["key"]]
@@ -956,15 +976,8 @@ def m3_cases(
             else:
                 q, hits = n["needle_query"], [n["key"]]
             cases[cls].append({"target": n["key"], "query": q, "hits": hits})
-    # email addresses from real mail bodies too
-    for r in jmap if "email" in want else []:
-        if len(cases["email"]) >= 2 * want["email"]:
-            break
-        for addr in re.findall(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", r["body"]):
-            holders = [x["key"] for x in jmap if addr in x["body"]]
-            if len(holders) <= 3:
-                cases["email"].append({"target": r["key"], "query": addr.lower(), "hits": holders})
-                break
+    if real_emails:
+        cases["email"] += real_emails
     return dict(cases)
 
 

@@ -759,3 +759,55 @@ def test_text_filter_truth_covers_every_message_the_filter_matches():
 
     found, want, _ = _text_filter_recall(random.Random(0), recs, Search(), gt)
     assert (found, want) == (3, 4)
+
+
+def test_m3_email_class_has_30_targets_from_needles_and_real_mail():
+    from types import SimpleNamespace
+
+    from searchspike.evaluate import m3_cases
+
+    recs = [
+        {
+            "key": f"needle:e{i}",
+            "set": "needles",
+            "needle_class": "email",
+            "needle_query": f"n{i}@example.com",
+            "subject": "Contact",
+            "body": f"use n{i}@example.com",
+        }
+        for i in range(80)
+    ]
+    recs += [
+        {"key": f"jmap:{i}", "set": "jmap", "subject": "hi", "body": f"write to r{i}@mail.example"}
+        for i in range(80)
+    ]
+    ctx = SimpleNamespace(cfg=SimpleNamespace(seed=1))
+    cases = m3_cases(ctx, recs, {"email": 30}, set(), seed_offset=3)["email"]
+    assert len(cases) == 30
+    assert {c["target"].split(":")[0] for c in cases} == {"needle", "jmap"}
+
+
+class _PhraseSearch:
+    def run(self, mode, text, top_k=10, metadata=False, **kw):
+        res = [
+            {"key": "other", "metadata": {"subject": "", "body_en": "kitchen sink, tap water"}},
+            {"key": "target", "metadata": {"subject": "", "body_en": "the Kitchen\nTap leaks"}},
+        ]
+        return {"keys": [r["key"] for r in res], "results": res}
+
+
+def test_phrase_postfilter_matches_the_phrase_across_line_breaks():
+    from searchspike.evaluate import phrase_postfilter
+
+    keys, seconds = phrase_postfilter(_PhraseSearch(), '"kitchen tap"')
+    assert keys[0] == "target"
+    assert seconds >= 0
+
+
+def test_m3_records_the_phrase_postfilter_latency():
+    from searchspike.evaluate import _score_m3
+
+    cases = {"phrase": [{"target": "target", "query": '"kitchen tap"', "hits": ["target"]}]}
+    out = _score_m3(_PhraseSearch(), cases)
+    assert out["classes"]["phrase"] == 1.0
+    assert out["phrase_postfilter_ms"]["p95"] is not None
