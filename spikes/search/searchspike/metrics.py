@@ -65,13 +65,13 @@ def paired_bootstrap_diff(
 
 
 def percentile(values: Sequence[float], q: float) -> float | None:
-    """Linear interpolation between closest ranks (numpy's default)."""
+    """Nearest rank (plan, M1): the smallest value with at least q% of values at
+    or below it, so with 5 or 10 cold probes the p95 is the slowest probe."""
     if not values:
         return None
     xs = sorted(values)
-    pos = (len(xs) - 1) * q / 100
-    lo, hi = math.floor(pos), math.ceil(pos)
-    return xs[lo] + (xs[hi] - xs[lo]) * (pos - lo)
+    rank = max(1, math.ceil(q / 100 * len(xs) - 1e-9))
+    return xs[rank - 1]
 
 
 def exact_agreement(a: Sequence[int], b: Sequence[int]) -> float:

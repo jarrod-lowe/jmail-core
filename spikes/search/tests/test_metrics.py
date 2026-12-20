@@ -69,11 +69,17 @@ def test_paired_diff():
         paired_bootstrap_diff([1], [1, 0])
 
 
-def test_percentile():
+def test_percentile_is_nearest_rank():
     xs = list(range(1, 101))
-    assert percentile(xs, 50) == pytest.approx(50.5)
-    assert percentile(xs, 95) == pytest.approx(95.05)
+    assert percentile(xs, 50) == 50
+    assert percentile(xs, 95) == 95
     assert percentile([], 50) is None
+
+
+@pytest.mark.parametrize("n", [5, 10])
+def test_cold_p95_of_5_or_10_probes_is_the_slowest(n):
+    probes = [0.5] * (n - 1) + [4.0]
+    assert percentile(probes, 95) == 4.0
 
 
 def test_weighted_kappa():
