@@ -1,0 +1,17 @@
+# Decisions from the human (2026-12-21)
+
+- Output: a published artifact page (diagrams + comparison matrix) AND a Markdown copy at docs/design/ARCHITECTURE-CANDIDATES.md.
+- Language/runtime: open per candidate.
+- Candidates: 4-5, broadly different, may include a riskier/unconventional one.
+- Shortlist approved for design: A (Managed integrations: AppSync GraphQL + DynamoDB + S3 Vectors, minimal Lambda), B (Own HTTP protocol: CloudFront + HTTP API/one coarse Lambda + DynamoDB + AppSync Events push), C (Relational core: Aurora DSQL + outbox + S3 Vectors), D (Event-sourced: per-account append-only log, rebuildable projections).
+- E (per-account SQLite/Tantivy index files on S3) dropped as a candidate; mention only as a search fallback if S3 Vectors full-text falls short.
+- Ruled out (to list with reasons): Aurora Serverless v2, OpenSearch Serverless (classic + NextGen), managed OpenSearch, DynamoDB->OpenSearch zero-ETL, Bedrock Knowledge Bases, API Gateway WebSocket, IoT Core.
+
+## Decisions on the candidates doc (2026-12-21)
+- D2 accepted: 7-day "gone for good" horizon. ses-mail-owned data (its bucket) is out of scope for now.
+- D3: summarise imported history up front for now (no extra code); a lazy summariser can be added later if wanted.
+- D4: S3 Vectors bet decided by the search experiment (E1).
+- D5: A's signed-cookie window is acceptable if stated.
+- E1: wanted, but within practical cost/time/complexity. Asked how many messages are in the jmap system now.
+- E2 (cold start): postponed until we know whether DynamoDB has a problem that needs resolving.
+- E4 (DSQL cost / PITR window): answer by doc research if possible; otherwise postpone until we know it would solve a real problem.

@@ -1,0 +1,867 @@
+# Architecture candidates
+
+Four general AWS architectures for jmail-core, written at the stage before a
+detailed design. They answer the task at the end of
+[CONCEPT.md](CONCEPT.md). Every candidate meets the concept. They differ in
+where the logic lives, which database holds the metadata, and how clients
+talk to the system. Prices are Sydney (ap-southeast-2) list prices, and the
+research behind them was done on 2026-12-21.
+
+## The reviewer leans to B, and the choice is yours
+
+| | Candidate | In one line |
+| --- | --- | --- |
+| A | Managed integrations | AppSync GraphQL resolvers read and write DynamoDB directly. Lambda only parses, threads and signs. |
+| B | Own HTTP protocol | A versioned `/v1` JSON API on one coarse Go Lambda behind CloudFront and an HTTP API. DynamoDB. AppSync Events for push. |
+| C | Relational core | B's shape with Aurora DSQL in place of DynamoDB. |
+| D | Event-sourced | A per-account append-only log in DynamoDB. Every view is built from it. AppSync for reads, one command Lambda. |
+
+**The reviewer's lean** (a recommendation, not a decision):
+
+- **Take B forward.** It is strongest on what is hardest to change later:
+  test-first development, protocol control and versions for late mobile
+  apps, HTTP caching, correct delta sync, low vendor coupling, and the
+  freedom to swap search engines in code. Its one real cost is a cold start
+  on user calls, which a spike can measure.
+- **Keep C as the store alternative behind the same protocol.** C shares
+  B's whole shape, so the question becomes "DynamoDB or DSQL behind B's
+  protocol". DSQL is better at move, merge and split, people merges, ad hoc
+  queries and sync. It costs about $3–6 a month more (almost all of it
+  storage), adds a database connect to the cold path, and is very young.
+  Revisit it if DynamoDB shows a problem that DSQL would solve.
+- **Borrow D's ideas, not its core:** a per-commit change item listing the
+  affected IDs (a thin event log), `correlationId` and `causationId` on
+  commits, replay-style rebuilds of the search index, and the option of
+  crypto-shredding content fields later.
+- **Hold an A+B hybrid as the fallback.** If B's cold-start spike fails,
+  serve reads and push from AppSync resolvers (as A does) and keep commands,
+  search and sync in one Go Lambda resolver.
+
+**Decided (2026-12-21):**
+
+1. **A 7-day "gone for good" horizon** is accepted (see
+   [Hard delete](#hard-delete-means-unreadable-everywhere-within-7-days)).
+   Data held by ses-mail, including its bucket, is out of scope for now.
+2. **Imported history is summarised up front** for now (about $125–150 per
+   account), which needs no extra code. A lazy summariser, run when a
+   thread is first opened (about $35–60), can be added later.
+3. **The S3 Vectors bet is decided by the search spike**
+   ([spike 1](spikes/SEARCH-SPIKE.md)), with per-account index files as
+   the fallback.
+4. **A's signed-cookie window** (about 15 minutes in which a deleted file
+   can still be fetched) is acceptable as stated.
+
+**Still open:** which candidate goes into detailed design. The spikes below
+are ordered so the choice can rest on measurements rather than paper.
+
+## Cost does not separate the candidates; risk and testability do
+
+Ratings: ✅ good, ⚠️ acceptable with caveats, ❌ weak. "(fixed)" means the
+rating assumes the correction described in that candidate's section.
+
+Abbreviations: PITR is point-in-time recovery (restorable backups);
+GSI is a DynamoDB global secondary index; WCU is DynamoDB write capacity
+units; OCC is optimistic concurrency control; DPU is DSQL's billed compute
+unit; RLS is Postgres row-level security; ASL is the Step Functions
+workflow language; GIR is S3 Glacier Instant Retrieval; STS is the AWS
+Security Token Service.
+
+| Criterion | A: AppSync-first | B: own HTTP protocol | C: DSQL relational | D: event-sourced |
+| --- | --- | --- | --- | --- |
+| Idle cost | ✅ ~$15, storage only | ✅ ~$15, storage only | ⚠️ ~$21 (DSQL storage 3x) | ✅ ~$15 (+$1 KMS) |
+| Normal month, 10 accounts, excl. AI | ✅ ~$24–28 | ✅ ~$21–25 | ✅ ~$24–30, mostly storage | ✅ ~$22–26 |
+| Gmail import per account | ✅ ~$35–60 lazy | ✅ same as A | ✅ ~$36–62 | ✅ same as A |
+| Lambdas; on the request path? | ✅ 4 (+import, export); only cookies and presign | ⚠️ 5; every request | ⚠️ 6; every request plus a DB connect | ✅ 3 (+export later); commands and search only |
+| Startup / open thread, incl. cold | ✅ 150–300 ms, no cold start on reads | ⚠️ 150–300 ms warm, +150–300 ms cold, parallel colds | ⚠️ 0.6–1.2 s cold (unverified) | ✅ 150–400 ms, no Lambda on reads |
+| Search and highlighting | ⚠️ native hybrid; JS highlighting; fallback needs a Lambda | ⚠️ hybrid plus Go highlighting, date re-sort | ⚠️ as B, plus the best exact filters (SQL) | ⚠️ as B; a swap is a new projection |
+| Delta sync | ❌ as written (GSI) → ✅ (fixed) | ✅ base-table change log | ✅ one snapshot, the best | ❌ as written (GSI) → ✅ (fixed) |
+| Live updates | ✅ Streams → Pipe → EventBridge → AppSync, no code | ✅ IAM publish to AppSync Events from code | ✅ as B, plus catch-up | ✅ as A |
+| Mixed-type threads; move, merge, split | ⚠️ procedural, chunked workflow | ⚠️ procedural, chunked jobs | ✅ SQL `UPDATE`s; chunk above ~1,400 | ✅ first-class events; views still chunked |
+| Hard delete | ⚠️ cookie window; 7-day PITR | ✅ purge plus invalidation; 7-day PITR | ⚠️ chunked purge; 7-day PITR | ⚠️ strongest in theory, most moving parts; key backup trap |
+| Export and backup | ✅ EML plus JSONL | ✅ as A | ✅ SQL makes ad hoc export easy | ✅ best (replayable log); view restore time unknown |
+| Account isolation | ⚠️ resolver convention; data sources use a fixed role, so no IAM scoping | ✅ IAM-scoped credentials per account (DynamoDB, S3, vectors) | ⚠️ C1 views keyed on a session setting; ✅ C2 cluster per account; no RLS | ⚠️ command Lambda IAM-scoped; AppSync reads by convention; key for events only |
+| Schema change without downtime | ⚠️ no staged AppSync rollout | ✅ versioned items, Lambda aliases | ⚠️ DSQL DDL rules, no `ALTER COLUMN TYPE` | ⚠️ upcasters forever; projections rebuild cleanly |
+| Test-first | ❌ APPSYNC_JS, JSONata and Go; `EvaluateCode` | ✅ plain Go, local fakes, independent client | ✅ plain Go and SQL; no local DSQL | ⚠️ deciders ✅; resolvers and ASL ⚠️ |
+| One-person operation | ⚠️ few parts, logic spread across services | ✅ one language, SQS everywhere | ⚠️ young service, OCC tuning | ❌ projections, checkpoints, poison events, keys |
+| Vendor coupling | ❌ protocol, auth and push all in AppSync | ✅ lowest | ⚠️ Postgres-like SQL; DSQL limits | ⚠️ AppSync plus DynamoDB |
+| Maturity risk | ⚠️ AppSync → S3 Vectors unproven | ✅ only the shared S3 Vectors risk | ❌ DSQL FKs 4 months, triggers 4 days, PITR 11 days old | ⚠️ home-grown crypto layer |
+| New message types | ✅ type table, normaliser, interface | ✅ `MessageType` package | ✅ detail table plus package | ✅ new event type plus adapter |
+
+### Cost is level; C pays a few dollars more for storage
+
+Normalised for all four: 10 accounts, 5M messages, 500 GB of files,
+3k messages a day, 300k API calls and 50k pushes a month, 7-day PITR, small
+objects in S3 Standard; AI adds $15–27 a month to every candidate.
+
+| | Idle / month | Normal / month, excl. AI | Gmail import / account, lazy |
+| --- | --- | --- | --- |
+| A | `███████▌` ~$14–16 | `█████████████` ~$24–28 | `████████████▌` ~$35–60 |
+| B | `███████▌` ~$14–16 | `███████████▌` ~$21–25 | `████████████▌` ~$35–60 |
+| C | `██████████▌` ~$21 | `█████████████▌` ~$24–30 | `█████████████` ~$36–62 |
+| D | `███████▌` ~$14–16 | `████████████` ~$22–26 | `████████████▌` ~$35–60 |
+
+- Idle cost is data at rest (DynamoDB or DSQL storage, PITR, S3), not
+  compute: it grows with the data held, not with time, but at ~$15 for
+  500 GB it is above the concept's "close to zero when idle". Any design
+  holding this much data pays it.
+- C's premium is almost all DSQL storage at $0.36/GB: about $6 idle and
+  $3–5 a month against B. DSQL compute (DPU) is about $0–3 a month, and its
+  uncertainty is now about 2–3x rather than ten times.
+- Including AI, a normal month is about $40–55 (A), $37–52 (B), $40–57 (C)
+  and $38–53 (D). One heavy account is about $8–12 a month (about $1 more
+  on C), inside the concept's $10–20. Ten heavy accounts are not, and AI is about
+  half of that.
+- Imported history is summarised up front for now, so the import is about
+  $125–150 per account ($125–155 on C). The lazy figures above show how the
+  candidates differ.
+
+## All four share one backbone
+
+Most of the system is the same whichever candidate is chosen. The
+candidates differ only in the API front, where Lambda sits on the request
+path, the metadata store and the push path.
+
+```mermaid
+flowchart LR
+  Q[SQS FIFO intake<br/>jmail-owned + DLQ]
+  SES[ses-mail rule] -->|recipient, S3 key| Q
+  SCH[EventBridge Scheduler<br/>one per RSS feed] -->|poll| Q
+  Q -->|one writer per account| IN[intake code<br/>parse, thread, people]
+  IN -->|raw MIME, parts, text| S3[(S3 raw store<br/>versioning + Object Lock)]
+  IN -->|one commit + change item| DB[(metadata store<br/>+ per-account change log)]
+  DB -->|stream or outbox| EN[enrichment]
+  EN -->|embed, summarise| BR[Bedrock<br/>Titan V2 + Haiku 5.5 au.]
+  EN -->|PutVectors| VEC[(S3 Vectors<br/>hybrid index per account)]
+  API[API front<br/>differs per candidate] -->|reads, commits| DB
+  API -->|hybrid query| VEC
+  DB -.->|nudge| PUSH[push<br/>differs per candidate]
+  PUSH -.->|state changed| CL[clients]
+  CL -->|calls| API
+  CL -->|signed cookie GET| CF[CloudFront] --> S3
+  COG[Cognito Essentials<br/>+ IAM SigV4] -.->|auth| API
+```
+
+### Shared elements
+
+1. **Handover.** ses-mail's EventBridge rule targets an SQS queue that jmail
+   owns, with a DLQ. The payload carries the S3 location, recipient
+   addresses, verdicts and headers, and no account IDs. Use **FIFO grouped
+   by account** (or a per-account concurrency of 1), so intake never
+   conflicts with itself. Nothing is acknowledged before the commit.
+2. **Addresses map to accounts in jmail**, not in ses-mail. Unknown
+   addresses go to an "unrouted" DLQ with an alarm.
+3. **Idempotency:** a dedupe key per type (Message-ID or SES ID for email,
+   feed plus entry for RSS) under a conditional write or unique constraint,
+   and deterministic S3 keys written with `If-None-Match: *`.
+4. **S3 raw and file store:** one bucket per environment, opaque keys
+   prefixed by account, write-once, versioning plus **Object Lock in
+   governance mode** (never compliance mode), a purge role holding
+   `BypassGovernanceRetention`, lifecycle rules for aborted uploads and old
+   versions, and SSE-S3 with Bucket Keys. Retention is 30 days in prod and
+   1 day in test, where the `make reset` tooling also holds the bypass
+   permission: resets don't wait, and the same purge code still runs
+   against a real lock.
+5. **Storage classes:** objects under 128 KB stay in S3 Standard, since
+   GIR bills at least 128 KB per object and Intelligent-Tiering leaves
+   small objects alone. Large objects (128 KB or more) from new mail go
+   to **S3 Intelligent-Tiering**: a new message is likely to be read in its
+   first few days and rarely after, and Intelligent-Tiering moves an
+   object to cheaper tiers after 30 and 90 days without access, with no
+   retrieval fee and a small per-object monitoring fee. Putting new mail
+   straight into GIR would pay its retrieval fee and 90-day minimum on the
+   reads most likely to happen. Large objects from imported history, which
+   is already old and rarely read, are written straight to GIR. A direct
+   GIR PUT costs the same $0.02 per 1,000 as a lifecycle transition. Import
+   PUTs cost about $8 (Standard) to $30 (GIR) per account.
+6. **Files to clients:** CloudFront with Origin Access Control, signed
+   cookies or URLs under a key group (rotation without downtime), the
+   private key in an SSM SecureString, and a key-age alarm. Uploads use a
+   presigned PUT or multipart upload with a size limit and a quota check.
+   Cookie lifetimes are short (about 15 minutes) and a purge invalidates the
+   CloudFront paths.
+7. **Search:** an S3 Vectors `ENHANCED` index per account, hybrid BM25 plus
+   Titan V2 vectors. Only immutable fields are filter metadata; labels and
+   read state are re-checked against the database. Highlighting is done by
+   the app, date sort is a re-sort of the top results, and text searches
+   show "200+" rather than exact counts. Exact-filter queries never touch S3
+   Vectors, so search degrades to "filters plus meaning" rather than failing.
+8. **AI:** Titan V2 embeddings in-Region and Claude Haiku 5.5 through the
+   `au.` geo profile (Sydney and Melbourne only), thinking off. Thread
+   summaries are incremental and debounced, and imported history is
+   summarised up front for now (a lazy summariser can be added later). A
+   per-account monthly token ledger (a conditional
+   write) defers summaries over the cap; an AWS Budgets action blocks
+   Bedrock account-wide through an SCP; Bedrock data retention is `none`.
+9. **Auth:** Cognito Essentials with passkeys or TOTP, invite-only, no
+   trigger Lambdas. Trusted processes use IAM SigV4, with a role to
+   account allow-list. Membership is checked on every request, against
+   the trusted directory table (element 17).
+   **First login is detected by jmail, not Cognito:** each request does an
+   idempotent get-or-create (a conditional write) on the login identity,
+   the startup call then creates the account and emits `account.created`,
+   and a failed step is retried by the next request. Cognito's
+   post-confirmation trigger fires only once for a federated user, isn't
+   retried if that first sign-in fails, and never fires for pre-linked
+   users, so nothing may depend on it. **Users have an internal ID:** a
+   login identity (issuer plus `sub`) links to a jmail user, and accounts
+   hang off the user, never off the Cognito `sub`, because a federated
+   login is a separate Cognito user from a native one with the same email,
+   and a re-created Cognito user gets a new `sub`. This also leaves room
+   for several accounts per person and shared accounts. **Invite-only is
+   enforced in jmail:** the startup call refuses a user without an invite,
+   whatever the login method, since blocking federated sign-ups in Cognito
+   would need a pre-sign-up trigger Lambda. **Email is optional:** it is
+   only in the ID token, and only when the attribute is mapped. Link a
+   federated provider to an existing user before its first sign-in, since
+   linking afterwards means deleting a user. Federated login (Google,
+   Apple, OIDC, SAML) can then be added later without changing any of
+   this.
+10. **Background work:** DLQs everywhere, `maxReceive` about 5, alarms on
+    DLQ depth and the oldest message's age, and a `make redrive` runbook.
+    Step Functions Standard with Distributed Map runs only rare long flows:
+    import, export, account delete and big merges.
+11. **Change feed:** one gapless commit sequence per account, **read from a
+    strongly consistent source** (a base-table read with `ConsistentRead`,
+    or one SQL snapshot), a window-based `changes` call, 90-day tombstones,
+    `cannotCalculateChanges` beyond that, and live push as a content-free
+    nudge. Reading the feed from a DynamoDB GSI is unsafe, because GSIs are
+    eventually consistent and can show change N+1 before N.
+12. **Import mode.** The Gmail backfill can't go one message per commit
+    through the per-account counter (3–28 hours, competing with live mail).
+    Each candidate batches it, as its section describes, and clients reload
+    their windows once at an import "reset horizon".
+13. **Backup and export:** PITR at 7 days, S3 versioning and Object Lock, no
+    AWS Backup for S3 (too costly), and an export job producing EML or mbox
+    plus JSONL behind a presigned link.
+14. **Observability:** structured JSON logs that never contain message
+    content, X-Ray or OpenTelemetry without the ADOT layer, about 12 alarms,
+    up to 3 dashboards, and ses-mail's canary confirming arrival over IAM.
+15. **Ways of working:** Terraform and a Makefile (`_shared`, test, prod and
+    personal dev environments), GitHub Actions with OIDC, every PR deployed
+    to test with an independent-client end-to-end suite, merge to deploy
+    prod. No VPC, NAT, provisioned concurrency or Secrets Manager.
+16. **Region:** ap-southeast-2. Every service named here is available
+    there. Model and profile IDs are configuration.
+17. **Per-account IAM scoping.** Lambda code that touches account data
+    narrows its own credentials to one account after the membership check.
+    STS `GetScopedCredentials` (released 2026-11-19) intersects the Lambda's
+    session with an inline policy naming the account; the fallback is
+    `AssumeRole` plus `TagSession` into a `tenant-data` role. Credentials
+    are cached per account in a warm Lambda, so only the first request for
+    an account pays the STS call, roughly 10–50 ms (an estimate; STS has no
+    charge). Every data client is built from those credentials.
+    **DynamoDB** uses a `dynamodb:LeadingKeys` prefix match (`A#<acct>#*`):
+    every table and GSI partition key starts with the account ID, and
+    `Scan` is never granted. Logins, users, memberships, invites and the
+    address map are looked up across accounts, so they live in a trusted
+    **directory table** read with the base role. **S3** is scoped by key
+    prefix; presigned URLs signed with scoped credentials expire when the
+    credentials do, so a session must outlive its URLs. CloudFront signed
+    cookies don't use IAM, so their path is set by app code. **S3 Vectors**
+    is scoped by index ARN, which works only because each account has its
+    own index (element 7). A shared index with a metadata filter can't be
+    scoped, so **one index per account is now a constraint**. This guards
+    against bugs: a handler using the wrong account ID, a missing key prefix
+    or a key built from client input. It doesn't stop a compromised Lambda,
+    whose base role can mint credentials for any account. Step Functions,
+    Pipes and EventBridge keep fixed, trusted roles; Lambda workers inside
+    them scope themselves once they know the account. How far each
+    candidate can use this differs (see the account isolation row).
+
+### Per-account writes are serialised, which suits live mail
+
+Every commit for an account goes through one counter (or log head), which
+keeps the change feed gapless. That allows tens of commits a second per
+account against about 300 messages a day, and a 50-message burst clears in
+1–5 seconds. Only the Gmail import needs a separate, batched path.
+
+| | Commit cycle | Commits/s per account | Import, 500k messages |
+| --- | --- | --- | --- |
+| A | Lambda reads N, Step Functions commits | ~5–15 | ~15–60 min, invisible import |
+| B | read N and commit in one Lambda | ~20–50 | ~15–60 min, invisible import |
+| C | one DSQL transaction, OCC on `account_state` | ~10–30 | ~35–90 min, ~50 messages a transaction |
+| D | consistent read of the log head, then append | ~20–50, ≤1,000 WCU/s on the tail | ~1–3 h, through the log |
+
+### Hard delete means unreadable everywhere within 7 days
+
+"Deleted for good" is defined as unreadable everywhere within **7 days**.
+The purge removes database items, every S3 object version, vectors and
+summaries straight away; the copies below age out.
+
+| Copy | Policy |
+| --- | --- |
+| Database point-in-time backups | 7 days everywhere (DSQL's window is configurable from 1 to 35 days) |
+| S3 object versions | purge lists and deletes every version, bypassing governance |
+| Cross-Region replica, if any | version deletes aren't replicated: purge the replica too, or don't replicate |
+| S3 Vectors | `DeleteVectors` is immediate; the index can be rebuilt from S3 text (about $13 per account) |
+| CloudFront edge and cookies | short cookie lifetime plus invalidation on purge |
+| DLQs and queues | retention of 7 days or less, or payloads without content |
+| DynamoDB Streams | 24 hours; accept and document |
+| ses-mail's own bucket | out of scope for now: ses-mail-owned data isn't covered by the horizon |
+| Logs | never log content; set retention |
+
+## A: fewest Lambdas, with logic in AppSync and the most coupling
+
+AWS services do most of the work. AppSync GraphQL reads and writes DynamoDB
+through APPSYNC_JS resolvers, Step Functions Express runs intake and
+enrichment, and EventBridge drives push. Lambda appears only where no
+managed service can do the job: MIME parsing, threading and URL signing.
+
+**Pick it if** you most want the fewest Lambdas, no cold start on reads, and
+push with no code, and you are happy to bet on AppSync for the long term.
+**Don't** if you want domain logic as ordinary unit-tested code, cacheable
+GETs, or an easy move off AWS.
+
+```mermaid
+flowchart LR
+  CL[client] -->|GraphQL POST| GQL[AppSync GraphQL<br/>APPSYNC_JS resolvers]
+  GQL -->|direct reads and commits| DDB[(DynamoDB<br/>core + per-type tables)]
+  GQL -->|cookies, presign only| LA[λ api-assist]
+  GQL -->|embed| BR[Bedrock Titan V2]
+  GQL -->|signed HTTP, unproven| VEC[(S3 Vectors)]
+  Q[SQS intake] -->|Pipe| SFN[Step Functions Express]
+  SFN -->|parse, thread| LN[λ normalise, thread-people]
+  SFN -->|TransactWriteItems| DDB
+  DDB -->|Streams → Pipe| EB[EventBridge bus]
+  EB -->|IAM mutation| GQL
+  GQL -.->|subscription nudge| CL
+```
+
+### A: key mechanisms
+
+- **Data model.** A `core` table plus one table per message type, GSIs only
+  (no LSIs), and every message and thread in its own partition. A label
+  index GSI gives "label by date"; an address GSI gives "messages by
+  address". The only per-account item is the counter. Every partition key,
+  base table and GSI, still starts with the account (`A#<acct>#M#<id>`),
+  so A's Lambdas, or a later move to B, can use IAM scoping (element 17).
+- **Sync (corrected).** Every commit is one `TransactWriteItems` that moves
+  the counter from N to N+1 on condition it is still N, stamps every
+  touched record, and writes **one change item per commit**
+  (`A#acct#CHG / modseq`, listing the changed IDs). `changes` reads those
+  items with `ConsistentRead`, then batch-gets the records consistently.
+  The original design read a GSI, which could skip a change. Because a
+  Lambda reads N and Step Functions commits, the window is the widest of the
+  four, at about 5–15 commits a second per account. Mutations that lose the
+  race return `conflictRetry` and the client retries once.
+- **Bulk.** A mutation takes about 30 threads, counting label counters and
+  index items within the 100-item transaction limit. Bigger jobs go to a
+  Standard workflow.
+- **Push.** Streams → Pipe → EventBridge → an IAM-only AppSync mutation →
+  a filtered subscription. No code. A single API is the safe default:
+  Merged API plus subscriptions plus the EventBridge target is unverified.
+- **Search.** A resolver pipeline embeds the query with Bedrock, calls
+  S3 Vectors through an HTTP data source signed for `s3vectors` (plausible
+  but unproven), re-checks labels and read state, then groups and
+  highlights in JS. Falling back to index files would need a Lambda
+  resolver on the search path, which moves A toward B.
+- **Hard delete.** A Standard workflow purges items, vectors and every S3
+  version; short cookie lifetimes plus CloudFront invalidation narrow the
+  download window, but someone already holding a cookie can still fetch a
+  deleted file for up to its lifetime (about 15 minutes) until the object
+  is purged. That falls short of the concept's "anything marked deleted
+  can't be downloaded"; a Lambda-checked presign path (as in B) closes it.
+- **Import.** Distributed Map writes with `BatchWriteItem`, not stamped into
+  the change log, then bumps the counter once and sets a reset horizon. An
+  `import-split` Lambda (or `normalise-email`) indexes mbox offsets, because
+  Distributed Map can't split an mbox.
+
+**Lambdas:** `normalise-email`, `normalise-rss`, `thread-people`,
+`api-assist`, plus `import-split` and `export` later. Go on arm64, reusing
+the previous attempt's MIME code. Resolvers are TypeScript compiled to
+APPSYNC_JS; workflows are ASL with JSONata.
+
+### A: cost and latency
+
+Idle about $14–16, a normal month about $24–28 before AI, import about
+$35–60 per account with lazy summaries. Startup 150–300 ms and open thread
+100–250 ms, with no cold start on reads. Typical calls 50–150 ms. Search
+about 0.4–1.5 s (the AppSync to S3 Vectors path is unmeasured). A new
+message is visible in about 3–8 s.
+
+### A: strengths, weaknesses and risks
+
+Strengths:
+
+- Fewest moving parts at runtime: no dispatcher, no cold starts on reads.
+- Push and enrichment need no Lambda at all.
+- GraphQL gives one call per screen, field selection, parallel startup
+  fields, typed per-item errors, and Cognito and IAM on one schema.
+
+Weaknesses and risks:
+
+- **Test-first is hard.** Logic sits in APPSYNC_JS (1,000-iteration loops,
+  32 KB per function, 10 functions per pipeline), JSONata and Go. Resolver
+  tests need `EvaluateCode` or a deployed environment.
+- **AppSync coupling.** Protocol, auth, push and versions all live in
+  AppSync. A breaking version means a second API, and there is no staged
+  rollout.
+- **No HTTP caching of metadata**, because GraphQL uses POST.
+- **The most exposed to S3 Vectors.** Its fallback breaks the "no Lambda on
+  reads" thesis, and highlighting runs in APPSYNC_JS.
+- **Isolation by convention.** AppSync data sources sign with a fixed role,
+  so every resolver must start with an authorise step that puts the account
+  in the stash, and every key must be built from the stash, checked by
+  tooling. `useCallerCredentials` takes only Cognito identity-pool
+  credentials, which conflicts with element 9, and signed cookies are
+  app-level. Only A's Lambdas (`api-assist`, `normalise`, `thread-people`)
+  can use IAM scoping.
+
+## B: own HTTP protocol, with every request in testable Go
+
+A small, versioned `/v1` JSON-over-HTTP protocol designed around screens,
+served by one fast-starting Go Lambda behind CloudFront and an API Gateway
+HTTP API. DynamoDB and S3 hold the data; AppSync Events carries only "state
+changed" nudges. Everything is ordinary code that runs on a laptop.
+
+**Pick it if** you value testability, protocol control, HTTP caching and
+long-lived versions for mobile apps above having the fewest Lambdas. It is
+also the easiest to move: to another Region, to containers or off AWS.
+
+```mermaid
+flowchart LR
+  CL[client] -->|GET, POST /v1| CF[CloudFront Free plan]
+  CF -->|JWT or IAM route| HAPI[API Gateway HTTP API]
+  HAPI -->|every request| API[λ api, Go]
+  API -->|read N, commit, retry loop| DDB[(DynamoDB<br/>+ base-table change log)]
+  API -->|hybrid query| VEC[(S3 Vectors)]
+  Q[SQS intake] --> IW[λ intake-worker]
+  IW -->|commit| DDB
+  API -->|IAM publish after commit| EVT[AppSync Events]
+  IW -->|IAM publish after commit| EVT
+  EVT -.->|WebSocket nudge| CL
+  CF -->|signed cookies| S3[(S3 files)]
+```
+
+### B: key mechanisms
+
+- **Protocol.** `GET /v1/startup`, `GET /v1/threads?fields=…`,
+  `GET /v1/threads/{id}`, `POST /v1/threads:modify` (per-item results),
+  `POST /v1/search`, `POST /v1/sync` and `POST /v1/uploads`, specified in
+  OpenAPI. A fixed set of error kinds. The major version is in the path;
+  old majors live on as adapter packages. Immutable bodies and files are
+  cached for a year; mutable GETs use `ETag` and `304`.
+- **Data model.** A few DynamoDB tables, each owned by one group of closely
+  related features: `core` (accounts, labels, the change log; members and
+  logins are in the trusted directory table), `messages` (messages, type
+  detail, threads) and `people` (people and their addresses). Each table
+  uses **single-table design**: its entity types share generic `PK`/`SK`
+  keys (for example `A#<acct>#T#<threadId>` / `META`). Other features reach
+  a table only through its owner's package API, matching the code layout
+  below. No LSIs; items keyed by account, then entity. Thread membership and
+  label views are GSIs, whose partition keys also start with `A#<acct>#`, so
+  IAM scoping covers them (element 17). Thread membership read straight
+  after a move may be briefly stale; threading decisions use base-table
+  `TK#` items.
+- **Sync (corrected).** Each commit reads the counter N and writes the
+  counter, the data items and **one `CHG` item listing the changed IDs** in
+  one transaction, so a bulk chunk still fits in 100 items. `sync` reads the
+  `CHG` partition with `ConsistentRead=true`. About 20–50 commits a second
+  per account; conflicts retry in a plain Go loop.
+- **Import (corrected order).** Either write the items first, then the
+  counter and a `CHG` item atomically, or use A's invisible import plus a
+  reset horizon. Bumping the counter before the items land would lose them.
+- **Push.** The committing Lambda publishes to AppSync Events with IAM
+  SigV4, with no secret. The native EventBridge-to-AppSync target supports
+  only GraphQL APIs, so a code-free path to Events would need an API key in
+  an EventBridge connection. A lost nudge is harmless: clients catch up on
+  reconnect and focus.
+- **Search.** The Lambda earns its place: Snowball-stemmed highlighting,
+  date re-sort of the top 200–500, label and read re-checks, thread
+  grouping and cursor paging. The fallback swaps in ordinary code.
+- **Hard delete.** A purge worker covers items, vectors, every S3 version
+  and CloudFront invalidation. The `302` download path checks `deletedAt`;
+  direct cookie holders are cut off by cookie lifetime and invalidation.
+
+**Lambdas:** `api`, `intake-worker`, `rss-fetcher`, `index-worker`,
+`jobs-worker`. All Go on `provided.al2023` arm64 from one module, with
+features kept apart by Go `internal/` packages and an import linter.
+`index-worker` could become a Lambda-free Step Functions pipeline (see
+[hybrids](#two-hybrids-are-worth-keeping-in-view)).
+
+### B: cost and latency
+
+Idle about $14–16, a normal month about $21–25 before AI, import about
+$35–60 per account with lazy summaries. The CloudFront Free plan bundles
+WAF and Route 53; pay-as-you-go is about $0 plus $0.50 for Route 53.
+Startup 150–300 ms warm, plus 150–300 ms cold, and an app opening with
+several parallel requests may hit several cold starts. Open thread
+100–250 ms, typical calls 50–150 ms, search about 0.4–1.5 s, a new message
+visible in about 2–6 s.
+
+### B: strengths, weaknesses and risks
+
+Strengths:
+
+- The best protocol fit: every "Talking to clients" requirement maps to an
+  endpoint we specify and control.
+- The best testability: plain Go handlers with local fakes, and a
+  separately written TypeScript client testing the deployed protocol.
+- Real HTTP caching and explicit `/v1` versions for late mobile apps.
+- Delta sync is correct as designed, and the lowest vendor coupling.
+- Large reuse of the previous attempt's Go code.
+- **Isolation backed by IAM.** The `api` Lambda and the workers use
+  credentials scoped to one account for DynamoDB, S3 and S3 Vectors, so
+  a wrong account ID is refused by AWS, not just by `AccountScope`.
+
+Weaknesses and risks:
+
+- **Lambda on every request.** The money is trivial (about $0.90 a month);
+  cold starts on user calls are the risk, and provisioned concurrency would
+  break the no-standing-cost rule.
+- **Monolith drift.** One binary, one cold-start budget and one IAM role
+  for the API; feature separation relies on linting.
+- **More protocol to own:** spec, SDK, adapters, and a client store for
+  optimistic updates and undo, with no off-the-shelf GraphQL cache.
+- CloudFront Free plan limits: 1M requests a month, managed cache policies
+  only.
+
+## C: relational core on Aurora DSQL, B's shape with SQL
+
+All metadata lives in one serverless Postgres-compatible database, reached
+through a few coarse Go Lambdas. SQL handles threading, people, filters,
+bulk changes, catch-up and hard delete. S3, S3 Vectors and AppSync Events
+play the same roles as in B.
+
+**Pick it if** fast change later (move, merge and split, people
+management, rules, ad hoc queries) matters more than the lowest bill, and
+you accept DSQL's constraints: optimistic-concurrency retries, a 3,000-row
+transaction cap, and a very young feature set.
+
+```mermaid
+flowchart LR
+  CL[client] -->|GET, POST /v1| HAPI[API Gateway HTTP API]
+  HAPI -->|every request| API[λ api, Go]
+  DSQL[(Aurora DSQL<br/>metadata, change log,<br/>outbox, AI ledger)]
+  API -->|TLS + IAM token connect| DSQL
+  API -->|hybrid query| VEC[(S3 Vectors)]
+  Q[SQS intake] --> IN[λ intake]
+  IN -->|one transaction| DSQL
+  IN -->|enrich job| QE[SQS enrich] --> EN[λ enrich]
+  SCH[Scheduler, 5 min] --> MT[λ maintenance<br/>outbox sweep, purge]
+  MT --> DSQL
+  API -->|IAM publish after commit| EVT[AppSync Events]
+  IN -->|IAM publish after commit| EVT
+  EVT -.->|WebSocket nudge| CL
+```
+
+### C: key mechanisms
+
+- **Data model.** Shared tables with `account_id` leading every key:
+  `message` plus `email_detail` and other per-type tables, `thread`,
+  `thread_label`, `label_count`, `person`, `address`, `email_ref` for
+  out-of-order threading, `change_log`, `outbox` and `ai_ledger`. Foreign
+  keys and savepoints are used; triggers are avoided (4 days old).
+- **Sync.** Every transaction increments `account_state.modseq`; DSQL's
+  optimistic concurrency lets only one of two concurrent commits through,
+  so commit order equals modseq order. `changes` reads `change_log` and the
+  counter in one snapshot, the cleanest of the four. About 10–30 commits a
+  second per account.
+- **Move, merge, split.** Plain `UPDATE`s plus an aggregate recompute.
+  Above about 1,400 messages the work is chunked, with a `merged_into`
+  alias keeping the half-done state readable. Bulk user actions cap at
+  about 200 threads (3–5 rows each plus change rows) or chunk
+  automatically.
+- **Import.** About 50 messages (about 600 rows) per transaction, one
+  modseq each, **one import writer per account**, so about 35–90 minutes.
+- **Push and outbox.** No CDC (it feeds only Kinesis, a standing fee). The
+  writer publishes to AppSync Events after commit; an outbox row in the
+  same transaction lets the 5-minute sweeper re-send lost work.
+- **Search.** As B, plus SQL joins for exact filters and person filters,
+  which are the best of the four.
+- **Hard delete.** Mark deleted at once, then purge bottom-up in chunks of
+  at most about 2,500 rows, plus S3 versions and vectors. Downloads use
+  short-lived signed URLs issued after a deleted check.
+- **Isolation.** DSQL has no RLS, and IAM only grants a connect to a whole
+  cluster, so the DynamoDB scheme doesn't carry over. **C1 (default):**
+  the app's DB role gets no grants on base tables, only on
+  `security_barrier` views filtered on `current_setting('jmail.account')`
+  with `CHECK OPTION`, and the API runs `SET LOCAL jmail.account` at the
+  start of each transaction; a missing setting fails closed. Against bugs
+  it is roughly as strong as B (pending a spike), but a compromised Lambda
+  can set any account. **C2:** one cluster per account, a real IAM
+  boundary and the strongest option. It has no standing cost, but the free
+  tier is per AWS account, the default limit is 20 clusters per Region
+  (adjustable), and every migration fans out to N clusters. **C3**, a
+  schema per account, is not viable: the 1,000-table limit allows about 75
+  accounts. S3 and S3 Vectors are scoped as in B.
+
+**Lambdas:** `api`, `intake`, `rss-fetch`, `enrich`, `maintenance`,
+`migrate`. All Go on arm64 with `pgx` and the DSQL token generator; one
+connection per execution environment, no proxy.
+
+### C: cost and latency
+
+Idle about $21, a normal month about $24–30 before AI, import about $36–62
+per account with lazy summaries. DSQL compute is small: its metering is
+published as formulas that match measurements, giving about $0–3 of DPU a
+month and $1–5 per import, within about 2–3x. DSQL storage at $0.36/GB is
+the swing factor: the 25 GB estimate assumes about 5 KB per message; at
+10 KB DSQL storage alone is about $18 a month. PITR at 7 days adds about
+$2.75 a month. Startup 150–300 ms warm and **0.6–1.2 s cold
+(unverified)**: Go init, TLS and IAM connect, then about 4 queries, and
+parallel cold requests each pay the connect. Open thread 80–200 ms, search
+about 0.4–1.5 s, a new message visible in about 1–5 s.
+
+### C: strengths, weaknesses and risks
+
+Strengths:
+
+- The most natural model for threads, people and labels; move, merge and
+  split stay correct without denormalised copies.
+- Ad hoc SQL for debugging, export, migrations and future rules.
+- Every multi-entity change is atomic, and sync reads one snapshot.
+- No idle compute, and no resume delay (unlike Aurora Serverless v2).
+
+Weaknesses and risks:
+
+- **Maturity.** Foreign keys arrived in August 2026, savepoints and PITR in
+  December 2026. No local emulator; integration tests need the real
+  cluster.
+- **Cost:** DSQL storage is three times DynamoDB's, so C is about $3–6 a
+  month dearer at full scale. PITR is set to 7 days (configurable 1–35),
+  which meets the hard-delete horizon like the others.
+- **Limits:** 3,000 rows and 10 MiB per transaction, 5-minute transactions,
+  one DDL statement per transaction, no `ALTER COLUMN TYPE`, no RLS
+  (isolation uses views or a cluster per account instead).
+- **Lambda on every request, plus a database connect** on the cold path.
+
+## D: event-sourced, the most adaptable and the heaviest to run
+
+Each account's history is an append-only, gapless event log in DynamoDB.
+Every screen, the search index, people and summaries are projections built
+from that log. AppSync serves reads straight from the projections, and one
+command Lambda appends events.
+
+**Pick it if** you value reshaping data later (threading fixes, merges, new
+projections, new types backfilled by replay) over the simplest model, and
+you are happy to write domain logic as pure "decide" and "apply" functions.
+**Don't** if you want the fewest concepts to run: events, projections,
+checkpoints, upcasters and key management are all extra.
+
+```mermaid
+flowchart LR
+  CL[client] -->|GraphQL queries| GQL[AppSync GraphQL]
+  GQL -->|direct reads| VIEW[(DynamoDB views)]
+  GQL -->|mutations, search| API[λ api, commands]
+  API -->|append + inline views| EV[(DynamoDB events<br/>log per account)]
+  Q[SQS intake] --> IN[λ intake]
+  IN -->|append + inline views| EV
+  EV --> VIEW
+  EV -->|Streams → Pipe → bus| FQ[SQS FIFO per projection]
+  FQ --> PJ[λ projector<br/>search, people, purge]
+  PJ -->|PutVectors| VEC[(S3 Vectors)]
+  EV -->|Streams → Pipe → bus| GQL
+  GQL -.->|subscription nudge| CL
+  KEYS[(keys table<br/>per-message data keys)] -.-> API
+```
+
+### D: key mechanisms
+
+- **Log and views.** `events` (one partition per account, sequence-number
+  sort key, encrypted payloads), `views` (thread, message, label, address
+  and Message-ID rows, rebuildable, PITR off) and `keys` (per-message data
+  keys wrapped by a per-account key, wrapped in turn by one KMS key). The
+  hot views are written in the same transaction as the events, so reads
+  see writes at once.
+- **Ordering (corrected).** The appender reads the log head consistently
+  and writes the next sequence numbers on condition they don't exist. The
+  log head is the serialisation point, exactly like a counter, with a
+  ceiling of 1,000 WCU/s on the tail: about 125–250 messages a second,
+  still ample.
+- **Sync (corrected).** `changes` reads the `events` partition from `since`
+  with `ConsistentRead` (envelopes only) to find affected IDs, then
+  batch-gets the views. The original design read a GSI, which could skip a
+  change. The GSI stays for widening windows only.
+- **Move, merge, split** are ordinary events, and can be back-tested by
+  replay. View rewrites are still chunked.
+- **Import (corrected).** Each message writes an event plus about 6–8
+  inline view items, so about 10 messages fit in one 100-item transaction,
+  not 20. Expect about 1–3 hours per account, or pack a batch of events into
+  one log item and build import views without transactions.
+- **Hard delete (corrected).** Purge deletes the message's data keys,
+  redacts the events in place, and deletes vectors, summaries and S3
+  versions. Ciphertext left in backups becomes unreadable **once the
+  `keys` PITR window (7 days) has passed**. Summary prompts written to S3
+  expire within a day and are included in the purge.
+- **Summaries** run in Step Functions; their append should go through the
+  shared append code rather than a separate loop in ASL.
+
+**Lambdas:** `intake`, `api`, `projector`, plus `export` later. TypeScript on
+Node 24, so event schemas, upcasters and reducers are one package shared by
+resolvers, Lambdas and the client. `intake` can be Go if Node MIME parsing
+falls short.
+
+### D: cost and latency
+
+Idle about $14–16, which includes about $1 a month of KMS, the one small
+standing fee unique to D. A normal month about $22–26 before AI, import
+about $35–60 per account with lazy summaries. Startup 150–400 ms with no
+Lambda on reads; open thread 100–300 ms. Commands 60–150 ms warm and
+400–700 ms cold (Node init plus one KMS decrypt). Search about 0.5–1.5 s, a
+new message visible in about 2–6 s.
+
+### D: strengths, weaknesses and risks
+
+Strengths:
+
+- History-reshaping features become ordinary events, and any new view or
+  search engine backfills itself from the log.
+- The best audit and export story: a complete, replayable history.
+- Lambda-free reads and push; one well-tested decider path for writes.
+
+Weaknesses and risks:
+
+- **Conceptual load for one maintainer:** upcasters, checkpoints, poison
+  events, replays, the inline/async split and key management.
+- **A durability trap in `keys`.** Its 7-day PITR is also the shred
+  horizon, so corruption noticed on day 8 loses every payload that raw MIME
+  can't rebuild (user actions, people, summaries). Options: accept it, add
+  a separate-account backup with the same horizon, or encrypt only content
+  and personal data.
+- **Isolation is split.** The command Lambda and projector can use IAM
+  scoping as in B (`views` rows need the `A#<acct>#` prefix), but AppSync
+  reads of plaintext views rely on resolver checks; the per-account key
+  protects `events` only.
+- Event schema mistakes are permanent, and the time to rebuild a view over
+  5M events is unknown.
+
+## Two hybrids are worth keeping in view
+
+1. **B plus A's enrichment pipeline.** Replace `index-worker` with Streams →
+   Pipe → Step Functions Express → Bedrock and S3 Vectors. It removes a
+   Lambda without touching the testable core.
+2. **A's reads plus B's commands.** AppSync JS resolvers for `startup`,
+   `threads`, `thread` and push; one Go Lambda resolver for commands,
+   search and sync. Effectively D without event sourcing. It removes cold
+   starts from reads but splits logic across APPSYNC_JS and Go and keeps
+   GraphQL coupling. This is the fallback if B's cold-start spike fails.
+
+## Ruled out: standing costs, cold resumes or the wrong shape
+
+- **Aurora PostgreSQL Serverless v2:** a steady trickle of mail keeps it
+  awake at about $73 a month (0.5 ACU), and it resumes in about 15 s (30 s
+  or more after 24 hours paused).
+- **OpenSearch Serverless, classic:** a minimum of 2 OCU, about $410 a
+  month.
+- **OpenSearch Serverless, NextGen:** scales to zero, but a first search
+  after idle takes 10–30 s (measured 12.8–15.7 s) and realistic use is about
+  $40–100 a month.
+- **Managed OpenSearch:** an always-on instance, about $41–82 a month.
+- **DynamoDB → OpenSearch zero-ETL:** its ingestion pipeline alone is about
+  $191–382 a month, on top of OpenSearch.
+- **Bedrock Knowledge Bases:** no hybrid search on S3 Vectors, 1 KB of
+  custom metadata, sync jobs that take minutes, no control of chunk IDs for
+  hard delete, no highlighting.
+- **API Gateway WebSocket:** connections end after 2 hours (10 minutes
+  idle), and per-connection fan-out needs a Lambda.
+- **AWS IoT Core:** cheap ($1.20 per million messages) but its auth and
+  policy model needs a Lambda per identity and fits a web app poorly.
+- **E, per-account index files on S3** (Tantivy or SQLite FTS5, queried by
+  a Lambda): full search features at no standing cost, but 0.5–1 GB of
+  index per account, a 5–15 s cold load without range-read work, segment
+  merges, and harder hard delete. **Kept as the search fallback** if S3
+  Vectors full text falls short; it favours B and C.
+
+## Spikes to run before choosing, in order
+
+Each takes about 1–3 days, except the small checks in 7 and 8.
+
+1. **S3 Vectors hybrid search** (planned in
+   [spikes/SEARCH-SPIKE.md](spikes/SEARCH-SPIKE.md)). The previous system
+   holds only 16,701 emails (test only; prod was never deployed), so it is
+   staged. Stage 1 tests quality on its 16,685 real emails plus about
+   1,000 synthetic "needles" (about $4, 15 hours, 2 days) and stops if
+   red. Ranking is scored on about 300 known-item queries that Claude
+   Haiku generates from sampled messages, plus about 20 topic queries it
+   grades, all through Bedrock's `au.` profile so personal mail stays in
+   Australia; the human writes and judges nothing, and spends about
+   1 hour in all. Stage 2 adds Enron to about 118k, then 535k only if
+   latency, filter recall or ranking trends badly (about $5, or $17.50
+   to 535k; about $7 with synthetic vectors; 4 hours, 2 days). Long
+   steps run unattended in
+   CodeBuild with S3 checkpoints, so the laptop needn't stay connected.
+   Every resource is tagged, and `make spike-teardown` plus an inventory
+   removes them all, the runner included. Fixed thresholds give green
+   (adopt S3 Vectors), amber (adopt it, with index files designed for one
+   weak query class) or red (fallback E for full text, which favours B
+   and C).
+2. **The cold path from Sydney** (B, and B with DSQL). **Postponed** until
+   DynamoDB shows a problem that needs solving. When run: a Go arm64 `api`
+   behind HTTP API and CloudFront, with 5 parallel cold requests; then the
+   same with a DSQL connect and 4 queries. Pass mark: startup under 1 s
+   cold and under 300 ms warm.
+3. **Per-account commit serialisation and import mode.** A DynamoDB counter
+   transaction against a DSQL `account_state` row, under an intake burst,
+   bulk user actions and 50k-message import batches. Measure commits a
+   second, conflict rate and import time, and prove a randomised client
+   poller misses no changes.
+4. **DSQL economics and PITR: answered from documentation, no spike
+   needed.** DPU metering is published as formulas, and two independent
+   measurements match them: about $0–3 of DPU a month and $1–5 per import,
+   within about 2–3x. PITR is configurable from 1 to 35 days, so 7 days
+   (about $2.75 a month) matches the horizon. Bytes per message, which sets
+   storage, is still worth measuring if C goes ahead.
+5. **AppSync Events:** an IAM SigV4 publish from Go, an `onSubscribe`
+   membership check without Lambda, and end-to-end nudge latency.
+6. **Paper checks:** the object size distribution from a Takeout sample (to
+   set the 128 KB split and import PUT cost), and DLQ retention (to meet
+   the 7-day horizon; ses-mail's bucket is out of scope for now).
+7. **IAM scoping in DynamoDB (small; run only if B or D is chosen).** Docs
+   plus a script: does `dynamodb:LeadingKeys` apply to a GSI query on the
+   index's own partition key (query a GSI whose key lacks the prefix and
+   expect `AccessDenied`)? Also confirm that `GetScopedCredentials` is
+   available in ap-southeast-2 and in the pinned Go SDK, and time its first
+   call; fall back to `AssumeRole` plus `TagSession` if not.
+8. **DSQL isolation views (small; run only if C is chosen).** Docs plus a
+   script: do custom settings (`SET LOCAL jmail.account` read through
+   `current_setting`) and updatable `security_barrier` views with
+   `CHECK OPTION` work in DSQL, and does a missing setting fail closed?
+
+## Sources and dates
+
+Written on 2026-12-21. Facts come from AWS documentation, What's New posts
+and the Sydney Price List API, fetched on that date unless another date is
+given. "Unverified" marks items not yet confirmed.
+
+| Fact | Date or status |
+| --- | --- |
+| S3 Vectors GA; Sydney supported | December 2025 |
+| S3 Vectors full-text BM25 and hybrid search (`ENHANCED` indexes) | 2026-11-16, five weeks old |
+| Step Functions SDK integration for S3 Vectors | March 2026 |
+| Claude Haiku 5.5 released; `au.` profile routes to Sydney and Melbourne only | 2026-10-07; model card checked 2026-12-21 |
+| Titan Text Embeddings V2 in-Region, $0.026 per million tokens | Price list 2026-12-21 |
+| AWS Budgets action to block Bedrock through an SCP | 2026-12-01 (re:Invent) |
+| DSQL in Sydney: single-Region / multi-Region | 2026-02-11 / 2026-12-10 |
+| DSQL foreign keys, PL/pgSQL, savepoints, triggers | 2026-08-26, 2026-11-19, 2026-12-16, 2026-12-17 |
+| DSQL PITR, recovery period configurable 1–35 days; CDC (Kinesis only) | 2026-12-10, docs fetched 2026-12-21; 2026-07-08 |
+| DSQL billing: DPU metering formulas, Sydney DPU $9 per million, storage $0.36/GB, PITR storage $0.11/GB | Billing docs fetched 2026-12-21; Price List 2026-12-10 |
+| DSQL DPU measured against the formulas: Marc Bowes, 12.5M-row load; Luca Agostini, put and get of 10 KB rows | 2025-06-01/02; 2026-12-20 |
+| DSQL quotas: 3,000 rows and 10 MiB per transaction, 1,000 tables; no RLS | Docs checked 2026-12-21 |
+| DynamoDB PITR configurable from 1 to 35 days | 2025-01-07 |
+| Cognito triggers for federated users; consolidating users; ID token claims | docs fetched 2026-12-21 |
+| DynamoDB GSIs are eventually consistent only | Docs checked 2026-12-21 |
+| No 10 GB item-collection cap without LSIs | Docs checked 2026-12-21 |
+| EventBridge can target AppSync GraphQL mutations (IAM only), not AppSync Events | Docs checked 2026-12-21 |
+| AppSync HTTP data sources can SigV4-sign calls to any AWS service | Docs checked 2026-12-21 |
+| S3 replication doesn't replicate deletes of a specific version | Docs checked 2026-12-21 |
+| AppSync Events handler data sources | 2025-04-24 |
+| CloudFront flat-rate plans (Free: 1M requests, 100 GB) | 2025-11 |
+| OpenSearch Serverless NextGen GA, scales to zero | 2026-05-28; cold start measured by a third party, December 2026 |
+| Aurora Serverless v2 resume about 15 s | Docs checked 2026-12-21 |
+| STS [`GetScopedCredentials`](https://docs.aws.amazon.com/STS/latest/APIReference/API_GetScopedCredentials.html): narrows temporary credentials with an inline policy | Released 2026-11-19; docs fetched 2026-12-21 |
+| [IAM and STS quotas](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_iam-quotas.html) and [policy variables](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_variables.html) | Docs fetched 2026-12-21 |
+| [DynamoDB `dynamodb:LeadingKeys`](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/specifying-conditions.html): prefix match with `StringLike`; every item in batches and transactions checked | Docs fetched 2026-12-21; GSI behaviour unverified |
+| [S3 presigned URLs](https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-presigned-url.html) expire with the signing credentials | Docs fetched 2026-12-21 |
+| S3 Vectors index is an IAM resource with no condition keys on filters ([authorization reference](https://docs.aws.amazon.com/service-authorization/latest/reference/list_amazons3vectors.html), [access management](https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-access-management.html), [limits](https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-limitations.html)) | Docs fetched 2026-12-21 |
+| [AppSync `useCallerCredentials`](https://docs.aws.amazon.com/appsync/latest/APIReference/API_DynamodbDataSourceConfig.html) takes Cognito credentials only | Docs fetched 2026-12-21 |
+| DSQL: no RLS, `security_barrier` views ([CREATE VIEW](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/create-view.html)), `SECURITY DEFINER` SQL functions ([CREATE FUNCTION](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/create-function-syntax-support.html)), IAM role to DB role mapping ([roles](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/using-database-and-iam-roles.html)), triggers supported ([compatibility](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-postgresql-compatibility-unsupported-features.html)) | Docs fetched 2026-12-21 |
+| DSQL [quotas](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/CHAP_quotas.html) (20 clusters per Region, adjustable; 1,000 schemas and tables per database), [IAM resources](https://docs.aws.amazon.com/service-authorization/latest/reference/list_amazonauroradsql.html), [free tier per AWS account](https://aws.amazon.com/rds/aurora/dsql/pricing/) | Docs fetched 2026-12-21 |
+
+Unverified: AppSync to S3 Vectors through an HTTP data source (spike);
+Merged API with subscriptions and the EventBridge target; S3 Vectors
+full-text latency (unpublished); C's 0.6–1.2 s cold start; Go cold-start
+figures of about 50–200 ms; DSQL storage of about 5 KB per message (which
+also sets DSQL's write DPU); `dynamodb:LeadingKeys` on GSI queries,
+`GetScopedCredentials` in Sydney and its 10–50 ms first-call cost, and
+custom settings in DSQL (spikes 7 and 8).
