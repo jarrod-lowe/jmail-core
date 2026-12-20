@@ -868,3 +868,58 @@ def test_summary_notes_where_own_fusion_stood_in(capsys):
     ctx.store.put_json(paths.results_key("real", "stage1", "m4.json"), m4)
     s = evaluate.summary(ctx, "stage1")
     assert any("Own fusion" in n and "meaning" in n and "0.61" in n for n in s["notes"])
+
+
+def test_ambiguity_checks_every_mode_that_misses_against_the_target():
+    from searchspike.evaluate import ambiguity_cases
+
+    runs = {
+        "q1": _run("keyword", ["t", "dup"], ["t"], ["x"]),
+        "q2": dict(_run("meaning", ["u"], ["y"], ["u"]), vector=["z"]),
+        "e": dict(_run("keyword", ["e"], ["w"], ["w"]), set="enron-a"),
+    }
+    cases = ambiguity_cases(runs)
+    assert ("q1", "text", "t", "x") in cases
+    assert ("q2", "hybrid", "u", "y") in cases and ("q2", "vector", "u", "z") in cases
+    assert not any(c[0] == "e" for c in cases)  # personal queries only
+    assert not any(c[0] == "q1" and c[1] == "hybrid" for c in cases)
+    assert ("q1", "vector", "t", None) not in cases  # nothing returned, nothing to judge
+
+
+def test_ambiguity_adjusted_success_is_per_mode_and_a_mean_of_styles():
+    from searchspike.evaluate import adjusted_success
+
+    runs = {
+        "a": _run("keyword", ["t"], ["t"], ["x"]),
+        "b": _run("keyword", ["u"], ["y"], ["y"]),
+        "c": _run("meaning", ["v"], ["z"], ["z"]),
+    }
+    out = adjusted_success(runs, {("b", "hybrid"), ("c", "text")})
+    assert out["hybrid"]["styles"] == {"keyword": 1.0, "meaning": 0.0}
+    assert out["hybrid"]["overall"] == 0.5
+    assert out["text"]["styles"] == {"keyword": 0.0, "meaning": 1.0}
+
+
+def test_report_shows_the_ambiguity_adjusted_figure_beside_strict():
+    from searchspike import evaluate, paths
+
+    ctx = _ctx()
+    ctx.store.put_json(paths.results_key("real", "stage1", "m4.json"), _m4_result())
+    ctx.store.put_json(
+        paths.results_key("real", "stage1", "topics.json"),
+        {
+            "hybrid_ndcg": 0.7,
+            "best_single_ndcg": 0.7,
+            "missing_inputs": [],
+            "ambiguity": {
+                "checked": 3,
+                "adjusted": {"hybrid": {"styles": {"keyword": 0.95}, "overall": 0.95}},
+            },
+        },
+    )
+    s = evaluate.summary(ctx, "stage1")
+    assert s["m4"]["ambiguity"]["hybrid"]["overall"] == 0.95
+    from searchspike.report import render_report, stage1_verdict
+
+    md = render_report("stage1", s, stage1_verdict(s))
+    assert "Ambiguity-adjusted" in md and "95.0%" in md

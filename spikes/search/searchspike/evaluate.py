@@ -1383,27 +1383,48 @@ def judge(ctx: Ctx, stage: str) -> None:
     ctx.store.put_json(key, out)
 
 
-def ambiguity_checks(ctx: Ctx, stage: str, llm: Llm, limit: int = 150) -> dict[str, Any]:
+def ambiguity_cases(runs: dict[str, Any]) -> list[tuple[str, str, str, str]]:
+    """(query id, mode, target, that mode's top result) for every mode that
+    misses a personal known-item query and returned something."""
+    out = []
+    for qid, r in runs.items():
+        if r["set"] != "jmap":
+            continue
+        for mode in MODES:
+            if r[mode] and not _hit(r[mode], set(r["hits"])):
+                out.append((qid, mode, r.get("target") or r["hits"][0], r[mode][0]))
+    return out
+
+
+def adjusted_success(runs: dict[str, Any], equivalent: set[tuple[str, str]]) -> dict[str, Any]:
+    """Success@10 per mode with misses judged "just as good" counted as hits:
+    per style, and overall as the mean of the styles (as the verdict's figure)."""
+    out: dict[str, Any] = {}
+    for mode in MODES:
+        by_style: dict[str, list[int]] = defaultdict(list)
+        for qid, r in runs.items():
+            if r["set"] == "jmap":
+                ok = _hit(r[mode], set(r["hits"])) or (qid, mode) in equivalent
+                by_style[r["style"]].append(int(ok))
+        styles = {st: mean(v) for st, v in by_style.items()}
+        out[mode] = {"styles": styles, "overall": mean(list(styles.values())) if styles else None}
+    return out
+
+
+def ambiguity_checks(ctx: Ctx, stage: str, llm: Llm) -> dict[str, Any]:
+    """When a mode misses, the model judges whether that mode's top result
+    answers the query just as well as the target (plan, M4 part 1)."""
     runs = ctx.store.get_json(_q(ctx, stage, "m4-runs.json"))
     qs = {f"{q['set']}:{q['target']}:{q['style']}": q for q in _stage_queries(ctx, stage)}
-    misses = [
-        (k, r)
-        for k, r in runs.items()
-        if r["set"] == "jmap" and not _hit(r["hybrid"], set(r["hits"]))
-    ][:limit]
-    if not misses:
-        return {"checked": 0, "adjusted_success10": None}
+    cases = [c for c in ambiguity_cases(runs) if c[0] in qs]
+    if not cases:
+        return {"checked": 0, "adjusted": None}
     idx = ctx.index()
     tpl = (PROMPTS / "ambiguity.txt").read_text()
-    equivalent = 0
-    for qid, r in misses:
-        top = r["hybrid"][:1]
-        if not top:
-            continue
-        got = {
-            v["key"]: v.get("metadata", {}) for v in idx.get([r["hits"][0], top[0]], metadata=True)
-        }
-        t, o = got.get(r["hits"][0], {}), got.get(top[0], {})
+    equivalent: set[tuple[str, str]] = set()
+    for qid, mode, target, top in cases:
+        got = {v["key"]: v.get("metadata", {}) for v in idx.get([target, top], metadata=True)}
+        t, o = got.get(target, {}), got.get(top, {})
         reply = llm.complete(
             tpl.format(
                 query=qs[qid]["query"],
@@ -1412,18 +1433,17 @@ def ambiguity_checks(ctx: Ctx, stage: str, llm: Llm, limit: int = 150) -> dict[s
                 other_subject=o.get("subject", ""),
                 other_body=(o.get("body_en") or "")[:3000],
             ),
-            cache_key=f"ambig:{stage}:{qid}",
+            cache_key=f"ambig:{stage}:{mode}:{qid}",
         )
         try:
-            equivalent += bool(parse_json_reply(reply).get("just_as_good"))
+            if parse_json_reply(reply).get("just_as_good"):
+                equivalent.add((qid, mode))
         except ValueError:
             continue
-    personal = [r for r in runs.values() if r["set"] == "jmap"]
-    strict = sum(_hit(r["hybrid"], set(r["hits"])) for r in personal)
     return {
-        "checked": len(misses),
-        "just_as_good": equivalent,
-        "adjusted_success10": (strict + equivalent) / len(personal) if personal else None,
+        "checked": len(cases),
+        "just_as_good": len(equivalent),
+        "adjusted": adjusted_success(runs, equivalent),
     }
 
 
@@ -1502,6 +1522,8 @@ def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
                     f"were scored. Generate them (`gen-queries` for {stage}), delete this "
                     "stage's m4.json and m4-runs.json, and rerun bench and report."
                 )
+        if topics and (topics.get("ambiguity") or {}).get("adjusted"):
+            s["m4"]["ambiguity"] = topics["ambiguity"]["adjusted"]
         if topics:
             s["m4"]["topics"] = {
                 "hybrid_ndcg": topics["hybrid_ndcg"],

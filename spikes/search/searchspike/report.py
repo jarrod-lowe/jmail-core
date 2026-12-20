@@ -673,6 +673,25 @@ def render_report(stage: str, s: dict[str, Any], v: Verdict) -> str:
         for name, v in (strict.get("styles") or {}).items():
             lines.append(f"| {name} | {_pct(v)} | {_pct(accepted.get(name))} |")
         lines.append(f"| overall | {_pct(strict.get('overall'))} | {_pct(_get(s, 'm4.overall'))} |")
+    adjusted = _get(s, "m4.ambiguity.hybrid")
+    if adjusted:
+        lines += [
+            "",
+            "## Ambiguity-adjusted hybrid success@10 (not a verdict input)",
+            "",
+            "Misses whose top result the model judged to answer the query just as well "
+            "count as hits here. A large gap from the verdict's figure means vague "
+            "generated queries, not failed search.",
+            "",
+            "| Style | Verdict's figure | Ambiguity-adjusted |",
+            "| --- | --- | --- |",
+        ]
+        accepted = _get(s, "m4.styles") or {}
+        for name, v in (adjusted.get("styles") or {}).items():
+            lines.append(f"| {name} | {_pct(accepted.get(name))} | {_pct(v)} |")
+        lines.append(
+            f"| overall | {_pct(_get(s, 'm4.overall'))} | {_pct(adjusted.get('overall'))} |"
+        )
     plan = _get(s, "m8.planning")
     if plan:
         lines += [
