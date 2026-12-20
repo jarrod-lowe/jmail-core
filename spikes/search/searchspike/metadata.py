@@ -26,7 +26,7 @@ TEXT_SEARCH_CONFIG: list[dict[str, str]] = [
     {"metadataKey": "codes"},
     {"metadataKey": "from_display"},
 ]
-FILTERABLE_KEYS = ["type", "from", "to", "date", "labels", "read", "flagged", "threadId", "subject"]
+FILTERABLE_KEYS = ["set", "type", "from", "to", "date", "labels", "read", "flagged", "threadId", "subject"]
 
 
 class FilterTooLarge(ValueError):
@@ -54,6 +54,8 @@ def total_size(md: dict[str, Any]) -> int:
 
 def to_vector_metadata(rec: dict[str, Any]) -> dict[str, Any]:
     md: dict[str, Any] = {"type": rec.get("type") or "email"}
+    if rec.get("set"):
+        md["set"] = rec["set"]
     if rec.get("from"):
         md["from"] = truncate_utf8(rec["from"], STRING_LIMIT)
     if rec.get("date") is not None:

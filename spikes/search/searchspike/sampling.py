@@ -49,7 +49,12 @@ def stratified_sample(
     """Take `minimum` from every stratum (smallest first), then fill at random."""
     exclude = exclude or set()
     pool = [
-        r for r in recs if r["key"] not in exclude and word_count(r.get("body", "")) >= MIN_WORDS
+        r
+        for r in recs
+        if r["key"] not in exclude
+        and r.get("set") != "deltest"
+        and not r["key"].startswith("deltest:")
+        and word_count(r.get("body", "")) >= MIN_WORDS
     ]
     rng = random.Random(seed)
     terciles = length_terciles(pool)

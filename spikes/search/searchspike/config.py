@@ -1,0 +1,84 @@
+"""Run configuration, from environment variables (set by CodeBuild or the Makefile).
+
+Missing configuration is an error, never a cue to carry on quietly.
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Mapping
+from dataclasses import dataclass
+
+STAGE_CAPS = {"stage1": 8.0, "stage2a": 10.0, "stage2b": 15.0}  # USD, parse estimate
+LLM_CAP_PER_STAGE = 3.0
+TITAN_PRICE_PER_M = 0.026  # USD per million tokens, Sydney (Price List, 2026-12-21)
+S3V_PUT_PER_GB = 0.219
+
+
+class ConfigError(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True)
+class Config:
+    bucket: str
+    vector_bucket: str
+    jmap_blob_bucket: str
+    jmap_account_id: str
+    llm_model_id: str
+    region: str = "ap-southeast-2"
+    index: str = "spike-main"
+    jmap_table: str = "jmap-service-email-data-test"
+    embed_model_id: str = "amazon.titan-embed-text-v2:0"
+    embed_tpm: int = 280_000
+    llm_price_in: float = 0.11
+    llm_price_out: float = 0.55
+    llm_effort: str = "low"
+    enron_url: str = "https://www.cs.cmu.edu/~enron/enron_mail_20150507.tgz"
+    seed: int = 20261221
+    vectors: str = "real"
+    cold_probes: int = 5
+    cold_sleep_s: int = 35 * 60
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str] | None = None) -> Config:
+        env = os.environ if env is None else env
+        required = {
+            "bucket": "SPIKE_BUCKET",
+            "vector_bucket": "SPIKE_VECTOR_BUCKET",
+            "jmap_blob_bucket": "JMAP_BLOB_BUCKET",
+            "jmap_account_id": "JMAP_ACCOUNT_ID",
+            "llm_model_id": "LLM_MODEL_ID",
+        }
+        missing = [v for v in required.values() if not env.get(v)]
+        if missing:
+            raise ConfigError(f"missing configuration: {', '.join(missing)}")
+        kw: dict[str, object] = {k: env[v] for k, v in required.items()}
+        optional = {
+            "region": ("AWS_REGION", str),
+            "index": ("SPIKE_INDEX", str),
+            "jmap_table": ("JMAP_TABLE", str),
+            "embed_model_id": ("EMBED_MODEL_ID", str),
+            "embed_tpm": ("EMBED_TPM", int),
+            "llm_price_in": ("LLM_PRICE_IN", float),
+            "llm_price_out": ("LLM_PRICE_OUT", float),
+            "llm_effort": ("LLM_EFFORT", str),
+            "enron_url": ("ENRON_URL", str),
+            "seed": ("SPIKE_SEED", int),
+            "vectors": ("VECTORS", str),
+            "cold_probes": ("COLD_PROBES", int),
+            "cold_sleep_s": ("COLD_SLEEP_S", int),
+        }
+        for name, (var, conv) in optional.items():
+            if env.get(var):
+                kw[name] = conv(env[var])
+        cfg = cls(**kw)  # type: ignore[arg-type]
+        model = cfg.llm_model_id.split("inference-profile/")[-1]
+        if not model.startswith("au."):
+            raise ConfigError(
+                "LLM_MODEL_ID must be an au. inference profile so personal mail stays in "
+                f"Australia; got {cfg.llm_model_id}"
+            )
+        if cfg.vectors not in ("real", "synthetic"):
+            raise ConfigError(f"VECTORS must be real or synthetic, not {cfg.vectors}")
+        return cfg

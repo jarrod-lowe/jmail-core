@@ -1,0 +1,44 @@
+import pytest
+
+from searchspike.config import STAGE_CAPS, Config, ConfigError
+
+
+def env(**kw):
+    base = {"SPIKE_BUCKET": "b", "SPIKE_VECTOR_BUCKET": "vb", "JMAP_BLOB_BUCKET": "blobs",
+            "JMAP_ACCOUNT_ID": "auto", "LLM_MODEL_ID": "au.anthropic.claude-haiku-5-5"}
+    base.update(kw)
+    return base
+
+
+def test_defaults():
+    c = Config.from_env(env())
+    assert c.region == "ap-southeast-2"
+    assert c.index == "spike-main"
+    assert c.embed_model_id == "amazon.titan-embed-text-v2:0"
+    assert c.embed_tpm == 280_000
+    assert c.vectors == "real"
+
+
+@pytest.mark.parametrize("missing", ["SPIKE_BUCKET", "SPIKE_VECTOR_BUCKET", "JMAP_BLOB_BUCKET",
+                                     "JMAP_ACCOUNT_ID", "LLM_MODEL_ID"])
+def test_missing_is_an_error(missing):
+    e = env()
+    del e[missing]
+    with pytest.raises(ConfigError, match=missing):
+        Config.from_env(e)
+
+
+def test_llm_must_be_au_profile():
+    with pytest.raises(ConfigError, match="au."):
+        Config.from_env(env(LLM_MODEL_ID="global.anthropic.claude-haiku-5-5"))
+    arn = "arn:aws:bedrock:ap-southeast-2:000000000000:inference-profile/au.anthropic.x"
+    assert Config.from_env(env(LLM_MODEL_ID=arn)).llm_model_id == arn
+
+
+def test_bad_vectors_value():
+    with pytest.raises(ConfigError):
+        Config.from_env(env(VECTORS="fake"))
+
+
+def test_caps():
+    assert STAGE_CAPS == {"stage1": 8.0, "stage2a": 10.0, "stage2b": 15.0}
