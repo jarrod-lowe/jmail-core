@@ -304,7 +304,8 @@ S3 with the other checkpoints).
   them. Pass: 100%.
 - **Text plus filter recall:** for 20 text queries with filters whose true
   match set is smaller than top-K, all messages that contain the term
-  must come back. Pass: ≥ 95%.
+  must come back. Pass: ≥ 95%. From 85% to under 95% is amber (a
+  follow-up in our code); under 85% is red.
 - **Limits:** 100 constraints work and 101 are rejected cleanly. A person
   with 40 addresses (from or to) fits. Record how `$in` values are counted.
 - **Person → many addresses:** a person with addresses of several types
@@ -909,7 +910,8 @@ teardown inventory.
 
 **Proceed to stage 2 (green so far)** if all of:
 
-- M2 is 100% precise, pre-filter recall is 100%, and limits fit a
+- M2 is 100% precise, pre-filter recall is 100%, text plus filter
+  recall is at least 95%, and limits fit a
   40-address person.
 - M3 meets every pass mark, with mitigations in our code allowed (the
   `codes` field, phrase post-filter).
@@ -935,7 +937,8 @@ because the amber design also depends on scale.
 amber, and stage 2 runs.
 
 **Stop, red** if any of: a wrong result from a filter or a missed result
-on a selective filter; M3 rare words < 75%; overall known-item hybrid
+on a selective filter; text plus filter recall under 85%; M3 rare
+words < 75%; overall known-item hybrid
 success@10 < 65%, with no fix in our code; deletes not effective at
 once; or M1 failing (warm p95 > 2 s or cold p95 > 3 s) even at 17.7k.
 Skip stage 2 and go to E (below).
@@ -972,7 +975,8 @@ nothing.
 **Green, "S3 Vectors is fine."** All of:
 
 - M1 passes (warm p95 ≤ 1.2 s, cold p95 ≤ 2 s, in-Region, end to end).
-- M2 is 100% precise; selective and restrictive recall are 100%.
+- M2 is 100% precise; selective and restrictive recall are 100%; text
+  plus filter recall is at least 95%.
 - M3 and M4 still meet their pass marks: every known-item style on the
   personal queries, and overall success@10 ≥ 80% on the Enron known-item
   queries too (text-only if vectors were synthetic).
@@ -992,7 +996,8 @@ overall known-item success@10 is at least 70%, but one or more of:
   2 s, or cold p95 above 2 s but at most 3 s;
 - ingestion is in its **headroom band**: a 500k import takes 24 to 72
   hours, or costs $15 to $30;
-- M5 (highlighting) misses its coverage or processing-time mark.
+- M5 (highlighting) misses its coverage or processing-time mark;
+- text plus filter recall is at least 85% but under 95%.
 
 → Adopt S3 Vectors, with search behind a seam in the API. Then, for
 each amber reason:
@@ -1006,6 +1011,10 @@ each amber reason:
   exceeds 2 s warm there, treat it as red for latency.
 - **Ingestion headroom:** design the Gmail import as a multi-day,
   resumable job with its own budget, rather than one overnight run.
+- **Text plus filter recall:** record the missed cases. In the design,
+  over-fetch filtered text queries (a larger top-K, then trim) and
+  re-measure recall in the chosen candidate's first slice. If it is
+  still under 95% there, design E for filtered text queries.
 - **Highlighting:** highlighting is our code, not S3 Vectors, so it
   can't make the result red on its own. Record which cases failed, and
   make improving the highlighter (or storing pre-computed snippets) a
@@ -1019,6 +1028,7 @@ with the follow-up for whichever mark it missed.
 - Latency fails (warm p95 > 2 s or cold p95 > 3 s).
 - Any wrong result from a filter, or missed results on selective or
   restrictive filters.
+- Text plus filter recall under 85%.
 - M3 rare words < 75%, or overall known-item hybrid success@10 < 65%,
   with no fix in our code.
 - Ingestion is impractical (over 72 hours or over $30 for 500k).
