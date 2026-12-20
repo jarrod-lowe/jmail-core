@@ -777,8 +777,8 @@ Each takes about 1–3 days, except the small checks in 7 and 8.
    grades, all through Bedrock's `au.` profile so personal mail stays in
    Australia; the human writes and judges nothing, and spends about
    1 hour in all. Stage 2 adds Enron to about 118k, then 535k only if
-   latency, filter recall or ranking trends badly (about $5, or $17.50
-   to 535k; about $7 with synthetic vectors; 4 hours, 2 days). Long
+   118k is amber or latency, filter recall or ranking trends badly
+   (about $5, or $17.60 to 535k; about $7 with synthetic vectors; 4 hours, 2 days). Long
    steps run unattended in
    CodeBuild with S3 checkpoints, so the laptop needn't stay connected.
    Every resource is tagged, and `make spike-teardown` plus an inventory

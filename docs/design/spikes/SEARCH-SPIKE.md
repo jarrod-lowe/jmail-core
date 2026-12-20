@@ -27,8 +27,8 @@ something measured here.
   - **Stage 2, scale (only if stage 1 passes):** add Enron in two steps,
     to about **118k** and then about **535k** vectors, watching latency
     and recall under restrictive filters. **Stop at the 118k step if
-    nothing trends the wrong way.** A cheaper variant gives the Enron
-    filler real text but synthetic vectors.
+    it's green and nothing trends the wrong way.** A cheaper variant
+    gives the Enron filler real text but synthetic vectors.
 - **Runner:** one Python script, the same locally and in AWS. Long steps
   run unattended in **AWS CodeBuild** (ap-southeast-2, ARM small,
   $0.0045 a minute, up to 36 hours a build), started with `make`, and
@@ -37,14 +37,14 @@ something measured here.
   offered for Titan Text Embeddings V2 in Sydney, so embedding uses
   on-demand calls inside the build.
 - **Cost (USD):** stage 1 about **$4** (under $1 of it Haiku). Stage 2
-  about **$5** if it stops at 118k, about **$17.50** to 535k, or about
+  about **$5** if it stops at 118k, about **$17.60** to 535k, or about
   **$7** for both steps with synthetic vectors. A $30 account budget
   alarm over the whole spike.
 - **Time:** stage 1 about **14 hours of effort**, all but about 0.75 of
   them the agent's, and about 7.5 hours unattended, timeboxed to 2
   working days. Stage 2 about **4 hours of effort** (about 0.25 the
   human's), plus about 12 hours unattended for the 118k step and about
-  20 more for 535k, timeboxed to 2 more working days. **The human's part
+  20.5 more for 535k, timeboxed to 2 more working days. **The human's part
   is about 1 hour in all:** applying Terraform, starting builds, reading
   the reports and deciding. The optional checks add under an hour.
 - **Teardown:** everything is tagged `jmail:spike=search`.
@@ -168,12 +168,13 @@ and metadata but **synthetic vectors** instead of Titan embeddings.
   pessimistic, since the filler vectors are near copies of personal
   ones: a drop in the paraphrase or meaning styles at a synthetic step
   isn't an adverse trend by itself (see "Decision rule").
-- **Saves:** about $6.75 of embeddings and about 14 hours of unattended
+- **Saves:** about $6.75 of embeddings and about 15 hours of unattended
   run time across both steps (see "Cost").
 
-Choose the variant before step A. If step A with synthetic vectors shows
-vector or hybrid latency near a threshold, embed for real before
-deciding.
+Choose the variant before step A. If a synthetic step shows vector or
+hybrid latency within 20% of a threshold, or would change a ranking
+verdict, confirm it with real embeddings before deciding (see "Decision
+rule", and "Real-embedding confirmation" in section 3).
 
 ### Getting the corpora
 
@@ -245,11 +246,11 @@ Which measures run where:
 | M2 filter correctness | full | full, plus restrictive filters in a big index |
 | M3 BM25 quality | full | automated re-run, compared with stage 1 |
 | M4 hybrid ranking | full: about 300 known-item and 20 topic queries | the same re-run, plus about 120 Enron known-item and 10 Enron topic queries at step A; Haiku grades only results new to a top 10 |
-| M5 highlighting | full | |
-| M6 label rewrite | full | |
-| M7 delete | full | repeated at the final step |
-| M8 ingestion | recorded | recorded and extrapolated |
-| M9 field backfill | | at the final step, if time allows |
+| M5 highlighting | full | not re-run; carried forward from stage 1 |
+| M6 label rewrite (informational) | full | |
+| M7 delete | full | repeated at each step |
+| M8 ingestion | recorded, not decided | **decides**: measured or extrapolated to 500k |
+| M9 field backfill (informational) | | at the last step run, if time allows |
 
 ### M1. Latency (must have)
 
@@ -280,15 +281,20 @@ typically lose recall or slow down:
 Also measure top-K 100 against 1,000 (10 pages through `nextToken`), which
 date re-sort and post-filtering need.
 
-| Measure | Pass | Fail |
-| --- | --- | --- |
-| Warm p50, S3 Vectors call, all shapes | ≤ 400 ms | |
-| Warm p95, end to end (embed plus query) | ≤ 1.2 s | > 2 s |
-| Cold p95, end to end | ≤ 2 s | > 3 s |
-| Top-K 1,000 (10 pages), warm p95 | ≤ 1.5 s | > 3 s; then date sort is limited to the top 100 |
+| Measure | Pass (green) | Amber | Red |
+| --- | --- | --- | --- |
+| Warm p50, S3 Vectors call, all shapes | ≤ 400 ms | > 400 ms | none on its own |
+| Warm p95, end to end (embed plus query) | ≤ 1.2 s | > 1.2 s to 2 s | > 2 s |
+| Cold p95, end to end | ≤ 2 s | > 2 s to 3 s | > 3 s |
+| Top-K 1,000 (10 pages), warm p95 | ≤ 1.5 s | > 1.5 s; over 3 s, date sort is also limited to the top 100 | none on its own |
 
 1.2 s leaves about 0.8 s inside the 2 s target for the API, a DynamoDB
 re-check of mutable state and highlighting.
+
+Percentiles are by nearest rank, so with 5 or 10 cold probes the cold
+p95 is the slowest probe. One slow probe can't make the result red on
+its own: cold is red only if at least two probes are over 3 s, and a
+single probe over 3 s is amber.
 
 ### M2. Filter correctness (must have)
 
@@ -302,15 +308,23 @@ S3 with the other checkpoints).
 - **Restrictive recall (stage 2):** for 20 filters matching 200–500
   messages, a vector query with top-K 1,000 (paged) must return all of
   them. Pass: 100%.
-- **Text plus filter recall:** for 20 text queries with filters whose true
-  match set is smaller than top-K, all messages that contain the term
-  must come back. Pass: ≥ 95%. From 85% to under 95% is amber (a
-  follow-up in our code); under 85% is red.
+- **Text plus filter recall:** for 20 single-term text queries with
+  filters whose true match set is smaller than top-K, all messages that
+  contain the term must come back. The true set is the messages that
+  match the filter in SQLite and whose subject or body contains the
+  term, tokenised and stemmed as the highlighter does (M5). Recall is
+  pooled over all the expected messages. Pass: ≥ 95%. From 85% to under
+  95% is amber (a follow-up in our code); under 85% is red. Within 3
+  points of either mark, 20 more queries are added before it counts.
 - **Limits:** 100 constraints work and 101 are rejected cleanly. A person
   with 40 addresses (from or to) fits. Record how `$in` values are counted.
 - **Person → many addresses:** a person with addresses of several types
   (an email address plus a synthetic `rss` feed address) matches across
   types with a single filter.
+
+The limits and the person filter are required for green; a failure is
+amber, not red, since our code can split a filter across queries (see
+"Decision rule").
 
 ### M3. BM25 quality (must have)
 
@@ -328,6 +342,12 @@ shifts and more competing documents).
 | Email addresses and domains | 30 | ≥ 85% |
 | Stemming ("invoices" finds "invoice") | 20 | ≥ 90% on `body_en`, and record `body_std` |
 | Non-English needles | 30 | ≥ 70%; record each analyzer |
+
+Rare single words are the **broad** class: from 75% to under 90% is
+amber, under 75% red. The other five are **narrow** classes: a miss
+even with mitigations is amber, never red on its own. A class within 5
+points of its pass mark (or rare words within 5 points of 75%) is
+doubled with new targets drawn the same way before it counts.
 
 Also record: whether multi-term queries behave as AND or OR, how quoted
 text is treated, how the standard analyzer splits `jane.doe@example.com`,
@@ -495,31 +515,38 @@ scored against another engine.
 | Paraphrase or vague | ≥ 70% |
 | Meaning-based | ≥ 70% |
 
-| Measure | Green | Red |
-| --- | --- | --- |
-| Hybrid success@10, every style | each style's pass mark | |
-| Hybrid success@10, all known-item queries | ≥ 80% | < 65% |
-| Hybrid nDCG@10 (topics) against the best single mode | within 5% or better | > 15% worse, with no own-fusion fix |
-| Hybrid nDCG@10 (topics), mean | ≥ 0.6 | none: below 0.6 is amber |
+| Measure | Green | Amber | Red |
+| --- | --- | --- | --- |
+| Hybrid success@10, keyword-like styles (exact, codes, filters plus text, sender plus topic) | each style's pass mark | below it | none on its own |
+| Hybrid success@10, paraphrase and meaning styles | each style's pass mark | | below it, even with own fusion |
+| Hybrid success@10, all 300 personal known-item queries | ≥ 80% | 65% to under 80% | < 65%, with no fix in our code |
+| Hybrid success@10, all Enron known-item queries (stage 2, if run) | ≥ 80% | 65% to under 80% | < 65%, with no fix in our code |
+| Hybrid nDCG@10 (topics) against the best single mode | within 5% (relative) or better | more than 5% worse | none |
+| Hybrid nDCG@10 (topics), mean | ≥ 0.6 | below 0.6 | none |
 
-The topic marks follow Part 2's limits: hybrid's absolute nDCG@10 can
-only turn green to amber, and both topic marks drop out if the judge is
-found indicative only. MRR is recorded and breaks ties between fusion
-options.
+The topic marks follow Part 2's limits: they can only turn green to
+amber, never to red, and both drop out if the judge is found indicative
+only or the topic queries are cut. The Enron queries have no per-style
+marks (20 a style is too few); only their overall rate counts. Own
+fusion (section M3's mitigations) may stand in for hybrid on any mark.
+MRR is recorded and breaks ties between fusion options.
 
 ### M5. Highlighting (must have, light)
 
 S3 Vectors returns no highlights, so test highlighting in our code over
-the `body_en` text returned in metadata:
+the subject, sender name and `body_en` text returned in metadata:
 
 - Tokenise the query and the body the same way, stem both with Snowball
   English (available for Go, JS and Python), and mark matching tokens.
   Mark phrases when all their tokens are adjacent. Pick the best snippet
   window.
-- Measure, over the top 10 of all M4 queries: the share of BM25 hits
-  where the highlighter finds at least one match (pass ≥ 95%); time per
-  result (pass ≤ 5 ms). Twenty sample snippets go in the report for
-  anyone who wants to look; nothing waits for that.
+- Measure, over the text-only and hybrid top 10 of all M4 queries: the
+  share of results with a BM25 score above zero where the highlighter
+  finds at least one match in the subject, sender name or body (pass
+  ≥ 95%); time per result (pass ≤ 5 ms). Measured in stage 1 only and
+  carried forward; a miss on either mark is amber, never red. Twenty
+  sample snippets go in the report for anyone who wants to look;
+  nothing waits for that.
 - Vector-only hits may have nothing to highlight. That's expected: show
   the preview or summary instead. Record how often it happens.
 - Note the payload size: returning `body_en` for 100 results can exceed
@@ -530,6 +557,8 @@ the `body_en` text returned in metadata:
 There's no partial metadata update. Measure `GetVectors` plus `PutVectors`
 (same key, full replacement) for threads of 1, 10 and 100 messages:
 latency, and whether the old labels are gone from filters immediately.
+**Informational:** it has no pass mark and doesn't affect the verdict,
+so cutting it changes nothing.
 
 Also note the bill: each `PutVectors` call is billed at a minimum of
 128 KB, so a single-message rewrite costs about $0.000027. 1,000 single
@@ -559,13 +588,26 @@ Record wall-clock time and cost for embedding and for loading each step,
 embedding tokens per message, and `PutVectors` throughput (the limit is
 2,500 vectors a second). Pass: a 500k import, measured at step B or
 extrapolated from step A, completes in under 24 hours for under $15.
+From 24 to 72 hours, or $15 to $30, is amber (a headroom band); over
+72 hours or over $30 is red. Stage 1 records M8 but doesn't decide on
+it.
+
+**The projection uses personal mail's tokens per message.** A 500k
+personal mailbox looks like the JMAP corpus (about 1,500 tokens a
+message), not Enron (about 500). The embedding part of every projection
+uses stage 1's measured tokens per message; the Enron-based figure is
+reported beside it. At the 300,000-token quota that is about 750M
+tokens, about 42 hours and about $20, so expect amber on ingestion: the
+embedding quota, not S3 Vectors, sets it, and the amber follow-up (a
+multi-day import) is the answer.
 
 **With synthetic vectors, the projection still includes real
 embedding.** A synthetic-vector step measures loading only, so its
 500k projection is the sum of: loading time and cost extrapolated from
-that step; plus embedding time from the measured tokens per message of
-the added messages (counted with the same tokeniser, without calling
-Bedrock) divided by the stage 1 measured embedding throughput (capped
+that step; plus embedding time from stage 1's measured tokens per
+message (above; the added messages' own count, made with the same
+tokeniser without calling Bedrock, is reported beside it) divided by
+the stage 1 measured embedding throughput (capped
 at the 300,000 tokens a minute quota); plus embedding charges for those
 tokens at the Titan V2 price in section 4. The verdict uses this
 combined projection, never the synthetic step's observed throughput on
@@ -582,7 +624,9 @@ new accounts can get lower ones.
 
 ### M9. Adding a full-text field later (could have)
 
-At the final stage 2 step, add one more full-text field to the loaded
+**Informational**, like M6: it doesn't affect the verdict. At the end of
+the last stage 2 build run (a short extra build if stage 2 stops at
+step A), if time allows, add one more full-text field to the loaded
 index and time its `BUILDING` to `ACTIVE` backfill. This tells us whether
 a new message type can add a searchable field later without a reload.
 
@@ -612,7 +656,7 @@ connection.
 ### Recommendation: CodeBuild, with on-demand embeddings
 
 CodeBuild is the simplest thing that meets every requirement: the
-longest single build (stage 2 step B with real embeddings, about 20
+longest single build (stage 2 step B with real embeddings, about 20.5
 hours) fits inside the 36-hour limit, a timed-out or failed build is
 simply started again, and there is no image, network or cluster to
 manage. It costs more per hour than Fargate (about $0.27 against $0.05),
@@ -624,9 +668,9 @@ grows well beyond this plan.
 Running it in Tokyo would mean sending data offshore (unacceptable for
 the personal JMAP corpus; possible for public Enron text), a second
 bucket and service role, and a turnaround that is "typically" a day
-rather than a predictable 14 hours. It would save about $3.60 of tokens
-and about 14 build hours (about $3.80) on a full real-vector stage 2,
-about $7 in all. If that run is chosen and the saving matters, batch
+rather than a predictable 15.5 hours. It would save about $3.60 of
+tokens and about 15.5 build hours (about $4.20) on a full real-vector
+stage 2, about $7.80 in all. If that run is chosen and the saving matters, batch
 Enron in Tokyo as six 100k-record jobs, after checking that 100 messages
 embedded in both Regions give the same vectors (expected, since the model
 ID is the same, but unverified).
@@ -654,10 +698,15 @@ spikes/search/
   5,000 records), `vectors/` (`.npy` shards), `loaded/` (a marker per
   shard per index), `queries/` (generated queries and their targets),
   `grades/` (Haiku's topic grades), `state/progress.json` and
-  `results/`. Generated queries and grades quote personal mail, so they
-  are treated like the corpus: never in git, never outside Australia. With
-  `--cache data/` it also mirrors to the laptop, so local runs work the
-  same way.
+  `results/`. Everything that depends on the vectors (`vectors/`,
+  `loaded/`, the Enron `queries/`, whose generation shows each target's
+  nearest neighbours by vector, benchmark checkpoints and `results/`)
+  sits under a
+  `vectors=real` or `vectors=synthetic` path segment, so a run in one
+  mode can never find, and skip on, the other mode's output. Generated
+  queries and grades quote personal mail, so they are treated like the
+  corpus: never in git, never outside Australia. With `--cache data/` it
+  also mirrors to the laptop, so local runs work the same way.
 - **Resumable and idempotent:** every unit of work writes its output
   last, and a step skips any shard whose output exists. DynamoDB paging
   saves its `LastEvaluatedKey`. `PutVectors` overwrites by key, so
@@ -685,6 +734,21 @@ phases:
 - The Makefile zips the folder (minus `data/`) to `source/spike.zip` in
   the spike bucket before every run; the CodeBuild project's source is
   that object.
+
+### Real-embedding confirmation
+
+When a synthetic-vector step has to be confirmed with real embeddings
+(see "Decision rule"), it isn't rerun in `spike-main`, where synthetic
+vectors would remain. `make spike-confirm STEP=a|b` embeds that step's
+whole corpus for real (stage 1's real vectors are reused) and loads it
+from scratch into a fresh index, `spike-confirm-a` or `spike-confirm-b`,
+created and tagged like `spike-main`, then re-runs the affected
+benchmarks there under `vectors=real`. For step A that is about
+$1.30 of embeddings and 3 hours of it, about $3 to $4.50 in all (the top
+end with cold probes); for step B, all of Enron, about $6.75 of
+embeddings and 15.5 hours of it, about $14 and 23 hours in all, inside
+the 36-hour build limit. Teardown deletes these
+indexes with the others, and the inventory checks for them.
 
 ### Where it runs, and the role
 
@@ -768,6 +832,7 @@ Run from `spikes/search/`, all with `AWS_PROFILE=ses-mail` and
 | `make spike-stage1` | start a build with `SPIKE_STEP=stage1` |
 | `make spike-stage2a VECTORS=real\|synthetic` | add about 100k Enron and benchmark |
 | `make spike-stage2b VECTORS=real\|synthetic` | add the rest of Enron and benchmark |
+| `make spike-confirm STEP=a\|b` | real-embedding confirmation in a fresh index (above) |
 | `make spike-run STEP=…` | start a build for any single step |
 | `make spike-local STEP=…` | run the same step on the laptop |
 | `make spike-status` | latest build's phase and elapsed time, `progress.json` (for example "embed 8,400/16,685"), and the last 20 log lines |
@@ -784,7 +849,10 @@ Each stage ends with `report`, which writes `results/<stage>/report.md`
 (the pass marks, met or not, and the stage verdict) plus the raw CSVs to
 the spike bucket, and prints the verdict and the S3 path as the build
 log's last lines. `make spike-status` shows them; `make spike-results`
-pulls them to the laptop. Results, generated queries and grades contain
+pulls them to the laptop. The report records the vector mode (real or
+synthetic) and the index of every measurement, and a verdict can cite
+only real-mode measurements for quality (see "Decision rule").
+Results, generated queries and grades contain
 personal mail, so they stay in `data/` (git-ignored); only the figures
 and the verdict are written into this file, under "Results". Example
 queries quoted there are taken from the Enron set or written fresh,
@@ -834,13 +902,16 @@ these):
 | S3 Vectors PUT and storage | 0.9 GB: $0.25 | 3.75 GB: $1.00 | $1.25 |
 | Queries | $0.25 | $0.25 | $0.50 |
 | Haiku | 120 Enron queries, 10 Enron topics, grading new top-10 results: $0.25 | grading new top-10 results only: $0.10 | $0.35 |
-| CodeBuild | about 11.75 h (fetch and parse 1, embed 3, query generation 0.25, bench 1.5, 10 cold probes 6): $3.20 | about 19.5 h (embed 11.5, bench 1.5, cold probes 6, M7/M9 0.5): $5.30 | about 17.25 h: $4.65 |
-| **Total** | **about $5.25** | **about $12.10** | **about $6.75** |
+| CodeBuild | about 11.75 h (fetch and parse 1, embed 3, query generation 0.25, bench 1.5, 10 cold probes 6): $3.20 | about 20.5 h (embed 12.5 at the throttled 280,000 tokens a minute, bench 1.5, cold probes 6, M7/M9 0.5): $5.55 | about 17.25 h: $4.65 |
+| **Total** | **about $5.25** | **about $12.35** | **about $6.75** |
 
-So stage 2 costs about $5.25 if it stops at 118k, about $17.50 to go all
+So stage 2 costs about $5.25 if it stops at 118k, about $17.60 to go all
 the way with real vectors, or about $7 for both steps with synthetic
-vectors. The worst case for the whole spike is about $21.50, inside the
-$30 budget. Haiku is under $1 of it in every case. What could break
+vectors (plus a real-embedding confirmation, if needed: about $3 to
+$4.50 for step A, or about $14 for step B). The worst case for the
+whole spike is about $25 (stage 1, both synthetic steps and a step B
+confirmation), inside the $30 budget; with real vectors throughout it
+is about $21.60. Haiku is under $1 of it in every case. What could break
 this: far more Enron tokens than estimated (the `parse` caps guard
 against it), or embedding chunks rather than one vector per message (out
 of scope here).
@@ -875,7 +946,7 @@ overnight; the agent writes the highlighter while it runs.
 | Restrictive-filter shapes (M1 7–8, M2 restrictive recall) | agent | 0.5 |
 | Enron known-item targets and topic queries (reusing stage 1's code) | agent | 0.5 |
 | Step A build | unattended | (about 11.75 elapsed; about 8.75 with synthetic vectors) |
-| Step B build, if needed | unattended | (about 19.5 elapsed; about 8.5 with synthetic vectors) |
+| Step B build, if needed | unattended | (about 20.5 elapsed; about 8.5 with synthetic vectors) |
 | Write up, run teardown and inventory | agent | 1 |
 | Start builds, decide, confirm teardown (plus about 10 minutes to fetch Enron by hand if CMU won't answer) | human | 0.25 |
 | **Total** | about 0.25 h human, 3.5 h agent | **about 3.75 h** |
@@ -886,74 +957,88 @@ and decide on what has been measured.
 Across both stages the human spends about 1 hour, plus under an hour
 for the optional review.
 
-If it runs long, cut in this order:
+If it runs long, cut in this order. What each cut does to the verdict
+is in brackets; a cut measure is reported as "not run".
 
-1. M9 (field backfill).
-2. M6 (label rewrite): the design already avoids it.
+1. M9 (field backfill). (None: informational.)
+2. M6 (label rewrite): the design already avoids it. (None:
+   informational.)
 3. The optional human review: report the model results as unchecked.
-4. M4 part 2 (topic queries): decide on known-item results alone.
-5. Non-English beyond the needles.
-6. The ambiguity check: report strict success only.
+   (None: the topic marks still count.)
+4. M4 part 2 (topic queries): decide on known-item results alone. (The
+   topic marks are neither required for green nor an amber reason.)
+5. Non-English beyond the needles. (None: M3's non-English class is
+   scored on the needles.)
+6. The ambiguity check: report strict success only. (None: strict
+   success is the decider.)
 7. Stage 2 Enron known-item queries: re-run only the personal ones.
-8. Stage 2 with synthetic vectors instead of real ones.
+   (The Enron overall mark isn't required for green.)
+8. Stage 2 with synthetic vectors instead of real ones. (The synthetic
+   rules in "Decision rule" apply.)
 
 Shrinking the known-item set saves little (it's agent time and cents),
 so keep it at 50 a style.
 
 Never cut: M1 at the largest step run, M2 (including restrictive
-filters), M3's codes and phrases, M4's known-item queries, M7, and the
-teardown inventory.
+filters), M3's codes and phrases, M4's known-item queries, M5, M7, M8,
+and the teardown inventory.
 
 ## 6. Decision rule
+
+**Near misses, at every stage.** The samples are too small to tell a
+mark from a point or two either side, so before a mark counts either
+way: an M4 style within 5 points of its mark gets 50 more generated
+queries; an M3 class within 5 points of its pass mark (or rare words
+within 5 points of 75%) is doubled with new targets; text plus filter
+recall within 3 points of 95% or 85% gets 20 more queries. Each is
+topped up once and decided on the combined set, and a result exactly
+on a mark meets it. Overall success@10 is computed after the top-ups.
 
 ### Stage 1 (17.7k): proceed, or stop
 
 **Proceed to stage 2 (green so far)** if all of:
 
+- M1 at 17.7k meets every pass mark in its table. (At this size it
+  can't prove scale, but a failure here won't get better with more
+  data.)
 - M2 is 100% precise, pre-filter recall is 100%, text plus filter
-  recall is at least 95%, and limits fit a
-  40-address person.
+  recall is at least 95%, the limits behave (100 constraints work, 101
+  are rejected cleanly, a 40-address person fits) and a person matches
+  across address types.
 - M3 meets every pass mark, with mitigations in our code allowed (the
-  `codes` field, phrase post-filter).
-- M4 known-item: every style meets its hybrid success@10 pass mark,
-  and overall success@10 is ≥ 80%.
+  `codes` field, phrase post-filter, language routing).
+- M4 known-item: every style meets its hybrid success@10 pass mark
+  (own fusion allowed), and overall success@10 is ≥ 80%.
 - M4 topics: hybrid nDCG@10 is at least 0.6 and within 5% of the best
-  single mode (skipped if the judge was found indicative only).
+  single mode (skipped if the judge was found indicative only, or the
+  topic queries were cut).
 - M5 and M7 pass.
-- M1 at 17.7k passes. (At this size it can't prove scale, but a failure
-  here won't get better with more data.)
 
-**Proceed, flagged amber** if M2 and M7 pass, the paraphrase and
-meaning styles meet their marks, and overall known-item success@10 is
-at least 70%, but one **narrow** class fails even with mitigations (for
-example exact phrases, codes or non-English text, in M3 or as an M4
-style). Topic nDCG@10 failing its marks on its own also gives amber,
-not red. So does latency in the **headroom band** (warm p95 above 1.2 s
-but at most 2 s, or cold p95 above 2 s but at most 3 s): it still meets
-the concept's 2 s target, but with little margin. Stage 2 still runs,
-because the amber design also depends on scale.
-
-**No gaps:** any stage 1 outcome that is neither green nor red is
-amber, and stage 2 runs.
+M6 and M9 are informational, and M8 is recorded here but decided in
+stage 2.
 
 **Stop, red** if any of: a wrong result from a filter or a missed result
 on a selective filter; text plus filter recall under 85%; M3 rare
-words < 75%; overall known-item hybrid
-success@10 < 65%, with no fix in our code; deletes not effective at
-once; or M1 failing (warm p95 > 2 s or cold p95 > 3 s) even at 17.7k.
-Skip stage 2 and go to E (below).
+words < 75%; overall known-item hybrid success@10 < 65%, with no fix in
+our code; the paraphrase or meaning style under its mark even with own
+fusion; deletes not effective at once; or M1 failing (warm p95 > 2 s,
+or at least two cold probes > 3 s) even at 17.7k. These are the final
+rule's red conditions that stage 1 can measure. Skip stage 2 and go to
+E (below).
 
-A style within 5 points of a mark is topped up with 50 more generated
-queries before it counts either way (see M4).
+**Otherwise proceed, flagged amber.** Every other outcome is amber, for
+the final rule's amber reasons (narrow or broad class, topics, latency
+headroom, highlighting, text plus filter recall, limits), each with its
+follow-up. Stage 2 still runs, because the amber design also depends on
+scale.
 
 ### Stage 2, step A (about 118k): stop, or go to 535k
 
-Compare with stage 1. An **adverse trend** is any of:
+First apply the final rule to step A (with the synthetic-vector rules,
+if they apply). Then compare with stage 1. An **adverse trend** is any
+of:
 
-- warm p95 (any shape) up by more than 50% on stage 1, or above 1.2 s;
-- cold p95 above 2 s;
-- any recall below 100% on selective or restrictive filters, or text
-  plus filter recall below 95%;
+- warm p95 (any shape, or top-K 1,000) up by more than 50% on stage 1;
 - an M3 class down by more than 5 points on stage 1;
 - known-item hybrid success@10 on the 300 personal queries down by more
   than 5 points overall, or by more than 10 points in any one style (a
@@ -961,43 +1046,65 @@ Compare with stage 1. An **adverse trend** is any of:
   synthetic vectors, a drop confined to the paraphrase and meaning
   styles doesn't count, as their results are pessimistic there.
 
-**No adverse trend: stop here** and apply the final rule below to the
+**Red: decide now.** Step B can't undo a red.
+
+**Green, with no adverse trend: stop here** and decide green on the
 step A results. Record that 535k is extrapolated (latency growth from
-17.7k to 118k, and M8's ingestion rate), not measured.
+17.7k to 118k, and M8's projection), not measured.
 
-**An adverse trend, but every pass mark still met: run step B.**
-
-**A pass mark failed: decide now** with the final rule; step B adds
-nothing.
+**Otherwise run step B:** an adverse trend, or an amber at 118k, could
+turn red at 535k. An amber whose only reasons don't depend on index
+size (highlighting, carried forward from stage 1, or the M2 limits) is
+decided now. If step B can't finish inside the timebox, decide on step
+A and record that 535k wasn't reached.
 
 ### Final rule (at the largest step run)
 
+Every mark is measured at the largest step run, except M5 (stage 1
+only, carried forward) and, with synthetic vectors, the results listed
+under "Synthetic vectors" below. M8 is the 500k projection. Apply the
+near-miss top-ups first.
+
 **Green, "S3 Vectors is fine."** All of:
 
-- M1 passes (warm p95 ≤ 1.2 s, cold p95 ≤ 2 s, in-Region, end to end).
+- M1 meets every pass mark: warm p50 ≤ 400 ms, warm p95 ≤ 1.2 s, cold
+  p95 ≤ 2 s and top-K 1,000 p95 ≤ 1.5 s (in-Region, end to end).
 - M2 is 100% precise; selective and restrictive recall are 100%; text
-  plus filter recall is at least 95%.
-- M3 and M4 still meet their pass marks: every known-item style on the
-  personal queries, and overall success@10 ≥ 80% on the Enron known-item
-  queries too (text-only if vectors were synthetic).
-- M5 (highlighting, recorded in stage 1) passes.
-- M7 passes, and M8 shows a 500k import under 24 hours and $15.
+  plus filter recall is at least 95%; the limits and the person filter
+  pass.
+- M3 and M4 still meet their pass marks: every M3 class, every
+  known-item style on the personal queries, overall success@10 ≥ 80%
+  on the personal queries, and on the Enron known-item queries too, if
+  run.
+- M4 topics still meet both marks (unless the judge was found
+  indicative only, or the topic queries were cut).
+- M5 (highlighting, from stage 1) passes.
+- M7 passes, and M8's projection is a 500k import under 24 hours and
+  $15.
+
+M6 and M9 are informational and don't affect the verdict.
 
 → Adopt S3 Vectors as in the candidates, with the mitigations that turned
 out to be needed written into the design. E is dropped.
 
-**Amber, "fine, with per-account index files as backup for X."** M2
-and M7 pass, the paraphrase and meaning styles meet their marks, and
-overall known-item success@10 is at least 70%, but one or more of:
+**Amber, "fine, with per-account index files as backup for X."** Any
+outcome that is neither green nor red is amber. The amber reasons:
 
-- one **narrow** class fails even with mitigations, or only the topic
-  nDCG@10 marks fail;
+- a **narrow** class fails even with mitigations: an M3 phrase, codes,
+  address, stemming or non-English class, or the M4 codes style;
+- a **broad** keyword shortfall that isn't red: M3 rare words from 75%
+  to under 90%; the M4 exact keyword, sender plus topic or filters plus
+  text style under its mark; or overall known-item success@10 (personal
+  or Enron) from 65% to under 80%;
+- the topic nDCG@10 marks fail;
 - latency is in the **headroom band**: warm p95 above 1.2 s but at most
-  2 s, or cold p95 above 2 s but at most 3 s;
+  2 s, cold p95 above 2 s but at most 3 s (or one probe over 3 s), warm
+  p50 above 400 ms, or top-K 1,000 p95 above 1.5 s;
 - ingestion is in its **headroom band**: a 500k import takes 24 to 72
   hours, or costs $15 to $30;
 - M5 (highlighting) misses its coverage or processing-time mark;
-- text plus filter recall is at least 85% but under 95%.
+- text plus filter recall is at least 85% but under 95%;
+- the M2 limits or the person filter fail.
 
 → Adopt S3 Vectors, with search behind a seam in the API. Then, for
 each amber reason:
@@ -1006,58 +1113,76 @@ each amber reason:
   only: for example a small per-account FTS5 or Tantivy file holding
   just the extracted codes and phrases, queried only when the query
   contains quotes or a code. Build it when the gap bites in daily use.
+- **A broad shortfall:** design own fusion (text-only and hybrid in
+  parallel, merged in our code) and re-run the known-item set in the
+  chosen candidate's first working slice (0.1). If it is still under
+  the mark there, treat it as red for full text.
+- **Topics:** record it, and have the owner judge a sample of topic
+  results in the first slice. If hybrid still trails the best single
+  mode by more than 5%, design own fusion for topic-like queries.
 - **Latency headroom:** record it as a risk, and re-measure search
-  end to end in the chosen candidate's first working slice (0.1). If it
-  exceeds 2 s warm there, treat it as red for latency.
+  end to end in the first slice. If it exceeds 2 s warm there, treat it
+  as red for latency. If top-K 1,000 is over 3 s, date sort and
+  post-filters work on the top 100 only, written into the design as a
+  limit.
 - **Ingestion headroom:** design the Gmail import as a multi-day,
   resumable job with its own budget, rather than one overnight run.
 - **Text plus filter recall:** record the missed cases. In the design,
   over-fetch filtered text queries (a larger top-K, then trim) and
-  re-measure recall in the chosen candidate's first slice. If it is
-  still under 95% there, design E for filtered text queries.
+  re-measure recall in the first slice. If it is still under 95% there,
+  design E for filtered text queries.
 - **Highlighting:** highlighting is our code, not S3 Vectors, so it
   can't make the result red on its own. Record which cases failed, and
   make improving the highlighter (or storing pre-computed snippets) a
-  task in the chosen candidate's first slice, re-measured there.
-
-**No gaps:** any final outcome that is neither green nor red is amber,
-with the follow-up for whichever mark it missed.
+  task in the first slice, re-measured there.
+- **Limits or person filter:** cap filters at 100 constraints in our
+  code, and split a larger or cross-type person filter into parallel
+  queries merged in our code; time it in the first slice.
 
 **Red, "switch to the fallback."** Any of:
 
-- Latency fails (warm p95 > 2 s or cold p95 > 3 s).
+- Latency fails (warm p95 > 2 s, or at least two cold probes > 3 s).
 - Any wrong result from a filter, or missed results on selective or
   restrictive filters.
 - Text plus filter recall under 85%.
-- M3 rare words < 75%, or overall known-item hybrid success@10 < 65%,
-  with no fix in our code.
+- M3 rare words < 75%, or overall known-item hybrid success@10
+  (personal, or Enron if run) < 65%, with no fix in our code.
+- The paraphrase or meaning style under its mark even with own fusion.
 - Ingestion is impractical (over 72 hours or over $30 for 500k).
 - Deletes aren't effective at once.
 
 → Use E (per-account Tantivy or SQLite FTS5 files on S3, queried by a
 Lambda) for full text, filters and highlighting. Keep S3 Vectors for
-semantic search only, if vector-only queries passed M1 and M2, and fuse
-the two in our code. As the candidates note, this favours B and C. If
-vector search fails too, search needs a wider rethink: OpenSearch
-NextGen's cold start or Aurora's standing cost would come back for
-review.
+semantic search only, if vector-only queries passed M1 and M2 and meet
+the paraphrase and meaning marks, and fuse the two in our code. As the
+candidates note, this favours B and C. If vector search fails too,
+search needs a wider rethink: OpenSearch NextGen's cold start or
+Aurora's standing cost would come back for review.
 
 **Synthetic vectors can't decide quality on their own.** With synthetic
 vectors, the Enron vectors are near copies of personal ones, so they
 are artificial distractors for the paraphrase and meaning styles. The
-final rule therefore treats ranking results from a synthetic-vector
-step as follows:
+report records the vector mode of every measurement, and a verdict
+cites only real-mode measurements for quality. The final rule treats a
+synthetic-vector step as follows:
 
-- The paraphrase and meaning styles, and overall hybrid success@10,
-  are taken from stage 1 (real vectors) plus the synthetic step's
-  keyword-like styles. The synthetic step's paraphrase
-  and meaning results are recorded but don't count.
+- The paraphrase and meaning styles, and overall personal hybrid
+  success@10, are taken from stage 1 (real vectors) plus the synthetic
+  step's keyword-like styles. The synthetic step's paraphrase and
+  meaning results are recorded but don't count.
+- The Enron known-item queries are scored text-only, over the four
+  keyword-like styles.
+- The topic marks are taken from stage 1; the synthetic step's topic
+  results are recorded only.
+- M8's projection includes real embedding (see M8).
 - If the synthetic step would still turn a passing result amber or red
-  on ranking, embed step A for real (about $1.30 and 3 hours) and
-  re-run before calling it. Only a real-embedding result can set a
+  on ranking, run the real-embedding confirmation for that step (see
+  section 3) before calling it. Only a real-embedding result can set a
   quality verdict.
 - If vector-only or hybrid latency is within 20% of a threshold, the
-  same real-embedding rerun applies before latency decides.
+  same confirmation applies before latency decides. Text-only latency,
+  filter recall and BM25 quality are realistic with synthetic vectors
+  and decide as measured.
 
 ## 7. Teardown and inventory
 
@@ -1076,7 +1201,7 @@ name.
 | IAM role and inline policy | Terraform | role yes; inline policy has no tags | `iam list-roles --path-prefix /jmail-spike/` (the tagging API isn't relied on for IAM) |
 | S3 bucket, objects and any versions | Terraform, script | bucket yes; objects untagged | tagging API, `s3api head-bucket`, `list-object-versions` |
 | S3 Vectors bucket | Terraform | yes | tagging API, and `s3vectors list-vector-buckets --prefix jmail-spike` (tagging API coverage of S3 Vectors unverified) |
-| S3 Vectors indexes | script | yes, at creation | `s3vectors list-indexes` |
+| S3 Vectors indexes (`spike-main`, and any `spike-confirm-a` or `-b`) | script | yes, at creation | `s3vectors list-indexes` |
 | CloudWatch log group | Terraform | yes | tagging API, and `logs describe-log-groups --log-group-name-prefix /aws/codebuild/jmail-spike` |
 | AWS Budget | Terraform | yes | `budgets describe-budgets` by name (global, not relied on in the tagging API) |
 | Terraform state | local files | n/a | `infra/terraform.tfstate*` and `infra/.terraform/` gone |
@@ -1098,7 +1223,8 @@ nothing.
    logs. Teardown refuses to go on unless `data/results/` holds the final
    report, unless `FORCE=1`. The log group is kept until this step has
    succeeded.
-3. **Delete the vector indexes** (`DeleteIndex`, timed for M7), then
+3. **Delete the vector indexes**, `spike-main` and any confirmation
+   index (`DeleteIndex`, timed for M7), then
    confirm `list-indexes` is empty: a vector bucket must be empty before
    it can be deleted.
 4. **Empty the S3 bucket:** delete every object version and delete marker
