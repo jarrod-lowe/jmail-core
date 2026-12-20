@@ -79,9 +79,20 @@ class Config:
             "cold_probes": ("COLD_PROBES", int),
             "cold_sleep_s": ("COLD_SLEEP_S", int),
         }
+        # Unset means the default. Set but empty is an error, except LLM_EFFORT,
+        # where empty means "don't send output_config.effort" (the runbook's
+        # recovery if Bedrock rejects it).
+        empty_ok = {"LLM_EFFORT"}
         for name, (var, conv) in optional.items():
-            if env.get(var):
-                kw[name] = conv(env[var])
+            if var not in env:
+                continue
+            value = env[var]
+            if value == "" and var not in empty_ok:
+                raise ConfigError(f"{var} is set but empty: unset it for the default")
+            try:
+                kw[name] = conv(value)
+            except ValueError as exc:
+                raise ConfigError(f"{var}: {value!r} is not a valid {conv.__name__}") from exc
         cfg = cls(**kw)  # type: ignore[arg-type]
         model = cfg.llm_model_id.split("inference-profile/")[-1]
         if not model.startswith("au."):

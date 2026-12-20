@@ -66,3 +66,55 @@ def test_stage_config_points_confirmations_at_fresh_indexes():
     assert stage_config(cfg, "confirm-b").index == "spike-confirm-b"
     with pytest.raises(ConfigError):
         stage_config(Config.from_env(env(VECTORS="synthetic")), "confirm-a")
+
+
+def test_llm_effort_unset_defaults_to_low():
+    assert Config.from_env(env()).llm_effort == "low"
+    assert Config.from_env(env(LLM_EFFORT="medium")).llm_effort == "medium"
+
+
+def test_llm_effort_set_but_empty_omits_the_parameter():
+    # The runbook's recovery if Bedrock rejects output_config.effort.
+    assert Config.from_env(env(LLM_EFFORT="")).llm_effort == ""
+
+
+@pytest.mark.parametrize(
+    "var",
+    [
+        "AWS_REGION",
+        "SPIKE_INDEX",
+        "JMAP_TABLE",
+        "EMBED_MODEL_ID",
+        "EMBED_TPM",
+        "LLM_PRICE_IN",
+        "LLM_PRICE_OUT",
+        "SPIKE_SEED",
+        "VECTORS",
+        "COLD_PROBES",
+        "COLD_SLEEP_S",
+    ],
+)
+def test_other_overrides_set_but_empty_are_errors_not_defaults(var):
+    # An explicitly empty override is a mistake: never fall back quietly.
+    with pytest.raises(ConfigError, match=var):
+        Config.from_env(env(**{var: ""}))
+
+
+def test_unparseable_number_is_a_config_error():
+    with pytest.raises(ConfigError, match="EMBED_TPM"):
+        Config.from_env(env(EMBED_TPM="lots"))
+
+
+@pytest.mark.parametrize("value,sent", [(None, {"effort": "low"}), ("", None)])
+def test_llm_request_body_follows_llm_effort(value, sent):
+    from searchspike import evaluate
+    from searchspike.checkpoint import MemoryStore
+    from searchspike.pipeline import Ctx
+    from tests.test_llm import FakeBedrock
+
+    e = env() if value is None else env(LLM_EFFORT=value)
+    ctx = Ctx(cfg=Config.from_env(e), store=MemoryStore())
+    fake = FakeBedrock(["ok"])
+    ctx._clients["bedrock-runtime"] = fake
+    evaluate.llm_for(ctx, "stage1").complete("p", cache_key="k")
+    assert fake.bodies[0].get("output_config") == sent
