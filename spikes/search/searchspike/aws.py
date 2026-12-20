@@ -197,6 +197,31 @@ class DeltestIndex:
         return [r["key"] for r in res]
 
 
+class LabeltestIndex:
+    """Adapts S3VIndex to run_label_test (M6), embedding the label-test records."""
+
+    def __init__(self, index: S3VIndex, embedder: TitanEmbedder) -> None:
+        self.index = index
+        self.embedder = embedder
+
+    def put(self, recs: list[dict[str, Any]]) -> None:
+        self.index.put_records(recs, [self.embedder.embed(r["embed_text"]) for r in recs])
+
+    def get_full(self, keys: list[str]) -> list[dict[str, Any]]:
+        return self.index.get(keys, data=True, metadata=True)
+
+    def rewrite(self, vectors: list[dict[str, Any]]) -> None:
+        self.index.put_raw(vectors)
+
+    def keys_with_label(self, label: str, vector: Any, top_k: int) -> list[str]:
+        vec = vector.get("float32") if isinstance(vector, dict) else vector
+        res, _ = self.index.query(vector=vec, flt={"labels": label}, top_k=top_k)
+        return [r["key"] for r in res]
+
+    def delete(self, keys: list[str]) -> None:
+        self.index.delete(keys)
+
+
 class AwsCloud:
     """The real side of teardown and inventory (see tests/fakecloud.py)."""
 

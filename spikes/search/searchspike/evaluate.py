@@ -17,13 +17,14 @@ from typing import Any
 
 import numpy as np
 
-from .aws import DeltestIndex
+from .aws import DeltestIndex, LabeltestIndex
 from .config import LLM_CAP_PER_STAGE, S3V_PUT_PER_GB
 from .deltest import run_delete_test
 from .groundtruth import GroundTruth
 from .highlight import highlight
 from .hits import accepted_hits
 from .judge import grade_pool, pool_results
+from .labeltest import run_label_test
 from .llm import Llm, parse_json_reply
 from .metadata import MAX_CONDITIONS, person_filter
 from .metrics import (
@@ -55,6 +56,7 @@ from .report import (
     topup_styles,
 )
 from .sampling import near_duplicate_clusters, stratified_sample
+from .testsets import is_test_key, is_test_record
 
 MODES = ("hybrid", "text", "vector")
 PER_STYLE = {"stage1": 50, "stage2a": 20}
@@ -351,7 +353,7 @@ def bench(ctx: Ctx, stage: str) -> None:
         ("m3", lambda: m3_bm25(ctx, stage, recs, search)),
         ("m4", lambda: m4_known_item(ctx, stage, search)),
         ("m5", lambda: m5_highlight(ctx, stage)),
-        ("m6", lambda: m6_rewrite(ctx, stage, recs, search)),
+        ("m6", lambda: m6_rewrite(ctx, stage, search)),
         ("m7", lambda: m7_delete(ctx, stage, search)),
         ("m8", lambda: m8_ingest(ctx, stage)),
         ("m9", lambda: m9_backfill(ctx, stage)),
@@ -362,8 +364,6 @@ def bench(ctx: Ctx, stage: str) -> None:
             continue
         if name == "m5" and stage != "stage1":
             continue  # recorded in stage 1
-        if name == "m6" and stage != "stage1":
-            continue
         if name == "m9" and stage != "stage2b":
             continue
         print(f"bench {stage}: {name}")
@@ -455,7 +455,7 @@ def _label_counts(gt: GroundTruth, lo: int, hi: int) -> list[str]:
 
 
 def _random_filter(rng: random.Random, recs: list[dict[str, Any]]) -> dict[str, Any]:
-    r = rng.choice([x for x in recs if x.get("set") != "deltest"])
+    r = rng.choice([x for x in recs if not is_test_record(x)])
     options: list[dict[str, Any]] = [
         {"type": r.get("type", "email")},
         {"from": {"$in": [r["from"]] if r.get("from") else ["nobody@example.com"]}},
@@ -481,7 +481,7 @@ def m2_filters(ctx, stage, recs, gt, search) -> dict[str, Any]:
         flt = _random_filter(rng, recs)
         res = search.run("hybrid", rng.choice(texts), flt=flt, top_k=100)
         for key in res["keys"]:
-            if key.startswith("deltest:"):
+            if is_test_key(key):
                 continue
             total += 1
             wrong += not gt.satisfies(key, flt)
@@ -855,35 +855,9 @@ def m5_highlight(ctx, stage) -> dict[str, Any]:
     }
 
 
-def m6_rewrite(ctx, stage, recs, search) -> dict[str, Any]:
-    threads = Counter(r.get("threadId") for r in recs if r.get("set") == "jmap")
-    out = {}
-    for size in (1, 10, 100):
-        tid = min(threads, key=lambda t: (abs(threads[t] - size), t))
-        keys = [r["key"] for r in recs if r.get("threadId") == tid]
-        t0 = time.perf_counter()
-        current = search.idx.get(keys, data=True, metadata=True)
-        get_s = time.perf_counter() - t0
-        relabelled = []
-        for v in current:
-            md = dict(v["metadata"])
-            md["labels"] = [*md.get("labels", []), "m6-relabel"]
-            relabelled.append({"key": v["key"], "data": v["data"], "metadata": md})
-        t1 = time.perf_counter()
-        search.idx.put_raw(relabelled)
-        put_s = time.perf_counter() - t1
-        vec = current[0]["data"]["float32"] if current else None
-        seen, _ = search.idx.query(vector=vec, flt={"labels": "m6-relabel"}, top_k=100)
-        search.idx.put_raw(current)  # restore
-        gone, _ = search.idx.query(vector=vec, flt={"labels": "m6-relabel"}, top_k=100)
-        out[f"thread_{size}"] = {
-            "messages": len(keys),
-            "get_s": get_s,
-            "put_s": put_s,
-            "new_label_visible": len({x["key"] for x in seen} & set(keys)),
-            "old_state_after_restore": len(gone),
-        }
-    return out
+def m6_rewrite(ctx, stage, search) -> dict[str, Any]:
+    """Informational: relabel dedicated label-test threads, never the corpus."""
+    return run_label_test(LabeltestIndex(search.idx, search.embedder), stage)
 
 
 def m7_delete(ctx, stage, search) -> dict[str, Any]:

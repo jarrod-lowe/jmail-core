@@ -10,6 +10,8 @@ import sqlite3
 from collections.abc import Iterable
 from typing import Any
 
+from .testsets import is_test_record
+
 SCALARS = {
     "type": "type",
     "from": "sender",
@@ -92,8 +94,8 @@ class GroundTruth:
 
     def load(self, recs: Iterable[dict[str, Any]]) -> None:
         for r in recs:
-            if r.get("set") == "deltest" or str(r.get("key", "")).startswith("deltest:"):
-                continue  # delete-test records never count in any filter's truth
+            if is_test_record(r):
+                continue  # M6/M7 test records never count in any filter's truth
             self.db.execute(
                 "INSERT OR REPLACE INTO docs VALUES (?,?,?,?,?,?,?,?)",
                 (

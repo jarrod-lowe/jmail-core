@@ -10,6 +10,8 @@ from typing import Any
 
 from datasketch import MinHash, MinHashLSH
 
+from .testsets import is_test_record
+
 MIN_WORDS = 5
 
 
@@ -50,8 +52,7 @@ def stratified_sample(
         r
         for r in recs
         if r["key"] not in exclude
-        and r.get("set") != "deltest"
-        and not r["key"].startswith("deltest:")
+        and not is_test_record(r)
         and word_count(r.get("body", "")) >= MIN_WORDS
     ]
     rng = random.Random(seed)
