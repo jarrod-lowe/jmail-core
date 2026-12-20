@@ -612,3 +612,46 @@ def test_generation_guards_rare_identifiers(monkeypatch):
     key = paths.queries_key("real", "stage1", "known-item.json")
     evaluate._generate(ctx, "stage1", "jmap", key, ["paraphrase"], 1)
     assert "ab1234" in seen[0]
+
+
+class _FakeHighlightSearch:
+    """Returns fixed top-10 results per mode, as QueryVectors would."""
+
+    def __init__(self, results):
+        self.results = results
+        self.calls = []
+
+    def run(self, mode, text, **kw):
+        self.calls.append((mode, text, kw))
+        res = self.results.get(mode, [])
+        return {"keys": [r["key"] for r in res], "results": res}
+
+
+def _bm25_result(key, **md):
+    return {"key": key, "metadata": md, "scores": {"bm25Scores": {"subject": 1.0}}}
+
+
+def test_m5_counts_subject_and_sender_matches_as_coverage():
+    from searchspike.evaluate import measure_highlighting
+
+    results = [
+        _bm25_result("a", subject="Plumber quote", from_display="", body_en="see attached"),
+        _bm25_result("b", subject="Re: hi", from_display="Plumber Bob", body_en="thanks"),
+        _bm25_result("c", subject="", from_display="", body_en="the plumber came"),
+    ]
+    search = _FakeHighlightSearch({"hybrid": results, "text": results})
+    out = measure_highlighting(search, ["plumber"])
+    assert out["coverage"] == 1.0
+    assert out["bm25_hits"] == 3
+
+
+def test_m5_times_all_three_fields_per_result(monkeypatch):
+    import searchspike.evaluate as ev
+    from searchspike.highlight import Highlight
+
+    seen = []
+    monkeypatch.setattr(ev, "highlight", lambda q, text: seen.append(text) or Highlight("", 0, 0))
+    res = [_bm25_result("a", subject="S", from_display="F", body_en="B")]
+    out = ev.measure_highlighting(_FakeHighlightSearch({"hybrid": res}), ["x"])
+    assert seen == ["S", "F", "B"]
+    assert len(out["times_ms"]) == 1

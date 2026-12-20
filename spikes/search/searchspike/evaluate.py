@@ -1029,36 +1029,44 @@ def summarise_m4(runs: dict[str, Any], stage: str, vectors: str) -> dict[str, An
     return out
 
 
-def m5_highlight(ctx, stage) -> dict[str, Any]:
-    runs = ctx.store.get_json(_q(ctx, stage, "m4-runs.json"))
-    queries = {f"{q['set']}:{q['target']}:{q['style']}": q for q in _stage_queries(ctx, stage)}
-    search = Searcher(ctx)
+# The fields M5 highlights: the subject, sender display name and body as the
+# index returns them (metadata.indexed_view's subject, from_name and body),
+# all searched by default, so a BM25 match in any of them can be highlighted.
+HIGHLIGHT_FIELDS = ("subject", "from_display", "body_en")
+
+
+def highlight_result(query: str, md: dict[str, Any]) -> tuple[int, str]:
+    """Matches across the highlighted fields, and the best field's snippet."""
+    matches, snippet, best = 0, "", 0
+    for field in HIGHLIGHT_FIELDS:
+        h = highlight(query, md.get(field) or "")
+        matches += h.matches
+        if h.matches > best:
+            best, snippet = h.matches, h.snippet
+    return matches, snippet
+
+
+def measure_highlighting(search: Any, queries: list[str]) -> dict[str, Any]:
+    """M5 over the hybrid top 10 of each query: coverage of BM25 hits, and the
+    time per result to highlight all its fields."""
     bm25_hits = matched = vector_only_none = vector_total = 0
     times: list[float] = []
     snippets: list[str] = []
-    for qid in list(runs)[:300]:
-        q = queries.get(qid)
-        if not q:
-            continue
-        res = search.run("hybrid", q["query"], top_k=10, metadata=True, scores=True)
+    for query in queries:
+        res = search.run("hybrid", query, top_k=10, metadata=True, scores=True)
         for x in res["results"]:
-            body = (x.get("metadata") or {}).get("body_en", "")
+            md = x.get("metadata") or {}
             t0 = time.perf_counter()
-            h = highlight(q["query"], body)
+            matches, snippet = highlight_result(query, md)
             times.append((time.perf_counter() - t0) * 1000)
             if (x.get("scores") or {}).get("bm25Scores"):
                 bm25_hits += 1
-                matched += h.matches > 0
-                if len(snippets) < 20 and h.matches:
-                    snippets.append(h.snippet)
+                matched += matches > 0
+                if len(snippets) < 20 and matches:
+                    snippets.append(snippet)
             else:
                 vector_total += 1
-                vector_only_none += h.matches == 0
-    # Snippets quote personal mail: a separate file, never copied into git.
-    ctx.store.put_bytes(
-        _res(ctx, stage, "m5-snippets.md"),
-        ("\n\n".join(f"- {s}" for s in snippets) + "\n").encode(),
-    )
+                vector_only_none += matches == 0
     coverage = matched / bm25_hits if bm25_hits else None
     p95_ms = percentile(times, 95)
     return {
@@ -1067,7 +1075,24 @@ def m5_highlight(ctx, stage) -> dict[str, Any]:
         "bm25_hits": bm25_hits,
         "vector_only_nothing_share": vector_only_none / vector_total if vector_total else None,
         "pass": coverage is not None and coverage >= 0.95 and (p95_ms or 0) <= 5,
+        "times_ms": times,
+        "snippets": snippets,
     }
+
+
+def m5_highlight(ctx, stage) -> dict[str, Any]:
+    runs = ctx.store.get_json(_q(ctx, stage, "m4-runs.json"))
+    queries = {f"{q['set']}:{q['target']}:{q['style']}": q for q in _stage_queries(ctx, stage)}
+    texts = [queries[qid]["query"] for qid in list(runs)[:300] if qid in queries]
+    out = measure_highlighting(Searcher(ctx), texts)
+    snippets = out.pop("snippets")
+    out.pop("times_ms")
+    # Snippets quote personal mail: a separate file, never copied into git.
+    ctx.store.put_bytes(
+        _res(ctx, stage, "m5-snippets.md"),
+        ("\n\n".join(f"- {s}" for s in snippets) + "\n").encode(),
+    )
+    return out
 
 
 def m6_rewrite(ctx, stage, search) -> dict[str, Any]:
