@@ -51,13 +51,16 @@ from .paths import (
     vector_prefix,
 )
 from .pipeline import (
+    CHUNK,
     NEW_SETS,
     STAGE_SETS,
     Ctx,
     _seed_for,
+    chunk_put_bytes,
     embed_stats,
     iter_records,
     npy_load,
+    read_json_lines,
 )
 from .queries import PROMPTS, STYLES, generate_known_item
 from .report import (
@@ -1062,19 +1065,31 @@ def m7_delete(ctx, stage, search) -> dict[str, Any]:
 
 
 def m8_ingest(ctx, stage) -> dict[str, Any]:
+    """Loading figures from the load markers: the message count, the time and the
+    billed PUT bytes all come from the same markers, so the per-message cost
+    doesn't depend on how a stage's sets are split (a confirmation PUTs its
+    reused personal vectors too, and pays for them)."""
     sets = NEW_SETS[stage]
     loaded = load_s = 0.0
+    put_bytes = put_calls = 0
     for s in sets:
-        for key in ctx.store.list(loaded_prefix(ctx.set_mode(s), ctx.cfg.index, s)):
+        prefix = loaded_prefix(ctx.set_mode(s), ctx.cfg.index, s)
+        for key in ctx.store.list(prefix):
             m = ctx.store.get_json(key)
             loaded += m["count"]
             load_s += m["seconds"]
+            if "bytes" in m:
+                put_bytes += m["bytes"]
+                put_calls += m["calls"]
+            else:  # loaded before PUT bytes were recorded: count what was sent
+                recs = _loaded_chunk(ctx, s, key[len(prefix) :])
+                put_bytes += chunk_put_bytes(recs)
+                put_calls += -(-len(recs) // 500)
     emb = {
         k: sum(embed_stats(ctx.store, ctx.set_mode(s), s)[k] for s in sets)
         for k in ("count", "chars", "tokens", "seconds")
     }
-    est = ctx.store.get_json(f"state/estimate-{stage}.json")
-    load_usd = est["put_usd"]  # PutVectors is billed by size, so the estimate is the charge
+    load_usd = put_bytes / 1e9 * S3V_PUT_PER_GB  # PutVectors is billed by size
     out = {
         "loaded": loaded,
         "load_seconds": load_s,
@@ -1085,13 +1100,22 @@ def m8_ingest(ctx, stage) -> dict[str, Any]:
         "embed_seconds": emb["seconds"],
         "added_chars": emb["chars"],
         "added_messages": emb["count"],
-        "put_gb": est["put_gb"],
+        "put_gb": put_bytes / 1e9,
+        "put_calls": put_calls,
         "put_usd_per_gb": S3V_PUT_PER_GB,
     }
     synthetic = ctx.mode(stage) == "synthetic"
     s1 = out if stage == "stage1" else ctx.store.get_json(_res(ctx, "stage1", "m8.json"))
     out.update(import_projection(s1, out, synthetic))
     return out
+
+
+def _loaded_chunk(ctx: Ctx, set_name: str, rel: str) -> list[dict[str, Any]]:
+    """The records a load marker (``shard-00000/chunk-000.json``) stands for."""
+    shard, chunk = rel.removesuffix(".json").split("/")
+    recs = read_json_lines(ctx.store.get_bytes(f"parsed/{set_name}/{shard}.jsonl.gz"))
+    n = int(chunk.removeprefix("chunk-"))
+    return recs[n * CHUNK : (n + 1) * CHUNK]
 
 
 def m9_backfill(ctx, stage) -> dict[str, Any]:

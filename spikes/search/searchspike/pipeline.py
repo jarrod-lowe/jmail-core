@@ -36,7 +36,7 @@ from .enron import (
     sample_mailboxes,
     verify_archive,
 )
-from .metadata import to_vector_metadata, total_size
+from .metadata import VECTOR_DIMS, put_size, to_vector_metadata
 from .mime import parse_message
 from .paths import loaded_key, run_mode, scratch_dir, set_mode, vector_key, vector_prefix
 from .records import enron_record, jmap_record, needle_record
@@ -309,14 +309,23 @@ def parse_enron(ctx: Ctx, set_name: str) -> None:
         ctx.store.put_bytes(key, gz_json_lines(buf))
 
 
-def estimate(ctx: Ctx, stage: str, new_sets: list[str]) -> dict[str, Any]:
-    """Estimate embedding and PUT cost for the sets a stage adds; stop over the cap."""
+def chunk_put_bytes(recs: list[dict[str, Any]]) -> int:
+    """PutVectors bytes for these records, as put_records counts them."""
+    return sum(put_size(r["key"], VECTOR_DIMS, to_vector_metadata(r)) for r in recs)
+
+
+def estimate(
+    ctx: Ctx, stage: str, new_sets: list[str], embed_sets: list[str] | None = None
+) -> dict[str, Any]:
+    """Estimate PUT cost for every set a stage loads, and embedding cost for the
+    sets it embeds (all of them unless given); stop over the cap."""
+    embed_sets = new_sets if embed_sets is None else embed_sets
     tokens, size, count = 0, 0, 0
     for s in new_sets:
         for r in iter_records(ctx.store, s):
             count += 1
-            size += total_size(to_vector_metadata(r)) + 4096
-            if ctx.set_mode(s) == "real":
+            size += chunk_put_bytes([r])
+            if s in embed_sets and ctx.set_mode(s) == "real":
                 tokens += len(r.get("embed_text", "")) // 4
     est = {
         "messages": count,
@@ -336,8 +345,10 @@ def estimate(ctx: Ctx, stage: str, new_sets: list[str]) -> dict[str, Any]:
 
 def parse(ctx: Ctx, stage: str) -> None:
     if stage.startswith("confirm"):
-        # Already parsed by its step: only estimate the Enron embedding it adds.
-        estimate(ctx, stage, [s for s in NEW_SETS[stage] if s.startswith("enron")])
+        # Already parsed by its step. Every set is PUT into the fresh index, but
+        # stage 1's personal vectors are reused: only the Enron sets are embedded.
+        new = NEW_SETS[stage]
+        estimate(ctx, stage, new, embed_sets=[s for s in new if s.startswith("enron")])
         ctx.progress.finish(f"parse-{stage}")
         return
     new = NEW_SETS[stage]
@@ -441,8 +452,16 @@ def load(ctx: Ctx, stage: str) -> None:
             if ctx.store.exists(marker):
                 continue
             vecs = npy_load(ctx.store.get_bytes(vector_key(mode, s, shard, chunk)))
-            secs = idx.put_records(recs, vecs)
-            ctx.store.put_json(marker, {"count": len(recs), "seconds": secs})
+            put = idx.put_records(recs, vecs)
+            ctx.store.put_json(
+                marker,
+                {
+                    "count": len(recs),
+                    "seconds": put.seconds,
+                    "bytes": put.bytes,
+                    "calls": put.calls,
+                },
+            )
             loaded += len(recs)
             ctx.progress.update(f"load-{stage}", done=loaded)
     ctx.store.put_json(

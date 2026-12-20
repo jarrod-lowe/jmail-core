@@ -63,6 +63,19 @@ def total_size(md: dict[str, Any]) -> int:
     return sum(_size(k, v) for k, v in md.items())
 
 
+VECTOR_DIMS = 1024  # Titan Text Embeddings V2, as the index is created
+FLOAT32_BYTES = 4
+
+
+def put_size(key: str, dims: int, md: dict[str, Any]) -> int:
+    """Bytes one vector adds to a PutVectors call: key, float32 data and metadata.
+
+    PutVectors is billed per GB of logical data; the same conservative count
+    as the metadata limits is used for the metadata part.
+    """
+    return len(key.encode()) + dims * FLOAT32_BYTES + total_size(md)
+
+
 def to_vector_metadata(rec: dict[str, Any]) -> dict[str, Any]:
     md: dict[str, Any] = {"type": rec.get("type") or "email"}
     if rec.get("set"):

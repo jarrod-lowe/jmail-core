@@ -425,3 +425,124 @@ def test_m1_shape_mode_is_recorded_and_read_back():
     assert evaluate.shape_is_vector_dependent("8-text-restrictive", {}) is False
     assert evaluate.shape_is_vector_dependent("x", {"mode": "hybrid"}) is True
     assert evaluate.shape_is_vector_dependent("x", {"mode": "text"}) is False
+
+
+# --- M8: loading cost and its message count cover the same PUTs ---
+
+
+class _FakeS3V:
+    def __init__(self):
+        self.batches = []
+
+    def put_vectors(self, vectorBucketName, indexName, vectors):
+        self.batches.append(vectors)
+
+
+def test_put_records_measures_the_bytes_and_calls_it_sends():
+    import numpy as np
+
+    from searchspike.aws import S3VIndex
+    from searchspike.metadata import put_size
+
+    client = _FakeS3V()
+    recs = [{"key": f"k{i}", "subject": "s" * i, "body": "b"} for i in range(501)]
+    stats = S3VIndex(client, "v", "i").put_records(recs, np.zeros((501, 1024), np.float32))
+    sent = [v for b in client.batches for v in b]
+    assert stats.calls == 2 == len(client.batches)
+    assert stats.bytes == sum(
+        put_size(v["key"], len(v["data"]["float32"]), v["metadata"]) for v in sent
+    )
+    assert stats.seconds >= 0
+
+
+SETS = {"jmap": 7, "needles": 3, "enron-a": 11}
+
+
+def _corpus(ctx):
+    """Parsed records and real vectors for every set, of varied sizes."""
+    import numpy as np
+
+    from searchspike import paths
+    from searchspike.pipeline import gz_json_lines, npy_bytes
+
+    for s, n in SETS.items():
+        recs = [
+            {"key": f"{s}:{i}", "set": s, "subject": "x" * (i * 13 % 50), "body": "y" * (i * 97)}
+            for i in range(n)
+        ]
+        ctx.store.put_bytes(f"parsed/{s}/shard-00000.jsonl.gz", gz_json_lines(recs))
+        vk = paths.vector_key("real", s, "shard-00000", 0)
+        ctx.store.put_bytes(vk, npy_bytes(np.zeros((n, 1024), np.float32)))
+        st = {"count": n, "chars": 100 * n, "tokens": 25 * n, "seconds": 1.0}
+        ctx.store.put_json(vk.replace(".npy", ".json"), st)
+
+
+def _load_and_measure(ctx, stage, monkeypatch):
+    from searchspike import aws, evaluate, pipeline
+
+    client = _FakeS3V()
+    monkeypatch.setattr(pipeline.Ctx, "index", lambda self: aws.S3VIndex(client, "v", "i"))
+    pipeline.load(ctx, stage)
+    m8 = evaluate.m8_ingest(ctx, stage)
+    ctx.store.put_json(evaluate._res(ctx, stage, "m8.json"), m8)
+    return m8
+
+
+def test_m8_loading_cost_is_invariant_to_how_the_sets_are_split(monkeypatch):
+    from searchspike.config import S3V_PUT_PER_GB
+    from searchspike.metadata import put_size, to_vector_metadata
+    from searchspike.pipeline import iter_records
+
+    ctx = _ctx("real")
+    _corpus(ctx)
+    s1 = _load_and_measure(ctx, "stage1", monkeypatch)
+    s2 = _load_and_measure(ctx, "stage2a", monkeypatch)
+    confirm = _ctx("real", "spike-confirm-a")
+    confirm.store = ctx.store
+    c = _load_and_measure(confirm, "confirm-a", monkeypatch)
+
+    def cost(sets):
+        recs = [r for s in sets for r in iter_records(ctx.store, s)]
+        size = sum(put_size(r["key"], 1024, to_vector_metadata(r)) for r in recs)
+        return len(recs), size / 1e9 * S3V_PUT_PER_GB
+
+    for m8, sets in ((s1, ["jmap", "needles"]), (s2, ["enron-a"]), (c, list(SETS))):
+        n, usd = cost(sets)
+        assert m8["loaded"] == n
+        assert m8["load_usd"] == pytest.approx(usd)
+    # One step loading everything costs the same per message as the steps that
+    # split it: the confirmation's PUTs of reused personal vectors are counted.
+    assert c["loaded"] == s1["loaded"] + s2["loaded"]
+    assert c["load_usd"] == pytest.approx(s1["load_usd"] + s2["load_usd"])
+    per_msg = (s1["load_usd"] + s2["load_usd"]) / (s1["loaded"] + s2["loaded"])
+    assert c["load_usd_500k"] == pytest.approx(per_msg * 500_000)
+
+
+def test_m8_counts_markers_written_before_put_bytes_were_recorded(monkeypatch):
+    from searchspike import paths
+
+    ctx = _ctx("real")
+    _corpus(ctx)
+    new = _load_and_measure(ctx, "stage1", monkeypatch)
+    for s in ("jmap", "needles"):
+        for key in ctx.store.list(paths.loaded_prefix("real", "spike-main", s)):
+            m = ctx.store.get_json(key)
+            ctx.store.put_json(key, {"count": m["count"], "seconds": m["seconds"]})
+    from searchspike import evaluate
+
+    old = evaluate.m8_ingest(ctx, "stage1")
+    assert old["load_usd"] == pytest.approx(new["load_usd"])
+
+
+def test_confirm_estimate_covers_every_put_but_embeds_only_enron(monkeypatch):
+    from searchspike import pipeline
+
+    ctx = _ctx("real", "spike-confirm-a")
+    _corpus(ctx)
+    for s in SETS:  # parsed records carry embed text
+        recs = [dict(r, embed_text="z" * 400) for r in pipeline.iter_records(ctx.store, s)]
+        ctx.store.put_bytes(f"parsed/{s}/shard-00000.jsonl.gz", pipeline.gz_json_lines(recs))
+    pipeline.parse(ctx, "confirm-a")
+    est = ctx.store.get_json("state/estimate-confirm-a.json")
+    assert est["messages"] == sum(SETS.values())
+    assert est["embed_tokens"] == SETS["enron-a"] * 100

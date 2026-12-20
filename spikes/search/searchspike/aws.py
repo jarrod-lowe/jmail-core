@@ -9,18 +9,28 @@ import json
 import shutil
 import subprocess
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import boto3
 from botocore.config import Config as BotoConfig
 
-from .metadata import NON_FILTERABLE_KEYS, TEXT_SEARCH_CONFIG, to_vector_metadata
+from .metadata import NON_FILTERABLE_KEYS, TEXT_SEARCH_CONFIG, put_size, to_vector_metadata
 from .throttle import TokenRateLimiter
 
 TAGS = {"jmail:spike": "search"}
 TEXT_FIELDS = [c["metadataKey"] for c in TEXT_SEARCH_CONFIG]
 SPIKE_DIR = Path(__file__).resolve().parent.parent
+
+
+@dataclass
+class PutStats:
+    """What a put_records call sent: M8's loading time and its billed bytes."""
+
+    seconds: float
+    bytes: int
+    calls: int
 
 
 def session(region: str) -> boto3.Session:
@@ -98,8 +108,9 @@ class S3VIndex:
             time.sleep(20)
         raise TimeoutError(f"index {self.index} text fields still BUILDING")
 
-    def put_records(self, recs: list[dict[str, Any]], vectors: Any) -> float:
+    def put_records(self, recs: list[dict[str, Any]], vectors: Any) -> PutStats:
         t0 = time.perf_counter()
+        size = calls = 0
         for i in range(0, len(recs), 500):
             batch = [
                 {
@@ -110,7 +121,9 @@ class S3VIndex:
                 for r, v in zip(recs[i : i + 500], vectors[i : i + 500], strict=True)
             ]
             self.c.put_vectors(vectorBucketName=self.bucket, indexName=self.index, vectors=batch)
-        return time.perf_counter() - t0
+            size += sum(put_size(v["key"], len(v["data"]["float32"]), v["metadata"]) for v in batch)
+            calls += 1
+        return PutStats(time.perf_counter() - t0, size, calls)
 
     def put_raw(self, vectors: list[dict[str, Any]]) -> None:
         for i in range(0, len(vectors), 500):
