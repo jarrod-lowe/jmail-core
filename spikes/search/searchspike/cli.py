@@ -95,6 +95,53 @@ def cloud_for_teardown(args):
     )
 
 
+def preflight() -> None:
+    """Read-only checks before the first apply. Exits non-zero on a blocker."""
+    from .aws import session
+
+    region = os.environ.get("AWS_REGION", "ap-southeast-2")
+    profile = os.environ.get("LLM_PROFILE_ID", "au.anthropic.claude-haiku-5-5")
+    sess = session(region)
+    problems: list[str] = []
+    sess.client("sts").get_caller_identity()
+    print("identity: ok")
+    bedrock = sess.client("bedrock")
+    ids = [
+        p["inferenceProfileId"]
+        for p in bedrock.list_inference_profiles(maxResults=1000)["inferenceProfileSummaries"]
+    ]
+    if profile not in ids:
+        problems.append(f"{profile} is not offered in {region}: stop and ask, don't use global.")
+    else:
+        print(f"{profile}: offered")
+    logging_cfg = bedrock.get_model_invocation_logging_configuration().get("loggingConfig")
+    if logging_cfg:
+        problems.append("Bedrock model invocation logging is on: turn it off first")
+    else:
+        print("invocation logging: off")
+    sq = sess.client("service-quotas")
+    model_name = os.environ.get("LLM_QUOTA_NAME", "Anthropic Claude Haiku 5.5")
+    wanted = {
+        f"Cross-region model inference tokens per minute for {model_name}": 1,
+        "On-demand model inference tokens per minute for Amazon Titan Text Embeddings V2": 280_000,
+    }
+    found = {}
+    for page in sq.get_paginator("list_service_quotas").paginate(ServiceCode="bedrock"):
+        for q in page["Quotas"]:
+            if q["QuotaName"] in wanted:
+                found[q["QuotaName"]] = q["Value"]
+    for name, minimum in wanted.items():
+        value = found.get(name)
+        print(f"{name}: {value}")
+        if value is None or value < minimum:
+            problems.append(f"quota too low: {name} = {value} (need at least {minimum:,})")
+    if problems:
+        for p in problems:
+            print(f"BLOCKER: {p}")
+        raise SystemExit(1)
+    print("preflight: ok")
+
+
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="spike.py")
     p.add_argument("step", help="a step, a stage (stage1, stage2a, stage2b), or a local command")
@@ -116,6 +163,9 @@ def main(argv: list[str] | None = None) -> None:
             (SPIKE_DIR / "needles.json").write_text(
                 json.dumps(generate_needles(20261221), ensure_ascii=False, indent=1) + "\n"
             )
+            return
+        if args.step == "preflight":
+            preflight()
             return
         if args.step == "teardown":
             try:

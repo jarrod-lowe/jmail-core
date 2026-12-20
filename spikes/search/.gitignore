@@ -11,3 +11,4 @@ infra/*.tfvars
 !infra/spike.tfvars.example
 infra/.terraform.lock.hcl.bak
 local.mk
+infra/tfplan

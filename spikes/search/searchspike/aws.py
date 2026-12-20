@@ -326,6 +326,8 @@ class AwsCloud:
             "infra/terraform.tfstate",
             "infra/terraform.tfstate.backup",
             "infra/.terraform",
+            "infra/tfplan",
+            "dist",
             "data",
         ]
         return [p for p in candidates if (SPIKE_DIR / p).exists()]

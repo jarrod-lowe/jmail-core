@@ -1,0 +1,311 @@
+# Search spike runner and guard rails. Local state (git-ignored); every
+# resource is tagged jmail:spike=search through default_tags.
+# Removed with `make spike-teardown` (terraform destroy is one of its steps).
+
+terraform {
+  required_version = ">= 1.9"
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "~> 6.20"
+    }
+    random = {
+      source  = "hashicorp/random"
+      version = "~> 3.6"
+    }
+  }
+}
+
+provider "aws" {
+  region = var.region
+  default_tags {
+    tags = { "jmail:spike" = "search" }
+  }
+}
+
+data "aws_caller_identity" "current" {}
+data "aws_partition" "current" {}
+
+locals {
+  account     = data.aws_caller_identity.current.account_id
+  partition   = data.aws_partition.current.partition
+  name        = "jmail-spike-search"
+  bucket      = "${local.name}-${local.account}"
+  blob_bucket = "${var.jmap_blob_bucket_prefix}-${local.account}"
+  log_group   = "/aws/codebuild/${local.name}"
+  table_arn   = "arn:${local.partition}:dynamodb:${var.region}:${local.account}:table/${var.jmap_table}"
+  profile_arn = "arn:${local.partition}:bedrock:${var.region}:${local.account}:inference-profile/${var.llm_profile_id}"
+  embed_arn   = "arn:${local.partition}:bedrock:${var.region}::foundation-model/${var.embed_model_id}"
+  llm_model_arns = [
+    for r in var.llm_profile_regions :
+    "arn:${local.partition}:bedrock:${r}::foundation-model/${var.llm_model_id}"
+  ]
+}
+
+# --- Spike bucket: state, checkpoints, results ---
+
+resource "aws_s3_bucket" "spike" {
+  bucket = local.bucket
+}
+
+resource "aws_s3_bucket_public_access_block" "spike" {
+  bucket                  = aws_s3_bucket.spike.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "spike" {
+  bucket = aws_s3_bucket.spike.id
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+resource "aws_s3_bucket_ownership_controls" "spike" {
+  bucket = aws_s3_bucket.spike.id
+  rule {
+    object_ownership = "BucketOwnerEnforced"
+  }
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "spike" {
+  bucket = aws_s3_bucket.spike.id
+  rule {
+    id     = "backstop"
+    status = "Enabled"
+    filter {}
+    expiration {
+      days = 30
+    }
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 1
+    }
+  }
+}
+
+resource "aws_s3_bucket_policy" "spike" {
+  bucket = aws_s3_bucket.spike.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid       = "DenyInsecureTransport"
+      Effect    = "Deny"
+      Principal = "*"
+      Action    = "s3:*"
+      Resource  = [aws_s3_bucket.spike.arn, "${aws_s3_bucket.spike.arn}/*"]
+      Condition = { Bool = { "aws:SecureTransport" = "false" } }
+    }]
+  })
+}
+
+# --- S3 Vectors bucket (the script creates the ENHANCED index, tagged) ---
+
+resource "random_id" "vector_suffix" {
+  byte_length = 4
+}
+
+resource "aws_s3vectors_vector_bucket" "spike" {
+  vector_bucket_name = "${local.name}-${random_id.vector_suffix.hex}"
+  force_destroy      = false
+}
+
+# --- Logs, created up front so Terraform owns (and tags) the group ---
+
+resource "aws_cloudwatch_log_group" "build" {
+  name              = local.log_group
+  retention_in_days = 30
+}
+
+# --- The CodeBuild role: read the old system, write only its own buckets ---
+
+data "aws_iam_policy_document" "assume" {
+  statement {
+    actions = ["sts:AssumeRole"]
+    principals {
+      type        = "Service"
+      identifiers = ["codebuild.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [local.account]
+    }
+  }
+}
+
+resource "aws_iam_role" "build" {
+  name               = "${local.name}-codebuild"
+  path               = "/jmail-spike/"
+  assume_role_policy = data.aws_iam_policy_document.assume.json
+}
+
+data "aws_iam_policy_document" "build" {
+  statement {
+    sid       = "ReadOldTable"
+    actions   = ["dynamodb:Query", "dynamodb:Scan", "dynamodb:DescribeTable"]
+    resources = [local.table_arn, "${local.table_arn}/index/*"]
+  }
+  statement {
+    sid         = "NeverWriteOldTable"
+    effect      = "Deny"
+    not_actions = ["dynamodb:Query", "dynamodb:Scan", "dynamodb:DescribeTable", "dynamodb:GetItem", "dynamodb:BatchGetItem"]
+    resources   = [local.table_arn, "${local.table_arn}/*"]
+  }
+  statement {
+    sid       = "ReadOldBlobs"
+    actions   = ["s3:GetObject"]
+    resources = ["arn:${local.partition}:s3:::${local.blob_bucket}/*"]
+  }
+  statement {
+    sid         = "NeverWriteOldBlobs"
+    effect      = "Deny"
+    not_actions = ["s3:GetObject"]
+    resources   = ["arn:${local.partition}:s3:::${local.blob_bucket}", "arn:${local.partition}:s3:::${local.blob_bucket}/*"]
+  }
+  statement {
+    sid = "OwnBucket"
+    actions = [
+      "s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:ListBucket",
+      "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts", "s3:GetBucketLocation",
+    ]
+    resources = [aws_s3_bucket.spike.arn, "${aws_s3_bucket.spike.arn}/*"]
+  }
+  statement {
+    sid       = "OwnVectorBucket"
+    actions   = ["s3vectors:*"]
+    resources = [aws_s3vectors_vector_bucket.spike.vector_bucket_arn, "${aws_s3vectors_vector_bucket.spike.vector_bucket_arn}/index/*"]
+  }
+  statement {
+    sid       = "Embeddings"
+    actions   = ["bedrock:InvokeModel"]
+    resources = [local.embed_arn]
+  }
+  statement {
+    sid       = "ModelThroughAuProfile"
+    actions   = ["bedrock:InvokeModel"]
+    resources = [local.profile_arn]
+  }
+  statement {
+    sid       = "ModelOnlyViaAuProfile"
+    actions   = ["bedrock:InvokeModel"]
+    resources = local.llm_model_arns
+    condition {
+      test     = "StringEquals"
+      variable = "bedrock:InferenceProfileArn"
+      values   = [local.profile_arn]
+    }
+  }
+  statement {
+    sid       = "OwnLogs"
+    actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+    resources = ["${aws_cloudwatch_log_group.build.arn}:*"]
+  }
+}
+
+resource "aws_iam_role_policy" "build" {
+  name   = "${local.name}-codebuild"
+  role   = aws_iam_role.build.id
+  policy = data.aws_iam_policy_document.build.json
+}
+
+# --- The runner ---
+
+resource "aws_codebuild_project" "spike" {
+  name                   = local.name
+  description            = "Search spike runner (jmail). Started with make; removed by make spike-teardown."
+  service_role           = aws_iam_role.build.arn
+  build_timeout          = 2160
+  queued_timeout         = 60
+  concurrent_build_limit = 1
+
+  source {
+    type      = "S3"
+    location  = "${aws_s3_bucket.spike.id}/source/spike.zip"
+    buildspec = "buildspec.yml"
+  }
+
+  artifacts {
+    type = "NO_ARTIFACTS"
+  }
+
+  environment {
+    type         = "ARM_CONTAINER"
+    compute_type = "BUILD_GENERAL1_SMALL"
+    image        = "aws/codebuild/amazonlinux-aarch64-standard:4.0"
+
+    environment_variable {
+      name  = "SPIKE_BUCKET"
+      value = aws_s3_bucket.spike.id
+    }
+    environment_variable {
+      name  = "SPIKE_VECTOR_BUCKET"
+      value = aws_s3vectors_vector_bucket.spike.vector_bucket_name
+    }
+    environment_variable {
+      name  = "JMAP_TABLE"
+      value = var.jmap_table
+    }
+    environment_variable {
+      name  = "JMAP_BLOB_BUCKET"
+      value = local.blob_bucket
+    }
+    environment_variable {
+      name  = "JMAP_ACCOUNT_ID"
+      value = var.jmap_account_id
+    }
+    environment_variable {
+      name  = "EMBED_MODEL_ID"
+      value = var.embed_model_id
+    }
+    environment_variable {
+      name  = "LLM_MODEL_ID"
+      value = local.profile_arn
+    }
+    environment_variable {
+      name  = "LLM_PRICE_IN"
+      value = tostring(var.llm_price_in)
+    }
+    environment_variable {
+      name  = "LLM_PRICE_OUT"
+      value = tostring(var.llm_price_out)
+    }
+    environment_variable {
+      name  = "SPIKE_STEP"
+      value = "status"
+    }
+  }
+
+  logs_config {
+    cloudwatch_logs {
+      group_name = aws_cloudwatch_log_group.build.name
+    }
+    s3_logs {
+      status = "DISABLED"
+    }
+  }
+}
+
+# --- Budget: account-wide, because Bedrock token charges can't be tagged ---
+
+resource "aws_budgets_budget" "spike" {
+  name         = local.name
+  budget_type  = "COST"
+  limit_amount = tostring(var.usual_monthly_spend_usd + 30)
+  limit_unit   = "USD"
+  time_unit    = "MONTHLY"
+
+  dynamic "notification" {
+    for_each = { actual10 = ["ACTUAL", 10], actual20 = ["ACTUAL", 20], forecast30 = ["FORECASTED", 30] }
+    content {
+      comparison_operator        = "GREATER_THAN"
+      threshold                  = var.usual_monthly_spend_usd + notification.value[1]
+      threshold_type             = "ABSOLUTE_VALUE"
+      notification_type          = notification.value[0]
+      subscriber_email_addresses = var.budget_emails
+    }
+  }
+}

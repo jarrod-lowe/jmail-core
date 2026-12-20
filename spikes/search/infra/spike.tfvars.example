@@ -1,0 +1,4 @@
+# Copy to spike.tfvars (git-ignored) and fill in.
+usual_monthly_spend_usd = 0
+budget_emails           = ["you@example.com"]
+# jmap_account_id = "auto"
