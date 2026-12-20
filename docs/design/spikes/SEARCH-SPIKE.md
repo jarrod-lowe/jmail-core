@@ -845,7 +845,8 @@ Run from `spikes/search/`, all with `AWS_PROFILE=ses-mail` and
 
 | Target | What it does |
 | --- | --- |
-| `make spike-infra` | `terraform init` and `apply` in `infra/` |
+| `make spike-plan` | `terraform init` and `plan` in `infra/`, saved for review |
+| `make spike-infra` | apply the saved plan |
 | `make spike-upload` | zip the script to `source/spike.zip` (every run target depends on it) |
 | `make spike-upload-enron` | upload a hand-downloaded Enron `.tgz`, if CMU won't answer |
 | `make spike-stage1` | start a build with `SPIKE_STEP=stage1` |
@@ -1278,6 +1279,47 @@ A few days after teardown, check Cost Explorer for any spike-related
 charge after the teardown date (billing lags about a day). That needs no
 resource, so nothing is left running to catch stragglers.
 
+## Implementation notes
+
+The tooling is built (`spikes/search/`; how to run it is in
+[SEARCH-SPIKE-RUNBOOK.md](SEARCH-SPIKE-RUNBOOK.md)). Where building it
+forced a change to this plan, or settled something it left open
+(2026-12-21):
+
+- **Haiku 5.5 under `au.` is confirmed, but its quota is zero.**
+  `au.anthropic.claude-haiku-5-5` is offered in ap-southeast-2 and routes
+  to ap-southeast-2 and ap-southeast-4; the Price List gives $0.11 and
+  $0.55 per million input and output tokens at the regional rate, as
+  assumed in section 4. The account's applied quota for cross-Region
+  Haiku 5.5 tokens a minute is 0 (AWS default 10M), so a quota increase
+  is needed before stage 1. The model is configuration, limited to `au.`
+  profiles; Haiku 4.5 under `au.` works today at ten times the price.
+  Titan Text Embeddings V2 is on demand in Sydney at $0.026 per million
+  tokens, with the 300,000 tokens a minute quota applied.
+- **Layout:** `spike.py` is a thin entry point over a `searchspike/`
+  package, so the pure logic (MIME, metadata limits, checkpoints, the
+  leakage guard, metrics, the decision rule, teardown ordering) is unit
+  tested offline. `teardown-data` became `teardown` (the whole of section
+  7), and `preflight` was added: read-only checks of the profile, the
+  quotas and invocation logging.
+- **Plan before apply:** `make spike-plan` saves a Terraform plan and
+  `make spike-infra` applies only that plan, as the concept asks.
+  `AWS_PROFILE` comes from the environment or a git-ignored `local.mk`,
+  not the Makefile.
+- **Enron labels are `mailbox/folder`**, so "one mailbox's user folder"
+  (M1 shape 7, M2 restrictive recall) is a single filter.
+- **A `set` metadata key** (`jmap`, `needles`, `enron-a`, `enron-b`,
+  `deltest`) marks each record's source, so M7's delete-test records are
+  a separate set.
+- **Tokens for the synthetic projection:** Titan's tokeniser isn't
+  published, so tokens per added message are the added characters times
+  stage 1's measured tokens per character.
+- **"Pending" verdict:** besides green, amber and red, the report can say
+  "pending" when a synthetic-vector step needs the real-embedding rerun
+  before ranking or latency can decide.
+- **M9** adds full-text search on `from` (a filterable string already in
+  every vector) and times its backfill.
+
 ## Results
 
 Not yet run.
@@ -1324,9 +1366,10 @@ Checked 2026-12-21 unless another date is given.
   prices via the candidates' research.
 - Anthropic, [Claude Haiku 5.5 overview][h55]: $0.10 and $0.50 per
   million input and output tokens on the Claude API, Bedrock model ID
-  `anthropic.claude-haiku-5-5`. The `au.` profile's availability and
-  price for Haiku 5.5 are unverified: check them before the first
-  build.
+  `anthropic.claude-haiku-5-5`. The `au.` profile
+  (`au.anthropic.claude-haiku-5-5`) and its $0.11 and $0.55 regional
+  price were confirmed with `bedrock list-inference-profiles` and the
+  Price List on 2026-12-21 (see "Implementation notes").
 - The confidence intervals in M4 are the normal approximation for a
   proportion (1.96 × √(p(1−p)/n)).
 - awsfundamentals, [Terraform S3 Vectors resources][tfs3v]:
