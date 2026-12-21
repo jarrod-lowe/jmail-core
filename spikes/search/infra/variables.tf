@@ -26,41 +26,41 @@ variable "embed_model_id" {
   default = "amazon.titan-embed-text-v2:0"
 }
 
-variable "llm_profile_id" {
-  description = "Must be an au. inference profile, so personal mail stays in Australia."
-  type        = string
-  default     = "au.anthropic.claude-haiku-5-5"
+variable "llm_profiles" {
+  description = <<-EOT
+    The au. inference profiles the runner may call, keyed by the preset name
+    in searchspike/config.py, each with the foundation model it routes to.
+    Which one a build uses is chosen when it starts (make ... LLM=<name>).
+    Only au. profiles, so personal mail stays in Australia.
+  EOT
+  type = map(object({
+    profile_id = string
+    model_id   = string
+  }))
+  default = {
+    "haiku-5-5" = {
+      profile_id = "au.anthropic.claude-haiku-5-5"
+      model_id   = "anthropic.claude-haiku-5-5"
+    }
+    "haiku-4-5" = {
+      profile_id = "au.anthropic.claude-haiku-4-5-20251001-v1:0"
+      model_id   = "anthropic.claude-haiku-4-5-20251001-v1:0"
+    }
+  }
   validation {
-    condition     = startswith(var.llm_profile_id, "au.")
+    condition     = alltrue([for p in values(var.llm_profiles) : startswith(p.profile_id, "au.")])
     error_message = "Only au. inference profiles are allowed."
   }
 }
 
-variable "llm_model_id" {
-  description = "The foundation model the au. profile routes to."
-  type        = string
-  default     = "anthropic.claude-haiku-5-5"
-}
-
 variable "llm_profile_regions" {
-  description = "Regions the au. profile routes to (bedrock get-inference-profile)."
+  description = "Regions the au. profiles route to (bedrock get-inference-profile)."
   type        = list(string)
   default     = ["ap-southeast-2", "ap-southeast-4"]
 }
 
-variable "llm_price_in" {
-  description = "USD per million input tokens, au. geo price in the Price List."
-  type        = number
-  default     = 0.11
-}
-
-variable "llm_price_out" {
-  type    = number
-  default = 0.55
-}
-
 variable "usual_monthly_spend_usd" {
-  description = "The account's usual monthly spend; the budget is this plus 30."
+  description = "The account's usual monthly spend; the budget is this plus 40."
   type        = number
 }
 
