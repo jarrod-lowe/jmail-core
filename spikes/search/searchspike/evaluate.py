@@ -21,7 +21,7 @@ from typing import Any
 import numpy as np
 
 from .aws import DeltestIndex, LabeltestIndex
-from .config import LLM_CAP_PER_STAGE, S3V_PUT_PER_GB, TITAN_PRICE_PER_M
+from .config import S3V_PUT_PER_GB, TITAN_PRICE_PER_M
 from .deltest import run_delete_test
 from .groundtruth import GroundTruth
 from .highlight import highlight, tokens
@@ -117,7 +117,7 @@ def llm_for(ctx: Ctx, stage: str) -> Llm:
         f"{llm_prefix(mode, stage)}.json",
         ctx.cfg.llm_price_in,
         ctx.cfg.llm_price_out,
-        LLM_CAP_PER_STAGE,
+        ctx.cfg.llm_cap_usd,
         ctx.cfg.llm_effort,
         cache_prefix=f"llm-cache/vectors={mode}/",
     )

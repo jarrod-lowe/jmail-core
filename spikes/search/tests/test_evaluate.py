@@ -98,7 +98,6 @@ def test_parse_needles_and_estimate_offline():
             "SPIKE_VECTOR_BUCKET": "v",
             "JMAP_BLOB_BUCKET": "x",
             "JMAP_ACCOUNT_ID": "auto",
-            "LLM_MODEL_ID": "au.anthropic.claude-haiku-5-5",
         }
     )
     ctx = Ctx(cfg=cfg, store=MemoryStore())
@@ -190,7 +189,7 @@ def test_text_filter_truth_is_stemmed_like_the_highlighter():
     assert text_filter_truth(msgs, "invoice") == {"a", "b", "c"}
 
 
-def _ctx(vectors="real", index="spike-main"):
+def _ctx(vectors="real", index="spike-main", llm="haiku-5-5", fresh=False):
     import dataclasses
 
     cfg = Config.from_env(
@@ -199,8 +198,9 @@ def _ctx(vectors="real", index="spike-main"):
             "SPIKE_VECTOR_BUCKET": "v",
             "JMAP_BLOB_BUCKET": "x",
             "JMAP_ACCOUNT_ID": "auto",
-            "LLM_MODEL_ID": "au.anthropic.claude-haiku-5-5",
             "VECTORS": vectors,
+            "SPIKE_LLM": llm,
+            "SPIKE_FRESH": "1" if fresh else "0",
         }
     )
     return Ctx(cfg=dataclasses.replace(cfg, index=index), store=MemoryStore())
