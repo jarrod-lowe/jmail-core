@@ -82,11 +82,20 @@ from .report import (
     topup_styles,
     topup_text_filter,
 )
+from .requirements import (
+    M1_QUERIES,
+    M2_PRECISION_FILTERS,
+    M2_RESTRICTIVE_FILTERS,
+    M2_SELECTIVE_FILTERS,
+    M2_TEXT_FILTER_QUERIES,
+    M3_COUNTS,
+    M4_PER_STYLE,
+)
 from .sampling import near_duplicate_clusters, stratified_sample
 from .testsets import is_test_key, is_test_record
 
 MODES = ("hybrid", "text", "vector")
-PER_STYLE = {"stage1": 50, "stage2a": 20}
+PER_STYLE = M4_PER_STYLE
 BODY_SETS = {"jmap", "needles", "enron-a"}  # bodies kept in memory (targets come from these)
 
 
@@ -542,7 +551,7 @@ def restrictive_text_cases(
 def m1_latency(ctx, stage, recs, gt, search) -> dict[str, Any]:
     rng = random.Random(ctx.cfg.seed)
     texts = [q["query"] for q in _stage_queries(ctx, "stage1") if q["style"] == "keyword"]
-    texts = (texts * 2)[:30] or ["invoice", "meeting", "travel"] * 10
+    texts = (texts * 2)[:M1_QUERIES] or ["invoice", "meeting", "travel"] * (M1_QUERIES // 3)
     dates = sorted(r["date"] for r in recs if r.get("date"))
     lo_d, hi_d = dates[len(dates) // 4], dates[3 * len(dates) // 4]
     top5, top20 = _top_addresses(gt, 5), _top_addresses(gt, 20)
@@ -572,11 +581,12 @@ def m1_latency(ctx, stage, recs, gt, search) -> dict[str, Any]:
         few = restrictive_text_cases(recs, gt, rng, n=len(texts))
         if few:
             shapes["8-text-restrictive"] = ("text", few)
-    missing = [n for n in ("7-hybrid-restrictive", "8-text-restrictive") if n not in shapes]
-    if stage != "stage1":
-        for n in missing:
-            warn(f"{stage}: M1 shape {n} has no filter matching its definition; not measured")
-    out: dict[str, Any] = {"shapes": {}, "missing_shapes": missing if stage != "stage1" else []}
+        # An absent shape is left out: the verdict's required-measurements table
+        # (requirements.py) names it and keeps the M1 marks from going green.
+        for n in ("7-hybrid-restrictive", "8-text-restrictive"):
+            if n not in shapes:
+                warn(f"{stage}: M1 shape {n} has no filter matching its definition; not measured")
+    out: dict[str, Any] = {"shapes": {}}
     for name, (mode, cases) in shapes.items():
         s3v, emb, e2e = [], [], []
         for t, flt in cases:
@@ -592,8 +602,10 @@ def m1_latency(ctx, stage, recs, gt, search) -> dict[str, Any]:
             "embed_p95": percentile(emb, 95),
             "e2e_p50": percentile(e2e, 50),
             "e2e_p95": percentile(e2e, 95),
+            "n": len(cases),
         }
     big = [search.run("hybrid", t, top_k=1000)["e2e"] for t in texts]
+    out["topk_n"] = len(big)
     out["topk1000_p95"] = percentile(big, 95)
     small = [search.run("hybrid", t, top_k=100)["e2e"] for t in texts]
     out["topk100_p95"] = percentile(small, 95)
@@ -667,7 +679,7 @@ def m2_filters(ctx, stage, recs, gt, search) -> dict[str, Any]:
     texts = [q["query"] for q in _stage_queries(ctx, "stage1") if q["style"] == "keyword"]
     texts = texts or ["invoice"]
     wrong, total = 0, 0
-    for _ in range(50):
+    for _ in range(M2_PRECISION_FILTERS):
         flt = _random_filter(rng, recs)
         res = search.run("hybrid", rng.choice(texts), flt=flt, top_k=100)
         for key in res["keys"]:
@@ -678,6 +690,7 @@ def m2_filters(ctx, stage, recs, gt, search) -> dict[str, Any]:
     out: dict[str, Any] = {
         "precision": 1 - wrong / total if total else None,
         "precision_results": total,
+        "precision_filters": M2_PRECISION_FILTERS,
         "wrong": wrong,
     }
 
@@ -690,22 +703,26 @@ def m2_filters(ctx, stage, recs, gt, search) -> dict[str, Any]:
             found += len(truth & keys)
         return found / want if want else None
 
-    selective = rng.sample(_senders(gt, 3, 50), k=min(20, len(_senders(gt, 3, 50))))
+    # Each sample size is recorded: the verdict needs the plan's count of each.
+    senders = _senders(gt, 3, 50)
+    selective = rng.sample(senders, k=min(M2_SELECTIVE_FILTERS, len(senders)))
     out["selective_recall"] = recall([{"from": s} for s in selective], 100)
+    out["selective_n"] = len(selective)
     if stage != "stage1":
         folders = _label_counts(gt, 200, 500)
-        out["restrictive_recall"] = recall(
-            [{"labels": f} for f in rng.sample(folders, k=min(20, len(folders)))], 1000
-        )
+        picked = rng.sample(folders, k=min(M2_RESTRICTIVE_FILTERS, len(folders)))
+        out["restrictive_recall"] = recall([{"labels": f} for f in picked], 1000)
+        out["restrictive_n"] = len(picked)
     found, want, used = _text_filter_recall(rng, recs, search, gt)
     recall_tf = found / want if want else None
     out["text_filter_topped_up"] = topup_text_filter(recall_tf)
     if out["text_filter_topped_up"]:  # within 3 points of 95% or 85%: 20 more queries
-        f2, w2, _ = _text_filter_recall(rng, recs, search, gt, exclude=used)
-        found, want = found + f2, want + w2
+        f2, w2, used2 = _text_filter_recall(rng, recs, search, gt, exclude=used)
+        found, want, used = found + f2, want + w2, used | used2
         recall_tf = found / want if want else None
     out["text_filter_recall"] = recall_tf
     out["text_filter_expected"] = want
+    out["text_filter_n"] = len(used)
     out.update(_limits(search, gt))
     out["person_across_types"] = _person_across_types(search)
     return out
@@ -723,7 +740,12 @@ def text_filter_truth(msgs: list[dict[str, Any]], term: str) -> set[str]:
 
 
 def _text_filter_recall(
-    rng, recs, search, gt: GroundTruth, n: int = 20, exclude: set[str] | None = None
+    rng,
+    recs,
+    search,
+    gt: GroundTruth,
+    n: int = M2_TEXT_FILTER_QUERIES,
+    exclude: set[str] | None = None,
 ) -> tuple[int, int, set[str]]:
     """Pooled recall of single-term text queries under a sender filter.
 
@@ -811,14 +833,7 @@ def _hit(keys: list[str], hits: set[str], k: int = 10) -> int:
     return success_at_k(keys, hits, k)
 
 
-M3_WANT = {
-    "rare_word": 50,
-    "phrase": 30,
-    "codes": 50,
-    "email": 30,
-    "stemming": 20,
-    "non_english": 30,
-}
+M3_WANT = M3_COUNTS
 
 
 def m3_bm25(ctx, stage, recs, search) -> dict[str, Any]:
@@ -1363,13 +1378,9 @@ def judge(ctx: Ctx, stage: str) -> None:
     key = _res(ctx, stage, "topics.json")
     if ctx.store.exists(key):
         return
-    topics: list[dict[str, Any]] = []
-    missing = missing_query_inputs(ctx, stage, "topics.json")
+    topics, n_by_set, missing = topic_sets(ctx, stage)
     for tk in missing:
         warn(f"{stage}: topic queries {tk} are missing; the topic marks are not measured")
-    for tk in _query_sets(ctx, stage, "topics.json"):
-        if ctx.store.exists(tk):
-            topics += ctx.store.get_json(tk)
     search = Searcher(ctx)
     llm = llm_for(ctx, stage)
     per_mode: dict[str, list[float]] = defaultdict(list)
@@ -1400,6 +1411,7 @@ def judge(ctx: Ctx, stage: str) -> None:
             p5[mode].append(precision_at_k(ranked_grades(runs[mode], bodies, by_body, 10), 5))
     out = {
         "n": len(topics),
+        "n_by_set": n_by_set,
         "missing_inputs": missing,
         "ndcg": {m: mean(v) for m, v in per_mode.items()},
         "p5": {m: mean(v) for m, v in p5.items()},
@@ -1409,6 +1421,19 @@ def judge(ctx: Ctx, stage: str) -> None:
     out["best_single_ndcg"] = best_single_ndcg(out["ndcg"])
     out["ambiguity"] = ambiguity_checks(ctx, stage, llm)
     ctx.store.put_json(key, out)
+
+
+def topic_sets(ctx: Ctx, stage: str) -> tuple[list[dict[str, Any]], dict[str, int], list[str]]:
+    """The topic queries a stage judges, how many came from each set (personal
+    from stage 1; Enron from step A at stage 2), and the sets that are absent."""
+    topics: list[dict[str, Any]] = []
+    n_by_set: dict[str, int] = {}
+    keys = _query_sets(ctx, stage, "topics.json")
+    for name, key in zip(("personal", "enron")[: len(keys)], keys, strict=True):
+        got = ctx.store.get_json(key) if ctx.store.exists(key) else []
+        topics += got
+        n_by_set[name] = len(got)
+    return topics, n_by_set, missing_query_inputs(ctx, stage, "topics.json")
 
 
 def best_single_ndcg(ndcg: dict[str, float]) -> float | None:
@@ -1514,12 +1539,15 @@ def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
     if m1:
         cold_p95 = (cold_r or {}).get("cold_p95_e2e")
         s["m1"] = {
-            "warm_p50_s3v": m1["warm_p50_s3v"],
-            "warm_p95_e2e": m1["warm_p95_e2e"],
-            "topk1000_p95": m1["topk1000_p95"],
+            "warm_p50_s3v": m1.get("warm_p50_s3v"),
+            "warm_p95_e2e": m1.get("warm_p95_e2e"),
+            "topk1000_p95": m1.get("topk1000_p95"),
             "cold_p95_e2e": cold_p95,
             "cold_over_3s": cold_over(cold_r),
-            "shapes": {k: v["e2e_p95"] for k, v in m1["shapes"].items()},
+            "shapes": {
+                k: {"s3v_p50": v.get("s3v_p50"), "e2e_p95": v.get("e2e_p95")}
+                for k, v in m1["shapes"].items()
+            },
             "vector_dependent": dict(m1.get("vector_dependent") or {}, cold_p95_e2e=cold_p95),
             "measurements": m1_measurements(m1, cold_p95),
         }
@@ -1575,8 +1603,7 @@ def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
                 "best_single_ndcg": topics["best_single_ndcg"],
                 "indicative_only": bool(review.get("indicative_only")),
             }
-            if topics.get("missing_inputs"):
-                s["m4"]["topics"].update(hybrid_ndcg=None, best_single_ndcg=None)
+            if topics.get("missing_inputs"):  # their sample sizes keep the marks unmeasured
                 for k in topics["missing_inputs"]:
                     s["warnings"].append(
                         f"Topic queries {k} were missing when judge ran, so the topic marks "
@@ -1588,7 +1615,7 @@ def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
                 "Topics were not judged for this stage, so the topic marks are not measured."
             )
     if m5:
-        s["m5"] = {"pass": m5["pass"]}
+        s["m5"] = {k: m5.get(k) for k in ("pass", "coverage", "ms_p95")}
     if m7:
         s["m7"] = {"pass": m7["pass"]}
     if m8:
@@ -1596,11 +1623,42 @@ def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
             k: m8.get(k)
             for k in ("load_hours_500k", "load_usd_500k", "planning", "planning_step_tokens")
         }
+    s["n"] = samples(m1, cold_r, m2, m3, m4, topics, m5, m7, m8)
     if not review:
         s["notes"].append("Optional human review not done; model results are unchecked.")
     for w in s["warnings"]:
         warn(f"{stage}: {w}")
     return s
+
+
+def samples(m1, cold_r, m2, m3, m4, topics, m5, m7, m8) -> dict[str, int]:
+    """Each measurement's sample size, keyed as requirements.Requirement.sample.
+    A result that didn't record one (an older checkpoint) leaves it out, so the
+    marks it feeds are not measured."""
+    n: dict[str, Any] = {}
+    for name, shape in ((m1 or {}).get("shapes") or {}).items():
+        n[f"m1.shapes.{name}"] = shape.get("n")
+    n["m1.topk1000"] = (m1 or {}).get("topk_n")
+    n["m1.cold"] = len(cold_r["probes"]) if cold_r and "probes" in cold_r else None
+    for path, key in (
+        ("precision", "precision_filters"),
+        ("selective_recall", "selective_n"),
+        ("restrictive_recall", "restrictive_n"),
+        ("text_filter_recall", "text_filter_n"),
+    ):
+        n[f"m2.{path}"] = (m2 or {}).get(key)
+    for cls, count in ((m3 or {}).get("counts") or {}).items():
+        n[f"m3.{cls}"] = count
+    hybrid = (((m4 or {}).get("modes") or {}).get("hybrid") or {}).get("styles") or {}
+    for style, d in hybrid.items():
+        n[f"m4.styles.{style}"] = d.get("n")
+    n["m4.enron_overall"] = (m4 or {}).get("enron_n")
+    for name, count in ((topics or {}).get("n_by_set") or {}).items():
+        n[f"m4.topics.{name}"] = count
+    n["m5"] = (m5 or {}).get("bm25_hits")
+    n["m7"] = (m7 or {}).get("records")
+    n["m8"] = (m8 or {}).get("loaded")
+    return {k: v for k, v in n.items() if v is not None}
 
 
 def cold_over(cold_r: dict[str, Any] | None, limit: float = 3.0) -> int | None:

@@ -344,6 +344,7 @@ def test_summary_rebuilds_per_mode_scores_from_an_older_m4_result():
 
 def test_summary_marks_topics_unmeasured_when_a_topic_set_was_missing(capsys):
     from searchspike import evaluate, paths
+    from searchspike.requirements import missing_measurements
 
     ctx = _ctx("real", "spike-confirm-b")
     ctx.store.put_json(
@@ -352,10 +353,16 @@ def test_summary_marks_topics_unmeasured_when_a_topic_set_was_missing(capsys):
     missing = paths.queries_key("real", "stage2a", "topics.json")
     ctx.store.put_json(
         paths.results_key("real", "confirm-b", "topics.json"),
-        {"hybrid_ndcg": 0.7, "best_single_ndcg": 0.7, "missing_inputs": [missing]},
+        {
+            "hybrid_ndcg": 0.7,
+            "best_single_ndcg": 0.7,
+            "missing_inputs": [missing],
+            "n_by_set": {"personal": 20, "enron": 0},
+        },
     )
     s = evaluate.summary(ctx, "confirm-b")
-    assert s["m4"]["topics"]["hybrid_ndcg"] is None
+    gaps = missing_measurements(s, final=True)["m4.topics.hybrid_ndcg"]
+    assert any("Enron topic queries: empty (n=0)" in g for g in gaps)
     assert any(missing in w for w in s["warnings"])
     assert "WARNING" in capsys.readouterr().err
 
@@ -1041,3 +1048,140 @@ def test_best_single_topic_ndcg_is_unmeasured_without_both_single_modes():
     # A missing single mode would otherwise count as 0 and ease the relative mark.
     assert best_single_ndcg({"hybrid": 0.6, "text": 0.5}) is None
     assert best_single_ndcg({}) is None
+
+
+# --- every required measurement reaches the summary with its sample size ---
+
+
+class _FakeSearch:
+    def run(self, mode, text, flt=None, top_k=10, fresh_embed=False, **kw):
+        return {"keys": [], "results": [], "s3v": 0.1, "embed": 0.05, "e2e": 0.15}
+
+
+def _personal_recs():
+    """A small personal corpus: no Enron folder or sender fits shapes 7 and 8."""
+    return [
+        {"key": f"jmap:{i}", "set": "jmap", "from": f"s{i % 3}@x.com", "date": 1000 + i}
+        for i in range(30)
+    ]
+
+
+def test_m1_without_restrictive_filters_leaves_shapes_7_and_8_unmeasured(capsys):
+    """Review finding: a stage 2 corpus with no eligible filter for shape 7 or
+    8 must not let the verdict judge the remaining shapes as if complete."""
+    from searchspike import evaluate, paths
+    from searchspike.groundtruth import GroundTruth
+    from searchspike.requirements import missing_measurements
+
+    ctx = _ctx("real")
+    recs = _personal_recs()
+    gt = GroundTruth()
+    gt.load(recs)
+    m1 = evaluate.m1_latency(ctx, "stage2a", recs, gt, _FakeSearch())
+    assert "missing_shapes" not in m1  # nothing read it: the table decides now
+    assert set(m1["shapes"]) == {
+        "1-text",
+        "2-vector",
+        "3-hybrid",
+        "4-hybrid-date-person",
+        "5-hybrid-selective",
+        "6-hybrid-broad-person",
+    }
+    assert all(sh["n"] == 30 for sh in m1["shapes"].values())
+    assert m1["topk_n"] == 30
+    assert "8-text-restrictive" in capsys.readouterr().err
+    ctx.store.put_json(paths.results_key("real", "stage2a", "m1.json"), m1)
+    s = evaluate.summary(ctx, "stage2a")
+    gaps = missing_measurements(s, final=True)
+    for mark in ("m1.warm_p50_s3v", "m1.warm_p95_e2e"):
+        for shape in ("7-hybrid-restrictive", "8-text-restrictive"):
+            assert any(f"M1 shape {shape}" in g for g in gaps[mark]), gaps[mark]
+        assert not any("3-hybrid" in g for g in gaps[mark])
+
+
+def test_summary_carries_every_sample_size():
+    from searchspike import evaluate, paths
+
+    ctx = _ctx("real")
+    shape = {"mode": "text", "s3v_p50": 0.1, "e2e_p95": 0.4, "n": 30}
+    results = {
+        "m1.json": {
+            "shapes": {"1-text": shape},
+            "warm_p50_s3v": 0.1,
+            "warm_p95_e2e": 0.4,
+            "topk1000_p95": 1.0,
+            "topk_n": 30,
+        },
+        "cold.json": {"probes": [{"e2e": 1.0}] * 5, "cold_p95_e2e": 1.0},
+        "m2.json": {
+            "precision": 1.0,
+            "precision_filters": 50,
+            "selective_recall": 1.0,
+            "selective_n": 20,
+            "restrictive_recall": 1.0,
+            "restrictive_n": 19,
+            "text_filter_recall": 0.97,
+            "text_filter_n": 20,
+        },
+        "m3.json": {"classes": {"codes": 0.9}, "counts": {"codes": 50}},
+        "m4.json": _m4_result(
+            modes={"hybrid": {"styles": {"keyword": {"n": 50}}}}, enron_overall=0.9, enron_n=118
+        ),
+        "topics.json": {
+            "hybrid_ndcg": 0.7,
+            "best_single_ndcg": 0.7,
+            "n_by_set": {"personal": 20, "enron": 10},
+        },
+        "m5.json": {"pass": True, "coverage": 0.99, "ms_p95": 1.0, "bm25_hits": 400},
+        "m7.json": {"pass": True, "records": 100},
+        "m8.json": {"load_hours_500k": 1.0, "load_usd_500k": 1.0, "loaded": 1000},
+    }
+    for name, body in results.items():
+        ctx.store.put_json(paths.results_key("real", "stage2a", name), body)
+    s = evaluate.summary(ctx, "stage2a")
+    assert s["m1"]["shapes"] == {"1-text": {"s3v_p50": 0.1, "e2e_p95": 0.4}}
+    assert s["m5"] == {"pass": True, "coverage": 0.99, "ms_p95": 1.0}
+    assert s["n"] == {
+        "m1.shapes.1-text": 30,
+        "m1.topk1000": 30,
+        "m1.cold": 5,
+        "m2.precision": 50,
+        "m2.selective_recall": 20,
+        "m2.restrictive_recall": 19,
+        "m2.text_filter_recall": 20,
+        "m3.codes": 50,
+        "m4.styles.keyword": 50,
+        "m4.enron_overall": 118,
+        "m4.topics.personal": 20,
+        "m4.topics.enron": 10,
+        "m5": 400,
+        "m7": 100,
+        "m8": 1000,
+    }
+
+
+def test_older_results_without_sample_sizes_are_not_measured():
+    from searchspike import evaluate, paths
+    from searchspike.requirements import missing_measurements
+
+    ctx = _ctx("real")
+    shape = {"s3v_p50": 0.1, "e2e_p95": 0.4}  # no n: recorded before sample sizes were
+    ctx.store.put_json(
+        paths.results_key("real", "stage1", "m1.json"),
+        {"shapes": {"1-text": shape}, "warm_p50_s3v": 0.1, "warm_p95_e2e": 0.4},
+    )
+    s = evaluate.summary(ctx, "stage1")
+    gaps = missing_measurements(s, final=False)["m1.warm_p95_e2e"]
+    assert any("M1 shape 1-text warm p95 end to end: sample size not recorded" in g for g in gaps)
+
+
+def test_topic_sets_counts_each_set_and_names_absent_ones():
+    from searchspike import evaluate, paths
+
+    ctx = _ctx("real", "spike-confirm-b")
+    _put_queries(ctx, "real", "stage1", "topics.json", [{"query": "a"}, {"query": "b"}])
+    topics, n_by_set, missing = evaluate.topic_sets(ctx, "confirm-b")
+    assert [t["query"] for t in topics] == ["a", "b"]
+    assert n_by_set == {"personal": 2, "enron": 0}
+    assert missing == [paths.queries_key("real", "stage2a", "topics.json")]
+    assert evaluate.topic_sets(ctx, "stage1")[1] == {"personal": 2}

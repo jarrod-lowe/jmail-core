@@ -1325,6 +1325,17 @@ forced a change to this plan, or settled something it left open
   per amber reason. The M8 loading marks live in one place
   (`LOADING_MARKS` in `searchspike/config.py`). A cut topic set is
   recorded as `cut`, which takes the topic marks out of the verdict.
+- **Every mark lists the measurements it needs.** One table
+  (`searchspike/requirements.py`) gives, per stage and vector mode,
+  each measurement a mark needs and its sample size from section 2:
+  M1 shapes 1-8 and each statistic, M2's filter sets, M3's classes,
+  M4's styles in both modes, the Enron and topic sets, M5, M7 and M8.
+  A mark with any of them missing, empty or short is "not measured",
+  and the report names the missing pieces. An aggregate (the M1
+  maxima, overall success) over a set with a member missing is
+  incomplete, never quietly smaller; only a red that more data can't
+  undo (a maximum over shapes, a wrong or missed filter result) still
+  decides.
 - **Overall known-item success is the mean of the six styles**, so a
   near-miss top-up of 50 queries refines only its own style instead of
   weighting it double. The same rule combines a synthetic step's
