@@ -1,0 +1,1822 @@
+"""Evaluation steps: ground truth, query generation, benchmarks (M1-M9), model
+judging, cold probes and the stage report. Results go to
+results/vectors=<mode>/<stage>/;
+generated queries and grades quote personal mail, so they stay in the spike
+bucket (queries/, grades/) and data/, never in git.
+"""
+
+from __future__ import annotations
+
+import json
+import random
+import re
+import sys
+import time
+from collections import Counter, defaultdict
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from .aws import DeltestIndex, LabeltestIndex
+from .config import LLM_CAP_PER_STAGE, S3V_PUT_PER_GB, TITAN_PRICE_PER_M
+from .deltest import run_delete_test
+from .groundtruth import GroundTruth
+from .highlight import highlight, tokens
+from .hits import accepted_hits
+from .judge import body_identity, grade_pool, pool_results, ranked_grades, topic_ndcg
+from .labeltest import run_label_test
+from .leakage import rare_tokens
+from .llm import Llm, parse_json_reply
+from .metadata import (
+    MAX_CONDITIONS,
+    ROUTED_LANGS,
+    indexed_text,
+    indexed_view,
+    person_filter,
+    total_size,
+)
+from .metrics import (
+    bootstrap_ci,
+    mean,
+    paired_bootstrap_diff,
+    percentile,
+    precision_at_k,
+    proportion_ci,
+    reciprocal_rank,
+    success_at_k,
+)
+from .paths import (
+    grades_key,
+    llm_prefix,
+    loaded_prefix,
+    queries_key,
+    query_stage,
+    results_key,
+    scratch_dir,
+    vector_prefix,
+)
+from .pipeline import (
+    CHUNK,
+    NEW_SETS,
+    STAGE_SETS,
+    Ctx,
+    _seed_for,
+    chunk_put_bytes,
+    embed_stats,
+    iter_records,
+    npy_load,
+    read_json_lines,
+)
+from .queries import PROMPTS, STYLES, generate_known_item
+from .report import (
+    KEYWORD_LIKE,
+    final_verdict,
+    import_projection,
+    render_report,
+    stage1_verdict,
+    stage2a_decision,
+    topup_m3_classes,
+    topup_styles,
+    topup_text_filter,
+)
+from .requirements import (
+    M1_QUERIES,
+    M2_PRECISION_FILTERS,
+    M2_RESTRICTIVE_FILTERS,
+    M2_SELECTIVE_FILTERS,
+    M2_TEXT_FILTER_QUERIES,
+    M3_COUNTS,
+    M4_PER_STYLE,
+)
+from .sampling import near_duplicate_clusters, stratified_sample
+from .testsets import is_test_key, is_test_record
+
+MODES = ("hybrid", "text", "vector")
+PER_STYLE = M4_PER_STYLE
+BODY_SETS = {"jmap", "needles", "enron-a"}  # bodies kept in memory (targets come from these)
+
+
+def _res(ctx: Ctx, stage: str, name: str) -> str:
+    return results_key(ctx.mode(stage), stage, name)
+
+
+def _q(ctx: Ctx, stage: str, name: str) -> str:
+    """Queries and benchmark checkpoints, keyed by the run's vector mode."""
+    return queries_key(ctx.mode(stage), stage, name)
+
+
+def llm_for(ctx: Ctx, stage: str) -> Llm:
+    mode = ctx.mode(stage)
+    return Llm(
+        ctx.client("bedrock-runtime"),
+        ctx.cfg.llm_model_id,
+        ctx.store,
+        f"{llm_prefix(mode, stage)}.json",
+        ctx.cfg.llm_price_in,
+        ctx.cfg.llm_price_out,
+        LLM_CAP_PER_STAGE,
+        ctx.cfg.llm_effort,
+        cache_prefix=f"llm-cache/vectors={mode}/",
+    )
+
+
+def load_records(ctx: Ctx, stage: str) -> list[dict[str, Any]]:
+    """Each stage set's records as indexed (metadata.indexed_view): ground truth
+    and test cases are built only from what S3 Vectors holds."""
+    out = []
+    for s in STAGE_SETS[stage]:
+        for r in iter_records(ctx.store, s):
+            r = indexed_view(r)
+            if s not in BODY_SETS:
+                r = {k: v for k, v in r.items() if k not in ("body", "embed_text")}
+            out.append(r)
+    return out
+
+
+@contextmanager
+def ground_truth(recs: list[dict[str, Any]]) -> Iterator[GroundTruth]:
+    """SQLite ground truth under data/scratch/, removed once benchmarking ends.
+
+    It holds personal-mail metadata (subjects, addresses, labels), so it lives
+    only under the managed data/ folder and never outlasts the bench step.
+    """
+    path = scratch_dir() / f"spike-gt-{len(recs)}.sqlite"
+    _remove_sqlite(path)
+    gt = GroundTruth(str(path))
+    try:
+        gt.load(recs)
+        yield gt
+    finally:
+        gt.close()
+        _remove_sqlite(path)
+
+
+def _remove_sqlite(path: Path) -> None:
+    for p in (path, *(path.with_name(path.name + s) for s in ("-journal", "-wal", "-shm"))):
+        p.unlink(missing_ok=True)
+
+
+def _words(text: str) -> list[str]:
+    """Plain words for M3 cases (not the leakage guard: see leakage.words)."""
+    return re.findall(r"[a-zà-ÿ]{3,}", (text or "").lower())
+
+
+def doc_freq(recs: list[dict[str, Any]]) -> Counter[str]:
+    """M3 document frequencies over _words(); the leakage guard uses leakage.rare_tokens."""
+    df: Counter[str] = Counter()
+    for r in recs:
+        df.update(set(_words(r.get("subject", "") + " " + r.get("body", ""))))
+    return df
+
+
+# --- query generation ---
+
+
+def _neighbours(vecs: np.ndarray, keys: list[str], subjects: dict[str, str], key: str) -> list[str]:
+    i = keys.index(key)
+    sims = vecs @ vecs[i]
+    order = [j for j in np.argsort(-sims)[:4] if j != i][:3]
+    return [subjects.get(keys[j], "") for j in order]
+
+
+def _validate_filters(f: dict[str, Any], target: dict[str, Any]) -> bool:
+    if not f:
+        return False
+    person, label = f.get("person"), f.get("label")
+    if person and person.lower() not in {target.get("from", ""), *target.get("to", [])}:
+        return False
+    if label and label not in (target.get("labels") or []):
+        return False
+    try:
+        after = int(time.mktime(time.strptime(f["after"], "%Y-%m-%d"))) if f.get("after") else None
+        before = (
+            int(time.mktime(time.strptime(f["before"], "%Y-%m-%d"))) if f.get("before") else None
+        )
+    except ValueError:
+        return False
+    date = target.get("date") or 0
+    if (after and date < after) or (before and date > before):
+        return False
+    if after and before and before - after < 28 * 86400:
+        return False  # people remember dates loosely: a month or more
+    return bool(person or label or after or before)
+
+
+def to_filter(f: dict[str, Any]) -> dict[str, Any] | None:
+    parts: list[dict[str, Any]] = []
+    if f.get("person"):
+        parts.append(person_filter([f["person"].lower()]))
+    if f.get("label"):
+        parts.append({"labels": f["label"]})
+    rng: dict[str, int] = {}
+    if f.get("after"):
+        rng["$gte"] = int(time.mktime(time.strptime(f["after"], "%Y-%m-%d")))
+    if f.get("before"):
+        rng["$lte"] = int(time.mktime(time.strptime(f["before"], "%Y-%m-%d")))
+    if rng:
+        parts.append({"date": rng})
+    if not parts:
+        return None
+    return parts[0] if len(parts) == 1 else {"$and": parts}
+
+
+def gen_queries(ctx: Ctx, stage: str) -> None:
+    """Known-item and topic queries: personal in stage 1, Enron at step A.
+
+    Every Enron step (and its confirmation) re-uses step A's queries from the
+    same vector mode, since generation shows each target's nearest neighbours.
+    A later step run without step A in its mode (confirm B without confirm A,
+    say) generates step A's sets here; sets that exist are kept.
+    """
+    qstage = query_stage(stage)
+    source = "jmap" if qstage == "stage1" else "enron-a"
+    key = queries_key(ctx.mode(stage), qstage, "known-item.json")
+    existing = ctx.store.get_json(key) if ctx.store.exists(key) else []
+    if existing:
+        print(f"{len(existing)} known-item queries already generated")
+    else:
+        _generate(ctx, stage, source, key, list(STYLES), PER_STYLE[qstage])
+    gen_topics(ctx, stage)
+
+
+def _generate(
+    ctx: Ctx, stage: str, source: str, key: str, styles: list[str], per_style: int
+) -> None:
+    """Generate per_style queries for each style and append them to `key`."""
+    existing = ctx.store.get_json(key) if ctx.store.exists(key) else []
+    recs = [indexed_view(r) for r in iter_records(ctx.store, source)]
+    needles = iter_records(ctx.store, "needles") if source == "jmap" else []
+    recs_all = recs + [indexed_view(r) for r in needles]
+    # Tokenised exactly as check_leakage() does, so identifiers like AB1234 count.
+    rare = rare_tokens(f"{r.get('subject', '')} {r.get('body', '')}" for r in recs_all)
+    clusters = near_duplicate_clusters(recs)
+    vec_keys = [r["key"] for r in recs]
+    vecs = _set_vectors(ctx, source, len(recs))
+    subjects = {r["key"]: r.get("subject", "") for r in recs}
+    by_key = {r["key"]: r for r in recs}
+    llm = llm_for(ctx, stage)
+    used = {q["target"] for q in _all_known_items(ctx, stage)} | {q["target"] for q in existing}
+    out = list(existing)
+    rng_seed = ctx.cfg.seed + len(used)
+    rejections: Counter[str] = Counter()
+    for style in styles:
+        pool = stratified_sample(recs, per_style * 4, seed=_seed_for(rng_seed, style), exclude=used)
+        accepted = 0
+        for target in pool:
+            if accepted >= per_style:
+                break
+            q = generate_known_item(
+                llm,
+                target,
+                style,
+                _neighbours(vecs, vec_keys, subjects, target["key"]),
+                rare,
+                _validate_filters,
+            )
+            if q is None:
+                rejections[style] += 1
+                continue
+            cluster = sorted(clusters[target["key"]])
+            q["cluster"] = cluster
+            q["hits"] = accepted_hits(q, [by_key[k] for k in cluster if k in by_key])
+            q["set"] = source
+            q["topup"] = bool(existing)
+            out.append(q)
+            used.add(target["key"])
+            accepted += 1
+            rejections[style] += q["rejections"]
+    ctx.store.put_json(key, out)
+    ctx.store.put_json(_res(ctx, stage, f"query-rejections-{len(existing)}.json"), dict(rejections))
+
+
+def _set_vectors(ctx: Ctx, set_name: str, expected: int) -> np.ndarray:
+    prefix = vector_prefix(ctx.set_mode(set_name), set_name)
+    keys = [k for k in ctx.store.list(prefix) if k.endswith(".npy")]
+    vecs = np.concatenate([npy_load(ctx.store.get_bytes(k)) for k in keys])
+    if len(vecs) != expected:
+        raise RuntimeError(f"{set_name}: {len(vecs)} vectors for {expected} records")
+    return vecs
+
+
+def kmeans(vecs: np.ndarray, k: int, seed: int, rounds: int = 25) -> np.ndarray:
+    rng = np.random.default_rng(seed)
+    centres = vecs[rng.choice(len(vecs), size=k, replace=False)]
+    labels = np.zeros(len(vecs), dtype=int)
+    for _ in range(rounds):
+        labels = np.argmax(vecs @ centres.T, axis=1)
+        for c in range(k):
+            members = vecs[labels == c]
+            if len(members):
+                centre = members.mean(axis=0)
+                centres[c] = centre / (np.linalg.norm(centre) or 1)
+    return labels
+
+
+def gen_topics(ctx: Ctx, stage: str) -> None:
+    qstage = query_stage(stage)
+    key = queries_key(ctx.mode(stage), qstage, "topics.json")
+    if ctx.store.exists(key):
+        return
+    source = "jmap" if qstage == "stage1" else "enron-a"
+    count = 20 if qstage == "stage1" else 10
+    recs = [indexed_view(r) for r in iter_records(ctx.store, source)]
+    vecs = _set_vectors(ctx, source, len(recs))
+    labels = kmeans(vecs, 60, ctx.cfg.seed)
+    by_cluster: dict[int, list[str]] = defaultdict(list)
+    for r, lab in zip(recs, labels, strict=True):
+        by_cluster[int(lab)].append(r.get("subject", ""))
+    ordered = sorted(
+        (c for c in by_cluster if len(by_cluster[c]) >= 5), key=lambda c: len(by_cluster[c])
+    )
+    step = max(1, len(ordered) // count)
+    chosen = ordered[::step][:count]
+    llm = llm_for(ctx, stage)
+    rng = random.Random(ctx.cfg.seed)
+    topics = []
+    tpl = (PROMPTS / "topic_query.txt").read_text()
+    for c in chosen:
+        subjects = rng.sample(by_cluster[c], min(15, len(by_cluster[c])))
+        reply = llm.complete(
+            tpl.format(subjects="\n".join(subjects)), cache_key=f"topic:{qstage}:{c}"
+        )
+        try:
+            topics.append(
+                {
+                    "cluster": c,
+                    "size": len(by_cluster[c]),
+                    "query": parse_json_reply(reply)["query"],
+                }
+            )
+        except (ValueError, KeyError):
+            continue
+    ctx.store.put_json(key, topics)
+
+
+# --- search helpers ---
+
+
+class Searcher:
+    def __init__(self, ctx: Ctx) -> None:
+        self.idx = ctx.index()
+        self.embedder = ctx.embedder()
+        self.cache: dict[str, tuple[list[float], float]] = {}
+
+    def vector(self, text: str) -> tuple[list[float], float]:
+        if text not in self.cache:
+            t0 = time.perf_counter()
+            v = self.embedder.embed(text)
+            self.cache[text] = (v, time.perf_counter() - t0)
+        return self.cache[text]
+
+    def run(
+        self,
+        mode: str,
+        text: str,
+        flt: dict[str, Any] | None = None,
+        top_k: int = 10,
+        metadata: bool = False,
+        scores: bool = False,
+        fields: list[str] | None = None,
+        fresh_embed: bool = False,
+    ) -> dict[str, Any]:
+        embed_s = 0.0
+        vec = None
+        if mode in ("vector", "hybrid"):
+            if fresh_embed:
+                self.cache.pop(text, None)
+            vec, embed_s = self.vector(text)
+        res, s3v_s = self.idx.query(
+            text=text if mode != "vector" else None,
+            vector=vec,
+            flt=flt,
+            top_k=top_k,
+            metadata=metadata,
+            scores=scores,
+            fields=fields,
+        )
+        return {
+            "keys": [r["key"] for r in res],
+            "results": res,
+            "s3v": s3v_s,
+            "embed": embed_s,
+            "e2e": s3v_s + embed_s,
+        }
+
+
+def _query_sets(ctx: Ctx, stage: str, name: str) -> list[str]:
+    """The generated query sets a stage's marks need: personal ones from stage 1,
+    and from step A in this run's mode for every Enron step."""
+    keys = [queries_key("real", "stage1", name)]
+    if stage != "stage1":
+        keys.append(queries_key(ctx.mode(stage), "stage2a", name))
+    return keys
+
+
+def missing_query_inputs(ctx: Ctx, stage: str, name: str) -> list[str]:
+    """Query sets the stage's marks need that are absent or empty."""
+    return [
+        k
+        for k in _query_sets(ctx, stage, name)
+        if not (ctx.store.exists(k) and ctx.store.get_json(k))
+    ]
+
+
+def warn(msg: str) -> None:
+    print(f"WARNING: {msg}", file=sys.stderr, flush=True)
+
+
+def _all_known_items(ctx: Ctx, stage: str) -> list[dict[str, Any]]:
+    """Personal queries from stage 1, Enron ones from step A in this run's mode,
+    and this stage's own near-miss top-ups."""
+    keys = _query_sets(ctx, stage, "known-item.json")
+    if stage != "stage1":
+        keys.append(_q(ctx, stage, "known-item-topup.json"))
+    qs: list[dict[str, Any]] = []
+    for key in keys:
+        if ctx.store.exists(key):
+            qs += ctx.store.get_json(key)
+    return qs
+
+
+def _stage_queries(ctx: Ctx, stage: str) -> list[dict[str, Any]]:
+    return _all_known_items(ctx, stage)
+
+
+# --- benchmarks ---
+
+
+def bench(ctx: Ctx, stage: str) -> None:
+    recs = load_records(ctx, stage)
+    with ground_truth(recs) as gt:
+        _bench(ctx, stage, recs, gt)
+    ctx.progress.finish(f"bench-{stage}")
+
+
+def _bench(ctx: Ctx, stage: str, recs: list[dict[str, Any]], gt: GroundTruth) -> None:
+    search = Searcher(ctx)
+    steps = [
+        ("m1", lambda: m1_latency(ctx, stage, recs, gt, search)),
+        ("m2", lambda: m2_filters(ctx, stage, recs, gt, search)),
+        ("m3", lambda: m3_bm25(ctx, stage, recs, search)),
+        ("m4", lambda: m4_known_item(ctx, stage, search)),
+        ("m5", lambda: m5_highlight(ctx, stage)),
+        ("m6", lambda: m6_rewrite(ctx, stage, search)),
+        ("m7", lambda: m7_delete(ctx, stage, search, recs)),
+        ("m8", lambda: m8_ingest(ctx, stage)),
+        ("m9", lambda: m9_backfill(ctx, stage)),
+    ]
+    for name, fn in steps:
+        key = _res(ctx, stage, f"{name}.json")
+        if ctx.store.exists(key):
+            continue
+        if name == "m5" and stage != "stage1":
+            continue  # recorded in stage 1
+        if name == "m9" and stage != "stage2b":
+            continue
+        if name in ("m6", "m9") and stage.startswith("confirm"):
+            continue  # informational; a confirmation re-runs what decides
+        print(f"bench {stage}: {name}")
+        ctx.store.put_json(key, fn())
+        ctx.progress.update(f"bench-{stage}", done=name)
+
+
+def _senders(gt: GroundTruth, lo: int, hi: int) -> list[str]:
+    rows = gt.db.execute(
+        "SELECT sender, count(*) c FROM docs WHERE sender IS NOT NULL AND sender != '' "
+        "GROUP BY sender HAVING c BETWEEN ? AND ? ORDER BY sender",
+        (lo, hi),
+    )
+    return [r[0] for r in rows]
+
+
+def _top_addresses(gt: GroundTruth, n: int) -> list[str]:
+    rows = gt.db.execute(
+        "SELECT sender, count(*) c FROM docs GROUP BY sender ORDER BY c DESC LIMIT ?", (n,)
+    )
+    return [r[0] for r in rows if r[0]]
+
+
+def restrictive_folder_filters(
+    recs: list[dict[str, Any]], gt: GroundTruth, rng: random.Random, lo: int = 200, hi: int = 500
+) -> list[dict[str, Any]]:
+    """M1 shape 7: one Enron mailbox's folder plus a date range, matching a few
+    hundred messages (lo to hi). Folders too small are skipped; a larger one
+    gets a date window over about (lo + hi) / 2 of its messages."""
+    dates: dict[str, list[int]] = defaultdict(list)
+    for r in recs:
+        if str(r.get("set", "")).startswith("enron") and r.get("date") and not is_test_record(r):
+            for label in r.get("labels") or []:
+                dates[label].append(int(r["date"]))
+    out = []
+    for label in sorted(dates):
+        ds = sorted(dates[label])
+        if len(ds) < lo:
+            continue
+        want = min(len(ds), (lo + hi) // 2)
+        i = rng.randrange(len(ds) - want + 1)
+        flt = {"$and": [{"labels": label}, {"date": {"$gte": ds[i], "$lte": ds[i + want - 1]}}]}
+        if lo <= len(gt.matching(flt)) <= hi:
+            out.append(flt)
+    return out
+
+
+def restrictive_text_cases(
+    recs: list[dict[str, Any]], gt: GroundTruth, rng: random.Random, n: int = 30, common: int = 100
+) -> list[tuple[str, dict[str, Any]]]:
+    """M1 shape 8: a single term under a filter matching 3 to 50 messages, where
+    the term is also common elsewhere (in at least `common` other messages)."""
+    df = doc_freq([r for r in recs if not is_test_record(r)])
+    by_sender: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for r in recs:
+        if r.get("from") and not is_test_record(r):
+            by_sender[r["from"]].append(r)
+    eligible = []
+    for sender in _senders(gt, 3, 50):
+        local = Counter(
+            w
+            for m in by_sender[sender]
+            for w in set(_words(f"{m.get('subject', '')} {m.get('body', '')}"))
+        )
+        outside = {w: df[w] - c for w, c in local.items() if df[w] - c >= common}
+        if outside:
+            term = max(sorted(outside), key=lambda w: outside[w])
+            eligible.append((term, {"from": sender}))
+    rng.shuffle(eligible)
+    return [eligible[i % len(eligible)] for i in range(n)] if eligible else []
+
+
+def m1_latency(ctx, stage, recs, gt, search) -> dict[str, Any]:
+    rng = random.Random(ctx.cfg.seed)
+    texts = [q["query"] for q in _stage_queries(ctx, "stage1") if q["style"] == "keyword"]
+    texts = (texts * 2)[:M1_QUERIES] or ["invoice", "meeting", "travel"] * (M1_QUERIES // 3)
+    dates = sorted(r["date"] for r in recs if r.get("date"))
+    lo_d, hi_d = dates[len(dates) // 4], dates[3 * len(dates) // 4]
+    top5, top20 = _top_addresses(gt, 5), _top_addresses(gt, 20)
+    selective = _senders(gt, 8, 12) or _senders(gt, 3, 50)
+
+    def each(flt: Any) -> list[tuple[str, Any]]:
+        return [(t, flt() if callable(flt) else flt) for t in texts]
+
+    shapes: dict[str, tuple[str, list[tuple[str, Any]]]] = {
+        "1-text": ("text", each(None)),
+        "2-vector": ("vector", each(None)),
+        "3-hybrid": ("hybrid", each(None)),
+        "4-hybrid-date-person": (
+            "hybrid",
+            each({"$and": [{"date": {"$gte": lo_d, "$lte": hi_d}}, {"from": {"$in": top5}}]}),
+        ),
+        "5-hybrid-selective": ("hybrid", each(lambda: {"from": rng.choice(selective)})),
+        "6-hybrid-broad-person": (
+            "hybrid",
+            each({"$or": [{"from": {"$in": top20}}, {"to": {"$in": top20}}]}),
+        ),
+    }
+    if stage != "stage1":
+        folders = restrictive_folder_filters(recs, gt, rng)
+        if folders:
+            shapes["7-hybrid-restrictive"] = ("hybrid", each(lambda: rng.choice(folders)))
+        few = restrictive_text_cases(recs, gt, rng, n=len(texts))
+        if few:
+            shapes["8-text-restrictive"] = ("text", few)
+        # An absent shape is left out: the verdict's required-measurements table
+        # (requirements.py) names it and keeps the M1 marks from going green.
+        for n in ("7-hybrid-restrictive", "8-text-restrictive"):
+            if n not in shapes:
+                warn(f"{stage}: M1 shape {n} has no filter matching its definition; not measured")
+    out: dict[str, Any] = {"shapes": {}}
+    for name, (mode, cases) in shapes.items():
+        s3v, emb, e2e = [], [], []
+        for t, flt in cases:
+            r = search.run(mode, t, flt=flt, top_k=10, fresh_embed=True)
+            s3v.append(r["s3v"])
+            emb.append(r["embed"])
+            e2e.append(r["e2e"])
+        out["shapes"][name] = {
+            "mode": mode,
+            "s3v_p50": percentile(s3v, 50),
+            "s3v_p95": percentile(s3v, 95),
+            "embed_p50": percentile(emb, 50),
+            "embed_p95": percentile(emb, 95),
+            "e2e_p50": percentile(e2e, 50),
+            "e2e_p95": percentile(e2e, 95),
+            "n": len(cases),
+        }
+    big = [search.run("hybrid", t, top_k=1000)["e2e"] for t in texts]
+    out["topk_n"] = len(big)
+    out["topk1000_p95"] = percentile(big, 95)
+    small = [search.run("hybrid", t, top_k=100)["e2e"] for t in texts]
+    out["topk100_p95"] = percentile(small, 95)
+    out["warm_p50_s3v"] = max(v["s3v_p50"] for v in out["shapes"].values())
+    out["warm_p95_e2e"] = max(v["e2e_p95"] for v in out["shapes"].values())
+    vec = [out["shapes"][n] for n, (mode, _) in shapes.items() if mode != "text"]
+    # Vector and hybrid shapes only: with synthetic vectors these are the less
+    # trustworthy figures (plan, "Synthetic vectors can't decide quality").
+    out["vector_dependent"] = {
+        "warm_p50_s3v": max(v["s3v_p50"] for v in vec),
+        "warm_p95_e2e": max(v["e2e_p95"] for v in vec),
+        "topk1000_p95": out["topk1000_p95"],
+    }
+    return out
+
+
+def shape_is_vector_dependent(name: str, shape: dict[str, Any]) -> bool:
+    """Whether an M1 shape embeds the query or ranks by vector. Older results
+    have no mode: the shape's name says it (``1-text``, ``8-text-restrictive``)."""
+    mode = shape.get("mode") or name.split("-")[1]
+    return mode != "text"
+
+
+def m1_measurements(m1: dict[str, Any], cold_p95: float | None) -> list[dict[str, Any]]:
+    """Every M1 figure per shape and statistic, flagged when it depends on vectors,
+    so a synthetic step defers only the failures synthetic vectors could cause."""
+    out = []
+    for name, sh in m1["shapes"].items():
+        vd = shape_is_vector_dependent(name, sh)
+        for stat, key in (("warm_p50_s3v", "s3v_p50"), ("warm_p95_e2e", "e2e_p95")):
+            out.append({"stat": stat, "shape": name, "value": sh[key], "vector_dependent": vd})
+    # The top-K run and the cold probes are hybrid queries.
+    for stat, shape, value in (
+        ("topk1000_p95", "topk1000", m1.get("topk1000_p95")),
+        ("cold_p95_e2e", "cold", cold_p95),
+    ):
+        if value is not None:
+            out.append({"stat": stat, "shape": shape, "value": value, "vector_dependent": True})
+    return out
+
+
+def _label_counts(gt: GroundTruth, lo: int, hi: int) -> list[str]:
+    rows = gt.db.execute(
+        "SELECT value, count(*) c FROM labels GROUP BY value "
+        "HAVING c BETWEEN ? AND ? ORDER BY value",
+        (lo, hi),
+    )
+    return [r[0] for r in rows]
+
+
+def _random_filter(rng: random.Random, recs: list[dict[str, Any]]) -> dict[str, Any]:
+    r = rng.choice([x for x in recs if not is_test_record(x)])
+    options: list[dict[str, Any]] = [
+        {"type": r.get("type", "email")},
+        {"from": {"$in": [r["from"]] if r.get("from") else ["nobody@example.com"]}},
+        {"read": bool(r.get("read"))},
+        {"flagged": bool(r.get("flagged"))},
+    ]
+    if r.get("labels"):
+        options.append({"labels": rng.choice(r["labels"])})
+    if r.get("date"):
+        options.append({"date": {"$gte": r["date"] - 90 * 86400, "$lte": r["date"] + 90 * 86400}})
+    if r.get("to"):
+        options.append(person_filter([r["to"][0]]))
+    picked = rng.sample(options, k=rng.randint(1, min(3, len(options))))
+    return picked[0] if len(picked) == 1 else {"$and": picked}
+
+
+def m2_filters(ctx, stage, recs, gt, search) -> dict[str, Any]:
+    rng = random.Random(ctx.cfg.seed + 2)
+    texts = [q["query"] for q in _stage_queries(ctx, "stage1") if q["style"] == "keyword"]
+    texts = texts or ["invoice"]
+    wrong, total = 0, 0
+    for _ in range(M2_PRECISION_FILTERS):
+        flt = _random_filter(rng, recs)
+        res = search.run("hybrid", rng.choice(texts), flt=flt, top_k=100)
+        for key in res["keys"]:
+            if is_test_key(key):
+                continue
+            total += 1
+            wrong += not gt.satisfies(key, flt)
+    out: dict[str, Any] = {
+        "precision": 1 - wrong / total if total else None,
+        "precision_results": total,
+        "precision_filters": M2_PRECISION_FILTERS,
+        "wrong": wrong,
+    }
+
+    def recall(filters: list[dict[str, Any]], top_k: int, mode: str = "vector") -> float | None:
+        found = want = 0
+        for flt in filters:
+            truth = gt.matching(flt)
+            keys = set(search.run(mode, rng.choice(texts), flt=flt, top_k=top_k)["keys"])
+            want += len(truth)
+            found += len(truth & keys)
+        return found / want if want else None
+
+    # Each sample size is recorded: the verdict needs the plan's count of each.
+    senders = _senders(gt, 3, 50)
+    selective = rng.sample(senders, k=min(M2_SELECTIVE_FILTERS, len(senders)))
+    out["selective_recall"] = recall([{"from": s} for s in selective], 100)
+    out["selective_n"] = len(selective)
+    if stage != "stage1":
+        folders = _label_counts(gt, 200, 500)
+        picked = rng.sample(folders, k=min(M2_RESTRICTIVE_FILTERS, len(folders)))
+        out["restrictive_recall"] = recall([{"labels": f} for f in picked], 1000)
+        out["restrictive_n"] = len(picked)
+    found, want, used = _text_filter_recall(rng, recs, search, gt)
+    recall_tf = found / want if want else None
+    out["text_filter_topped_up"] = topup_text_filter(recall_tf)
+    if out["text_filter_topped_up"]:  # within 3 points of 95% or 85%: 20 more queries
+        f2, w2, used2 = _text_filter_recall(rng, recs, search, gt, exclude=used)
+        found, want, used = found + f2, want + w2, used | used2
+        recall_tf = found / want if want else None
+    out["text_filter_recall"] = recall_tf
+    out["text_filter_expected"] = want
+    out["text_filter_n"] = len(used)
+    out.update(_limits(search, gt, recs))
+    out["person_across_types"] = _person_across_types(search, recs, gt)
+    return out
+
+
+def stems(text: str) -> set[str]:
+    """Tokenised and stemmed as the highlighter does (M5)."""
+    return {t.stem for t in tokens(text)}
+
+
+def text_filter_truth(msgs: list[dict[str, Any]], term: str) -> set[str]:
+    """Messages whose indexed subject or body contains the term, after stemming."""
+    stem = next(iter(stems(term)), term)
+    return {m["key"] for m in msgs if stem in stems(indexed_text(m))}
+
+
+def _text_filter_recall(
+    rng,
+    recs,
+    search,
+    gt: GroundTruth,
+    n: int = M2_TEXT_FILTER_QUERIES,
+    exclude: set[str] | None = None,
+) -> tuple[int, int, set[str]]:
+    """Pooled recall of single-term text queries under a sender filter.
+
+    The true set is every message the filter matches in SQLite whose indexed
+    subject or body holds the term, so a sender is used only if the text of
+    all its matching messages is known. Returns found, expected and the
+    senders used (so a top-up can avoid them).
+    """
+    exclude = exclude or set()
+    by_sender: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for r in recs:
+        if r.get("from") and r.get("set") in BODY_SETS and not is_test_record(r):
+            by_sender[r["from"]].append(indexed_view(r))
+    candidates = sorted(
+        s
+        for s, rs in by_sender.items()
+        if 10 <= len(rs) <= 80
+        and s not in exclude
+        and any(m.get("set") == "jmap" for m in rs)
+        and len(gt.matching({"from": s})) == len(rs)
+    )
+    found = want = 0
+    used: set[str] = set()
+    for sender in rng.sample(candidates, k=min(n, len(candidates))):
+        msgs = by_sender[sender]
+        counts = Counter(w for m in msgs for w in set(_words(m["subject"] + " " + m["body"])))
+        terms = [w for w, c in counts.items() if 3 <= c <= 40 and len(w) > 4]
+        if not terms:
+            continue
+        used.add(sender)
+        term = rng.choice(sorted(terms))
+        truth = text_filter_truth(msgs, term)
+        keys = set(
+            search.run(
+                "text", term, flt={"from": sender}, top_k=100, fields=["subject", "body_en"]
+            )["keys"]
+        )
+        want += len(truth)
+        found += len(truth & keys)
+    return found, want, used
+
+
+def person_needles(recs: list[dict[str, Any]]) -> tuple[set[str], list[str]]:
+    """The dedicated person-across-types needles (class ``person_rss``) and
+    their addresses, as needles.json defines them."""
+    person = [r for r in recs if r.get("needle_class") == "person_rss"]
+    return {r["key"] for r in person}, sorted({r["from"] for r in person if r.get("from")})
+
+
+def _accepts(search, gt, flt) -> dict[str, Any]:
+    """Whether the filter is accepted, and if so whether it returns exactly
+    the records ground truth says it matches (top-K above the true count)."""
+    truth = gt.matching(flt)
+    try:
+        keys = set(search.run("vector", "test", flt=flt, top_k=len(truth) + 10)["keys"])
+    except Exception as exc:  # the rejection itself is the measurement
+        return {"accepted": False, "error": type(exc).__name__ + ": " + str(exc)[:200]}
+    return {
+        "accepted": True,
+        "error": "",
+        "exact": keys == truth,
+        "missing": sorted(truth - keys),
+        "wrong": sorted(keys - truth),
+    }
+
+
+def _limits(search, gt, recs) -> dict[str, Any]:
+    # The person's real addresses first, padded with addresses nothing uses,
+    # so a working filter has a known, non-empty answer to compare.
+    _, real = person_needles(recs)
+    addrs = [*real, *(f"limit{i}@example.com" for i in range(MAX_CONDITIONS + 1))]
+    addrs = addrs[: MAX_CONDITIONS + 1]
+    out = {}
+    for label, n in (("in_100", MAX_CONDITIONS), ("in_101", MAX_CONDITIONS + 1)):
+        out[label] = _accepts(search, gt, {"from": {"$in": addrs[:n]}})
+    for label, n in (("or_100", MAX_CONDITIONS), ("or_101", MAX_CONDITIONS + 1)):
+        out[label] = _accepts(search, gt, {"$or": [{"from": a} for a in addrs[:n]]})
+    out["person_40"] = _accepts(search, gt, person_filter(addrs[:40]))
+    return {
+        "limits": out,
+        "limits_ok": limits_ok(out),
+        "in_values_counted": "per value"
+        if not out["in_101"]["accepted"] and out["in_100"]["accepted"]
+        else ("per operator" if out["in_101"]["accepted"] else "unclear"),
+    }
+
+
+def limits_ok(out: dict[str, dict[str, Any]]) -> bool:
+    """100 constraints work (return exactly the true matches), 101 are rejected
+    cleanly, and a 40-address person fits and works.
+
+    The `$or` form is the one whose constraint count is unambiguous; how `$in`
+    values are counted is recorded separately.
+    """
+
+    def works(r: dict[str, Any]) -> bool:
+        return bool(r["accepted"] and r.get("exact"))
+
+    return works(out["or_100"]) and not out["or_101"]["accepted"] and works(out["person_40"])
+
+
+def _person_across_types(search, recs, gt) -> dict[str, Any]:
+    """Every dedicated person_rss needle comes back under one filter on the
+    person's addresses. Another record counts only if ground truth says it
+    matches the filter (needle:0664 is an ordinary needle from the same email
+    address): it is a genuine match, so allowed, but never stands in for a
+    missing dedicated record."""
+    expected, addresses = person_needles(recs)
+    flt = person_filter(addresses)
+    truth = gt.matching(flt)
+    returned = set(search.run("vector", "garden notes", flt=flt, top_k=len(truth) + 10)["keys"])
+    wrong = {k for k in returned if not gt.satisfies(k, flt)}
+    missing = expected - returned
+    types = {r.get("type") for r in recs if r["key"] in expected}
+    return {
+        "returned": len(returned),
+        "expected": sorted(expected),
+        "missing": sorted(missing),
+        "extra": sorted(returned - expected - wrong),
+        "wrong": sorted(wrong),
+        "types": sorted(t for t in types if t),
+        "pass": bool(expected) and len(types) > 1 and not missing and not wrong,
+    }
+
+
+def _hit(keys: list[str], hits: set[str], k: int = 10) -> int:
+    return success_at_k(keys, hits, k)
+
+
+M3_WANT = M3_COUNTS
+
+
+def m3_bm25(ctx, stage, recs, search) -> dict[str, Any]:
+    cases = m3_cases(ctx, recs, M3_WANT, set(), seed_offset=3)
+    out = _score_m3(search, cases)
+    # Near misses: a class within 5 points of its mark is doubled with new targets.
+    near = topup_m3_classes(out["classes"])
+    if near:
+        used = {c["target"] for items in cases.values() for c in items}
+        extra = m3_cases(ctx, recs, {c: M3_WANT[c] for c in near}, used, seed_offset=4)
+        for cls, items in extra.items():
+            cases[cls] = cases.get(cls, []) + items
+        out = _score_m3(search, cases)
+    out["topped_up"] = near
+    ctx.store.put_json(_q(ctx, stage, "m3-cases.json"), cases)
+    out["probes"] = m3_probes(search)
+    return out
+
+
+def _score_m3(search, cases: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
+    out: dict[str, Any] = {"classes": {}, "raw": {}, "analyzers": {}}
+    postfilter_ms: list[float] = []
+    for cls, items in cases.items():
+        ok = ok_raw = 0
+        per_field: Counter[str] = Counter()
+        field_n: Counter[str] = Counter()
+        for c in items:
+            hits = set(c["hits"])
+            if cls == "stemming":
+                for field in ("body_en", "body_std"):
+                    res = search.run(
+                        "text", c["query"], flt={"threadId": c["target"]}, top_k=5, fields=[field]
+                    )
+                    per_field[field] += bool(hits & set(res["keys"]))
+                continue
+            raw = search.run(
+                "text",
+                c["query"],
+                top_k=10,
+                fields=["subject", "body_en", "body_std", "from_display"],
+            )
+            ok_raw += _hit(raw["keys"], hits)
+            res = search.run("text", c["query"], top_k=10)
+            keys = res["keys"]
+            if cls == "phrase":
+                keys, added_s = phrase_postfilter(search, c["query"])
+                postfilter_ms.append(added_s * 1000)
+            ok += _hit(keys, hits)
+            if cls == "non_english":  # each analyzer, the routed language's included
+                routed = [f"body_{c['lang']}"] if c.get("lang") in ROUTED_LANGS else []
+                for field in ("body_en", "body_std", *routed):
+                    r2 = search.run("text", c["query"], top_k=10, fields=[field])
+                    per_field[field] += _hit(r2["keys"], hits)
+                    field_n[field] += 1
+        n = len(items) or 1
+        if cls == "stemming":
+            out["classes"][cls] = per_field["body_en"] / n
+            out["analyzers"][cls] = {k: v / n for k, v in per_field.items()}
+        else:
+            out["classes"][cls] = ok / n
+            out["raw"][cls] = ok_raw / n
+            if per_field:
+                out["analyzers"][cls] = {k: v / field_n[k] for k, v in per_field.items()}
+        out.setdefault("counts", {})[cls] = len(items)
+    # The phrase post-filter's added latency (plan, M3 mitigations).
+    out["phrase_postfilter_ms"] = {
+        "p50": percentile(postfilter_ms, 50),
+        "p95": percentile(postfilter_ms, 95),
+    }
+    return out
+
+
+def phrase_postfilter(search: Searcher, query: str) -> tuple[list[str], float]:
+    """Fetch the top 200 by BM25 and put results containing the exact phrase
+    (its words adjacent, as M3 cases are chosen) first. Returns the keys and
+    the added time in seconds."""
+    phrase = " ".join(_words(query))
+    t0 = time.perf_counter()
+    res = search.run("text", query.strip('"'), top_k=200, metadata=True)
+    exact = []
+    for r in res["results"]:
+        md = r.get("metadata") or {}
+        if any(phrase in " ".join(_words(md.get(f) or "")) for f in ("subject", "body_en")):
+            exact.append(r["key"])
+    rest = [k for k in res["keys"] if k not in exact]
+    return exact + rest, time.perf_counter() - t0
+
+
+def m3_cases(
+    ctx, recs, want: dict[str, int], exclude: set[str], seed_offset: int
+) -> dict[str, list[dict[str, Any]]]:
+    """Known-item cases for the classes in `want`, avoiding targets in `exclude`.
+
+    `exclude` limits only which messages become targets: excluded messages are
+    still in the index, so document frequencies, near-duplicate clusters and
+    the messages holding a phrase or address are counted over all of them.
+    """
+    rng = random.Random(ctx.cfg.seed + seed_offset)
+    # Words, phrases and addresses come from the indexed text only: one past
+    # the 32 KiB body cut would be an unanswerable query, a false red.
+    jmap = [indexed_view(r) for r in recs if r.get("set") == "jmap" and r.get("body")]
+    needles = [indexed_view(r) for r in recs if r.get("set") == "needles"]
+    df = doc_freq(jmap + needles)
+    clusters = near_duplicate_clusters(jmap) if jmap else {}
+    targets = [r for r in jmap if r["key"] not in exclude]
+    cases: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for r in rng.sample(targets, k=len(targets)) if "rare_word" in want else []:
+        if len(cases["rare_word"]) >= want["rare_word"]:
+            break
+        words = [
+            w for w in set(_words(r["subject"] + " " + r["body"])) if df[w] == 1 and len(w) > 4
+        ]
+        if words:
+            word = sorted(words)[0]
+            # A near duplicate counts only if it holds the word too (plan, M4:
+            # every cluster hit satisfies what is identifying in the query).
+            cluster = clusters.get(r["key"], {r["key"]})
+            hits = {r["key"]} | {
+                x["key"]
+                for x in jmap
+                if x["key"] in cluster and word in _words(x["subject"] + " " + x["body"])
+            }
+            cases["rare_word"].append({"target": r["key"], "query": word, "hits": sorted(hits)})
+    for r in rng.sample(targets, k=len(targets)) if "phrase" in want else []:
+        if len(cases["phrase"]) >= want["phrase"]:
+            break
+        toks = _words(r["body"])
+        for i in range(len(toks) - 1):
+            a, b = toks[i], toks[i + 1]
+            if df[a] >= 20 and df[b] >= 20:
+                phrase = f"{a} {b}"
+                holders = [x["key"] for x in jmap if phrase in " ".join(_words(x["body"]))]
+                if 1 <= len(holders) <= 3:
+                    cases["phrase"].append(
+                        {"target": r["key"], "query": f'"{phrase}"', "hits": holders}
+                    )
+                    break
+    by_class = defaultdict(list)
+    for n in needles:
+        if n["key"] not in exclude:
+            by_class[n.get("needle_class")].append(n)
+    # Email addresses: half from real mail bodies, the rest from the needles.
+    real_emails: list[dict[str, Any]] = []
+    for r in targets if "email" in want else []:
+        if len(real_emails) >= want["email"] // 2:
+            break
+        for addr in re.findall(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", r["body"]):
+            holders = [x["key"] for x in jmap if addr in x["body"]]
+            if len(holders) <= 3:
+                real_emails.append({"target": r["key"], "query": addr.lower(), "hits": holders})
+                break
+    quota = {c: want.get(c, 0) for c in ("codes", "email", "stemming", "non_english")}
+    if "email" in want:
+        quota["email"] = want["email"] - len(real_emails)
+    for cls in ("codes", "email", "stemming", "non_english"):
+        if cls not in want:
+            continue
+        for n in rng.sample(by_class[cls], k=min(quota[cls], len(by_class[cls]))):
+            if cls == "stemming":
+                q = n["needle_query"].split()[0]
+                hits = [n["key"]]
+            elif cls == "non_english":
+                # Every needle whose indexed text holds the shared query word
+                # answers it equally: ground truth by content, not by class.
+                q = n["needle_query"]
+                hits = [x["key"] for x in needles if q.lower() in indexed_text(x).lower()]
+            else:
+                q, hits = n["needle_query"], [n["key"]]
+            cases[cls].append({"target": n["key"], "query": q, "hits": hits, "lang": n.get("lang")})
+    if real_emails:
+        cases["email"] += real_emails
+    return dict(cases)
+
+
+def m3_probes(search: Searcher) -> dict[str, Any]:
+    """Behaviour the docs don't state: AND or OR, quoting, how tokens split."""
+    out: dict[str, Any] = {}
+    a = search.run("text", "jane.doe+billing@example.co.nz", top_k=5, scores=True)
+    out["email_scores"] = [r.get("scores") for r in a["results"]][:3]
+    for q in ("B-213", "113-4829301-2217465", '"kitchen tap"', "garden notes"):
+        r = search.run("text", q, top_k=10, scores=True)
+        out[q] = {
+            "returned": len(r["keys"]),
+            "scores": [r2.get("scores", {}).get("bm25Scores") for r2 in r["results"][:3]],
+        }
+    one = search.run("text", "marae", top_k=50)["keys"]
+    two = search.run("text", "marae tandarts", top_k=50)["keys"]
+    out["multi_term"] = "OR" if set(two) - set(one) else "AND or subset"
+    return out
+
+
+def m4_known_item(ctx, stage, search) -> dict[str, Any]:
+    queries = _stage_queries(ctx, stage)
+    runs_key = _q(ctx, stage, "m4-runs.json")
+    runs: dict[str, Any] = ctx.store.get_json(runs_key) if ctx.store.exists(runs_key) else {}
+    for i, q in enumerate(queries):
+        qid = f"{q['set']}:{q['target']}:{q['style']}"
+        if qid in runs:
+            continue
+        flt = to_filter(q.get("filters") or {}) if q["style"] == "filters" else None
+        runs[qid] = {
+            "style": q["style"],
+            "set": q["set"],
+            "hits": q["hits"],
+            "target": q["target"],
+        }
+        for mode in MODES:
+            r = search.run(
+                mode,
+                q["query"],
+                flt=flt,
+                top_k=10,
+                metadata=mode != "vector",
+                scores=mode != "vector",
+            )
+            runs[qid][mode] = r["keys"]
+            runs[qid][f"{mode}_e2e"] = r["e2e"]
+            if mode != "vector":
+                runs[qid][f"{mode}_bm25"] = [
+                    bool((x.get("scores") or {}).get("bm25Scores")) for x in r["results"]
+                ]
+        if i % 25 == 0:
+            ctx.store.put_json(runs_key, runs)
+    ctx.store.put_json(runs_key, runs)
+    summary = summarise_m4(runs, stage, ctx.mode(stage))
+    summary["missing_inputs"] = missing_query_inputs(ctx, stage, "known-item.json")
+    for k in summary["missing_inputs"]:
+        warn(f"{stage}: known-item queries {k} are missing; their marks are not measured")
+    done_key = _q(ctx, stage, "topup-done.json")
+    if not ctx.store.exists(done_key):
+        # Near misses, at every stage: a style within 5 points of its mark gets
+        # 50 more personal queries. With synthetic vectors the semantic styles
+        # are recorded only, so they aren't topped up.
+        styles = topup_styles(summary["styles"])
+        if ctx.mode(stage) == "synthetic":
+            styles = [st for st in styles if st not in ("paraphrase", "meaning")]
+        if styles:
+            print(f"topping up styles within 5 points of their mark: {styles}")
+            key = (
+                queries_key("real", "stage1", "known-item.json")
+                if stage == "stage1"
+                else _q(ctx, stage, "known-item-topup.json")
+            )
+            _generate(ctx, stage, "jmap", key, styles, 50)
+        ctx.store.put_json(done_key, {"styles": styles})
+        if styles:
+            return m4_known_item(ctx, stage, search)
+    return summary
+
+
+RRF_K = 60
+
+
+def own_fusion(text: list[str], hybrid: list[str], k: int = 10) -> list[str]:
+    """Own fusion (plan, M3 mitigations): text-only and hybrid run in parallel and
+    merged in our code by reciprocal rank (1 / (60 + rank), summed)."""
+    score: dict[str, float] = defaultdict(float)
+    for ranked in (hybrid, text):
+        for i, key in enumerate(ranked, 1):
+            score[key] += 1 / (RRF_K + i)
+    order = list(dict.fromkeys([*hybrid, *text]))
+    return sorted(order, key=lambda key: -score[key])[:k]
+
+
+def _ranked(r: dict[str, Any], mode: str) -> list[str]:
+    return own_fusion(r["text"], r["hybrid"]) if mode == "fusion" else r[mode]
+
+
+def summarise_m4(runs: dict[str, Any], stage: str, vectors: str) -> dict[str, Any]:
+    personal = {k: v for k, v in runs.items() if v["set"] == "jmap"}
+    enron = {k: v for k, v in runs.items() if v["set"].startswith("enron")}
+    out: dict[str, Any] = {"modes": {}, "styles": {}, "n": len(personal)}
+    for mode in (*MODES, "fusion"):
+        by_style: dict[str, list[int]] = defaultdict(list)
+        s5: dict[str, list[int]] = defaultdict(list)
+        rr: dict[str, list[float]] = defaultdict(list)
+        for r in personal.values():
+            hits, ranked = set(r["hits"]), _ranked(r, mode)
+            by_style[r["style"]].append(_hit(ranked, hits, 10))
+            s5[r["style"]].append(_hit(ranked, hits, 5))
+            rr[r["style"]].append(reciprocal_rank(ranked, hits))
+        allv = [v for vs in by_style.values() for v in vs]
+        out["modes"][mode] = {
+            "success10": mean(allv),
+            "success5": mean([v for vs in s5.values() for v in vs]),
+            "mrr": mean([v for vs in rr.values() for v in vs]),
+            "ci": proportion_ci(mean(allv), len(allv)),
+            "styles": {
+                s: {
+                    "success10": mean(v),
+                    "success5": mean(s5[s]),
+                    "mrr": mean(rr[s]),
+                    "n": len(v),
+                    "ci": proportion_ci(mean(v), len(v)),
+                }
+                for s, v in by_style.items()
+            },
+        }
+    hyb = {s: v["success10"] for s, v in out["modes"]["hybrid"]["styles"].items()}
+    fus = {s: v["success10"] for s, v in out["modes"]["fusion"]["styles"].items()}
+    out["styles_hybrid"], out["styles_fusion"] = hyb, fus
+    # Kept per mode so a synthetic step can join each mode with its own stage 1
+    # semantic styles before choosing between modes (report.combine_synthetic).
+    out["styles_by_mode"] = {"hybrid": hyb, "fusion": fus}
+    # Own fusion may stand in for hybrid on any mark (plan, M4 pass marks): each
+    # style's mark takes the better of the two; overall takes hybrid's or
+    # fusion's mean whole, so it is never a per-style mix. Each style weighs
+    # the same, so a near-miss top-up only refines its own style.
+    out["styles"] = {s: max(hyb[s], fus[s]) for s in hyb}
+    out["fusion_used"] = [s for s in hyb if fus[s] > hyb[s]]
+    out["overall"] = max(mean(list(hyb.values())), mean(list(fus.values()))) if hyb else None
+    par = [
+        max(r["hybrid_e2e"], r["text_e2e"])
+        for r in personal.values()
+        if r.get("hybrid_e2e") is not None and r.get("text_e2e") is not None
+    ]
+    out["fusion_e2e_p95"] = percentile(par, 95)
+    out["hybrid_e2e_p95"] = percentile(
+        [r["hybrid_e2e"] for r in personal.values() if r.get("hybrid_e2e") is not None], 95
+    )
+    strict: dict[str, list[int]] = defaultdict(list)
+    for r in personal.values():
+        strict[r["style"]].append(_hit(r["hybrid"], {r.get("target") or r["hits"][0]}, 10))
+    strict_styles = {s: mean(v) for s, v in strict.items()}
+    out["strict"] = {
+        "styles": strict_styles,
+        "overall": mean(list(strict_styles.values())) if strict_styles else None,
+    }
+    out["overall_bootstrap"] = bootstrap_ci(
+        [_hit(r["hybrid"], set(r["hits"])) for r in personal.values()]
+    )
+    for other in ("text", "vector"):
+        a = [_hit(r["hybrid"], set(r["hits"])) for r in personal.values()]
+        b = [_hit(r[other], set(r["hits"])) for r in personal.values()]
+        if a:
+            out[f"hybrid_minus_{other}"] = paired_bootstrap_diff(a, b)
+    if enron:
+        # With synthetic vectors the Enron queries are scored text-only, over the
+        # four keyword-like styles (plan, section 6): text-only can't answer the
+        # paraphrase and meaning styles, so they'd pull the mark down unfairly.
+        synthetic = vectors == "synthetic"
+        mode = "text" if synthetic else "hybrid"
+        scored = [r for r in enron.values() if not synthetic or r["style"] in KEYWORD_LIKE]
+        hits = [_hit(r[mode], set(r["hits"])) for r in scored]
+        out["enron_overall"] = mean(hits) if hits else None  # unmeasured, never 0%
+        if hits and not synthetic:  # own fusion may stand in for hybrid
+            fused = mean([_hit(_ranked(r, "fusion"), set(r["hits"])) for r in scored])
+            if fused > out["enron_overall"]:
+                out["enron_overall"], mode = fused, "fusion"
+        out["enron_mode"] = mode
+        out["enron_n"] = len(scored)
+    return out
+
+
+# The fields M5 highlights: the subject, sender display name and body as the
+# index returns them (metadata.indexed_view's subject, from_name and body),
+# all searched by default, so a BM25 match in any of them can be highlighted.
+HIGHLIGHT_FIELDS = ("subject", "from_display", "body_en")
+
+
+def highlight_result(query: str, md: dict[str, Any]) -> tuple[int, str]:
+    """Matches across the highlighted fields, and the best field's snippet."""
+    matches, snippet, best = 0, "", 0
+    for field in HIGHLIGHT_FIELDS:
+        h = highlight(query, md.get(field) or "")
+        matches += h.matches
+        if h.matches > best:
+            best, snippet = h.matches, h.snippet
+    return matches, snippet
+
+
+def measure_highlighting(search: Any, queries: list[str]) -> dict[str, Any]:
+    """M5 over the text-only and hybrid top 10 of each query: coverage of BM25
+    hits, the time per result to highlight all its fields, and the metadata
+    payload a page of 100 results would carry."""
+    bm25_hits = matched = vector_only_none = vector_total = 0
+    times: list[float] = []
+    sizes: list[int] = []
+    snippets: list[str] = []
+    for query, mode in ((q, m) for q in queries for m in ("text", "hybrid")):
+        res = search.run(mode, query, top_k=10, metadata=True, scores=True)
+        for x in res["results"]:
+            md = x.get("metadata") or {}
+            sizes.append(total_size(md))
+            t0 = time.perf_counter()
+            matches, snippet = highlight_result(query, md)
+            times.append((time.perf_counter() - t0) * 1000)
+            if (x.get("scores") or {}).get("bm25Scores"):
+                bm25_hits += 1
+                matched += matches > 0
+                if len(snippets) < 20 and matches:
+                    snippets.append(snippet)
+            else:
+                vector_total += 1
+                vector_only_none += matches == 0
+    coverage = matched / bm25_hits if bm25_hits else None
+    p95_ms = percentile(times, 95)
+    return {
+        "coverage": coverage,
+        "ms_p95": p95_ms,
+        "bm25_hits": bm25_hits,
+        "vector_only_nothing_share": vector_only_none / vector_total if vector_total else None,
+        "pass": coverage is not None and coverage >= 0.95 and (p95_ms or 0) <= 5,
+        # Returning body_en for 100 results can pass the 500 KB free per query.
+        "payload_bytes_per_100": 100 * mean(sizes) if sizes else None,
+        "times_ms": times,
+        "snippets": snippets,
+    }
+
+
+def m5_highlight(ctx, stage) -> dict[str, Any]:
+    runs = ctx.store.get_json(_q(ctx, stage, "m4-runs.json"))
+    queries = {f"{q['set']}:{q['target']}:{q['style']}": q for q in _stage_queries(ctx, stage)}
+    texts = [queries[qid]["query"] for qid in runs if qid in queries]  # all M4 queries
+    out = measure_highlighting(Searcher(ctx), texts)
+    snippets = out.pop("snippets")
+    out.pop("times_ms")
+    # Snippets quote personal mail: a separate file, never copied into git.
+    ctx.store.put_bytes(
+        _res(ctx, stage, "m5-snippets.md"),
+        ("\n\n".join(f"- {s}" for s in snippets) + "\n").encode(),
+    )
+    return out
+
+
+def m6_rewrite(ctx, stage, search) -> dict[str, Any]:
+    """Informational: relabel dedicated label-test threads, never the corpus."""
+    return run_label_test(LabeltestIndex(search.idx, search.embedder), stage)
+
+
+M7_CONTROLS = 20
+
+
+def m7_delete(ctx, stage, search, recs) -> dict[str, Any]:
+    """Controls: corpus keys checked before and after, so a delete that takes
+    more than the delete-test keys fails."""
+    keys = sorted(r["key"] for r in recs if not is_test_record(r))
+    controls = random.Random(ctx.cfg.seed + 7).sample(keys, k=min(M7_CONTROLS, len(keys)))
+    return run_delete_test(DeltestIndex(search.idx, search.embedder), stage, controls=controls)
+
+
+def m8_ingest(ctx, stage) -> dict[str, Any]:
+    """Loading figures from the load markers: the message count, the time and the
+    billed PUT bytes all come from the same markers, so the per-message cost
+    doesn't depend on how a stage's sets are split (a confirmation PUTs its
+    reused personal vectors too, and pays for them)."""
+    sets = NEW_SETS[stage]
+    loaded = load_s = 0.0
+    put_bytes = put_calls = 0
+    for s in sets:
+        prefix = loaded_prefix(ctx.set_mode(s), ctx.cfg.index, s)
+        for key in ctx.store.list(prefix):
+            m = ctx.store.get_json(key)
+            loaded += m["count"]
+            load_s += m["seconds"]
+            if "bytes" in m:
+                put_bytes += m["bytes"]
+                put_calls += m["calls"]
+            else:  # loaded before PUT bytes were recorded: count what was sent
+                recs = _loaded_chunk(ctx, s, key[len(prefix) :])
+                put_bytes += chunk_put_bytes(recs)
+                put_calls += -(-len(recs) // 500)
+    emb = {
+        k: sum(embed_stats(ctx.store, ctx.set_mode(s), s)[k] for s in sets)
+        for k in ("count", "chars", "tokens", "seconds")
+    }
+    load_usd = put_bytes / 1e9 * S3V_PUT_PER_GB  # PutVectors is billed by size
+    out = {
+        "loaded": loaded,
+        "load_seconds": load_s,
+        "load_usd": load_usd,
+        "vectors_per_s": loaded / load_s if load_s else None,
+        "embed_tokens": emb["tokens"],
+        "embed_chars": emb["chars"],
+        "embed_seconds": emb["seconds"],
+        # Reported, not judged (plan, M8): this step's embedding cost and rate.
+        "embed_usd": emb["tokens"] / 1e6 * TITAN_PRICE_PER_M,
+        "embed_tokens_per_message": emb["tokens"] / emb["count"] if emb["count"] else None,
+        "added_chars": emb["chars"],
+        "added_messages": emb["count"],
+        "put_gb": put_bytes / 1e9,
+        "put_calls": put_calls,
+        "put_usd_per_gb": S3V_PUT_PER_GB,
+    }
+    synthetic = ctx.mode(stage) == "synthetic"
+    s1 = out if stage == "stage1" else ctx.store.get_json(_res(ctx, "stage1", "m8.json"))
+    out.update(import_projection(s1, out, synthetic))
+    return out
+
+
+def _loaded_chunk(ctx: Ctx, set_name: str, rel: str) -> list[dict[str, Any]]:
+    """The records a load marker (``shard-00000/chunk-000.json``) stands for."""
+    shard, chunk = rel.removesuffix(".json").split("/")
+    recs = read_json_lines(ctx.store.get_bytes(f"parsed/{set_name}/{shard}.jsonl.gz"))
+    n = int(chunk.removeprefix("chunk-"))
+    return recs[n * CHUNK : (n + 1) * CHUNK]
+
+
+def m9_backfill(ctx, stage) -> dict[str, Any]:
+    idx = ctx.index()
+    t0 = time.time()
+    idx.c.update_metadata_configuration(
+        vectorBucketName=idx.bucket,
+        indexName=idx.index,
+        add={"textSearchConfigurations": [{"metadataKey": "from"}]},
+    )
+    waited = idx.wait_active()
+    wall_s = time.time() - t0
+    out: dict[str, Any] = {"field": "from", "building_to_active_s": waited, "wall_s": wall_s}
+    out.update(m9_searchable(Searcher(ctx), list(iter_records(ctx.store, "needles"))))
+    return out
+
+
+def m9_searchable(search: Any, needles: list[dict[str, Any]]) -> dict[str, Any]:
+    """Whether the backfilled field answers: a text query on ``from`` for the
+    rss feed address must return every needle sent from it. Other results are
+    allowed (BM25 ORs the address's words), so they are recorded, not judged."""
+    _, addresses = person_needles(needles)
+    feeds = [a for a in addresses if a.startswith("feed:")]
+    if not feeds:
+        return {"searchable": None}
+    expected = {r["key"] for r in needles if r.get("from") == feeds[0]}
+    returned = set(search.run("text", feeds[0], top_k=len(expected) + 10, fields=["from"])["keys"])
+    return {
+        "searchable": expected <= returned,
+        "searchable_expected": sorted(expected),
+        "searchable_missing": sorted(expected - returned),
+        "searchable_other": sorted(returned - expected),
+    }
+
+
+def m9(ctx: Ctx, stage: str) -> None:
+    """M9 on its own: the stage 2b bench runs it, but if stage 2 stops at step A
+    the plan adds it in a short extra build (`make spike-run STEP=m9
+    STAGE=stage2a`). Informational; skipped if already recorded."""
+    if stage not in ("stage2a", "stage2b"):
+        raise SystemExit("M9 runs at the last stage 2 step run: STAGE=stage2a or stage2b")
+    key = _res(ctx, stage, "m9.json")
+    if not ctx.store.exists(key):
+        ctx.store.put_json(key, m9_backfill(ctx, stage))
+
+
+# --- cold probes ---
+
+
+def cold(ctx: Ctx, stage: str) -> None:
+    key = _res(ctx, stage, "cold.json")
+    data = ctx.store.get_json(key) if ctx.store.exists(key) else {"probes": []}
+    n = ctx.cfg.cold_probes if stage == "stage1" else 2 * ctx.cfg.cold_probes
+    search = Searcher(ctx)
+    texts = [q["query"] for q in _stage_queries(ctx, "stage1") if q["style"] == "keyword"]
+    while len(data["probes"]) < n:
+        print(f"cold probe {len(data['probes']) + 1}/{n}: idle {ctx.cfg.cold_sleep_s}s first")
+        time.sleep(ctx.cfg.cold_sleep_s)
+        r = search.run(
+            "hybrid", texts[len(data["probes"]) % len(texts)], top_k=10, fresh_embed=True
+        )
+        data["probes"].append(
+            {"e2e": r["e2e"], "s3v": r["s3v"], "embed": r["embed"], "at": int(time.time())}
+        )
+        ctx.store.put_json(key, data)
+        ctx.progress.update(f"cold-{stage}", done=len(data["probes"]), total=n)
+    data["cold_p95_e2e"] = percentile([p["e2e"] for p in data["probes"]], 95)
+    ctx.store.put_json(key, data)
+
+
+# --- model judging ---
+
+
+def judge(ctx: Ctx, stage: str) -> None:
+    key = _res(ctx, stage, "topics.json")
+    if ctx.store.exists(key):
+        return
+    topics, n_by_set, missing = topic_sets(ctx, stage)
+    for tk in missing:
+        warn(f"{stage}: topic queries {tk} are missing; the topic marks are not measured")
+    search = Searcher(ctx)
+    llm = llm_for(ctx, stage)
+    per_mode: dict[str, list[float]] = defaultdict(list)
+    p5: dict[str, list[float]] = defaultdict(list)
+    disagreements = []
+    for i, t in enumerate(topics):
+        runs = {}
+        docs: dict[str, Any] = {}
+        for mode in MODES:
+            res = search.run(mode, t["query"], top_k=10, metadata=True)
+            runs[mode] = res["keys"]
+            for x in res["results"]:
+                md = x.get("metadata") or {}
+                docs[x["key"]] = {"subject": md.get("subject", ""), "body": md.get("body_en", "")}
+        bodies = {k: d["body"] for k, d in docs.items()}
+        pool = pool_results(runs, bodies)
+        # Grades carry over by message for the same query, within one vector mode.
+        gkey = grades_key(ctx.mode(stage), t["query"])
+        known = ctx.store.get_json(gkey)["grades"] if ctx.store.exists(gkey) else {}
+        grades, dis = grade_pool(llm, t["query"], pool, docs, seed=ctx.cfg.seed + i, known=known)
+        ctx.store.put_json(gkey, {"query": t["query"], "grades": grades})
+        disagreements.append(dis)
+        # Scored with identical bodies collapsed, as the pool was graded.
+        for mode, v in topic_ndcg(runs, bodies, pool, grades, 10).items():
+            per_mode[mode].append(v)
+        by_body = {body_identity(k, bodies): grades.get(k, 0.0) for k in pool}
+        for mode in MODES:
+            p5[mode].append(precision_at_k(ranked_grades(runs[mode], bodies, by_body, 10), 5))
+    out = {
+        "n": len(topics),
+        "n_by_set": n_by_set,
+        "missing_inputs": missing,
+        "ndcg": {m: mean(v) for m, v in per_mode.items()},
+        "p5": {m: mean(v) for m, v in p5.items()},
+        "disagree_by_2": mean(disagreements),
+    }
+    out["hybrid_ndcg"] = out["ndcg"].get("hybrid")
+    out["best_single_ndcg"] = best_single_ndcg(out["ndcg"])
+    out["ambiguity"] = ambiguity_checks(ctx, stage, llm)
+    ctx.store.put_json(key, out)
+
+
+def topic_sets(ctx: Ctx, stage: str) -> tuple[list[dict[str, Any]], dict[str, int], list[str]]:
+    """The topic queries a stage judges, how many came from each set (personal
+    from stage 1; Enron from step A at stage 2), and the sets that are absent."""
+    topics: list[dict[str, Any]] = []
+    n_by_set: dict[str, int] = {}
+    keys = _query_sets(ctx, stage, "topics.json")
+    for name, key in zip(("personal", "enron")[: len(keys)], keys, strict=True):
+        got = ctx.store.get_json(key) if ctx.store.exists(key) else []
+        topics += got
+        n_by_set[name] = len(got)
+    return topics, n_by_set, missing_query_inputs(ctx, stage, "topics.json")
+
+
+def best_single_ndcg(ndcg: dict[str, float]) -> float | None:
+    """The better of text-only's and vector-only's mean nDCG@10, each mean taken
+    within its mode; unmeasured (never 0) unless both were measured."""
+    single = [ndcg.get("text"), ndcg.get("vector")]
+    return None if None in single else max(single)
+
+
+def ambiguity_cases(runs: dict[str, Any]) -> list[tuple[str, str, str, str]]:
+    """(query id, mode, target, that mode's top result) for every mode that
+    misses a personal known-item query and returned something."""
+    out = []
+    for qid, r in runs.items():
+        if r["set"] != "jmap":
+            continue
+        for mode in MODES:
+            if r[mode] and not _hit(r[mode], set(r["hits"])):
+                out.append((qid, mode, r.get("target") or r["hits"][0], r[mode][0]))
+    return out
+
+
+def adjusted_success(runs: dict[str, Any], equivalent: set[tuple[str, str]]) -> dict[str, Any]:
+    """Success@10 per mode with misses judged "just as good" counted as hits:
+    per style, and overall as the mean of the styles (as the verdict's figure)."""
+    out: dict[str, Any] = {}
+    for mode in MODES:
+        by_style: dict[str, list[int]] = defaultdict(list)
+        for qid, r in runs.items():
+            if r["set"] == "jmap":
+                ok = _hit(r[mode], set(r["hits"])) or (qid, mode) in equivalent
+                by_style[r["style"]].append(int(ok))
+        styles = {st: mean(v) for st, v in by_style.items()}
+        out[mode] = {"styles": styles, "overall": mean(list(styles.values())) if styles else None}
+    return out
+
+
+def ambiguity_checks(ctx: Ctx, stage: str, llm: Llm) -> dict[str, Any]:
+    """When a mode misses, the model judges whether that mode's top result
+    answers the query just as well as the target (plan, M4 part 1)."""
+    runs = ctx.store.get_json(_q(ctx, stage, "m4-runs.json"))
+    qs = {f"{q['set']}:{q['target']}:{q['style']}": q for q in _stage_queries(ctx, stage)}
+    cases = [c for c in ambiguity_cases(runs) if c[0] in qs]
+    if not cases:
+        return {"checked": 0, "adjusted": None}
+    idx = ctx.index()
+    tpl = (PROMPTS / "ambiguity.txt").read_text()
+    equivalent: set[tuple[str, str]] = set()
+    for qid, mode, target, top in cases:
+        got = {v["key"]: v.get("metadata", {}) for v in idx.get([target, top], metadata=True)}
+        t, o = got.get(target, {}), got.get(top, {})
+        reply = llm.complete(
+            tpl.format(
+                query=qs[qid]["query"],
+                target_subject=t.get("subject", ""),
+                target_body=(t.get("body_en") or "")[:3000],
+                other_subject=o.get("subject", ""),
+                other_body=(o.get("body_en") or "")[:3000],
+            ),
+            cache_key=f"ambig:{stage}:{mode}:{qid}",
+        )
+        try:
+            if parse_json_reply(reply).get("just_as_good"):
+                equivalent.add((qid, mode))
+        except ValueError:
+            continue
+    return {
+        "checked": len(cases),
+        "just_as_good": len(equivalent),
+        "adjusted": adjusted_success(runs, equivalent),
+    }
+
+
+# --- report ---
+
+
+def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
+    def get(name: str) -> dict[str, Any] | None:
+        key = _res(ctx, stage, name)
+        return ctx.store.get_json(key) if ctx.store.exists(key) else None
+
+    m1, m2, m3, m4, m5 = (
+        get("m1.json"),
+        get("m2.json"),
+        get("m3.json"),
+        get("m4.json"),
+        get("m5.json"),
+    )
+    m7, m8, cold_r, topics = get("m7.json"), get("m8.json"), get("cold.json"), get("topics.json")
+    review = get("review.json") or {}
+    if not review and stage != "stage1":
+        # The optional human checks run once, on stage 1's queries and grades: a
+        # judge found indicative only there stays indicative only.
+        key = results_key("real", "stage1", "review.json")
+        review = ctx.store.get_json(key) if ctx.store.exists(key) else {}
+    s: dict[str, Any] = {
+        "stage": stage,
+        "vectors": ctx.mode(stage),
+        "index": ctx.cfg.index,
+        "notes": [],
+        "warnings": [],
+    }
+    if m1:
+        cold_p95 = (cold_r or {}).get("cold_p95_e2e")
+        s["m1"] = {
+            "warm_p50_s3v": m1.get("warm_p50_s3v"),
+            "warm_p95_e2e": m1.get("warm_p95_e2e"),
+            "topk1000_p95": m1.get("topk1000_p95"),
+            "cold_p95_e2e": cold_p95,
+            "cold_over_3s": cold_over(cold_r),
+            "shapes": {
+                k: {"s3v_p50": v.get("s3v_p50"), "e2e_p95": v.get("e2e_p95")}
+                for k, v in m1["shapes"].items()
+            },
+            "vector_dependent": dict(m1.get("vector_dependent") or {}, cold_p95_e2e=cold_p95),
+            "measurements": m1_measurements(m1, cold_p95),
+        }
+    if m2:
+        s["m2"] = {
+            k: m2.get(k)
+            for k in (
+                "precision",
+                "selective_recall",
+                "restrictive_recall",
+                "text_filter_recall",
+                "limits_ok",
+            )
+        }
+        s["m2"]["person_ok"] = (m2.get("person_across_types") or {}).get("pass")
+    if m3:
+        s["m3"] = m3["classes"]
+    if m4:
+        s["m4"] = {"styles": m4["styles"], "overall": m4["overall"], "strict": m4.get("strict")}
+        by_mode = m4.get("styles_by_mode")
+        if by_mode is None and "styles_hybrid" in m4 and "styles_fusion" in m4:
+            by_mode = {"hybrid": m4["styles_hybrid"], "fusion": m4["styles_fusion"]}
+        if by_mode is not None:  # absent from older results: overall then unmeasured
+            s["m4"]["styles_by_mode"] = by_mode
+        if m4.get("fusion_used"):
+            p95 = m4.get("fusion_e2e_p95")
+            s["notes"].append(
+                "Own fusion (text-only and hybrid in parallel, merged in our code) stands in "
+                f"for hybrid on: {', '.join(m4['fusion_used'])}; its warm p95 end to end is "
+                + ("not measured" if p95 is None else f"{p95:.2f} s")
+                + (
+                    f" against hybrid's {m4['hybrid_e2e_p95']:.2f} s."
+                    if m4.get("hybrid_e2e_p95") is not None
+                    else "."
+                )
+            )
+        for k in m4.get("missing_inputs") or []:
+            s["warnings"].append(f"Known-item queries {k} were missing when M4 ran.")
+        if stage != "stage1":
+            # Every Enron step needs this mark: never drop it, report it unmeasured.
+            s["m4"]["enron_overall"] = m4.get("enron_overall")
+            if s["m4"]["enron_overall"] is None:
+                s["warnings"].append(
+                    "M4 Enron known-item overall is not measured: no Enron known-item queries "
+                    f"were scored. Generate them (`gen-queries` for {stage}), delete this "
+                    "stage's m4.json and m4-runs.json, and rerun bench and report."
+                )
+        if topics and (topics.get("ambiguity") or {}).get("adjusted"):
+            s["m4"]["ambiguity"] = topics["ambiguity"]["adjusted"]
+        if topics:
+            s["m4"]["topics"] = {
+                "hybrid_ndcg": topics["hybrid_ndcg"],
+                "best_single_ndcg": topics["best_single_ndcg"],
+                "indicative_only": bool(review.get("indicative_only")),
+            }
+            if topics.get("missing_inputs"):  # their sample sizes keep the marks unmeasured
+                for k in topics["missing_inputs"]:
+                    s["warnings"].append(
+                        f"Topic queries {k} were missing when judge ran, so the topic marks "
+                        "are not measured: generate them, delete this stage's topics.json "
+                        "and rerun judge and report."
+                    )
+        else:
+            s["warnings"].append(
+                "Topics were not judged for this stage, so the topic marks are not measured."
+            )
+    if m5:
+        s["m5"] = {k: m5.get(k) for k in ("pass", "coverage", "ms_p95")}
+    if m7:
+        s["m7"] = {"pass": m7["pass"]}
+    if m8:
+        s["m8"] = {
+            k: m8.get(k)
+            for k in ("load_hours_500k", "load_usd_500k", "planning", "planning_step_tokens")
+        }
+    s["n"] = samples(m1, cold_r, m2, m3, m4, topics, m5, m7, m8)
+    if not review:
+        s["notes"].append("Optional human review not done; model results are unchecked.")
+    for w in s["warnings"]:
+        warn(f"{stage}: {w}")
+    return s
+
+
+def samples(m1, cold_r, m2, m3, m4, topics, m5, m7, m8) -> dict[str, int]:
+    """Each measurement's sample size, keyed as requirements.Requirement.sample.
+    A result that didn't record one (an older checkpoint) leaves it out, so the
+    marks it feeds are not measured."""
+    n: dict[str, Any] = {}
+    for name, shape in ((m1 or {}).get("shapes") or {}).items():
+        n[f"m1.shapes.{name}"] = shape.get("n")
+    n["m1.topk1000"] = (m1 or {}).get("topk_n")
+    n["m1.cold"] = len(cold_r["probes"]) if cold_r and "probes" in cold_r else None
+    for path, key in (
+        ("precision", "precision_filters"),
+        ("selective_recall", "selective_n"),
+        ("restrictive_recall", "restrictive_n"),
+        ("text_filter_recall", "text_filter_n"),
+    ):
+        n[f"m2.{path}"] = (m2 or {}).get(key)
+    for cls, count in ((m3 or {}).get("counts") or {}).items():
+        n[f"m3.{cls}"] = count
+    hybrid = (((m4 or {}).get("modes") or {}).get("hybrid") or {}).get("styles") or {}
+    for style, d in hybrid.items():
+        n[f"m4.styles.{style}"] = d.get("n")
+    n["m4.enron_overall"] = (m4 or {}).get("enron_n")
+    for name, count in ((topics or {}).get("n_by_set") or {}).items():
+        n[f"m4.topics.{name}"] = count
+    n["m5"] = (m5 or {}).get("bm25_hits")
+    n["m7"] = (m7 or {}).get("records")
+    n["m8"] = (m8 or {}).get("loaded")
+    return {k: v for k, v in n.items() if v is not None}
+
+
+def cold_over(cold_r: dict[str, Any] | None, limit: float = 3.0) -> int | None:
+    """How many cold probes took over 3 s end to end (red needs two)."""
+    if not cold_r:
+        return None
+    return sum(1 for p in cold_r.get("probes", []) if p["e2e"] > limit)
+
+
+def report(ctx: Ctx, stage: str) -> str:
+    s = summary(ctx, stage)
+    stage1 = summary(ctx, "stage1") if stage != "stage1" else None
+    if stage == "stage1":
+        v = stage1_verdict(s)
+    else:
+        v = final_verdict(s, stage1=stage1)
+        if stage in ("stage2a", "confirm-a") and stage1:
+            s["notes"].append(
+                "Step A decision: "
+                + stage2a_decision(stage1, s, synthetic=ctx.mode(stage) == "synthetic")
+            )
+        if stage.startswith("confirm"):
+            s["notes"].append(
+                "Real-embedding confirmation in a fresh index: this verdict replaces the "
+                "synthetic step's pending one."
+            )
+    md = render_report(stage, s, v)
+    ctx.store.put_bytes(_res(ctx, stage, "report.md"), md.encode())
+    ctx.store.put_json(
+        _res(ctx, stage, "summary.json"), {"summary": s, "verdict": v.colour, "reasons": v.reasons}
+    )
+    m4 = (
+        ctx.store.get_json(_res(ctx, stage, "m4.json"))
+        if ctx.store.exists(_res(ctx, stage, "m4.json"))
+        else None
+    )
+    if m4:
+        lines = ["mode,style,success10,n"]
+        for mode, d in m4["modes"].items():
+            lines += [f"{mode},{st},{x['success10']:.4f},{x['n']}" for st, x in d["styles"].items()]
+        ctx.store.put_bytes(_res(ctx, stage, "m4-styles.csv"), ("\n".join(lines) + "\n").encode())
+    print(md)
+    where = _res(ctx, stage, "")
+    print(f"VERDICT {stage}: {v.colour.upper()}  (s3://{ctx.cfg.bucket}/{where})")
+    return v.colour
+
+
+def review(ctx: Ctx, stage: str = "stage1") -> None:
+    """Optional human checks, in the terminal (plan, M4 part 3)."""
+    from .metrics import exact_agreement, weighted_kappa
+
+    rng = random.Random(ctx.cfg.seed + 9)
+    qs = _all_known_items(ctx, stage)
+    by_style = defaultdict(list)
+    for q in qs:
+        by_style[q["style"]].append(q)
+    plausible = total = 0
+    print("Realism: is this how you'd search? y = plausible, n = not how I'd search")
+    for style, items in by_style.items():
+        for q in rng.sample(items, k=min(5, len(items))):
+            ans = input(f"[{style}] {q['query']}  {q.get('filters') or ''} > ").strip().lower()
+            total += 1
+            plausible += ans.startswith("y")
+    grades = []
+    for key in ctx.store.list(f"grades/vectors={ctx.mode(stage)}/"):
+        g = ctx.store.get_json(key)
+        grades += [(g["query"], k, v) for k, v in g["grades"].items()]
+    sample = rng.sample(grades, k=min(30, len(grades)))
+    idx = ctx.index()
+    human, model = [], []
+    print("\nJudge check: 0 unrelated, 1 related, 2 what you wanted")
+    for topic, key, g in sample:
+        md = (idx.get([key], metadata=True) or [{}])[0].get("metadata", {})
+        print(
+            f"\nQuery: {topic}\nSubject: {md.get('subject', '')}\n{(md.get('body_en') or '')[:600]}"
+        )
+        ans = input("grade > ").strip()
+        if ans in ("0", "1", "2"):
+            human.append(int(ans))
+            model.append(round(g))
+    kappa = weighted_kappa(human, model) if human else None
+    agree = exact_agreement(human, model) if human else None
+    out = {
+        "realism_plausible": plausible / total if total else None,
+        "judge_kappa": kappa,
+        "judge_exact": agree,
+        "indicative_only": bool(human) and ((kappa or 0) < 0.4 or (agree or 0) < 0.6),
+    }
+    ctx.store.put_json(_res(ctx, stage, "review.json"), out)
+    print(json.dumps(out, indent=1))

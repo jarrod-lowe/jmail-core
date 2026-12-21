@@ -1,0 +1,10 @@
+You are judging an email search engine. A person searched for:
+
+<query>{query}</query>
+
+Grade each result: 0 = unrelated, 1 = related, 2 = what the person wanted.
+Judge each on its own; their order means nothing.
+
+{results}
+
+Reply with JSON only: {{"grades": {{"<result id>": <0, 1 or 2>, ...}}}}

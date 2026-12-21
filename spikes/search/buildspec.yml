@@ -1,0 +1,13 @@
+# Runs one spike step or stage in CodeBuild; the same entry point as locally.
+# SPIKE_STEP (and VECTORS, SPIKE_STAGE) are set per build by `make spike-run`.
+version: 0.2
+env:
+  variables:
+    PYTHONUNBUFFERED: "1"
+phases:
+  install:
+    commands:
+      - pip install --quiet "uv==0.10.8"
+  build:
+    commands:
+      - uv run --python 3.12 --frozen --no-dev python spike.py "$SPIKE_STEP" --stage "${SPIKE_STAGE:-stage1}"

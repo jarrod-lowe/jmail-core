@@ -1,0 +1,19 @@
+You are checking a search test. A person searched for:
+
+<query>{query}</query>
+
+The intended answer was the target email below. The search engine returned
+the other email first instead. Does the other email answer the query just as
+well as the target?
+
+<target>
+Subject: {target_subject}
+{target_body}
+</target>
+
+<returned>
+Subject: {other_subject}
+{other_body}
+</returned>
+
+Reply with JSON only: {{"just_as_good": true or false}}

@@ -1,0 +1,472 @@
+"""Corpus steps: extract (read-only from the old system), fetch Enron, parse,
+embed, create the index, load. Every unit writes its output last and is skipped
+when its output exists, so any step can be rerun after a timeout.
+"""
+
+from __future__ import annotations
+
+import base64
+import gzip
+import hashlib
+import io
+import json
+import tempfile
+import time
+import urllib.request
+from collections import Counter
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+from boto3.dynamodb.types import TypeDeserializer
+
+from . import aws
+from .checkpoint import PagedCursor, Progress, run_units
+from .config import S3V_PUT_PER_GB, STAGE_CAPS, TITAN_PRICE_PER_M, Config
+from .enron import (
+    ENRON_NAME,
+    ENRON_SHA256,
+    ENRON_SIZE,
+    ENRON_URL,
+    download_verified,
+    iter_maildir_tar,
+    sample_mailboxes,
+    verify_archive,
+)
+from .metadata import VECTOR_DIMS, put_size, to_vector_metadata
+from .mime import parse_message
+from .paths import loaded_key, run_mode, scratch_dir, set_mode, vector_key, vector_prefix
+from .records import enron_record, jmap_record, needle_record
+from .synthetic import perturbed_vectors
+from .throttle import TokenRateLimiter
+
+SPIKE_DIR = Path(__file__).resolve().parent.parent
+SHARD = 5000
+CHUNK = 500
+STAGE_SETS = {  # everything in the index at that point
+    "stage1": ["jmap", "needles"],
+    "stage2a": ["jmap", "needles", "enron-a"],
+    "stage2b": ["jmap", "needles", "enron-a", "enron-b"],
+    "confirm-a": ["jmap", "needles", "enron-a"],
+    "confirm-b": ["jmap", "needles", "enron-a", "enron-b"],
+}
+# What each stage embeds and loads. A confirmation loads its step's whole
+# corpus into a fresh index; stage 1's real vectors are reused, not re-embedded.
+NEW_SETS = {
+    "stage1": ["jmap", "needles"],
+    "stage2a": ["enron-a"],
+    "stage2b": ["enron-b"],
+    "confirm-a": STAGE_SETS["confirm-a"],
+    "confirm-b": STAGE_SETS["confirm-b"],
+}
+ENRON_KEY = f"raw/enron/{ENRON_NAME}"
+ENRON_STEP_A = 100_000
+
+
+@dataclass
+class Ctx:
+    cfg: Config
+    store: Any
+    sess: Any = None
+    _clients: dict[str, Any] = field(default_factory=dict)
+
+    def client(self, name: str) -> Any:
+        if name not in self._clients:
+            self._clients[name] = aws.client(self.sess, name)
+        return self._clients[name]
+
+    def mode(self, stage: str) -> str:
+        """The run's vector mode: stage 1 and confirmations are always real."""
+        return run_mode(self.cfg.vectors, stage)
+
+    def set_mode(self, set_name: str) -> str:
+        return set_mode(self.cfg.vectors, set_name)
+
+    @property
+    def progress(self) -> Progress:
+        return Progress(self.store)
+
+    def index(self) -> aws.S3VIndex:
+        return aws.S3VIndex(self.client("s3vectors"), self.cfg.vector_bucket, self.cfg.index)
+
+    def embedder(self) -> aws.TitanEmbedder:
+        if "embedder" not in self._clients:
+            self._clients["embedder"] = aws.TitanEmbedder(
+                self.client("bedrock-runtime"),
+                self.cfg.embed_model_id,
+                TokenRateLimiter(self.cfg.embed_tpm),
+            )
+        return self._clients["embedder"]
+
+
+def gz_json_lines(records: list[dict[str, Any]]) -> bytes:
+    text = "\n".join(json.dumps(r, ensure_ascii=False, default=_json_default) for r in records)
+    return gzip.compress(text.encode())
+
+
+def read_json_lines(data: bytes) -> list[dict[str, Any]]:
+    return [json.loads(line) for line in gzip.decompress(data).decode().splitlines() if line]
+
+
+def _json_default(o: Any) -> Any:
+    if isinstance(o, Decimal):
+        return int(o) if o == int(o) else float(o)
+    if isinstance(o, set):
+        return sorted(o)
+    raise TypeError(type(o))
+
+
+def npy_bytes(arr: np.ndarray) -> bytes:
+    buf = io.BytesIO()
+    np.save(buf, arr.astype(np.float32))
+    return buf.getvalue()
+
+
+def npy_load(data: bytes) -> np.ndarray:
+    return np.load(io.BytesIO(data), allow_pickle=False)
+
+
+# --- extract (read-only) ---
+
+
+def resolve_jmap_account(ctx: Ctx) -> str:
+    key = "state/jmap-account.json"
+    if ctx.store.exists(key):
+        return ctx.store.get_json(key)["account"]
+    if ctx.cfg.jmap_account_id != "auto":
+        account = ctx.cfg.jmap_account_id
+    else:
+        ddb = ctx.client("dynamodb")
+        counts: Counter[str] = Counter()
+        for page in ddb.get_paginator("scan").paginate(
+            TableName=ctx.cfg.jmap_table,
+            ProjectionExpression="pk, sk",
+            FilterExpression="begins_with(sk, :e)",
+            ExpressionAttributeValues={":e": {"S": "EMAIL#"}},
+        ):
+            counts.update(i["pk"]["S"] for i in page["Items"])
+        if not counts:
+            raise RuntimeError(f"no EMAIL# items in {ctx.cfg.jmap_table}")
+        account = counts.most_common(1)[0][0].removeprefix("ACCOUNT#")
+        print(f"auto-selected the JMAP account with {counts.most_common(1)[0][1]:,} emails")
+    ctx.store.put_json(key, {"account": account})
+    return account
+
+
+def extract_jmap(ctx: Ctx) -> None:
+    account = resolve_jmap_account(ctx)
+    ddb = ctx.client("dynamodb")
+    des = TypeDeserializer()
+    cursor = PagedCursor(ctx.store, "jmap-items")
+    if not cursor.is_complete():
+        page, start = cursor.load()
+        while True:
+            kw: dict[str, Any] = {
+                "TableName": ctx.cfg.jmap_table,
+                "KeyConditionExpression": "pk = :pk AND begins_with(sk, :e)",
+                "FilterExpression": "attribute_not_exists(deletedAt)",
+                "ProjectionExpression": "emailId, blobId, threadId, mailboxIds, keywords, "
+                "receivedAt",
+                "ExpressionAttributeValues": {
+                    ":pk": {"S": f"ACCOUNT#{account}"},
+                    ":e": {"S": "EMAIL#"},
+                },
+            }
+            if start:
+                kw["ExclusiveStartKey"] = start
+            resp = ddb.query(**kw)
+            items = [{k: des.deserialize(v) for k, v in i.items()} for i in resp["Items"]]
+            ctx.store.put_bytes(f"raw/jmap/items-{page:05d}.jsonl.gz", gz_json_lines(items))
+            start = resp.get("LastEvaluatedKey")
+            page += 1
+            if not start:
+                cursor.complete(page)
+                break
+            cursor.save(page, start)
+    s3 = ctx.client("s3")
+
+    def fetch(items_key: str):
+        def fn() -> bytes:
+            out = []
+            for meta in read_json_lines(ctx.store.get_bytes(items_key)):
+                obj = s3.get_object(
+                    Bucket=ctx.cfg.jmap_blob_bucket, Key=f"{account}/{meta['blobId']}"
+                )
+                out.append(dict(meta, raw=base64.b64encode(obj["Body"].read()).decode()))
+            return gz_json_lines(out)
+
+        return fn
+
+    items = ctx.store.list("raw/jmap/items-")
+    run_units(
+        ctx.store,
+        ((k.replace("items-", "mime-"), fetch(k)) for k in items),
+        on_done=lambda k: ctx.progress.update(
+            "extract-jmap", done=len(ctx.store.list("raw/jmap/mime-")), total=len(items)
+        ),
+    )
+    ctx.progress.finish("extract-jmap")
+
+
+def _open_https(url: str) -> Any:
+    if not url.startswith("https://"):
+        raise ValueError("the Enron source must be https")
+    req = urllib.request.Request(url, headers={"User-Agent": "search-spike"})  # noqa: S310
+    return urllib.request.urlopen(req, timeout=120)  # noqa: S310 (fixed https URL)
+
+
+def fetch_enron(ctx: Ctx) -> None:
+    """Download the Enron archive once, verify it, and keep it in the spike bucket."""
+    if ctx.store.exists(ENRON_KEY):
+        print("Enron archive already in the spike bucket")
+        return
+    with tempfile.TemporaryDirectory(prefix="spike-enron-", dir=scratch_dir()) as tmp:
+        path = download_verified(_open_https, ENRON_URL, tmp)
+        ctx.client("s3").upload_file(str(path), ctx.cfg.bucket, ENRON_KEY)
+    ctx.progress.finish("fetch-enron")
+
+
+# --- parse ---
+
+
+def _shards(store: Any, set_name: str) -> list[str]:
+    return store.list(f"parsed/{set_name}/shard-")
+
+
+def iter_records(store: Any, set_name: str) -> Iterator[dict[str, Any]]:
+    for key in _shards(store, set_name):
+        yield from read_json_lines(store.get_bytes(key))
+
+
+def parse_jmap(ctx: Ctx) -> None:
+    def fn_for(mime_key: str):
+        def fn() -> bytes:
+            out = []
+            for item in read_json_lines(ctx.store.get_bytes(mime_key)):
+                parsed = parse_message(base64.b64decode(item.pop("raw")))
+                out.append(jmap_record(item, parsed))
+            return gz_json_lines(out)
+
+        return fn
+
+    mime = ctx.store.list("raw/jmap/mime-")
+    if not mime:
+        raise RuntimeError("no extracted JMAP messages; run extract-jmap first")
+    run_units(
+        ctx.store, ((f"parsed/jmap/shard-{i:05d}.jsonl.gz", fn_for(k)) for i, k in enumerate(mime))
+    )
+
+
+def parse_needles(ctx: Ctx) -> None:
+    needles = json.loads((SPIKE_DIR / "needles.json").read_text())
+    key = "parsed/needles/shard-00000.jsonl.gz"
+    if not ctx.store.exists(key):
+        ctx.store.put_bytes(key, gz_json_lines([needle_record(n) for n in needles]))
+
+
+def _local_enron(ctx: Ctx) -> Path:
+    """The archive in its own folder, re-verified before every use."""
+    path = scratch_dir() / "enron" / ENRON_NAME
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        ctx.client("s3").download_file(ctx.cfg.bucket, ENRON_KEY, str(path))
+    verify_archive(path, ENRON_SIZE, ENRON_SHA256)
+    return path
+
+
+def enron_split(ctx: Ctx) -> dict[str, list[str]]:
+    key = "state/enron-split.json"
+    if ctx.store.exists(key):
+        return ctx.store.get_json(key)
+    counts: Counter[str] = Counter(m for m, *_ in iter_maildir_tar(_local_enron(ctx)))
+    a = sample_mailboxes(dict(counts), ENRON_STEP_A, seed=ctx.cfg.seed)
+    split = {"enron-a": a, "enron-b": sorted(set(counts) - set(a)), "counts": dict(counts)}  # type: ignore[dict-item]
+    ctx.store.put_json(key, split)
+    return split
+
+
+def parse_enron(ctx: Ctx, set_name: str) -> None:
+    split = enron_split(ctx)
+    boxes = set(split[set_name])
+    buf: list[dict[str, Any]] = []
+    shard = 0
+    for mailbox, folder, path, raw in iter_maildir_tar(_local_enron(ctx), mailboxes=boxes):
+        key = f"parsed/{set_name}/shard-{shard:05d}.jsonl.gz"
+        if ctx.store.exists(key):  # finished on an earlier run: skip parsing its messages
+            buf.append({})
+        else:
+            buf.append(enron_record(mailbox, folder, path, parse_message(raw), set_name))
+        if len(buf) == SHARD:
+            if not ctx.store.exists(key):
+                ctx.store.put_bytes(key, gz_json_lines(buf))
+            buf, shard = [], shard + 1
+            ctx.progress.update(f"parse-{set_name}", done=shard * SHARD)
+    key = f"parsed/{set_name}/shard-{shard:05d}.jsonl.gz"
+    if buf and not ctx.store.exists(key):
+        ctx.store.put_bytes(key, gz_json_lines(buf))
+
+
+def chunk_put_bytes(recs: list[dict[str, Any]]) -> int:
+    """PutVectors bytes for these records, as put_records counts them."""
+    return sum(put_size(r["key"], VECTOR_DIMS, to_vector_metadata(r)) for r in recs)
+
+
+def estimate(
+    ctx: Ctx, stage: str, new_sets: list[str], embed_sets: list[str] | None = None
+) -> dict[str, Any]:
+    """Estimate PUT cost for every set a stage loads, and embedding cost for the
+    sets it embeds (all of them unless given); stop over the cap."""
+    embed_sets = new_sets if embed_sets is None else embed_sets
+    tokens, size, count = 0, 0, 0
+    for s in new_sets:
+        for r in iter_records(ctx.store, s):
+            count += 1
+            size += chunk_put_bytes([r])
+            if s in embed_sets and ctx.set_mode(s) == "real":
+                tokens += len(r.get("embed_text", "")) // 4
+    est = {
+        "messages": count,
+        "embed_tokens": tokens,
+        "embed_usd": tokens / 1e6 * TITAN_PRICE_PER_M,
+        "put_gb": size / 1e9,
+        "put_usd": size / 1e9 * S3V_PUT_PER_GB,
+        "embed_hours": tokens / ctx.cfg.embed_tpm / 60,
+    }
+    est["usd"] = est["embed_usd"] + est["put_usd"]
+    ctx.store.put_json(f"state/estimate-{stage}.json", est)
+    print(f"estimate for {stage}: {json.dumps(est)}")
+    if est["usd"] > STAGE_CAPS[stage]:
+        raise RuntimeError(f"{stage} estimate ${est['usd']:.2f} exceeds cap ${STAGE_CAPS[stage]}")
+    return est
+
+
+def parse(ctx: Ctx, stage: str) -> None:
+    if stage.startswith("confirm"):
+        # Already parsed by its step. Every set is PUT into the fresh index, but
+        # stage 1's personal vectors are reused: only the Enron sets are embedded.
+        new = NEW_SETS[stage]
+        estimate(ctx, stage, new, embed_sets=[s for s in new if s.startswith("enron")])
+        ctx.progress.finish(f"parse-{stage}")
+        return
+    new = NEW_SETS[stage]
+    for s in new:
+        if s == "jmap":
+            parse_jmap(ctx)
+        elif s == "needles":
+            parse_needles(ctx)
+        else:
+            parse_enron(ctx, s)
+    estimate(ctx, stage, new)
+    ctx.progress.finish(f"parse-{stage}")
+
+
+# --- embed, create, load ---
+
+
+def _chunks_of(store: Any, set_name: str) -> Iterator[tuple[str, int, list[dict[str, Any]]]]:
+    for shard_key in _shards(store, set_name):
+        recs = read_json_lines(store.get_bytes(shard_key))
+        name = shard_key.rsplit("/", 1)[-1].removesuffix(".jsonl.gz")
+        for c in range(0, len(recs), CHUNK):
+            yield name, c // CHUNK, recs[c : c + CHUNK]
+
+
+def jmap_vectors(store: Any) -> np.ndarray:
+    keys = store.list(vector_prefix("real", "jmap"))
+    arrays = [npy_load(store.get_bytes(k)) for k in keys if k.endswith(".npy")]
+    if not arrays:
+        raise RuntimeError("no JMAP vectors yet: synthetic vectors are perturbed copies of them")
+    return np.concatenate(arrays)
+
+
+def _seed_for(*parts: object) -> int:
+    digest = hashlib.sha256("|".join(map(str, parts)).encode()).digest()
+    return int.from_bytes(digest[:4], "big")
+
+
+def embed(ctx: Ctx, stage: str) -> None:
+    """Embed each chunk; a stats file beside each chunk feeds M8."""
+    for s in NEW_SETS[stage]:
+        mode = ctx.set_mode(s)
+        synthetic = mode == "synthetic"
+        base = jmap_vectors(ctx.store) if synthetic else None
+        done = 0
+        for shard, chunk, recs in _chunks_of(ctx.store, s):
+            key = vector_key(mode, s, shard, chunk)
+            done += len(recs)
+            if ctx.store.exists(key):
+                continue
+            chars = sum(len(r.get("embed_text", "")) for r in recs)
+            t0 = time.time()
+            if synthetic:
+                arr = perturbed_vectors(
+                    base, len(recs), seed=_seed_for(ctx.cfg.seed, s, shard, chunk)
+                )
+                tokens = shortened = 0
+            else:
+                e = ctx.embedder()
+                before, cut_before = e.tokens, e.shortened
+                arr = np.array([e.embed(r["embed_text"]) for r in recs], dtype=np.float32)
+                tokens = e.tokens - before
+                shortened = e.shortened - cut_before
+            stats = {
+                "count": len(recs),
+                "chars": chars,
+                "tokens": tokens,
+                "shortened": shortened,  # halved for Titan's token limit
+                "seconds": time.time() - t0,
+                "synthetic": synthetic,
+            }
+            ctx.store.put_json(key.replace(".npy", ".json"), stats)
+            ctx.store.put_bytes(key, npy_bytes(arr))
+            ctx.progress.update(f"embed-{s}", done=done)
+        ctx.progress.finish(f"embed-{s}")
+
+
+def embed_stats(store: Any, mode: str, set_name: str) -> dict[str, float]:
+    total = {"count": 0, "chars": 0, "tokens": 0, "shortened": 0, "seconds": 0.0}
+    for key in store.list(vector_prefix(mode, set_name)):
+        if key.endswith(".json"):
+            st = store.get_json(key)
+            for k in total:
+                total[k] += st.get(k, 0)
+    return total
+
+
+def create(ctx: Ctx) -> None:
+    idx = ctx.index()
+    idx.create()
+    waited = idx.wait_active()
+    ctx.store.put_json(f"state/index-{ctx.cfg.index}.json", {"waited_s": waited})
+
+
+def load(ctx: Ctx, stage: str) -> None:
+    idx = ctx.index()
+    t_start = time.time()
+    loaded = 0
+    for s in NEW_SETS[stage]:
+        mode = ctx.set_mode(s)
+        for shard, chunk, recs in _chunks_of(ctx.store, s):
+            marker = loaded_key(mode, ctx.cfg.index, s, shard, chunk)
+            if ctx.store.exists(marker):
+                continue
+            vecs = npy_load(ctx.store.get_bytes(vector_key(mode, s, shard, chunk)))
+            put = idx.put_records(recs, vecs)
+            ctx.store.put_json(
+                marker,
+                {
+                    "count": len(recs),
+                    "seconds": put.seconds,
+                    "bytes": put.bytes,
+                    "calls": put.calls,
+                },
+            )
+            loaded += len(recs)
+            ctx.progress.update(f"load-{stage}", done=loaded)
+    ctx.store.put_json(
+        f"state/{ctx.cfg.index}-load-{stage}.json", {"wall_s": time.time() - t_start}
+    )
+    ctx.progress.finish(f"load-{stage}")

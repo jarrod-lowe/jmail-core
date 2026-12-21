@@ -1,0 +1,15 @@
+# Personal mail, generated queries, grades and results never go in git.
+data/
+results/
+dist/
+.venv/
+.pytest_cache/
+.ruff_cache/
+.hypothesis/
+infra/.terraform/
+infra/terraform.tfstate*
+infra/*.tfvars
+!infra/spike.tfvars.example
+infra/.terraform.lock.hcl.bak
+local.mk
+infra/tfplan
