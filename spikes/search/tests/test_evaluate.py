@@ -964,3 +964,13 @@ def test_m3_non_english_records_the_routed_language_field():
     assert ("body_de",) in search.fields
     assert out["analyzers"]["non_english"]["body_de"] == 1.0  # over the German cases only
     assert out["analyzers"]["non_english"]["body_std"] == 0.0
+
+
+def test_m8_records_each_steps_embedding_cost_and_tokens_per_message(monkeypatch):
+    from searchspike.config import TITAN_PRICE_PER_M
+
+    ctx = _ctx("real")
+    _corpus(ctx)
+    m8 = _load_and_measure(ctx, "stage1", monkeypatch)
+    assert m8["embed_usd"] == pytest.approx(m8["embed_tokens"] / 1e6 * TITAN_PRICE_PER_M)
+    assert m8["embed_tokens_per_message"] == pytest.approx(25)

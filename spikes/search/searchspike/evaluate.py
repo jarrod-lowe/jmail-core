@@ -21,7 +21,7 @@ from typing import Any
 import numpy as np
 
 from .aws import DeltestIndex, LabeltestIndex
-from .config import LLM_CAP_PER_STAGE, S3V_PUT_PER_GB
+from .config import LLM_CAP_PER_STAGE, S3V_PUT_PER_GB, TITAN_PRICE_PER_M
 from .deltest import run_delete_test
 from .groundtruth import GroundTruth
 from .highlight import highlight, tokens
@@ -1282,6 +1282,9 @@ def m8_ingest(ctx, stage) -> dict[str, Any]:
         "embed_tokens": emb["tokens"],
         "embed_chars": emb["chars"],
         "embed_seconds": emb["seconds"],
+        # Reported, not judged (plan, M8): this step's embedding cost and rate.
+        "embed_usd": emb["tokens"] / 1e6 * TITAN_PRICE_PER_M,
+        "embed_tokens_per_message": emb["tokens"] / emb["count"] if emb["count"] else None,
         "added_chars": emb["chars"],
         "added_messages": emb["count"],
         "put_gb": put_bytes / 1e9,
