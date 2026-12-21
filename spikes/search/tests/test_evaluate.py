@@ -206,6 +206,18 @@ def _ctx(vectors="real", index="spike-main", llm="haiku-5-5", fresh=False):
     return Ctx(cfg=dataclasses.replace(cfg, index=index), store=MemoryStore())
 
 
+def save(ctx, stage, name, value, model=None, reads=()):
+    """An artifact saved as its producer saves it, having read `reads` (and
+    nothing else): its stamp holds those, and `model` if it is model work."""
+    from searchspike import evaluate
+
+    with evaluate.producing(ctx, stage, name, model, strict=False) as made:
+        for key in reads:
+            if ctx.store.exists(key):
+                ctx.store.get_bytes(key)
+        made.save(value)
+
+
 def test_synthetic_embed_writes_under_its_mode_and_reads_real_jmap():
     import numpy as np
 
@@ -238,19 +250,18 @@ _SETS = {"known-item.json": "queries", "topics.json": "topics"}
 
 def _put_queries(ctx, mode, stage, name, items):
     """A generated query set, stamped (personal sets are stage 1's; Enron, step A's)."""
-    from searchspike import evaluate
 
     owner = "personal" if stage == "stage1" else "enron"
     assert ctx.mode(stage) == mode, "a set is read in its own stage's mode"
-    evaluate.write(ctx, stage, f"{owner}-{_SETS[name]}", {"items": items}, ctx.cfg.llm)
+    save(ctx, stage, f"{owner}-{_SETS[name]}", {"items": items}, ctx.cfg.llm)
 
 
 def _result(ctx, stage, name, body):
     """A model-dependent result, stamped by the stage's model on the inputs as they are."""
-    from searchspike import evaluate, paths
+    from searchspike import paths
 
     ctx.store.put_json(paths.model_key(ctx.mode(stage), stage), {"llm": ctx.cfg.llm})
-    evaluate.write(ctx, stage, name, body, ctx.cfg.llm)
+    save(ctx, stage, name, body, ctx.cfg.llm)
 
 
 def test_confirm_b_generates_real_step_a_enron_queries_when_absent(monkeypatch):
@@ -269,7 +280,7 @@ def test_confirm_b_generates_real_step_a_enron_queries_when_absent(monkeypatch):
 
     def fake_generate(ctx, stage, source, name, styles, per_style):
         calls.append((stage, source, evaluate.artifact_key(ctx, stage, name), per_style))
-        evaluate.write(ctx, stage, name, {"items": [{"target": "enron:2"}]}, ctx.cfg.llm)
+        save(ctx, stage, name, {"items": [{"target": "enron:2"}]}, ctx.cfg.llm)
 
     def fake_topics(ctx, stage):
         calls.append((stage, "topics"))
@@ -448,7 +459,7 @@ def test_synthetic_enron_without_keyword_like_queries_is_unmeasured():
 
 
 def test_summary_gives_m1_per_shape_measurements_with_vector_dependence():
-    from searchspike import evaluate, paths
+    from searchspike import evaluate
 
     ctx = _ctx("synthetic")
     shape = {"s3v_p50": 0.1, "s3v_p95": 0.2, "e2e_p50": 0.3, "e2e_p95": 0.4}
@@ -462,11 +473,8 @@ def test_summary_gives_m1_per_shape_measurements_with_vector_dependence():
         "warm_p50_s3v": 0.35,
         "warm_p95_e2e": 3.0,
     }
-    ctx.store.put_json(paths.results_key("synthetic", "stage2a", "m1.json"), m1)
-    ctx.store.put_json(
-        paths.results_key("synthetic", "stage2a", "cold.json"),
-        {"probes": [{"e2e": 1.0}], "cold_p95_e2e": 1.0},
-    )
+    save(ctx, "stage2a", "m1", m1)
+    save(ctx, "stage2a", "cold", {"probes": [{"e2e": 1.0}], "cold_p95_e2e": 1.0})
     got = {
         (m["stat"], m["shape"]): (m["value"], m["vector_dependent"])
         for m in evaluate.summary(ctx, "stage2a")["m1"]["measurements"]
@@ -546,7 +554,7 @@ def _load_and_measure(ctx, stage, monkeypatch):
     monkeypatch.setattr(pipeline.Ctx, "index", lambda self: aws.S3VIndex(client, "v", "i"))
     pipeline.load(ctx, stage)
     m8 = evaluate.m8_ingest(ctx, stage)
-    ctx.store.put_json(evaluate._res(ctx, stage, "m8.json"), m8)
+    save(ctx, stage, "m8", m8)
     return m8
 
 
@@ -1102,7 +1110,7 @@ def _personal_recs():
 def test_m1_without_restrictive_filters_leaves_shapes_7_and_8_unmeasured(capsys):
     """Review finding: a stage 2 corpus with no eligible filter for shape 7 or
     8 must not let the verdict judge the remaining shapes as if complete."""
-    from searchspike import evaluate, paths
+    from searchspike import evaluate
     from searchspike.groundtruth import GroundTruth
     from searchspike.requirements import missing_measurements
 
@@ -1123,7 +1131,7 @@ def test_m1_without_restrictive_filters_leaves_shapes_7_and_8_unmeasured(capsys)
     assert all(sh["n"] == 30 for sh in m1["shapes"].values())
     assert m1["topk_n"] == 30
     assert "8-text-restrictive" in capsys.readouterr().err
-    ctx.store.put_json(paths.results_key("real", "stage2a", "m1.json"), m1)
+    save(ctx, "stage2a", "m1", m1)
     s = evaluate.summary(ctx, "stage2a")
     gaps = missing_measurements(s, final=True)
     for mark in ("m1.warm_p50_s3v", "m1.warm_p95_e2e"):
@@ -1133,7 +1141,7 @@ def test_m1_without_restrictive_filters_leaves_shapes_7_and_8_unmeasured(capsys)
 
 
 def test_summary_carries_every_sample_size():
-    from searchspike import evaluate, paths
+    from searchspike import evaluate
 
     ctx = _ctx("real")
     shape = {"mode": "text", "s3v_p50": 0.1, "e2e_p95": 0.4, "n": 30}
@@ -1172,7 +1180,7 @@ def test_summary_carries_every_sample_size():
         if name in ("m4.json", "topics.json"):
             _result(ctx, "stage2a", name[:-5], body)
         else:
-            ctx.store.put_json(paths.results_key("real", "stage2a", name), body)
+            save(ctx, "stage2a", name[:-5], body)
     s = evaluate.summary(ctx, "stage2a")
     assert s["m1"]["shapes"] == {"1-text": {"s3v_p50": 0.1, "e2e_p95": 0.4}}
     assert "m5" not in s  # measured in stage 1 only (final_verdict takes stage 1's)
@@ -1195,14 +1203,13 @@ def test_summary_carries_every_sample_size():
 
 
 def test_older_results_without_sample_sizes_are_not_measured():
-    from searchspike import evaluate, paths
+    from searchspike import evaluate
     from searchspike.requirements import missing_measurements
 
     ctx = _ctx("real")
     shape = {"s3v_p50": 0.1, "e2e_p95": 0.4}  # no n: recorded before sample sizes were
-    ctx.store.put_json(
-        paths.results_key("real", "stage1", "m1.json"),
-        {"shapes": {"1-text": shape}, "warm_p50_s3v": 0.1, "warm_p95_e2e": 0.4},
+    save(
+        ctx, "stage1", "m1", {"shapes": {"1-text": shape}, "warm_p50_s3v": 0.1, "warm_p95_e2e": 0.4}
     )
     s = evaluate.summary(ctx, "stage1")
     gaps = missing_measurements(s, final=False)["m1.warm_p95_e2e"]

@@ -7,7 +7,8 @@ import pytest
 
 from searchspike import cli, evaluate, lineage, paths
 from searchspike.llm import Llm
-from tests.test_evaluate import _ctx
+from tests import world
+from tests.test_evaluate import _ctx, save
 
 H55, H45 = "haiku-5-5", "haiku-4-5"
 
@@ -31,17 +32,8 @@ def _query(text="old words"):
 
 
 def _stage1_complete(ctx, model):
-    """Stage 1 run to the end, review included, by `model`."""
-    ctx.store.put_json(paths.model_key("real", "stage1"), {"llm": model})
-    w = evaluate.write
-    w(ctx, "stage1", "personal-queries", {"items": [_query()]}, model)
-    w(ctx, "stage1", "personal-topics", {"items": [{"query": "a topic"}]}, model)
-    w(ctx, "stage1", "topup-done", {"styles": []}, model)
-    w(ctx, "stage1", "m4", {"styles": {}, "overall": 0.9}, model)
-    w(ctx, "stage1", "m5", {"pass": True}, model)
-    w(ctx, "stage1", "topics", {"hybrid_ndcg": 0.7, "best_single_ndcg": 0.7}, model)
-    w(ctx, "stage1", "review", {"indicative_only": True}, model)
-    ctx.store.put_json(r("m1.json"), {"shapes": {}})
+    """Stage 1 run to the end, review included, by `model` (tests/world.py)."""
+    ctx.store.data = world.done(model, stages=("stage1",))
 
 
 # --- a single step with FRESH=1 ---
@@ -73,7 +65,7 @@ def test_the_refusal_names_the_whole_stage_command(stage, vectors, command):
     ctx = _ctx(vectors, llm=H45)
     mode = ctx.mode(stage)
     ctx.store.put_json(paths.model_key(mode, stage), {"llm": H55})
-    evaluate.write(ctx, stage, "m4", {"styles": {}}, H55)
+    save(ctx, stage, "m4", {"styles": {}}, H55)
     with pytest.raises(evaluate.Stale) as exc:
         evaluate.prepare(ctx, stage, "bench")
     assert command in str(exc.value)
@@ -84,7 +76,7 @@ def test_judge_alone_with_fresh_rebuilds_only_its_own_stale_output():
     # Queries and M4 were redone by haiku-4-5; only the topic judging is haiku-5-5's.
     ctx = _ctx(llm=H45, fresh=True)
     _stage1_complete(ctx, H45)
-    evaluate.write(ctx, "stage1", "topics", {"hybrid_ndcg": 0.5}, H55)
+    save(ctx, "stage1", "topics", {"hybrid_ndcg": 0.5}, H55)
     evaluate.prepare(ctx, "stage1", "judge")
     assert evaluate.read(ctx, "stage1", "topics", H45) is None  # to be rebuilt
     assert evaluate.read(ctx, "stage1", "personal-queries", H45) is not None
@@ -97,8 +89,8 @@ def test_a_whole_stage_run_with_fresh_goes_step_by_step():
     _stage1_complete(ctx, H55)
     before = set(ctx.store.data)
     evaluate.prepare(ctx, "stage1", "gen-queries")
-    evaluate.write(ctx, "stage1", "personal-queries", {"items": [_query("new")]}, H45)
-    evaluate.write(ctx, "stage1", "personal-topics", {"items": [{"query": "t"}]}, H45)
+    save(ctx, "stage1", "personal-queries", {"items": [_query("new")]}, H45)
+    save(ctx, "stage1", "personal-topics", {"items": [{"query": "t"}]}, H45)
     evaluate.prepare(ctx, "stage1", "bench")
     assert before <= set(ctx.store.data)
     for name in ("m4", "m5", "topup-done", "topics", "review"):
@@ -135,38 +127,36 @@ def test_every_model_step_artifact_is_made_by_every_stage_chain():
                 assert a.step in chain, (stage, a.name)
 
 
-def test_every_input_is_an_artifact_made_before_it_or_a_named_cache():
-    seen: set[str] = set()
-    extra = {"grades", "stage1-results"}
+def test_the_step_order_is_every_stage_chains_order():
+    # check_before() relies on it: a step may rely on the steps before it.
+    for stage, chain in cli.STAGES.items():
+        ran = [step for step in chain if step in lineage.STEPS]
+        assert ran == sorted(ran, key=lineage.STEPS.index), stage
+
+
+def test_every_completion_marker_is_made_by_a_step():
     for a in lineage.ARTIFACTS:
-        assert set(a.inputs) <= seen | extra, a.name
-        seen.add(a.name)
-    assert "grades" in lineage.CONTENT_ADDRESSED
+        if a.completed_by:
+            marker = lineage.BY_NAME[a.completed_by]
+            assert marker.stamped and marker.step in lineage.STEPS, a.name
 
 
 # --- the human review ---
 
 
 def test_review_records_its_model_and_the_sets_it_checked(monkeypatch):
-    ctx = _ctx(llm=H55)  # the review's own setting is not what's recorded
+    ctx = world.make(monkeypatch, llm=H55)  # the review's own setting is not what's recorded
     _stage1_complete(ctx, H45)
     ctx.store.delete(r("review.json"))
-    ctx.store.put_json(
-        paths.grades_key("real", H45, "a topic"),
-        {"query": "a topic", "model": H45, "grades": {"jmap:1": 2.0}},
-    )
-
-    class Idx:
-        def get(self, keys, metadata=False):
-            return [{"key": k, "metadata": {"subject": "s", "body_en": "b"}} for k in keys]
-
-    monkeypatch.setattr(type(ctx), "index", lambda self: Idx())
-    monkeypatch.setattr("builtins.input", lambda prompt="": "y" if "[" in prompt else "2")
     evaluate.review(ctx, "stage1")
     got = ctx.store.get_json(r("review.json"))
-    assert got["lineage"] == evaluate.expected(ctx, "stage1", "review", H45)
-    assert paths.grades_prefix("real", H45) in got["lineage"]["inputs"]
-    assert evaluate.summary(ctx, "stage1")["m4"]["topics"]["indicative_only"] is False
+    assert got["lineage"]["model"] == H45
+    inputs = got["lineage"]["inputs"]
+    assert q("known-item.json") in inputs and q("topics.json") in inputs
+    grades = [k for k in inputs if k.startswith(paths.grades_prefix("real", H45))]
+    assert grades and all(inputs[k] == lineage.ADDRESSED_ID for k in grades)
+    indicative = evaluate.summary(ctx, "stage1")["m4"]["topics"]["indicative_only"]
+    assert indicative is got["indicative_only"]
 
 
 def test_review_refuses_stale_work(monkeypatch):
@@ -222,7 +212,7 @@ def test_ambiguity_replies_are_cached_under_the_query_and_results():
     run.update({m: ["jmap:9"] for m in evaluate.MODES})
     ctx.index = lambda: Idx()
     for text in ("old words", "other words"):
-        evaluate.write(ctx, "stage1", "personal-queries", {"items": [_query(text)]}, H45)
+        save(ctx, "stage1", "personal-queries", {"items": [_query(text)]}, H45)
         ctx.store.put_json(q("m4-runs.json"), {evaluate.run_id(_query(text)): run})
         evaluate.ambiguity_checks(ctx, "stage1", FakeLlm())
     # Three missing modes per query: the second query's checks never reuse the

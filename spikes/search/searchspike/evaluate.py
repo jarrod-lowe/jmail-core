@@ -52,7 +52,6 @@ from .metrics import (
 )
 from .paths import (
     grades_key,
-    grades_prefix,
     llm_prefix,
     loaded_prefix,
     model_key,
@@ -117,7 +116,7 @@ def llm_for(ctx: Ctx, stage: str) -> Llm:
     return Llm(
         ctx.client("bedrock-runtime"),
         ctx.cfg.llm_model_id,
-        ctx.store,
+        lineage.untracked(ctx.store, "llm"),
         f"{llm_prefix(mode, stage)}.json",
         ctx.cfg.llm_price_in,
         ctx.cfg.llm_price_out,
@@ -127,11 +126,15 @@ def llm_for(ctx: Ctx, stage: str) -> Llm:
     )
 
 
-# --- lineage: which artifacts may be used (the table is in lineage.py) ---
+# --- lineage: which artifacts may be used (the rules are in lineage.py) ---
 
 
 class Stale(RuntimeError):
-    """A step would consume or resume stale work: it stops before touching anything."""
+    """A step would consume or resume stale work: it stops before saving anything."""
+
+
+class Incomplete(Stale):
+    """A step would read another step's work before that step finished it."""
 
 
 def _owner(name: str, stage: str) -> str:
@@ -143,50 +146,57 @@ def _owner(name: str, stage: str) -> str:
     return stage
 
 
-def _keys(ctx: Ctx, stage: str, name: str, model: str | None) -> list[str]:
-    """The store keys an artifact or input name stands for in a stage."""
+def _keys(ctx: Ctx, stage: str, name: str) -> list[str]:
+    """The store key an artifact name stands for in a stage (none if it has none there)."""
     mode = ctx.mode(stage)
     later = stage != "stage1"
-    return {
-        "personal-queries": [queries_key("real", "stage1", "known-item.json")],
-        "personal-topics": [queries_key("real", "stage1", "topics.json")],
-        "enron-queries": [queries_key(mode, "stage2a", "known-item.json")] if later else [],
-        "enron-topics": [queries_key(mode, "stage2a", "topics.json")] if later else [],
-        "topup-queries": [_q(ctx, stage, "known-item-topup.json")] if later else [],
-        "topup-done": [_q(ctx, stage, "topup-done.json")],
-        "m4": [_res(ctx, stage, "m4.json")],
-        "m5": [] if later else [_res(ctx, stage, "m5.json")],
-        "topics": [_res(ctx, stage, "topics.json")],
-        "review": [_res(ctx, stage, "review.json")],
-        "report": [_res(ctx, stage, "summary.json")],
-        "grades": [grades_prefix(mode, model)] if model else [],
-        "stage1-results": [
-            results_key("real", "stage1", n)
-            for n in ("m4.json", "m5.json", "topics.json", "review.json")
-        ]
-        if later
-        else [],
-    }[name]
+    own = {
+        "personal-queries": queries_key("real", "stage1", "known-item.json"),
+        "personal-topics": queries_key("real", "stage1", "topics.json"),
+        "enron-queries": queries_key(mode, "stage2a", "known-item.json") if later else None,
+        "enron-topics": queries_key(mode, "stage2a", "topics.json") if later else None,
+        "topup-queries": _q(ctx, stage, "known-item-topup.json") if later else None,
+        "topup-done": _q(ctx, stage, "topup-done.json"),
+        "m4-runs": _q(ctx, stage, "m4-runs.json"),
+        "m5": None if later else _res(ctx, stage, "m5.json"),
+        "report": _res(ctx, stage, "summary.json"),
+    }
+    key = own[name] if name in own else _res(ctx, stage, f"{name}.json")
+    return [key] if key else []
 
 
 def artifact_key(ctx: Ctx, stage: str, name: str) -> str | None:
-    keys = _keys(ctx, stage, name, None)
+    keys = _keys(ctx, stage, name)
     return keys[0] if keys else None
 
 
-def _identity(ctx: Ctx, key: str) -> str:
-    """An input's identity: a cache prefix is its address; a file, its content."""
-    if key.endswith("/"):
-        return key
-    return lineage.digest(ctx.store.get_bytes(key) if ctx.store.exists(key) else None)
+def _named(ctx: Ctx) -> dict[str, tuple[str, str]]:
+    """Every artifact's key in this run's modes: (its name, the stage that owns it)."""
+    out = {}
+    for stage in lineage.STAGES:
+        try:
+            ctx.mode(stage)
+        except ValueError:
+            continue  # a confirmation, with synthetic vectors
+        for a in lineage.ARTIFACTS:
+            for key in _keys(ctx, stage, a.name):
+                out[key] = (a.name, _owner(a.name, stage))
+    return out
 
 
-def expected(ctx: Ctx, stage: str, name: str, model: str | None) -> dict[str, Any]:
-    """The stamp a valid artifact has now: `model` if it is the stage's own
-    (another stage's query sets may be any model's), and every input as it is."""
-    keys = [k for n in lineage.BY_NAME[name].inputs for k in _keys(ctx, stage, n, model)]
-    own = _owner(name, stage) == stage
-    return lineage.stamp(model if own else None, {k: _identity(ctx, k) for k in keys})
+def _current(ctx: Ctx, key: str) -> str:
+    """An input's identity as it is now (reading it is not itself a dependency)."""
+    with lineage.not_a_dependency("stamp-check"):
+        if key.endswith("*"):
+            return lineage.listing_identity(ctx.store.list(key[:-1]))
+        data = ctx.store.get_bytes(key) if ctx.store.exists(key) else None
+    return lineage.identity(key, data)
+
+
+def _expects(stage: str, name: str, owner: str, model: str | None) -> str | None:
+    """The model an artifact must be by: the stage's own model work must be
+    `model`'s; another stage's sets, and model-free work, may be any model's."""
+    return model if owner == stage and lineage.BY_NAME[name].model else None
 
 
 def stale(ctx: Ctx, stage: str, name: str, model: str | None) -> str | None:
@@ -194,7 +204,8 @@ def stale(ctx: Ctx, stage: str, name: str, model: str | None) -> str | None:
     key = artifact_key(ctx, stage, name)
     if key is None or not ctx.store.exists(key):
         return None
-    return lineage.check(ctx.store.get_json(key), expected(ctx, stage, name, model))
+    want = _expects(stage, name, _owner(name, stage), model)
+    return lineage.check(ctx.store.get_json(key), want, lambda k: _current(ctx, k))
 
 
 def read(ctx: Ctx, stage: str, name: str, model: str | None) -> dict[str, Any] | None:
@@ -203,16 +214,76 @@ def read(ctx: Ctx, stage: str, name: str, model: str | None) -> dict[str, Any] |
     if key is None or not ctx.store.exists(key):
         return None
     value = ctx.store.get_json(key)
-    return None if lineage.check(value, expected(ctx, stage, name, model)) else value
+    want = _expects(stage, name, _owner(name, stage), model)
+    return None if lineage.check(value, want, lambda k: _current(ctx, k)) else value
 
 
-def write(ctx: Ctx, stage: str, name: str, value: dict[str, Any], model: str | None) -> None:
-    """Store an artifact with its stamp: `model` and its inputs as they are now."""
-    stamp = expected(ctx, stage, name, model)
-    stamp["model"] = model
+class Making:
+    """An artifact being made: `save` stamps it with what was read meanwhile."""
+
+    def __init__(self, ctx: Ctx, p: lineage.Production) -> None:
+        self.ctx = ctx
+        self.p = p
+
+    def save(self, value: dict[str, Any]) -> None:
+        inputs = {k: v or _current(self.ctx, k) for k, v in self.p.reads.items()}
+        stamp = lineage.stamp(self.p.model, inputs)
+        self.ctx.store.put_json(self.p.key, {**value, lineage.FIELD: stamp})
+
+
+@contextmanager
+def producing(
+    ctx: Ctx, stage: str, name: str, model: str | None, strict: bool = True
+) -> Iterator[Making]:
+    """Make an artifact: every store read until `save` is recorded in its stamp.
+
+    Strict (every step but the report): reading another step's work that is
+    stale, or not complete, raises before anything is saved. The report is
+    rewritten every run and reports such work as warnings, so it only records."""
     key = artifact_key(ctx, stage, name)
     assert key is not None, f"{stage} has no {name}"
-    ctx.store.put_json(key, {**value, lineage.FIELD: stamp})
+    a = lineage.BY_NAME[name]
+    made_by = model if a.model else None
+    guard = _guard(ctx, stage, a.step, model or ctx.cfg.llm) if strict else None
+    with lineage.producing(key, stage=stage, step=a.step, model=made_by, guard=guard) as p:
+        yield Making(ctx, p)
+
+
+def _guard(ctx: Ctx, stage: str, step: str, model: str) -> Any:
+    """Refuse an input that another step makes if it is stale or incomplete."""
+    named = _named(ctx)
+
+    def guard(key: str) -> None:
+        if key not in named:
+            return
+        name, owner = named[key]
+        a = lineage.BY_NAME[name]
+        if (owner, a.step) == (stage, step):
+            return  # this step makes it: its own work in progress
+        marker = lineage.BY_NAME.get(a.completed_by or "")
+        if marker and (owner, marker.step) != (stage, step):
+            mkey = artifact_key(ctx, owner, marker.name)
+            assert mkey is not None, f"{owner} has no {marker.name}"
+            why = (
+                "it has not been made"
+                if not ctx.store.exists(mkey)
+                else stale(ctx, owner, marker.name, model if owner == stage else None)
+            )
+            if why:
+                raise Incomplete(
+                    f"{stage} {step}: nothing was saved. {key} is not complete until "
+                    f"{mkey} is ({why}). Run {marker.step} first: "
+                    + lineage.step_command(owner, marker.step, model, ctx.mode(owner))
+                )
+        if a.stamped:
+            why = stale(ctx, owner, name, model if owner == stage else None)
+            if why:
+                raise Stale(
+                    f"{stage} {step}: nothing was saved. {key} is stale: {why}. "
+                    f"Rebuild it: {_rebuild_command(ctx, owner, model)}"
+                )
+
+    return guard
 
 
 def items(value: dict[str, Any] | None) -> list[dict[str, Any]]:
@@ -223,30 +294,37 @@ def _rebuild_command(ctx: Ctx, stage: str, model: str | None) -> str:
     return lineage.stage_command(stage, model or ctx.cfg.llm, ctx.mode(stage))
 
 
-def prepare(ctx: Ctx, stage: str, step: str) -> None:
-    """Called by every model step before it does anything. Every artifact the
-    step makes or reads must be valid for this run's model. A stale one the
-    step makes is rebuilt only with FRESH=1; any other stops the run, naming
-    the command that rebuilds it. Then the stage is stamped with the model."""
-    llm = ctx.cfg.llm
-    made = {a.name for a in lineage.ARTIFACTS if a.step == step}
-    read_ = {n for a in lineage.ARTIFACTS if a.name in made for n in a.inputs}
+def check_before(ctx: Ctx, stage: str, step: str, model: str) -> None:
+    """Every artifact the step makes, and every one made by a step before it,
+    must be valid for `model`. A stale one the step makes is rebuilt only with
+    FRESH=1; any other stops the run, naming the command that rebuilds it."""
+    order = lineage.STEPS.index(step)
     problems = []
-    for name in sorted((made | read_) & set(lineage.BY_NAME)):
-        why = stale(ctx, stage, name, llm)
-        owner = _owner(name, stage)
-        if why is None or (ctx.cfg.fresh and name in made and owner == stage):
+    for a in lineage.ARTIFACTS:
+        if not a.stamped or lineage.STEPS.index(a.step) > order:
             continue
-        command = _rebuild_command(ctx, owner, llm)
-        problems.append(f"{artifact_key(ctx, stage, name)} is stale: {why}. Rebuild it: {command}")
+        owner = _owner(a.name, stage)
+        why = stale(ctx, stage, a.name, model)
+        if why is None or (ctx.cfg.fresh and a.step == step and owner == stage):
+            continue
+        command = _rebuild_command(ctx, owner, model)
+        key = artifact_key(ctx, stage, a.name)
+        problems.append(f"{key} is stale: {why}. Rebuild it: {command}")
     if problems:
         other = stage_model(ctx, stage)
         hint = (
             f" To carry on with the model that made it, rerun with LLM={other}."
-            if other and other != llm and not ctx.cfg.fresh
+            if other and other != model and not ctx.cfg.fresh
             else ""
         )
         raise Stale(f"{stage} {step}: nothing was changed. " + " ".join(problems) + hint)
+
+
+def prepare(ctx: Ctx, stage: str, step: str) -> None:
+    """Called by every model step before it does anything: check_before for
+    this run's model, then the stage is stamped with the model."""
+    llm = ctx.cfg.llm
+    check_before(ctx, stage, step, llm)
     key = model_key(ctx.mode(stage), stage)
     if stage_model(ctx, stage) != llm:
         ctx.store.put_json(key, {"llm": llm, "profile": ctx.cfg.llm_model_id})
@@ -282,8 +360,9 @@ def load_records(ctx: Ctx, stage: str) -> list[dict[str, Any]]:
     """Each stage set's records as indexed (metadata.indexed_view): ground truth
     and test cases are built only from what S3 Vectors holds."""
     out = []
+    corpus = lineage.untracked(ctx.store, "corpus")
     for s in STAGE_SETS[stage]:
-        for r in iter_records(ctx.store, s):
+        for r in iter_records(corpus, s):
             r = indexed_view(r)
             if s not in BODY_SETS:
                 r = {k: v for k, v in r.items() if k not in ("body", "embed_text")}
@@ -403,9 +482,22 @@ def _generate(
 ) -> None:
     """Generate per_style queries for each style and append them to the query
     set `name` (a stale set is replaced, never appended to)."""
+    with producing(ctx, stage, name, ctx.cfg.llm) as made:
+        made.save(_generated(ctx, stage, source, name, styles, per_style))
+
+
+# The other sets whose targets a set's new queries must not repeat: those
+# drawing on the same source (personal top-ups at stage 2 extend stage 1's set).
+SAME_SOURCE = {"personal-queries": (), "enron-queries": (), "topup-queries": ("personal-queries",)}
+
+
+def _generated(
+    ctx: Ctx, stage: str, source: str, name: str, styles: list[str], per_style: int
+) -> dict[str, Any]:
     existing = items(read(ctx, stage, name, ctx.cfg.llm))
-    recs = [indexed_view(r) for r in iter_records(ctx.store, source)]
-    needles = iter_records(ctx.store, "needles") if source == "jmap" else []
+    corpus = lineage.untracked(ctx.store, "corpus")
+    recs = [indexed_view(r) for r in iter_records(corpus, source)]
+    needles = iter_records(corpus, "needles") if source == "jmap" else []
     recs_all = recs + [indexed_view(r) for r in needles]
     # Tokenised exactly as check_leakage() does, so identifiers like AB1234 count.
     rare = rare_tokens(f"{r.get('subject', '')} {r.get('body', '')}" for r in recs_all)
@@ -415,8 +507,9 @@ def _generate(
     subjects = {r["key"]: r.get("subject", "") for r in recs}
     by_key = {r["key"]: r for r in recs}
     llm = llm_for(ctx, stage)
-    used = {q["target"] for q in known_items(ctx, stage, ctx.cfg.llm)}
-    used |= {q["target"] for q in existing}
+    used = {q["target"] for q in existing}
+    for other in SAME_SOURCE[name]:
+        used |= {q["target"] for q in items(read(ctx, stage, other, ctx.cfg.llm))}
     out = list(existing)
     rng_seed = ctx.cfg.seed + len(used)
     rejections: Counter[str] = Counter()
@@ -446,17 +539,18 @@ def _generate(
             used.add(target["key"])
             accepted += 1
             rejections[style] += q["rejections"]
-    write(ctx, stage, name, {"items": out}, ctx.cfg.llm)
     ctx.store.put_json(
         _res(ctx, stage, f"query-rejections-{len(existing)}.json"),
-        {"rejections": dict(rejections), lineage.FIELD: lineage.stamp(ctx.cfg.llm, {})},
+        {"rejections": dict(rejections), "model": ctx.cfg.llm},
     )
+    return {"items": out}
 
 
 def _set_vectors(ctx: Ctx, set_name: str, expected: int) -> np.ndarray:
     prefix = vector_prefix(ctx.set_mode(set_name), set_name)
-    keys = [k for k in ctx.store.list(prefix) if k.endswith(".npy")]
-    vecs = np.concatenate([npy_load(ctx.store.get_bytes(k)) for k in keys])
+    corpus = lineage.untracked(ctx.store, "corpus")
+    keys = [k for k in corpus.list(prefix) if k.endswith(".npy")]
+    vecs = np.concatenate([npy_load(corpus.get_bytes(k)) for k in keys])
     if len(vecs) != expected:
         raise RuntimeError(f"{set_name}: {len(vecs)} vectors for {expected} records")
     return vecs
@@ -481,9 +575,14 @@ def gen_topics(ctx: Ctx, stage: str) -> None:
     name = "personal-topics" if qstage == "stage1" else "enron-topics"
     if read(ctx, stage, name, ctx.cfg.llm) is not None:
         return
+    with producing(ctx, stage, name, ctx.cfg.llm) as made:
+        made.save(_topics(ctx, stage, qstage))
+
+
+def _topics(ctx: Ctx, stage: str, qstage: str) -> dict[str, Any]:
     source = "jmap" if qstage == "stage1" else "enron-a"
     count = 20 if qstage == "stage1" else 10
-    recs = [indexed_view(r) for r in iter_records(ctx.store, source)]
+    recs = [indexed_view(r) for r in iter_records(lineage.untracked(ctx.store, "corpus"), source)]
     vecs = _set_vectors(ctx, source, len(recs))
     labels = kmeans(vecs, 60, ctx.cfg.seed)
     by_cluster: dict[int, list[str]] = defaultdict(list)
@@ -513,7 +612,7 @@ def gen_topics(ctx: Ctx, stage: str) -> None:
             )
         except (ValueError, KeyError):
             continue
-    write(ctx, stage, name, {"items": topics}, ctx.cfg.llm)
+    return {"items": topics}
 
 
 # --- search helpers ---
@@ -569,12 +668,7 @@ class Searcher:
 
 def query_sets(ctx: Ctx, stage: str, names: tuple[str, ...], model: str | None) -> list[str]:
     """The keys of the named sets that are absent, empty or stale."""
-    return [
-        k
-        for n in names
-        for k in _keys(ctx, stage, n, model)
-        if not items(read(ctx, stage, n, model))
-    ]
+    return [k for n in names for k in _keys(ctx, stage, n) if not items(read(ctx, stage, n, model))]
 
 
 def warn(msg: str) -> None:
@@ -590,7 +684,9 @@ def known_items(ctx: Ctx, stage: str, model: str | None) -> list[dict[str, Any]]
 
 def _keyword_texts(ctx: Ctx) -> list[str]:
     """Stage 1's keyword queries, used only as search load (M1, M2, cold)."""
-    return [x["query"] for x in known_items(ctx, "stage1", None) if x["style"] == "keyword"]
+    with lineage.not_a_dependency("search-load"):
+        found = known_items(ctx, "stage1", None)
+    return [x["query"] for x in found if x["style"] == "keyword"]
 
 
 # --- benchmarks ---
@@ -619,9 +715,7 @@ def _bench(ctx: Ctx, stage: str, recs: list[dict[str, Any]], gt: GroundTruth) ->
     ]
     llm = ctx.cfg.llm
     for name, fn in steps:
-        key = _res(ctx, stage, f"{name}.json")
-        stamped = name in lineage.BY_NAME  # M4 and M5 depend on the model's queries
-        if read(ctx, stage, name, llm) if stamped else ctx.store.exists(key):
+        if read(ctx, stage, name, llm) is not None:
             continue
         if name == "m5" and stage != "stage1":
             continue  # recorded in stage 1
@@ -630,10 +724,8 @@ def _bench(ctx: Ctx, stage: str, recs: list[dict[str, Any]], gt: GroundTruth) ->
         if name in ("m6", "m9") and stage.startswith("confirm"):
             continue  # informational; a confirmation re-runs what decides
         print(f"bench {stage}: {name}")
-        if stamped:
-            write(ctx, stage, name, fn(), llm)
-        else:
-            ctx.store.put_json(key, fn())
+        with producing(ctx, stage, name, llm) as made:
+            made.save(fn())
         ctx.progress.update(f"bench-{stage}", done=name)
 
 
@@ -1283,12 +1375,21 @@ def m4_known_item(ctx, stage, search) -> dict[str, Any]:
             print(f"topping up styles within 5 points of their mark: {styles}")
             name = "personal-queries" if stage == "stage1" else "topup-queries"
             _generate(ctx, stage, "jmap", name, styles, 50)
-        write(ctx, stage, "topup-done", {"styles": styles}, llm)
+        _topups_done(ctx, stage, styles)
         if not styles:
             break
     for k in summary["missing_inputs"]:
         warn(f"{stage}: known-item queries {k} are missing; their marks are not measured")
     return summary
+
+
+def _topups_done(ctx: Ctx, stage: str, styles: list[str]) -> None:
+    """The marker that the stage's top-ups are complete: it reads the set they
+    went into, so it is valid only while that set is as it was then."""
+    name = "personal-queries" if stage == "stage1" else "topup-queries"
+    with producing(ctx, stage, "topup-done", ctx.cfg.llm) as made:
+        read(ctx, stage, name, ctx.cfg.llm)
+        made.save({"styles": styles})
 
 
 RRF_K = 60
@@ -1488,10 +1589,11 @@ def m8_ingest(ctx, stage) -> dict[str, Any]:
     sets = NEW_SETS[stage]
     loaded = load_s = 0.0
     put_bytes = put_calls = 0
+    corpus = lineage.untracked(ctx.store, "corpus")
     for s in sets:
         prefix = loaded_prefix(ctx.set_mode(s), ctx.cfg.index, s)
-        for key in ctx.store.list(prefix):
-            m = ctx.store.get_json(key)
+        for key in corpus.list(prefix):
+            m = corpus.get_json(key)
             loaded += m["count"]
             load_s += m["seconds"]
             if "bytes" in m:
@@ -1502,7 +1604,7 @@ def m8_ingest(ctx, stage) -> dict[str, Any]:
                 put_bytes += chunk_put_bytes(recs)
                 put_calls += -(-len(recs) // 500)
     emb = {
-        k: sum(embed_stats(ctx.store, ctx.set_mode(s), s)[k] for s in sets)
+        k: sum(embed_stats(corpus, ctx.set_mode(s), s)[k] for s in sets)
         for k in ("count", "chars", "tokens", "seconds")
     }
     load_usd = put_bytes / 1e9 * S3V_PUT_PER_GB  # PutVectors is billed by size
@@ -1524,7 +1626,9 @@ def m8_ingest(ctx, stage) -> dict[str, Any]:
         "put_usd_per_gb": S3V_PUT_PER_GB,
     }
     synthetic = ctx.mode(stage) == "synthetic"
-    s1 = out if stage == "stage1" else ctx.store.get_json(_res(ctx, "stage1", "m8.json"))
+    s1 = out if stage == "stage1" else read(ctx, "stage1", "m8", None)
+    if s1 is None:
+        raise Incomplete(f"{stage} M8 projects from stage 1's M8, which is missing or stale")
     out.update(import_projection(s1, out, synthetic))
     return out
 
@@ -1532,7 +1636,8 @@ def m8_ingest(ctx, stage) -> dict[str, Any]:
 def _loaded_chunk(ctx: Ctx, set_name: str, rel: str) -> list[dict[str, Any]]:
     """The records a load marker (``shard-00000/chunk-000.json``) stands for."""
     shard, chunk = rel.removesuffix(".json").split("/")
-    recs = read_json_lines(ctx.store.get_bytes(f"parsed/{set_name}/{shard}.jsonl.gz"))
+    corpus = lineage.untracked(ctx.store, "corpus")
+    recs = read_json_lines(corpus.get_bytes(f"parsed/{set_name}/{shard}.jsonl.gz"))
     n = int(chunk.removeprefix("chunk-"))
     return recs[n * CHUNK : (n + 1) * CHUNK]
 
@@ -1548,7 +1653,8 @@ def m9_backfill(ctx, stage) -> dict[str, Any]:
     waited = idx.wait_active()
     wall_s = time.time() - t0
     out: dict[str, Any] = {"field": "from", "building_to_active_s": waited, "wall_s": wall_s}
-    out.update(m9_searchable(Searcher(ctx), list(iter_records(ctx.store, "needles"))))
+    needles = iter_records(lineage.untracked(ctx.store, "corpus"), "needles")
+    out.update(m9_searchable(Searcher(ctx), list(needles)))
     return out
 
 
@@ -1576,17 +1682,33 @@ def m9(ctx: Ctx, stage: str) -> None:
     STAGE=stage2a`). Informational; skipped if already recorded."""
     if stage not in ("stage2a", "stage2b"):
         raise SystemExit("M9 runs at the last stage 2 step run: STAGE=stage2a or stage2b")
-    key = _res(ctx, stage, "m9.json")
-    if not ctx.store.exists(key):
-        ctx.store.put_json(key, m9_backfill(ctx, stage))
+    if read(ctx, stage, "m9", None) is not None:
+        return
+    why = stale(ctx, stage, "m9", None)
+    if why and not ctx.cfg.fresh:
+        raise Stale(
+            f"{stage} m9: nothing was changed. {artifact_key(ctx, stage, 'm9')} is stale: "
+            f"{why}. Rebuild it: make spike-run STEP=m9 STAGE={stage} FRESH=1"
+        )
+    with producing(ctx, stage, "m9", None) as made:
+        made.save(m9_backfill(ctx, stage))
 
 
 # --- cold probes ---
 
 
 def cold(ctx: Ctx, stage: str) -> None:
+    if read(ctx, stage, "cold", None) is not None:
+        return
+    with producing(ctx, stage, "cold", None) as made:
+        made.save(_cold(ctx, stage))
+
+
+def _cold(ctx: Ctx, stage: str) -> dict[str, Any]:
+    """Probes so far are kept (unstamped) as they are taken, to resume from."""
     key = _res(ctx, stage, "cold.json")
     data = ctx.store.get_json(key) if ctx.store.exists(key) else {"probes": []}
+    data.pop(lineage.FIELD, None)
     n = ctx.cfg.cold_probes if stage == "stage1" else 2 * ctx.cfg.cold_probes
     search = Searcher(ctx)
     texts = _keyword_texts(ctx)
@@ -1602,7 +1724,7 @@ def cold(ctx: Ctx, stage: str) -> None:
         ctx.store.put_json(key, data)
         ctx.progress.update(f"cold-{stage}", done=len(data["probes"]), total=n)
     data["cold_p95_e2e"] = percentile([p["e2e"] for p in data["probes"]], 95)
-    ctx.store.put_json(key, data)
+    return data
 
 
 # --- model judging ---
@@ -1613,6 +1735,11 @@ def judge(ctx: Ctx, stage: str) -> None:
     llm_name = ctx.cfg.llm
     if read(ctx, stage, "topics", llm_name) is not None:
         return
+    with producing(ctx, stage, "topics", llm_name) as made:
+        made.save(_judged(ctx, stage, llm_name))
+
+
+def _judged(ctx: Ctx, stage: str, llm_name: str) -> dict[str, Any]:
     topics, n_by_set, missing = topic_sets(ctx, stage, llm_name)
     for tk in missing:
         warn(f"{stage}: topic queries {tk} are missing; the topic marks are not measured")
@@ -1660,7 +1787,7 @@ def judge(ctx: Ctx, stage: str) -> None:
     out["hybrid_ndcg"] = out["ndcg"].get("hybrid")
     out["best_single_ndcg"] = best_single_ndcg(out["ndcg"])
     out["ambiguity"] = ambiguity_checks(ctx, stage, llm)
-    write(ctx, stage, "topics", out, llm_name)
+    return out
 
 
 def topic_sets(
@@ -1720,12 +1847,14 @@ def _digest(*parts: str) -> str:
 def ambiguity_checks(ctx: Ctx, stage: str, llm: Llm) -> dict[str, Any]:
     """When a mode misses, the model judges whether that mode's top result
     answers the query just as well as the target (plan, M4 part 1)."""
-    runs_key = _q(ctx, stage, "m4-runs.json")
-    if not ctx.store.exists(runs_key):
-        warn(f"{stage}: {runs_key} is missing (run bench first); ambiguity not checked")
-        return {"checked": 0, "adjusted": None, "missing_inputs": [runs_key]}
     queries = known_items(ctx, stage, ctx.cfg.llm)
     runs = m4_runs(ctx, stage, queries)
+    if len(runs) != len(queries):  # every query M4 scored must have its run
+        raise Incomplete(
+            f"{stage}: {_q(ctx, stage, 'm4-runs.json')} has runs for {len(runs)} of "
+            f"{len(queries)} known-item queries. Run bench first: "
+            + lineage.step_command(stage, "bench", ctx.cfg.llm, ctx.mode(stage))
+        )
     qs = {f"{q['set']}:{q['target']}:{q['style']}": q for q in queries}
     cases = ambiguity_cases(runs)
     if not cases:
@@ -1764,10 +1893,6 @@ def ambiguity_checks(ctx: Ctx, stage: str, llm: Llm) -> dict[str, Any]:
 
 
 def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
-    def get(name: str) -> dict[str, Any] | None:
-        key = _res(ctx, stage, name)
-        return ctx.store.get_json(key) if ctx.store.exists(key) else None
-
     llm = stage_model(ctx, stage)
     checks: list[str] = []
     command = _rebuild_command(ctx, stage, llm)
@@ -1775,16 +1900,16 @@ def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
     want = llm or "the stage's model (none recorded)"
 
     def result(name: str) -> dict[str, Any] | None:
-        """A model-dependent result, used only if it is valid for the stage's
-        model and its current inputs."""
+        """A result, used only if it is valid (for the stage's model, if it is
+        model work) and its inputs are as they were."""
         why = stale(ctx, stage, name, want)
         if why:
             checks.append(f"{name} is stale and was ignored: {why}. Rebuild it: {command}")
         return read(ctx, stage, name, want)
 
-    m1, m2, m3 = get("m1.json"), get("m2.json"), get("m3.json")
+    m1, m2, m3 = result("m1"), result("m2"), result("m3")
     m4, m5, topics = result("m4"), result("m5"), result("topics")
-    m7, m8, cold_r = get("m7.json"), get("m8.json"), get("cold.json")
+    m7, m8, cold_r = result("m7"), result("m8"), result("cold")
     review = applicable_review(ctx, stage, want, topics, checks)
     s: dict[str, Any] = {
         "stage": stage,
@@ -1941,6 +2066,13 @@ def cold_over(cold_r: dict[str, Any] | None, limit: float = 3.0) -> int | None:
 
 
 def report(ctx: Ctx, stage: str) -> str:
+    # Rewritten every run, reporting stale or missing work as warnings: it
+    # records what it read, but does not refuse it.
+    with producing(ctx, stage, "report", stage_model(ctx, stage), strict=False) as made:
+        return _report(ctx, stage, made)
+
+
+def _report(ctx: Ctx, stage: str, made: Making) -> str:
     s = summary(ctx, stage)
     stage1 = summary(ctx, "stage1") if stage != "stage1" else None
     if stage == "stage1":
@@ -1959,13 +2091,7 @@ def report(ctx: Ctx, stage: str) -> str:
             )
     md = render_report(stage, s, v)
     ctx.store.put_bytes(_res(ctx, stage, "report.md"), md.encode())
-    write(
-        ctx,
-        stage,
-        "report",
-        {"summary": s, "verdict": v.colour, "reasons": v.reasons},
-        stage_model(ctx, stage),
-    )
+    made.save({"summary": s, "verdict": v.colour, "reasons": v.reasons})
     m4 = read(ctx, stage, "m4", stage_model(ctx, stage))
     if m4:
         lines = ["mode,style,success10,n"]
@@ -1997,9 +2123,7 @@ def applicable_review(
         found = read_raw(ctx, "stage1", "review")
     if found is None or topics is None:
         return None
-    used = topics[lineage.FIELD]["inputs"]
-    reviewed = (found.get(lineage.FIELD) or {}).get("inputs") or {}
-    why = lineage.check(found, lineage.stamp(llm, {k: used.get(k, "absent") for k in reviewed}))
+    why = lineage.check(found, llm, topics[lineage.FIELD]["inputs"])
     if why:
         checks.append(
             f"The human review of {review_stage} doesn't apply to {stage}'s judged topics and "
@@ -2017,21 +2141,20 @@ def read_raw(ctx: Ctx, stage: str, name: str) -> dict[str, Any] | None:
 
 def review(ctx: Ctx, stage: str = "stage1") -> None:
     """Optional human checks, in the terminal (plan, M4 part 3)."""
-    from .metrics import exact_agreement, weighted_kappa
-
     rng = random.Random(ctx.cfg.seed + 9)
     # The work of the model that judged this stage, and only if it is valid.
     llm = stage_model(ctx, stage) or ctx.cfg.llm
-    problems = [
-        f"{artifact_key(ctx, stage, n)}: {why}"
-        for n in lineage.BY_NAME["review"].inputs
-        if n in lineage.BY_NAME and (why := stale(ctx, stage, n, llm))
-    ]
-    if problems:
-        raise Stale(
-            f"{stage}: nothing to review until its stale work is rebuilt "
-            f"({_rebuild_command(ctx, stage, llm)}): " + "; ".join(problems)
-        )
+    check_before(ctx, stage, "review", llm)
+    with producing(ctx, stage, "review", llm) as made:
+        out = _reviewed(ctx, stage, llm, rng)
+        # Stamped with what it checked: summary() uses it only for that model and those sets.
+        made.save(out)
+    print(json.dumps(out, indent=1))
+
+
+def _reviewed(ctx: Ctx, stage: str, llm: str, rng: random.Random) -> dict[str, Any]:
+    from .metrics import exact_agreement, weighted_kappa
+
     qs = known_items(ctx, stage, llm)
     by_style = defaultdict(list)
     for q in qs:
@@ -2064,12 +2187,9 @@ def review(ctx: Ctx, stage: str = "stage1") -> None:
             model.append(round(g))
     kappa = weighted_kappa(human, model) if human else None
     agree = exact_agreement(human, model) if human else None
-    out = {
+    return {
         "realism_plausible": plausible / total if total else None,
         "judge_kappa": kappa,
         "judge_exact": agree,
         "indicative_only": bool(human) and ((kappa or 0) < 0.4 or (agree or 0) < 0.6),
     }
-    # Stamped with what it checked: summary() uses it only for that model and those sets.
-    write(ctx, stage, "review", out, llm)
-    print(json.dumps(out, indent=1))

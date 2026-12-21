@@ -28,9 +28,8 @@ def test_m9_runs_as_a_short_extra_build_when_stage_2_stops_at_step_a(monkeypatch
     monkeypatch.setattr(evaluate, "m9_backfill", lambda ctx, stage: {"field": "from"})
     ctx = _ctx("synthetic")
     cli.run_step(ctx, "m9", "stage2a")
-    assert ctx.store.get_json(paths.results_key("synthetic", "stage2a", "m9.json")) == {
-        "field": "from"
-    }
+    got = ctx.store.get_json(paths.results_key("synthetic", "stage2a", "m9.json"))
+    assert got == {"field": "from", "lineage": {"model": None, "inputs": {}}}
     with pytest.raises(SystemExit):
         cli.run_step(ctx, "m9", "stage1")
 

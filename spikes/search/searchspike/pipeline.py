@@ -23,7 +23,7 @@ from typing import Any
 import numpy as np
 from boto3.dynamodb.types import TypeDeserializer
 
-from . import aws
+from . import aws, lineage
 from .checkpoint import PagedCursor, Progress, run_units
 from .config import S3V_PUT_PER_GB, STAGE_CAPS, TITAN_PRICE_PER_M, Config
 from .enron import (
@@ -87,7 +87,7 @@ class Ctx:
 
     @property
     def progress(self) -> Progress:
-        return Progress(self.store)
+        return Progress(lineage.untracked(self.store, "progress"))
 
     def index(self) -> aws.S3VIndex:
         return aws.S3VIndex(self.client("s3vectors"), self.cfg.vector_bucket, self.cfg.index)

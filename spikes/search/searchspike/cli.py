@@ -291,5 +291,6 @@ def main(argv: list[str] | None = None) -> None:
         print(f"configuration error: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc
     except evaluate.Stale as exc:
-        print(f"stale work: {exc}", file=sys.stderr)
+        what = "incomplete work" if isinstance(exc, evaluate.Incomplete) else "stale work"
+        print(f"{what}: {exc}", file=sys.stderr)
         raise SystemExit(3) from exc

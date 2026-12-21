@@ -6,7 +6,8 @@ over only from the same model."""
 import pytest
 
 from searchspike import evaluate, paths
-from tests.test_evaluate import _ctx
+from tests import world
+from tests.test_evaluate import _ctx, save
 
 H55, H45 = "haiku-5-5", "haiku-4-5"
 
@@ -70,13 +71,8 @@ def test_generated_topics_record_their_model(monkeypatch):
 
 
 def _stage1_done_by(ctx, model):
-    ctx.store.put_json(paths.model_key("real", "stage1"), {"llm": model})
-    evaluate.write(ctx, "stage1", "personal-queries", {"items": [{"target": "jmap:1"}]}, model)
-    evaluate.write(ctx, "stage1", "personal-topics", {"items": [{"query": "t"}]}, model)
-    evaluate.write(ctx, "stage1", "topup-done", {"styles": []}, model)
-    evaluate.write(ctx, "stage1", "m4", {"styles": {}}, model)
-    evaluate.write(ctx, "stage1", "topics", {}, model)
-    ctx.store.put_json(r("m1.json"), {"shapes": {}})
+    """Stage 1 run start to finish by `model` (tests/world.py)."""
+    ctx.store.data = world.done(model, stages=("stage1",))
 
 
 @pytest.mark.parametrize("step", ["gen_queries", "bench", "judge"])
@@ -101,7 +97,7 @@ def test_fresh_regenerates_the_query_sets_with_the_new_model(monkeypatch):
 
     def fake_generate(ctx, stage, source, name, styles, per_style):
         made.append(name)
-        evaluate.write(ctx, stage, name, {"items": [{"target": "jmap:2"}]}, ctx.cfg.llm)
+        save(ctx, stage, name, {"items": [{"target": "jmap:2"}]}, ctx.cfg.llm)
 
     monkeypatch.setattr(evaluate, "_generate", fake_generate)
     monkeypatch.setattr(evaluate, "gen_topics", lambda ctx, stage: None)
@@ -117,8 +113,8 @@ def test_fresh_regenerates_the_query_sets_with_the_new_model(monkeypatch):
 def test_fresh_on_a_later_step_keeps_step_a_queries_it_reuses():
     ctx = _ctx("real", "spike-confirm-b", llm=H45, fresh=True)
     ctx.store.put_json(paths.model_key("real", "confirm-b"), {"llm": H55})
-    evaluate.write(ctx, "stage2a", "enron-queries", {"items": [{"target": "enron:1"}]}, H55)
-    evaluate.write(ctx, "confirm-b", "topup-queries", {"items": [{"target": "x"}]}, H55)
+    save(ctx, "stage2a", "enron-queries", {"items": [{"target": "enron:1"}]}, H55)
+    save(ctx, "confirm-b", "topup-queries", {"items": [{"target": "x"}]}, H55)
     evaluate.prepare(ctx, "confirm-b", "gen-queries")
     evaluate.prepare(ctx, "confirm-b", "bench")
     assert evaluate.read(ctx, "confirm-b", "enron-queries", H45) is not None  # any model's
@@ -133,7 +129,8 @@ def test_a_later_stage_reuses_stage_1_queries_made_by_another_model(monkeypatch)
     monkeypatch.setattr(evaluate, "gen_topics", lambda ctx, stage: None)
     evaluate.gen_queries(ctx, "stage2a")
     assert ctx.store.get_json(paths.model_key("synthetic", "stage2a"))["llm"] == H45
-    assert evaluate.known_items(ctx, "stage2a", H45) == [{"target": "jmap:1"}]
+    personal = ctx.store.get_json(q("known-item.json"))["items"]
+    assert personal and evaluate.known_items(ctx, "stage2a", H45) == personal
 
 
 def test_the_first_model_step_stamps_the_stage():
@@ -160,7 +157,7 @@ class _FakeSearch:
 def _judge_stage2a(monkeypatch, model):
     ctx = _ctx("synthetic", llm=model)
     query = "invoices from the plumber"
-    evaluate.write(ctx, "stage1", "personal-topics", {"items": [{"query": query}]}, H55)
+    save(ctx, "stage1", "personal-topics", {"items": [{"query": query}]}, H55)
     ctx.store.put_json(
         paths.grades_key("synthetic", H55, query),
         {"query": query, "model": H55, "grades": {"a": 2.0, "b": 1.0}},
@@ -222,7 +219,7 @@ def test_report_states_the_stage_model_not_the_reports_own_setting():
 def test_verdict_notes_when_stages_used_different_models():
     ctx = _ctx("synthetic", llm=H45)
     ctx.store.put_json(paths.model_key("real", "stage1"), {"llm": H55})
-    evaluate.write(ctx, "stage1", "personal-queries", {"items": [{"target": "jmap:1"}]}, H55)
+    save(ctx, "stage1", "personal-queries", {"items": [{"target": "jmap:1"}]}, H55)
     evaluate.prepare(ctx, "stage2a", "gen-queries")
     evaluate.report(ctx, "stage2a")
     md = ctx.store.get_bytes(r("report.md", "synthetic", "stage2a")).decode()
