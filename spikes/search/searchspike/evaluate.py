@@ -910,22 +910,22 @@ def phrase_postfilter(search: Searcher, query: str) -> tuple[list[str], float]:
 def m3_cases(
     ctx, recs, want: dict[str, int], exclude: set[str], seed_offset: int
 ) -> dict[str, list[dict[str, Any]]]:
-    """Known-item cases for the classes in `want`, avoiding targets in `exclude`."""
+    """Known-item cases for the classes in `want`, avoiding targets in `exclude`.
+
+    `exclude` limits only which messages become targets: excluded messages are
+    still in the index, so document frequencies, near-duplicate clusters and
+    the messages holding a phrase or address are counted over all of them.
+    """
     rng = random.Random(ctx.cfg.seed + seed_offset)
     # Words, phrases and addresses come from the indexed text only: one past
     # the 32 KiB body cut would be an unanswerable query, a false red.
-    jmap = [
-        indexed_view(r)
-        for r in recs
-        if r.get("set") == "jmap" and r.get("body") and r["key"] not in exclude
-    ]
-    needles = [
-        indexed_view(r) for r in recs if r.get("set") == "needles" and r["key"] not in exclude
-    ]
+    jmap = [indexed_view(r) for r in recs if r.get("set") == "jmap" and r.get("body")]
+    needles = [indexed_view(r) for r in recs if r.get("set") == "needles"]
     df = doc_freq(jmap + needles)
     clusters = near_duplicate_clusters(jmap) if jmap else {}
+    targets = [r for r in jmap if r["key"] not in exclude]
     cases: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for r in rng.sample(jmap, k=len(jmap)) if "rare_word" in want else []:
+    for r in rng.sample(targets, k=len(targets)) if "rare_word" in want else []:
         if len(cases["rare_word"]) >= want["rare_word"]:
             break
         words = [
@@ -939,7 +939,7 @@ def m3_cases(
                     "hits": sorted(clusters.get(r["key"], {r["key"]})),
                 }
             )
-    for r in rng.sample(jmap, k=len(jmap)) if "phrase" in want else []:
+    for r in rng.sample(targets, k=len(targets)) if "phrase" in want else []:
         if len(cases["phrase"]) >= want["phrase"]:
             break
         toks = _words(r["body"])
@@ -955,10 +955,11 @@ def m3_cases(
                     break
     by_class = defaultdict(list)
     for n in needles:
-        by_class[n.get("needle_class")].append(n)
+        if n["key"] not in exclude:
+            by_class[n.get("needle_class")].append(n)
     # Email addresses: half from real mail bodies, the rest from the needles.
     real_emails: list[dict[str, Any]] = []
-    for r in jmap if "email" in want else []:
+    for r in targets if "email" in want else []:
         if len(real_emails) >= want["email"] // 2:
             break
         for addr in re.findall(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", r["body"]):

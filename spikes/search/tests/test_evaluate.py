@@ -974,3 +974,34 @@ def test_m8_records_each_steps_embedding_cost_and_tokens_per_message(monkeypatch
     m8 = _load_and_measure(ctx, "stage1", monkeypatch)
     assert m8["embed_usd"] == pytest.approx(m8["embed_tokens"] / 1e6 * TITAN_PRICE_PER_M)
     assert m8["embed_tokens_per_message"] == pytest.approx(25)
+
+
+def test_m3_topup_exclusion_limits_targets_not_corpus_statistics():
+    """A top-up avoids tested targets, but they stay in the index: they still
+    count in document frequencies, near-duplicate clusters and holders."""
+    from types import SimpleNamespace
+
+    from searchspike.evaluate import m3_cases
+
+    body = "the quarterly figures are attached for your review before friday"
+    recs = [
+        # Shares "xylophone" with "shared", so it isn't a rare word there.
+        {"key": "jmap:old", "set": "jmap", "subject": "hi", "body": "xylophone lessons weekly"},
+        {"key": "jmap:shared", "set": "jmap", "subject": "hi", "body": "xylophone tune here"},
+        # Near duplicates by body; only the subject's word is rare.
+        {"key": "jmap:dup", "set": "jmap", "subject": "hello", "body": body},
+        {"key": "jmap:tgt", "set": "jmap", "subject": "marmalade", "body": body},
+        # An address held by a tested message too.
+        {"key": "jmap:mail-old", "set": "jmap", "subject": "a", "body": "ask ab@mail.example"},
+        {"key": "jmap:mail-new", "set": "jmap", "subject": "b", "body": "or ab@mail.example"},
+    ]
+    exclude = {"jmap:old", "jmap:dup", "jmap:mail-old"}
+    ctx = SimpleNamespace(cfg=SimpleNamespace(seed=1))
+    cases = m3_cases(ctx, recs, {"rare_word": 10, "email": 4}, exclude, seed_offset=4)
+    rare = {c["target"]: c for c in cases["rare_word"]}
+    assert "jmap:shared" not in rare or rare["jmap:shared"]["query"] != "xylophone"
+    assert rare["jmap:tgt"]["query"] == "marmalade"
+    assert rare["jmap:tgt"]["hits"] == ["jmap:dup", "jmap:tgt"]
+    assert not exclude & {c["target"] for cs in cases.values() for c in cs}
+    emails = [c for c in cases["email"] if c["target"] == "jmap:mail-new"]
+    assert emails and sorted(emails[0]["hits"]) == ["jmap:mail-new", "jmap:mail-old"]
