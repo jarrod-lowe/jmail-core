@@ -25,8 +25,50 @@ from searchspike.report import (
     topup_text_filter,
 )
 
+SHAPES = (
+    "1-text",
+    "2-vector",
+    "3-hybrid",
+    "4-hybrid-date-person",
+    "5-hybrid-selective",
+    "6-hybrid-broad-person",
+    "7-hybrid-restrictive",
+    "8-text-restrictive",
+)
+STYLES = ("keyword", "codes", "filters", "sender", "paraphrase", "meaning")
+
+
+def plan_samples():
+    """Every sample size at the plan's count (SEARCH-SPIKE.md sections 2 and 6)."""
+    n = {f"m1.shapes.{k}": 30 for k in SHAPES}
+    n.update({"m1.topk1000": 30, "m1.cold": 10})
+    n.update(
+        {
+            "m2.precision": 50,
+            "m2.selective_recall": 20,
+            "m2.restrictive_recall": 20,
+            "m2.text_filter_recall": 20,
+        }
+    )
+    n.update(
+        {
+            "m3.rare_word": 50,
+            "m3.phrase": 30,
+            "m3.codes": 50,
+            "m3.email": 30,
+            "m3.stemming": 20,
+            "m3.non_english": 30,
+        }
+    )
+    n.update({f"m4.styles.{k}": 50 for k in STYLES})
+    n.update({"m4.enron_overall": 120, "m4.topics.personal": 20, "m4.topics.enron": 10})
+    n.update({"m5": 400, "m7": 100, "m8": 100_000})
+    return n
+
 
 def green_summary():
+    shapes = {k: {"s3v_p50": 0.2, "e2e_p95": 0.8} for k in SHAPES}
+    shapes["1-text"]["e2e_p95"] = 0.5
     s = {
         "stage": "stage2a",
         "index": "spike-main",
@@ -37,7 +79,7 @@ def green_summary():
             "cold_p95_e2e": 1.5,
             "cold_over_3s": 0,
             "topk1000_p95": 1.0,
-            "shapes": {"1-text": 0.5, "3-hybrid": 0.8},
+            "shapes": shapes,
         },
         "m2": {
             "precision": 1.0,
@@ -68,9 +110,10 @@ def green_summary():
             "topics": {"hybrid_ndcg": 0.7, "best_single_ndcg": 0.7, "indicative_only": False},
             "enron_overall": 0.85,
         },
-        "m5": {"pass": True},
+        "m5": {"pass": True, "coverage": 0.99, "ms_p95": 1.0},
         "m7": {"pass": True},
         "m8": {"load_hours_500k": 2.0, "load_usd_500k": 2.0},
+        "n": plan_samples(),
     }
     return sync_modes(s)
 
@@ -88,6 +131,8 @@ def stage1_summary():
     for k in ("restrictive_recall",):
         del s["m2"][k]
     del s["m4"]["enron_overall"]
+    for k in SHAPES[6:]:
+        del s["m1"]["shapes"][k]
     return s
 
 
@@ -377,8 +422,8 @@ def test_adverse_trends_none_when_unchanged():
 
 def test_adverse_trend_per_shape_warm_p95():
     s1 = green_summary()
-    assert adverse_trends(s1, with_("m1.shapes.1-text", 0.75)) == []  # +50% exactly
-    assert any("1-text" in t for t in adverse_trends(s1, with_("m1.shapes.1-text", 0.76)))
+    assert adverse_trends(s1, with_("m1.shapes.1-text.e2e_p95", 0.75)) == []  # +50% exactly
+    assert any("1-text" in t for t in adverse_trends(s1, with_("m1.shapes.1-text.e2e_p95", 0.76)))
 
 
 def test_adverse_trend_top_k():
@@ -415,7 +460,7 @@ def synthetic_step(**styles):
 S1 = stage1_summary()
 STEP_A = [
     ("green, no trend", green_summary(), False, "stop"),
-    ("green, trend", with_("m1.shapes.3-hybrid", 1.21), False, "run-step-b"),
+    ("green, trend", with_("m1.shapes.3-hybrid.e2e_p95", 1.21), False, "run-step-b"),
     ("red", with_("m7.pass", False), False, "decide-now"),
     ("amber latency", with_("m1.warm_p95_e2e", 1.5), False, "run-step-b"),
     ("amber loading", with_("m8.load_hours_500k", 6), False, "run-step-b"),
@@ -424,7 +469,7 @@ STEP_A = [
     ("amber limits only", with_("m2.limits_ok", False), False, "decide-now"),
     (
         "amber limits and a trend",
-        with_("m2.limits_ok", False, with_("m1.shapes.3-hybrid", 1.21)),
+        with_("m2.limits_ok", False, with_("m1.shapes.3-hybrid.e2e_p95", 1.21)),
         False,
         "run-step-b",
     ),

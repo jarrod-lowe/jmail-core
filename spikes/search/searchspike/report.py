@@ -7,6 +7,11 @@ makes it green; anything else is amber, "not green, not red", with the
 follow-up for each amber reason. Verdicts use fixed pass marks only (no
 external baseline).
 
+A mark is measured only if every measurement it needs is there in full
+(requirements.py): one missing, empty, under its sample size or None makes
+it "not measured", with a follow-up naming what's missing. Only a mark whose
+red can't be undone by the missing part (RED_ON_PARTIAL) still goes red.
+
 "pending" means the verdict must wait for the real-embedding confirmation: a
 synthetic-vector step would change a ranking result, or its vector or hybrid
 latency is within 20% of a threshold. Only real-mode measurements set quality
@@ -23,6 +28,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .config import EMBED_QUOTA_TPM, LOADING_MARKS, TITAN_PRICE_PER_M
+from .requirements import get_path, missing_measurements
 
 M3_MARKS = {
     "rare_word": 0.90,
@@ -107,6 +113,18 @@ FOLLOWUPS = {
 }
 # Amber reasons that don't depend on index size: decided at step A (plan, step A).
 SIZE_INDEPENDENT = {"highlight", "limits"}
+# Marks whose red, once seen, more measurement can't undo: a maximum over
+# shapes only rises, two cold probes over 3 s stay over, and a wrong result,
+# a missed filter result or an undeleted record is red however many others
+# pass. Any other incomplete mark is "not measured", never red or green.
+RED_ON_PARTIAL = {
+    "m1.warm_p95_e2e",
+    "m1.cold_p95_e2e",
+    "m2.precision",
+    "m2.selective_recall",
+    "m2.restrictive_recall",
+    "m7.pass",
+}
 
 
 @dataclass
@@ -117,7 +135,9 @@ class Check:
     band: str | None  # green, amber, red, or None when not measured
     reason: str = ""  # amber reason (a FOLLOWUPS key)
     vectors: str = ""  # vector mode, index and stage of the measurement
-    path: str = ""
+    path: str = ""  # summary path of the value shown
+    key: str = ""  # the mark's identity (requirements.Requirement.marks)
+    missing: list[str] = field(default_factory=list)  # unmet requirements
 
     @property
     def met(self) -> bool | None:
@@ -132,13 +152,7 @@ class Verdict:
     checks: list[Check] = field(default_factory=list)
 
 
-def _get(s: dict[str, Any], path: str) -> Any:
-    node: Any = s
-    for part in path.split("."):
-        if not isinstance(node, dict) or part not in node or node[part] is None:
-            return None
-        node = node[part]
-    return node
+_get = get_path
 
 
 def _pct(x: Any) -> str:
@@ -174,12 +188,18 @@ def _checks(s: dict[str, Any], final: bool) -> list[Check]:
     c: list[Check] = []
     default_src = _provenance(s)
     sources: dict[str, str] = s.get("provenance", {})
+    gaps = missing_measurements(s, final, s.get("vectors", "real"))
 
-    def add(label, path, mark, fmt, band_of: Callable[[Any], tuple[str, str]]):
+    def add(label, path, mark, fmt, band_of: Callable[[Any], tuple[str, str]], key=None):
+        key = key or path
         v = _get(s, path)
         band, reason = (None, "unmeasured") if v is None else band_of(v)
+        missing = gaps.get(key, [])
+        if missing and not (band == "red" and key in RED_ON_PARTIAL):
+            band, reason = None, "unmeasured"
         src = next((sources[p] for p in sources if path == p or path.startswith(p + ".")), None)
-        c.append(Check(label, mark, fmt(v), band, reason, src or default_src, path))
+        shown = fmt(v) + (" (incomplete)" if missing and v is not None else "")
+        c.append(Check(label, mark, shown, band, reason, src or default_src, path, key, missing))
 
     def bands(green_ok, red_if=None, reason=""):
         def fn(v):
@@ -318,6 +338,7 @@ def _checks(s: dict[str, Any], final: bool) -> list[Check]:
                 lambda v: best is not None and v >= (1 - TOPIC_RELATIVE) * best - EPS,
                 reason="topics",
             ),
+            key="m4.topics.relative",
         )
     # M5, M7
     add(
@@ -362,7 +383,20 @@ def _followups(checks: list[Check]) -> list[str]:
             if c.reason == "topk_limit" and "latency" not in reasons:
                 reasons.append("latency")
     order = list(FOLLOWUPS)
-    return [FOLLOWUPS[r] for r in sorted(reasons, key=order.index)]
+    out = []
+    for r in sorted(reasons, key=order.index):
+        out.append(_unmeasured_followup(checks) if r == "unmeasured" else FOLLOWUPS[r])
+    return out
+
+
+def _unmeasured(c: Check) -> str:
+    return f"{c.label} ({'; '.join(c.missing) or 'not measured'})"
+
+
+def _unmeasured_followup(checks: list[Check]) -> str:
+    """The re-measure follow-up, naming each missing piece."""
+    gaps = [_unmeasured(c) for c in checks if c.band is None or c.missing]
+    return FOLLOWUPS["unmeasured"].rstrip(".") + ": " + "; ".join(gaps) + "."
 
 
 def _describe(c: Check) -> str:
@@ -405,6 +439,14 @@ def combine_synthetic(stage1: dict[str, Any], step: dict[str, Any]) -> dict[str,
     m4["synthetic_recorded"]["topics"] = m4.get("topics")
     src = f"real, {stage1.get('index', 'spike-main')}, stage1"
     prov = out.setdefault("provenance", {})
+    # Sample sizes travel with the figures taken from stage 1.
+    n = out["n"] = dict(out.get("n") or {})
+    s1_n = stage1.get("n") or {}
+    for key in (*(f"m4.styles.{k}" for k in SEMANTIC_STYLES), "m4.topics.personal"):
+        n.pop(key, None)
+        if s1_n.get(key) is not None:
+            n[key] = s1_n[key]
+    n.pop("m4.topics.enron", None)  # the step's own topics are recorded only
     for k in SEMANTIC_STYLES:
         styles[k] = _get(stage1, f"m4.styles.{k}")
         prov[f"m4.styles.{k}"] = src
@@ -427,7 +469,9 @@ def _combine_modes(
     step: dict[str, dict[str, Any]] | None, stage1: dict[str, dict[str, Any]] | None
 ) -> tuple[dict[str, dict[str, Any]], float | None]:
     """Each mode's keyword-like styles from the step with its own stage 1
-    semantic styles, and the better of the modes' means (None if unknown)."""
+    semantic styles, and the better of the modes' means. A mean is taken
+    only over every style: a mode with one missing has no mean, and overall
+    is None (unknown) unless every mode has one."""
     combined: dict[str, dict[str, Any]] = {}
     for mode in sorted(set(step or {}) & set(stage1 or {})):
         styles = {k: v for k, v in step[mode].items() if k not in SEMANTIC_STYLES}
@@ -435,9 +479,10 @@ def _combine_modes(
         combined[mode] = styles
     means = []
     for styles in combined.values():
-        values = [v for v in styles.values() if v is not None]
-        if values:
-            means.append(sum(values) / len(values))
+        values = [styles.get(k) for k in M4_MARKS]
+        if None in values:
+            return combined, None
+        means.append(sum(values) / len(values))
     return combined, max(means) if means else None
 
 
@@ -534,16 +579,24 @@ def final_verdict(s: dict[str, Any], stage1: dict[str, Any] | None = None) -> Ve
     if "m5" not in s and stage1 is not None and "m5" in stage1:
         s = dict(s, m5=stage1["m5"])  # highlighting is measured in stage 1 only
         s["provenance"] = dict(s.get("provenance", {}), m5=_provenance(stage1))
+        n = dict(s.get("n") or {})
+        n.pop("m5", None)
+        if (stage1.get("n") or {}).get("m5") is not None:
+            n["m5"] = stage1["n"]["m5"]
+        s["n"] = n
     if s.get("vectors") != "synthetic":
         return _verdict(s, final=True)
     if stage1 is None:
         raise ValueError("a synthetic-vector step needs the stage 1 summary to be judged")
     v = _verdict(combine_synthetic(stage1, s), final=True)
-    base = {c.path: c.band for c in stage1_verdict(stage1).checks}
+    base = {c.key: c.band for c in stage1_verdict(stage1).checks}
+    # An unmeasured mark needs measuring, not confirming: it stays amber.
     worse = [
         _describe(c)
         for c in v.checks
-        if c.path in RANKING_PATHS and RANK[c.band] > RANK[base.get(c.path, "green")]
+        if c.key in RANKING_PATHS
+        and c.band is not None
+        and RANK[c.band] > RANK[base.get(c.key, "green")]
     ]
     m1 = s.get("m1") or {}
     near = _near_threshold(m1)
@@ -564,7 +617,13 @@ def final_verdict(s: dict[str, Any], stage1: dict[str, Any] | None = None) -> Ve
     if decisive_red:
         return Verdict("red", decisive_red, [], v.checks)
     if worse or near:
-        return Verdict("pending", worse + near, [_confirm_followup(s.get("stage", ""))], v.checks)
+        unmeasured = [f for f in v.followups if f.startswith(FOLLOWUPS["unmeasured"].rstrip("."))]
+        return Verdict(
+            "pending",
+            worse + near + [_describe(c) for c in v.checks if c.band is None],
+            [_confirm_followup(s.get("stage", "")), *unmeasured],
+            v.checks,
+        )
     return v
 
 
@@ -605,7 +664,11 @@ def adverse_trends(s1: dict[str, Any], s2: dict[str, Any], synthetic: bool = Fal
     """The plan's adverse trends from stage 1 to step A (section 6)."""
     t: list[str] = []
     sh1, sh2 = _get(s1, "m1.shapes") or {}, _get(s2, "m1.shapes") or {}
-    pairs = [(f"shape {k}", sh1[k], sh2[k]) for k in sorted(sh1) if k in sh2]
+    pairs = [
+        (f"shape {k}", sh1[k].get("e2e_p95"), sh2[k].get("e2e_p95"))
+        for k in sorted(sh1)
+        if k in sh2
+    ]
     if not pairs:
         pairs = [("warm p95", _get(s1, "m1.warm_p95_e2e"), _get(s2, "m1.warm_p95_e2e"))]
     pairs.append(("top-K 1,000", _get(s1, "m1.topk1000_p95"), _get(s2, "m1.topk1000_p95")))
@@ -668,12 +731,14 @@ def render_report(stage: str, s: dict[str, Any], v: Verdict) -> str:
         "Figures only: no message text, queries or grades appear here.",
         "",
     ]
-    unmeasured = [c.label for c in v.checks if c.met is None]
+    unmeasured = [c for c in v.checks if c.met is None or c.missing]
     warnings = list(s.get("warnings") or [])
     if unmeasured or warnings:
         lines += ["## WARNING: marks not measured", ""]
         lines += [f"- WARNING: {w}" for w in warnings]
-        lines += [f"- WARNING: {label} was not measured." for label in unmeasured]
+        for c in unmeasured:
+            gaps = f": {'; '.join(c.missing)}" if c.missing else ""
+            lines.append(f"- WARNING: {c.label} was not measured in full{gaps}.")
         lines.append("")
     lines += [
         "| Measure | Mark | Value | Met | Vectors, index, stage |",
@@ -681,6 +746,8 @@ def render_report(stage: str, s: dict[str, Any], v: Verdict) -> str:
     ]
     for c in v.checks:
         met = "not measured" if c.met is None else ("yes" if c.met else "no")
+        if c.missing and c.met is not None:
+            met += " (incomplete)"
         lines.append(f"| {c.label} | {c.mark} | {c.value} | {met} | {c.vectors} |")
     if v.reasons:
         lines += ["", "## Reasons", ""] + [f"- {r}" for r in v.reasons]
