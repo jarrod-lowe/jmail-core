@@ -65,43 +65,57 @@ and the runner refuses a non-empty `LLM_EFFORT` with it. Neither model is sent
 thinking. `LLM_PRICE_IN` and `LLM_PRICE_OUT` still override a preset's
 prices.
 
-### Changing model part way
+### Changing model part way, and stale work
 
-Use one model per stage. Every generated query, grade file and report
-records its model, and each stage records the model that did its model
-work. If `gen-queries`, `bench` or `judge` would carry on from another
-model's work in the same stage, it stops with "model mismatch" (exit 3)
-and names both models. Then either:
+Use one model per stage. Every generated query set and model-dependent
+result (top-ups, M4, M5, topic results, the human review, the summary)
+carries a provenance stamp: the model that made it and a hash of each
+input it was made from, in its own stage or an earlier one. Each stage
+also records the model doing its model work. A result is used only if
+its stamp is there, its model is the stage's, and every input is
+unchanged since. Otherwise it is stale: it is never read, resumed or
+reported. Stale work includes another model's work in the same stage,
+work with no stamp, and work made from inputs that have changed since,
+such as a later stage's M4 and topic results after stage 1's personal
+queries are regenerated.
 
-- rerun with the model that started the stage (`LLM=<that one>`), or
-- rerun the whole stage with the new model and `FRESH=1`, for example
-  `make spike-stage1 LLM=haiku-4-5 FRESH=1` (`make spike-stage2a
+If `gen-queries`, `bench` or `judge` would make or read stale work, it
+stops before changing anything, with "stale work" (exit 3). The message
+names each stale file, why it is stale, and the command that rebuilds
+it. Then either:
+
+- if it is another model's work, rerun with the model that started the
+  stage (`LLM=<that one>`, which the message names), or
+- rerun the whole stage that owns the stale work with `FRESH=1`, for
+  example `make spike-stage1 LLM=haiku-4-5 FRESH=1` (`make spike-stage2a
   LLM=haiku-4-5 FRESH=1 VECTORS=<mode>`, `make spike-confirm STEP=a
-  LLM=haiku-4-5 FRESH=1`). That discards the stage's own generated
-  queries, query rejections, top-ups, M4 runs and results, M5, and topic
-  results (with the ambiguity checks and adjusted success), and redoes
-  them. It moves the human review and the last report to
-  `results/vectors=<mode>/<stage>/archive/<old model>/`, since nothing
-  rebuilds those automatically: rerun `make spike-review` afterwards if
-  you want one. Embeddings, loads and the model-free marks (M1 to M3,
-  M6 to M9, cold probes) stay. Grades and cached model replies are kept
-  per model, so the new model never reads the old one's. The spend
-  already made still counts against the stage's cap. Once the stage is
-  on the new model, `FRESH=1` changes nothing, so leaving it on is
-  harmless.
+  LLM=haiku-4-5 FRESH=1`). Each step then rebuilds the stale work it
+  makes: generated queries and topics, top-ups, M4, M5 and topic results
+  (with the ambiguity checks and adjusted success). Nothing is deleted
+  first: stale work is overwritten as it is rebuilt, and until then it
+  is simply never used. Embeddings, loads and the model-free marks (M1
+  to M3, M6 to M9, cold probes) stay. M4's runs, grades and cached model
+  replies are stored under the query and model they belong to, so they
+  are reused only for those. The spend already made still counts against
+  the stage's cap. When nothing is stale, `FRESH=1` changes nothing, so
+  leaving it on is harmless.
 
-`FRESH=1` only discards what the same run makes again. A single step
-(`make spike-run STEP=judge FRESH=1`, say) is accepted only when the
-other model's work is that step's own output and what it reads (M4's
-runs, for judge) is already the new model's. Otherwise the run stops
-before discarding anything, with "FRESH=1 refused" (exit 3), and names
-the whole-stage command to run instead.
+`FRESH=1` rebuilds only what the step itself makes. A step that would
+read stale work made elsewhere still stops: `make spike-run STEP=judge
+FRESH=1`, say, stops if the stage's queries are another model's, and
+stage 2's steps stop if stage 1's queries have changed until the stage 2
+step is rerun with `FRESH=1`.
 
-The report uses the human review only if it checked the stage's current
-model and the same queries and topic results (`review.json` records
-both). An older review is ignored with a warning that it is stale, so
-it can't mark another model's topic results indicative only. Results
-stamped with another model (M4, M5, topics) are ignored the same way.
+The report ignores stale results with a warning that names the rebuild
+command. It uses a human review only if the review checked the model
+that judged the stage's topic results, and every set it checked (the
+known-item queries, the topic queries and the grade cache) is one those
+topic results used, unchanged. That holds for stage 1's review at a
+later stage only when the later stage was judged by the same model, in
+real mode, on the same personal queries. Otherwise the review is ignored
+with a warning, so it can't mark another model's or another grade set's
+topic results indicative only: rerun `make spike-review STAGE=<stage>` to
+review that stage. The human review is never rebuilt automatically.
 
 A later stage may use a different model from an earlier one. It reuses
 the earlier query sets as they were made, and regrades every pooled

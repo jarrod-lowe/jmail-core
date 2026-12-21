@@ -1352,12 +1352,14 @@ forced a change to this plan, or settled something it left open
   holds no model. The role allows both `au.` profiles and nothing else.
   Haiku 4.5 rejects the effort setting, so it gets none; its cap is $8 a
   stage, against Haiku 5.5's $3. Runs never mix models quietly: every
-  generated query, grade file and report records its model, and a step
-  that would resume another model's work in the same stage stops unless
-  rerun with `FRESH=1`, which redoes that stage's model work (refused,
-  before anything is discarded, unless the run makes it all again; the
-  human review and old report are archived, and a review is used only
-  for the model and query set it checked). Later
+  model-dependent result carries a provenance stamp (its model and a
+  hash of each input, `searchspike/lineage.py`), and is used only if
+  the stamp is there, the model is the stage's and every input is
+  unchanged. Stale work (another model's, unstamped, or made from inputs
+  since changed, in any earlier stage) is never consumed: a step that
+  would make or read it stops, naming the rebuild command, and
+  `FRESH=1` lets a step rebuild the stale work it makes. A human review
+  is used only for the judging model and the sets it checked. Later
   stages reuse earlier query sets as made, regrade topic results with
   their own model, and the report says when stages used different
   models.
