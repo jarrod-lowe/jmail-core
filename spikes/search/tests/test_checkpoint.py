@@ -6,6 +6,7 @@ from searchspike.checkpoint import (
     MirroredStore,
     PagedCursor,
     Progress,
+    S3Store,
     run_units,
 )
 
@@ -98,3 +99,23 @@ def test_paged_cursor_saves_and_resumes():
     assert PagedCursor(s, "ddb").load() == (3, {"pk": {"S": "x"}})
     c.complete(4)
     assert PagedCursor(s, "ddb").is_complete()
+
+
+class FakeS3:
+    def __init__(self):
+        self.puts = []
+
+    def put_object(self, Bucket, Key, Body):
+        self.puts.append(Key)
+
+
+def test_s3_store_refuses_objects_over_the_single_put_limit(monkeypatch):
+    from searchspike import checkpoint
+
+    monkeypatch.setattr(checkpoint, "S3_PUT_MAX_BYTES", 10)
+    s3 = FakeS3()
+    store = S3Store(s3, "b")
+    store.put_bytes("small", b"x" * 10)
+    with pytest.raises(ValueError, match=r"big.*11 bytes"):
+        store.put_bytes("big", b"x" * 11)
+    assert s3.puts == ["small"]

@@ -1,9 +1,9 @@
 """Map a parsed record to S3 Vectors metadata, inside the documented limits.
 
-Limits (AWS S3 Vectors limitations page, 2026-12-21): 40 KB filterable and
-100 KB total metadata per vector, 2 KB per filterable string, 10
-non-filterable keys, 10 full-text fields, 100 filter constraints per query.
-How AWS counts bytes isn't documented, so sizes are estimated
+Limits are in config.py (AWS S3 Vectors limitations page): 40 KB
+filterable and 100 KB total metadata per vector, 2 KB per filterable string,
+10 non-filterable keys, 10 full-text fields of up to 100 KB each, 100 filter
+constraints per query. How AWS counts bytes isn't documented, so sizes are estimated
 conservatively as UTF-8 key plus value lengths.
 """
 
@@ -12,11 +12,18 @@ from __future__ import annotations
 import json
 from typing import Any
 
-FILTERABLE_LIMIT = 40 * 1024
-TOTAL_LIMIT = 100 * 1024
-STRING_LIMIT = 2 * 1024
-BODY_LIMIT = 32 * 1024
-MAX_CONDITIONS = 100
+from .config import (
+    S3V_FILTER_MAX_CONDITIONS,
+    S3V_METADATA_FILTERABLE_BYTES,
+    S3V_METADATA_STRING_BYTES,
+    S3V_METADATA_TOTAL_BYTES,
+)
+
+FILTERABLE_LIMIT = S3V_METADATA_FILTERABLE_BYTES
+TOTAL_LIMIT = S3V_METADATA_TOTAL_BYTES
+STRING_LIMIT = S3V_METADATA_STRING_BYTES
+BODY_LIMIT = 32 * 1024  # the spike's choice; under S3V_TEXT_FIELD_MAX_BYTES
+MAX_CONDITIONS = S3V_FILTER_MAX_CONDITIONS
 
 # Language routing (plan, M3 mitigations): a body in one of these detected
 # languages is also stored in body_<lang>, under that language's analyzer.

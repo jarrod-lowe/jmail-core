@@ -405,16 +405,18 @@ def embed(ctx: Ctx, stage: str) -> None:
                 arr = perturbed_vectors(
                     base, len(recs), seed=_seed_for(ctx.cfg.seed, s, shard, chunk)
                 )
-                tokens = 0
+                tokens = shortened = 0
             else:
                 e = ctx.embedder()
-                before = e.tokens
+                before, cut_before = e.tokens, e.shortened
                 arr = np.array([e.embed(r["embed_text"]) for r in recs], dtype=np.float32)
                 tokens = e.tokens - before
+                shortened = e.shortened - cut_before
             stats = {
                 "count": len(recs),
                 "chars": chars,
                 "tokens": tokens,
+                "shortened": shortened,  # halved for Titan's token limit
                 "seconds": time.time() - t0,
                 "synthetic": synthetic,
             }
@@ -425,7 +427,7 @@ def embed(ctx: Ctx, stage: str) -> None:
 
 
 def embed_stats(store: Any, mode: str, set_name: str) -> dict[str, float]:
-    total = {"count": 0, "chars": 0, "tokens": 0, "seconds": 0.0}
+    total = {"count": 0, "chars": 0, "tokens": 0, "shortened": 0, "seconds": 0.0}
     for key in store.list(vector_prefix(mode, set_name)):
         if key.endswith(".json"):
             st = store.get_json(key)

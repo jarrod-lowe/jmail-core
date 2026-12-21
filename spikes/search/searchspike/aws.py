@@ -15,7 +15,20 @@ from typing import Any
 
 import boto3
 from botocore.config import Config as BotoConfig
+from botocore.exceptions import ClientError
 
+from .config import (
+    CODEBUILD_BATCH_MAX_IDS,
+    EMBED_MAX_CHARS,
+    EMBED_MIN_CHARS,
+    S3V_DELETE_MAX_VECTORS,
+    S3V_GET_MAX_VECTORS,
+    S3V_PUT_BATCH_BYTES,
+    S3V_PUT_MAX_VECTORS,
+    S3V_QUERY_MAX_TEXTS,
+    S3V_QUERY_MAX_TOP_K,
+    S3V_QUERY_TEXT_MAX_CHARS,
+)
 from .metadata import NON_FILTERABLE_KEYS, TEXT_SEARCH_CONFIG, put_size, to_vector_metadata
 from .throttle import TokenRateLimiter
 
@@ -33,6 +46,97 @@ class PutStats:
     calls: int
 
 
+class PermanentAwsError(RuntimeError):
+    """AWS rejected the request itself: resending it, now or on a resumed
+    run, fails the same way. The request has to change."""
+
+    def __init__(self, what: str, code: str, status: int, message: str) -> None:
+        super().__init__(
+            f"{what} rejected permanently ({code}, HTTP {status}): {message}. "
+            "Retrying or resuming won't help; fix the request."
+        )
+        self.code = code
+        self.message = message
+
+
+class PayloadTooLarge(PermanentAwsError):
+    pass
+
+
+# Throttling, timeouts and server faults: botocore's adaptive retry mode
+# (client() below) backs off and retries these itself, up to 10 attempts.
+TRANSIENT_CODES = {
+    "ThrottlingException",
+    "Throttling",
+    "TooManyRequestsException",
+    "ServiceUnavailableException",
+    "InternalServerException",
+    "RequestTimeoutException",
+    "ModelNotReadyException",
+}
+
+
+def is_permanent(exc: ClientError) -> bool:
+    code = exc.response.get("Error", {}).get("Code", "")
+    status = exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode", 0)
+    if code in TRANSIENT_CODES or status == 429 or status >= 500:
+        return False
+    return 400 <= status < 500 or code.endswith("ValidationException")
+
+
+def call(what: str, fn: Any, **kw: Any) -> Any:
+    """Make one AWS call; a permanent rejection becomes PermanentAwsError.
+
+    Transient errors are raised as they are, after botocore's own retries.
+    """
+    try:
+        return fn(**kw)
+    except ClientError as exc:
+        if not is_permanent(exc):
+            raise
+        err = exc.response.get("Error", {})
+        status = exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode", 0)
+        raise PermanentAwsError(
+            what, err.get("Code", "?"), status, err.get("Message", str(exc))
+        ) from exc
+
+
+def request_size(vector: dict[str, Any]) -> int:
+    """Bytes one vector adds to a PutVectors request body, measured on the
+    JSON botocore sends (json.dumps, so non-ASCII text escaped to \\uXXXX)."""
+    return len(json.dumps(vector)) + 2  # and its separator in the array
+
+
+def put_batches(
+    vectors: list[dict[str, Any]],
+    max_count: int = S3V_PUT_MAX_VECTORS,
+    max_bytes: int = S3V_PUT_BATCH_BYTES,
+) -> list[list[dict[str, Any]]]:
+    """Split vectors into PutVectors batches within both the count and the
+    payload limit. A vector that alone is over the payload limit is an error."""
+    envelope = 1024  # bucket and index names, the field name, braces
+    batches: list[list[dict[str, Any]]] = []
+    batch: list[dict[str, Any]] = []
+    used = envelope
+    for v in vectors:
+        size = request_size(v)
+        if size + envelope > max_bytes:
+            raise PayloadTooLarge(
+                f"PutVectors of {v['key']}",
+                "PayloadTooLarge",
+                0,
+                f"this one vector is {size:,} bytes, over the {max_bytes:,}-byte batch limit",
+            )
+        if batch and (len(batch) >= max_count or used + size > max_bytes):
+            batches.append(batch)
+            batch, used = [], envelope
+        batch.append(v)
+        used += size
+    if batch:
+        batches.append(batch)
+    return batches
+
+
 def session(region: str) -> boto3.Session:
     return boto3.Session(region_name=region)
 
@@ -42,23 +146,38 @@ def client(sess: boto3.Session, name: str) -> Any:
 
 
 class TitanEmbedder:
-    MAX_CHARS = 30_000  # about 8,000 tokens; Titan V2 takes up to 8,192
-
     def __init__(self, bedrock_runtime: Any, model_id: str, limiter: TokenRateLimiter) -> None:
         self.client = bedrock_runtime
         self.model_id = model_id
         self.limiter = limiter
         self.tokens = 0
+        self.shortened = 0  # texts halved after Titan rejected them for tokens
 
     def embed(self, text: str) -> list[float]:
-        text = (text or " ")[: self.MAX_CHARS]
-        self.limiter.acquire(max(1, len(text) // 4))
-        resp = self.client.invoke_model(
-            modelId=self.model_id,
-            body=json.dumps({"inputText": text, "dimensions": 1024, "normalize": True}),
-            contentType="application/json",
-            accept="application/json",
-        )
+        text = (text or " ")[:EMBED_MAX_CHARS]
+        shortened = False
+        while True:
+            self.limiter.acquire(max(1, len(text) // 4))
+            try:
+                resp = call(
+                    "Titan InvokeModel",
+                    self.client.invoke_model,
+                    modelId=self.model_id,
+                    body=json.dumps({"inputText": text, "dimensions": 1024, "normalize": True}),
+                    contentType="application/json",
+                    accept="application/json",
+                )
+                break
+            except PermanentAwsError as exc:
+                # Over 8,192 tokens in fewer than EMBED_MAX_CHARS characters
+                # (dense scripts): halve and resend, down to a floor.
+                too_long = exc.code == "ValidationException" and "token" in exc.message.lower()
+                if not too_long or len(text) // 2 < EMBED_MIN_CHARS:
+                    raise
+                text = text[: len(text) // 2]
+                if not shortened:
+                    self.shortened += 1
+                    shortened = True
         out = json.loads(resp["body"].read())
         self.tokens += int(out.get("inputTextTokenCount", 0))
         return out["embedding"]
@@ -109,41 +228,53 @@ class S3VIndex:
         raise TimeoutError(f"index {self.index} text fields still BUILDING")
 
     def put_records(self, recs: list[dict[str, Any]], vectors: Any) -> PutStats:
+        vecs = [
+            {
+                "key": r["key"],
+                "data": {"float32": [float(x) for x in v]},
+                "metadata": to_vector_metadata(r),
+            }
+            for r, v in zip(recs, vectors, strict=True)
+        ]
         t0 = time.perf_counter()
-        size = calls = 0
-        for i in range(0, len(recs), 500):
-            batch = [
-                {
-                    "key": r["key"],
-                    "data": {"float32": [float(x) for x in v]},
-                    "metadata": to_vector_metadata(r),
-                }
-                for r, v in zip(recs[i : i + 500], vectors[i : i + 500], strict=True)
-            ]
-            self.c.put_vectors(vectorBucketName=self.bucket, indexName=self.index, vectors=batch)
-            size += sum(put_size(v["key"], len(v["data"]["float32"]), v["metadata"]) for v in batch)
-            calls += 1
+        calls = self.put_raw(vecs)
+        size = sum(put_size(v["key"], len(v["data"]["float32"]), v["metadata"]) for v in vecs)
         return PutStats(time.perf_counter() - t0, size, calls)
 
-    def put_raw(self, vectors: list[dict[str, Any]]) -> None:
-        for i in range(0, len(vectors), 500):
-            self.c.put_vectors(
-                vectorBucketName=self.bucket, indexName=self.index, vectors=vectors[i : i + 500]
+    def put_raw(self, vectors: list[dict[str, Any]]) -> int:
+        """PutVectors in batches within the count and payload limits; returns the calls made."""
+        batches = put_batches(vectors)
+        for batch in batches:
+            call(
+                "PutVectors",
+                self.c.put_vectors,
+                vectorBucketName=self.bucket,
+                indexName=self.index,
+                vectors=batch,
             )
+        return len(batches)
 
     def delete(self, keys: list[str]) -> None:
-        for i in range(0, len(keys), 500):
-            self.c.delete_vectors(
-                vectorBucketName=self.bucket, indexName=self.index, keys=keys[i : i + 500]
+        n = S3V_DELETE_MAX_VECTORS
+        for i in range(0, len(keys), n):
+            call(
+                "DeleteVectors",
+                self.c.delete_vectors,
+                vectorBucketName=self.bucket,
+                indexName=self.index,
+                keys=keys[i : i + n],
             )
 
     def get(self, keys: list[str], data: bool = False, metadata: bool = False) -> list[dict]:
         out: list[dict] = []
-        for i in range(0, len(keys), 100):
-            out += self.c.get_vectors(
+        n = S3V_GET_MAX_VECTORS
+        for i in range(0, len(keys), n):
+            out += call(
+                "GetVectors",
+                self.c.get_vectors,
                 vectorBucketName=self.bucket,
                 indexName=self.index,
-                keys=keys[i : i + 100],
+                keys=keys[i : i + n],
                 returnData=data,
                 returnMetadata=metadata,
             ).get("vectors", [])
@@ -159,7 +290,19 @@ class S3VIndex:
         scores: bool = False,
         fields: list[str] | None = None,
     ) -> tuple[list[dict[str, Any]], float]:
-        """Returns results and the S3 Vectors time in seconds (pages through nextToken)."""
+        """Returns results and the S3 Vectors time in seconds (pages through nextToken).
+
+        Filters aren't checked here: the M2 limits test sends oversized ones on
+        purpose to see what S3 Vectors does with them.
+        """
+        if not 1 <= top_k <= S3V_QUERY_MAX_TOP_K:
+            raise ValueError(f"topK {top_k:,} is outside 1 to {S3V_QUERY_MAX_TOP_K:,}")
+        fields = fields or TEXT_FIELDS
+        if text and len(fields) > S3V_QUERY_MAX_TEXTS:
+            raise ValueError(
+                f"{len(fields)} fields: QueryVectors searches up to "
+                f"{S3V_QUERY_MAX_TEXTS} full-text fields a request"
+            )
         kw: dict[str, Any] = {
             "vectorBucketName": self.bucket,
             "indexName": self.index,
@@ -170,7 +313,7 @@ class S3VIndex:
             kw["queryVector"] = {"float32": vector}
         if text:
             kw["queryTexts"] = [
-                {"text": text[:1024], "metadataKey": f} for f in (fields or TEXT_FIELDS)
+                {"text": text[:S3V_QUERY_TEXT_MAX_CHARS], "metadataKey": f} for f in fields
             ]
         if flt:
             kw["filter"] = flt
@@ -181,7 +324,7 @@ class S3VIndex:
             page = dict(kw, topK=top_k)
             if token:
                 page["nextToken"] = token
-            resp = self.c.query_vectors(**page)
+            resp = call("QueryVectors", self.c.query_vectors, **page)
             results += resp.get("vectors", [])
             token = resp.get("nextToken")
             if not token:
@@ -265,7 +408,7 @@ class AwsCloud:
         ids = self.list_builds()
         if not ids:
             return []
-        builds = self.cb.batch_get_builds(ids=ids[:100]).get("builds", [])
+        builds = self.cb.batch_get_builds(ids=ids[:CODEBUILD_BATCH_MAX_IDS]).get("builds", [])
         return [b["id"] for b in builds if b.get("buildStatus") == "IN_PROGRESS"]
 
     def stop_build(self, build_id: str) -> None:

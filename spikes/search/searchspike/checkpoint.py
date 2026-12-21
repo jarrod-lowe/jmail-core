@@ -12,6 +12,8 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any, Protocol
 
+from .config import S3_PUT_MAX_BYTES
+
 
 class Store(Protocol):
     def exists(self, key: str) -> bool: ...
@@ -95,6 +97,10 @@ class S3Store(JsonMixin):
         return self.client.get_object(Bucket=self.bucket, Key=key)["Body"].read()
 
     def put_bytes(self, key: str, data: bytes) -> None:
+        if len(data) > S3_PUT_MAX_BYTES:
+            raise ValueError(
+                f"{key} is {len(data):,} bytes, over the {S3_PUT_MAX_BYTES:,}-byte single PUT limit"
+            )
         self.client.put_object(Bucket=self.bucket, Key=key, Body=data)
 
     def list(self, prefix: str) -> list[str]:

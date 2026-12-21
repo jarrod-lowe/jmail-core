@@ -5,6 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from .config import CODEBUILD_BATCH_MAX_IDS
+
 
 def fetch_results(sess: Any, bucket: str, dest: Path, project: str, log_group: str) -> int:
     s3 = sess.client("s3")
@@ -23,7 +25,7 @@ def fetch_results(sess: Any, bucket: str, dest: Path, project: str, log_group: s
     if ids:
         logdir = dest / "logs"
         logdir.mkdir(parents=True, exist_ok=True)
-        for build in cb.batch_get_builds(ids=ids[:100]).get("builds", []):
+        for build in cb.batch_get_builds(ids=ids[:CODEBUILD_BATCH_MAX_IDS]).get("builds", []):
             stream = build.get("logs", {}).get("streamName")
             if not stream:
                 continue

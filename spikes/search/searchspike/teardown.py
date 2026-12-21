@@ -10,6 +10,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from .config import CODEBUILD_BATCH_MAX_IDS, S3_DELETE_MAX_KEYS
+
 
 class TeardownRefused(RuntimeError):
     pass
@@ -82,7 +84,7 @@ class Teardown:
         if versions:
             self.say(f"delete {len(versions):,} object versions and delete markers")
             if not self.dry_run:
-                for batch in _chunks(versions, 1000):
+                for batch in _chunks(versions, S3_DELETE_MAX_KEYS):
                     self.cloud.delete_object_versions(batch)
         for key, upload_id in self.cloud.list_multipart_uploads():
             self.say(f"abort upload {key}")
@@ -94,7 +96,7 @@ class Teardown:
         if builds:
             self.say(f"delete {len(builds)} build records")
             if not self.dry_run:
-                for batch in _chunks(builds, 100):
+                for batch in _chunks(builds, CODEBUILD_BATCH_MAX_IDS):
                     self.cloud.batch_delete_builds(batch)
 
     def destroy(self) -> None:

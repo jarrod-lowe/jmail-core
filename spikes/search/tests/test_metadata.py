@@ -191,3 +191,16 @@ def test_indexed_view_is_idempotent(subject, pad):
     rec = record(subject=subject, body="é" * pad + " tail", codes="c " * (pad // 4))
     once = indexed_view(rec)
     assert indexed_view(once) == once
+
+
+def test_index_layout_within_documented_limits():
+    from searchspike.config import (
+        S3V_MAX_NON_FILTERABLE_KEYS,
+        S3V_MAX_TEXT_FIELDS,
+        S3V_TEXT_FIELD_MAX_BYTES,
+    )
+    from searchspike.metadata import BODY_LIMIT
+
+    assert len(NON_FILTERABLE_KEYS) <= S3V_MAX_NON_FILTERABLE_KEYS
+    assert len(TEXT_SEARCH_CONFIG) <= S3V_MAX_TEXT_FIELDS
+    assert BODY_LIMIT <= S3V_TEXT_FIELD_MAX_BYTES

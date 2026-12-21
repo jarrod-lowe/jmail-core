@@ -11,6 +11,9 @@ import json
 import re
 from typing import Any
 
+from .aws import call
+from .config import LLM_MAX_TOKENS
+
 
 class BudgetExceeded(RuntimeError):
     pass
@@ -43,7 +46,7 @@ class Llm:
         price_out: float,
         cap_usd: float,
         effort: str = "low",
-        max_tokens: int = 1024,
+        max_tokens: int = LLM_MAX_TOKENS,
         cache_prefix: str = "llm-cache/",
     ) -> None:
         self.client = client
@@ -89,7 +92,9 @@ class Llm:
             body["system"] = system
         if self.effort:
             body["output_config"] = {"effort": self.effort}
-        resp = self.client.invoke_model(
+        resp = call(
+            "Claude InvokeModel",
+            self.client.invoke_model,
             modelId=self.model_id,
             body=json.dumps(body),
             contentType="application/json",
@@ -103,6 +108,8 @@ class Llm:
         self.ledger["input_tokens"] += tin
         self.ledger["output_tokens"] += tout
         self.ledger["usd"] += tin * self.price_in + tout * self.price_out
+        if out.get("stop_reason") == "max_tokens":  # cut off: counted, never hidden
+            self.ledger["truncated"] = self.ledger.get("truncated", 0) + 1
         self.store.put_json(ck, {"text": text})
         self.store.put_json(self.ledger_key, self.ledger)
         return text

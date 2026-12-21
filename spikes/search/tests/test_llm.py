@@ -76,3 +76,35 @@ def test_parse_json_reply():
     assert parse_json_reply('{"a": [1, 2]} trailing') == {"a": [1, 2]}
     with pytest.raises(ValueError):
         parse_json_reply("no json here")
+
+
+def test_reply_cut_off_at_max_tokens_is_counted():
+    class Cut(FakeBedrock):
+        def invoke_model(self, modelId, body, **kw):
+            resp = super().invoke_model(modelId, body, **kw)
+            out = json.loads(resp["body"].read())
+            out["stop_reason"] = "max_tokens"
+            return {"body": io.BytesIO(json.dumps(out).encode())}
+
+    llm = make(Cut(['{"a": 1', '{"b": 2}']))
+    llm.complete("p1", cache_key="a")
+    assert llm.ledger["truncated"] == 1
+
+
+def test_bedrock_validation_error_is_permanent():
+    from botocore.exceptions import ClientError
+
+    from searchspike.aws import PermanentAwsError
+
+    class Bad(FakeBedrock):
+        def invoke_model(self, modelId, body, **kw):
+            raise ClientError(
+                {
+                    "Error": {"Code": "ValidationException", "Message": "bad effort"},
+                    "ResponseMetadata": {"HTTPStatusCode": 400},
+                },
+                "InvokeModel",
+            )
+
+    with pytest.raises(PermanentAwsError, match="bad effort"):
+        make(Bad([])).complete("p", cache_key="a")
