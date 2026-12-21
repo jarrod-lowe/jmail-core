@@ -121,8 +121,14 @@ def test_parse_needles_and_estimate_offline():
     ],
 )
 def test_limits_ok_needs_100_working_101_rejected_and_40_addresses(or100, or101, p40, ok):
-    out = {"or_100": (or100, ""), "or_101": (or101, "err"), "person_40": (p40, "")}
+    def r(accepted):
+        return {"accepted": accepted, "error": "", "exact": accepted}
+
+    out = {"or_100": r(or100), "or_101": r(or101), "person_40": r(p40)}
     assert limits_ok(out) is ok
+    # Accepted but returning the wrong records is not "working".
+    out["or_100"] = {"accepted": True, "error": "", "exact": False}
+    assert limits_ok(out) is False
 
 
 def test_cold_over_counts_probes_over_3s():
@@ -1012,7 +1018,7 @@ def test_m8_records_each_steps_embedding_cost_and_tokens_per_message(monkeypatch
 
 def test_m3_topup_exclusion_limits_targets_not_corpus_statistics():
     """A top-up avoids tested targets, but they stay in the index: they still
-    count in document frequencies, near-duplicate clusters and holders."""
+    count in document frequencies and holders."""
     from types import SimpleNamespace
 
     from searchspike.evaluate import m3_cases
@@ -1035,7 +1041,8 @@ def test_m3_topup_exclusion_limits_targets_not_corpus_statistics():
     rare = {c["target"]: c for c in cases["rare_word"]}
     assert "jmap:shared" not in rare or rare["jmap:shared"]["query"] != "xylophone"
     assert rare["jmap:tgt"]["query"] == "marmalade"
-    assert rare["jmap:tgt"]["hits"] == ["jmap:dup", "jmap:tgt"]
+    # The excluded near duplicate lacks the rare word, so it can't answer it.
+    assert rare["jmap:tgt"]["hits"] == ["jmap:tgt"]
     assert not exclude & {c["target"] for cs in cases.values() for c in cs}
     emails = [c for c in cases["email"] if c["target"] == "jmap:mail-new"]
     assert emails and sorted(emails[0]["hits"]) == ["jmap:mail-new", "jmap:mail-old"]
@@ -1185,3 +1192,179 @@ def test_topic_sets_counts_each_set_and_names_absent_ones():
     assert n_by_set == {"personal": 2, "enron": 0}
     assert missing == [paths.queries_key("real", "stage2a", "topics.json")]
     assert evaluate.topic_sets(ctx, "stage1")[1] == {"personal": 2}
+
+
+# --- checks compare exact expected keys, never a count ---
+
+
+def _needle_corpus():
+    """The committed needles as indexed, with their SQLite ground truth."""
+    import json
+
+    from searchspike.groundtruth import GroundTruth
+    from searchspike.metadata import indexed_view
+    from searchspike.pipeline import SPIKE_DIR
+    from searchspike.records import needle_record
+
+    needles = json.loads((SPIKE_DIR / "needles.json").read_text())
+    recs = [indexed_view(needle_record(n)) for n in needles]
+    gt = GroundTruth()
+    gt.load(recs)
+    return recs, gt
+
+
+class KeysSearch:
+    """Returns fixed keys, or what a callable makes of the filter."""
+
+    def __init__(self, keys):
+        self.keys = keys
+        self.calls = []
+
+    def run(self, mode, text, flt=None, top_k=10, **kw):
+        self.calls.append({"mode": mode, "text": text, "flt": flt, "top_k": top_k, **kw})
+        keys = self.keys(flt) if callable(self.keys) else self.keys
+        return {"keys": list(keys)[:top_k], "results": [{"key": k} for k in keys]}
+
+
+PERSON_RSS = ["needle:0180", "needle:0181", "needle:0182", "needle:0183"]
+
+
+def test_person_across_types_needs_every_dedicated_record_not_any_four():
+    """needle:0664 is an ordinary codes needle from the same address: with three
+    dedicated records it makes four, but the rss record needle:0181 is missing."""
+    from searchspike.evaluate import _person_across_types
+
+    recs, gt = _needle_corpus()
+    out = _person_across_types(
+        KeysSearch(["needle:0180", "needle:0182", "needle:0183", "needle:0664"]), recs, gt
+    )
+    assert out["pass"] is False
+    assert out["missing"] == ["needle:0181"]
+    assert out["expected"] == PERSON_RSS
+
+
+def test_person_across_types_accepts_extras_only_if_they_match_the_filter():
+    from searchspike.evaluate import _person_across_types
+
+    recs, gt = _needle_corpus()
+    out = _person_across_types(KeysSearch([*PERSON_RSS, "needle:0664"]), recs, gt)
+    assert out["pass"] is True and out["extra"] == ["needle:0664"] and out["wrong"] == []
+    bad = _person_across_types(KeysSearch([*PERSON_RSS, "needle:0001"]), recs, gt)
+    assert bad["pass"] is False and bad["wrong"] == ["needle:0001"]
+
+
+def test_person_across_types_expected_set_comes_from_the_needle_class():
+    from searchspike.evaluate import _person_across_types
+
+    recs, gt = _needle_corpus()
+    search = KeysSearch(PERSON_RSS)
+    _person_across_types(search, recs, gt)
+    flt = search.calls[0]["flt"]
+    assert gt.matching(flt) == {*PERSON_RSS, "needle:0664"}
+    assert search.calls[0]["top_k"] >= 5
+
+
+def test_limits_need_the_right_records_not_just_acceptance():
+    """An accepted filter that returns the wrong records doesn't 'work'."""
+    from searchspike.evaluate import _limits
+
+    recs, gt = _needle_corpus()
+    good = _limits(KeysSearch(lambda flt: _accept_100(flt, gt)), gt, recs)
+    assert good["limits_ok"] is True
+    assert good["limits"]["or_100"]["exact"] is True
+
+    def wrong(flt):
+        keys = sorted(_accept_100(flt, gt))
+        return [*keys[:-1], "needle:0001"]  # right count, one wrong record
+
+    bad = _limits(KeysSearch(wrong), gt, recs)
+    assert bad["limits_ok"] is False
+    assert bad["limits"]["or_100"]["accepted"] is True
+    assert bad["limits"]["or_100"]["exact"] is False
+
+
+def _conditions(flt):
+    if "$or" in flt:
+        return sum(_conditions(f) for f in flt["$or"])
+    if "$and" in flt:
+        return sum(_conditions(f) for f in flt["$and"])
+    v = next(iter(flt.values()))
+    return len(v["$in"]) if isinstance(v, dict) and "$in" in v else 1
+
+
+def _accept_100(flt, gt):
+    if _conditions(flt) > 100:
+        raise ValueError("too many conditions")
+    return gt.matching(flt)
+
+
+def test_rare_word_hits_are_only_cluster_members_holding_the_word():
+    from types import SimpleNamespace
+
+    from searchspike.evaluate import m3_cases
+
+    body = "the quarterly figures are attached for your review before friday"
+    recs = [
+        {"key": "jmap:dup", "set": "jmap", "subject": "hello", "body": body},
+        {"key": "jmap:tgt", "set": "jmap", "subject": "marmalade", "body": body},
+    ]
+    ctx = SimpleNamespace(cfg=SimpleNamespace(seed=1))
+    cases = m3_cases(ctx, recs, {"rare_word": 5}, set(), seed_offset=3)
+    rare = {c["target"]: c for c in cases["rare_word"]}
+    assert rare["jmap:tgt"]["hits"] == ["jmap:tgt"]
+
+
+def test_non_english_hits_are_the_needles_holding_the_query_word():
+    """Ground truth by content, not by class and language: a needle of the same
+    language that lacks the word doesn't count."""
+    from types import SimpleNamespace
+
+    from searchspike.evaluate import m3_cases
+
+    def needle(key, body):
+        return {
+            "key": key,
+            "set": "needles",
+            "needle_class": "non_english",
+            "needle_query": "marae",
+            "lang": "mi",
+            "subject": "Hui",
+            "body": body,
+        }
+
+    recs = [needle("needle:a", "ki te marae"), needle("needle:b", "kaore he kupu")]
+    ctx = SimpleNamespace(cfg=SimpleNamespace(seed=1))
+    cases = m3_cases(ctx, recs, {"non_english": 2}, set(), seed_offset=3)
+    assert all(c["hits"] == ["needle:a"] for c in cases["non_english"])
+
+
+def test_m9_needs_every_record_from_the_feed_address_not_any():
+    from searchspike.evaluate import m9_searchable
+
+    recs, _ = _needle_corpus()
+    ok = m9_searchable(KeysSearch(["needle:0181", "needle:0183", "needle:0180"]), recs)
+    assert ok["searchable"] is True and ok["searchable_other"] == ["needle:0180"]
+    # Two results, as many as expected, but one is from the email address.
+    bad = m9_searchable(KeysSearch(["needle:0181", "needle:0180"]), recs)
+    assert bad["searchable"] is False and bad["searchable_missing"] == ["needle:0183"]
+
+
+def test_m7_checks_corpus_controls_survive(monkeypatch):
+    from types import SimpleNamespace
+
+    from searchspike import evaluate
+
+    seen = {}
+
+    def fake_run(index, stage, controls=None):
+        seen["controls"] = controls
+        return {"pass": True}
+
+    monkeypatch.setattr(evaluate, "run_delete_test", fake_run)
+    monkeypatch.setattr(evaluate, "DeltestIndex", lambda idx, emb: None)
+    recs = [{"key": f"jmap:{i}", "set": "jmap"} for i in range(30)]
+    recs.append({"key": "deltest:stage1:000", "set": "deltest"})
+    ctx = SimpleNamespace(cfg=SimpleNamespace(seed=1))
+    evaluate.m7_delete(ctx, "stage1", SimpleNamespace(idx=None, embedder=None), recs)
+    assert len(seen["controls"]) == 20
+    assert all(k.startswith("jmap:") for k in seen["controls"])

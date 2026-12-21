@@ -79,13 +79,23 @@ def run_label_test(
             index.rewrite(relabelled)
             put_s = time.perf_counter() - t1
             vec = current[0]["data"] if current else None
-            top_k = max(len(keys), 10)
+            # Each label belongs to this thread alone, so the new label must
+            # return exactly its keys and the old one nothing; top-K leaves room
+            # for strays, which a count within the thread would miss.
+            top_k = len(keys) + 10
+            want = set(keys)
+            new_keys = set(index.keys_with_label(new, vec, top_k))
+            old_keys = set(index.keys_with_label(old, vec, top_k))
             out[f"thread_{len(keys)}"] = {
                 "messages": len(keys),
                 "get_s": get_s,
                 "put_s": put_s,
-                "new_label_visible": len(set(index.keys_with_label(new, vec, top_k)) & set(keys)),
-                "old_label_visible": len(set(index.keys_with_label(old, vec, top_k)) & set(keys)),
+                "new_label_visible": len(new_keys & want),
+                "old_label_visible": len(old_keys & want),
+                "new_label_exact": new_keys == want,
+                "new_label_missing": sorted(want - new_keys),
+                "new_label_extra": sorted(new_keys - want),
+                "old_label_keys": sorted(old_keys),
             }
     finally:
         keys = [r["key"] for r in records]

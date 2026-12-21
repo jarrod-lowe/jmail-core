@@ -48,3 +48,15 @@ def test_needles_have_only_reserved_domains():
 def test_committed_file_matches_generator():
     committed = json.loads((ROOT / "needles.json").read_text())
     assert committed == generate_needles(seed=20261221)
+
+
+def test_no_needle_holds_another_needles_unique_string():
+    """A needle's unique word, code or address appears in no other needle, so
+    a wrong needle can't answer its query. Shared senders are allowed: the
+    person check (M2) compares exact keys and its ground truth, and the
+    committed needle:0664 is an ordinary needle from the person's address."""
+    committed = json.loads((ROOT / "needles.json").read_text())
+    text = {n["key"]: f"{n['subject']} {n['body']}".lower() for n in committed}
+    for n in committed:
+        u = n["unique"].lower()
+        assert [k for k, t in text.items() if u in t] == [n["key"]], n["key"]

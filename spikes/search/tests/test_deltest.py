@@ -99,3 +99,33 @@ def test_refuses_to_delete_non_deltest_keys():
             idx, "stage1", records=[{"key": "jmap:1", "set": "jmap", "unique": "x", "body": "x"}]
         )
     assert "jmap:1" in idx.vectors
+
+
+def test_run_delete_test_fails_if_a_token_query_returns_another_deleted_record():
+    """Each token query must return none of the deleted keys, not just not its own."""
+
+    class Crossed(FakeIndex):
+        def text_query(self, token):
+            return ["deltest:stage1:000"] if token != _token0() else []
+
+    idx = Crossed([])
+    result = run_delete_test(idx, "stage1")
+    assert result["pass"] is False
+    assert result["query_returned_deleted"] == ["deltest:stage1:000"]
+
+
+def _token0():
+    return generate_deltest("stage1")[0]["unique"]
+
+
+def test_run_delete_test_fails_if_other_records_are_deleted_too():
+    class Greedy(FakeIndex):
+        def delete(self, keys):
+            super().delete([*keys, "jmap:1"])
+
+    idx = Greedy(["jmap:0", "jmap:1"])
+    result = run_delete_test(idx, "stage1", controls=["jmap:0", "jmap:1"])
+    assert result["pass"] is False
+    assert result["controls_lost"] == ["jmap:1"]
+    ok = run_delete_test(FakeIndex(["jmap:0", "jmap:1"]), "stage1", controls=["jmap:0", "jmap:1"])
+    assert ok["pass"] is True and ok["controls_lost"] == []

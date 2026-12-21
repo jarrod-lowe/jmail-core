@@ -464,7 +464,7 @@ def _bench(ctx: Ctx, stage: str, recs: list[dict[str, Any]], gt: GroundTruth) ->
         ("m4", lambda: m4_known_item(ctx, stage, search)),
         ("m5", lambda: m5_highlight(ctx, stage)),
         ("m6", lambda: m6_rewrite(ctx, stage, search)),
-        ("m7", lambda: m7_delete(ctx, stage, search)),
+        ("m7", lambda: m7_delete(ctx, stage, search, recs)),
         ("m8", lambda: m8_ingest(ctx, stage)),
         ("m9", lambda: m9_backfill(ctx, stage)),
     ]
@@ -723,8 +723,8 @@ def m2_filters(ctx, stage, recs, gt, search) -> dict[str, Any]:
     out["text_filter_recall"] = recall_tf
     out["text_filter_expected"] = want
     out["text_filter_n"] = len(used)
-    out.update(_limits(search, gt))
-    out["person_across_types"] = _person_across_types(search)
+    out.update(_limits(search, gt, recs))
+    out["person_across_types"] = _person_across_types(search, recs, gt)
     return out
 
 
@@ -788,45 +788,87 @@ def _text_filter_recall(
     return found, want, used
 
 
-def _accepts(search, flt) -> tuple[bool, str]:
+def person_needles(recs: list[dict[str, Any]]) -> tuple[set[str], list[str]]:
+    """The dedicated person-across-types needles (class ``person_rss``) and
+    their addresses, as needles.json defines them."""
+    person = [r for r in recs if r.get("needle_class") == "person_rss"]
+    return {r["key"] for r in person}, sorted({r["from"] for r in person if r.get("from")})
+
+
+def _accepts(search, gt, flt) -> dict[str, Any]:
+    """Whether the filter is accepted, and if so whether it returns exactly
+    the records ground truth says it matches (top-K above the true count)."""
+    truth = gt.matching(flt)
     try:
-        search.run("vector", "test", flt=flt, top_k=5)
-        return True, ""
+        keys = set(search.run("vector", "test", flt=flt, top_k=len(truth) + 10)["keys"])
     except Exception as exc:  # the rejection itself is the measurement
-        return False, type(exc).__name__ + ": " + str(exc)[:200]
-
-
-def _limits(search, gt) -> dict[str, Any]:
-    addrs = [f"limit{i}@example.com" for i in range(MAX_CONDITIONS + 1)]
-    out = {}
-    for label, n in (("in_100", MAX_CONDITIONS), ("in_101", MAX_CONDITIONS + 1)):
-        out[label] = _accepts(search, {"from": {"$in": addrs[:n]}})
-    for label, n in (("or_100", MAX_CONDITIONS), ("or_101", MAX_CONDITIONS + 1)):
-        out[label] = _accepts(search, {"$or": [{"from": a} for a in addrs[:n]]})
-    out["person_40"] = _accepts(search, person_filter(addrs[:40]))
+        return {"accepted": False, "error": type(exc).__name__ + ": " + str(exc)[:200]}
     return {
-        "limits": {k: {"accepted": v[0], "error": v[1]} for k, v in out.items()},
-        "limits_ok": limits_ok(out),
-        "in_values_counted": "per value"
-        if not out["in_101"][0] and out["in_100"][0]
-        else ("per operator" if out["in_101"][0] else "unclear"),
+        "accepted": True,
+        "error": "",
+        "exact": keys == truth,
+        "missing": sorted(truth - keys),
+        "wrong": sorted(keys - truth),
     }
 
 
-def limits_ok(out: dict[str, tuple[bool, str]]) -> bool:
-    """100 constraints work, 101 are rejected cleanly, and a 40-address person fits.
+def _limits(search, gt, recs) -> dict[str, Any]:
+    # The person's real addresses first, padded with addresses nothing uses,
+    # so a working filter has a known, non-empty answer to compare.
+    _, real = person_needles(recs)
+    addrs = [*real, *(f"limit{i}@example.com" for i in range(MAX_CONDITIONS + 1))]
+    addrs = addrs[: MAX_CONDITIONS + 1]
+    out = {}
+    for label, n in (("in_100", MAX_CONDITIONS), ("in_101", MAX_CONDITIONS + 1)):
+        out[label] = _accepts(search, gt, {"from": {"$in": addrs[:n]}})
+    for label, n in (("or_100", MAX_CONDITIONS), ("or_101", MAX_CONDITIONS + 1)):
+        out[label] = _accepts(search, gt, {"$or": [{"from": a} for a in addrs[:n]]})
+    out["person_40"] = _accepts(search, gt, person_filter(addrs[:40]))
+    return {
+        "limits": out,
+        "limits_ok": limits_ok(out),
+        "in_values_counted": "per value"
+        if not out["in_101"]["accepted"] and out["in_100"]["accepted"]
+        else ("per operator" if out["in_101"]["accepted"] else "unclear"),
+    }
+
+
+def limits_ok(out: dict[str, dict[str, Any]]) -> bool:
+    """100 constraints work (return exactly the true matches), 101 are rejected
+    cleanly, and a 40-address person fits and works.
 
     The `$or` form is the one whose constraint count is unambiguous; how `$in`
     values are counted is recorded separately.
     """
-    return out["or_100"][0] and not out["or_101"][0] and out["person_40"][0]
+
+    def works(r: dict[str, Any]) -> bool:
+        return bool(r["accepted"] and r.get("exact"))
+
+    return works(out["or_100"]) and not out["or_101"]["accepted"] and works(out["person_40"])
 
 
-def _person_across_types(search) -> dict[str, Any]:
-    flt = person_filter(["jane.doe@example.co.nz", "feed:jane-doe-blog"])
-    res = search.run("vector", "garden notes", flt=flt, top_k=20)
-    types = {k for k in res["keys"] if k.startswith("needle:")}
-    return {"returned": len(types), "expected": 4, "pass": len(types) >= 4}
+def _person_across_types(search, recs, gt) -> dict[str, Any]:
+    """Every dedicated person_rss needle comes back under one filter on the
+    person's addresses. Another record counts only if ground truth says it
+    matches the filter (needle:0664 is an ordinary needle from the same email
+    address): it is a genuine match, so allowed, but never stands in for a
+    missing dedicated record."""
+    expected, addresses = person_needles(recs)
+    flt = person_filter(addresses)
+    truth = gt.matching(flt)
+    returned = set(search.run("vector", "garden notes", flt=flt, top_k=len(truth) + 10)["keys"])
+    wrong = {k for k in returned if not gt.satisfies(k, flt)}
+    missing = expected - returned
+    types = {r.get("type") for r in recs if r["key"] in expected}
+    return {
+        "returned": len(returned),
+        "expected": sorted(expected),
+        "missing": sorted(missing),
+        "extra": sorted(returned - expected - wrong),
+        "wrong": sorted(wrong),
+        "types": sorted(t for t in types if t),
+        "pass": bool(expected) and len(types) > 1 and not missing and not wrong,
+    }
 
 
 def _hit(keys: list[str], hits: set[str], k: int = 10) -> int:
@@ -947,13 +989,16 @@ def m3_cases(
             w for w in set(_words(r["subject"] + " " + r["body"])) if df[w] == 1 and len(w) > 4
         ]
         if words:
-            cases["rare_word"].append(
-                {
-                    "target": r["key"],
-                    "query": sorted(words)[0],
-                    "hits": sorted(clusters.get(r["key"], {r["key"]})),
-                }
-            )
+            word = sorted(words)[0]
+            # A near duplicate counts only if it holds the word too (plan, M4:
+            # every cluster hit satisfies what is identifying in the query).
+            cluster = clusters.get(r["key"], {r["key"]})
+            hits = {r["key"]} | {
+                x["key"]
+                for x in jmap
+                if x["key"] in cluster and word in _words(x["subject"] + " " + x["body"])
+            }
+            cases["rare_word"].append({"target": r["key"], "query": word, "hits": sorted(hits)})
     for r in rng.sample(targets, k=len(targets)) if "phrase" in want else []:
         if len(cases["phrase"]) >= want["phrase"]:
             break
@@ -993,12 +1038,10 @@ def m3_cases(
                 q = n["needle_query"].split()[0]
                 hits = [n["key"]]
             elif cls == "non_english":
+                # Every needle whose indexed text holds the shared query word
+                # answers it equally: ground truth by content, not by class.
                 q = n["needle_query"]
-                hits = [
-                    x["key"]
-                    for x in recs
-                    if x.get("needle_class") == cls and x.get("lang") == n.get("lang")
-                ]
+                hits = [x["key"] for x in needles if q.lower() in indexed_text(x).lower()]
             else:
                 q, hits = n["needle_query"], [n["key"]]
             cases[cls].append({"target": n["key"], "query": q, "hits": hits, "lang": n.get("lang")})
@@ -1263,8 +1306,15 @@ def m6_rewrite(ctx, stage, search) -> dict[str, Any]:
     return run_label_test(LabeltestIndex(search.idx, search.embedder), stage)
 
 
-def m7_delete(ctx, stage, search) -> dict[str, Any]:
-    return run_delete_test(DeltestIndex(search.idx, search.embedder), stage)
+M7_CONTROLS = 20
+
+
+def m7_delete(ctx, stage, search, recs) -> dict[str, Any]:
+    """Controls: corpus keys checked before and after, so a delete that takes
+    more than the delete-test keys fails."""
+    keys = sorted(r["key"] for r in recs if not is_test_record(r))
+    controls = random.Random(ctx.cfg.seed + 7).sample(keys, k=min(M7_CONTROLS, len(keys)))
+    return run_delete_test(DeltestIndex(search.idx, search.embedder), stage, controls=controls)
 
 
 def m8_ingest(ctx, stage) -> dict[str, Any]:
@@ -1333,7 +1383,28 @@ def m9_backfill(ctx, stage) -> dict[str, Any]:
         add={"textSearchConfigurations": [{"metadataKey": "from"}]},
     )
     waited = idx.wait_active()
-    return {"field": "from", "building_to_active_s": waited, "wall_s": time.time() - t0}
+    wall_s = time.time() - t0
+    out: dict[str, Any] = {"field": "from", "building_to_active_s": waited, "wall_s": wall_s}
+    out.update(m9_searchable(Searcher(ctx), list(iter_records(ctx.store, "needles"))))
+    return out
+
+
+def m9_searchable(search: Any, needles: list[dict[str, Any]]) -> dict[str, Any]:
+    """Whether the backfilled field answers: a text query on ``from`` for the
+    rss feed address must return every needle sent from it. Other results are
+    allowed (BM25 ORs the address's words), so they are recorded, not judged."""
+    _, addresses = person_needles(needles)
+    feeds = [a for a in addresses if a.startswith("feed:")]
+    if not feeds:
+        return {"searchable": None}
+    expected = {r["key"] for r in needles if r.get("from") == feeds[0]}
+    returned = set(search.run("text", feeds[0], top_k=len(expected) + 10, fields=["from"])["keys"])
+    return {
+        "searchable": expected <= returned,
+        "searchable_expected": sorted(expected),
+        "searchable_missing": sorted(expected - returned),
+        "searchable_other": sorted(returned - expected),
+    }
 
 
 def m9(ctx: Ctx, stage: str) -> None:

@@ -129,3 +129,23 @@ def test_refuses_to_rewrite_corpus_records():
             idx, "stage1", records=[{"key": "jmap:1", "set": "jmap", "labels": [], "threadId": "x"}]
         )
     assert idx.rewritten == []
+
+
+def test_run_label_test_compares_the_exact_keys_under_each_label():
+    """A stray record carrying the new label, or the old label left on another
+    record, is caught even when the count within the thread is right."""
+
+    class Stray(FakeIndex):
+        def rewrite(self, vectors):
+            super().rewrite(vectors)
+            self.v["jmap:0"]["metadata"] = {"labels": [vectors[0]["metadata"]["labels"][0]]}
+
+    out = run_label_test(Stray(["jmap:0"]), "stage1")
+    t = out["thread_1"]
+    assert t["new_label_visible"] == 1  # the old count looked right
+    assert t["new_label_exact"] is False and t["new_label_extra"] == ["jmap:0"]
+    clean = run_label_test(FakeIndex([]), "stage1")
+    for size in THREAD_SIZES:
+        t = clean[f"thread_{size}"]
+        assert t["new_label_exact"] is True and t["old_label_keys"] == []
+        assert t["new_label_missing"] == [] and t["new_label_extra"] == []
