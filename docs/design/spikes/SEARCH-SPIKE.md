@@ -1231,8 +1231,8 @@ name.
 | S3 Vectors indexes (`spike-main`, and any `spike-confirm-a` or `-b`) | script | yes, at creation | `s3vectors list-indexes` |
 | CloudWatch log group | Terraform | yes | tagging API, and `logs describe-log-groups --log-group-name-prefix /aws/codebuild/jmail-spike` |
 | AWS Budget | Terraform | yes | `budgets describe-budgets` by name (global, not relied on in the tagging API) |
-| Terraform state | local files | n/a | `infra/terraform.tfstate*` and `infra/.terraform/` gone |
-| Local data | script | n/a | `data/` gone |
+| Terraform state | local files | n/a | `infra/terraform.tfstate*`, `infra/.terraform/` and `infra/tfplan` gone |
+| Local data | script, Makefile | n/a | `data/` and `dist/` (the uploaded zip) gone |
 | Bedrock batch jobs, SSM parameters, ECR, VPC | not created | n/a | `bedrock list-model-invocation-jobs --name-contains jmail-spike` and `ssm describe-parameters` under `/jmail-spike/` should return nothing |
 
 Bedrock on-demand calls (Titan embeddings and Haiku through the `au.`
@@ -1262,9 +1262,10 @@ nothing.
    policy, the S3 bucket, the vector bucket, the log group and the
    budget.
 7. **Delete local state and data:** `infra/terraform.tfstate*`,
-   `infra/.terraform/` and `data/` (personal mail, Enron, results,
-   generated queries, Haiku grades and any review answers). Step 4
-   already removed their copies in S3 (`queries/`, `grades/`).
+   `infra/.terraform/`, `infra/tfplan`, `dist/` and `data/` (personal
+   mail, Enron, results, generated queries, Haiku grades and any review
+   answers). Step 4 already removed their copies in S3 (`queries/`,
+   `grades/`).
 8. **Run `make spike-inventory`** and fail loudly if it finds anything.
 
 The JMAP test environment is untouched, since extraction was read-only.
@@ -1311,7 +1312,8 @@ forced a change to this plan, or settled something it left open
   `AWS_PROFILE` comes from the environment or a git-ignored `local.mk`,
   not the Makefile.
 - **Enron labels are `mailbox/folder`**, so "one mailbox's user folder"
-  (M1 shape 7, M2 restrictive recall) is a single filter.
+  is a single filter: M1 shape 7 adds a date range to it to match 200 to
+  500 messages; M2's restrictive recall uses any label of that size.
 - **A `set` metadata key** (`jmap`, `needles`, `enron-a`, `enron-b`,
   `deltest`, `labeltest`) marks each record's source, so M6's and M7's
   test records are separate sets, excluded together from targets,
@@ -1335,6 +1337,17 @@ forced a change to this plan, or settled something it left open
 - **Text plus filter recall** is measured on `subject` and `body_en`
   (the stemmed fields), to match its ground truth, which is stemmed as
   the highlighter does.
+- **Stemming class:** the inflected word alone ("invoices") is common
+  across the corpus, so its needle can't be expected in an unfiltered top
+  10. Each case searches one field (`body_en`, then `body_std`) for the
+  word with the search restricted to its needle's `threadId`: a hit means
+  the field's analyzer matched the inflection.
+- **Own fusion** merges the text-only and hybrid top 10s by reciprocal
+  rank. Each style's mark takes the better of hybrid and fusion; overall
+  success takes hybrid's or fusion's mean whole, never a per-style mix.
+  Its latency is the slower of the two calls, as they run in parallel.
+- **M5** takes the per-result time at p95, and writes its 20 snippets to
+  `m5-snippets.md` beside the report, which holds figures only.
 - **Cluster hits** use the identifiers in the query text (quoted
   phrases, email addresses and any token containing a digit, matched
   with or without separators) and, for the filters style, the
