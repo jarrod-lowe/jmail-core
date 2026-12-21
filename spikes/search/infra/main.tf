@@ -1,5 +1,6 @@
 # Search spike runner and guard rails. Local state (git-ignored); every
-# resource is tagged jmail:spike=search through default_tags.
+# resource is tagged jmail:spike=search (teardown and inventory key on it) and
+# Application=jmail-spike through default_tags, plus its own Name.
 # Removed with `make spike-teardown` (terraform destroy is one of its steps).
 
 terraform {
@@ -19,7 +20,10 @@ terraform {
 provider "aws" {
   region = var.region
   default_tags {
-    tags = { "jmail:spike" = "search" }
+    tags = {
+      "jmail:spike" = "search"
+      Application   = "jmail-spike"
+    }
   }
 }
 
@@ -31,6 +35,7 @@ locals {
   partition   = data.aws_partition.current.partition
   name        = "jmail-spike-search"
   bucket      = "${local.name}-${local.account}"
+  role        = "${local.name}-codebuild"
   blob_bucket = "${var.jmap_blob_bucket_prefix}-${local.account}"
   log_group   = "/aws/codebuild/${local.name}"
   table_arn   = "arn:${local.partition}:dynamodb:${var.region}:${local.account}:table/${var.jmap_table}"
@@ -46,6 +51,9 @@ locals {
 
 resource "aws_s3_bucket" "spike" {
   bucket = local.bucket
+  tags = {
+    Name = local.bucket
+  }
 }
 
 resource "aws_s3_bucket_public_access_block" "spike" {
@@ -108,9 +116,16 @@ resource "random_id" "vector_suffix" {
   byte_length = 4
 }
 
+locals {
+  vector_bucket = "${local.name}-${random_id.vector_suffix.hex}"
+}
+
 resource "aws_s3vectors_vector_bucket" "spike" {
-  vector_bucket_name = "${local.name}-${random_id.vector_suffix.hex}"
+  vector_bucket_name = local.vector_bucket
   force_destroy      = false
+  tags = {
+    Name = local.vector_bucket
+  }
 }
 
 # --- Logs, created up front so Terraform owns (and tags) the group ---
@@ -118,6 +133,9 @@ resource "aws_s3vectors_vector_bucket" "spike" {
 resource "aws_cloudwatch_log_group" "build" {
   name              = local.log_group
   retention_in_days = 30
+  tags = {
+    Name = local.log_group
+  }
 }
 
 # --- The CodeBuild role: read the old system, write only its own buckets ---
@@ -138,9 +156,12 @@ data "aws_iam_policy_document" "assume" {
 }
 
 resource "aws_iam_role" "build" {
-  name               = "${local.name}-codebuild"
+  name               = local.role
   path               = "/jmail-spike/"
   assume_role_policy = data.aws_iam_policy_document.assume.json
+  tags = {
+    Name = local.role
+  }
 }
 
 data "aws_iam_policy_document" "build" {
@@ -208,7 +229,7 @@ data "aws_iam_policy_document" "build" {
 }
 
 resource "aws_iam_role_policy" "build" {
-  name   = "${local.name}-codebuild"
+  name   = local.role
   role   = aws_iam_role.build.id
   policy = data.aws_iam_policy_document.build.json
 }
@@ -222,6 +243,9 @@ resource "aws_codebuild_project" "spike" {
   build_timeout          = 2160
   queued_timeout         = 60
   concurrent_build_limit = 1
+  tags = {
+    Name = local.name
+  }
 
   source {
     type      = "S3"
@@ -298,6 +322,9 @@ resource "aws_budgets_budget" "spike" {
   limit_amount = tostring(var.usual_monthly_spend_usd + 30)
   limit_unit   = "USD"
   time_unit    = "MONTHLY"
+  tags = {
+    Name = local.name
+  }
 
   dynamic "notification" {
     for_each = { actual10 = ["ACTUAL", 10], actual20 = ["ACTUAL", 20], forecast30 = ["FORECASTED", 30] }

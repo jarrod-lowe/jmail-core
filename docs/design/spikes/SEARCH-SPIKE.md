@@ -817,8 +817,8 @@ applying Terraform (a few minutes).
 
 `spikes/search/infra/main.tf`, applied with **local state** (git-ignored),
 so no state bucket or lock table is created for the spike. The provider
-sets `default_tags = { "jmail:spike" = "search" }`, so everything below is
-tagged:
+sets `default_tags = { "jmail:spike" = "search", Application = "jmail-spike" }`
+and each resource adds its own `Name`, so everything below is tagged:
 
 - the CodeBuild project `jmail-spike-search` (ARM small,
   `aws/codebuild/amazonlinux-aarch64-standard:4.0`, timeout 36 h,
@@ -1214,10 +1214,13 @@ synthetic-vector step as follows:
 ## 7. Teardown and inventory
 
 Everything the spike creates is removed afterwards, including the runner
-itself. Every resource carries the tag `jmail:spike=search` (from
-Terraform's `default_tags`, or set by the script on what it creates), and
-names start with `jmail-spike` so the inventory can also find things by
-name.
+itself. Every taggable resource carries `jmail:spike=search`,
+`Application=jmail-spike` and a `Name` equal to its own name (bucket,
+index, role, project, log group or budget name), from Terraform's
+`default_tags` plus a per-resource `Name`, or set by the script on the
+indexes it creates. Teardown and inventory still key on `jmail:spike`
+only. Names start with `jmail-spike` (or `spike-` for indexes) so the
+inventory can also find things by name.
 
 ### What exists, and how each is checked
 
@@ -1225,8 +1228,8 @@ name.
 | --- | --- | --- | --- |
 | CodeBuild project | Terraform | yes | tagging API, and `codebuild list-projects` |
 | CodeBuild build records | each run | no (not taggable) | `codebuild list-builds-for-project`; deleted with `batch-delete-builds` before the project |
-| IAM role and inline policy | Terraform | role yes; inline policy has no tags | `iam list-roles --path-prefix /jmail-spike/` (the tagging API isn't relied on for IAM) |
-| S3 bucket, objects and any versions | Terraform, script | bucket yes; objects untagged | tagging API, `s3api head-bucket`, `list-object-versions` |
+| IAM role and inline policy | Terraform | role yes; inline policy can't be tagged | `iam list-roles --path-prefix /jmail-spike/` (the tagging API isn't relied on for IAM) |
+| S3 bucket, objects and any versions | Terraform, script | bucket yes; objects untagged; its public access block, encryption, ownership, lifecycle and policy settings are bucket sub-resources with no tags of their own | tagging API, `s3api head-bucket`, `list-object-versions` |
 | S3 Vectors bucket | Terraform | yes | tagging API, and `s3vectors list-vector-buckets --prefix jmail-spike` (tagging API coverage of S3 Vectors unverified) |
 | S3 Vectors indexes (`spike-main`, and any `spike-confirm-a` or `-b`) | script | yes, at creation | `s3vectors list-indexes` |
 | CloudWatch log group | Terraform | yes | tagging API, and `logs describe-log-groups --log-group-name-prefix /aws/codebuild/jmail-spike` |

@@ -59,7 +59,7 @@ an empty string on the CodeBuild project and rerun.
 | --- | --- | --- | --- | --- |
 | 0 | `make test lint` | Offline checks | free | yes |
 | 1 | `make spike-preflight` | Read only: identity, the `au.` profile, invocation logging off, the Haiku and Titan quotas. Exits non-zero on a blocker | free | yes |
-| 2 | `make spike-plan` | `terraform init` and `plan`, saved to `infra/tfplan`. Read it: about 13 resources, all tagged `jmail:spike=search` | free | yes |
+| 2 | `make spike-plan` | `terraform init` and `plan`, saved to `infra/tfplan`. Read it: about 13 resources; every taggable one carries `Name`, `Application=jmail-spike` and `jmail:spike=search` (teardown keys on the last) | free | yes |
 | 3 | `make spike-infra` | Applies the saved plan. Nothing runs yet; the idle cost is S3 storage only | cents | yes |
 | 4 | `make spike-stage1` | Uploads the runner and starts the stage 1 build (about 7.5 hours unattended) | about $4 | yes: `make spike-stop`, then rerun step 4; it resumes |
 | 5 | `make spike-status` | Build phase, progress (for example `embed-jmap 8,500`) and the last 20 log lines. `make spike-logs` follows the log | free | yes |
@@ -141,7 +141,7 @@ run in one mode never skips on the other mode's output.
    mail, results, generated queries and grades).
 8. Runs the inventory.
 
-The inventory checks the tagging API (re-checking each hit with the
+The inventory checks the tagging API for `jmail:spike=search` (re-checking each hit with the
 service's own API), then by name: the CodeBuild project and its builds,
 IAM roles under `/jmail-spike/`, the spike bucket, vector buckets starting
 `jmail-spike` and every index in them (including the confirmation
