@@ -1406,9 +1406,16 @@ def judge(ctx: Ctx, stage: str) -> None:
         "disagree_by_2": mean(disagreements),
     }
     out["hybrid_ndcg"] = out["ndcg"].get("hybrid")
-    out["best_single_ndcg"] = max(out["ndcg"].get("text", 0), out["ndcg"].get("vector", 0))
+    out["best_single_ndcg"] = best_single_ndcg(out["ndcg"])
     out["ambiguity"] = ambiguity_checks(ctx, stage, llm)
     ctx.store.put_json(key, out)
+
+
+def best_single_ndcg(ndcg: dict[str, float]) -> float | None:
+    """The better of text-only's and vector-only's mean nDCG@10, each mean taken
+    within its mode; unmeasured (never 0) unless both were measured."""
+    single = [ndcg.get("text"), ndcg.get("vector")]
+    return None if None in single else max(single)
 
 
 def ambiguity_cases(runs: dict[str, Any]) -> list[tuple[str, str, str, str]]:

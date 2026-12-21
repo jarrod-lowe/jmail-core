@@ -1032,3 +1032,12 @@ def test_m3_topup_exclusion_limits_targets_not_corpus_statistics():
     assert not exclude & {c["target"] for cs in cases.values() for c in cs}
     emails = [c for c in cases["email"] if c["target"] == "jmap:mail-new"]
     assert emails and sorted(emails[0]["hits"]) == ["jmap:mail-new", "jmap:mail-old"]
+
+
+def test_best_single_topic_ndcg_is_unmeasured_without_both_single_modes():
+    from searchspike.evaluate import best_single_ndcg
+
+    assert best_single_ndcg({"hybrid": 0.6, "text": 0.5, "vector": 0.7}) == 0.7
+    # A missing single mode would otherwise count as 0 and ease the relative mark.
+    assert best_single_ndcg({"hybrid": 0.6, "text": 0.5}) is None
+    assert best_single_ndcg({}) is None
