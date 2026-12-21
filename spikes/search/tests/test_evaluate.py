@@ -969,8 +969,16 @@ def test_stage1_judge_check_makes_later_topic_marks_indicative_only():
     from searchspike import evaluate, paths
 
     ctx = _ctx("synthetic")
+    # A review of stage 1's current work by stage 1's model (test_fresh.py has
+    # the stale cases).
+    ctx.store.put_json(paths.model_key("real", "stage1"), {"llm": "haiku-5-5"})
     ctx.store.put_json(
-        paths.results_key("real", "stage1", "review.json"), {"indicative_only": True}
+        paths.results_key("real", "stage1", "review.json"),
+        {
+            "indicative_only": True,
+            "model": "haiku-5-5",
+            "basis": evaluate.review_basis(ctx, "stage1"),
+        },
     )
     for name, body in (
         ("m4.json", _m4_result(enron_overall=0.9)),

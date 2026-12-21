@@ -1354,7 +1354,10 @@ forced a change to this plan, or settled something it left open
   stage, against Haiku 5.5's $3. Runs never mix models quietly: every
   generated query, grade file and report records its model, and a step
   that would resume another model's work in the same stage stops unless
-  rerun with `FRESH=1`, which redoes that stage's model work. Later
+  rerun with `FRESH=1`, which redoes that stage's model work (refused,
+  before anything is discarded, unless the run makes it all again; the
+  human review and old report are archived, and a review is used only
+  for the model and query set it checked). Later
   stages reuse earlier query sets as made, regrade topic results with
   their own model, and the report says when stages used different
   models.

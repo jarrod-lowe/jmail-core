@@ -7,6 +7,7 @@ bucket (queries/, grades/) and data/, never in git.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import random
 import re
@@ -20,6 +21,7 @@ from typing import Any
 
 import numpy as np
 
+from . import lineage
 from .aws import DeltestIndex, LabeltestIndex
 from .config import LLM_PRESETS, S3V_PUT_PER_GB, TITAN_PRICE_PER_M
 from .deltest import run_delete_test
@@ -50,7 +52,6 @@ from .metrics import (
 )
 from .paths import (
     grades_key,
-    grades_prefix,
     llm_prefix,
     loaded_prefix,
     model_key,
@@ -125,32 +126,72 @@ def llm_for(ctx: Ctx, stage: str) -> Llm:
     )
 
 
-# --- which model made a stage's model work ---
+# --- which model made a stage's model work (the graph is in lineage.py) ---
 
 
 class ModelMismatch(RuntimeError):
     pass
 
 
-def _own_query_sets(stage: str) -> list[str]:
-    """Query sets a stage owns: stage 1's and step A's own sets. Later Enron
-    steps reuse step A's sets (made by whichever model made them) and own only
-    their top-ups."""
-    return ["known-item.json", "topics.json"] if query_stage(stage) == stage else []
+class FreshRejected(ModelMismatch):
+    """FRESH=1 asked for a run that couldn't rebuild what it would discard."""
 
 
-def _model_outputs(ctx: Ctx, stage: str) -> list[str]:
-    """Everything a stage holds that a model made, or that was scored from it:
-    discarded together by a fresh run with another model. Model-free
-    measurements (M1-M3, M5-M9) stay."""
+def _artifact_keys(ctx: Ctx, stage: str, name: str) -> list[str]:
+    """The stored keys of one of a stage's artifacts (lineage.ARTIFACTS) that
+    exist. A stage owns its query sets only if it made them: stage 1 and step
+    A; later Enron steps reuse step A's and own only their top-ups."""
     mode = ctx.mode(stage)
-    return [queries_key(mode, stage, n) for n in _own_query_sets(stage)] + [
-        _q(ctx, stage, "known-item-topup.json"),
-        _q(ctx, stage, "topup-done.json"),
-        _q(ctx, stage, "m4-runs.json"),
-        _res(ctx, stage, "m4.json"),
-        _res(ctx, stage, "topics.json"),
-    ]
+    own = query_stage(stage) == stage
+
+    def q(n: str) -> str:
+        return queries_key(mode, stage, n)
+
+    def r(n: str) -> str:
+        return results_key(mode, stage, n)
+
+    keys = {
+        "known-item": [q("known-item.json")] if own else [],
+        "topic-queries": [q("topics.json")] if own else [],
+        "query-rejections": ctx.store.list(r("query-rejections-")),
+        "known-item-topup": [q("known-item-topup.json")],
+        "m4-runs": [q("m4-runs.json")],
+        "topup-done": [q("topup-done.json")],
+        "m4": [r("m4.json")],
+        "m5": [r("m5.json"), r("m5-snippets.md")],
+        "topics": [r("topics.json")],
+        "review": [r("review.json")],
+        "report": [r("summary.json"), r("report.md"), r("m4-styles.csv")],
+    }.get(name, [])
+    return [k for k in keys if ctx.store.exists(k)]
+
+
+def _artifact_models(ctx: Ctx, stage: str, a: lineage.Artifact, keys: list[str]) -> set[str]:
+    """The models that made an artifact: its own stamp where it has one, else
+    (an older output, or one with no stamp of its own) the stage's."""
+    staged = stage_model(ctx, stage)
+    first = next((k for k in keys if k.endswith(".json")), None)
+    if first is None or a.stamp == "stage":
+        found: set[str | None] = {staged}
+    elif a.stamp == "items":
+        found = {i.get("model") or staged for i in ctx.store.get_json(first)}
+    elif a.stamp == "summary":
+        found = {((ctx.store.get_json(first).get("summary") or {}).get("llm") or {}).get("name")}
+        found = {m or staged for m in found}
+    else:  # field
+        found = {ctx.store.get_json(first).get("model") or staged}
+    return {m for m in found if m}
+
+
+def stage_artifacts(ctx: Ctx, stage: str) -> dict[str, set[str]]:
+    """Each model-dependent output the stage holds, with the models that made it."""
+    out = {}
+    for a in lineage.ARTIFACTS:
+        if a.model and a.on_fresh != "keep":
+            keys = _artifact_keys(ctx, stage, a.name)
+            if keys:
+                out[a.name] = _artifact_models(ctx, stage, a, keys)
+    return out
 
 
 def _stamp(ctx: Ctx, mode: str, stage: str) -> str | None:
@@ -163,37 +204,51 @@ def stage_model(ctx: Ctx, stage: str) -> str | None:
     return _stamp(ctx, ctx.mode(stage), stage)
 
 
-def _recorded_models(ctx: Ctx, stage: str) -> set[str]:
-    """Models recorded in the stage's stamp and in what it owns."""
-    found = {stage_model(ctx, stage)}
-    mode = ctx.mode(stage)
-    for key in [queries_key(mode, stage, n) for n in _own_query_sets(stage)] + [
-        _q(ctx, stage, "known-item-topup.json")
-    ]:
-        if ctx.store.exists(key):
-            found |= {item.get("model") for item in ctx.store.get_json(key)}
-    if ctx.store.exists(_res(ctx, stage, "topics.json")):
-        found.add(ctx.store.get_json(_res(ctx, stage, "topics.json")).get("model"))
-    return found - {None}
+def _archive(ctx: Ctx, stage: str, name: str, made: set[str]) -> None:
+    """Move an output nobody rebuilds automatically aside, under the model that made it."""
+    tag = "-".join(sorted(made)) or "unknown"
+    when = time.strftime("%Y%m%dT%H%M%S", time.gmtime())
+    for key in _artifact_keys(ctx, stage, name):
+        dest = _res(ctx, stage, f"archive/{tag}/{when}/{key.rsplit('/', 1)[1]}")
+        ctx.store.put_bytes(dest, ctx.store.get_bytes(key))
+        ctx.store.delete(key)
 
 
-def claim_model(ctx: Ctx, stage: str) -> None:
-    """Called by every step that does model work. A stage's model work comes
-    from one model: resuming another model's work fails, unless the run is
-    fresh (FRESH=1), which discards that work so this model redoes it."""
+def claim_model(ctx: Ctx, stage: str, step: str) -> None:
+    """Called by every step that does model work, before it does any. A
+    stage's model work comes from one model: resuming another model's work
+    fails, unless the run is fresh (FRESH=1). FRESH discards that work, and
+    everything derived from it, only if this invocation (ctx.invocation, or
+    just this step) makes it all again; otherwise it is refused before
+    anything is touched (lineage.fresh_plan)."""
     llm = ctx.cfg.llm
-    others = sorted(_recorded_models(ctx, stage) - {llm})
-    if others:
+    held = stage_artifacts(ctx, stage)
+    stale = {n for n, made in held.items() if made - {llm}}
+    if stale:
+        others = sorted(set().union(*(held[n] for n in stale)) - {llm})
+        made = " and ".join(others)
+        command = lineage.stage_command(stage, llm, ctx.mode(stage))
         if not ctx.cfg.fresh:
-            made = " and ".join(others)
             raise ModelMismatch(
-                f"{stage}: its model work (queries, top-ups, grades) was made by {made}, "
-                f"but this run uses {llm}. Rerun with LLM={others[0]} to carry on, or with "
-                f"LLM={llm} FRESH=1 to redo {stage}'s model work with {llm}."
+                f"{stage}: its model work ({', '.join(sorted(stale))}) was made by {made}, "
+                f"but this run uses {llm}. Rerun with LLM={others[0]} to carry on, or redo "
+                f"{stage}'s model work with {llm}: {command}"
             )
-        print(f"{stage}: fresh run: discarding model work made by {', '.join(others)}")
-        for key in _model_outputs(ctx, stage):
-            if ctx.store.exists(key):
+        invocation = tuple(ctx.invocation) or (step,)
+        plan = lineage.fresh_plan(stale, held, invocation)
+        if plan.problems:
+            raise FreshRejected(
+                f"{stage}: FRESH=1 refused; nothing was discarded. This run "
+                f"({', '.join(invocation)}) can't redo all of {made}'s model work: "
+                + "; ".join(plan.problems)
+                + f". Rerun the whole stage instead: {command}"
+            )
+        print(f"{stage}: fresh run: discarding model work made by {made}: {plan.delete}")
+        for name in plan.archive:
+            print(f"{stage}: fresh run: archiving {name}")
+            _archive(ctx, stage, name, held[name])
+        for name in plan.delete:
+            for key in _artifact_keys(ctx, stage, name):
                 ctx.store.delete(key)
     key = model_key(ctx.mode(stage), stage)
     if stage_model(ctx, stage) != llm:
@@ -333,7 +388,7 @@ def gen_queries(ctx: Ctx, stage: str) -> None:
     A later step run without step A in its mode (confirm B without confirm A,
     say) generates step A's sets here; sets that exist are kept.
     """
-    claim_model(ctx, stage)
+    claim_model(ctx, stage, "gen-queries")
     qstage = query_stage(stage)
     source = "jmap" if qstage == "stage1" else "enron-a"
     key = queries_key(ctx.mode(stage), qstage, "known-item.json")
@@ -554,7 +609,7 @@ def _stage_queries(ctx: Ctx, stage: str) -> list[dict[str, Any]]:
 
 
 def bench(ctx: Ctx, stage: str) -> None:
-    claim_model(ctx, stage)  # M4 tops up near-miss styles with new queries
+    claim_model(ctx, stage, "bench")  # M4 tops up near-miss styles with new queries
     recs = load_records(ctx, stage)
     with ground_truth(recs) as gt:
         _bench(ctx, stage, recs, gt)
@@ -1176,7 +1231,8 @@ def m3_probes(search: Searcher) -> dict[str, Any]:
 def m4_known_item(ctx, stage, search) -> dict[str, Any]:
     queries = _stage_queries(ctx, stage)
     runs_key = _q(ctx, stage, "m4-runs.json")
-    runs: dict[str, Any] = ctx.store.get_json(runs_key) if ctx.store.exists(runs_key) else {}
+    stored = ctx.store.get_json(runs_key) if ctx.store.exists(runs_key) else {}
+    runs: dict[str, Any] = current_runs(ctx, stage, stored)
     for i, q in enumerate(queries):
         qid = f"{q['set']}:{q['target']}:{q['style']}"
         if qid in runs:
@@ -1187,6 +1243,9 @@ def m4_known_item(ctx, stage, search) -> dict[str, Any]:
             "set": q["set"],
             "hits": q["hits"],
             "target": q["target"],
+            # The query it ran, so a run is never scored for another query.
+            "query": q["query"],
+            "model": q.get("model"),
         }
         for mode in MODES:
             r = search.run(
@@ -1207,6 +1266,7 @@ def m4_known_item(ctx, stage, search) -> dict[str, Any]:
             ctx.store.put_json(runs_key, runs)
     ctx.store.put_json(runs_key, runs)
     summary = summarise_m4(runs, stage, ctx.mode(stage))
+    summary["model"] = ctx.cfg.llm
     summary["missing_inputs"] = missing_query_inputs(ctx, stage, "known-item.json")
     for k in summary["missing_inputs"]:
         warn(f"{stage}: known-item queries {k} are missing; their marks are not measured")
@@ -1226,10 +1286,30 @@ def m4_known_item(ctx, stage, search) -> dict[str, Any]:
                 else _q(ctx, stage, "known-item-topup.json")
             )
             _generate(ctx, stage, "jmap", key, styles, 50)
-        ctx.store.put_json(done_key, {"styles": styles})
+        ctx.store.put_json(done_key, {"styles": styles, "model": ctx.cfg.llm})
         if styles:
             return m4_known_item(ctx, stage, search)
     return summary
+
+
+def current_runs(ctx: Ctx, stage: str, runs: dict[str, Any]) -> dict[str, Any]:
+    """The M4 runs of the stage's current queries. A run recorded for another
+    query under the same id (regenerated, or another model's) is dropped with a
+    warning, never scored or checked. Older runs that didn't record their query
+    belong to the stage's model, which claim_model checks."""
+    qs = {f"{q['set']}:{q['target']}:{q['style']}": q for q in _stage_queries(ctx, stage)}
+    out = {}
+    for qid, run in runs.items():
+        q = qs.get(qid)
+        if (
+            q
+            and run.get("query", q["query"]) == q["query"]
+            and run.get("model", q.get("model")) == q.get("model")
+        ):
+            out[qid] = run
+    if len(out) < len(runs):
+        warn(f"{stage}: {len(runs) - len(out)} M4 runs are for queries no longer in use: ignored")
+    return out
 
 
 RRF_K = 60
@@ -1393,10 +1473,11 @@ def measure_highlighting(search: Any, queries: list[str]) -> dict[str, Any]:
 
 
 def m5_highlight(ctx, stage) -> dict[str, Any]:
-    runs = ctx.store.get_json(_q(ctx, stage, "m4-runs.json"))
+    runs = current_runs(ctx, stage, ctx.store.get_json(_q(ctx, stage, "m4-runs.json")))
     queries = {f"{q['set']}:{q['target']}:{q['style']}": q for q in _stage_queries(ctx, stage)}
-    texts = [queries[qid]["query"] for qid in runs if qid in queries]  # all M4 queries
+    texts = [queries[qid]["query"] for qid in runs]  # all M4 queries
     out = measure_highlighting(Searcher(ctx), texts)
+    out["model"] = ctx.cfg.llm  # its queries are the model's
     snippets = out.pop("snippets")
     out.pop("times_ms")
     # Snippets quote personal mail: a separate file, never copied into git.
@@ -1552,7 +1633,7 @@ def cold(ctx: Ctx, stage: str) -> None:
 
 
 def judge(ctx: Ctx, stage: str) -> None:
-    claim_model(ctx, stage)
+    claim_model(ctx, stage, "judge")
     key = _res(ctx, stage, "topics.json")
     if ctx.store.exists(key):
         return
@@ -1655,10 +1736,18 @@ def adjusted_success(runs: dict[str, Any], equivalent: set[tuple[str, str]]) -> 
     return out
 
 
+def _digest(*parts: str) -> str:
+    return hashlib.sha256("\x00".join(parts).encode()).hexdigest()[:16]
+
+
 def ambiguity_checks(ctx: Ctx, stage: str, llm: Llm) -> dict[str, Any]:
     """When a mode misses, the model judges whether that mode's top result
     answers the query just as well as the target (plan, M4 part 1)."""
-    runs = ctx.store.get_json(_q(ctx, stage, "m4-runs.json"))
+    runs_key = _q(ctx, stage, "m4-runs.json")
+    if not ctx.store.exists(runs_key):
+        warn(f"{stage}: {runs_key} is missing (run bench first); ambiguity not checked")
+        return {"checked": 0, "adjusted": None, "missing_inputs": [runs_key]}
+    runs = current_runs(ctx, stage, ctx.store.get_json(runs_key))
     qs = {f"{q['set']}:{q['target']}:{q['style']}": q for q in _stage_queries(ctx, stage)}
     cases = [c for c in ambiguity_cases(runs) if c[0] in qs]
     if not cases:
@@ -1677,7 +1766,9 @@ def ambiguity_checks(ctx: Ctx, stage: str, llm: Llm) -> dict[str, Any]:
                 other_subject=o.get("subject", ""),
                 other_body=(o.get("body_en") or "")[:3000],
             ),
-            cache_key=f"ambig:{stage}:{mode}:{qid}",
+            # The query and both results name the reply: a reply is never reused
+            # for another query that has the same id.
+            cache_key=f"ambig:{stage}:{mode}:{qid}:{_digest(qs[qid]['query'], target, top)}",
         )
         try:
             if parse_json_reply(reply).get("just_as_good"):
@@ -1699,21 +1790,39 @@ def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
         key = _res(ctx, stage, name)
         return ctx.store.get_json(key) if ctx.store.exists(key) else None
 
-    m1, m2, m3, m4, m5 = (
-        get("m1.json"),
-        get("m2.json"),
-        get("m3.json"),
-        get("m4.json"),
-        get("m5.json"),
-    )
-    m7, m8, cold_r, topics = get("m7.json"), get("m8.json"), get("cold.json"), get("topics.json")
-    review = get("review.json") or {}
-    if not review and stage != "stage1":
+    llm = stage_model(ctx, stage)
+    checks: list[str] = []
+
+    def made_here(name: str) -> dict[str, Any] | None:
+        """A model-dependent result, used only if the stage's model made it."""
+        value = get(name)
+        made = (value or {}).get("model")
+        if value is not None and llm and made and made != llm:
+            checks.append(
+                f"{name} was made by {made}, but {stage}'s model work is {llm}: ignored. "
+                f"Rerun the stage with LLM={llm} FRESH=1."
+            )
+            return None
+        return value
+
+    m1, m2, m3 = get("m1.json"), get("m2.json"), get("m3.json")
+    m4, m5, topics = made_here("m4.json"), made_here("m5.json"), made_here("topics.json")
+    m7, m8, cold_r = get("m7.json"), get("m8.json"), get("cold.json")
+    review_stage, review = stage, get("review.json")
+    if review is None and stage != "stage1":
         # The optional human checks run once, on stage 1's queries and grades: a
         # judge found indicative only there stays indicative only.
+        review_stage = "stage1"
         key = results_key("real", "stage1", "review.json")
-        review = ctx.store.get_json(key) if ctx.store.exists(key) else {}
-    llm = stage_model(ctx, stage)
+        review = ctx.store.get_json(key) if ctx.store.exists(key) else None
+    stale = review_problem(ctx, review_stage, review) if review is not None else None
+    if stale:
+        checks.append(
+            f"The human review of {review_stage} is stale and was ignored: {stale}. "
+            f"Rerun it (make spike-review STAGE={review_stage}) to use it."
+        )
+    reviewed = review is not None
+    review = {} if stale or review is None else review
     s: dict[str, Any] = {
         "stage": stage,
         "vectors": ctx.mode(stage),
@@ -1721,7 +1830,7 @@ def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
         "llm": {"name": llm, "profile": LLM_PRESETS[llm].profile_id} if llm else None,
         "models": model_summary(ctx, stage),
         "notes": [],
-        "warnings": [],
+        "warnings": checks,
     }
     by_stage = [("stage1", s["models"].get("stage1 model work"))]
     if stage not in ("stage1", "stage2a"):
@@ -1824,7 +1933,7 @@ def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
             for k in ("load_hours_500k", "load_usd_500k", "planning", "planning_step_tokens")
         }
     s["n"] = samples(m1, cold_r, m2, m3, m4, topics, m5, m7, m8)
-    if not review:
+    if not reviewed:
         s["notes"].append("Optional human review not done; model results are unchecked.")
     for w in s["warnings"]:
         warn(f"{stage}: {w}")
@@ -1906,6 +2015,35 @@ def report(ctx: Ctx, stage: str) -> str:
     return v.colour
 
 
+def review_basis(ctx: Ctx, stage: str) -> str:
+    """An ID of what a human review checks: the stage's known-item queries, its
+    topic queries and the judged topic results (whose grades it samples)."""
+    queries = sorted(
+        (f"{q['set']}:{q['target']}:{q['style']}", q["query"], q.get("model") or "")
+        for q in _all_known_items(ctx, stage)
+    )
+    key = _res(ctx, stage, "topics.json")
+    blob = {
+        "queries": queries,
+        "topics": sorted(t["query"] for t in topic_sets(ctx, stage)[0]),
+        "judged": ctx.store.get_json(key) if ctx.store.exists(key) else None,
+    }
+    return hashlib.sha256(json.dumps(blob, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def review_problem(ctx: Ctx, stage: str, review: dict[str, Any]) -> str | None:
+    """Why a human review doesn't apply to the stage's current work, if it doesn't."""
+    want = stage_model(ctx, stage)
+    made = review.get("model")
+    if not made:
+        return "it records no model, so what it checked is unknown"
+    if made != want:
+        return f"it checked {made}'s work, but {stage}'s model work is {want}"
+    if review.get("basis") != review_basis(ctx, stage):
+        return "the queries or topic results it checked have changed since"
+    return None
+
+
 def review(ctx: Ctx, stage: str = "stage1") -> None:
     """Optional human checks, in the terminal (plan, M4 part 3)."""
     from .metrics import exact_agreement, weighted_kappa
@@ -1923,11 +2061,13 @@ def review(ctx: Ctx, stage: str = "stage1") -> None:
             total += 1
             plausible += ans.startswith("y")
     grades = []
-    # The grades of the model that judged this stage.
+    # The grades of the model that judged this stage, for this stage's topics.
     llm = stage_model(ctx, stage) or ctx.cfg.llm
-    for key in ctx.store.list(grades_prefix(ctx.mode(stage), llm)):
-        g = ctx.store.get_json(key)
-        grades += [(g["query"], k, v) for k, v in g["grades"].items()]
+    for t in topic_sets(ctx, stage)[0]:
+        key = grades_key(ctx.mode(stage), llm, t["query"])
+        if ctx.store.exists(key):
+            g = ctx.store.get_json(key)
+            grades += [(g["query"], k, v) for k, v in g["grades"].items()]
     sample = rng.sample(grades, k=min(30, len(grades)))
     idx = ctx.index()
     human, model = [], []
@@ -1944,6 +2084,9 @@ def review(ctx: Ctx, stage: str = "stage1") -> None:
     kappa = weighted_kappa(human, model) if human else None
     agree = exact_agreement(human, model) if human else None
     out = {
+        # What it checked: summary() uses it only for this model and set.
+        "model": llm,
+        "basis": review_basis(ctx, stage),
         "realism_plausible": plausible / total if total else None,
         "judge_kappa": kappa,
         "judge_exact": agree,

@@ -74,12 +74,34 @@ model's work in the same stage, it stops with "model mismatch" (exit 3)
 and names both models. Then either:
 
 - rerun with the model that started the stage (`LLM=<that one>`), or
-- rerun the stage with the new model and `FRESH=1`, for example
-  `make spike-stage1 LLM=haiku-4-5 FRESH=1`. That discards the stage's
-  own generated queries, top-ups, M4 and topic results, and redoes
-  them; embeddings, loads and the other marks stay. The spend already
-  made still counts against the stage's cap. Once the stage is on the
-  new model, `FRESH=1` changes nothing, so leaving it on is harmless.
+- rerun the whole stage with the new model and `FRESH=1`, for example
+  `make spike-stage1 LLM=haiku-4-5 FRESH=1` (`make spike-stage2a
+  LLM=haiku-4-5 FRESH=1 VECTORS=<mode>`, `make spike-confirm STEP=a
+  LLM=haiku-4-5 FRESH=1`). That discards the stage's own generated
+  queries, query rejections, top-ups, M4 runs and results, M5, and topic
+  results (with the ambiguity checks and adjusted success), and redoes
+  them. It moves the human review and the last report to
+  `results/vectors=<mode>/<stage>/archive/<old model>/`, since nothing
+  rebuilds those automatically: rerun `make spike-review` afterwards if
+  you want one. Embeddings, loads and the model-free marks (M1 to M3,
+  M6 to M9, cold probes) stay. Grades and cached model replies are kept
+  per model, so the new model never reads the old one's. The spend
+  already made still counts against the stage's cap. Once the stage is
+  on the new model, `FRESH=1` changes nothing, so leaving it on is
+  harmless.
+
+`FRESH=1` only discards what the same run makes again. A single step
+(`make spike-run STEP=judge FRESH=1`, say) is accepted only when the
+other model's work is that step's own output and what it reads (M4's
+runs, for judge) is already the new model's. Otherwise the run stops
+before discarding anything, with "FRESH=1 refused" (exit 3), and names
+the whole-stage command to run instead.
+
+The report uses the human review only if it checked the stage's current
+model and the same queries and topic results (`review.json` records
+both). An older review is ignored with a warning that it is stale, so
+it can't mark another model's topic results indicative only. Results
+stamped with another model (M4, M5, topics) are ignored the same way.
 
 A later stage may use a different model from an earlier one. It reuses
 the earlier query sets as they were made, and regrades every pooled

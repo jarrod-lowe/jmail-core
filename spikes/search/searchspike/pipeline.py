@@ -72,6 +72,9 @@ class Ctx:
     store: Any
     sess: Any = None
     _clients: dict[str, Any] = field(default_factory=dict)
+    # The steps this invocation runs, in order (cli): FRESH=1 discards model
+    # work only if they make it all again (evaluate.claim_model).
+    invocation: tuple[str, ...] = ()
 
     def client(self, name: str) -> Any:
         if name not in self._clients:

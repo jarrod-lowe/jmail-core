@@ -275,6 +275,7 @@ def main(argv: list[str] | None = None) -> None:
             print(f"fetched {n} result files to data/results/")
             return
         ctx = build_ctx(args, args.step if args.step in STAGES else args.stage)
+        ctx.invocation = tuple(STAGES[args.step]) if args.step in STAGES else (args.step,)
         if args.step == "status":
             print(Progress(ctx.store).summary())
             return

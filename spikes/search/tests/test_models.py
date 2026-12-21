@@ -5,7 +5,7 @@ same model."""
 
 import pytest
 
-from searchspike import evaluate, paths
+from searchspike import cli, evaluate, paths
 from tests.test_evaluate import _ctx
 
 H55, H45 = "haiku-5-5", "haiku-4-5"
@@ -97,22 +97,23 @@ def test_a_query_set_made_by_another_model_fails_even_without_a_stamp():
     ctx = _ctx(llm=H45)
     ctx.store.put_json(q("known-item.json"), [{"target": "jmap:1", "model": H55}])
     with pytest.raises(evaluate.ModelMismatch):
-        evaluate.claim_model(ctx, "stage1")
+        evaluate.claim_model(ctx, "stage1", "gen-queries")
 
 
 def test_a_judged_result_from_another_model_fails_even_without_a_stamp():
     ctx = _ctx(llm=H45)
     ctx.store.put_json(r("topics.json"), {"model": H55})
     with pytest.raises(evaluate.ModelMismatch):
-        evaluate.claim_model(ctx, "stage1")
+        evaluate.claim_model(ctx, "stage1", "gen-queries")
 
 
 def test_fresh_discards_the_stages_model_work_and_claims_it():
     ctx = _ctx(llm=H45, fresh=True)
+    ctx.invocation = tuple(cli.STAGES["stage1"])
     _stage1_done_by(ctx, H55)
     step_a = q("known-item.json", stage="stage2a")
     ctx.store.put_json(step_a, [{"target": "enron:1", "model": H55}])
-    evaluate.claim_model(ctx, "stage1")
+    evaluate.claim_model(ctx, "stage1", "gen-queries")
     for key in (
         q("known-item.json"),
         q("topics.json"),
@@ -129,11 +130,12 @@ def test_fresh_discards_the_stages_model_work_and_claims_it():
 
 def test_fresh_on_a_later_step_keeps_step_a_queries_it_reuses():
     ctx = _ctx("real", "spike-confirm-b", llm=H45, fresh=True)
+    ctx.invocation = tuple(cli.STAGES["confirm-b"])
     ctx.store.put_json(paths.model_key("real", "confirm-b"), {"llm": H55})
     step_a = q("known-item.json", stage="stage2a")
     ctx.store.put_json(step_a, [{"target": "enron:1", "model": H55}])
     ctx.store.put_json(q("known-item-topup.json", stage="confirm-b"), [{"model": H55}])
-    evaluate.claim_model(ctx, "confirm-b")
+    evaluate.claim_model(ctx, "confirm-b", "gen-queries")
     assert ctx.store.exists(step_a)
     assert not ctx.store.exists(q("known-item-topup.json", stage="confirm-b"))
 
@@ -141,12 +143,13 @@ def test_fresh_on_a_later_step_keeps_step_a_queries_it_reuses():
 def test_fresh_is_a_no_op_when_the_model_is_the_same():
     ctx = _ctx(llm=H55, fresh=True)
     _stage1_done_by(ctx, H55)
-    evaluate.claim_model(ctx, "stage1")
+    evaluate.claim_model(ctx, "stage1", "gen-queries")
     assert ctx.store.exists(q("known-item.json")) and ctx.store.exists(r("topics.json"))
 
 
 def test_fresh_regenerates_the_query_sets_with_the_new_model(monkeypatch):
     ctx = _ctx(llm=H45, fresh=True)
+    ctx.invocation = tuple(cli.STAGES["stage1"])
     _stage1_done_by(ctx, H55)
     made = []
 
@@ -172,7 +175,7 @@ def test_a_later_stage_reuses_stage_1_queries_made_by_another_model(monkeypatch)
 
 def test_the_first_model_step_stamps_the_stage():
     ctx = _ctx(llm=H45)
-    evaluate.claim_model(ctx, "stage1")
+    evaluate.claim_model(ctx, "stage1", "gen-queries")
     assert ctx.store.get_json(paths.model_key("real", "stage1")) == {
         "llm": H45,
         "profile": "au.anthropic.claude-haiku-4-5-20251001-v1:0",
@@ -237,7 +240,7 @@ def test_stage_2_regrades_every_pooled_result_when_the_model_differs(monkeypatch
 
 def test_report_states_the_model():
     ctx = _ctx(llm=H45)
-    evaluate.claim_model(ctx, "stage1")
+    evaluate.claim_model(ctx, "stage1", "gen-queries")
     evaluate.report(ctx, "stage1")
     md = ctx.store.get_bytes(r("report.md")).decode()
     assert "Model: haiku-4-5 (au.anthropic.claude-haiku-4-5-20251001-v1:0)" in md
@@ -246,7 +249,7 @@ def test_report_states_the_model():
 
 def test_report_states_the_stage_model_not_the_reports_own_setting():
     ctx = _ctx(llm=H45)
-    evaluate.claim_model(ctx, "stage1")
+    evaluate.claim_model(ctx, "stage1", "gen-queries")
     other = _ctx(llm=H55)
     other.store = ctx.store
     evaluate.report(other, "stage1")
@@ -257,7 +260,7 @@ def test_verdict_notes_when_stages_used_different_models():
     ctx = _ctx("synthetic", llm=H45)
     ctx.store.put_json(paths.model_key("real", "stage1"), {"llm": H55})
     ctx.store.put_json(q("known-item.json"), [{"target": "jmap:1", "model": H55}])
-    evaluate.claim_model(ctx, "stage2a")
+    evaluate.claim_model(ctx, "stage2a", "gen-queries")
     evaluate.report(ctx, "stage2a")
     md = ctx.store.get_bytes(r("report.md", "synthetic", "stage2a")).decode()
     head = md.split("| Measure")[0]
