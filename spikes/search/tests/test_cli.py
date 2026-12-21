@@ -172,3 +172,17 @@ def test_llm_and_fresh_flags_set_the_environment(monkeypatch):
     cli.main(["llm-check", "--llm", "haiku-4-5", "--fresh"])
     assert os.environ["SPIKE_LLM"] == "haiku-4-5"
     assert os.environ["SPIKE_FRESH"] == "1"
+
+
+def test_a_model_mismatch_stops_the_run_with_its_own_exit_code(monkeypatch, capsys):
+    from searchspike import cli, evaluate
+
+    def mismatch(ctx, step, stage):
+        raise evaluate.ModelMismatch("stage1: made by haiku-5-5; rerun with FRESH=1")
+
+    monkeypatch.setattr(cli, "build_ctx", lambda args, stage: None)
+    monkeypatch.setattr(cli, "run_step", mismatch)
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["judge", "--stage", "stage1"])
+    assert exc.value.code == 3
+    assert "FRESH=1" in capsys.readouterr().err

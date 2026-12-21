@@ -728,6 +728,17 @@ def render_report(stage: str, s: dict[str, Any], v: Verdict) -> str:
         f"Vectors: {s.get('vectors', 'real')}; index: {s.get('index', 'spike-main')}. "
         "Only real-mode measurements set quality verdicts.",
         "",
+    ]
+    llm = s.get("llm")
+    lines.append(
+        f"Model: {llm['name']} ({llm['profile']})."
+        if llm
+        else "Model: none recorded (no model work in this stage)."
+    )
+    if s.get("model_note"):
+        lines.append(f"{s['model_note']}.")
+    lines += [
+        "",
         "Figures only: no message text, queries or grades appear here.",
         "",
     ]

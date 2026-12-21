@@ -21,7 +21,7 @@ from typing import Any
 import numpy as np
 
 from .aws import DeltestIndex, LabeltestIndex
-from .config import S3V_PUT_PER_GB, TITAN_PRICE_PER_M
+from .config import LLM_PRESETS, S3V_PUT_PER_GB, TITAN_PRICE_PER_M
 from .deltest import run_delete_test
 from .groundtruth import GroundTruth
 from .highlight import highlight, tokens
@@ -50,8 +50,10 @@ from .metrics import (
 )
 from .paths import (
     grades_key,
+    grades_prefix,
     llm_prefix,
     loaded_prefix,
+    model_key,
     queries_key,
     query_stage,
     results_key,
@@ -121,6 +123,106 @@ def llm_for(ctx: Ctx, stage: str) -> Llm:
         ctx.cfg.llm_effort,
         cache_prefix=f"llm-cache/vectors={mode}/",
     )
+
+
+# --- which model made a stage's model work ---
+
+
+class ModelMismatch(RuntimeError):
+    pass
+
+
+def _own_query_sets(stage: str) -> list[str]:
+    """Query sets a stage owns: stage 1's and step A's own sets. Later Enron
+    steps reuse step A's sets (made by whichever model made them) and own only
+    their top-ups."""
+    return ["known-item.json", "topics.json"] if query_stage(stage) == stage else []
+
+
+def _model_outputs(ctx: Ctx, stage: str) -> list[str]:
+    """Everything a stage holds that a model made, or that was scored from it:
+    discarded together by a fresh run with another model. Model-free
+    measurements (M1-M3, M5-M9) stay."""
+    mode = ctx.mode(stage)
+    return [queries_key(mode, stage, n) for n in _own_query_sets(stage)] + [
+        _q(ctx, stage, "known-item-topup.json"),
+        _q(ctx, stage, "topup-done.json"),
+        _q(ctx, stage, "m4-runs.json"),
+        _res(ctx, stage, "m4.json"),
+        _res(ctx, stage, "topics.json"),
+    ]
+
+
+def _stamp(ctx: Ctx, mode: str, stage: str) -> str | None:
+    key = model_key(mode, stage)
+    return ctx.store.get_json(key)["llm"] if ctx.store.exists(key) else None
+
+
+def stage_model(ctx: Ctx, stage: str) -> str | None:
+    """The model that did a stage's model work, from its stamp."""
+    return _stamp(ctx, ctx.mode(stage), stage)
+
+
+def _recorded_models(ctx: Ctx, stage: str) -> set[str]:
+    """Models recorded in the stage's stamp and in what it owns."""
+    found = {stage_model(ctx, stage)}
+    mode = ctx.mode(stage)
+    for key in [queries_key(mode, stage, n) for n in _own_query_sets(stage)] + [
+        _q(ctx, stage, "known-item-topup.json")
+    ]:
+        if ctx.store.exists(key):
+            found |= {item.get("model") for item in ctx.store.get_json(key)}
+    if ctx.store.exists(_res(ctx, stage, "topics.json")):
+        found.add(ctx.store.get_json(_res(ctx, stage, "topics.json")).get("model"))
+    return found - {None}
+
+
+def claim_model(ctx: Ctx, stage: str) -> None:
+    """Called by every step that does model work. A stage's model work comes
+    from one model: resuming another model's work fails, unless the run is
+    fresh (FRESH=1), which discards that work so this model redoes it."""
+    llm = ctx.cfg.llm
+    others = sorted(_recorded_models(ctx, stage) - {llm})
+    if others:
+        if not ctx.cfg.fresh:
+            made = " and ".join(others)
+            raise ModelMismatch(
+                f"{stage}: its model work (queries, top-ups, grades) was made by {made}, "
+                f"but this run uses {llm}. Rerun with LLM={others[0]} to carry on, or with "
+                f"LLM={llm} FRESH=1 to redo {stage}'s model work with {llm}."
+            )
+        print(f"{stage}: fresh run: discarding model work made by {', '.join(others)}")
+        for key in _model_outputs(ctx, stage):
+            if ctx.store.exists(key):
+                ctx.store.delete(key)
+    key = model_key(ctx.mode(stage), stage)
+    if stage_model(ctx, stage) != llm:
+        ctx.store.put_json(key, {"llm": llm, "profile": ctx.cfg.llm_model_id})
+
+
+def _set_models(ctx: Ctx, key: str) -> list[str]:
+    items = ctx.store.get_json(key) if ctx.store.exists(key) else []
+    return sorted({i.get("model") for i in items} - {None})
+
+
+def model_summary(ctx: Ctx, stage: str) -> dict[str, Any]:
+    """Which model made each input this stage's marks use."""
+    mode = ctx.mode(stage)
+    out: dict[str, Any] = {f"{stage} model work": stage_model(ctx, stage)}
+    if stage != "stage1":
+        out["stage1 model work"] = _stamp(ctx, "real", "stage1")  # stage 1 is always real
+    for label, key in (
+        ("personal queries (stage1)", queries_key("real", "stage1", "known-item.json")),
+        ("personal topics (stage1)", queries_key("real", "stage1", "topics.json")),
+    ):
+        out[label] = _set_models(ctx, key)
+    if stage != "stage1":
+        for label, name in (
+            ("Enron queries (stage2a)", "known-item.json"),
+            ("Enron topics (stage2a)", "topics.json"),
+        ):
+            out[label] = _set_models(ctx, queries_key(mode, "stage2a", name))
+    return out
 
 
 def load_records(ctx: Ctx, stage: str) -> list[dict[str, Any]]:
@@ -231,6 +333,7 @@ def gen_queries(ctx: Ctx, stage: str) -> None:
     A later step run without step A in its mode (confirm B without confirm A,
     say) generates step A's sets here; sets that exist are kept.
     """
+    claim_model(ctx, stage)
     qstage = query_stage(stage)
     source = "jmap" if qstage == "stage1" else "enron-a"
     key = queries_key(ctx.mode(stage), qstage, "known-item.json")
@@ -284,6 +387,7 @@ def _generate(
             q["hits"] = accepted_hits(q, [by_key[k] for k in cluster if k in by_key])
             q["set"] = source
             q["topup"] = bool(existing)
+            q["model"] = ctx.cfg.llm
             out.append(q)
             used.add(target["key"])
             accepted += 1
@@ -348,6 +452,7 @@ def gen_topics(ctx: Ctx, stage: str) -> None:
                     "cluster": c,
                     "size": len(by_cluster[c]),
                     "query": parse_json_reply(reply)["query"],
+                    "model": ctx.cfg.llm,
                 }
             )
         except (ValueError, KeyError):
@@ -449,6 +554,7 @@ def _stage_queries(ctx: Ctx, stage: str) -> list[dict[str, Any]]:
 
 
 def bench(ctx: Ctx, stage: str) -> None:
+    claim_model(ctx, stage)  # M4 tops up near-miss styles with new queries
     recs = load_records(ctx, stage)
     with ground_truth(recs) as gt:
         _bench(ctx, stage, recs, gt)
@@ -1446,6 +1552,7 @@ def cold(ctx: Ctx, stage: str) -> None:
 
 
 def judge(ctx: Ctx, stage: str) -> None:
+    claim_model(ctx, stage)
     key = _res(ctx, stage, "topics.json")
     if ctx.store.exists(key):
         return
@@ -1457,6 +1564,7 @@ def judge(ctx: Ctx, stage: str) -> None:
     per_mode: dict[str, list[float]] = defaultdict(list)
     p5: dict[str, list[float]] = defaultdict(list)
     disagreements = []
+    regraded = 0
     for i, t in enumerate(topics):
         runs = {}
         docs: dict[str, Any] = {}
@@ -1468,11 +1576,14 @@ def judge(ctx: Ctx, stage: str) -> None:
                 docs[x["key"]] = {"subject": md.get("subject", ""), "body": md.get("body_en", "")}
         bodies = {k: d["body"] for k, d in docs.items()}
         pool = pool_results(runs, bodies)
-        # Grades carry over by message for the same query, within one vector mode.
-        gkey = grades_key(ctx.mode(stage), t["query"])
+        # Grades carry over by message for the same query, within one vector
+        # mode and one model: another model's grades are never reused, so a
+        # stage judged by a different model regrades every pooled result.
+        gkey = grades_key(ctx.mode(stage), ctx.cfg.llm, t["query"])
         known = ctx.store.get_json(gkey)["grades"] if ctx.store.exists(gkey) else {}
+        regraded += sum(1 for k in pool if k not in known)
         grades, dis = grade_pool(llm, t["query"], pool, docs, seed=ctx.cfg.seed + i, known=known)
-        ctx.store.put_json(gkey, {"query": t["query"], "grades": grades})
+        ctx.store.put_json(gkey, {"query": t["query"], "model": ctx.cfg.llm, "grades": grades})
         disagreements.append(dis)
         # Scored with identical bodies collapsed, as the pool was graded.
         for mode, v in topic_ndcg(runs, bodies, pool, grades, 10).items():
@@ -1480,7 +1591,9 @@ def judge(ctx: Ctx, stage: str) -> None:
         by_body = {body_identity(k, bodies): grades.get(k, 0.0) for k in pool}
         for mode in MODES:
             p5[mode].append(precision_at_k(ranked_grades(runs[mode], bodies, by_body, 10), 5))
+    print(f"judge {stage}: graded {regraded} new pooled results with {ctx.cfg.llm}")
     out = {
+        "model": ctx.cfg.llm,
         "n": len(topics),
         "n_by_set": n_by_set,
         "missing_inputs": missing,
@@ -1600,13 +1713,29 @@ def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
         # judge found indicative only there stays indicative only.
         key = results_key("real", "stage1", "review.json")
         review = ctx.store.get_json(key) if ctx.store.exists(key) else {}
+    llm = stage_model(ctx, stage)
     s: dict[str, Any] = {
         "stage": stage,
         "vectors": ctx.mode(stage),
         "index": ctx.cfg.index,
+        "llm": {"name": llm, "profile": LLM_PRESETS[llm].profile_id} if llm else None,
+        "models": model_summary(ctx, stage),
         "notes": [],
         "warnings": [],
     }
+    by_stage = [("stage1", s["models"].get("stage1 model work"))]
+    if stage not in ("stage1", "stage2a"):
+        by_stage.append(("stage2a", _stamp(ctx, ctx.mode(stage), "stage2a")))
+    if stage != "stage1":
+        by_stage.append((stage, llm))
+    if len({m for _, m in by_stage if m}) > 1:
+        s["model_note"] = "Stages used different models: " + ", ".join(
+            f"{st} {m}" for st, m in by_stage if m
+        )
+        s["notes"].append(
+            s["model_note"] + ". Query sets are reused as made; topic grades come from "
+            "the model that judged each stage."
+        )
     if m1:
         cold_p95 = (cold_r or {}).get("cold_p95_e2e")
         s["m1"] = {
@@ -1794,7 +1923,9 @@ def review(ctx: Ctx, stage: str = "stage1") -> None:
             total += 1
             plausible += ans.startswith("y")
     grades = []
-    for key in ctx.store.list(f"grades/vectors={ctx.mode(stage)}/"):
+    # The grades of the model that judged this stage.
+    llm = stage_model(ctx, stage) or ctx.cfg.llm
+    for key in ctx.store.list(grades_prefix(ctx.mode(stage), llm)):
         g = ctx.store.get_json(key)
         grades += [(g["query"], k, v) for k, v in g["grades"].items()]
     sample = rng.sample(grades, k=min(30, len(grades)))

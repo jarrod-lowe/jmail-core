@@ -289,3 +289,6 @@ def main(argv: list[str] | None = None) -> None:
     except ConfigError as exc:
         print(f"configuration error: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc
+    except evaluate.ModelMismatch as exc:
+        print(f"model mismatch: {exc}", file=sys.stderr)
+        raise SystemExit(3) from exc
