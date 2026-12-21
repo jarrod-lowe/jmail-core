@@ -233,10 +233,24 @@ def test_confirm_stage_loads_whole_corpus():
     assert NEW_SETS["confirm-b"] == STAGE_SETS["stage2b"]
 
 
-def _put_queries(ctx, mode, stage, name, items):
-    from searchspike import paths
+_SETS = {"known-item.json": "queries", "topics.json": "topics"}
 
-    ctx.store.put_json(paths.queries_key(mode, stage, name), items)
+
+def _put_queries(ctx, mode, stage, name, items):
+    """A generated query set, stamped (personal sets are stage 1's; Enron, step A's)."""
+    from searchspike import evaluate
+
+    owner = "personal" if stage == "stage1" else "enron"
+    assert ctx.mode(stage) == mode, "a set is read in its own stage's mode"
+    evaluate.write(ctx, stage, f"{owner}-{_SETS[name]}", {"items": items}, ctx.cfg.llm)
+
+
+def _result(ctx, stage, name, body):
+    """A model-dependent result, stamped by the stage's model on the inputs as they are."""
+    from searchspike import evaluate, paths
+
+    ctx.store.put_json(paths.model_key(ctx.mode(stage), stage), {"llm": ctx.cfg.llm})
+    evaluate.write(ctx, stage, name, body, ctx.cfg.llm)
 
 
 def test_confirm_b_generates_real_step_a_enron_queries_when_absent(monkeypatch):
@@ -246,12 +260,16 @@ def test_confirm_b_generates_real_step_a_enron_queries_when_absent(monkeypatch):
     _put_queries(ctx, "real", "stage1", "known-item.json", [{"target": "jmap:1"}])
     _put_queries(ctx, "real", "stage1", "topics.json", [{"query": "q"}])
     # Synthetic step A queries exist, but they can't stand in for real ones.
-    _put_queries(ctx, "synthetic", "stage2a", "known-item.json", [{"target": "enron:1"}])
+    _put_queries(_ctx("synthetic"), "synthetic", "stage2a", "known-item.json", [])
+    ctx.store.put_json(
+        paths.queries_key("synthetic", "stage2a", "known-item.json"),
+        {"items": [{"target": "enron:1"}], "lineage": {"model": "haiku-5-5", "inputs": {}}},
+    )
     calls = []
 
-    def fake_generate(ctx, stage, source, key, styles, per_style):
-        calls.append((stage, source, key, per_style))
-        ctx.store.put_json(key, [{"target": "enron:2"}])
+    def fake_generate(ctx, stage, source, name, styles, per_style):
+        calls.append((stage, source, evaluate.artifact_key(ctx, stage, name), per_style))
+        evaluate.write(ctx, stage, name, {"items": [{"target": "enron:2"}]}, ctx.cfg.llm)
 
     def fake_topics(ctx, stage):
         calls.append((stage, "topics"))
@@ -288,7 +306,7 @@ def test_gen_topics_for_a_later_step_writes_step_a_topics(monkeypatch):
     monkeypatch.setattr(evaluate, "llm_for", lambda ctx, stage: FakeLlm())
     evaluate.gen_topics(ctx, "confirm-b")
     got = ctx.store.get_json(paths.queries_key("real", "stage2a", "topics.json"))
-    assert len(got) == 10
+    assert len(got["items"]) == 10
 
 
 def test_missing_query_inputs_names_absent_sets():
@@ -296,11 +314,14 @@ def test_missing_query_inputs_names_absent_sets():
 
     ctx = _ctx("real", "spike-confirm-b")
     _put_queries(ctx, "real", "stage1", "known-item.json", [{"target": "jmap:1"}])
-    assert evaluate.missing_query_inputs(ctx, "confirm-b", "known-item.json") == [
+    sets = ("personal-queries", "enron-queries")
+    assert evaluate.query_sets(ctx, "confirm-b", sets, None) == [
         paths.queries_key("real", "stage2a", "known-item.json")
     ]
-    assert evaluate.missing_query_inputs(ctx, "stage1", "known-item.json") == []
-    assert len(evaluate.missing_query_inputs(ctx, "confirm-b", "topics.json")) == 2
+    assert evaluate.query_sets(ctx, "stage1", sets, None) == []
+    assert (
+        len(evaluate.query_sets(ctx, "confirm-b", ("personal-topics", "enron-topics"), None)) == 2
+    )
 
 
 def _m4_result(**extra):
@@ -315,10 +336,10 @@ def _m4_result(**extra):
 
 
 def test_summary_warns_when_enron_known_item_mark_has_no_inputs(capsys):
-    from searchspike import evaluate, paths
+    from searchspike import evaluate
 
     ctx = _ctx("real", "spike-confirm-b")
-    ctx.store.put_json(paths.results_key("real", "confirm-b", "m4.json"), _m4_result())
+    _result(ctx, "confirm-b", "m4", _m4_result())
     s = evaluate.summary(ctx, "confirm-b")
     assert "enron_overall" in s["m4"] and s["m4"]["enron_overall"] is None
     assert any("Enron known-item" in w for w in s["warnings"])
@@ -326,25 +347,23 @@ def test_summary_warns_when_enron_known_item_mark_has_no_inputs(capsys):
 
 
 def test_summary_carries_per_mode_style_scores():
-    from searchspike import evaluate, paths
+    from searchspike import evaluate
 
     ctx = _ctx("real")
     by_mode = {"hybrid": {"keyword": 0.9}, "fusion": {"keyword": 0.8}}
-    ctx.store.put_json(
-        paths.results_key("real", "stage1", "m4.json"), _m4_result(styles_by_mode=by_mode)
-    )
+    _result(ctx, "stage1", "m4", _m4_result(styles_by_mode=by_mode))
     assert evaluate.summary(ctx, "stage1")["m4"]["styles_by_mode"] == by_mode
 
 
 def test_summary_rebuilds_per_mode_scores_from_an_older_m4_result():
-    from searchspike import evaluate, paths
+    from searchspike import evaluate
 
     ctx = _ctx("real")
     old = _m4_result(styles_hybrid={"keyword": 0.9}, styles_fusion={"keyword": 0.8})
-    ctx.store.put_json(paths.results_key("real", "stage1", "m4.json"), old)
+    _result(ctx, "stage1", "m4", old)
     got = evaluate.summary(ctx, "stage1")["m4"]["styles_by_mode"]
     assert got == {"hybrid": {"keyword": 0.9}, "fusion": {"keyword": 0.8}}
-    ctx.store.put_json(paths.results_key("real", "stage1", "m4.json"), _m4_result())
+    _result(ctx, "stage1", "m4", _m4_result())
     assert "styles_by_mode" not in evaluate.summary(ctx, "stage1")["m4"]
 
 
@@ -353,12 +372,12 @@ def test_summary_marks_topics_unmeasured_when_a_topic_set_was_missing(capsys):
     from searchspike.requirements import missing_measurements
 
     ctx = _ctx("real", "spike-confirm-b")
-    ctx.store.put_json(
-        paths.results_key("real", "confirm-b", "m4.json"), _m4_result(enron_overall=0.9)
-    )
+    _result(ctx, "confirm-b", "m4", _m4_result(enron_overall=0.9))
     missing = paths.queries_key("real", "stage2a", "topics.json")
-    ctx.store.put_json(
-        paths.results_key("real", "confirm-b", "topics.json"),
+    _result(
+        ctx,
+        "confirm-b",
+        "topics",
         {
             "hybrid_ndcg": 0.7,
             "best_single_ndcg": 0.7,
@@ -374,12 +393,14 @@ def test_summary_marks_topics_unmeasured_when_a_topic_set_was_missing(capsys):
 
 
 def test_summary_without_missing_inputs_has_no_warnings():
-    from searchspike import evaluate, paths
+    from searchspike import evaluate
 
     ctx = _ctx("real")
-    ctx.store.put_json(paths.results_key("real", "stage1", "m4.json"), _m4_result())
-    ctx.store.put_json(
-        paths.results_key("real", "stage1", "topics.json"),
+    _result(ctx, "stage1", "m4", _m4_result())
+    _result(
+        ctx,
+        "stage1",
+        "topics",
         {"hybrid_ndcg": 0.7, "best_single_ndcg": 0.7, "missing_inputs": []},
     )
     s = evaluate.summary(ctx, "stage1")
@@ -627,7 +648,7 @@ def test_m3_never_chooses_words_past_the_indexed_cutoff():
 
 
 def test_generation_guards_rare_identifiers(monkeypatch):
-    from searchspike import evaluate, paths
+    from searchspike import evaluate
 
     ctx = _ctx("real", "spike-main")
     target = {
@@ -650,8 +671,7 @@ def test_generation_guards_rare_identifiers(monkeypatch):
     monkeypatch.setattr(
         evaluate, "generate_known_item", lambda llm, t, style, nb, rare, v: seen.append(rare)
     )
-    key = paths.queries_key("real", "stage1", "known-item.json")
-    evaluate._generate(ctx, "stage1", "jmap", key, ["paraphrase"], 1)
+    evaluate._generate(ctx, "stage1", "jmap", "personal-queries", ["paraphrase"], 1)
     assert "ab1234" in seen[0]
 
 
@@ -901,11 +921,11 @@ def test_overall_takes_hybrid_or_fusion_whole_never_mixed_per_style():
 
 
 def test_summary_notes_where_own_fusion_stood_in(capsys):
-    from searchspike import evaluate, paths
+    from searchspike import evaluate
 
     ctx = _ctx()
     m4 = dict(_m4_result(), fusion_used=["meaning"], fusion_e2e_p95=0.61, hybrid_e2e_p95=0.5)
-    ctx.store.put_json(paths.results_key("real", "stage1", "m4.json"), m4)
+    _result(ctx, "stage1", "m4", m4)
     s = evaluate.summary(ctx, "stage1")
     assert any("Own fusion" in n and "meaning" in n and "0.61" in n for n in s["notes"])
 
@@ -941,12 +961,14 @@ def test_ambiguity_adjusted_success_is_per_mode_and_a_mean_of_styles():
 
 
 def test_report_shows_the_ambiguity_adjusted_figure_beside_strict():
-    from searchspike import evaluate, paths
+    from searchspike import evaluate
 
     ctx = _ctx()
-    ctx.store.put_json(paths.results_key("real", "stage1", "m4.json"), _m4_result())
-    ctx.store.put_json(
-        paths.results_key("real", "stage1", "topics.json"),
+    _result(ctx, "stage1", "m4", _m4_result())
+    _result(
+        ctx,
+        "stage1",
+        "topics",
         {
             "hybrid_ndcg": 0.7,
             "best_single_ndcg": 0.7,
@@ -966,25 +988,21 @@ def test_report_shows_the_ambiguity_adjusted_figure_beside_strict():
 
 
 def test_stage1_judge_check_makes_later_topic_marks_indicative_only():
-    from searchspike import evaluate, paths
+    from searchspike import evaluate
 
-    ctx = _ctx("synthetic")
-    # A review of stage 1's current work by stage 1's model (test_fresh.py has
-    # the stale cases).
-    ctx.store.put_json(paths.model_key("real", "stage1"), {"llm": "haiku-5-5"})
-    ctx.store.put_json(
-        paths.results_key("real", "stage1", "review.json"),
-        {
-            "indicative_only": True,
-            "model": "haiku-5-5",
-            "basis": evaluate.review_basis(ctx, "stage1"),
-        },
+    ctx = _ctx("real")
+    # A review of stage 1's current work by the model that judged step A, on
+    # the same grade cache (test_lineage.py has the cases where it doesn't apply).
+    _put_queries(ctx, "real", "stage1", "known-item.json", [{"target": "jmap:1"}])
+    _put_queries(ctx, "real", "stage1", "topics.json", [{"query": "q"}])
+    _result(ctx, "stage1", "review", {"indicative_only": True})
+    _result(ctx, "stage2a", "m4", _m4_result(enron_overall=0.9))
+    _result(
+        ctx,
+        "stage2a",
+        "topics",
+        {"hybrid_ndcg": 0.7, "best_single_ndcg": 0.7, "missing_inputs": []},
     )
-    for name, body in (
-        ("m4.json", _m4_result(enron_overall=0.9)),
-        ("topics.json", {"hybrid_ndcg": 0.7, "best_single_ndcg": 0.7, "missing_inputs": []}),
-    ):
-        ctx.store.put_json(paths.results_key("synthetic", "stage2a", name), body)
     s = evaluate.summary(ctx, "stage2a")
     assert s["m4"]["topics"]["indicative_only"] is True
     assert not any("review not done" in n for n in s["notes"])
@@ -1147,15 +1165,17 @@ def test_summary_carries_every_sample_size():
             "best_single_ndcg": 0.7,
             "n_by_set": {"personal": 20, "enron": 10},
         },
-        "m5.json": {"pass": True, "coverage": 0.99, "ms_p95": 1.0, "bm25_hits": 400},
         "m7.json": {"pass": True, "records": 100},
         "m8.json": {"load_hours_500k": 1.0, "load_usd_500k": 1.0, "loaded": 1000},
     }
     for name, body in results.items():
-        ctx.store.put_json(paths.results_key("real", "stage2a", name), body)
+        if name in ("m4.json", "topics.json"):
+            _result(ctx, "stage2a", name[:-5], body)
+        else:
+            ctx.store.put_json(paths.results_key("real", "stage2a", name), body)
     s = evaluate.summary(ctx, "stage2a")
     assert s["m1"]["shapes"] == {"1-text": {"s3v_p50": 0.1, "e2e_p95": 0.4}}
-    assert s["m5"] == {"pass": True, "coverage": 0.99, "ms_p95": 1.0}
+    assert "m5" not in s  # measured in stage 1 only (final_verdict takes stage 1's)
     assert s["n"] == {
         "m1.shapes.1-text": 30,
         "m1.topk1000": 30,
@@ -1169,7 +1189,6 @@ def test_summary_carries_every_sample_size():
         "m4.enron_overall": 118,
         "m4.topics.personal": 20,
         "m4.topics.enron": 10,
-        "m5": 400,
         "m7": 100,
         "m8": 1000,
     }
@@ -1195,11 +1214,11 @@ def test_topic_sets_counts_each_set_and_names_absent_ones():
 
     ctx = _ctx("real", "spike-confirm-b")
     _put_queries(ctx, "real", "stage1", "topics.json", [{"query": "a"}, {"query": "b"}])
-    topics, n_by_set, missing = evaluate.topic_sets(ctx, "confirm-b")
+    topics, n_by_set, missing = evaluate.topic_sets(ctx, "confirm-b", None)
     assert [t["query"] for t in topics] == ["a", "b"]
     assert n_by_set == {"personal": 2, "enron": 0}
     assert missing == [paths.queries_key("real", "stage2a", "topics.json")]
-    assert evaluate.topic_sets(ctx, "stage1")[1] == {"personal": 2}
+    assert evaluate.topic_sets(ctx, "stage1", None)[1] == {"personal": 2}
 
 
 # --- checks compare exact expected keys, never a count ---

@@ -216,7 +216,8 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument(
         "--fresh",
         action="store_true",
-        help="redo this stage's model work if another model made it (SPIKE_FRESH=1)",
+        help="rebuild stale work this run makes: another model's, or made from inputs "
+        "that have changed since (SPIKE_FRESH=1)",
     )
     args = p.parse_args(argv)
     if args.s3:
@@ -275,7 +276,6 @@ def main(argv: list[str] | None = None) -> None:
             print(f"fetched {n} result files to data/results/")
             return
         ctx = build_ctx(args, args.step if args.step in STAGES else args.stage)
-        ctx.invocation = tuple(STAGES[args.step]) if args.step in STAGES else (args.step,)
         if args.step == "status":
             print(Progress(ctx.store).summary())
             return
@@ -290,6 +290,6 @@ def main(argv: list[str] | None = None) -> None:
     except ConfigError as exc:
         print(f"configuration error: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc
-    except evaluate.ModelMismatch as exc:
-        print(f"model mismatch: {exc}", file=sys.stderr)
+    except evaluate.Stale as exc:
+        print(f"stale work: {exc}", file=sys.stderr)
         raise SystemExit(3) from exc

@@ -10,7 +10,7 @@ LOG_GROUP := /aws/codebuild/$(PROJECT)
 VECTORS ?= real
 # The model for every run that does model work: haiku-5-5 or haiku-4-5 (the
 # presets in searchspike/config.py; this default must match DEFAULT_LLM).
-# FRESH=1 lets a stage redo model work that another model made.
+# FRESH=1 lets a step rebuild stale work it makes (another model's, or from changed inputs).
 LLM ?= haiku-5-5
 FRESH ?=
 FRESH_FLAG = $(if $(FRESH),1,0)

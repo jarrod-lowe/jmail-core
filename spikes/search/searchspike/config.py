@@ -155,7 +155,7 @@ class Config:
     llm_price_out: float = LLM_PRESETS[DEFAULT_LLM].price_out
     llm_effort: str = LLM_PRESETS[DEFAULT_LLM].effort
     llm_cap_usd: float = LLM_PRESETS[DEFAULT_LLM].cap_usd
-    fresh: bool = False  # redo a stage's model work made by another model
+    fresh: bool = False  # rebuild stale work (another model's, or from changed inputs)
     seed: int = 20261221
     vectors: str = "real"
     cold_probes: int = 5
