@@ -33,3 +33,142 @@ def test_m9_runs_as_a_short_extra_build_when_stage_2_stops_at_step_a(monkeypatch
     }
     with pytest.raises(SystemExit):
         cli.run_step(ctx, "m9", "stage1")
+
+
+# --- the model, chosen when a run starts ---
+
+
+class FakePreflightSession:
+    """Read-only Bedrock, STS and Service Quotas answers for preflight."""
+
+    def __init__(self, quotas, profiles=None, logging=None):
+        self.quotas = quotas
+        self.profiles = profiles or [
+            "au.anthropic.claude-haiku-5-5",
+            "au.anthropic.claude-haiku-4-5-20251001-v1:0",
+        ]
+        self.logging = logging
+
+    def client(self, name):
+        return getattr(self, name.replace("-", "_"))()
+
+    def sts(self):
+        class Sts:
+            def get_caller_identity(self):
+                return {"Account": "000000000000"}
+
+        return Sts()
+
+    def bedrock(self):
+        outer = self
+
+        class Bedrock:
+            def list_inference_profiles(self, **kw):
+                return {
+                    "inferenceProfileSummaries": [{"inferenceProfileId": p} for p in outer.profiles]
+                }
+
+            def get_model_invocation_logging_configuration(self):
+                return {"loggingConfig": outer.logging} if outer.logging else {}
+
+        return Bedrock()
+
+    def service_quotas(self):
+        outer = self
+
+        class Pager:
+            def paginate(self, **kw):
+                yield {"Quotas": [{"QuotaName": n, "Value": v} for n, v in outer.quotas.items()]}
+
+        class Sq:
+            def get_paginator(self, name):
+                return Pager()
+
+        return Sq()
+
+
+TITAN = "On-demand model inference tokens per minute for Amazon Titan Text Embeddings V2"
+H55 = "Cross-region model inference tokens per minute for Anthropic Claude Haiku 5.5"
+H45 = "Cross-region model inference tokens per minute for Anthropic Claude Haiku 4.5"
+TODAY = {TITAN: 300_000, H55: 0, H45: 5_000_000}
+
+
+def test_preflight_haiku_5_5_with_zero_quota_suggests_haiku_4_5(capsys):
+    from searchspike.cli import preflight
+
+    with pytest.raises(SystemExit):
+        preflight(FakePreflightSession(TODAY), "haiku-5-5")
+    out = capsys.readouterr().out
+    assert f"BLOCKER: quota too low: {H55} = 0" in out
+    assert "LLM=haiku-4-5" in out
+
+
+def test_preflight_checks_only_the_selected_models_quota(capsys):
+    from searchspike.cli import preflight
+
+    preflight(FakePreflightSession(TODAY), "haiku-4-5")
+    out = capsys.readouterr().out
+    assert "preflight: ok" in out
+    assert H45 in out and "au.anthropic.claude-haiku-4-5-20251001-v1:0: offered" in out
+    assert H55 not in out and "claude-haiku-5-5" not in out
+
+
+def test_preflight_haiku_5_5_passes_once_the_quota_is_raised(capsys):
+    from searchspike.cli import preflight
+
+    preflight(FakePreflightSession({**TODAY, H55: 500_000}), "haiku-5-5")
+    assert "preflight: ok" in capsys.readouterr().out
+
+
+def test_preflight_blocks_when_the_selected_profile_is_not_offered(capsys):
+    from searchspike.cli import preflight
+
+    sess = FakePreflightSession(TODAY, profiles=["au.anthropic.claude-haiku-5-5"])
+    with pytest.raises(SystemExit):
+        preflight(sess, "haiku-4-5")
+    assert "BLOCKER: au.anthropic.claude-haiku-4-5-20251001-v1:0 is not offered" in (
+        capsys.readouterr().out
+    )
+
+
+def test_preflight_unknown_model_fails_before_any_call():
+    from searchspike.cli import preflight
+    from searchspike.config import ConfigError
+
+    class NoCalls:
+        def client(self, name):
+            raise AssertionError(f"called {name}")
+
+    with pytest.raises(ConfigError, match="haiku-4-5, haiku-5-5"):
+        preflight(NoCalls(), "haiku-6")
+
+
+@pytest.mark.parametrize("name", ["haiku-5-5", "haiku-4-5"])
+def test_llm_check_names_the_model(monkeypatch, capsys, name):
+    from searchspike import cli
+
+    monkeypatch.setenv("SPIKE_LLM", name)
+    cli.main(["llm-check"])
+    assert f"model: {name}" in capsys.readouterr().out
+
+
+def test_llm_check_refuses_an_unknown_name(monkeypatch, capsys):
+    from searchspike import cli
+
+    monkeypatch.setenv("SPIKE_LLM", "haiku-6")
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["llm-check"])
+    assert exc.value.code == 2
+    assert "haiku-4-5, haiku-5-5" in capsys.readouterr().err
+
+
+def test_llm_and_fresh_flags_set_the_environment(monkeypatch):
+    import os
+
+    from searchspike import cli
+
+    monkeypatch.delenv("SPIKE_LLM", raising=False)
+    monkeypatch.delenv("SPIKE_FRESH", raising=False)
+    cli.main(["llm-check", "--llm", "haiku-4-5", "--fresh"])
+    assert os.environ["SPIKE_LLM"] == "haiku-4-5"
+    assert os.environ["SPIKE_FRESH"] == "1"

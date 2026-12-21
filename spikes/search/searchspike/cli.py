@@ -10,7 +10,7 @@ from pathlib import Path
 
 from . import evaluate, pipeline
 from .checkpoint import LocalStore, MirroredStore, Progress, S3Store
-from .config import Config, ConfigError
+from .config import DEFAULT_LLM, LLM_PRESETS, Config, ConfigError, llm_preset
 from .inventory import run_inventory
 from .paths import confirm_index
 from .teardown import Teardown, TeardownRefused
@@ -77,7 +77,7 @@ STAGES = {
         "report",
     ],
 }
-LOCAL_ONLY = {"needles", "teardown", "inventory", "review", "results", "status"}
+LOCAL_ONLY = {"llm-check", "needles", "teardown", "inventory", "review", "results", "status"}
 
 
 def _account(sess) -> str:
@@ -142,16 +142,15 @@ def cloud_for_teardown(args):
     )
 
 
-def preflight() -> None:
-    """Read-only checks before the first apply. Exits non-zero on a blocker."""
-    from .aws import session
-
-    region = os.environ.get("AWS_REGION", "ap-southeast-2")
-    profile = os.environ.get("LLM_PROFILE_ID", "au.anthropic.claude-haiku-5-5")
-    sess = session(region)
+def preflight(sess, llm: str, region: str = "ap-southeast-2") -> None:
+    """Read-only checks before the first apply, for the chosen model only.
+    Exits non-zero on a blocker."""
+    preset = llm_preset(llm)  # an unknown name fails before any call
+    profile = preset.profile_id
     problems: list[str] = []
     sess.client("sts").get_caller_identity()
     print("identity: ok")
+    print(f"model: {llm} ({profile})")
     bedrock = sess.client("bedrock")
     ids = [
         p["inferenceProfileId"]
@@ -167,9 +166,9 @@ def preflight() -> None:
     else:
         print("invocation logging: off")
     sq = sess.client("service-quotas")
-    model_name = os.environ.get("LLM_QUOTA_NAME", "Anthropic Claude Haiku 5.5")
+    model_quota = f"Cross-region model inference tokens per minute for {preset.quota_name}"
     wanted = {
-        f"Cross-region model inference tokens per minute for {model_name}": 1,
+        model_quota: 1,
         "On-demand model inference tokens per minute for Amazon Titan Text Embeddings V2": 280_000,
     }
     found = {}
@@ -177,16 +176,31 @@ def preflight() -> None:
         for q in page["Quotas"]:
             if q["QuotaName"] in wanted:
                 found[q["QuotaName"]] = q["Value"]
+    others = " or ".join(f"LLM={n}" for n in sorted(LLM_PRESETS) if n != llm)
     for name, minimum in wanted.items():
         value = found.get(name)
         print(f"{name}: {value}")
         if value is None or value < minimum:
-            problems.append(f"quota too low: {name} = {value} (need at least {minimum:,})")
+            msg = f"quota too low: {name} = {value} (need at least {minimum:,})"
+            if name == model_quota:
+                msg += f"; ask for an increase, or run with {others}"
+            problems.append(msg)
     if problems:
         for p in problems:
             print(f"BLOCKER: {p}")
         raise SystemExit(1)
     print("preflight: ok")
+
+
+def llm_check() -> None:
+    """Name the chosen model, or fail (exit 2) on a name that isn't a preset."""
+    name = os.environ.get("SPIKE_LLM", DEFAULT_LLM)
+    p = llm_preset(name)
+    effort = p.effort or "none"
+    print(
+        f"model: {name} ({p.profile_id}), ${p.price_in:.2f} / ${p.price_out:.2f} per million "
+        f"tokens, effort {effort}, cap ${p.cap_usd:.0f} a stage"
+    )
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -198,10 +212,23 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--force", action="store_true")
     p.add_argument("--var-file", help="Terraform var file for teardown's destroy")
+    p.add_argument("--llm", help=f"model preset (overrides SPIKE_LLM): {', '.join(LLM_PRESETS)}")
+    p.add_argument(
+        "--fresh",
+        action="store_true",
+        help="redo this stage's model work if another model made it (SPIKE_FRESH=1)",
+    )
     args = p.parse_args(argv)
     if args.s3:
         os.environ["SPIKE_BUCKET"] = args.s3
+    if args.llm:
+        os.environ["SPIKE_LLM"] = args.llm
+    if args.fresh:
+        os.environ["SPIKE_FRESH"] = "1"
     try:
+        if args.step == "llm-check":
+            llm_check()
+            return
         if args.step == "needles":
             import json
 
@@ -212,7 +239,10 @@ def main(argv: list[str] | None = None) -> None:
             )
             return
         if args.step == "preflight":
-            preflight()
+            from .aws import session
+
+            region = os.environ.get("AWS_REGION", "ap-southeast-2")
+            preflight(session(region), os.environ.get("SPIKE_LLM", DEFAULT_LLM), region)
             return
         if args.step == "teardown":
             try:
