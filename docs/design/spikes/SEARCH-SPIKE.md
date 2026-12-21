@@ -1352,10 +1352,13 @@ forced a change to this plan, or settled something it left open
   holds no model. The role allows both `au.` profiles and nothing else.
   Haiku 4.5 rejects the effort setting, so it gets none; its cap is $8 a
   stage, against Haiku 5.5's $3. Runs never mix models quietly: every
-  model-dependent result carries a provenance stamp (its model and a
-  hash of each input, `searchspike/lineage.py`), and is used only if
-  the stamp is there, the model is the stage's and every input is
-  unchanged. Stale work (another model's, unstamped, or made from inputs
+  result carries a provenance stamp (its model, if it is model work, and
+  a hash of each input, `searchspike/lineage.py`), recorded from the
+  reads its producer actually made rather than a hand-kept list, and is
+  used only if the stamp is there, the model is the stage's and every
+  input is unchanged. Work built up a piece at a time (M4's runs, a set
+  awaiting its near-miss top-ups) is not read by another step until it
+  is complete. Stale work (another model's, unstamped, or made from inputs
   since changed, in any earlier stage) is never consumed: a step that
   would make or read it stops, naming the rebuild command, and
   `FRESH=1` lets a step rebuild the stale work it makes. A human review

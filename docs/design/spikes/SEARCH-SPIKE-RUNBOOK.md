@@ -67,22 +67,35 @@ prices.
 
 ### Changing model part way, and stale work
 
-Use one model per stage. Every generated query set and model-dependent
-result (top-ups, M4, M5, topic results, the human review, the summary)
-carries a provenance stamp: the model that made it and a hash of each
-input it was made from, in its own stage or an earlier one. Each stage
-also records the model doing its model work. A result is used only if
-its stamp is there, its model is the stage's, and every input is
-unchanged since. Otherwise it is stale: it is never read, resumed or
-reported. Stale work includes another model's work in the same stage,
-work with no stamp, and work made from inputs that have changed since,
-such as a later stage's M4 and topic results after stage 1's personal
-queries are regenerated.
+Use one model per stage. Every generated query set and result (top-ups,
+M1 to M9, the cold probes, topic results, the human review, the summary)
+carries a provenance stamp: the model that made it, if it is model work,
+and a hash of each file it read while it was made, in its own stage or an
+earlier one. Nothing lists those inputs by hand: the store records every
+read as the result is made, and the stamp holds exactly those. The only
+reads left out are the corpus (parsed records, vectors and load markers),
+the model's reply cache and spend ledger, progress, and stage 1's keyword
+queries where M1, M2 and the cold probes use them only as search load;
+each is named where it is read. Each stage also records the model doing
+its model work. A result is used only if its stamp is there, its model is
+the stage's, and every input is unchanged since. Otherwise it is stale:
+it is never read, resumed or reported. Stale work includes another
+model's work in the same stage, work with no stamp (including results
+from before stamps were recorded), and work made from inputs that have
+changed since, such as a later stage's M4 and topic results after stage
+1's personal queries are regenerated.
 
-If `gen-queries`, `bench` or `judge` would make or read stale work, it
-stops before changing anything, with "stale work" (exit 3). The message
-names each stale file, why it is stale, and the command that rebuilds
-it. Then either:
+Work another step builds up a piece at a time is not used until that step
+has finished it: M4's runs until M4 is saved from them, and a known-item
+set until its stage's near-miss top-ups are done. A step that would read
+such work early (`judge` before `bench` has finished, say, or a stage 2
+step before stage 1's top-ups) saves nothing and stops with "incomplete
+work" (exit 3), naming the step to run first.
+
+If `gen-queries`, `bench`, `judge` or the review would make or read stale
+work, it stops before changing anything, with "stale work" (exit 3). The
+message names each stale file, why it is stale, and the command that
+rebuilds it. Then either:
 
 - if it is another model's work, rerun with the model that started the
   stage (`LLM=<that one>`, which the message names), or
@@ -93,18 +106,20 @@ it. Then either:
   makes: generated queries and topics, top-ups, M4, M5 and topic results
   (with the ambiguity checks and adjusted success). Nothing is deleted
   first: stale work is overwritten as it is rebuilt, and until then it
-  is simply never used. Embeddings, loads and the model-free marks (M1
-  to M3, M6 to M9, cold probes) stay. M4's runs, grades and cached model
-  replies are stored under the query and model they belong to, so they
-  are reused only for those. The spend already made still counts against
+  is simply never used. Embeddings and loads stay, and so do the
+  model-free marks (M1 to M3, M6 to M9, cold probes) unless they are
+  stale themselves. M4's runs, grades and cached model replies are stored
+  under the query and model they belong to, so they are reused only for
+  those. The spend already made still counts against
   the stage's cap. When nothing is stale, `FRESH=1` changes nothing, so
   leaving it on is harmless.
 
 `FRESH=1` rebuilds only what the step itself makes. A step that would
 read stale work made elsewhere still stops: `make spike-run STEP=judge
 FRESH=1`, say, stops if the stage's queries are another model's, and
-stage 2's steps stop if stage 1's queries have changed until the stage 2
-step is rerun with `FRESH=1`.
+stage 2's steps stop if stage 1's queries have changed until stage 1's
+`bench` has topped the new set up and the stage 2 step is rerun with
+`FRESH=1`.
 
 The report ignores stale results with a warning that names the rebuild
 command. It uses a human review only if the review checked the model
