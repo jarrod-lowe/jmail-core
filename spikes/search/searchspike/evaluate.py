@@ -1119,6 +1119,9 @@ def summarise_m4(runs: dict[str, Any], stage: str, vectors: str) -> dict[str, An
     hyb = {s: v["success10"] for s, v in out["modes"]["hybrid"]["styles"].items()}
     fus = {s: v["success10"] for s, v in out["modes"]["fusion"]["styles"].items()}
     out["styles_hybrid"], out["styles_fusion"] = hyb, fus
+    # Kept per mode so a synthetic step can join each mode with its own stage 1
+    # semantic styles before choosing between modes (report.combine_synthetic).
+    out["styles_by_mode"] = {"hybrid": hyb, "fusion": fus}
     # Own fusion may stand in for hybrid on any mark (plan, M4 pass marks): each
     # style's mark takes the better of the two; overall takes hybrid's or
     # fusion's mean whole, so it is never a per-style mix. Each style weighs
@@ -1529,6 +1532,11 @@ def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
         s["m3"] = m3["classes"]
     if m4:
         s["m4"] = {"styles": m4["styles"], "overall": m4["overall"], "strict": m4.get("strict")}
+        by_mode = m4.get("styles_by_mode")
+        if by_mode is None and "styles_hybrid" in m4 and "styles_fusion" in m4:
+            by_mode = {"hybrid": m4["styles_hybrid"], "fusion": m4["styles_fusion"]}
+        if by_mode is not None:  # absent from older results: overall then unmeasured
+            s["m4"]["styles_by_mode"] = by_mode
         if m4.get("fusion_used"):
             p95 = m4.get("fusion_e2e_p95")
             s["notes"].append(

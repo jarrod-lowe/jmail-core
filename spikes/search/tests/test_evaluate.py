@@ -166,6 +166,10 @@ def test_summarise_m4_reports_strict_beside_cluster_accepted():
     assert s["strict"]["styles"] == {"keyword": 0.5, "codes": 0.0}
     assert s["overall"] == 0.5  # mean of styles: each style weighs the same
     assert s["strict"]["overall"] == 0.25
+    assert s["styles_by_mode"] == {
+        "hybrid": {"keyword": 1.0, "codes": 0.0},
+        "fusion": {"keyword": 1.0, "codes": 0.0},
+    }
 
 
 def test_text_filter_truth_is_stemmed_like_the_highlighter():
@@ -313,6 +317,29 @@ def test_summary_warns_when_enron_known_item_mark_has_no_inputs(capsys):
     assert "enron_overall" in s["m4"] and s["m4"]["enron_overall"] is None
     assert any("Enron known-item" in w for w in s["warnings"])
     assert "WARNING" in capsys.readouterr().err
+
+
+def test_summary_carries_per_mode_style_scores():
+    from searchspike import evaluate, paths
+
+    ctx = _ctx("real")
+    by_mode = {"hybrid": {"keyword": 0.9}, "fusion": {"keyword": 0.8}}
+    ctx.store.put_json(
+        paths.results_key("real", "stage1", "m4.json"), _m4_result(styles_by_mode=by_mode)
+    )
+    assert evaluate.summary(ctx, "stage1")["m4"]["styles_by_mode"] == by_mode
+
+
+def test_summary_rebuilds_per_mode_scores_from_an_older_m4_result():
+    from searchspike import evaluate, paths
+
+    ctx = _ctx("real")
+    old = _m4_result(styles_hybrid={"keyword": 0.9}, styles_fusion={"keyword": 0.8})
+    ctx.store.put_json(paths.results_key("real", "stage1", "m4.json"), old)
+    got = evaluate.summary(ctx, "stage1")["m4"]["styles_by_mode"]
+    assert got == {"hybrid": {"keyword": 0.9}, "fusion": {"keyword": 0.8}}
+    ctx.store.put_json(paths.results_key("real", "stage1", "m4.json"), _m4_result())
+    assert "styles_by_mode" not in evaluate.summary(ctx, "stage1")["m4"]
 
 
 def test_summary_marks_topics_unmeasured_when_a_topic_set_was_missing(capsys):

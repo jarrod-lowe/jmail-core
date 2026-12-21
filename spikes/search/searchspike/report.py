@@ -391,8 +391,12 @@ def combine_synthetic(stage1: dict[str, Any], step: dict[str, Any]) -> dict[str,
     """Quality figures for a synthetic-vector step (plan, section 6).
 
     Paraphrase, meaning and the topic marks come from stage 1 (real vectors);
-    the keyword-like styles from the synthetic step. Overall hybrid success@10
-    is the mean of the combined styles (each style weighted equally).
+    the keyword-like styles from the synthetic step. Each style's mark keeps
+    the better of hybrid and own fusion, but overall is never a per-style mix
+    (Implementation notes, "Own fusion"): each mode's keyword-like styles join
+    that same mode's stage 1 semantic styles, each mode's mean is taken (each
+    style weighted equally), and only then the better mean. A summary without
+    per-mode scores (an older checkpoint) leaves overall not measured.
     """
     out = copy.deepcopy(step)
     m4 = out.setdefault("m4", {})
@@ -406,19 +410,44 @@ def combine_synthetic(stage1: dict[str, Any], step: dict[str, Any]) -> dict[str,
         prov[f"m4.styles.{k}"] = src
     m4["topics"] = copy.deepcopy(_get(stage1, "m4.topics"))
     prov["m4.topics"] = src
-    values = [v for v in styles.values() if v is not None]
-    m4["overall"] = sum(values) / len(values) if values else None
+    m4["styles_by_mode"], m4["overall"] = _combine_modes(
+        m4.get("styles_by_mode"), _get(stage1, "m4.styles_by_mode")
+    )
+    if m4["overall"] is None:
+        out.setdefault("warnings", []).append(
+            "M4 overall is not measured: this step or stage 1 has no per-mode style scores "
+            "(an older checkpoint), and the per-style best would mix hybrid and own fusion. "
+            "Rerun report from this code's m4.json to measure it."
+        )
     prov["m4.overall"] = f"{step.get('vectors')} keyword-like styles plus real stage 1 semantic"
     return out
 
 
+def _combine_modes(
+    step: dict[str, dict[str, Any]] | None, stage1: dict[str, dict[str, Any]] | None
+) -> tuple[dict[str, dict[str, Any]], float | None]:
+    """Each mode's keyword-like styles from the step with its own stage 1
+    semantic styles, and the better of the modes' means (None if unknown)."""
+    combined: dict[str, dict[str, Any]] = {}
+    for mode in sorted(set(step or {}) & set(stage1 or {})):
+        styles = {k: v for k, v in step[mode].items() if k not in SEMANTIC_STYLES}
+        styles.update({k: stage1[mode].get(k) for k in SEMANTIC_STYLES})
+        combined[mode] = styles
+    means = []
+    for styles in combined.values():
+        values = [v for v in styles.values() if v is not None]
+        if values:
+            means.append(sum(values) / len(values))
+    return combined, max(means) if means else None
+
+
 RANK = {"green": 0, "amber": 1, "red": 2, None: 1}
 # Ranking marks a synthetic step measures with synthetic vectors in play: the
-# keyword-like styles (hybrid), overall (their mean with stage 1's semantic
-# styles) and Enron known-item (text-only, standing in for hybrid). A failure on
-# any of them needs the real-embedding confirmation before it decides. The
-# semantic styles and topic marks are taken from real stage 1, so they decide
-# as measured there.
+# keyword-like styles (hybrid), overall (within each mode, their mean with
+# that mode's stage 1 semantic styles) and Enron known-item (text-only,
+# standing in for hybrid). A failure on any of them needs the real-embedding
+# confirmation before it decides. The semantic styles and topic marks are
+# taken from real stage 1, so they decide as measured there.
 RANKING_PATHS = (*(f"m4.styles.{k}" for k in KEYWORD_LIKE), "m4.overall", "m4.enron_overall")
 
 

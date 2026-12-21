@@ -7,6 +7,8 @@ final rule. A result exactly on a mark meets it.
 import copy
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
 from searchspike import config
 from searchspike.report import (
@@ -25,7 +27,7 @@ from searchspike.report import (
 
 
 def green_summary():
-    return {
+    s = {
         "stage": "stage2a",
         "index": "spike-main",
         "vectors": "real",
@@ -70,6 +72,14 @@ def green_summary():
         "m7": {"pass": True},
         "m8": {"load_hours_500k": 2.0, "load_usd_500k": 2.0},
     }
+    return sync_modes(s)
+
+
+def sync_modes(s):
+    """Both modes score every style as the per-style figures do."""
+    st_ = s["m4"]["styles"]
+    s["m4"]["styles_by_mode"] = {"hybrid": dict(st_), "fusion": dict(st_)}
+    return s
 
 
 def stage1_summary():
@@ -399,7 +409,7 @@ def synthetic_step(**styles):
     s = green_summary()
     s["vectors"] = "synthetic"
     s["m4"]["styles"].update(styles)
-    return s
+    return sync_modes(s)
 
 
 S1 = stage1_summary()
@@ -450,6 +460,67 @@ def test_combine_synthetic_takes_semantic_styles_and_topics_from_stage1():
     assert c["m4"]["topics"]["hybrid_ndcg"] == 0.66
     assert c["m4"]["synthetic_recorded"]["topics"]["hybrid_ndcg"] == 0.1
     assert s2["m4"]["styles"]["paraphrase"] == 0.2  # input untouched
+
+
+KEYWORD_LIKE = ("keyword", "codes", "filters", "sender")
+SEMANTIC = ("paraphrase", "meaning")
+
+
+def per_mode(s, hybrid, fusion):
+    """Per-mode style scores, with per-style figures the better of the two."""
+    s["m4"]["styles_by_mode"] = {"hybrid": dict(hybrid), "fusion": dict(fusion)}
+    s["m4"]["styles"].update({k: max(hybrid[k], fusion[k]) for k in hybrid})
+    return s
+
+
+def test_combine_synthetic_never_mixes_modes_per_style():
+    # Hybrid answers keyword and codes plus stage 1's meaning; fusion answers
+    # filters and sender plus stage 1's paraphrase. Either mode alone is 60%;
+    # the per-style best would be 90%, a false green.
+    s1 = per_mode(
+        stage1_summary(),
+        {"paraphrase": 0.5, "meaning": 0.7},
+        {"paraphrase": 0.7, "meaning": 0.5},
+    )
+    s2 = per_mode(
+        synthetic_step(),
+        {"keyword": 1.0, "codes": 1.0, "filters": 0.2, "sender": 0.2},
+        {"keyword": 0.2, "codes": 0.2, "filters": 1.0, "sender": 1.0},
+    )
+    c = combine_synthetic(s1, s2)
+    assert c["m4"]["overall"] == pytest.approx(0.6)
+    assert c["m4"]["styles"]["keyword"] == 1.0  # per-style marks keep the best
+    assert c["m4"]["styles"]["paraphrase"] == 0.7
+    assert final_verdict(s2, stage1=s1).colour != "green"
+
+
+def test_combine_synthetic_without_per_mode_scores_is_unmeasured():
+    # An older checkpoint has only the per-style best: overall can't be told
+    # without mixing modes, so it is not measured, never inflated.
+    s1 = stage1_summary()
+    del s1["m4"]["styles_by_mode"]
+    c = combine_synthetic(s1, synthetic_step())
+    assert c["m4"]["overall"] is None
+    assert any("overall" in w for w in c["warnings"])
+    s2 = synthetic_step()
+    del s2["m4"]["styles_by_mode"]
+    assert combine_synthetic(stage1_summary(), s2)["m4"]["overall"] is None
+
+
+scores = st.floats(min_value=0.0, max_value=1.0)
+
+
+@given(
+    s1_modes=st.lists(st.lists(scores, min_size=2, max_size=2), min_size=2, max_size=2),
+    s2_modes=st.lists(st.lists(scores, min_size=4, max_size=4), min_size=2, max_size=2),
+)
+def test_combined_overall_never_exceeds_the_best_single_mode(s1_modes, s2_modes):
+    s1 = per_mode(stage1_summary(), *[dict(zip(SEMANTIC, m, strict=True)) for m in s1_modes])
+    s2 = per_mode(synthetic_step(), *[dict(zip(KEYWORD_LIKE, m, strict=True)) for m in s2_modes])
+    c = combine_synthetic(s1, s2)
+    overalls = [(sum(a) + sum(b)) / 6 for a, b in zip(s2_modes, s1_modes, strict=True)]
+    assert c["m4"]["overall"] <= max(overalls) + 1e-9
+    assert c["m4"]["overall"] == pytest.approx(max(overalls))
 
 
 def test_synthetic_semantic_drop_alone_stays_green():
@@ -539,6 +610,7 @@ def test_every_ranking_mark_real_bands_and_synthetic_confirmation(name, values, 
     s = green_summary()
     for path, value in values.items():
         s = with_(path, value, s)
+    sync_modes(s)
     assert final_verdict(s).colour == real
     s["vectors"] = "synthetic"
     v = final_verdict(s, stage1=stage1_summary())
