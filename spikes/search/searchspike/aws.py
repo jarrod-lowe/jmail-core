@@ -32,7 +32,15 @@ from .config import (
 from .metadata import NON_FILTERABLE_KEYS, TEXT_SEARCH_CONFIG, put_size, to_vector_metadata
 from .throttle import TokenRateLimiter
 
-TAGS = {"jmail:spike": "search"}
+SPIKE_TAGS = {"jmail:spike": "search", "Application": "jmail-spike"}
+
+
+def tags(name: str) -> dict[str, str]:
+    """Tags for a resource the script creates: teardown and inventory find it
+    by jmail:spike; Name is the resource's own name."""
+    return {**SPIKE_TAGS, "Name": name}
+
+
 TEXT_FIELDS = [c["metadataKey"] for c in TEXT_SEARCH_CONFIG]
 SPIKE_DIR = Path(__file__).resolve().parent.parent
 
@@ -211,7 +219,7 @@ class S3VIndex:
                 "nonFilterableMetadataKeys": NON_FILTERABLE_KEYS,
                 "textSearchConfigurations": TEXT_SEARCH_CONFIG,
             },
-            tags=TAGS,
+            tags=tags(self.index),
         )
 
     def describe(self) -> dict[str, Any]:
