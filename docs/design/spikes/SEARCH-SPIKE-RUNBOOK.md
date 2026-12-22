@@ -17,60 +17,145 @@ only read its table and blob bucket, with explicit denies on every write.
 - `infra/spike.tfvars`, copied from `infra/spike.tfvars.example`, with
   the account's usual monthly spend and the budget alert email. It is
   git-ignored.
-- **Haiku 5.5 quota (a blocker, checked 2026-12-21).** The `au.` profile
-  `au.anthropic.claude-haiku-5-5` is offered in ap-southeast-2 and routes
-  to ap-southeast-2 and ap-southeast-4, at $0.11 per million input and
-  $0.55 per million output tokens (Price List, regional rate). But the
-  account's applied quota "Cross-region model inference tokens per minute
-  for Anthropic Claude Haiku 5.5" is **0** (the AWS default is 10M). Ask
-  for an increase in Service Quotas (quota code `L-47520EB7`; about
-  500,000 is plenty), or choose another `au.` model (see "Model choice").
+- **A model with quota (checked 2026-12-21).** Haiku 5.5, the default,
+  has an applied quota of **0** in the account: "Cross-region model
+  inference tokens per minute for Anthropic Claude Haiku 5.5" (the AWS
+  default is 10M). Either ask for an increase in Service Quotas (quota
+  code `L-47520EB7`; about 500,000 is plenty), or run with
+  `LLM=haiku-4-5`, which needs no quota request (see "Model choice").
 - Bedrock model invocation logging is off (checked 2026-12-21; the
   preflight re-checks it). If Anthropic models haven't been used in the
   account, Bedrock may ask for a one-off use-case form in the console.
 
 ## Model choice
 
-The model is configuration, not code. Terraform's `llm_profile_id`,
-`llm_model_id`, `llm_price_in` and `llm_price_out` set it, and only `au.`
-profiles are accepted (Terraform validation, the runner's configuration
-and the IAM condition all check). `au.` Anthropic profiles in the account
-on 2026-12-21, with their applied quotas:
+Each run chooses its model with `LLM=`: `haiku-5-5` (the default) or
+`haiku-4-5`. Every target that does model work takes it:
+`spike-preflight`, `spike-stage1`, `spike-stage2a`, `spike-stage2b`,
+`spike-confirm`, `spike-run`, `spike-local` and `spike-review`. For
+example:
 
-| Profile | Applied tokens a minute | Price in / out per million |
-| --- | --- | --- |
-| `au.anthropic.claude-haiku-5-5` | 0 (ask for an increase) | $0.11 / $0.55 |
-| `au.anthropic.claude-haiku-4-5-20251001-v1:0` | 5,000,000 | $1.10 / $5.50 |
-| `au.anthropic.claude-sonnet-4-6` | 6,000,000 | higher |
+    make spike-preflight LLM=haiku-4-5
+    make spike-stage1 LLM=haiku-4-5
 
-Haiku 4.5 works today with no quota request, but it makes the model's
-share about ten times dearer (roughly $5 instead of $0.45 for stage 1),
-which is over the $3 per stage cap in `searchspike/config.py`. Prefer the
-Haiku 5.5 quota increase.
+`make` checks the name first, so an unknown one stops before anything
+is uploaded or started. The name goes to CodeBuild as an environment
+override on that build (`SPIKE_LLM`); the project itself holds no model.
+The presets live in `searchspike/config.py`. Only `au.` profiles are
+allowed: Terraform validation, the role's policy and the runner's
+configuration all check.
 
-The effort setting is sent as `output_config.effort` (`LLM_EFFORT`,
-default `low`). Whether Bedrock's InvokeModel accepts it for Haiku 5.5
-is unverified: if the first model call fails on it, set `LLM_EFFORT` to
-an empty string on the CodeBuild project and rerun.
+| `LLM=` | Profile | Applied tokens a minute (2026-12-21) | Price in / out per million | Effort | Model cap a stage |
+| --- | --- | --- | --- | --- | --- |
+| `haiku-5-5` | `au.anthropic.claude-haiku-5-5` | 0 (ask for an increase) | $0.11 / $0.55 | low | $3 |
+| `haiku-4-5` | `au.anthropic.claude-haiku-4-5-20251001-v1:0` | 5,000,000 (no request needed) | $1.10 / $5.50 | none | $8 |
+
+Haiku 4.5 makes the model's share about ten times dearer: stage 1 is
+about $8 instead of $4, stage 1 and a real step A about $15.40, and the
+whole real-vector route about $28.65. The plan's section 4 has the
+figures.
+
+Haiku 5.5 is sent `output_config.effort` (`LLM_EFFORT`, default `low`).
+Whether Bedrock's InvokeModel accepts it for Haiku 5.5 is unverified:
+if the first model call fails on it, either run that step on the laptop
+with `LLM_EFFORT=` (empty) exported before `make spike-local`, or set
+`LLM_EFFORT` to an empty value on the CodeBuild project in the console,
+and rerun. Haiku 4.5 rejects the setting, so it never gets one,
+and the runner refuses a non-empty `LLM_EFFORT` with it. Neither model is sent
+thinking. `LLM_PRICE_IN` and `LLM_PRICE_OUT` still override a preset's
+prices.
+
+### Changing model part way, and stale work
+
+Use one model per stage. Every generated query set and result (top-ups,
+M1 to M9, the cold probes, topic results, the human review, the summary)
+carries a provenance stamp: the model that made it, if it is model work,
+and a hash of each file it read while it was made, in its own stage or an
+earlier one. Nothing lists those inputs by hand: the store records every
+read as the result is made, and the stamp holds exactly those. The only
+reads left out are the corpus (parsed records, vectors and load markers),
+the model's reply cache and spend ledger, progress, and stage 1's keyword
+queries where M1, M2 and the cold probes use them only as search load;
+each is named where it is read. Each stage also records the model doing
+its model work. A result is used only if its stamp is there, its model is
+the stage's, and every input is unchanged since. Otherwise it is stale:
+it is never read, resumed or reported. Stale work includes another
+model's work in the same stage, work with no stamp (including results
+from before stamps were recorded), and work made from inputs that have
+changed since, such as a later stage's M4 and topic results after stage
+1's personal queries are regenerated.
+
+Work another step builds up a piece at a time is not used until that step
+has finished it: M4's runs until M4 is saved from them, and a known-item
+set until its stage's near-miss top-ups are done. A step that would read
+such work early (`judge` before `bench` has finished, say, or a stage 2
+step before stage 1's top-ups) saves nothing and stops with "incomplete
+work" (exit 3), naming the step to run first.
+
+If `gen-queries`, `bench`, `judge` or the review would make or read stale
+work, it stops before changing anything, with "stale work" (exit 3). The
+message names each stale file, why it is stale, and the command that
+rebuilds it. Then either:
+
+- if it is another model's work, rerun with the model that started the
+  stage (`LLM=<that one>`, which the message names), or
+- rerun the whole stage that owns the stale work with `FRESH=1`, for
+  example `make spike-stage1 LLM=haiku-4-5 FRESH=1` (`make spike-stage2a
+  LLM=haiku-4-5 FRESH=1 VECTORS=<mode>`, `make spike-confirm STEP=a
+  LLM=haiku-4-5 FRESH=1`). Each step then rebuilds the stale work it
+  makes: generated queries and topics, top-ups, M4, M5 and topic results
+  (with the ambiguity checks and adjusted success). Nothing is deleted
+  first: stale work is overwritten as it is rebuilt, and until then it
+  is simply never used. Embeddings and loads stay, and so do the
+  model-free marks (M1 to M3, M6 to M9, cold probes) unless they are
+  stale themselves. M4's runs, grades and cached model replies are stored
+  under the query and model they belong to, so they are reused only for
+  those. The spend already made still counts against
+  the stage's cap. When nothing is stale, `FRESH=1` changes nothing, so
+  leaving it on is harmless.
+
+`FRESH=1` rebuilds only what the step itself makes. A step that would
+read stale work made elsewhere still stops: `make spike-run STEP=judge
+FRESH=1`, say, stops if the stage's queries are another model's, and
+stage 2's steps stop if stage 1's queries have changed until stage 1's
+`bench` has topped the new set up and the stage 2 step is rerun with
+`FRESH=1`.
+
+The report ignores stale results with a warning that names the rebuild
+command. It uses a human review only if the review checked the model
+that judged the stage's topic results, and every set it checked (the
+known-item queries, the topic queries and the grade cache) is one those
+topic results used, unchanged. That holds for stage 1's review at a
+later stage only when the later stage was judged by the same model, in
+real mode, on the same personal queries. Otherwise the review is ignored
+with a warning, so it can't mark another model's or another grade set's
+topic results indicative only: rerun `make spike-review STAGE=<stage>` to
+review that stage. The human review is never rebuilt automatically.
+
+A later stage may use a different model from an earlier one. It reuses
+the earlier query sets as they were made, and regrades every pooled
+topic result with its own model, since grades carry over only from the
+same model. The report gives the model under the verdict, and says
+"Stages used different models" when they differ.
 
 ## Commands in order
 
 | # | Command | What it does | Cost | Safe to stop? |
 | --- | --- | --- | --- | --- |
 | 0 | `make test lint` | Offline checks | free | yes |
-| 1 | `make spike-preflight` | Read only: identity, the `au.` profile, invocation logging off, the Haiku and Titan quotas. Exits non-zero on a blocker | free | yes |
+| 1 | `make spike-preflight LLM=<model>` | Read only: identity, the chosen model's `au.` profile and quota, invocation logging off, the Titan quota. Exits non-zero on a blocker; a Haiku 5.5 quota of 0 suggests `LLM=haiku-4-5` | free | yes |
 | 2 | `make spike-plan` | `terraform init` and `plan`, saved to `infra/tfplan`. Read it: about 13 resources; every taggable one carries `Name`, `Application=jmail-spike` and `jmail:spike=search` (teardown keys on the last) | free | yes |
 | 3 | `make spike-infra` | Applies the saved plan. Nothing runs yet; the idle cost is S3 storage only | cents | yes |
-| 4 | `make spike-stage1` | Uploads the runner and starts the stage 1 build (about 7.5 hours unattended) | about $4 | yes: `make spike-stop`, then rerun step 4; it resumes |
+| 4 | `make spike-stage1 LLM=<model>` | Uploads the runner and starts the stage 1 build (about 7.5 hours unattended) | about $4 (Haiku 5.5) or $8 (Haiku 4.5) | yes: `make spike-stop`, then rerun step 4 with the same `LLM`; it resumes |
 | 5 | `make spike-status` | Build phase, progress (for example `embed-jmap 8,500`) and the last 20 log lines. `make spike-logs` follows the log | free | yes |
 | 6 | `make spike-results` | Copies `results/` and the build logs to `data/results/` (git-ignored) | free | yes |
 | 7 | Decide | Read `data/results/vectors=real/stage1/report.md`. Red: go to teardown. Green or amber: stage 2 | free | |
-| 7a | `make spike-review` (optional) | Terminal prompts: query realism (about 10 minutes) and a judge spot-check (about 30 minutes); then rerun `make spike-run STEP=report STAGE=stage1` | free | yes |
-| 8 | `make spike-stage2a VECTORS=synthetic` (or `real`) | Fetches and verifies Enron, adds about 100k messages and re-runs the evaluation (about 9 to 12 hours) | about $5.25 real; synthetic about $7 for both steps | yes, as step 4 |
+| 7a | `make spike-review LLM=<model>` (optional) | Terminal prompts: query realism (about 10 minutes) and a judge spot-check (about 30 minutes); then rerun `make spike-run STEP=report STAGE=stage1` | free | yes |
+| 8 | `make spike-stage2a VECTORS=synthetic LLM=<model>` (or `real`) | Fetches and verifies Enron, adds about 100k messages and re-runs the evaluation (about 9 to 12 hours) | about $5.25 real; synthetic about $7 for both steps (Haiku 5.5). With Haiku 4.5, about $7.50 real; synthetic about $9.90 for both | yes, as step 4 |
 | 9 | `make spike-results`, decide | Read `data/results/vectors=<mode>/stage2a/report.md`. Its notes give the step A decision: `stop` (green), `run-step-b`, `decide-now`, or `confirm-real` | free | |
-| 9a | `make spike-confirm STEP=a` (only if the verdict is pending, `confirm-real`) | Embeds step A's corpus for real into a fresh `spike-confirm-a` index and re-runs the benchmarks there (about 3 hours of embedding, plus benchmarks and cold probes); its report (`vectors=real/confirm-a/`) replaces the pending verdict | about $3 to $4.50 | yes, as step 4 |
-| 10 | `make spike-stage2b VECTORS=...` (only if step A says `run-step-b`) | Adds the rest of Enron (about 535k vectors in all) | about $12 real | yes, as step 4 |
-| 10a | `make spike-confirm STEP=b` (only if step B's verdict is pending) | As 9a, for all of Enron, into `spike-confirm-b` (about 23 hours); if step A's real-mode Enron queries don't exist yet (no 9a or real step A), it generates them first | about $14 | yes, as step 4 |
+| 9a | `make spike-confirm STEP=a LLM=<model>` (only if the verdict is pending, `confirm-real`) | Embeds step A's corpus for real into a fresh `spike-confirm-a` index and re-runs the benchmarks there (about 3 hours of embedding, plus benchmarks and cold probes); its report (`vectors=real/confirm-a/`) replaces the pending verdict | about $3 to $4.50 (about $1 more with Haiku 4.5) | yes, as step 4 |
+| 10 | `make spike-stage2b VECTORS=... LLM=<model>` (only if step A says `run-step-b`) | Adds the rest of Enron (about 535k vectors in all) | about $12 real ($13.25 with Haiku 4.5) | yes, as step 4 |
+| 10a | `make spike-confirm STEP=b LLM=<model>` (only if step B's verdict is pending) | As 9a, for all of Enron, into `spike-confirm-b` (about 23 hours); if step A's real-mode Enron queries don't exist yet (no 9a or real step A), it generates them first | about $14 (about $15 with Haiku 4.5) | yes, as step 4 |
 | 11 | `make spike-teardown DRY_RUN=1` | Lists what teardown would remove; changes nothing | free | yes |
 | 12 | `make spike-teardown` | Removes everything in the plan's order (below), then runs the inventory | free | rerun it if it stops part way |
 | 13 | `make spike-inventory` | Proves nothing is left; exits non-zero if anything is | free | yes |
@@ -91,7 +176,7 @@ parsed, never extracted or executed, and tar members with absolute or
 
 ### Running a single step
 
-`make spike-run STEP=<step> STAGE=<stage>` starts a build for one step:
+`make spike-run STEP=<step> STAGE=<stage> LLM=<model>` starts a build for one step:
 `extract-jmap`, `fetch-enron`, `parse`, `embed`, `create`, `load`,
 `gen-queries`, `bench`, `judge`, `cold`, `m9` or `report`, with `STAGE`
 one of `stage1`, `stage2a`, `stage2b`, `confirm-a` or `confirm-b` (the
@@ -110,13 +195,16 @@ run in one mode never skips on the other mode's output.
 - `parse` estimates embedding and PUT cost and stops a stage over its cap
   ($8 for stage 1, $10 for step A and its confirmation, $15 for step B
   and its confirmation).
-- Model calls stop at $3 a stage; every reply is saved, so a rerun
-  doesn't pay twice.
+- Model calls stop at $3 a stage with Haiku 5.5, or $8 with Haiku 4.5;
+  every reply is saved, so a rerun doesn't pay twice. The stage's ledger
+  counts every model's spend against the cap, split by model.
 - Embedding throttles itself to 280,000 tokens a minute (the Titan quota
   is 300,000).
 - The build times out at 36 hours, and only one runs at a time.
-- The budget alerts at the usual spend plus $10 and $20 (actual) and plus
-  $30 (forecast). Budgets only alert: the caps above stop spend.
+- The budget alerts at the usual spend plus $10, $20 and $30 (actual)
+  and plus $40 (forecast). It was plus $30 for Haiku 5.5 only; the full
+  real-vector route with Haiku 4.5 is about $28.65. Budgets only alert:
+  the caps above stop spend.
 - M7 deletes only 100 fresh `set=deltest` records per stage, and M6
   relabels only fresh `set=labeltest` threads (1, 10 and 100 messages),
   deleted afterwards. Neither touches the corpus or the needles.

@@ -8,6 +8,12 @@ export AWS_REGION AWS_PROFILE
 PROJECT := jmail-spike-search
 LOG_GROUP := /aws/codebuild/$(PROJECT)
 VECTORS ?= real
+# The model for every run that does model work: haiku-5-5 or haiku-4-5 (the
+# presets in searchspike/config.py; this default must match DEFAULT_LLM).
+# FRESH=1 lets a step rebuild stale work it makes (another model's, or from changed inputs).
+LLM ?= haiku-5-5
+FRESH ?=
+FRESH_FLAG = $(if $(FRESH),1,0)
 TF := terraform -chdir=infra
 TFVARS := -var-file=spike.tfvars
 UV := uv run
@@ -18,9 +24,9 @@ BUCKET = $(PROJECT)-$(ACCOUNT)
 VECTOR_BUCKET = $(shell $(TF) output -raw vector_bucket 2>/dev/null)
 LOCAL_ENV = SPIKE_BUCKET=$(BUCKET) SPIKE_VECTOR_BUCKET=$(VECTOR_BUCKET) \
 	JMAP_BLOB_BUCKET=jmap-service-core-blobs-test-$(ACCOUNT) JMAP_ACCOUNT_ID=auto \
-	LLM_MODEL_ID=$${LLM_MODEL_ID:-au.anthropic.claude-haiku-5-5} VECTORS=$(VECTORS)
+	SPIKE_LLM=$(LLM) SPIKE_FRESH=$(FRESH_FLAG) VECTORS=$(VECTORS)
 
-.PHONY: test lint fmt aws-profile spike-preflight spike-plan spike-infra spike-upload \
+.PHONY: test lint fmt aws-profile llm-check spike-preflight spike-plan spike-infra spike-upload \
 	spike-stage1 spike-stage2a spike-stage2b spike-confirm spike-run spike-local \
 	spike-status spike-logs spike-stop spike-results spike-review spike-teardown \
 	spike-inventory
@@ -48,9 +54,14 @@ fmt:
 aws-profile:
 	@test -n "$(AWS_PROFILE)" || { echo "Set AWS_PROFILE (or put it in local.mk)"; exit 1; }
 
-## Read-only checks before the first apply: identity, au. profile, quotas, logging.
+## Fails on a model name that isn't a preset, before anything starts.
+llm-check:
+	SPIKE_LLM=$(LLM) $(UV) python spike.py llm-check
+
+## Read-only checks before the first apply: identity, the model's au. profile and
+## quota, the Titan quota, logging. make spike-preflight LLM=haiku-4-5
 spike-preflight: aws-profile
-	$(UV) python spike.py preflight
+	SPIKE_LLM=$(LLM) $(UV) python spike.py preflight
 
 ## Show what Terraform would create, saved for spike-infra to apply.
 spike-plan: aws-profile
@@ -86,14 +97,18 @@ spike-confirm:
 	@case "$(STEP)" in a|b) ;; *) echo "Set STEP=a or STEP=b"; exit 1;; esac
 	$(MAKE) spike-run STEP=confirm-$(STEP) STAGE=confirm-$(STEP) VECTORS=real
 
-## Start a build for one step: make spike-run STEP=embed STAGE=stage1
-spike-run: spike-upload
+## Start a build for one step: make spike-run STEP=embed STAGE=stage1 [LLM=haiku-4-5]
+## The model is an override on this build, never baked into the project.
+## llm-check runs first (prerequisites run in order), so a bad name uploads nothing.
+spike-run: llm-check spike-upload
 	@test -n "$(STEP)" || { echo "Set STEP"; exit 1; }
 	aws codebuild start-build --project-name $(PROJECT) --query build.id --output text \
 		--environment-variables-override \
 		name=SPIKE_STEP,value=$(STEP),type=PLAINTEXT \
 		name=SPIKE_STAGE,value=$(or $(STAGE),stage1),type=PLAINTEXT \
-		name=VECTORS,value=$(VECTORS),type=PLAINTEXT
+		name=VECTORS,value=$(VECTORS),type=PLAINTEXT \
+		name=SPIKE_LLM,value=$(LLM),type=PLAINTEXT \
+		name=SPIKE_FRESH,value=$(FRESH_FLAG),type=PLAINTEXT
 
 ## Run a step on the laptop against the same S3 state, mirrored to data/.
 spike-local: aws-profile

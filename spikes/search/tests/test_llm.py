@@ -108,3 +108,72 @@ def test_bedrock_validation_error_is_permanent():
 
     with pytest.raises(PermanentAwsError, match="bad effort"):
         make(Bad([])).complete("p", cache_key="a")
+
+
+def _from_preset(name, client, store=None):
+    from searchspike.config import LLM_PRESETS
+
+    p = LLM_PRESETS[name]
+    return Llm(
+        client,
+        model_id=p.profile_id,
+        store=store or MemoryStore(),
+        ledger="state/llm-stage1.json",
+        price_in=p.price_in,
+        price_out=p.price_out,
+        cap_usd=p.cap_usd,
+        effort=p.effort,
+    )
+
+
+def test_haiku_5_5_request_sends_low_effort_and_no_thinking():
+    c = FakeBedrock(["ok"])
+    _from_preset("haiku-5-5", c).complete("p", cache_key="a")
+    assert c.model_ids == ["au.anthropic.claude-haiku-5-5"]
+    assert c.bodies[0]["output_config"] == {"effort": "low"}
+    assert "thinking" not in c.bodies[0]
+
+
+def test_haiku_4_5_request_sends_neither_effort_nor_thinking():
+    c = FakeBedrock(["ok"])
+    _from_preset("haiku-4-5", c).complete("p", cache_key="a")
+    assert c.model_ids == ["au.anthropic.claude-haiku-4-5-20251001-v1:0"]
+    assert set(c.bodies[0]) == {"anthropic_version", "max_tokens", "messages"}
+
+
+@pytest.mark.parametrize("name,usd", [("haiku-5-5", 0.11 + 0.55), ("haiku-4-5", 1.10 + 5.50)])
+def test_cost_per_preset(name, usd):
+    llm = _from_preset(name, FakeBedrock(["ok"], usage=(1_000_000, 1_000_000)))
+    llm.complete("p", cache_key="a")
+    assert llm.spent_usd == pytest.approx(usd)
+
+
+@pytest.mark.parametrize("name,calls", [("haiku-5-5", 2), ("haiku-4-5", 2)])
+def test_cap_per_preset(name, calls):
+    # Each call costs 45% of the preset's cap: the third would pass it.
+    from searchspike.config import LLM_PRESETS
+
+    p = LLM_PRESETS[name]
+    tokens = int(p.cap_usd * 0.45 / p.price_in * 1e6)
+    c = FakeBedrock(["a", "b", "c"], usage=(tokens, 0))
+    llm = _from_preset(name, c)
+    llm.complete("p", cache_key="1")
+    llm.complete("p", cache_key="2")
+    with pytest.raises(BudgetExceeded, match=f"\\${p.cap_usd:.2f} cap"):
+        llm.complete("p", cache_key="3")
+    assert len(c.bodies) == calls
+
+
+def test_ledger_splits_spend_by_model():
+    # A stage switched to another model (FRESH=1) keeps one ledger, and one cap
+    # on the total, but shows what each model cost.
+    store = MemoryStore()
+    _from_preset("haiku-5-5", FakeBedrock(["a"], usage=(1_000_000, 0)), store).complete(
+        "p", cache_key="1"
+    )
+    llm = _from_preset("haiku-4-5", FakeBedrock(["b"], usage=(1_000_000, 0)), store)
+    llm.complete("p", cache_key="1")  # a different model: not a cache hit
+    assert llm.ledger["by_model"] == pytest.approx(
+        {"au.anthropic.claude-haiku-5-5": 0.11, "au.anthropic.claude-haiku-4-5-20251001-v1:0": 1.10}
+    )
+    assert llm.spent_usd == pytest.approx(1.21)

@@ -82,9 +82,19 @@ def queries_key(mode: str, stage: str, name: str) -> str:
     return f"queries/{_seg(mode)}/{stage}/{name}"
 
 
-def grades_key(mode: str, query: str) -> str:
+def grades_prefix(mode: str, llm: str) -> str:
+    """Grades are kept per model, so they carry over only to the same model."""
+    return f"grades/{_seg(mode)}/{llm}/"
+
+
+def grades_key(mode: str, llm: str, query: str) -> str:
     digest = hashlib.sha256(query.encode()).hexdigest()[:16]
-    return f"grades/{_seg(mode)}/topic-{digest}.json"
+    return f"{grades_prefix(mode, llm)}topic-{digest}.json"
+
+
+def model_key(mode: str, stage: str) -> str:
+    """Which model did a stage's model work (queries, top-ups, grades)."""
+    return f"state/{_seg(mode)}/model-{stage}.json"
 
 
 def llm_prefix(mode: str, stage: str) -> str:

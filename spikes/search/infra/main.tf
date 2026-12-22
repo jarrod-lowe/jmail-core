@@ -39,12 +39,18 @@ locals {
   blob_bucket = "${var.jmap_blob_bucket_prefix}-${local.account}"
   log_group   = "/aws/codebuild/${local.name}"
   table_arn   = "arn:${local.partition}:dynamodb:${var.region}:${local.account}:table/${var.jmap_table}"
-  profile_arn = "arn:${local.partition}:bedrock:${var.region}:${local.account}:inference-profile/${var.llm_profile_id}"
   embed_arn   = "arn:${local.partition}:bedrock:${var.region}::foundation-model/${var.embed_model_id}"
-  llm_model_arns = [
-    for r in var.llm_profile_regions :
-    "arn:${local.partition}:bedrock:${r}::foundation-model/${var.llm_model_id}"
-  ]
+  # Per model preset: its au. profile, and the foundation model in each Region
+  # that profile routes to.
+  profile_arns = {
+    for name, p in var.llm_profiles : name => "arn:${local.partition}:bedrock:${var.region}:${local.account}:inference-profile/${p.profile_id}"
+  }
+  llm_model_arns = {
+    for name, p in var.llm_profiles : name => [
+      for r in var.llm_profile_regions :
+      "arn:${local.partition}:bedrock:${r}::foundation-model/${p.model_id}"
+    ]
+  }
 }
 
 # --- Spike bucket: state, checkpoints, results ---
@@ -207,18 +213,22 @@ data "aws_iam_policy_document" "build" {
     resources = [local.embed_arn]
   }
   statement {
-    sid       = "ModelThroughAuProfile"
+    sid       = "ModelThroughAuProfiles"
     actions   = ["bedrock:InvokeModel"]
-    resources = [local.profile_arn]
+    resources = values(local.profile_arns)
   }
-  statement {
-    sid       = "ModelOnlyViaAuProfile"
-    actions   = ["bedrock:InvokeModel"]
-    resources = local.llm_model_arns
-    condition {
-      test     = "StringEquals"
-      variable = "bedrock:InferenceProfileArn"
-      values   = [local.profile_arn]
+  # Each foundation model only through its own au. profile.
+  dynamic "statement" {
+    for_each = var.llm_profiles
+    content {
+      sid       = "ModelOnlyViaAuProfile${replace(title(statement.key), "-", "")}"
+      actions   = ["bedrock:InvokeModel"]
+      resources = local.llm_model_arns[statement.key]
+      condition {
+        test     = "StringEquals"
+        variable = "bedrock:InferenceProfileArn"
+        values   = [local.profile_arns[statement.key]]
+      }
     }
   }
   statement {
@@ -286,18 +296,7 @@ resource "aws_codebuild_project" "spike" {
       name  = "EMBED_MODEL_ID"
       value = var.embed_model_id
     }
-    environment_variable {
-      name  = "LLM_MODEL_ID"
-      value = local.profile_arn
-    }
-    environment_variable {
-      name  = "LLM_PRICE_IN"
-      value = tostring(var.llm_price_in)
-    }
-    environment_variable {
-      name  = "LLM_PRICE_OUT"
-      value = tostring(var.llm_price_out)
-    }
+    # The model (SPIKE_LLM) is not set here: make passes it on each start-build.
     environment_variable {
       name  = "SPIKE_STEP"
       value = "status"
@@ -314,12 +313,13 @@ resource "aws_codebuild_project" "spike" {
   }
 }
 
-# --- Budget: account-wide, because Bedrock token charges can't be tagged ---
+# --- Budget: account-wide, because Bedrock token charges can't be tagged.
+# Plus $40: the full real-vector route with Haiku 4.5 is about $28.65. ---
 
 resource "aws_budgets_budget" "spike" {
   name         = local.name
   budget_type  = "COST"
-  limit_amount = tostring(var.usual_monthly_spend_usd + 30)
+  limit_amount = tostring(var.usual_monthly_spend_usd + 40)
   limit_unit   = "USD"
   time_unit    = "MONTHLY"
   tags = {
@@ -327,7 +327,7 @@ resource "aws_budgets_budget" "spike" {
   }
 
   dynamic "notification" {
-    for_each = { actual10 = ["ACTUAL", 10], actual20 = ["ACTUAL", 20], forecast30 = ["FORECASTED", 30] }
+    for_each = { actual10 = ["ACTUAL", 10], actual20 = ["ACTUAL", 20], actual30 = ["ACTUAL", 30], forecast40 = ["FORECASTED", 40] }
     content {
       comparison_operator        = "GREATER_THAN"
       threshold                  = var.usual_monthly_spend_usd + notification.value[1]

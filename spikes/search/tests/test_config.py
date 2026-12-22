@@ -1,6 +1,15 @@
+import dataclasses
+
 import pytest
 
-from searchspike.config import STAGE_CAPS, Config, ConfigError
+from searchspike.config import (
+    DEFAULT_LLM,
+    LLM_PRESETS,
+    STAGE_CAPS,
+    Config,
+    ConfigError,
+    llm_preset,
+)
 
 
 def env(**kw):
@@ -9,7 +18,6 @@ def env(**kw):
         "SPIKE_VECTOR_BUCKET": "vb",
         "JMAP_BLOB_BUCKET": "blobs",
         "JMAP_ACCOUNT_ID": "auto",
-        "LLM_MODEL_ID": "au.anthropic.claude-haiku-5-5",
     }
     base.update(kw)
     return base
@@ -26,7 +34,7 @@ def test_defaults():
 
 @pytest.mark.parametrize(
     "missing",
-    ["SPIKE_BUCKET", "SPIKE_VECTOR_BUCKET", "JMAP_BLOB_BUCKET", "JMAP_ACCOUNT_ID", "LLM_MODEL_ID"],
+    ["SPIKE_BUCKET", "SPIKE_VECTOR_BUCKET", "JMAP_BLOB_BUCKET", "JMAP_ACCOUNT_ID"],
 )
 def test_missing_is_an_error(missing):
     e = env()
@@ -35,11 +43,84 @@ def test_missing_is_an_error(missing):
         Config.from_env(e)
 
 
-def test_llm_must_be_au_profile():
+def test_every_preset_is_an_au_profile():
+    for p in LLM_PRESETS.values():
+        assert p.profile_id.startswith("au.")
+        assert p.foundation_model_id.startswith("anthropic.")
+
+
+def test_default_model_is_haiku_5_5():
+    c = Config.from_env(env())
+    assert DEFAULT_LLM == "haiku-5-5"
+    assert c.llm == "haiku-5-5"
+    assert c.llm_model_id == "au.anthropic.claude-haiku-5-5"
+
+
+@pytest.mark.parametrize(
+    "name,profile,price_in,price_out,effort,cap",
+    [
+        ("haiku-5-5", "au.anthropic.claude-haiku-5-5", 0.11, 0.55, "low", 3.0),
+        ("haiku-4-5", "au.anthropic.claude-haiku-4-5-20251001-v1:0", 1.10, 5.50, "", 8.0),
+    ],
+)
+def test_preset_sets_profile_prices_effort_and_cap(name, profile, price_in, price_out, effort, cap):
+    c = Config.from_env(env(SPIKE_LLM=name))
+    assert (c.llm, c.llm_model_id) == (name, profile)
+    assert (c.llm_price_in, c.llm_price_out) == (price_in, price_out)
+    assert c.llm_effort == effort
+    assert c.llm_cap_usd == cap
+
+
+def test_only_the_two_presets_exist():
+    assert set(LLM_PRESETS) == {"haiku-5-5", "haiku-4-5"}
+
+
+@pytest.mark.parametrize("name", ["haiku", "sonnet-4-6", "global.anthropic.claude-haiku-5-5", ""])
+def test_unknown_model_name_is_an_error_naming_the_choices(name):
+    with pytest.raises(ConfigError, match="haiku-4-5, haiku-5-5"):
+        Config.from_env(env(SPIKE_LLM=name))
+    with pytest.raises(ConfigError, match="haiku-4-5, haiku-5-5"):
+        llm_preset(name)
+
+
+def test_old_llm_model_id_variable_is_refused():
+    # The model used to be Terraform configuration: a stale value must not be
+    # ignored quietly, nor pick a model behind the preset's back.
+    with pytest.raises(ConfigError, match="SPIKE_LLM"):
+        Config.from_env(env(LLM_MODEL_ID="au.anthropic.claude-haiku-5-5"))
+
+
+def test_price_overrides_apply_on_top_of_a_preset():
+    c = Config.from_env(env(SPIKE_LLM="haiku-4-5", LLM_PRICE_IN="1.2", LLM_PRICE_OUT="6"))
+    assert (c.llm_price_in, c.llm_price_out) == (1.2, 6.0)
+    assert c.llm_model_id == "au.anthropic.claude-haiku-4-5-20251001-v1:0"
+
+
+def test_haiku_4_5_refuses_an_effort_setting():
+    # Haiku 4.5 rejects output_config.effort.
+    with pytest.raises(ConfigError, match="LLM_EFFORT"):
+        Config.from_env(env(SPIKE_LLM="haiku-4-5", LLM_EFFORT="low"))
+    assert Config.from_env(env(SPIKE_LLM="haiku-4-5", LLM_EFFORT="")).llm_effort == ""
+
+
+def test_au_rule_is_checked_even_for_a_preset(monkeypatch):
+    from searchspike import config
+
+    bad = dataclasses.replace(LLM_PRESETS["haiku-5-5"], profile_id="global.anthropic.x")
+    monkeypatch.setitem(config.LLM_PRESETS, "haiku-5-5", bad)
     with pytest.raises(ConfigError, match=r"au\."):
-        Config.from_env(env(LLM_MODEL_ID="global.anthropic.claude-haiku-5-5"))
-    arn = "arn:aws:bedrock:ap-southeast-2:000000000000:inference-profile/au.anthropic.x"
-    assert Config.from_env(env(LLM_MODEL_ID=arn)).llm_model_id == arn
+        Config.from_env(env())
+
+
+@pytest.mark.parametrize("value,fresh", [(None, False), ("0", False), ("1", True)])
+def test_fresh_switch(value, fresh):
+    e = env() if value is None else env(SPIKE_FRESH=value)
+    assert Config.from_env(e).fresh is fresh
+
+
+def test_fresh_switch_must_be_0_or_1():
+    with pytest.raises(ConfigError, match="SPIKE_FRESH"):
+        Config.from_env(env(SPIKE_FRESH="yes"))
 
 
 def test_bad_vectors_value():
@@ -105,16 +186,40 @@ def test_unparseable_number_is_a_config_error():
         Config.from_env(env(EMBED_TPM="lots"))
 
 
-@pytest.mark.parametrize("value,sent", [(None, {"effort": "low"}), ("", None)])
-def test_llm_request_body_follows_llm_effort(value, sent):
+@pytest.mark.parametrize(
+    "extra,sent",
+    [
+        ({}, {"effort": "low"}),
+        ({"LLM_EFFORT": ""}, None),
+        ({"SPIKE_LLM": "haiku-4-5"}, None),
+    ],
+)
+def test_llm_request_body_follows_the_preset_and_llm_effort(extra, sent):
     from searchspike import evaluate
     from searchspike.checkpoint import MemoryStore
     from searchspike.pipeline import Ctx
     from tests.test_llm import FakeBedrock
 
-    e = env() if value is None else env(LLM_EFFORT=value)
-    ctx = Ctx(cfg=Config.from_env(e), store=MemoryStore())
+    ctx = Ctx(cfg=Config.from_env(env(**extra)), store=MemoryStore())
     fake = FakeBedrock(["ok"])
     ctx._clients["bedrock-runtime"] = fake
     evaluate.llm_for(ctx, "stage1").complete("p", cache_key="k")
     assert fake.bodies[0].get("output_config") == sent
+    assert "thinking" not in fake.bodies[0]
+    assert fake.model_ids == [ctx.cfg.llm_model_id]
+
+
+@pytest.mark.parametrize("name,cap", [("haiku-5-5", 3.0), ("haiku-4-5", 8.0)])
+def test_llm_for_uses_the_presets_cap_and_prices(name, cap):
+    from searchspike import evaluate
+    from searchspike.checkpoint import MemoryStore
+    from searchspike.pipeline import Ctx
+
+    cfg = Config.from_env(env(SPIKE_LLM=name))
+    ctx = Ctx(cfg=cfg, store=MemoryStore())
+    ctx._clients["bedrock-runtime"] = object()
+    llm = evaluate.llm_for(ctx, "stage1")
+    assert llm.cap == cap
+    assert llm.model_id == cfg.llm_model_id
+    assert llm.price_in == pytest.approx(cfg.llm_price_in / 1e6)
+    assert llm.price_out == pytest.approx(cfg.llm_price_out / 1e6)

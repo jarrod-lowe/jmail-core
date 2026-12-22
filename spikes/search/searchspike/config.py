@@ -16,7 +16,6 @@ STAGE_CAPS = {  # USD, parse estimate
     "confirm-a": 10.0,
     "confirm-b": 15.0,
 }
-LLM_CAP_PER_STAGE = 3.0
 TITAN_PRICE_PER_M = 0.026  # USD per million tokens, Sydney (Price List, 2026-12-21)
 S3V_PUT_PER_GB = 0.219
 EMBED_QUOTA_TPM = 300_000  # Titan V2 on-demand tokens a minute (not adjustable)
@@ -59,13 +58,58 @@ TITAN_MAX_INPUT_CHARS = 50_000
 EMBED_MAX_CHARS = 30_000
 EMBED_MIN_CHARS = 500  # never shortened below this: the rejection is then raised
 
-# Claude Haiku 5.5: 1M-token context, 128K output tokens. The spike's prompts
-# are a few thousand tokens and replies are capped at LLM_MAX_TOKENS; replies
-# cut off at the cap are counted in the ledger as "truncated".
-# https://platform.claude.com/docs/en/models/haiku-5-5/overview
-LLM_CONTEXT_TOKENS = 1_000_000
-LLM_MAX_OUTPUT_TOKENS = 128_000
+# Claude Haiku 5.5: 1M-token context, 128K output tokens
+# (https://platform.claude.com/docs/en/models/haiku-5-5/overview).
+# Claude Haiku 4.5: 200K-token context, 64K output tokens. The spike's prompts
+# are a few thousand tokens and replies are capped at LLM_MAX_TOKENS, well
+# inside both; replies cut off at the cap are counted in the ledger as "truncated".
 LLM_MAX_TOKENS = 1024
+
+
+# --- The model: one preset per au. inference profile, chosen when a run starts
+# (`make ... LLM=<name>`, SPIKE_LLM in the build). Only au. profiles, so
+# personal mail stays in Australia; Terraform's llm_profiles allows exactly
+# these (tests/test_infra_llm.py checks the two agree). Prices are USD per
+# million tokens, au. regional rate (Price List, 2026-12-21). ---
+
+
+@dataclass(frozen=True)
+class LlmPreset:
+    profile_id: str
+    foundation_model_id: str  # what the au. profile routes to (IAM)
+    price_in: float
+    price_out: float
+    effort: str  # sent as output_config.effort; "" = never sent
+    cap_usd: float  # model spend a stage may reach
+    quota_name: str  # Service Quotas name, checked by preflight
+    supports_effort: bool
+
+
+LLM_PRESETS = {
+    "haiku-5-5": LlmPreset(
+        profile_id="au.anthropic.claude-haiku-5-5",
+        foundation_model_id="anthropic.claude-haiku-5-5",
+        price_in=0.11,
+        price_out=0.55,
+        effort="low",
+        cap_usd=3.0,
+        quota_name="Anthropic Claude Haiku 5.5",
+        supports_effort=True,
+    ),
+    # Rejects output_config.effort, so neither effort nor thinking is sent.
+    # Ten times Haiku 5.5's price, hence the higher cap.
+    "haiku-4-5": LlmPreset(
+        profile_id="au.anthropic.claude-haiku-4-5-20251001-v1:0",
+        foundation_model_id="anthropic.claude-haiku-4-5-20251001-v1:0",
+        price_in=1.10,
+        price_out=5.50,
+        effort="",
+        cap_usd=8.0,
+        quota_name="Anthropic Claude Haiku 4.5",
+        supports_effort=False,
+    ),
+}
+DEFAULT_LLM = "haiku-5-5"  # the Makefile's LLM default must match (tests/test_make.py)
 
 # S3 PutObject: one PUT takes up to 5 GB; upload_file switches to multipart
 # itself. https://docs.aws.amazon.com/AmazonS3/latest/userguide/upload-objects.html
@@ -86,21 +130,32 @@ class ConfigError(RuntimeError):
     pass
 
 
+def llm_preset(name: str) -> LlmPreset:
+    if name not in LLM_PRESETS:
+        raise ConfigError(
+            f"unknown model {name!r}: choose LLM= one of {', '.join(sorted(LLM_PRESETS))}"
+        )
+    return LLM_PRESETS[name]
+
+
 @dataclass(frozen=True)
 class Config:
     bucket: str
     vector_bucket: str
     jmap_blob_bucket: str
     jmap_account_id: str
-    llm_model_id: str
+    llm: str = DEFAULT_LLM
+    llm_model_id: str = LLM_PRESETS[DEFAULT_LLM].profile_id
     region: str = "ap-southeast-2"
     index: str = "spike-main"
     jmap_table: str = "jmap-service-email-data-test"
     embed_model_id: str = "amazon.titan-embed-text-v2:0"
     embed_tpm: int = 280_000
-    llm_price_in: float = 0.11
-    llm_price_out: float = 0.55
-    llm_effort: str = "low"
+    llm_price_in: float = LLM_PRESETS[DEFAULT_LLM].price_in
+    llm_price_out: float = LLM_PRESETS[DEFAULT_LLM].price_out
+    llm_effort: str = LLM_PRESETS[DEFAULT_LLM].effort
+    llm_cap_usd: float = LLM_PRESETS[DEFAULT_LLM].cap_usd
+    fresh: bool = False  # rebuild stale work (another model's, or from changed inputs)
     seed: int = 20261221
     vectors: str = "real"
     cold_probes: int = 5
@@ -114,12 +169,27 @@ class Config:
             "vector_bucket": "SPIKE_VECTOR_BUCKET",
             "jmap_blob_bucket": "JMAP_BLOB_BUCKET",
             "jmap_account_id": "JMAP_ACCOUNT_ID",
-            "llm_model_id": "LLM_MODEL_ID",
         }
         missing = [v for v in required.values() if not env.get(v)]
         if missing:
             raise ConfigError(f"missing configuration: {', '.join(missing)}")
+        if "LLM_MODEL_ID" in env:
+            raise ConfigError("LLM_MODEL_ID is no longer used: choose the model with SPIKE_LLM")
         kw: dict[str, object] = {k: env[v] for k, v in required.items()}
+        name = env.get("SPIKE_LLM", DEFAULT_LLM)
+        preset = llm_preset(name)
+        kw.update(
+            llm=name,
+            llm_model_id=preset.profile_id,
+            llm_price_in=preset.price_in,
+            llm_price_out=preset.price_out,
+            llm_effort=preset.effort,
+            llm_cap_usd=preset.cap_usd,
+        )
+        fresh = env.get("SPIKE_FRESH", "0")
+        if fresh not in ("0", "1"):
+            raise ConfigError(f"SPIKE_FRESH must be 0 or 1, not {fresh!r}")
+        kw["fresh"] = fresh == "1"
         optional = {
             "region": ("AWS_REGION", str),
             "index": ("SPIKE_INDEX", str),
@@ -149,12 +219,13 @@ class Config:
             except ValueError as exc:
                 raise ConfigError(f"{var}: {value!r} is not a valid {conv.__name__}") from exc
         cfg = cls(**kw)  # type: ignore[arg-type]
-        model = cfg.llm_model_id.split("inference-profile/")[-1]
-        if not model.startswith("au."):
+        if not cfg.llm_model_id.startswith("au."):
             raise ConfigError(
-                "LLM_MODEL_ID must be an au. inference profile so personal mail stays in "
-                f"Australia; got {cfg.llm_model_id}"
+                "the model must be an au. inference profile so personal mail stays in "
+                f"Australia; {name} is {cfg.llm_model_id}"
             )
+        if cfg.llm_effort and not preset.supports_effort:
+            raise ConfigError(f"{name} rejects an effort setting: unset LLM_EFFORT")
         if cfg.vectors not in ("real", "synthetic"):
             raise ConfigError(f"VECTORS must be real or synthetic, not {cfg.vectors}")
         return cfg

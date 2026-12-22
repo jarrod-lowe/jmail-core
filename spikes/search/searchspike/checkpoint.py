@@ -12,6 +12,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any, Protocol
 
+from . import lineage
 from .config import S3_PUT_MAX_BYTES
 
 
@@ -31,27 +32,71 @@ class JsonMixin:
         self.put_bytes(key, json.dumps(value, ensure_ascii=False, indent=1).encode())
 
 
-class MemoryStore(JsonMixin):
+class ObservedStore(JsonMixin):
+    """The one read path: every read and write is reported to lineage, so an
+    artifact being made records exactly what it read. Stores implement the
+    underscored methods."""
+
+    def exists(self, key: str) -> bool:
+        found = self._exists(key)
+        lineage.seen(key, present=found)
+        return found
+
+    def get_bytes(self, key: str) -> bytes:
+        data = self._get_bytes(key)
+        lineage.seen(key, data)
+        return data
+
+    def put_bytes(self, key: str, data: bytes) -> None:
+        self._put_bytes(key, data)
+        lineage.wrote(key, data)
+
+    def list(self, prefix: str) -> list[str]:
+        keys = self._list(prefix)
+        lineage.listed(prefix, keys)
+        return keys
+
+    def delete(self, key: str) -> None:
+        self._delete(key)
+        lineage.wrote(key, None)
+
+    def _exists(self, key: str) -> bool:
+        raise NotImplementedError
+
+    def _get_bytes(self, key: str) -> bytes:
+        raise NotImplementedError
+
+    def _put_bytes(self, key: str, data: bytes) -> None:
+        raise NotImplementedError
+
+    def _list(self, prefix: str) -> list[str]:
+        raise NotImplementedError
+
+    def _delete(self, key: str) -> None:
+        raise NotImplementedError
+
+
+class MemoryStore(ObservedStore):
     def __init__(self) -> None:
         self.data: dict[str, bytes] = {}
 
-    def exists(self, key: str) -> bool:
+    def _exists(self, key: str) -> bool:
         return key in self.data
 
-    def get_bytes(self, key: str) -> bytes:
+    def _get_bytes(self, key: str) -> bytes:
         return self.data[key]
 
-    def put_bytes(self, key: str, data: bytes) -> None:
+    def _put_bytes(self, key: str, data: bytes) -> None:
         self.data[key] = bytes(data)
 
-    def list(self, prefix: str) -> list[str]:
+    def _list(self, prefix: str) -> list[str]:
         return sorted(k for k in self.data if k.startswith(prefix))
 
-    def delete(self, key: str) -> None:
+    def _delete(self, key: str) -> None:
         self.data.pop(key, None)
 
 
-class LocalStore(JsonMixin):
+class LocalStore(ObservedStore):
     def __init__(self, root: str | Path) -> None:
         self.root = Path(root).resolve()
 
@@ -61,49 +106,49 @@ class LocalStore(JsonMixin):
             raise ValueError(f"key escapes the store: {key}")
         return path
 
-    def exists(self, key: str) -> bool:
+    def _exists(self, key: str) -> bool:
         return self._path(key).is_file()
 
-    def get_bytes(self, key: str) -> bytes:
+    def _get_bytes(self, key: str) -> bytes:
         return self._path(key).read_bytes()
 
-    def put_bytes(self, key: str, data: bytes) -> None:
+    def _put_bytes(self, key: str, data: bytes) -> None:
         path = self._path(key)
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(path.suffix + ".part")
         tmp.write_bytes(data)
         tmp.replace(path)
 
-    def list(self, prefix: str) -> list[str]:
+    def _list(self, prefix: str) -> list[str]:
         if not self.root.exists():
             return []
         keys = (p.relative_to(self.root).as_posix() for p in self.root.rglob("*") if p.is_file())
         return sorted(k for k in keys if k.startswith(prefix) and not k.endswith(".part"))
 
-    def delete(self, key: str) -> None:
+    def _delete(self, key: str) -> None:
         self._path(key).unlink(missing_ok=True)
 
 
-class S3Store(JsonMixin):
+class S3Store(ObservedStore):
     def __init__(self, client: Any, bucket: str) -> None:
         self.client = client
         self.bucket = bucket
 
-    def exists(self, key: str) -> bool:
+    def _exists(self, key: str) -> bool:
         resp = self.client.list_objects_v2(Bucket=self.bucket, Prefix=key, MaxKeys=1)
         return any(o["Key"] == key for o in resp.get("Contents", []))
 
-    def get_bytes(self, key: str) -> bytes:
+    def _get_bytes(self, key: str) -> bytes:
         return self.client.get_object(Bucket=self.bucket, Key=key)["Body"].read()
 
-    def put_bytes(self, key: str, data: bytes) -> None:
+    def _put_bytes(self, key: str, data: bytes) -> None:
         if len(data) > S3_PUT_MAX_BYTES:
             raise ValueError(
                 f"{key} is {len(data):,} bytes, over the {S3_PUT_MAX_BYTES:,}-byte single PUT limit"
             )
         self.client.put_object(Bucket=self.bucket, Key=key, Body=data)
 
-    def list(self, prefix: str) -> list[str]:
+    def _list(self, prefix: str) -> list[str]:
         keys: list[str] = []
         for page in self.client.get_paginator("list_objects_v2").paginate(
             Bucket=self.bucket, Prefix=prefix
@@ -111,37 +156,37 @@ class S3Store(JsonMixin):
             keys += [o["Key"] for o in page.get("Contents", [])]
         return sorted(keys)
 
-    def delete(self, key: str) -> None:
+    def _delete(self, key: str) -> None:
         self.client.delete_object(Bucket=self.bucket, Key=key)
 
 
-class MirroredStore(JsonMixin):
+class MirroredStore(ObservedStore):
     """Writes go to both; reads come from the local cache, filled on a miss."""
 
-    def __init__(self, primary: Store, cache: LocalStore) -> None:
+    def __init__(self, primary: ObservedStore, cache: LocalStore) -> None:
         self.primary = primary
         self.cache = cache
 
-    def exists(self, key: str) -> bool:
-        return self.cache.exists(key) or self.primary.exists(key)
+    def _exists(self, key: str) -> bool:
+        return self.cache._exists(key) or self.primary._exists(key)
 
-    def get_bytes(self, key: str) -> bytes:
-        if self.cache.exists(key):
-            return self.cache.get_bytes(key)
-        data = self.primary.get_bytes(key)
-        self.cache.put_bytes(key, data)
+    def _get_bytes(self, key: str) -> bytes:
+        if self.cache._exists(key):
+            return self.cache._get_bytes(key)
+        data = self.primary._get_bytes(key)
+        self.cache._put_bytes(key, data)
         return data
 
-    def put_bytes(self, key: str, data: bytes) -> None:
-        self.primary.put_bytes(key, data)
-        self.cache.put_bytes(key, data)
+    def _put_bytes(self, key: str, data: bytes) -> None:
+        self.primary._put_bytes(key, data)
+        self.cache._put_bytes(key, data)
 
-    def list(self, prefix: str) -> list[str]:
-        return self.primary.list(prefix)
+    def _list(self, prefix: str) -> list[str]:
+        return self.primary._list(prefix)
 
-    def delete(self, key: str) -> None:
-        self.primary.delete(key)
-        self.cache.delete(key)
+    def _delete(self, key: str) -> None:
+        self.primary._delete(key)
+        self.cache._delete(key)
 
 
 Unit = tuple[str, Callable[[], bytes]]

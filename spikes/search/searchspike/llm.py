@@ -1,4 +1,8 @@
-"""Claude on Bedrock through the `au.` inference profile, with a spend cap.
+"""Claude on Bedrock through an `au.` inference profile, with a spend cap.
+
+The preset (config.LLM_PRESETS) gives the profile, prices, cap and effort;
+an empty effort sends no output_config (Haiku 4.5 rejects it). Thinking is
+never sent.
 
 Every reply is saved under its cache key as it arrives, so a rerun doesn't pay
 twice. The ledger (tokens and dollars per stage) lives in the store too.
@@ -107,7 +111,10 @@ class Llm:
         self.ledger["calls"] += 1
         self.ledger["input_tokens"] += tin
         self.ledger["output_tokens"] += tout
-        self.ledger["usd"] += tin * self.price_in + tout * self.price_out
+        usd = tin * self.price_in + tout * self.price_out
+        self.ledger["usd"] += usd
+        by_model = self.ledger.setdefault("by_model", {})
+        by_model[self.model_id] = by_model.get(self.model_id, 0.0) + usd
         if out.get("stop_reason") == "max_tokens":  # cut off: counted, never hidden
             self.ledger["truncated"] = self.ledger.get("truncated", 0) + 1
         self.store.put_json(ck, {"text": text})
