@@ -833,8 +833,17 @@ only:
   can't be routed offshore even by mistake.
 - **Logs:** write to its own log group only.
 
+The build's role can't call CodeBuild: only the state machine starts
+builds (see "Runs: a state machine over builds", below). Its own role,
+also under `/jmail-spike/`, allows exactly what Step Functions'
+`codebuild:startBuild.sync` integration needs: `codebuild:StartBuild`,
+`StopBuild` and `BatchGetBuilds` on the project, and
+`events:PutTargets`, `PutRule` and `DescribeRule` on the AWS-managed rule
+`StepFunctionsGetEventForCodeBuildStartBuildRule`, by which it hears that
+a build ended.
+
 The laptop needs the existing `ses-mail` profile, to run Terraform and
-start builds. Bedrock model invocation logging should already be off in
+start runs. Bedrock model invocation logging should already be off in
 the account; confirm it, so no message text or generated query is
 logged. If Anthropic models haven't been used in the account before,
 Bedrock may ask for a one-off use-case form; the human fills it in when
@@ -851,6 +860,9 @@ and each resource adds its own `Name`, so everything below is tagged:
   `aws/codebuild/amazonlinux-aarch64-standard:4.0`, timeout 36 h,
   concurrent build limit 1, source `s3://…/source/spike.zip`);
 - its IAM role and inline policy (above);
+- the Step Functions state machine `jmail-spike-search` (Standard) that
+  runs builds one after another, and its IAM role and inline policy
+  (above; the loop is below);
 - the S3 bucket `jmail-spike-search-<ses-mail-account-id>` (SSE-S3, public access
   blocked, versioning off, a lifecycle rule that expires everything after
   30 days and aborts incomplete uploads after a day, as a backstop);
@@ -882,19 +894,46 @@ Run from `spikes/search/`, all with `AWS_PROFILE=ses-mail` and
 | `make spike-plan` | `terraform init` and `plan` in `infra/`, saved for review |
 | `make spike-infra` | apply the saved plan |
 | `make spike-upload` | zip the script to `source/spike.zip` (every run target depends on it) |
-| `make spike-stage1` | start a build with `SPIKE_STEP=stage1` |
+| `make spike-stage1` | start a run (an execution of the state machine) with step `stage1`; prints its ARN |
 | `make spike-stage2a VECTORS=real\|synthetic` | add about 100k Enron and benchmark |
 | `make spike-stage2b VECTORS=real\|synthetic` | add the rest of Enron and benchmark |
 | `make spike-confirm STEP=a\|b` | real-embedding confirmation in a fresh index (above) |
-| `make spike-run STEP=…` | start a build for any single step |
+| `make spike-run STEP=…` | start a run of any single step |
 | `make spike-local STEP=…` | run the same step on the laptop |
-| `make spike-status` | latest build's phase and elapsed time, `progress.json` (for example "embed 8,400/16,685"), and the last 20 log lines |
+| `make spike-status` | the latest run's status and state, its current build and that build's iteration, `progress.json` (for example "embed 8,400/16,685"), and the last 20 log lines |
 | `make spike-logs` | `aws logs tail --follow` on the log group |
-| `make spike-stop` | stop the running build (safe: a rerun resumes) |
+| `make spike-stop` | stop the running execution, then its build (safe: a rerun resumes) |
 | `make spike-results` | sync `results/` to `data/results/` and save the build logs there |
 | `make spike-review` | optional: pull a sample of generated queries and Haiku grades and open the terminal review prompt (under an hour) |
 | `make spike-teardown [DRY_RUN=1]` | remove everything (below) |
 | `make spike-inventory` | list anything still tagged or named for the spike |
+
+### Runs: a state machine over builds
+
+Every build in the spike's account is cut at 45 minutes (see
+"Implementation notes"). So a run is an execution of a Standard Step
+Functions state machine (`infra/orchestrator.asl.json`, rendered by
+Terraform), and only it starts builds. It loops:
+
+1. Count the iteration; past 60, fail.
+2. Start a build with `codebuild:startBuild.sync`, which returns when the
+   build ends. The overrides are the run's step, stage, vectors, model
+   and `FRESH`, the execution's name and the iteration.
+3. Read the build's exported variable `SPIKE_NEXT`: `done` succeeds,
+   `continue` loops, `wait:<seconds>` waits that long in a Wait state and
+   loops, and `stalled` fails, naming the build.
+4. A build that timed out, or ended without a result, loops too: every
+   checkpoint is one atomic write. Two in a row fail the run, since the
+   state machine can't see their progress. A build that failed any other
+   way fails the run, with its ID in the cause.
+
+Each build works to a deadline 8 minutes before its limit, then saves and
+says what comes next. It says `stalled` when a whole build made no
+progress. Cold probes don't sleep in CodeBuild: a build that needs more
+than a minute of idle before a probe ends at once and reports the rest,
+timed from the index's last query, and the state machine waits it out.
+`make spike-stop` stops the execution, then its build. Operating it is in
+the runbook, "How a run works".
 
 ### How results come back
 
@@ -1281,7 +1320,7 @@ synthetic-vector step as follows:
 Everything the spike creates is removed afterwards, including the runner
 itself. Every taggable resource carries `jmail:spike=search`,
 `Application=jmail-spike` and a `Name` equal to its own name (bucket,
-index, role, project, log group or budget name), from Terraform's
+index, role, project, state machine, log group or budget name), from Terraform's
 `default_tags` plus a per-resource `Name`, or set by the script on the
 indexes it creates. Teardown and inventory still key on `jmail:spike`
 only. Names start with `jmail-spike` (or `spike-` for indexes) so the
@@ -1291,9 +1330,10 @@ inventory can also find things by name.
 
 | Resource | Created by | Tagged | Inventory check |
 | --- | --- | --- | --- |
+| Step Functions state machine and its executions | Terraform; each run | machine yes; executions go with it | tagging API, `stepfunctions describe-state-machine`, and running executions |
 | CodeBuild project | Terraform | yes | tagging API, and `codebuild list-projects` |
 | CodeBuild build records | each run | no (not taggable) | `codebuild list-builds-for-project`; deleted with `batch-delete-builds` before the project |
-| IAM role and inline policy | Terraform | role yes; inline policy can't be tagged | `iam list-roles --path-prefix /jmail-spike/` (the tagging API isn't relied on for IAM) |
+| IAM roles (build, orchestrator) and inline policies | Terraform | roles yes; inline policies can't be tagged | `iam list-roles --path-prefix /jmail-spike/` (the tagging API isn't relied on for IAM) |
 | S3 bucket, objects and any versions | Terraform, script | bucket yes; objects untagged; its public access block, encryption, ownership, lifecycle and policy settings are bucket sub-resources with no tags of their own | tagging API, `s3api head-bucket`, `list-object-versions` |
 | S3 Vectors bucket | Terraform | yes | tagging API, and `s3vectors list-vector-buckets --prefix jmail-spike` (tagging API coverage of S3 Vectors unverified) |
 | S3 Vectors indexes (`spike-main`, and any `spike-confirm-a` or `-b`) | script | yes, at creation | `s3vectors list-indexes` |
@@ -1313,7 +1353,8 @@ one the spike creates, so there is nothing to delete.
 With `DRY_RUN=1`, every step prints what it would delete and changes
 nothing.
 
-1. **Stop work:** stop any running build.
+1. **Stop work:** stop any running execution, so no build starts, then
+   any running build.
 2. **Copy results out:** `make spike-results`, which also saves the build
    logs. Teardown refuses to go on unless `data/results/` holds the final
    report, unless `FORCE=1`. The log group is kept until this step has
@@ -1326,9 +1367,9 @@ nothing.
    (versioning is off, but this costs nothing and covers mistakes), and
    abort incomplete multipart uploads.
 5. **Delete the build records** for the project.
-6. **`terraform destroy`:** the CodeBuild project, the IAM role and
-   policy, the S3 bucket, the vector bucket, the log group and the
-   budget.
+6. **`terraform destroy`:** the state machine, the CodeBuild project,
+   both IAM roles and policies, the S3 bucket, the vector bucket, the log
+   group and the budget.
 7. **Delete local state and data:** `infra/terraform.tfstate*`,
    `infra/.terraform/`, `infra/tfplan`, `dist/` and `data/` (personal
    mail, Enron, results, generated queries, Haiku grades and any review
@@ -1492,17 +1533,15 @@ forced a change to this plan, or settled something it left open
   minutes and the quota is 2,160 (not adjustable). The cause is unknown,
   possibly an undocumented account restriction. Instead of one 36-hour
   build, a run is a chain of builds (`searchspike/chain.py`): each works
-  to a deadline read from its own build (limit less 8 minutes), stops
-  between units of work with progress saved, and starts its successor
-  with the same overrides (`FRESH=0`, depth + 1, the chain's ID), which
-  is recorded in the spike bucket so there is only ever one. Cold probes
-  time their 35-minute idle from the last query, so the idle spans
-  builds. A chain stops with an error at 40 successors, after a build
-  that made no progress (saved no checkpoint, and no wait it was on
-  advanced within its limit), or on a unit too long for one build;
-  `make spike-stop` writes a marker that prevents successors. The role
-  gained `codebuild:StartBuild` and `codebuild:BatchGetBuilds` on the
-  project only. Operating it is in the runbook, "Chained builds".
+  to a deadline (limit less 8 minutes) and stops between units of work
+  with progress saved. At first each build started its own successor,
+  with records in the spike bucket, a stop marker and a watchdog thread.
+  Since 2026-12-23 a Step Functions state machine starts every build
+  instead (section 3, "Runs: a state machine over builds"); the build's
+  role lost `codebuild:StartBuild` and `BatchGetBuilds`, and the project
+  is back to one build at a time. Cold probes time their 35-minute idle
+  from the last query, and the state machine, not a sleeping build,
+  waits it out. Operating it is in the runbook, "How a run works".
 
 ## Results
 

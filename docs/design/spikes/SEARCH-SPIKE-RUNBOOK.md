@@ -39,8 +39,9 @@ example:
     make spike-stage1 LLM=haiku-4-5
 
 `make` checks the name first, so an unknown one stops before anything
-is uploaded or started. The name goes to CodeBuild as an environment
-override on that build (`SPIKE_LLM`); the project itself holds no model.
+is uploaded or started. The name is part of the run's input, and the
+state machine passes it to every build of the run as an environment
+override (`SPIKE_LLM`); the project itself holds no model.
 The presets live in `searchspike/config.py`. Only `au.` profiles are
 allowed: Terraform validation, the role's policy and the runner's
 configuration all check.
@@ -144,10 +145,10 @@ same model. The report gives the model under the verdict, and says
 | --- | --- | --- | --- | --- |
 | 0 | `make test lint` | Offline checks | free | yes |
 | 1 | `make spike-preflight LLM=<model>` | Read only: identity, the chosen model's `au.` profile and quota, invocation logging off, the Titan quota. Exits non-zero on a blocker; a Haiku 5.5 quota of 0 suggests `LLM=haiku-4-5` | free | yes |
-| 2 | `make spike-plan` | `terraform init` and `plan`, saved to `infra/tfplan`. Read it: about 13 resources; every taggable one carries `Name`, `Application=jmail-spike` and `jmail:spike=search` (teardown keys on the last) | free | yes |
+| 2 | `make spike-plan` | `terraform init` and `plan`, saved to `infra/tfplan`. Read it: about 16 resources; every taggable one carries `Name`, `Application=jmail-spike` and `jmail:spike=search` (teardown keys on the last) | free | yes |
 | 3 | `make spike-infra` | Applies the saved plan. Nothing runs yet; the idle cost is S3 storage only | cents | yes |
-| 4 | `make spike-stage1 LLM=<model>` | Uploads the runner and starts the stage 1 build (about 7.5 hours unattended, as a chain of builds of up to 45 minutes each; see [Chained builds](#chained-builds)) | about $4.50 (Haiku 5.5) or $12.60 (Haiku 4.5) | yes: `make spike-stop`, then rerun step 4 with the same `LLM`; it resumes |
-| 5 | `make spike-status` | The latest build in the chain (status, phase, step), its depth and the chain's ID, then progress (for example `embed-jmap 8,500`) and the last 20 log lines. `make spike-logs` follows the log | free | yes |
+| 4 | `make spike-stage1 LLM=<model>` | Uploads the runner and starts a stage 1 run: a Step Functions execution that runs builds of up to 45 minutes one after another (about 7.5 hours unattended; see [How a run works](#how-a-run-works)). Prints the execution's ARN | about $4.50 (Haiku 5.5) or $12.60 (Haiku 4.5) | yes: `make spike-stop`, then rerun step 4 with the same `LLM`; it resumes |
+| 5 | `make spike-status` | The latest run (status, step, stage, model), the state it is in, its current build and that build's iteration, then progress (for example `embed-jmap 8,500`) and the last 20 log lines. `make spike-logs` follows the log | free | yes |
 | 6 | `make spike-results` | Copies `results/` and the build logs to `data/results/` (git-ignored) | free | yes |
 | 7 | Decide | Read `data/results/vectors=real/stage1/report.md`. Red: go to teardown. Green or amber: stage 2 | free | |
 | 7a | `make spike-review LLM=<model>` (optional) | Terminal prompts: query realism (about 10 minutes) and a judge spot-check (about 30 minutes); then rerun `make spike-run STEP=report STAGE=stage1` | free | yes |
@@ -176,13 +177,13 @@ parsed, never extracted or executed, and tar members with absolute or
 
 ### Running a single step
 
-`make spike-run STEP=<step> STAGE=<stage> LLM=<model>` starts a build for one step:
+`make spike-run STEP=<step> STAGE=<stage> LLM=<model>` starts a run of one step:
 `extract-jmap`, `fetch-enron`, `parse`, `embed`, `create`, `load`,
 `gen-queries`, `bench`, `judge`, `cold`, `m9` or `report`, with `STAGE`
 one of `stage1`, `stage2a`, `stage2b`, `confirm-a` or `confirm-b` (the
 confirmations need `VECTORS=real`). Step B's benchmarks include M9 (the
 field backfill, informational); if stage 2 stops at step A, run it as a
-short extra build, `make spike-run STEP=m9 STAGE=stage2a`, then rerun
+short extra run, `make spike-run STEP=m9 STAGE=stage2a`, then rerun
 `report`.
 `make spike-local STEP=... STAGE=...` runs it on the laptop against the
 same S3 state, mirrored to `data/`. Every step skips work whose output
@@ -205,12 +206,12 @@ run in one mode never skips on the other mode's output.
 - Embedding throttles itself to 280,000 tokens a minute (the Titan quota
   is 300,000).
 - Each build works to a deadline 8 minutes before its limit (45 minutes
-  in this account) and hands over to a successor; a chain stops at 40
-  successors, or when a whole build makes no progress: it saved no
-  checkpoint (the progress report doesn't count) and no wait it was on
-  advanced. A wait (an index building, M9's backfill, a cold probe's
-  idle) may span builds up to its limit, 6 hours for an index. Only one build
-  runs at a time (the next one queues). See [Chained builds](#chained-builds).
+  in this account), then the state machine starts the next. A run stops
+  at 60 builds, when a whole build makes no progress (it saved no
+  checkpoint, and no wait it was on advanced; the progress report doesn't
+  count), or after 2 builds in a row that timed out. A wait for an index
+  or M9's backfill may span builds up to its limit, 6 hours for an index.
+  Only one build runs at a time. See [How a run works](#how-a-run-works).
 - The budget alerts at the usual spend plus $10, $20 and $30 (actual)
   and plus $40 (forecast). It was plus $30 for Haiku 5.5 only; the full
   real-vector route with Haiku 4.5 is about $33.35. Budgets only alert:
@@ -219,107 +220,119 @@ run in one mode never skips on the other mode's output.
   relabels only fresh `set=labeltest` threads (1, 10 and 100 messages),
   deleted afterwards. Neither touches the corpus or the needles.
 
-## Chained builds
+## How a run works
 
 Every build in this account is cut at 45 minutes (`BUILD_TIMED_OUT`),
 even though the project's timeout and the quota are 2,160 minutes and
-`--timeout-in-minutes-override` is set; the cause is unknown. So a run
-continues itself across builds:
+`--timeout-in-minutes-override` is set; the cause is unknown. So a run is
+a Step Functions execution of the state machine `jmail-spike-search`
+(`infra/orchestrator.asl.json`). It starts one build after another until
+the step is done, and only it can start builds: the build's role can't.
 
-- **Deadline.** At start the runner reads its own build
-  (`BatchGetBuilds` on `CODEBUILD_BUILD_ID`) for the limit and start
-  time, and stops work 8 minutes before the limit (install, the final
-  checkpoint and starting the next build fit in that). If the read fails
-  it assumes 45 minutes from when it started. `SPIKE_DEADLINE_MARGIN_MIN`
-  changes the margin; `SPIKE_BUILD_LIMIT_MIN` caps the limit and sets the
-  fallback.
+- **Starting.** `make spike-stage1` (and the other run targets) uploads
+  the runner and starts an execution named for the stage and the time in
+  UTC, for example `stage1-20261223T101500Z` or `stage1-judge-...` for a
+  single step. Its input is the step, stage, vectors, model and `FRESH`.
+  It prints the execution's ARN. Each build gets those as environment
+  overrides, with the execution's name (`SPIKE_CHAIN_ID`) and its
+  iteration (`SPIKE_ITERATION`).
+- **Deadline.** Each build stops work 8 minutes before its limit, timed
+  from `CODEBUILD_START_TIME` (install, re-checking finished steps and
+  the final checkpoint fit in that). `SPIKE_DEADLINE_MARGIN_MIN` changes
+  the margin; `SPIKE_BUILD_LIMIT_MIN` (45) the limit.
 - **Stopping cleanly.** Every long loop checks the deadline between units
   of work: DynamoDB pages, fetch and parse units, Enron shards, embed and
   load chunks, index waits, each search and each new model call, each
   bench measurement (M1 to M9), each M4 query, each judged topic and the
   steps of building M3's cases. Work part done is saved (M4's runs, each
   topic's grades, every model reply, M3's cases once built) or, for a
-  measurement saved whole, redone in the next build. A
-  successor skips finished work without replaying it: parse saves its
-  place in the Enron archive after each shard and passes over the parsed
-  messages unread (`state/parse-<set>.json`), and embed and load record
-  the shards they have finished (`state/shards-done/`) and check the
-  rest against one listing.
-- **Cold probes** wait 35 minutes with no query on the index. The idle is
-  timed from the last query and saved, so it carries on across builds: a
-  build that can't fit the rest of the idle plus the probe before its
-  deadline starts no probe, idles out its time and hands over. Expect
-  about one probe a build.
-- **Carrying on.** The build then starts the next build of the project
-  with the same `SPIKE_STEP`, `SPIKE_STAGE`, `VECTORS`, `SPIKE_LLM` and
-  `SPIKE_FRESH`, `SPIKE_CHAIN_DEPTH` one higher and `SPIKE_CHAIN_ID`
-  (the first build's ID); records it under
-  `state/chain/<chain>/depth-NNN.json` in the spike bucket; logs
-  `chain: started successor <id>`; and exits 0. A successor that finds
-  another build recorded for its depth exits at once, so there is only
-  ever one.
-- **Watchdog.** Work that runs past the deadline without checking it
-  (CPU work with no check inside) would be killed at the limit with no
-  successor. A watchdog thread logs `chain: watchdog: the deadline has
-  passed ...` and the main thread's stack at the deadline; if the work
-  still runs a minute before the limit, it carries on itself under the
-  same rules (progress saved, no stop marker, under the cap: once per
-  build, whichever thread gets there first) and ends the process. Every
-  checkpoint is a single atomic store write, so ending part way loses only
-  the unit in hand, as the kill would. The stack in the log names the
-  loop that needs a check.
-- **Stops with an error** (exit 4, `chain stopped: ...` in the log, no
-  successor): 40 successors (`SPIKE_MAX_CHAIN_DEPTH`); a build whose
-  progress (`make spike-status`) didn't change, which usually means one
-  unit of work can't finish in a build (the log's last `== <step>` line
-  names the step); or a unit that is longer than a build's budget. Find
-  the cause, then start the same make command again: it resumes.
-- **`FRESH=1`** is passed on to every successor. A rebuild cut by the
-  deadline leaves the stale work in place until its replacement is
-  saved, so the successor needs the same leave to carry on rebuilding
-  it. Work a build already rebuilt is current under its lineage stamp,
-  so a successor never makes it again; `FRESH=1` only lets it replace
-  work that is still stale.
-- **Cost.** Each successor spends a minute or two installing and
-  re-checking finished steps. There is no separate guard on build
-  minutes: the depth cap bounds a chain at 41 builds (about 30 hours).
+  measurement saved whole, redone in the next build. The next build skips
+  finished work without replaying it: parse saves its place in the Enron
+  archive after each shard and passes over the parsed messages unread
+  (`state/parse-<set>.json`), and embed and load record the shards they
+  have finished (`state/shards-done/`) and check the rest against one
+  listing.
+- **What comes next.** A build ends by exporting `SPIKE_NEXT`, and logs
+  `chain: next: <value>`:
+  - `done`: the step finished. The run succeeds.
+  - `continue`: the deadline came, with progress saved. The next build
+    starts.
+  - `wait:<seconds>`: a cold probe needs the index idle for that much
+    longer. The run waits (state `Idle`), then starts the next build.
+  - `stalled`: no progress in a whole build, a wait past its limit, or a
+    unit of work longer than a build. The run fails, naming the build.
+- **Timeouts.** A build killed at its limit before it says anything (a
+  loop with no deadline check in it) is just another iteration: every
+  checkpoint is a single atomic write, so it loses only the unit in hand.
+  The state machine can't see whether it made progress, so 2 such builds
+  in a row stop the run. A build that ended without a result counts the
+  same way.
+- **Failures.** A build that fails for any other reason (an error,
+  "stale work", a stopped build) stops the run, with the build's ID in
+  the cause.
+- **Cold probes** need 35 minutes with no query on the index before each
+  one. The idle is timed from the index's last activity: when the cold
+  step first began, then when each probe's query returned, so a slow cold
+  query doesn't shorten the next idle. A build that would wait more than a
+  minute ends at once and reports `wait:<seconds>`; the state machine
+  waits, and the next build probes as soon as it gets to `cold`. Nothing
+  queries the index in between: the earlier steps are finished, and
+  rerunning them only reads the spike bucket and the index's status.
+  Each probe records the idle it had (`idle_s`), always at least 35
+  minutes. Expect one build a probe, a few minutes each.
+- **`FRESH=1`** is part of the run's input, so every build of the run
+  gets it. A rebuild cut by the deadline leaves the stale work in place
+  until its replacement is saved, so the next build needs the same leave
+  to carry on rebuilding it. Work a build already rebuilt is current
+  under its lineage stamp, so it is never made again.
+- **Caps.** A run stops at 60 builds (about 37 hours of build time).
+  Each build spends a minute or two installing and re-checking finished
+  steps. Waits cost nothing.
 
-**Reading status.** `make spike-status` prints the latest build (ID,
-status, phase, step and stage), `chain: <first build ID>, depth N (cap
-40)`, how many successors are recorded and the build minutes before
-them, then the progress file and the last log lines. A successor waiting
-for its predecessor to exit shows phase `QUEUED`.
+**Reading status.** `make spike-status` prints the latest run (its name,
+status, step, stage, model and `FRESH`), the state it is in (`Build`, or
+`Idle` while waiting out a cold probe's idle), and its latest build with
+that build's iteration, status and phase. For a run that ended, it gives
+the error and cause instead of the state. Then the progress file and the
+last log lines. The Step Functions console shows the same execution,
+with every build in its history.
 
-**Stopping.** `make spike-stop` writes `state/chain/stop.json` first (no
-build starts a successor once it exists, and a queued successor exits at
-once), then stops every running or queued build. To resume, run the same
-make command again: starting a build by hand clears the marker.
+**Stopping.** `make spike-stop` stops the running execution first, so no
+build starts after it, then the running build. A build stopped part way
+loses only the unit in hand. To resume, run the same make command again:
+it starts a new run, and every step skips finished work.
+
+**If a run stops with an error**, `make spike-status` gives its cause.
+Read the named build's log (`make spike-logs`, or `data/results/` after
+`make spike-results`): its last `== <step>` line names the step. Fix the
+cause, then start the same make command again. It resumes.
 
 ## Teardown order
 
 `make spike-teardown`:
 
-1. Writes the stop marker, so no build starts a successor, then stops
-   any running or queued build (looking twice).
+1. Stops any running execution, so no build starts, then any running or
+   queued build (looking twice).
 2. Copies results and build logs to `data/results/`, and refuses to go
    on without a final report unless `FORCE=1`. The log group stays until
    this succeeds.
 3. Deletes the vector indexes, `spike-main` and any `spike-confirm-a`
    or `spike-confirm-b` (timed, for M7), and checks none remain.
 4. Deletes every object version and delete marker in the spike bucket
-   (chain state under `state/chain/` included), and aborts incomplete
+   (wait records under `state/chain/` included), and aborts incomplete
    uploads.
 5. Deletes the CodeBuild build records.
-6. Runs `terraform destroy`: the project, role, both buckets, log group
-   and budget.
+6. Runs `terraform destroy`: the state machine, the project, both roles,
+   both buckets, log group and budget.
 7. Deletes local state and data: `infra/terraform.tfstate*`,
    `infra/.terraform/`, `infra/tfplan`, `dist/` and `data/` (personal
    mail, results, generated queries and grades).
 8. Runs the inventory.
 
 The inventory checks the tagging API for `jmail:spike=search` (re-checking each hit with the
-service's own API), then by name: the CodeBuild project, any build still
-running or queued, and its build records,
+service's own API), then by name: the state machine and any run still
+going, the CodeBuild project, any build still running or queued, and its
+build records,
 IAM roles under `/jmail-spike/`, the spike bucket, vector buckets starting
 `jmail-spike` and every index in them (including the confirmation
 indexes), the log group, the budget, Bedrock batch
