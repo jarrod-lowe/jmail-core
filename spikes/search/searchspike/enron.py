@@ -78,8 +78,12 @@ def label_for(path: str) -> tuple[str, str]:
 
 
 def iter_maildir_tar(
-    path: str | Path, mailboxes: set[str] | None = None
-) -> Iterator[tuple[str, str, str, bytes]]:
+    path: str | Path, mailboxes: set[str] | None = None, skip: int = 0
+) -> Iterator[tuple[str, str, str, bytes | None]]:
+    """Each mailbox message: (mailbox, folder, member name, raw bytes). The
+    first `skip` are passed over unread, with None for their bytes: a gzip
+    stream can't seek, but members not read are not copied out."""
+    seen = 0
     with tarfile.open(path, mode="r|gz") as tar:
         for member in tar:
             if not member.isreg() or "/" not in member.name or not safe_member_name(member.name):
@@ -89,6 +93,10 @@ def iter_maildir_tar(
             except IndexError:
                 continue
             if not folder or (mailboxes is not None and mailbox not in mailboxes):
+                continue
+            seen += 1
+            if seen <= skip:
+                yield mailbox, folder, member.name, None
                 continue
             f = tar.extractfile(member)
             if f is None:

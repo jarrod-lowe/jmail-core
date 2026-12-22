@@ -137,3 +137,17 @@ def test_iter_tar_skips_traversal_members(tmp_path):
     p = tmp_path / "e.tgz"
     p.write_bytes(make_tar({"maildir/a/inbox/1.": msg, "maildir/../../b/inbox/1.": msg}))
     assert [m for m, *_ in iter_maildir_tar(p)] == ["a"]
+
+
+def test_iter_tar_passes_over_the_first_members_unread(tmp_path):
+    p = tmp_path / "e.tgz"
+    files = {f"maildir/a/inbox/{i}.": f"Subject: {i}\r\n\r\nx".encode() for i in range(3)}
+    files["maildir/b/inbox/9."] = b"Subject: b\r\n\r\ny"
+    p.write_bytes(make_tar(files))
+    items = list(iter_maildir_tar(p, mailboxes={"a"}, skip=2))
+    assert [(path, raw) for _, _, path, raw in items[:2]] == [
+        ("maildir/a/inbox/0.", None),
+        ("maildir/a/inbox/1.", None),
+    ]
+    assert items[2][2:] == ("maildir/a/inbox/2.", b"Subject: 2\r\n\r\nx")
+    assert len(items) == 3

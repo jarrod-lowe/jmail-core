@@ -155,6 +155,40 @@ def test_load_stops_between_chunks_and_resumes(monkeypatch):
     assert idx.puts == 4 and progress(ctx)["load-stage1"]["finished"]
 
 
+def _shards(ctx, set_name, sizes):
+    i = 0
+    for n, size in enumerate(sizes):
+        recs = [{"key": f"{set_name}:{i + j}", "embed_text": "t"} for j in range(size)]
+        key = f"parsed/{set_name}/shard-{n:05d}.jsonl.gz"
+        ctx.store.put_bytes(key, pipeline.gz_json_lines(recs))
+        i += size
+
+
+def test_embed_and_load_resume_without_rereading_completed_shards(monkeypatch):
+    monkeypatch.setattr(pipeline, "CHUNK", 2)
+    ctx = _ctx("real")
+    ctx.store = world.LoggingStore()
+    ctx._clients["embedder"] = FakeEmbedder()
+    _shards(ctx, "jmap", [4, 4, 3])
+    _shards(ctx, "needles", [1])
+    idx = FakeIndex()
+    monkeypatch.setattr(pipeline.Ctx, "index", lambda self: idx)
+    for step, checks in ((pipeline.embed, 4), (pipeline.load, 4)):
+        with chain.working_to(AfterChecks(checks)), pytest.raises(chain.Deadline):
+            step(ctx, "stage1")  # shards 0 and 1 done
+        ctx.store.log.clear()
+        step(ctx, "stage1")
+        for done in ("shard-00000", "shard-00001"):
+            assert _touches(ctx.store, f"parsed/jmap/{done}.jsonl.gz") == 0, step
+        chunks = [k for k, *_ in ctx.store.log if "/chunk-" in k]
+        assert not [k for k in chunks if "jmap/shard-00000" in k or "jmap/shard-00001" in k]
+        # The rest are checked against one listing: a chunk's output is read
+        # only as it is written (a build's first write is compared), not before.
+        assert len(chunks) == len(set(chunks)), chunks
+    assert ctx._clients["embedder"].tokens == 12 and idx.puts == 7
+    assert progress(ctx)["load-stage1"]["done"] == 12
+
+
 def _loading(monkeypatch, n):
     monkeypatch.setattr(pipeline, "CHUNK", 2)
     ctx = _ctx("real")
@@ -220,22 +254,81 @@ def test_extract_stops_between_pages_with_its_cursor_saved():
     assert ctx.store.get_json("state/cursor-jmap-items.json")["page"] == 2
 
 
-def test_parse_enron_stops_at_a_shard_boundary(monkeypatch):
+class FakeArchive:
+    """The Enron archive's mailbox messages, counting the ones read."""
+
+    def __init__(self, n, names=None):
+        self.names = names or [f"maildir/m/inbox/{i}" for i in range(n)]
+        self.read = self.walks = 0
+
+    def __call__(self, path, mailboxes, skip=0):
+        self.walks += 1
+        raw = b"From: a@example.com\r\nSubject: hi\r\n\r\nbody\r\n"
+        for i, name in enumerate(self.names):
+            if i < skip:
+                yield "m", "inbox", name, None
+            else:
+                self.read += 1
+                yield "m", "inbox", name, raw
+
+
+def _enron(monkeypatch, n=5):
     monkeypatch.setattr(pipeline, "SHARD", 2)
     monkeypatch.setattr(pipeline, "enron_split", lambda ctx: {"enron-a": ["m"]})
     monkeypatch.setattr(pipeline, "_local_enron", lambda ctx: None)
-    raw = b"From: a@example.com\r\nSubject: hi\r\n\r\nbody\r\n"
-    monkeypatch.setattr(
-        pipeline,
-        "iter_maildir_tar",
-        lambda path, mailboxes: (("m", "inbox", f"maildir/m/inbox/{i}", raw) for i in range(5)),
-    )
+    archive = FakeArchive(n)
+    monkeypatch.setattr(pipeline, "iter_maildir_tar", archive)
     ctx = _ctx("real")
+    ctx.store = world.LoggingStore()
+    return ctx, archive
+
+
+def _touches(store, key):
+    return sum(1 for k, *_ in store.log if k == key)
+
+
+def test_parse_enron_stops_at_a_shard_boundary(monkeypatch):
+    ctx, _ = _enron(monkeypatch)
     with chain.working_to(AfterChecks(0)), pytest.raises(chain.Deadline):
         pipeline.parse_enron(ctx, "enron-a")  # stops once shard 0 is saved
     assert ctx.store.list("parsed/enron-a/") == ["parsed/enron-a/shard-00000.jsonl.gz"]
     pipeline.parse_enron(ctx, "enron-a")
     assert len(ctx.store.list("parsed/enron-a/")) == 3
+
+
+def test_parse_enron_resumes_past_completed_shards_without_touching_them(monkeypatch):
+    ctx, archive = _enron(monkeypatch, n=7)
+    with chain.working_to(AfterChecks(1)), pytest.raises(chain.Deadline):
+        pipeline.parse_enron(ctx, "enron-a")  # shards 0 and 1 saved
+    assert archive.read == 4
+    ctx.store.log.clear()
+    archive.read = 0
+    pipeline.parse_enron(ctx, "enron-a")
+    assert archive.read == 3  # only the messages not yet parsed are read
+    for done in ("shard-00000", "shard-00001"):
+        assert _touches(ctx.store, f"parsed/enron-a/{done}.jsonl.gz") == 0
+    assert len(ctx.store.log) < 10  # a few calls, not one a message
+    assert len(ctx.store.list("parsed/enron-a/")) == 4
+    ctx.store.log.clear()
+    pipeline.parse_enron(ctx, "enron-a")  # finished: the archive isn't walked again
+    assert archive.walks == 2 and len(ctx.store.log) < 5
+
+
+def test_parse_enron_resumes_shards_saved_before_positions_were(monkeypatch):
+    ctx, archive = _enron(monkeypatch)
+    ctx.store.put_bytes("parsed/enron-a/shard-00000.jsonl.gz", pipeline.gz_json_lines([{}, {}]))
+    pipeline.parse_enron(ctx, "enron-a")
+    assert archive.read == 3
+    assert len(ctx.store.list("parsed/enron-a/")) == 3
+
+
+def test_parse_enron_refuses_to_resume_an_archive_read_in_another_order(monkeypatch):
+    ctx, archive = _enron(monkeypatch)
+    with chain.working_to(AfterChecks(0)), pytest.raises(chain.Deadline):
+        pipeline.parse_enron(ctx, "enron-a")
+    archive.names = list(reversed(archive.names))
+    with pytest.raises(RuntimeError, match="order"):
+        pipeline.parse_enron(ctx, "enron-a")
 
 
 class BuildingIndex:

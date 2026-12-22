@@ -38,7 +38,15 @@ from .enron import (
 )
 from .metadata import VECTOR_DIMS, put_size, to_vector_metadata
 from .mime import parse_message
-from .paths import loaded_key, run_mode, scratch_dir, set_mode, vector_key, vector_prefix
+from .paths import (
+    loaded_key,
+    loaded_prefix,
+    run_mode,
+    scratch_dir,
+    set_mode,
+    vector_key,
+    vector_prefix,
+)
 from .records import enron_record, jmap_record, needle_record
 from .synthetic import perturbed_vectors
 from .throttle import TokenRateLimiter
@@ -293,26 +301,62 @@ def enron_split(ctx: Ctx) -> dict[str, list[str]]:
     return split
 
 
+def _parse_position(ctx: Ctx, set_name: str) -> dict[str, Any]:
+    """Where a set's parse got to: shards saved, the archive member that ended
+    the last one, and whether the set is complete. Saved after every shard so a
+    successor passes straight over them, reading nothing it has parsed. A parse
+    saved before positions were counts its leading shards (one listing)."""
+    key = f"state/parse-{set_name}.json"
+    if ctx.store.exists(key):
+        return ctx.store.get_json(key)
+    present = set(_shards(ctx.store, set_name))
+    shards = 0
+    while f"parsed/{set_name}/shard-{shards:05d}.jsonl.gz" in present:
+        shards += 1
+    return {"shards": shards, "last": None, "complete": False}
+
+
 def parse_enron(ctx: Ctx, set_name: str) -> None:
+    pos = _parse_position(ctx, set_name)
+    if pos["complete"]:
+        return
     split = enron_split(ctx)
     boxes = set(split[set_name])
+    shard = pos["shards"]
+    skip = shard * SHARD
     buf: list[dict[str, Any]] = []
-    shard = 0
-    for mailbox, folder, path, raw in iter_maildir_tar(_local_enron(ctx), mailboxes=boxes):
+    seen = 0
+    last = None
+
+    def save(final: bool) -> None:
         key = f"parsed/{set_name}/shard-{shard:05d}.jsonl.gz"
-        if ctx.store.exists(key):  # finished on an earlier run: skip parsing its messages
-            buf.append({})
-        else:
-            buf.append(enron_record(mailbox, folder, path, parse_message(raw), set_name))
+        if buf:
+            ctx.store.put_bytes(key, gz_json_lines(buf))
+        done = shard + (1 if buf else 0)
+        state = {"shards": done, "last": last, "complete": final}
+        ctx.store.put_json(f"state/parse-{set_name}.json", state)
+
+    archive = iter_maildir_tar(_local_enron(ctx), mailboxes=boxes, skip=skip)
+    for mailbox, folder, path, raw in archive:
+        seen += 1
+        last = path
+        if seen <= skip:
+            if seen == skip and pos["last"] not in (None, path):
+                raise RuntimeError(
+                    f"parse {set_name}: the archive no longer reads in the order its "
+                    f"{shard} saved shards were parsed in (expected {pos['last']} at "
+                    f"message {skip}, found {path}). Remove parsed/{set_name}/ and "
+                    f"state/parse-{set_name}.json, then parse again."
+                )
+            continue
+        assert raw is not None
+        buf.append(enron_record(mailbox, folder, path, parse_message(raw), set_name))
         if len(buf) == SHARD:
-            if not ctx.store.exists(key):
-                ctx.store.put_bytes(key, gz_json_lines(buf))
+            save(final=False)
             buf, shard = [], shard + 1
             ctx.progress.update(f"parse-{set_name}", done=shard * SHARD)
             chain.check(f"parsing {set_name} shard {shard}")
-    key = f"parsed/{set_name}/shard-{shard:05d}.jsonl.gz"
-    if buf and not ctx.store.exists(key):
-        ctx.store.put_bytes(key, gz_json_lines(buf))
+    save(final=True)
 
 
 def chunk_put_bytes(recs: list[dict[str, Any]]) -> int:
@@ -372,12 +416,33 @@ def parse(ctx: Ctx, stage: str) -> None:
 # --- embed, create, load ---
 
 
-def _chunks_of(store: Any, set_name: str) -> Iterator[tuple[str, int, list[dict[str, Any]]]]:
-    for shard_key in _shards(store, set_name):
-        recs = read_json_lines(store.get_bytes(shard_key))
-        name = shard_key.rsplit("/", 1)[-1].removesuffix(".jsonl.gz")
-        for c in range(0, len(recs), CHUNK):
-            yield name, c // CHUNK, recs[c : c + CHUNK]
+class ShardsDone:
+    """The shards of a set a step has finished every chunk of, with their record
+    counts, saved after each shard (under state/shards-done/, by output prefix). A resumed step
+    passes over them without reading them, and checks the chunks of the rest
+    against one listing of its outputs rather than a store call a chunk."""
+
+    def __init__(self, store: Any, outputs: str) -> None:
+        self.store = store
+        self.key = f"state/shards-done/{outputs.rstrip('/')}.json"
+        found = store.exists(self.key)
+        self.shards: dict[str, int] = store.get_json(self.key) if found else {}
+        self.outputs = set(store.list(outputs))
+
+    def chunks(self, set_name: str) -> Iterator[tuple[str, int, list[dict[str, Any]]]]:
+        """Each chunk of the shards not yet done: (shard, chunk, records)."""
+        for shard_key in _shards(self.store, set_name):
+            name = shard_key.rsplit("/", 1)[-1].removesuffix(".jsonl.gz")
+            if name in self.shards:
+                continue
+            recs = read_json_lines(self.store.get_bytes(shard_key))
+            for c in range(0, len(recs), CHUNK):
+                yield name, c // CHUNK, recs[c : c + CHUNK]
+            self.shards[name] = len(recs)
+            self.store.put_json(self.key, self.shards)
+
+    def records(self) -> int:
+        return sum(self.shards.values())
 
 
 def jmap_vectors(store: Any) -> np.ndarray:
@@ -399,11 +464,12 @@ def embed(ctx: Ctx, stage: str) -> None:
         mode = ctx.set_mode(s)
         synthetic = mode == "synthetic"
         base = jmap_vectors(ctx.store) if synthetic else None
-        done = 0
-        for shard, chunk, recs in _chunks_of(ctx.store, s):
+        state = ShardsDone(ctx.store, vector_prefix(mode, s))
+        done = state.records()
+        for shard, chunk, recs in state.chunks(s):
             key = vector_key(mode, s, shard, chunk)
             done += len(recs)
-            if ctx.store.exists(key):
+            if key in state.outputs:
                 continue
             chain.check(f"embedding {s} {shard} chunk {chunk}")
             chars = sum(len(r.get("embed_text", "")) for r in recs)
@@ -465,9 +531,11 @@ def load(ctx: Ctx, stage: str) -> None:
     new = False
     for s in NEW_SETS[stage]:
         mode = ctx.set_mode(s)
-        for shard, chunk, recs in _chunks_of(ctx.store, s):
+        state = ShardsDone(ctx.store, loaded_prefix(mode, ctx.cfg.index, s))
+        loaded += state.records()
+        for shard, chunk, recs in state.chunks(s):
             marker = loaded_key(mode, ctx.cfg.index, s, shard, chunk)
-            if ctx.store.exists(marker):
+            if marker in state.outputs:
                 loaded += len(recs)
                 continue
             chain.check(f"loading {s} {shard} chunk {chunk}")

@@ -238,7 +238,12 @@ continues itself across builds:
   load chunks, index waits, each search and each new model call, each
   bench measurement (M1 to M9), each M4 query and each judged topic. Work
   part done is saved (M4's runs, each topic's grades, every model reply)
-  or, for a measurement saved whole, redone in the next build.
+  or, for a measurement saved whole, redone in the next build. A
+  successor skips finished work without replaying it: parse saves its
+  place in the Enron archive after each shard and passes over the parsed
+  messages unread (`state/parse-<set>.json`), and embed and load record
+  the shards they have finished (`state/shards-done/`) and check the
+  rest against one listing.
 - **Cold probes** wait 35 minutes with no query on the index. The idle is
   timed from the last query and saved, so it carries on across builds: a
   build that can't fit the rest of the idle plus the probe before its
