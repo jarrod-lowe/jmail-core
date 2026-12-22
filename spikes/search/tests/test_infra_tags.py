@@ -18,6 +18,7 @@ TAGGABLE = {
     "aws_iam_role": "name",
     "aws_codebuild_project": "name",
     "aws_budgets_budget": "name",
+    "aws_sfn_state_machine": "name",
 }
 # No tags in the AWS API (sub-resources of a bucket or role), or not AWS.
 UNTAGGABLE = {

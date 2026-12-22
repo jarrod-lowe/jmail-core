@@ -39,8 +39,11 @@ locals {
   blob_bucket = "${var.jmap_blob_bucket_prefix}-${local.account}"
   log_group   = "/aws/codebuild/${local.name}"
   project_arn = "arn:${local.partition}:codebuild:${var.region}:${local.account}:project/${local.name}"
-  table_arn   = "arn:${local.partition}:dynamodb:${var.region}:${local.account}:table/${var.jmap_table}"
-  embed_arn   = "arn:${local.partition}:bedrock:${var.region}::foundation-model/${var.embed_model_id}"
+  # The AWS-managed rule Step Functions uses to hear that a build ended.
+  build_events_rule_arn = "arn:${local.partition}:events:${var.region}:${local.account}:rule/StepFunctionsGetEventForCodeBuildStartBuildRule"
+  orchestrator_role     = "${local.name}-orchestrator"
+  table_arn             = "arn:${local.partition}:dynamodb:${var.region}:${local.account}:table/${var.jmap_table}"
+  embed_arn             = "arn:${local.partition}:bedrock:${var.region}::foundation-model/${var.embed_model_id}"
   # Per model preset: its au. profile, and the foundation model in each Region
   # that profile routes to.
   profile_arns = {
@@ -232,13 +235,6 @@ data "aws_iam_policy_document" "build" {
       }
     }
   }
-  # Builds are cut at 45 minutes in this account: a build reads its own
-  # limit and starts its successor (searchspike/chain.py), on this project only.
-  statement {
-    sid       = "ChainOwnBuilds"
-    actions   = ["codebuild:BatchGetBuilds", "codebuild:StartBuild"]
-    resources = [local.project_arn]
-  }
   statement {
     sid       = "OwnLogs"
     actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
@@ -260,7 +256,7 @@ resource "aws_codebuild_project" "spike" {
   service_role           = aws_iam_role.build.arn
   build_timeout          = 2160
   queued_timeout         = 60
-  concurrent_build_limit = 2 # a build starts its successor before it exits
+  concurrent_build_limit = 1 # one build at a time: the state machine starts each in turn
   tags = {
     Name = local.name
   }
@@ -304,7 +300,7 @@ resource "aws_codebuild_project" "spike" {
       name  = "EMBED_MODEL_ID"
       value = var.embed_model_id
     }
-    # The model (SPIKE_LLM) is not set here: make passes it on each start-build.
+    # The model (SPIKE_LLM) is not set here: the state machine passes it to each build.
     environment_variable {
       name  = "SPIKE_STEP"
       value = "status"
@@ -318,6 +314,71 @@ resource "aws_codebuild_project" "spike" {
     s3_logs {
       status = "DISABLED"
     }
+  }
+}
+
+# --- The orchestrator: runs one build after another until the step is done ---
+# Builds are cut at 45 minutes in this account (cause unknown), so a run is a
+# Step Functions execution that loops over builds. Each build exports
+# SPIKE_NEXT (buildspec.yml); the loop and its caps are in orchestrator.asl.json.
+
+data "aws_iam_policy_document" "orchestrator_assume" {
+  statement {
+    actions = ["sts:AssumeRole"]
+    principals {
+      type        = "Service"
+      identifiers = ["states.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [local.account]
+    }
+  }
+}
+
+resource "aws_iam_role" "orchestrator" {
+  name               = local.orchestrator_role
+  path               = "/jmail-spike/"
+  assume_role_policy = data.aws_iam_policy_document.orchestrator_assume.json
+  tags = {
+    Name = local.orchestrator_role
+  }
+}
+
+# Exactly what codebuild:startBuild.sync needs (Step Functions developer guide,
+# "IAM policies for calling AWS CodeBuild"), on this project only.
+data "aws_iam_policy_document" "orchestrator" {
+  statement {
+    sid       = "RunOwnBuilds"
+    actions   = ["codebuild:StartBuild", "codebuild:StopBuild", "codebuild:BatchGetBuilds"]
+    resources = [local.project_arn]
+  }
+  statement {
+    sid       = "HearBuildsEnd"
+    actions   = ["events:PutTargets", "events:PutRule", "events:DescribeRule"]
+    resources = [local.build_events_rule_arn]
+  }
+}
+
+resource "aws_iam_role_policy" "orchestrator" {
+  name   = local.orchestrator_role
+  role   = aws_iam_role.orchestrator.id
+  policy = data.aws_iam_policy_document.orchestrator.json
+}
+
+resource "aws_sfn_state_machine" "spike" {
+  name     = local.name
+  type     = "STANDARD"
+  role_arn = aws_iam_role.orchestrator.arn
+  definition = templatefile("${path.module}/orchestrator.asl.json", {
+    partition      = local.partition
+    project        = aws_codebuild_project.spike.name
+    max_iterations = 60 # builds in one run: about 37 hours of build time at most
+    max_stalls     = 2  # builds in a row that timed out or reported nothing
+  })
+  tags = {
+    Name = local.name
   }
 }
 
