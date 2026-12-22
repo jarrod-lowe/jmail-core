@@ -18,9 +18,13 @@ TF := terraform -chdir=infra
 TFVARS := -var-file=spike.tfvars
 UV := uv run
 
-# Resolved only when an AWS target runs.
-ACCOUNT = $(shell aws sts get-caller-identity --query Account --output text)
-BUCKET = $(PROJECT)-$(ACCOUNT)
+# Resolved only when an AWS target runs. GNU Make 3.81 (macOS) doesn't pass
+# exported variables to $(shell), so the profile and Region are given to it
+# explicitly; without them a profile set in local.mk is ignored and the
+# account comes back empty.
+AWS_ENV = $(if $(AWS_PROFILE),AWS_PROFILE=$(AWS_PROFILE)) AWS_REGION=$(AWS_REGION)
+ACCOUNT = $(shell $(AWS_ENV) aws sts get-caller-identity --query Account --output text 2>/dev/null)
+BUCKET = $(PROJECT)-$(or $(ACCOUNT),$(error Could not read the AWS account: check AWS_PROFILE and that you are logged in))
 VECTOR_BUCKET = $(shell $(TF) output -raw vector_bucket 2>/dev/null)
 LOCAL_ENV = SPIKE_BUCKET=$(BUCKET) SPIKE_VECTOR_BUCKET=$(VECTOR_BUCKET) \
 	JMAP_BLOB_BUCKET=jmap-service-core-blobs-test-$(ACCOUNT) JMAP_ACCOUNT_ID=auto \
