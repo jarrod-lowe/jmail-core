@@ -138,3 +138,23 @@ def test_an_empty_account_stops_with_a_clear_error(tmp_path):
     assert r.returncode != 0
     assert "Could not read the AWS account" in r.stderr
     assert "jmail-spike-search-" not in r.stdout
+
+
+def test_stop_writes_the_marker_through_the_runner():
+    r = make("spike-stop")
+    assert r.returncode == 0, r.stderr
+    assert "spike.py stop" in r.stdout
+    assert "SPIKE_BUCKET=jmail-spike-search-000000000000" in r.stdout
+
+
+def test_status_shows_the_chain():
+    r = make("spike-status")
+    assert r.returncode == 0, r.stderr
+    assert "spike.py chain-status" in r.stdout
+
+
+def test_a_run_started_by_hand_clears_an_old_stop_marker():
+    out = make("spike-stage1").stdout
+    clear = out.index("spike.py chain-start")
+    assert "SPIKE_BUCKET=jmail-spike-search-000000000000" in out[out.rfind("\n", 0, clear) : clear]
+    assert clear < out.index("codebuild start-build")

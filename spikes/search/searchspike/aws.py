@@ -424,6 +424,13 @@ class AwsCloud:
     def stop_build(self, build_id: str) -> None:
         self.cb.stop_build(id=build_id)
 
+    def write_stop_marker(self) -> None:
+        """No running build starts a successor after this (chain.py)."""
+        from .chain import STOP_KEY
+
+        if self._bucket_exists():
+            self.s3.put_object(Bucket=self.bucket, Key=STOP_KEY, Body=b'{"by": "teardown"}')
+
     def fetch_results(self) -> bool:
         from .results import fetch_results
 

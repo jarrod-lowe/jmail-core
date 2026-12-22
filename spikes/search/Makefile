@@ -104,8 +104,11 @@ spike-confirm:
 ## Start a build for one step: make spike-run STEP=embed STAGE=stage1 [LLM=haiku-4-5]
 ## The model is an override on this build, never baked into the project.
 ## llm-check runs first (prerequisites run in order), so a bad name uploads nothing.
+## Builds are cut at 45 minutes in this account, so each carries on in a successor
+## build (searchspike/chain.py). chain-start clears a stop marker left by spike-stop.
 spike-run: llm-check spike-upload
 	@test -n "$(STEP)" || { echo "Set STEP"; exit 1; }
+	SPIKE_BUCKET=$(BUCKET) $(UV) python spike.py chain-start
 	aws codebuild start-build --project-name $(PROJECT) --query build.id --output text \
 		--environment-variables-override \
 		name=SPIKE_STEP,value=$(STEP),type=PLAINTEXT \
@@ -119,23 +122,19 @@ spike-local: aws-profile
 	@test -n "$(STEP)" || { echo "Set STEP"; exit 1; }
 	$(LOCAL_ENV) $(UV) python spike.py $(STEP) --stage $(or $(STAGE),stage1) --cache data
 
+## The latest build, its depth in its chain and the chain's ID; then progress.
 spike-status: aws-profile
-	@id=$$(aws codebuild list-builds-for-project --project-name $(PROJECT) \
-		--sort-order DESCENDING --query 'ids[0]' --output text); \
-	aws codebuild batch-get-builds --ids $$id --output table \
-		--query 'builds[0].{id:id,status:buildStatus,phase:currentPhase,start:startTime,end:endTime}'
+	@$(LOCAL_ENV) $(UV) python spike.py chain-status
 	@$(LOCAL_ENV) $(UV) python spike.py status
 	@aws logs tail $(LOG_GROUP) --since 2h --format short | tail -20
 
 spike-logs: aws-profile
 	aws logs tail $(LOG_GROUP) --follow --format short
 
+## Writes the stop marker (no successor starts), then stops running and queued
+## builds. Resume with the same make command: starting by hand clears the marker.
 spike-stop: aws-profile
-	@for id in $$(aws codebuild list-builds-for-project --project-name $(PROJECT) \
-		--query 'ids[0:5]' --output text); do \
-		s=$$(aws codebuild batch-get-builds --ids $$id --query 'builds[0].buildStatus' --output text); \
-		if [ "$$s" = IN_PROGRESS ]; then aws codebuild stop-build --id $$id >/dev/null && echo "stopped $$id"; fi; \
-	done
+	SPIKE_BUCKET=$(BUCKET) $(UV) python spike.py stop
 
 spike-results: aws-profile
 	$(UV) python spike.py results
