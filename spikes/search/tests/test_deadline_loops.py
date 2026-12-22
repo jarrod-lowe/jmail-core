@@ -11,8 +11,6 @@ from searchspike import aws, chain, evaluate, paths, pipeline
 from searchspike.checkpoint import MemoryStore, Progress, run_units
 from searchspike.llm import Llm
 from tests import world
-from tests.test_chain import ENV as CHAIN_ENV
-from tests.test_chain import FIRST, FakeCodeBuild
 from tests.test_evaluate import _ctx
 
 T0 = 1_800_000_000.0
@@ -49,12 +47,9 @@ def progress(ctx):
     return Progress(ctx.store)._load()
 
 
-def chain_build(store, cb, depth, clock):
-    """Build `depth` of a chain: the first, or the successor its predecessor started."""
-    build_id = FIRST if depth == 0 else cb.order[0]
-    env = dict(CHAIN_ENV, CODEBUILD_BUILD_ID=build_id, SPIKE_CHAIN_DEPTH=str(depth))
-    env["SPIKE_CHAIN_ID"] = FIRST
-    return chain.Runner(store, cb, chain.Build.from_env(env), clock, echo=lambda s: None)
+def build(work, clock):
+    """One build of a run: what it tells the state machine comes next."""
+    return chain.run(work, clock, echo=lambda s: None)
 
 
 class VectorsApi:
@@ -202,12 +197,10 @@ def _loading(monkeypatch, n):
 
 def test_builds_that_each_load_as_many_records_all_progress(monkeypatch):
     ctx, idx = _loading(monkeypatch, 10)  # five chunks: two a build
-    cb = FakeCodeBuild()
-    for depth in (0, 1):
-        r = chain_build(ctx.store, cb, depth, AfterChecks(2))
-        assert r.run(lambda: pipeline.load(ctx, "stage1")) is not None
-        assert progress(ctx)["load-stage1"]["done"] == 4 * (depth + 1)  # all so far
-    assert len(cb.started) == 2 and idx.puts == 4
+    for n in (0, 1):
+        assert build(lambda: pipeline.load(ctx, "stage1"), AfterChecks(2)) == chain.CONTINUE
+        assert progress(ctx)["load-stage1"]["done"] == 4 * (n + 1)  # all so far
+    assert idx.puts == 4
 
 
 def test_rerunning_a_finished_load_or_create_is_not_progress(monkeypatch):
@@ -353,34 +346,28 @@ def test_an_index_still_building_is_progress_build_after_build(monkeypatch):
     api = VectorsApi()
     ctx = _ctx("real")
     monkeypatch.setattr(pipeline.Ctx, "index", lambda self: aws.S3VIndex(api, "v", "spike-main"))
-    cb = FakeCodeBuild()
-    for depth in (0, 1):  # nothing saved, but the index is building
-        r = chain_build(ctx.store, cb, depth, at(t, t.t + 30 * 60))
-        assert r.run(lambda: pipeline.create(ctx)) is not None
-        t.t += 8 * 60  # until the successor starts
+    for _ in (0, 1):  # nothing saved, but the index is building
+        assert build(lambda: pipeline.create(ctx), at(t, t.t + 30 * 60)) == chain.CONTINUE
+        t.t += 8 * 60  # until the next build starts
     api.active = True
-    r = chain_build(ctx.store, cb, 2, at(t, t.t + 30 * 60))
-    assert r.run(lambda: pipeline.create(ctx)) is None
-    assert api.created == 1 and len(cb.started) == 2
+    assert build(lambda: pipeline.create(ctx), at(t, t.t + 30 * 60)) == chain.DONE
+    assert api.created == 1
     waited = ctx.store.get_json("state/index-spike-main.json")["waited_s"]
     assert waited == pytest.approx(76 * 60, abs=60)  # from the wait's first start
     assert not ctx.store.list(chain.PREFIX + "waits/")
 
 
-def test_an_index_wait_past_its_limit_stops_the_chain(monkeypatch):
+def test_an_index_wait_past_its_limit_stops_the_run(monkeypatch):
     monkeypatch.setattr(pipeline, "INDEX_WAIT_S", 60 * 60)
     t = FakeTime()
     api = VectorsApi()
     ctx = _ctx("real")
     monkeypatch.setattr(pipeline.Ctx, "index", lambda self: aws.S3VIndex(api, "v", "spike-main"))
-    cb = FakeCodeBuild()
-    r = chain_build(ctx.store, cb, 0, at(t, t.t + 30 * 60))
-    assert r.run(lambda: pipeline.create(ctx)) is not None
+    assert build(lambda: pipeline.create(ctx), at(t, t.t + 30 * 60)) == chain.CONTINUE
     t.t += 40 * 60
-    r = chain_build(ctx.store, cb, 1, at(t, t.t + 30 * 60))
-    with pytest.raises(chain.ChainError, match="limit"):
-        r.run(lambda: pipeline.create(ctx))
-    assert len(cb.started) == 1
+    with pytest.raises(chain.ChainError, match="limit"), chain.working_to(at(t, t.t + 30 * 60)):
+        pipeline.create(ctx)
+    assert build(lambda: pipeline.create(ctx), at(t, t.t + 30 * 60)) == chain.STALLED
 
 
 def test_the_enron_upload_is_progress(monkeypatch, tmp_path):
@@ -504,55 +491,104 @@ def _cold_ctx(monkeypatch, probes=2):
     return ctx
 
 
-def test_a_cold_probe_that_cant_fit_is_not_started(monkeypatch):
+IDLE = 35 * 60
+
+
+def _cold(ctx):
+    return ctx.store.get_json(paths.results_key("real", "stage1", "cold.json"))
+
+
+def test_in_a_build_a_long_idle_ends_the_build_at_once(monkeypatch):
     ctx = _cold_ctx(monkeypatch)
     search = evaluate.Searcher(ctx)
     search.calls_left = 0  # any query would raise
     t = FakeTime(T0 + 10 * 60)
-    with chain.working_to(at(t, T0 + 37 * 60)), pytest.raises(chain.Deadline):
+    with chain.working_to(at(t, T0 + 37 * 60)), pytest.raises(chain.IdleWait) as exc:
         evaluate.cold(ctx, "stage1")
-    key = paths.results_key("real", "stage1", "cold.json")
-    data = ctx.store.get_json(key)
+    assert exc.value.seconds == IDLE  # the whole idle, timed from now
+    assert t.t == T0 + 10 * 60  # no sleeping in the build
+    data = _cold(ctx)
     assert data["probes"] == []
     assert data["idle_since"] == T0 + 10 * 60  # the idle carries on into the next build
-    assert t.t == T0 + 37 * 60  # it idled out the rest of this build
-    assert progress(ctx)["cold-stage1"]["idle_s"] == 27 * 60
+    assert progress(ctx)["cold-stage1"]["idle_s"] == 0
 
 
-def test_a_build_that_idles_toward_a_cold_probe_progresses(monkeypatch):
+def test_the_build_tells_the_state_machine_how_long_to_wait(monkeypatch):
     ctx = _cold_ctx(monkeypatch)
     t = FakeTime(T0 + 10 * 60)
-    work = chain.Work()
-    with chain.working_to(at(t, T0 + 37 * 60)), chain.counting(work):
-        with pytest.raises(chain.Deadline):
-            evaluate.cold(ctx, "stage1")
-        assert work.advanced
-        # The next build, still idling (its predecessor saved nothing): progress too.
-        later = chain.Work()
-        with chain.counting(later), pytest.raises(chain.Deadline):
-            evaluate.cold(ctx, "stage1")
-    assert later.waits and not later.saved
+    assert build(lambda: evaluate.cold(ctx, "stage1"), at(t, T0 + 37 * 60)) == f"wait:{IDLE}"
 
 
-def test_cold_idle_carries_across_builds(monkeypatch):
+def test_cold_idle_is_timed_from_the_last_activity_across_builds(monkeypatch):
     ctx = _cold_ctx(monkeypatch)
+    search = evaluate.Searcher(ctx)
+    real_run = search.run
+
+    def slow_probe(*a, **kw):  # a cold query that takes 90 s
+        t.t += 90
+        return real_run(*a, **kw)
+
+    monkeypatch.setattr(search, "run", slow_probe)
     t = FakeTime(T0 + 10 * 60)
-    with chain.working_to(at(t, T0 + 37 * 60)), pytest.raises(chain.Deadline):
+    assert build(lambda: evaluate.cold(ctx, "stage1"), at(t, T0 + 37 * 60)) == f"wait:{IDLE}"
+    # The state machine waits 35 minutes; the next build reaches cold 2 minutes in,
+    # probes at once, and ends again for the second probe's idle.
+    start = t.t + IDLE
+    t.t = start + 120
+    signal = build(lambda: evaluate.cold(ctx, "stage1"), at(t, start + 37 * 60))
+    (probe,) = _cold(ctx)["probes"]
+    assert probe["idle_s"] == IDLE + 120 >= IDLE  # never less than the idle asked for
+    # The second idle starts when the slow query returned, not when it began.
+    assert _cold(ctx)["idle_since"] == t.t == start + 120 + 90
+    assert signal == f"wait:{IDLE}"
+    start = t.t + IDLE
+    t.t = start + 100
+    assert build(lambda: evaluate.cold(ctx, "stage1"), at(t, start + 37 * 60)) == chain.DONE
+    out = evaluate.read(ctx, "stage1", "cold", None)
+    assert [p["idle_s"] for p in out["probes"]] == [IDLE + 120, IDLE + 100]
+    assert out["cold_p95_e2e"] is not None
+
+
+def test_a_short_rest_of_the_idle_is_slept_out_in_the_build(monkeypatch):
+    ctx = _cold_ctx(monkeypatch, probes=1)
+    t = FakeTime(T0)
+    with chain.working_to(at(t, T0 + 37 * 60)):
+        with pytest.raises(chain.IdleWait):
+            evaluate.cold(ctx, "stage1")
+        t.t += IDLE - 30  # the next build gets here 30 s early
         evaluate.cold(ctx, "stage1")
-    # The successor starts 5 minutes later and reaches cold 3 minutes in:
-    # 35 minutes idle already, so it probes at once, then can't fit the next.
-    t.t = T0 + 45 * 60
-    start = T0 + 42 * 60
-    with chain.working_to(at(t, start + 37 * 60)), pytest.raises(chain.Deadline):
+    assert t.t == T0 + IDLE
+    assert _cold(ctx)["probes"][0]["idle_s"] == IDLE
+
+
+def test_a_probe_that_cant_fit_before_the_deadline_waits_for_the_next_build(monkeypatch):
+    ctx = _cold_ctx(monkeypatch)
+    search = evaluate.Searcher(ctx)
+    search.calls_left = 0
+    t = FakeTime(T0)
+    with chain.working_to(at(t, T0 + 37 * 60)), pytest.raises(chain.IdleWait):
         evaluate.cold(ctx, "stage1")
-    data = ctx.store.get_json(paths.results_key("real", "stage1", "cold.json"))
-    assert [p["at"] for p in data["probes"]] == [int(T0 + 45 * 60)]
-    assert progress(ctx)["cold-stage1"]["done"] == 1
-    # The next build, 35 minutes after that probe, takes the second and finishes.
-    t.t = T0 + 45 * 60 + 35 * 60
-    with chain.working_to(at(t, t.t + 30 * 60)):
-        evaluate.cold(ctx, "stage1")
-    assert evaluate.read(ctx, "stage1", "cold", None)["cold_p95_e2e"] is not None
+    t.t = T0 + IDLE  # idle enough, but the deadline is a minute away
+    signal = build(lambda: evaluate.cold(ctx, "stage1"), at(t, T0 + IDLE + 60))
+    assert signal == "wait:0" and _cold(ctx)["probes"] == []
+
+
+def test_between_builds_nothing_queries_the_index(monkeypatch):
+    # The next build reruns every earlier step of the stage before it gets back
+    # to cold: they must all be finished work that queries nothing, or the idle
+    # isn't idle.
+    ctx = world.make(monkeypatch)
+    ctx.cfg = dataclasses.replace(ctx.cfg, cold_probes=2, cold_sleep_s=IDLE)
+    steps = ("gen-queries", "bench", "judge", "cold")
+    t = FakeTime(T0)
+    assert build(lambda: world.run(ctx, "stage1", steps), at(t, T0 + 37 * 60)).startswith("wait:")
+    ctx.search(ctx).calls_left = 0  # a query anywhere now raises Interrupted
+    t.t += IDLE - 600  # the state machine stopped early (it never does): still idle
+    assert build(lambda: world.run(ctx, "stage1", steps), at(t, t.t + 37 * 60)) == "wait:600"
+    t.t += 600
+    ctx.search(ctx).calls_left = 1  # the probe, and nothing else
+    assert build(lambda: world.run(ctx, "stage1", steps), at(t, t.t + 37 * 60)) == f"wait:{IDLE}"
+    assert len(_cold(ctx)["probes"]) == 1
 
 
 def test_a_cold_probe_that_could_never_fit_a_build_fails_loudly(monkeypatch):

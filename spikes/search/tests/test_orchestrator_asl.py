@@ -60,9 +60,9 @@ class FakeCodeBuild:
         }
 
 
-def execute(*outcomes, definition=DEFINITION, wrapped=True):
+def execute(*outcomes, definition=DEFINITION, wrapped=True, run=None):
     cb = FakeCodeBuild(*outcomes, wrapped=wrapped)
-    ex = asl.run(definition, dict(RUN), {SYNC: cb}, name="stage1-20261223-101500")
+    ex = asl.run(definition, {**RUN, **(run or {})}, {SYNC: cb}, name="stage1-20261223-101500")
     return ex, cb
 
 
@@ -220,3 +220,4 @@ def test_the_caps_come_from_terraform():
     assert (ex.error, cb.n) == ("NoProgress", 1)
     assert re.search(r"max_iterations\s*=\s*60\b", MAIN)
     assert re.search(r"max_stalls\s*=\s*2\b", MAIN)
+

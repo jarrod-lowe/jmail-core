@@ -220,7 +220,7 @@ def test_ambiguity_replies_are_cached_under_the_query_and_results():
     assert len(keys) == 6 and len(set(keys)) == 6
 
 
-# --- FRESH=1 across a chain of builds ---
+# --- FRESH=1 across the builds of a run ---
 
 
 class _CountingStore(world.LoggingStore):
@@ -249,16 +249,19 @@ class _CutAfter(chain.Clock):
         return self.left < 0
 
 
-def _successor_fresh(fresh):
-    env = {"CODEBUILD_BUILD_ID": "p:first", "SPIKE_STEP": "stage1", "SPIKE_FRESH": fresh}
-    build = chain.Build.from_env(env)
-    over = {o["name"]: o["value"] for o in build.successor_overrides()}
-    return over.get("SPIKE_FRESH") == "1"
+def _next_build_fresh(fresh):
+    """Whether the state machine's next build of a run gets FRESH=1."""
+    from tests.test_orchestrator_asl import execute, overrides
+
+    ex, _ = execute("continue", "continue", "done", run=dict(fresh=fresh))
+    values = {overrides(p)["SPIKE_FRESH"] for p in ex.tasks}
+    assert len(values) == 1, values  # every build of the run alike
+    return values == {"1"}
 
 
-def test_a_successor_keeps_the_rebuild_authorisation():
-    assert _successor_fresh("1") is True
-    assert _successor_fresh("0") is False
+def test_every_build_of_a_run_keeps_the_rebuild_authorisation():
+    assert _next_build_fresh("1") is True
+    assert _next_build_fresh("0") is False
 
 
 def _stage1_artifacts(ctx):
@@ -278,7 +281,7 @@ def _cut_build(monkeypatch, store, fresh, clock=None):
     return ctx, True
 
 
-def test_a_fresh_chain_cut_mid_rebuild_resumes_without_redoing_rebuilt_work(monkeypatch):
+def test_a_fresh_run_cut_mid_rebuild_resumes_without_redoing_rebuilt_work(monkeypatch):
     store = _CountingStore(world.done(H55, stages=("stage1",)))
     ctx = world.make(monkeypatch, llm=H45, fresh=True, store=store)
     artifacts = _stage1_artifacts(ctx)
@@ -288,12 +291,12 @@ def test_a_fresh_chain_cut_mid_rebuild_resumes_without_redoing_rebuilt_work(monk
     assert not finished
     assert evaluate.stale(ctx, "stage1", "personal-queries", H45)
 
-    # Without the authorisation, the successor refuses the stale set it was rebuilding.
+    # Without the authorisation, the next build refuses the stale set it was rebuilding.
     with pytest.raises(evaluate.Stale):
         _cut_build(monkeypatch, store, False)
 
     # Build 1, FRESH=1 as passed on: finishes generation and is cut part way through the bench.
-    fresh = _successor_fresh("1")
+    fresh = _next_build_fresh("1")
     m4 = evaluate.artifact_key(ctx, "stage1", "m4")
     ctx, finished = _cut_build(monkeypatch, store, fresh, _CutAfter(when=lambda: m4 in store.puts))
     assert not finished

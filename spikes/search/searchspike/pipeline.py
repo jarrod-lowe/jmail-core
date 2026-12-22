@@ -303,8 +303,8 @@ def enron_split(ctx: Ctx) -> dict[str, list[str]]:
 
 def _parse_position(ctx: Ctx, set_name: str) -> dict[str, Any]:
     """Where a set's parse got to: shards saved, the archive member that ended
-    the last one, and whether the set is complete. Saved after every shard so a
-    successor passes straight over them, reading nothing it has parsed. A parse
+    the last one, and whether the set is complete. Saved after every shard so the
+    next build passes straight over them, reading nothing it has parsed. A parse
     saved before positions were counts its leading shards (one listing)."""
     key = f"state/parse-{set_name}.json"
     if ctx.store.exists(key):

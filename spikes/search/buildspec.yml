@@ -1,9 +1,17 @@
 # Runs one spike step or stage in CodeBuild; the same entry point as locally.
-# SPIKE_STEP (and VECTORS, SPIKE_STAGE) are set per build by `make spike-run`.
+# The state machine (infra/orchestrator.asl.json) starts each build with
+# SPIKE_STEP, SPIKE_STAGE, VECTORS, SPIKE_LLM and SPIKE_FRESH, and reads what
+# comes next from SPIKE_NEXT: done, continue, wait:<seconds> or stalled
+# (searchspike/chain.py). A build killed before the runner writes it keeps
+# the default, none, which the state machine treats as a timeout.
 version: 0.2
 env:
   variables:
     PYTHONUNBUFFERED: "1"
+    SPIKE_NEXT: "none"
+    SPIKE_NEXT_FILE: "spike-next.txt"
+  exported-variables:
+    - SPIKE_NEXT
 phases:
   install:
     commands:
@@ -11,3 +19,4 @@ phases:
   build:
     commands:
       - uv run --python 3.12 --frozen --no-dev python spike.py "$SPIKE_STEP" --stage "${SPIKE_STAGE:-stage1}"
+      - export SPIKE_NEXT="$(cat "$SPIKE_NEXT_FILE")"

@@ -189,79 +189,103 @@ def test_stale_work_stops_the_run_with_its_own_exit_code(monkeypatch, capsys):
     assert "FRESH=1" in capsys.readouterr().err
 
 
-# --- chained builds ---
+# --- builds run by the state machine ---
 
 
-class _ChainCtx:
-    def __init__(self, cb):
-        from searchspike.checkpoint import MemoryStore
-
-        self.store = MemoryStore()
-        self.cb = cb
-
-    def client(self, name):
-        assert name == "codebuild"
-        return self.cb
-
-
-def _build_env(monkeypatch, **extra):
+def _build_env(tmp_path, **extra):
     from tests.test_chain import ENV
 
-    for k, v in {**ENV, **extra}.items():
-        monkeypatch.setenv(k, v)
+    return {**ENV, "SPIKE_NEXT_FILE": str(tmp_path / "spike-next.txt"), **extra}
 
 
-def test_outside_codebuild_a_step_runs_with_no_deadline(monkeypatch):
+def _next(tmp_path):
+    return (tmp_path / "spike-next.txt").read_text().strip()
+
+
+def test_outside_codebuild_a_step_runs_with_no_deadline_and_reports_nothing(tmp_path):
     from searchspike import chain, cli
 
-    monkeypatch.delenv("CODEBUILD_BUILD_ID", raising=False)
     seen = []
-    cli.run_chained(_ChainCtx(None), lambda: seen.append(chain.current()))
+    cli.run_build(lambda: seen.append(chain.current()), env={"SPIKE_STEP": "stage1"})
     assert seen == [None]
+    assert not list(tmp_path.iterdir())
 
 
-def test_a_build_cut_at_its_deadline_starts_its_successor_and_exits_cleanly(monkeypatch):
+def test_a_build_that_finishes_reports_done(tmp_path):
     from searchspike import chain, cli
-    from searchspike.checkpoint import Progress
-    from tests.test_chain import FakeCodeBuild
 
-    _build_env(monkeypatch)
-    cb = FakeCodeBuild()
-    ctx = _ChainCtx(cb)
+    seen = []
+    cli.run_build(lambda: seen.append(chain.current()), env=_build_env(tmp_path))
+    assert seen[0] is not None  # worked to a deadline
+    assert _next(tmp_path) == "done"
+
+
+def test_a_build_cut_at_its_deadline_reports_continue(tmp_path):
+    from searchspike import chain, cli
+    from searchspike.checkpoint import MemoryStore, Progress
+
+    store = MemoryStore()
 
     def work():
-        assert chain.current() is not None
-        Progress(ctx.store).update("embed-jmap", done=500)  # reporting only
-        ctx.store.put_bytes("vectors/real/jmap/shard-00000/chunk-000.npy", b"v")  # the work
+        Progress(store).update("embed-jmap", done=500)  # reporting only
+        store.put_bytes("vectors/real/jmap/shard-00000/chunk-000.npy", b"v")  # the work
         raise chain.Deadline("deadline")
 
-    cli.run_chained(ctx, work)
-    assert len(cb.started) == 1
+    cli.run_build(work, env=_build_env(tmp_path))
+    assert _next(tmp_path) == "continue"
 
 
-def test_a_stuck_build_exits_non_zero_without_a_successor(monkeypatch):
+def test_a_stuck_build_reports_stalled_and_exits_cleanly(tmp_path):
     from searchspike import chain, cli
-    from tests.test_chain import FakeCodeBuild
-
-    _build_env(monkeypatch)
-    cb = FakeCodeBuild()
 
     def work():
         raise chain.Deadline("deadline")
 
-    with pytest.raises(SystemExit) as exc:
-        cli.run_chained(_ChainCtx(cb), work)  # made no progress
-    assert exc.value.code == 4 and not cb.started
+    cli.run_build(work, env=_build_env(tmp_path))  # made no progress: no exit code
+    assert _next(tmp_path) == "stalled"
 
 
-def test_a_duplicate_successor_does_no_work(monkeypatch):
+def test_a_cold_idle_reports_how_long_to_wait(tmp_path):
     from searchspike import chain, cli
-    from tests.test_chain import FIRST, PROJECT, FakeCodeBuild
 
-    _build_env(monkeypatch, CODEBUILD_BUILD_ID=f"{PROJECT}:dup", SPIKE_CHAIN_DEPTH="1")
-    monkeypatch.setenv("SPIKE_CHAIN_ID", FIRST)
-    ctx = _ChainCtx(FakeCodeBuild())
-    ctx.store.put_json(chain.depth_key(FIRST, 1), {"build": f"{PROJECT}:other"})
-    ran = []
-    cli.run_chained(ctx, lambda: ran.append(1))
-    assert not ran
+    def work():
+        raise chain.IdleWait(2100, "cold probe 1/5")
+
+    cli.run_build(work, env=_build_env(tmp_path))
+    assert _next(tmp_path) == "wait:2100"
+
+
+def test_a_build_that_fails_reports_nothing_and_fails(tmp_path):
+    from searchspike import cli
+
+    def work():
+        raise RuntimeError("AccessDenied")
+
+    with pytest.raises(RuntimeError):
+        cli.run_build(work, env=_build_env(tmp_path))
+    assert not (tmp_path / "spike-next.txt").exists()  # SPIKE_NEXT keeps its default
+
+
+def test_a_bad_margin_is_a_configuration_error(tmp_path):
+    from searchspike import cli
+    from searchspike.config import ConfigError
+
+    with pytest.raises(ConfigError):
+        cli.run_build(lambda: None, env=_build_env(tmp_path, SPIKE_DEADLINE_MARGIN_MIN="50"))
+
+
+def test_the_buildspec_exports_what_the_runner_reports():
+    import re
+
+    from searchspike import chain
+    from tests.test_make import SPIKE
+
+    spec = (SPIKE / "buildspec.yml").read_text()
+    assert re.search(r"^  exported-variables:\n    - SPIKE_NEXT\n", spec, re.M)
+    assert re.search(r'^    SPIKE_NEXT: "none"$', spec, re.M)  # if the build is killed first
+    (path,) = re.findall(rf'^    {chain.NEXT_FILE_ENV}: "([\w.-]+)"$', spec, re.M)
+    build = spec[spec.index("  build:") :]
+    run = build.index("python spike.py")
+    export = build.index(f'export SPIKE_NEXT="$(cat "${chain.NEXT_FILE_ENV}")"')
+    assert run < export  # only after the runner exits 0 (a failed command ends the phase)
+    assert path == "spike-next.txt"
