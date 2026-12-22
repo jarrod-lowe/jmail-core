@@ -420,6 +420,7 @@ class AwsCloud:
         self.cb = client(sess, "codebuild")
         self.s3 = client(sess, "s3")
         self.s3v = client(sess, "s3vectors")
+        self.sfn = client(sess, "stepfunctions")
 
     # --- teardown ---
     def running_builds(self) -> list[str]:
@@ -432,12 +433,29 @@ class AwsCloud:
     def stop_build(self, build_id: str) -> None:
         self.cb.stop_build(id=build_id)
 
-    def write_stop_marker(self) -> None:
-        """No running build starts a successor after this (chain.py)."""
-        from .chain import STOP_KEY
+    def state_machine_arn(self) -> str:
+        from .orchestrator import state_machine_arn
 
-        if self._bucket_exists():
-            self.s3.put_object(Bucket=self.bucket, Key=STOP_KEY, Body=b'{"by": "teardown"}')
+        return state_machine_arn(self.s.region_name, self.account)
+
+    def state_machines(self) -> list[str]:
+        try:
+            self.sfn.describe_state_machine(stateMachineArn=self.state_machine_arn())
+        except self.sfn.exceptions.StateMachineDoesNotExist:
+            return []
+        return [self.PROJECT]
+
+    def running_executions(self) -> list[str]:
+        from .orchestrator import running_executions
+
+        if not self.state_machines():
+            return []
+        return running_executions(self.sfn, self.state_machine_arn())
+
+    def stop_execution(self, execution_arn: str) -> None:
+        self.sfn.stop_execution(
+            executionArn=execution_arn, error="Stopped", cause="make spike-teardown"
+        )
 
     def fetch_results(self) -> bool:
         from .results import fetch_results
@@ -558,6 +576,7 @@ class AwsCloud:
         name = arn.split(":")[-1].split("/")[-1]
         checks = {
             "codebuild": lambda: bool(self.codebuild_projects()),
+            "states": lambda: bool(self.state_machines()),
             "s3": self._bucket_exists,
             "s3vectors": lambda: bool(self.vector_buckets()),
             "logs": lambda: bool(self.log_groups()),

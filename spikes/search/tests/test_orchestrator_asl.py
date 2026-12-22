@@ -221,3 +221,11 @@ def test_the_caps_come_from_terraform():
     assert re.search(r"max_iterations\s*=\s*60\b", MAIN)
     assert re.search(r"max_stalls\s*=\s*2\b", MAIN)
 
+
+def test_the_run_input_is_what_make_sends():
+    from tests.test_make import INPUT_AS_ENV
+
+    assert set(re.findall(r'"\$\.run\.(\w+)"', TEMPLATE)) == set(RUN) == set(INPUT_AS_ENV)
+    build = DEFINITION["States"]["Build"]["Parameters"]["EnvironmentVariablesOverride"]
+    by_name = {o["Name"]: o.get("Value.$") for o in build}
+    assert {by_name[env] for env in INPUT_AS_ENV.values()} == {f"$.run.{k}" for k in RUN}

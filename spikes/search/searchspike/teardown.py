@@ -51,12 +51,13 @@ class Teardown:
         return self.lines
 
     def stop_work(self) -> None:
-        """The stop marker first, so no build starts a successor; then every
-        running or queued build. A second look stops a successor queued by a
-        build that was chaining as the marker was written. The marker and the
-        rest of the chain state go when the bucket is emptied."""
-        if not self.dry_run:
-            self.cloud.write_stop_marker()
+        """Every running execution of the state machine first, so no build
+        starts after this; then every running or queued build. A second look
+        catches a build an execution started as it was stopped."""
+        for execution in self.cloud.running_executions():
+            self.say(f"stop run {execution}")
+            if not self.dry_run:
+                self.cloud.stop_execution(execution)
         stopped: set[str] = set()
         for _ in range(1 if self.dry_run else 2):
             for build in self.cloud.running_builds():
@@ -111,7 +112,10 @@ class Teardown:
                     self.cloud.batch_delete_builds(batch)
 
     def destroy(self) -> None:
-        self.say("terraform destroy (CodeBuild project, IAM role, buckets, log group, budget)")
+        self.say(
+            "terraform destroy (state machine, CodeBuild project, IAM roles, buckets, "
+            "log group, budget)"
+        )
         if not self.dry_run:
             self.cloud.terraform_destroy()
 

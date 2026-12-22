@@ -1,11 +1,14 @@
-"""The Makefile passes the chosen model (and the fresh switch) to every run.
+"""The Makefile starts, watches and stops runs of the state machine, and
+passes the chosen model (and the fresh switch) to every run.
 
 Runs `make -n` only, with the account and vector bucket given on the command
 line, so nothing calls AWS or Terraform. The one real run uses a stand-in
 `aws` that records any call, to prove an unknown name stops first."""
 
+import json
 import os
 import re
+import shlex
 import subprocess
 from pathlib import Path
 
@@ -25,10 +28,33 @@ def make(*args, dry=True, env=None):
     )
 
 
-def start_build(out):
+STATE_MACHINE = "arn:aws:states:ap-southeast-2:000000000000:stateMachine:jmail-spike-search"
+
+
+def start_execution(out):
+    """The start-execution call's options, and its input as data."""
     lines = out.replace("\\\n", " ").splitlines()
-    (line,) = [x for x in lines if "codebuild start-build" in x]
-    return dict(re.findall(r"name=(\w+),value=([^,]*),type=PLAINTEXT", line))
+    (line,) = [x for x in lines if "stepfunctions start-execution" in x]
+    words = shlex.split(line)
+    assert words[:3] == ["aws", "stepfunctions", "start-execution"]
+    args = dict(zip(words[3::2], words[4::2], strict=True))
+    return args, json.loads(args["--input"])
+
+
+INPUT_AS_ENV = {
+    "step": "SPIKE_STEP",
+    "stage": "SPIKE_STAGE",
+    "vectors": "VECTORS",
+    "llm": "SPIKE_LLM",
+    "fresh": "SPIKE_FRESH",
+}
+
+
+def start_build(out):
+    """The run's input, named as the state machine passes it to each build."""
+    run = start_execution(out)[1]
+    assert set(run) == set(INPUT_AS_ENV)  # what orchestrator.asl.json reads from $.run
+    return {INPUT_AS_ENV[k]: v for k, v in run.items()}
 
 
 def test_makefile_default_model_is_the_configs():
@@ -71,10 +97,10 @@ def test_fresh_switch_reaches_the_build():
     assert start_build(r.stdout)["SPIKE_FRESH"] == "1"
 
 
-def test_model_is_checked_before_the_upload_and_build():
+def test_model_is_checked_before_the_upload_and_run():
     out = make("spike-stage1", "LLM=haiku-4-5").stdout
     check = out.index("spike.py llm-check")
-    assert check < out.index("zip ") < out.index("codebuild start-build")
+    assert check < out.index("zip ") < out.index("stepfunctions start-execution")
 
 
 @pytest.mark.parametrize(
@@ -140,21 +166,62 @@ def test_an_empty_account_stops_with_a_clear_error(tmp_path):
     assert "jmail-spike-search-" not in r.stdout
 
 
-def test_stop_writes_the_marker_through_the_runner():
-    r = make("spike-stop")
+# --- runs of the state machine ---
+
+
+@pytest.mark.parametrize(
+    ("target", "name"),
+    [
+        ("spike-stage1", "stage1"),
+        ("spike-stage2a", "stage2a"),
+        ("spike-stage2b", "stage2b"),
+        ("spike-confirm STEP=a", "confirm-a"),
+        ("spike-run STEP=judge STAGE=stage1", "stage1-judge"),
+        ("spike-run STEP=m9 STAGE=stage2a", "stage2a-m9"),
+    ],
+)
+def test_each_run_starts_an_execution_named_for_its_stage_and_time(target, name):
+    r = make(*target.split())
     assert r.returncode == 0, r.stderr
-    assert "spike.py stop" in r.stdout
-    assert "SPIKE_BUCKET=jmail-spike-search-000000000000" in r.stdout
+    args, _ = start_execution(r.stdout)
+    assert args["--state-machine-arn"] == STATE_MACHINE
+    assert args["--region"] == "ap-southeast-2"
+    assert re.fullmatch(rf"{name}-\d{{8}}T\d{{6}}Z", args["--name"]), args["--name"]
+    assert (args["--query"], args["--output"]) == ("executionArn", "text")  # prints the ARN
 
 
-def test_status_shows_the_chain():
+def test_no_target_starts_a_build_directly():
+    text = (SPIKE / "Makefile").read_text()
+    assert "start-build" not in text
+    assert "chain-start" not in text
+
+
+def test_status_shows_the_latest_run_then_progress():
     r = make("spike-status")
     assert r.returncode == 0, r.stderr
-    assert "spike.py chain-status" in r.stdout
+    run_status = r.stdout.index("spike.py run-status")
+    line = r.stdout[r.stdout.rfind("\n", 0, run_status) : run_status]
+    assert f"SPIKE_STATE_MACHINE={STATE_MACHINE}" in line
+    assert run_status < r.stdout.index("spike.py status")
 
 
-def test_a_run_started_by_hand_clears_an_old_stop_marker():
-    out = make("spike-stage1").stdout
-    clear = out.index("spike.py chain-start")
-    assert "SPIKE_BUCKET=jmail-spike-search-000000000000" in out[out.rfind("\n", 0, clear) : clear]
-    assert clear < out.index("codebuild start-build")
+def test_stop_stops_the_running_execution():
+    r = make("spike-stop")
+    assert r.returncode == 0, r.stderr
+    assert f"SPIKE_STATE_MACHINE={STATE_MACHINE}" in r.stdout
+    assert "spike.py stop" in r.stdout
+
+
+def test_teardown_runs_the_teardown_that_stops_runs_first():
+    # Teardown.stop_work stops executions, then builds (tests/test_teardown.py).
+    r = make("spike-teardown")
+    assert r.returncode == 0, r.stderr
+    assert "spike.py teardown --var-file spike.tfvars" in r.stdout
+
+
+def test_the_state_machine_arn_needs_the_account(tmp_path):
+    env = fake_aws(tmp_path, "exit 255\n")
+    cmd = ["make", "--no-print-directory", "-C", str(SPIKE), "-n", "spike-stop"]
+    r = subprocess.run([*cmd, "AWS_PROFILE=expired"], capture_output=True, text=True, env=env)
+    assert r.returncode != 0
+    assert "Could not read the AWS account" in r.stderr
