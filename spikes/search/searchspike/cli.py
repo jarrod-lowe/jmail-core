@@ -90,7 +90,7 @@ LOCAL_ONLY = {
     "chain-start",
     "stop",
 }
-CHAIN_EXIT = 4  # the chain stopped with an error: no successor was started
+CHAIN_EXIT = chain.CHAIN_EXIT  # the chain stopped with an error: no successor was started
 
 
 def _account(sess) -> str:
