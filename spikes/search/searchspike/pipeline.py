@@ -108,7 +108,9 @@ def gz_json_lines(records: list[dict[str, Any]]) -> bytes:
 
 
 def read_json_lines(data: bytes) -> list[dict[str, Any]]:
-    return [json.loads(line) for line in gzip.decompress(data).decode().splitlines() if line]
+    # Split on "\n" only: splitlines() also breaks on U+2028, U+0085 and others,
+    # which json.dumps(ensure_ascii=False) leaves raw inside strings.
+    return [json.loads(line) for line in gzip.decompress(data).decode().split("\n") if line]
 
 
 def _json_default(o: Any) -> Any:
