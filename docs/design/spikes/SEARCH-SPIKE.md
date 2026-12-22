@@ -1460,6 +1460,23 @@ forced a change to this plan, or settled something it left open
   language's analyzer; Dutch and Māori fall back to `body_std`. Default
   queries search every field at once (nine). The analyzer language codes
   are unverified until `create` runs.
+- **Builds are cut at 45 minutes, so runs chain (2026-12-22).** In the
+  spike's account every build of `jmail-spike-search` reports a 45-minute
+  timeout and is killed with `BUILD_TIMED_OUT` at 45 minutes, even with
+  `--timeout-in-minutes-override 2160`, although the project says 2,160
+  minutes and the quota is 2,160 (not adjustable). The cause is unknown,
+  possibly an undocumented account restriction. Instead of one 36-hour
+  build, a run is a chain of builds (`searchspike/chain.py`): each works
+  to a deadline read from its own build (limit less 8 minutes), stops
+  between units of work with progress saved, and starts its successor
+  with the same overrides (`FRESH=0`, depth + 1, the chain's ID), which
+  is recorded in the spike bucket so there is only ever one. Cold probes
+  time their 35-minute idle from the last query, so the idle spans
+  builds. A chain stops with an error at 40 successors, after a build
+  that made no progress, or on a unit too long for one build;
+  `make spike-stop` writes a marker that prevents successors. The role
+  gained `codebuild:StartBuild` and `codebuild:BatchGetBuilds` on the
+  project only. Operating it is in the runbook, "Chained builds".
 
 ## Results
 
