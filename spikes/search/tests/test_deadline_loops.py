@@ -345,5 +345,6 @@ def test_m9_cut_while_backfilling_adds_the_field_once(monkeypatch):
     monkeypatch.setattr(idx, "wait_active", wait_active)
     with pytest.raises(chain.Deadline):
         evaluate.m9_backfill(ctx, "stage2a")
+    assert "waiting_s" in progress(ctx)["m9-stage2a"]  # a long backfill isn't "no progress"
     out = evaluate.m9_backfill(ctx, "stage2a")
     assert len(added) == 1 and out["building_to_active_s"] == 5.0

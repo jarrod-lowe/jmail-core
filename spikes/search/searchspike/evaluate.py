@@ -1672,7 +1672,11 @@ def m9_backfill(ctx, stage) -> dict[str, Any]:
             indexName=idx.index,
             add={"textSearchConfigurations": [{"metadataKey": "from"}]},
         )
-    waited = idx.wait_active()
+    try:
+        waited = idx.wait_active()
+    except chain.Deadline:  # still backfilling: the wait so far is this build's progress
+        ctx.progress.update(f"m9-{stage}", waiting_s=int(time.time() - t0))
+        raise
     wall_s = time.time() - t0
     out: dict[str, Any] = {"field": "from", "building_to_active_s": waited, "wall_s": wall_s}
     needles = iter_records(lineage.untracked(ctx.store, "corpus"), "needles")
