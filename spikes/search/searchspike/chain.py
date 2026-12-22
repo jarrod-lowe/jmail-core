@@ -27,7 +27,6 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from . import lineage
-from .checkpoint import Progress
 
 DEFAULT_BUILD_LIMIT_MIN = 45  # used when the build's own limit can't be read
 DEFAULT_MARGIN_MIN = 8  # install, the final checkpoint, starting the successor
@@ -192,6 +191,8 @@ def depth_key(chain_id: str, depth: int) -> str:
 
 def progress_fingerprint(store: Any) -> str:
     """The Progress file without its timestamps: changes only with work done."""
+    from .checkpoint import Progress  # checkpoint checks the deadline: import late
+
     data = Progress(lineage.untracked(store, "progress"))._load()
     clean = {k: {f: v for f, v in e.items() if f != "updated"} for k, e in data.items()}
     return json.dumps(clean, sort_keys=True, default=str)

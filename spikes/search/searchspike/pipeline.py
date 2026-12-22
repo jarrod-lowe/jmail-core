@@ -23,7 +23,7 @@ from typing import Any
 import numpy as np
 from boto3.dynamodb.types import TypeDeserializer
 
-from . import aws, lineage
+from . import aws, chain, lineage
 from .checkpoint import PagedCursor, Progress, run_units
 from .config import S3V_PUT_PER_GB, STAGE_CAPS, TITAN_PRICE_PER_M, Config
 from .enron import (
@@ -166,6 +166,7 @@ def extract_jmap(ctx: Ctx) -> None:
     if not cursor.is_complete():
         page, start = cursor.load()
         while True:
+            chain.check(f"JMAP item page {page}")  # the cursor is saved after each page
             kw: dict[str, Any] = {
                 "TableName": ctx.cfg.jmap_table,
                 "KeyConditionExpression": "pk = :pk AND begins_with(sk, :e)",
@@ -225,6 +226,7 @@ def fetch_enron(ctx: Ctx) -> None:
     if ctx.store.exists(ENRON_KEY):
         print("Enron archive already in the spike bucket")
         return
+    chain.check("the Enron download")
     with tempfile.TemporaryDirectory(prefix="spike-enron-", dir=scratch_dir()) as tmp:
         path = download_verified(_open_https, ENRON_URL, tmp)
         ctx.client("s3").upload_file(str(path), ctx.cfg.bucket, ENRON_KEY)
@@ -306,6 +308,7 @@ def parse_enron(ctx: Ctx, set_name: str) -> None:
                 ctx.store.put_bytes(key, gz_json_lines(buf))
             buf, shard = [], shard + 1
             ctx.progress.update(f"parse-{set_name}", done=shard * SHARD)
+            chain.check(f"parsing {set_name} shard {shard}")
     key = f"parsed/{set_name}/shard-{shard:05d}.jsonl.gz"
     if buf and not ctx.store.exists(key):
         ctx.store.put_bytes(key, gz_json_lines(buf))
@@ -401,6 +404,7 @@ def embed(ctx: Ctx, stage: str) -> None:
             done += len(recs)
             if ctx.store.exists(key):
                 continue
+            chain.check(f"embedding {s} {shard} chunk {chunk}")
             chars = sum(len(r.get("embed_text", "")) for r in recs)
             t0 = time.time()
             if synthetic:
@@ -439,6 +443,7 @@ def embed_stats(store: Any, mode: str, set_name: str) -> dict[str, float]:
 
 
 def create(ctx: Ctx) -> None:
+    """Idempotent: a build cut while the index builds waits again in the next."""
     idx = ctx.index()
     idx.create()
     waited = idx.wait_active()
@@ -455,6 +460,7 @@ def load(ctx: Ctx, stage: str) -> None:
             marker = loaded_key(mode, ctx.cfg.index, s, shard, chunk)
             if ctx.store.exists(marker):
                 continue
+            chain.check(f"loading {s} {shard} chunk {chunk}")
             vecs = npy_load(ctx.store.get_bytes(vector_key(mode, s, shard, chunk)))
             put = idx.put_records(recs, vecs)
             ctx.store.put_json(

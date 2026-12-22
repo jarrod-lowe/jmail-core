@@ -12,7 +12,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any, Protocol
 
-from . import lineage
+from . import chain, lineage
 from .config import S3_PUT_MAX_BYTES
 
 
@@ -198,6 +198,7 @@ def run_units(store: Store, units: Iterable[Unit], on_done: Callable[[str], None
         if store.exists(key):
             stats["skipped"] += 1
             continue
+        chain.check(key)
         data = fn()
         store.put_bytes(key, data)
         stats["done"] += 1

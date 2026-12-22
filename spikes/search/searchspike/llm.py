@@ -15,6 +15,7 @@ import json
 import re
 from typing import Any
 
+from . import chain
 from .aws import call
 from .config import LLM_MAX_TOKENS
 
@@ -81,6 +82,7 @@ class Llm:
         ck = self._cache_key(cache_key)
         if self.store.exists(ck):
             return self.store.get_json(ck)["text"]
+        chain.check("a model call")  # replies so far are saved: a successor reuses them
         calls = self.ledger["calls"]
         projected = self.ledger["usd"] / calls if calls else 0.0
         if self.ledger["usd"] + projected > self.cap:

@@ -21,7 +21,7 @@ from typing import Any
 
 import numpy as np
 
-from . import lineage
+from . import chain, lineage
 from .aws import DeltestIndex, LabeltestIndex
 from .config import LLM_PRESETS, S3V_PUT_PER_GB, TITAN_PRICE_PER_M
 from .deltest import run_delete_test
@@ -539,6 +539,8 @@ def _generated(
             used.add(target["key"])
             accepted += 1
             rejections[style] += q["rejections"]
+            # Replies are cached as they come, so a cut build loses no model work.
+            ctx.progress.update(f"gen-queries-{stage}", done=len(out), set=name)
     ctx.store.put_json(
         _res(ctx, stage, f"query-rejections-{len(existing)}.json"),
         {"rejections": dict(rejections), "model": ctx.cfg.llm},
@@ -612,6 +614,8 @@ def _topics(ctx: Ctx, stage: str, qstage: str) -> dict[str, Any]:
             )
         except (ValueError, KeyError):
             continue
+        finally:
+            ctx.progress.update(f"topics-{qstage}", done=len(topics))
     return {"items": topics}
 
 
@@ -642,6 +646,7 @@ class Searcher:
         fields: list[str] | None = None,
         fresh_embed: bool = False,
     ) -> dict[str, Any]:
+        chain.check("a search")  # every benchmark query, M1 to M9 and judging
         embed_s = 0.0
         vec = None
         if mode in ("vector", "hybrid"):
@@ -723,6 +728,8 @@ def _bench(ctx: Ctx, stage: str, recs: list[dict[str, Any]], gt: GroundTruth) ->
             continue
         if name in ("m6", "m9") and stage.startswith("confirm"):
             continue  # informational; a confirmation re-runs what decides
+        # Each phase saves whole or not at all: one cut part way is redone.
+        chain.check(f"bench {stage} {name}")
         print(f"bench {stage}: {name}")
         with producing(ctx, stage, name, llm) as made:
             made.save(fn())
@@ -1340,6 +1347,12 @@ def m4_known_item(ctx, stage, search) -> dict[str, Any]:
         for i, q in enumerate(queries):
             if run_id(q) in cache:
                 continue
+            try:
+                chain.check(f"M4 query {i + 1} of {len(queries)}")
+            except chain.Deadline:
+                ctx.store.put_json(runs_key, cache)  # the runs so far, to resume from
+                ctx.progress.update(f"bench-{stage}-m4", done=len(cache))
+                raise
             flt = to_filter(q.get("filters") or {}) if q["style"] == "filters" else None
             run: dict[str, Any] = {k: q[k] for k in ("style", "set", "hits", "target")}
             for mode in MODES:
@@ -1360,6 +1373,7 @@ def m4_known_item(ctx, stage, search) -> dict[str, Any]:
             cache[run_id(q)] = run
             if i % 25 == 0:
                 ctx.store.put_json(runs_key, cache)
+                ctx.progress.update(f"bench-{stage}-m4", done=len(cache))
         ctx.store.put_json(runs_key, cache)
         summary = summarise_m4(m4_runs(ctx, stage, queries), stage, ctx.mode(stage))
         summary["missing_inputs"] = query_sets(ctx, stage, lineage.QUERIES[:2], llm)
@@ -1643,13 +1657,21 @@ def _loaded_chunk(ctx: Ctx, set_name: str, rel: str) -> list[dict[str, Any]]:
 
 
 def m9_backfill(ctx, stage) -> dict[str, Any]:
+    """Resumable: the field is added once (its start saved first), so a build
+    cut while it backfills waits on in the next, timed from the first start."""
     idx = ctx.index()
-    t0 = time.time()
-    idx.c.update_metadata_configuration(
-        vectorBucketName=idx.bucket,
-        indexName=idx.index,
-        add={"textSearchConfigurations": [{"metadataKey": "from"}]},
-    )
+    started = f"state/m9-started-{ctx.cfg.index}.json"
+    if ctx.store.exists(started):
+        t0 = ctx.store.get_json(started)["at"]
+        print("M9: the field was added in an earlier build; waiting for its backfill")
+    else:
+        t0 = time.time()
+        ctx.store.put_json(started, {"at": t0})
+        idx.c.update_metadata_configuration(
+            vectorBucketName=idx.bucket,
+            indexName=idx.index,
+            add={"textSearchConfigurations": [{"metadataKey": "from"}]},
+        )
     waited = idx.wait_active()
     wall_s = time.time() - t0
     out: dict[str, Any] = {"field": "from", "building_to_active_s": waited, "wall_s": wall_s}
@@ -1704,25 +1726,50 @@ def cold(ctx: Ctx, stage: str) -> None:
         made.save(_cold(ctx, stage))
 
 
+# Time for one probe (embed and query) after its idle, kept in the same build.
+COLD_PROBE_S = 120
+
+
 def _cold(ctx: Ctx, stage: str) -> dict[str, Any]:
-    """Probes so far are kept (unstamped) as they are taken, to resume from."""
+    """Probes so far are kept (unstamped) as they are taken, to resume from.
+
+    Each probe follows `cold_sleep_s` with no query on the index. The idle is
+    measured from the last query (`idle_since`, saved), so it carries on
+    across builds: a build whose deadline would cut the idle and the probe
+    starts no probe, idles out its time and hands over (chain.Deadline)."""
     key = _res(ctx, stage, "cold.json")
     data = ctx.store.get_json(key) if ctx.store.exists(key) else {"probes": []}
     data.pop(lineage.FIELD, None)
     n = ctx.cfg.cold_probes if stage == "stage1" else 2 * ctx.cfg.cold_probes
     search = Searcher(ctx)
     texts = _keyword_texts(ctx)
+    chain.require_fits_a_build(COLD_PROBE_S, "a cold probe")
+    if len(data["probes"]) < n and data.get("idle_since") is None:
+        data["idle_since"] = chain.now()
+        ctx.store.put_json(key, data)
     while len(data["probes"]) < n:
-        print(f"cold probe {len(data['probes']) + 1}/{n}: idle {ctx.cfg.cold_sleep_s}s first")
-        time.sleep(ctx.cfg.cold_sleep_s)
+        idle_since = data["idle_since"]
+        wait = max(0.0, idle_since + ctx.cfg.cold_sleep_s - chain.now())
+        if not chain.fits(wait + COLD_PROBE_S):
+            chain.sleep(min(wait, chain.remaining() or 0.0))
+            idle = int(chain.now() - idle_since)
+            ctx.progress.update(f"cold-{stage}", done=len(data["probes"]), total=n, idle_s=idle)
+            raise chain.Deadline(
+                f"cold probe {len(data['probes']) + 1}/{n} doesn't fit before the deadline "
+                f"({idle} of {ctx.cfg.cold_sleep_s} s idle so far)"
+            )
+        print(f"cold probe {len(data['probes']) + 1}/{n}: idle {wait:.0f}s more first")
+        chain.sleep(wait)
         r = search.run(
             "hybrid", texts[len(data["probes"]) % len(texts)], top_k=10, fresh_embed=True
         )
         data["probes"].append(
-            {"e2e": r["e2e"], "s3v": r["s3v"], "embed": r["embed"], "at": int(time.time())}
+            {"e2e": r["e2e"], "s3v": r["s3v"], "embed": r["embed"], "at": int(chain.now())}
         )
+        data["idle_since"] = chain.now()
         ctx.store.put_json(key, data)
-        ctx.progress.update(f"cold-{stage}", done=len(data["probes"]), total=n)
+        ctx.progress.update(f"cold-{stage}", done=len(data["probes"]), total=n, idle_s=0)
+    data.pop("idle_since", None)
     data["cold_p95_e2e"] = percentile([p["e2e"] for p in data["probes"]], 95)
     return data
 
@@ -1750,6 +1797,8 @@ def _judged(ctx: Ctx, stage: str, llm_name: str) -> dict[str, Any]:
     disagreements = []
     regraded = 0
     for i, t in enumerate(topics):
+        # Each topic's grades are saved as it is judged; a successor reuses them.
+        chain.check(f"judging topic {i + 1} of {len(topics)}")
         runs = {}
         docs: dict[str, Any] = {}
         for mode in MODES:
@@ -1768,6 +1817,7 @@ def _judged(ctx: Ctx, stage: str, llm_name: str) -> dict[str, Any]:
         regraded += sum(1 for k in pool if k not in known)
         grades, dis = grade_pool(llm, t["query"], pool, docs, seed=ctx.cfg.seed + i, known=known)
         ctx.store.put_json(gkey, {"query": t["query"], "model": llm_name, "grades": grades})
+        ctx.progress.update(f"judge-{stage}", done=i + 1, total=len(topics))
         disagreements.append(dis)
         # Scored with identical bodies collapsed, as the pool was graded.
         for mode, v in topic_ndcg(runs, bodies, pool, grades, 10).items():
@@ -1862,7 +1912,10 @@ def ambiguity_checks(ctx: Ctx, stage: str, llm: Llm) -> dict[str, Any]:
     idx = ctx.index()
     tpl = (PROMPTS / "ambiguity.txt").read_text()
     equivalent: set[tuple[str, str]] = set()
-    for qid, mode, target, top in cases:
+    for n, (qid, mode, target, top) in enumerate(cases):
+        if n % 10 == 0:  # each reply is cached; this only shows the build moved on
+            ctx.progress.update(f"judge-{stage}-ambiguity", done=n, total=len(cases))
+        chain.check(f"ambiguity check {n + 1} of {len(cases)}")
         got = {v["key"]: v.get("metadata", {}) for v in idx.get([target, top], metadata=True)}
         t, o = got.get(target, {}), got.get(top, {})
         reply = llm.complete(

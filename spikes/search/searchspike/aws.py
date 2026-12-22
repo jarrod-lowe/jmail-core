@@ -17,6 +17,7 @@ import boto3
 from botocore.config import Config as BotoConfig
 from botocore.exceptions import ClientError
 
+from . import chain
 from .config import (
     CODEBUILD_BATCH_MAX_IDS,
     EMBED_MAX_CHARS,
@@ -226,13 +227,14 @@ class S3VIndex:
         return self.c.get_index(vectorBucketName=self.bucket, indexName=self.index)["index"]
 
     def wait_active(self, timeout_s: int = 6 * 3600) -> float:
-        t0 = time.time()
-        while time.time() - t0 < timeout_s:
+        t0 = chain.now()
+        while chain.now() - t0 < timeout_s:
             idx = self.describe()
             confs = idx.get("metadataConfiguration", {}).get("textSearchConfigurations", [])
             if all(c.get("status", "ACTIVE") == "ACTIVE" for c in confs):
-                return time.time() - t0
-            time.sleep(20)
+                return chain.now() - t0
+            chain.check(f"index {self.index} to become ACTIVE")
+            chain.sleep(20)
         raise TimeoutError(f"index {self.index} text fields still BUILDING")
 
     def put_records(self, recs: list[dict[str, Any]], vectors: Any) -> PutStats:
