@@ -6,6 +6,7 @@ import random
 import re
 from collections import defaultdict
 from datetime import UTC, datetime
+from functools import lru_cache
 from typing import Any
 
 from datasketch import MinHash, MinHashLSH
@@ -15,7 +16,10 @@ from .testsets import is_test_record
 MIN_WORDS = 5
 
 
+@lru_cache(maxsize=1 << 17)
 def word_count(text: str) -> int:
+    """Cached: each query-generation batch samples the whole corpus again
+    (three counts a message a call), and the bodies don't change."""
     return len(re.findall(r"\w+", text or ""))
 
 
@@ -93,8 +97,9 @@ def near_duplicate_clusters(
     hashes: dict[str, MinHash] = {}
     for r in recs:
         m = MinHash(num_perm=num_perm, seed=1)
-        for sh in _shingles(r.get("body", "")):
-            m.update(sh.encode())
+        # One batch per message: the same hash values as an update per
+        # shingle (tests/test_perf.py), about thirty times faster.
+        m.update_batch([sh.encode() for sh in _shingles(r.get("body", ""))])
         hashes[r["key"]] = m
         lsh.insert(r["key"], m)
     parent = {k: k for k in hashes}

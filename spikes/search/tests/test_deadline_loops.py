@@ -449,8 +449,9 @@ def test_gen_queries_stops_between_model_calls_and_keeps_its_replies(monkeypatch
 def test_bench_stops_between_phases_and_queries_keeping_m4_runs(monkeypatch):
     ctx = world.make(monkeypatch)
     evaluate.gen_queries(ctx, "stage1")
-    with chain.working_to(AfterChecks(6)), pytest.raises(chain.Deadline):
-        evaluate.bench(ctx, "stage1")  # m1, m2, m3 and m4, then two M4 queries
+    # m1, m2, m3 (and five checks while building its cases) and m4, then two M4 queries
+    with chain.working_to(AfterChecks(11)), pytest.raises(chain.Deadline):
+        evaluate.bench(ctx, "stage1")
     for name in ("m1", "m2", "m3"):
         assert evaluate.read(ctx, "stage1", name, world.H55) is not None
     assert evaluate.read(ctx, "stage1", "m4", world.H55) is None
@@ -618,3 +619,45 @@ def test_rerunning_a_finished_stage_is_not_progress(monkeypatch):
     with chain.counting(work):
         world.run(ctx, "stage1")
     assert not work.advanced, work.first
+
+
+def test_m3_cases_are_saved_once_built_and_reused_by_the_successor(monkeypatch):
+    ctx = world.make(monkeypatch)
+    recs = evaluate.load_records(ctx, "stage1")
+    built = []
+    real = evaluate.m3_cases
+    monkeypatch.setattr(evaluate, "m3_cases", lambda *a, **kw: built.append(1) or real(*a, **kw))
+    want = {"rare_word": 3}
+    first = evaluate.saved_m3_cases(ctx, "stage1", recs, want, set(), 3)
+    assert evaluate.saved_m3_cases(ctx, "stage1", recs, want, set(), 3) == first
+    assert len(built) == 1  # the successor's call reused them
+    evaluate.saved_m3_cases(ctx, "stage1", recs, want, {"jmap:0"}, 3)  # other inputs
+    changed = [dict(r, body=r.get("body", "") + " edited") for r in recs]
+    evaluate.saved_m3_cases(ctx, "stage1", changed, want, {"jmap:0"}, 3)
+    assert len(built) == 3
+    evaluate.clear_m3_cases(ctx, "stage1")
+    assert not ctx.store.list(paths.queries_key("real", "stage1", "m3-cases-wip"))
+
+
+def test_m3_saves_its_cases_before_scoring_and_clears_them_once_saved(monkeypatch):
+    ctx = world.make(monkeypatch)
+    evaluate.gen_queries(ctx, "stage1")
+    wip = paths.queries_key("real", "stage1", "m3-cases-wip-3.json")
+    seen = []
+    real_score, real_cases = evaluate._score_m3, evaluate.m3_cases
+
+    def cut(search, cases):
+        seen.append(ctx.store.exists(wip))
+        raise chain.Deadline("cut while scoring M3")
+
+    monkeypatch.setattr(evaluate, "_score_m3", cut)
+    with pytest.raises(chain.Deadline):
+        evaluate.bench(ctx, "stage1")
+    assert seen == [True]
+    built = []
+    monkeypatch.setattr(evaluate, "_score_m3", real_score)
+    monkeypatch.setattr(evaluate, "m3_cases", lambda *a, **kw: built.append(a) or real_cases(*a))
+    evaluate.bench(ctx, "stage1")  # the successor
+    assert evaluate.read(ctx, "stage1", "m3", world.H55) is not None
+    assert all(a[4] != 3 for a in built)  # the first cases were not built again
+    assert not ctx.store.exists(wip)
