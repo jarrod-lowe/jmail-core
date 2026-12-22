@@ -1,0 +1,237 @@
+{
+  "Comment": "Search spike runner. Runs one CodeBuild build of the step after another until the step is done. Each build ends by exporting SPIKE_NEXT: done, continue, wait:<seconds> or stalled. A Terraform template: see main.tf.",
+  "StartAt": "Start",
+  "States": {
+    "Start": {
+      "Type": "Pass",
+      "Comment": "Keep the run's settings (the execution input) and start the counts.",
+      "Parameters": {
+        "run.$": "$",
+        "count": {
+          "iteration": 0,
+          "stalls": 0
+        }
+      },
+      "Next": "NextIteration"
+    },
+    "NextIteration": {
+      "Type": "Pass",
+      "Parameters": {
+        "iteration.$": "States.MathAdd($.count.iteration, 1)",
+        "stalls.$": "$.count.stalls"
+      },
+      "ResultPath": "$.count",
+      "Next": "UnderIterationCap"
+    },
+    "UnderIterationCap": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.count.iteration",
+          "NumericGreaterThan": ${max_iterations},
+          "Next": "TooManyIterations"
+        }
+      ],
+      "Default": "Build"
+    },
+    "Build": {
+      "Type": "Task",
+      "Comment": "One build, to its end. SPIKE_NEXT is the build's only exported variable. Every error goes to HasCause: States.TaskFailed would match a failed start as well as a failed build, so WhatFailed tells them apart by the cause.",
+      "Resource": "arn:${partition}:states:::codebuild:startBuild.sync",
+      "Parameters": {
+        "ProjectName": "${project}",
+        "EnvironmentVariablesOverride": [
+          { "Name": "SPIKE_STEP", "Type": "PLAINTEXT", "Value.$": "$.run.step" },
+          { "Name": "SPIKE_STAGE", "Type": "PLAINTEXT", "Value.$": "$.run.stage" },
+          { "Name": "VECTORS", "Type": "PLAINTEXT", "Value.$": "$.run.vectors" },
+          { "Name": "SPIKE_LLM", "Type": "PLAINTEXT", "Value.$": "$.run.llm" },
+          { "Name": "SPIKE_FRESH", "Type": "PLAINTEXT", "Value.$": "$.run.fresh" },
+          { "Name": "SPIKE_CHAIN_ID", "Type": "PLAINTEXT", "Value.$": "$$.Execution.Name" },
+          { "Name": "SPIKE_ITERATION", "Type": "PLAINTEXT", "Value.$": "States.Format('{}', $.count.iteration)" }
+        ]
+      },
+      "ResultSelector": {
+        "id.$": "$.Build.Id",
+        "next.$": "$.Build.ExportedEnvironmentVariables[0].Value"
+      },
+      "ResultPath": "$.build",
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.error",
+          "Next": "HasCause"
+        }
+      ],
+      "Next": "Signal"
+    },
+    "Signal": {
+      "Type": "Choice",
+      "Choices": [
+        { "Variable": "$.build.next", "StringEquals": "done", "Next": "Done" },
+        { "Variable": "$.build.next", "StringEquals": "continue", "Next": "Progressed" },
+        { "Variable": "$.build.next", "StringMatches": "wait:*", "Next": "ReadWait" },
+        { "Variable": "$.build.next", "StringEquals": "stalled", "Next": "Stalled" }
+      ],
+      "Default": "CountStall"
+    },
+    "ReadWait": {
+      "Type": "Pass",
+      "Comment": "wait:<seconds>: the rest of a cold probe's idle, timed from the index's last query.",
+      "Parameters": {
+        "seconds.$": "States.StringToJson(States.ArrayGetItem(States.StringSplit($.build.next, ':'), 1))"
+      },
+      "ResultPath": "$.wait",
+      "Next": "Idle"
+    },
+    "Idle": {
+      "Type": "Wait",
+      "SecondsPath": "$.wait.seconds",
+      "Next": "Progressed"
+    },
+    "Progressed": {
+      "Type": "Pass",
+      "Parameters": {
+        "iteration.$": "$.count.iteration",
+        "stalls": 0
+      },
+      "ResultPath": "$.count",
+      "Next": "NextIteration"
+    },
+    "HasCause": {
+      "Type": "Choice",
+      "Comment": "Step Functions may leave Cause out. Nothing after this may throw on an error it did not expect: every unknown shape ends in CouldNotStartBuild, keeping the error.",
+      "Choices": [
+        { "Variable": "$.error.Cause", "IsPresent": true, "Next": "WhatFailed" }
+      ],
+      "Default": "NoCause"
+    },
+    "NoCause": {
+      "Type": "Pass",
+      "Parameters": {
+        "Error.$": "$.error.Error",
+        "Cause": ""
+      },
+      "ResultPath": "$.error",
+      "Next": "WhatFailed"
+    },
+    "WhatFailed": {
+      "Type": "Choice",
+      "Comment": "A build that ran and failed has the build, as JSON, for its cause. A call that failed before a build started has a message. Parse only what looks like a JSON object: States.StringToJson on anything else fails the run, and no Catch can stop it.",
+      "Choices": [
+        { "Variable": "$.error.Error", "StringEquals": "States.Timeout", "Next": "BuildWaitTimedOut" },
+        { "Variable": "$.error.Cause", "StringMatches": "{\"*}", "Next": "ReadFailure" }
+      ],
+      "Default": "CouldNotStartBuild"
+    },
+    "ReadFailure": {
+      "Type": "Pass",
+      "Comment": "The task's cause is the build, as JSON.",
+      "Parameters": {
+        "detail.$": "States.StringToJson($.error.Cause)"
+      },
+      "ResultPath": "$.failure",
+      "Next": "Unwrap"
+    },
+    "Unwrap": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "And": [
+            { "Variable": "$.failure.detail.Build.Id", "IsPresent": true },
+            { "Variable": "$.failure.detail.Build.BuildStatus", "IsPresent": true }
+          ],
+          "Next": "UnwrapBuild"
+        },
+        {
+          "And": [
+            { "Variable": "$.failure.detail.Id", "IsPresent": true },
+            { "Variable": "$.failure.detail.BuildStatus", "IsPresent": true }
+          ],
+          "Next": "KeepBuild"
+        }
+      ],
+      "Default": "CouldNotStartBuild"
+    },
+    "UnwrapBuild": {
+      "Type": "Pass",
+      "Parameters": {
+        "id.$": "$.failure.detail.Build.Id",
+        "status.$": "$.failure.detail.Build.BuildStatus"
+      },
+      "ResultPath": "$.failed",
+      "Next": "TimedOut"
+    },
+    "KeepBuild": {
+      "Type": "Pass",
+      "Parameters": {
+        "id.$": "$.failure.detail.Id",
+        "status.$": "$.failure.detail.BuildStatus"
+      },
+      "ResultPath": "$.failed",
+      "Next": "TimedOut"
+    },
+    "TimedOut": {
+      "Type": "Choice",
+      "Comment": "A build cut at its limit carries on: every checkpoint is one atomic write.",
+      "Choices": [
+        { "Variable": "$.failed.status", "StringEquals": "TIMED_OUT", "Next": "CountStall" }
+      ],
+      "Default": "BuildFailed"
+    },
+    "CountStall": {
+      "Type": "Pass",
+      "Comment": "A build that timed out, or ended without a result: it may have made no progress.",
+      "Parameters": {
+        "iteration.$": "$.count.iteration",
+        "stalls.$": "States.MathAdd($.count.stalls, 1)"
+      },
+      "ResultPath": "$.count",
+      "Next": "UnderStallCap"
+    },
+    "UnderStallCap": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.count.stalls",
+          "NumericGreaterThanEquals": ${max_stalls},
+          "Next": "NoProgress"
+        }
+      ],
+      "Default": "NextIteration"
+    },
+    "Done": {
+      "Type": "Succeed"
+    },
+    "Stalled": {
+      "Type": "Fail",
+      "Error": "Stalled",
+      "CausePath": "States.Format('Build {} made no progress, or met a unit of work that cannot finish in one build. Its log names the step. Fix the cause, then start the same make command again: it resumes.', $.build.id)"
+    },
+    "NoProgress": {
+      "Type": "Fail",
+      "Error": "NoProgress",
+      "Cause": "${max_stalls} builds in a row timed out or ended without a result. Read the last build's log, then start the same make command again: it resumes."
+    },
+    "BuildFailed": {
+      "Type": "Fail",
+      "Error": "BuildFailed",
+      "CausePath": "States.Format('Build {} ended {}. Read its log, then start the same make command again: it resumes.', $.failed.id, $.failed.status)"
+    },
+    "CouldNotStartBuild": {
+      "Type": "Fail",
+      "Comment": "The task failed with no build in its cause: CodeBuild refused the start, say, or Step Functions could not call it.",
+      "Error": "CouldNotStartBuild",
+      "CausePath": "States.Format('{}: {}', $.error.Error, $.error.Cause)"
+    },
+    "BuildWaitTimedOut": {
+      "Type": "Fail",
+      "Error": "BuildWaitTimedOut",
+      "CausePath": "States.Format('Step Functions stopped waiting for the build ({}: {}). It may still be running: make spike-status shows it and make spike-stop stops it. Then start the same make command again: it resumes.', $.error.Error, $.error.Cause)"
+    },
+    "TooManyIterations": {
+      "Type": "Fail",
+      "Error": "TooManyIterations",
+      "Cause": "The run reached its cap of ${max_iterations} builds. Check make spike-status, then start the same make command again if it should go on."
+    }
+  }
+}

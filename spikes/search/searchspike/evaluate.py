@@ -1986,15 +1986,22 @@ def cold(ctx: Ctx, stage: str) -> None:
 
 # Time for one probe (embed and query) after its idle, kept in the same build.
 COLD_PROBE_S = 120
+# A shorter rest of an idle is slept out in the build; a longer one ends the build.
+COLD_SLEEP_IN_BUILD_S = 60
 
 
 def _cold(ctx: Ctx, stage: str) -> dict[str, Any]:
     """Probes so far are kept (unstamped) as they are taken, to resume from.
 
     Each probe follows `cold_sleep_s` with no query on the index. The idle is
-    measured from the last query (`idle_since`, saved), so it carries on
-    across builds: a build whose deadline would cut the idle and the probe
-    starts no probe, idles out its time and hands over (chain.Deadline)."""
+    timed from the index's last activity (`idle_since`, saved): when the step
+    first began, then the moment each probe's query returned, so a slow cold
+    query doesn't eat into the next idle. In a build, a longer wait ends the
+    build at once (chain.IdleWait): the state machine waits it out and starts
+    the next build, which probes as soon as it gets here. Nothing touches the
+    index in between: earlier steps are finished, and rerunning them only
+    reads the store and the index's status. So the measured idle is always at
+    least `cold_sleep_s`; each probe records it (`idle_s`)."""
     key = _res(ctx, stage, "cold.json")
     data = ctx.store.get_json(key) if ctx.store.exists(key) else {"probes": []}
     data.pop(lineage.FIELD, None)
@@ -2005,30 +2012,34 @@ def _cold(ctx: Ctx, stage: str) -> dict[str, Any]:
     if len(data["probes"]) < n and data.get("idle_since") is None:
         data["idle_since"] = chain.now()
         ctx.store.put_json(key, data)
+    in_build = chain.current() is not None
     while len(data["probes"]) < n:
         idle_since = data["idle_since"]
         wait = max(0.0, idle_since + ctx.cfg.cold_sleep_s - chain.now())
-        if not chain.fits(wait + COLD_PROBE_S):
-            chain.sleep(min(wait, chain.remaining() or 0.0))
+        if in_build and (wait > COLD_SLEEP_IN_BUILD_S or not chain.fits(wait + COLD_PROBE_S)):
             idle = int(chain.now() - idle_since)
-            # Idling toward the probe is this build's progress, saved or not: its
-            # limit is the idle itself plus a build, as a probe fits in any build.
-            limit = ctx.cfg.cold_sleep_s + ((chain.current() or chain.Clock(0, 0)).budget_s)
-            chain.waited(f"{stage} cold probe idle", idle, limit)
             ctx.progress.update(f"cold-{stage}", done=len(data["probes"]), total=n, idle_s=idle)
-            raise chain.Deadline(
-                f"cold probe {len(data['probes']) + 1}/{n} doesn't fit before the deadline "
-                f"({idle} of {ctx.cfg.cold_sleep_s} s idle so far)"
+            raise chain.IdleWait(
+                wait,
+                f"cold probe {len(data['probes']) + 1}/{n} needs {wait:.0f} s more idle "
+                f"({idle} of {ctx.cfg.cold_sleep_s} s so far)",
             )
         print(f"cold probe {len(data['probes']) + 1}/{n}: idle {wait:.0f}s more first")
         chain.sleep(wait)
+        idle = chain.now() - idle_since
         r = search.run(
             "hybrid", texts[len(data["probes"]) % len(texts)], top_k=10, fresh_embed=True
         )
         data["probes"].append(
-            {"e2e": r["e2e"], "s3v": r["s3v"], "embed": r["embed"], "at": int(chain.now())}
+            {
+                "e2e": r["e2e"],
+                "s3v": r["s3v"],
+                "embed": r["embed"],
+                "idle_s": int(idle),
+                "at": int(chain.now()),
+            }
         )
-        data["idle_since"] = chain.now()
+        data["idle_since"] = chain.now()  # the probe's query was the last activity
         ctx.store.put_json(key, data)
         ctx.progress.update(f"cold-{stage}", done=len(data["probes"]), total=n, idle_s=0)
     data.pop("idle_since", None)
@@ -2059,7 +2070,7 @@ def _judged(ctx: Ctx, stage: str, llm_name: str) -> dict[str, Any]:
     disagreements = []
     regraded = 0
     for i, t in enumerate(topics):
-        # Each topic's grades are saved as it is judged; a successor reuses them.
+        # Each topic's grades are saved as it is judged; the next build reuses them.
         chain.check(f"judging topic {i + 1} of {len(topics)}")
         runs = {}
         docs: dict[str, Any] = {}

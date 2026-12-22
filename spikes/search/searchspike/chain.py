@@ -1,53 +1,50 @@
-"""Chained builds: carry a run on across CodeBuild's build limit.
+"""A build's part in a run: work to a deadline, then say what comes next.
 
 In the spike's account every build is cut at 45 minutes (BUILD_TIMED_OUT),
 whatever the project's timeout or the start-build override says; why is not
-known. So a build works to a soft deadline, the build's real limit less a
-margin, read from the build itself at start. Long loops call `check()`
-between units of work; once the deadline passes they finish or roll back the
-unit, save progress and raise `Deadline`. The runner then starts the next
-build of the same project with the same overrides (`Runner.carry_on`), records
-it in the spike bucket under the chain's ID, and exits 0.
+known. So a run is a Step Functions execution (infra/orchestrator.asl.json)
+that starts one build after another. Each build works to a soft deadline,
+its limit less a margin. Long loops call `check()` between units of work;
+once the deadline passes they finish or roll back the unit, save progress
+and raise `Deadline`. The build then ends, telling the state machine what
+comes next through the exported variable SPIKE_NEXT (`run`, `report_next`):
 
-A loop that runs past the deadline without calling `check()` (CPU work with
-no check in it) would be killed at the build's real limit with no successor,
-ending the chain. `Watchdog` is the backstop: a thread that, at the deadline,
-logs where the main thread is and, if the work still hasn't stopped a minute
-before the real limit, carries the chain on itself (`Runner.carry_on`, under
-the same rules: progress saved, no stop marker, under the depth cap) and ends
-the process. Exactly one successor starts: `carry_on` runs once per build,
-whichever thread calls it first. Ending the process part way through the work
-is what the build's kill would do a minute later anyway; every checkpoint is
-a single atomic store write, so what was saved stays whole.
+  done          the work finished
+  continue      the deadline came, with progress saved: start the next build
+  wait:<s>      wait this many seconds (a cold probe's idle), then the next build
+  stalled       no progress, or a unit that can never finish: stop the run
 
-Outside CodeBuild (no CODEBUILD_BUILD_ID) there is no deadline and no chain:
-`check()` never raises and `fits()` is always true.
+A build killed at its limit before it says anything (a loop with no check in
+it) leaves SPIKE_NEXT at the buildspec's default, `none`; the state machine
+treats that as a timeout: another iteration, but two in a row stop the run.
+Every checkpoint is a single atomic store write, so a kill loses only the
+unit in hand.
 
-A build that made no progress stops the chain rather than start a successor
-that would do the same. Progress is checkpointed work, counted as it is saved
+Outside CodeBuild (no CODEBUILD_BUILD_ID) there is no deadline and no
+state machine: `check()` never raises, `fits()` is always true, and a cold
+probe's idle is slept out in the process.
+
+A build that made no progress says `stalled` rather than have the next
+build do the same. Progress is checkpointed work, counted as it is saved
 (`Work`): a store write that changed what was stored (a new chunk, shard,
 cached reply, query set, probe, cursor; any key), a delete of something that
 was there, or work saved outside the store (`saved_elsewhere`). That is the
-store's content changing, which counts that resets each build can't fake. Not
-progress: the progress report (state/progress.json), the chain's own records,
-and a checkpoint rewritten as it was. An asynchronous wait (an index building,
-a field backfilling, a cold probe's idle) saves nothing while it waits, so a
-wait cut by the deadline counts as progress while it is within its own limit,
-timed from when it first began (`waiting`, `waited`); past that the chain stops.
+store's content changing, which counts that reset each build can't fake. Not
+progress: the progress report (state/progress.json), the chain's own wait
+records, and a checkpoint rewritten as it was. An asynchronous wait (an
+index building, a field backfilling) saves nothing while it waits, so a wait
+cut by the deadline counts as progress while it is within its own limit,
+timed from when it first began (`waiting`, `waited`); past that the run
+stops.
 
 State, in the spike bucket (removed with it at teardown):
-  state/chain/<chain>/depth-NNN.json   the build started to carry on at depth NNN
-  state/chain/stop.json                `make spike-stop`: start no more successors
   state/chain/waits/<wait>.json        when a wait that spans builds began
 """
 
 from __future__ import annotations
 
-import os
-import sys
-import threading
+import math
 import time
-import traceback
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -55,42 +52,23 @@ from typing import Any
 
 from . import lineage
 
-DEFAULT_BUILD_LIMIT_MIN = 45  # used when the build's own limit can't be read
-DEFAULT_MARGIN_MIN = 8  # install, the final checkpoint, starting the successor
-DEFAULT_MAX_DEPTH = 40  # successors in one chain: 41 builds, about 30 hours
-WATCHDOG_GRACE_S = 60  # the watchdog acts this long before the build's real limit
-CHAIN_EXIT = 4  # the chain stopped with an error: no successor was started
+DEFAULT_BUILD_LIMIT_MIN = 45  # every build in this account is cut at 45 minutes
+DEFAULT_MARGIN_MIN = 8  # install, re-checking finished steps, the final checkpoint
 
 PREFIX = "state/chain/"
-STOP_KEY = f"{PREFIX}stop.json"
 WAITS = f"{PREFIX}waits/"
 PROGRESS_KEY = "state/progress.json"  # checkpoint.Progress: reporting, not work
 
-# Passed on to each successor as they are. SPIKE_FRESH among them: a rebuild cut
-# by the deadline leaves the stale work in place until its replacement is saved,
-# so the successor needs the same authorisation to carry on rebuilding it. Work
-# already rebuilt is current under its lineage stamp and is never made again.
-PASS_ON = (
-    "SPIKE_STEP",
-    "SPIKE_STAGE",
-    "VECTORS",
-    "SPIKE_LLM",
-    "SPIKE_FRESH",
-    "SPIKE_DEADLINE_MARGIN_MIN",
-    "SPIKE_BUILD_LIMIT_MIN",
-    "SPIKE_MAX_CHAIN_DEPTH",
-)
-
 
 class Deadline(BaseException):
-    """The build's work budget is spent: progress is saved, a successor carries on.
+    """The build's work budget is spent: progress is saved, the next build carries on.
 
     A BaseException, so the `except Exception` that records a rejected filter
     (M2) or a failed fetch can't swallow it."""
 
 
 class ChainError(RuntimeError):
-    """The chain stops here, loudly: no successor is started."""
+    """The run stops here, loudly: the build says `stalled`."""
 
 
 @dataclass
@@ -101,7 +79,6 @@ class Clock:
     budget_s: float
     now: Callable[[], float] = time.time
     sleep: Callable[[float], None] = time.sleep
-    killed_at: float | None = None  # the build's real limit, if known: the watchdog's cue
 
     def remaining(self) -> float:
         return self.deadline - self.now()
@@ -159,13 +136,13 @@ def remaining() -> float | None:
 
 
 def is_work(key: str) -> bool:
-    """Whether a write to `key` can be progress: anything but the report and the chain."""
+    """Whether a write to `key` can be progress: anything but the report and wait records."""
     return key != PROGRESS_KEY and not key.startswith(PREFIX)
 
 
 @dataclass
 class Work:
-    """What one build saved that its successor won't redo."""
+    """What one build saved that the next build won't redo."""
 
     saved: int = 0  # checkpoint writes since the first that changed the store
     first: str | None = None  # the first of them
@@ -216,25 +193,26 @@ def saved_elsewhere(what: str) -> None:
 
 
 def waited(what: str, elapsed_s: float, limit_s: float) -> None:
-    """A wait cut by the deadline: progress within its limit, else the chain stops."""
+    """A wait cut by the deadline: progress within its limit, else the run stops."""
     if elapsed_s > limit_s:
         raise ChainError(
             f"waited {elapsed_s / 60:.0f} minutes for {what}, past its limit of "
-            f"{limit_s / 60:.0f}: no successor started. Check it by hand, then start again."
+            f"{limit_s / 60:.0f}. Check it by hand, then start again."
         )
     if _work is not None:
         _work.waits[what] = elapsed_s
 
 
 def wait_key(name: str) -> str:
-    return f"{WAITS}{chain_slug(name).replace(' ', '-')}.json"
+    slug = name.replace(":", "-").replace("/", "-").replace(" ", "-")
+    return f"{WAITS}{slug}.json"
 
 
 @contextmanager
 def waiting(store: Any, name: str, limit_s: float) -> Iterator[float]:
     """An asynchronous wait that may span builds. Yields when it first began
     (kept in the store). Cut by the deadline, it is this build's progress while
-    within `limit_s` of that start (`waited`); entered past it, the chain stops.
+    within `limit_s` of that start (`waited`); entered past it, the run stops.
     Once it ends, or fails, the start is cleared: the next attempt starts anew."""
     plain = lineage.untracked(store, "chain")
     key = wait_key(name)
@@ -256,7 +234,7 @@ def waiting(store: Any, name: str, limit_s: float) -> Iterator[float]:
 
 
 def require_fits_a_build(seconds: float, what: str) -> None:
-    """A unit longer than a whole build's budget would chain forever: stop."""
+    """A unit longer than a whole build's budget would loop forever: stop."""
     if _clock is not None and seconds > _clock.budget_s:
         raise ChainError(
             f"{what} needs {seconds / 60:.0f} minutes, more than one build's work budget "
@@ -278,370 +256,93 @@ def _number(env: Mapping[str, str], name: str, default: float | None) -> float |
         raise ChainError(f"{name}: {value!r} is not a number of minutes") from exc
 
 
-def build_clock(
-    codebuild: Any, build_id: str, env: Mapping[str, str], now: Callable[[], float] = time.time
-) -> Clock:
-    """The deadline: the build's start plus its real limit, less the margin.
+def build_clock(env: Mapping[str, str], now: Callable[[], float] = time.time) -> Clock:
+    """The deadline: the build's start plus its limit, less the margin.
 
-    The limit and start come from BatchGetBuilds on the build's own ID. If
-    that fails, the limit is SPIKE_BUILD_LIMIT_MIN (45) from now. When
-    SPIKE_BUILD_LIMIT_MIN is set it also caps a longer reported limit."""
-    margin = _number(env, "SPIKE_DEADLINE_MARGIN_MIN", DEFAULT_MARGIN_MIN)
-    cap = _number(env, "SPIKE_BUILD_LIMIT_MIN", None)
-    try:
-        build = codebuild.batch_get_builds(ids=[build_id])["builds"][0]
-        limit = float(build["timeoutInMinutes"])
-        start = build["startTime"]
-        start = start.timestamp() if hasattr(start, "timestamp") else float(start)
-        source = "the build"
-    except Exception as exc:  # read failed: assume the limit seen in this account
-        print(f"chain: could not read this build's limit ({type(exc).__name__}: {exc})")
-        limit, start, source = cap or DEFAULT_BUILD_LIMIT_MIN, now(), "the fallback"
-    if cap is not None:
-        limit = min(limit, cap)
-    budget = (limit - (margin or 0)) * 60
+    The start is CODEBUILD_START_TIME (epoch milliseconds, set by CodeBuild),
+    or now if it is missing. The limit is SPIKE_BUILD_LIMIT_MIN, 45 by default:
+    what every build in this account gets. The build can't read its own limit:
+    its role may not call CodeBuild."""
+    margin = _number(env, "SPIKE_DEADLINE_MARGIN_MIN", DEFAULT_MARGIN_MIN) or 0
+    limit = _number(env, "SPIKE_BUILD_LIMIT_MIN", DEFAULT_BUILD_LIMIT_MIN) or 0
+    started = _number(env, "CODEBUILD_START_TIME", None)
+    start = started / 1000 if started else now()
+    budget = (limit - margin) * 60
     if budget <= 0:
         raise ChainError(
-            f"a {limit:.0f}-minute build leaves no time after a {margin}-minute margin"
+            f"a {limit:.0f}-minute build leaves no time after a {margin:.0f}-minute margin"
         )
     deadline = start + budget
     print(
-        f"chain: build limit {limit:.0f} min (from {source}), margin {margin:.0f} min: "
+        f"chain: build limit {limit:.0f} min, margin {margin:.0f} min: "
         f"work stops at {time.strftime('%H:%M:%S', time.gmtime(deadline))} UTC",
         flush=True,
     )
-    return Clock(deadline=deadline, budget_s=budget, now=now, killed_at=start + limit * 60)
+    return Clock(deadline=deadline, budget_s=budget, now=now)
 
 
-# --- the runner's side ---
+# --- what comes next ---
 
 
-def chain_slug(chain_id: str) -> str:
-    """A chain ID (a build ID, `project:uuid`) as a store key part."""
-    return chain_id.replace(":", "-").replace("/", "-")
+DONE = "done"
+CONTINUE = "continue"
+STALLED = "stalled"
+WAIT = "wait:"
+NEXT_FILE_ENV = "SPIKE_NEXT_FILE"  # where the buildspec reads SPIKE_NEXT from
 
 
-def depth_key(chain_id: str, depth: int) -> str:
-    return f"{PREFIX}{chain_slug(chain_id)}/depth-{depth:03d}.json"
+class IdleWait(BaseException):
+    """The work needs the index left alone for `seconds`: end the build, and
+    let the state machine wait (a cold probe's idle). A BaseException, so a
+    broad `except Exception` can't swallow it."""
+
+    def __init__(self, seconds: float, why: str) -> None:
+        super().__init__(why)
+        self.seconds = seconds
 
 
-@dataclass
-class Build:
-    """This CodeBuild build's place in its chain, from its environment."""
+def wait_signal(seconds: float) -> str:
+    """wait:<whole seconds>, rounded up, so the idle is never cut short."""
+    return f"{WAIT}{max(0, math.ceil(seconds))}"
 
-    build_id: str
-    depth: int
-    chain_id: str
-    env: dict[str, str] = field(default_factory=dict)
 
-    @property
-    def project(self) -> str:
-        return self.build_id.split(":", 1)[0]
+def run(work: Callable[[], None], clock: Clock, echo: Callable[[str], None] = print) -> str:
+    """Do `work` to the clock's deadline, counting what it saves, and return
+    what comes next: done, continue, wait:<seconds> or stalled."""
+    counted = Work()
+    started = clock.now()
 
-    @classmethod
-    def from_env(cls, env: Mapping[str, str]) -> Build | None:
-        build_id = env.get("CODEBUILD_BUILD_ID")
-        if not build_id:
-            return None
+    def say(text: str) -> None:
+        echo(f"chain: {text}")
+
+    with working_to(clock), counting(counted):
         try:
-            depth = int(env.get("SPIKE_CHAIN_DEPTH") or 0)
-        except ValueError as exc:
-            raise ChainError(
-                f"SPIKE_CHAIN_DEPTH is not a number: {env['SPIKE_CHAIN_DEPTH']}"
-            ) from exc
-        return cls(build_id, depth, env.get("SPIKE_CHAIN_ID") or build_id, dict(env))
-
-    def max_depth(self) -> int:
-        value = _number(self.env, "SPIKE_MAX_CHAIN_DEPTH", DEFAULT_MAX_DEPTH)
-        return int(value or 0)
-
-    def successor_overrides(self) -> list[dict[str, str]]:
-        """The successor's environment overrides: this build's (FRESH included), depth + 1."""
-        out = {k: self.env[k] for k in PASS_ON if self.env.get(k)}
-        out.update(
-            SPIKE_CHAIN_DEPTH=str(self.depth + 1),
-            SPIKE_CHAIN_ID=self.chain_id,
-        )
-        return [{"name": k, "value": v, "type": "PLAINTEXT"} for k, v in out.items()]
-
-
-class Runner:
-    """Begins a build of a chain and, at the deadline, carries it on."""
-
-    def __init__(
-        self,
-        store: Any,
-        codebuild: Any,
-        build: Build,
-        clock: Clock,
-        echo: Callable[[str], None] = print,
-        watchdog: Callable[[Runner], Watchdog] | None = None,
-    ) -> None:
-        self.store = lineage.untracked(store, "progress")
-        self.watchdog = watchdog or Watchdog  # used when the clock knows the real limit
-        self.raw = store
-        self.cb = codebuild
-        self.build = build
-        self.clock = clock
-        self.echo = echo
-        self.started = clock.now()
-        self.work = Work()
-        self._chaining = threading.Lock()
-        self._carried = False
-
-    def _say(self, text: str) -> None:
-        self.echo(f"chain: {text}")
-
-    def stopped(self) -> bool:
-        return self.store.exists(STOP_KEY)
-
-    def begin(self) -> bool:
-        """False: exit at once, doing nothing (stopped, or another successor runs)."""
-        b = self.build
-        self._say(f"build {b.build_id}, depth {b.depth} of chain {b.chain_id}")
-        if b.depth > 0:
-            if self.stopped():
-                self._say("stopped by make spike-stop: exiting without doing anything")
-                return False
-            key = depth_key(b.chain_id, b.depth)
-            if self.store.exists(key):
-                owner = self.store.get_json(key).get("build")
-                if owner != b.build_id:
-                    self._say(f"build {owner} already carries on depth {b.depth}: exiting")
-                    return False
-            else:  # started, but its predecessor stopped before recording it: claim it
-                self.raw.put_json(key, {"build": b.build_id, "depth": b.depth, "claimed": True})
-        return True
-
-    def run(self, work: Callable[[], None]) -> str | None:
-        """Begin, do `work` to the deadline counting what it saves, and at the
-        deadline carry on. Returns the successor's build ID, if one started."""
-        if not self.begin():
-            return None
-        dog = self.watchdog(self) if self.clock.killed_at is not None else None
-        with working_to(self.clock), counting(self.work):
-            if dog:
-                dog.start()
-            try:
-                work()
-            except Deadline as exc:
-                return self.carry_on(exc)  # after the loop's own final checkpoint
-            finally:
-                if dog:
-                    dog.stop()
-        return None
-
-    def carry_on(self, reason: BaseException) -> str | None:
-        """At the deadline, after the final checkpoint: start one successor.
-
-        Runs once per build: the main thread at its deadline or the watchdog,
-        whichever comes first; a second call returns None.
-
-        Returns its build ID, or None if none was started (stopped, or already
-        started). Raises ChainError when the chain must stop with an error."""
-        with self._chaining:
-            if self._carried:
-                return None
-            self._carried = True
-            return self._carry_on(reason)
-
-    def _carry_on(self, reason: BaseException) -> str | None:
-        b = self.build
-        minutes = (self.clock.now() - self.started) / 60
-        self._say(f"{reason} after {minutes:.0f} minutes of work: {self.work.describe()}")
-        if not self.work.advanced:
-            raise ChainError(
-                f"build {b.build_id} made no progress in a whole build (depth {b.depth}): "
-                "it saved no checkpoint and no wait advanced, so no successor started. A "
-                "single unit of work may not fit in one build; see the log for the step it "
-                "was on."
-            )
-        if self.stopped():
-            self._say("stopped by make spike-stop: no successor started")
-            return None
-        nxt = b.depth + 1
-        if nxt > b.max_depth():
-            raise ChainError(
-                f"chain {b.chain_id} reached its depth cap of {b.max_depth()} builds "
-                "(SPIKE_MAX_CHAIN_DEPTH): no successor started. Check progress, then "
-                "start again with make if it should go on."
-            )
-        key = depth_key(b.chain_id, nxt)
-        if self.store.exists(key):
-            owner = self.store.get_json(key).get("build")
-            self._say(f"successor {owner} already started for depth {nxt}")
-            return None
-        resp = self.cb.start_build(
-            projectName=b.project, environmentVariablesOverride=b.successor_overrides()
-        )
-        new_id = resp["build"]["id"]
-        self.raw.put_json(
-            key,
-            {
-                "build": new_id,
-                "depth": nxt,
-                "chain": b.chain_id,
-                "from": b.build_id,
-                "from_minutes": round(minutes, 1),
-                "at": int(time.time()),
-            },
-        )
-        self._say(f"started successor {new_id} (depth {nxt})")
-        return new_id
-
-
-class Watchdog:
-    """A thread watching the main one: at the deadline it logs the main
-    thread's stack (a loop with no `check()` in it shows where); `grace_s`
-    before the build's real limit, if the work is still running, it carries
-    the chain on and ends the process (`exit`; os._exit, since the main
-    thread can't be stopped safely from outside: an exception thrown into it
-    could land anywhere)."""
-
-    def __init__(
-        self,
-        runner: Runner,
-        grace_s: float = WATCHDOG_GRACE_S,
-        poll_s: float = 5.0,
-        exit: Callable[[int], None] = os._exit,
-        main: int | None = None,
-    ) -> None:
-        clock = runner.clock
-        assert clock.killed_at is not None
-        self.runner = runner
-        self.clock = clock
-        self.act_at = max(clock.deadline, clock.killed_at - grace_s)
-        self.poll_s = poll_s
-        self.exit = exit
-        self.main = main if main is not None else threading.main_thread().ident
-        self._stop = threading.Event()
-        self._thread = threading.Thread(target=self._watch, name="chain-watchdog", daemon=True)
-
-    def start(self) -> None:
-        self._thread.start()
-
-    def stop(self) -> None:
-        self._stop.set()
-        if self._thread is not threading.current_thread():
-            self._thread.join(timeout=5)
-
-    def _say(self, text: str) -> None:
-        self.runner.echo(f"chain: watchdog: {text}")
-        sys.stdout.flush()
-
-    def _where(self) -> str:
-        frame = sys._current_frames().get(self.main)
-        return "".join(traceback.format_stack(frame)) if frame else "(main thread gone)\n"
-
-    def _watch(self) -> None:
-        logged = False
-        while not self._stop.wait(self.poll_s):
-            now = self.clock.now()
-            if now >= self.clock.deadline and not logged:
-                logged = True
-                self._say(f"the deadline has passed and the work runs on, at:\n{self._where()}")
-            if now >= self.act_at:
-                self._act()
-                return
-
-    def _act(self) -> None:
-        if self._stop.is_set() or self.runner._carried:
-            return  # the main thread stopped, or is carrying on, as it should
-        left = (self.clock.killed_at or 0) - self.clock.now()
-        self._say(
-            f"the work did not stop at its deadline and the build is killed in {left:.0f} s; "
-            f"carrying on from here. The main thread was at:\n{self._where()}"
-        )
-        reason = Deadline("the watchdog, the work having run past its deadline")
-        code = 0
-        try:
-            self.runner.carry_on(reason)
+            work()
+        except Deadline as exc:
+            minutes = (clock.now() - started) / 60
+            say(f"{exc} after {minutes:.0f} minutes of work: {counted.describe()}")
+            if not counted.advanced:
+                say(
+                    "no progress in a whole build: it saved no checkpoint and no wait "
+                    "advanced. A single unit of work may not fit in one build; the last "
+                    "== <step> line above names the step."
+                )
+                return STALLED
+            return CONTINUE
+        except IdleWait as exc:
+            say(f"{exc}: ending the build; the state machine waits {exc.seconds:.0f} s")
+            return wait_signal(exc.seconds)
         except ChainError as exc:
-            self._say(f"chain stopped: {exc}")
-            code = CHAIN_EXIT
-        except Exception as exc:  # the successor may not have started: say so, end anyway
-            self._say(f"carrying on failed: {type(exc).__name__}: {exc}")
-            code = CHAIN_EXIT
-        sys.stdout.flush()
-        sys.stderr.flush()
-        self.exit(code)
+            say(f"the run must stop: {exc}")
+            return STALLED
+    return DONE
 
 
-# --- the operator's side: status and stop ---
-
-
-def _env_of(build: dict[str, Any]) -> dict[str, str]:
-    env = (build.get("environment") or {}).get("environmentVariables") or []
-    return {v["name"]: v.get("value", "") for v in env}
-
-
-def latest_build(codebuild: Any, project: str) -> dict[str, Any] | None:
-    ids = codebuild.list_builds_for_project(projectName=project, sortOrder="DESCENDING").get(
-        "ids", []
-    )
-    if not ids:
-        return None
-    return codebuild.batch_get_builds(ids=ids[:1])["builds"][0]
-
-
-def status(codebuild: Any, store: Any, project: str) -> list[str]:
-    """The latest build, its depth and chain, and the chain's builds so far."""
-    b = latest_build(codebuild, project)
-    if b is None:
-        return ["no builds"]
-    env = _env_of(b)
-    chain_id = env.get("SPIKE_CHAIN_ID") or b["id"]
-    depth = int(env.get("SPIKE_CHAIN_DEPTH") or 0)
-    lines = [
-        f"latest build: {b['id']}",
-        f"status: {b.get('buildStatus')} (phase {b.get('currentPhase')})",
-        f"started: {b.get('startTime')}  ended: {b.get('endTime') or '-'}",
-        f"step: {env.get('SPIKE_STEP')} stage: {env.get('SPIKE_STAGE')} "
-        f"llm: {env.get('SPIKE_LLM')} vectors: {env.get('VECTORS')}",
-        f"chain: {chain_id}, depth {depth} "
-        f"(cap {env.get('SPIKE_MAX_CHAIN_DEPTH') or DEFAULT_MAX_DEPTH})",
-    ]
-    records = [k for k in store.list(f"{PREFIX}{chain_slug(chain_id)}/") if k.endswith(".json")]
-    minutes = sum(store.get_json(k).get("from_minutes") or 0 for k in records)
-    lines.append(f"successors recorded: {len(records)}, {minutes:.0f} build minutes before them")
-    if store.exists(STOP_KEY):
-        lines.append("STOPPED: make spike-stop was run; no successor will start")
-    return lines
-
-
-def stop(codebuild: Any, store: Any, project: str, echo: Callable[[str], None] = print) -> int:
-    """Write the stop marker first (so no successor starts), then stop every
-    queued or running build. Returns how many were stopped.
-
-    A successor queued by a build that was chaining as the marker was written
-    exits at once when it starts (it checks the marker); the second look stops
-    it sooner."""
-    store.put_json(STOP_KEY, {"at": int(time.time())})
-    echo("stop marker written: no successor will start")
-    done: set[str] = set()
-    for _ in range(2):
-        for build_id in running_builds(codebuild, project):
-            if build_id not in done:
-                codebuild.stop_build(id=build_id)
-                echo(f"stopped {build_id}")
-                done.add(build_id)
-    if not done:
-        echo("no build was running")
-    return len(done)
-
-
-def running_builds(codebuild: Any, project: str, look: int = 20) -> list[str]:
-    ids = codebuild.list_builds_for_project(projectName=project, sortOrder="DESCENDING").get(
-        "ids", []
-    )[:look]
-    if not ids:
-        return []
-    builds = codebuild.batch_get_builds(ids=ids)["builds"]
-    # A queued build is IN_PROGRESS, in its QUEUED phase.
-    return [b["id"] for b in builds if b.get("buildStatus") == "IN_PROGRESS"]
-
-
-def clear_stop(store: Any) -> None:
-    """A new chain started by hand: successors may start again."""
-    if store.exists(STOP_KEY):
-        store.delete(STOP_KEY)
+def report_next(signal: str, env: Mapping[str, str], echo: Callable[[str], None] = print) -> None:
+    """Write `signal` where the buildspec exports it from as SPIKE_NEXT."""
+    path = env.get(NEXT_FILE_ENV)
+    if not path:
+        raise ChainError(f"{NEXT_FILE_ENV} is not set: the buildspec sets it")
+    with open(path, "w") as f:
+        f.write(signal + "\n")
+    echo(f"chain: next: {signal}")

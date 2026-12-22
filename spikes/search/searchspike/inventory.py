@@ -11,6 +11,8 @@ def run_inventory(cloud: Any) -> list[str]:
     for arn in cloud.tagged_resources():
         if cloud.resource_exists(arn):
             found.append(f"tagged resource still exists: {arn}")
+    found += [f"state machine {m}" for m in cloud.state_machines()]
+    found += [f"run still going: {e}" for e in cloud.running_executions()]
     found += [f"CodeBuild project {p}" for p in cloud.codebuild_projects()]
     found += [f"build still running or queued: {b}" for b in cloud.running_builds()]
     builds = cloud.builds_for_project()

@@ -9,3 +9,7 @@ output "vector_bucket" {
 output "codebuild_project" {
   value = aws_codebuild_project.spike.name
 }
+
+output "state_machine" {
+  value = aws_sfn_state_machine.spike.arn
+}

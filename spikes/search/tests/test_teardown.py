@@ -14,6 +14,7 @@ def test_full_teardown_order():
     c = FakeCloud()
     Teardown(c).run()
     order = [
+        "stop_execution",
         "stop_build",
         "fetch_results",
         "delete_index",
@@ -24,7 +25,7 @@ def test_full_teardown_order():
     ]
     positions = [first(c.calls, n) for n in order]
     assert positions == sorted(positions), c.calls
-    assert not c.running and not c.indexes and not c.versions and not c.uploads
+    assert not c.executions and not c.running and not c.indexes and not c.versions and not c.uploads
     assert not c.builds and not c.tf_resources and not c.local
 
 
@@ -35,6 +36,7 @@ def test_dry_run_changes_nothing_and_says_what_it_would_do():
     assert not set(c.calls) & FakeCloud.MUTATORS
     text = "\n".join(lines)
     for expected in (
+        "stop run arn:exec:stage1-20261223T101500Z",
         "stop build b-running",
         "delete index spike-main",
         "delete 2,500 object versions",
@@ -44,7 +46,7 @@ def test_dry_run_changes_nothing_and_says_what_it_would_do():
         "delete local data",
     ):
         assert expected in text, text
-    assert c.indexes and c.versions and c.tf_resources
+    assert c.executions and c.indexes and c.versions and c.tf_resources
 
 
 def test_dry_run_reports_missing_results_but_does_not_refuse():
@@ -76,7 +78,7 @@ def test_index_that_will_not_delete_stops_before_destroy():
 
 def test_rerun_after_partial_teardown_is_safe():
     c = FakeCloud()
-    c.indexes, c.versions, c.running = [], [], []
+    c.indexes, c.versions, c.running, c.executions = [], [], [], []
     Teardown(c).run()
     assert not c.tf_resources
 
@@ -92,8 +94,11 @@ def test_inventory_finds_everything_before_teardown():
     c = FakeCloud()
     findings = "\n".join(run_inventory(c))
     for needle in (
+        "state machine jmail-spike-search",
+        "run still going: arn:exec:",
         "jmail-spike-search",
         "build records",
+        "jmail-spike-search-orchestrator",
         "IAM role",
         "bucket",
         "vector bucket",
@@ -161,23 +166,23 @@ def test_local_paths_cover_every_terraform_state_file(tmp_path, monkeypatch):
     ]
 
 
-def test_teardown_writes_the_stop_marker_before_stopping_builds():
+def test_teardown_stops_runs_before_builds():
     c = FakeCloud()
     Teardown(c).run()
-    assert first(c.calls, "write_stop_marker") < first(c.calls, "stop_build")
+    assert first(c.calls, "stop_execution") < first(c.calls, "running_builds")
 
 
-def test_teardown_stops_a_successor_queued_while_it_stopped():
+def test_teardown_stops_a_build_a_stopping_run_started():
     c = FakeCloud()
-    c.queue_after_stop = ["b-successor"]
+    c.queue_after_stop = ["b-next"]
     Teardown(c).run()
     assert c.calls.count("stop_build") == 2 and not c.running
 
 
-def test_dry_run_writes_no_stop_marker():
+def test_dry_run_stops_nothing():
     c = FakeCloud()
     Teardown(c, dry_run=True).run()
-    assert "write_stop_marker" not in c.calls
+    assert "stop_execution" not in c.calls and "stop_build" not in c.calls
 
 
 def test_inventory_finds_a_running_build():

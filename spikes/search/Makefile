@@ -24,8 +24,14 @@ UV := uv run
 # account comes back empty.
 AWS_ENV = $(if $(AWS_PROFILE),AWS_PROFILE=$(AWS_PROFILE)) AWS_REGION=$(AWS_REGION)
 ACCOUNT = $(shell $(AWS_ENV) aws sts get-caller-identity --query Account --output text 2>/dev/null)
-BUCKET = $(PROJECT)-$(or $(ACCOUNT),$(error Could not read the AWS account: check AWS_PROFILE and that you are logged in))
+ACCOUNT_ID = $(or $(ACCOUNT),$(error Could not read the AWS account: check AWS_PROFILE and that you are logged in))
+BUCKET = $(PROJECT)-$(ACCOUNT_ID)
 VECTOR_BUCKET = $(shell $(TF) output -raw vector_bucket 2>/dev/null)
+STATE_MACHINE = arn:aws:states:$(AWS_REGION):$(ACCOUNT_ID):stateMachine:$(PROJECT)
+# An execution's name: the stage (and the step, when it isn't the whole stage),
+# then the time in UTC. Names must be unique for 90 days.
+RUN_STAGE = $(or $(STAGE),stage1)
+RUN_NAME = $(if $(filter $(STEP),$(RUN_STAGE)),$(STEP),$(RUN_STAGE)-$(STEP))-$(shell date -u +%Y%m%dT%H%M%SZ)
 LOCAL_ENV = SPIKE_BUCKET=$(BUCKET) SPIKE_VECTOR_BUCKET=$(VECTOR_BUCKET) \
 	JMAP_BLOB_BUCKET=jmap-service-core-blobs-test-$(ACCOUNT) JMAP_ACCOUNT_ID=auto \
 	SPIKE_LLM=$(LLM) SPIKE_FRESH=$(FRESH_FLAG) VECTORS=$(VECTORS)
@@ -101,40 +107,38 @@ spike-confirm:
 	@case "$(STEP)" in a|b) ;; *) echo "Set STEP=a or STEP=b"; exit 1;; esac
 	$(MAKE) spike-run STEP=confirm-$(STEP) STAGE=confirm-$(STEP) VECTORS=real
 
-## Start a build for one step: make spike-run STEP=embed STAGE=stage1 [LLM=haiku-4-5]
-## The model is an override on this build, never baked into the project.
-## llm-check runs first (prerequisites run in order), so a bad name uploads nothing.
-## Builds are cut at 45 minutes in this account, so each carries on in a successor
-## build (searchspike/chain.py). chain-start clears a stop marker left by spike-stop.
+## Start a run of one step: make spike-run STEP=embed STAGE=stage1 [LLM=haiku-4-5]
+## A run is a Step Functions execution that starts one build after another
+## (builds are cut at 45 minutes in this account) until the step is done; see
+## infra/orchestrator.asl.json. The model is an input to this run, never baked
+## into the project. llm-check runs first (prerequisites run in order), so a bad
+## name uploads nothing. Prints the execution's ARN.
 spike-run: llm-check spike-upload
 	@test -n "$(STEP)" || { echo "Set STEP"; exit 1; }
-	SPIKE_BUCKET=$(BUCKET) $(UV) python spike.py chain-start
-	aws codebuild start-build --project-name $(PROJECT) --query build.id --output text \
-		--environment-variables-override \
-		name=SPIKE_STEP,value=$(STEP),type=PLAINTEXT \
-		name=SPIKE_STAGE,value=$(or $(STAGE),stage1),type=PLAINTEXT \
-		name=VECTORS,value=$(VECTORS),type=PLAINTEXT \
-		name=SPIKE_LLM,value=$(LLM),type=PLAINTEXT \
-		name=SPIKE_FRESH,value=$(FRESH_FLAG),type=PLAINTEXT
+	aws stepfunctions start-execution --region $(AWS_REGION) \
+		--state-machine-arn $(STATE_MACHINE) --name $(RUN_NAME) \
+		--query executionArn --output text \
+		--input '{"step":"$(STEP)","stage":"$(RUN_STAGE)","vectors":"$(VECTORS)","llm":"$(LLM)","fresh":"$(FRESH_FLAG)"}'
 
 ## Run a step on the laptop against the same S3 state, mirrored to data/.
 spike-local: aws-profile
 	@test -n "$(STEP)" || { echo "Set STEP"; exit 1; }
 	$(LOCAL_ENV) $(UV) python spike.py $(STEP) --stage $(or $(STAGE),stage1) --cache data
 
-## The latest build, its depth in its chain and the chain's ID; then progress.
+## The latest run: its status, the state it is in, its current build and that
+## build's iteration; then progress and the last log lines.
 spike-status: aws-profile
-	@$(LOCAL_ENV) $(UV) python spike.py chain-status
+	@$(LOCAL_ENV) SPIKE_STATE_MACHINE=$(STATE_MACHINE) $(UV) python spike.py run-status
 	@$(LOCAL_ENV) $(UV) python spike.py status
 	@aws logs tail $(LOG_GROUP) --since 2h --format short | tail -20
 
 spike-logs: aws-profile
 	aws logs tail $(LOG_GROUP) --follow --format short
 
-## Writes the stop marker (no successor starts), then stops running and queued
-## builds. Resume with the same make command: starting by hand clears the marker.
+## Stops every running execution (so no build starts), then its build. Resume
+## with the same make command: every step skips finished work.
 spike-stop: aws-profile
-	SPIKE_BUCKET=$(BUCKET) $(UV) python spike.py stop
+	SPIKE_STATE_MACHINE=$(STATE_MACHINE) $(UV) python spike.py stop
 
 spike-results: aws-profile
 	$(UV) python spike.py results
@@ -143,6 +147,7 @@ spike-review: aws-profile
 	$(LOCAL_ENV) $(UV) python spike.py review --stage $(or $(STAGE),stage1) --cache data
 
 ## Remove everything the spike created; DRY_RUN=1 only lists, FORCE=1 skips the results check.
+## Running executions are stopped first, then builds.
 spike-teardown: aws-profile
 	SPIKE_VECTOR_BUCKET=$(VECTOR_BUCKET) $(UV) python spike.py teardown --var-file spike.tfvars \
 		$(if $(DRY_RUN),--dry-run) $(if $(FORCE),--force)

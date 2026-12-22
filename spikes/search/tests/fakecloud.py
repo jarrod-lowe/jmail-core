@@ -13,7 +13,7 @@ class FakeCloud:
         "batch_delete_builds",
         "terraform_destroy",
         "delete_local_path",
-        "write_stop_marker",
+        "stop_execution",
     }
 
     def __init__(self):
@@ -26,12 +26,20 @@ class FakeCloud:
         self.versions = [(f"k{i}", f"v{i}") for i in range(2500)]
         self.uploads = [("raw/enron.tgz", "u1")]
         self.builds = ["b-old-1", "b-old-2", "b-running"]
-        self.tf_resources = ["codebuild", "role", "bucket", "vector-bucket", "logs", "budget"]
+        self.tf_resources = [
+            "state-machine",
+            "codebuild",
+            "role",
+            "bucket",
+            "vector-bucket",
+            "logs",
+            "budget",
+        ]
         self.local = ["infra/terraform.tfstate", "infra/.terraform", "data"]
         self.tagged = []
         self.extra = {}
-        self.queue_after_stop = []  # successors a stopping build queues
-        self.stop_marker = False
+        self.executions = ["arn:exec:stage1-20261223T101500Z"]
+        self.queue_after_stop = []  # a build a stopping execution started
 
     def _log(self, name, *args):
         self.calls.append(name)
@@ -41,9 +49,13 @@ class FakeCloud:
         self._log("running_builds")
         return list(self.running)
 
-    def write_stop_marker(self):
-        self._log("write_stop_marker")
-        self.stop_marker = True
+    def running_executions(self):
+        self._log("running_executions")
+        return list(self.executions) if "state-machine" in self.tf_resources else []
+
+    def stop_execution(self, arn):
+        self._log("stop_execution")
+        self.executions.remove(arn)
 
     def stop_build(self, build_id):
         self._log("stop_build")
@@ -119,6 +131,9 @@ class FakeCloud:
     def resource_exists(self, arn):
         return arn in self.extra.get("live_arns", [])
 
+    def state_machines(self):
+        return ["jmail-spike-search"] if "state-machine" in self.tf_resources else []
+
     def codebuild_projects(self):
         return ["jmail-spike-search"] if "codebuild" in self.tf_resources else []
 
@@ -126,7 +141,8 @@ class FakeCloud:
         return list(self.builds) if "codebuild" in self.tf_resources else []
 
     def iam_roles(self):
-        return ["jmail-spike-search-codebuild"] if "role" in self.tf_resources else []
+        names = ["jmail-spike-search-codebuild", "jmail-spike-search-orchestrator"]
+        return names if "role" in self.tf_resources else []
 
     def bucket_exists(self):
         return "bucket" in self.tf_resources

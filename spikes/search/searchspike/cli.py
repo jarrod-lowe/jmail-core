@@ -6,10 +6,10 @@ import argparse
 import dataclasses
 import os
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
-from . import chain, evaluate, pipeline
+from . import chain, evaluate, orchestrator, pipeline
 from .checkpoint import LocalStore, MirroredStore, Progress, S3Store
 from .config import DEFAULT_LLM, LLM_PRESETS, Config, ConfigError, llm_preset
 from .inventory import run_inventory
@@ -86,11 +86,9 @@ LOCAL_ONLY = {
     "review",
     "results",
     "status",
-    "chain-status",
-    "chain-start",
+    "run-status",
     "stop",
 }
-CHAIN_EXIT = chain.CHAIN_EXIT  # the chain stopped with an error: no successor was started
 
 
 def _account(sess) -> str:
@@ -140,31 +138,32 @@ def run_step(ctx: pipeline.Ctx, step: str, stage: str) -> None:
     Progress(ctx.store).update("last-step", done=None, note=f"{stage}:{step}")
 
 
-def run_chained(ctx, work: Callable[[], None]) -> None:
-    """Run `work`; in CodeBuild, to the build's deadline, then carry on in a
-    successor build (chain.py). Exits CHAIN_EXIT when the chain must stop."""
+def run_build(work: Callable[[], None], env: Mapping[str, str] | None = None) -> None:
+    """Run `work`; in CodeBuild, to the build's deadline, then report what
+    comes next to the state machine (chain.py, buildspec.yml)."""
+    env = os.environ if env is None else env
+    if not env.get("CODEBUILD_BUILD_ID"):  # on the laptop: no deadline, no state machine
+        work()
+        return
+    print(
+        f"run {env.get('SPIKE_CHAIN_ID') or '-'}, iteration {env.get('SPIKE_ITERATION') or '-'}, "
+        f"build {env['CODEBUILD_BUILD_ID']}",
+        flush=True,
+    )
     try:
-        build = chain.Build.from_env(os.environ)
-        if build is None:  # on the laptop: no deadline, no successor
-            work()
-            return
-        cb = ctx.client("codebuild")
-        runner = chain.Runner(
-            ctx.store, cb, build, chain.build_clock(cb, build.build_id, os.environ)
-        )
-        runner.run(work)
+        clock = chain.build_clock(env)
     except chain.ChainError as exc:
-        print(f"chain stopped: {exc}", file=sys.stderr, flush=True)
-        raise SystemExit(CHAIN_EXIT) from exc
+        raise ConfigError(str(exc)) from exc
+    chain.report_next(chain.run(work, clock), env)
 
 
-def _spike_store():
-    """The spike bucket, for the operator's chain commands."""
-    from .aws import session
-
-    sess = session(os.environ.get("AWS_REGION", "ap-southeast-2"))
-    bucket = os.environ.get("SPIKE_BUCKET") or f"jmail-spike-search-{_account(sess)}"
-    return sess, S3Store(sess.client("s3"), bucket)
+def _state_machine(sess) -> str:
+    """The orchestrator's ARN: SPIKE_STATE_MACHINE (from make), or this account's."""
+    arn = os.environ.get("SPIKE_STATE_MACHINE")
+    if arn:
+        return arn
+    region = os.environ.get("AWS_REGION", "ap-southeast-2")
+    return orchestrator.state_machine_arn(region, _account(sess))
 
 
 def cloud_for_teardown(args):
@@ -315,15 +314,16 @@ def main(argv: list[str] | None = None) -> None:
             )
             print(f"fetched {n} result files to data/results/")
             return
-        if args.step in ("chain-status", "stop", "chain-start"):
-            sess, store = _spike_store()
-            cb = sess.client("codebuild")
-            if args.step == "chain-start":  # a chain started by hand may chain again
-                chain.clear_stop(store)
-            elif args.step == "stop":
-                chain.stop(cb, store, "jmail-spike-search")
+        if args.step in ("run-status", "stop"):
+            from .aws import session
+
+            sess = session(os.environ.get("AWS_REGION", "ap-southeast-2"))
+            sfn, cb = sess.client("stepfunctions"), sess.client("codebuild")
+            if args.step == "stop":
+                orchestrator.stop(sfn, cb, _state_machine(sess), orchestrator.PROJECT)
             else:
-                print("\n".join(chain.status(cb, store, "jmail-spike-search")))
+                lines = orchestrator.status(sfn, cb, _state_machine(sess), orchestrator.PROJECT)
+                print("\n".join(lines))
             return
         ctx = build_ctx(args, args.step if args.step in STAGES else args.stage)
         if args.step == "status":
@@ -334,9 +334,9 @@ def main(argv: list[str] | None = None) -> None:
             return
         if args.step in STAGES:
             stage = args.step
-            run_chained(ctx, lambda: [run_step(ctx, s, stage) for s in STAGES[stage]])
+            run_build(lambda: [run_step(ctx, s, stage) for s in STAGES[stage]])
             return
-        run_chained(ctx, lambda: run_step(ctx, args.step, args.stage))
+        run_build(lambda: run_step(ctx, args.step, args.stage))
     except ConfigError as exc:
         print(f"configuration error: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc
