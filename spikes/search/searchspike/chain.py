@@ -49,12 +49,16 @@ STOP_KEY = f"{PREFIX}stop.json"
 WAITS = f"{PREFIX}waits/"
 PROGRESS_KEY = "state/progress.json"  # checkpoint.Progress: reporting, not work
 
-# Passed on to each successor as they are; SPIKE_FRESH is always 0 there.
+# Passed on to each successor as they are. SPIKE_FRESH among them: a rebuild cut
+# by the deadline leaves the stale work in place until its replacement is saved,
+# so the successor needs the same authorisation to carry on rebuilding it. Work
+# already rebuilt is current under its lineage stamp and is never made again.
 PASS_ON = (
     "SPIKE_STEP",
     "SPIKE_STAGE",
     "VECTORS",
     "SPIKE_LLM",
+    "SPIKE_FRESH",
     "SPIKE_DEADLINE_MARGIN_MIN",
     "SPIKE_BUILD_LIMIT_MIN",
     "SPIKE_MAX_CHAIN_DEPTH",
@@ -334,10 +338,9 @@ class Build:
         return int(value or 0)
 
     def successor_overrides(self) -> list[dict[str, str]]:
-        """The successor's environment overrides: this build's, FRESH=0, depth + 1."""
+        """The successor's environment overrides: this build's (FRESH included), depth + 1."""
         out = {k: self.env[k] for k in PASS_ON if self.env.get(k)}
         out.update(
-            SPIKE_FRESH="0",
             SPIKE_CHAIN_DEPTH=str(self.depth + 1),
             SPIKE_CHAIN_ID=self.chain_id,
         )

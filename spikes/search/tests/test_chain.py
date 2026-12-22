@@ -157,7 +157,7 @@ def test_no_chain_outside_codebuild():
     assert chain.Build.from_env({"SPIKE_STEP": "stage1"}) is None
 
 
-def test_successor_gets_the_same_overrides_fresh_off_and_depth_plus_one():
+def test_successor_gets_the_same_overrides_fresh_included_and_depth_plus_one():
     r = runner()
     assert r.begin()
     progressed(r)
@@ -170,7 +170,7 @@ def test_successor_gets_the_same_overrides_fresh_off_and_depth_plus_one():
         "SPIKE_STAGE": "stage1",
         "VECTORS": "real",
         "SPIKE_LLM": "haiku-4-5",
-        "SPIKE_FRESH": "0",
+        "SPIKE_FRESH": "1",
         "SPIKE_CHAIN_DEPTH": "1",
         "SPIKE_CHAIN_ID": FIRST,
     }

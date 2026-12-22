@@ -5,7 +5,7 @@ never consumed, and is overwritten when rebuilt."""
 
 import pytest
 
-from searchspike import cli, evaluate, lineage, paths
+from searchspike import chain, cli, evaluate, lineage, paths
 from searchspike.llm import Llm
 from tests import world
 from tests.test_evaluate import _ctx, save
@@ -121,16 +121,16 @@ def test_the_cli_reports_stale_work_with_its_own_exit_code(monkeypatch, capsys):
 
 
 def test_every_model_step_artifact_is_made_by_every_stage_chain():
-    for stage, chain in cli.STAGES.items():
+    for stage, steps in cli.STAGES.items():
         for a in lineage.ARTIFACTS:
             if a.step not in ("review", "report"):
-                assert a.step in chain, (stage, a.name)
+                assert a.step in steps, (stage, a.name)
 
 
 def test_the_step_order_is_every_stage_chains_order():
     # check_before() relies on it: a step may rely on the steps before it.
-    for stage, chain in cli.STAGES.items():
-        ran = [step for step in chain if step in lineage.STEPS]
+    for stage, steps in cli.STAGES.items():
+        ran = [step for step in steps if step in lineage.STEPS]
         assert ran == sorted(ran, key=lineage.STEPS.index), stage
 
 
@@ -218,3 +218,101 @@ def test_ambiguity_replies_are_cached_under_the_query_and_results():
     # Three missing modes per query: the second query's checks never reuse the
     # first one's cached replies, though the query id is the same.
     assert len(keys) == 6 and len(set(keys)) == 6
+
+
+# --- FRESH=1 across a chain of builds ---
+
+
+class _CountingStore(world.LoggingStore):
+    def __init__(self, data):
+        super().__init__()
+        self.data = data
+        self.puts = []
+
+    def _put_bytes(self, key, data):
+        self.puts.append(key)
+        super()._put_bytes(key, data)
+
+
+class _CutAfter(chain.Clock):
+    """A deadline that passes after `n` checks, or once `when()` holds."""
+
+    def __init__(self, n=None, when=None):
+        super().__init__(deadline=float("inf"), budget_s=37 * 60)
+        self.left = n
+        self.when = when
+
+    def passed(self):
+        if self.when is not None:
+            return self.when()
+        self.left -= 1
+        return self.left < 0
+
+
+def _successor_fresh(fresh):
+    env = {"CODEBUILD_BUILD_ID": "p:first", "SPIKE_STEP": "stage1", "SPIKE_FRESH": fresh}
+    build = chain.Build.from_env(env)
+    over = {o["name"]: o["value"] for o in build.successor_overrides()}
+    return over.get("SPIKE_FRESH") == "1"
+
+
+def test_a_successor_keeps_the_rebuild_authorisation():
+    assert _successor_fresh("1") is True
+    assert _successor_fresh("0") is False
+
+
+def _stage1_artifacts(ctx):
+    names = [a.name for a in lineage.ARTIFACTS if a.stamped and a.step != "review"]
+    return {k for n in names if (k := evaluate.artifact_key(ctx, "stage1", n))}
+
+
+def _cut_build(monkeypatch, store, fresh, clock=None):
+    """One build of a FRESH=1 stage 1 chain switching haiku-5-5's work to haiku-4-5."""
+    ctx = world.make(monkeypatch, llm=H45, fresh=fresh, store=store)
+    steps = ("gen-queries", "bench", "judge", "cold", "report")
+    with chain.working_to(clock):
+        try:
+            world.run(ctx, "stage1", steps)
+        except chain.Deadline:
+            return ctx, False
+    return ctx, True
+
+
+def test_a_fresh_chain_cut_mid_rebuild_resumes_without_redoing_rebuilt_work(monkeypatch):
+    store = _CountingStore(world.done(H55, stages=("stage1",)))
+    ctx = world.make(monkeypatch, llm=H45, fresh=True, store=store)
+    artifacts = _stage1_artifacts(ctx)
+
+    # Build 0: cut while generating the known-item set, the old set still in place.
+    ctx, finished = _cut_build(monkeypatch, store, True, _CutAfter(3))
+    assert not finished
+    assert evaluate.stale(ctx, "stage1", "personal-queries", H45)
+
+    # Without the authorisation, the successor refuses the stale set it was rebuilding.
+    with pytest.raises(evaluate.Stale):
+        _cut_build(monkeypatch, store, False)
+
+    # Build 1, FRESH=1 as passed on: finishes generation and is cut part way through the bench.
+    fresh = _successor_fresh("1")
+    m4 = evaluate.artifact_key(ctx, "stage1", "m4")
+    ctx, finished = _cut_build(monkeypatch, store, fresh, _CutAfter(when=lambda: m4 in store.puts))
+    assert not finished
+    assert evaluate.read(ctx, "stage1", "personal-queries", H45) is not None
+    assert evaluate.read(ctx, "stage1", "m4", H45) is not None
+    assert evaluate.stale(ctx, "stage1", "m5", H45)  # not yet rebuilt
+    assert evaluate.stale(ctx, "stage1", "topics", H45)
+    with pytest.raises(evaluate.Stale):
+        _cut_build(monkeypatch, store, False)
+
+    # Build 2 finishes the stage. Nothing rebuilt in builds 0 and 1 is made
+    # again: each artifact is saved as often as in the same run left uncut.
+    ctx, finished = _cut_build(monkeypatch, store, fresh)
+    assert finished
+    uncut = _CountingStore(world.done(H55, stages=("stage1",)))
+    assert _cut_build(monkeypatch, uncut, True)[1]
+    rebuilt = [k for k in artifacts if k in uncut.puts]
+    assert len(rebuilt) > 5
+    for key in rebuilt:
+        name = evaluate._named(ctx)[key][0]
+        assert evaluate.read(ctx, "stage1", name, H45) is not None, key
+        assert store.puts.count(key) == uncut.puts.count(key), key

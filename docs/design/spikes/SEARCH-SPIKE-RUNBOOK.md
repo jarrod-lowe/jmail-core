@@ -245,8 +245,8 @@ continues itself across builds:
   deadline starts no probe, idles out its time and hands over. Expect
   about one probe a build.
 - **Carrying on.** The build then starts the next build of the project
-  with the same `SPIKE_STEP`, `SPIKE_STAGE`, `VECTORS` and `SPIKE_LLM`,
-  `SPIKE_FRESH=0`, `SPIKE_CHAIN_DEPTH` one higher and `SPIKE_CHAIN_ID`
+  with the same `SPIKE_STEP`, `SPIKE_STAGE`, `VECTORS`, `SPIKE_LLM` and
+  `SPIKE_FRESH`, `SPIKE_CHAIN_DEPTH` one higher and `SPIKE_CHAIN_ID`
   (the first build's ID); records it under
   `state/chain/<chain>/depth-NNN.json` in the spike bucket; logs
   `chain: started successor <id>`; and exits 0. A successor that finds
@@ -258,9 +258,12 @@ continues itself across builds:
   unit of work can't finish in a build (the log's last `== <step>` line
   names the step); or a unit that is longer than a build's budget. Find
   the cause, then start the same make command again: it resumes.
-- **`FRESH=1`** applies only to the first build. If that build is cut
-  before it saved the stale work it was rebuilding, the successor stops
-  with "stale work" (exit 3); start it again with `FRESH=1`.
+- **`FRESH=1`** is passed on to every successor. A rebuild cut by the
+  deadline leaves the stale work in place until its replacement is
+  saved, so the successor needs the same leave to carry on rebuilding
+  it. Work a build already rebuilt is current under its lineage stamp,
+  so a successor never makes it again; `FRESH=1` only lets it replace
+  work that is still stale.
 - **Cost.** Each successor spends a minute or two installing and
   re-checking finished steps. There is no separate guard on build
   minutes: the depth cap bounds a chain at 41 builds (about 30 hours).
