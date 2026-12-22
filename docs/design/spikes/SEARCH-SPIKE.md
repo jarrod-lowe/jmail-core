@@ -1473,7 +1473,8 @@ forced a change to this plan, or settled something it left open
   is recorded in the spike bucket so there is only ever one. Cold probes
   time their 35-minute idle from the last query, so the idle spans
   builds. A chain stops with an error at 40 successors, after a build
-  that made no progress, or on a unit too long for one build;
+  that made no progress (saved no checkpoint, and no wait it was on
+  advanced within its limit), or on a unit too long for one build;
   `make spike-stop` writes a marker that prevents successors. The role
   gained `codebuild:StartBuild` and `codebuild:BatchGetBuilds` on the
   project only. Operating it is in the runbook, "Chained builds".

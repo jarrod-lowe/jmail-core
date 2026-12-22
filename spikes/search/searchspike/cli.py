@@ -152,13 +152,7 @@ def run_chained(ctx, work: Callable[[], None]) -> None:
         runner = chain.Runner(
             ctx.store, cb, build, chain.build_clock(cb, build.build_id, os.environ)
         )
-        if not runner.begin():
-            return
-        with chain.working_to(runner.clock):
-            try:
-                work()
-            except chain.Deadline as exc:
-                runner.carry_on(exc)  # after the loop's own final checkpoint
+        runner.run(work)
     except chain.ChainError as exc:
         print(f"chain stopped: {exc}", file=sys.stderr, flush=True)
         raise SystemExit(CHAIN_EXIT) from exc

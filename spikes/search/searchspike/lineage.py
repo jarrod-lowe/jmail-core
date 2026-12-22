@@ -108,6 +108,7 @@ NOT_DEPENDENCIES = {
         "the request) and its spend ledger"
     ),
     "progress": "progress reporting only",
+    "chain": "the build chain's own records: when a wait that spans builds began",
     "stamp-check": "checking another artifact's stamp: the artifact itself is the input",
 }
 

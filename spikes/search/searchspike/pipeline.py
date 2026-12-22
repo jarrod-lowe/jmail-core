@@ -230,6 +230,7 @@ def fetch_enron(ctx: Ctx) -> None:
     with tempfile.TemporaryDirectory(prefix="spike-enron-", dir=scratch_dir()) as tmp:
         path = download_verified(_open_https, ENRON_URL, tmp)
         ctx.client("s3").upload_file(str(path), ctx.cfg.bucket, ENRON_KEY)
+    chain.saved_elsewhere(ENRON_KEY)  # uploaded straight to S3, not through the store
     ctx.progress.finish("fetch-enron")
 
 
@@ -442,23 +443,32 @@ def embed_stats(store: Any, mode: str, set_name: str) -> dict[str, float]:
     return total
 
 
+INDEX_WAIT_S = aws.INDEX_WAIT_S
+
+
 def create(ctx: Ctx) -> None:
-    """Idempotent: a build cut while the index builds waits again in the next."""
+    """Idempotent (the index's existence is checked, not a marker): a build cut
+    while the index builds waits on in the next, timed from the wait's start."""
     idx = ctx.index()
     idx.create()
-    waited = idx.wait_active()
-    ctx.store.put_json(f"state/index-{ctx.cfg.index}.json", {"waited_s": waited})
+    with chain.waiting(ctx.store, f"index {ctx.cfg.index} ACTIVE", INDEX_WAIT_S) as since:
+        waited = idx.wait_active(since, timeout_s=INDEX_WAIT_S)
+    key = f"state/index-{ctx.cfg.index}.json"
+    if not ctx.store.exists(key):  # the first wait's time, not a rerun's
+        ctx.store.put_json(key, {"waited_s": waited})
 
 
 def load(ctx: Ctx, stage: str) -> None:
     idx = ctx.index()
     t_start = time.time()
-    loaded = 0
+    loaded = 0  # records loaded, in this build and earlier ones
+    new = False
     for s in NEW_SETS[stage]:
         mode = ctx.set_mode(s)
         for shard, chunk, recs in _chunks_of(ctx.store, s):
             marker = loaded_key(mode, ctx.cfg.index, s, shard, chunk)
             if ctx.store.exists(marker):
+                loaded += len(recs)
                 continue
             chain.check(f"loading {s} {shard} chunk {chunk}")
             vecs = npy_load(ctx.store.get_bytes(vector_key(mode, s, shard, chunk)))
@@ -473,8 +483,9 @@ def load(ctx: Ctx, stage: str) -> None:
                 },
             )
             loaded += len(recs)
+            new = True
             ctx.progress.update(f"load-{stage}", done=loaded)
-    ctx.store.put_json(
-        f"state/{ctx.cfg.index}-load-{stage}.json", {"wall_s": time.time() - t_start}
-    )
+    wall = f"state/{ctx.cfg.index}-load-{stage}.json"
+    if new or not ctx.store.exists(wall):  # a rerun with nothing to load keeps it
+        ctx.store.put_json(wall, {"wall_s": time.time() - t_start})
     ctx.progress.finish(f"load-{stage}")

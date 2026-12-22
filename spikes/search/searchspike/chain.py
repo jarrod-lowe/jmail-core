@@ -12,14 +12,26 @@ it in the spike bucket under the chain's ID, and exits 0.
 Outside CodeBuild (no CODEBUILD_BUILD_ID) there is no deadline and no chain:
 `check()` never raises and `fits()` is always true.
 
+A build that made no progress stops the chain rather than start a successor
+that would do the same. Progress is checkpointed work, counted as it is saved
+(`Work`): a store write that changed what was stored (a new chunk, shard,
+cached reply, query set, probe, cursor; any key), a delete of something that
+was there, or work saved outside the store (`saved_elsewhere`). That is the
+store's content changing, which counts that resets each build can't fake. Not
+progress: the progress report (state/progress.json), the chain's own records,
+and a checkpoint rewritten as it was. An asynchronous wait (an index building,
+a field backfilling, a cold probe's idle) saves nothing while it waits, so a
+wait cut by the deadline counts as progress while it is within its own limit,
+timed from when it first began (`waiting`, `waited`); past that the chain stops.
+
 State, in the spike bucket (removed with it at teardown):
   state/chain/<chain>/depth-NNN.json   the build started to carry on at depth NNN
   state/chain/stop.json                `make spike-stop`: start no more successors
+  state/chain/waits/<wait>.json        when a wait that spans builds began
 """
 
 from __future__ import annotations
 
-import json
 import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
@@ -34,6 +46,8 @@ DEFAULT_MAX_DEPTH = 40  # successors in one chain: 41 builds, about 30 hours
 
 PREFIX = "state/chain/"
 STOP_KEY = f"{PREFIX}stop.json"
+WAITS = f"{PREFIX}waits/"
+PROGRESS_KEY = "state/progress.json"  # checkpoint.Progress: reporting, not work
 
 # Passed on to each successor as they are; SPIKE_FRESH is always 0 there.
 PASS_ON = (
@@ -119,6 +133,106 @@ def remaining() -> float | None:
     return _clock.remaining() if _clock is not None else None
 
 
+# --- progress: the work a build saved ---
+
+
+def is_work(key: str) -> bool:
+    """Whether a write to `key` can be progress: anything but the report and the chain."""
+    return key != PROGRESS_KEY and not key.startswith(PREFIX)
+
+
+@dataclass
+class Work:
+    """What one build saved that its successor won't redo."""
+
+    saved: int = 0  # checkpoint writes since the first that changed the store
+    first: str | None = None  # the first of them
+    waits: dict[str, float] = field(default_factory=dict)  # wait -> seconds so far
+
+    @property
+    def advanced(self) -> bool:
+        return bool(self.saved or self.waits)
+
+    def describe(self) -> str:
+        parts = []
+        if self.saved:
+            parts.append(f"{self.saved} checkpoint(s) saved, the first {self.first}")
+        parts += [f"waited {s / 60:.0f} min so far for {w}" for w, s in self.waits.items()]
+        return "; ".join(parts) or "nothing saved"
+
+
+_work: Work | None = None
+
+
+@contextmanager
+def counting(work: Work | None) -> Iterator[Work | None]:
+    """Every store write inside is counted in `work`."""
+    global _work
+    before, _work = _work, work
+    try:
+        yield work
+    finally:
+        _work = before
+
+
+def watching(key: str) -> bool:
+    """Whether a write to `key` must be compared with what is stored: only
+    until the build's first change, so a build pays one read, not one a write."""
+    return _work is not None and not _work.saved and is_work(key)
+
+
+def saved(key: str, changed: bool = True) -> None:
+    """A store write (or delete) of `key`; `changed`: it changed what was stored."""
+    if _work is not None and changed and is_work(key):
+        _work.saved += 1
+        _work.first = _work.first or key
+
+
+def saved_elsewhere(what: str) -> None:
+    """Work saved outside the store (an upload straight to S3)."""
+    saved(what)
+
+
+def waited(what: str, elapsed_s: float, limit_s: float) -> None:
+    """A wait cut by the deadline: progress within its limit, else the chain stops."""
+    if elapsed_s > limit_s:
+        raise ChainError(
+            f"waited {elapsed_s / 60:.0f} minutes for {what}, past its limit of "
+            f"{limit_s / 60:.0f}: no successor started. Check it by hand, then start again."
+        )
+    if _work is not None:
+        _work.waits[what] = elapsed_s
+
+
+def wait_key(name: str) -> str:
+    return f"{WAITS}{chain_slug(name).replace(' ', '-')}.json"
+
+
+@contextmanager
+def waiting(store: Any, name: str, limit_s: float) -> Iterator[float]:
+    """An asynchronous wait that may span builds. Yields when it first began
+    (kept in the store). Cut by the deadline, it is this build's progress while
+    within `limit_s` of that start (`waited`); entered past it, the chain stops.
+    Once it ends, or fails, the start is cleared: the next attempt starts anew."""
+    plain = lineage.untracked(store, "chain")
+    key = wait_key(name)
+    if plain.exists(key):
+        since = float(plain.get_json(key)["since"])
+        waited(name, now() - since, limit_s)
+    else:
+        since = now()
+        plain.put_json(key, {"wait": name, "since": since, "limit_s": limit_s})
+    try:
+        yield since
+    except Deadline:
+        waited(name, now() - since, limit_s)
+        raise
+    except BaseException:
+        plain.delete(key)
+        raise
+    plain.delete(key)
+
+
 def require_fits_a_build(seconds: float, what: str) -> None:
     """A unit longer than a whole build's budget would chain forever: stop."""
     if _clock is not None and seconds > _clock.budget_s:
@@ -189,15 +303,6 @@ def depth_key(chain_id: str, depth: int) -> str:
     return f"{PREFIX}{chain_slug(chain_id)}/depth-{depth:03d}.json"
 
 
-def progress_fingerprint(store: Any) -> str:
-    """The Progress file without its timestamps: changes only with work done."""
-    from .checkpoint import Progress  # checkpoint checks the deadline: import late
-
-    data = Progress(lineage.untracked(store, "progress"))._load()
-    clean = {k: {f: v for f, v in e.items() if f != "updated"} for k, e in data.items()}
-    return json.dumps(clean, sort_keys=True, default=str)
-
-
 @dataclass
 class Build:
     """This CodeBuild build's place in its chain, from its environment."""
@@ -257,7 +362,7 @@ class Runner:
         self.clock = clock
         self.echo = echo
         self.started = clock.now()
-        self.before: str | None = None
+        self.work = Work()
 
     def _say(self, text: str) -> None:
         self.echo(f"chain: {text}")
@@ -281,8 +386,19 @@ class Runner:
                     return False
             else:  # started, but its predecessor stopped before recording it: claim it
                 self.raw.put_json(key, {"build": b.build_id, "depth": b.depth, "claimed": True})
-        self.before = progress_fingerprint(self.raw)
         return True
+
+    def run(self, work: Callable[[], None]) -> str | None:
+        """Begin, do `work` to the deadline counting what it saves, and at the
+        deadline carry on. Returns the successor's build ID, if one started."""
+        if not self.begin():
+            return None
+        with working_to(self.clock), counting(self.work):
+            try:
+                work()
+            except Deadline as exc:
+                return self.carry_on(exc)  # after the loop's own final checkpoint
+        return None
 
     def carry_on(self, reason: BaseException) -> str | None:
         """At the deadline, after the final checkpoint: start one successor.
@@ -291,12 +407,13 @@ class Runner:
         started). Raises ChainError when the chain must stop with an error."""
         b = self.build
         minutes = (self.clock.now() - self.started) / 60
-        self._say(f"{reason} after {minutes:.0f} minutes of work")
-        if progress_fingerprint(self.raw) == self.before:
+        self._say(f"{reason} after {minutes:.0f} minutes of work: {self.work.describe()}")
+        if not self.work.advanced:
             raise ChainError(
                 f"build {b.build_id} made no progress in a whole build (depth {b.depth}): "
-                "no successor started. A single unit of work may not fit in one build; "
-                "see the log for the step it was on."
+                "it saved no checkpoint and no wait advanced, so no successor started. A "
+                "single unit of work may not fit in one build; see the log for the step it "
+                "was on."
             )
         if self.stopped():
             self._say("stopped by make spike-stop: no successor started")

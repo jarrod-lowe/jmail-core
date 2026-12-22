@@ -43,6 +43,9 @@ def tags(name: str) -> dict[str, str]:
 
 
 TEXT_FIELDS = [c["metadataKey"] for c in TEXT_SEARCH_CONFIG]
+# The longest an index (or a field added to one) may take to become ACTIVE,
+# from the wait's first start, across builds.
+INDEX_WAIT_S = 6 * 3600
 SPIKE_DIR = Path(__file__).resolve().parent.parent
 
 
@@ -226,12 +229,17 @@ class S3VIndex:
     def describe(self) -> dict[str, Any]:
         return self.c.get_index(vectorBucketName=self.bucket, indexName=self.index)["index"]
 
-    def wait_active(self, timeout_s: int = 6 * 3600) -> float:
-        t0 = chain.now()
+    def text_fields(self) -> dict[str, str]:
+        """The index's text search fields as it reports them, each with its status."""
+        confs = self.describe().get("metadataConfiguration", {}).get("textSearchConfigurations", [])
+        return {c.get("metadataKey", ""): c.get("status", "ACTIVE") for c in confs}
+
+    def wait_active(self, since: float | None = None, timeout_s: float = INDEX_WAIT_S) -> float:
+        """Wait until every text field is ACTIVE; returns the seconds since `since`
+        (when the wait first began, perhaps in an earlier build; default now)."""
+        t0 = chain.now() if since is None else since
         while chain.now() - t0 < timeout_s:
-            idx = self.describe()
-            confs = idx.get("metadataConfiguration", {}).get("textSearchConfigurations", [])
-            if all(c.get("status", "ACTIVE") == "ACTIVE" for c in confs):
+            if all(s == "ACTIVE" for s in self.text_fields().values()):
                 return chain.now() - t0
             chain.check(f"index {self.index} to become ACTIVE")
             chain.sleep(20)

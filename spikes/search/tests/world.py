@@ -134,7 +134,7 @@ class FakeIndex:
     def update_metadata_configuration(self, **kw):
         pass
 
-    def wait_active(self):
+    def wait_active(self, since=None, timeout_s=None):
         return 0.0
 
     def get(self, keys, metadata=False):

@@ -148,7 +148,9 @@ def runner(env=ENV, store=None, cb=None, t=None):
 
 
 def progressed(r):
-    Progress(r.raw).update("embed-jmap", done=500)
+    """A checkpoint saved during the build, as a step saves one."""
+    with chain.counting(r.work):
+        r.raw.put_bytes(f"vectors/chunk-{len(r.raw.list('vectors/')):03d}.npy", b"vectors")
 
 
 def test_no_chain_outside_codebuild():
@@ -248,6 +250,108 @@ def test_a_build_that_made_no_progress_stops_the_chain():
     with pytest.raises(chain.ChainError, match="no progress"):
         r.carry_on(chain.Deadline("deadline"))
     assert not r.cb.started
+
+
+# --- what counts as progress ---
+
+
+def deadline_after(work):
+    def run():
+        work()
+        raise chain.Deadline("deadline")
+
+    return run
+
+
+def test_progress_is_a_changed_checkpoint_not_the_progress_report():
+    store = MemoryStore()
+    store.put_json("state/cursor-jmap-items.json", {"page": 3})
+    r = runner(store=store)
+
+    def report_only():
+        # Counts that reset each build look the same build after build: not work.
+        Progress(store).update("load-stage1", done=1000)
+        store.put_json("state/cursor-jmap-items.json", {"page": 3})  # rewritten as it was
+        store.put_json(chain.depth_key(FIRST, 7), {"build": "x"})  # the chain's own records
+
+    with pytest.raises(chain.ChainError, match="no progress"):
+        r.run(deadline_after(report_only))
+    assert not r.cb.started
+
+
+def test_two_builds_saving_the_same_amount_both_progress():
+    store = MemoryStore()
+
+    def save_two(n):
+        def work():
+            for i in range(n, n + 2):
+                store.put_json(f"state/vectors/loaded-{i}.json", {"count": 500})
+            Progress(store).update("load-stage1", done=1000)  # the same each build
+
+        return work
+
+    first = runner(store=store)
+    new = first.run(deadline_after(save_two(0)))
+    assert new is not None
+    env = dict(ENV, CODEBUILD_BUILD_ID=new, SPIKE_CHAIN_DEPTH="1", SPIKE_CHAIN_ID=FIRST)
+    second = runner(env, store, first.cb)
+    assert second.run(deadline_after(save_two(2))) is not None
+    assert len(first.cb.started) == 2
+
+
+def test_a_changed_or_deleted_checkpoint_is_progress():
+    store = MemoryStore()
+    store.put_json("state/cursor-jmap-items.json", {"page": 3})
+    r = runner(store=store)
+    r.run(deadline_after(lambda: store.put_json("state/cursor-jmap-items.json", {"page": 4})))
+    assert r.cb.started
+    store = MemoryStore()
+    store.put_json("results/stale.json", {})
+    r2 = runner(store=store)
+    r2.run(deadline_after(lambda: store.delete("results/stale.json")))
+    assert r2.cb.started
+
+
+def test_work_saved_outside_the_store_is_progress():
+    r = runner()
+    r.run(deadline_after(lambda: chain.saved_elsewhere("the Enron archive")))
+    assert r.cb.started
+
+
+def test_a_wait_cut_by_the_deadline_is_progress_until_its_limit():
+    t = FakeTime()
+    store = MemoryStore()
+    r = runner(store=store, t=t)
+
+    def wait():
+        with chain.waiting(store, "index i ACTIVE", limit_s=3600):
+            t.t += 600
+            raise chain.Deadline("deadline")
+
+    new = r.run(wait)
+    assert new is not None  # 10 minutes of a 60-minute wait: progress
+    t.t += 3600  # the next build starts an hour after the wait began
+    env = dict(ENV, CODEBUILD_BUILD_ID=new, SPIKE_CHAIN_DEPTH="1", SPIKE_CHAIN_ID=FIRST)
+    r2 = runner(env, store, r.cb, t)
+    with pytest.raises(chain.ChainError, match="limit"):
+        r2.run(wait)
+    assert len(r.cb.started) == 1
+
+
+def test_a_finished_or_failed_wait_starts_afresh_next_time():
+    t = FakeTime()
+    store = MemoryStore()
+    with chain.working_to(chain.Clock(T0 + 10**6, 10**6, now=t.now)):
+        with chain.waiting(store, "w", limit_s=60) as since:
+            assert since == T0
+        t.t += 100
+        with pytest.raises(RuntimeError), chain.waiting(store, "w", limit_s=60) as since:
+            assert since == T0 + 100
+            raise RuntimeError("the request failed")
+        t.t += 100
+        with chain.waiting(store, "w", limit_s=60) as since:
+            assert since == T0 + 200
+    assert not store.list(chain.PREFIX)
 
 
 def test_the_stop_marker_prevents_a_successor_and_stops_a_queued_one():

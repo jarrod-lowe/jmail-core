@@ -22,7 +22,7 @@ from typing import Any
 import numpy as np
 
 from . import chain, lineage
-from .aws import DeltestIndex, LabeltestIndex
+from .aws import INDEX_WAIT_S, DeltestIndex, LabeltestIndex
 from .config import LLM_PRESETS, S3V_PUT_PER_GB, TITAN_PRICE_PER_M
 from .deltest import run_delete_test
 from .groundtruth import GroundTruth
@@ -1661,24 +1661,23 @@ def m9_backfill(ctx, stage) -> dict[str, Any]:
     cut while it backfills waits on in the next, timed from the first start."""
     idx = ctx.index()
     started = f"state/m9-started-{ctx.cfg.index}.json"
-    if ctx.store.exists(started):
-        t0 = ctx.store.get_json(started)["at"]
-        print("M9: the field was added in an earlier build; waiting for its backfill")
-    else:
-        t0 = time.time()
-        ctx.store.put_json(started, {"at": t0})
-        idx.c.update_metadata_configuration(
-            vectorBucketName=idx.bucket,
-            indexName=idx.index,
-            add={"textSearchConfigurations": [{"metadataKey": "from"}]},
-        )
-    try:
-        waited = idx.wait_active()
-    except chain.Deadline:  # still backfilling: the wait so far is this build's progress
-        ctx.progress.update(f"m9-{stage}", waiting_s=int(time.time() - t0))
-        raise
-    wall_s = time.time() - t0
-    out: dict[str, Any] = {"field": "from", "building_to_active_s": waited, "wall_s": wall_s}
+    name = f"M9 backfill of from on {ctx.cfg.index}"
+    with chain.waiting(ctx.store, name, INDEX_WAIT_S) as since:
+        if ctx.store.exists(started):
+            print("M9: the field was added in an earlier build; waiting for its backfill")
+        else:
+            ctx.store.put_json(started, {"at": since})
+            idx.c.update_metadata_configuration(
+                vectorBucketName=idx.bucket,
+                indexName=idx.index,
+                add={"textSearchConfigurations": [{"metadataKey": "from"}]},
+            )
+        try:
+            waited = idx.wait_active(since, timeout_s=INDEX_WAIT_S)
+        except chain.Deadline:  # still backfilling: chain.waiting counts it as progress
+            ctx.progress.update(f"m9-{stage}", waiting_s=int(chain.now() - since))
+            raise
+    out: dict[str, Any] = {"field": "from", "building_to_active_s": waited}
     needles = iter_records(lineage.untracked(ctx.store, "corpus"), "needles")
     out.update(m9_searchable(Searcher(ctx), list(needles)))
     return out
@@ -1757,6 +1756,10 @@ def _cold(ctx: Ctx, stage: str) -> dict[str, Any]:
         if not chain.fits(wait + COLD_PROBE_S):
             chain.sleep(min(wait, chain.remaining() or 0.0))
             idle = int(chain.now() - idle_since)
+            # Idling toward the probe is this build's progress, saved or not: its
+            # limit is the idle itself plus a build, as a probe fits in any build.
+            limit = ctx.cfg.cold_sleep_s + ((chain.current() or chain.Clock(0, 0)).budget_s)
+            chain.waited(f"{stage} cold probe idle", idle, limit)
             ctx.progress.update(f"cold-{stage}", done=len(data["probes"]), total=n, idle_s=idle)
             raise chain.Deadline(
                 f"cold probe {len(data['probes']) + 1}/{n} doesn't fit before the deadline "

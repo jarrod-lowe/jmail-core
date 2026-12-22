@@ -231,7 +231,8 @@ def test_a_build_cut_at_its_deadline_starts_its_successor_and_exits_cleanly(monk
 
     def work():
         assert chain.current() is not None
-        Progress(ctx.store).update("embed-jmap", done=500)
+        Progress(ctx.store).update("embed-jmap", done=500)  # reporting only
+        ctx.store.put_bytes("vectors/real/jmap/shard-00000/chunk-000.npy", b"v")  # the work
         raise chain.Deadline("deadline")
 
     cli.run_chained(ctx, work)

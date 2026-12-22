@@ -11,6 +11,8 @@ from searchspike import aws, chain, evaluate, paths, pipeline
 from searchspike.checkpoint import MemoryStore, Progress, run_units
 from searchspike.llm import Llm
 from tests import world
+from tests.test_chain import ENV as CHAIN_ENV
+from tests.test_chain import FIRST, FakeCodeBuild
 from tests.test_evaluate import _ctx
 
 T0 = 1_800_000_000.0
@@ -45,6 +47,43 @@ def at(t, deadline, budget=37 * 60):
 
 def progress(ctx):
     return Progress(ctx.store)._load()
+
+
+def chain_build(store, cb, depth, clock):
+    """Build `depth` of a chain: the first, or the successor its predecessor started."""
+    build_id = FIRST if depth == 0 else cb.order[0]
+    env = dict(CHAIN_ENV, CODEBUILD_BUILD_ID=build_id, SPIKE_CHAIN_DEPTH=str(depth))
+    env["SPIKE_CHAIN_ID"] = FIRST
+    return chain.Runner(store, cb, chain.Build.from_env(env), clock, echo=lambda s: None)
+
+
+class VectorsApi:
+    """S3 Vectors for one index: its text fields are BUILDING until `active`."""
+
+    def __init__(self, fields=("subject",), active=False, fail=0):
+        self.fields = list(fields)
+        self.active = active
+        self.fail = fail  # update requests to refuse first
+        self.created = self.updates = 0
+
+    def list_indexes(self, **kw):
+        return {"indexes": [{"indexName": "spike-main"}] if self.created else []}
+
+    def create_index(self, **kw):
+        self.created += 1
+
+    def get_index(self, **kw):
+        status = "ACTIVE" if self.active else "BUILDING"
+        confs = [{"metadataKey": k, "status": status} for k in self.fields]
+        return {"index": {"metadataConfiguration": {"textSearchConfigurations": confs}}}
+
+    def update_metadata_configuration(self, **kw):
+        if self.fail:
+            self.fail -= 1
+            raise RuntimeError("ServiceUnavailable")
+        self.updates += 1
+        self.fields += [c["metadataKey"] for c in kw["add"]["textSearchConfigurations"]]
+        self.active = False
 
 
 # --- corpus steps ---
@@ -116,6 +155,46 @@ def test_load_stops_between_chunks_and_resumes(monkeypatch):
     assert idx.puts == 4 and progress(ctx)["load-stage1"]["finished"]
 
 
+def _loading(monkeypatch, n):
+    monkeypatch.setattr(pipeline, "CHUNK", 2)
+    ctx = _ctx("real")
+    ctx._clients["embedder"] = FakeEmbedder()
+    _parsed(ctx, "jmap", n)
+    pipeline.embed(ctx, "stage1")
+    idx = FakeIndex()
+    monkeypatch.setattr(pipeline.Ctx, "index", lambda self: idx)
+    return ctx, idx
+
+
+def test_builds_that_each_load_as_many_records_all_progress(monkeypatch):
+    ctx, idx = _loading(monkeypatch, 10)  # five chunks: two a build
+    cb = FakeCodeBuild()
+    for depth in (0, 1):
+        r = chain_build(ctx.store, cb, depth, AfterChecks(2))
+        assert r.run(lambda: pipeline.load(ctx, "stage1")) is not None
+        assert progress(ctx)["load-stage1"]["done"] == 4 * (depth + 1)  # all so far
+    assert len(cb.started) == 2 and idx.puts == 4
+
+
+def test_rerunning_a_finished_load_or_create_is_not_progress(monkeypatch):
+    ctx, idx = _loading(monkeypatch, 4)
+    pipeline.load(ctx, "stage1")
+    api = VectorsApi(active=True)
+    monkeypatch.setattr(pipeline.Ctx, "index", lambda self: aws.S3VIndex(api, "v", "spike-main"))
+    pipeline.create(ctx)
+    work = chain.Work()
+    with chain.counting(work):
+        monkeypatch.setattr(pipeline.Ctx, "index", lambda self: idx)
+        pipeline.embed(ctx, "stage1")
+        pipeline.load(ctx, "stage1")
+        monkeypatch.setattr(
+            pipeline.Ctx, "index", lambda self: aws.S3VIndex(api, "v", "spike-main")
+        )
+        pipeline.create(ctx)
+    assert not work.advanced, work.first
+    assert api.created == 1
+
+
 class FakeDynamo:
     def __init__(self, pages):
         self.pages = pages
@@ -174,6 +253,58 @@ def test_waiting_for_an_index_stops_at_the_deadline():
     with chain.working_to(at(t, T0 + 65)), pytest.raises(chain.Deadline):
         idx.wait_active()
     assert T0 + 65 <= t.t < T0 + 100  # slept in 20 s steps, not six hours
+
+
+def test_an_index_still_building_is_progress_build_after_build(monkeypatch):
+    t = FakeTime()
+    api = VectorsApi()
+    ctx = _ctx("real")
+    monkeypatch.setattr(pipeline.Ctx, "index", lambda self: aws.S3VIndex(api, "v", "spike-main"))
+    cb = FakeCodeBuild()
+    for depth in (0, 1):  # nothing saved, but the index is building
+        r = chain_build(ctx.store, cb, depth, at(t, t.t + 30 * 60))
+        assert r.run(lambda: pipeline.create(ctx)) is not None
+        t.t += 8 * 60  # until the successor starts
+    api.active = True
+    r = chain_build(ctx.store, cb, 2, at(t, t.t + 30 * 60))
+    assert r.run(lambda: pipeline.create(ctx)) is None
+    assert api.created == 1 and len(cb.started) == 2
+    waited = ctx.store.get_json("state/index-spike-main.json")["waited_s"]
+    assert waited == pytest.approx(76 * 60, abs=60)  # from the wait's first start
+    assert not ctx.store.list(chain.PREFIX + "waits/")
+
+
+def test_an_index_wait_past_its_limit_stops_the_chain(monkeypatch):
+    monkeypatch.setattr(pipeline, "INDEX_WAIT_S", 60 * 60)
+    t = FakeTime()
+    api = VectorsApi()
+    ctx = _ctx("real")
+    monkeypatch.setattr(pipeline.Ctx, "index", lambda self: aws.S3VIndex(api, "v", "spike-main"))
+    cb = FakeCodeBuild()
+    r = chain_build(ctx.store, cb, 0, at(t, t.t + 30 * 60))
+    assert r.run(lambda: pipeline.create(ctx)) is not None
+    t.t += 40 * 60
+    r = chain_build(ctx.store, cb, 1, at(t, t.t + 30 * 60))
+    with pytest.raises(chain.ChainError, match="limit"):
+        r.run(lambda: pipeline.create(ctx))
+    assert len(cb.started) == 1
+
+
+def test_the_enron_upload_is_progress(monkeypatch, tmp_path):
+    ctx = _ctx("real")
+    uploads = []
+
+    class S3:
+        def upload_file(self, *a):
+            uploads.append(a)
+
+    ctx._clients["s3"] = S3()
+    monkeypatch.setattr(pipeline, "scratch_dir", lambda: tmp_path)
+    monkeypatch.setattr(pipeline, "download_verified", lambda o, url, tmp: tmp_path / "enron")
+    work = chain.Work()
+    with chain.counting(work):
+        pipeline.fetch_enron(ctx)
+    assert uploads and work.advanced
 
 
 # --- model calls and searches ---
@@ -294,6 +425,21 @@ def test_a_cold_probe_that_cant_fit_is_not_started(monkeypatch):
     assert progress(ctx)["cold-stage1"]["idle_s"] == 27 * 60
 
 
+def test_a_build_that_idles_toward_a_cold_probe_progresses(monkeypatch):
+    ctx = _cold_ctx(monkeypatch)
+    t = FakeTime(T0 + 10 * 60)
+    work = chain.Work()
+    with chain.working_to(at(t, T0 + 37 * 60)), chain.counting(work):
+        with pytest.raises(chain.Deadline):
+            evaluate.cold(ctx, "stage1")
+        assert work.advanced
+        # The next build, still idling (its predecessor saved nothing): progress too.
+        later = chain.Work()
+        with chain.counting(later), pytest.raises(chain.Deadline):
+            evaluate.cold(ctx, "stage1")
+    assert later.waits and not later.saved
+
+
 def test_cold_idle_carries_across_builds(monkeypatch):
     ctx = _cold_ctx(monkeypatch)
     t = FakeTime(T0 + 10 * 60)
@@ -330,21 +476,35 @@ def test_without_a_deadline_cold_sleeps_then_probes(monkeypatch):
     assert slept and slept[0] == pytest.approx(35 * 60, abs=2)
 
 
-def test_m9_cut_while_backfilling_adds_the_field_once(monkeypatch):
+def _m9_world(monkeypatch, api):
     ctx = world.make(monkeypatch, vectors="synthetic")
-    idx = ctx.index()
-    added, waits = [], []
-    monkeypatch.setattr(idx, "update_metadata_configuration", lambda **kw: added.append(kw))
+    idx = aws.S3VIndex(api, "v", "i")
+    monkeypatch.setattr(type(ctx), "index", lambda self: idx)
+    monkeypatch.setattr(evaluate, "m9_searchable", lambda search, needles: {"searchable": True})
+    return ctx
 
-    def wait_active():
-        waits.append(1)
-        if len(waits) == 1:
-            raise chain.Deadline("cut while the field backfills")
-        return 5.0
 
-    monkeypatch.setattr(idx, "wait_active", wait_active)
-    with pytest.raises(chain.Deadline):
+def test_m9_cut_while_backfilling_adds_the_field_once(monkeypatch):
+    api = VectorsApi(fields=aws.TEXT_FIELDS, active=True)
+    ctx = _m9_world(monkeypatch, api)
+    t = FakeTime()
+    work = chain.Work()
+    with chain.working_to(at(t, T0 + 60)), chain.counting(work), pytest.raises(chain.Deadline):
         evaluate.m9_backfill(ctx, "stage2a")
-    assert "waiting_s" in progress(ctx)["m9-stage2a"]  # a long backfill isn't "no progress"
-    out = evaluate.m9_backfill(ctx, "stage2a")
-    assert len(added) == 1 and out["building_to_active_s"] == 5.0
+    assert work.advanced  # a long backfill isn't "no progress"
+    assert "waiting_s" in progress(ctx)["m9-stage2a"]
+    t.t += 5 * 60
+    api.active = True
+    with chain.working_to(at(t, t.t + 600)):
+        out = evaluate.m9_backfill(ctx, "stage2a")
+    assert api.updates == 1
+    assert out["building_to_active_s"] == pytest.approx(6 * 60, abs=20)  # from the request
+
+
+def test_rerunning_a_finished_stage_is_not_progress(monkeypatch):
+    ctx = world.make(monkeypatch)
+    world.run(ctx, "stage1")
+    work = chain.Work()
+    with chain.counting(work):
+        world.run(ctx, "stage1")
+    assert not work.advanced, work.first

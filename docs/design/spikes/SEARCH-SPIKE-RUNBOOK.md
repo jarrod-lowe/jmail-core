@@ -202,7 +202,10 @@ run in one mode never skips on the other mode's output.
   is 300,000).
 - Each build works to a deadline 8 minutes before its limit (45 minutes
   in this account) and hands over to a successor; a chain stops at 40
-  successors, or when a whole build makes no progress. Only one build
+  successors, or when a whole build makes no progress: it saved no
+  checkpoint (the progress report doesn't count) and no wait it was on
+  advanced. A wait (an index building, M9's backfill, a cold probe's
+  idle) may span builds up to its limit, 6 hours for an index. Only one build
   runs at a time (the next one queues). See [Chained builds](#chained-builds).
 - The budget alerts at the usual spend plus $10, $20 and $30 (actual)
   and plus $40 (forecast). It was plus $30 for Haiku 5.5 only; the full
