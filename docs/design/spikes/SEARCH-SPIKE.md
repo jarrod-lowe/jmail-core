@@ -37,12 +37,12 @@ something measured here.
   depends on the laptop staying connected. Bedrock batch inference isn't
   offered for Titan Text Embeddings V2 in Sydney, so embedding uses
   on-demand calls inside the build.
-- **Cost (USD):** with Haiku 5.5, stage 1 about **$4** (under $1 of it
+- **Cost (USD):** with Haiku 5.5, stage 1 about **$4.50** (under $1 of it
   Haiku). Stage 2 about **$5** if it stops at 118k, about **$17.60** to
   535k, or about **$7** for both steps with synthetic vectors. Haiku 4.5
-  costs ten times as much per token: stage 1 about **$8**, stage 1 and
-  the 118k step about **$15.40**, and the whole real-vector route about
-  **$28.65**. A $40 account budget alarm over the whole spike.
+  costs ten times as much per token: stage 1 about **$12.60**, stage 1 and
+  the 118k step about **$20.10**, and the whole real-vector route about
+  **$33.35**. A $40 account budget alarm over the whole spike.
 - **Time:** stage 1 about **14 hours of effort**, all but about 0.75 of
   them the agent's, and about 7.5 hours unattended, timeboxed to 2
   working days. Stage 2 about **4 hours of effort** (about 0.25 the
@@ -443,9 +443,26 @@ judging is needed.
   word 3-gram with the target's subject or body, at most 30% of its
   content words may appear in the target, and it must not copy any rare
   token (one found in fewer than 20 messages). Sender names are exempt
-  in sender plus topic. A query that fails is regenerated, up to three
-  times, and then the target is replaced. The rejection rate per style
-  is reported. The keyword, filter and code styles may copy freely.
+  in sender plus topic. A query that fails is regenerated once, and then
+  the target is replaced. The keyword, filter and code styles may copy
+  freely.
+- **Drawing more targets:** each style first walks its 200-target pool
+  (four per query needed). A style still short draws more targets, 200
+  at a time, until it has its 50 or has tried 1,000
+  (`SPIKE_GEN_MAX_TRIED`). A style short at that cap is not measured.
+  The report gives, per style, the targets tried, accepted and rejected,
+  and the acceptance rate. A low rate means the accepted queries favour
+  messages that are easy to paraphrase.
+- **Why two attempts (2026-12-22):** stage 1's first Haiku 4.5 run
+  allowed four. Its guarded queries copied heavily (median share of
+  content words found in the target: paraphrase 0.57, meaning 0.75,
+  sender 0.80, against the 0.30 limit). Meaning and sender used all 200
+  targets and got only 41 and 42 queries, at about 18 calls each.
+  Attempts 3 and 4 took 994 of the 1,899 calls for 49 queries. The guard
+  stays as it is; more targets are cheaper than more attempts. That
+  run's replies are reused: the first pools are drawn as that run drew
+  them, and progress is saved after every target, so a build cut at its
+  deadline resumes where it stopped.
 - **Ambiguity check:** when a mode misses, Haiku is shown the query,
   the target and that mode's top result, and asked whether the top
   result answers the query just as well. Report strict success (the
@@ -749,7 +766,7 @@ spikes/search/
   stops if a stage would exceed its cap ($8 for stage 1, $10 for step A,
   $15 for step B); `embed` throttles to the token quota; `gen-queries`
   and `judge` count Haiku tokens and stop at $3 a stage with Haiku 5.5,
-  or $8 with Haiku 4.5. Each Haiku result is saved as it arrives, so a
+  or $12 with Haiku 4.5. Each Haiku result is saved as it arrives, so a
   rerun doesn't pay twice.
 - `buildspec.yml` only installs `uv` and runs the same entry point:
 
@@ -848,7 +865,7 @@ and each resource adds its own `Name`, so everything below is tagged:
   account's usual spend plus $40, with email alerts at plus $10, plus
   $20 and plus $30, and a forecast of plus $40. It was plus $30 when the
   plan used Haiku 5.5 only; the full real-vector route with Haiku 4.5 is
-  about $28.65, too close to $30. It is account-wide because Bedrock on-demand
+  about $33.35, over $30. It is account-wide because Bedrock on-demand
   token charges can't be tagged. Budgets alert but don't stop spend; the
   script caps and build timeouts do that.
 
@@ -913,11 +930,11 @@ these):
 
 | Haiku task | Working | Tokens (in / out) | Estimate |
 | --- | --- | --- | --- |
-| Known-item generation | 300 targets, about 420 calls with regenerations, about 2,500 in and 400 out each | 1.05M / 0.17M | $0.21 |
+| Known-item generation | 300 queries. Measured with Haiku 4.5: meaning and sender took about 18 calls per accepted query with four attempts. With two, expect about 20: two calls a target, and about one target in ten accepted. About 2,500 calls in all | about 4M / 0.4M (from the measured $0.0026 a call with Haiku 4.5) | $0.65 |
 | Topic queries | 60 clusters, one call each | 0.1M / 0.02M | $0.02 |
 | Topic grading | about 400 pooled results, each graded twice, five a call: about 160 calls of 5,500 in and 600 out | 0.9M / 0.1M | $0.15 |
 | Ambiguity checks | about 100 misses × 3,000 in | 0.3M / 0.03M | $0.05 |
-| **Total** | | about 2.35M / 0.32M | **about $0.45** |
+| **Total** | | about 5.3M / 0.55M | **about $0.90** |
 
 ### Stage 1 (about 17.7k vectors)
 
@@ -927,10 +944,10 @@ these):
 | S3 Vectors PUT and storage | 17.7k × about 9 KB ≈ 0.16 GB | $0.05 |
 | Queries and M6 rewrites | about 5k queries; a few thousand rewrites | $0.20 |
 | JMAP extraction and staging | about 17k GETs; S3 storage of about 1 GB for a month | $0.10 |
-| Haiku generation and grading | as above | $0.45 |
+| Haiku generation and grading | as above | $0.90 |
 | CodeBuild | about 7.5 h (extract 0.5, embed 1.5, load and warm bench 1.5, query generation and grading 0.5, 5 cold probes 3, M6/M7 0.5) | $2.05 |
 | Reserve | one schema reload (PUT again, about 1 h of build) | $0.35 |
-| **Stage 1 total** | | **about $4** |
+| **Stage 1 total** | | **about $4.50** |
 
 ### Stage 2
 
@@ -961,17 +978,25 @@ request. The token counts are the same, so only the Haiku lines change:
 
 | | Haiku 5.5 | Haiku 4.5 | Total with Haiku 4.5 |
 | --- | --- | --- | --- |
-| Stage 1 | $0.45 | $4.35 | **about $7.90** |
+| Stage 1 | $0.90 | $9.00 | **about $12.60** |
 | Step A, real | $0.25 | $2.50 | about $7.50 |
 | Step B, real | $0.10 | $1.00 | about $13.25 |
 | Both steps, synthetic | $0.35 | $3.50 | about $9.90 |
 
-So stage 1 is about $8. The likely path, stage 1 and step A with real
-vectors, is about $15.40. The full real-vector route is about $28.65.
+So stage 1 is about $12.60. The likely path, stage 1 and step A with real
+vectors, is about $20.10. The full real-vector route is about $33.35.
 A real-embedding confirmation adds about $1 of Haiku 4.5 for grading
-new top-10 results. The worst case is about $33 (stage 1, both
+new top-10 results. The worst case is about $38 (stage 1, both
 synthetic steps and a step B confirmation), inside the $40 budget. The
-per-stage model cap is $8 with Haiku 4.5, against $3 with Haiku 5.5.
+per-stage model cap is $12 with Haiku 4.5, against $3 with Haiku 5.5.
+Step A's 120 Enron queries may also need more calls than estimated, for
+the same reason; the cap bounds them.
+
+Stage 1's first Haiku 4.5 run spent $4.85 on generation, about $2.50 of
+it on attempts 3 and 4. Its rerun reuses those replies. It needs about
+$3 to $4 more for generation (about 60 queries to replace or add, at
+about 20 calls each), plus about $2.20 for topics, grading and
+ambiguity checks: about $10.50 in all, under the $12 cap.
 
 **Switching model between stages.** Grades carry over only from the
 same model (and vector mode). If stage 2 runs real vectors with a
@@ -1350,7 +1375,7 @@ forced a change to this plan, or settled something it left open
   `searchspike/config.py`; `make` checks the name before anything starts
   and passes it to CodeBuild as an override on the build, so the project
   holds no model. The role allows both `au.` profiles and nothing else.
-  Haiku 4.5 rejects the effort setting, so it gets none; its cap is $8 a
+  Haiku 4.5 rejects the effort setting, so it gets none; its cap is $12 a
   stage, against Haiku 5.5's $3. Runs never mix models quietly: every
   result carries a provenance stamp (its model, if it is model work, and
   a hash of each input, `searchspike/lineage.py`), recorded from the

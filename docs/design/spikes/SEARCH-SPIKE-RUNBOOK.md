@@ -48,11 +48,11 @@ configuration all check.
 | `LLM=` | Profile | Applied tokens a minute (2026-12-21) | Price in / out per million | Effort | Model cap a stage |
 | --- | --- | --- | --- | --- | --- |
 | `haiku-5-5` | `au.anthropic.claude-haiku-5-5` | 0 (ask for an increase) | $0.11 / $0.55 | low | $3 |
-| `haiku-4-5` | `au.anthropic.claude-haiku-4-5-20251001-v1:0` | 5,000,000 (no request needed) | $1.10 / $5.50 | none | $8 |
+| `haiku-4-5` | `au.anthropic.claude-haiku-4-5-20251001-v1:0` | 5,000,000 (no request needed) | $1.10 / $5.50 | none | $12 |
 
 Haiku 4.5 makes the model's share about ten times dearer: stage 1 is
-about $8 instead of $4, stage 1 and a real step A about $15.40, and the
-whole real-vector route about $28.65. The plan's section 4 has the
+about $12.60 instead of $4.50, stage 1 and a real step A about $20.10, and
+the whole real-vector route about $33.35. The plan's section 4 has the
 figures.
 
 Haiku 5.5 is sent `output_config.effort` (`LLM_EFFORT`, default `low`).
@@ -146,7 +146,7 @@ same model. The report gives the model under the verdict, and says
 | 1 | `make spike-preflight LLM=<model>` | Read only: identity, the chosen model's `au.` profile and quota, invocation logging off, the Titan quota. Exits non-zero on a blocker; a Haiku 5.5 quota of 0 suggests `LLM=haiku-4-5` | free | yes |
 | 2 | `make spike-plan` | `terraform init` and `plan`, saved to `infra/tfplan`. Read it: about 13 resources; every taggable one carries `Name`, `Application=jmail-spike` and `jmail:spike=search` (teardown keys on the last) | free | yes |
 | 3 | `make spike-infra` | Applies the saved plan. Nothing runs yet; the idle cost is S3 storage only | cents | yes |
-| 4 | `make spike-stage1 LLM=<model>` | Uploads the runner and starts the stage 1 build (about 7.5 hours unattended, as a chain of builds of up to 45 minutes each; see [Chained builds](#chained-builds)) | about $4 (Haiku 5.5) or $8 (Haiku 4.5) | yes: `make spike-stop`, then rerun step 4 with the same `LLM`; it resumes |
+| 4 | `make spike-stage1 LLM=<model>` | Uploads the runner and starts the stage 1 build (about 7.5 hours unattended, as a chain of builds of up to 45 minutes each; see [Chained builds](#chained-builds)) | about $4.50 (Haiku 5.5) or $12.60 (Haiku 4.5) | yes: `make spike-stop`, then rerun step 4 with the same `LLM`; it resumes |
 | 5 | `make spike-status` | The latest build in the chain (status, phase, step), its depth and the chain's ID, then progress (for example `embed-jmap 8,500`) and the last 20 log lines. `make spike-logs` follows the log | free | yes |
 | 6 | `make spike-results` | Copies `results/` and the build logs to `data/results/` (git-ignored) | free | yes |
 | 7 | Decide | Read `data/results/vectors=real/stage1/report.md`. Red: go to teardown. Green or amber: stage 2 | free | |
@@ -195,9 +195,13 @@ run in one mode never skips on the other mode's output.
 - `parse` estimates embedding and PUT cost and stops a stage over its cap
   ($8 for stage 1, $10 for step A and its confirmation, $15 for step B
   and its confirmation).
-- Model calls stop at $3 a stage with Haiku 5.5, or $8 with Haiku 4.5;
+- Model calls stop at $3 a stage with Haiku 5.5, or $12 with Haiku 4.5;
   every reply is saved, so a rerun doesn't pay twice. The stage's ledger
   counts every model's spend against the cap, split by model.
+- `gen-queries` tries at most 1,000 targets a known-item style and saves
+  after every target. A style still short then is reported as not
+  measured. The report's target selection table gives each style's
+  acceptance rate.
 - Embedding throttles itself to 280,000 tokens a minute (the Titan quota
   is 300,000).
 - Each build works to a deadline 8 minutes before its limit (45 minutes
@@ -209,7 +213,7 @@ run in one mode never skips on the other mode's output.
   runs at a time (the next one queues). See [Chained builds](#chained-builds).
 - The budget alerts at the usual spend plus $10, $20 and $30 (actual)
   and plus $40 (forecast). It was plus $30 for Haiku 5.5 only; the full
-  real-vector route with Haiku 4.5 is about $28.65. Budgets only alert:
+  real-vector route with Haiku 4.5 is about $33.35. Budgets only alert:
   the caps above stop spend.
 - M7 deletes only 100 fresh `set=deltest` records per stage, and M6
   relabels only fresh `set=labeltest` threads (1, 10 and 100 messages),
