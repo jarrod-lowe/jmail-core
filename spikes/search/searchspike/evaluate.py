@@ -8,6 +8,7 @@ bucket (queries/, grades/) and data/, never in git.
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import random
 import re
@@ -24,9 +25,11 @@ import numpy as np
 from . import chain, lineage
 from .aws import INDEX_WAIT_S, DeltestIndex, LabeltestIndex
 from .config import LLM_PRESETS, S3V_PUT_PER_GB, TITAN_PRICE_PER_M
+from .corpustext import CorpusText
+from .corpustext import words as corpus_words
 from .deltest import run_delete_test
 from .groundtruth import GroundTruth
-from .highlight import highlight, tokens
+from .highlight import highlight, stem_set
 from .hits import accepted_hits
 from .judge import body_identity, grade_pool, pool_results, ranked_grades, topic_ndcg
 from .labeltest import run_label_test
@@ -395,7 +398,10 @@ def _remove_sqlite(path: Path) -> None:
 
 def _words(text: str) -> list[str]:
     """Plain words for M3 cases (not the leakage guard: see leakage.words)."""
-    return re.findall(r"[a-zà-ÿ]{3,}", (text or "").lower())
+    return corpus_words(text)
+
+
+EMAIL_PATTERN = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 
 
 def doc_freq(recs: list[dict[str, Any]]) -> Counter[str]:
@@ -911,6 +917,8 @@ def _bench(ctx: Ctx, stage: str, recs: list[dict[str, Any]], gt: GroundTruth) ->
         print(f"bench {stage}: {name}")
         with producing(ctx, stage, name, llm) as made:
             made.save(fn())
+        if name == "m3":
+            clear_m3_cases(ctx, stage)
         ctx.progress.update(f"bench-{stage}", done=name)
 
 
@@ -1161,7 +1169,7 @@ def m2_filters(ctx, stage, recs, gt, search) -> dict[str, Any]:
 
 def stems(text: str) -> set[str]:
     """Tokenised and stemmed as the highlighter does (M5)."""
-    return {t.stem for t in tokens(text)}
+    return stem_set(text)
 
 
 def text_filter_truth(msgs: list[dict[str, Any]], term: str) -> set[str]:
@@ -1310,13 +1318,14 @@ M3_WANT = M3_COUNTS
 
 
 def m3_bm25(ctx, stage, recs, search) -> dict[str, Any]:
-    cases = m3_cases(ctx, recs, M3_WANT, set(), seed_offset=3)
+    cases = saved_m3_cases(ctx, stage, recs, M3_WANT, set(), seed_offset=3)
     out = _score_m3(search, cases)
     # Near misses: a class within 5 points of its mark is doubled with new targets.
     near = topup_m3_classes(out["classes"])
     if near:
         used = {c["target"] for items in cases.values() for c in items}
-        extra = m3_cases(ctx, recs, {c: M3_WANT[c] for c in near}, used, seed_offset=4)
+        want = {c: M3_WANT[c] for c in near}
+        extra = saved_m3_cases(ctx, stage, recs, want, used, seed_offset=4)
         for cls, items in extra.items():
             cases[cls] = cases.get(cls, []) + items
         out = _score_m3(search, cases)
@@ -1324,6 +1333,67 @@ def m3_bm25(ctx, stage, recs, search) -> dict[str, Any]:
     ctx.store.put_json(_q(ctx, stage, "m3-cases.json"), cases)
     out["probes"] = m3_probes(search)
     return out
+
+
+M3_SEED_OFFSETS = (3, 4)  # the cases, then a near miss's extra cases
+
+
+def _m3_wip_key(ctx: Ctx, stage: str, seed_offset: int) -> str:
+    return _q(ctx, stage, f"m3-cases-wip-{seed_offset}.json")
+
+
+def _m3_basis(
+    ctx: Ctx, recs: list[dict[str, Any]], want: dict[str, int], exclude: set[str], seed_offset: int
+) -> dict[str, Any]:
+    """Everything m3_cases reads: its seed, quotas, exclusions and the indexed
+    text and needle fields of the personal messages and needles."""
+    h = hashlib.sha256()
+    for r in recs:
+        if r.get("set") not in ("jmap", "needles"):
+            continue
+        v = indexed_view(r)
+        for part in ("key", "set", "subject", "body", "needle_class", "needle_query", "lang"):
+            h.update(str(v.get(part) or "").encode())
+            h.update(b"\x00")
+    return {
+        "seed": ctx.cfg.seed + seed_offset,
+        "want": want,
+        "exclude": _digest(*sorted(exclude)),
+        "records": h.hexdigest()[:16],
+    }
+
+
+def saved_m3_cases(
+    ctx: Ctx,
+    stage: str,
+    recs: list[dict[str, Any]],
+    want: dict[str, int],
+    exclude: set[str],
+    seed_offset: int,
+) -> dict[str, list[dict[str, Any]]]:
+    """m3_cases, saved as soon as they are built: a build cut while scoring
+    them resumes with the same cases rather than build them again. Kept only
+    while every input is the same (the basis); removed once M3 is saved."""
+    store = lineage.untracked(ctx.store, "work-in-progress")
+    key = _m3_wip_key(ctx, stage, seed_offset)
+    basis = _m3_basis(ctx, recs, want, exclude, seed_offset)
+    if store.exists(key):
+        found = store.get_json(key)
+        if found.get("basis") == basis:
+            print(f"M3: reusing the cases saved in {key}")
+            return found["cases"]
+        print(f"M3: {key} is from other inputs: building the cases again")
+    cases = m3_cases(ctx, recs, want, exclude, seed_offset)
+    store.put_json(key, {"basis": basis, "cases": cases})
+    return cases
+
+
+def clear_m3_cases(ctx: Ctx, stage: str) -> None:
+    store = lineage.untracked(ctx.store, "work-in-progress")
+    for offset in M3_SEED_OFFSETS:
+        key = _m3_wip_key(ctx, stage, offset)
+        if store.exists(key):
+            store.delete(key)
 
 
 def _score_m3(search, cases: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
@@ -1403,58 +1473,63 @@ def m3_cases(
     `exclude` limits only which messages become targets: excluded messages are
     still in the index, so document frequencies, near-duplicate clusters and
     the messages holding a phrase or address are counted over all of them.
+    Each body is tokenised once (corpustext.CorpusText): the cases are those a
+    scan of every body per phrase or address finds, in near-linear time.
     """
     rng = random.Random(ctx.cfg.seed + seed_offset)
     # Words, phrases and addresses come from the indexed text only: one past
     # the 32 KiB body cut would be an unanswerable query, a false red.
     jmap = [indexed_view(r) for r in recs if r.get("set") == "jmap" and r.get("body")]
     needles = [indexed_view(r) for r in recs if r.get("set") == "needles"]
-    df = doc_freq(jmap + needles)
+    text = CorpusText(jmap, needles, check=chain.check)
+    chain.check("M3 near-duplicate clusters")
     clusters = near_duplicate_clusters(jmap) if jmap else {}
-    targets = [r for r in jmap if r["key"] not in exclude]
+    targets = [i for i, r in enumerate(jmap) if r["key"] not in exclude]
     cases: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for r in rng.sample(targets, k=len(targets)) if "rare_word" in want else []:
+    for n, i in enumerate(rng.sample(targets, k=len(targets)) if "rare_word" in want else []):
         if len(cases["rare_word"]) >= want["rare_word"]:
             break
-        words = [
-            w for w in set(_words(r["subject"] + " " + r["body"])) if df[w] == 1 and len(w) > 4
-        ]
+        if n % 500 == 0:
+            chain.check("M3 rare-word cases")
+        r = jmap[i]
+        words = text.unique_words(i, longer_than=4)
         if words:
-            word = sorted(words)[0]
+            word = words[0]
             # A near duplicate counts only if it holds the word too (plan, M4:
             # every cluster hit satisfies what is identifying in the query).
             cluster = clusters.get(r["key"], {r["key"]})
             hits = {r["key"]} | {
-                x["key"]
-                for x in jmap
-                if x["key"] in cluster and word in _words(x["subject"] + " " + x["body"])
+                text.keys[j] for k in cluster for j in text.position.get(k, ()) if text.has(j, word)
             }
             cases["rare_word"].append({"target": r["key"], "query": word, "hits": sorted(hits)})
-    for r in rng.sample(targets, k=len(targets)) if "phrase" in want else []:
+    for n, i in enumerate(rng.sample(targets, k=len(targets)) if "phrase" in want else []):
         if len(cases["phrase"]) >= want["phrase"]:
             break
-        toks = _words(r["body"])
-        for i in range(len(toks) - 1):
-            a, b = toks[i], toks[i + 1]
-            if df[a] >= 20 and df[b] >= 20:
-                phrase = f"{a} {b}"
-                holders = [x["key"] for x in jmap if phrase in " ".join(_words(x["body"]))]
-                if 1 <= len(holders) <= 3:
+        if n % 100 == 0:
+            chain.check("M3 phrase cases")
+        toks = text.joined[i].split(" ")
+        for a, b in itertools.pairwise(toks):
+            if text.df(a) >= 20 and text.df(b) >= 20:
+                holders = text.phrase_holders(a, b, most=3)
+                if holders:
                     cases["phrase"].append(
-                        {"target": r["key"], "query": f'"{phrase}"', "hits": holders}
+                        {"target": jmap[i]["key"], "query": f'"{a} {b}"', "hits": holders}
                     )
                     break
     by_class = defaultdict(list)
-    for n in needles:
-        if n["key"] not in exclude:
-            by_class[n.get("needle_class")].append(n)
+    for nd in needles:
+        if nd["key"] not in exclude:
+            by_class[nd.get("needle_class")].append(nd)
     # Email addresses: half from real mail bodies, the rest from the needles.
     real_emails: list[dict[str, Any]] = []
-    for r in targets if "email" in want else []:
+    for n, i in enumerate(targets if "email" in want else []):
         if len(real_emails) >= want["email"] // 2:
             break
-        for addr in re.findall(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", r["body"]):
-            holders = [x["key"] for x in jmap if addr in x["body"]]
+        if n % 500 == 0:
+            chain.check("M3 email cases")
+        r = jmap[i]
+        for addr in EMAIL_PATTERN.findall(r["body"]):
+            holders = text.address_holders(addr)
             if len(holders) <= 3:
                 real_emails.append({"target": r["key"], "query": addr.lower(), "hits": holders})
                 break
@@ -1464,18 +1539,20 @@ def m3_cases(
     for cls in ("codes", "email", "stemming", "non_english"):
         if cls not in want:
             continue
-        for n in rng.sample(by_class[cls], k=min(quota[cls], len(by_class[cls]))):
+        for nd in rng.sample(by_class[cls], k=min(quota[cls], len(by_class[cls]))):
             if cls == "stemming":
-                q = n["needle_query"].split()[0]
-                hits = [n["key"]]
+                q = nd["needle_query"].split()[0]
+                hits = [nd["key"]]
             elif cls == "non_english":
                 # Every needle whose indexed text holds the shared query word
                 # answers it equally: ground truth by content, not by class.
-                q = n["needle_query"]
+                q = nd["needle_query"]
                 hits = [x["key"] for x in needles if q.lower() in indexed_text(x).lower()]
             else:
-                q, hits = n["needle_query"], [n["key"]]
-            cases[cls].append({"target": n["key"], "query": q, "hits": hits, "lang": n.get("lang")})
+                q, hits = nd["needle_query"], [nd["key"]]
+            cases[cls].append(
+                {"target": nd["key"], "query": q, "hits": hits, "lang": nd.get("lang")}
+            )
     if real_emails:
         cases["email"] += real_emails
     return dict(cases)

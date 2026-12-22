@@ -236,9 +236,10 @@ continues itself across builds:
 - **Stopping cleanly.** Every long loop checks the deadline between units
   of work: DynamoDB pages, fetch and parse units, Enron shards, embed and
   load chunks, index waits, each search and each new model call, each
-  bench measurement (M1 to M9), each M4 query and each judged topic. Work
-  part done is saved (M4's runs, each topic's grades, every model reply)
-  or, for a measurement saved whole, redone in the next build. A
+  bench measurement (M1 to M9), each M4 query, each judged topic and the
+  steps of building M3's cases. Work part done is saved (M4's runs, each
+  topic's grades, every model reply, M3's cases once built) or, for a
+  measurement saved whole, redone in the next build. A
   successor skips finished work without replaying it: parse saves its
   place in the Enron archive after each shard and passes over the parsed
   messages unread (`state/parse-<set>.json`), and embed and load record
@@ -257,6 +258,16 @@ continues itself across builds:
   `chain: started successor <id>`; and exits 0. A successor that finds
   another build recorded for its depth exits at once, so there is only
   ever one.
+- **Watchdog.** Work that runs past the deadline without checking it
+  (CPU work with no check inside) would be killed at the limit with no
+  successor. A watchdog thread logs `chain: watchdog: the deadline has
+  passed ...` and the main thread's stack at the deadline; if the work
+  still runs a minute before the limit, it carries on itself under the
+  same rules (progress saved, no stop marker, under the cap: once per
+  build, whichever thread gets there first) and ends the process. Every
+  checkpoint is a single atomic store write, so ending part way loses only
+  the unit in hand, as the kill would. The stack in the log names the
+  loop that needs a check.
 - **Stops with an error** (exit 4, `chain stopped: ...` in the log, no
   successor): 40 successors (`SPIKE_MAX_CHAIN_DEPTH`); a build whose
   progress (`make spike-status`) didn't change, which usually means one

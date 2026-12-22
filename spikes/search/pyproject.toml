@@ -20,6 +20,7 @@ package = false
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+markers = ["perf: timing checks of the corpus-wide steps (tests/test_perf.py), about 15 s"]
 
 [tool.ruff]
 line-length = 100

@@ -37,6 +37,11 @@ def tokens(text: str) -> list[Token]:
     return out
 
 
+def stem_set(text: str) -> set[str]:
+    """{t.stem for t in tokens(text)}, stemming each distinct word once."""
+    return {_STEMMER.stemWord(w) for w in {m.lower() for m in _WORD.findall(text)}}
+
+
 def parse_query(query: str) -> tuple[list[list[str]], set[str]]:
     phrases = [[t.stem for t in tokens(p)] for p in re.findall(r'"([^"]+)"', query)]
     rest = re.sub(r'"[^"]*"', " ", query)

@@ -9,6 +9,17 @@ unit, save progress and raise `Deadline`. The runner then starts the next
 build of the same project with the same overrides (`Runner.carry_on`), records
 it in the spike bucket under the chain's ID, and exits 0.
 
+A loop that runs past the deadline without calling `check()` (CPU work with
+no check in it) would be killed at the build's real limit with no successor,
+ending the chain. `Watchdog` is the backstop: a thread that, at the deadline,
+logs where the main thread is and, if the work still hasn't stopped a minute
+before the real limit, carries the chain on itself (`Runner.carry_on`, under
+the same rules: progress saved, no stop marker, under the depth cap) and ends
+the process. Exactly one successor starts: `carry_on` runs once per build,
+whichever thread calls it first. Ending the process part way through the work
+is what the build's kill would do a minute later anyway; every checkpoint is
+a single atomic store write, so what was saved stays whole.
+
 Outside CodeBuild (no CODEBUILD_BUILD_ID) there is no deadline and no chain:
 `check()` never raises and `fits()` is always true.
 
@@ -32,7 +43,11 @@ State, in the spike bucket (removed with it at teardown):
 
 from __future__ import annotations
 
+import os
+import sys
+import threading
 import time
+import traceback
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -43,6 +58,8 @@ from . import lineage
 DEFAULT_BUILD_LIMIT_MIN = 45  # used when the build's own limit can't be read
 DEFAULT_MARGIN_MIN = 8  # install, the final checkpoint, starting the successor
 DEFAULT_MAX_DEPTH = 40  # successors in one chain: 41 builds, about 30 hours
+WATCHDOG_GRACE_S = 60  # the watchdog acts this long before the build's real limit
+CHAIN_EXIT = 4  # the chain stopped with an error: no successor was started
 
 PREFIX = "state/chain/"
 STOP_KEY = f"{PREFIX}stop.json"
@@ -84,6 +101,7 @@ class Clock:
     budget_s: float
     now: Callable[[], float] = time.time
     sleep: Callable[[float], None] = time.sleep
+    killed_at: float | None = None  # the build's real limit, if known: the watchdog's cue
 
     def remaining(self) -> float:
         return self.deadline - self.now()
@@ -292,7 +310,7 @@ def build_clock(
         f"work stops at {time.strftime('%H:%M:%S', time.gmtime(deadline))} UTC",
         flush=True,
     )
-    return Clock(deadline=deadline, budget_s=budget, now=now)
+    return Clock(deadline=deadline, budget_s=budget, now=now, killed_at=start + limit * 60)
 
 
 # --- the runner's side ---
@@ -357,8 +375,10 @@ class Runner:
         build: Build,
         clock: Clock,
         echo: Callable[[str], None] = print,
+        watchdog: Callable[[Runner], Watchdog] | None = None,
     ) -> None:
         self.store = lineage.untracked(store, "progress")
+        self.watchdog = watchdog or Watchdog  # used when the clock knows the real limit
         self.raw = store
         self.cb = codebuild
         self.build = build
@@ -366,6 +386,8 @@ class Runner:
         self.echo = echo
         self.started = clock.now()
         self.work = Work()
+        self._chaining = threading.Lock()
+        self._carried = False
 
     def _say(self, text: str) -> None:
         self.echo(f"chain: {text}")
@@ -396,18 +418,34 @@ class Runner:
         deadline carry on. Returns the successor's build ID, if one started."""
         if not self.begin():
             return None
+        dog = self.watchdog(self) if self.clock.killed_at is not None else None
         with working_to(self.clock), counting(self.work):
+            if dog:
+                dog.start()
             try:
                 work()
             except Deadline as exc:
                 return self.carry_on(exc)  # after the loop's own final checkpoint
+            finally:
+                if dog:
+                    dog.stop()
         return None
 
     def carry_on(self, reason: BaseException) -> str | None:
         """At the deadline, after the final checkpoint: start one successor.
 
+        Runs once per build: the main thread at its deadline or the watchdog,
+        whichever comes first; a second call returns None.
+
         Returns its build ID, or None if none was started (stopped, or already
         started). Raises ChainError when the chain must stop with an error."""
+        with self._chaining:
+            if self._carried:
+                return None
+            self._carried = True
+            return self._carry_on(reason)
+
+    def _carry_on(self, reason: BaseException) -> str | None:
         b = self.build
         minutes = (self.clock.now() - self.started) / 60
         self._say(f"{reason} after {minutes:.0f} minutes of work: {self.work.describe()}")
@@ -450,6 +488,83 @@ class Runner:
         )
         self._say(f"started successor {new_id} (depth {nxt})")
         return new_id
+
+
+class Watchdog:
+    """A thread watching the main one: at the deadline it logs the main
+    thread's stack (a loop with no `check()` in it shows where); `grace_s`
+    before the build's real limit, if the work is still running, it carries
+    the chain on and ends the process (`exit`; os._exit, since the main
+    thread can't be stopped safely from outside: an exception thrown into it
+    could land anywhere)."""
+
+    def __init__(
+        self,
+        runner: Runner,
+        grace_s: float = WATCHDOG_GRACE_S,
+        poll_s: float = 5.0,
+        exit: Callable[[int], None] = os._exit,
+        main: int | None = None,
+    ) -> None:
+        clock = runner.clock
+        assert clock.killed_at is not None
+        self.runner = runner
+        self.clock = clock
+        self.act_at = max(clock.deadline, clock.killed_at - grace_s)
+        self.poll_s = poll_s
+        self.exit = exit
+        self.main = main if main is not None else threading.main_thread().ident
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._watch, name="chain-watchdog", daemon=True)
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._thread is not threading.current_thread():
+            self._thread.join(timeout=5)
+
+    def _say(self, text: str) -> None:
+        self.runner.echo(f"chain: watchdog: {text}")
+        sys.stdout.flush()
+
+    def _where(self) -> str:
+        frame = sys._current_frames().get(self.main)
+        return "".join(traceback.format_stack(frame)) if frame else "(main thread gone)\n"
+
+    def _watch(self) -> None:
+        logged = False
+        while not self._stop.wait(self.poll_s):
+            now = self.clock.now()
+            if now >= self.clock.deadline and not logged:
+                logged = True
+                self._say(f"the deadline has passed and the work runs on, at:\n{self._where()}")
+            if now >= self.act_at:
+                self._act()
+                return
+
+    def _act(self) -> None:
+        if self._stop.is_set() or self.runner._carried:
+            return  # the main thread stopped, or is carrying on, as it should
+        left = (self.clock.killed_at or 0) - self.clock.now()
+        self._say(
+            f"the work did not stop at its deadline and the build is killed in {left:.0f} s; "
+            f"carrying on from here. The main thread was at:\n{self._where()}"
+        )
+        reason = Deadline("the watchdog, the work having run past its deadline")
+        code = 0
+        try:
+            self.runner.carry_on(reason)
+        except ChainError as exc:
+            self._say(f"chain stopped: {exc}")
+            code = CHAIN_EXIT
+        except Exception as exc:  # the successor may not have started: say so, end anyway
+            self._say(f"carrying on failed: {type(exc).__name__}: {exc}")
+            code = CHAIN_EXIT
+        sys.stdout.flush()
+        sys.stderr.flush()
+        self.exit(code)
 
 
 # --- the operator's side: status and stop ---
