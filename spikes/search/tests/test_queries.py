@@ -1,6 +1,6 @@
 import json
 
-from searchspike.queries import STYLES, generate_known_item
+from searchspike.queries import MAX_ATTEMPTS, STYLES, generate_known_item
 
 
 class FakeLlm:
@@ -50,13 +50,23 @@ def test_guarded_style_retries_then_accepts():
     assert len({k for k, _ in llm.prompts}) == 2  # distinct cache keys per attempt
 
 
-def test_gives_up_after_three_regenerations():
+def test_gives_up_after_two_attempts():
+    # Attempts 3 and 4 cost about half the calls for few acceptances: two, then
+    # another target is drawn.
+    assert MAX_ATTEMPTS == 2
     llm = FakeLlm([json.dumps({"query": "replace the kitchen tap"})] * 4)
     q = generate_known_item(
         llm, TARGET, "meaning", neighbours=[], rare=set(), validate_filters=lambda f, t: True
     )
     assert q is None
-    assert len(llm.prompts) == 4
+    assert len(llm.prompts) == 2
+
+
+def test_cache_keys_are_unchanged():
+    # Replies already paid for are kept under these keys: a change would pay again.
+    llm = FakeLlm([json.dumps({"query": "replace the kitchen tap"})] * 2)
+    generate_known_item(llm, TARGET, "sender", [], set(), lambda f, t: True)
+    assert [k for k, _ in llm.prompts] == ["ki:t1:sender:1", "ki:t1:sender:2"]
 
 
 def test_keyword_style_may_copy():

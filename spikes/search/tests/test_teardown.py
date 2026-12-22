@@ -159,3 +159,28 @@ def test_local_paths_cover_every_terraform_state_file(tmp_path, monkeypatch):
         "infra/terraform.tfstate.1767225600.backup",
         "infra/terraform.tfstate.backup",
     ]
+
+
+def test_teardown_writes_the_stop_marker_before_stopping_builds():
+    c = FakeCloud()
+    Teardown(c).run()
+    assert first(c.calls, "write_stop_marker") < first(c.calls, "stop_build")
+
+
+def test_teardown_stops_a_successor_queued_while_it_stopped():
+    c = FakeCloud()
+    c.queue_after_stop = ["b-successor"]
+    Teardown(c).run()
+    assert c.calls.count("stop_build") == 2 and not c.running
+
+
+def test_dry_run_writes_no_stop_marker():
+    c = FakeCloud()
+    Teardown(c, dry_run=True).run()
+    assert "write_stop_marker" not in c.calls
+
+
+def test_inventory_finds_a_running_build():
+    c = FakeCloud()
+    findings = "\n".join(run_inventory(c))
+    assert "running or queued: b-running" in findings

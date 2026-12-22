@@ -12,7 +12,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any, Protocol
 
-from . import lineage
+from . import chain, lineage
 from .config import S3_PUT_MAX_BYTES
 
 
@@ -48,8 +48,12 @@ class ObservedStore(JsonMixin):
         return data
 
     def put_bytes(self, key: str, data: bytes) -> None:
+        changed = True
+        if chain.watching(key):  # a build counting its progress: a rewrite isn't work
+            changed = not (self._exists(key) and self._get_bytes(key) == data)
         self._put_bytes(key, data)
         lineage.wrote(key, data)
+        chain.saved(key, changed)
 
     def list(self, prefix: str) -> list[str]:
         keys = self._list(prefix)
@@ -57,8 +61,10 @@ class ObservedStore(JsonMixin):
         return keys
 
     def delete(self, key: str) -> None:
+        changed = self._exists(key) if chain.watching(key) else True
         self._delete(key)
         lineage.wrote(key, None)
+        chain.saved(key, changed)
 
     def _exists(self, key: str) -> bool:
         raise NotImplementedError
@@ -198,6 +204,7 @@ def run_units(store: Store, units: Iterable[Unit], on_done: Callable[[str], None
         if store.exists(key):
             stats["skipped"] += 1
             continue
+        chain.check(key)
         data = fn()
         store.put_bytes(key, data)
         stats["done"] += 1
@@ -207,7 +214,9 @@ def run_units(store: Store, units: Iterable[Unit], on_done: Callable[[str], None
 
 
 class Progress:
-    KEY = "state/progress.json"
+    """Reporting only: a build's progress is the work it saves (chain.Work)."""
+
+    KEY = chain.PROGRESS_KEY
 
     def __init__(self, store: Any) -> None:
         self.store = store

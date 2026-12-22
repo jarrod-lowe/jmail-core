@@ -35,7 +35,7 @@ def test_generated_known_item_queries_record_their_model(monkeypatch):
     monkeypatch.setattr(
         evaluate,
         "generate_known_item",
-        lambda llm, t, style, nb, rare, v: {
+        lambda llm, t, style, nb, rare, v, **kw: {
             "target": t["key"],
             "query": "q",
             "style": style,

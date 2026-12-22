@@ -38,6 +38,7 @@ locals {
   role        = "${local.name}-codebuild"
   blob_bucket = "${var.jmap_blob_bucket_prefix}-${local.account}"
   log_group   = "/aws/codebuild/${local.name}"
+  project_arn = "arn:${local.partition}:codebuild:${var.region}:${local.account}:project/${local.name}"
   table_arn   = "arn:${local.partition}:dynamodb:${var.region}:${local.account}:table/${var.jmap_table}"
   embed_arn   = "arn:${local.partition}:bedrock:${var.region}::foundation-model/${var.embed_model_id}"
   # Per model preset: its au. profile, and the foundation model in each Region
@@ -231,6 +232,13 @@ data "aws_iam_policy_document" "build" {
       }
     }
   }
+  # Builds are cut at 45 minutes in this account: a build reads its own
+  # limit and starts its successor (searchspike/chain.py), on this project only.
+  statement {
+    sid       = "ChainOwnBuilds"
+    actions   = ["codebuild:BatchGetBuilds", "codebuild:StartBuild"]
+    resources = [local.project_arn]
+  }
   statement {
     sid       = "OwnLogs"
     actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
@@ -314,7 +322,7 @@ resource "aws_codebuild_project" "spike" {
 }
 
 # --- Budget: account-wide, because Bedrock token charges can't be tagged.
-# Plus $40: the full real-vector route with Haiku 4.5 is about $28.65. ---
+# Plus $40: the full real-vector route with Haiku 4.5 is about $33.35. ---
 
 resource "aws_budgets_budget" "spike" {
   name         = local.name

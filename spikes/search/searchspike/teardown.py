@@ -51,10 +51,21 @@ class Teardown:
         return self.lines
 
     def stop_work(self) -> None:
-        for build in self.cloud.running_builds():
-            self.say(f"stop build {build}")
-            if not self.dry_run:
-                self.cloud.stop_build(build)
+        """The stop marker first, so no build starts a successor; then every
+        running or queued build. A second look stops a successor queued by a
+        build that was chaining as the marker was written. The marker and the
+        rest of the chain state go when the bucket is emptied."""
+        if not self.dry_run:
+            self.cloud.write_stop_marker()
+        stopped: set[str] = set()
+        for _ in range(1 if self.dry_run else 2):
+            for build in self.cloud.running_builds():
+                if build in stopped:
+                    continue
+                self.say(f"stop build {build}")
+                stopped.add(build)
+                if not self.dry_run:
+                    self.cloud.stop_build(build)
 
     def copy_results(self) -> None:
         if self.dry_run:

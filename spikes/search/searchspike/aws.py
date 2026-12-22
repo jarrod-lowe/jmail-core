@@ -17,6 +17,7 @@ import boto3
 from botocore.config import Config as BotoConfig
 from botocore.exceptions import ClientError
 
+from . import chain
 from .config import (
     CODEBUILD_BATCH_MAX_IDS,
     EMBED_MAX_CHARS,
@@ -42,6 +43,9 @@ def tags(name: str) -> dict[str, str]:
 
 
 TEXT_FIELDS = [c["metadataKey"] for c in TEXT_SEARCH_CONFIG]
+# The longest an index (or a field added to one) may take to become ACTIVE,
+# from the wait's first start, across builds.
+INDEX_WAIT_S = 6 * 3600
 SPIKE_DIR = Path(__file__).resolve().parent.parent
 
 
@@ -225,14 +229,20 @@ class S3VIndex:
     def describe(self) -> dict[str, Any]:
         return self.c.get_index(vectorBucketName=self.bucket, indexName=self.index)["index"]
 
-    def wait_active(self, timeout_s: int = 6 * 3600) -> float:
-        t0 = time.time()
-        while time.time() - t0 < timeout_s:
-            idx = self.describe()
-            confs = idx.get("metadataConfiguration", {}).get("textSearchConfigurations", [])
-            if all(c.get("status", "ACTIVE") == "ACTIVE" for c in confs):
-                return time.time() - t0
-            time.sleep(20)
+    def text_fields(self) -> dict[str, str]:
+        """The index's text search fields as it reports them, each with its status."""
+        confs = self.describe().get("metadataConfiguration", {}).get("textSearchConfigurations", [])
+        return {c.get("metadataKey", ""): c.get("status", "ACTIVE") for c in confs}
+
+    def wait_active(self, since: float | None = None, timeout_s: float = INDEX_WAIT_S) -> float:
+        """Wait until every text field is ACTIVE; returns the seconds since `since`
+        (when the wait first began, perhaps in an earlier build; default now)."""
+        t0 = chain.now() if since is None else since
+        while chain.now() - t0 < timeout_s:
+            if all(s == "ACTIVE" for s in self.text_fields().values()):
+                return chain.now() - t0
+            chain.check(f"index {self.index} to become ACTIVE")
+            chain.sleep(20)
         raise TimeoutError(f"index {self.index} text fields still BUILDING")
 
     def put_records(self, recs: list[dict[str, Any]], vectors: Any) -> PutStats:
@@ -421,6 +431,13 @@ class AwsCloud:
 
     def stop_build(self, build_id: str) -> None:
         self.cb.stop_build(id=build_id)
+
+    def write_stop_marker(self) -> None:
+        """No running build starts a successor after this (chain.py)."""
+        from .chain import STOP_KEY
+
+        if self._bucket_exists():
+            self.s3.put_object(Bucket=self.bucket, Key=STOP_KEY, Body=b'{"by": "teardown"}')
 
     def fetch_results(self) -> bool:
         from .results import fetch_results

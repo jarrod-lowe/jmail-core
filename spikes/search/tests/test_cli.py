@@ -187,3 +187,81 @@ def test_stale_work_stops_the_run_with_its_own_exit_code(monkeypatch, capsys):
         cli.main(["judge", "--stage", "stage1"])
     assert exc.value.code == 3
     assert "FRESH=1" in capsys.readouterr().err
+
+
+# --- chained builds ---
+
+
+class _ChainCtx:
+    def __init__(self, cb):
+        from searchspike.checkpoint import MemoryStore
+
+        self.store = MemoryStore()
+        self.cb = cb
+
+    def client(self, name):
+        assert name == "codebuild"
+        return self.cb
+
+
+def _build_env(monkeypatch, **extra):
+    from tests.test_chain import ENV
+
+    for k, v in {**ENV, **extra}.items():
+        monkeypatch.setenv(k, v)
+
+
+def test_outside_codebuild_a_step_runs_with_no_deadline(monkeypatch):
+    from searchspike import chain, cli
+
+    monkeypatch.delenv("CODEBUILD_BUILD_ID", raising=False)
+    seen = []
+    cli.run_chained(_ChainCtx(None), lambda: seen.append(chain.current()))
+    assert seen == [None]
+
+
+def test_a_build_cut_at_its_deadline_starts_its_successor_and_exits_cleanly(monkeypatch):
+    from searchspike import chain, cli
+    from searchspike.checkpoint import Progress
+    from tests.test_chain import FakeCodeBuild
+
+    _build_env(monkeypatch)
+    cb = FakeCodeBuild()
+    ctx = _ChainCtx(cb)
+
+    def work():
+        assert chain.current() is not None
+        Progress(ctx.store).update("embed-jmap", done=500)  # reporting only
+        ctx.store.put_bytes("vectors/real/jmap/shard-00000/chunk-000.npy", b"v")  # the work
+        raise chain.Deadline("deadline")
+
+    cli.run_chained(ctx, work)
+    assert len(cb.started) == 1
+
+
+def test_a_stuck_build_exits_non_zero_without_a_successor(monkeypatch):
+    from searchspike import chain, cli
+    from tests.test_chain import FakeCodeBuild
+
+    _build_env(monkeypatch)
+    cb = FakeCodeBuild()
+
+    def work():
+        raise chain.Deadline("deadline")
+
+    with pytest.raises(SystemExit) as exc:
+        cli.run_chained(_ChainCtx(cb), work)  # made no progress
+    assert exc.value.code == 4 and not cb.started
+
+
+def test_a_duplicate_successor_does_no_work(monkeypatch):
+    from searchspike import chain, cli
+    from tests.test_chain import FIRST, PROJECT, FakeCodeBuild
+
+    _build_env(monkeypatch, CODEBUILD_BUILD_ID=f"{PROJECT}:dup", SPIKE_CHAIN_DEPTH="1")
+    monkeypatch.setenv("SPIKE_CHAIN_ID", FIRST)
+    ctx = _ChainCtx(FakeCodeBuild())
+    ctx.store.put_json(chain.depth_key(FIRST, 1), {"build": f"{PROJECT}:other"})
+    ran = []
+    cli.run_chained(ctx, lambda: ran.append(1))
+    assert not ran

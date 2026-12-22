@@ -15,6 +15,7 @@ import json
 import re
 from typing import Any
 
+from . import chain
 from .aws import call
 from .config import LLM_MAX_TOKENS
 
@@ -77,10 +78,16 @@ class Llm:
         digest = hashlib.sha256(f"{self.model_id}|{key}".encode()).hexdigest()[:32]
         return f"{self.cache_prefix}{digest}.json"
 
+    def cached(self, cache_key: str) -> str | None:
+        """The saved reply under `cache_key`, if there is one; never a call."""
+        ck = self._cache_key(cache_key)
+        return self.store.get_json(ck)["text"] if self.store.exists(ck) else None
+
     def complete(self, prompt: str, cache_key: str, system: str | None = None) -> str:
         ck = self._cache_key(cache_key)
         if self.store.exists(ck):
             return self.store.get_json(ck)["text"]
+        chain.check("a model call")  # replies so far are saved: a successor reuses them
         calls = self.ledger["calls"]
         projected = self.ledger["usd"] / calls if calls else 0.0
         if self.ledger["usd"] + projected > self.cap:

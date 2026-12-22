@@ -12,7 +12,14 @@ from .llm import parse_json_reply
 from .metadata import indexed_view
 
 PROMPTS = Path(__file__).resolve().parent.parent / "prompts"
-MAX_ATTEMPTS = 4  # one try and up to three regenerations
+# One try and one regeneration. With Haiku 4.5, attempts 3 and 4 took about
+# half of stage 1's generation calls for about one acceptance in twenty: a new
+# target is cheaper (SEARCH-SPIKE.md, M4 part 1).
+MAX_ATTEMPTS = 2
+# Stage 1's first Haiku 4.5 run allowed four. Its cached replies show which
+# targets each style took then, so later styles walk that run's pools and
+# reuse its replies (evaluate._first_pools).
+LEGACY_ATTEMPTS = 4
 
 STYLES: dict[str, dict[str, Any]] = {
     "keyword": {
@@ -85,6 +92,7 @@ def generate_known_item(
     neighbours: list[str],
     rare: set[str],
     validate_filters: Callable[[dict[str, Any], dict[str, Any]], bool],
+    max_attempts: int = MAX_ATTEMPTS,
 ) -> dict[str, Any] | None:
     """Returns the accepted query, or None if the target must be replaced.
 
@@ -98,7 +106,7 @@ def generate_known_item(
     exempt = set(words(target.get("from_name") or "")) if style == "sender" else set()
     reasons: list[str] = []
     avoid = ""
-    for attempt in range(1, MAX_ATTEMPTS + 1):
+    for attempt in range(1, max_attempts + 1):
         prompt = build_prompt(target, style, neighbours, avoid)
         reply = llm.complete(prompt, cache_key=f"ki:{target['key']}:{style}:{attempt}")
         try:

@@ -13,6 +13,7 @@ class FakeCloud:
         "batch_delete_builds",
         "terraform_destroy",
         "delete_local_path",
+        "write_stop_marker",
     }
 
     def __init__(self):
@@ -29,6 +30,8 @@ class FakeCloud:
         self.local = ["infra/terraform.tfstate", "infra/.terraform", "data"]
         self.tagged = []
         self.extra = {}
+        self.queue_after_stop = []  # successors a stopping build queues
+        self.stop_marker = False
 
     def _log(self, name, *args):
         self.calls.append(name)
@@ -38,9 +41,15 @@ class FakeCloud:
         self._log("running_builds")
         return list(self.running)
 
+    def write_stop_marker(self):
+        self._log("write_stop_marker")
+        self.stop_marker = True
+
     def stop_build(self, build_id):
         self._log("stop_build")
         self.running.remove(build_id)
+        self.running += self.queue_after_stop
+        self.queue_after_stop = []
 
     def fetch_results(self):
         self._log("fetch_results")

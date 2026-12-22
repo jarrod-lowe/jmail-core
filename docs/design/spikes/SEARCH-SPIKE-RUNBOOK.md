@@ -48,11 +48,11 @@ configuration all check.
 | `LLM=` | Profile | Applied tokens a minute (2026-12-21) | Price in / out per million | Effort | Model cap a stage |
 | --- | --- | --- | --- | --- | --- |
 | `haiku-5-5` | `au.anthropic.claude-haiku-5-5` | 0 (ask for an increase) | $0.11 / $0.55 | low | $3 |
-| `haiku-4-5` | `au.anthropic.claude-haiku-4-5-20251001-v1:0` | 5,000,000 (no request needed) | $1.10 / $5.50 | none | $8 |
+| `haiku-4-5` | `au.anthropic.claude-haiku-4-5-20251001-v1:0` | 5,000,000 (no request needed) | $1.10 / $5.50 | none | $12 |
 
 Haiku 4.5 makes the model's share about ten times dearer: stage 1 is
-about $8 instead of $4, stage 1 and a real step A about $15.40, and the
-whole real-vector route about $28.65. The plan's section 4 has the
+about $12.60 instead of $4.50, stage 1 and a real step A about $20.10, and
+the whole real-vector route about $33.35. The plan's section 4 has the
 figures.
 
 Haiku 5.5 is sent `output_config.effort` (`LLM_EFFORT`, default `low`).
@@ -146,8 +146,8 @@ same model. The report gives the model under the verdict, and says
 | 1 | `make spike-preflight LLM=<model>` | Read only: identity, the chosen model's `au.` profile and quota, invocation logging off, the Titan quota. Exits non-zero on a blocker; a Haiku 5.5 quota of 0 suggests `LLM=haiku-4-5` | free | yes |
 | 2 | `make spike-plan` | `terraform init` and `plan`, saved to `infra/tfplan`. Read it: about 13 resources; every taggable one carries `Name`, `Application=jmail-spike` and `jmail:spike=search` (teardown keys on the last) | free | yes |
 | 3 | `make spike-infra` | Applies the saved plan. Nothing runs yet; the idle cost is S3 storage only | cents | yes |
-| 4 | `make spike-stage1 LLM=<model>` | Uploads the runner and starts the stage 1 build (about 7.5 hours unattended) | about $4 (Haiku 5.5) or $8 (Haiku 4.5) | yes: `make spike-stop`, then rerun step 4 with the same `LLM`; it resumes |
-| 5 | `make spike-status` | Build phase, progress (for example `embed-jmap 8,500`) and the last 20 log lines. `make spike-logs` follows the log | free | yes |
+| 4 | `make spike-stage1 LLM=<model>` | Uploads the runner and starts the stage 1 build (about 7.5 hours unattended, as a chain of builds of up to 45 minutes each; see [Chained builds](#chained-builds)) | about $4.50 (Haiku 5.5) or $12.60 (Haiku 4.5) | yes: `make spike-stop`, then rerun step 4 with the same `LLM`; it resumes |
+| 5 | `make spike-status` | The latest build in the chain (status, phase, step), its depth and the chain's ID, then progress (for example `embed-jmap 8,500`) and the last 20 log lines. `make spike-logs` follows the log | free | yes |
 | 6 | `make spike-results` | Copies `results/` and the build logs to `data/results/` (git-ignored) | free | yes |
 | 7 | Decide | Read `data/results/vectors=real/stage1/report.md`. Red: go to teardown. Green or amber: stage 2 | free | |
 | 7a | `make spike-review LLM=<model>` (optional) | Terminal prompts: query realism (about 10 minutes) and a judge spot-check (about 30 minutes); then rerun `make spike-run STEP=report STAGE=stage1` | free | yes |
@@ -195,32 +195,109 @@ run in one mode never skips on the other mode's output.
 - `parse` estimates embedding and PUT cost and stops a stage over its cap
   ($8 for stage 1, $10 for step A and its confirmation, $15 for step B
   and its confirmation).
-- Model calls stop at $3 a stage with Haiku 5.5, or $8 with Haiku 4.5;
+- Model calls stop at $3 a stage with Haiku 5.5, or $12 with Haiku 4.5;
   every reply is saved, so a rerun doesn't pay twice. The stage's ledger
   counts every model's spend against the cap, split by model.
+- `gen-queries` tries at most 1,000 targets a known-item style and saves
+  after every target. A style still short then is reported as not
+  measured. The report's target selection table gives each style's
+  acceptance rate.
 - Embedding throttles itself to 280,000 tokens a minute (the Titan quota
   is 300,000).
-- The build times out at 36 hours, and only one runs at a time.
+- Each build works to a deadline 8 minutes before its limit (45 minutes
+  in this account) and hands over to a successor; a chain stops at 40
+  successors, or when a whole build makes no progress: it saved no
+  checkpoint (the progress report doesn't count) and no wait it was on
+  advanced. A wait (an index building, M9's backfill, a cold probe's
+  idle) may span builds up to its limit, 6 hours for an index. Only one build
+  runs at a time (the next one queues). See [Chained builds](#chained-builds).
 - The budget alerts at the usual spend plus $10, $20 and $30 (actual)
   and plus $40 (forecast). It was plus $30 for Haiku 5.5 only; the full
-  real-vector route with Haiku 4.5 is about $28.65. Budgets only alert:
+  real-vector route with Haiku 4.5 is about $33.35. Budgets only alert:
   the caps above stop spend.
 - M7 deletes only 100 fresh `set=deltest` records per stage, and M6
   relabels only fresh `set=labeltest` threads (1, 10 and 100 messages),
   deleted afterwards. Neither touches the corpus or the needles.
 
+## Chained builds
+
+Every build in this account is cut at 45 minutes (`BUILD_TIMED_OUT`),
+even though the project's timeout and the quota are 2,160 minutes and
+`--timeout-in-minutes-override` is set; the cause is unknown. So a run
+continues itself across builds:
+
+- **Deadline.** At start the runner reads its own build
+  (`BatchGetBuilds` on `CODEBUILD_BUILD_ID`) for the limit and start
+  time, and stops work 8 minutes before the limit (install, the final
+  checkpoint and starting the next build fit in that). If the read fails
+  it assumes 45 minutes from when it started. `SPIKE_DEADLINE_MARGIN_MIN`
+  changes the margin; `SPIKE_BUILD_LIMIT_MIN` caps the limit and sets the
+  fallback.
+- **Stopping cleanly.** Every long loop checks the deadline between units
+  of work: DynamoDB pages, fetch and parse units, Enron shards, embed and
+  load chunks, index waits, each search and each new model call, each
+  bench measurement (M1 to M9), each M4 query and each judged topic. Work
+  part done is saved (M4's runs, each topic's grades, every model reply)
+  or, for a measurement saved whole, redone in the next build. A
+  successor skips finished work without replaying it: parse saves its
+  place in the Enron archive after each shard and passes over the parsed
+  messages unread (`state/parse-<set>.json`), and embed and load record
+  the shards they have finished (`state/shards-done/`) and check the
+  rest against one listing.
+- **Cold probes** wait 35 minutes with no query on the index. The idle is
+  timed from the last query and saved, so it carries on across builds: a
+  build that can't fit the rest of the idle plus the probe before its
+  deadline starts no probe, idles out its time and hands over. Expect
+  about one probe a build.
+- **Carrying on.** The build then starts the next build of the project
+  with the same `SPIKE_STEP`, `SPIKE_STAGE`, `VECTORS`, `SPIKE_LLM` and
+  `SPIKE_FRESH`, `SPIKE_CHAIN_DEPTH` one higher and `SPIKE_CHAIN_ID`
+  (the first build's ID); records it under
+  `state/chain/<chain>/depth-NNN.json` in the spike bucket; logs
+  `chain: started successor <id>`; and exits 0. A successor that finds
+  another build recorded for its depth exits at once, so there is only
+  ever one.
+- **Stops with an error** (exit 4, `chain stopped: ...` in the log, no
+  successor): 40 successors (`SPIKE_MAX_CHAIN_DEPTH`); a build whose
+  progress (`make spike-status`) didn't change, which usually means one
+  unit of work can't finish in a build (the log's last `== <step>` line
+  names the step); or a unit that is longer than a build's budget. Find
+  the cause, then start the same make command again: it resumes.
+- **`FRESH=1`** is passed on to every successor. A rebuild cut by the
+  deadline leaves the stale work in place until its replacement is
+  saved, so the successor needs the same leave to carry on rebuilding
+  it. Work a build already rebuilt is current under its lineage stamp,
+  so a successor never makes it again; `FRESH=1` only lets it replace
+  work that is still stale.
+- **Cost.** Each successor spends a minute or two installing and
+  re-checking finished steps. There is no separate guard on build
+  minutes: the depth cap bounds a chain at 41 builds (about 30 hours).
+
+**Reading status.** `make spike-status` prints the latest build (ID,
+status, phase, step and stage), `chain: <first build ID>, depth N (cap
+40)`, how many successors are recorded and the build minutes before
+them, then the progress file and the last log lines. A successor waiting
+for its predecessor to exit shows phase `QUEUED`.
+
+**Stopping.** `make spike-stop` writes `state/chain/stop.json` first (no
+build starts a successor once it exists, and a queued successor exits at
+once), then stops every running or queued build. To resume, run the same
+make command again: starting a build by hand clears the marker.
+
 ## Teardown order
 
 `make spike-teardown`:
 
-1. Stops any running build.
+1. Writes the stop marker, so no build starts a successor, then stops
+   any running or queued build (looking twice).
 2. Copies results and build logs to `data/results/`, and refuses to go
    on without a final report unless `FORCE=1`. The log group stays until
    this succeeds.
 3. Deletes the vector indexes, `spike-main` and any `spike-confirm-a`
    or `spike-confirm-b` (timed, for M7), and checks none remain.
-4. Deletes every object version and delete marker in the spike bucket,
-   and aborts incomplete uploads.
+4. Deletes every object version and delete marker in the spike bucket
+   (chain state under `state/chain/` included), and aborts incomplete
+   uploads.
 5. Deletes the CodeBuild build records.
 6. Runs `terraform destroy`: the project, role, both buckets, log group
    and budget.
@@ -230,7 +307,8 @@ run in one mode never skips on the other mode's output.
 8. Runs the inventory.
 
 The inventory checks the tagging API for `jmail:spike=search` (re-checking each hit with the
-service's own API), then by name: the CodeBuild project and its builds,
+service's own API), then by name: the CodeBuild project, any build still
+running or queued, and its build records,
 IAM roles under `/jmail-spike/`, the spike bucket, vector buckets starting
 `jmail-spike` and every index in them (including the confirmation
 indexes), the log group, the budget, Bedrock batch

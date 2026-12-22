@@ -6,9 +6,10 @@ import argparse
 import dataclasses
 import os
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
-from . import evaluate, pipeline
+from . import chain, evaluate, pipeline
 from .checkpoint import LocalStore, MirroredStore, Progress, S3Store
 from .config import DEFAULT_LLM, LLM_PRESETS, Config, ConfigError, llm_preset
 from .inventory import run_inventory
@@ -77,7 +78,19 @@ STAGES = {
         "report",
     ],
 }
-LOCAL_ONLY = {"llm-check", "needles", "teardown", "inventory", "review", "results", "status"}
+LOCAL_ONLY = {
+    "llm-check",
+    "needles",
+    "teardown",
+    "inventory",
+    "review",
+    "results",
+    "status",
+    "chain-status",
+    "chain-start",
+    "stop",
+}
+CHAIN_EXIT = 4  # the chain stopped with an error: no successor was started
 
 
 def _account(sess) -> str:
@@ -125,6 +138,33 @@ def run_step(ctx: pipeline.Ctx, step: str, stage: str) -> None:
     print(f"== {step} ({stage})", flush=True)
     steps[step]()
     Progress(ctx.store).update("last-step", done=None, note=f"{stage}:{step}")
+
+
+def run_chained(ctx, work: Callable[[], None]) -> None:
+    """Run `work`; in CodeBuild, to the build's deadline, then carry on in a
+    successor build (chain.py). Exits CHAIN_EXIT when the chain must stop."""
+    try:
+        build = chain.Build.from_env(os.environ)
+        if build is None:  # on the laptop: no deadline, no successor
+            work()
+            return
+        cb = ctx.client("codebuild")
+        runner = chain.Runner(
+            ctx.store, cb, build, chain.build_clock(cb, build.build_id, os.environ)
+        )
+        runner.run(work)
+    except chain.ChainError as exc:
+        print(f"chain stopped: {exc}", file=sys.stderr, flush=True)
+        raise SystemExit(CHAIN_EXIT) from exc
+
+
+def _spike_store():
+    """The spike bucket, for the operator's chain commands."""
+    from .aws import session
+
+    sess = session(os.environ.get("AWS_REGION", "ap-southeast-2"))
+    bucket = os.environ.get("SPIKE_BUCKET") or f"jmail-spike-search-{_account(sess)}"
+    return sess, S3Store(sess.client("s3"), bucket)
 
 
 def cloud_for_teardown(args):
@@ -275,6 +315,16 @@ def main(argv: list[str] | None = None) -> None:
             )
             print(f"fetched {n} result files to data/results/")
             return
+        if args.step in ("chain-status", "stop", "chain-start"):
+            sess, store = _spike_store()
+            cb = sess.client("codebuild")
+            if args.step == "chain-start":  # a chain started by hand may chain again
+                chain.clear_stop(store)
+            elif args.step == "stop":
+                chain.stop(cb, store, "jmail-spike-search")
+            else:
+                print("\n".join(chain.status(cb, store, "jmail-spike-search")))
+            return
         ctx = build_ctx(args, args.step if args.step in STAGES else args.stage)
         if args.step == "status":
             print(Progress(ctx.store).summary())
@@ -283,10 +333,10 @@ def main(argv: list[str] | None = None) -> None:
             evaluate.review(ctx, args.stage)
             return
         if args.step in STAGES:
-            for step in STAGES[args.step]:
-                run_step(ctx, step, args.step)
+            stage = args.step
+            run_chained(ctx, lambda: [run_step(ctx, s, stage) for s in STAGES[stage]])
             return
-        run_step(ctx, args.step, args.stage)
+        run_chained(ctx, lambda: run_step(ctx, args.step, args.stage))
     except ConfigError as exc:
         print(f"configuration error: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc

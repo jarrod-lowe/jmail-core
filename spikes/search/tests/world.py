@@ -132,9 +132,12 @@ class FakeIndex:
         self.c, self.bucket, self.index = self, "v", "i"
 
     def update_metadata_configuration(self, **kw):
-        pass
+        self.fields = ["from"]
 
-    def wait_active(self):
+    def text_fields(self):
+        return dict.fromkeys(getattr(self, "fields", []), "ACTIVE")
+
+    def wait_active(self, since=None, timeout_s=None):
         return 0.0
 
     def get(self, keys, metadata=False):
@@ -188,7 +191,7 @@ def make(monkeypatch, vectors="real", llm=H55, fresh=False, store=None):
     monkeypatch.setattr(
         evaluate,
         "generate_known_item",
-        lambda llm, t, style, nb, rare, v: {
+        lambda llm, t, style, nb, rare, v, **kw: {
             "target": t["key"],
             "query": f"{t['subject']} {llm.complete('known item ' + t['key'], 'ki:' + t['key'])}",
             "style": style,
