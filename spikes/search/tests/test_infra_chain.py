@@ -33,3 +33,13 @@ def test_the_project_arn_is_this_project():
 
 def test_no_other_statement_grants_codebuild():
     assert len(codebuild_statements()) == 1
+
+
+def test_project_allows_a_successor_while_its_predecessor_runs():
+    # A build starts its successor before it exits, so for a moment two builds
+    # run. With a limit of 1, StartBuild fails (AccountLimitExceededException)
+    # and the chain ends; this happened in the first real chained run.
+    block = re.search(r'resource "aws_codebuild_project" "spike" \{(.*?)\n\}', MAIN, re.S)
+    block = block.group(1)
+    limit = int(re.search(r"concurrent_build_limit\s*=\s*(\d+)", block).group(1))
+    assert limit == 2
