@@ -102,3 +102,39 @@ def test_unknown_model_fails_before_anything_starts(tmp_path):
     assert r.returncode != 0
     assert "haiku-4-5, haiku-5-5" in r.stderr
     assert not calls.exists()
+
+
+def fake_aws(tmp_path, body):
+    """A stand-in `aws` first on PATH, so the account lookup runs offline."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    aws = bin_dir / "aws"
+    aws.write_text("#!/bin/sh\n" + body)
+    aws.chmod(0o755)
+    env = {k: v for k, v in os.environ.items() if k != "AWS_PROFILE"}
+    env["PATH"] = f"{bin_dir}:{env['PATH']}"
+    return env
+
+
+def lookup(*args, env):
+    cmd = ["make", "--no-print-directory", "-C", str(SPIKE), "-n", "spike-status"]
+    return subprocess.run(
+        [*cmd, "VECTOR_BUCKET=vb", *args], capture_output=True, text=True, env=env
+    )
+
+
+def test_account_lookup_gets_a_profile_set_only_in_make(tmp_path):
+    # As from local.mk: the profile is a make variable, not in the shell's
+    # environment, which GNU Make 3.81's $(shell) wouldn't otherwise see.
+    env = fake_aws(tmp_path, '[ "$AWS_PROFILE" = from-make ] && echo 111111111111\n')
+    r = lookup("AWS_PROFILE=from-make", env=env)
+    assert r.returncode == 0, r.stderr
+    assert "SPIKE_BUCKET=jmail-spike-search-111111111111" in r.stdout
+
+
+def test_an_empty_account_stops_with_a_clear_error(tmp_path):
+    env = fake_aws(tmp_path, "exit 255\n")
+    r = lookup("AWS_PROFILE=expired", env=env)
+    assert r.returncode != 0
+    assert "Could not read the AWS account" in r.stderr
+    assert "jmail-spike-search-" not in r.stdout
