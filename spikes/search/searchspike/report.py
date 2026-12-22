@@ -799,6 +799,27 @@ def render_report(stage: str, s: dict[str, Any], v: Verdict) -> str:
         lines.append(
             f"| overall | {_pct(_get(s, 'm4.overall'))} | {_pct(adjusted.get('overall'))} |"
         )
+    selection = s.get("selection")
+    if selection:
+        lines += [
+            "",
+            "## Known-item target selection",
+            "",
+            "Targets each style tried, and how many gave a query the leakage guard passed "
+            "within its attempts. A low acceptance rate means the accepted queries favour "
+            "messages that are easy to paraphrase.",
+            "",
+            "| Set | Style | Targets tried | Accepted | Rejected after every attempt "
+            "| Acceptance rate |",
+            "| --- | --- | --- | --- | --- | --- |",
+        ]
+        for set_name, styles in selection.items():
+            for style, d in styles.items():
+                capped = " (stopped at the cap)" if d.get("capped") else ""
+                lines.append(
+                    f"| {set_name} | {style} | {d['tried']} | {d['accepted']} | "
+                    f"{d['rejected']} | {_pct(d.get('rate'))}{capped} |"
+                )
     plan = _get(s, "m8.planning")
     if plan:
         lines += [

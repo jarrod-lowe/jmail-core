@@ -322,7 +322,7 @@ resource "aws_codebuild_project" "spike" {
 }
 
 # --- Budget: account-wide, because Bedrock token charges can't be tagged.
-# Plus $40: the full real-vector route with Haiku 4.5 is about $28.65. ---
+# Plus $40: the full real-vector route with Haiku 4.5 is about $33.35. ---
 
 resource "aws_budgets_budget" "spike" {
   name         = local.name

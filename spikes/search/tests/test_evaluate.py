@@ -677,7 +677,7 @@ def test_generation_guards_rare_identifiers(monkeypatch):
     monkeypatch.setattr(evaluate, "stratified_sample", lambda recs, n, seed, exclude: recs[:1])
     seen = []
     monkeypatch.setattr(
-        evaluate, "generate_known_item", lambda llm, t, style, nb, rare, v: seen.append(rare)
+        evaluate, "generate_known_item", lambda llm, t, style, nb, rare, v, **kw: seen.append(rare)
     )
     evaluate._generate(ctx, "stage1", "jmap", "personal-queries", ["paraphrase"], 1)
     assert "ab1234" in seen[0]

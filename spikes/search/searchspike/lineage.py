@@ -109,6 +109,11 @@ NOT_DEPENDENCIES = {
     ),
     "progress": "progress reporting only",
     "chain": "the build chain's own records: when a wait that spans builds began",
+    "work-in-progress": (
+        "a step's own saved partial work, which only that step resumes: it holds "
+        "what the step has done so far, checked against the run it belongs to, and "
+        "the finished artifact is stamped with the reads that made it"
+    ),
     "stamp-check": "checking another artifact's stamp: the artifact itself is the input",
 }
 

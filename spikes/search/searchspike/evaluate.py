@@ -73,7 +73,7 @@ from .pipeline import (
     npy_load,
     read_json_lines,
 )
-from .queries import PROMPTS, STYLES, generate_known_item
+from .queries import LEGACY_ATTEMPTS, MAX_ATTEMPTS, PROMPTS, STYLES, generate_known_item
 from .report import (
     KEYWORD_LIKE,
     final_verdict,
@@ -481,20 +481,120 @@ def _generate(
     ctx: Ctx, stage: str, source: str, name: str, styles: list[str], per_style: int
 ) -> None:
     """Generate per_style queries for each style and append them to the query
-    set `name` (a stale set is replaced, never appended to)."""
+    set `name` (a stale set is replaced, never appended to). The work so far
+    is saved after every target, so a build cut at its deadline resumes there."""
     with producing(ctx, stage, name, ctx.cfg.llm) as made:
-        made.save(_generated(ctx, stage, source, name, styles, per_style))
+        value, saved = _generated(ctx, stage, source, name, styles, per_style)
+        made.save(value)
+    saved.clear()
 
 
 # The other sets whose targets a set's new queries must not repeat: those
 # drawing on the same source (personal top-ups at stage 2 extend stage 1's set).
 SAME_SOURCE = {"personal-queries": (), "enron-queries": (), "topup-queries": ("personal-queries",)}
+POOL_FACTOR = 4  # a style's first pool, and each later batch: per_style * 4 targets
+
+
+class SavedGeneration:
+    """A query set's generation so far: the targets each style tried, in
+    order, the queries accepted and the rejection counts. Saved after every
+    target and resumed only by the same run (`basis`: model, seed, quota,
+    styles, attempts, the targets already used and the records)."""
+
+    def __init__(self, ctx: Ctx, stage: str, name: str, n_existing: int, basis: dict) -> None:
+        self.store = lineage.untracked(ctx.store, "work-in-progress")
+        self.key = _q(ctx, stage, f"gen-wip-{name}-{n_existing}.json")
+        found = self.store.get_json(self.key) if self.store.exists(self.key) else None
+        if found and found.get("basis") == basis:
+            self.state = found
+            print(f"resuming {name}: {sum(map(len, found['tried'].values()))} targets tried")
+        else:
+            if found:
+                print(f"{self.key} is from another run: starting {name} afresh")
+            self.state = {"basis": basis, "items": [], "tried": {}, "accepted": {}, "rejected": {}}
+
+    def save(self) -> None:
+        self.store.put_json(self.key, self.state)
+
+    def clear(self) -> None:
+        if self.store.exists(self.key):
+            self.store.delete(self.key)
+
+
+class NotCached(Exception):
+    """A reply the first pools' replay needs was never made."""
+
+
+class _CachedOnly:
+    """The model's saved replies only: a reply not saved raises NotCached."""
+
+    def __init__(self, llm: Any) -> None:
+        self.llm = llm
+
+    def complete(self, prompt: str, cache_key: str, system: str | None = None) -> str:
+        text = self.llm.cached(cache_key) if hasattr(self.llm, "cached") else None
+        if text is None:
+            raise NotCached(cache_key)
+        return text
+
+
+def _first_pools(
+    recs: list[dict[str, Any]],
+    styles: list[str],
+    n: int,
+    per_style: int,
+    seed: int,
+    used: set[str],
+    llm: Any,
+    neighbours: Any,
+    rare: set[str],
+) -> dict[str, list[str]]:
+    """Each style's first n targets, as stage 1's first run drew them: a
+    style's pool excludes the targets earlier styles took. Which targets those
+    were is replayed from that run's saved replies under its rules (up to
+    LEGACY_ATTEMPTS attempts), with no new call; where its replies end, so
+    does the replay. With no saved replies, each pool excludes only `used`,
+    and a target another style takes is skipped as the walk reaches it."""
+    pools: dict[str, list[str]] = {}
+    cached = _CachedOnly(llm)
+    for style in styles:
+        pool = stratified_sample(recs, n, seed=_seed_for(seed, style), exclude=used)
+        pools[style] = [r["key"] for r in pool]
+        took = 0
+        for target in pool:
+            if took >= per_style:
+                break
+            try:
+                q = generate_known_item(
+                    cached,
+                    target,
+                    style,
+                    neighbours(target["key"]),
+                    rare,
+                    _validate_filters,
+                    max_attempts=LEGACY_ATTEMPTS,
+                )
+            except NotCached:
+                break  # that run stopped here
+            if q is not None:
+                used = used | {target["key"]}
+                took += 1
+    return pools
 
 
 def _generated(
     ctx: Ctx, stage: str, source: str, name: str, styles: list[str], per_style: int
-) -> dict[str, Any]:
-    existing = items(read(ctx, stage, name, ctx.cfg.llm))
+) -> tuple[dict[str, Any], SavedGeneration]:
+    """Each style first walks its first pool (_first_pools: the first run's
+    targets, in its order, so replies already cached are reused); a style still short
+    then draws further batches, excluding every target already used or tried,
+    until it has per_style queries or has tried ctx.cfg.gen_max_tried targets.
+    A style short at its cap is reported as not measured, as any shortfall is.
+
+    The walk is deterministic, so a resumed run replays it: targets tried
+    before the cut are taken from the saved work, not regenerated."""
+    prior = read(ctx, stage, name, ctx.cfg.llm)
+    existing = items(prior)
     corpus = lineage.untracked(ctx.store, "corpus")
     recs = [indexed_view(r) for r in iter_records(corpus, source)]
     needles = iter_records(corpus, "needles") if source == "jmap" else []
@@ -510,42 +610,120 @@ def _generated(
     used = {q["target"] for q in existing}
     for other in SAME_SOURCE[name]:
         used |= {q["target"] for q in items(read(ctx, stage, other, ctx.cfg.llm))}
-    out = list(existing)
     rng_seed = ctx.cfg.seed + len(used)
-    rejections: Counter[str] = Counter()
-    for style in styles:
-        pool = stratified_sample(recs, per_style * 4, seed=_seed_for(rng_seed, style), exclude=used)
-        accepted = 0
-        for target in pool:
-            if accepted >= per_style:
-                break
-            q = generate_known_item(
-                llm,
-                target,
-                style,
-                _neighbours(vecs, vec_keys, subjects, target["key"]),
-                rare,
-                _validate_filters,
-            )
-            if q is None:
-                rejections[style] += 1
-                continue
-            cluster = sorted(clusters[target["key"]])
+    basis = {
+        "model": ctx.cfg.llm,
+        "seed": rng_seed,
+        "per_style": per_style,
+        "styles": styles,
+        "attempts": MAX_ATTEMPTS,
+        "used": _digest(*sorted(used)),
+        "records": _digest(*vec_keys),
+    }
+    saved = SavedGeneration(ctx, stage, name, len(existing), basis)
+    st = saved.state
+    done = {s: set(st["tried"].get(s, [])) for s in styles}  # before a cut
+    took = {s: set(st["accepted"].get(s, [])) for s in styles}
+    walked: dict[str, set[str]] = {s: set() for s in styles}  # this walk, so far
+    accepted: Counter[str] = Counter()
+    cap = ctx.cfg.gen_max_tried
+    n = per_style * POOL_FACTOR
+
+    def neighbours(key: str) -> list[str]:
+        return _neighbours(vecs, vec_keys, subjects, key)
+
+    if "first_pools" not in st:  # fixed once, so a resumed walk is the same walk
+        st["first_pools"] = _first_pools(
+            recs, styles, n, per_style, rng_seed, set(used), llm, neighbours, rare
+        )
+        saved.save()
+
+    def short(style: str) -> bool:
+        return accepted[style] < per_style and len(walked[style]) < cap
+
+    def batches(style: str) -> Iterator[list[dict[str, Any]]]:
+        yield [by_key[k] for k in st["first_pools"][style]]
+        batch = 1
+        while True:
+            seen = used | walked[style]
+            more = stratified_sample(recs, n, seed=_seed_for(rng_seed, style, batch), exclude=seen)
+            more = [r for r in more if r["key"] not in seen]
+            if not more:
+                return  # every eligible target tried
+            yield more
+            batch += 1
+
+    def visit(style: str, target: dict[str, Any]) -> None:
+        key = target["key"]
+        if key in used:
+            return  # another style's query targets it
+        walked[style].add(key)
+        if key in done[style]:  # tried before the cut: its outcome is saved
+            if key in took[style]:
+                used.add(key)
+                accepted[style] += 1
+            return
+        q = generate_known_item(llm, target, style, neighbours(key), rare, _validate_filters)
+        st["tried"].setdefault(style, []).append(key)
+        rejected = st["rejected"]
+        if q is None:
+            rejected[style] = rejected.get(style, 0) + 1
+        else:
+            cluster = sorted(clusters[key])
             q["cluster"] = cluster
             q["hits"] = accepted_hits(q, [by_key[k] for k in cluster if k in by_key])
             q["set"] = source
             q["topup"] = bool(existing)
-            out.append(q)
-            used.add(target["key"])
-            accepted += 1
-            rejections[style] += q["rejections"]
-            # Replies are cached as they come, so a cut build loses no model work.
-            ctx.progress.update(f"gen-queries-{stage}", done=len(out), set=name)
+            st["items"].append(q)
+            st["accepted"].setdefault(style, []).append(key)
+            used.add(key)
+            accepted[style] += 1
+            rejected[style] = rejected.get(style, 0) + q["rejections"]
+        saved.save()
+        ctx.progress.update(
+            f"gen-queries-{stage}",
+            done=len(existing) + len(st["items"]),
+            tried=sum(map(len, st["tried"].values())),
+            set=name,
+        )
+
+    pools = {}
+    for style in styles:  # the first pools, in order: cached replies are reused
+        pools[style] = batches(style)
+        for target in next(pools[style]):
+            if not short(style):
+                break
+            visit(style, target)
+    for style in styles:  # then more targets for each style still short
+        while short(style):
+            batch = next(pools[style], None)
+            if batch is None:
+                break
+            for target in batch:
+                if not short(style):
+                    break
+                visit(style, target)
+    selection = {
+        s: {
+            "tried": len(walked[s]),
+            "accepted": accepted[s],
+            "rejected": len(walked[s]) - accepted[s],
+            "rate": accepted[s] / len(walked[s]) if walked[s] else None,
+            "attempts": MAX_ATTEMPTS,
+            "capped": accepted[s] < per_style and len(walked[s]) >= cap,
+        }
+        for s in styles
+    }
     ctx.store.put_json(
         _res(ctx, stage, f"query-rejections-{len(existing)}.json"),
-        {"rejections": dict(rejections), "model": ctx.cfg.llm},
+        {"rejections": dict(st["rejected"]), "selection": selection, "model": ctx.cfg.llm},
     )
-    return {"items": out}
+    run = {"set": source, "topup": bool(existing), "per_style": per_style, "styles": selection}
+    value = {
+        "items": existing + st["items"],
+        "selection": [*((prior or {}).get("selection") or []), run],
+    }
+    return value, saved
 
 
 def _set_vectors(ctx: Ctx, set_name: str, expected: int) -> np.ndarray:
@@ -1952,6 +2130,26 @@ def ambiguity_checks(ctx: Ctx, stage: str, llm: Llm) -> dict[str, Any]:
 # --- report ---
 
 
+def query_selection(ctx: Ctx, stage: str, model: str) -> dict[str, dict[str, Any]]:
+    """Per query set and style: the targets tried, the queries accepted and the
+    targets rejected after every attempt, over all of the set's runs."""
+    out: dict[str, dict[str, Any]] = {}
+    for name in lineage.QUERIES:
+        for run in (read(ctx, stage, name, model) or {}).get("selection") or []:
+            for style, d in run["styles"].items():
+                agg = out.setdefault(name, {}).setdefault(
+                    style, {"tried": 0, "accepted": 0, "rejected": 0, "capped": False}
+                )
+                for k in ("tried", "accepted", "rejected"):
+                    agg[k] += d[k]
+                agg["capped"] = agg["capped"] or d["capped"]
+                agg["attempts"] = d["attempts"]
+    for styles in out.values():
+        for d in styles.values():
+            d["rate"] = d["accepted"] / d["tried"] if d["tried"] else None
+    return out
+
+
 def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
     llm = stage_model(ctx, stage)
     checks: list[str] = []
@@ -1980,6 +2178,9 @@ def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
         "notes": [],
         "warnings": checks,
     }
+    selection = query_selection(ctx, stage, want)
+    if selection:
+        s["selection"] = selection
     by_stage = [("stage1", s["models"].get("stage1 model work"))]
     if stage not in ("stage1", "stage2a"):
         by_stage.append(("stage2a", _stamp(ctx, ctx.mode(stage), "stage2a")))

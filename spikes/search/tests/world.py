@@ -191,7 +191,7 @@ def make(monkeypatch, vectors="real", llm=H55, fresh=False, store=None):
     monkeypatch.setattr(
         evaluate,
         "generate_known_item",
-        lambda llm, t, style, nb, rare, v: {
+        lambda llm, t, style, nb, rare, v, **kw: {
             "target": t["key"],
             "query": f"{t['subject']} {llm.complete('known item ' + t['key'], 'ki:' + t['key'])}",
             "style": style,
