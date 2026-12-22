@@ -260,7 +260,7 @@ resource "aws_codebuild_project" "spike" {
   service_role           = aws_iam_role.build.arn
   build_timeout          = 2160
   queued_timeout         = 60
-  concurrent_build_limit = 1
+  concurrent_build_limit = 2 # a build starts its successor before it exits
   tags = {
     Name = local.name
   }
