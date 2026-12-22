@@ -6,8 +6,9 @@ language: Pass, Task, Choice, Wait, Succeed and Fail states; Parameters,
 ResultSelector, ResultPath and Catch; reference paths with `[n]`; the
 context object's `$$.Execution.Name`; and the intrinsics States.Format,
 States.MathAdd, States.StringSplit, States.ArrayGetItem and
-States.StringToJson. Anything else raises, so the template can't quietly
-grow past what the tests understand."""
+States.StringToJson. Catchers match errors as Step Functions does (see
+error_matches). Anything else raises, so the template can't quietly grow
+past what the tests understand."""
 
 from __future__ import annotations
 
@@ -25,7 +26,7 @@ MISSING = object()
 class TaskFailed(Exception):
     """A task's error, as Step Functions reports it: an error name and a cause."""
 
-    def __init__(self, error: str, cause: str) -> None:
+    def __init__(self, error: str, cause: str | None) -> None:
         super().__init__(f"{error}: {cause}")
         self.error = error
         self.cause = cause
@@ -33,6 +34,28 @@ class TaskFailed(Exception):
 
 class RuntimeFailure(Exception):
     """What Step Functions would fail with as States.Runtime: a bad path, say."""
+
+
+def error_matches(error: str, names: list[str]) -> bool:
+    """Whether a catcher's ErrorEquals matches an error, as Step Functions
+    does it: States.ALL matches every error; States.TaskFailed matches every
+    error but States.Timeout; any other name matches only itself."""
+    if "States.ALL" in names and len(names) > 1:
+        raise RuntimeFailure("States.ALL must be alone in its ErrorEquals")
+    for name in names:
+        if name == "States.ALL" or name == error:
+            return True
+        if name == "States.TaskFailed" and error != "States.Timeout":
+            return True
+    return False
+
+
+def catcher_for(error: str, catchers: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The first catcher, in order, that matches the error."""
+    for i, catch in enumerate(catchers):
+        if "States.ALL" in catch["ErrorEquals"] and i != len(catchers) - 1:
+            raise RuntimeFailure("States.ALL must be in the last catcher")
+    return next((c for c in catchers if error_matches(error, c["ErrorEquals"])), None)
 
 
 def _get(data: Any, path: str, context: dict[str, Any]) -> Any:
@@ -218,15 +241,16 @@ def run(
             try:
                 result = tasks[state["Resource"]](params)
             except TaskFailed as exc:
-                for catch in state.get("Catch", []):
-                    if exc.error in catch["ErrorEquals"] or "States.ALL" in catch["ErrorEquals"]:
-                        err = {"Error": exc.error, "Cause": exc.cause}
-                        data = put(data, catch.get("ResultPath", "$"), err)
-                        nxt = catch["Next"]
-                        break
-                else:
+                catch = catcher_for(exc.error, state.get("Catch", []))
+                if catch is None:
                     ex.status, ex.error, ex.cause = "FAILED", exc.error, exc.cause
                     return ex
+                # Step Functions leaves Cause out when the task gave none.
+                err = {"Error": exc.error}
+                if exc.cause is not None:
+                    err["Cause"] = exc.cause
+                data = put(data, catch.get("ResultPath", "$"), err)
+                nxt = catch["Next"]
             else:
                 if "ResultSelector" in state:
                     result = template(state["ResultSelector"], result, context)

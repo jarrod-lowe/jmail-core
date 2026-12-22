@@ -29,11 +29,18 @@ def render(values=VARS):
 DEFINITION = render()
 
 
+START_REFUSED = (
+    "Cannot have more than 1 builds in queue for the account"
+    " (Service: AWSCodeBuild; Status Code: 400; Error Code: AccountLimitExceededException)"
+)
+
+
 class FakeCodeBuild:
     """startBuild.sync: each build ends as the next outcome says. An outcome is
     a SPIKE_NEXT value for a build that succeeded, or ("TIMED_OUT" | "FAILED" |
-    "FAULT" | "STOPPED") for one that didn't; ("ERROR", name) for a call that
-    failed before a build started."""
+    "FAULT" | "STOPPED") for one that didn't; ("ERROR", name[, cause]) for a
+    call that failed before a build started (cause None: Step Functions gave
+    none)."""
 
     def __init__(self, *outcomes, wrapped=True):
         self.outcomes = list(outcomes)
@@ -45,7 +52,8 @@ class FakeCodeBuild:
         build_id = f"{PROJECT}:build-{self.n:03d}"
         outcome = self.outcomes.pop(0) if self.outcomes else "continue"
         if isinstance(outcome, tuple) and outcome[0] == "ERROR":
-            raise asl.TaskFailed(outcome[1], "Project cannot have more than 1 builds running")
+            cause = outcome[2] if len(outcome) > 2 else START_REFUSED
+            raise asl.TaskFailed(outcome[1], cause)
         if isinstance(outcome, tuple):
             build = {"Id": build_id, "BuildStatus": outcome[0]}
             cause = {"Build": build} if self.wrapped else build
@@ -191,10 +199,50 @@ def test_any_other_failed_build_stops_the_run_naming_the_build(status, wrapped):
     assert f"{PROJECT}:build-002" in ex.cause and status in ex.cause
 
 
-def test_a_build_that_could_not_start_stops_the_run_with_the_error():
-    ex, _ = execute(("ERROR", "CodeBuild.AccountLimitExceededException"))
-    assert (ex.status, ex.error) == ("FAILED", "CouldNotStartBuild")
-    assert "more than 1 builds" in ex.cause
+@pytest.mark.parametrize(
+    "error",
+    [
+        "CodeBuild.AccountLimitExceededException",
+        "CodeBuild.AWSCodeBuildException",
+        "States.TaskFailed",
+    ],
+)
+@pytest.mark.parametrize(
+    "cause",
+    [
+        START_REFUSED,
+        "{not json",
+        "{",
+        json.dumps({"message": "Rate exceeded"}),
+        json.dumps({"Build": {"Id": "no status"}}),
+        json.dumps({"BuildStatus": "FAILED"}),
+        "",
+        None,
+    ],
+)
+def test_a_build_that_could_not_start_stops_the_run_with_the_error(error, cause):
+    # States.TaskFailed in a Catch matches these too: the cause tells them apart.
+    ex, cb = execute("continue", ("ERROR", error, cause))
+    assert (ex.status, ex.error, cb.n) == ("FAILED", "CouldNotStartBuild", 2)
+    assert ex.cause == f"{error}: {cause or ''}"
+
+
+def test_a_wait_that_step_functions_cut_short_stops_the_run():
+    # States.Timeout: TaskFailed doesn't match it, and the build may still run.
+    for cause in [
+        "Task timed out",
+        json.dumps({"Build": {"Id": "b", "BuildStatus": "FAILED"}}),
+        None,
+    ]:
+        ex, cb = execute("continue", ("ERROR", "States.Timeout", cause))
+        assert (ex.status, ex.error, cb.n) == ("FAILED", "BuildWaitTimedOut", 2)
+        assert f"States.Timeout: {cause or ''}" in ex.cause
+        assert "make spike-stop" in ex.cause
+
+
+def test_every_task_error_goes_to_one_catcher_that_reads_the_cause():
+    (catch,) = DEFINITION["States"]["Build"]["Catch"]
+    assert catch["ErrorEquals"] == ["States.ALL"] and catch["Next"] == "HasCause"
 
 
 # --- the caps ---

@@ -36,7 +36,7 @@
     },
     "Build": {
       "Type": "Task",
-      "Comment": "One build, to its end. SPIKE_NEXT is the build's only exported variable.",
+      "Comment": "One build, to its end. SPIKE_NEXT is the build's only exported variable. Every error goes to HasCause: States.TaskFailed would match a failed start as well as a failed build, so WhatFailed tells them apart by the cause.",
       "Resource": "arn:${partition}:states:::codebuild:startBuild.sync",
       "Parameters": {
         "ProjectName": "${project}",
@@ -57,14 +57,9 @@
       "ResultPath": "$.build",
       "Catch": [
         {
-          "ErrorEquals": ["States.TaskFailed"],
-          "ResultPath": "$.error",
-          "Next": "ReadFailure"
-        },
-        {
           "ErrorEquals": ["States.ALL"],
           "ResultPath": "$.error",
-          "Next": "CouldNotStartBuild"
+          "Next": "HasCause"
         }
       ],
       "Next": "Signal"
@@ -102,6 +97,32 @@
       "ResultPath": "$.count",
       "Next": "NextIteration"
     },
+    "HasCause": {
+      "Type": "Choice",
+      "Comment": "Step Functions may leave Cause out. Nothing after this may throw on an error it did not expect: every unknown shape ends in CouldNotStartBuild, keeping the error.",
+      "Choices": [
+        { "Variable": "$.error.Cause", "IsPresent": true, "Next": "WhatFailed" }
+      ],
+      "Default": "NoCause"
+    },
+    "NoCause": {
+      "Type": "Pass",
+      "Parameters": {
+        "Error.$": "$.error.Error",
+        "Cause": ""
+      },
+      "ResultPath": "$.error",
+      "Next": "WhatFailed"
+    },
+    "WhatFailed": {
+      "Type": "Choice",
+      "Comment": "A build that ran and failed has the build, as JSON, for its cause. A call that failed before a build started has a message. Parse only what looks like a JSON object: States.StringToJson on anything else fails the run, and no Catch can stop it.",
+      "Choices": [
+        { "Variable": "$.error.Error", "StringEquals": "States.Timeout", "Next": "BuildWaitTimedOut" },
+        { "Variable": "$.error.Cause", "StringMatches": "{\"*}", "Next": "ReadFailure" }
+      ],
+      "Default": "CouldNotStartBuild"
+    },
     "ReadFailure": {
       "Type": "Pass",
       "Comment": "The task's cause is the build, as JSON.",
@@ -114,9 +135,22 @@
     "Unwrap": {
       "Type": "Choice",
       "Choices": [
-        { "Variable": "$.failure.detail.Build", "IsPresent": true, "Next": "UnwrapBuild" }
+        {
+          "And": [
+            { "Variable": "$.failure.detail.Build.Id", "IsPresent": true },
+            { "Variable": "$.failure.detail.Build.BuildStatus", "IsPresent": true }
+          ],
+          "Next": "UnwrapBuild"
+        },
+        {
+          "And": [
+            { "Variable": "$.failure.detail.Id", "IsPresent": true },
+            { "Variable": "$.failure.detail.BuildStatus", "IsPresent": true }
+          ],
+          "Next": "KeepBuild"
+        }
       ],
-      "Default": "KeepBuild"
+      "Default": "CouldNotStartBuild"
     },
     "UnwrapBuild": {
       "Type": "Pass",
@@ -185,8 +219,14 @@
     },
     "CouldNotStartBuild": {
       "Type": "Fail",
+      "Comment": "The task failed with no build in its cause: CodeBuild refused the start, say, or Step Functions could not call it.",
       "Error": "CouldNotStartBuild",
-      "CausePath": "$.error.Cause"
+      "CausePath": "States.Format('{}: {}', $.error.Error, $.error.Cause)"
+    },
+    "BuildWaitTimedOut": {
+      "Type": "Fail",
+      "Error": "BuildWaitTimedOut",
+      "CausePath": "States.Format('Step Functions stopped waiting for the build ({}: {}). It may still be running: make spike-status shows it and make spike-stop stops it. Then start the same make command again: it resumes.', $.error.Error, $.error.Cause)"
     },
     "TooManyIterations": {
       "Type": "Fail",
