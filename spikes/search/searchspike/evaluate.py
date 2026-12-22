@@ -1657,21 +1657,21 @@ def _loaded_chunk(ctx: Ctx, set_name: str, rel: str) -> list[dict[str, Any]]:
 
 
 def m9_backfill(ctx, stage) -> dict[str, Any]:
-    """Resumable: the field is added once (its start saved first), so a build
-    cut while it backfills waits on in the next, timed from the first start."""
+    """Resumable: whether the field was added is read from the index itself,
+    never from a marker, so a failed request is made again and a build cut
+    while the field backfills waits on in the next, timed from the first start."""
     idx = ctx.index()
-    started = f"state/m9-started-{ctx.cfg.index}.json"
     name = f"M9 backfill of from on {ctx.cfg.index}"
     with chain.waiting(ctx.store, name, INDEX_WAIT_S) as since:
-        if ctx.store.exists(started):
-            print("M9: the field was added in an earlier build; waiting for its backfill")
-        else:
-            ctx.store.put_json(started, {"at": since})
+        status = idx.text_fields().get("from")
+        if status is None:
             idx.c.update_metadata_configuration(
                 vectorBucketName=idx.bucket,
                 indexName=idx.index,
                 add={"textSearchConfigurations": [{"metadataKey": "from"}]},
             )
+        else:
+            print(f"M9: the index has the field already ({status}); waiting for its backfill")
         try:
             waited = idx.wait_active(since, timeout_s=INDEX_WAIT_S)
         except chain.Deadline:  # still backfilling: chain.waiting counts it as progress

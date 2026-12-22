@@ -501,6 +501,23 @@ def test_m9_cut_while_backfilling_adds_the_field_once(monkeypatch):
     assert out["building_to_active_s"] == pytest.approx(6 * 60, abs=20)  # from the request
 
 
+def test_m9_retries_a_failed_update_until_the_index_has_the_field(monkeypatch):
+    api = VectorsApi(fields=aws.TEXT_FIELDS, active=True, fail=1)
+    ctx = _m9_world(monkeypatch, api)
+    with pytest.raises(RuntimeError):
+        evaluate.m9_backfill(ctx, "stage2a")
+    assert "from" not in api.fields
+    # The retry asks again rather than trust a marker, and waits on the new field.
+    t = FakeTime()
+    with chain.working_to(at(t, T0 + 60)), pytest.raises(chain.Deadline):
+        evaluate.m9_backfill(ctx, "stage2a")
+    assert api.updates == 1 and "from" in api.fields
+    api.active = True
+    with chain.working_to(at(t, t.t + 600)):
+        evaluate.m9_backfill(ctx, "stage2a")
+    assert api.updates == 1
+
+
 def test_rerunning_a_finished_stage_is_not_progress(monkeypatch):
     ctx = world.make(monkeypatch)
     world.run(ctx, "stage1")

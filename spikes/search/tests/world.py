@@ -132,7 +132,10 @@ class FakeIndex:
         self.c, self.bucket, self.index = self, "v", "i"
 
     def update_metadata_configuration(self, **kw):
-        pass
+        self.fields = ["from"]
+
+    def text_fields(self):
+        return dict.fromkeys(getattr(self, "fields", []), "ACTIVE")
 
     def wait_active(self, since=None, timeout_s=None):
         return 0.0
