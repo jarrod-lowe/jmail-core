@@ -874,7 +874,8 @@ def merge_lines(m: dict[str, Any]) -> list[str]:
         f"M4's saved top-10 lists for {m['n']} personal queries, combined in other ways. "
         "`merge-k<k>-w<w>` is reciprocal rank fusion of text and vector, w being vector's "
         "weight; `route-<rule>-<list>` returns the vector list for a query that reads as "
-        "natural language and the named list for any other. Success@10, as the verdict "
+        "natural language and the named list for any other; `split` returns hybrid for a code, "
+        "address or quoted phrase and the merge for any other. Success@10, as the verdict "
         "counts it:",
         "",
         *head,

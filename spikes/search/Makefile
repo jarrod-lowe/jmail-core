@@ -55,7 +55,7 @@ define tf_init
 	echo "infra/terraform.tfstate is local state not in S3: run make spike-state-migrate" >&2; exit 1; fi
 $(TF) init -input=false $(TF_BACKEND)
 endef
-VECTOR_BUCKET = $(shell $(TF) output -raw vector_bucket 2>/dev/null)
+VECTOR_BUCKET = $(shell $(AWS_ENV) $(TF) output -raw vector_bucket 2>/dev/null)
 STATE_MACHINE = arn:aws:states:$(AWS_REGION):$(ACCOUNT_ID):stateMachine:$(PROJECT)
 # An execution's name: the stage (and the step, when it isn't the whole stage),
 # then the time in UTC. Names must be unique for 90 days.

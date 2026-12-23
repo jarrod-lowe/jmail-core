@@ -164,6 +164,18 @@ def test_account_lookup_gets_a_profile_set_only_in_make(tmp_path):
     assert "SPIKE_BUCKET=jmail-spike-search-111111111111" in r.stdout
 
 
+def test_vector_bucket_lookup_gets_a_profile_set_only_in_make(tmp_path):
+    # GNU Make before 4.4 doesn't pass exported variables to $(shell).
+    env = fake_aws(tmp_path, "echo 111111111111\n")
+    tf = tmp_path / "terraform"
+    tf.write_text('#!/bin/sh\n[ "$AWS_PROFILE" = from-make ] && printf vb-from-state\n')
+    tf.chmod(0o755)
+    env["PATH"] = f"{tmp_path}:{env['PATH']}"
+    cmd = ["make", "--no-print-directory", "-C", str(SPIKE), "-n", "spike-local", "STEP=report"]
+    r = subprocess.run([*cmd, "AWS_PROFILE=from-make"], capture_output=True, text=True, env=env)
+    assert "SPIKE_VECTOR_BUCKET=vb-from-state" in r.stdout, r.stdout + r.stderr
+
+
 def test_an_empty_account_stops_with_a_clear_error(tmp_path):
     env = fake_aws(tmp_path, "exit 255\n")
     r = lookup("AWS_PROFILE=expired", env=env)

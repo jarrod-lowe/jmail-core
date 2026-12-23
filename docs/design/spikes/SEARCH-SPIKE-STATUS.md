@@ -12,8 +12,8 @@ session without rebuilding data or paying for model work again. Read with
 2. Set up the machine ("Moving to another machine" below), then run
    `make spike-status` from `spikes/search/`. Expect the last run, finished and
    SUCCEEDED, and nothing running.
-3. The work to pick up is "Proposed next step". Its code is the `merge` step
-   (`searchspike/rescore.py`); it has not been run on the real lists yet.
+3. "Merging and routing: results" below is the latest finding. It needs a decision
+   from the owner before stage 2.
 4. Ask the owner before anything that writes to AWS, starts a build, or calls
    Bedrock. Reading status and results metadata is fine.
 
@@ -72,67 +72,60 @@ Other run 2 results:
   keyword 100%, paraphrase 34%, meaning 11%, sender 13%, filters 87%, codes 96%.
   The optional human review of misses has **not** been done.
 
-## Proposed next step
+## Merging and routing: results (2026-12-24)
 
-Re-score the existing 550 queries with smarter merging. This needs no new
-queries, no re-embedding, and probably no AWS calls at all.
+The `merge` step (`searchspike/rescore.py`) re-scored run 2's 550 saved queries under
+30 other ways of combining text and vector search, with no new searches or model
+calls. The figures were computed read-only; the step has not saved its result to the
+spike bucket, so the report there doesn't show them yet.
 
-**Why it can be offline:** M4 saved every query's top-10 message keys for each
-of `text`, `vector` and `hybrid`, with the right answers, in
-`queries/vectors=real/chunks1-slice-4000-2-fixed-subj/stage1/m4-runs.json` in the
-spike bucket (`m4_known_item` in `searchspike/evaluate.py` writes it). Run 1's lists are
-at `queries/vectors=real/stage1/m4-runs.json`, for comparison. A new
-merge is a function of those lists. Note that the existing "own fusion"
-(`own_fusion`) merges **text with hybrid**, not text with vector, which is why it
-scored worst. The vector half was never merged in our own code.
+Success@10, as the verdict counts it (%):
 
-Two things to try:
+| | keyword | codes | filters | sender | paraphrase | meaning | mean |
+|---|---|---|---|---|---|---|---|
+| mark | 90 | 85 | 90 | 85 | 70 | 70 | 80 |
+| S3 Vectors hybrid (now) | 87.3 | 72 | 88.0 | 58 | 46 | 64 | 69.2 |
+| merge, k = 1, vector weight 0.7 | 88.0 | 66 | 87.3 | 58 | 58 | 77 | 72.4 |
+| **split** (codes to hybrid, others to that merge) | 88.0 | 70 | 88.0 | 58 | 58 | 77 | **73.2** |
+| best router (any stopword: vector, else hybrid) | 87.3 | 72 | 88.0 | 60 | 52 | 74 | 72.2 |
+| held out (picking the best on other queries) | 87.1 | 69.3 | 87.3 | 56.9 | 55.8 | 76.4 | 72.1 |
+| ceiling: any saved list found it | 90.7 | 76 | 92.7 | 68 | 58 | 79 | |
 
-1. **Text + vector merge in our code.** Weighted reciprocal rank fusion of the
-   `text` and `vector` lists. Sweep a few weights, including ones favouring
-   vector.
-2. **Route by query shape.** Keyword-like and code-like queries go to hybrid (or
-   text); natural-language queries go to vector. The router must decide from the
-   query text alone, never from the style label the test set gives each query.
-   Report how often it routes as intended, as well as the end result.
+Counting answers the model judged equally good, split scores 96.7 keyword, 80 codes,
+97.3 filters, 60 to 64 sender, 70 paraphrase and 86 meaning.
 
-Limits: each saved list has 10 results, so a merge can only reorder at most 20
-candidates. That's enough for success@10. If a deeper merge is wanted, new
-searches are needed: cheap (S3 Vectors queries plus Titan query embeddings,
-cents), but they are AWS calls.
+- **Merging fixes meaning.** Split beats hybrid by 13 points there (95% interval 6 to
+  20) and by 12 on paraphrase (4 to 22), and costs codes 2 (0 to 6). Meaning passes
+  its mark held out too.
+- **Merging can't fix paraphrase, codes or sender.** The right message is in none of
+  the three saved top 10s often enough: their ceilings are 58, 76 and 68, all under
+  the marks. Merging already gets paraphrase to its ceiling. What is left is finding
+  the message at all, or queries too vague to have one right answer.
+- **The usual k = 60 was the trap.** On 10-long lists its weights only switch between
+  the two lists; k = 1 mixes them.
+- Split was added after seeing the merges and routers on these queries, so its own row
+  is the most flattering. The held-out row is the fairer guide.
 
-The `merge` step does this, reading saved work only: no search, embedding, model
-call or build. It writes `merge.json` beside the stage's other results, and prints
-aggregates only.
+Stage 1 stays **RED** on paraphrase under the plan's rules. The owner's options:
+
+1. Accept the "equally good" figure for paraphrase, whose queries are vague by
+   design. It is then exactly at its mark (70), with nothing to spare.
+2. Search deeper (top 50 from each half, say) and merge. This needs new searches
+   (cents), and shows whether the right messages sit just below the top 10.
+3. Improve the vector half (another embedding model, or other chunking): re-embedding.
+
+Option 2 is the cheapest way to learn which of the others is needed.
+
+To save the result and add it to the report (both write to the spike bucket, so ask
+the owner first):
 
 ```bash
 make spike-local STEP=merge LLM=haiku-4-5
 ```
 
-Then `make spike-local STEP=report LLM=haiku-4-5` adds its section to the report.
-Both write to the spike bucket, so ask the owner first. What it covers:
-
-- **Merges:** the weight and RRF's k are both swept. On 10-long lists with the
-  usual k = 60, a vector weight above 0.53 just returns vector's own ten.
-- **Routers:** four simple rules on the query text (question form, one or two
-  stopwords, six or more words). Codes, addresses and quoted phrases always count
-  as lookups. It reports the share of each style each rule sends to vector.
-- **Ceilings:** the most any merge of the saved lists could score, per style.
-- **Held out:** the best of 26 candidates on the queries that picked it flatters
-  itself, so it also reports what picking that way scores on queries not used.
-- **"Equally good" figures:** from the judge step's saved replies. Where a merge
-  puts a result on top that was never judged, it gives a range, not a new call.
-
-**What the run 2 table already settles:** paraphrase can't reach 70% this way on
-the verdict's figure. Text found 6% and vector 58%, so no merge of those two lists
-can pass 64%, and routing every paraphrase query to vector gives 58%. Meaning can
-pass (vector alone has 78%). Only the "equally good" figure puts paraphrase at the
-mark (vector: 70%), and the plan doesn't count that figure in the verdict.
-
-So expect a decision with the owner on paraphrase whatever the step shows: accept
-the "equally good" figure for that style, search deeper before merging (new
-searches), or improve the vector half itself. If they accept it and meaning
-passes held out, move on to stage 2 (Enron).
+```bash
+make spike-local STEP=report LLM=haiku-4-5
+```
 
 ## What exists, and how not to rebuild it
 
@@ -199,6 +192,12 @@ On the new machine:
 - Run `make test`, then `make spike-status`. Terraform's state comes from the S3
   backend: the first target that needs Terraform connects `infra/` to it.
 - After changing `spike.tfvars` or `local.mk`, run `make spike-config-push`.
+
+In a Claude Code cloud session, the environment installs the AWS CLI and Terraform.
+Unset the placeholder `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` first: they
+override any profile. Put the SSO settings in `~/.aws/config`, run `aws sso login
+--no-browser --use-device-code`, and give the owner the link and code to approve.
+Use the read-only role unless the owner has approved a write.
 
 The state was migrated into S3 on 2026-12-24, and `make spike-plan` against it
 showed no changes. Don't run `make spike-state-migrate` again. Local

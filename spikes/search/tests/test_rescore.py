@@ -80,6 +80,13 @@ def test_the_router_sees_only_the_query_text():
     assert ranked(runs["a"], text) == ranked(runs["b"], text) == ["x"]
 
 
+def test_split_sends_codes_to_hybrid_and_merges_the_rest():
+    r = _run("meaning", "x", text=["t"], vector=["v"], hybrid=["h"])
+    split = rescore.CANDIDATES["split-k1-w0.7"]
+    assert split(r, "AB1234") == ["h"]
+    assert split(r, "the house") == ["v", "t"]
+
+
 # --- scoring ---
 
 

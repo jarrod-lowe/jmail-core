@@ -1,10 +1,12 @@
 """The merge step: M4's saved top-10 lists re-scored under other ways of
 combining text and vector search. No search, no embedding, no model call.
 
-Two kinds of candidate (SEARCH-SPIKE-STATUS.md, "Proposed next step"):
+Three kinds of candidate (SEARCH-SPIKE-STATUS.md, "Proposed next step"):
 
 - merge: weighted reciprocal rank fusion of the text and vector lists;
-- route: the query's text alone decides which one list to return.
+- route: the query's text alone decides which one list to return;
+- split: a code, address or quoted phrase goes to hybrid, any other query to the
+  merge. Added after seeing the first two on the real lists.
 
 The lists hold 10 results each, so a merge can only return what text or vector
 already found: `ceilings` gives the most any merge of them could score.
@@ -86,6 +88,11 @@ def _route(router: str, lookup: str) -> Ranker:
     return lambda r, q: r["vector"] if ROUTERS[router](q) else r[lookup]
 
 
+def _split(weight: float, k: int) -> Ranker:
+    merged = _merge(weight, k)
+    return lambda r, q: r["hybrid"] if _LOOKUP.search(q) else merged(r, q)
+
+
 def _mode(mode: str) -> Ranker:
     return lambda r, _q: r[mode]
 
@@ -94,6 +101,7 @@ CANDIDATES: dict[str, Ranker] = {
     **{m: _mode(m) for m in evaluate.MODES},
     **{f"merge-k{k}-w{w}": _merge(w, k) for k in KS for w in WEIGHTS},
     **{f"route-{r}-{side}": _route(r, side) for r in ROUTERS for side in ("hybrid", "text")},
+    **{f"split-k1-w{w}": _split(w, 1) for w in (0.5, 0.6, 0.7, 0.8)},
 }
 CHOICES = tuple(c for c in CANDIDATES if c not in evaluate.MODES)
 
