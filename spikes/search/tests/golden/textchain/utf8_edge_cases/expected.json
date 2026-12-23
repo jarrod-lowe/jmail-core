@@ -1,0 +1,6 @@
+[
+  [
+    "UTF-8 edge case testing:\n- Emoji: 😀 😎 🚀\n- Accents: café résumé naïve\n- Symbols: © ™ € £ ¥\n- Math: ∑ ∏ ∫ ∞\n- Chinese: 你好世界\n- Japanese: こんにちは\n- Arabic: مرحبا بالعالم\n- Hebrew: שלום עולם\n- Right-to-left: עברית ו-Arabic",
+    "Boundary testing for multi-byte sequences."
+  ]
+]
