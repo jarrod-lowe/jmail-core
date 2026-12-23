@@ -46,6 +46,12 @@
           { "Name": "VECTORS", "Type": "PLAINTEXT", "Value.$": "$.run.vectors" },
           { "Name": "SPIKE_LLM", "Type": "PLAINTEXT", "Value.$": "$.run.llm" },
           { "Name": "SPIKE_FRESH", "Type": "PLAINTEXT", "Value.$": "$.run.fresh" },
+          { "Name": "SPIKE_INDEX", "Type": "PLAINTEXT", "Value.$": "$.run.index" },
+          { "Name": "CHUNK_UNIT", "Type": "PLAINTEXT", "Value.$": "$.run.unit" },
+          { "Name": "CHUNK_CHARS", "Type": "PLAINTEXT", "Value.$": "$.run.chars" },
+          { "Name": "CHUNK_OVERLAP", "Type": "PLAINTEXT", "Value.$": "$.run.overlap" },
+          { "Name": "CHUNK_ELIDE", "Type": "PLAINTEXT", "Value.$": "$.run.elide" },
+          { "Name": "SUBJECT_VECTOR", "Type": "PLAINTEXT", "Value.$": "$.run.subject" },
           { "Name": "SPIKE_CHAIN_ID", "Type": "PLAINTEXT", "Value.$": "$$.Execution.Name" },
           { "Name": "SPIKE_ITERATION", "Type": "PLAINTEXT", "Value.$": "States.Format('{}', $.count.iteration)" }
         ]

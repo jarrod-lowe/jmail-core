@@ -14,7 +14,19 @@ TEMPLATE = (INFRA / "orchestrator.asl.json").read_text()
 SYNC = "arn:aws:states:::codebuild:startBuild.sync"
 PROJECT = "jmail-spike-search"
 VARS = {"partition": "aws", "project": PROJECT, "max_iterations": 60, "max_stalls": 2}
-RUN = {"step": "stage1", "stage": "stage1", "vectors": "real", "llm": "haiku-4-5", "fresh": "1"}
+RUN = {
+    "step": "stage1",
+    "stage": "stage1",
+    "vectors": "real",
+    "llm": "haiku-4-5",
+    "fresh": "1",
+    "index": "spike-chunks",
+    "unit": "slice",
+    "chars": "4000",
+    "overlap": "2",
+    "elide": "fixed",
+    "subject": "1",
+}
 
 
 def render(values=VARS):
@@ -123,6 +135,12 @@ def test_each_build_gets_the_runs_settings_its_execution_and_iteration():
         "VECTORS": "real",
         "SPIKE_LLM": "haiku-4-5",
         "SPIKE_FRESH": "1",
+        "SPIKE_INDEX": "spike-chunks",
+        "CHUNK_UNIT": "slice",
+        "CHUNK_CHARS": "4000",
+        "CHUNK_OVERLAP": "2",
+        "CHUNK_ELIDE": "fixed",
+        "SUBJECT_VECTOR": "1",
         "SPIKE_CHAIN_ID": "stage1-20261223-101500",
         "SPIKE_ITERATION": "1",
     }
