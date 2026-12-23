@@ -1130,6 +1130,10 @@ def m1_latency(ctx, stage, recs, gt, search) -> dict[str, Any]:
             "e2e_p95": percentile(e2e, 95),
             "n": len(cases),
         }
+    # Chunks collapsed to messages: how often a search needed another query
+    # (msg $nin) to fill its top-K, and how often it came back short. Each
+    # size has its own counts: top-1,000 searches are expected to be short.
+    out["collapse"] = search.collapse_stats(since)
     before_big = Counter(search.stats)
     big_runs = [search.run("hybrid", t, top_k=1000) for t in texts]
     big = [r["e2e"] for r in big_runs]
@@ -1137,11 +1141,10 @@ def m1_latency(ctx, stage, recs, gt, search) -> dict[str, Any]:
     out["topk1000_messages_p50"] = percentile([len(r["keys"]) for r in big_runs], 50)
     out["topk_n"] = len(big)
     out["topk1000_p95"] = percentile(big, 95)
+    before_small = Counter(search.stats)
     small = [search.run("hybrid", t, top_k=100)["e2e"] for t in texts]
+    out["collapse_topk100"] = search.collapse_stats(before_small)
     out["topk100_p95"] = percentile(small, 95)
-    # Chunks collapsed to messages: how often a search needed another query
-    # (msg $nin) to fill its top-K, and how often it came back short.
-    out["collapse"] = search.collapse_stats(since)
     out["warm_p50_s3v"] = max(v["s3v_p50"] for v in out["shapes"].values())
     out["warm_p95_e2e"] = max(v["e2e_p95"] for v in out["shapes"].values())
     vec = [out["shapes"][n] for n, (mode, _) in shapes.items() if mode != "text"]

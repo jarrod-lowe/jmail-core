@@ -1135,6 +1135,40 @@ def _personal_recs():
     ]
 
 
+class _ShortAtScaleSearch(_FakeSearch):
+    """Top-10 searches fill; every larger one re-queries and comes back short."""
+
+    def run(self, mode, text, flt=None, top_k=10, **kw):
+        self.stats["searches"] += 1
+        if top_k > 10:
+            self.stats["requeried"] += 1
+            self.stats["short"] += 1
+        return {
+            "keys": ["k"] * min(top_k, 10),
+            "results": [],
+            "s3v": 0.1,
+            "e2e": 0.15,
+            "embed": 0.05,
+        }
+
+
+def test_m1_keeps_top_10_collapse_stats_apart_from_larger_searches():
+    from searchspike import evaluate
+    from searchspike.groundtruth import GroundTruth
+
+    ctx = _ctx("real")
+    recs = _personal_recs()
+    gt = GroundTruth()
+    gt.load(recs)
+    m1 = evaluate.m1_latency(ctx, "stage2a", recs, gt, _ShortAtScaleSearch())
+    top10 = sum(sh["n"] for sh in m1["shapes"].values())
+    assert m1["collapse"]["searches"] == top10
+    assert m1["collapse"]["short"] == m1["collapse"]["requeried"] == 0
+    assert m1["collapse_topk1000"]["searches"] == m1["topk_n"]
+    assert m1["collapse_topk1000"]["short_rate"] == 1.0
+    assert m1["collapse_topk100"]["short_rate"] == 1.0
+
+
 def test_m1_without_restrictive_filters_leaves_shapes_7_and_8_unmeasured(capsys):
     """Review finding: a stage 2 corpus with no eligible filter for shape 7 or
     8 must not let the verdict judge the remaining shapes as if complete."""

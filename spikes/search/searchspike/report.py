@@ -869,6 +869,8 @@ def _chunk_lines(s: dict[str, Any]) -> list[str]:
             "- Top-10 searches that queried again to fill 10 messages: "
             f"{_rate(m1.get('collapse'), 'requeried_rate')}; still short: "
             f"{_rate(m1.get('collapse'), 'short_rate')}.",
+            "- Top-100 searches short of 100 messages: "
+            f"{_rate(m1.get('collapse_topk100'), 'short_rate')}.",
             "- Top-1,000 searches short of 1,000 messages: "
             f"{_rate(m1.get('collapse_topk1000'), 'short_rate')} "
             f"(median {m1.get('topk1000_messages_p50', 'not measured')} messages).",

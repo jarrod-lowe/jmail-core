@@ -844,6 +844,7 @@ def test_render_report_shows_chunks_and_collapse_rates():
     s["m1"] = dict(s["m1"])
     s["m1"]["collapse"] = {"searches": 100, "requeried_rate": 0.04, "short_rate": 0.0}
     s["m1"]["collapse_topk1000"] = {"searches": 50, "short_rate": 0.9}
+    s["m1"]["collapse_topk100"] = {"searches": 50, "short_rate": 0.1}
     s["m1"]["topk1000_messages_p50"] = 410
     md = render_report("stage1", s, stage1_verdict(s))
     assert "Chunk settings: chunks1-slice-4000-2-fixed-subj." in md
@@ -851,6 +852,7 @@ def test_render_report_shows_chunks_and_collapse_rates():
     assert "about 1,750,000 vectors" in md
     assert "queried again to fill 10 messages: 4.0%; still short: 0.0%" in md
     assert "short of 1,000 messages: 90.0% (median 410 messages)" in md
+    assert "short of 100 messages: 10.0%" in md
 
 
 def test_render_report_without_chunk_figures_has_no_chunk_section():
