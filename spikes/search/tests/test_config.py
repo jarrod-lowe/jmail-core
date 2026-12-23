@@ -26,7 +26,7 @@ def env(**kw):
 def test_defaults():
     c = Config.from_env(env())
     assert c.region == "ap-southeast-2"
-    assert c.index == "spike-main"
+    assert c.index == "spike-chunks"
     assert c.embed_model_id == "amazon.titan-embed-text-v2:0"
     assert c.embed_tpm == 280_000
     assert c.vectors == "real"
@@ -142,9 +142,9 @@ def test_stage_config_points_confirmations_at_fresh_indexes():
     from searchspike.cli import stage_config
 
     cfg = Config.from_env(env())
-    assert stage_config(cfg, "stage2a").index == "spike-main"
-    assert stage_config(cfg, "confirm-a").index == "spike-confirm-a"
-    assert stage_config(cfg, "confirm-b").index == "spike-confirm-b"
+    assert stage_config(cfg, "stage2a").index == "spike-chunks"
+    assert stage_config(cfg, "confirm-a").index == "spike-chunks-confirm-a"
+    assert stage_config(cfg, "confirm-b").index == "spike-chunks-confirm-b"
     with pytest.raises(ConfigError):
         stage_config(Config.from_env(env(VECTORS="synthetic")), "confirm-a")
 
@@ -233,3 +233,41 @@ def test_model_caps_are_per_model():
 def test_known_item_target_cap_defaults_and_is_configurable():
     assert Config.from_env(env()).gen_max_tried == 1000
     assert Config.from_env(env(SPIKE_GEN_MAX_TRIED="300")).gen_max_tried == 300
+
+
+def test_chunk_settings_default_to_the_real_indexer_with_the_plans_deviations():
+    c = Config.from_env(env()).chunking
+    assert (c.unit, c.chars, c.overlap, c.elide, c.subject_vector) == (
+        "slice",
+        4000,
+        2,
+        "fixed",
+        True,
+    )
+
+
+def test_chunk_settings_from_the_environment():
+    c = Config.from_env(
+        env(
+            CHUNK_UNIT="paragraph",
+            CHUNK_CHARS="2000",
+            CHUNK_OVERLAP="1",
+            CHUNK_ELIDE="exact",
+            SUBJECT_VECTOR="0",
+        )
+    ).chunking
+    assert c.scheme == "chunks1-paragraph-2000-1-exact-nosubj"
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"CHUNK_UNIT": "page"},
+        {"CHUNK_ELIDE": "some"},
+        {"SUBJECT_VECTOR": "yes"},
+        {"CHUNK_CHARS": "0"},
+    ],
+)
+def test_bad_chunk_settings_are_refused(bad):
+    with pytest.raises(ConfigError):
+        Config.from_env(env(**bad))

@@ -97,7 +97,7 @@ def _account(sess) -> str:
 
 def stage_config(cfg: Config, stage: str) -> Config:
     """A confirmation runs real embeddings into its own fresh index."""
-    index = confirm_index(stage)
+    index = confirm_index(stage, cfg.index)
     if index is None:
         return cfg
     if cfg.vectors != "real":

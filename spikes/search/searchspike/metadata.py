@@ -57,6 +57,11 @@ FILTERABLE_KEYS = [
     "flagged",
     "threadId",
     "subject",
+    # Chunked vectors (chunks.py): the message a vector belongs to (the real
+    # indexer's emailId), its chunk index and its kind ("body" or "subject").
+    "msg",
+    "chunk",
+    "kind",
 ]
 
 
@@ -96,8 +101,17 @@ def put_size(key: str, dims: int, md: dict[str, Any]) -> int:
     return len(key.encode()) + dims * FLOAT32_BYTES + total_size(md)
 
 
-def to_vector_metadata(rec: dict[str, Any]) -> dict[str, Any]:
+def to_vector_metadata(
+    rec: dict[str, Any], chunk: int | None = None, kind: str = "body", text: bool = True
+) -> dict[str, Any]:
+    """The record's metadata. With `chunk`, for one of its chunked vectors: the
+    message key, chunk index and kind are added, and the full-text fields are
+    kept only if `text` (chunk 0 holds them; the other vectors filter only)."""
     md: dict[str, Any] = {"type": rec.get("type") or "email"}
+    if chunk is not None:
+        md["msg"] = truncate_utf8(rec["key"], STRING_LIMIT)
+        md["chunk"] = int(chunk)
+        md["kind"] = kind
     if rec.get("set"):
         md["set"] = rec["set"]
     if rec.get("from"):
@@ -126,6 +140,8 @@ def to_vector_metadata(rec: dict[str, Any]) -> dict[str, Any]:
         if kept:
             md["to"] = kept
 
+    if not text:
+        return md
     body = truncate_utf8(rec.get("body") or "", BODY_LIMIT)
     bodies = ["body_en", "body_std"]
     if rec.get("lang") in ROUTED_LANGS:
