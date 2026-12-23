@@ -10,13 +10,15 @@ only read its table and blob bucket, with explicit denies on every write.
 
 ## Prerequisites
 
-- `uv`, `terraform` (1.9 or later), `zip` and the AWS CLI on the laptop.
+- `uv`, `terraform` (1.10 or later), `zip` and the AWS CLI on the laptop.
 - `AWS_PROFILE` set to the profile for the account that holds the old JMAP
   test environment (export it, or put `AWS_PROFILE = <name>` in
   `spikes/search/local.mk`, which is git-ignored).
 - `infra/spike.tfvars`, copied from `infra/spike.tfvars.example`, with
   the account's usual monthly spend and the budget alert email. It is
   git-ignored.
+- Terraform's state, `infra/spike.tfvars` and `local.mk` are kept in S3, so
+  the spike can be run from any machine (see "State and config in S3").
 - **A model with quota (checked 2026-12-21).** Haiku 5.5, the default,
   has an applied quota of **0** in the account: "Cross-region model
   inference tokens per minute for Anthropic Claude Haiku 5.5" (the AWS
@@ -148,13 +150,68 @@ topic result with its own model, since grades carry over only from the
 same model. The report gives the model under the verdict, and says
 "Stages used different models" when they differ.
 
+## State and config in S3
+
+Terraform keeps its state in the S3 bucket `jmail-spike-tfstate-<account>`,
+under `search/terraform.tfstate`, with an S3 lock file beside it. The
+bucket is versioned, encrypted (SSE-S3), private and tagged like every
+other spike resource. `make spike-state-bucket` makes it with the AWS CLI,
+outside Terraform, so that `terraform destroy` can't delete its own state.
+It does nothing if the bucket already exists. Teardown deletes it last.
+
+The same bucket holds a copy of the two git-ignored config files, under
+`config/`: `infra/spike.tfvars` and `local.mk`.
+
+- `make spike-config-push` uploads whichever of the two exist here. Run it
+  after changing either; `make spike-plan` reminds you.
+- `make spike-config-pull` downloads them. It keeps a local file that
+  already exists unless you add `FORCE=1`.
+
+Every `terraform init` the make targets run points at the bucket: the
+backend's settings are in the Makefile (`TF_BACKEND`), and `infra/main.tf`
+has an empty `backend "s3" {}`. `make lint` still runs offline, with
+`init -backend=false`. Targets that read Terraform's outputs
+(`spike-status`, `spike-local`, `spike-review`, `spike-teardown`) connect
+first when `infra/.terraform/` isn't connected yet; `make spike-tf-init`
+does it by hand.
+
+### Moving local state into S3 (once)
+
+A folder whose state is still in a local `infra/terraform.tfstate` must be
+migrated before anything else runs Terraform. Until then, those targets
+stop with "run make spike-state-migrate".
+
+    make spike-state-migrate
+    make spike-config-push
+
+`spike-state-migrate` makes the bucket if it isn't there, then copies the
+local state into S3 (`terraform init -migrate-state`). It refuses if S3
+already holds state, so it never overwrites it. Afterwards the local
+`infra/terraform.tfstate*` files can stay where they are: Terraform no
+longer reads them, and teardown deletes them. If S3 already has the state
+and a folder still has an old local copy that isn't connected (say after
+deleting `infra/.terraform/`), delete or move the local
+`infra/terraform.tfstate*` files, then run any target again.
+
+### On a new machine
+
+1. Install `uv`, Terraform 1.10 or later and the AWS CLI, and log in with AWS
+   SSO for the account's profile.
+2. Clone the repo and go to `spikes/search/`.
+3. `make spike-config-pull AWS_PROFILE=<profile>`. The profile is needed on
+   the command line this once, since `local.mk`, which normally sets it,
+   isn't there yet.
+4. `make test`, then `make spike-status`. The first target that needs
+   Terraform connects `infra/` to the state in S3.
+
 ## Commands in order
 
 | # | Command | What it does | Cost | Safe to stop? |
 | --- | --- | --- | --- | --- |
 | 0 | `make test lint` | Offline checks | free | yes |
 | 1 | `make spike-preflight LLM=<model>` | Read only: identity, the chosen model's `au.` profile and quota, invocation logging off, the Titan quota. Exits non-zero on a blocker; a Haiku 5.5 quota of 0 suggests `LLM=haiku-4-5` | free | yes |
-| 2 | `make spike-plan` | `terraform init` and `plan`, saved to `infra/tfplan`. Read it: about 16 resources; every taggable one carries `Name`, `Application=jmail-spike` and `jmail:spike=search` (teardown keys on the last) | free | yes |
+| 1a | `make spike-state-bucket` | Makes the state bucket, if it isn't there (first setup only) | free | yes |
+| 2 | `make spike-plan` | `terraform init` (state in S3) and `plan`, saved to `infra/tfplan`. Read it: about 16 resources; every taggable one carries `Name`, `Application=jmail-spike` and `jmail:spike=search` (teardown keys on the last) | free | yes |
 | 3 | `make spike-infra` | Applies the saved plan. Nothing runs yet; the idle cost is S3 storage only | cents | yes |
 | 4 | `make spike-stage1 LLM=<model>` | Uploads the runner and starts a stage 1 run: a Step Functions execution that runs builds of up to 45 minutes one after another (about 8 hours unattended; see [How a run works](#how-a-run-works)). Prints the execution's ARN | about $4.95 (Haiku 5.5) or $13.05 (Haiku 4.5) from scratch; the chunked rerun about $3.45 or $4.40 | yes: `make spike-stop`, then rerun step 4 with the same `LLM`; it resumes |
 | 5 | `make spike-status` | The latest run (status, step, stage, model), the state it is in, its current build and that build's iteration, then progress (for example `embed-jmap 8,500`) and the last 20 log lines. `make spike-logs` follows the log | free | yes |
@@ -337,7 +394,11 @@ cause, then start the same make command again. It resumes.
 7. Deletes local state and data: `infra/terraform.tfstate*`,
    `infra/.terraform/`, `infra/tfplan`, `dist/` and `data/` (personal
    mail, results, generated queries and grades).
-8. Runs the inventory.
+8. Deletes the state bucket `jmail-spike-tfstate-<account>`: every object
+   version and delete marker (Terraform's state, its lock, and the stored
+   `spike.tfvars` and `local.mk`), then the bucket. It goes last, so if
+   any step before it fails, the state is still in S3 for a rerun.
+9. Runs the inventory.
 
 The inventory checks the tagging API for `jmail:spike=search` (re-checking each hit with the
 service's own API), then by name: the state machine and any run still
@@ -346,7 +407,8 @@ build records,
 IAM roles under `/jmail-spike/`, the spike bucket, vector buckets starting
 `jmail-spike` and every index in them (including the confirmation
 indexes), the log group, the budget, Bedrock batch
-jobs and SSM parameters (neither should exist), and local leftovers.
+jobs and SSM parameters (neither should exist), local leftovers, and the
+state bucket.
 
 ## Reading a report
 
