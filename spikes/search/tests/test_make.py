@@ -359,8 +359,9 @@ def make_in(spike, *args, keycount="0"):
     bin_dir = spike.parent / "bin"
     bin_dir.mkdir(exist_ok=True)
     (bin_dir / "aws").write_text(FAKE_AWS)
-    (bin_dir / "terraform").write_text('#!/bin/sh\necho "terraform $*" >> "$CALLS"\n')
-    for tool in ("aws", "terraform"):
+    for tool in ("terraform", "uv"):
+        (bin_dir / tool).write_text(f'#!/bin/sh\necho "{tool} $*" >> "$CALLS"\n')
+    for tool in ("aws", "terraform", "uv"):
         (bin_dir / tool).chmod(0o755)
     env = {k: v for k, v in os.environ.items() if k != "AWS_PROFILE"}
     env.update(PATH=f"{bin_dir}:{env['PATH']}", CALLS=str(spike.parent / "calls"))
@@ -457,3 +458,51 @@ def test_migrate_with_no_local_state_does_nothing(tmp_path):
     assert r.returncode == 0, r.stderr
     assert "nothing to migrate" in r.stdout and "State is in S3" not in r.stdout
     assert not [c for c in calls(spike) if c.startswith("terraform")]
+
+
+LOCAL_BACKEND = '{\n  "backend": {\n    "type": "local",\n    "config": {}\n  }\n}\n'
+S3_BACKEND = '{\n  "backend": {\n    "type": "s3",\n    "config": {}\n  }\n}\n'
+OUTPUT_READERS = ["spike-teardown", "spike-status", "spike-local", "spike-review"]
+
+
+def connected(spike, metadata):
+    (spike / "infra" / ".terraform").mkdir()
+    (spike / "infra" / ".terraform" / "terraform.tfstate").write_text(metadata)
+
+
+@pytest.mark.parametrize("target", OUTPUT_READERS)
+def test_output_readers_stop_on_a_checkout_still_on_local_state(target, tmp_path):
+    """Terraform metadata for a local backend must not count as connected:
+    teardown would otherwise delete data before destroy hit the backend change."""
+    spike = copy_spike(tmp_path)
+    (spike / "infra" / "terraform.tfstate").write_text("{}")
+    connected(spike, LOCAL_BACKEND)
+    r = make_in(spike, target, "STEP=status")
+    assert r.returncode != 0
+    assert "spike-state-migrate" in r.stdout + r.stderr
+    assert not [c for c in calls(spike) if c.startswith(("uv", "terraform"))]
+
+
+@pytest.mark.parametrize("target", OUTPUT_READERS)
+def test_output_readers_connect_a_local_backend_checkout_to_s3(target, tmp_path):
+    spike = copy_spike(tmp_path)
+    connected(spike, LOCAL_BACKEND)
+    make_in(spike, target, "STEP=status")
+    seen = calls(spike)
+    (init,) = [c for c in seen if is_init(c)]
+    for opt in BACKEND:
+        assert opt in init
+
+
+def is_init(call):
+    return call.startswith("terraform ") and " init " in call
+
+
+@pytest.mark.parametrize("target", OUTPUT_READERS)
+def test_output_readers_skip_init_when_already_on_s3(target, tmp_path):
+    spike = copy_spike(tmp_path)
+    connected(spike, S3_BACKEND)
+    make_in(spike, target, "STEP=status")
+    seen = calls(spike)
+    assert not [c for c in seen if is_init(c)]
+    assert any(c.startswith("uv ") for c in seen)  # and the target itself went on to run

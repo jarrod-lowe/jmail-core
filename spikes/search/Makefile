@@ -68,7 +68,7 @@ LOCAL_ENV = SPIKE_BUCKET=$(BUCKET) SPIKE_VECTOR_BUCKET=$(VECTOR_BUCKET) \
 .PHONY: test lint fmt aws-profile llm-check spike-preflight spike-plan spike-infra spike-upload \
 	spike-stage1 spike-stage2a spike-stage2b spike-confirm spike-run spike-local \
 	spike-status spike-logs spike-stop spike-results spike-review spike-teardown \
-	spike-inventory spike-tf-init spike-state-bucket spike-state-migrate spike-config-push \
+	spike-inventory spike-tf-init spike-tf-ready spike-state-bucket spike-state-migrate spike-config-push \
 	spike-config-pull
 
 # --- offline ---
@@ -139,8 +139,12 @@ spike-state-migrate: spike-state-bucket
 spike-tf-init: aws-profile
 	$(tf_init)
 
-infra/.terraform/terraform.tfstate:
-	$(tf_init)
+## Run first by targets that read Terraform's outputs: connects infra/ to the
+## state in S3 unless Terraform's metadata already names the S3 backend (the
+## metadata from a local backend doesn't count, and init's local-state check runs).
+spike-tf-ready: aws-profile
+	@if grep -qs '"type": "s3"' infra/.terraform/terraform.tfstate; then exit 0; fi; \
+	$(MAKE) --no-print-directory spike-tf-init
 
 ## Copy infra/spike.tfvars and local.mk (those present) to the state bucket.
 spike-config-push: aws-profile
@@ -213,13 +217,13 @@ spike-run: llm-check spike-upload
 		--input '{"step":"$(STEP)","stage":"$(RUN_STAGE)","vectors":"$(VECTORS)","llm":"$(LLM)","fresh":"$(FRESH_FLAG)","index":"$(INDEX)","unit":"$(CHUNK_UNIT)","chars":"$(CHUNK_CHARS)","overlap":"$(CHUNK_OVERLAP)","elide":"$(CHUNK_ELIDE)","subject":"$(SUBJECT_VECTOR)"}'
 
 ## Run a step on the laptop against the same S3 state, mirrored to data/.
-spike-local: aws-profile infra/.terraform/terraform.tfstate
+spike-local: aws-profile spike-tf-ready
 	@test -n "$(STEP)" || { echo "Set STEP"; exit 1; }
 	$(LOCAL_ENV) $(UV) python spike.py $(STEP) --stage $(or $(STAGE),stage1) --cache data
 
 ## The latest run: its status, the state it is in, its current build and that
 ## build's iteration; then progress and the last log lines.
-spike-status: aws-profile infra/.terraform/terraform.tfstate
+spike-status: aws-profile spike-tf-ready
 	@$(LOCAL_ENV) SPIKE_STATE_MACHINE=$(STATE_MACHINE) $(UV) python spike.py run-status
 	@$(LOCAL_ENV) $(UV) python spike.py status
 	@aws logs tail $(LOG_GROUP) --since 2h --format short | tail -20
@@ -235,12 +239,12 @@ spike-stop: aws-profile
 spike-results: aws-profile
 	$(UV) python spike.py results
 
-spike-review: aws-profile infra/.terraform/terraform.tfstate
+spike-review: aws-profile spike-tf-ready
 	$(LOCAL_ENV) $(UV) python spike.py review --stage $(or $(STAGE),stage1) --cache data
 
 ## Remove everything the spike created; DRY_RUN=1 only lists, FORCE=1 skips the results check.
 ## Running executions are stopped first, then builds.
-spike-teardown: aws-profile infra/.terraform/terraform.tfstate
+spike-teardown: aws-profile spike-tf-ready
 	SPIKE_VECTOR_BUCKET=$(VECTOR_BUCKET) $(UV) python spike.py teardown --var-file spike.tfvars \
 		$(if $(DRY_RUN),--dry-run) $(if $(FORCE),--force)
 
