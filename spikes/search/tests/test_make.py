@@ -506,3 +506,12 @@ def test_output_readers_skip_init_when_already_on_s3(target, tmp_path):
     seen = calls(spike)
     assert not [c for c in seen if is_init(c)]
     assert any(c.startswith("uv ") for c in seen)  # and the target itself went on to run
+
+
+def test_migrate_treats_an_empty_listing_as_no_state(tmp_path):
+    """The AWS CLI prints None, not 0, for KeyCount when nothing matches."""
+    spike = copy_spike(tmp_path)
+    (spike / "infra" / "terraform.tfstate").write_text("{}")
+    r = make_in(spike, "spike-state-migrate", keycount="None")
+    assert r.returncode == 0, r.stderr
+    assert any(is_init(c) and "-migrate-state" in c for c in calls(spike))

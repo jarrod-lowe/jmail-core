@@ -123,14 +123,15 @@ spike-state-bucket: aws-profile
 	echo "Made state bucket $(STATE_BUCKET)"
 
 ## One-off: copy the local infra/terraform.tfstate into S3. Refuses if S3
-## already has state, so it never overwrites it.
+## already has state, so it never overwrites it. (The CLI prints KeyCount as
+## None, not 0, when nothing matches.)
 spike-state-migrate: spike-state-bucket
 	@test -f infra/terraform.tfstate || { echo "No local infra/terraform.tfstate: nothing to migrate"; exit 0; }; \
 	n=$$(aws s3api list-objects-v2 --bucket $(STATE_BUCKET) --prefix $(STATE_KEY) \
 		--query KeyCount --output text) || exit 1; \
-	if [ "$$n" != "0" ]; then \
+	case "$$n" in 0|None) ;; *) \
 		echo "s3://$(STATE_BUCKET)/$(STATE_KEY) already exists; not overwriting it with local state" >&2; \
-		exit 1; fi; \
+		exit 1 ;; esac; \
 	echo "$(TF) init -input=false -migrate-state -force-copy ..."; \
 	$(TF) init -input=false -migrate-state -force-copy $(TF_BACKEND) && \
 	echo "State is in S3. The local infra/terraform.tfstate* files are no longer used."
