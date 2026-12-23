@@ -49,7 +49,7 @@ configuration all check.
 | `LLM=` | Profile | Applied tokens a minute (2026-12-21) | Price in / out per million | Effort | Model cap a stage |
 | --- | --- | --- | --- | --- | --- |
 | `haiku-5-5` | `au.anthropic.claude-haiku-5-5` | 0 (ask for an increase) | $0.11 / $0.55 | low | $3 |
-| `haiku-4-5` | `au.anthropic.claude-haiku-4-5-20251001-v1:0` | 5,000,000 (no request needed) | $1.10 / $5.50 | none | $12 |
+| `haiku-4-5` | `au.anthropic.claude-haiku-4-5-20251001-v1:0` | 5,000,000 (no request needed) | $1.10 / $5.50 | none | $16 |
 
 Haiku 4.5 makes the model's share about ten times dearer: a fresh
 stage 1 is about $13.05 instead of $4.95, and the chunked stage 1 rerun
@@ -205,7 +205,7 @@ run in one mode never skips on the other mode's output.
 - `parse` estimates embedding and PUT cost and stops a stage over its cap
   ($8 for stage 1, $10 for step A and its confirmation, $15 for step B
   and its confirmation).
-- Model calls stop at $3 a stage with Haiku 5.5, or $12 with Haiku 4.5;
+- Model calls stop at $3 a stage with Haiku 5.5, or $16 with Haiku 4.5;
   every reply is saved, so a rerun doesn't pay twice. The stage's ledger
   counts every model's spend against the cap, split by model.
 - `gen-queries` tries at most 1,000 targets a known-item style and saves

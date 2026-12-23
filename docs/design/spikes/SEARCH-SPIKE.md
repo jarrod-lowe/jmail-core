@@ -867,7 +867,7 @@ spikes/search/
   stops if a stage would exceed its cap ($8 for stage 1, $10 for step A,
   $15 for step B); `embed` throttles to the token quota; `gen-queries`
   and `judge` count Haiku tokens and stop at $3 a stage with Haiku 5.5,
-  or $12 with Haiku 4.5. Each Haiku result is saved as it arrives, so a
+  or $16 with Haiku 4.5. Each Haiku result is saved as it arrives, so a
   rerun doesn't pay twice.
 - `buildspec.yml` only installs `uv` and runs the same entry point:
 
@@ -1159,7 +1159,7 @@ $28.95. A real-embedding confirmation adds about $1 of Haiku 4.5 for
 grading new top-10 results. The worst case from here is about $33 (the
 rerun, both synthetic steps and a step B confirmation), inside the $40
 budget, though the first run's spend comes out of it too. The
-per-stage model cap is $12 with Haiku 4.5, against $3 with Haiku 5.5.
+per-stage model cap is $16 with Haiku 4.5, against $3 with Haiku 5.5.
 Step A's 120 Enron queries may also need more calls than estimated, for
 the same reason; the cap bounds them.
 
