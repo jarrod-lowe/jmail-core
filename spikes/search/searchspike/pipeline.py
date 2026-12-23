@@ -495,6 +495,27 @@ def _message_vectors(lays: list[list[int]], arr: np.ndarray) -> np.ndarray:
     return np.array(out, dtype=np.float32)
 
 
+def _put_message_vectors(store: Any, mkey: str, lays: list[list[int]], arr: np.ndarray) -> None:
+    store.put_json(
+        mkey.replace(".npy", ".json"),
+        {"count": len(lays), "derived": "mean of body chunk vectors"},
+    )
+    store.put_bytes(mkey, npy_bytes(_message_vectors(lays, arr)))
+
+
+def _repair_message_vectors(store: Any, mode: str, scheme: str, set_name: str) -> None:
+    """Make any one-vector file missing beside a done chunk array (a build
+    cut between the two, before the order was fixed, or a file removed)."""
+    chunk_prefix = chunk_vector_prefix(mode, scheme, set_name)
+    message_prefix = vector_prefix(mode, set_name)
+    have = set(store.list(message_prefix))
+    for key in store.list(chunk_prefix):
+        mkey = message_prefix + key[len(chunk_prefix) :]
+        if key.endswith(".npy") and mkey not in have:
+            lays = store.get_json(key.replace(".npy", ".json"))["layouts"]
+            _put_message_vectors(store, mkey, lays, npy_load(store.get_bytes(key)))
+
+
 def embed(ctx: Ctx, stage: str) -> None:
     """Embed every chunk of every message (chunks.message_parts) into one array
     per record chunk; a stats file beside it records each message's layout
@@ -509,6 +530,7 @@ def embed(ctx: Ctx, stage: str) -> None:
         done = state.records()
         for shard, chunk, recs in state.chunks(s):
             key = chunk_vector_key(mode, cfg.scheme, s, shard, chunk)
+            mkey = vector_key(mode, s, shard, chunk)
             done += len(recs)
             if key in state.outputs:
                 continue
@@ -546,16 +568,13 @@ def embed(ctx: Ctx, stage: str) -> None:
                 "synthetic": synthetic,
                 "scheme": cfg.scheme,
             }
+            # The chunk array goes last: it marks this record chunk done.
+            if mkey not in message_files:  # a set never embedded one vector a message
+                _put_message_vectors(ctx.store, mkey, lays, arr)
             ctx.store.put_json(key.replace(".npy", ".json"), stats)
             ctx.store.put_bytes(key, npy_bytes(arr))
-            mkey = vector_key(mode, s, shard, chunk)
-            if mkey not in message_files:  # a set never embedded one vector a message
-                ctx.store.put_json(
-                    mkey.replace(".npy", ".json"),
-                    {"count": len(recs), "derived": "mean of body chunk vectors"},
-                )
-                ctx.store.put_bytes(mkey, npy_bytes(_message_vectors(lays, arr)))
             ctx.progress.update(f"embed-{s}", done=done)
+        _repair_message_vectors(ctx.store, mode, cfg.scheme, s)
         ctx.progress.finish(f"embed-{s}")
 
 
