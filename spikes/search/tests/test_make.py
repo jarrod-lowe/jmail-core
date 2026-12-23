@@ -265,3 +265,244 @@ def test_chunk_settings_reach_the_build():
     r = make("spike-stage1", "INDEX=spike-chunks-para", "CHUNK_UNIT=paragraph")
     env = start_build(r.stdout)
     assert (env["SPIKE_INDEX"], env["CHUNK_UNIT"]) == ("spike-chunks-para", "paragraph")
+
+
+# --- Terraform state and config in S3 ---
+
+STATE_BUCKET = "jmail-spike-tfstate-000000000000"
+BACKEND = [
+    f"-backend-config=bucket={STATE_BUCKET}",
+    "-backend-config=key=search/terraform.tfstate",
+    "-backend-config=region=ap-southeast-2",
+    "-backend-config=use_lockfile=true",
+    "-backend-config=encrypt=true",
+]
+
+
+def init_lines(out):
+    return [x for x in out.replace("\\\n", " ").splitlines() if "terraform -chdir=infra init" in x]
+
+
+def test_state_bucket_is_made_with_its_settings_and_tags():
+    r = make("spike-state-bucket")
+    assert r.returncode == 0, r.stderr
+    out = r.stdout
+    assert f"head-bucket --bucket {STATE_BUCKET}" in out  # exists: nothing to do
+    assert f"create-bucket --bucket {STATE_BUCKET}" in out
+    assert "LocationConstraint=ap-southeast-2" in out
+    assert "put-bucket-versioning" in out and "Status=Enabled" in out
+    assert "put-bucket-encryption" in out and "AES256" in out
+    assert "put-public-access-block" in out
+    for setting in ("BlockPublicAcls", "IgnorePublicAcls", "BlockPublicPolicy"):
+        assert f"{setting}=true" in out
+    assert "RestrictPublicBuckets=true" in out
+    assert "put-bucket-ownership-controls" in out and "BucketOwnerEnforced" in out
+    assert "put-bucket-tagging" in out
+    for tag in (
+        "{Key=Name,Value=jmail-spike-tfstate}",
+        "{Key=Application,Value=jmail-spike}",
+        "{Key=jmail:spike,Value=search}",
+    ):
+        assert tag in out, tag
+
+
+@pytest.mark.parametrize("target", ["spike-plan", "spike-teardown", "spike-status"])
+def test_every_init_uses_the_s3_backend(target, tmp_path):
+    # Without infra/.terraform, targets that read Terraform's outputs connect first.
+    spike = copy_spike(tmp_path)
+    (spike / "infra" / "spike.tfvars").write_text("")
+    r = make_in(spike, "-n", target)
+    assert r.returncode == 0, r.stderr
+    lines = init_lines(r.stdout)
+    assert lines, r.stdout
+    for line in lines:
+        for opt in BACKEND:
+            assert opt in line, line
+
+
+def test_lint_init_stays_offline():
+    text = (SPIKE / "Makefile").read_text()
+    (lint,) = [x for x in text.splitlines() if "init -backend=false" in x]
+    assert "-backend-config" not in lint
+
+
+def test_main_tf_has_a_partial_s3_backend():
+    text = (SPIKE / "infra" / "main.tf").read_text()
+    assert re.search(r'backend\s+"s3"\s*\{\s*\}', text)
+
+
+def test_plan_reminds_to_push_config():
+    r = make("spike-plan")
+    assert "make spike-config-push" in r.stdout
+
+
+def copy_spike(tmp_path):
+    """The Makefile alone in a scratch folder, so real runs touch no real state."""
+    spike = tmp_path / "spike"
+    (spike / "infra").mkdir(parents=True)
+    (spike / "Makefile").write_text((SPIKE / "Makefile").read_text())
+    return spike
+
+
+FAKE_AWS = """#!/bin/sh
+echo "aws $*" >> "$CALLS"
+case "$1 $2" in
+  "s3api head-bucket") exit 0 ;;
+  "s3api list-objects-v2") echo "$FAKE_KEYCOUNT" ;;
+  "s3api head-object") exit 0 ;;
+  "s3 cp") case "$4" in s3://*) echo pulled > "$5" ;; esac ;;
+esac
+"""
+
+
+def make_in(spike, *args, keycount="0"):
+    bin_dir = spike.parent / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    (bin_dir / "aws").write_text(FAKE_AWS)
+    for tool in ("terraform", "uv"):
+        (bin_dir / tool).write_text(f'#!/bin/sh\necho "{tool} $*" >> "$CALLS"\n')
+    for tool in ("aws", "terraform", "uv"):
+        (bin_dir / tool).chmod(0o755)
+    env = {k: v for k, v in os.environ.items() if k != "AWS_PROFILE"}
+    env.update(PATH=f"{bin_dir}:{env['PATH']}", CALLS=str(spike.parent / "calls"))
+    env["FAKE_KEYCOUNT"] = keycount
+    cmd = ["make", "--no-print-directory", "-C", str(spike), *OFFLINE, *args]
+    return subprocess.run(cmd, capture_output=True, text=True, env=env)
+
+
+def calls(spike):
+    path = spike.parent / "calls"
+    return path.read_text().splitlines() if path.exists() else []
+
+
+def test_migrate_refuses_when_s3_already_has_state(tmp_path):
+    spike = copy_spike(tmp_path)
+    (spike / "infra" / "terraform.tfstate").write_text("{}")
+    r = make_in(spike, "spike-state-migrate", keycount="1")
+    assert r.returncode != 0
+    assert "already" in r.stdout + r.stderr
+    assert not [c for c in calls(spike) if c.startswith("terraform")]
+
+
+def test_migrate_copies_local_state_into_s3(tmp_path):
+    spike = copy_spike(tmp_path)
+    (spike / "infra" / "terraform.tfstate").write_text("{}")
+    r = make_in(spike, "spike-state-migrate", keycount="0")
+    assert r.returncode == 0, r.stderr
+    seen = calls(spike)
+    (init,) = [c for c in seen if c.startswith("terraform")]
+    assert "init" in init and "-migrate-state" in init
+    for opt in BACKEND:
+        assert opt in init
+    # the bucket is checked (spike-state-bucket) before the state is copied
+    assert seen.index(next(c for c in seen if "head-bucket" in c)) < seen.index(init)
+
+
+def test_init_refuses_local_state_not_yet_in_s3(tmp_path):
+    spike = copy_spike(tmp_path)
+    (spike / "infra" / "terraform.tfstate").write_text("{}")
+    (spike / "infra" / "spike.tfvars").write_text("")
+    r = make_in(spike, "spike-plan")
+    assert r.returncode != 0
+    assert "spike-state-migrate" in r.stdout + r.stderr
+    assert not [c for c in calls(spike) if c.startswith("terraform")]
+
+
+def test_init_after_migration_uses_s3(tmp_path):
+    spike = copy_spike(tmp_path)
+    (spike / "infra" / "terraform.tfstate").write_text("{}")  # left behind, unused
+    (spike / "infra" / ".terraform").mkdir()
+    (spike / "infra" / ".terraform" / "terraform.tfstate").write_text(
+        '{\n  "backend": {\n    "type": "s3",\n    "config": {}\n  }\n}\n'
+    )
+    (spike / "infra" / "spike.tfvars").write_text("")
+    r = make_in(spike, "spike-plan")
+    assert r.returncode == 0, r.stderr
+    assert any(" init " in c for c in calls(spike))
+
+
+def test_config_push_uploads_what_is_present(tmp_path):
+    spike = copy_spike(tmp_path)
+    (spike / "local.mk").write_text("# test\n")
+    r = make_in(spike, "spike-config-push")
+    assert r.returncode == 0, r.stderr
+    cps = [c for c in calls(spike) if c.startswith("aws s3 cp")]
+    assert cps == [f"aws s3 cp --only-show-errors local.mk s3://{STATE_BUCKET}/config/local.mk"]
+
+
+def test_config_pull_fetches_both(tmp_path):
+    spike = copy_spike(tmp_path)
+    r = make_in(spike, "spike-config-pull")
+    assert r.returncode == 0, r.stderr
+    assert (spike / "local.mk").read_text() == "pulled\n"
+    assert (spike / "infra" / "spike.tfvars").read_text() == "pulled\n"
+    cps = [c for c in calls(spike) if c.startswith("aws s3 cp")]
+    assert f"s3://{STATE_BUCKET}/config/spike.tfvars infra/spike.tfvars" in cps[0]
+
+
+def test_config_pull_keeps_local_files_unless_forced(tmp_path):
+    spike = copy_spike(tmp_path)
+    (spike / "local.mk").write_text("# mine\n")
+    r = make_in(spike, "spike-config-pull")
+    assert "FORCE=1" in r.stdout + r.stderr
+    assert (spike / "local.mk").read_text() == "# mine\n"
+    assert (spike / "infra" / "spike.tfvars").read_text() == "pulled\n"
+    r = make_in(spike, "spike-config-pull", "FORCE=1")
+    assert r.returncode == 0, r.stderr
+    assert (spike / "local.mk").read_text() == "pulled\n"
+
+
+def test_migrate_with_no_local_state_does_nothing(tmp_path):
+    spike = copy_spike(tmp_path)
+    r = make_in(spike, "spike-state-migrate")
+    assert r.returncode == 0, r.stderr
+    assert "nothing to migrate" in r.stdout and "State is in S3" not in r.stdout
+    assert not [c for c in calls(spike) if c.startswith("terraform")]
+
+
+LOCAL_BACKEND = '{\n  "backend": {\n    "type": "local",\n    "config": {}\n  }\n}\n'
+S3_BACKEND = '{\n  "backend": {\n    "type": "s3",\n    "config": {}\n  }\n}\n'
+OUTPUT_READERS = ["spike-teardown", "spike-status", "spike-local", "spike-review"]
+
+
+def connected(spike, metadata):
+    (spike / "infra" / ".terraform").mkdir()
+    (spike / "infra" / ".terraform" / "terraform.tfstate").write_text(metadata)
+
+
+@pytest.mark.parametrize("target", OUTPUT_READERS)
+def test_output_readers_stop_on_a_checkout_still_on_local_state(target, tmp_path):
+    """Terraform metadata for a local backend must not count as connected:
+    teardown would otherwise delete data before destroy hit the backend change."""
+    spike = copy_spike(tmp_path)
+    (spike / "infra" / "terraform.tfstate").write_text("{}")
+    connected(spike, LOCAL_BACKEND)
+    r = make_in(spike, target, "STEP=status")
+    assert r.returncode != 0
+    assert "spike-state-migrate" in r.stdout + r.stderr
+    assert not [c for c in calls(spike) if c.startswith(("uv", "terraform"))]
+
+
+@pytest.mark.parametrize("target", OUTPUT_READERS)
+def test_output_readers_connect_a_local_backend_checkout_to_s3(target, tmp_path):
+    spike = copy_spike(tmp_path)
+    connected(spike, LOCAL_BACKEND)
+    make_in(spike, target, "STEP=status")
+    seen = calls(spike)
+    (init,) = [c for c in seen if is_init(c)]
+    for opt in BACKEND:
+        assert opt in init
+
+
+def is_init(call):
+    return call.startswith("terraform ") and " init " in call
+
+
+@pytest.mark.parametrize("target", OUTPUT_READERS)
+def test_output_readers_skip_init_when_already_on_s3(target, tmp_path):
+    spike = copy_spike(tmp_path)
+    connected(spike, S3_BACKEND)
+    make_in(spike, target, "STEP=status")
+    seen = calls(spike)
+    assert not [c for c in seen if is_init(c)]
+    assert any(c.startswith("uv ") for c in seen)  # and the target itself went on to run

@@ -14,6 +14,9 @@ class FakeCloud:
         "terraform_destroy",
         "delete_local_path",
         "stop_execution",
+        "delete_state_versions",
+        "abort_state_upload",
+        "delete_state_bucket",
     }
 
     def __init__(self):
@@ -40,6 +43,16 @@ class FakeCloud:
         self.extra = {}
         self.executions = ["arn:exec:stage1-20261223T101500Z"]
         self.queue_after_stop = []  # a build a stopping execution started
+        self.destroy_fails = False
+        # The Terraform state bucket, outside Terraform: state, lock and config.
+        self.state_bucket = True
+        self.state_versions = [
+            ("search/terraform.tfstate", "s1"),
+            ("search/terraform.tfstate", "s2"),
+            ("config/spike.tfvars", "c1"),
+            ("config/local.mk", "c2"),
+        ]
+        self.state_uploads = [("search/terraform.tfstate", "u2")]
 
     def _log(self, name, *args):
         self.calls.append(name)
@@ -112,6 +125,8 @@ class FakeCloud:
 
     def terraform_destroy(self):
         self._log("terraform_destroy")
+        if self.destroy_fails:
+            raise RuntimeError("terraform destroy failed")
         assert not self.indexes, "vector bucket must be empty before destroy"
         assert not self.versions, "bucket must be empty before destroy"
         self.tf_resources = []
@@ -123,6 +138,34 @@ class FakeCloud:
     def delete_local_path(self, path):
         self._log("delete_local_path")
         self.local.remove(path)
+
+    def state_bucket_exists(self):
+        self._log("state_bucket_exists")
+        return self.state_bucket
+
+    def list_state_versions(self):
+        self._log("list_state_versions")
+        return list(self.state_versions) if self.state_bucket else []
+
+    def delete_state_versions(self, batch):
+        self._log("delete_state_versions")
+        assert not self.tf_resources, "state deleted before terraform destroy"
+        assert len(batch) <= 1000
+        gone = set(batch)
+        self.state_versions = [v for v in self.state_versions if v not in gone]
+
+    def list_state_uploads(self):
+        self._log("list_state_uploads")
+        return list(self.state_uploads) if self.state_bucket else []
+
+    def abort_state_upload(self, key, upload_id):
+        self._log("abort_state_upload")
+        self.state_uploads.remove((key, upload_id))
+
+    def delete_state_bucket(self):
+        self._log("delete_state_bucket")
+        assert not self.state_versions and not self.state_uploads, "state bucket not empty"
+        self.state_bucket = False
 
     # inventory
     def tagged_resources(self):

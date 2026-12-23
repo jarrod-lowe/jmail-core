@@ -469,6 +469,9 @@ class AwsCloud:
         self.s = sess
         self.account = account_id
         self.bucket = f"jmail-spike-search-{account_id}"
+        # Terraform's state and the stored config; made by `make
+        # spike-state-bucket`, outside Terraform, and deleted last.
+        self.state_bucket = f"jmail-spike-tfstate-{account_id}"
         self.vector_bucket = vector_bucket
         self.results_dir = results_dir
         self.tf_vars = tf_vars
@@ -544,36 +547,63 @@ class AwsCloud:
         self.s3v.delete_index(vectorBucketName=self.vector_bucket, indexName=name)
         return time.perf_counter() - t0
 
-    def _bucket_exists(self) -> bool:
+    def _bucket_exists(self, bucket: str | None = None) -> bool:
         try:
-            self.s3.head_bucket(Bucket=self.bucket, ExpectedBucketOwner=self.account)
+            self.s3.head_bucket(Bucket=bucket or self.bucket, ExpectedBucketOwner=self.account)
             return True
         except self.s3.exceptions.ClientError:
             return False
 
-    def list_object_versions(self) -> list[tuple[str, str]]:
-        if not self._bucket_exists():
+    def _versions(self, bucket: str) -> list[tuple[str, str]]:
+        if not self._bucket_exists(bucket):
             return []
         out: list[tuple[str, str]] = []
-        for page in self.s3.get_paginator("list_object_versions").paginate(Bucket=self.bucket):
+        for page in self.s3.get_paginator("list_object_versions").paginate(Bucket=bucket):
             for v in page.get("Versions", []) + page.get("DeleteMarkers", []):
                 out.append((v["Key"], v["VersionId"]))
         return out
 
-    def delete_object_versions(self, batch: list[tuple[str, str]]) -> None:
+    def _delete_versions(self, bucket: str, batch: list[tuple[str, str]]) -> None:
         self.s3.delete_objects(
-            Bucket=self.bucket,
+            Bucket=bucket,
             Delete={"Objects": [{"Key": k, "VersionId": v} for k, v in batch], "Quiet": True},
         )
 
-    def list_multipart_uploads(self) -> list[tuple[str, str]]:
-        if not self._bucket_exists():
+    def _uploads(self, bucket: str) -> list[tuple[str, str]]:
+        if not self._bucket_exists(bucket):
             return []
-        resp = self.s3.list_multipart_uploads(Bucket=self.bucket)
+        resp = self.s3.list_multipart_uploads(Bucket=bucket)
         return [(u["Key"], u["UploadId"]) for u in resp.get("Uploads", [])]
+
+    def list_object_versions(self) -> list[tuple[str, str]]:
+        return self._versions(self.bucket)
+
+    def delete_object_versions(self, batch: list[tuple[str, str]]) -> None:
+        self._delete_versions(self.bucket, batch)
+
+    def list_multipart_uploads(self) -> list[tuple[str, str]]:
+        return self._uploads(self.bucket)
 
     def abort_multipart_upload(self, key: str, upload_id: str) -> None:
         self.s3.abort_multipart_upload(Bucket=self.bucket, Key=key, UploadId=upload_id)
+
+    def state_bucket_exists(self) -> bool:
+        return self._bucket_exists(self.state_bucket)
+
+    def list_state_versions(self) -> list[tuple[str, str]]:
+        return self._versions(self.state_bucket)
+
+    def delete_state_versions(self, batch: list[tuple[str, str]]) -> None:
+        self._delete_versions(self.state_bucket, batch)
+
+    def list_state_uploads(self) -> list[tuple[str, str]]:
+        return self._uploads(self.state_bucket)
+
+    def abort_state_upload(self, key: str, upload_id: str) -> None:
+        self.s3.abort_multipart_upload(Bucket=self.state_bucket, Key=key, UploadId=upload_id)
+
+    def delete_state_bucket(self) -> None:
+        self.s3.delete_bucket(Bucket=self.state_bucket, ExpectedBucketOwner=self.account)
 
     def list_builds(self) -> list[str]:
         if not self.codebuild_projects():
@@ -632,7 +662,7 @@ class AwsCloud:
         checks = {
             "codebuild": lambda: bool(self.codebuild_projects()),
             "states": lambda: bool(self.state_machines()),
-            "s3": self._bucket_exists,
+            "s3": lambda: self._bucket_exists(name),
             "s3vectors": lambda: bool(self.vector_buckets()),
             "logs": lambda: bool(self.log_groups()),
             "iam": lambda: bool(self.iam_roles()),

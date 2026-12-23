@@ -1,6 +1,8 @@
 # Search spike (docs/design/spikes/SEARCH-SPIKE.md). Run from spikes/search/.
 # AWS targets need AWS_PROFILE for the account that holds the old JMAP test
 # environment: export it, or put `AWS_PROFILE = ...` in local.mk (git-ignored).
+# Terraform's state is in S3 (spike-state-bucket); local.mk and spike.tfvars
+# are kept there too (spike-config-push, spike-config-pull).
 -include local.mk
 
 AWS_REGION ?= ap-southeast-2
@@ -37,6 +39,22 @@ AWS_ENV = $(if $(AWS_PROFILE),AWS_PROFILE=$(AWS_PROFILE)) AWS_REGION=$(AWS_REGIO
 ACCOUNT = $(shell $(AWS_ENV) aws sts get-caller-identity --query Account --output text 2>/dev/null)
 ACCOUNT_ID = $(or $(ACCOUNT),$(error Could not read the AWS account: check AWS_PROFILE and that you are logged in))
 BUCKET = $(PROJECT)-$(ACCOUNT_ID)
+# Terraform's state, its lock and the stored config; made outside Terraform so
+# that destroying the spike doesn't take its own state with it.
+STATE_BUCKET = jmail-spike-tfstate-$(ACCOUNT_ID)
+STATE_KEY := search/terraform.tfstate
+CONFIG_URI = s3://$(STATE_BUCKET)/config
+TF_BACKEND = -backend-config=bucket=$(STATE_BUCKET) -backend-config=key=$(STATE_KEY) \
+	-backend-config=region=$(AWS_REGION) -backend-config=use_lockfile=true \
+	-backend-config=encrypt=true
+# Connects infra/ to the state in S3. A local infra/terraform.tfstate in a
+# folder not yet connected is state that was never migrated: init would offer
+# to copy it over the state in S3, so it stops instead.
+define tf_init
+@if [ -f infra/terraform.tfstate ] && ! grep -qs '"type": "s3"' infra/.terraform/terraform.tfstate; then \
+	echo "infra/terraform.tfstate is local state not in S3: run make spike-state-migrate" >&2; exit 1; fi
+$(TF) init -input=false $(TF_BACKEND)
+endef
 VECTOR_BUCKET = $(shell $(TF) output -raw vector_bucket 2>/dev/null)
 STATE_MACHINE = arn:aws:states:$(AWS_REGION):$(ACCOUNT_ID):stateMachine:$(PROJECT)
 # An execution's name: the stage (and the step, when it isn't the whole stage),
@@ -50,7 +68,8 @@ LOCAL_ENV = SPIKE_BUCKET=$(BUCKET) SPIKE_VECTOR_BUCKET=$(VECTOR_BUCKET) \
 .PHONY: test lint fmt aws-profile llm-check spike-preflight spike-plan spike-infra spike-upload \
 	spike-stage1 spike-stage2a spike-stage2b spike-confirm spike-run spike-local \
 	spike-status spike-logs spike-stop spike-results spike-review spike-teardown \
-	spike-inventory
+	spike-inventory spike-tf-init spike-tf-ready spike-state-bucket spike-state-migrate spike-config-push \
+	spike-config-pull
 
 # --- offline ---
 
@@ -84,11 +103,77 @@ llm-check:
 spike-preflight: aws-profile
 	SPIKE_LLM=$(LLM) $(UV) python spike.py preflight
 
+## The bucket for Terraform's state and the stored config, if it isn't there:
+## versioned, encrypted, private, tagged. Outside Terraform; teardown deletes it last.
+spike-state-bucket: aws-profile
+	@if aws s3api head-bucket --bucket $(STATE_BUCKET) --expected-bucket-owner $(ACCOUNT_ID) >/dev/null 2>&1; then \
+		echo "State bucket $(STATE_BUCKET) exists"; exit 0; fi; \
+	set -e; \
+	aws s3api create-bucket --bucket $(STATE_BUCKET) --region $(AWS_REGION) \
+		--create-bucket-configuration LocationConstraint=$(AWS_REGION) >/dev/null; \
+	aws s3api put-public-access-block --bucket $(STATE_BUCKET) --public-access-block-configuration \
+		BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true; \
+	aws s3api put-bucket-ownership-controls --bucket $(STATE_BUCKET) \
+		--ownership-controls 'Rules=[{ObjectOwnership=BucketOwnerEnforced}]'; \
+	aws s3api put-bucket-encryption --bucket $(STATE_BUCKET) --server-side-encryption-configuration \
+		'{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"}}]}'; \
+	aws s3api put-bucket-versioning --bucket $(STATE_BUCKET) --versioning-configuration Status=Enabled; \
+	aws s3api put-bucket-tagging --bucket $(STATE_BUCKET) --tagging \
+		'TagSet=[{Key=Name,Value=jmail-spike-tfstate},{Key=Application,Value=jmail-spike},{Key=jmail:spike,Value=search}]'; \
+	echo "Made state bucket $(STATE_BUCKET)"
+
+## One-off: copy the local infra/terraform.tfstate into S3. Refuses if S3
+## already has state, so it never overwrites it.
+spike-state-migrate: spike-state-bucket
+	@test -f infra/terraform.tfstate || { echo "No local infra/terraform.tfstate: nothing to migrate"; exit 0; }; \
+	n=$$(aws s3api list-objects-v2 --bucket $(STATE_BUCKET) --prefix $(STATE_KEY) \
+		--query KeyCount --output text) || exit 1; \
+	if [ "$$n" != "0" ]; then \
+		echo "s3://$(STATE_BUCKET)/$(STATE_KEY) already exists; not overwriting it with local state" >&2; \
+		exit 1; fi; \
+	echo "$(TF) init -input=false -migrate-state -force-copy ..."; \
+	$(TF) init -input=false -migrate-state -force-copy $(TF_BACKEND) && \
+	echo "State is in S3. The local infra/terraform.tfstate* files are no longer used."
+
+## Connect infra/ to the state in S3 (targets that read Terraform's outputs do this).
+spike-tf-init: aws-profile
+	$(tf_init)
+
+## Run first by targets that read Terraform's outputs: connects infra/ to the
+## state in S3 unless Terraform's metadata already names the S3 backend (the
+## metadata from a local backend doesn't count, and init's local-state check runs).
+spike-tf-ready: aws-profile
+	@if grep -qs '"type": "s3"' infra/.terraform/terraform.tfstate; then exit 0; fi; \
+	$(MAKE) --no-print-directory spike-tf-init
+
+## Copy infra/spike.tfvars and local.mk (those present) to the state bucket.
+spike-config-push: aws-profile
+	@for f in infra/spike.tfvars local.mk; do \
+		if [ -f $$f ]; then \
+			aws s3 cp --only-show-errors $$f $(CONFIG_URI)/$$(basename $$f) || exit 1; \
+			echo "pushed $$f"; \
+		else echo "no $$f here; skipped"; fi; \
+	done
+
+## Fetch them on another machine: make spike-config-pull AWS_PROFILE=<profile>
+## Keeps a local file that exists unless FORCE=1.
+spike-config-pull: aws-profile
+	@for pair in spike.tfvars:infra/spike.tfvars local.mk:local.mk; do \
+		name=$${pair%%:*}; dest=$${pair#*:}; \
+		if [ -f $$dest ] && [ -z "$(FORCE)" ]; then \
+			echo "kept $$dest: it exists here (FORCE=1 overwrites it)"; continue; fi; \
+		if ! aws s3api head-object --bucket $(STATE_BUCKET) --key config/$$name >/dev/null 2>&1; then \
+			echo "no config/$$name in $(STATE_BUCKET) (or no access); skipped"; continue; fi; \
+		aws s3 cp --only-show-errors $(CONFIG_URI)/$$name $$dest || exit 1; \
+		echo "pulled $$dest"; \
+	done
+
 ## Show what Terraform would create, saved for spike-infra to apply.
 spike-plan: aws-profile
 	@test -f infra/spike.tfvars || { echo "Copy infra/spike.tfvars.example to infra/spike.tfvars"; exit 1; }
-	$(TF) init -input=false
+	$(tf_init)
 	$(TF) plan $(TFVARS) -out=tfplan
+	@echo "Changed infra/spike.tfvars or local.mk? Run make spike-config-push to keep the copy in S3."
 
 ## Apply the saved plan (review the `make spike-plan` output first).
 spike-infra: aws-profile
@@ -132,13 +217,13 @@ spike-run: llm-check spike-upload
 		--input '{"step":"$(STEP)","stage":"$(RUN_STAGE)","vectors":"$(VECTORS)","llm":"$(LLM)","fresh":"$(FRESH_FLAG)","index":"$(INDEX)","unit":"$(CHUNK_UNIT)","chars":"$(CHUNK_CHARS)","overlap":"$(CHUNK_OVERLAP)","elide":"$(CHUNK_ELIDE)","subject":"$(SUBJECT_VECTOR)"}'
 
 ## Run a step on the laptop against the same S3 state, mirrored to data/.
-spike-local: aws-profile
+spike-local: aws-profile spike-tf-ready
 	@test -n "$(STEP)" || { echo "Set STEP"; exit 1; }
 	$(LOCAL_ENV) $(UV) python spike.py $(STEP) --stage $(or $(STAGE),stage1) --cache data
 
 ## The latest run: its status, the state it is in, its current build and that
 ## build's iteration; then progress and the last log lines.
-spike-status: aws-profile
+spike-status: aws-profile spike-tf-ready
 	@$(LOCAL_ENV) SPIKE_STATE_MACHINE=$(STATE_MACHINE) $(UV) python spike.py run-status
 	@$(LOCAL_ENV) $(UV) python spike.py status
 	@aws logs tail $(LOG_GROUP) --since 2h --format short | tail -20
@@ -154,12 +239,12 @@ spike-stop: aws-profile
 spike-results: aws-profile
 	$(UV) python spike.py results
 
-spike-review: aws-profile
+spike-review: aws-profile spike-tf-ready
 	$(LOCAL_ENV) $(UV) python spike.py review --stage $(or $(STAGE),stage1) --cache data
 
 ## Remove everything the spike created; DRY_RUN=1 only lists, FORCE=1 skips the results check.
 ## Running executions are stopped first, then builds.
-spike-teardown: aws-profile
+spike-teardown: aws-profile spike-tf-ready
 	SPIKE_VECTOR_BUCKET=$(VECTOR_BUCKET) $(UV) python spike.py teardown --var-file spike.tfvars \
 		$(if $(DRY_RUN),--dry-run) $(if $(FORCE),--force)
 

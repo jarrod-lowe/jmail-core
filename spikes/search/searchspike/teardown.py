@@ -48,6 +48,7 @@ class Teardown:
         self.delete_builds()
         self.destroy()
         self.delete_local()
+        self.delete_state_bucket()
         return self.lines
 
     def stop_work(self) -> None:
@@ -126,3 +127,23 @@ class Teardown:
             if not self.dry_run:
                 for path in paths:
                     self.cloud.delete_local_path(path)
+
+    def delete_state_bucket(self) -> None:
+        """Last, once Terraform has destroyed everything it manages: the bucket
+        holding Terraform's state and the stored config (make
+        spike-state-bucket made it, outside Terraform). If anything before
+        this fails, the state is still in S3 for a rerun."""
+        if not self.cloud.state_bucket_exists():
+            return
+        versions = self.cloud.list_state_versions()
+        self.say(
+            "delete the Terraform state bucket jmail-spike-tfstate-<account> "
+            f"({len(versions):,} object versions and delete markers)"
+        )
+        if self.dry_run:
+            return
+        for batch in _chunks(versions, S3_DELETE_MAX_KEYS):
+            self.cloud.delete_state_versions(batch)
+        for key, upload_id in self.cloud.list_state_uploads():
+            self.cloud.abort_state_upload(key, upload_id)
+        self.cloud.delete_state_bucket()

@@ -1,10 +1,16 @@
-# Search spike runner and guard rails. Local state (git-ignored); every
-# resource is tagged jmail:spike=search (teardown and inventory key on it) and
-# Application=jmail-spike through default_tags, plus its own Name.
+# Search spike runner and guard rails. State is in S3, in the
+# jmail-spike-tfstate-<account> bucket that `make spike-state-bucket` makes
+# outside Terraform; the Makefile gives the backend's settings to every
+# `terraform init`. Every resource is tagged jmail:spike=search (teardown and
+# inventory key on it) and Application=jmail-spike through default_tags, plus
+# its own Name.
 # Removed with `make spike-teardown` (terraform destroy is one of its steps).
 
 terraform {
-  required_version = ">= 1.9"
+  required_version = ">= 1.10" # the S3 backend's use_lockfile
+  # Partial config: bucket, key, region, use_lockfile and encrypt come from
+  # the Makefile (TF_BACKEND).
+  backend "s3" {}
   required_providers {
     aws = {
       source  = "hashicorp/aws"

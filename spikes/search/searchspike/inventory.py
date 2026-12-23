@@ -29,4 +29,6 @@ def run_inventory(cloud: Any) -> list[str]:
     found += [f"Bedrock batch job {j} (none should exist)" for j in cloud.bedrock_jobs()]
     found += [f"SSM parameter {p} (none should exist)" for p in cloud.ssm_parameters()]
     found += [f"local leftover {p}" for p in cloud.local_paths()]
+    if cloud.state_bucket_exists():
+        found.append("Terraform state bucket jmail-spike-tfstate-<account> still exists")
     return found

@@ -93,6 +93,10 @@ ap-southeast-2. Every resource is tagged `Name`, `Application=jmail-spike` and
 - **CodeBuild project** `jmail-spike-search` (ARM small; concurrent build limit 1).
 - **Step Functions state machine** `jmail-spike-search`, which drives builds.
 - **AWS Budget** alarm on the account.
+- **State bucket** `jmail-spike-tfstate-<account>`, made by
+  `make spike-state-bucket` outside Terraform. It holds Terraform's state
+  (`search/terraform.tfstate`) and a copy of `infra/spike.tfvars` and `local.mk`
+  under `config/`. Teardown deletes it last.
 - Standing cost is S3 and S3 Vectors storage only, a few cents a month.
 
 **Rules that keep reruns free:**
@@ -120,21 +124,24 @@ ap-southeast-2. Every resource is tagged `Name`, `Application=jmail-spike` and
 
 ## Moving to another machine
 
-These files are **git-ignored and exist only on the original laptop**. Copy
-them privately; never commit them.
+Terraform's state, `infra/spike.tfvars` and `local.mk` are kept in the state
+bucket, so nothing needs copying by hand (see "State and config in S3" in the
+runbook). Never commit `spike.tfvars` or `local.mk`.
 
-- `spikes/search/infra/terraform.tfstate` (and `.backup`). Terraform state for
-  the runner, the state machine and the buckets. Without it, `make spike-infra`
-  and `make spike-teardown` can't manage what exists. `make spike-inventory`
-  lists resources by tag, as a fallback for manual cleanup.
-- `spikes/search/infra/spike.tfvars`: the budget alert email and limits.
-- `spikes/search/local.mk`: sets `AWS_PROFILE` for the account.
+On the new machine:
 
-Then:
+- Install `uv`, Terraform 1.10 or later and the AWS CLI. Log in with AWS SSO for
+  the account's profile. Sessions expire every few hours, and the builds keep
+  running while you're logged out.
+- In `spikes/search/`, run `make spike-config-pull AWS_PROFILE=<profile>`. The
+  profile is needed on the command line this once, since `local.mk`, which
+  normally sets it, isn't there yet.
+- Run `make test`, then `make spike-status`. Terraform's state comes from the S3
+  backend: the first target that needs Terraform connects `infra/` to it.
+- After changing `spike.tfvars` or `local.mk`, run `make spike-config-push`.
 
-- Log in with AWS SSO for that profile. Sessions expire every few hours, and the
-  builds keep running while you're logged out.
-- Install `uv` and Terraform. Run `make test`, then `make spike-status`.
+On the original laptop, once `make spike-state-migrate` has copied the state
+into S3, its local `infra/terraform.tfstate*` files are no longer used.
 
 ## Things learned the hard way
 

@@ -22,11 +22,15 @@ def test_full_teardown_order():
         "batch_delete_builds",
         "terraform_destroy",
         "delete_local_path",
+        "delete_state_versions",
+        "delete_state_bucket",
     ]
     positions = [first(c.calls, n) for n in order]
     assert positions == sorted(positions), c.calls
     assert not c.executions and not c.running and not c.indexes and not c.versions and not c.uploads
     assert not c.builds and not c.tf_resources and not c.local
+    assert not c.state_bucket and not c.state_versions and not c.state_uploads
+    assert c.calls[-1] == "delete_state_bucket"  # the state goes last
 
 
 def test_dry_run_changes_nothing_and_says_what_it_would_do():
@@ -44,9 +48,12 @@ def test_dry_run_changes_nothing_and_says_what_it_would_do():
         "delete 3 build records",
         "terraform destroy",
         "delete local data",
+        "delete the Terraform state bucket jmail-spike-tfstate-<account>",
+        "4 object versions and delete markers",
     ):
         assert expected in text, text
     assert c.executions and c.indexes and c.versions and c.tf_resources
+    assert c.state_bucket and c.state_versions
 
 
 def test_dry_run_reports_missing_results_but_does_not_refuse():
@@ -189,3 +196,82 @@ def test_inventory_finds_a_running_build():
     c = FakeCloud()
     findings = "\n".join(run_inventory(c))
     assert "running or queued: b-running" in findings
+
+
+def test_state_stays_in_s3_when_destroy_fails():
+    c = FakeCloud()
+    c.destroy_fails = True
+    with pytest.raises(RuntimeError, match="destroy"):
+        Teardown(c).run()
+    assert c.state_bucket and len(c.state_versions) == 4
+    assert "delete_state_versions" not in c.calls and "delete_state_bucket" not in c.calls
+
+
+def test_state_stays_in_s3_when_teardown_refuses():
+    c = FakeCloud()
+    c.fetch_ok = False
+    with pytest.raises(TeardownRefused):
+        Teardown(c).run()
+    assert c.state_bucket and len(c.state_versions) == 4
+
+
+def test_rerun_after_the_state_bucket_is_gone_is_safe():
+    c = FakeCloud()
+    Teardown(c).run()
+    lines = Teardown(c).run()
+    assert not any("state bucket" in line for line in lines)
+
+
+def test_inventory_finds_the_state_bucket():
+    c = FakeCloud()
+    c.tf_resources = []
+    findings = run_inventory(c)
+    assert any("Terraform state bucket jmail-spike-tfstate-<account>" in f for f in findings)
+
+
+class StubS3:
+    """Records S3 calls; buckets in `live` exist."""
+
+    class exceptions:
+        class ClientError(Exception):
+            pass
+
+    def __init__(self, live):
+        self.live = set(live)
+        self.calls = []
+
+    def head_bucket(self, Bucket, ExpectedBucketOwner):
+        self.calls.append(("head_bucket", Bucket))
+        if Bucket not in self.live:
+            raise self.exceptions.ClientError(Bucket)
+
+    def delete_bucket(self, Bucket, ExpectedBucketOwner):
+        self.calls.append(("delete_bucket", Bucket))
+        self.live.discard(Bucket)
+
+
+def stub_cloud(live):
+    from searchspike import aws
+
+    cloud = aws.AwsCloud.__new__(aws.AwsCloud)
+    cloud.account = "111111111111"
+    cloud.bucket = "jmail-spike-search-111111111111"
+    cloud.state_bucket = "jmail-spike-tfstate-111111111111"
+    cloud.s3 = StubS3(live)
+    return cloud
+
+
+def test_aws_state_bucket_is_named_for_the_account():
+    cloud = stub_cloud(["jmail-spike-tfstate-111111111111"])
+    assert cloud.state_bucket_exists()
+    cloud.delete_state_bucket()
+    assert ("delete_bucket", "jmail-spike-tfstate-111111111111") in cloud.s3.calls
+    assert not cloud.state_bucket_exists()
+
+
+def test_aws_tagged_bucket_is_rechecked_by_its_own_name():
+    # The tagging API lists the state bucket too; with the spike bucket gone,
+    # a hit on the state bucket must still count as found.
+    cloud = stub_cloud(["jmail-spike-tfstate-111111111111"])
+    assert cloud.resource_exists("arn:aws:s3:::jmail-spike-tfstate-111111111111")
+    assert not cloud.resource_exists("arn:aws:s3:::jmail-spike-search-111111111111")
