@@ -437,11 +437,18 @@ class LabeltestIndex(_ChunkedTestIndex):
         return self.index.put_raw(vectors)
 
     def keys_with_label(self, label: str, vector: Any, top_k: int) -> list[str]:
+        """Query-side visibility: the messages a label filter returns. It asks
+        for each message's body chunk 0 only, one vector a message, so a
+        thread's chunk count can't push messages past the query's topK."""
         vec = vector.get("float32") if isinstance(vector, dict) else vector
-        most = max((sum(lay) for lay in self.layouts.values()), default=1)
-        fetch = min(top_k * most, chunks.OVERFETCH_MAX)
-        res, _ = self.index.query(vector=vec, flt={"labels": label}, top_k=fetch)
+        flt = {"$and": [{"labels": label}, {"kind": "body"}, {"chunk": 0}]}
+        res, _ = self.index.query(vector=vec, flt=flt, top_k=min(top_k, chunks.OVERFETCH_MAX))
         return [r["key"] for r in chunks.collapse(res, top_k)]
+
+    def labels_by_vector(self, keys: list[str]) -> list[list[str]]:
+        """Store-side: every vector of these messages, read back by key."""
+        got = self.index.get(self.vector_keys(keys), metadata=True)
+        return [list((v.get("metadata") or {}).get("labels") or []) for v in got]
 
 
 class AwsCloud:

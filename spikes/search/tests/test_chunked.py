@@ -494,3 +494,20 @@ def test_a_partial_save_counts_as_a_builds_progress(monkeypatch):
     ):
         pipeline.embed(ctx, "stage1")
     assert work.advanced and "part-" in work.first
+
+
+def test_label_checks_are_not_capped_by_a_threads_vector_count():
+    """A 100-message thread of 13 vectors a message is 1,300 vectors, past a
+    query's 1,000; every embedding ties. Every message must still be seen."""
+    s3v = FakeS3V()
+    index = aws.LabeltestIndex(aws.S3VIndex(s3v, "v", "i"), FakeEmbedder())
+    records = labeltest.generate_labeltest("stage1", chunk_counts=[12])
+    out = labeltest.run_label_test(index, "stage1", records)
+    t = out["thread_100"]
+    assert t["vectors"] == 1300
+    assert t["new_label_exact"] and t["new_label_visible"] == 100
+    assert t["old_label_visible"] == 0
+    # Read back by key: every vector has the new label and none the old.
+    assert t["vectors_new_label"] == 1300 and t["vectors_old_label"] == 0
+    assert t["get_exact"]
+    assert all(c[1] <= 1000 for c in s3v.calls if c[0] == "query")

@@ -65,7 +65,9 @@ def run_label_test(
     index: Any, stage: str, records: list[dict[str, Any]] | None = None
 ) -> dict[str, Any]:
     """`index` offers put(records), get_full(keys), rewrite(vectors),
-    keys_with_label(label, vector, top_k) and delete(keys)."""
+    keys_with_label(label, vector, top_k), labels_by_vector(keys) and
+    delete(keys). Visibility is measured twice: through a filtered query (one
+    vector a message) and by reading every vector back by key."""
     records = records if records is not None else generate_labeltest(stage)
     unsafe = [
         r["key"]
@@ -99,6 +101,9 @@ def run_label_test(
             want = set(keys)
             new_keys = set(index.keys_with_label(new, vec, top_k))
             old_keys = set(index.keys_with_label(old, vec, top_k))
+            labels = index.labels_by_vector(keys)
+            with_new = sum(new in ls for ls in labels)
+            with_old = sum(old in ls for ls in labels)
             out[f"thread_{len(keys)}"] = {
                 "messages": len(keys),
                 "vectors": len(current),  # every chunk of every message
@@ -112,6 +117,11 @@ def run_label_test(
                 "new_label_missing": sorted(want - new_keys),
                 "new_label_extra": sorted(new_keys - want),
                 "old_label_keys": sorted(old_keys),
+                # Read back by key (GetVectors), not capped by any query's topK:
+                # whether every chunk took the change.
+                "vectors_new_label": with_new,
+                "vectors_old_label": with_old,
+                "get_exact": with_new == len(current) and with_old == 0,
             }
     finally:
         keys = [r["key"] for r in records]

@@ -688,7 +688,9 @@ latency, and whether the old labels are gone from filters immediately.
 A label lives on every vector of a message, so a change rewrites **every
 chunk and the subject vector**. The label-test messages get chunk counts
 drawn from the corpus's own, and M6 reports the vectors and calls each
-thread took.
+thread took. It checks the change twice: a label-filtered query on each
+message's chunk 0 (one vector a message, so no thread outgrows a
+query's 1,000), and every vector read back by key.
 Like M7, it uses **dedicated label-test records** (synthetic threads,
 tagged `set=labeltest` and excluded from every ranking target, filter
 ground truth and generated query), loaded fresh at each stage and
