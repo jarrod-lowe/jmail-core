@@ -348,7 +348,12 @@ FAKE_AWS = """#!/bin/sh
 echo "aws $*" >> "$CALLS"
 case "$1 $2" in
   "s3api head-bucket") exit 0 ;;
-  "s3api list-objects-v2") echo "$FAKE_KEYCOUNT" ;;
+  # Like the real CLI: paginated text output drops KeyCount (prints None),
+  # so only a count of Contents gives the number of objects.
+  "s3api list-objects-v2") case "$*" in
+    *"length(Contents"*) echo "$FAKE_KEYCOUNT" ;;
+    *) echo None ;;
+  esac ;;
   "s3api head-object") exit 0 ;;
   "s3 cp") case "$4" in s3://*) echo pulled > "$5" ;; esac ;;
 esac
@@ -506,3 +511,12 @@ def test_output_readers_skip_init_when_already_on_s3(target, tmp_path):
     seen = calls(spike)
     assert not [c for c in seen if is_init(c)]
     assert any(c.startswith("uv ") for c in seen)  # and the target itself went on to run
+
+
+def test_migrate_does_not_trust_keycount(tmp_path):
+    """KeyCount is None for an existing state object too: the guard must count
+    Contents, or it would let stale local state overwrite the state in S3."""
+    mk = (SPIKE / "Makefile").read_text()
+    migrate = mk[mk.index("spike-state-migrate:") :].split("\n\n")[0]
+    assert "KeyCount" not in migrate
+    assert "length(Contents" in migrate
