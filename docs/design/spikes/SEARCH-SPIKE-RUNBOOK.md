@@ -51,10 +51,19 @@ configuration all check.
 | `haiku-5-5` | `au.anthropic.claude-haiku-5-5` | 0 (ask for an increase) | $0.11 / $0.55 | low | $3 |
 | `haiku-4-5` | `au.anthropic.claude-haiku-4-5-20251001-v1:0` | 5,000,000 (no request needed) | $1.10 / $5.50 | none | $12 |
 
-Haiku 4.5 makes the model's share about ten times dearer: stage 1 is
-about $12.60 instead of $4.50, stage 1 and a real step A about $20.10, and
-the whole real-vector route about $33.35. The plan's section 4 has the
-figures.
+Haiku 4.5 makes the model's share about ten times dearer: a fresh
+stage 1 is about $13.05 instead of $4.95, and the chunked stage 1 rerun
+about $4.40 instead of $3.45. From here, the rerun and a real step A are
+about $12.65, and the whole real-vector route about $28.95. The plan's
+section 4 has the figures.
+
+The first stage 1 run used one vector per message. It was RED, and it is
+superseded: rerun stage 1 (step 4) into the chunked index,
+`spike-chunks`. The rerun reuses the parsed corpus, the queries and the
+grades, and embeds and loads again (plan, section 1, "Vectors: chunked,
+as the existing indexer does it"). The chunk settings (`CHUNK_UNIT`,
+`CHUNK_CHARS`, `CHUNK_OVERLAP`, `CHUNK_ELIDE`, `SUBJECT_VECTOR`) are
+Makefile variables; a run with others needs its own `INDEX=`.
 
 Haiku 5.5 is sent `output_config.effort` (`LLM_EFFORT`, default `low`).
 Whether Bedrock's InvokeModel accepts it for Haiku 5.5 is unverified:
@@ -147,16 +156,16 @@ same model. The report gives the model under the verdict, and says
 | 1 | `make spike-preflight LLM=<model>` | Read only: identity, the chosen model's `au.` profile and quota, invocation logging off, the Titan quota. Exits non-zero on a blocker; a Haiku 5.5 quota of 0 suggests `LLM=haiku-4-5` | free | yes |
 | 2 | `make spike-plan` | `terraform init` and `plan`, saved to `infra/tfplan`. Read it: about 16 resources; every taggable one carries `Name`, `Application=jmail-spike` and `jmail:spike=search` (teardown keys on the last) | free | yes |
 | 3 | `make spike-infra` | Applies the saved plan. Nothing runs yet; the idle cost is S3 storage only | cents | yes |
-| 4 | `make spike-stage1 LLM=<model>` | Uploads the runner and starts a stage 1 run: a Step Functions execution that runs builds of up to 45 minutes one after another (about 7.5 hours unattended; see [How a run works](#how-a-run-works)). Prints the execution's ARN | about $4.50 (Haiku 5.5) or $12.60 (Haiku 4.5) | yes: `make spike-stop`, then rerun step 4 with the same `LLM`; it resumes |
+| 4 | `make spike-stage1 LLM=<model>` | Uploads the runner and starts a stage 1 run: a Step Functions execution that runs builds of up to 45 minutes one after another (about 8 hours unattended; see [How a run works](#how-a-run-works)). Prints the execution's ARN | about $4.95 (Haiku 5.5) or $13.05 (Haiku 4.5) from scratch; the chunked rerun about $3.45 or $4.40 | yes: `make spike-stop`, then rerun step 4 with the same `LLM`; it resumes |
 | 5 | `make spike-status` | The latest run (status, step, stage, model), the state it is in, its current build and that build's iteration, then progress (for example `embed-jmap 8,500`) and the last 20 log lines. `make spike-logs` follows the log | free | yes |
 | 6 | `make spike-results` | Copies `results/` and the build logs to `data/results/` (git-ignored) | free | yes |
-| 7 | Decide | Read `data/results/vectors=real/stage1/report.md`. Red: go to teardown. Green or amber: stage 2 | free | |
+| 7 | Decide | Read `data/results/vectors=real/<scheme>/stage1/report.md` (`<scheme>` names the chunk settings, `chunks1-slice-4000-2-fixed-subj` by default). Red: go to teardown. Green or amber: stage 2 | free | |
 | 7a | `make spike-review LLM=<model>` (optional) | Terminal prompts: query realism (about 10 minutes) and a judge spot-check (about 30 minutes); then rerun `make spike-run STEP=report STAGE=stage1` | free | yes |
-| 8 | `make spike-stage2a VECTORS=synthetic LLM=<model>` (or `real`) | Fetches and verifies Enron, adds about 100k messages and re-runs the evaluation (about 9 to 12 hours) | about $5.25 real; synthetic about $7 for both steps (Haiku 5.5). With Haiku 4.5, about $7.50 real; synthetic about $9.90 for both | yes, as step 4 |
-| 9 | `make spike-results`, decide | Read `data/results/vectors=<mode>/stage2a/report.md`. Its notes give the step A decision: `stop` (green), `run-step-b`, `decide-now`, or `confirm-real` | free | |
-| 9a | `make spike-confirm STEP=a LLM=<model>` (only if the verdict is pending, `confirm-real`) | Embeds step A's corpus for real into a fresh `spike-confirm-a` index and re-runs the benchmarks there (about 3 hours of embedding, plus benchmarks and cold probes); its report (`vectors=real/confirm-a/`) replaces the pending verdict | about $3 to $4.50 (about $1 more with Haiku 4.5) | yes, as step 4 |
-| 10 | `make spike-stage2b VECTORS=... LLM=<model>` (only if step A says `run-step-b`) | Adds the rest of Enron (about 535k vectors in all) | about $12 real ($13.25 with Haiku 4.5) | yes, as step 4 |
-| 10a | `make spike-confirm STEP=b LLM=<model>` (only if step B's verdict is pending) | As 9a, for all of Enron, into `spike-confirm-b` (about 23 hours); if step A's real-mode Enron queries don't exist yet (no 9a or real step A), it generates them first | about $14 (about $15 with Haiku 4.5) | yes, as step 4 |
+| 8 | `make spike-stage2a VECTORS=synthetic LLM=<model>` (or `real`) | Fetches and verifies Enron, adds about 100k messages and re-runs the evaluation (about 9 to 12 hours) | about $6 real; synthetic about $7.75 for both steps (Haiku 5.5). With Haiku 4.5, about $8.25 real; synthetic about $10.90 for both | yes, as step 4 |
+| 9 | `make spike-results`, decide | Read `data/results/vectors=<mode>/<scheme>/stage2a/report.md`. Its notes give the step A decision: `stop` (green), `run-step-b`, `decide-now`, or `confirm-real` | free | |
+| 9a | `make spike-confirm STEP=a LLM=<model>` (only if the verdict is pending, `confirm-real`) | Embeds step A's corpus for real into a fresh `spike-chunks-confirm-a` index and re-runs the benchmarks there (about 3 hours of embedding, plus benchmarks and cold probes); its report (`vectors=real/<scheme>/confirm-a/`) replaces the pending verdict | about $3.50 to $5 (about $1 more with Haiku 4.5) | yes, as step 4 |
+| 10 | `make spike-stage2b VECTORS=... LLM=<model>` (only if step A says `run-step-b`) | Adds the rest of Enron (about 535k vectors in all) | about $15.40 real ($16.30 with Haiku 4.5) | yes, as step 4 |
+| 10a | `make spike-confirm STEP=b LLM=<model>` (only if step B's verdict is pending) | As 9a, for all of Enron, into `spike-chunks-confirm-b` (about 26 hours); if step A's real-mode Enron queries don't exist yet (no 9a or real step A), it generates them first | about $17.50 (about $18.50 with Haiku 4.5) | yes, as step 4 |
 | 11 | `make spike-teardown DRY_RUN=1` | Lists what teardown would remove; changes nothing | free | yes |
 | 12 | `make spike-teardown` | Removes everything in the plan's order (below), then runs the inventory | free | rerun it if it stops part way |
 | 13 | `make spike-inventory` | Proves nothing is left; exits non-zero if anything is | free | yes |
@@ -316,8 +325,9 @@ cause, then start the same make command again. It resumes.
 2. Copies results and build logs to `data/results/`, and refuses to go
    on without a final report unless `FORCE=1`. The log group stays until
    this succeeds.
-3. Deletes the vector indexes, `spike-main` and any `spike-confirm-a`
-   or `spike-confirm-b` (timed, for M7), and checks none remain.
+3. Deletes every vector index: `spike-chunks`, any
+   `spike-chunks-confirm-a` or `-b`, and the first run's `spike-main`
+   (timed, for M7), and checks none remain.
 4. Deletes every object version and delete marker in the spike bucket
    (wait records under `state/chain/` included), and aborts incomplete
    uploads.
@@ -365,7 +375,7 @@ measured in. Only real-mode measurements set quality verdicts.
 
 ## Where results live
 
-Reports and figures are under `results/vectors=<mode>/<stage>/` in the
+Reports and figures are under `results/vectors=<mode>/<scheme>/<stage>/` in the
 spike bucket, and `data/results/` on the laptop after
 `make spike-results`.
 
