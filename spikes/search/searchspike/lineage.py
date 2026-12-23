@@ -45,6 +45,10 @@ class Artifact:
     # Written a piece at a time: complete only once this marker is valid. A
     # step other than the one that makes the marker may not read it before then.
     completed_by: str | None = None
+    # Made from the index's contents: records the index's vector scheme
+    # (paths.scheme_key) as an input, so it is stale once the index holds
+    # other vectors. Generated query sets are not: they are reused.
+    indexed: bool = True
 
 
 # The order a stage runs its steps: a step may rely on the work of those before it.
@@ -58,12 +62,12 @@ ARTIFACTS: tuple[Artifact, ...] = (
     # Personal sets are stage 1's (its bench appends near-miss top-ups to the
     # known-item set, so it is complete once stage 1's top-ups are done);
     # Enron sets are step A's, reused by every later Enron step.
-    Artifact("personal-queries", "gen-queries", completed_by="topup-done"),
-    Artifact("personal-topics", "gen-queries"),
-    Artifact("enron-queries", "gen-queries"),
-    Artifact("enron-topics", "gen-queries"),
+    Artifact("personal-queries", "gen-queries", completed_by="topup-done", indexed=False),
+    Artifact("personal-topics", "gen-queries", indexed=False),
+    Artifact("enron-queries", "gen-queries", indexed=False),
+    Artifact("enron-topics", "gen-queries", indexed=False),
     # A stage 2 step's own near-miss top-ups, chosen from its M4.
-    Artifact("topup-queries", "bench", completed_by="topup-done"),
+    Artifact("topup-queries", "bench", completed_by="topup-done", indexed=False),
     Artifact("topup-done", "bench"),
     # M4's runs, by query: complete once M4 itself is saved from them.
     Artifact("m4-runs", "bench", stamped=False, completed_by="m4"),

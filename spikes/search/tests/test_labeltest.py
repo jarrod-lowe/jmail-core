@@ -93,6 +93,9 @@ class FakeIndex:
     def keys_with_label(self, label, vector, top_k):
         return [k for k, x in self.v.items() if label in x["metadata"]["labels"]][:top_k]
 
+    def labels_by_vector(self, keys):
+        return [list(self.v[k]["metadata"]["labels"]) for k in keys if k in self.v]
+
     def delete(self, keys):
         for k in keys:
             self.v.pop(k, None)
@@ -120,6 +123,9 @@ def test_run_label_test_reports_stale_labels():
     out = run_label_test(idx, "stage1")
     assert out["thread_10"]["old_label_visible"] == 10
     assert out["thread_10"]["new_label_visible"] == 0
+    # Read back by key, the stale labels show too.
+    assert out["thread_10"]["vectors_old_label"] == 10
+    assert out["thread_10"]["vectors_new_label"] == 0 and not out["thread_10"]["get_exact"]
 
 
 def test_refuses_to_rewrite_corpus_records():

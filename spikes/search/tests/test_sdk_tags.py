@@ -34,7 +34,11 @@ def test_index_is_created_with_name_and_application(name):
 
 
 def test_index_names_are_the_ones_the_spike_uses():
-    assert {Config.index, *CONFIRM.values()} == {"spike-main", "spike-confirm-a", "spike-confirm-b"}
+    assert {Config.index, *CONFIRM.values()} == {
+        "spike-chunks",
+        "spike-chunks-confirm-a",
+        "spike-chunks-confirm-b",
+    }
 
 
 def creating_calls():

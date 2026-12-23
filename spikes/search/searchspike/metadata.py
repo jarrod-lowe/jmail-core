@@ -57,6 +57,12 @@ FILTERABLE_KEYS = [
     "flagged",
     "threadId",
     "subject",
+    # Chunked vectors (chunks.py): the message a vector belongs to (the real
+    # indexer's emailId), its chunk index and its kind ("body" or "subject").
+    "msg",
+    "msg_subject",  # the subject on vectors other than chunk 0, not text-searched
+    "chunk",
+    "kind",
 ]
 
 
@@ -96,8 +102,17 @@ def put_size(key: str, dims: int, md: dict[str, Any]) -> int:
     return len(key.encode()) + dims * FLOAT32_BYTES + total_size(md)
 
 
-def to_vector_metadata(rec: dict[str, Any]) -> dict[str, Any]:
+def to_vector_metadata(
+    rec: dict[str, Any], chunk: int | None = None, kind: str = "body", text: bool = True
+) -> dict[str, Any]:
+    """The record's metadata. With `chunk`, for one of its chunked vectors: the
+    message key, chunk index and kind are added, and the full-text fields are
+    kept only if `text` (chunk 0 holds them; the other vectors filter only)."""
     md: dict[str, Any] = {"type": rec.get("type") or "email"}
+    if chunk is not None:
+        md["msg"] = truncate_utf8(rec["key"], STRING_LIMIT)
+        md["chunk"] = int(chunk)
+        md["kind"] = kind
     if rec.get("set"):
         md["set"] = rec["set"]
     if rec.get("from"):
@@ -110,7 +125,11 @@ def to_vector_metadata(rec: dict[str, Any]) -> dict[str, Any]:
     md["flagged"] = bool(rec.get("flagged"))
     if rec.get("threadId"):
         md["threadId"] = truncate_utf8(rec["threadId"], STRING_LIMIT)
-    md["subject"] = truncate_utf8(rec.get("subject") or "", STRING_LIMIT)
+    # `subject` is a text-searched field: only the vector that is the message's
+    # BM25 document (chunk 0) may carry it, or every chunk becomes another
+    # document for the same subject. The others keep it as filter-only data.
+    subject_key = "subject" if text else "msg_subject"
+    md[subject_key] = truncate_utf8(rec.get("subject") or "", STRING_LIMIT)
 
     # Recipients go last: they are the only unbounded filterable field.
     to = [truncate_utf8(a, STRING_LIMIT) for a in rec.get("to") or []]
@@ -126,6 +145,8 @@ def to_vector_metadata(rec: dict[str, Any]) -> dict[str, Any]:
         if kept:
             md["to"] = kept
 
+    if not text:
+        return md
     body = truncate_utf8(rec.get("body") or "", BODY_LIMIT)
     bodies = ["body_en", "body_std"]
     if rec.get("lang") in ROUTED_LANGS:

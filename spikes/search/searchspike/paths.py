@@ -5,8 +5,14 @@ in one mode can never find, and skip on, the other mode's output.
 
 Personal sets (JMAP, needles) are always embedded for real; only Enron can be
 synthetic. Stage 1 and the real-embedding confirmations (`confirm-a`,
-`confirm-b`, in fresh `spike-confirm-a` / `spike-confirm-b` indexes) are
+`confirm-b`, in fresh `<index>-confirm-a` / `<index>-confirm-b` indexes) are
 always real mode.
+
+Results and benchmark checkpoints also sit under the vector scheme
+(chunks.ChunkConfig.scheme), so results made from other vectors (the first
+stage 1 run's one vector per message, or another chunk setting) are never
+found; generated queries, grades and model replies don't depend on the
+vectors and are shared.
 """
 
 from __future__ import annotations
@@ -28,7 +34,8 @@ def scratch_dir() -> Path:
     return d
 
 
-CONFIRM = {"confirm-a": "spike-confirm-a", "confirm-b": "spike-confirm-b"}
+DEFAULT_INDEX = "spike-chunks"  # config.Config.index
+CONFIRM = {"confirm-a": "spike-chunks-confirm-a", "confirm-b": "spike-chunks-confirm-b"}
 
 
 def set_mode(vectors: str, set_name: str) -> str:
@@ -43,8 +50,9 @@ def run_mode(vectors: str, stage: str) -> str:
     return "real" if stage == "stage1" else vectors
 
 
-def confirm_index(stage: str) -> str | None:
-    return CONFIRM.get(stage)
+def confirm_index(stage: str, base: str = DEFAULT_INDEX) -> str | None:
+    """A confirmation's fresh index, named after the run's own index."""
+    return f"{base}-{stage}" if stage in CONFIRM else None
 
 
 def query_stage(stage: str) -> str:
@@ -74,12 +82,40 @@ def loaded_key(mode: str, index: str, set_name: str, shard: str, chunk: int) -> 
     return f"{loaded_prefix(mode, index, set_name)}{shard}/chunk-{chunk:03d}.json"
 
 
-def results_key(mode: str, stage: str, name: str) -> str:
-    return f"results/{_seg(mode)}/{stage}/{name}"
+def default_scheme() -> str:
+    from .chunks import DEFAULT
+
+    return DEFAULT.scheme
+
+
+def results_key(mode: str, stage: str, name: str, scheme: str | None = None) -> str:
+    return f"results/{_seg(mode)}/{scheme or default_scheme()}/{stage}/{name}"
 
 
 def queries_key(mode: str, stage: str, name: str) -> str:
+    """Generated queries and vector-independent checkpoints (M3's cases)."""
     return f"queries/{_seg(mode)}/{stage}/{name}"
+
+
+def bench_key(mode: str, stage: str, name: str, scheme: str | None = None) -> str:
+    """Benchmark checkpoints that depend on the vectors (M4's runs, top-up markers)."""
+    return f"queries/{_seg(mode)}/{scheme or default_scheme()}/{stage}/{name}"
+
+
+def chunk_vector_prefix(mode: str, scheme: str, set_name: str) -> str:
+    """Chunk vectors, by scheme. The one-vector-per-message files under
+    vector_prefix stay: query generation's neighbours and topics use them."""
+    return f"vectors/{_seg(mode)}/{scheme}/{set_name}/"
+
+
+def chunk_vector_key(mode: str, scheme: str, set_name: str, shard: str, chunk: int) -> str:
+    return f"{chunk_vector_prefix(mode, scheme, set_name)}{shard}/chunk-{chunk:03d}.npy"
+
+
+def scheme_key(index: str) -> str:
+    """What an index holds: written when it is created, read by every result
+    made from it (so lineage records it as an input)."""
+    return f"state/index-scheme/{index}.json"
 
 
 def grades_prefix(mode: str, llm: str) -> str:

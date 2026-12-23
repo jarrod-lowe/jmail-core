@@ -81,6 +81,6 @@ def test_enron_queries_come_from_step_a_in_the_same_mode(stage, qstage):
 
 
 def test_confirm_index_and_sets():
-    assert paths.confirm_index("confirm-a") == "spike-confirm-a"
-    assert paths.confirm_index("confirm-b") == "spike-confirm-b"
+    assert paths.confirm_index("confirm-a") == "spike-chunks-confirm-a"
+    assert paths.confirm_index("confirm-b") == "spike-chunks-confirm-b"
     assert paths.confirm_index("stage2a") is None

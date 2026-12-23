@@ -14,6 +14,17 @@ VECTORS ?= real
 LLM ?= haiku-5-5
 FRESH ?=
 FRESH_FLAG = $(if $(FRESH),1,0)
+# How messages become vectors (searchspike/config.py; these defaults must match
+# it). A run with other chunk settings needs its own INDEX, and keeps its own
+# results: make spike-stage1 INDEX=spike-chunks-para CHUNK_UNIT=paragraph
+INDEX ?= spike-chunks
+CHUNK_UNIT ?= slice
+CHUNK_CHARS ?= 4000
+CHUNK_OVERLAP ?= 2
+CHUNK_ELIDE ?= fixed
+SUBJECT_VECTOR ?= 1
+CHUNK_ENV = SPIKE_INDEX=$(INDEX) CHUNK_UNIT=$(CHUNK_UNIT) CHUNK_CHARS=$(CHUNK_CHARS) \
+	CHUNK_OVERLAP=$(CHUNK_OVERLAP) CHUNK_ELIDE=$(CHUNK_ELIDE) SUBJECT_VECTOR=$(SUBJECT_VECTOR)
 TF := terraform -chdir=infra
 TFVARS := -var-file=spike.tfvars
 UV := uv run
@@ -34,7 +45,7 @@ RUN_STAGE = $(or $(STAGE),stage1)
 RUN_NAME = $(if $(filter $(STEP),$(RUN_STAGE)),$(STEP),$(RUN_STAGE)-$(STEP))-$(shell date -u +%Y%m%dT%H%M%SZ)
 LOCAL_ENV = SPIKE_BUCKET=$(BUCKET) SPIKE_VECTOR_BUCKET=$(VECTOR_BUCKET) \
 	JMAP_BLOB_BUCKET=jmap-service-core-blobs-test-$(ACCOUNT) JMAP_ACCOUNT_ID=auto \
-	SPIKE_LLM=$(LLM) SPIKE_FRESH=$(FRESH_FLAG) VECTORS=$(VECTORS)
+	SPIKE_LLM=$(LLM) SPIKE_FRESH=$(FRESH_FLAG) VECTORS=$(VECTORS) $(CHUNK_ENV)
 
 .PHONY: test lint fmt aws-profile llm-check spike-preflight spike-plan spike-infra spike-upload \
 	spike-stage1 spike-stage2a spike-stage2b spike-confirm spike-run spike-local \
@@ -101,7 +112,7 @@ spike-stage2a:
 spike-stage2b:
 	$(MAKE) spike-run STEP=stage2b STAGE=stage2b VECTORS=$(VECTORS)
 
-## Real-embedding confirmation of a synthetic step, into a fresh spike-confirm-a or -b
+## Real-embedding confirmation of a synthetic step, into a fresh spike-chunks-confirm-a or -b
 ## index: make spike-confirm STEP=a (or b)
 spike-confirm:
 	@case "$(STEP)" in a|b) ;; *) echo "Set STEP=a or STEP=b"; exit 1;; esac
@@ -118,7 +129,7 @@ spike-run: llm-check spike-upload
 	aws stepfunctions start-execution --region $(AWS_REGION) \
 		--state-machine-arn $(STATE_MACHINE) --name $(RUN_NAME) \
 		--query executionArn --output text \
-		--input '{"step":"$(STEP)","stage":"$(RUN_STAGE)","vectors":"$(VECTORS)","llm":"$(LLM)","fresh":"$(FRESH_FLAG)"}'
+		--input '{"step":"$(STEP)","stage":"$(RUN_STAGE)","vectors":"$(VECTORS)","llm":"$(LLM)","fresh":"$(FRESH_FLAG)","index":"$(INDEX)","unit":"$(CHUNK_UNIT)","chars":"$(CHUNK_CHARS)","overlap":"$(CHUNK_OVERLAP)","elide":"$(CHUNK_ELIDE)","subject":"$(SUBJECT_VECTOR)"}'
 
 ## Run a step on the laptop against the same S3 state, mirrored to data/.
 spike-local: aws-profile

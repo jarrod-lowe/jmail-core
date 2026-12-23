@@ -128,7 +128,8 @@ latency with filters as the index grows towards 500k.
 
 ### Recommendation
 
-One `ENHANCED` index, `spike-main`, grown in stages:
+One `ENHANCED` index, `spike-chunks`, grown in stages (the first,
+unchunked stage 1 run used `spike-main`):
 
 1. **Stage 1: the JMAP corpus (16,685 messages)** for realistic content
    and query targets, plus **about 1,000 needles** for exact-token
@@ -231,10 +232,92 @@ through the laptop except the Enron fallback below.
 
 Storing the body under both analyzers in one index lets a single load
 compare them. Storage roughly doubles for that field, which costs cents.
-Vectors are Titan Text Embeddings V2, 1,024 dimensions, cosine distance,
-**one vector per message** (as the candidates assume). The embedding input
-is the subject, the sender's name and the body with quoted replies
-stripped, truncated to 8,000 tokens. No chunking.
+Vectors are Titan Text Embeddings V2, 1,024 dimensions, cosine distance.
+A message has **several vectors**, cut as our existing indexer cuts them
+(below).
+
+### Vectors: chunked, as the existing indexer does it
+
+The first stage 1 run used one vector per message (subject, sender and
+body, cut at 8,000 tokens). The existing indexer doesn't do that, and the
+spike now copies what it does.
+
+**Why the existing indexer chunks.** Titan V2 takes at most 8,192 tokens,
+so a long message can't be one vector without losing its tail
+(jmap-service-email `docs/plans/search-indexing-design.md`: "Chunk if
+needed (>8K tokens)"). Smaller pieces also embed more sharply: one vector
+for a long thread averages every topic in it. jmap-service-email PR #2
+("Integrate textproc/chain") replaced its own 30,000-character chunks
+with the shared 4,000-character chain for that reason. jmap-service-libs
+PR #36 added the elider, which cuts URLs, hex strings and base64, and
+PR #53 strips quoted `>` lines. Both stop noise from filling chunks.
+
+**What it does** (jmap-service-email `cmd/email-index/main.go`;
+jmap-service-libs `textproc/chain`):
+
+- The text body (or the HTML body, if there's no text part) goes through
+  UTF-8 clean-up, HTML stripping, the elider, paragraph splitting
+  (blank lines, `---`, `***`), a splitter for paragraphs over 100,000
+  characters, then a combiner. The combiner packs paragraphs into slices
+  of up to **4,000 characters, overlapping by 2 paragraphs**.
+- Each chunk is embedded with a **header prefix**: `Subject:`, `From:`,
+  `To:`, `Cc:` and `Bcc:` lines, and a `Summary:` line.
+- Vectors are keyed `<emailId>#0`, `#1` and on, plus `#subject` (the
+  subject alone) and `#summary` (an LLM summary). Every vector carries
+  the message's filter metadata, `emailId`, a `type` (body, subject or
+  summary) and its chunk index.
+- A query asks for `(position + limit) × 3` vectors, at least 50 and at
+  most 1,000 (`internal/search/vector.go`). It keeps each message's best
+  vector and drops the rest, then cuts to the page.
+- A delete removes every chunk key, `#subject` and `#summary`.
+
+**What the spike does.** It ports the chain to Python
+(`searchspike/textchain.py`) and checks it against the library's golden
+files. Every message gets body chunks with the header prefix, and a
+subject vector. Keys are `<key>#0`, `#1` and on, and `<key>#subject`.
+Each vector carries the message's filter metadata, plus `msg` (the
+message key), `chunk` and `kind`. The full-text fields, `subject`
+included, sit on chunk 0 only, so BM25 still scores one document per
+message. Other vectors keep the subject as filter-only `msg_subject`. A search asks for
+3 × K vectors (at least 50, at most 1,000), keeps each message's best,
+then cuts to K. If that leaves fewer than K messages, it asks again,
+excluding the messages it already has (`msg` `$nin`), up to 5 times and
+within the 100-condition filter limit. Otherwise the search is counted
+as short. Both rates are reported with M1.
+
+**Where the spike differs, and why.** Each one is a setting
+(`CHUNK_UNIT`, `CHUNK_ELIDE`, `SUBJECT_VECTOR` and the rest, in
+`searchspike/config.py` and the Makefile). A run with other settings
+needs its own `SPIKE_INDEX`, and keeps its own results.
+
+- **One vector per slice, not per paragraph.** The indexer embeds each
+  paragraph of a slice on its own, so overlapped paragraphs are embedded
+  twice, and a slice's paragraphs never share a vector. That looks
+  unintended: the combiner builds 4,000-character slices to embed. The
+  spike embeds the whole slice. `CHUNK_UNIT=paragraph` copies the
+  indexer.
+- **The elider's bugs are fixed.** It checks for markers at every byte
+  rather than at word starts, drops the word after a URL, cuts a URL's
+  domain at the end of a text, and eats the newline after a hex string.
+  `CHUNK_ELIDE=exact` copies them; `off` skips the elider.
+- **No summary vector.** It needs an LLM call per message, which the
+  spike can't afford at 535k. The prefix has no `Summary:` line.
+- **No 1,000-vector over-fetch for top-K 1,000.** The cap stays at 1,000,
+  as in the indexer, though QueryVectors allows 10,000. At top-K 1,000,
+  1,000 vectors can't make 1,000 messages, and 100 conditions can't
+  exclude 900. Those searches come back short, and M1 reports how
+  short.
+- **Things the corpus can't give.** The spike's bodies were made text
+  when parsed, so there are no raw MIME parts to choose between. Cc and
+  Bcc display names aren't kept, so those prefix lines have addresses
+  only. A chunk Titan refuses goes to the indexer's dead-letter queue.
+  The spike shortens it and counts it (M8).
+
+The first stage 1 run's one vector per message stays in the store
+(`vectors/vectors=real/<set>/`), and query generation still reads it.
+The run's results don't count: they sit under a different path, and every
+result records the index's chunk settings (`state/index-scheme/`), so a
+change makes them stale.
 
 ## 2. What to measure, with pass marks
 
@@ -300,6 +383,14 @@ Percentiles are by nearest rank, so with 5 or 10 cold probes the cold
 p95 is the slowest probe. One slow probe can't make the result red on
 its own: cold is red only if at least two probes are over 3 s, and a
 single probe over 3 s is amber.
+
+**Timing covers the over-fetch.** A vector or hybrid search asks for
+3 × K vectors (at least 50) and collapses them to messages, and any
+second query to fill up K is inside the timed call. So is fetching
+chunk 0's metadata when a message's best match is a later chunk. M1
+reports how often searches needed a second query, and how often they
+came back short of K messages, for top-10, top-100 and top-1,000
+searches apart.
 
 ### M2. Filter correctness (must have)
 
@@ -594,6 +685,12 @@ the subject, sender name and `body_en` text returned in metadata:
 There's no partial metadata update. Measure `GetVectors` plus `PutVectors`
 (same key, full replacement) for threads of 1, 10 and 100 messages:
 latency, and whether the old labels are gone from filters immediately.
+A label lives on every vector of a message, so a change rewrites **every
+chunk and the subject vector**. The label-test messages get chunk counts
+drawn from the corpus's own, and M6 reports the vectors and calls each
+thread took. It checks the change twice: a label-filtered query on each
+message's chunk 0 (one vector a message, so no thread outgrows a
+query's 1,000), and every vector read back by key.
 Like M7, it uses **dedicated label-test records** (synthetic threads,
 tagged `set=labeltest` and excluded from every ranking target, filter
 ground truth and generated query), loaded fresh at each stage and
@@ -627,8 +724,10 @@ teardown.
 ### M8. Ingestion throughput and cost (must have, comes for free)
 
 Record wall-clock time and cost for embedding and for loading each step,
-embedding tokens per message, and `PutVectors` throughput (the limit is
-2,500 vectors a second). **The pass marks judge S3 Vectors loading
+embedding tokens per message, chunks per message (mean, p50, p95 and
+max), vectors per message, and `PutVectors` throughput (the limit is
+2,500 vectors a second). The 500k figures use vectors per message: 500k
+messages are about 1.5M vectors, not 500k. **The pass marks judge S3 Vectors loading
 only** (`PutVectors` time and cost, not embedding): loading 500k
 messages, measured at step B or extrapolated from step A, takes at most
 4 hours and costs at most $5. Up to 24 hours or $15 is amber (a
@@ -645,9 +744,11 @@ Gmail import design, beside the loading verdict.
 personal mailbox looks like the JMAP corpus (about 1,500 tokens a
 message), not Enron (about 500). The embedding part of every projection
 uses stage 1's measured tokens per message; the Enron-based figure is
-reported beside it. At the 300,000-token quota that is about 750M
-tokens, about 42 hours and about $20: a multi-day import, which the
-import design must plan for, but not a verdict on S3 Vectors.
+reported beside it. With chunking (the header on every chunk, overlap,
+no 8,000-token cut and a subject vector) that is about 2,100 tokens a
+message: at the 300,000-token quota, about 1,050M tokens, about 60 hours
+and about $27. That's a multi-day import, which the import design must
+plan for, but not a verdict on S3 Vectors.
 
 **With synthetic vectors, the import-planning figure still includes
 real embedding.** A synthetic-vector step measures loading only, which
@@ -788,11 +889,11 @@ phases:
 ### Real-embedding confirmation
 
 When a synthetic-vector step has to be confirmed with real embeddings
-(see "Decision rule"), it isn't rerun in `spike-main`, where synthetic
+(see "Decision rule"), it isn't rerun in `spike-chunks`, where synthetic
 vectors would remain. `make spike-confirm STEP=a|b` embeds that step's
 whole corpus for real (stage 1's real vectors are reused) and loads it
-from scratch into a fresh index, `spike-confirm-a` or `spike-confirm-b`,
-created and tagged like `spike-main`, then re-runs the affected
+from scratch into a fresh index, `spike-chunks-confirm-a` or
+`spike-chunks-confirm-b`, created and tagged like `spike-chunks`, then re-runs the affected
 benchmarks there under `vectors=real`. For step A that is about
 $1.30 of embeddings and 3 hours of it, about $3 to $4.50 in all (the top
 end with cold probes); for step B, all of Enron, about $6.75 of
@@ -975,40 +1076,68 @@ these):
 | Ambiguity checks | about 100 misses × 3,000 in | 0.3M / 0.03M | $0.05 |
 | **Total** | | about 5.3M / 0.55M | **about $0.90** |
 
-### Stage 1 (about 17.7k vectors)
+**Chunk counts are estimates.** They assume about 2 body chunks and a
+subject vector per personal message (about 3 vectors), and about 1.2
+body chunks per Enron message (about 2.2). Chunk 0 carries the full-text
+fields (about 9 KB); the other vectors are about 5 KB. `parse` prints the
+real vector and token counts before anything is embedded, and stops over
+the stage cap.
+
+### Stage 1 (about 17.7k messages, about 53k vectors)
 
 | Item | Working | Estimate |
 | --- | --- | --- |
-| Embeddings | 16.7k × about 1,500 tokens ≈ 25M tokens, plus needles and queries | $0.70 |
-| S3 Vectors PUT and storage | 17.7k × about 9 KB ≈ 0.16 GB | $0.05 |
-| Queries and M6 rewrites | about 5k queries; a few thousand rewrites | $0.20 |
+| Embeddings | 16.7k × about 2,100 tokens ≈ 35M tokens, plus needles and queries | $0.95 |
+| S3 Vectors PUT and storage | 17.7k × 9 KB + 35k × 5 KB ≈ 0.34 GB | $0.10 |
+| Queries and M6 rewrites | about 5k queries, some asked twice; M6 rewrites every chunk | $0.25 |
 | JMAP extraction and staging | about 17k GETs; S3 storage of about 1 GB for a month | $0.10 |
 | Haiku generation and grading | as above | $0.90 |
-| CodeBuild | about 7.5 h (extract 0.5, embed 1.5, load and warm bench 1.5, query generation and grading 0.5, 5 cold probes 3, M6/M7 0.5) | $2.05 |
-| Reserve | one schema reload (PUT again, about 1 h of build) | $0.35 |
-| **Stage 1 total** | | **about $4.50** |
+| CodeBuild | about 8.1 h (extract 0.5, embed 2.1, load and warm bench 1.5, query generation and grading 0.5, 5 cold probes 3, M6/M7 0.5) | $2.20 |
+| Reserve | one schema reload (PUT again, about 1 h of build) | $0.45 |
+| **Stage 1 total** | | **about $4.95** |
+
+### Stage 1 rerun, chunked
+
+The first stage 1 run used one vector per message. It was RED, and this
+rerun supersedes it. The rerun re-embeds and reloads into a new index,
+`spike-chunks`, and reuses what doesn't depend on the vectors: the
+extracted and parsed corpus, the known-item and topic queries, and every
+grade already made (grades are kept by query and message). With Haiku
+4.5, as the first run used:
+
+| Item | Working | Estimate |
+| --- | --- | --- |
+| Embeddings | about 35M tokens | $0.95 |
+| S3 Vectors PUT and storage | about 0.34 GB | $0.10 |
+| Queries | about 5k, some asked twice | $0.25 |
+| Topic grading | new pooled results only: about 200, graded twice, five a call, about 80 calls | $0.75 |
+| Ambiguity checks | new misses only: about 60 × 3,000 in | $0.30 |
+| CodeBuild | about 7.6 h (embed 2.1, load and warm bench 1.75, grading 0.25, 5 cold probes 3, M6/M7 0.5) | $2.05 |
+| **Rerun total** | | **about $4.40** |
+
+With Haiku 5.5 the two Haiku lines come to about $0.10, and the rerun to
+about $3.45.
 
 ### Stage 2
 
 | Item | Step A, real (to 118k) | Step B, real (to 535k) | Both steps, synthetic vectors |
 | --- | --- | --- | --- |
-| Embeddings | 50M tokens: $1.30 | 210M tokens: $5.45 | $0 |
-| S3 Vectors PUT and storage | 0.9 GB: $0.25 | 3.75 GB: $1.00 | $1.25 |
-| Queries | $0.25 | $0.25 | $0.50 |
+| Embeddings | 63M tokens: $1.65 | 265M tokens: $6.90 | $0 |
+| S3 Vectors PUT and storage | 1.5 GB: $0.40 | 6.25 GB: $1.65 | $2.05 |
+| Queries | $0.30 | $0.30 | $0.60 |
 | Haiku | 120 Enron queries, 10 Enron topics, grading new top-10 results: $0.25 | grading new top-10 results only: $0.10 | $0.35 |
-| CodeBuild | about 11.75 h (fetch and parse 1, embed 3, query generation 0.25, bench 1.5, 10 cold probes 6): $3.20 | about 20.5 h (embed 12.5 at the throttled 280,000 tokens a minute, bench 1.5, cold probes 6, M7/M9 0.5): $5.55 | about 17.25 h: $4.65 |
-| **Total** | **about $5.25** | **about $12.35** | **about $6.75** |
+| CodeBuild | about 12.5 h (fetch and parse 1, embed 3.75, query generation 0.25, bench 1.5, 10 cold probes 6): $3.40 | about 23.8 h (embed 15.8 at the throttled 280,000 tokens a minute, bench 1.5, cold probes 6, M7/M9 0.5): $6.45 | about 17.5 h: $4.75 |
+| **Total** | **about $6.00** | **about $15.40** | **about $7.75** |
 
-So stage 2 costs about $5.25 if it stops at 118k, about $17.60 to go all
-the way with real vectors, or about $7 for both steps with synthetic
-vectors (plus a real-embedding confirmation, if needed: about $3 to
-$4.50 for step A, or about $14 for step B). The worst case for the
-whole spike is about $25 (stage 1, both synthetic steps and a step B
-confirmation), inside the $40 budget; with real vectors throughout it
-is about $21.60. Haiku 5.5 is under $1 of it in every case. What could
-break this: far more Enron tokens than estimated (the `parse` caps guard
-against it), or embedding chunks rather than one vector per message (out
-of scope here).
+So stage 2 costs about $6 if it stops at 118k, about $21.40 to go all
+the way with real vectors, or about $7.75 for both steps with synthetic
+vectors (plus a real-embedding confirmation, if needed: about $3.50 to
+$5 for step A, or about $17.50 for step B). The worst case for the
+rest of the spike is about $30 (the stage 1 rerun, both synthetic steps
+and a step B confirmation), inside the $40 budget; with real vectors
+throughout it is about $25.80. Haiku 5.5 is under $1 of it in every
+case. What could break this: far more Enron tokens or chunks than
+estimated (the `parse` caps guard against it).
 
 ### With Haiku 4.5
 
@@ -1017,16 +1146,19 @@ request. The token counts are the same, so only the Haiku lines change:
 
 | | Haiku 5.5 | Haiku 4.5 | Total with Haiku 4.5 |
 | --- | --- | --- | --- |
-| Stage 1 | $0.90 | $9.00 | **about $12.60** |
-| Step A, real | $0.25 | $2.50 | about $7.50 |
-| Step B, real | $0.10 | $1.00 | about $13.25 |
-| Both steps, synthetic | $0.35 | $3.50 | about $9.90 |
+| Stage 1, from scratch | $0.90 | $9.00 | **about $13.05** |
+| Stage 1 rerun, chunked | $0.10 | $1.05 | about $4.40 |
+| Step A, real | $0.25 | $2.50 | about $8.25 |
+| Step B, real | $0.10 | $1.00 | about $16.30 |
+| Both steps, synthetic | $0.35 | $3.50 | about $10.90 |
 
-So stage 1 is about $12.60. The likely path, stage 1 and step A with real
-vectors, is about $20.10. The full real-vector route is about $33.35.
-A real-embedding confirmation adds about $1 of Haiku 4.5 for grading
-new top-10 results. The worst case is about $38 (stage 1, both
-synthetic steps and a step B confirmation), inside the $40 budget. The
+So a fresh stage 1 would be about $13.05; the chunked rerun is about
+$4.40. The likely path from here, the rerun and step A with real
+vectors, is about $12.65. The full real-vector route from here is about
+$28.95. A real-embedding confirmation adds about $1 of Haiku 4.5 for
+grading new top-10 results. The worst case from here is about $33 (the
+rerun, both synthetic steps and a step B confirmation), inside the $40
+budget, though the first run's spend comes out of it too. The
 per-stage model cap is $12 with Haiku 4.5, against $3 with Haiku 5.5.
 Step A's 120 Enron queries may also need more calls than estimated, for
 the same reason; the cap bounds them.
@@ -1336,7 +1468,7 @@ inventory can also find things by name.
 | IAM roles (build, orchestrator) and inline policies | Terraform | roles yes; inline policies can't be tagged | `iam list-roles --path-prefix /jmail-spike/` (the tagging API isn't relied on for IAM) |
 | S3 bucket, objects and any versions | Terraform, script | bucket yes; objects untagged; its public access block, encryption, ownership, lifecycle and policy settings are bucket sub-resources with no tags of their own | tagging API, `s3api head-bucket`, `list-object-versions` |
 | S3 Vectors bucket | Terraform | yes | tagging API, and `s3vectors list-vector-buckets --prefix jmail-spike` (tagging API coverage of S3 Vectors unverified) |
-| S3 Vectors indexes (`spike-main`, and any `spike-confirm-a` or `-b`) | script | yes, at creation | `s3vectors list-indexes` |
+| S3 Vectors indexes (`spike-chunks`, any `spike-chunks-confirm-a` or `-b`, and `spike-main` from the first run) | script | yes, at creation | `s3vectors list-indexes` |
 | CloudWatch log group | Terraform | yes | tagging API, and `logs describe-log-groups --log-group-name-prefix /aws/codebuild/jmail-spike` |
 | AWS Budget | Terraform | yes | `budgets describe-budgets` by name (global, not relied on in the tagging API) |
 | Terraform state | local files | n/a | `infra/terraform.tfstate*`, `infra/.terraform/` and `infra/tfplan` gone |
@@ -1359,8 +1491,9 @@ nothing.
    logs. Teardown refuses to go on unless `data/results/` holds the final
    report, unless `FORCE=1`. The log group is kept until this step has
    succeeded.
-3. **Delete the vector indexes**, `spike-main` and any confirmation
-   index (`DeleteIndex`, timed for M7), then
+3. **Delete the vector indexes**: every index in the bucket, which is
+   `spike-chunks`, any confirmation index and the first run's
+   `spike-main` (`DeleteIndex`, timed for M7), then
    confirm `list-indexes` is empty: a vector bucket must be empty before
    it can be deleted.
 4. **Empty the S3 bucket:** delete every object version and delete marker
@@ -1506,11 +1639,16 @@ forced a change to this plan, or settled something it left open
   anything else (filters, deletes, BM25 quality, loading, text-only
   latency) still decides at once. Step A returns `confirm-real` in that
   case.
-- **Store layout by vector mode:** `vectors/vectors=<mode>/`,
-  `loaded/vectors=<mode>/<index>/`, `queries/vectors=<mode>/`,
-  `grades/vectors=<mode>/<model>/`, the model's ledger and reply cache,
-  each stage's model stamp (`state/vectors=<mode>/model-<stage>.json`), and
-  `results/vectors=<mode>/<stage>/`. A confirmation writes its results
+- **Store layout by vector mode:** `vectors/vectors=<mode>/` (one vector
+  a message, for query generation), `vectors/vectors=<mode>/<scheme>/`
+  (the chunk vectors, by chunk settings), `loaded/vectors=<mode>/<index>/`,
+  `queries/vectors=<mode>/` (query sets, which don't depend on the
+  vectors), `queries/vectors=<mode>/<scheme>/` (M4 runs and top-up
+  markers, which do), `grades/vectors=<mode>/<model>/`, the model's
+  ledger and reply cache, each stage's model stamp
+  (`state/vectors=<mode>/model-<stage>.json`), the chunk settings each
+  index holds (`state/index-scheme/<index>.json`), and
+  `results/vectors=<mode>/<scheme>/<stage>/`. A confirmation writes its results
   as stage `confirm-a` or `confirm-b`, and re-uses (or makes) step A's
   real-mode Enron queries.
 - **M6 at every stage:** the label-test threads are cheap to load and
@@ -1545,7 +1683,9 @@ forced a change to this plan, or settled something it left open
 
 ## Results
 
-Not yet run.
+The first stage 1 run used one vector per message. It was RED, and it is
+superseded by the chunked rerun (section 1, "Vectors: chunked, as the
+existing indexer does it").
 
 ## Sources
 

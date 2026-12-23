@@ -149,7 +149,9 @@ class Config:
     llm: str = DEFAULT_LLM
     llm_model_id: str = LLM_PRESETS[DEFAULT_LLM].profile_id
     region: str = "ap-southeast-2"
-    index: str = "spike-main"
+    # The index for chunked vectors. The first stage 1 run's one-vector index
+    # was spike-main; a new name keeps the two apart.
+    index: str = "spike-chunks"
     jmap_table: str = "jmap-service-email-data-test"
     embed_model_id: str = "amazon.titan-embed-text-v2:0"
     embed_tpm: int = 280_000
@@ -165,6 +167,26 @@ class Config:
     # Known-item targets a style may try before it stops short of its quota
     # (the shortfall is then reported as not measured).
     gen_max_tried: int = 1000
+    # How messages become vectors (chunks.ChunkConfig; SEARCH-SPIKE.md, "Mapping
+    # to our metadata"). The defaults are the real indexer's, with the plan's
+    # deviations. Any change names a different scheme, which needs its own index.
+    chunk_unit: str = "slice"
+    chunk_chars: int = 4000
+    chunk_overlap: int = 2
+    chunk_elide: str = "fixed"
+    subject_vector: bool = True
+
+    @property
+    def chunking(self):  # -> chunks.ChunkConfig (imported here: chunks imports config)
+        from .chunks import ChunkConfig
+
+        return ChunkConfig(
+            unit=self.chunk_unit,
+            chars=self.chunk_chars,
+            overlap=self.chunk_overlap,
+            elide=self.chunk_elide,
+            subject_vector=self.subject_vector,
+        )
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Config:
@@ -195,6 +217,10 @@ class Config:
         if fresh not in ("0", "1"):
             raise ConfigError(f"SPIKE_FRESH must be 0 or 1, not {fresh!r}")
         kw["fresh"] = fresh == "1"
+        subject = env.get("SUBJECT_VECTOR", "1")
+        if subject not in ("0", "1"):
+            raise ConfigError(f"SUBJECT_VECTOR must be 0 or 1, not {subject!r}")
+        kw["subject_vector"] = subject == "1"
         optional = {
             "region": ("AWS_REGION", str),
             "index": ("SPIKE_INDEX", str),
@@ -209,6 +235,10 @@ class Config:
             "cold_probes": ("COLD_PROBES", int),
             "cold_sleep_s": ("COLD_SLEEP_S", int),
             "gen_max_tried": ("SPIKE_GEN_MAX_TRIED", int),
+            "chunk_unit": ("CHUNK_UNIT", str),
+            "chunk_chars": ("CHUNK_CHARS", int),
+            "chunk_overlap": ("CHUNK_OVERLAP", int),
+            "chunk_elide": ("CHUNK_ELIDE", str),
         }
         # Unset means the default. Set but empty is an error, except LLM_EFFORT,
         # where empty means "don't send output_config.effort" (the runbook's
@@ -234,4 +264,8 @@ class Config:
             raise ConfigError(f"{name} rejects an effort setting: unset LLM_EFFORT")
         if cfg.vectors not in ("real", "synthetic"):
             raise ConfigError(f"VECTORS must be real or synthetic, not {cfg.vectors}")
+        try:
+            cfg.chunking  # noqa: B018 (validates the chunk settings)
+        except ValueError as exc:
+            raise ConfigError(str(exc)) from exc
         return cfg

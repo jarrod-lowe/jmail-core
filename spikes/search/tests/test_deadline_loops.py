@@ -128,7 +128,8 @@ class FakeIndex:
     def __init__(self):
         self.puts = 0
 
-    def put_records(self, recs, vecs):
+    def put_messages(self, recs, layouts, vecs):
+        assert sum(map(sum, layouts)) == len(vecs)
         self.puts += 1
         return aws.PutStats(seconds=0.1, bytes=10, calls=1)
 
@@ -442,7 +443,7 @@ def test_bench_stops_between_phases_and_queries_keeping_m4_runs(monkeypatch):
     for name in ("m1", "m2", "m3"):
         assert evaluate.read(ctx, "stage1", name, world.H55) is not None
     assert evaluate.read(ctx, "stage1", "m4", world.H55) is None
-    runs = ctx.store.get_json(paths.queries_key("real", "stage1", "m4-runs.json"))
+    runs = ctx.store.get_json(paths.bench_key("real", "stage1", "m4-runs.json"))
     assert len(runs) == 2
     assert progress(ctx)["bench-stage1"]["done"] == "m3"
     evaluate.bench(ctx, "stage1")

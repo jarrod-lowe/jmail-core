@@ -47,6 +47,12 @@ INPUT_AS_ENV = {
     "vectors": "VECTORS",
     "llm": "SPIKE_LLM",
     "fresh": "SPIKE_FRESH",
+    "index": "SPIKE_INDEX",
+    "unit": "CHUNK_UNIT",
+    "chars": "CHUNK_CHARS",
+    "overlap": "CHUNK_OVERLAP",
+    "elide": "CHUNK_ELIDE",
+    "subject": "SUBJECT_VECTOR",
 }
 
 
@@ -225,3 +231,37 @@ def test_the_state_machine_arn_needs_the_account(tmp_path):
     r = subprocess.run([*cmd, "AWS_PROFILE=expired"], capture_output=True, text=True, env=env)
     assert r.returncode != 0
     assert "Could not read the AWS account" in r.stderr
+
+
+def test_makefile_chunk_defaults_are_the_configs():
+    from searchspike.config import Config
+
+    r = make("spike-stage1")
+    env = start_build(r.stdout)
+    cfg = Config.from_env(
+        {
+            **env,
+            "SPIKE_BUCKET": "b",
+            "SPIKE_VECTOR_BUCKET": "v",
+            "JMAP_BLOB_BUCKET": "x",
+            "JMAP_ACCOUNT_ID": "auto",
+        }
+    )
+    assert cfg.index == Config.index
+    assert (
+        cfg.chunking
+        == Config.from_env(
+            {
+                "SPIKE_BUCKET": "b",
+                "SPIKE_VECTOR_BUCKET": "v",
+                "JMAP_BLOB_BUCKET": "x",
+                "JMAP_ACCOUNT_ID": "auto",
+            }
+        ).chunking
+    )
+
+
+def test_chunk_settings_reach_the_build():
+    r = make("spike-stage1", "INDEX=spike-chunks-para", "CHUNK_UNIT=paragraph")
+    env = start_build(r.stdout)
+    assert (env["SPIKE_INDEX"], env["CHUNK_UNIT"]) == ("spike-chunks-para", "paragraph")

@@ -22,7 +22,7 @@ from typing import Any
 
 import numpy as np
 
-from . import chain, lineage
+from . import chain, chunks, lineage
 from .aws import INDEX_WAIT_S, DeltestIndex, LabeltestIndex
 from .config import LLM_PRESETS, S3V_PUT_PER_GB, TITAN_PRICE_PER_M
 from .corpustext import CorpusText
@@ -32,7 +32,7 @@ from .groundtruth import GroundTruth
 from .highlight import highlight, stem_set
 from .hits import accepted_hits
 from .judge import body_identity, grade_pool, pool_results, ranked_grades, topic_ndcg
-from .labeltest import run_label_test
+from .labeltest import generate_labeltest, run_label_test
 from .leakage import rare_tokens
 from .llm import Llm, parse_json_reply
 from .metadata import (
@@ -54,6 +54,7 @@ from .metrics import (
     success_at_k,
 )
 from .paths import (
+    bench_key,
     grades_key,
     llm_prefix,
     loaded_prefix,
@@ -61,20 +62,18 @@ from .paths import (
     queries_key,
     query_stage,
     results_key,
+    scheme_key,
     scratch_dir,
     vector_prefix,
 )
 from .pipeline import (
-    CHUNK,
     NEW_SETS,
     STAGE_SETS,
     Ctx,
     _seed_for,
-    chunk_put_bytes,
     embed_stats,
     iter_records,
     npy_load,
-    read_json_lines,
 )
 from .queries import LEGACY_ATTEMPTS, MAX_ATTEMPTS, PROMPTS, STYLES, generate_known_item
 from .report import (
@@ -106,7 +105,13 @@ BODY_SETS = {"jmap", "needles", "enron-a"}  # bodies kept in memory (targets com
 
 
 def _res(ctx: Ctx, stage: str, name: str) -> str:
-    return results_key(ctx.mode(stage), stage, name)
+    """Results, keyed by the run's vector mode and vector scheme."""
+    return results_key(ctx.mode(stage), stage, name, ctx.cfg.chunking.scheme)
+
+
+def _b(ctx: Ctx, stage: str, name: str) -> str:
+    """Benchmark checkpoints that depend on the vectors, keyed by mode and scheme."""
+    return bench_key(ctx.mode(stage), stage, name, ctx.cfg.chunking.scheme)
 
 
 def _q(ctx: Ctx, stage: str, name: str) -> str:
@@ -159,8 +164,8 @@ def _keys(ctx: Ctx, stage: str, name: str) -> list[str]:
         "enron-queries": queries_key(mode, "stage2a", "known-item.json") if later else None,
         "enron-topics": queries_key(mode, "stage2a", "topics.json") if later else None,
         "topup-queries": _q(ctx, stage, "known-item-topup.json") if later else None,
-        "topup-done": _q(ctx, stage, "topup-done.json"),
-        "m4-runs": _q(ctx, stage, "m4-runs.json"),
+        "topup-done": _b(ctx, stage, "topup-done.json"),
+        "m4-runs": _b(ctx, stage, "m4-runs.json"),
         "m5": None if later else _res(ctx, stage, "m5.json"),
         "report": _res(ctx, stage, "summary.json"),
     }
@@ -249,7 +254,16 @@ def producing(
     made_by = model if a.model else None
     guard = _guard(ctx, stage, a.step, model or ctx.cfg.llm) if strict else None
     with lineage.producing(key, stage=stage, step=a.step, model=made_by, guard=guard) as p:
+        if a.indexed:
+            read_scheme(ctx)
         yield Making(ctx, p)
+
+
+def read_scheme(ctx: Ctx) -> dict[str, Any] | None:
+    """What the index holds, read (so recorded as an input) by every artifact
+    made from it: a result is stale once its index holds other vectors."""
+    key = scheme_key(ctx.cfg.index)
+    return ctx.store.get_json(key) if ctx.store.exists(key) else None
 
 
 def _guard(ctx: Ctx, stage: str, step: str, model: str) -> Any:
@@ -807,10 +821,16 @@ def _topics(ctx: Ctx, stage: str, qstage: str) -> dict[str, Any]:
 
 
 class Searcher:
+    """Every benchmark search. Vector and hybrid searches over-fetch chunks and
+    collapse them to messages (chunks.collapse); if fewer messages come back
+    than asked for while more exist, it queries again excluding the messages
+    it has, and counts a search it can't fill as short (`stats`)."""
+
     def __init__(self, ctx: Ctx) -> None:
         self.idx = ctx.index()
         self.embedder = ctx.embedder()
         self.cache: dict[str, tuple[list[float], float]] = {}
+        self.stats: Counter[str] = Counter()
 
     def vector(self, text: str) -> tuple[list[float], float]:
         if text not in self.cache:
@@ -837,22 +857,88 @@ class Searcher:
             if fresh_embed:
                 self.cache.pop(text, None)
             vec, embed_s = self.vector(text)
-        res, s3v_s = self.idx.query(
-            text=text if mode != "vector" else None,
-            vector=vec,
-            flt=flt,
-            top_k=top_k,
-            metadata=metadata,
-            scores=scores,
-            fields=fields,
-        )
+        fetch = chunks.first_fetch(top_k, mode)
+        found: list[dict[str, Any]] = []
+        s3v_s = 0.0
+        rounds = 0
+        query_flt = flt
+        short = False
+        while True:
+            res, took = self.idx.query(
+                text=text if mode != "vector" else None,
+                vector=vec,
+                flt=query_flt,
+                top_k=fetch,
+                metadata=metadata,
+                scores=scores,
+                fields=fields,
+            )
+            s3v_s += took
+            rounds += 1
+            seen = {r["key"] for r in found}
+            found += [r for r in chunks.collapse(res) if r["key"] not in seen]
+            if len(found) >= top_k or not chunks.is_full(fetch, len(res)):
+                break
+            query_flt = chunks.excluding(flt, [r["key"] for r in found])
+            if query_flt is None or rounds >= chunks.MAX_ROUNDS:
+                short = True  # more exist, but can't be reached within the limits
+                break
+        found = found[:top_k]
+        if metadata:
+            s3v_s += self._doc_metadata(found)
+        self.stats["searches"] += 1
+        self.stats["requeried"] += rounds > 1
+        self.stats["short"] += short
+        self.stats["queries"] += rounds
         return {
-            "keys": [r["key"] for r in res],
-            "results": res,
+            "keys": [r["key"] for r in found],
+            "results": found,
             "s3v": s3v_s,
             "embed": embed_s,
             "e2e": s3v_s + embed_s,
+            "rounds": rounds,
+            "short": short,
         }
+
+    def _doc_metadata(self, found: list[dict[str, Any]]) -> float:
+        """A message's subject and body live on its chunk 0: fetch them for
+        results whose best chunk was another. Returns the time taken."""
+        need = [r["key"] for r in found if r.get("vector_key") != chunks.doc_key(r["key"])]
+        if not need:
+            return 0.0
+        t0 = time.perf_counter()
+        got = {
+            chunks.message_key(v["key"]): v.get("metadata") or {}
+            for v in self.idx.get([chunks.doc_key(k) for k in need], metadata=True)
+        }
+        for r in found:
+            if r["key"] in got:
+                r["metadata"] = got[r["key"]]
+        return time.perf_counter() - t0
+
+    def collapse_stats(self, since: Counter[str] | None = None) -> dict[str, Any]:
+        return collapse_stats(self.stats, since)
+
+
+def collapse_stats(stats: Counter[str], since: Counter[str] | None = None) -> dict[str, Any]:
+    """How often collapsing chunks needed another query, or came back short."""
+    st = stats - (since or Counter())
+    n = st["searches"]
+    return {
+        "searches": n,
+        "requeried": st["requeried"],
+        "short": st["short"],
+        "requeried_rate": st["requeried"] / n if n else None,
+        "short_rate": st["short"] / n if n else None,
+    }
+
+
+def doc_metadata(idx: Any, keys: list[str]) -> dict[str, dict[str, Any]]:
+    """Each message's metadata from its chunk 0 (subject, body), by message key."""
+    return {
+        chunks.message_key(v["key"]): v.get("metadata") or {}
+        for v in idx.get([chunks.doc_key(k) for k in keys], metadata=True)
+    }
 
 
 def query_sets(ctx: Ctx, stage: str, names: tuple[str, ...], model: str | None) -> list[str]:
@@ -1026,6 +1112,7 @@ def m1_latency(ctx, stage, recs, gt, search) -> dict[str, Any]:
             if n not in shapes:
                 warn(f"{stage}: M1 shape {n} has no filter matching its definition; not measured")
     out: dict[str, Any] = {"shapes": {}}
+    since = Counter(search.stats)
     for name, (mode, cases) in shapes.items():
         s3v, emb, e2e = [], [], []
         for t, flt in cases:
@@ -1043,10 +1130,20 @@ def m1_latency(ctx, stage, recs, gt, search) -> dict[str, Any]:
             "e2e_p95": percentile(e2e, 95),
             "n": len(cases),
         }
-    big = [search.run("hybrid", t, top_k=1000)["e2e"] for t in texts]
+    # Chunks collapsed to messages: how often a search needed another query
+    # (msg $nin) to fill its top-K, and how often it came back short. Each
+    # size has its own counts: top-1,000 searches are expected to be short.
+    out["collapse"] = search.collapse_stats(since)
+    before_big = Counter(search.stats)
+    big_runs = [search.run("hybrid", t, top_k=1000) for t in texts]
+    big = [r["e2e"] for r in big_runs]
+    out["collapse_topk1000"] = search.collapse_stats(before_big)
+    out["topk1000_messages_p50"] = percentile([len(r["keys"]) for r in big_runs], 50)
     out["topk_n"] = len(big)
     out["topk1000_p95"] = percentile(big, 95)
+    before_small = Counter(search.stats)
     small = [search.run("hybrid", t, top_k=100)["e2e"] for t in texts]
+    out["collapse_topk100"] = search.collapse_stats(before_small)
     out["topk100_p95"] = percentile(small, 95)
     out["warm_p50_s3v"] = max(v["s3v_p50"] for v in out["shapes"].values())
     out["warm_p95_e2e"] = max(v["e2e_p95"] for v in out["shapes"].values())
@@ -1583,7 +1680,7 @@ def run_id(q: dict[str, Any]) -> str:
 
 def m4_runs(ctx: Ctx, stage: str, queries: list[dict[str, Any]]) -> dict[str, Any]:
     """The stored M4 run of each query, by query id (queries not yet run are absent)."""
-    key = _q(ctx, stage, "m4-runs.json")
+    key = _b(ctx, stage, "m4-runs.json")
     cache = ctx.store.get_json(key) if ctx.store.exists(key) else {}
     out = {}
     for q in queries:
@@ -1595,7 +1692,7 @@ def m4_runs(ctx: Ctx, stage: str, queries: list[dict[str, Any]]) -> dict[str, An
 
 def m4_known_item(ctx, stage, search) -> dict[str, Any]:
     llm = ctx.cfg.llm
-    runs_key = _q(ctx, stage, "m4-runs.json")
+    runs_key = _b(ctx, stage, "m4-runs.json")
     cache = ctx.store.get_json(runs_key) if ctx.store.exists(runs_key) else {}
     while True:
         queries = known_items(ctx, stage, llm)
@@ -1834,9 +1931,23 @@ def m5_highlight(ctx, stage) -> dict[str, Any]:
     return out
 
 
+def corpus_chunk_counts(ctx: Ctx, stage: str) -> list[int]:
+    """Body chunks per message over the stage's sets, from the embed stats."""
+    corpus = lineage.untracked(ctx.store, "corpus")
+    scheme = ctx.cfg.chunking.scheme
+    out: list[int] = []
+    for s in STAGE_SETS[stage]:
+        out += embed_stats(corpus, ctx.set_mode(s), s, scheme)["chunks_per_message"]
+    return out
+
+
 def m6_rewrite(ctx, stage, search) -> dict[str, Any]:
-    """Informational: relabel dedicated label-test threads, never the corpus."""
-    return run_label_test(LabeltestIndex(search.idx, search.embedder), stage)
+    """Informational: relabel dedicated label-test threads, never the corpus.
+    Each test message has as many chunks as a message drawn from the corpus,
+    and every chunk carries the label, so every chunk is rewritten."""
+    index = LabeltestIndex(search.idx, search.embedder, ctx.cfg.chunking)
+    records = generate_labeltest(stage, corpus_chunk_counts(ctx, stage))
+    return run_label_test(index, stage, records)
 
 
 M7_CONTROLS = 20
@@ -1844,50 +1955,61 @@ M7_CONTROLS = 20
 
 def m7_delete(ctx, stage, search, recs) -> dict[str, Any]:
     """Controls: corpus keys checked before and after, so a delete that takes
-    more than the delete-test keys fails."""
+    more than the delete-test keys fails. A delete removes every chunk."""
     keys = sorted(r["key"] for r in recs if not is_test_record(r))
     controls = random.Random(ctx.cfg.seed + 7).sample(keys, k=min(M7_CONTROLS, len(keys)))
-    return run_delete_test(DeltestIndex(search.idx, search.embedder), stage, controls=controls)
+    index = DeltestIndex(search.idx, search.embedder, ctx.cfg.chunking)
+    return run_delete_test(index, stage, controls=controls)
 
 
 def m8_ingest(ctx, stage) -> dict[str, Any]:
-    """Loading figures from the load markers: the message count, the time and the
-    billed PUT bytes all come from the same markers, so the per-message cost
-    doesn't depend on how a stage's sets are split (a confirmation PUTs its
-    reused personal vectors too, and pays for them)."""
+    """Loading figures from the load markers: the message count, the vector
+    count, the time and the billed PUT bytes all come from the same markers,
+    so the per-message cost (every chunk of a message included) doesn't
+    depend on how a stage's sets are split (a confirmation PUTs its reused
+    personal vectors too, and pays for them)."""
     sets = NEW_SETS[stage]
     loaded = load_s = 0.0
-    put_bytes = put_calls = 0
+    put_bytes = put_calls = vectors = 0
     corpus = lineage.untracked(ctx.store, "corpus")
+    scheme = ctx.cfg.chunking.scheme
     for s in sets:
         prefix = loaded_prefix(ctx.set_mode(s), ctx.cfg.index, s)
         for key in corpus.list(prefix):
             m = corpus.get_json(key)
             loaded += m["count"]
             load_s += m["seconds"]
-            if "bytes" in m:
-                put_bytes += m["bytes"]
-                put_calls += m["calls"]
-            else:  # loaded before PUT bytes were recorded: count what was sent
-                recs = _loaded_chunk(ctx, s, key[len(prefix) :])
-                put_bytes += chunk_put_bytes(recs)
-                put_calls += -(-len(recs) // 500)
+            put_bytes += m["bytes"]
+            put_calls += m["calls"]
+            vectors += m.get("vectors", m["count"])
+    stats = [embed_stats(corpus, ctx.set_mode(s), s, scheme) for s in sets]
     emb = {
-        k: sum(embed_stats(corpus, ctx.set_mode(s), s)[k] for s in sets)
-        for k in ("count", "chars", "tokens", "seconds")
+        k: sum(st[k] for st in stats)
+        for k in ("count", "vectors", "chars", "tokens", "seconds", "shortened")
     }
+    per_chunks = [c for st in stats for c in st["chunks_per_message"]]
+    per_tokens = [t for st in stats for t in st["tokens_per_message"]]
     load_usd = put_bytes / 1e9 * S3V_PUT_PER_GB  # PutVectors is billed by size
     out = {
         "loaded": loaded,
+        "vectors_loaded": vectors,
+        "vectors_per_message": vectors / loaded if loaded else None,
         "load_seconds": load_s,
         "load_usd": load_usd,
-        "vectors_per_s": loaded / load_s if load_s else None,
+        "vectors_per_s": vectors / load_s if load_s else None,
         "embed_tokens": emb["tokens"],
         "embed_chars": emb["chars"],
         "embed_seconds": emb["seconds"],
         # Reported, not judged (plan, M8): this step's embedding cost and rate.
         "embed_usd": emb["tokens"] / 1e6 * TITAN_PRICE_PER_M,
         "embed_tokens_per_message": emb["tokens"] / emb["count"] if emb["count"] else None,
+        "embed_vectors": emb["vectors"],
+        # Chunks Titan rejected as over 8,192 tokens: halved here, but the real
+        # indexer would fail on them and the message would not be indexed.
+        "embed_shortened": emb["shortened"],
+        "chunks_per_message": chunks.percentiles(per_chunks),
+        "tokens_per_message": chunks.percentiles(per_tokens),
+        "scheme": scheme,
         "added_chars": emb["chars"],
         "added_messages": emb["count"],
         "put_gb": put_bytes / 1e9,
@@ -1900,15 +2022,6 @@ def m8_ingest(ctx, stage) -> dict[str, Any]:
         raise Incomplete(f"{stage} M8 projects from stage 1's M8, which is missing or stale")
     out.update(import_projection(s1, out, synthetic))
     return out
-
-
-def _loaded_chunk(ctx: Ctx, set_name: str, rel: str) -> list[dict[str, Any]]:
-    """The records a load marker (``shard-00000/chunk-000.json``) stands for."""
-    shard, chunk = rel.removesuffix(".json").split("/")
-    corpus = lineage.untracked(ctx.store, "corpus")
-    recs = read_json_lines(corpus.get_bytes(f"parsed/{set_name}/{shard}.jsonl.gz"))
-    n = int(chunk.removeprefix("chunk-"))
-    return recs[n * CHUNK : (n + 1) * CHUNK]
 
 
 def m9_backfill(ctx, stage) -> dict[str, Any]:
@@ -2174,7 +2287,7 @@ def ambiguity_checks(ctx: Ctx, stage: str, llm: Llm) -> dict[str, Any]:
     runs = m4_runs(ctx, stage, queries)
     if len(runs) != len(queries):  # every query M4 scored must have its run
         raise Incomplete(
-            f"{stage}: {_q(ctx, stage, 'm4-runs.json')} has runs for {len(runs)} of "
+            f"{stage}: {_b(ctx, stage, 'm4-runs.json')} has runs for {len(runs)} of "
             f"{len(queries)} known-item queries. Run bench first: "
             + lineage.step_command(stage, "bench", ctx.cfg.llm, ctx.mode(stage))
         )
@@ -2189,7 +2302,7 @@ def ambiguity_checks(ctx: Ctx, stage: str, llm: Llm) -> dict[str, Any]:
         if n % 10 == 0:  # each reply is cached; this only shows the build moved on
             ctx.progress.update(f"judge-{stage}-ambiguity", done=n, total=len(cases))
         chain.check(f"ambiguity check {n + 1} of {len(cases)}")
-        got = {v["key"]: v.get("metadata", {}) for v in idx.get([target, top], metadata=True)}
+        got = doc_metadata(idx, [target, top])
         t, o = got.get(target, {}), got.get(top, {})
         reply = llm.complete(
             tpl.format(
@@ -2238,6 +2351,19 @@ def query_selection(ctx: Ctx, stage: str, model: str) -> dict[str, dict[str, Any
     return out
 
 
+# Chunked-vector figures the report's chunk section shows (report._chunk_lines).
+CHUNK_M1_KEYS = ("collapse", "collapse_topk100", "collapse_topk1000", "topk1000_messages_p50")
+CHUNK_M8_KEYS = (
+    "chunks_per_message",
+    "tokens_per_message",
+    "vectors_per_message",
+    "vectors_500k",
+    "vectors_loaded",
+    "embed_vectors",
+    "embed_shortened",
+)
+
+
 def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
     llm = stage_model(ctx, stage)
     checks: list[str] = []
@@ -2256,11 +2382,13 @@ def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
     m1, m2, m3 = result("m1"), result("m2"), result("m3")
     m4, m5, topics = result("m4"), result("m5"), result("topics")
     m7, m8, cold_r = result("m7"), result("m8"), result("cold")
+    m6 = result("m6")
     review = applicable_review(ctx, stage, want, topics, checks)
     s: dict[str, Any] = {
         "stage": stage,
         "vectors": ctx.mode(stage),
         "index": ctx.cfg.index,
+        "scheme": ctx.cfg.chunking.scheme,
         "llm": {"name": llm, "profile": LLM_PRESETS[llm].profile_id} if llm else None,
         "models": model_summary(ctx, stage),
         "notes": [],
@@ -2297,6 +2425,10 @@ def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
             "vector_dependent": dict(m1.get("vector_dependent") or {}, cold_p95_e2e=cold_p95),
             "measurements": m1_measurements(m1, cold_p95),
         }
+        # Chunks collapsed to messages: re-query and short rates, each size apart.
+        for k in CHUNK_M1_KEYS:
+            if m1.get(k) is not None:
+                s["m1"][k] = m1[k]
     if m2:
         s["m2"] = {
             k: m2.get(k)
@@ -2362,12 +2494,24 @@ def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
             )
     if m5:
         s["m5"] = {k: m5.get(k) for k in ("pass", "coverage", "ms_p95")}
+    if m6:  # informational: the vectors and calls a label change took
+        s["m6"] = {
+            k: {f: v.get(f) for f in ("messages", "vectors", "get_calls", "put_calls")}
+            for k, v in m6.items()
+            if k.startswith("thread_") and isinstance(v, dict)
+        }
     if m7:
-        s["m7"] = {"pass": m7["pass"]}
+        s["m7"] = {"pass": m7["pass"], "records": m7.get("records"), "vectors": m7.get("vectors")}
     if m8:
         s["m8"] = {
             k: m8.get(k)
-            for k in ("load_hours_500k", "load_usd_500k", "planning", "planning_step_tokens")
+            for k in (
+                "load_hours_500k",
+                "load_usd_500k",
+                "planning",
+                "planning_step_tokens",
+                *CHUNK_M8_KEYS,
+            )
         }
     s["n"] = samples(m1, cold_r, m2, m3, m4, topics, m5, m7, m8)
     if review is None:
@@ -2526,7 +2670,7 @@ def _reviewed(ctx: Ctx, stage: str, llm: str, rng: random.Random) -> dict[str, A
     human, model = [], []
     print("\nJudge check: 0 unrelated, 1 related, 2 what you wanted")
     for topic, key, g in sample:
-        md = (idx.get([key], metadata=True) or [{}])[0].get("metadata", {})
+        md = doc_metadata(idx, [key]).get(key, {})
         print(
             f"\nQuery: {topic}\nSubject: {md.get('subject', '')}\n{(md.get('body_en') or '')[:600]}"
         )
