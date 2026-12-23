@@ -119,10 +119,20 @@ def _q(ctx: Ctx, stage: str, name: str) -> str:
     return queries_key(ctx.mode(stage), stage, name)
 
 
+def saved_replies(ctx: Ctx, stage: str) -> Any:
+    """Looks up a saved reply by its cache key (None if there is none). It has
+    no client, so it can't call the model."""
+    return _llm(ctx, stage, None).cached
+
+
 def llm_for(ctx: Ctx, stage: str) -> Llm:
+    return _llm(ctx, stage, ctx.client("bedrock-runtime"))
+
+
+def _llm(ctx: Ctx, stage: str, client: Any) -> Llm:
     mode = ctx.mode(stage)
     return Llm(
-        ctx.client("bedrock-runtime"),
+        client,
         ctx.cfg.llm_model_id,
         lineage.untracked(ctx.store, "llm"),
         f"{llm_prefix(mode, stage)}.json",
@@ -1686,8 +1696,25 @@ def m4_runs(ctx: Ctx, stage: str, queries: list[dict[str, Any]]) -> dict[str, An
     for q in queries:
         run = cache.get(run_id(q))
         if run is not None:
-            out[f"{q['set']}:{q['target']}:{q['style']}"] = run
+            out[query_id(q)] = run
     return out
+
+
+def query_id(q: dict[str, Any]) -> str:
+    return f"{q['set']}:{q['target']}:{q['style']}"
+
+
+def complete_runs(ctx: Ctx, stage: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """The stage's known-item queries and the M4 run of every one of them."""
+    queries = known_items(ctx, stage, ctx.cfg.llm)
+    runs = m4_runs(ctx, stage, queries)
+    if len(runs) != len(queries):  # every query M4 scored must have its run
+        raise Incomplete(
+            f"{stage}: {_b(ctx, stage, 'm4-runs.json')} has runs for {len(runs)} of "
+            f"{len(queries)} known-item queries. Run bench first: "
+            + lineage.step_command(stage, "bench", ctx.cfg.llm, ctx.mode(stage))
+        )
+    return queries, runs
 
 
 def m4_known_item(ctx, stage, search) -> dict[str, Any]:
@@ -2280,18 +2307,17 @@ def _digest(*parts: str) -> str:
     return hashlib.sha256("\x00".join(parts).encode()).hexdigest()[:16]
 
 
+def ambiguity_key(stage: str, mode: str, qid: str, query: str, target: str, top: str) -> str:
+    """The query and both results name the reply: a reply is never reused for
+    another query that has the same id."""
+    return f"ambig:{stage}:{mode}:{qid}:{_digest(query, target, top)}"
+
+
 def ambiguity_checks(ctx: Ctx, stage: str, llm: Llm) -> dict[str, Any]:
     """When a mode misses, the model judges whether that mode's top result
     answers the query just as well as the target (plan, M4 part 1)."""
-    queries = known_items(ctx, stage, ctx.cfg.llm)
-    runs = m4_runs(ctx, stage, queries)
-    if len(runs) != len(queries):  # every query M4 scored must have its run
-        raise Incomplete(
-            f"{stage}: {_b(ctx, stage, 'm4-runs.json')} has runs for {len(runs)} of "
-            f"{len(queries)} known-item queries. Run bench first: "
-            + lineage.step_command(stage, "bench", ctx.cfg.llm, ctx.mode(stage))
-        )
-    qs = {f"{q['set']}:{q['target']}:{q['style']}": q for q in queries}
+    queries, runs = complete_runs(ctx, stage)
+    qs = {query_id(q): q for q in queries}
     cases = ambiguity_cases(runs)
     if not cases:
         return {"checked": 0, "adjusted": None}
@@ -2312,9 +2338,7 @@ def ambiguity_checks(ctx: Ctx, stage: str, llm: Llm) -> dict[str, Any]:
                 other_subject=o.get("subject", ""),
                 other_body=(o.get("body_en") or "")[:3000],
             ),
-            # The query and both results name the reply: a reply is never reused
-            # for another query that has the same id.
-            cache_key=f"ambig:{stage}:{mode}:{qid}:{_digest(qs[qid]['query'], target, top)}",
+            cache_key=ambiguity_key(stage, mode, qid, qs[qid]["query"], target, top),
         )
         try:
             if parse_json_reply(reply).get("just_as_good"):
@@ -2384,6 +2408,11 @@ def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
     m7, m8, cold_r = result("m7"), result("m8"), result("cold")
     m6 = result("m6")
     review = applicable_review(ctx, stage, want, topics, checks)
+    why = stale(ctx, stage, "merge", want)  # optional, and made by its own step only
+    if why:
+        remake = lineage.step_command(stage, "merge", llm or ctx.cfg.llm, ctx.mode(stage))
+        checks.append(f"merge is stale and was ignored: {why}. Remake it (free): {remake}")
+    merged = read(ctx, stage, "merge", want)
     s: dict[str, Any] = {
         "stage": stage,
         "vectors": ctx.mode(stage),
@@ -2492,6 +2521,8 @@ def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
             s["warnings"].append(
                 "Topics were not judged for this stage, so the topic marks are not measured."
             )
+    if merged:
+        s["merge"] = {k: v for k, v in merged.items() if k != lineage.FIELD}
     if m5:
         s["m5"] = {k: m5.get(k) for k in ("pass", "coverage", "ms_p95")}
     if m6:  # informational: the vectors and calls a label change took

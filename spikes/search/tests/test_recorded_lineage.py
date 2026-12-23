@@ -11,7 +11,7 @@ from searchspike import evaluate, lineage, paths
 from tests import world
 
 H55, H45 = world.H55, world.H45
-ALL_STEPS = ("gen-queries", "bench", "judge", "cold", "review", "report")
+ALL_STEPS = ("gen-queries", "bench", "judge", "cold", "review", "merge", "report")
 
 
 def _both_stages(monkeypatch):

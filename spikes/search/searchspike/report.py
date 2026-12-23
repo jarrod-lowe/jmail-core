@@ -799,6 +799,8 @@ def render_report(stage: str, s: dict[str, Any], v: Verdict) -> str:
         lines.append(
             f"| overall | {_pct(_get(s, 'm4.overall'))} | {_pct(adjusted.get('overall'))} |"
         )
+    if s.get("merge"):
+        lines += ["", *merge_lines(s["merge"])]
     selection = s.get("selection")
     if selection:
         lines += [
@@ -841,6 +843,76 @@ def render_report(stage: str, s: dict[str, Any], v: Verdict) -> str:
     if extra:
         lines += ["", "## Notes", ""] + [f"- {n}" for n in extra]
     return "\n".join(lines) + "\n"
+
+
+def _points(d: Any) -> str:
+    return "{:+.1f} points ({:+.1f} to {:+.1f})".format(*(x * 100 for x in d))
+
+
+def merge_lines(m: dict[str, Any]) -> list[str]:
+    """The merge step's figures (rescore.py), aggregates only."""
+    styles = [x for x in M4_MARKS if x in m["ceilings"]["text+vector"]]
+    head = ["| Candidate | " + " | ".join(styles) + " | mean |", "| --- " * (len(styles) + 2) + "|"]
+
+    def row(name: str, values: list[str], overall: Any) -> str:
+        return (
+            f"| {name} | "
+            + " | ".join(values)
+            + (" | |" if overall is None else f" | {_pct(overall)} |")
+        )
+
+    def strict(name: str, by_style: dict[str, float], overall: Any = None) -> str:
+        return row(name, [_pct(by_style.get(x)) for x in styles], overall)
+
+    def adjusted(d: dict[str, Any]) -> str:
+        low, high = _pct(d["adjusted_low"]), _pct(d["adjusted_high"])
+        return low if not d["unjudged"] else f"{low} to {high}"
+
+    lines = [
+        "## Merging and routing (not a verdict input)",
+        "",
+        f"M4's saved top-10 lists for {m['n']} personal queries, combined in other ways. "
+        "`merge-k<k>-w<w>` is reciprocal rank fusion of text and vector, w being vector's "
+        "weight; `route-<rule>-<list>` returns the vector list for a query that reads as "
+        "natural language and the named list for any other. Success@10, as the verdict "
+        "counts it:",
+        "",
+        *head,
+        strict("mark", M4_MARKS),
+        strict("ceiling: text or vector found it", m["ceilings"]["text+vector"]),
+        strict("ceiling: any list found it", m["ceilings"]["any list"]),
+    ]
+    for name, c in m["candidates"].items():
+        label = f"**{name}**" if name == m["best"] else name
+        lines.append(
+            strict(label, {k: d["success10"] for k, d in c["styles"].items()}, c["overall"])
+        )
+    held = m["held_out"]
+    lines.append(strict("held out", held["styles"], held["overall"]))
+    lines += [
+        "",
+        "Bold is nearest to the marks on these queries. As it was picked from "
+        f"{sum(c['kind'] != 'mode' for c in m['candidates'].values())} on the same queries, "
+        "its figures flatter it: `held out` is what picking that way scores on queries not "
+        "used to pick. Most often picked: "
+        + ", ".join(f"{k} ({v})" for k, v in list(held["chosen"].items())[:3])
+        + ".",
+        "",
+        "Counting misses whose top result was judged just as good (a range where some top "
+        "results were never judged):",
+        "",
+        *head,
+    ]
+    for name, c in m["candidates"].items():
+        lines.append(row(name, [adjusted(c["styles"][x]) for x in styles], None))
+    lines += ["", "Share of each style's queries that each rule sends to vector:", "", *head]
+    for name, c in m["candidates"].items():
+        if name.endswith("-hybrid") and "to_vector" in c:
+            lines.append(strict(name.split("-")[1], c["to_vector"]))
+    if m["best_minus_hybrid"]:
+        lines += ["", f"{m['best']} minus hybrid (95% interval, paired):", ""]
+        lines += [f"- {x}: {_points(m['best_minus_hybrid'][x])}" for x in styles]
+    return lines
 
 
 def _rate(st: dict[str, Any] | None, key: str) -> str:

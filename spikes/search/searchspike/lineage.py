@@ -52,7 +52,7 @@ class Artifact:
 
 
 # The order a stage runs its steps: a step may rely on the work of those before it.
-STEPS = ("gen-queries", "bench", "judge", "cold", "review", "report")
+STEPS = ("gen-queries", "bench", "judge", "cold", "review", "merge", "report")
 STAGES = ("stage1", "stage2a", "stage2b", "confirm-a", "confirm-b")
 
 QUERIES = ("personal-queries", "enron-queries", "topup-queries")
@@ -85,6 +85,8 @@ ARTIFACTS: tuple[Artifact, ...] = (
     Artifact("cold", "cold", model=False),
     # The optional human review: the realism check and the judge check.
     Artifact("review", "review"),
+    # Optional: M4's saved lists re-scored under other merges (rescore.py).
+    Artifact("merge", "merge"),
     # summary.json.
     Artifact("report", "report"),
 )

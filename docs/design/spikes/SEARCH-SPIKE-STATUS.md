@@ -12,8 +12,8 @@ session without rebuilding data or paying for model work again. Read with
 2. Set up the machine ("Moving to another machine" below), then run
    `make spike-status` from `spikes/search/`. Expect the last run, finished and
    SUCCEEDED, and nothing running.
-3. The work to pick up is "Proposed next step". The code for it does not exist
-   yet: build it in a PR first.
+3. The work to pick up is "Proposed next step". Its code is the `merge` step
+   (`searchspike/rescore.py`); it has not been run on the real lists yet.
 4. Ask the owner before anything that writes to AWS, starts a build, or calls
    Bedrock. Reading status and results metadata is fine.
 
@@ -101,19 +101,38 @@ candidates. That's enough for success@10. If a deeper merge is wanted, new
 searches are needed: cheap (S3 Vectors queries plus Titan query embeddings,
 cents), but they are AWS calls.
 
-How to build it:
+The `merge` step does this, reading saved work only: no search, embedding, model
+call or build. It writes `merge.json` beside the stage's other results, and prints
+aggregates only.
 
-- A new step in the spike code, run with
-  `make spike-run STEP=<step> STAGE=stage1 LLM=haiku-4-5`, or laptop-side with
-  `make spike-local STEP=<step> LLM=haiku-4-5`. It reads `m4-runs.json`, writes
-  its own result file, and appears in the report.
-- Report strict success@10 per style first: it needs no model calls. The
-  "equally good answer" figures need Haiku to judge any (query, hit) pair not
-  judged before. Judgements are cached by key, so only new pairs cost anything.
-  Keep that number small, and remember the $16 stage cap below.
+```bash
+make spike-local STEP=merge LLM=haiku-4-5
+```
 
-If merging clears 70% on paraphrase and meaning, move on to stage 2 (Enron).
-Otherwise decide with the owner whether the marks or the approach need to change.
+Then `make spike-local STEP=report LLM=haiku-4-5` adds its section to the report.
+Both write to the spike bucket, so ask the owner first. What it covers:
+
+- **Merges:** the weight and RRF's k are both swept. On 10-long lists with the
+  usual k = 60, a vector weight above 0.53 just returns vector's own ten.
+- **Routers:** four simple rules on the query text (question form, one or two
+  stopwords, six or more words). Codes, addresses and quoted phrases always count
+  as lookups. It reports the share of each style each rule sends to vector.
+- **Ceilings:** the most any merge of the saved lists could score, per style.
+- **Held out:** the best of 26 candidates on the queries that picked it flatters
+  itself, so it also reports what picking that way scores on queries not used.
+- **"Equally good" figures:** from the judge step's saved replies. Where a merge
+  puts a result on top that was never judged, it gives a range, not a new call.
+
+**What the run 2 table already settles:** paraphrase can't reach 70% this way on
+the verdict's figure. Text found 6% and vector 58%, so no merge of those two lists
+can pass 64%, and routing every paraphrase query to vector gives 58%. Meaning can
+pass (vector alone has 78%). Only the "equally good" figure puts paraphrase at the
+mark (vector: 70%), and the plan doesn't count that figure in the verdict.
+
+So expect a decision with the owner on paraphrase whatever the step shows: accept
+the "equally good" figure for that style, search deeper before merging (new
+searches), or improve the vector half itself. If they accept it and meaning
+passes held out, move on to stage 2 (Enron).
 
 ## What exists, and how not to rebuild it
 
@@ -199,6 +218,7 @@ first.
 | `make spike-stage1 LLM=haiku-4-5` | *Writes.* Starts a stage 1 run; finished work is reused. |
 | `make spike-run STEP=<step> STAGE=stage1 LLM=haiku-4-5` | *Writes.* Runs one step in CodeBuild through the state machine. Uploads the current code first. |
 | `make spike-local STEP=<step> LLM=haiku-4-5` | Runs one step on this machine against the same S3 data. Writes if the step does. |
+| `make spike-local STEP=merge LLM=haiku-4-5` | *Writes* its result only. Re-scores M4's saved lists under other merges and routers. Free. |
 | `make spike-stop` | *Writes.* Stops the running execution, then its build. Rerun the same command to resume. |
 | `make spike-review` | The owner's own review of M4 misses. It shows personal mail: for the owner only, never an agent. |
 | `make spike-plan`, then `make spike-infra` | *Writes.* Terraform changes: review the plan before applying. |
