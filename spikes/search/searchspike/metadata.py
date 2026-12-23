@@ -60,6 +60,7 @@ FILTERABLE_KEYS = [
     # Chunked vectors (chunks.py): the message a vector belongs to (the real
     # indexer's emailId), its chunk index and its kind ("body" or "subject").
     "msg",
+    "msg_subject",  # the subject on vectors other than chunk 0, not text-searched
     "chunk",
     "kind",
 ]
@@ -124,7 +125,11 @@ def to_vector_metadata(
     md["flagged"] = bool(rec.get("flagged"))
     if rec.get("threadId"):
         md["threadId"] = truncate_utf8(rec["threadId"], STRING_LIMIT)
-    md["subject"] = truncate_utf8(rec.get("subject") or "", STRING_LIMIT)
+    # `subject` is a text-searched field: only the vector that is the message's
+    # BM25 document (chunk 0) may carry it, or every chunk becomes another
+    # document for the same subject. The others keep it as filter-only data.
+    subject_key = "subject" if text else "msg_subject"
+    md[subject_key] = truncate_utf8(rec.get("subject") or "", STRING_LIMIT)
 
     # Recipients go last: they are the only unbounded filterable field.
     to = [truncate_utf8(a, STRING_LIMIT) for a in rec.get("to") or []]

@@ -276,8 +276,9 @@ jmap-service-libs `textproc/chain`):
 files. Every message gets body chunks with the header prefix, and a
 subject vector. Keys are `<key>#0`, `#1` and on, and `<key>#subject`.
 Each vector carries the message's filter metadata, plus `msg` (the
-message key), `chunk` and `kind`. The full-text fields sit on chunk 0
-only, so BM25 still scores one document per message. A search asks for
+message key), `chunk` and `kind`. The full-text fields, `subject`
+included, sit on chunk 0 only, so BM25 still scores one document per
+message. Other vectors keep the subject as filter-only `msg_subject`. A search asks for
 3 × K vectors (at least 50, at most 1,000), keeps each message's best,
 then cuts to K. If that leaves fewer than K messages, it asks again,
 excluding the messages it already has (`msg` `$nin`), up to 5 times and
@@ -388,7 +389,8 @@ single probe over 3 s is amber.
 second query to fill up K is inside the timed call. So is fetching
 chunk 0's metadata when a message's best match is a later chunk. M1
 reports how often searches needed a second query, and how often they
-came back short of K messages.
+came back short of K messages, for top-10, top-100 and top-1,000
+searches apart.
 
 ### M2. Filter correctness (must have)
 

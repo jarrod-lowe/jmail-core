@@ -52,10 +52,22 @@ class FakeS3V:
                 return False
         return True
 
-    def query_vectors(self, topK, filter=None, queryVector=None, **kw):
+    @staticmethod
+    def bm25ish(md, texts):
+        """A stand-in for BM25 summed across fields: term hits in each field
+        searched. A vector with none of the fields isn't a text document."""
+        words = [w for t in texts for w in t["text"].lower().split()]
+        return sum(
+            str(md.get(t["metadataKey"], "")).lower().split().count(w) for t in texts for w in words
+        )
+
+    def query_vectors(self, topK, filter=None, queryVector=None, queryTexts=None, **kw):
         self.calls.append(("query", topK, filter))
         q = np.array(queryVector["float32"]) if queryVector else None
         hits = [v for v in self.vectors.values() if self._match(v["metadata"], filter)]
+        if queryTexts and q is None:
+            scored = [(self.bm25ish(v["metadata"], queryTexts), v) for v in hits]
+            hits = [v for sc, v in sorted(scored, key=lambda x: -x[0]) if sc > 0]
         if q is not None:
             hits = sorted(hits, key=lambda v: -float(np.dot(q, v["data"]["float32"])))
         return {"vectors": [{"key": v["key"], "metadata": v["metadata"]} for v in hits[:topK]]}
@@ -128,6 +140,49 @@ def test_embed_derives_one_message_vector_each_where_none_exists(loaded):
         ctx.store.get_bytes(paths.vector_key("real", "jmap", "shard-00000", 0))
     )
     assert len(vecs) == 6
+
+
+class Killed(Exception):
+    pass
+
+
+@pytest.mark.parametrize("kill_at", ["message", "chunk"])
+def test_a_kill_between_chunk_and_message_vectors_is_repaired(monkeypatch, kill_at):
+    """The chunk array marks the record chunk done, so the derived one-vector
+    file must be written first, or made on the next run if it's missing."""
+    ctx = _ctx("real", "spike-chunks")
+    ctx._clients["embedder"] = FakeEmbedder()
+    _parsed(ctx, "jmap", [_rec(i, paragraphs=2) for i in range(4)])
+    _parsed(ctx, "needles", [])
+    real_put = ctx.store.put_bytes
+
+    def put_bytes(key, data):
+        is_message = "/chunks1-" not in key and key.startswith("vectors/")
+        if (kill_at == "message" and is_message) or (kill_at == "chunk" and "/chunks1-" in key):
+            raise Killed(key)
+        return real_put(key, data)
+
+    monkeypatch.setattr(ctx.store, "put_bytes", put_bytes)
+    with pytest.raises(Killed):
+        pipeline.embed(ctx, "stage1")
+    monkeypatch.setattr(ctx.store, "put_bytes", real_put)
+    pipeline.embed(ctx, "stage1")
+    assert len(evaluate._set_vectors(ctx, "jmap", 4)) == 4
+
+
+def test_a_missing_message_vector_file_is_made_from_the_chunks():
+    ctx = _ctx("real", "spike-chunks")
+    ctx._clients["embedder"] = FakeEmbedder()
+    _parsed(ctx, "jmap", [_rec(i, paragraphs=2) for i in range(4)])
+    _parsed(ctx, "needles", [])
+    pipeline.embed(ctx, "stage1")
+    mkey = paths.vector_key("real", "jmap", "shard-00000", 0)
+    want = ctx.store.get_bytes(mkey)
+    ctx.store.delete(mkey)
+    calls = len(ctx._clients["embedder"].texts)
+    pipeline.embed(ctx, "stage1")
+    assert ctx.store.get_bytes(mkey) == want
+    assert len(ctx._clients["embedder"].texts) == calls  # nothing embedded again
 
 
 def test_an_index_holds_one_scheme(loaded):
@@ -207,6 +262,47 @@ def test_results_needing_a_body_get_it_from_chunk_zero(loaded):
     top = got["results"][0]
     assert top["key"] == "jmap:3" and top["vector_key"] == "jmap:3#2"
     assert top["metadata"]["body_en"].startswith("Paragraph 0 of message 3")
+
+
+def test_only_chunk_zero_is_a_text_document(loaded):
+    """One BM25 document a message: no other vector carries a text-searched
+    field, and chunk 0's text fields are the one-vector index's."""
+    from searchspike.aws import TEXT_FIELDS
+    from searchspike.metadata import to_vector_metadata
+
+    _, s3v, recs, _ = loaded
+    by_key = {r["key"]: r for r in recs}
+    for key, v in s3v.vectors.items():
+        md = v["metadata"]
+        if key.endswith("#0"):
+            one = to_vector_metadata(by_key[md["msg"]])
+            assert {f: md.get(f) for f in TEXT_FIELDS} == {f: one.get(f) for f in TEXT_FIELDS}
+        else:
+            assert not set(TEXT_FIELDS) & set(md), key
+            assert md["msg_subject"] == by_key[md["msg"]]["subject"]
+
+
+def test_text_search_over_many_chunk_messages_returns_distinct_messages(monkeypatch):
+    ctx = _ctx("real", "spike-chunks")
+    ctx._clients["embedder"] = FakeEmbedder()
+    recs = [dict(_rec(i, paragraphs=16), subject=f"Quarterly report {i}") for i in range(12)]
+    _parsed(ctx, "jmap", recs)
+    _parsed(ctx, "needles", [])
+    pipeline.embed(ctx, "stage1")
+    s3v = FakeS3V()
+    monkeypatch.setattr(pipeline.Ctx, "index", lambda self: aws.S3VIndex(s3v, "v", "spike-chunks"))
+    pipeline.load(ctx, "stage1")
+    s = _searcher(ctx)
+    got = s.run("text", "quarterly", top_k=10, scores=True)
+    assert len(got["keys"]) == len(set(got["keys"])) == 10
+    assert got["rounds"] == 1 and not got["short"]
+    # Scores as an index with one document a message would give them.
+    from searchspike.metadata import to_vector_metadata
+
+    texts = [{"text": "quarterly", "metadataKey": f} for f in aws.TEXT_FIELDS]
+    one = {r["key"]: FakeS3V.bm25ish(to_vector_metadata(r), texts) for r in recs}
+    for r in got["results"]:
+        assert FakeS3V.bm25ish(s3v.vectors[r["vector_key"]]["metadata"], texts) == one[r["key"]]
 
 
 def test_label_change_rewrites_every_chunk_of_every_message():
