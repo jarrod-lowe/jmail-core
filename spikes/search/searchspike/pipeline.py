@@ -516,6 +516,71 @@ def _repair_message_vectors(store: Any, mode: str, scheme: str, set_name: str) -
             _put_message_vectors(store, mkey, lays, npy_load(store.get_bytes(key)))
 
 
+# A record chunk of 500 messages can be thousands of Titan calls; its vectors
+# are saved in parts of about this many (whole messages), with the deadline
+# checked between parts, so a build always keeps what it embedded.
+PART_VECTORS = 200
+
+
+def parts_prefix(key: str) -> str:
+    """Where a record chunk's partial embeddings wait until the chunk is done."""
+    return f"state/embed-parts/{key.removesuffix('.npy')}/"
+
+
+def _embed_in_parts(
+    ctx: Ctx, key: str, parts: list[list[Any]]
+) -> tuple[np.ndarray, list[int], int, int, list[str], float]:
+    """Embed every message's parts, resuming after the parts already saved.
+    Returns the vectors, each message's tokens, and the tokens and shortened
+    counts, as one uninterrupted run would; the parts' keys; and the
+    embedding seconds of parts earlier builds saved."""
+    prefix = parts_prefix(key)
+    vecs: list[np.ndarray] = []
+    per_message: list[int] = []
+    tokens = shortened = 0
+    earlier_s = 0.0  # embedding time of parts saved by earlier builds
+    names = sorted(k for k in ctx.store.list(prefix) if k.endswith(".npy"))
+    for name in names:
+        meta = ctx.store.get_json(name.replace(".npy", ".json"))
+        vecs.append(npy_load(ctx.store.get_bytes(name)))
+        per_message += meta["tokens_per_message"]
+        tokens += meta["tokens"]
+        shortened += meta["shortened"]
+        earlier_s += meta.get("seconds", 0.0)
+    at, n_part = len(per_message), len(names)
+    first = n_part
+    e = ctx.embedder()
+    while at < len(parts):
+        if n_part > first:  # the record chunk's own check covers this run's first
+            chain.check(f"embedding {key} part {n_part}")
+        before, cut_before, t0 = e.tokens, e.shortened, time.time()
+        batch: list[list[float]] = []
+        batch_tokens: list[int] = []
+        while at < len(parts) and len(batch) < PART_VECTORS:
+            start = e.tokens
+            batch += [e.embed(p.text) for p in parts[at]]
+            batch_tokens.append(e.tokens - start)
+            at += 1
+        arr = np.array(batch, dtype=np.float32).reshape(len(batch), -1)
+        meta = {
+            "tokens_per_message": batch_tokens,
+            "tokens": e.tokens - before,
+            "shortened": e.shortened - cut_before,
+            "seconds": time.time() - t0,
+        }
+        name = f"{prefix}part-{n_part:05d}.npy"
+        ctx.store.put_json(name.replace(".npy", ".json"), meta)
+        ctx.store.put_bytes(name, npy_bytes(arr))
+        names.append(name)
+        vecs.append(arr)
+        per_message += batch_tokens
+        tokens += meta["tokens"]
+        shortened += meta["shortened"]
+        n_part += 1
+    arr = np.concatenate(vecs) if vecs else np.zeros((0, 0), np.float32)
+    return arr.astype(np.float32), per_message, tokens, shortened, names, earlier_s
+
+
 def embed(ctx: Ctx, stage: str) -> None:
     """Embed every chunk of every message (chunks.message_parts) into one array
     per record chunk; a stats file beside it records each message's layout
@@ -545,17 +610,12 @@ def embed(ctx: Ctx, stage: str) -> None:
                     base, len(texts), seed=_seed_for(ctx.cfg.seed, s, shard, chunk, cfg.scheme)
                 )
                 tokens = shortened = 0
+                saved_parts: list[str] = []
+                earlier_s = 0.0
             else:
-                e = ctx.embedder()
-                before, cut_before = e.tokens, e.shortened
-                vecs = []
-                for ps in parts:
-                    start = e.tokens
-                    vecs += [e.embed(p.text) for p in ps]
-                    per_message.append(e.tokens - start)
-                arr = np.array(vecs, dtype=np.float32)
-                tokens = e.tokens - before
-                shortened = e.shortened - cut_before
+                arr, per_message, tokens, shortened, saved_parts, earlier_s = _embed_in_parts(
+                    ctx, key, parts
+                )
             stats = {
                 "count": len(recs),
                 "vectors": len(texts),
@@ -564,7 +624,7 @@ def embed(ctx: Ctx, stage: str) -> None:
                 "tokens": tokens,
                 "tokens_per_message": per_message,  # real mode only
                 "shortened": shortened,  # halved for Titan's token limit
-                "seconds": time.time() - t0,
+                "seconds": time.time() - t0 + earlier_s,
                 "synthetic": synthetic,
                 "scheme": cfg.scheme,
             }
@@ -573,6 +633,9 @@ def embed(ctx: Ctx, stage: str) -> None:
                 _put_message_vectors(ctx.store, mkey, lays, arr)
             ctx.store.put_json(key.replace(".npy", ".json"), stats)
             ctx.store.put_bytes(key, npy_bytes(arr))
+            for part in saved_parts:  # parts go once the record chunk is done
+                ctx.store.delete(part)
+                ctx.store.delete(part.replace(".npy", ".json"))
             ctx.progress.update(f"embed-{s}", done=done)
         _repair_message_vectors(ctx.store, mode, cfg.scheme, s)
         ctx.progress.finish(f"embed-{s}")

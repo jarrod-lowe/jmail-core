@@ -422,3 +422,75 @@ def test_a_real_report_shows_the_chunk_figures(loaded):
     assert "Chunks Titan refused and that were shortened: 0" in md
     assert "M6: a label change on a 100-message thread rewrote 400 vectors" in md
     assert "M7: deleting 100 messages removed 200 vectors" in md
+
+
+# --- embedding saves its progress inside a record chunk ---
+
+
+class EnumEmbedder(FakeEmbedder):
+    """A distinct vector a call, so a re-embedded or misplaced vector shows."""
+
+    def embed(self, text):
+        super().embed(text)
+        n = len(self.texts)
+        return [float(n), 1.0, 0.0, 0.0]
+
+
+def test_a_cut_mid_batch_resumes_without_embedding_saved_vectors_again(monkeypatch):
+    from searchspike import chain
+    from tests.test_deadline_loops import AfterChecks
+
+    monkeypatch.setattr(pipeline, "PART_VECTORS", 4)
+    recs = [_rec(i, paragraphs=2) for i in range(6)]  # 6 x (2 body + subject) vectors
+
+    def fresh():
+        ctx = _ctx("real", "spike-chunks")
+        ctx._clients["embedder"] = EnumEmbedder()
+        _parsed(ctx, "jmap", recs)
+        _parsed(ctx, "needles", [])
+        return ctx
+
+    clean = fresh()
+    pipeline.embed(clean, "stage1")
+    key = paths.chunk_vector_key("real", clean.cfg.chunking.scheme, "jmap", "shard-00000", 0)
+    total = len(clean._clients["embedder"].texts)
+    assert total == 18
+
+    ctx = fresh()
+    emb = ctx._clients["embedder"]
+    with chain.working_to(AfterChecks(2)), pytest.raises(chain.Deadline):
+        pipeline.embed(ctx, "stage1")
+    saved = len(emb.texts)
+    assert 0 < saved < total
+    assert not ctx.store.exists(key)  # the record chunk isn't done
+    assert ctx.store.list(pipeline.parts_prefix(key))  # but its progress is saved
+    pipeline.embed(ctx, "stage1")
+    assert len(emb.texts) == total  # nothing embedded twice
+    assert emb.texts == clean._clients["embedder"].texts
+    assert ctx.store.get_bytes(key) == clean.store.get_bytes(key)
+    stats = ctx.store.get_json(key.replace(".npy", ".json"))
+    want = clean.store.get_json(key.replace(".npy", ".json"))
+    for k in ("count", "vectors", "layouts", "tokens", "tokens_per_message", "shortened"):
+        assert stats[k] == want[k]
+    assert not ctx.store.list(pipeline.parts_prefix(key))  # parts go once it's done
+
+
+def test_a_partial_save_counts_as_a_builds_progress(monkeypatch):
+    """A build cut inside its first record chunk still saved work, so the
+    state machine sees progress, not a stall."""
+    from searchspike import chain
+    from tests.test_deadline_loops import AfterChecks
+
+    monkeypatch.setattr(pipeline, "PART_VECTORS", 4)
+    ctx = _ctx("real", "spike-chunks")
+    ctx._clients["embedder"] = EnumEmbedder()
+    _parsed(ctx, "jmap", [_rec(i, paragraphs=2) for i in range(6)])
+    _parsed(ctx, "needles", [])
+    work = chain.Work()
+    with (
+        chain.counting(work),
+        chain.working_to(AfterChecks(1)),
+        pytest.raises(chain.Deadline),
+    ):
+        pipeline.embed(ctx, "stage1")
+    assert work.advanced and "part-" in work.first
