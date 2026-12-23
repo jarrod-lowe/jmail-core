@@ -851,7 +851,12 @@ def _chunk_lines(s: dict[str, Any]) -> list[str]:
     """Chunked vectors: how messages became vectors, and what collapsing cost."""
     cpm = _get(s, "m8.chunks_per_message")
     m1 = s.get("m1") or {}
-    if not cpm and not m1.get("collapse"):
+    if (
+        not cpm
+        and not m1.get("collapse")
+        and not s.get("m6")
+        and "vectors" not in (s.get("m7") or {})
+    ):
         return []
     lines = ["", "## Chunked vectors", "", f"Chunk settings: {s.get('scheme', 'not recorded')}."]
     if cpm:
@@ -864,6 +869,11 @@ def _chunk_lines(s: dict[str, Any]) -> list[str]:
             f"- Vectors a message: {_get(s, 'm8.vectors_per_message') or 0:.2f}; "
             f"500k messages are about {_get(s, 'm8.vectors_500k') or 0:,.0f} vectors.",
         ]
+        if _get(s, "m8.embed_shortened") is not None:
+            lines.append(
+                "- Chunks Titan refused and that were shortened: "
+                f"{_get(s, 'm8.embed_shortened'):,} of {_get(s, 'm8.embed_vectors') or 0:,}."
+            )
     if m1.get("collapse"):
         lines += [
             "- Top-10 searches that queried again to fill 10 messages: "
@@ -875,6 +885,17 @@ def _chunk_lines(s: dict[str, Any]) -> list[str]:
             f"{_rate(m1.get('collapse_topk1000'), 'short_rate')} "
             f"(median {m1.get('topk1000_messages_p50', 'not measured')} messages).",
         ]
+    for t in sorted((s.get("m6") or {}).values(), key=lambda t: t.get("messages") or 0):
+        if t.get("vectors") is not None:
+            lines.append(
+                f"- M6: a label change on a {t['messages']}-message thread rewrote "
+                f"{t['vectors']:,} vectors ({t.get('get_calls')} gets, {t.get('put_calls')} puts)."
+            )
+    m7 = s.get("m7") or {}
+    if m7.get("vectors") is not None:
+        lines.append(
+            f"- M7: deleting {m7.get('records')} messages removed {m7['vectors']:,} vectors."
+        )
     return lines
 
 

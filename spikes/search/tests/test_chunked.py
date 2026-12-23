@@ -383,3 +383,42 @@ def test_another_chunk_setting_keeps_its_own_results():
     assert evaluate.artifact_key(a, "stage1", "personal-queries") == evaluate.artifact_key(
         b, "stage1", "personal-queries"
     )
+
+
+def test_a_real_report_shows_the_chunk_figures(loaded):
+    """The figures go through summary() from saved results, as a run's do,
+    and the report's chunk section shows them."""
+    from searchspike.groundtruth import GroundTruth
+    from tests.test_evaluate import _personal_recs, _ShortAtScaleSearch
+
+    ctx, s3v, recs, _ = loaded
+    save(ctx, "stage1", "m8", evaluate.m8_ingest(ctx, "stage1"))
+    people = _personal_recs()
+    gt = GroundTruth()
+    gt.load(people)
+    save(ctx, "stage1", "m1", evaluate.m1_latency(ctx, "stage1", people, gt, _ShortAtScaleSearch()))
+    labels = aws.LabeltestIndex(aws.S3VIndex(FakeS3V(), "v", "i"), FakeEmbedder())
+    records = labeltest.generate_labeltest("stage1", chunk_counts=[3])
+    save(ctx, "stage1", "m6", labeltest.run_label_test(labels, "stage1", records))
+    deletes = aws.DeltestIndex(aws.S3VIndex(FakeS3V(), "v", "i"), FakeEmbedder())
+    save(ctx, "stage1", "m7", run_delete_test(deletes, "stage1"))
+
+    s = evaluate.summary(ctx, "stage1")
+    body = [chunks.layout(chunks.message_parts(r))[0] for r in recs]
+    assert s["m8"]["chunks_per_message"]["max"] == max(body)
+    assert s["m8"]["vectors_loaded"] == len(s3v.vectors)
+    assert s["m1"]["collapse"]["short"] == 0
+    assert s["m1"]["collapse_topk1000"]["short_rate"] == 1.0
+    assert s["m6"]["thread_100"]["vectors"] == 400
+    assert s["m7"]["vectors"] == 200
+
+    evaluate.report(ctx, "stage1")
+    md = ctx.store.get_bytes(paths.results_key("real", "stage1", "report.md")).decode()
+    assert "## Chunked vectors" in md
+    assert f"max {max(body)}" in md
+    assert "queried again to fill 10 messages: 0.0%; still short: 0.0%" in md
+    assert "Top-100 searches short of 100 messages: 100.0%" in md
+    assert "short of 1,000 messages: 100.0%" in md
+    assert "Chunks Titan refused and that were shortened: 0" in md
+    assert "M6: a label change on a 100-message thread rewrote 400 vectors" in md
+    assert "M7: deleting 100 messages removed 200 vectors" in md

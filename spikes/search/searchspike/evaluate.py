@@ -2351,6 +2351,19 @@ def query_selection(ctx: Ctx, stage: str, model: str) -> dict[str, dict[str, Any
     return out
 
 
+# Chunked-vector figures the report's chunk section shows (report._chunk_lines).
+CHUNK_M1_KEYS = ("collapse", "collapse_topk100", "collapse_topk1000", "topk1000_messages_p50")
+CHUNK_M8_KEYS = (
+    "chunks_per_message",
+    "tokens_per_message",
+    "vectors_per_message",
+    "vectors_500k",
+    "vectors_loaded",
+    "embed_vectors",
+    "embed_shortened",
+)
+
+
 def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
     llm = stage_model(ctx, stage)
     checks: list[str] = []
@@ -2369,6 +2382,7 @@ def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
     m1, m2, m3 = result("m1"), result("m2"), result("m3")
     m4, m5, topics = result("m4"), result("m5"), result("topics")
     m7, m8, cold_r = result("m7"), result("m8"), result("cold")
+    m6 = result("m6")
     review = applicable_review(ctx, stage, want, topics, checks)
     s: dict[str, Any] = {
         "stage": stage,
@@ -2411,6 +2425,10 @@ def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
             "vector_dependent": dict(m1.get("vector_dependent") or {}, cold_p95_e2e=cold_p95),
             "measurements": m1_measurements(m1, cold_p95),
         }
+        # Chunks collapsed to messages: re-query and short rates, each size apart.
+        for k in CHUNK_M1_KEYS:
+            if m1.get(k) is not None:
+                s["m1"][k] = m1[k]
     if m2:
         s["m2"] = {
             k: m2.get(k)
@@ -2476,12 +2494,24 @@ def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
             )
     if m5:
         s["m5"] = {k: m5.get(k) for k in ("pass", "coverage", "ms_p95")}
+    if m6:  # informational: the vectors and calls a label change took
+        s["m6"] = {
+            k: {f: v.get(f) for f in ("messages", "vectors", "get_calls", "put_calls")}
+            for k, v in m6.items()
+            if k.startswith("thread_") and isinstance(v, dict)
+        }
     if m7:
-        s["m7"] = {"pass": m7["pass"]}
+        s["m7"] = {"pass": m7["pass"], "records": m7.get("records"), "vectors": m7.get("vectors")}
     if m8:
         s["m8"] = {
             k: m8.get(k)
-            for k in ("load_hours_500k", "load_usd_500k", "planning", "planning_step_tokens")
+            for k in (
+                "load_hours_500k",
+                "load_usd_500k",
+                "planning",
+                "planning_step_tokens",
+                *CHUNK_M8_KEYS,
+            )
         }
     s["n"] = samples(m1, cold_r, m2, m3, m4, topics, m5, m7, m8)
     if review is None:
