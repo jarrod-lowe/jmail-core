@@ -60,7 +60,7 @@ def test_default_model_is_haiku_5_5():
     "name,profile,price_in,price_out,effort,cap",
     [
         ("haiku-5-5", "au.anthropic.claude-haiku-5-5", 0.11, 0.55, "low", 3.0),
-        ("haiku-4-5", "au.anthropic.claude-haiku-4-5-20251001-v1:0", 1.10, 5.50, "", 12.0),
+        ("haiku-4-5", "au.anthropic.claude-haiku-4-5-20251001-v1:0", 1.10, 5.50, "", 16.0),
     ],
 )
 def test_preset_sets_profile_prices_effort_and_cap(name, profile, price_in, price_out, effort, cap):
@@ -209,7 +209,7 @@ def test_llm_request_body_follows_the_preset_and_llm_effort(extra, sent):
     assert fake.model_ids == [ctx.cfg.llm_model_id]
 
 
-@pytest.mark.parametrize("name,cap", [("haiku-5-5", 3.0), ("haiku-4-5", 12.0)])
+@pytest.mark.parametrize("name,cap", [("haiku-5-5", 3.0), ("haiku-4-5", 16.0)])
 def test_llm_for_uses_the_presets_cap_and_prices(name, cap):
     from searchspike import evaluate
     from searchspike.checkpoint import MemoryStore
@@ -227,7 +227,7 @@ def test_llm_for_uses_the_presets_cap_and_prices(name, cap):
 
 def test_model_caps_are_per_model():
     # Haiku 4.5's stage 1 generation alone is about $6 at measured acceptance.
-    assert {n: p.cap_usd for n, p in LLM_PRESETS.items()} == {"haiku-5-5": 3.0, "haiku-4-5": 12.0}
+    assert {n: p.cap_usd for n, p in LLM_PRESETS.items()} == {"haiku-5-5": 3.0, "haiku-4-5": 16.0}
 
 
 def test_known_item_target_cap_defaults_and_is_configurable():

@@ -99,14 +99,16 @@ LLM_PRESETS = {
     # Rejects output_config.effort, so neither effort nor thinking is sent.
     # Ten times Haiku 5.5's price, hence the higher cap: its paraphrase-style
     # queries often fail the leakage guard, so stage 1's known-item generation
-    # alone is about $6 (SEARCH-SPIKE.md, section 4).
+    # alone is about $6 (SEARCH-SPIKE.md, section 4). Raised from $12 to $16:
+    # stage 1's chunked rerun topped up three styles and regraded new results,
+    # and the cap covers every run of a stage.
     "haiku-4-5": LlmPreset(
         profile_id="au.anthropic.claude-haiku-4-5-20251001-v1:0",
         foundation_model_id="anthropic.claude-haiku-4-5-20251001-v1:0",
         price_in=1.10,
         price_out=5.50,
         effort="",
-        cap_usd=12.0,
+        cap_usd=16.0,
         quota_name="Anthropic Claude Haiku 4.5",
         supports_effort=False,
     ),
