@@ -19,8 +19,13 @@ from .config import (
     S3V_METADATA_TOTAL_BYTES,
 )
 
-FILTERABLE_LIMIT = S3V_METADATA_FILTERABLE_BYTES
-TOTAL_LIMIT = S3V_METADATA_TOTAL_BYTES
+# AWS doesn't document how it counts metadata bytes. Sizes below are the
+# serialised JSON object, and the limits keep this margin below AWS's: a stage 1
+# record cut to exactly 100 KiB by a count without the JSON punctuation was
+# rejected at 102,502 bytes.
+METADATA_MARGIN = 1024
+FILTERABLE_LIMIT = S3V_METADATA_FILTERABLE_BYTES - METADATA_MARGIN
+TOTAL_LIMIT = S3V_METADATA_TOTAL_BYTES - METADATA_MARGIN
 STRING_LIMIT = S3V_METADATA_STRING_BYTES
 BODY_LIMIT = 32 * 1024  # the spike's choice; under S3V_TEXT_FIELD_MAX_BYTES
 MAX_CONDITIONS = S3V_FILTER_MAX_CONDITIONS
@@ -77,16 +82,26 @@ def truncate_utf8(text: str, limit: int) -> str:
     return data[:limit].decode(errors="ignore")
 
 
+def _json(value: Any) -> int:
+    return len(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode())
+
+
 def _size(key: str, value: Any) -> int:
-    return len(key.encode()) + len(json.dumps(value, ensure_ascii=False).encode())
+    """One member of the object: quoted key, colon, value and its comma."""
+    return _json(key) + 1 + _json(value) + 1
+
+
+def _object_size(items: list[tuple[str, Any]]) -> int:
+    """The members as one JSON object: two braces, and no comma after the last."""
+    return sum(_size(k, v) for k, v in items) + (1 if items else 2)
 
 
 def filterable_size(md: dict[str, Any]) -> int:
-    return sum(_size(k, v) for k, v in md.items() if k not in NON_FILTERABLE_KEYS)
+    return _object_size([(k, v) for k, v in md.items() if k not in NON_FILTERABLE_KEYS])
 
 
 def total_size(md: dict[str, Any]) -> int:
-    return sum(_size(k, v) for k, v in md.items())
+    return _object_size(list(md.items()))
 
 
 VECTOR_DIMS = 1024  # Titan Text Embeddings V2, as the index is created
