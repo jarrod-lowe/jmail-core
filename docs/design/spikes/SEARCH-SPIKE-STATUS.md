@@ -5,6 +5,23 @@ session without rebuilding data or paying for model work again. Read with
 [SEARCH-SPIKE.md](SEARCH-SPIKE.md) (the plan and marks) and
 [SEARCH-SPIKE-RUNBOOK.md](SEARCH-SPIKE-RUNBOOK.md) (how to run it).
 
+## Start here (for a person or agent taking over)
+
+1. Read this page, then "Working rules carried over" below. They are not
+   optional: the repo is public, and the data is the owner's personal mail.
+2. Set up the machine ("Moving to another machine" below), then run
+   `make spike-status` from `spikes/search/`. Expect the last run, finished and
+   SUCCEEDED, and nothing running.
+3. The work to pick up is "Proposed next step". The code for it does not exist
+   yet: build it in a PR first.
+4. Ask the owner before anything that writes to AWS, starts a build, or calls
+   Bedrock. Reading status and results metadata is fine.
+
+Wider context: the spike tests the search part of the architecture in
+[ARCHITECTURE-CANDIDATES.md](../ARCHITECTURE-CANDIDATES.md). Candidate B is the
+lean there. Research notes are in [research/](../research/), and the concept is
+in [CONCEPT.md](../CONCEPT.md).
+
 ## Where we are
 
 Stage 1 (personal mail from the old JMAP test environment) has run twice on
@@ -57,22 +74,46 @@ Other run 2 results:
 
 ## Proposed next step
 
-Re-score the existing 550 queries with smarter merging. This needs no new query
-generation and no re-embedding of mail:
+Re-score the existing 550 queries with smarter merging. This needs no new
+queries, no re-embedding, and probably no AWS calls at all.
 
-1. **Route by query shape.** Keyword-like and code-like queries go to hybrid;
-   natural-language queries go to vector only. Measure the router's own accuracy
-   as well as the result.
-2. **Weighted merge in our code.** For example, weighted reciprocal rank fusion
-   favouring vector. Sweep a few weights.
+**Why it can be offline:** M4 saved every query's top-10 message keys for each
+of `text`, `vector` and `hybrid`, with the right answers, in
+`queries/vectors=real/chunks1-slice-4000-2-fixed-subj/stage1/m4-runs.json` in the
+spike bucket (`m4_known_item` in `searchspike/evaluate.py` writes it). Run 1's lists are
+at `queries/vectors=real/stage1/m4-runs.json`, for comparison. A new
+merge is a function of those lists. Note that the existing "own fusion"
+(`own_fusion`) merges **text with hybrid**, not text with vector, which is why it
+scored worst. The vector half was never merged in our own code.
 
-Report strict success@10 first: it needs no model calls. The "equally good
-answer" figures need Haiku to judge any (query, hit) pair not judged before.
-Judgements are cached by key, so only new pairs cost anything. Keep that number
-small, and remember the stage cap below.
+Two things to try:
+
+1. **Text + vector merge in our code.** Weighted reciprocal rank fusion of the
+   `text` and `vector` lists. Sweep a few weights, including ones favouring
+   vector.
+2. **Route by query shape.** Keyword-like and code-like queries go to hybrid (or
+   text); natural-language queries go to vector. The router must decide from the
+   query text alone, never from the style label the test set gives each query.
+   Report how often it routes as intended, as well as the end result.
+
+Limits: each saved list has 10 results, so a merge can only reorder at most 20
+candidates. That's enough for success@10. If a deeper merge is wanted, new
+searches are needed: cheap (S3 Vectors queries plus Titan query embeddings,
+cents), but they are AWS calls.
+
+How to build it:
+
+- A new step in the spike code, run with
+  `make spike-run STEP=<step> STAGE=stage1 LLM=haiku-4-5`, or laptop-side with
+  `make spike-local STEP=<step> LLM=haiku-4-5`. It reads `m4-runs.json`, writes
+  its own result file, and appears in the report.
+- Report strict success@10 per style first: it needs no model calls. The
+  "equally good answer" figures need Haiku to judge any (query, hit) pair not
+  judged before. Judgements are cached by key, so only new pairs cost anything.
+  Keep that number small, and remember the $16 stage cap below.
 
 If merging clears 70% on paraphrase and meaning, move on to stage 2 (Enron).
-Otherwise decide whether the marks or the approach need to change.
+Otherwise decide with the owner whether the marks or the approach need to change.
 
 ## What exists, and how not to rebuild it
 
@@ -140,8 +181,39 @@ On the new machine:
   backend: the first target that needs Terraform connects `infra/` to it.
 - After changing `spike.tfvars` or `local.mk`, run `make spike-config-push`.
 
-On the original laptop, once `make spike-state-migrate` has copied the state
-into S3, its local `infra/terraform.tfstate*` files are no longer used.
+The state was migrated into S3 on 2026-12-24, and `make spike-plan` against it
+showed no changes. Don't run `make spike-state-migrate` again. Local
+`infra/terraform.tfstate*` files on the original laptop are no longer used.
+
+## Make commands
+
+Run from `spikes/search/`. Commands marked *writes* need the owner's approval
+first.
+
+| Command | What it does |
+|---|---|
+| `make test`, `make lint` | Offline tests and checks. |
+| `make spike-status` | The latest run: state, current build, progress per step, last log lines. Read-only. |
+| `make spike-logs` | Follows the build log live. Read-only. |
+| `make spike-inventory` | Lists everything the spike created, by tag. Read-only. |
+| `make spike-stage1 LLM=haiku-4-5` | *Writes.* Starts a stage 1 run; finished work is reused. |
+| `make spike-run STEP=<step> STAGE=stage1 LLM=haiku-4-5` | *Writes.* Runs one step in CodeBuild through the state machine. Uploads the current code first. |
+| `make spike-local STEP=<step> LLM=haiku-4-5` | Runs one step on this machine against the same S3 data. Writes if the step does. |
+| `make spike-stop` | *Writes.* Stops the running execution, then its build. Rerun the same command to resume. |
+| `make spike-review` | The owner's own review of M4 misses. It shows personal mail: for the owner only, never an agent. |
+| `make spike-plan`, then `make spike-infra` | *Writes.* Terraform changes: review the plan before applying. |
+| `make spike-config-push` | *Writes.* After changing `spike.tfvars` or `local.mk`. |
+| `make spike-teardown` (`DRY_RUN=1` to list) | *Writes.* Deletes everything, the state bucket last. |
+
+To watch a long run, use `make spike-status` every hour or so. Check:
+
+- the run is still RUNNING, or SUCCEEDED;
+- the log shows no errors or throttling;
+- the Haiku ledger (`state/vectors=real/llm-stage1.json` in the spike bucket)
+  isn't climbing unexpectedly.
+
+AWS SSO sessions expire after a few hours. Builds keep running, but status
+commands fail until you log in again.
 
 ## Things learned the hard way
 
@@ -164,13 +236,23 @@ into S3, its local `infra/terraform.tfstate*` files are no longer used.
     aggregates above are fine);
   - AWS account IDs, profile or SSO names, or credentials.
 - Personal mail stays in Australia: Bedrock `au.` inference profiles only.
+- An agent never reads personal mail content into its conversation: no bodies,
+  subjects, addresses, generated queries, model replies or per-query results.
+  Aggregates only: counts, rates, latencies, costs. When downloading result
+  files to compute aggregates, print numbers only, and delete the files
+  afterwards. Mask 12-digit account IDs in anything shown.
 - Get explicit approval before AWS writes, `terraform apply`, starting builds or
   Bedrock calls.
 - Everything the spike creates is torn down at the end (`make spike-teardown`,
   then `make spike-inventory` to confirm), including the runner and the state
   machine.
 - Changes go through a PR. Codex reviews each PR; reply to every comment and fix
-  or explain it. The repo owner merges.
+  or explain it. Codex reacts 👀 while reviewing and 👍 when it has nothing
+  more. If no review starts, comment `@codex review`. The repo owner merges.
+- Write changes test-first, and run `make test lint` before pushing.
+- Every AWS resource carries `Name` and `Application=jmail-spike` tags.
+- Commits are signed through 1Password's SSH agent. A commit can hang waiting
+  for approval: if it does, stop and ask the owner.
 
 ## Later
 
