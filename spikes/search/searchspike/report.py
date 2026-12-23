@@ -570,7 +570,7 @@ def _confirm_followup(stage: str) -> str:
     step = "b" if stage.endswith("b") else "a"
     return (
         f"Synthetic vectors can't set this verdict: run `make spike-confirm STEP={step}` "
-        f"(step {step.upper()} embedded for real in a fresh spike-confirm-{step} index) and "
+        f"(step {step.upper()} embedded for real in a fresh spike-chunks-confirm-{step} index) and "
         "decide on that."
     )
 
@@ -820,6 +820,7 @@ def render_report(stage: str, s: dict[str, Any], v: Verdict) -> str:
                     f"| {set_name} | {style} | {d['tried']} | {d['accepted']} | "
                     f"{d['rejected']} | {_pct(d.get('rate'))}{capped} |"
                 )
+    lines += _chunk_lines(s)
     plan = _get(s, "m8.planning")
     if plan:
         lines += [
@@ -840,6 +841,39 @@ def render_report(stage: str, s: dict[str, Any], v: Verdict) -> str:
     if extra:
         lines += ["", "## Notes", ""] + [f"- {n}" for n in extra]
     return "\n".join(lines) + "\n"
+
+
+def _rate(st: dict[str, Any] | None, key: str) -> str:
+    return _pct((st or {}).get(key)) if st and st.get("searches") else "not measured"
+
+
+def _chunk_lines(s: dict[str, Any]) -> list[str]:
+    """Chunked vectors: how messages became vectors, and what collapsing cost."""
+    cpm = _get(s, "m8.chunks_per_message")
+    m1 = s.get("m1") or {}
+    if not cpm and not m1.get("collapse"):
+        return []
+    lines = ["", "## Chunked vectors", "", f"Chunk settings: {s.get('scheme', 'not recorded')}."]
+    if cpm:
+        tpm = _get(s, "m8.tokens_per_message") or {}
+        lines += [
+            f"- Body chunks a message: mean {cpm.get('mean') or 0:.2f}, p50 {cpm.get('p50')}, "
+            f"p95 {cpm.get('p95')}, max {cpm.get('max')}.",
+            f"- Embedded tokens a message: mean {tpm.get('mean') or 0:,.0f}, "
+            f"p95 {tpm.get('p95') or 0:,.0f}.",
+            f"- Vectors a message: {_get(s, 'm8.vectors_per_message') or 0:.2f}; "
+            f"500k messages are about {_get(s, 'm8.vectors_500k') or 0:,.0f} vectors.",
+        ]
+    if m1.get("collapse"):
+        lines += [
+            "- Top-10 searches that queried again to fill 10 messages: "
+            f"{_rate(m1.get('collapse'), 'requeried_rate')}; still short: "
+            f"{_rate(m1.get('collapse'), 'short_rate')}.",
+            "- Top-1,000 searches short of 1,000 messages: "
+            f"{_rate(m1.get('collapse_topk1000'), 'short_rate')} "
+            f"(median {m1.get('topk1000_messages_p50', 'not measured')} messages).",
+        ]
+    return lines
 
 
 # --- M8 projection ---
@@ -879,7 +913,8 @@ def import_projection(
 ) -> dict[str, Any]:
     """M8 for one step: the loading figures the verdict uses, and the import-planning figure.
 
-    Loading (PutVectors only) is extrapolated from this step. The planning figure
+    Loading (PutVectors only) is extrapolated from this step, per message: a
+    message is all its chunk vectors, so chunks per message are inside it. The planning figure
     adds real embedding at stage 1's measured tokens per message (personal mail),
     at this step's measured embedding rate, or stage 1's for a synthetic step
     (capped at the quota). The step's own tokens per message are reported beside
@@ -901,7 +936,12 @@ def import_projection(
     loading = (step_m8["loaded"], step_m8["load_seconds"], step_m8["load_usd"])
     planning = project_500k(*loading, tokens_per_message=s1_tpm, embed_tokens_per_min=rate)
     step_based = project_500k(*loading, tokens_per_message=step_tpm, embed_tokens_per_min=rate)
+    # Chunked vectors: a message is several vectors, so the loading figures are
+    # per message with all its chunks; the vector count is projected too.
+    vpm = step_m8.get("vectors_per_message") or 1.0
     return {
+        "vectors_per_message": vpm,
+        "vectors_500k": vpm * TARGET_MESSAGES,
         "load_hours_500k": planning["load_hours"],
         "load_usd_500k": planning["load_usd"],
         "planning": planning,

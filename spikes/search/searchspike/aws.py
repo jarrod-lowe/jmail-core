@@ -17,7 +17,7 @@ import boto3
 from botocore.config import Config as BotoConfig
 from botocore.exceptions import ClientError
 
-from . import chain
+from . import chain, chunks
 from .config import (
     CODEBUILD_BATCH_MAX_IDS,
     EMBED_MAX_CHARS,
@@ -259,6 +259,23 @@ class S3VIndex:
         size = sum(put_size(v["key"], len(v["data"]["float32"]), v["metadata"]) for v in vecs)
         return PutStats(time.perf_counter() - t0, size, calls)
 
+    def put_messages(
+        self, recs: list[dict[str, Any]], layouts: list[list[int]], vectors: Any
+    ) -> PutStats:
+        """Every vector of each message (chunks.entries), in layout order."""
+        vecs: list[dict[str, Any]] = []
+        at = 0
+        for r, lay in zip(recs, layouts, strict=True):
+            n = sum(lay)
+            vecs += chunks.entries(r, lay, vectors[at : at + n], to_vector_metadata)
+            at += n
+        if at != len(vectors):
+            raise ValueError(f"{len(vectors)} vectors for layouts that need {at}")
+        t0 = time.perf_counter()
+        calls = self.put_raw(vecs)
+        size = sum(put_size(v["key"], len(v["data"]["float32"]), v["metadata"]) for v in vecs)
+        return PutStats(time.perf_counter() - t0, size, calls)
+
     def put_raw(self, vectors: list[dict[str, Any]]) -> int:
         """PutVectors in batches within the count and payload limits; returns the calls made."""
         batches = put_batches(vectors)
@@ -350,50 +367,81 @@ class S3VIndex:
         return results[:top_k], time.perf_counter() - t0
 
 
-class DeltestIndex:
-    """Adapts S3VIndex to run_delete_test, embedding the delete-test records."""
+class _ChunkedTestIndex:
+    """Puts test records as chunked messages (one Titan call a message, the
+    vector reused for each of its chunks: M6 and M7 time writes and deletes,
+    not ranking) and maps message keys to their vector keys."""
 
-    def __init__(self, index: S3VIndex, embedder: TitanEmbedder) -> None:
+    def __init__(
+        self, index: S3VIndex, embedder: TitanEmbedder, cfg: chunks.ChunkConfig = chunks.DEFAULT
+    ) -> None:
         self.index = index
         self.embedder = embedder
+        self.cfg = cfg
+        self.layouts: dict[str, list[int]] = {}
+
+    def _layout(self, rec: dict[str, Any]) -> list[int]:
+        return chunks.layout(chunks.message_parts(rec, self.cfg))
 
     def put(self, recs: list[dict[str, Any]]) -> None:
-        self.index.put_records(recs, [self.embedder.embed(r["embed_text"]) for r in recs])
+        vecs: list[dict[str, Any]] = []
+        for r in recs:
+            lay = self._layout(r)
+            self.layouts[r["key"]] = lay
+            v = self.embedder.embed(r["embed_text"])
+            vecs += chunks.entries(r, lay, [v] * sum(lay), to_vector_metadata)
+        self.index.put_raw(vecs)
+
+    def vector_keys(self, keys: list[str]) -> list[str]:
+        """Every vector of the messages put here; chunk 0 of any other message."""
+        out: list[str] = []
+        for k in keys:
+            lay = self.layouts.get(k)
+            out += chunks.vector_keys(k, lay) if lay else [chunks.doc_key(k)]
+        return out
 
     def delete(self, keys: list[str]) -> None:
-        self.index.delete(keys)
+        """Every chunk of each message, as the real indexer deletes searchChunks keys."""
+        self.index.delete(self.vector_keys(keys))
+
+
+class DeltestIndex(_ChunkedTestIndex):
+    """Adapts S3VIndex to run_delete_test."""
 
     def get(self, keys: list[str]) -> list[str]:
-        return [v["key"] for v in self.index.get(keys)]
+        """The messages with any vector still there."""
+        found = {chunks.message_key(v["key"]) for v in self.index.get(self.vector_keys(keys))}
+        return [k for k in keys if k in found]
+
+    def vectors_of(self, keys: list[str]) -> int:
+        return len(self.vector_keys(keys))
 
     def text_query(self, token: str) -> list[str]:
         res, _ = self.index.query(text=token, top_k=10)
-        return [r["key"] for r in res]
+        return [r["key"] for r in chunks.collapse(res)]
 
 
-class LabeltestIndex:
-    """Adapts S3VIndex to run_label_test (M6), embedding the label-test records."""
+class LabeltestIndex(_ChunkedTestIndex):
+    """Adapts S3VIndex to run_label_test (M6). A label-test record's `chunks`
+    sets its body chunk count (drawn from the corpus), so a relabel rewrites as
+    many vectors as a real message of that size would."""
 
-    def __init__(self, index: S3VIndex, embedder: TitanEmbedder) -> None:
-        self.index = index
-        self.embedder = embedder
-
-    def put(self, recs: list[dict[str, Any]]) -> None:
-        self.index.put_records(recs, [self.embedder.embed(r["embed_text"]) for r in recs])
+    def _layout(self, rec: dict[str, Any]) -> list[int]:
+        subject = int(self.cfg.subject_vector and bool(rec.get("subject")))
+        return [int(rec.get("chunks") or 1), subject]
 
     def get_full(self, keys: list[str]) -> list[dict[str, Any]]:
-        return self.index.get(keys, data=True, metadata=True)
+        return self.index.get(self.vector_keys(keys), data=True, metadata=True)
 
-    def rewrite(self, vectors: list[dict[str, Any]]) -> None:
-        self.index.put_raw(vectors)
+    def rewrite(self, vectors: list[dict[str, Any]]) -> int:
+        return self.index.put_raw(vectors)
 
     def keys_with_label(self, label: str, vector: Any, top_k: int) -> list[str]:
         vec = vector.get("float32") if isinstance(vector, dict) else vector
-        res, _ = self.index.query(vector=vec, flt={"labels": label}, top_k=top_k)
-        return [r["key"] for r in res]
-
-    def delete(self, keys: list[str]) -> None:
-        self.index.delete(keys)
+        most = max((sum(lay) for lay in self.layouts.values()), default=1)
+        fetch = min(top_k * most, chunks.OVERFETCH_MAX)
+        res, _ = self.index.query(vector=vec, flt={"labels": label}, top_k=fetch)
+        return [r["key"] for r in chunks.collapse(res, top_k)]
 
 
 class AwsCloud:

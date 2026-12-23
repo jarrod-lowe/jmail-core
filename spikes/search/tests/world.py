@@ -3,6 +3,7 @@ vectors and load markers in a store that logs every read, and fakes for the
 AWS side only (the index, the embedder and the model's endpoint). Every store
 read the producers make is theirs, not the fakes'."""
 
+import collections
 import dataclasses
 import io
 import json
@@ -10,7 +11,7 @@ import re
 
 import numpy as np
 
-from searchspike import evaluate, lineage, paths
+from searchspike import chunks, evaluate, lineage, paths
 from searchspike.checkpoint import MemoryStore
 from searchspike.pipeline import gz_json_lines, npy_bytes
 from tests.test_evaluate import _ctx
@@ -81,6 +82,19 @@ def corpus(ctx):
             vk = paths.vector_key(mode, s, "shard-00000", 0)
             ctx.store.put_bytes(vk, npy_bytes(vecs))
             ctx.store.put_json(vk.replace(".npy", ".json"), {"count": n, "chars": n, "tokens": n})
+            ck = paths.chunk_vector_key(mode, ctx.cfg.chunking.scheme, s, "shard-00000", 0)
+            ctx.store.put_bytes(ck, npy_bytes(vecs))
+            ctx.store.put_json(
+                ck.replace(".npy", ".json"),
+                {
+                    "count": n,
+                    "vectors": n,
+                    "layouts": [[1, 0]] * n,
+                    "chars": n,
+                    "tokens": n,
+                    "tokens_per_message": [1] * n,
+                },
+            )
             lk = paths.loaded_key(mode, ctx.cfg.index, s, "shard-00000", 0)
             ctx.store.put_json(lk, {"count": n, "seconds": 1.0, "bytes": 1000 * n, "calls": 1})
 
@@ -99,6 +113,7 @@ class FakeSearch:
             self.recs.update({r["key"]: r for r in evaluate.iter_records(corpus_store, s)})
         self.idx = FakeIndex(self.recs)
         self.embedder = None
+        self.stats = collections.Counter()
         self.calls_left = None  # set to stop the run after that many searches
 
     def run(self, mode, text, flt=None, top_k=10, **kw):
@@ -120,6 +135,9 @@ class FakeSearch:
             for k in scored
         ]
         return {"keys": scored, "results": res, "s3v": 0.01, "embed": 0.0, "e2e": 0.01}
+
+    def collapse_stats(self, since=None):
+        return evaluate.collapse_stats(self.stats, since)
 
     def _text(self, k):
         r = self.recs[k]
@@ -143,7 +161,7 @@ class FakeIndex:
     def get(self, keys, metadata=False):
         out = []
         for k in keys:
-            r = self.recs.get(k, {})
+            r = self.recs.get(chunks.message_key(k), {})
             out.append(
                 {"key": k, "metadata": {"subject": r.get("subject"), "body_en": r.get("body")}}
             )
@@ -201,9 +219,9 @@ def make(monkeypatch, vectors="real", llm=H55, fresh=False, store=None):
     )
     # Every stage has a near miss, so every stage tops up.
     monkeypatch.setattr(evaluate, "topup_styles", lambda styles: sorted(styles)[:1])
-    monkeypatch.setattr(evaluate, "LabeltestIndex", lambda idx, emb: None)
-    monkeypatch.setattr(evaluate, "DeltestIndex", lambda idx, emb: None)
-    monkeypatch.setattr(evaluate, "run_label_test", lambda index, stage: {"pass": True})
+    monkeypatch.setattr(evaluate, "LabeltestIndex", lambda idx, emb, cfg: None)
+    monkeypatch.setattr(evaluate, "DeltestIndex", lambda idx, emb, cfg: None)
+    monkeypatch.setattr(evaluate, "run_label_test", lambda index, stage, recs: {"pass": True})
     monkeypatch.setattr(
         evaluate, "run_delete_test", lambda index, stage, controls: {"pass": True, "records": 3}
     )

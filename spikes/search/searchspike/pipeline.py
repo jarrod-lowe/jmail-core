@@ -23,9 +23,9 @@ from typing import Any
 import numpy as np
 from boto3.dynamodb.types import TypeDeserializer
 
-from . import aws, chain, lineage
+from . import aws, chain, chunks, lineage
 from .checkpoint import PagedCursor, Progress, run_units
-from .config import S3V_PUT_PER_GB, STAGE_CAPS, TITAN_PRICE_PER_M, Config
+from .config import EMBED_MAX_CHARS, S3V_PUT_PER_GB, STAGE_CAPS, TITAN_PRICE_PER_M, Config
 from .enron import (
     ENRON_NAME,
     ENRON_SHA256,
@@ -39,9 +39,12 @@ from .enron import (
 from .metadata import VECTOR_DIMS, put_size, to_vector_metadata
 from .mime import parse_message
 from .paths import (
+    chunk_vector_key,
+    chunk_vector_prefix,
     loaded_key,
     loaded_prefix,
     run_mode,
+    scheme_key,
     scratch_dir,
     set_mode,
     vector_key,
@@ -359,26 +362,49 @@ def parse_enron(ctx: Ctx, set_name: str) -> None:
     save(final=True)
 
 
-def chunk_put_bytes(recs: list[dict[str, Any]]) -> int:
-    """PutVectors bytes for these records, as put_records counts them."""
-    return sum(put_size(r["key"], VECTOR_DIMS, to_vector_metadata(r)) for r in recs)
+def chunk_put_bytes(recs: list[dict[str, Any]], cfg: chunks.ChunkConfig = chunks.DEFAULT) -> int:
+    """PutVectors bytes for every vector of these records, as load counts them."""
+    total = 0
+    for r in recs:
+        lay = chunks.layout(chunks.message_parts(r, cfg))
+        for suffix in chunks.suffixes(lay):
+            md = _vector_metadata(r, suffix)
+            total += put_size(chunks.vector_key(r["key"], suffix), VECTOR_DIMS, md)
+    return total
+
+
+def _vector_metadata(rec: dict[str, Any], suffix: str) -> dict[str, Any]:
+    kind = chunks.SUBJECT if suffix == chunks.SUBJECT else "body"
+    chunk = 0 if kind == chunks.SUBJECT else int(suffix)
+    return to_vector_metadata(rec, chunk=chunk, kind=kind, text=suffix == "0")
 
 
 def estimate(
     ctx: Ctx, stage: str, new_sets: list[str], embed_sets: list[str] | None = None
 ) -> dict[str, Any]:
-    """Estimate PUT cost for every set a stage loads, and embedding cost for the
+    """Estimate PUT cost for every vector of every set a stage loads, and
+    embedding cost (characters / 4, every chunk with its header prefix) for the
     sets it embeds (all of them unless given); stop over the cap."""
     embed_sets = new_sets if embed_sets is None else embed_sets
-    tokens, size, count = 0, 0, 0
+    cfg = ctx.cfg.chunking
+    tokens, size, count, vectors = 0, 0, 0, 0
     for s in new_sets:
         for r in iter_records(ctx.store, s):
+            parts = chunks.message_parts(r, cfg)
             count += 1
-            size += chunk_put_bytes([r])
-            if s in embed_sets and ctx.set_mode(s) == "real":
-                tokens += len(r.get("embed_text", "")) // 4
+            vectors += len(parts)
+            for p in parts:
+                size += put_size(
+                    chunks.vector_key(r["key"], p.suffix),
+                    VECTOR_DIMS,
+                    _vector_metadata(r, p.suffix),
+                )
+                if s in embed_sets and ctx.set_mode(s) == "real":
+                    tokens += len(p.text[:EMBED_MAX_CHARS]) // 4
     est = {
         "messages": count,
+        "vectors": vectors,
+        "scheme": cfg.scheme,
         "embed_tokens": tokens,
         "embed_usd": tokens / 1e6 * TITAN_PRICE_PER_M,
         "put_gb": size / 1e9,
@@ -458,54 +484,101 @@ def _seed_for(*parts: object) -> int:
     return int.from_bytes(digest[:4], "big")
 
 
+def _message_vectors(lays: list[list[int]], arr: np.ndarray) -> np.ndarray:
+    """One vector per message, the normalised mean of its body chunks: for query
+    generation (neighbours, topics) where no one-vector file exists yet."""
+    out, at = [], 0
+    for body, subject in lays:
+        v = arr[at : at + body].mean(axis=0)
+        out.append(v / (np.linalg.norm(v) or 1.0))
+        at += body + subject
+    return np.array(out, dtype=np.float32)
+
+
 def embed(ctx: Ctx, stage: str) -> None:
-    """Embed each chunk; a stats file beside each chunk feeds M8."""
+    """Embed every chunk of every message (chunks.message_parts) into one array
+    per record chunk; a stats file beside it records each message's layout
+    (load rebuilds the keys from it) and feeds M8."""
+    cfg = ctx.cfg.chunking
     for s in NEW_SETS[stage]:
         mode = ctx.set_mode(s)
         synthetic = mode == "synthetic"
         base = jmap_vectors(ctx.store) if synthetic else None
-        state = ShardsDone(ctx.store, vector_prefix(mode, s))
+        state = ShardsDone(ctx.store, chunk_vector_prefix(mode, cfg.scheme, s))
+        message_files = set(ctx.store.list(vector_prefix(mode, s)))
         done = state.records()
         for shard, chunk, recs in state.chunks(s):
-            key = vector_key(mode, s, shard, chunk)
+            key = chunk_vector_key(mode, cfg.scheme, s, shard, chunk)
             done += len(recs)
             if key in state.outputs:
                 continue
             chain.check(f"embedding {s} {shard} chunk {chunk}")
-            chars = sum(len(r.get("embed_text", "")) for r in recs)
+            parts = [chunks.message_parts(r, cfg) for r in recs]
+            lays = [chunks.layout(p) for p in parts]
+            texts = [p.text for ps in parts for p in ps]
             t0 = time.time()
+            per_message: list[int] = []
             if synthetic:
                 arr = perturbed_vectors(
-                    base, len(recs), seed=_seed_for(ctx.cfg.seed, s, shard, chunk)
+                    base, len(texts), seed=_seed_for(ctx.cfg.seed, s, shard, chunk, cfg.scheme)
                 )
                 tokens = shortened = 0
             else:
                 e = ctx.embedder()
                 before, cut_before = e.tokens, e.shortened
-                arr = np.array([e.embed(r["embed_text"]) for r in recs], dtype=np.float32)
+                vecs = []
+                for ps in parts:
+                    start = e.tokens
+                    vecs += [e.embed(p.text) for p in ps]
+                    per_message.append(e.tokens - start)
+                arr = np.array(vecs, dtype=np.float32)
                 tokens = e.tokens - before
                 shortened = e.shortened - cut_before
             stats = {
                 "count": len(recs),
-                "chars": chars,
+                "vectors": len(texts),
+                "layouts": lays,
+                "chars": sum(map(len, texts)),
                 "tokens": tokens,
+                "tokens_per_message": per_message,  # real mode only
                 "shortened": shortened,  # halved for Titan's token limit
                 "seconds": time.time() - t0,
                 "synthetic": synthetic,
+                "scheme": cfg.scheme,
             }
             ctx.store.put_json(key.replace(".npy", ".json"), stats)
             ctx.store.put_bytes(key, npy_bytes(arr))
+            mkey = vector_key(mode, s, shard, chunk)
+            if mkey not in message_files:  # a set never embedded one vector a message
+                ctx.store.put_json(
+                    mkey.replace(".npy", ".json"),
+                    {"count": len(recs), "derived": "mean of body chunk vectors"},
+                )
+                ctx.store.put_bytes(mkey, npy_bytes(_message_vectors(lays, arr)))
             ctx.progress.update(f"embed-{s}", done=done)
         ctx.progress.finish(f"embed-{s}")
 
 
-def embed_stats(store: Any, mode: str, set_name: str) -> dict[str, float]:
-    total = {"count": 0, "chars": 0, "tokens": 0, "shortened": 0, "seconds": 0.0}
-    for key in store.list(vector_prefix(mode, set_name)):
+def embed_stats(store: Any, mode: str, set_name: str, scheme: str) -> dict[str, Any]:
+    """Totals over a set's chunk-vector stats, and each message's chunk count
+    (body chunks) and tokens, for M8."""
+    total: dict[str, Any] = {
+        "count": 0,
+        "vectors": 0,
+        "chars": 0,
+        "tokens": 0,
+        "shortened": 0,
+        "seconds": 0.0,
+        "chunks_per_message": [],
+        "tokens_per_message": [],
+    }
+    for key in store.list(chunk_vector_prefix(mode, scheme, set_name)):
         if key.endswith(".json"):
             st = store.get_json(key)
-            for k in total:
+            for k in ("count", "vectors", "chars", "tokens", "shortened", "seconds"):
                 total[k] += st.get(k, 0)
+            total["chunks_per_message"] += [lay[0] for lay in st.get("layouts", [])]
+            total["tokens_per_message"] += st.get("tokens_per_message", [])
     return total
 
 
@@ -516,6 +589,7 @@ def create(ctx: Ctx) -> None:
     """Idempotent (the index's existence is checked, not a marker): a build cut
     while the index builds waits on in the next, timed from the wait's start."""
     idx = ctx.index()
+    check_scheme(ctx)
     idx.create()
     with chain.waiting(ctx.store, f"index {ctx.cfg.index} ACTIVE", INDEX_WAIT_S) as since:
         waited = idx.wait_active(since, timeout_s=INDEX_WAIT_S)
@@ -524,10 +598,28 @@ def create(ctx: Ctx) -> None:
         ctx.store.put_json(key, {"waited_s": waited})
 
 
+def check_scheme(ctx: Ctx) -> None:
+    """An index holds one scheme's vectors. Record it at the first create; stop
+    if the run's chunk settings name another (it needs its own SPIKE_INDEX)."""
+    key = scheme_key(ctx.cfg.index)
+    want = ctx.cfg.chunking.scheme
+    if ctx.store.exists(key):
+        have = ctx.store.get_json(key)["scheme"]
+        if have != want:
+            raise RuntimeError(
+                f"index {ctx.cfg.index} holds {have} vectors, not {want}: set SPIKE_INDEX "
+                "to a new index name for these chunk settings"
+            )
+        return
+    ctx.store.put_json(key, {"scheme": want, "index": ctx.cfg.index})
+
+
 def load(ctx: Ctx, stage: str) -> None:
     idx = ctx.index()
+    check_scheme(ctx)
+    scheme = ctx.cfg.chunking.scheme
     t_start = time.time()
-    loaded = 0  # records loaded, in this build and earlier ones
+    loaded = 0  # messages loaded (with every vector of each), in this build and earlier ones
     new = False
     for s in NEW_SETS[stage]:
         mode = ctx.set_mode(s)
@@ -539,12 +631,15 @@ def load(ctx: Ctx, stage: str) -> None:
                 loaded += len(recs)
                 continue
             chain.check(f"loading {s} {shard} chunk {chunk}")
-            vecs = npy_load(ctx.store.get_bytes(vector_key(mode, s, shard, chunk)))
-            put = idx.put_records(recs, vecs)
+            vkey = chunk_vector_key(mode, scheme, s, shard, chunk)
+            vecs = npy_load(ctx.store.get_bytes(vkey))
+            lays = ctx.store.get_json(vkey.replace(".npy", ".json"))["layouts"]
+            put = idx.put_messages(recs, lays, vecs)
             ctx.store.put_json(
                 marker,
                 {
                     "count": len(recs),
+                    "vectors": len(vecs),
                     "seconds": put.seconds,
                     "bytes": put.bytes,
                     "calls": put.calls,

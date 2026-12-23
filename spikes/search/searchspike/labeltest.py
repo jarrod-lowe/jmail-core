@@ -4,12 +4,21 @@ Threads of 1, 10 and 100 messages, keyed `labeltest:<stage>:<thread>:NNN` and
 tagged `set=labeltest`, are loaded fresh at each stage, relabelled with
 GetVectors plus PutVectors (full replacement), checked through filters, and
 deleted afterwards. The main corpus is never rewritten. Informational only.
+
+Vectors are chunked, so a label lives on every chunk of a message: a relabel
+gets and puts all of them. Each test message is given a body chunk count drawn
+from the corpus's own (`chunk_counts`), so the GETs, PUTs and their time grow
+as they would for real mail.
 """
 
 from __future__ import annotations
 
+import math
+import random
 import time
 from typing import Any
+
+from .config import S3V_GET_MAX_VECTORS
 
 LABELTEST_SET = "labeltest"
 PREFIX = "labeltest:"
@@ -20,7 +29,10 @@ class UnsafeRewrite(RuntimeError):
     pass
 
 
-def generate_labeltest(stage: str) -> list[dict[str, Any]]:
+def generate_labeltest(stage: str, chunk_counts: list[int] | None = None) -> list[dict[str, Any]]:
+    """`chunk_counts`: the corpus's body chunks per message, sampled (with a
+    fixed seed) for each test message; one chunk each without them."""
+    rng = random.Random(f"labeltest|{stage}")
     out = []
     for size in THREAD_SIZES:
         thread = f"t{size}"
@@ -43,6 +55,7 @@ def generate_labeltest(stage: str) -> list[dict[str, Any]]:
                     "body": f"This record exists only to be relabelled. Thread {thread}.",
                     "embed_text": f"Label test thread {thread}",
                     "codes": "",
+                    "chunks": rng.choice(chunk_counts) if chunk_counts else 1,
                 }
             )
     return out
@@ -76,7 +89,7 @@ def run_label_test(
             get_s = time.perf_counter() - t0
             relabelled = [{**v, "metadata": {**v["metadata"], "labels": [new]}} for v in current]
             t1 = time.perf_counter()
-            index.rewrite(relabelled)
+            put_calls = index.rewrite(relabelled)
             put_s = time.perf_counter() - t1
             vec = current[0]["data"] if current else None
             # Each label belongs to this thread alone, so the new label must
@@ -88,6 +101,9 @@ def run_label_test(
             old_keys = set(index.keys_with_label(old, vec, top_k))
             out[f"thread_{len(keys)}"] = {
                 "messages": len(keys),
+                "vectors": len(current),  # every chunk of every message
+                "get_calls": math.ceil(len(current) / S3V_GET_MAX_VECTORS),
+                "put_calls": put_calls,
                 "get_s": get_s,
                 "put_s": put_s,
                 "new_label_visible": len(new_keys & want),

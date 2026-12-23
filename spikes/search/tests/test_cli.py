@@ -29,7 +29,9 @@ def test_m9_runs_as_a_short_extra_build_when_stage_2_stops_at_step_a(monkeypatch
     ctx = _ctx("synthetic")
     cli.run_step(ctx, "m9", "stage2a")
     got = ctx.store.get_json(paths.results_key("synthetic", "stage2a", "m9.json"))
-    assert got == {"field": "from", "lineage": {"model": None, "inputs": {}}}
+    # Made from the index: what the index holds is recorded (absent here).
+    scheme = paths.scheme_key(ctx.cfg.index)
+    assert got == {"field": "from", "lineage": {"model": None, "inputs": {scheme: "absent"}}}
     with pytest.raises(SystemExit):
         cli.run_step(ctx, "m9", "stage1")
 

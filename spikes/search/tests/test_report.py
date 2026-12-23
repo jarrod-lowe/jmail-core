@@ -831,6 +831,33 @@ def test_render_report_has_verdict_marks_and_vectors():
     assert "Follow-ups" in md
 
 
+def test_render_report_shows_chunks_and_collapse_rates():
+    s = stage1_summary()
+    s["scheme"] = "chunks1-slice-4000-2-fixed-subj"
+    s["m8"] = dict(s.get("m8") or {})
+    s["m8"].update(
+        chunks_per_message={"mean": 2.5, "p50": 2, "p95": 6, "max": 40},
+        tokens_per_message={"mean": 2100.0, "p50": 900, "p95": 7000, "max": 90000},
+        vectors_per_message=3.5,
+        vectors_500k=1_750_000,
+    )
+    s["m1"] = dict(s["m1"])
+    s["m1"]["collapse"] = {"searches": 100, "requeried_rate": 0.04, "short_rate": 0.0}
+    s["m1"]["collapse_topk1000"] = {"searches": 50, "short_rate": 0.9}
+    s["m1"]["topk1000_messages_p50"] = 410
+    md = render_report("stage1", s, stage1_verdict(s))
+    assert "Chunk settings: chunks1-slice-4000-2-fixed-subj." in md
+    assert "mean 2.50, p50 2, p95 6, max 40" in md
+    assert "about 1,750,000 vectors" in md
+    assert "queried again to fill 10 messages: 4.0%; still short: 0.0%" in md
+    assert "short of 1,000 messages: 90.0% (median 410 messages)" in md
+
+
+def test_render_report_without_chunk_figures_has_no_chunk_section():
+    s = stage1_summary()
+    assert "## Chunked vectors" not in render_report("stage1", s, stage1_verdict(s))
+
+
 def test_render_report_missing_measure_is_shown_not_hidden():
     s = with_("m5", DELETE, stage1_summary())
     v = stage1_verdict(s)

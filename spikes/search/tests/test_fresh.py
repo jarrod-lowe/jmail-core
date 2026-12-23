@@ -173,7 +173,10 @@ def test_review_refuses_stale_work(monkeypatch):
 def test_m4_runs_are_addressed_by_their_query():
     ctx = _ctx(llm=H45)
     old, new = _query("old words"), _query("new words")  # the same query id
-    ctx.store.put_json(q("m4-runs.json"), {evaluate.run_id(old): {"hybrid": ["jmap:9"]}})
+    ctx.store.put_json(
+        paths.bench_key("real", "stage1", "m4-runs.json"),
+        {evaluate.run_id(old): {"hybrid": ["jmap:9"]}},
+    )
     assert evaluate.m4_runs(ctx, "stage1", [old]) == {"jmap:jmap:1:keyword": {"hybrid": ["jmap:9"]}}
     assert evaluate.m4_runs(ctx, "stage1", [new]) == {}
 
@@ -213,7 +216,9 @@ def test_ambiguity_replies_are_cached_under_the_query_and_results():
     ctx.index = lambda: Idx()
     for text in ("old words", "other words"):
         save(ctx, "stage1", "personal-queries", {"items": [_query(text)]}, H45)
-        ctx.store.put_json(q("m4-runs.json"), {evaluate.run_id(_query(text)): run})
+        ctx.store.put_json(
+            paths.bench_key("real", "stage1", "m4-runs.json"), {evaluate.run_id(_query(text)): run}
+        )
         evaluate.ambiguity_checks(ctx, "stage1", FakeLlm())
     # Three missing modes per query: the second query's checks never reuse the
     # first one's cached replies, though the query id is the same.

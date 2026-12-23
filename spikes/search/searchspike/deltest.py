@@ -79,8 +79,10 @@ def run_delete_test(
     for r in records:
         returned |= deleted & set(index.text_query(r["unique"]))
     controls_lost = controls_before - set(index.get(sorted(controls_before)))
+    vectors = index.vectors_of(keys) if hasattr(index, "vectors_of") else len(keys)
     return {
         "records": len(keys),
+        "vectors": vectors,  # every chunk of every record
         "delete_seconds": delete_s,
         "get_remaining": len(remaining),
         "query_hits": len(returned),

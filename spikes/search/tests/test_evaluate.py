@@ -532,7 +532,7 @@ def _corpus(ctx):
     """Parsed records and real vectors for every set, of varied sizes."""
     import numpy as np
 
-    from searchspike import paths
+    from searchspike import chunks, paths
     from searchspike.pipeline import gz_json_lines, npy_bytes
 
     for s, n in SETS.items():
@@ -541,9 +541,18 @@ def _corpus(ctx):
             for i in range(n)
         ]
         ctx.store.put_bytes(f"parsed/{s}/shard-00000.jsonl.gz", gz_json_lines(recs))
-        vk = paths.vector_key("real", s, "shard-00000", 0)
-        ctx.store.put_bytes(vk, npy_bytes(np.zeros((n, 1024), np.float32)))
-        st = {"count": n, "chars": 100 * n, "tokens": 25 * n, "seconds": 1.0}
+        lays = [chunks.layout(chunks.message_parts(r)) for r in recs]
+        vk = paths.chunk_vector_key("real", chunks.DEFAULT.scheme, s, "shard-00000", 0)
+        ctx.store.put_bytes(vk, npy_bytes(np.zeros((sum(map(sum, lays)), 1024), np.float32)))
+        st = {
+            "count": n,
+            "vectors": sum(map(sum, lays)),
+            "layouts": lays,
+            "chars": 100 * n,
+            "tokens": 25 * n,
+            "tokens_per_message": [25] * n,
+            "seconds": 1.0,
+        }
         ctx.store.put_json(vk.replace(".npy", ".json"), st)
 
 
@@ -560,8 +569,7 @@ def _load_and_measure(ctx, stage, monkeypatch):
 
 def test_m8_loading_cost_is_invariant_to_how_the_sets_are_split(monkeypatch):
     from searchspike.config import S3V_PUT_PER_GB
-    from searchspike.metadata import put_size, to_vector_metadata
-    from searchspike.pipeline import iter_records
+    from searchspike.pipeline import chunk_put_bytes, iter_records
 
     ctx = _ctx("real")
     _corpus(ctx)
@@ -573,8 +581,7 @@ def test_m8_loading_cost_is_invariant_to_how_the_sets_are_split(monkeypatch):
 
     def cost(sets):
         recs = [r for s in sets for r in iter_records(ctx.store, s)]
-        size = sum(put_size(r["key"], 1024, to_vector_metadata(r)) for r in recs)
-        return len(recs), size / 1e9 * S3V_PUT_PER_GB
+        return len(recs), chunk_put_bytes(recs) / 1e9 * S3V_PUT_PER_GB
 
     for m8, sets in ((s1, ["jmap", "needles"]), (s2, ["enron-a"]), (c, list(SETS))):
         n, usd = cost(sets)
@@ -588,20 +595,22 @@ def test_m8_loading_cost_is_invariant_to_how_the_sets_are_split(monkeypatch):
     assert c["load_usd_500k"] == pytest.approx(per_msg * 500_000)
 
 
-def test_m8_counts_markers_written_before_put_bytes_were_recorded(monkeypatch):
-    from searchspike import paths
+def test_m8_counts_every_chunk_vector_and_chunks_per_message(monkeypatch):
+    from searchspike import chunks, pipeline
 
     ctx = _ctx("real")
     _corpus(ctx)
-    new = _load_and_measure(ctx, "stage1", monkeypatch)
-    for s in ("jmap", "needles"):
-        for key in ctx.store.list(paths.loaded_prefix("real", "spike-main", s)):
-            m = ctx.store.get_json(key)
-            ctx.store.put_json(key, {"count": m["count"], "seconds": m["seconds"]})
-    from searchspike import evaluate
-
-    old = evaluate.m8_ingest(ctx, "stage1")
-    assert old["load_usd"] == pytest.approx(new["load_usd"])
+    m8 = _load_and_measure(ctx, "stage1", monkeypatch)
+    recs = [r for s in ("jmap", "needles") for r in pipeline.iter_records(ctx.store, s)]
+    lays = [chunks.layout(chunks.message_parts(r)) for r in recs]
+    assert m8["loaded"] == len(recs)
+    assert m8["vectors_loaded"] == sum(map(sum, lays)) > len(recs)
+    assert m8["vectors_per_message"] == pytest.approx(m8["vectors_loaded"] / len(recs))
+    body = sorted(lay[0] for lay in lays)
+    assert m8["chunks_per_message"]["max"] == body[-1]
+    assert m8["chunks_per_message"]["mean"] == pytest.approx(sum(body) / len(body))
+    assert m8["tokens_per_message"]["p50"] == 25
+    assert m8["vectors_500k"] == pytest.approx(m8["vectors_per_message"] * 500_000)
 
 
 def test_confirm_estimate_covers_every_put_but_embeds_only_enron(monkeypatch):
@@ -615,7 +624,16 @@ def test_confirm_estimate_covers_every_put_but_embeds_only_enron(monkeypatch):
     pipeline.parse(ctx, "confirm-a")
     est = ctx.store.get_json("state/estimate-confirm-a.json")
     assert est["messages"] == sum(SETS.values())
-    assert est["embed_tokens"] == SETS["enron-a"] * 100
+    # Every chunk of every Enron message, each with its header prefix.
+    from searchspike import chunks
+
+    enron = list(pipeline.iter_records(ctx.store, "enron-a"))
+    parts = [p for r in enron for p in chunks.message_parts(r)]
+    assert est["embed_tokens"] == sum(len(p.text) // 4 for p in parts)
+    assert est["vectors"] == sum(
+        len(chunks.message_parts(r)) for s in SETS for r in pipeline.iter_records(ctx.store, s)
+    )
+    assert est["embed_tokens"] > sum(len(r["body"]) for r in enron) // 4
 
 
 # --- ground truth comes from the indexed text only ---
@@ -1095,6 +1113,16 @@ def test_best_single_topic_ndcg_is_unmeasured_without_both_single_modes():
 
 
 class _FakeSearch:
+    def __init__(self):
+        from collections import Counter
+
+        self.stats = Counter()
+
+    def collapse_stats(self, since=None):
+        from searchspike import evaluate
+
+        return evaluate.collapse_stats(self.stats, since)
+
     def run(self, mode, text, flt=None, top_k=10, fresh_embed=False, **kw):
         return {"keys": [], "results": [], "s3v": 0.1, "embed": 0.05, "e2e": 0.15}
 
@@ -1395,10 +1423,10 @@ def test_m7_checks_corpus_controls_survive(monkeypatch):
         return {"pass": True}
 
     monkeypatch.setattr(evaluate, "run_delete_test", fake_run)
-    monkeypatch.setattr(evaluate, "DeltestIndex", lambda idx, emb: None)
+    monkeypatch.setattr(evaluate, "DeltestIndex", lambda idx, emb, cfg: None)
     recs = [{"key": f"jmap:{i}", "set": "jmap"} for i in range(30)]
     recs.append({"key": "deltest:stage1:000", "set": "deltest"})
-    ctx = SimpleNamespace(cfg=SimpleNamespace(seed=1))
+    ctx = SimpleNamespace(cfg=SimpleNamespace(seed=1, chunking=None))
     evaluate.m7_delete(ctx, "stage1", SimpleNamespace(idx=None, embedder=None), recs)
     assert len(seen["controls"]) == 20
     assert all(k.startswith("jmap:") for k in seen["controls"])

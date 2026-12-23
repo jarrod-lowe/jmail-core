@@ -1,0 +1,289 @@
+"""Chunked vectors end to end, offline: embed and load write every chunk; the
+searcher over-fetches, collapses chunks to messages and queries again
+excluding the messages it has; label changes and deletes touch every chunk;
+M8 reports chunks per message; results from other vectors are never reused."""
+
+import dataclasses
+
+import numpy as np
+import pytest
+
+from searchspike import aws, chunks, evaluate, labeltest, lineage, paths, pipeline
+from searchspike.deltest import run_delete_test
+from tests.test_evaluate import _ctx, save
+
+
+class FakeS3V:
+    """S3 Vectors in memory: a query ranks vectors by dot product with the query
+    vector (ties by insertion), and honours `labels`, `msg` $nin and $and."""
+
+    def __init__(self):
+        self.vectors = {}
+        self.calls = []
+
+    def put_vectors(self, vectorBucketName, indexName, vectors):
+        self.calls.append(("put", len(vectors)))
+        for v in vectors:
+            self.vectors[v["key"]] = v
+
+    def get_vectors(self, vectorBucketName, indexName, keys, returnData, returnMetadata):
+        self.calls.append(("get", len(keys)))
+        return {"vectors": [dict(self.vectors[k]) for k in keys if k in self.vectors]}
+
+    def delete_vectors(self, vectorBucketName, indexName, keys):
+        self.calls.append(("delete", len(keys)))
+        for k in keys:
+            self.vectors.pop(k, None)
+
+    @staticmethod
+    def _match(md, flt):
+        if not flt:
+            return True
+        if "$and" in flt:
+            return all(FakeS3V._match(md, f) for f in flt["$and"])
+        for key, cond in flt.items():
+            if isinstance(cond, dict) and "$nin" in cond:
+                if md.get(key) in cond["$nin"]:
+                    return False
+            elif isinstance(md.get(key), list):
+                if cond not in md[key]:
+                    return False
+            elif md.get(key) != cond:
+                return False
+        return True
+
+    def query_vectors(self, topK, filter=None, queryVector=None, **kw):
+        self.calls.append(("query", topK, filter))
+        q = np.array(queryVector["float32"]) if queryVector else None
+        hits = [v for v in self.vectors.values() if self._match(v["metadata"], filter)]
+        if q is not None:
+            hits = sorted(hits, key=lambda v: -float(np.dot(q, v["data"]["float32"])))
+        return {"vectors": [{"key": v["key"], "metadata": v["metadata"]} for v in hits[:topK]]}
+
+
+class FakeEmbedder:
+    def __init__(self):
+        self.tokens = self.shortened = 0
+        self.texts = []
+
+    def embed(self, text):
+        self.texts.append(text)
+        self.tokens += len(text) // 4
+        return [1.0, 0.0, 0.0, 0.0]
+
+
+def _rec(i, paragraphs=1):
+    body = "\n\n".join(f"Paragraph {j} of message {i}. " + "word " * 700 for j in range(paragraphs))
+    return {
+        "key": f"jmap:{i}",
+        "set": "jmap",
+        "subject": f"Subject {i}",
+        "from": "a@example.com",
+        "to": ["me@example.com"],
+        "labels": ["inbox"],
+        "date": 1_700_000_000 + i,
+        "body": body,
+    }
+
+
+def _parsed(ctx, set_name, recs):
+    ctx.store.put_bytes(f"parsed/{set_name}/shard-00000.jsonl.gz", pipeline.gz_json_lines(recs))
+
+
+@pytest.fixture
+def loaded(monkeypatch):
+    ctx = _ctx("real", "spike-chunks")
+    emb = FakeEmbedder()
+    ctx._clients["embedder"] = emb
+    recs = [_rec(i, paragraphs=1 + i % 4) for i in range(6)]
+    _parsed(ctx, "jmap", recs)
+    _parsed(ctx, "needles", [])
+    pipeline.embed(ctx, "stage1")
+    s3v = FakeS3V()
+    monkeypatch.setattr(pipeline.Ctx, "index", lambda self: aws.S3VIndex(s3v, "v", "spike-chunks"))
+    pipeline.load(ctx, "stage1")
+    return ctx, s3v, recs, emb
+
+
+def test_embed_and_load_put_every_chunk_with_the_real_keys(loaded):
+    ctx, s3v, recs, emb = loaded
+    want = []
+    for r in recs:
+        want += chunks.vector_keys(r["key"], chunks.layout(chunks.message_parts(r)))
+    assert sorted(s3v.vectors) == sorted(want)
+    assert any(k.endswith("#2") for k in want) and any(k.endswith("#subject") for k in want)
+    assert len(emb.texts) == len(want)  # one Titan call a vector
+    prefix = chunks.header_prefix(recs[3])
+    assert s3v.vectors["jmap:3#1"]["metadata"]["msg"] == "jmap:3"
+    assert "body_en" not in s3v.vectors["jmap:3#1"]["metadata"]
+    assert s3v.vectors["jmap:3#0"]["metadata"]["body_en"].startswith("Paragraph 0")
+    assert all(t.startswith(prefix) for t in emb.texts if "message 3." in t)
+    marker = ctx.store.get_json(paths.loaded_key("real", "spike-chunks", "jmap", "shard-00000", 0))
+    assert marker["count"] == len(recs) and marker["vectors"] == len(want)
+
+
+def test_embed_derives_one_message_vector_each_where_none_exists(loaded):
+    ctx, *_ = loaded
+    vecs = pipeline.npy_load(
+        ctx.store.get_bytes(paths.vector_key("real", "jmap", "shard-00000", 0))
+    )
+    assert len(vecs) == 6
+
+
+def test_an_index_holds_one_scheme(loaded):
+    ctx, *_ = loaded
+    other = dataclasses.replace(ctx, cfg=dataclasses.replace(ctx.cfg, chunk_unit="paragraph"))
+    with pytest.raises(RuntimeError, match="SPIKE_INDEX"):
+        pipeline.load(other, "stage1")
+
+
+def _searcher(ctx):
+    s = evaluate.Searcher.__new__(evaluate.Searcher)
+    s.idx = ctx.index()
+    s.embedder = ctx.embedder()
+    s.cache = {}
+    s.stats = __import__("collections").Counter()
+    return s
+
+
+def test_search_over_fetches_and_returns_whole_messages(loaded):
+    ctx, s3v, _, _ = loaded
+    got = _searcher(ctx).run("vector", "anything", top_k=3)
+    assert got["keys"] == ["jmap:0", "jmap:1", "jmap:2"]  # equal scores: insertion order
+    assert s3v.calls[-1] == ("query", 50, None)  # (3 * 3, at least 50)
+    assert got["rounds"] == 1 and not got["short"]
+
+
+def test_search_queries_again_excluding_messages_it_has(loaded, monkeypatch):
+    ctx, s3v, _, _ = loaded
+    monkeypatch.setattr(chunks, "first_fetch", lambda k, mode: 4)  # chunks of 1-2 messages
+    s = _searcher(ctx)
+    got = s.run("vector", "anything", top_k=5)
+    assert got["keys"] == [f"jmap:{i}" for i in range(5)]
+    assert got["rounds"] > 1
+    queries = [c for c in s3v.calls if c[0] == "query"]
+    assert queries[1][2] == {"msg": {"$nin": got["keys"][: len(queries[1][2]["msg"]["$nin"])]}}
+    assert s.collapse_stats()["requeried"] == 1 and s.collapse_stats()["short"] == 0
+
+
+def test_a_search_that_cannot_exclude_enough_is_counted_short(loaded, monkeypatch):
+    ctx, *_ = loaded
+    monkeypatch.setattr(chunks, "first_fetch", lambda k, mode: 2)
+    monkeypatch.setattr(chunks, "S3V_FILTER_MAX_CONDITIONS", 1)
+    s = _searcher(ctx)
+    got = s.run("vector", "anything", top_k=6)
+    assert got["short"] and len(got["keys"]) < 6
+    assert s.collapse_stats()["short_rate"] == 1.0
+
+
+def test_top_ten_messages_are_exactly_the_best_by_best_chunk(monkeypatch):
+    """However the chunks fall, the collapsed top 10 equals the true top 10
+    ranked by each message's best chunk."""
+    rng = np.random.default_rng(3)
+    s3v = FakeS3V()
+    best = {}
+    for m in range(40):
+        for c in range(int(rng.integers(1, 12))):
+            score = float(rng.random())
+            best[f"m{m}"] = max(best.get(f"m{m}", 0.0), score)
+            s3v.vectors[f"m{m}#{c}"] = {
+                "key": f"m{m}#{c}",
+                "data": {"float32": [score, 0, 0, 0]},
+                "metadata": {"msg": f"m{m}"},
+            }
+    ctx = _ctx("real", "spike-chunks")
+    ctx._clients["embedder"] = FakeEmbedder()
+    monkeypatch.setattr(pipeline.Ctx, "index", lambda self: aws.S3VIndex(s3v, "v", "i"))
+    monkeypatch.setattr(chunks, "first_fetch", lambda k, mode: 12)
+    got = _searcher(ctx).run("vector", "q", top_k=10)
+    assert got["keys"] == sorted(best, key=lambda m: -best[m])[:10]
+
+
+def test_results_needing_a_body_get_it_from_chunk_zero(loaded):
+    ctx, s3v, *_ = loaded
+    for k, v in s3v.vectors.items():  # make a later chunk the best match of jmap:3
+        v["data"] = {"float32": [2.0 if k == "jmap:3#2" else 1.0, 0, 0, 0]}
+    got = _searcher(ctx).run("vector", "q", top_k=2, metadata=True)
+    top = got["results"][0]
+    assert top["key"] == "jmap:3" and top["vector_key"] == "jmap:3#2"
+    assert top["metadata"]["body_en"].startswith("Paragraph 0 of message 3")
+
+
+def test_label_change_rewrites_every_chunk_of_every_message():
+    s3v = FakeS3V()
+    index = aws.LabeltestIndex(aws.S3VIndex(s3v, "v", "i"), FakeEmbedder())
+    records = labeltest.generate_labeltest("stage1", chunk_counts=[1, 3, 7])
+    out = labeltest.run_label_test(index, "stage1", records)
+    for size in labeltest.THREAD_SIZES:
+        thread = [r for r in records if r["threadId"].endswith(f"t{size}")]
+        want = sum(r["chunks"] + 1 for r in thread)  # body chunks and the subject vector
+        got = out[f"thread_{size}"]
+        assert got["vectors"] == want
+        assert got["get_calls"] == -(-want // 100)
+        assert got["put_calls"] >= 1
+        assert got["new_label_exact"] and got["old_label_visible"] == 0
+    assert {r["chunks"] for r in records} <= {1, 3, 7}
+    assert out["deleted_after"] and not s3v.vectors
+
+
+def test_delete_removes_every_chunk():
+    s3v = FakeS3V()
+    index = aws.DeltestIndex(aws.S3VIndex(s3v, "v", "i"), FakeEmbedder())
+    out = run_delete_test(index, "stage1")
+    assert out["pass"] and out["vectors"] == 200  # chunk 0 and the subject, each
+    assert not s3v.vectors
+
+
+def test_m8_reports_chunks_and_tokens_per_message(loaded):
+    ctx, s3v, recs, _ = loaded
+    m8 = evaluate.m8_ingest(ctx, "stage1")
+    body = [chunks.layout(chunks.message_parts(r))[0] for r in recs]
+    assert m8["chunks_per_message"]["max"] == max(body)
+    assert m8["chunks_per_message"]["mean"] == pytest.approx(sum(body) / len(body))
+    assert m8["vectors_loaded"] == len(s3v.vectors)
+    assert m8["tokens_per_message"]["max"] > m8["tokens_per_message"]["p50"] > 0
+    assert m8["vectors_500k"] == pytest.approx(len(s3v.vectors) / len(recs) * 500_000)
+
+
+# --- lineage: results from other vectors are rebuilt ---
+
+
+def test_one_vector_results_are_not_read():
+    ctx = _ctx("real", "spike-chunks")
+    old = paths.queries_key("real", "stage1", "m4-runs.json").replace("queries/", "results/")
+    old = old.replace("m4-runs.json", "m1.json")  # where the first run saved M1
+    ctx.store.put_json(old, {"warm_p95_e2e": 9.9, lineage.FIELD: lineage.stamp(None, {})})
+    assert evaluate.artifact_key(ctx, "stage1", "m1") != old
+    assert evaluate.read(ctx, "stage1", "m1", None) is None
+
+
+def test_results_go_stale_when_the_index_holds_other_vectors():
+    ctx = _ctx("real", "spike-chunks")
+    key = paths.scheme_key(ctx.cfg.index)
+    ctx.store.put_json(key, {"scheme": "chunks1-slice-4000-2-fixed-subj"})
+    save(ctx, "stage1", "m1", {"warm_p95_e2e": 1.0})
+    assert evaluate.read(ctx, "stage1", "m1", None) is not None
+    ctx.store.put_json(key, {"scheme": "something-else"})
+    assert evaluate.read(ctx, "stage1", "m1", None) is None
+    assert key in evaluate.stale(ctx, "stage1", "m1", None)
+
+
+def test_query_sets_do_not_depend_on_the_vectors():
+    ctx = _ctx("real", "spike-chunks")
+    key = paths.scheme_key(ctx.cfg.index)
+    ctx.store.put_json(key, {"scheme": "a"})
+    save(ctx, "stage1", "personal-topics", {"items": [{"query": "q"}]}, "haiku-5-5")
+    ctx.store.put_json(key, {"scheme": "b"})
+    assert evaluate.read(ctx, "stage1", "personal-topics", "haiku-5-5") is not None
+
+
+def test_another_chunk_setting_keeps_its_own_results():
+    a = _ctx("real", "spike-chunks")
+    b = dataclasses.replace(a, cfg=dataclasses.replace(a.cfg, chunk_unit="paragraph"))
+    assert evaluate.artifact_key(a, "stage1", "m1") != evaluate.artifact_key(b, "stage1", "m1")
+    assert evaluate.artifact_key(a, "stage1", "m4-runs") != evaluate.artifact_key(
+        b, "stage1", "m4-runs"
+    )
+    assert evaluate.artifact_key(a, "stage1", "personal-queries") == evaluate.artifact_key(
+        b, "stage1", "personal-queries"
+    )
