@@ -105,9 +105,13 @@ ap-southeast-2. Every resource is tagged `Name`, `Application=jmail-spike` and
 - Keep the chunk settings at their defaults (`INDEX=spike-chunks`,
   `CHUNK_UNIT=slice`, `CHUNK_CHARS=4000`, `CHUNK_OVERLAP=2`, `CHUNK_ELIDE=fixed`,
   `SUBJECT_VECTOR=1`). Other settings need a new index and new embeddings.
-- `make spike-stage1 LLM=haiku-4-5` replays from checkpoints. Finished steps are
-  skipped, but M1 and the cold probes are measured again, which takes about
-  3.5 hours.
+- `make spike-stage1 LLM=haiku-4-5` replays from checkpoints. Every finished
+  step, and every current result (M1 latencies and the cold probes included), is
+  reused, not measured again: a replay is fast and changes nothing.
+- No make flag measures again. `FRESH=1` only rebuilds results that are *stale*.
+  For new latency evidence (after changing search code, say), delete the saved
+  result first; `_bench` and `cold` in `searchspike/evaluate.py` name the keys. The
+  cold probes then take about 3 hours of free idle.
 - **Haiku 4.5 ledger for stage 1: $12.65 of a $16 cap** (in
   `state/vectors=real/llm-stage1.json`). The cap counts every run of the stage, and
   the run stops before passing it.
