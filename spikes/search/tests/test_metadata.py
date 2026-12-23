@@ -1,13 +1,17 @@
 """Metadata mapping and S3 Vectors limits (written before searchspike.metadata)."""
 
+import json
+
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from searchspike.config import S3V_METADATA_FILTERABLE_BYTES, S3V_METADATA_TOTAL_BYTES
 from searchspike.metadata import (
     BODY_LIMIT,
     FILTERABLE_LIMIT,
     MAX_CONDITIONS,
+    METADATA_MARGIN,
     NON_FILTERABLE_KEYS,
     TEXT_SEARCH_CONFIG,
     TOTAL_LIMIT,
@@ -204,3 +208,27 @@ def test_index_layout_within_documented_limits():
     assert len(NON_FILTERABLE_KEYS) <= S3V_MAX_NON_FILTERABLE_KEYS
     assert len(TEXT_SEARCH_CONFIG) <= S3V_MAX_TEXT_FIELDS
     assert BODY_LIMIT <= S3V_TEXT_FIELD_MAX_BYTES
+
+
+def _json_bytes(md):
+    return len(json.dumps(md, ensure_ascii=False, separators=(",", ":")).encode())
+
+
+def test_a_full_chunk_zero_fits_aws_limits_as_serialised_json():
+    # A real stage 1 record was cut to exactly 100 KiB by the old count (key
+    # bytes plus value JSON), which leaves out each key's quotes, colon and
+    # comma. AWS then rejected chunk 0 at 102,502 bytes of JSON. Count the
+    # serialised object, and keep a margin since AWS doesn't document its count.
+    many = [f"person{i:05d}@a-rather-long-domain-name.example.com" for i in range(3000)]
+    rec = record(
+        body="w " * 60000, codes="c " * 60000, to=many, labels=[f"l{i}" for i in range(50)]
+    )
+    md = to_vector_metadata(rec, chunk=0, kind="body", text=True)
+    assert _json_bytes(md) <= S3V_METADATA_TOTAL_BYTES - METADATA_MARGIN
+    filterable = {k: v for k, v in md.items() if k not in NON_FILTERABLE_KEYS}
+    assert _json_bytes(filterable) <= S3V_METADATA_FILTERABLE_BYTES - METADATA_MARGIN
+
+
+def test_size_counts_match_serialised_json():
+    md = to_vector_metadata(record(), chunk=3, kind="body", text=False)
+    assert total_size(md) == _json_bytes(md)
