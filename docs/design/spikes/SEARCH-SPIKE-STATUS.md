@@ -12,8 +12,8 @@ session without rebuilding data or paying for model work again. Read with
 2. Set up the machine ("Moving to another machine" below), then run
    `make spike-status` from `spikes/search/`. Expect the last run, finished and
    SUCCEEDED, and nothing running.
-3. "Judged top 10: results" below is the latest finding. "Next step: the owner's
-   check" is what comes next, and only the owner can run it.
+3. "Judged top 10: results" below is the latest finding. "Next step: a
+   decision on the mark, then a rerank test" is what comes next.
 4. Ask the owner before anything that writes to AWS, starts a build, or calls
    Bedrock. Reading status and results metadata is fine.
 
@@ -204,21 +204,31 @@ and another query's (a decoy), which it should reject.
 
 The step cost $0.73, against an estimate of $0.56.
 
-## Next step: the owner's check
+## The owner's check (2026-12-24)
 
-Nobody has checked the judge against a person yet. In order, from `spikes/search/`:
+The owner judged 20 of the same results without seeing the judge's verdicts:
 
-1. `make spike-judge-check LLM=haiku-4-5`, on the owner's own computer: the owner
-   judges 20 of the same emails in their own terminal, and only counts are saved. It
-   shows personal mail, so an agent never runs it.
-2. `make spike-local STEP=report LLM=haiku-4-5`: the report, with the check in it.
-3. The owner decides which figure the mark should use, strict or accepted. If the
-   judge accepts many results the owner wouldn't, the accepted figures are too high.
+- of 10 the judge accepted, the owner accepted 8 (95% interval 49% to 94%);
+- of 10 the judge rejected, the owner accepted 4 (17% to 69%).
 
-Hold off on a reranker until then. If strict stays the mark, the options are:
+So the judge isn't clearly too generous: it errs both ways. Split's strict 58% on
+paraphrase needs 6 of its 16 rescued queries to be right to reach the 70% mark. That
+is likely at this rate, but 20 results can't prove it.
 
-- **Rerank test.** Rerank the saved text and vector top 100s and score the new top 10,
-  to see how much of the gap ranking can close.
+**What the owner noticed:** many of the results they refused matched only one part of a
+search with two or more. (Made-up example: "boiler service quote for the beach house"
+finds a boiler service quote for another house.) A single embedding blurs the parts
+together, and nothing in the pipeline checks that a result satisfies all of them. That
+is what a reranker, which reads the query and email together, is meant to do.
+
+## Next step: a decision on the mark, then a rerank test
+
+1. `make spike-local STEP=report LLM=haiku-4-5` puts the check in the saved report.
+2. The owner decides which figure the mark should use, strict or accepted.
+3. Whichever they choose, the partial matches are worth fixing. The options:
+
+- **Rerank test (suggested).** Rerank the saved text and vector top 100s and score the
+  new top 10, strict and accepted.
 - **Improve the vector half** (another embedding model, or other chunking). This means
   re-embedding, and is aimed at the 22% of paraphrase answers that reranking can't
   reach. Cohere Embed v3 is available in-Region in Sydney.
@@ -330,7 +340,7 @@ first.
 | `make spike-local STEP=deep LLM=haiku-4-5` | *Writes* its result only, now that its lists are saved: a rerun re-scores them. From scratch it searches again and calls Titan (cents). |
 | `make spike-local STEP=judge-top-price LLM=haiku-4-5` | Prices the `judge-top` step from its real prompts. Read-only, no model call. |
 | `make spike-local STEP=judge-top LLM=haiku-4-5` | *Writes*, and calls Bedrock. Judges every result in the top 10s that missed. Done for run 2; a rerun reuses every saved reply. |
-| `make spike-judge-check LLM=haiku-4-5` | *Writes* counts only. The owner's own check of the judge. It shows personal mail: for the owner only, never an agent. Not run yet. |
+| `make spike-judge-check LLM=haiku-4-5` | *Writes* counts only. The owner's own check of the judge. It shows personal mail: for the owner only, never an agent. Run on 2026-12-24. |
 | `make spike-local STEP=report LLM=haiku-4-5` | *Writes.* Rebuilds the report from the saved results. |
 | `make spike-stop` | *Writes.* Stops the running execution, then its build. Rerun the same command to resume. |
 | `make spike-review` | The owner's own review of M4 misses. It shows personal mail: for the owner only, never an agent. |
