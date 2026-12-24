@@ -63,10 +63,21 @@ STEPS = (
     "judge-top",
     "judge-top-check",
     "rerank",
+    "grade-top",
+    "grade-top-check",
     "report",
 )
 # Steps no stage's chain runs: each is run by hand, if at all.
-OPTIONAL_STEPS = ("review", "merge", "deep", "judge-top", "judge-top-check", "rerank")
+OPTIONAL_STEPS = (
+    "review",
+    "merge",
+    "deep",
+    "judge-top",
+    "judge-top-check",
+    "rerank",
+    "grade-top",
+    "grade-top-check",
+)
 STAGES = ("stage1", "stage2a", "stage2b", "confirm-a", "confirm-b")
 
 QUERIES = ("personal-queries", "enron-queries", "topup-queries")
@@ -110,6 +121,10 @@ ARTIFACTS: tuple[Artifact, ...] = (
     Artifact("judge-top-check", "judge-top-check"),
     # Optional, and only on the owner's say: the deep lists reranked (rerank.py).
     Artifact("rerank", "rerank"),
+    # Optional: the top 10s that missed, graded against the whole query
+    # (gradetop.py). M4's marks use it if it is there. And the owner's check of it.
+    Artifact("grade-top", "grade-top"),
+    Artifact("grade-top-check", "grade-top-check"),
     # summary.json.
     Artifact("report", "report"),
 )
@@ -350,6 +365,8 @@ def step_command(stage: str, step: str, llm: str, mode: str) -> str:
     """The command that runs one step of a stage."""
     if step == "judge-top-check":  # interactive: never in a build
         return f"make spike-judge-check STAGE={stage} LLM={llm}"
+    if step == "grade-top-check":
+        return f"make spike-grade-check STAGE={stage} LLM={llm}"
     vectors = "" if stage == "stage1" or stage.startswith("confirm-") else f" VECTORS={mode}"
     if step == "rerank":  # refused in a build, and without the owner's ALLOW_OFFSHORE=1
         return f"make spike-local STEP=rerank STAGE={stage} LLM={llm}{vectors}"

@@ -115,6 +115,7 @@ def test_model_is_checked_before_the_upload_and_run():
         "spike-local STEP=judge",
         "spike-review",
         "spike-judge-check",
+        "spike-grade-check",
         "spike-preflight",
         "spike-status",
     ],
@@ -124,7 +125,7 @@ def test_local_runs_get_the_model(target):
     assert r.returncode == 0, r.stderr
     assert "SPIKE_LLM=haiku-4-5" in r.stdout
     assert "LLM_MODEL_ID" not in r.stdout
-    if target.startswith(("spike-local", "spike-review", "spike-judge-check")):
+    if target.startswith(("spike-local", "spike-review", "spike-judge", "spike-grade")):
         assert "SPIKE_FRESH=1" in r.stdout
 
 
@@ -137,6 +138,14 @@ def test_only_a_local_run_can_carry_the_owners_agreement_to_send_mail_offshore()
     assert "stepfunctions start-execution" in out and "OFFSHORE" not in out
     for path in ("buildspec.yml", "infra/orchestrator.asl.json", "infra/main.tf"):
         assert "OFFSHORE" not in (SPIKE / path).read_text()
+
+
+def test_only_a_local_run_can_raise_the_model_cap_and_only_when_asked():
+    local = ("spike-local", "STEP=grade-top")
+    assert "CAP_USD" not in make(*local).stdout
+    assert "SPIKE_LLM_CAP_USD=20 " in make(*local, "LLM_CAP_USD=20").stdout
+    out = make("spike-run", "STEP=grade-top", "LLM_CAP_USD=20").stdout
+    assert "stepfunctions start-execution" in out and "CAP_USD" not in out
 
 
 def test_unknown_model_fails_before_anything_starts(tmp_path):

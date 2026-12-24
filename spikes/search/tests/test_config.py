@@ -230,6 +230,17 @@ def test_model_caps_are_per_model():
     assert {n: p.cap_usd for n, p in LLM_PRESETS.items()} == {"haiku-5-5": 3.0, "haiku-4-5": 16.0}
 
 
+@pytest.mark.parametrize("name", LLM_PRESETS)
+def test_the_model_cap_can_be_raised_on_purpose_only_to_the_ceiling(name):
+    assert Config.from_env(env(SPIKE_LLM=name)).llm_cap_usd == LLM_PRESETS[name].cap_usd
+    for value in ("20", "30", "0.5"):
+        cfg = Config.from_env(env(SPIKE_LLM=name, SPIKE_LLM_CAP_USD=value))
+        assert cfg.llm_cap_usd == float(value)
+    for bad in ("30.01", "0", "-1", "nan", "inf", "", "$20"):
+        with pytest.raises(ConfigError, match="SPIKE_LLM_CAP_USD"):
+            Config.from_env(env(SPIKE_LLM=name, SPIKE_LLM_CAP_USD=bad))
+
+
 def test_known_item_target_cap_defaults_and_is_configurable():
     assert Config.from_env(env()).gen_max_tried == 1000
     assert Config.from_env(env(SPIKE_GEN_MAX_TRIED="300")).gen_max_tried == 300

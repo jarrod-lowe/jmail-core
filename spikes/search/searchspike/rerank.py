@@ -303,6 +303,31 @@ def reorder(pool: list[str], scores: Mapping[str, float]) -> list[str]:
     return sorted(pool, key=lambda k: (k not in scores, -scores.get(k, 0.0)))
 
 
+def ranked(case: Case, scores: Mapping[str, float]) -> dict[str, list[str]]:
+    """Each pool's reranked list: its candidates in the order of their scores."""
+    return {name: reorder(case.keys[:size], scores) for name, size in POOLS.items()}
+
+
+def saved_lists(ctx: Any, stage: str) -> dict[str, dict[str, list[str]]]:
+    """The reranked lists by query id, for another step to read, rebuilt from
+    the saved scores. Sends nothing, so it needs no agreement; a query whose
+    scores aren't saved is refused, never asked."""
+    cases = plan(ctx, stage).cases
+    scores: dict[str, dict[str, float]] = {}
+    for c in cases:
+        found = saved(ctx, stage, c) if c.keys else {"scores": {}}
+        if found is not None:
+            scores[c.qid] = found["scores"]
+    if len(scores) < len(cases):
+        raise evaluate.Incomplete(
+            f"{stage}: no saved rerank scores for {len(cases) - len(scores)} of {len(cases)} "
+            "queries as they would be sent now. Nothing was sent. Run rerank again, with the "
+            "owner's agreement: "
+            + lineage.step_command(stage, "rerank", ctx.cfg.llm, ctx.mode(stage))
+        )
+    return {c.qid: ranked(c, scores[c.qid]) for c in cases}
+
+
 def saved_verdicts(ctx: Any, stage: str) -> judgetop.Judged:
     """The judge-top step's verdicts, from its saved replies to the prompts it
     would send now. Nothing is asked: a query with no such reply has none."""
@@ -315,17 +340,14 @@ def saved_verdicts(ctx: Any, stage: str) -> judgetop.Judged:
 def score(p: Plan, replies: dict[str, dict[str, Any]], judged: judgetop.Judged) -> dict[str, Any]:
     """The step's result: aggregates only."""
     pools = {c.qid: {name: c.keys[:size] for name, size in POOLS.items()} for c in p.cases}
+    reranked = {c.qid: ranked(c, replies[c.qid]["scores"]) for c in p.cases}
     styles: dict[str, Any] = {}
     for style in STYLES:
         mine = {qid: r for qid, r in p.runs.items() if r["style"] == style}
         if not mine:
             continue
         n = len(mine)
-        lists = {
-            qid: r["lists"]
-            | {name: reorder(pool, replies[qid]["scores"]) for name, pool in pools[qid].items()}
-            for qid, r in mine.items()
-        }
+        lists = {qid: r["lists"] | reranked[qid] for qid, r in mine.items()}
         systems: dict[str, Any] = {}
         top10: dict[str, list[int]] = {}
         for name in (*judgetop.SYSTEMS, *POOLS):

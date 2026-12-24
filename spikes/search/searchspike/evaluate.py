@@ -78,6 +78,8 @@ from .pipeline import (
 from .queries import LEGACY_ATTEMPTS, MAX_ATTEMPTS, PROMPTS, STYLES, generate_known_item
 from .report import (
     KEYWORD_LIKE,
+    agreed_gap,
+    agreed_marks,
     final_verdict,
     import_projection,
     render_report,
@@ -2411,7 +2413,15 @@ def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
     review = applicable_review(ctx, stage, want, topics, checks)
     optional = {}
     # Each made by its own step only.
-    for name in ("merge", "deep", "judge-top", "judge-top-check", "rerank"):
+    for name in (
+        "merge",
+        "deep",
+        "judge-top",
+        "judge-top-check",
+        "rerank",
+        "grade-top",
+        "grade-top-check",
+    ):
         why = stale(ctx, stage, name, want)
         if why:
             remake = lineage.step_command(stage, name, llm or ctx.cfg.llm, ctx.mode(stage))
@@ -2550,6 +2560,8 @@ def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
             )
         }
     s["n"] = samples(m1, cold_r, m2, m3, m4, topics, m5, m7, m8)
+    if s.get("grade-top") and (why := agreed_gap(s)):
+        s["warnings"].append(f"The verdict uses M4's original strict rule: {why}.")
     if review is None:
         s["notes"].append("Optional human review not done; model results are unchecked.")
     for w in s["warnings"]:
@@ -2604,23 +2616,47 @@ def report(ctx: Ctx, stage: str) -> str:
 def _report(ctx: Ctx, stage: str, made: Making) -> str:
     s = summary(ctx, stage)
     stage1 = summary(ctx, "stage1") if stage != "stage1" else None
+    # M4's marks use the owner's agreed rule where this stage's top 10s were
+    # graded for it, else the original strict one. The report gives both verdicts.
+    agreed = agreed_gap(s) is None
+    judged = agreed_marks(s) if agreed else s
     if stage == "stage1":
-        v = stage1_verdict(s)
+        v = stage1_verdict(judged)
+        original = stage1_verdict(s) if agreed else v
     else:
-        v = final_verdict(s, stage1=stage1)
+        # Stage 1's figures count by the same rule as this stage's, or not at all.
+        base = stage1
+        if stage1 and agreed_gap(stage1) is None:
+            if agreed:
+                base = agreed_marks(stage1)
+            else:
+                s["notes"].append(
+                    "Stage 1's M4 figures are taken by the original strict rule here, because "
+                    f"{stage}'s top 10s were not graded for the agreed one."
+                )
+        v = final_verdict(judged, stage1=base)
+        original = final_verdict(s, stage1=stage1) if agreed else v
         if stage in ("stage2a", "confirm-a") and stage1:
             s["notes"].append(
                 "Step A decision: "
-                + stage2a_decision(stage1, s, synthetic=ctx.mode(stage) == "synthetic")
+                + stage2a_decision(base, judged, synthetic=ctx.mode(stage) == "synthetic")
             )
         if stage.startswith("confirm"):
             s["notes"].append(
                 "Real-embedding confirmation in a fresh index: this verdict replaces the "
                 "synthetic step's pending one."
             )
-    md = render_report(stage, s, v)
+    md = render_report(stage, s, v, original if agreed else None)
     ctx.store.put_bytes(_res(ctx, stage, "report.md"), md.encode())
-    made.save({"summary": s, "verdict": v.colour, "reasons": v.reasons})
+    made.save(
+        {
+            "summary": s,
+            "verdict": v.colour,
+            "reasons": v.reasons,
+            "m4_rule": "agreed" if agreed else "strict",
+            "strict_verdict": original.colour,
+        }
+    )
     m4 = read(ctx, stage, "m4", stage_model(ctx, stage))
     if m4:
         lines = ["mode,style,success10,n"]
@@ -2629,6 +2665,8 @@ def _report(ctx: Ctx, stage: str, made: Making) -> str:
         ctx.store.put_bytes(_res(ctx, stage, "m4-styles.csv"), ("\n".join(lines) + "\n").encode())
     print(md)
     where = _res(ctx, stage, "")
+    if agreed:
+        print(f"Under M4's original strict rule: {original.colour.upper()}")
     print(f"VERDICT {stage}: {v.colour.upper()}  (s3://{ctx.cfg.bucket}/{where})")
     return v.colour
 

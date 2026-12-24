@@ -20,6 +20,10 @@ FRESH_FLAG = $(if $(FRESH),1,0)
 # Oregon (us-west-2). Only with the owner's agreement, on the command line for that one
 # run (never in local.mk). Local runs only: spike-run doesn't pass it on.
 ALLOW_OFFSHORE ?=
+# LLM_CAP_USD=20 replaces the model's spend cap for a stage (config.py) for one run, up
+# to $30: only with the owner's agreement, on the command line (never in local.mk). Local
+# runs only: spike-run doesn't pass it on. The cap covers all the stage has ever spent.
+LLM_CAP_USD ?=
 # How messages become vectors (searchspike/config.py; these defaults must match
 # it). A run with other chunk settings needs its own INDEX, and keeps its own
 # results: make spike-stage1 INDEX=spike-chunks-para CHUNK_UNIT=paragraph
@@ -68,11 +72,13 @@ RUN_NAME = $(if $(filter $(STEP),$(RUN_STAGE)),$(STEP),$(RUN_STAGE)-$(STEP))-$(s
 LOCAL_ENV = SPIKE_BUCKET=$(BUCKET) SPIKE_VECTOR_BUCKET=$(VECTOR_BUCKET) \
 	JMAP_BLOB_BUCKET=jmap-service-core-blobs-test-$(ACCOUNT) JMAP_ACCOUNT_ID=auto \
 	SPIKE_LLM=$(LLM) SPIKE_FRESH=$(FRESH_FLAG) VECTORS=$(VECTORS) $(CHUNK_ENV) \
-	SPIKE_ALLOW_OFFSHORE=$(ALLOW_OFFSHORE)
+	SPIKE_ALLOW_OFFSHORE=$(ALLOW_OFFSHORE) \
+	$(if $(LLM_CAP_USD),SPIKE_LLM_CAP_USD=$(LLM_CAP_USD))
 
 .PHONY: test lint fmt aws-profile llm-check spike-preflight spike-plan spike-infra spike-upload \
 	spike-stage1 spike-stage2a spike-stage2b spike-confirm spike-run spike-local \
-	spike-status spike-logs spike-stop spike-results spike-review spike-judge-check spike-teardown \
+	spike-status spike-logs spike-stop spike-results spike-review spike-judge-check \
+	spike-grade-check spike-teardown \
 	spike-inventory spike-tf-init spike-tf-ready spike-state-bucket spike-state-migrate spike-config-push \
 	spike-config-pull
 
@@ -252,6 +258,10 @@ spike-review: aws-profile spike-tf-ready
 ## owner only, in their own terminal.
 spike-judge-check: aws-profile spike-tf-ready
 	$(LOCAL_ENV) $(UV) python spike.py judge-top-check --stage $(or $(STAGE),stage1) --cache data
+
+## The owner's own check of the grade-top step, as spike-judge-check.
+spike-grade-check: aws-profile spike-tf-ready
+	$(LOCAL_ENV) $(UV) python spike.py grade-top-check --stage $(or $(STAGE),stage1) --cache data
 
 ## Remove everything the spike created; DRY_RUN=1 only lists, FORCE=1 skips the results check.
 ## Running executions are stopped first, then builds.

@@ -281,6 +281,29 @@ What to know before running it:
   Region, and `spike-preflight` only checks Sydney:
   `aws bedrock get-model-invocation-logging-configuration --region us-west-2`.
 
+## The mark: decided, and a grading step built, not run (2026-12-24)
+
+After seeing the results above, the owner decided that a result counts if it matches the
+whole query, not only if it's the email the query was made from. The rule is in
+[SEARCH-SPIKE.md](SEARCH-SPIKE.md), "Pass marks", beside the original. In short, a query
+that misses its own email passes only if one of the top 3 matches every part of the
+query. If its own email doesn't, the query is set aside, and counts as a fail in the mark.
+
+The `grade-top` step (`searchspike/gradetop.py`) grades the top 10s that missed: all six
+styles for hybrid and split, and the reranked lists for paraphrase, meaning and sender.
+It has **not been run**, so the verdict still uses the original rule. Run it after `rerank`:
+rerunning `rerank` or `deep` later makes it stale.
+
+1. `make spike-local STEP=grade-top-price LLM=haiku-4-5` prices it. Read-only.
+2. `make spike-local STEP=grade-top LLM=haiku-4-5`. If the price passes the $16 cap, it
+   refuses. The owner has approved up to $50 for the whole spike, so
+   `LLM_CAP_USD=<dollars>` (at most 30) raises the cap for that one run.
+3. `make spike-grade-check LLM=haiku-4-5`: the owner's own check of 21 grades. Theirs only.
+4. `make spike-local STEP=report LLM=haiku-4-5` gives the verdict under both rules.
+
+Reranked lists come from `rerank`'s saved scores: nothing is sent to Oregon, and
+`ALLOW_OFFSHORE` isn't needed.
+
 ## What exists, and how not to rebuild it
 
 All in the AWS account that holds the old JMAP test environment, in
@@ -378,6 +401,9 @@ first.
 | `make spike-judge-check LLM=haiku-4-5` | *Writes* counts only. The owner's own check of the judge. It shows personal mail: for the owner only, never an agent. Run on 2026-12-24. |
 | `make spike-local STEP=rerank-price LLM=haiku-4-5` | Prices the `rerank` step from its real requests. Read-only, and sends nothing to Oregon. |
 | `make spike-local STEP=rerank LLM=haiku-4-5 ALLOW_OFFSHORE=1` | *Writes*, and **sends personal queries and email excerpts to Oregon**: only when the owner agrees to it. Not run yet. |
+| `make spike-local STEP=grade-top-price LLM=haiku-4-5` | Prices the `grade-top` step from its real prompts. Read-only, no model call. |
+| `make spike-local STEP=grade-top LLM=haiku-4-5` | *Writes*, and calls Bedrock. Grades the top 10s that missed against the whole query; M4's marks then use it. `LLM_CAP_USD=` raises the cap for this run, if the owner agrees. Not run yet. |
+| `make spike-grade-check LLM=haiku-4-5` | *Writes* counts only. The owner's own check of the grades. It shows personal mail: for the owner only, never an agent. Not run yet. |
 | `make spike-local STEP=report LLM=haiku-4-5` | *Writes.* Rebuilds the report from the saved results. |
 | `make spike-stop` | *Writes.* Stops the running execution, then its build. Rerun the same command to resume. |
 | `make spike-review` | The owner's own review of M4 misses. It shows personal mail: for the owner only, never an agent. |

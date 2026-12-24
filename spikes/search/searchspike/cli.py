@@ -9,7 +9,17 @@ import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
-from . import chain, deepen, evaluate, judgetop, orchestrator, pipeline, rerank, rescore
+from . import (
+    chain,
+    deepen,
+    evaluate,
+    gradetop,
+    judgetop,
+    orchestrator,
+    pipeline,
+    rerank,
+    rescore,
+)
 from .checkpoint import LocalStore, MirroredStore, Progress, S3Store
 from .config import DEFAULT_LLM, LLM_PRESETS, Config, ConfigError, llm_preset
 from .inventory import run_inventory
@@ -89,6 +99,8 @@ LOCAL_ONLY = {
     "judge-top-check",
     "rerank",
     "rerank-price",
+    "grade-top-price",
+    "grade-top-check",
     "results",
     "status",
     "run-status",
@@ -138,6 +150,7 @@ def run_step(ctx: pipeline.Ctx, step: str, stage: str) -> None:
         "merge": lambda: rescore.merge(ctx, stage),
         "judge-top": lambda: judgetop.judge_top(ctx, stage),
         "rerank": lambda: rerank.rerank(ctx, stage),
+        "grade-top": lambda: gradetop.grade_top(ctx, stage),
         "report": lambda: evaluate.report(ctx, stage),
     }
     if step not in steps:
@@ -268,7 +281,7 @@ def main(argv: list[str] | None = None) -> None:
         "that have changed since (SPIKE_FRESH=1)",
     )
     args = p.parse_args(argv)
-    if args.step in ("judge-top-price", "rerank-price"):
+    if args.step in ("judge-top-price", "rerank-price", "grade-top-price"):
         args.cache = None  # it writes nothing, a local mirror included
     if args.s3:
         os.environ["SPIKE_BUCKET"] = args.s3
@@ -351,10 +364,16 @@ def main(argv: list[str] | None = None) -> None:
         if args.step == "rerank-price":
             rerank.rerank_price(ctx, args.stage)
             return
-        if args.step == "judge-top-check":
+        if args.step == "grade-top-price":
+            gradetop.grade_top_price(ctx, args.stage)
+            return
+        if args.step in ("judge-top-check", "grade-top-check"):
             if not sys.stdin.isatty():
-                raise ConfigError("judge-top-check shows personal mail: run it in a terminal")
-            judgetop.judge_top_check(ctx, args.stage)
+                raise ConfigError(f"{args.step} shows personal mail: run it in a terminal")
+            if args.step == "judge-top-check":
+                judgetop.judge_top_check(ctx, args.stage)
+            else:
+                gradetop.grade_top_check(ctx, args.stage)
             return
         if args.step in STAGES:
             stage = args.step

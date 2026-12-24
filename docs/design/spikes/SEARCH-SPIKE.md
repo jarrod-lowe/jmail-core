@@ -644,6 +644,26 @@ scored against another engine.
 | Paraphrase or vague | ≥ 70% |
 | Meaning-based | ≥ 70% |
 
+**Amended 2026-12-24, by the owner, after seeing stage 1's results: what
+counts as found.** The original rule, above and in part 1, counts only the
+target or an accepted near duplicate in the top 10. The owner decided that a
+result counts if it matches the whole query. The agreed rule, for each query:
+
+- The target (or an accepted near duplicate) is in the top 10: pass, as before.
+- Otherwise it passes only if one of the top 3 is graded 2 (it matches every
+  part of the query) and at least as high as the target.
+- If the target itself isn't graded 2, the query is set aside: neither a pass
+  nor a fail, and reported separately. This applies only to queries the system
+  missed.
+
+For the mark, set-aside and ungraded queries count as fails. The model gives
+the grades (0, 1 or 2), blind, in the optional `grade-top` step
+(`searchspike/gradetop.py`). The verdict uses this rule only where that step's
+result is there, complete and current; otherwise it uses the original. The
+report then gives the verdict under both. The pass marks, and what makes a
+miss red or amber, are unchanged, and so are the Enron queries. Own fusion's
+lists aren't graded, so it stands in for hybrid by its original figure.
+
 | Measure | Green | Amber | Red |
 | --- | --- | --- | --- |
 | Hybrid success@10, keyword-like styles (exact, codes, filters plus text, sender plus topic) | each style's pass mark | below it | none on its own |

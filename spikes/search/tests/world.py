@@ -11,7 +11,17 @@ import re
 
 import numpy as np
 
-from searchspike import chunks, deepen, evaluate, judgetop, lineage, paths, rerank, rescore
+from searchspike import (
+    chunks,
+    deepen,
+    evaluate,
+    gradetop,
+    judgetop,
+    lineage,
+    paths,
+    rerank,
+    rescore,
+)
 from searchspike.checkpoint import MemoryStore
 from searchspike.pipeline import gz_json_lines, npy_bytes
 from tests.test_evaluate import _ctx
@@ -168,6 +178,8 @@ class FakeIndex:
                 "from": r.get("from"),
                 "from_display": r.get("from_name"),
                 "date": r.get("date"),
+                "to": r.get("to"),
+                "labels": r.get("labels"),
             }
             out.append({"key": k, "metadata": md})
         return out
@@ -180,7 +192,10 @@ class FakeBedrock:
         prompt = json.loads(body)["messages"][0]["content"]
         ids = re.findall(r"<result id=\"([^\"]+)\">", prompt)
         emails = re.findall(r'<email id="r(\d+)">', prompt)
-        if emails:  # judge-top: the even ones are right
+        if emails and '"grades"' in prompt:  # grade-top: 0, 1 and 2 in turn
+            grades = {f"r{i}": int(i) % 3 for i in emails}
+            text = json.dumps({"parts": ["SECRET PART"], "grades": grades})
+        elif emails:  # judge-top: the even ones are right
             text = json.dumps({"accept": {f"r{i}": int(i) % 2 == 0 for i in emails}})
         elif ids:
             text = json.dumps({"grades": {i: 1 for i in ids}})
@@ -253,7 +268,10 @@ def make(monkeypatch, vectors="real", llm=H55, fresh=False, store=None):
     monkeypatch.setattr(
         evaluate, "run_delete_test", lambda index, stage, controls: {"pass": True, "records": 3}
     )
-    monkeypatch.setattr("builtins.input", lambda prompt="": "y" if "[" in prompt else "2")
+    monkeypatch.setattr(
+        "builtins.input",
+        lambda prompt="": "f" if "[f/" in prompt else "y" if "[" in prompt else "2",
+    )
     return ctx
 
 
@@ -268,6 +286,8 @@ STEPS = {
     "judge-top": judgetop.judge_top,
     "judge-top-check": judgetop.judge_top_check,
     "rerank": rerank.rerank,
+    "grade-top": gradetop.grade_top,
+    "grade-top-check": gradetop.grade_top_check,
     "report": evaluate.report,
 }
 

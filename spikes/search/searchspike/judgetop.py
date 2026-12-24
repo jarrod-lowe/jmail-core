@@ -23,7 +23,7 @@ import dataclasses
 import random
 import re
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -42,6 +42,8 @@ SYSTEMS = {"hybrid": "hybrid", "split": "split-k1-w0.7"}  # name -> rescore cand
 DEPTH = 10
 TOP = 3  # the stricter figure: accepted this near the top
 EXCERPT = 1200  # characters of each body the judge (and the owner) sees
+
+FIELDS = ("subject", "from", "from_display", "date")  # read of each email, with its body
 
 CHARS_PER_TOKEN = 3.5  # a rough figure for English and markup
 REPLY_TOKENS_PER_ITEM = 15
@@ -189,7 +191,9 @@ def make_case(
     )
 
 
-def fetch(ctx: Any, keys: list[str], excerpt: int | None = None) -> dict[str, dict[str, Any]]:
+def fetch(
+    ctx: Any, keys: list[str], excerpt: int | None = None, fields: tuple[str, ...] = FIELDS
+) -> dict[str, dict[str, Any]]:
     """What a model is shown of each message, from the index: its body is cut
     to `excerpt` characters (the judge's EXCERPT unless given)."""
     excerpt = EXCERPT if excerpt is None else excerpt
@@ -200,7 +204,7 @@ def fetch(ctx: Any, keys: list[str], excerpt: int | None = None) -> dict[str, di
         found = evaluate.doc_metadata(idx, keys[i : i + S3V_GET_MAX_VECTORS])
         for key, md in found.items():
             if md:
-                doc = {k: md.get(k) for k in ("subject", "from", "from_display", "date")}
+                doc = {k: md.get(k) for k in fields}
                 docs[key] = {**doc, "body_en": (md.get("body_en") or "").strip()[:excerpt]}
     return docs
 
@@ -224,11 +228,15 @@ def plan(ctx: Any, stage: str) -> Plan:
 # --- the price ---
 
 
-def estimate(llm: Llm, cases: list[Case]) -> dict[str, Any]:
-    """What asking for the replies not yet saved would cost."""
+def estimate(
+    llm: Llm, cases: list[Case], chars_per_token: float = CHARS_PER_TOKEN, tokens_per_reply: int = 0
+) -> dict[str, Any]:
+    """What asking for the replies not yet saved would cost. `tokens_per_reply`
+    is what each reply holds besides its entry for each email."""
     todo = [c for c in cases if llm.cached(c.cache_key) is None]
-    tokens_in = round(sum(len(c.prompt) for c in todo) / CHARS_PER_TOKEN)
+    tokens_in = round(sum(len(c.prompt) for c in todo) / chars_per_token)
     tokens_out = REPLY_TOKENS_PER_ITEM * sum(len(c.items) for c in todo)
+    tokens_out += tokens_per_reply * len(todo)
     usd = tokens_in * llm.price_in + tokens_out * llm.price_out
     return {
         "calls": len(cases),
@@ -444,30 +452,42 @@ def _ask(case: Case, doc: Mapping[str, Any]) -> bool:
             return ans.startswith("y")
 
 
+def as_judged(ctx: Any, stage: str, step: str) -> Any:
+    """The context of the model that did this stage's work, whatever LLM= says
+    now, for a check of `step`'s verdicts. Refuses if they are stale."""
+    name = evaluate.stage_model(ctx, stage) or ctx.cfg.llm
+    if why := evaluate.stale(ctx, stage, step, name):
+        remake = lineage.step_command(stage, step, name, ctx.mode(stage))
+        raise evaluate.Stale(f"{stage} {step} is stale: {why}. Remake it: {remake}")
+    cfg = dataclasses.replace(ctx.cfg, llm=name, llm_model_id=llm_preset(name).profile_id)
+    return dataclasses.replace(ctx, cfg=cfg)
+
+
+def replies_to_check(ctx: Any, stage: str, step: str, make_plan: Callable[[Any, str], Any]) -> Any:
+    """`step`'s plan and its saved reply to each case, in order. Asks nothing."""
+    remake = lineage.step_command(stage, step, ctx.cfg.llm, ctx.mode(stage))
+    if evaluate.read(ctx, stage, step, ctx.cfg.llm) is None:
+        raise evaluate.Incomplete(f"{stage} {step} has not been run. Run it first: {remake}")
+    p = make_plan(ctx, stage)
+    saved = evaluate.saved_replies(ctx, stage)
+    replies = [saved(c.cache_key) for c in p.cases]
+    if None in replies:
+        raise evaluate.Incomplete(
+            f"{stage} {step} has no saved reply for some queries as they are asked now. "
+            f"Run it again: {remake}"
+        )
+    return p, replies
+
+
 def judge_top_check(ctx: Any, stage: str) -> None:
     """The owner judges a sample without seeing the model's verdicts. Shows
     personal mail: for the owner only. Saves counts only."""
     _need_real(ctx, stage, "judge-top-check")
-    # The verdicts of the model that judged this stage, whatever LLM= says now.
-    name = evaluate.stage_model(ctx, stage) or ctx.cfg.llm
-    cfg = dataclasses.replace(ctx.cfg, llm=name, llm_model_id=llm_preset(name).profile_id)
-    ctx = dataclasses.replace(ctx, cfg=cfg)
-    remake = lineage.step_command(stage, "judge-top", name, ctx.mode(stage))
-    if why := evaluate.stale(ctx, stage, "judge-top", name):
-        raise evaluate.Stale(f"{stage} judge-top is stale: {why}. Remake it: {remake}")
-    with evaluate.producing(ctx, stage, "judge-top-check", name) as made:
-        if evaluate.read(ctx, stage, "judge-top", name) is None:
-            raise evaluate.Incomplete(f"{stage} judge-top has not been run. Run it first: {remake}")
-        p = plan(ctx, stage)
-        saved = evaluate.saved_replies(ctx, stage)
-        replies = {c.qid: saved(c.cache_key) for c in p.cases}
-        if None in replies.values():
-            raise evaluate.Incomplete(
-                f"{stage} judge-top has no saved reply for some queries as they are asked now. "
-                f"Run it again: {remake}"
-            )
-        judged = {c.qid: verdicts(c, replies[c.qid]) for c in p.cases}
-        sample = _sample(p.cases, judged, cfg.seed)
+    ctx = as_judged(ctx, stage, "judge-top")
+    with evaluate.producing(ctx, stage, "judge-top-check", ctx.cfg.llm) as made:
+        p, replies = replies_to_check(ctx, stage, "judge-top", plan)
+        judged = {c.qid: verdicts(c, r) for c, r in zip(p.cases, replies, strict=True)}
+        sample = _sample(p.cases, judged, ctx.cfg.seed)
         print(f"{len(sample)} emails to judge, each for the search shown with it.")
         counts = {j: {"owner_yes": 0, "owner_no": 0} for j in ("judge_accepted", "judge_rejected")}
         for case, key, verdict in sample:

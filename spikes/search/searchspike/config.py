@@ -114,6 +114,10 @@ LLM_PRESETS = {
         supports_effort=False,
     ),
 }
+# SPIKE_LLM_CAP_USD (LLM_CAP_USD= in make, local runs only) replaces the preset's
+# cap for one run, up to this, so more can be spent only on purpose. The owner
+# approved $50 for the whole spike (2026-12-24).
+LLM_CAP_CEILING_USD = 30.0
 DEFAULT_LLM = "haiku-5-5"  # the Makefile's LLM default must match (tests/test_make.py)
 
 # S3 PutObject: one PUT takes up to 5 GB; upload_file switches to multipart
@@ -233,6 +237,7 @@ class Config:
             "llm_price_in": ("LLM_PRICE_IN", float),
             "llm_price_out": ("LLM_PRICE_OUT", float),
             "llm_effort": ("LLM_EFFORT", str),
+            "llm_cap_usd": ("SPIKE_LLM_CAP_USD", float),
             "seed": ("SPIKE_SEED", int),
             "vectors": ("VECTORS", str),
             "cold_probes": ("COLD_PROBES", int),
@@ -258,6 +263,11 @@ class Config:
             except ValueError as exc:
                 raise ConfigError(f"{var}: {value!r} is not a valid {conv.__name__}") from exc
         cfg = cls(**kw)  # type: ignore[arg-type]
+        if not 0 < cfg.llm_cap_usd <= LLM_CAP_CEILING_USD:  # refuses nan too
+            raise ConfigError(
+                f"SPIKE_LLM_CAP_USD must be over 0 and at most {LLM_CAP_CEILING_USD:.0f} (USD), "
+                f"not {cfg.llm_cap_usd}"
+            )
         if not cfg.llm_model_id.startswith("au."):
             raise ConfigError(
                 "the model must be an au. inference profile so personal mail stays in "
