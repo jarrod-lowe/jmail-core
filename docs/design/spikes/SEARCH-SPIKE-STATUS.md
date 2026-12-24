@@ -12,8 +12,8 @@ session without rebuilding data or paying for model work again. Read with
 2. Set up the machine ("Moving to another machine" below), then run
    `make spike-status` from `spikes/search/`. Expect the last run, finished and
    SUCCEEDED, and nothing running.
-3. "Next step: judge the top 10" below is what to run next, once the owner agrees.
-   "Deeper lists: results" is the latest finding.
+3. "Judged top 10: results" below is the latest finding. "Next step: the owner's
+   check" is what comes next, and only the owner can run it.
 4. Ask the owner before anything that writes to AWS, starts a build, or calls
    Bedrock. Reading status and results metadata is fine.
 
@@ -156,48 +156,81 @@ The step took about 35 minutes or more from a cloud session, at 3 to 4 seconds a
 query. Its lists are saved (`deep-runs.json`, beside `m4-runs.json`), so a rerun only
 re-scores them.
 
-The owner's options, after the next step below:
+## Judged top 10: results (2026-12-24)
 
-1. **Rerank test.** Rerank the text and vector top 100 and score the
-   new top 10. The candidate lists are already saved. It shows how much of the gap
-   ranking can close.
-2. Accept the "equally good" figure for paraphrase, whose queries are vague by
-   design. On run 2's lists it is exactly at its mark (70), with nothing to spare.
-3. Improve the vector half (another embedding model, or other chunking). This means
-   re-embedding, and is aimed at the 22% that reranking can't reach.
+The `judge-top` step (`searchspike/judgetop.py`) took the 87 paraphrase, meaning and
+sender queries that hybrid or split missed, and asked Haiku 4.5 whether the owner would
+accept each result in the top 10s that missed. Strict counts only the email each query
+was made from, or an accepted near duplicate. Accepted adds the misses with a result
+the judge would accept. Always quote the two side by side.
 
-## Next step: judge the top 10 (built, not run)
+| | n | strict, top 10 | accepted, top 10 | accepted, top 3 |
+|---|---|---|---|---|
+| paraphrase, hybrid | 50 | 46% | 90% | 76% |
+| paraphrase, split | 50 | 58% | 90% | 72% |
+| meaning, hybrid | 100 | 64% | 93% | 84% |
+| meaning, split | 100 | 77% | 97% | 92% |
+| sender, hybrid | 50 | 58% | 96% | 90% |
+| sender, split | 50 | 58% | 94% | 88% |
 
-The `judge-top` step (`searchspike/judgetop.py`) comes before the rerank test, because
-the paraphrase misses may not all be misses:
+Each call also hid two controls: the query's own email, which the judge should accept,
+and another query's (a decoy), which it should reject.
 
-- Those queries are vague by design, so other emails can answer them just as well.
-  Success@10 counts only the one email each query was made from.
-- The "equally good" figures judged only the top result of each miss, without
-  showing its sender.
-- Nobody has checked the judge against a person.
+| | queries judged | own email accepted | decoy accepted | results accepted per query |
+|---|---|---|---|---|
+| paraphrase | 27 | 77.8% | 0% | 3.8 |
+| meaning | 37 | 86.5% | 0% | 4.0 |
+| sender | 23 | 65.2% | 0% | 6.0 |
 
-It takes each paraphrase, meaning and sender query that hybrid or split misses, and
-asks the model about every result in the top 10s that missed, one call a query. Each
-call also hides two controls: the query's own email, and another query's. Strict hits
-count as good without being judged. The verdict doesn't use the result.
+**The verdict stays RED.** The plan's rules count strict only.
 
-**Plan on Haiku 4.5.** Haiku 5.5 won't be available to this account for the
-foreseeable future. Haiku 4.5 costs about ten times as much, which also makes
-reranking every search in production dear.
+- **Many "misses" had an email in the top 10 that the judge would accept.** This is
+  provisional, and the accepted figures may be too high:
+  - About 4 to 6 results are accepted per judged query, so the queries are often too
+    vague to have one right answer.
+  - A miss has up to ten chances of a wrong accept.
+  - The decoys were unrelated emails, so 0% accepted doesn't show how the judge
+    treats near misses.
+- **The judge also rejects right answers:** 22% of paraphrase, 14% of meaning and 35%
+  of sender targets. It sees only the first 1,200 characters of each email, and some
+  queries may fit their target loosely. Either could be part of it; the cause isn't
+  established.
+- **Split gains little on the accepted figure:** nothing over hybrid on paraphrase, and
+  4 points on meaning (95% interval 1 to 8). On strict it gains 12 and 13.
 
-In order, from `spikes/search/`:
+The step cost $0.73, against an estimate of $0.56.
 
-1. `make spike-local STEP=judge-top-price LLM=haiku-4-5`: the price, from the real
-   prompts. It asks nothing and writes nothing, so the read-only role will do.
-2. `make spike-local STEP=judge-top LLM=haiku-4-5`: the step. It refuses to start if
-   the estimate would pass the stage's cap. A rerun reuses every saved reply.
-3. `make spike-judge-check LLM=haiku-4-5`: the owner judges 20 of the same emails in
-   their own terminal, and only counts are saved.
-4. `make spike-local STEP=report LLM=haiku-4-5`: the report, with both.
+## Next step: the owner's check
 
-Read the controls and the owner's check before the accepted figures. If the judge
-accepts many decoys, or many results the owner wouldn't, those figures are too high.
+Nobody has checked the judge against a person yet. In order, from `spikes/search/`:
+
+1. `make spike-judge-check LLM=haiku-4-5`, on the owner's own computer: the owner
+   judges 20 of the same emails in their own terminal, and only counts are saved. It
+   shows personal mail, so an agent never runs it.
+2. `make spike-local STEP=report LLM=haiku-4-5`: the report, with the check in it.
+3. The owner decides which figure the mark should use, strict or accepted. If the
+   judge accepts many results the owner wouldn't, the accepted figures are too high.
+
+Hold off on a reranker until then. If strict stays the mark, the options are:
+
+- **Rerank test.** Rerank the saved text and vector top 100s and score the new top 10,
+  to see how much of the gap ranking can close.
+- **Improve the vector half** (another embedding model, or other chunking). This means
+  re-embedding, and is aimed at the 22% of paraphrase answers that reranking can't
+  reach. Cohere Embed v3 is available in-Region in Sydney.
+
+Rerank models listed for this account, in Regions the organisation already permits:
+
+- Cohere Rerank 3.5: us-west-2 and us-east-1.
+- Amazon Rerank 1.0: us-west-2.
+
+Both would send queries and candidate text to the US, so ask the owner first. Tokyo
+isn't a permitted Region. The models were listed on 2026-12-24 with
+`ListFoundationModels`; none has been tried.
+
+Plan on Haiku 4.5: Haiku 5.5 won't be available to this account for the foreseeable
+future. Haiku 4.5 costs about ten times as much, which also makes it a dear way to
+rerank every search in production.
 
 ## What exists, and how not to rebuild it
 
@@ -241,10 +274,10 @@ ap-southeast-2. Every resource is tagged `Name`, `Application=jmail-spike` and
   For new latency evidence (after changing search code, say), delete the saved
   result first; `_bench` and `cold` in `searchspike/evaluate.py` name the keys. The
   cold probes then take about 3 hours of free idle.
-- **Haiku 4.5 ledger for stage 1: $12.65 of a $16 cap** (in
+- **Haiku 4.5 ledger for stage 1: $13.38 of a $16 cap** (in
   `state/vectors=real/llm-stage1.json`). The cap counts every run of the stage, and
   the run stops before passing it.
-- Whole spike spend so far is about $16–17: Haiku $12.65, Titan embeddings about
+- Whole spike spend so far is about $16–17: Haiku $13.38, Titan embeddings about
   $0.56, CodeBuild about $2–3. The monthly budget is $90.
 
 ## Moving to another machine
@@ -292,8 +325,8 @@ first.
 | `make spike-local STEP=merge LLM=haiku-4-5` | *Writes* its result only. Re-scores M4's saved lists under other merges and routers. Free. Done for run 2. |
 | `make spike-local STEP=deep LLM=haiku-4-5` | *Writes* its result only, now that its lists are saved: a rerun re-scores them. From scratch it searches again and calls Titan (cents). |
 | `make spike-local STEP=judge-top-price LLM=haiku-4-5` | Prices the `judge-top` step from its real prompts. Read-only, no model call. |
-| `make spike-local STEP=judge-top LLM=haiku-4-5` | *Writes*, and calls Bedrock. Judges every result in the top 10s that missed. Not run yet. |
-| `make spike-judge-check LLM=haiku-4-5` | *Writes* counts only. The owner's own check of the judge. It shows personal mail: for the owner only, never an agent. |
+| `make spike-local STEP=judge-top LLM=haiku-4-5` | *Writes*, and calls Bedrock. Judges every result in the top 10s that missed. Done for run 2; a rerun reuses every saved reply. |
+| `make spike-judge-check LLM=haiku-4-5` | *Writes* counts only. The owner's own check of the judge. It shows personal mail: for the owner only, never an agent. Not run yet. |
 | `make spike-local STEP=report LLM=haiku-4-5` | *Writes.* Rebuilds the report from the saved results. |
 | `make spike-stop` | *Writes.* Stops the running execution, then its build. Rerun the same command to resume. |
 | `make spike-review` | The owner's own review of M4 misses. It shows personal mail: for the owner only, never an agent. |
