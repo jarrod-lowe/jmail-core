@@ -67,7 +67,11 @@ Other run 2 results:
 - M2 filters: precision 100%, recall 97–100%. Pass.
 - M3: phrase 97%; codes, email, stemming and non-English 100%; rare word 84% (fail).
 - M5 snippets: 26 ms p95 against a 5 ms mark (fail). This is our snippet code, not
-  S3 Vectors.
+  S3 Vectors. **Not worth fixing in the spike** (owner, 2026-12-24): the prototype stems
+  every word of a body, each time, in pure Python. On made-up text, remembering stems
+  between emails cut a 10,000-character body from 26 ms to 1.5 ms (p95, once warm), and
+  a 32,000-character one from 84 ms to 10 ms, with identical snippets. The real
+  highlighter should do that. The mark and the miss stand.
 - M6: a 100-message thread is 207 vectors; a label change takes 3 gets and 1 put.
 - M8: 1.15 chunks per message on average (p95 1, max 22); 2.15 vectors per message
   including subject vectors; a 500k-message first load would take about 18 h and
@@ -268,7 +272,9 @@ order.
    puts it at about $7.50 with Haiku 4.5, before reranking and grading. Ask the owner
    before starting it. The verdict needs `deep`, `rerank` and `grade-top` run for that
    stage too, or it falls back to the original rule and will read RED.
-2. The two amber reasons can be fixed at any time: rare words, and the snippet code.
+2. **Before that, find out why rare words miss.** Enron would go into the same index, so
+   stage 1 can't be cleanly measured again afterwards. The other amber reason, snippets,
+   is the prototype's code and is being left.
 
 If the setup falls short after all:
 
