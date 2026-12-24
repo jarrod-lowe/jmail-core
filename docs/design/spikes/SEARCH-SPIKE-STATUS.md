@@ -12,8 +12,8 @@ session without rebuilding data or paying for model work again. Read with
 2. Set up the machine ("Moving to another machine" below), then run
    `make spike-status` from `spikes/search/`. Expect the last run, finished and
    SUCCEEDED, and nothing running.
-3. "Deeper lists: results" below is the latest finding. It ends with options that
-   need a decision from the owner before stage 2.
+3. "Next step: judge the top 10" below is what to run next, once the owner agrees.
+   "Deeper lists: results" is the latest finding.
 4. Ask the owner before anything that writes to AWS, starts a build, or calls
    Bedrock. Reading status and results metadata is fine.
 
@@ -156,15 +156,48 @@ The step took about 35 minutes or more from a cloud session, at 3 to 4 seconds a
 query. Its lists are saved (`deep-runs.json`, beside `m4-runs.json`), so a rerun only
 re-scores them.
 
-The owner's options:
+The owner's options, after the next step below:
 
-1. **Rerank test (suggested next).** Rerank the text and vector top 100 and score the
+1. **Rerank test.** Rerank the text and vector top 100 and score the
    new top 10. The candidate lists are already saved. It shows how much of the gap
    ranking can close.
 2. Accept the "equally good" figure for paraphrase, whose queries are vague by
    design. On run 2's lists it is exactly at its mark (70), with nothing to spare.
 3. Improve the vector half (another embedding model, or other chunking). This means
    re-embedding, and is aimed at the 22% that reranking can't reach.
+
+## Next step: judge the top 10 (built, not run)
+
+The `judge-top` step (`searchspike/judgetop.py`) comes before the rerank test, because
+the paraphrase misses may not all be misses:
+
+- Those queries are vague by design, so other emails can answer them just as well.
+  Success@10 counts only the one email each query was made from.
+- The "equally good" figures judged only the top result of each miss, without
+  showing its sender.
+- Nobody has checked the judge against a person.
+
+It takes each paraphrase, meaning and sender query that hybrid or split misses, and
+asks the model about every result in the top 10s that missed, one call a query. Each
+call also hides two controls: the query's own email, and another query's. Strict hits
+count as good without being judged. The verdict doesn't use the result.
+
+**Plan on Haiku 4.5.** Haiku 5.5 won't be available to this account for the
+foreseeable future. Haiku 4.5 costs about ten times as much, which also makes
+reranking every search in production dear.
+
+In order, from `spikes/search/`:
+
+1. `make spike-local STEP=judge-top-price LLM=haiku-4-5`: the price, from the real
+   prompts. It asks nothing and writes nothing, so the read-only role will do.
+2. `make spike-local STEP=judge-top LLM=haiku-4-5`: the step. It refuses to start if
+   the estimate would pass the stage's cap. A rerun reuses every saved reply.
+3. `make spike-judge-check LLM=haiku-4-5`: the owner judges 20 of the same emails in
+   their own terminal, and only counts are saved.
+4. `make spike-local STEP=report LLM=haiku-4-5`: the report, with both.
+
+Read the controls and the owner's check before the accepted figures. If the judge
+accepts many decoys, or many results the owner wouldn't, those figures are too high.
 
 ## What exists, and how not to rebuild it
 
@@ -258,6 +291,9 @@ first.
 | `make spike-local STEP=<step> LLM=haiku-4-5` | Runs one step on this machine against the same S3 data. Writes if the step does. |
 | `make spike-local STEP=merge LLM=haiku-4-5` | *Writes* its result only. Re-scores M4's saved lists under other merges and routers. Free. Done for run 2. |
 | `make spike-local STEP=deep LLM=haiku-4-5` | *Writes* its result only, now that its lists are saved: a rerun re-scores them. From scratch it searches again and calls Titan (cents). |
+| `make spike-local STEP=judge-top-price LLM=haiku-4-5` | Prices the `judge-top` step from its real prompts. Read-only, no model call. |
+| `make spike-local STEP=judge-top LLM=haiku-4-5` | *Writes*, and calls Bedrock. Judges every result in the top 10s that missed. Not run yet. |
+| `make spike-judge-check LLM=haiku-4-5` | *Writes* counts only. The owner's own check of the judge. It shows personal mail: for the owner only, never an agent. |
 | `make spike-local STEP=report LLM=haiku-4-5` | *Writes.* Rebuilds the report from the saved results. |
 | `make spike-stop` | *Writes.* Stops the running execution, then its build. Rerun the same command to resume. |
 | `make spike-review` | The owner's own review of M4 misses. It shows personal mail: for the owner only, never an agent. |

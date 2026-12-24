@@ -803,6 +803,10 @@ def render_report(stage: str, s: dict[str, Any], v: Verdict) -> str:
         lines += ["", *merge_lines(s["merge"])]
     if s.get("deep"):
         lines += ["", *deep_lines(s["deep"])]
+    if s.get("judge-top"):
+        lines += ["", *judge_top_lines(s["judge-top"])]
+        if s.get("judge-top-check"):
+            lines += ["", *judge_top_check_lines(s["judge-top-check"])]
     selection = s.get("selection")
     if selection:
         lines += [
@@ -970,6 +974,92 @@ def deep_lines(m: dict[str, Any]) -> list[str]:
         + ". Asking for more results, or records added since, can change it.",
     ]
     return lines
+
+
+def judge_top_lines(m: dict[str, Any]) -> list[str]:
+    """The judge-top step's figures (judgetop.py), aggregates only."""
+
+    def ci(pair: Any) -> str:
+        return "" if pair is None else f" ({_pct(pair[0])} to {_pct(pair[1])})"
+
+    def ranged(d: dict[str, Any]) -> str:
+        low, high = _pct(d["low"]), _pct(d["high"])
+        return (low if not d["unjudged"] else f"{low} to {high}") + ci(d["ci"])
+
+    def control(d: dict[str, Any]) -> str:
+        if d["rate"] is None:
+            return "not measured"
+        unjudged = f", {d['unjudged']} unjudged" if d["unjudged"] else ""
+        return f"{_pct(d['rate'])} of {d['n']}{ci(d['ci'])}{unjudged}"
+
+    lines = [
+        "## Judged top 10 (not a verdict input)",
+        "",
+        f"{m['n']} personal queries. Where hybrid or split (`{m['split']}`) has no right answer "
+        "in its top 10, the model judged each result in that top 10: would the person accept it "
+        f"as what they were looking for? It judged {m['judged']} queries.",
+        "",
+        "**Strict hits are counted as good without being judged**, so an accepted figure can "
+        "only be at or above the strict one. A strict hit is a right answer in the top 10; "
+        "`accepted` also counts a miss with an accepted result in its top 10, and `accepted in "
+        "top 3` a miss with one in its top 3. Brackets are 95% intervals (Wilson). `Open` is "
+        "the queries (top 10, top 3) left undecided by a result with no usable verdict; they "
+        "make a figure a range.",
+        "",
+        "| Style | n | System | strict success@10 | accepted | accepted in top 3 | Open |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for style, d in m["styles"].items():
+        for name, x in d["systems"].items():
+            top10, top3 = x["accepted"], x["accepted_top3"]
+            lines.append(
+                f"| {style} | {d['n']} | {name} | {_pct(x['strict'])}{ci(x['strict_ci'])} | "
+                f"{ranged(top10)} | {ranged(top3)} | {top10['unjudged']}, {top3['unjudged']} |"
+            )
+    lines += ["", "Split minus hybrid (95% interval, paired; open queries count as misses):", ""]
+    lines += [
+        f"- {style}: strict {_points(d['split_minus_hybrid']['strict'])}; "
+        f"accepted {_points(d['split_minus_hybrid']['accepted'])}"
+        for style, d in m["styles"].items()
+    ]
+    lines += [
+        "",
+        "How far to trust the judge. Each call also held the query's own target, which it "
+        "should accept, and another query's target, which it should reject, unmarked:",
+        "",
+        "| Style | Queries judged | Targets accepted | Decoys accepted "
+        "| Results accepted a judged query |",
+        "| --- | --- | --- | --- | --- |",
+    ]
+    for style, d in m["styles"].items():
+        per = d["accepted_per_query"]
+        lines.append(
+            f"| {style} | {d['judged']} | {control(d['target_control'])} | "
+            f"{control(d['decoy_control'])} | {'not measured' if per is None else f'{per:.1f}'} |"
+        )
+    lines += [
+        "",
+        "A miss has up to ten chances to be accepted, so even a small rate of wrong accepts "
+        "lifts the accepted figures. Decoys are easy to reject: real near misses are harder.",
+    ]
+    return lines
+
+
+def judge_top_check_lines(m: dict[str, Any]) -> list[str]:
+    """The owner's check of the judge-top verdicts, counts only."""
+
+    def rate(side: str) -> str:
+        yes, no = m["counts"][side]["owner_yes"], m["counts"][side]["owner_no"]
+        return f"{yes} of {yes + no} ({_pct(yes / (yes + no))})" if yes + no else "none checked"
+
+    return [
+        f"The owner's check of {m['n']} of those verdicts, made without seeing them:",
+        "",
+        f"- of the results the judge accepted, the owner accepted {rate('judge_accepted')};",
+        f"- of the results the judge rejected, the owner accepted {rate('judge_rejected')};",
+        f"- agreement: {_pct(m['agreement'])}. The sample takes as many accepted as rejected "
+        "results, so this isn't the agreement over all results: read the two rates above.",
+    ]
 
 
 def _rate(st: dict[str, Any] | None, key: str) -> str:

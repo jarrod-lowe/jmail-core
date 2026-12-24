@@ -43,6 +43,18 @@ def proportion_ci(p: float, n: int, z: float = 1.96) -> tuple[float, float]:
     return max(0.0, p - half), min(1.0, p + half)
 
 
+def wilson_ci(successes: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    """Wilson score interval: unlike proportion_ci's normal approximation, it
+    holds for small n and keeps a width at 0% and 100%."""
+    if n <= 0:
+        return 0.0, 1.0
+    p = successes / n
+    scale = 1 + z * z / n
+    mid = (p + z * z / (2 * n)) / scale
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / scale
+    return max(0.0, mid - half), min(1.0, mid + half)
+
+
 def bootstrap_ci(
     values: Sequence[float], seed: int = 0, rounds: int = 2000, alpha: float = 0.05
 ) -> tuple[float, float]:

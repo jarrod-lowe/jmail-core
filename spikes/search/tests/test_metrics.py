@@ -13,6 +13,7 @@ from searchspike.metrics import (
     proportion_ci,
     reciprocal_rank,
     success_at_k,
+    wilson_ci,
 )
 
 
@@ -49,6 +50,14 @@ def test_proportion_ci_normal_approx():
     assert hi - 0.85 == pytest.approx(1.96 * math.sqrt(0.85 * 0.15 / 300), rel=1e-6)
     assert lo >= 0 and hi <= 1
     assert proportion_ci(0.5, 0) == (0.0, 1.0)
+
+
+def test_wilson_ci():
+    lo, hi = wilson_ci(23, 50)  # 46%
+    assert (lo, hi) == (pytest.approx(0.3297, abs=1e-4), pytest.approx(0.5960, abs=1e-4))
+    lo, hi = wilson_ci(10, 10)
+    assert hi == pytest.approx(1.0) and lo == pytest.approx(0.7225, abs=1e-4)
+    assert wilson_ci(0, 0) == (0.0, 1.0)
 
 
 def test_bootstrap_is_deterministic_and_brackets_mean():

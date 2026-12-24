@@ -11,7 +11,7 @@ import re
 
 import numpy as np
 
-from searchspike import chunks, deepen, evaluate, lineage, paths, rescore
+from searchspike import chunks, deepen, evaluate, judgetop, lineage, paths, rescore
 from searchspike.checkpoint import MemoryStore
 from searchspike.pipeline import gz_json_lines, npy_bytes
 from tests.test_evaluate import _ctx
@@ -162,9 +162,14 @@ class FakeIndex:
         out = []
         for k in keys:
             r = self.recs.get(chunks.message_key(k), {})
-            out.append(
-                {"key": k, "metadata": {"subject": r.get("subject"), "body_en": r.get("body")}}
-            )
+            md = {
+                "subject": r.get("subject"),
+                "body_en": r.get("body"),
+                "from": r.get("from"),
+                "from_display": r.get("from_name"),
+                "date": r.get("date"),
+            }
+            out.append({"key": k, "metadata": md})
         return out
 
 
@@ -174,7 +179,10 @@ class FakeBedrock:
     def invoke_model(self, modelId, body, **kw):
         prompt = json.loads(body)["messages"][0]["content"]
         ids = re.findall(r"<result id=\"([^\"]+)\">", prompt)
-        if ids:
+        emails = re.findall(r'<email id="r(\d+)">', prompt)
+        if emails:  # judge-top: the even ones are right
+            text = json.dumps({"accept": {f"r{i}": int(i) % 2 == 0 for i in emails}})
+        elif ids:
             text = json.dumps({"grades": {i: 1 for i in ids}})
         elif "just as" in prompt.lower() or "just_as_good" in prompt:
             text = json.dumps({"just_as_good": False})
@@ -237,6 +245,8 @@ STEPS = {
     "review": evaluate.review,
     "merge": rescore.merge,
     "deep": deepen.deep,
+    "judge-top": judgetop.judge_top,
+    "judge-top-check": judgetop.judge_top_check,
     "report": evaluate.report,
 }
 

@@ -110,14 +110,21 @@ def test_model_is_checked_before_the_upload_and_run():
 
 
 @pytest.mark.parametrize(
-    "target", ["spike-local STEP=judge", "spike-review", "spike-preflight", "spike-status"]
+    "target",
+    [
+        "spike-local STEP=judge",
+        "spike-review",
+        "spike-judge-check",
+        "spike-preflight",
+        "spike-status",
+    ],
 )
 def test_local_runs_get_the_model(target):
     r = make(*target.split(), "LLM=haiku-4-5", "FRESH=1")
     assert r.returncode == 0, r.stderr
     assert "SPIKE_LLM=haiku-4-5" in r.stdout
     assert "LLM_MODEL_ID" not in r.stdout
-    if target.startswith(("spike-local", "spike-review")):
+    if target.startswith(("spike-local", "spike-review", "spike-judge-check")):
         assert "SPIKE_FRESH=1" in r.stdout
 
 
@@ -479,7 +486,13 @@ def test_migrate_with_no_local_state_does_nothing(tmp_path):
 
 LOCAL_BACKEND = '{\n  "backend": {\n    "type": "local",\n    "config": {}\n  }\n}\n'
 S3_BACKEND = '{\n  "backend": {\n    "type": "s3",\n    "config": {}\n  }\n}\n'
-OUTPUT_READERS = ["spike-teardown", "spike-status", "spike-local", "spike-review"]
+OUTPUT_READERS = [
+    "spike-teardown",
+    "spike-status",
+    "spike-local",
+    "spike-review",
+    "spike-judge-check",
+]
 
 
 def connected(spike, metadata):

@@ -245,8 +245,8 @@ parsed, never extracted or executed, and tar members with absolute or
 
 `make spike-run STEP=<step> STAGE=<stage> LLM=<model>` starts a run of one step:
 `extract-jmap`, `fetch-enron`, `parse`, `embed`, `create`, `load`,
-`gen-queries`, `bench`, `judge`, `cold`, `m9`, `merge`, `deep` or `report`, with
-`STAGE`
+`gen-queries`, `bench`, `judge`, `cold`, `m9`, `merge`, `deep`, `judge-top` or
+`report`, with `STAGE`
 one of `stage1`, `stage2a`, `stage2b`, `confirm-a` or `confirm-b` (the
 confirmations need `VECTORS=real`). Step B's benchmarks include M9 (the
 field backfill, informational); if stage 2 stops at step A, run it as a
@@ -255,6 +255,8 @@ short extra run, `make spike-run STEP=m9 STAGE=stage2a`, then rerun
 `merge` is optional and in no stage's chain: it re-scores M4's saved lists
 under other merges and routers, free, and `report` then shows it. `deep` is
 also optional: it searches the same queries for 100 results a list (cents).
+`judge-top`, optional too, has the model judge every result in the top 10s that
+missed; run `make spike-local STEP=judge-top-price` first for its cost.
 `make spike-local STEP=... STAGE=...` runs it on the laptop against the
 same S3 state, mirrored to `data/`. Every step skips work whose output
 already exists, so a rerun is always safe. Everything that depends on

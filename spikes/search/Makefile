@@ -67,7 +67,7 @@ LOCAL_ENV = SPIKE_BUCKET=$(BUCKET) SPIKE_VECTOR_BUCKET=$(VECTOR_BUCKET) \
 
 .PHONY: test lint fmt aws-profile llm-check spike-preflight spike-plan spike-infra spike-upload \
 	spike-stage1 spike-stage2a spike-stage2b spike-confirm spike-run spike-local \
-	spike-status spike-logs spike-stop spike-results spike-review spike-teardown \
+	spike-status spike-logs spike-stop spike-results spike-review spike-judge-check spike-teardown \
 	spike-inventory spike-tf-init spike-tf-ready spike-state-bucket spike-state-migrate spike-config-push \
 	spike-config-pull
 
@@ -242,6 +242,11 @@ spike-results: aws-profile
 
 spike-review: aws-profile spike-tf-ready
 	$(LOCAL_ENV) $(UV) python spike.py review --stage $(or $(STAGE),stage1) --cache data
+
+## The owner's own check of the judge-top step. It shows personal mail: for the
+## owner only, in their own terminal.
+spike-judge-check: aws-profile spike-tf-ready
+	$(LOCAL_ENV) $(UV) python spike.py judge-top-check --stage $(or $(STAGE),stage1) --cache data
 
 ## Remove everything the spike created; DRY_RUN=1 only lists, FORCE=1 skips the results check.
 ## Running executions are stopped first, then builds.

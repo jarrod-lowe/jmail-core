@@ -52,7 +52,20 @@ class Artifact:
 
 
 # The order a stage runs its steps: a step may rely on the work of those before it.
-STEPS = ("gen-queries", "bench", "judge", "cold", "review", "merge", "deep", "report")
+STEPS = (
+    "gen-queries",
+    "bench",
+    "judge",
+    "cold",
+    "review",
+    "merge",
+    "deep",
+    "judge-top",
+    "judge-top-check",
+    "report",
+)
+# Steps no stage's chain runs: each is run by hand, if at all.
+OPTIONAL_STEPS = ("review", "merge", "deep", "judge-top", "judge-top-check")
 STAGES = ("stage1", "stage2a", "stage2b", "confirm-a", "confirm-b")
 
 QUERIES = ("personal-queries", "enron-queries", "topup-queries")
@@ -90,6 +103,10 @@ ARTIFACTS: tuple[Artifact, ...] = (
     # Optional: longer lists for M4's queries, by query (deepen.py).
     Artifact("deep-runs", "deep", stamped=False, completed_by="deep"),
     Artifact("deep", "deep"),
+    # Optional: every result in the top 10s that missed, judged (judgetop.py),
+    # and the owner's own check of a sample of those verdicts.
+    Artifact("judge-top", "judge-top"),
+    Artifact("judge-top-check", "judge-top-check"),
     # summary.json.
     Artifact("report", "report"),
 )
@@ -324,5 +341,7 @@ def stage_command(stage: str, llm: str, mode: str) -> str:
 
 def step_command(stage: str, step: str, llm: str, mode: str) -> str:
     """The command that runs one step of a stage."""
+    if step == "judge-top-check":  # interactive: never in a build
+        return f"make spike-judge-check STAGE={stage} LLM={llm}"
     vectors = "" if stage == "stage1" or stage.startswith("confirm-") else f" VECTORS={mode}"
     return f"make spike-run STEP={step} STAGE={stage} LLM={llm}{vectors}"
