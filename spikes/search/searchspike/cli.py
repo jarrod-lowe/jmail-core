@@ -9,10 +9,21 @@ import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
-from . import chain, evaluate, orchestrator, pipeline
+from . import (
+    chain,
+    deepen,
+    evaluate,
+    gradetop,
+    judgetop,
+    orchestrator,
+    pipeline,
+    rerank,
+    rescore,
+)
 from .checkpoint import LocalStore, MirroredStore, Progress, S3Store
 from .config import DEFAULT_LLM, LLM_PRESETS, Config, ConfigError, llm_preset
 from .inventory import run_inventory
+from .llm import BudgetExceeded
 from .paths import confirm_index
 from .teardown import Teardown, TeardownRefused
 
@@ -84,6 +95,12 @@ LOCAL_ONLY = {
     "teardown",
     "inventory",
     "review",
+    "judge-top-price",
+    "judge-top-check",
+    "rerank",
+    "rerank-price",
+    "grade-top-price",
+    "grade-top-check",
     "results",
     "status",
     "run-status",
@@ -129,6 +146,11 @@ def run_step(ctx: pipeline.Ctx, step: str, stage: str) -> None:
         "judge": lambda: evaluate.judge(ctx, stage),
         "cold": lambda: evaluate.cold(ctx, stage),
         "m9": lambda: evaluate.m9(ctx, stage),
+        "deep": lambda: deepen.deep(ctx, stage),
+        "merge": lambda: rescore.merge(ctx, stage),
+        "judge-top": lambda: judgetop.judge_top(ctx, stage),
+        "rerank": lambda: rerank.rerank(ctx, stage),
+        "grade-top": lambda: gradetop.grade_top(ctx, stage),
         "report": lambda: evaluate.report(ctx, stage),
     }
     if step not in steps:
@@ -259,6 +281,8 @@ def main(argv: list[str] | None = None) -> None:
         "that have changed since (SPIKE_FRESH=1)",
     )
     args = p.parse_args(argv)
+    if args.step in ("judge-top-price", "rerank-price", "grade-top-price"):
+        args.cache = None  # it writes nothing, a local mirror included
     if args.s3:
         os.environ["SPIKE_BUCKET"] = args.s3
     if args.llm:
@@ -325,12 +349,31 @@ def main(argv: list[str] | None = None) -> None:
                 lines = orchestrator.status(sfn, cb, _state_machine(sess), orchestrator.PROJECT)
                 print("\n".join(lines))
             return
+        if args.step == "rerank":
+            rerank.need_consent()  # before build_ctx makes any client
         ctx = build_ctx(args, args.step if args.step in STAGES else args.stage)
         if args.step == "status":
             print(Progress(ctx.store).summary())
             return
         if args.step == "review":
             evaluate.review(ctx, args.stage)
+            return
+        if args.step == "judge-top-price":  # not run_step, which records progress
+            judgetop.judge_top_price(ctx, args.stage)
+            return
+        if args.step == "rerank-price":
+            rerank.rerank_price(ctx, args.stage)
+            return
+        if args.step == "grade-top-price":
+            gradetop.grade_top_price(ctx, args.stage)
+            return
+        if args.step in ("judge-top-check", "grade-top-check"):
+            if not sys.stdin.isatty():
+                raise ConfigError(f"{args.step} shows personal mail: run it in a terminal")
+            if args.step == "judge-top-check":
+                judgetop.judge_top_check(ctx, args.stage)
+            else:
+                gradetop.grade_top_check(ctx, args.stage)
             return
         if args.step in STAGES:
             stage = args.step
@@ -340,6 +383,9 @@ def main(argv: list[str] | None = None) -> None:
     except ConfigError as exc:
         print(f"configuration error: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc
+    except BudgetExceeded as exc:
+        print(f"model spend cap: {exc}", file=sys.stderr)
+        raise SystemExit(4) from exc
     except evaluate.Stale as exc:
         what = "incomplete work" if isinstance(exc, evaluate.Incomplete) else "stale work"
         print(f"{what}: {exc}", file=sys.stderr)

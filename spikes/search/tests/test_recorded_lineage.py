@@ -11,7 +11,7 @@ from searchspike import evaluate, lineage, paths
 from tests import world
 
 H55, H45 = world.H55, world.H45
-ALL_STEPS = ("gen-queries", "bench", "judge", "cold", "review", "report")
+ALL_STEPS = lineage.STEPS
 
 
 def _both_stages(monkeypatch):
@@ -235,11 +235,18 @@ def test_incomplete_prerequisites_never_produce_a_cached_artifact(monkeypatch):
         ("stage2a", "m4", "topup-done"),
         ("stage2a", "topics", "m4"),
     }
-    for stage, name, _, owner, marker in cases:
+    for stage, name, incomplete, owner, marker in cases:
         ctxs = _both_stages(monkeypatch)
         _unmake(ctxs, owner, marker)
         before = copy.deepcopy(ctxs[stage].store.data)
         key = evaluate.artifact_key(ctxs[stage], stage, name)
+        if (name, marker) == ("grade-top", "deep"):
+            # With no deep step there is no rerank result, and grade-top runs without
+            # one: it must leave the reranked lists, and the unfinished work, unread.
+            world.STEPS[name](ctxs[stage], stage)
+            made = ctxs[stage].store.get_json(key)
+            assert not made["reranked"] and incomplete not in made[lineage.FIELD]["inputs"]
+            continue
         with pytest.raises(evaluate.Stale) as exc:  # Incomplete, or stale for the same reason
             world.STEPS[lineage.BY_NAME[name].step](ctxs[stage], stage)
         assert not ctxs[stage].store.exists(key), (stage, name, marker)

@@ -110,15 +110,42 @@ def test_model_is_checked_before_the_upload_and_run():
 
 
 @pytest.mark.parametrize(
-    "target", ["spike-local STEP=judge", "spike-review", "spike-preflight", "spike-status"]
+    "target",
+    [
+        "spike-local STEP=judge",
+        "spike-review",
+        "spike-judge-check",
+        "spike-grade-check",
+        "spike-preflight",
+        "spike-status",
+    ],
 )
 def test_local_runs_get_the_model(target):
     r = make(*target.split(), "LLM=haiku-4-5", "FRESH=1")
     assert r.returncode == 0, r.stderr
     assert "SPIKE_LLM=haiku-4-5" in r.stdout
     assert "LLM_MODEL_ID" not in r.stdout
-    if target.startswith(("spike-local", "spike-review")):
+    if target.startswith(("spike-local", "spike-review", "spike-judge", "spike-grade")):
         assert "SPIKE_FRESH=1" in r.stdout
+
+
+def test_only_a_local_run_can_carry_the_owners_agreement_to_send_mail_offshore():
+    local = ("spike-local", "STEP=rerank")
+    assert not re.search(r"SPIKE_ALLOW_OFFSHORE=\S", make(*local).stdout)
+    assert "SPIKE_ALLOW_OFFSHORE=1 " in make(*local, "ALLOW_OFFSHORE=1").stdout
+    assert "SPIKE_ALLOW_OFFSHORE=0 " in make(*local, "ALLOW_OFFSHORE=0").stdout  # not a yes
+    out = make("spike-run", "STEP=rerank", "ALLOW_OFFSHORE=1").stdout
+    assert "stepfunctions start-execution" in out and "OFFSHORE" not in out
+    for path in ("buildspec.yml", "infra/orchestrator.asl.json", "infra/main.tf"):
+        assert "OFFSHORE" not in (SPIKE / path).read_text()
+
+
+def test_only_a_local_run_can_raise_the_model_cap_and_only_when_asked():
+    local = ("spike-local", "STEP=grade-top")
+    assert "CAP_USD" not in make(*local).stdout
+    assert "SPIKE_LLM_CAP_USD=20 " in make(*local, "LLM_CAP_USD=20").stdout
+    out = make("spike-run", "STEP=grade-top", "LLM_CAP_USD=20").stdout
+    assert "stepfunctions start-execution" in out and "CAP_USD" not in out
 
 
 def test_unknown_model_fails_before_anything_starts(tmp_path):
@@ -162,6 +189,18 @@ def test_account_lookup_gets_a_profile_set_only_in_make(tmp_path):
     r = lookup("AWS_PROFILE=from-make", env=env)
     assert r.returncode == 0, r.stderr
     assert "SPIKE_BUCKET=jmail-spike-search-111111111111" in r.stdout
+
+
+def test_vector_bucket_lookup_gets_a_profile_set_only_in_make(tmp_path):
+    # GNU Make before 4.4 doesn't pass exported variables to $(shell).
+    env = fake_aws(tmp_path, "echo 111111111111\n")
+    tf = tmp_path / "terraform"
+    tf.write_text('#!/bin/sh\n[ "$AWS_PROFILE" = from-make ] && printf vb-from-state\n')
+    tf.chmod(0o755)
+    env["PATH"] = f"{tmp_path}:{env['PATH']}"
+    cmd = ["make", "--no-print-directory", "-C", str(SPIKE), "-n", "spike-local", "STEP=report"]
+    r = subprocess.run([*cmd, "AWS_PROFILE=from-make"], capture_output=True, text=True, env=env)
+    assert "SPIKE_VECTOR_BUCKET=vb-from-state" in r.stdout, r.stdout + r.stderr
 
 
 def test_an_empty_account_stops_with_a_clear_error(tmp_path):
@@ -467,7 +506,13 @@ def test_migrate_with_no_local_state_does_nothing(tmp_path):
 
 LOCAL_BACKEND = '{\n  "backend": {\n    "type": "local",\n    "config": {}\n  }\n}\n'
 S3_BACKEND = '{\n  "backend": {\n    "type": "s3",\n    "config": {}\n  }\n}\n'
-OUTPUT_READERS = ["spike-teardown", "spike-status", "spike-local", "spike-review"]
+OUTPUT_READERS = [
+    "spike-teardown",
+    "spike-status",
+    "spike-local",
+    "spike-review",
+    "spike-judge-check",
+]
 
 
 def connected(spike, metadata):

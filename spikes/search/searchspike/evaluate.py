@@ -78,6 +78,8 @@ from .pipeline import (
 from .queries import LEGACY_ATTEMPTS, MAX_ATTEMPTS, PROMPTS, STYLES, generate_known_item
 from .report import (
     KEYWORD_LIKE,
+    agreed_gap,
+    agreed_marks,
     final_verdict,
     import_projection,
     render_report,
@@ -119,10 +121,20 @@ def _q(ctx: Ctx, stage: str, name: str) -> str:
     return queries_key(ctx.mode(stage), stage, name)
 
 
+def saved_replies(ctx: Ctx, stage: str) -> Any:
+    """Looks up a saved reply by its cache key (None if there is none). It has
+    no client, so it can't call the model."""
+    return _llm(ctx, stage, None).cached
+
+
 def llm_for(ctx: Ctx, stage: str) -> Llm:
+    return _llm(ctx, stage, ctx.client("bedrock-runtime"))
+
+
+def _llm(ctx: Ctx, stage: str, client: Any) -> Llm:
     mode = ctx.mode(stage)
     return Llm(
-        ctx.client("bedrock-runtime"),
+        client,
         ctx.cfg.llm_model_id,
         lineage.untracked(ctx.store, "llm"),
         f"{llm_prefix(mode, stage)}.json",
@@ -166,6 +178,7 @@ def _keys(ctx: Ctx, stage: str, name: str) -> list[str]:
         "topup-queries": _q(ctx, stage, "known-item-topup.json") if later else None,
         "topup-done": _b(ctx, stage, "topup-done.json"),
         "m4-runs": _b(ctx, stage, "m4-runs.json"),
+        "deep-runs": _b(ctx, stage, "deep-runs.json"),
         "m5": None if later else _res(ctx, stage, "m5.json"),
         "report": _res(ctx, stage, "summary.json"),
     }
@@ -1686,8 +1699,25 @@ def m4_runs(ctx: Ctx, stage: str, queries: list[dict[str, Any]]) -> dict[str, An
     for q in queries:
         run = cache.get(run_id(q))
         if run is not None:
-            out[f"{q['set']}:{q['target']}:{q['style']}"] = run
+            out[query_id(q)] = run
     return out
+
+
+def query_id(q: dict[str, Any]) -> str:
+    return f"{q['set']}:{q['target']}:{q['style']}"
+
+
+def complete_runs(ctx: Ctx, stage: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """The stage's known-item queries and the M4 run of every one of them."""
+    queries = known_items(ctx, stage, ctx.cfg.llm)
+    runs = m4_runs(ctx, stage, queries)
+    if len(runs) != len(queries):  # every query M4 scored must have its run
+        raise Incomplete(
+            f"{stage}: {_b(ctx, stage, 'm4-runs.json')} has runs for {len(runs)} of "
+            f"{len(queries)} known-item queries. Run bench first: "
+            + lineage.step_command(stage, "bench", ctx.cfg.llm, ctx.mode(stage))
+        )
+    return queries, runs
 
 
 def m4_known_item(ctx, stage, search) -> dict[str, Any]:
@@ -2280,18 +2310,17 @@ def _digest(*parts: str) -> str:
     return hashlib.sha256("\x00".join(parts).encode()).hexdigest()[:16]
 
 
+def ambiguity_key(stage: str, mode: str, qid: str, query: str, target: str, top: str) -> str:
+    """The query and both results name the reply: a reply is never reused for
+    another query that has the same id."""
+    return f"ambig:{stage}:{mode}:{qid}:{_digest(query, target, top)}"
+
+
 def ambiguity_checks(ctx: Ctx, stage: str, llm: Llm) -> dict[str, Any]:
     """When a mode misses, the model judges whether that mode's top result
     answers the query just as well as the target (plan, M4 part 1)."""
-    queries = known_items(ctx, stage, ctx.cfg.llm)
-    runs = m4_runs(ctx, stage, queries)
-    if len(runs) != len(queries):  # every query M4 scored must have its run
-        raise Incomplete(
-            f"{stage}: {_b(ctx, stage, 'm4-runs.json')} has runs for {len(runs)} of "
-            f"{len(queries)} known-item queries. Run bench first: "
-            + lineage.step_command(stage, "bench", ctx.cfg.llm, ctx.mode(stage))
-        )
-    qs = {f"{q['set']}:{q['target']}:{q['style']}": q for q in queries}
+    queries, runs = complete_runs(ctx, stage)
+    qs = {query_id(q): q for q in queries}
     cases = ambiguity_cases(runs)
     if not cases:
         return {"checked": 0, "adjusted": None}
@@ -2312,9 +2341,7 @@ def ambiguity_checks(ctx: Ctx, stage: str, llm: Llm) -> dict[str, Any]:
                 other_subject=o.get("subject", ""),
                 other_body=(o.get("body_en") or "")[:3000],
             ),
-            # The query and both results name the reply: a reply is never reused
-            # for another query that has the same id.
-            cache_key=f"ambig:{stage}:{mode}:{qid}:{_digest(qs[qid]['query'], target, top)}",
+            cache_key=ambiguity_key(stage, mode, qid, qs[qid]["query"], target, top),
         )
         try:
             if parse_json_reply(reply).get("just_as_good"):
@@ -2384,6 +2411,22 @@ def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
     m7, m8, cold_r = result("m7"), result("m8"), result("cold")
     m6 = result("m6")
     review = applicable_review(ctx, stage, want, topics, checks)
+    optional = {}
+    # Each made by its own step only.
+    for name in (
+        "merge",
+        "deep",
+        "judge-top",
+        "judge-top-check",
+        "rerank",
+        "grade-top",
+        "grade-top-check",
+    ):
+        why = stale(ctx, stage, name, want)
+        if why:
+            remake = lineage.step_command(stage, name, llm or ctx.cfg.llm, ctx.mode(stage))
+            checks.append(f"{name} is stale and was ignored: {why}. Remake it: {remake}")
+        optional[name] = read(ctx, stage, name, want)
     s: dict[str, Any] = {
         "stage": stage,
         "vectors": ctx.mode(stage),
@@ -2492,6 +2535,9 @@ def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
             s["warnings"].append(
                 "Topics were not judged for this stage, so the topic marks are not measured."
             )
+    for name, found in optional.items():
+        if found:
+            s[name] = {k: v for k, v in found.items() if k != lineage.FIELD}
     if m5:
         s["m5"] = {k: m5.get(k) for k in ("pass", "coverage", "ms_p95")}
     if m6:  # informational: the vectors and calls a label change took
@@ -2514,6 +2560,8 @@ def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
             )
         }
     s["n"] = samples(m1, cold_r, m2, m3, m4, topics, m5, m7, m8)
+    if s.get("grade-top") and (why := agreed_gap(s)):
+        s["warnings"].append(f"The verdict uses M4's original strict rule: {why}.")
     if review is None:
         s["notes"].append("Optional human review not done; model results are unchecked.")
     for w in s["warnings"]:
@@ -2568,23 +2616,47 @@ def report(ctx: Ctx, stage: str) -> str:
 def _report(ctx: Ctx, stage: str, made: Making) -> str:
     s = summary(ctx, stage)
     stage1 = summary(ctx, "stage1") if stage != "stage1" else None
+    # M4's marks use the owner's agreed rule where this stage's top 10s were
+    # graded for it, else the original strict one. The report gives both verdicts.
+    agreed = agreed_gap(s) is None
+    judged = agreed_marks(s) if agreed else s
     if stage == "stage1":
-        v = stage1_verdict(s)
+        v = stage1_verdict(judged)
+        original = stage1_verdict(s) if agreed else v
     else:
-        v = final_verdict(s, stage1=stage1)
+        # Stage 1's figures count by the same rule as this stage's, or not at all.
+        base = stage1
+        if stage1 and agreed_gap(stage1) is None:
+            if agreed:
+                base = agreed_marks(stage1)
+            else:
+                s["notes"].append(
+                    "Stage 1's M4 figures are taken by the original strict rule here, because "
+                    f"{stage}'s top 10s were not graded for the agreed one."
+                )
+        v = final_verdict(judged, stage1=base)
+        original = final_verdict(s, stage1=stage1) if agreed else v
         if stage in ("stage2a", "confirm-a") and stage1:
             s["notes"].append(
                 "Step A decision: "
-                + stage2a_decision(stage1, s, synthetic=ctx.mode(stage) == "synthetic")
+                + stage2a_decision(base, judged, synthetic=ctx.mode(stage) == "synthetic")
             )
         if stage.startswith("confirm"):
             s["notes"].append(
                 "Real-embedding confirmation in a fresh index: this verdict replaces the "
                 "synthetic step's pending one."
             )
-    md = render_report(stage, s, v)
+    md = render_report(stage, s, v, original if agreed else None)
     ctx.store.put_bytes(_res(ctx, stage, "report.md"), md.encode())
-    made.save({"summary": s, "verdict": v.colour, "reasons": v.reasons})
+    made.save(
+        {
+            "summary": s,
+            "verdict": v.colour,
+            "reasons": v.reasons,
+            "m4_rule": "agreed" if agreed else "strict",
+            "strict_verdict": original.colour,
+        }
+    )
     m4 = read(ctx, stage, "m4", stage_model(ctx, stage))
     if m4:
         lines = ["mode,style,success10,n"]
@@ -2593,6 +2665,8 @@ def _report(ctx: Ctx, stage: str, made: Making) -> str:
         ctx.store.put_bytes(_res(ctx, stage, "m4-styles.csv"), ("\n".join(lines) + "\n").encode())
     print(md)
     where = _res(ctx, stage, "")
+    if agreed:
+        print(f"Under M4's original strict rule: {original.colour.upper()}")
     print(f"VERDICT {stage}: {v.colour.upper()}  (s3://{ctx.cfg.bucket}/{where})")
     return v.colour
 

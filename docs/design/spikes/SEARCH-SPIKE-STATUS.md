@@ -12,8 +12,8 @@ session without rebuilding data or paying for model work again. Read with
 2. Set up the machine ("Moving to another machine" below), then run
    `make spike-status` from `spikes/search/`. Expect the last run, finished and
    SUCCEEDED, and nothing running.
-3. The work to pick up is "Proposed next step". The code for it does not exist
-   yet: build it in a PR first.
+3. "Graded against the owner's rule: results" below is the latest finding.
+   "Next step: decide on a reranker" is what comes next.
 4. Ask the owner before anything that writes to AWS, starts a build, or calls
    Bedrock. Reading status and results metadata is fine.
 
@@ -72,48 +72,298 @@ Other run 2 results:
   keyword 100%, paraphrase 34%, meaning 11%, sender 13%, filters 87%, codes 96%.
   The optional human review of misses has **not** been done.
 
-## Proposed next step
+## Merging and routing: results (2026-12-24)
 
-Re-score the existing 550 queries with smarter merging. This needs no new
-queries, no re-embedding, and probably no AWS calls at all.
+The `merge` step (`searchspike/rescore.py`) re-scored run 2's 550 saved queries under
+30 other ways of combining text and vector search, with no new searches or model
+calls. Its result is saved in the spike bucket, and the report there shows it.
 
-**Why it can be offline:** M4 saved every query's top-10 message keys for each
-of `text`, `vector` and `hybrid`, with the right answers, in
-`queries/vectors=real/chunks1-slice-4000-2-fixed-subj/stage1/m4-runs.json` in the
-spike bucket (`m4_known_item` in `searchspike/evaluate.py` writes it). Run 1's lists are
-at `queries/vectors=real/stage1/m4-runs.json`, for comparison. A new
-merge is a function of those lists. Note that the existing "own fusion"
-(`own_fusion`) merges **text with hybrid**, not text with vector, which is why it
-scored worst. The vector half was never merged in our own code.
+Success@10, as the verdict counts it (%):
 
-Two things to try:
+| | keyword | codes | filters | sender | paraphrase | meaning | mean |
+|---|---|---|---|---|---|---|---|
+| mark | 90 | 85 | 90 | 85 | 70 | 70 | 80 |
+| S3 Vectors hybrid (now) | 87.3 | 72 | 88.0 | 58 | 46 | 64 | 69.2 |
+| merge, k = 1, vector weight 0.7 | 88.0 | 66 | 87.3 | 58 | 58 | 77 | 72.4 |
+| **split** (codes to hybrid, others to that merge) | 88.0 | 70 | 88.0 | 58 | 58 | 77 | **73.2** |
+| best router (any stopword: vector, else hybrid) | 87.3 | 72 | 88.0 | 60 | 52 | 74 | 72.2 |
+| held out (picking the best on other queries) | 87.1 | 69.3 | 87.3 | 56.9 | 55.8 | 76.4 | 72.1 |
+| ceiling: any saved list found it | 90.7 | 76 | 92.7 | 68 | 58 | 79 | |
 
-1. **Text + vector merge in our code.** Weighted reciprocal rank fusion of the
-   `text` and `vector` lists. Sweep a few weights, including ones favouring
-   vector.
-2. **Route by query shape.** Keyword-like and code-like queries go to hybrid (or
-   text); natural-language queries go to vector. The router must decide from the
-   query text alone, never from the style label the test set gives each query.
-   Report how often it routes as intended, as well as the end result.
+Counting answers the model judged equally good, split scores 96.7 keyword, 80 codes,
+97.3 filters, 60 to 64 sender, 70 paraphrase and 86 meaning.
 
-Limits: each saved list has 10 results, so a merge can only reorder at most 20
-candidates. That's enough for success@10. If a deeper merge is wanted, new
-searches are needed: cheap (S3 Vectors queries plus Titan query embeddings,
-cents), but they are AWS calls.
+- **Merging fixes meaning.** Split beats hybrid by 13 points there (95% interval 6 to
+  20) and by 12 on paraphrase (4 to 22), and costs codes 2 (0 to 6). Meaning passes
+  its mark held out too.
+- **Merging can't fix paraphrase, codes or sender.** The right message is in none of
+  the three saved top 10s often enough: their ceilings are 58, 76 and 68, all under
+  the marks. Merging already gets paraphrase to its ceiling. The next section looks
+  below the top 10.
+- **The usual k = 60 was the trap.** On 10-long lists its weights only switch between
+  the two lists; k = 1 mixes them.
+- Split was added after seeing the merges and routers on these queries, so its own row
+  is the most flattering. The held-out row is the fairer guide.
 
-How to build it:
+## Deeper lists: results (2026-12-24)
 
-- A new step in the spike code, run with
-  `make spike-run STEP=<step> STAGE=stage1 LLM=haiku-4-5`, or laptop-side with
-  `make spike-local STEP=<step> LLM=haiku-4-5`. It reads `m4-runs.json`, writes
-  its own result file, and appears in the report.
-- Report strict success@10 per style first: it needs no model calls. The
-  "equally good answer" figures need Haiku to judge any (query, hit) pair not
-  judged before. Judgements are cached by key, so only new pairs cost anything.
-  Keep that number small, and remember the $16 stage cap below.
+The `deep` step (`searchspike/deepen.py`) searched the same 550 queries again for 100
+results from each of text, vector and hybrid. Its result is saved and in the report.
+The verdict is still **RED**: this section isn't an input to it.
 
-If merging clears 70% on paraphrase and meaning, move on to stage 2 (Enron).
-Otherwise decide with the owner whether the marks or the approach need to change.
+How often a right answer is in the first N results (%):
+
+| | keyword | codes | filters | sender | paraphrase | meaning |
+|---|---|---|---|---|---|---|
+| mark (first 10) | 90 | 85 | 90 | 85 | 70 | 70 |
+| text or vector, first 10 | 90.7 | 76 | 92.0 | 70 | 58 | 78 |
+| text or vector, first 20 | 94.7 | 78 | 96.0 | 84 | 64 | 86 |
+| text or vector, first 50 | 98.0 | 82 | 98.7 | 84 | 70 | 90 |
+| text or vector, first 100 | 98.0 | 88 | 100 | 88 | 78 | 97 |
+
+Vector alone does nearly as well on the natural-language styles:
+
+| vector alone | first 10 | first 20 | first 50 | first 100 |
+|---|---|---|---|---|
+| paraphrase | 58 | 64 | 70 | 78 |
+| meaning | 78 | 84 | 88 | 95 |
+
+How to read it:
+
+- **Merging deeper lists doesn't help.** No split candidate gets paraphrase above 58%
+  at any depth. Held out, paraphrase scores 55.8 and meaning 75.5.
+- **Ranking is much of the problem.** Many of the missing answers sit between 11th
+  and 100th, so a reranker over the first 100 could in principle pass paraphrase. It
+  would have to put about 9 in 10 of the answers it is given into the top 10 (70 out
+  of 78). Over the first 50 it would have to be perfect.
+- **It isn't the whole problem.** About 22% of paraphrase answers aren't in the first
+  100 at all. With only 50 paraphrase queries, the 78% is loose too: its 95% interval
+  is roughly 65 to 87.
+- **Codes and sender have less room.** Both reach 88% within 100, against marks of 85.
+
+**S3 Vectors' hybrid ranking changes with `topK`.** Asked for 100 results, only 23.1%
+of its top 10s matched those M4 saved when asking for 10 (text 79.8%, vector 59.8%).
+Its own top-10 success on meaning fell from 64% to 52%. Records added or removed since
+M4, and approximate search, could account for some of this; the cause isn't
+established. In practice:
+
+- Ask hybrid for exactly the number of results wanted, and fetch deeper candidates
+  from text and vector.
+- Don't compare the `deep` rows for hybrid, or for codes in split (which returns
+  hybrid's top 10), with run 2's.
+
+The step took about 35 minutes or more from a cloud session, at 3 to 4 seconds a
+query. Its lists are saved (`deep-runs.json`, beside `m4-runs.json`), so a rerun only
+re-scores them.
+
+## Judged top 10: results (2026-12-24)
+
+"Accepted" here is not the "equally good" figure elsewhere on this page: that one
+judged only the top result of each miss, so it is lower (split on paraphrase: 70%
+there, 90% here).
+
+The `judge-top` step (`searchspike/judgetop.py`) took the 87 paraphrase, meaning and
+sender queries that hybrid or split missed, and asked Haiku 4.5 whether the owner would
+accept each result in the top 10s that missed. Strict counts only the email each query
+was made from, or an accepted near duplicate. Accepted adds the misses with a result
+the judge would accept. Always quote the two side by side.
+
+| | n | strict, top 10 | accepted, top 10 | accepted, top 3 |
+|---|---|---|---|---|
+| paraphrase, hybrid | 50 | 46% | 90% | 76% |
+| paraphrase, split | 50 | 58% | 90% | 72% |
+| meaning, hybrid | 100 | 64% | 93% | 84% |
+| meaning, split | 100 | 77% | 97% | 92% |
+| sender, hybrid | 50 | 58% | 96% | 90% |
+| sender, split | 50 | 58% | 94% | 88% |
+
+Each call also hid two controls: the query's own email, which the judge should accept,
+and another query's (a decoy), which it should reject.
+
+| | queries judged | own email accepted | decoy accepted | results accepted per query |
+|---|---|---|---|---|
+| paraphrase | 27 | 77.8% | 0% | 3.8 |
+| meaning | 37 | 86.5% | 0% | 4.0 |
+| sender | 23 | 65.2% | 0% | 6.0 |
+
+**The verdict stays RED.** The plan's rules count strict only.
+
+- **Many "misses" had an email in the top 10 that the judge would accept.** This is
+  provisional, and the accepted figures may be too high:
+  - About 4 to 6 results are accepted per judged query, so the queries are often too
+    vague to have one right answer.
+  - A miss has up to ten chances of a wrong accept.
+  - The decoys were unrelated emails, so 0% accepted doesn't show how the judge
+    treats near misses.
+- **The judge also rejects right answers:** 22% of paraphrase, 14% of meaning and 35%
+  of sender targets. It sees only the first 1,200 characters of each email, and some
+  queries may fit their target loosely. Either could be part of it; the cause isn't
+  established.
+- **Split gains little on the accepted figure:** nothing over hybrid on paraphrase, and
+  4 points on meaning (95% interval 1 to 8). On strict it gains 12 and 13.
+
+The step cost $0.73, against an estimate of $0.56.
+
+## The owner's check (2026-12-24)
+
+The owner judged 20 of the same results without seeing the judge's verdicts:
+
+- of 10 the judge accepted, the owner accepted 8 (95% interval 49% to 94%);
+- of 10 the judge rejected, the owner accepted 4 (17% to 69%).
+
+So the judge isn't clearly too generous: it errs both ways. Split's strict 58% on
+paraphrase needs 6 of its 16 rescued queries to be right to reach the 70% mark. That
+is likely at this rate, but 20 results can't prove it.
+
+**What the owner noticed:** many of the results they refused matched only one part of a
+search with two or more. (Made-up example: "boiler service quote for the beach house"
+finds a boiler service quote for another house.) A single embedding blurs the parts
+together, and nothing in the pipeline checks that a result satisfies all of them. That
+is what a reranker, which reads the query and email together, is meant to do.
+
+## Next step: decide on a reranker
+
+The owner decided on 2026-12-24, after seeing the results above, that a result counts if
+it matches the whole query, not only if it is the email the query was made from. A query
+passes if that email is in the top 10, or if one of the top 3 matches every part and
+grades at least as high as that email. The `grade-top` step applies the rule: results below. The
+verdict is still **RED**, on paraphrase alone (66% against 70%, 2 queries short).
+
+1. The owner checks 21 grades: `make spike-grade-check LLM=haiku-4-5`, on their own
+   computer, then `report`.
+2. The owner decides whether personal searches may go to a US reranker in production.
+
+The options:
+
+- **Split's merge, reranking the first 50** for searches that aren't lookups. The only
+  setup tested that clears all three marks below. About $2 per 1,000 searches.
+- **Split's merge alone.** No new model and nothing offshore, but paraphrase stays at 66%.
+- **Improve the vector half** (another embedding model, or other chunking). This means
+  re-embedding, and is aimed at the 22% of paraphrase answers that reranking can't
+  reach. Cohere Embed v3 is available in-Region in Sydney.
+
+Rerank models listed for this account, in Regions the organisation already permits:
+
+- Cohere Rerank 3.5: us-west-2 and us-east-1.
+- Amazon Rerank 1.0: us-west-2.
+
+Both would send queries and candidate text to the US, so ask the owner first. Tokyo
+isn't a permitted Region. The models were listed on 2026-12-24 with
+`ListFoundationModels`. Only Cohere Rerank 3.5 in Oregon has been tried; the owner has
+approved using Oregon for the spike, and tests up to $50 in total.
+
+Plan on Haiku 4.5: Haiku 5.5 won't be available to this account for the foreseeable
+future. Haiku 4.5 costs about ten times as much, which also makes it a dear way to
+rerank every search in production.
+
+### The rerank test: results (2026-12-24)
+
+The expected email only (strict), in the first 1, 3 and 10:
+
+| Style | hybrid | split | rerank-50 | rerank-100 |
+| --- | --- | --- | --- | --- |
+| paraphrase | 8 / 24 / 46% | 34 / 42 / 58% | 40 / 54 / 62% | 38 / 54 / 62% |
+| meaning | 14 / 32 / 64% | 40 / 65 / 77% | 48 / 71 / 78% | 47 / 68 / 78% |
+| sender | 20 / 38 / 58% | 32 / 44 / 58% | 38 / 60 / 74% | 38 / 60 / 74% |
+
+- **Sender gains most:** +16 points over split in the top 10 (95% interval 4 to 28).
+- **Paraphrase and meaning hardly move in the top 10** against split: +4 (-6 to 14) and
+  +1 (-7 to 9). Paraphrase stays under its 70% mark on the strict count. Its top 3 is 12
+  points higher, not tested for significance.
+- **50 candidates do as well as 100**, and send half the text.
+- **Most of the gain at the top is the merge**, which costs nothing: the index's own
+  hybrid puts the expected email first for 8% of paraphrase queries, split for 34%.
+- A request took 0.47 s (p50) and 0.67 s (p95) from where the step ran, not from Sydney.
+- It cost $0.40. The first request accepted the model's licence on AWS Marketplace.
+
+### How the rerank test works
+
+The `rerank` step (`searchspike/rerank.py`) sends the 200 paraphrase, meaning and
+sender queries to Cohere Rerank 3.5 in Oregon (us-west-2), each with its best 100
+candidates from the saved text and vector top 100s. It scores the first 50 and all 100,
+reordered, against hybrid and split. It makes no Claude call: a result the judge never
+saw leaves its query undecided, so the accepted figures will be ranges.
+
+1. `make spike-local STEP=rerank-price LLM=haiku-4-5` prices it. Read-only, and sends
+   nothing to Oregon.
+2. With the owner's agreement, `make spike-local STEP=rerank LLM=haiku-4-5 ALLOW_OFFSHORE=1`.
+   Without `ALLOW_OFFSHORE=1` it refuses. It never runs in CodeBuild.
+3. `make spike-local STEP=report LLM=haiku-4-5` adds it to the report. The verdict
+   doesn't change.
+
+What to know before running it again:
+
+- **What leaves Australia:** the 200 queries, and for each candidate the subject, sender,
+  date and start of the body, at most 1,200 characters with the query. AWS says it doesn't
+  [share prompts with model providers or train on them](https://repost.aws/knowledge-center/amazon-bedrock-model-data-use),
+  and the model has [no cross-Region routing](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-cohere-rerank-3-5.html).
+- **Cost: about $0.40.** That is $0.002 a query with up to 100 documents of up to 500
+  tokens ([pricing](https://aws.amazon.com/bedrock/pricing/), and the us-west-2 price list,
+  2026-12-24). The step has its own $1.00 cap and ledger
+  (`state/vectors=real/rerank-stage1.json`). Every query's scores are saved, so a rerun
+  is free.
+- **The first request subscribes the account** to the model on AWS Marketplace and
+  [accepts its licence](https://docs.aws.amazon.com/bedrock/latest/userguide/model-access.html).
+  Unless the account already has it, the role needs `aws-marketplace:Subscribe`,
+  `Unsubscribe` and `ViewSubscriptions` as well as `bedrock:InvokeModel` in us-west-2.
+- **Check that Bedrock invocation logging is off in us-west-2** first. It is set per
+  Region, and `spike-preflight` only checks Sydney:
+  `aws bedrock get-model-invocation-logging-configuration --region us-west-2`.
+
+### Graded against the owner's rule: results (2026-12-24)
+
+Pass rate, with set-aside queries counted as fails (the mark's figure):
+
+| Style | Mark | hybrid | split | rerank-50 | rerank-100 |
+| --- | --- | --- | --- | --- | --- |
+| keyword | 90 | 96.7 | 96.7 | | |
+| codes | 85 | 100 | 98 | | |
+| filters | 90 | 96.7 | 96.7 | | |
+| sender | 85 | 76 | 74 | 86 | 86 |
+| paraphrase | 70 | 66 | 66 | 80 | 78 |
+| meaning | 70 | 73 | 84 | 84 | 83 |
+
+- **The verdict is RED under both rules.** The original fails paraphrase (46%) and meaning
+  (64%); the new one fails paraphrase only. Sender is amber, as is M3 rare word (84%
+  against 90%).
+- **Reranking removes paraphrase's outright fails:** 9 of 50 for hybrid and split, 1 for
+  rerank-50. Passes within the top 3 go from 44% (hybrid) and 50% (split) to 72%.
+- **It pushes partial matches down.** For missed paraphrase queries, 74% of rerank-50's
+  results grade at least as high as the expected email, against 39% for split.
+- **On this rule split beats hybrid on meaning only** (84% against 73%).
+
+How far to trust it:
+
+- Samples are small: at 50 queries, rerank-50's 80% has a 95% interval of 67% to 89%, and
+  its 86% on sender is one query over the mark. No paired test was run on these rates.
+- **The grader is not steady.** In 19 of the 61 queries graded in several batches, the
+  expected email's grade differed between batches. The lowest is used, which sets more
+  queries aside.
+- It graded none of 217 decoys a full match (5 partial), but decoys are easy.
+- It didn't give the expected email full marks for 21 of 41 missed meaning queries, 9 of
+  29 paraphrase and 9 of 23 sender. Those queries are the set-asides.
+- The owner hasn't checked these grades yet.
+
+It cost $2.12, against an estimate of $2.02.
+
+### How the grading step works
+
+The `grade-top` step (`searchspike/gradetop.py`) applies the owner's rule, set out in full
+in [SEARCH-SPIKE.md](SEARCH-SPIKE.md), "Pass marks". It grades the top 10s that missed: all
+six styles for hybrid and split, and the reranked lists for paraphrase, meaning and sender.
+If a query's own email doesn't match every part, the query is set aside, and counts as a
+fail in the mark. Without its result, the verdict uses the original rule. Rerunning
+`rerank` or `deep` later makes it stale.
+
+1. `make spike-local STEP=grade-top-price LLM=haiku-4-5` prices it. Read-only.
+2. `make spike-local STEP=grade-top LLM=haiku-4-5`. If the price passes the $16 cap, it
+   refuses; `LLM_CAP_USD=<dollars>` (at most 30) raises the cap for that one run, within
+   the total the owner approved.
+3. `make spike-grade-check LLM=haiku-4-5`: the owner's own check of 21 grades. Theirs only.
+4. `make spike-local STEP=report LLM=haiku-4-5` gives the verdict under both rules.
+
+Reranked lists come from `rerank`'s saved scores: nothing is sent to Oregon, and
+`ALLOW_OFFSHORE` isn't needed.
 
 ## What exists, and how not to rebuild it
 
@@ -157,10 +407,10 @@ ap-southeast-2. Every resource is tagged `Name`, `Application=jmail-spike` and
   For new latency evidence (after changing search code, say), delete the saved
   result first; `_bench` and `cold` in `searchspike/evaluate.py` name the keys. The
   cold probes then take about 3 hours of free idle.
-- **Haiku 4.5 ledger for stage 1: $12.65 of a $16 cap** (in
+- **Haiku 4.5 ledger for stage 1: $15.50 of a $16 cap** (in
   `state/vectors=real/llm-stage1.json`). The cap counts every run of the stage, and
   the run stops before passing it.
-- Whole spike spend so far is about $16–17: Haiku $12.65, Titan embeddings about
+- Whole spike spend so far is about $18–19: Haiku $15.50, Titan embeddings about
   $0.56, CodeBuild about $2–3. The monthly budget is $90.
 
 ## Moving to another machine
@@ -181,6 +431,12 @@ On the new machine:
   backend: the first target that needs Terraform connects `infra/` to it.
 - After changing `spike.tfvars` or `local.mk`, run `make spike-config-push`.
 
+In a Claude Code cloud session, the environment installs the AWS CLI and Terraform.
+Unset the placeholder `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` first: they
+override any profile. Put the SSO settings in `~/.aws/config`, run `aws sso login
+--no-browser --use-device-code`, and give the owner the link and code to approve.
+Use the read-only role unless the owner has approved a write.
+
 The state was migrated into S3 on 2026-12-24, and `make spike-plan` against it
 showed no changes. Don't run `make spike-state-migrate` again. Local
 `infra/terraform.tfstate*` files on the original laptop are no longer used.
@@ -199,6 +455,17 @@ first.
 | `make spike-stage1 LLM=haiku-4-5` | *Writes.* Starts a stage 1 run; finished work is reused. |
 | `make spike-run STEP=<step> STAGE=stage1 LLM=haiku-4-5` | *Writes.* Runs one step in CodeBuild through the state machine. Uploads the current code first. |
 | `make spike-local STEP=<step> LLM=haiku-4-5` | Runs one step on this machine against the same S3 data. Writes if the step does. |
+| `make spike-local STEP=merge LLM=haiku-4-5` | *Writes* its result only. Re-scores M4's saved lists under other merges and routers. Free. Done for run 2. |
+| `make spike-local STEP=deep LLM=haiku-4-5` | *Writes* its result only, now that its lists are saved: a rerun re-scores them. From scratch it searches again and calls Titan (cents). |
+| `make spike-local STEP=judge-top-price LLM=haiku-4-5` | Prices the `judge-top` step from its real prompts. Read-only, no model call. |
+| `make spike-local STEP=judge-top LLM=haiku-4-5` | *Writes*, and calls Bedrock. Judges every result in the top 10s that missed. Done for run 2; a rerun reuses every saved reply. |
+| `make spike-judge-check LLM=haiku-4-5` | *Writes* counts only. The owner's own check of the judge. It shows personal mail: for the owner only, never an agent. Run on 2026-12-24. |
+| `make spike-local STEP=rerank-price LLM=haiku-4-5` | Prices the `rerank` step from its real requests. Read-only, and sends nothing to Oregon. |
+| `make spike-local STEP=rerank LLM=haiku-4-5 ALLOW_OFFSHORE=1` | *Writes*, and **sends personal queries and email excerpts to Oregon**: only when the owner agrees to it. Run on 2026-12-24. |
+| `make spike-local STEP=grade-top-price LLM=haiku-4-5` | Prices the `grade-top` step from its real prompts. Read-only, no model call. |
+| `make spike-local STEP=grade-top LLM=haiku-4-5` | *Writes*, and calls Bedrock. Grades the top 10s that missed against the whole query; M4's marks then use it. `LLM_CAP_USD=` raises the cap for this run, if the owner agrees. Run on 2026-12-24. |
+| `make spike-grade-check LLM=haiku-4-5` | *Writes* counts only. The owner's own check of the grades. It shows personal mail: for the owner only, never an agent. Not run yet. |
+| `make spike-local STEP=report LLM=haiku-4-5` | *Writes.* Rebuilds the report from the saved results. |
 | `make spike-stop` | *Writes.* Stops the running execution, then its build. Rerun the same command to resume. |
 | `make spike-review` | The owner's own review of M4 misses. It shows personal mail: for the owner only, never an agent. |
 | `make spike-plan`, then `make spike-infra` | *Writes.* Terraform changes: review the plan before applying. |
@@ -235,7 +502,8 @@ commands fail until you log in again.
   - personal mail, generated queries, model replies or per-query results (the
     aggregates above are fine);
   - AWS account IDs, profile or SSO names, or credentials.
-- Personal mail stays in Australia: Bedrock `au.` inference profiles only.
+- Prefer Australia for personal mail (`au.` profiles or in-Region models). Going
+  outside is fine when there's a real need: say why, and ask the owner first.
 - An agent never reads personal mail content into its conversation: no bodies,
   subjects, addresses, generated queries, model replies or per-query results.
   Aggregates only: counts, rates, latencies, costs. When downloading result
@@ -256,7 +524,7 @@ commands fail until you log in again.
 
 ## Later
 
-- Stage 2 (Enron, 2a and 2b), once the merge question is settled.
+- Stage 2 (Enron, 2a and 2b), once the ranking question is settled.
 - Optional human review of M4 misses: the owner reads their own mail; tooling is
   `make spike-review`.
 - Teardown.

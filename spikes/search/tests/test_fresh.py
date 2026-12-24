@@ -123,7 +123,7 @@ def test_the_cli_reports_stale_work_with_its_own_exit_code(monkeypatch, capsys):
 def test_every_model_step_artifact_is_made_by_every_stage_chain():
     for stage, steps in cli.STAGES.items():
         for a in lineage.ARTIFACTS:
-            if a.step not in ("review", "report"):
+            if a.step not in (*lineage.OPTIONAL_STEPS, "report"):
                 assert a.step in steps, (stage, a.name)
 
 
@@ -270,7 +270,9 @@ def test_every_build_of_a_run_keeps_the_rebuild_authorisation():
 
 
 def _stage1_artifacts(ctx):
-    names = [a.name for a in lineage.ARTIFACTS if a.stamped and a.step != "review"]
+    names = [
+        a.name for a in lineage.ARTIFACTS if a.stamped and a.step not in lineage.OPTIONAL_STEPS
+    ]
     return {k for n in names if (k := evaluate.artifact_key(ctx, "stage1", n))}
 
 

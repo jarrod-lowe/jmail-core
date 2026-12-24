@@ -45,8 +45,8 @@ is uploaded or started. The name is part of the run's input, and the
 state machine passes it to every build of the run as an environment
 override (`SPIKE_LLM`); the project itself holds no model.
 The presets live in `searchspike/config.py`. Only `au.` profiles are
-allowed: Terraform validation, the role's policy and the runner's
-configuration all check.
+allowed by default: Terraform validation, the role's policy and the
+runner's configuration all check.
 
 | `LLM=` | Profile | Applied tokens a minute (2026-12-21) | Price in / out per million | Effort | Model cap a stage |
 | --- | --- | --- | --- | --- | --- |
@@ -245,12 +245,23 @@ parsed, never extracted or executed, and tar members with absolute or
 
 `make spike-run STEP=<step> STAGE=<stage> LLM=<model>` starts a run of one step:
 `extract-jmap`, `fetch-enron`, `parse`, `embed`, `create`, `load`,
-`gen-queries`, `bench`, `judge`, `cold`, `m9` or `report`, with `STAGE`
+`gen-queries`, `bench`, `judge`, `cold`, `m9`, `merge`, `deep`, `judge-top`,
+`grade-top` or `report`, with `STAGE`
 one of `stage1`, `stage2a`, `stage2b`, `confirm-a` or `confirm-b` (the
 confirmations need `VECTORS=real`). Step B's benchmarks include M9 (the
 field backfill, informational); if stage 2 stops at step A, run it as a
 short extra run, `make spike-run STEP=m9 STAGE=stage2a`, then rerun
 `report`.
+`merge` is optional and in no stage's chain: it re-scores M4's saved lists
+under other merges and routers, free, and `report` then shows it. `deep` is
+also optional: it searches the same queries for 100 results a list (cents).
+`judge-top`, optional too, has the model judge every result in the top 10s that
+missed; run `make spike-local STEP=judge-top-price` first for its cost.
+`rerank`, optional and `spike-local` only, reranks the `deep` lists in Oregon: it
+sends personal mail offshore, so it needs the owner's agreement and
+`ALLOW_OFFSHORE=1`; run `STEP=rerank-price` first.
+`grade-top`, optional, grades the top 10s that missed against the whole query,
+and M4's marks then use it; run `STEP=grade-top-price` first, and after `rerank`.
 `make spike-local STEP=... STAGE=...` runs it on the laptop against the
 same S3 state, mirrored to `data/`. Every step skips work whose output
 already exists, so a rerun is always safe. Everything that depends on
@@ -264,7 +275,9 @@ run in one mode never skips on the other mode's output.
   and its confirmation).
 - Model calls stop at $3 a stage with Haiku 5.5, or $16 with Haiku 4.5;
   every reply is saved, so a rerun doesn't pay twice. The stage's ledger
-  counts every model's spend against the cap, split by model.
+  counts every model's spend against the cap, split by model. With the
+  owner's agreement, `LLM_CAP_USD=` (at most 30) replaces the cap for one
+  `spike-local` run.
 - `gen-queries` tries at most 1,000 targets a known-item style and saves
   after every target. A style still short then is reported as not
   measured. The report's target selection table gives each style's

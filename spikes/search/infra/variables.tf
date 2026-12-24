@@ -31,7 +31,8 @@ variable "llm_profiles" {
     The au. inference profiles the runner may call, keyed by the preset name
     in searchspike/config.py, each with the foundation model it routes to.
     Which one a build uses is chosen when it starts (make ... LLM=<name>).
-    Only au. profiles, so personal mail stays in Australia.
+    Only au. profiles by default, as we prefer to keep personal mail in
+    Australia.
   EOT
   type = map(object({
     profile_id = string

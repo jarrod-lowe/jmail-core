@@ -49,6 +49,8 @@ M4_MARKS = {
 }
 KEYWORD_LIKE = ["keyword", "codes", "filters", "sender"]
 SEMANTIC_STYLES = ("paraphrase", "meaning")
+# M4's rule for what counts, as the owner changed it (SEARCH-SPIKE.md, "Pass marks").
+AGREED_ON = "2026-12-24"
 OVERALL_GREEN, OVERALL_RED = 0.80, 0.65
 TEXT_FILTER_GREEN, TEXT_FILTER_RED = 0.95, 0.85
 TOPIC_NDCG, TOPIC_RELATIVE = 0.6, 0.05
@@ -297,6 +299,7 @@ def _checks(s: dict[str, Any], final: bool) -> list[Check]:
             mark_text = f"≥ {mark * 100:.0f}%"
         add(f"M3 {name.replace('_', ' ')}", f"m3.{name}", mark_text, _pct, fn)
     # M4 known-item
+    rule = ", agreed rule" if _get(s, "m4.rule") == "agreed" else ""
     for name, mark in M4_MARKS.items():
         if name in SEMANTIC_STYLES:
             fn = bands(lambda v, m=mark: v >= m - EPS, lambda v: True)
@@ -306,11 +309,11 @@ def _checks(s: dict[str, Any], final: bool) -> list[Check]:
                 lambda v, m=mark: v >= m - EPS, reason="narrow" if name == "codes" else "broad"
             )
             mark_text = f"≥ {mark * 100:.0f}%"
-        add(f"M4 {name} (hybrid success@10)", f"m4.styles.{name}", mark_text, _pct, fn)
+        add(f"M4 {name} (hybrid success@10{rule})", f"m4.styles.{name}", mark_text, _pct, fn)
     overall_bands = bands(
         lambda v: v >= OVERALL_GREEN - EPS, lambda v: v < OVERALL_RED - EPS, "broad"
     )
-    add("M4 overall success@10", "m4.overall", "≥ 80% (red < 65%)", _pct, overall_bands)
+    add(f"M4 overall success@10{rule}", "m4.overall", "≥ 80% (red < 65%)", _pct, overall_bands)
     if final:  # every Enron step has Enron queries; unmeasured if they're missing
         add(
             "M4 Enron known-item overall",
@@ -412,6 +415,48 @@ def _verdict(s: dict[str, Any], final: bool) -> Verdict:
     if not missed:
         return Verdict("green", [], [], checks)
     return Verdict("amber", missed, _followups(checks), checks)
+
+
+# --- the agreed rule (gradetop.py) ---
+
+
+def agreed_gap(s: dict[str, Any]) -> str | None:
+    """Why M4's marks can't use the stage's graded top 10s; None if they can.
+    They must cover every personal query M4 scored, and agree with it on the
+    strict hits. (A stale result never reaches the summary.)"""
+    graded = s.get("grade-top")
+    if not graded:
+        return "the top 10s have not been graded"
+    hybrid = _get(s, "m4.styles_by_mode.hybrid")
+    if not hybrid:
+        return "M4's own figures for hybrid are missing"
+    if set(graded["styles"]) != set(hybrid):
+        return "grade-top and M4 don't cover the same styles"
+    for name, d in graded["styles"].items():
+        x = d["systems"]["hybrid"]
+        same_n = d["n"] == (s.get("n") or {}).get(f"m4.styles.{name}")
+        if not same_n or abs(x["strict"] - hybrid[name]) > EPS:
+            return f"grade-top and M4 don't agree on the {name} queries"
+    return None
+
+
+def agreed_marks(s: dict[str, Any]) -> dict[str, Any]:
+    """The summary with M4's personal figures by the agreed rule: hybrid's rate
+    with every set-aside or ungraded query counted as a fail. Own fusion may
+    still stand in, by its strict figure, as nothing graded its lists."""
+    out = copy.deepcopy(s)
+    m4 = out["m4"]
+    hybrid = {
+        k: d["systems"]["hybrid"]["as_fails"]["low"] for k, d in s["grade-top"]["styles"].items()
+    }
+    # The strict figures are already the better of hybrid's and own fusion's,
+    # and the agreed rule only adds to hybrid's.
+    m4["styles"] = {k: max(v, hybrid[k]) for k, v in m4["styles"].items()}
+    m4["styles_by_mode"]["hybrid"] = hybrid
+    if m4["overall"] is not None:
+        m4["overall"] = max(m4["overall"], sum(hybrid.values()) / len(hybrid))
+    m4["rule"] = "agreed"
+    return out
 
 
 def stage1_verdict(s: dict[str, Any]) -> Verdict:
@@ -719,12 +764,17 @@ def stage2a_decision(s1: dict[str, Any], s2a: dict[str, Any], synthetic: bool = 
 # --- report ---
 
 
-def render_report(stage: str, s: dict[str, Any], v: Verdict) -> str:
+def render_report(
+    stage: str, s: dict[str, Any], v: Verdict, original: Verdict | None = None
+) -> str:
+    """The stage's report. `original` is the verdict under M4's original strict
+    rule, given when `v` uses the agreed one; `s` holds the strict figures."""
     lines = [
         f"# Search spike results: {stage}",
         "",
         f"**Verdict: {v.colour.upper()}**",
         "",
+        *(_rule_lines(v, original) if original else []),
         f"Vectors: {s.get('vectors', 'real')}; index: {s.get('index', 'spike-main')}. "
         "Only real-mode measurements set quality verdicts.",
         "",
@@ -764,13 +814,16 @@ def render_report(stage: str, s: dict[str, Any], v: Verdict) -> str:
         lines += ["", "## Reasons", ""] + [f"- {r}" for r in v.reasons]
     if v.followups:
         lines += ["", "## Follow-ups", ""] + [f"- {f}" for f in v.followups]
+    if original:
+        lines += ["", *agreed_lines(s)]
+    figure = "M4's original figure, not the verdict's" if original else "the verdict's figure"
     strict = _get(s, "m4.strict")
     if strict:
         lines += [
             "",
             "## Known-item hybrid success@10: strict beside cluster-accepted",
             "",
-            "Strict counts the target only; cluster-accepted (the verdict's figure) also counts "
+            f"Strict counts the target only; cluster-accepted ({figure}) also counts "
             "near-duplicates that satisfy every identifier and filter in the query.",
             "",
             "| Style | Strict | Cluster-accepted |",
@@ -787,10 +840,10 @@ def render_report(stage: str, s: dict[str, Any], v: Verdict) -> str:
             "## Ambiguity-adjusted hybrid success@10 (not a verdict input)",
             "",
             "Misses whose top result the model judged to answer the query just as well "
-            "count as hits here. A large gap from the verdict's figure means vague "
+            "count as hits here. A large gap from the cluster-accepted figure means vague "
             "generated queries, not failed search.",
             "",
-            "| Style | Verdict's figure | Ambiguity-adjusted |",
+            "| Style | Cluster-accepted | Ambiguity-adjusted |",
             "| --- | --- | --- |",
         ]
         accepted = _get(s, "m4.styles") or {}
@@ -799,6 +852,20 @@ def render_report(stage: str, s: dict[str, Any], v: Verdict) -> str:
         lines.append(
             f"| overall | {_pct(_get(s, 'm4.overall'))} | {_pct(adjusted.get('overall'))} |"
         )
+    if s.get("merge"):
+        lines += ["", *merge_lines(s["merge"])]
+    if s.get("deep"):
+        lines += ["", *deep_lines(s["deep"])]
+    if s.get("judge-top"):
+        lines += ["", *judge_top_lines(s["judge-top"])]
+        if s.get("judge-top-check"):
+            lines += ["", *judge_top_check_lines(s["judge-top-check"])]
+    if s.get("rerank"):
+        lines += ["", *rerank_lines(s["rerank"])]
+    if s.get("grade-top"):
+        lines += ["", *grade_top_lines(s["grade-top"])]
+        if s.get("grade-top-check"):
+            lines += ["", *grade_top_check_lines(s["grade-top-check"])]
     selection = s.get("selection")
     if selection:
         lines += [
@@ -841,6 +908,437 @@ def render_report(stage: str, s: dict[str, Any], v: Verdict) -> str:
     if extra:
         lines += ["", "## Notes", ""] + [f"- {n}" for n in extra]
     return "\n".join(lines) + "\n"
+
+
+def _rule_lines(v: Verdict, original: Verdict) -> list[str]:
+    """What the report must say up front when the verdict uses the agreed rule."""
+    lines = [
+        f"**Under M4's original strict rule the verdict would be {original.colour.upper()}.** "
+        f"The owner changed what counts as a found email on {AGREED_ON}, after seeing the "
+        "results: a result now counts if it matches the whole query, not only if it is the "
+        "email the query was made from. The pass marks themselves (the keyword-like ones "
+        "included) and what makes a miss red or amber are unchanged.",
+        "",
+    ]
+    if original.reasons:
+        lines += ["Reasons under the original strict rule:", ""]
+        lines += [*(f"- {r}" for r in original.reasons), ""]
+    return lines
+
+
+def agreed_lines(s: dict[str, Any]) -> list[str]:
+    """M4's marks by both rules, side by side."""
+    after = agreed_marks(s)["m4"]
+    before = s["m4"]
+    hybrid = before["styles_by_mode"]["hybrid"]
+    agreed = after["styles_by_mode"]["hybrid"]
+    lines = [
+        "## M4's marks: the original strict rule beside the agreed rule",
+        "",
+        "Strict: the expected email (or an accepted near duplicate) is in hybrid's top 10. "
+        "Agreed: that, or one of hybrid's top 3 matches every part of the query. Set-aside and "
+        "ungraded queries count as fails here. `Judged` is the figure held to the mark: "
+        "own fusion may stand in for hybrid, by its strict figure, as its lists weren't graded. "
+        "Any note below on own fusion describes the strict figures.",
+        "",
+        "| Style | Mark | Hybrid, strict | Hybrid, agreed | Judged, strict | Judged, agreed |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for name, mark in M4_MARKS.items():
+        if name in hybrid:
+            lines.append(
+                f"| {name} | ≥ {mark * 100:.0f}% | {_pct(hybrid[name])} | {_pct(agreed[name])} | "
+                f"{_pct(before['styles'][name])} | {_pct(after['styles'][name])} |"
+            )
+    means = [_pct(sum(d.values()) / len(d)) for d in (hybrid, agreed)]
+    lines.append(
+        f"| overall | ≥ {OVERALL_GREEN * 100:.0f}% | {means[0]} | {means[1]} | "
+        f"{_pct(before['overall'])} | {_pct(after['overall'])} |"
+    )
+    return lines
+
+
+def _points(d: Any) -> str:
+    return "{:+.1f} points ({:+.1f} to {:+.1f})".format(*(x * 100 for x in d))
+
+
+def merge_lines(m: dict[str, Any]) -> list[str]:
+    """The merge step's figures (rescore.py), aggregates only."""
+    styles = [x for x in M4_MARKS if x in m["ceilings"]["text+vector"]]
+    head = ["| Candidate | " + " | ".join(styles) + " | mean |", "| --- " * (len(styles) + 2) + "|"]
+
+    def row(name: str, values: list[str], overall: Any) -> str:
+        return (
+            f"| {name} | "
+            + " | ".join(values)
+            + (" | |" if overall is None else f" | {_pct(overall)} |")
+        )
+
+    def strict(name: str, by_style: dict[str, float], overall: Any = None) -> str:
+        return row(name, [_pct(by_style.get(x)) for x in styles], overall)
+
+    def adjusted(d: dict[str, Any]) -> str:
+        low, high = _pct(d["adjusted_low"]), _pct(d["adjusted_high"])
+        return low if not d["unjudged"] else f"{low} to {high}"
+
+    lines = [
+        "## Merging and routing (not a verdict input)",
+        "",
+        f"M4's saved top-10 lists for {m['n']} personal queries, combined in other ways. "
+        "`merge-k<k>-w<w>` is reciprocal rank fusion of text and vector, w being vector's "
+        "weight; `route-<rule>-<list>` returns the vector list for a query that reads as "
+        "natural language and the named list for any other; `split` returns hybrid for a code, "
+        "address or quoted phrase and the merge for any other. Success@10, as the verdict "
+        "counts it:",
+        "",
+        *head,
+        strict("mark", M4_MARKS),
+        strict("ceiling: text or vector found it", m["ceilings"]["text+vector"]),
+        strict("ceiling: any list found it", m["ceilings"]["any list"]),
+    ]
+    for name, c in m["candidates"].items():
+        label = f"**{name}**" if name == m["best"] else name
+        lines.append(
+            strict(label, {k: d["success10"] for k, d in c["styles"].items()}, c["overall"])
+        )
+    held = m["held_out"]
+    lines.append(strict("held out", held["styles"], held["overall"]))
+    lines += [
+        "",
+        "Bold is nearest to the marks on these queries. As it was picked from "
+        f"{sum(c['kind'] != 'mode' for c in m['candidates'].values())} on the same queries, "
+        "its figures flatter it: `held out` is what picking that way scores on queries not "
+        "used to pick. Most often picked: "
+        + ", ".join(f"{k} ({v})" for k, v in list(held["chosen"].items())[:3])
+        + ".",
+        "",
+        "Counting misses whose top result was judged just as good (a range where some top "
+        "results were never judged):",
+        "",
+        *head,
+    ]
+    for name, c in m["candidates"].items():
+        lines.append(row(name, [adjusted(c["styles"][x]) for x in styles], None))
+    lines += ["", "Share of each style's queries that each rule sends to vector:", "", *head]
+    for name, c in m["candidates"].items():
+        if name.endswith("-hybrid") and "to_vector" in c:
+            lines.append(strict(name.split("-")[1], c["to_vector"]))
+    if m["best_minus_hybrid"]:
+        lines += ["", f"{m['best']} minus hybrid (95% interval, paired):", ""]
+        lines += [f"- {x}: {_points(m['best_minus_hybrid'][x])}" for x in styles]
+    return lines
+
+
+def deep_lines(m: dict[str, Any]) -> list[str]:
+    """The deep step's figures (deepen.py), aggregates only."""
+    styles = [x for x in M4_MARKS if x in m["found"]["any list"]["10"]]
+    head = ["| | " + " | ".join(styles) + " |", "| --- " * (len(styles) + 1) + "|"]
+
+    def row(name: str, by_style: dict[str, float]) -> str:
+        return f"| {name} | " + " | ".join(_pct(by_style.get(x)) for x in styles) + " |"
+
+    def rates(name: str, figure: str) -> dict[str, float]:
+        return {x: d[figure] for x, d in m["candidates"][name]["styles"].items()}
+
+    lines = [
+        "## Deeper lists (not a verdict input)",
+        "",
+        f"{m['n']} personal queries searched again for {m['depth']} results a list. How often "
+        "a right answer is in each list's first N results:",
+        "",
+        *head,
+        row("mark (first 10)", M4_MARKS),
+    ]
+    for name, by_depth in m["found"].items():
+        lines += [row(f"{name}, first {d}", v) for d, v in by_depth.items()]
+    lines += [
+        "",
+        "Success@10 when the lists are cut to d results and merged: `split-d<d>-k<k>-w<w>` "
+        "returns hybrid's top 10 for a code, address or quoted phrase, and the text and vector "
+        "merge for any other query (w is vector's weight):",
+        "",
+        *head,
+        row("mark", M4_MARKS),
+    ]
+    for name in m["candidates"]:
+        label = f"**{name}**" if name == m["best"] else name
+        lines.append(row(label, rates(name, "success10")))
+    lines.append(row("held out", m["held_out"]["styles"]))
+    if m["best"]:
+        lines += [
+            row(f"{m['best']}, equally good counted, at least", rates(m["best"], "adjusted_low")),
+            row(f"{m['best']}, equally good counted, at most", rates(m["best"], "adjusted_high")),
+        ]
+    lines += [
+        "",
+        "Bold is nearest to the marks on these queries, which flatters it; `held out` is what "
+        "picking that way scores on queries not used to pick. Most often picked: "
+        + ", ".join(f"{k} ({v})" for k, v in list(m["held_out"]["chosen"].items())[:3])
+        + ".",
+        "",
+        "Queries whose top 10 is still what M4 saved: "
+        + ", ".join(f"{k} {_pct(v)}" for k, v in m["same_top10"].items())
+        + ". Asking for more results, or records added since, can change it.",
+    ]
+    return lines
+
+
+def judge_top_lines(m: dict[str, Any]) -> list[str]:
+    """The judge-top step's figures (judgetop.py), aggregates only."""
+
+    def ci(pair: Any) -> str:
+        return "" if pair is None else f" ({_pct(pair[0])} to {_pct(pair[1])})"
+
+    def ranged(d: dict[str, Any]) -> str:
+        low, high = _pct(d["low"]), _pct(d["high"])
+        return (low if not d["unjudged"] else f"{low} to {high}") + ci(d["ci"])
+
+    def control(d: dict[str, Any]) -> str:
+        if d["rate"] is None:
+            return "not measured"
+        unjudged = f", {d['unjudged']} unjudged" if d["unjudged"] else ""
+        return f"{_pct(d['rate'])} of {d['n']}{ci(d['ci'])}{unjudged}"
+
+    lines = [
+        "## Judged top 10 (not a verdict input)",
+        "",
+        f"{m['n']} personal queries. Where hybrid or split (`{m['split']}`) has no right answer "
+        "in its top 10, the model judged each result in that top 10: would the person accept it "
+        f"as what they were looking for? It judged {m['judged']} queries.",
+        "",
+        "**Strict hits are counted as good without being judged**, so an accepted figure can "
+        "only be at or above the strict one. A strict hit is a right answer in the top 10; "
+        "`accepted` also counts a miss with an accepted result in its top 10, and `accepted in "
+        "top 3` a miss with one in its top 3. Brackets are 95% intervals (Wilson). `Open` is "
+        "the queries (top 10, top 3) left undecided by a result with no usable verdict; they "
+        "make a figure a range.",
+        "",
+        "| Style | n | System | strict success@10 | accepted | accepted in top 3 | Open |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for style, d in m["styles"].items():
+        for name, x in d["systems"].items():
+            top10, top3 = x["accepted"], x["accepted_top3"]
+            lines.append(
+                f"| {style} | {d['n']} | {name} | {_pct(x['strict'])}{ci(x['strict_ci'])} | "
+                f"{ranged(top10)} | {ranged(top3)} | {top10['unjudged']}, {top3['unjudged']} |"
+            )
+    lines += ["", "Split minus hybrid (95% interval, paired; open queries count as misses):", ""]
+    lines += [
+        f"- {style}: strict {_points(d['split_minus_hybrid']['strict'])}; "
+        f"accepted {_points(d['split_minus_hybrid']['accepted'])}"
+        for style, d in m["styles"].items()
+    ]
+    lines += [
+        "",
+        "How far to trust the judge. Each call also held the query's own target, which it "
+        "should accept, and another query's target, which it should reject, unmarked:",
+        "",
+        "| Style | Queries judged | Targets accepted | Decoys accepted "
+        "| Results accepted a judged query |",
+        "| --- | --- | --- | --- | --- |",
+    ]
+    for style, d in m["styles"].items():
+        per = d["accepted_per_query"]
+        lines.append(
+            f"| {style} | {d['judged']} | {control(d['target_control'])} | "
+            f"{control(d['decoy_control'])} | {'not measured' if per is None else f'{per:.1f}'} |"
+        )
+    lines += [
+        "",
+        "A miss has up to ten chances to be accepted, so even a small rate of wrong accepts "
+        "lifts the accepted figures. Decoys are easy to reject: real near misses are harder.",
+    ]
+    return lines
+
+
+def judge_top_check_lines(m: dict[str, Any]) -> list[str]:
+    """The owner's check of the judge-top verdicts, counts only."""
+
+    def rate(side: str) -> str:
+        yes, no = m["counts"][side]["owner_yes"], m["counts"][side]["owner_no"]
+        return f"{yes} of {yes + no} ({_pct(yes / (yes + no))})" if yes + no else "none checked"
+
+    return [
+        f"The owner's check of {m['n']} of those verdicts, made without seeing them:",
+        "",
+        f"- of the results the judge accepted, the owner accepted {rate('judge_accepted')};",
+        f"- of the results the judge rejected, the owner accepted {rate('judge_rejected')};",
+        f"- agreement: {_pct(m['agreement'])}. The sample takes as many accepted as rejected "
+        "results, so this isn't the agreement over all results: read the two rates above.",
+    ]
+
+
+def rerank_lines(m: dict[str, Any]) -> list[str]:
+    """The rerank step's figures (rerank.py), aggregates only."""
+
+    def ci(pair: Any) -> str:
+        return f" ({_pct(pair[0])} to {_pct(pair[1])})"
+
+    def ranged(d: dict[str, Any]) -> str:
+        low, high = _pct(d["low"]), _pct(d["high"])
+        return (low if not d["unjudged"] else f"{low} to {high}") + ci(d["ci"])
+
+    lines = [
+        "## Reranked in Oregon (not a verdict input)",
+        "",
+        f"{m['n']} personal queries. {m['model']}, in {m['region']}, scored up to "
+        f"{m['candidates']} candidates a query: the saved text and vector top 100s, merged "
+        f"(k {m['k']}, vector weight {m['weight']}). `rerank-50` reorders the first 50 "
+        "candidates by those scores, `rerank-100` all of them. `hybrid` and `split` "
+        f"(`{m['split']}`) are M4's saved lists.",
+        "",
+        "`Strict` is a right answer in the first 1, 3 or 10. `Accepted` also counts a miss "
+        "with a result in its top 10 that the judge-top step's saved verdicts accept; "
+        "nothing new was judged. `Open` is the queries left undecided by a result that was "
+        "never judged, which make the figure a range: a reranked list has more of those, so "
+        "its range is wider, and its low end isn't comparable with hybrid's or split's. "
+        "Brackets are 95% intervals (Wilson).",
+        "",
+        "| Style | n | System | strict@1 | strict@3 | strict@10 | accepted@10 | Open "
+        "| Answer in the pool |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for style, d in m["styles"].items():
+        for name, x in d["systems"].items():
+            strict = " | ".join(_pct(v["rate"]) + ci(v["ci"]) for v in x["strict"].values())
+            ceiling = d["ceilings"].get(name)
+            lines.append(
+                f"| {style} | {d['n']} | {name} | {strict} | {ranged(x['accepted'])} | "
+                f"{x['accepted']['unjudged']} | {'' if ceiling is None else _pct(ceiling)} |"
+            )
+    lines += ["", "strict@10, rerank-100 minus each baseline (95% interval, paired):", ""]
+    lines += [
+        f"- {style}: minus split {_points(d['rerank_100_minus']['split'])}; "
+        f"minus hybrid {_points(d['rerank_100_minus']['hybrid'])}"
+        for style, d in m["styles"].items()
+    ]
+    t = m["latency"]
+    if t["n"]:
+        lines += [
+            "",
+            f"Request time: p50 {t['p50']:.2f} s, p95 {t['p95']:.2f} s over {t['n']} requests, "
+            "retries included. That is from wherever the step ran to Oregon and back, so it "
+            "isn't what a service in Sydney would see.",
+        ]
+    lines += [
+        "",
+        f"Candidates no longer in the index, so left out: {m['dropped']}. Documents the model "
+        f"returned no score for, so ranked last: {m['unscored']}.",
+        "",
+        "Limits: only paraphrase, meaning and sender queries were reranked, so keyword, codes "
+        "and filters searches are untested; the model read at most "
+        f"{m['doc_chars']:,} characters of query, headers and body together, not whole emails; "
+        "and there are only "
+        + ", ".join(f"{d['n']} {style}" for style, d in m["styles"].items())
+        + " queries.",
+    ]
+    return lines
+
+
+def grade_top_lines(m: dict[str, Any]) -> list[str]:
+    """The grade-top step's figures (gradetop.py), aggregates only."""
+
+    def ranged(d: dict[str, Any] | None) -> str:
+        if d is None:
+            return "none left"
+        low, high = _pct(d["low"]), _pct(d["high"])
+        ci = f" ({_pct(d['ci'][0])} to {_pct(d['ci'][1])})"
+        return (low if low == high else f"{low} to {high}") + ci
+
+    def spread(d: dict[str, int]) -> str:
+        return " | ".join(str(d[k]) for k in ("2", "1", "0", "ungraded"))
+
+    lines = [
+        "## Graded top 10: does a result match the whole query?",
+        "",
+        f"{m['n']} personal queries. The model graded every result in the top 10s that missed "
+        f"({m['asked']} queries, {m['calls']} calls, up to {m['excerpt']:,} characters of each "
+        "body): 2 matches every part of the query, 1 only some parts, 0 doesn't match. `split` "
+        f"is `{m['split']}`. "
+        + (
+            "The reranked lists come from the rerank step's saved scores, for its three styles."
+            if m["reranked"]
+            else "**The reranked lists are not graded: the rerank step had not been run.**"
+        ),
+        "",
+        f"The rule, agreed by the owner on {AGREED_ON} after seeing the results: a query passes "
+        "if the expected email is in the top 10, or if one of the top 3 is graded 2 and at least "
+        "as high as the expected email. If the expected email itself isn't graded 2, a missed "
+        "query is set aside. `Ungraded` is the queries left open by a missing grade.",
+        "",
+        "The pass rate is given both ways, so that setting queries aside can't hide failures. "
+        "The verdict uses hybrid's, set-asides and ungraded counted as fails (the low end of a "
+        "range). Brackets are 95% intervals (Wilson).",
+        "",
+        "| Style | System | n | Pass | Fail | Set aside | Ungraded | Strict success@10 "
+        "| Pass rate, set-asides as fails | Pass rate, set-asides left out |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for style, d in m["styles"].items():
+        for name, x in d["systems"].items():
+            lines.append(
+                f"| {style} | {name} | {x['n']} | {x['pass']} | {x['fail']} | {x['set_aside']} | "
+                f"{x['ungraded']} | {_pct(x['strict'])} | {ranged(x['as_fails'])} | "
+                f"{ranged(x['excluded'])} |"
+            )
+    lines += [
+        "",
+        "Not marks. `Pass within the top 3` is the expected email in the top 3, or a pass by the "
+        "graded rule. The last two columns are shares of the graded results in the top 10s of "
+        "the queries that system missed (if the expected email is graded 0, every result is at "
+        "least as high):",
+        "",
+        "| Style | System | Pass within the top 3 | Results | Graded at least as high as the "
+        "expected email | Partial matches (grade 1) |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for style, d in m["styles"].items():
+        for name, x in d["systems"].items():
+            lines.append(
+                f"| {style} | {name} | {ranged(x['top3'])} | {x['missed_results']} | "
+                f"{_pct(x['at_least_expected'])} | {_pct(x['partial'])} |"
+            )
+    lines += [
+        "",
+        "How far to trust the grades. Each call also held the query's expected email, which "
+        "should be graded 2, and another query's (a decoy), which should be 0, unmarked. The "
+        "columns count each grade, expected emails a query and decoys a call:",
+        "",
+        "| Style | Queries graded | Expected: 2 | 1 | 0 | Ungraded | Decoys: 2 | 1 | 0 "
+        "| Ungraded |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for style, d in m["styles"].items():
+        lines.append(
+            f"| {style} | {d['asked']} | {spread(d['expected'])} | {spread(d['decoys'])} |"
+        )
+    b = m["batched"]
+    lines += [
+        "",
+        f"{b['n']} queries were graded in more than one batch, with the expected email in each: "
+        f"its grade differed between batches in {b['differ']}, and the lowest was used.",
+    ]
+    return lines
+
+
+def grade_top_check_lines(m: dict[str, Any]) -> list[str]:
+    """The owner's check of the grade-top grades, counts only."""
+    counts = m["counts"]
+    lines = [
+        f"The owner's check of {sum(sum(d.values()) for d in counts.values())} of those grades, "
+        "made without seeing them:",
+        "",
+        "| Model's grade | Owner: full match | Owner: partial | Owner: no match |",
+        "| --- | --- | --- | --- |",
+    ]
+    lines += [f"| {g} | {d['full']} | {d['partial']} | {d['no']} |" for g, d in counts.items()]
+    lines += [
+        "",
+        "The sample takes as many of each grade as it can, so read each row by itself: this "
+        "isn't the agreement over all results.",
+    ]
+    return lines
 
 
 def _rate(st: dict[str, Any] | None, key: str) -> str:
