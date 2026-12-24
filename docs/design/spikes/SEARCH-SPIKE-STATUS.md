@@ -12,8 +12,8 @@ session without rebuilding data or paying for model work again. Read with
 2. Set up the machine ("Moving to another machine" below), then run
    `make spike-status` from `spikes/search/`. Expect the last run, finished and
    SUCCEEDED, and nothing running.
-3. "Judged top 10: results" below is the latest finding. "Next step:
-   grade against the owner's rule" is what comes next.
+3. "Graded against the owner's rule: results" below is the latest finding.
+   "Next step: decide on a reranker" is what comes next.
 4. Ask the owner before anything that writes to AWS, starts a build, or calls
    Bedrock. Reading status and results metadata is fine.
 
@@ -221,17 +221,23 @@ finds a boiler service quote for another house.) A single embedding blurs the pa
 together, and nothing in the pipeline checks that a result satisfies all of them. That
 is what a reranker, which reads the query and email together, is meant to do.
 
-## Next step: grade against the owner's rule
+## Next step: decide on a reranker
 
 The owner decided on 2026-12-24, after seeing the results above, that a result counts if
 it matches the whole query, not only if it is the email the query was made from. A query
 passes if that email is in the top 10, or if one of the top 3 matches every part and
-grades at least as high as that email. A new graded judging step applies the rule.
+grades at least as high as that email. The `grade-top` step applies the rule: results below. The
+verdict is still **RED**, on paraphrase alone (66% against 70%, 2 queries short).
 
-After that:
+1. The owner checks 21 grades: `make spike-grade-check LLM=haiku-4-5`, on their own
+   computer, then `report`.
+2. The owner decides whether personal searches may go to a US reranker in production.
 
-- **Ship split's merge in place of the index's own hybrid.** It needs no new model.
-- **Decide on a reranker** from the results below and the grades.
+The options:
+
+- **Split's merge, reranking the first 50** for searches that aren't lookups. The only
+  setup tested that clears all three marks below. About $2 per 1,000 searches.
+- **Split's merge alone.** No new model and nothing offshore, but paraphrase stays at 66%.
 - **Improve the vector half** (another embedding model, or other chunking). This means
   re-embedding, and is aimed at the 22% of paraphrase answers that reranking can't
   reach. Cohere Embed v3 is available in-Region in Sydney.
@@ -304,13 +310,49 @@ What to know before running it again:
   Region, and `spike-preflight` only checks Sydney:
   `aws bedrock get-model-invocation-logging-configuration --region us-west-2`.
 
-### The grading step: built, not run
+### Graded against the owner's rule: results (2026-12-24)
+
+Pass rate, with set-aside queries counted as fails (the mark's figure):
+
+| Style | Mark | hybrid | split | rerank-50 | rerank-100 |
+| --- | --- | --- | --- | --- | --- |
+| keyword | 90 | 96.7 | 96.7 | | |
+| codes | 85 | 100 | 98 | | |
+| filters | 90 | 96.7 | 96.7 | | |
+| sender | 85 | 76 | 74 | 86 | 86 |
+| paraphrase | 70 | 66 | 66 | 80 | 78 |
+| meaning | 70 | 73 | 84 | 84 | 83 |
+
+- **The verdict is RED under both rules.** The original fails paraphrase (46%) and meaning
+  (64%); the new one fails paraphrase only. Sender is amber, as is M3 rare word (84%
+  against 90%).
+- **Reranking removes paraphrase's outright fails:** 9 of 50 for hybrid and split, 1 for
+  rerank-50. Passes within the top 3 go from 44% (hybrid) and 50% (split) to 72%.
+- **It pushes partial matches down.** For missed paraphrase queries, 74% of rerank-50's
+  results grade at least as high as the expected email, against 39% for split.
+- **On this rule split beats hybrid on meaning only** (84% against 73%).
+
+How far to trust it:
+
+- Samples are small: at 50 queries, rerank-50's 80% has a 95% interval of 67% to 89%, and
+  its 86% on sender is one query over the mark. No paired test was run on these rates.
+- **The grader is not steady.** In 19 of the 61 queries graded in several batches, the
+  expected email's grade differed between batches. The lowest is used, which sets more
+  queries aside.
+- It graded none of 217 decoys a full match (5 partial), but decoys are easy.
+- It didn't give the expected email full marks for 21 of 41 missed meaning queries, 9 of
+  29 paraphrase and 9 of 23 sender. Those queries are the set-asides.
+- The owner hasn't checked these grades yet.
+
+It cost $2.12, against an estimate of $2.02.
+
+### How the grading step works
 
 The `grade-top` step (`searchspike/gradetop.py`) applies the owner's rule, set out in full
 in [SEARCH-SPIKE.md](SEARCH-SPIKE.md), "Pass marks". It grades the top 10s that missed: all
 six styles for hybrid and split, and the reranked lists for paraphrase, meaning and sender.
 If a query's own email doesn't match every part, the query is set aside, and counts as a
-fail in the mark. Until the step has run, the verdict uses the original rule. Rerunning
+fail in the mark. Without its result, the verdict uses the original rule. Rerunning
 `rerank` or `deep` later makes it stale.
 
 1. `make spike-local STEP=grade-top-price LLM=haiku-4-5` prices it. Read-only.
@@ -365,10 +407,10 @@ ap-southeast-2. Every resource is tagged `Name`, `Application=jmail-spike` and
   For new latency evidence (after changing search code, say), delete the saved
   result first; `_bench` and `cold` in `searchspike/evaluate.py` name the keys. The
   cold probes then take about 3 hours of free idle.
-- **Haiku 4.5 ledger for stage 1: $13.38 of a $16 cap** (in
+- **Haiku 4.5 ledger for stage 1: $15.50 of a $16 cap** (in
   `state/vectors=real/llm-stage1.json`). The cap counts every run of the stage, and
   the run stops before passing it.
-- Whole spike spend so far is about $16–17: Haiku $13.38, Titan embeddings about
+- Whole spike spend so far is about $18–19: Haiku $15.50, Titan embeddings about
   $0.56, CodeBuild about $2–3. The monthly budget is $90.
 
 ## Moving to another machine
@@ -421,7 +463,7 @@ first.
 | `make spike-local STEP=rerank-price LLM=haiku-4-5` | Prices the `rerank` step from its real requests. Read-only, and sends nothing to Oregon. |
 | `make spike-local STEP=rerank LLM=haiku-4-5 ALLOW_OFFSHORE=1` | *Writes*, and **sends personal queries and email excerpts to Oregon**: only when the owner agrees to it. Run on 2026-12-24. |
 | `make spike-local STEP=grade-top-price LLM=haiku-4-5` | Prices the `grade-top` step from its real prompts. Read-only, no model call. |
-| `make spike-local STEP=grade-top LLM=haiku-4-5` | *Writes*, and calls Bedrock. Grades the top 10s that missed against the whole query; M4's marks then use it. `LLM_CAP_USD=` raises the cap for this run, if the owner agrees. Not run yet. |
+| `make spike-local STEP=grade-top LLM=haiku-4-5` | *Writes*, and calls Bedrock. Grades the top 10s that missed against the whole query; M4's marks then use it. `LLM_CAP_USD=` raises the cap for this run, if the owner agrees. Run on 2026-12-24. |
 | `make spike-grade-check LLM=haiku-4-5` | *Writes* counts only. The owner's own check of the grades. It shows personal mail: for the owner only, never an agent. Not run yet. |
 | `make spike-local STEP=report LLM=haiku-4-5` | *Writes.* Rebuilds the report from the saved results. |
 | `make spike-stop` | *Writes.* Stops the running execution, then its build. Rerun the same command to resume. |
