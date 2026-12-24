@@ -293,10 +293,29 @@ goes stale, with no model call.
 
 ## Stage 2a: first results, and filtered search (2026-12-25)
 
-The unattended run finished cleanly: 122,972 messages, 255,141 vectors, $3.44 of Claude, no
-reranking or grading yet. Its first report is **RED**. M4 there judges the index's own
-hybrid under the original rule, so ignore it until `rerank` and `grade-top` have run. Speed
-passes (warm p95 0.44 s, cold p95 0.87 s), as does the projected cost of loading 500k ($1.44).
+The run finished cleanly: 122,972 messages, 255,141 vectors. The verdict is **RED**, for M2's
+two filter marks only (below). Speed passes (warm p95 0.44 s, cold p95 0.87 s), as does the
+projected cost of loading 500k ($1.44).
+
+**The chosen setup still finds the right email with Enron added.** Every personal mark
+passes, under the agreed rule:
+
+| Style | Mark | Hybrid, agreed | Chosen, stage 1 | Chosen, stage 2a |
+| --- | --- | --- | --- | --- |
+| keyword | 90 | 93.5 | 96.7 | 95.5 |
+| codes | 85 | 100 | 100 | 100 |
+| filters | 90 | 99.5 | 96.7 | 99.0 |
+| sender | 85 | 76.0 | 86 | 86.0 |
+| paraphrase | 70 | 68.0 | 80 | 72.0 |
+| meaning | 70 | 72.0 | 84 | 81.0 |
+| overall | 80 | 84.8 | 90.6 | 88.9 |
+
+- **Sender and paraphrase pass narrowly**, on 50 queries each: 95% intervals 74 to 93 and 58
+  to 83. Paraphrase is down 8 points on stage 1, which is within that noise. The top-up
+  changed some styles' queries between stages.
+- **The Enron mark is amber:** 75.8% of 120 (mark 80%, red under 65%; interval 67 to 83),
+  against 69.2% for the index's own hybrid. 16 queries were set aside, counted as fails.
+- **Spend:** Claude $6.67 for stage 2a ($3.44 in the run, $3.23 grading), reranking $0.98.
 
 **M2 is red in its own right, and ranking can't change that:** restrictive recall 47.6%
 (mark 100%), text plus filter recall 73.3% (mark 95%, red under 85%). A read-only diagnosis
@@ -327,7 +346,14 @@ at a time (about 8). The cost grows with the number of matches.
 
 The marks have not been changed. Any change to them is the owner's decision.
 
-## Next step: stage 2
+**What the plan's rule says, and why it doesn't fit.** Red means "use E (index files per
+account) for full text and filters, and keep S3 Vectors for semantic search". Here filtered
+*text* search was complete for every word the index holds, and filtered *semantic* search is
+what fails, so E would replace the part that works. The plan also says not to run step B
+after a red. The owner has still to decide what to do instead. Suggested: keep S3 Vectors
+with the workaround, after testing it with the chosen setup.
+
+## Stage 2: how it was planned (stage 2a has now run)
 
 The owner decided on 2026-12-24, after seeing the results above, that a result counts if
 it matches the whole query, not only if it is the email the query was made from. A query
@@ -341,7 +367,7 @@ marks. It costs about $2 per 1,000 searches. Lookups (codes, addresses, quoted p
 pass without it, so they should skip it. If the reranker is slow or down, show the merge's
 order.
 
-1. **Scoring the Enron queries with the chosen setup: built and tested offline, not run.**
+1. **Scoring the Enron queries with the chosen setup.**
    In stage 2, `deep`, `rerank` and `grade-top` also cover the 120 Enron known-item queries
    (20 a style), and report them apart from the personal ones. The Enron mark then judges the
    chosen setup under the owner's rule. If the graded results are missing, stale or don't
