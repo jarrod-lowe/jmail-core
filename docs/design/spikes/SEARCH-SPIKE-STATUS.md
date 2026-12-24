@@ -236,8 +236,7 @@ marks. It costs about $2 per 1,000 searches. Lookups (codes, addresses, quoted p
 pass without it, so they should skip it. If the reranker is slow or down, show the merge's
 order.
 
-1. The owner checks 21 grades: `make spike-grade-check LLM=haiku-4-5`, on their own
-   computer, then `report`.
+1. Done: the owner checked 21 grades (results below).
 2. Have the verdict judge the chosen setup. The code does this once `rerank` and then
    `grade-top` have been rerun; until then it judges the index's own hybrid, as before. The
    reruns add the keyword, codes and filters queries that aren't lookups. Everything already
@@ -249,7 +248,7 @@ order.
       0 to ask. If they don't, stop: saved replies would be paid for again.
    4. `make spike-local STEP=grade-top`, then `STEP=report`. The `rerank` rerun makes the old
       `grade-top` result stale, so until this is done the verdict uses the original rule.
-      The owner's check (item 1) becomes stale too, so run it after this, or run it again.
+      The owner's check (item 1) becomes stale too. Its counts are kept below.
 
    On the figures so far, expect amber: M3 rare word is 84% against 90%.
 3. If it isn't red, stage 2 (scale) can go ahead.
@@ -363,7 +362,19 @@ How far to trust it:
 - It graded none of 217 decoys a full match (5 partial), but decoys are easy.
 - It didn't give the expected email full marks for 21 of 41 missed meaning queries, 9 of
   29 paraphrase and 9 of 23 sender. Those queries are the set-asides.
-- The owner hasn't checked these grades yet.
+- **The owner's check of 21 grades, made without seeing them:**
+
+  | Model's grade | Owner: full | Owner: partial | Owner: none |
+  | --- | --- | --- | --- |
+  | 2 | 7 | 0 | 0 |
+  | 1 | 3 | 4 | 0 |
+  | 0 | 2 | 4 | 1 |
+
+  The grader's full matches hold up, so the passes are believable. Its errors were all too
+  harsh, so the true pass rates are probably higher, set-asides included. The sample is
+  small: 7 of 7 has a 95% interval of 65% to 100%. The owner gave one full match for a
+  search on a number without checking the number was there, and marked as partial an email
+  that said the opposite of the search.
 
 It cost $2.12, against an estimate of $2.02.
 
@@ -485,7 +496,7 @@ first.
 | `make spike-local STEP=rerank LLM=haiku-4-5 ALLOW_OFFSHORE=1` | *Writes*, and **sends personal queries and email excerpts to Oregon**: only when the owner agrees to it. Run on 2026-12-24. |
 | `make spike-local STEP=grade-top-price LLM=haiku-4-5` | Prices the `grade-top` step from its real prompts. Read-only, no model call. |
 | `make spike-local STEP=grade-top LLM=haiku-4-5` | *Writes*, and calls Bedrock. Grades the top 10s that missed against the whole query; M4's marks then use it. `LLM_CAP_USD=` raises the cap for this run, if the owner agrees. Run on 2026-12-24. |
-| `make spike-grade-check LLM=haiku-4-5` | *Writes* counts only. The owner's own check of the grades. It shows personal mail: for the owner only, never an agent. Not run yet. |
+| `make spike-grade-check LLM=haiku-4-5` | *Writes* counts only. The owner's own check of the grades. It shows personal mail: for the owner only, never an agent. Run on 2026-12-24. |
 | `make spike-local STEP=report LLM=haiku-4-5` | *Writes.* Rebuilds the report from the saved results. |
 | `make spike-stop` | *Writes.* Stops the running execution, then its build. Rerun the same command to resume. |
 | `make spike-review` | The owner's own review of M4 misses. It shows personal mail: for the owner only, never an agent. |
