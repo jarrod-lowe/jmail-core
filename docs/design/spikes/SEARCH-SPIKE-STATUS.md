@@ -12,7 +12,7 @@ session without rebuilding data or paying for model work again. Read with
 2. Set up the machine ("Moving to another machine" below), then run
    `make spike-status` from `spikes/search/`. Expect the last run, finished and
    SUCCEEDED, and nothing running.
-3. "The chosen setup: AMBER" and "Rare words: diagnosis" below are the latest findings.
+3. "The chosen setup: AMBER" and "Rare words: 97.5%" below are the latest findings.
    "Next step: stage 2" is what comes next.
 4. Ask the owner before anything that writes to AWS, starts a build, or calls
    Bedrock. Reading status and results metadata is fine.
@@ -66,7 +66,7 @@ Other run 2 results:
   Bedrock embedding of the query.
 - M2 filters: precision 100%, recall 97–100%. Pass.
 - M3: phrase 97%; codes, email, stemming and non-English 100%; rare word 84% (fail; the
-  test has since changed, see "Rare words: diagnosis").
+  test has since changed, see "Rare words: 97.5%").
 - M5 snippets: 26 ms p95 against a 5 ms mark (fail). This is our snippet code, not
   S3 Vectors. **Not worth fixing in the spike** (owner, 2026-12-24): the prototype stems
   every word of a body, each time, in pure Python. On made-up text, remembering stems
@@ -244,7 +244,8 @@ Pass rate under the owner's rule, set-aside queries counted as fails:
 | meaning | 70 | 73 | 84 | +11 (5 to 18) |
 | overall | 80 | 84.7 | 90.6 | |
 
-- **Amber for two reasons, neither about ranking:** M3 rare word (84% against 90%) and M5
+- **Amber for one reason now:** M5 snippets. M3 rare word was the other, at 84% against 90%.
+  It passes at 97.5% since its test was corrected (next section). M5 is
   snippets (too slow, in our own code).
 - **Reranking ordinary keyword and filters queries does no harm under this rule.** On the
   strict count it loses a little on keyword: 85.3%, against 88% for split (-2.7 points,
@@ -255,7 +256,7 @@ Pass rate under the owner's rule, set-aside queries counted as fails:
 - The added grading calls changed no earlier outcome. This cost $0.36 of reranking and
   $0.12 of grading.
 
-## Rare words: diagnosis (2026-12-24)
+## Rare words: 97.5%, after a corrected test (2026-12-24)
 
 M3 rare word scored 84% (42 of 50) against a 90% mark. A read-only look at the misses
 found that the test was at fault more than the search:
@@ -279,18 +280,16 @@ found that the test was at fault more than the search:
 - For production, indexing a second copy of the text, split at dots and apostrophes, might
   fix the joined words. It is untested.
 
-**The owner then changed the sampler**, after it had missed its mark. The verdict will use
-200 random words from visible text, and the report keeps the original sampler's figure
-beside it (SEARCH-SPIKE.md, M3). The mark is unchanged. **This has not been measured yet**,
-and the saved M3 result now counts as stale: until M3 is remade, the report leaves M3 out
-and the stage's later model steps refuse to run. From `spikes/search/`:
+**The owner then changed the sampler**, after it had missed its mark. The verdict uses 200
+random words from visible text (SEARCH-SPIKE.md, M3), and the mark is unchanged.
+Re-measured on 2026-12-24:
 
-1. `make spike-local STEP=m3 STAGE=stage1 LLM=haiku-4-5` remakes M3 only. It makes no model
-   call, and needs no `FRESH=1`. It overwrites `m3.json` and `m3-cases.json`.
-2. `make spike-local STEP=report STAGE=stage1 LLM=haiku-4-5` rewrites the report.
+- new sampler: **97.5% of 200** (95% interval 94 to 99);
+- original sampler, kept in the report beside it: 84% of 50, a miss.
 
-At 94%, M3 is within 5 points of its mark, so the plan's near-miss rule will probably
-double the sample to 400.
+That is a little above the 94% of the diagnosis, whose sample allowed for 91 to 96. Read it
+as the mid-90s. `make spike-local STEP=m3 STAGE=stage1 LLM=haiku-4-5` remakes M3 alone if it
+goes stale, with no model call.
 
 ## Next step: stage 2
 
@@ -306,13 +305,15 @@ marks. It costs about $2 per 1,000 searches. Lookups (codes, addresses, quoted p
 pass without it, so they should skip it. If the reranker is slow or down, show the merge's
 order.
 
-1. **Stage 2a (about 118k messages, with Enron)** tests the same setup at scale. The plan
-   puts it at about $7.50 with Haiku 4.5, before reranking and grading. Ask the owner
-   before starting it. The verdict needs `deep`, `rerank` and `grade-top` run for that
-   stage too, or it falls back to the original rule and will read RED.
-2. **Before that, re-measure rare words** with the new sampler (next section). Enron would
-   go into the same index, so stage 1 can't be cleanly measured again afterwards. The other
-   amber reason, snippets, is the prototype's code and is being left.
+1. **Score the Enron queries with the chosen setup.** `deep`, `rerank` and `grade-top` cover
+   personal queries only, so stage 2's Enron mark would still judge the index's own hybrid
+   under the original rule. The rerank step's $1 cap needs raising for it.
+2. **Stage 2a (about 118k messages, with Enron)** tests the setup at scale. Expect about $13
+   to $16 with Haiku 4.5, $21 at worst (the plan's $8.25 leaves out reranking and grading),
+   and 9 to 14 hours unattended. Ask the owner before starting it. Run `deep`, `rerank` and
+   `grade-top` for that stage after `cold` has finished: without them the verdict falls back
+   to the original rule and will read RED. Enron goes into the same index, so stage 1 can't
+   be cleanly measured again afterwards.
 
 If the setup falls short after all:
 
