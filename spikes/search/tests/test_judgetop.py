@@ -9,7 +9,7 @@ import sys
 
 import pytest
 
-from searchspike import chain, cli, evaluate, judgetop, lineage, paths
+from searchspike import chain, cli, evaluate, judgetop, lineage, paths, terminal
 from searchspike.config import ConfigError
 from searchspike.llm import BudgetExceeded
 from tests import world
@@ -538,7 +538,7 @@ def test_the_check_refuses_to_run_outside_a_terminal(ctx, monkeypatch):
 
 
 def test_an_email_cannot_send_the_terminal_control_codes():
-    assert judgetop._shown("a\x1b[2Jb\nc\r") == "a[2Jb\nc"
+    assert terminal.safe("a\x1b[2Jb\nc\r") == "a[2Jb\nc"
 
 
 # --- the report ---

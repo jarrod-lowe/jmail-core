@@ -1,6 +1,7 @@
 """The rerank step: refused without the owner's agreement, one request a query
 to Oregon and nowhere else, its own ledger and cap, and scores in aggregate."""
 
+import hashlib
 import io
 import json
 import types
@@ -16,14 +17,21 @@ from searchspike.pipeline import Ctx
 from tests import world
 from tests.test_deadline_loops import AfterChecks
 from tests.test_evaluate import save
-from tests.test_judgetop import CASES, N, _keys, _m4, _private, _put, key
+from tests.test_judgetop import CASES, N, _keys, _m4, _private, _put, _query, key
 
 H55 = world.H55
 OREGON = "bedrock-runtime@us-west-2"
-ASKED = [q for q, _ in CASES if q["style"] in rerank.STYLES]  # 5 of the 8
+ASKED = [q for q, _ in CASES]  # no lookup among them
+OLD = [q for q in ASKED if q["style"] in rerank.STYLES]  # 5 of the 8
+# Lookups: a code, a quoted phrase, and an address in a style asked before.
+LOOKUPS = [
+    (_query(8, "codes", "AB1008"), dict(h=8, t=20, v=20)),
+    (_query(9, "filters", 'the "travel" one'), dict(h=9, t=20, v=20)),
+    (_query(10, "sender", "note from person0@example.com"), dict(h=10, t=20, v=20)),
+]
 
 
-def _deepen(ctx, runs=None):
+def _deepen(ctx, runs=None, cases=CASES):
     """The deep step's lists and result, as it leaves them."""
     lists = {
         evaluate.run_id(q): {
@@ -32,7 +40,7 @@ def _deepen(ctx, runs=None):
             "text": _keys(at["t"], N),
             "vector": _keys(at["v"], N),
         }
-        for q, at in CASES
+        for q, at in cases
     }
     ctx.store.put_json(evaluate.artifact_key(ctx, "stage1", "deep-runs"), runs or lists)
     save(ctx, "stage1", "deep", {}, H55)
@@ -134,7 +142,7 @@ def test_the_step_asks_for_no_other_client_elsewhere(ctx, monkeypatch):
 # --- what is sent ---
 
 
-def test_one_request_a_query_and_only_the_three_styles(ctx):
+def test_one_request_a_query(ctx):
     rerank.rerank(ctx, "stage1")
     assert [b["query"] for b in _seen(ctx)] == [q["query"] for q in ASKED]
     for body in _seen(ctx):
@@ -177,7 +185,7 @@ def test_a_candidate_no_longer_in_the_index_is_dropped(ctx, monkeypatch):
     assert {len(b["documents"]) for b in _seen(ctx)} == {N - 1}
     got = _result(ctx)
     assert got["dropped"] == len(ASKED)
-    assert got["styles"]["sender"]["ceilings"] == {"rerank-50": 0, "rerank-100": 0}
+    assert got["styles"]["sender"]["ceilings"] == {"rerank-50": 0, "rerank-100": 0, "chosen": 0}
 
 
 # --- inputs ---
@@ -199,7 +207,7 @@ def test_a_query_with_no_deep_lists_is_refused(ctx):
     lists = ctx.store.get_json(evaluate.artifact_key(ctx, "stage1", "deep-runs"))
     lists.pop(evaluate.run_id(ASKED[0]))
     _deepen(ctx, lists)
-    with pytest.raises(evaluate.Incomplete, match="1 of 5 queries"):
+    with pytest.raises(evaluate.Incomplete, match="1 of 8 queries"):
         rerank.rerank(ctx, "stage1")
     assert not _seen(ctx)
 
@@ -277,7 +285,7 @@ def _scored(monkeypatch, keys, scores, hits, judged, hybrid=(), split=()):
 def test_a_smaller_pool_holds_only_the_first_candidates(monkeypatch):
     got = _scored(monkeypatch, ["a", "b", "T"], {"a": 0.1, "b": 0.2, "T": 0.9}, {"T"}, {})
     meaning = got["styles"]["meaning"]
-    assert meaning["ceilings"] == {"rerank-50": 0, "rerank-100": 1}
+    assert meaning["ceilings"] == {"rerank-50": 0, "rerank-100": 1, "chosen": 0}
     small, whole = meaning["systems"]["rerank-50"], meaning["systems"]["rerank-100"]
     assert [small["strict"][k]["rate"] for k in ("1", "3", "10")] == [0, 0, 0]
     assert [whole["strict"][k]["rate"] for k in ("1", "3", "10")] == [1, 1, 1]
@@ -319,7 +327,8 @@ def test_accepted_uses_only_the_judge_steps_saved_verdicts(ctx):
     rerank.rerank(ctx, "stage1")
     got = _result(ctx)
     judge = evaluate.read(ctx, "stage1", "judge-top", H55)
-    for style, d in got["styles"].items():
+    assert all(x["accepted"] is None for x in got["styles"]["keyword"]["systems"].values())
+    for style, d in ((s, got["styles"][s]) for s in rerank.STYLES):
         for name in ("hybrid", "split"):
             theirs = judge["styles"][style]["systems"][name]
             assert d["systems"][name]["accepted"] == theirs["accepted"]
@@ -333,10 +342,10 @@ def test_accepted_uses_only_the_judge_steps_saved_verdicts(ctx):
 def test_a_rerun_asks_nothing_and_makes_the_same_result(ctx):
     rerank.rerank(ctx, "stage1")
     first, ledger = _result(ctx), rerank.read_ledger(ctx, "stage1")
-    assert (ledger["requests"], ledger["units"]) == (5, 5)
-    assert ledger["usd"] == pytest.approx(0.01)
+    assert (ledger["requests"], ledger["units"]) == (8, 8)
+    assert ledger["usd"] == pytest.approx(0.016)
     rerank.rerank(ctx, "stage1")
-    assert len(_seen(ctx)) == 5 and _result(ctx) == first
+    assert len(_seen(ctx)) == 8 and _result(ctx) == first
     assert rerank.read_ledger(ctx, "stage1") == ledger
 
 
@@ -344,9 +353,9 @@ def test_only_a_query_whose_documents_changed_is_asked_again(ctx, monkeypatch):
     rerank.rerank(ctx, "stage1")
     monkeypatch.setattr(rerank, "DOC_CHARS", 60)  # shorter than any document
     rerank.rerank(ctx, "stage1")
-    assert len(_seen(ctx)) == 10
+    assert len(_seen(ctx)) == 16
     rerank.rerank(ctx, "stage1")
-    assert len(_seen(ctx)) == 10
+    assert len(_seen(ctx)) == 16
 
 
 def test_the_address_covers_the_query_the_text_and_the_order():
@@ -362,23 +371,23 @@ def test_the_address_covers_the_query_the_text_and_the_order():
 def test_a_run_cut_by_the_deadline_keeps_its_scores_and_saves_no_result(ctx):
     with chain.working_to(AfterChecks(4)), pytest.raises(chain.Deadline):
         rerank.rerank(ctx, "stage1")
-    assert 0 < len(_seen(ctx)) < 5
+    assert 0 < len(_seen(ctx)) < 8
     assert len(ctx.store.list("rerank-cache/")) == len(_seen(ctx)) and _result(ctx) is None
     rerank.rerank(ctx, "stage1")
-    assert len(_seen(ctx)) == 5 and _result(ctx)["n"] == 5
+    assert len(_seen(ctx)) == 8 and _result(ctx)["n"] == 8
 
 
 def test_it_refuses_up_front_if_the_estimate_passes_the_cap(ctx):
-    _spent(ctx, rerank.CAP_USD - 0.009)  # room for four of the five
+    _spent(ctx, rerank.CAP_USD - 0.015)  # room for seven of the eight
     before = dict(ctx.store.data)
     with pytest.raises(BudgetExceeded, match="nothing was sent"):
         rerank.rerank(ctx, "stage1")
     assert not _seen(ctx) and ctx.store.data == before
-    _spent(ctx, rerank.CAP_USD - 0.01)
+    _spent(ctx, rerank.CAP_USD - 0.016)
     rerank.rerank(ctx, "stage1")
     _spent(ctx, rerank.CAP_USD + 1)
     rerank.rerank(ctx, "stage1")  # all saved: free, so not refused
-    assert len(_seen(ctx)) == 5
+    assert len(_seen(ctx)) == 8
 
 
 def test_a_cap_another_run_reached_meanwhile_stops_the_next_request(ctx):
@@ -408,6 +417,182 @@ def test_the_whole_step_costs_40_cents_and_one_unit_a_query():
     assert 200 * 2 * rerank.USD_PER_UNIT < rerank.CAP_USD  # if every document broke in two
 
 
+# --- the chosen setup, and the styles added for it ---
+
+
+def _with_lookups(ctx):
+    cases = [*CASES, *LOOKUPS]
+    _put(ctx, cases)
+    _deepen(ctx, cases=cases)
+
+
+def _digests(cases):
+    return hashlib.sha256("\n".join(c.digest for c in cases).encode()).hexdigest()
+
+
+# The digests of the first three styles' requests, in order, taken from the code
+# that made the saved scores (706e58f). If this fails, those scores (200
+# requests, $0.40) would be paid for again.
+SAVED = "02662409ff928e0c8471fc6c000636ac102a1c8c9dfbe9790e7f4c5dc4e9d694"
+
+
+def test_the_saved_scores_stay_valid(ctx):
+    p = _plan(ctx)
+    assert _digests([c for c in p.cases if p.runs[c.qid]["style"] in rerank.STYLES]) == SAVED
+    _with_lookups(ctx)
+    old = {evaluate.query_id(q) for q in OLD}
+    assert _digests([c for c in _plan(ctx).cases if c.qid in old]) == SAVED
+
+
+def test_being_a_lookup_is_not_in_the_address():
+    a, b = (rerank.Case("q", "words", ["a"], ["x"], 0, lookup) for lookup in (False, True))
+    assert a.digest == b.digest
+
+
+def _keys_past_50(ctx, cases=CASES):
+    """Deep lists of 120 candidates in all, the same for every query."""
+    text, vector = ([f"jmap:{s}{i}" for i in range(60)] for s in (1, 2))
+    _deepen(ctx, cases=cases)
+    key = evaluate.artifact_key(ctx, "stage1", "deep-runs")
+    lists = ctx.store.get_json(key)
+    for r in lists.values():
+        r |= {"text": text, "vector": vector}
+    _deepen(ctx, lists)
+    return rerank.candidates({"text": text, "vector": vector})
+
+
+def test_the_new_styles_send_the_first_50_candidates_and_the_others_still_100(ctx):
+    ranked = _keys_past_50(ctx)
+    p = _plan(ctx)
+    sizes = {p.runs[c.qid]["style"]: len(c.documents) for c in p.cases}
+    assert sizes == {"paraphrase": 100, "meaning": 100, "sender": 100, "keyword": 50}
+    for c in p.cases:
+        assert c.keys == ranked[: len(c.keys)] and c.units == 1
+
+
+def test_lookups_are_never_sent_even_in_a_style_asked_before(ctx, capsys):
+    _with_lookups(ctx)
+    assert rerank.rerank_price(ctx, "stage1")["to_ask"] == len(ASKED)
+    out = capsys.readouterr().out
+    (line,) = [x for x in out.splitlines() if "never sent" in x]
+    assert all(f"1 {style}" in line for style in ("codes", "filters", "sender"))
+    rerank.rerank(ctx, "stage1")
+    assert [b["query"] for b in _seen(ctx)] == [q["query"] for q in ASKED]
+    got = _result(ctx)
+    assert got["lookups"] == {"codes": 1, "filters": 1, "sender": 1}
+    assert (got["requests"], got["lookups_unscored"], got["unscored"]) == (8, 1, 0)
+    lookup = rerank.Case("q", "AB1", ["a"], ["x"], 0, lookup=True)
+    with pytest.raises(ValueError, match="never sent"):
+        rerank.ask(ctx, "stage1", lookup)
+
+
+def test_a_lookups_saved_scores_are_used_for_the_pools_but_not_for_chosen(ctx):
+    _with_lookups(ctx)
+    qid = evaluate.query_id(LOOKUPS[2][0])
+    (case,) = [c for c in _plan(ctx).cases if c.qid == qid]
+    scores = {k: i / 100 for i, k in enumerate(case.keys)}  # the last candidate first
+    ctx.store.put_json(rerank._saved_key(ctx, "stage1", case), {"scores": scores, "seconds": 1.0})
+    rerank.rerank(ctx, "stage1")
+    assert _result(ctx)["lookups_unscored"] == 0
+    with lineage.not_a_dependency("stamp-check"):
+        got = rerank.saved_lists(ctx, "stage1")[qid]
+    assert got["rerank-50"] == got["rerank-100"] == case.keys[::-1]
+    assert got["chosen"] == _keys(10)  # M4's hybrid
+
+
+def test_chosen_is_hybrid_for_lookups_and_the_first_50_reranked_for_the_rest(ctx):
+    _with_lookups(ctx)
+    rerank.rerank(ctx, "stage1")
+    with lineage.not_a_dependency("stamp-check"):
+        lists = rerank.saved_lists(ctx, "stage1")
+        p = rerank.plan(ctx, "stage1")
+    hybrid = {evaluate.query_id(q): _keys(at["h"]) for q, at in [*CASES, *LOOKUPS]}
+    lookups = {evaluate.query_id(q) for q, _ in LOOKUPS}
+    assert set(lists) == set(hybrid) and p.lookups == lookups
+    for c in p.cases:
+        if c.qid not in lookups:
+            scores = rerank.saved(ctx, "stage1", c)["scores"]
+            assert lists[c.qid]["chosen"] == rerank.reorder(c.keys[:50], scores)
+    assert all(lists[qid]["chosen"] == hybrid[qid] for qid in lookups)
+    for qid, got in lists.items():  # the pools are shown for the first three styles only
+        old = p.runs[qid]["style"] in rerank.STYLES
+        assert set(got) == ({"chosen", *rerank.POOLS} if old else {"chosen"})
+    styles = _result(ctx)["styles"]
+    assert set(styles) == set(rerank.M4_MARKS)
+    assert rerank.covers_chosen(_result(ctx)) and all("chosen_minus" in d for d in styles.values())
+    assert set(styles["codes"]["systems"]) == {"hybrid", "split", "chosen"}
+
+
+def test_a_filters_query_sends_its_text_alone(ctx):
+    """The deep step searched with the filters, so every candidate has passed them."""
+    filters = {"person": "person2@example.com", "after": "2023-11-01"}
+    q = _query(7, "filters", "kitchen things") | {"filters": filters}
+    cases = [*CASES, (q, dict(h=9, t=9, v=9))]
+    _put(ctx, cases)
+    _deepen(ctx, cases=cases)
+    rerank.rerank(ctx, "stage1")
+    assert [b["query"] for b in _seen(ctx)][-1] == "kitchen things"
+    assert "person2@" not in json.dumps([b["query"] for b in _seen(ctx)])
+
+
+def test_a_query_whose_filters_leave_nothing_costs_nothing(ctx):
+    _deepen(ctx)
+    path = evaluate.artifact_key(ctx, "stage1", "deep-runs")
+    lists = ctx.store.get_json(path)
+    lists[evaluate.run_id(CASES[5][0])] |= {"text": [], "vector": []}
+    _deepen(ctx, lists)
+    assert rerank.rerank_price(ctx, "stage1")["to_ask"] == 7
+    rerank.rerank(ctx, "stage1")
+    assert len(_seen(ctx)) == 7
+
+
+def test_300_more_requests_just_fit_the_cap():
+    usd = 0.0
+    for _ in range(200):
+        usd += rerank.USD_PER_UNIT
+    assert not rerank._over(usd, 300 * rerank.USD_PER_UNIT)
+    assert rerank._over(usd, 301 * rerank.USD_PER_UNIT)
+    for _ in range(300):  # and each request passes its own check, summed as the ledger is
+        assert not rerank._over(usd, rerank.USD_PER_UNIT)
+        usd += rerank.USD_PER_UNIT
+    assert rerank._over(usd, rerank.USD_PER_UNIT)
+
+
+def test_the_price_shows_what_is_saved_for_the_old_and_the_new_styles(ctx, capsys):
+    p = _plan(ctx)
+    for c in p.cases:
+        if p.runs[c.qid]["style"] in rerank.STYLES:
+            rerank.ask(ctx, "stage1", c)
+    capsys.readouterr()
+    assert rerank.rerank_price(ctx, "stage1")["to_ask"] == 3
+    out = capsys.readouterr().out
+    assert "sender, up to 100 candidates each: 5 (5 already saved, 0 to ask)" in out
+    assert "filters, up to 50 candidates each: 3 (0 already saved, 3 to ask)" in out
+
+
+def test_a_result_from_before_the_chosen_setup_still_renders(ctx):
+    rerank.rerank(ctx, "stage1")
+    old = _before_chosen(_result(ctx))
+    assert not rerank.covers_chosen(old)
+    md = "\n".join(rerank.rerank_lines(old))
+    assert "keyword, codes and filters searches are untested" in md and "`chosen`" not in md
+
+
+def _before_chosen(result):
+    """The result as the step saved it before it had `chosen`."""
+    old = {
+        k: v
+        for k, v in result.items()
+        if k not in ("requests", "lookups", "lookups_unscored", "latency_chosen")
+    }
+    old["styles"] = {s: dict(result["styles"][s]) for s in rerank.STYLES}
+    for d in old["styles"].values():
+        del d["chosen_minus"]
+        d["systems"] = {k: v for k, v in d["systems"].items() if k != "chosen"}
+        d["ceilings"] = {k: v for k, v in d["ceilings"].items() if k != "chosen"}
+    return old
+
+
 # --- the price ---
 
 
@@ -426,18 +611,18 @@ def test_the_price_sends_and_writes_nothing_and_needs_no_agreement(ctx, monkeypa
     got = rerank.rerank_price(ctx, "stage1")
     sent = sum(len(c.query) + sum(map(len, c.documents)) for c in cases)
     assert got == {
-        "requests": 5,
-        "to_ask": 5,
-        "documents": 5 * N,
+        "requests": 8,
+        "to_ask": 8,
+        "documents": 8 * N,
         "characters": sent,
-        "units": 5,
-        "usd": pytest.approx(0.01),
+        "units": 8,
+        "usd": pytest.approx(0.016),
         "spent": 0.25,
         "cap": 1.0,
         "fits": True,
     }
     out = capsys.readouterr().out
-    assert "0 already saved, 5 to ask" in out and "$0.25 of a $1.00 cap" in out
+    assert "0 already saved, 8 to ask" in out and "$0.25 of a $1.00 cap" in out
     assert "it fits" in out and not _seen(ctx)
 
 
@@ -448,7 +633,7 @@ def test_the_price_counts_scores_already_saved_and_says_when_it_does_not_fit(ctx
     _spent(ctx, 0)
     rerank.rerank(ctx, "stage1")
     got = rerank.rerank_price(ctx, "stage1")
-    assert (got["requests"], got["to_ask"], got["usd"]) == (5, 0, 0)
+    assert (got["requests"], got["to_ask"], got["usd"]) == (8, 0, 0)
 
 
 def test_the_cli_prices_with_no_progress_record_and_no_local_mirror(ctx, monkeypatch):
@@ -490,7 +675,7 @@ def test_the_report_shows_it_and_the_verdict_stands(ctx):
     md, after = report()
     assert after == verdict
     assert title in md
-    for part in ("keyword, codes and filters searches are untested", "3 paraphrase", "p95"):
+    for part in ("`chosen` is the setup the owner picked", "3 paraphrase", "p95", "3 keyword"):
         assert part in md
     (row,) = [x for x in md.splitlines() if x.startswith("| meaning | 1 | rerank-100 |")]
     assert row.split("|")[-2].strip() == "100.0%"

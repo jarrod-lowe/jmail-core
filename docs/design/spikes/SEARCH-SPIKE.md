@@ -667,6 +667,25 @@ the verdict under both. The pass marks, and what makes a
 miss red or amber, are unchanged, and so are the Enron queries. Own fusion's
 lists aren't graded, so it stands in for hybrid by its original figure.
 
+**Amended 2026-12-24, by the owner, after seeing stage 1's results: which
+system is judged.** The marks above, and the original text, judge the index's
+own hybrid. The owner chose another setup for production, and M4's personal
+marks now judge that one, called `chosen`: split's merge of the text and vector
+lists (k 1, vector weight 0.7), with Cohere Rerank 3.5 in Oregon reordering its
+first 50 candidates. Lookups (a code, an address or a quoted phrase,
+`rescore.is_lookup`) aren't sent, and keep the index's hybrid.
+
+- It is judged by the agreed rule above, with set-aside and ungraded queries
+  as fails. Own fusion doesn't stand in for it.
+- This applies only where a complete, current `grade-top` result covers
+  `chosen` in all six styles. Otherwise the index's own hybrid is judged,
+  exactly as before.
+- The report always gives beside it the verdicts for the index's own hybrid
+  under the agreed rule and under the original strict one.
+- M1's latency doesn't include the reranker. The report gives the reranker's
+  p50 and p95 next to the verdict, measured from where the step ran.
+- The pass marks and every other measure are unchanged.
+
 | Measure | Green | Amber | Red |
 | --- | --- | --- | --- |
 | Hybrid success@10, keyword-like styles (exact, codes, filters plus text, sender plus topic) | each style's pass mark | below it | none on its own |

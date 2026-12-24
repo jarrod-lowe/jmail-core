@@ -35,6 +35,7 @@ from .metrics import mean, paired_bootstrap_diff, wilson_ci
 from .pipeline import _seed_for
 from .queries import PROMPTS
 from .report import judge_top_check_lines, judge_top_lines
+from .terminal import show_email
 
 STYLES = ("paraphrase", "meaning", "sender")
 # Fixed in advance: what the index returns now, and the merge step's best.
@@ -79,8 +80,10 @@ class Plan:
 # --- what is judged ---
 
 
-def top_tens(runs: dict[str, Any], texts: dict[str, str]) -> dict[str, dict[str, Any]]:
-    """Each personal query of the judged styles, with each system's top 10."""
+def top_tens(
+    runs: dict[str, Any], texts: dict[str, str], styles: tuple[str, ...] = STYLES
+) -> dict[str, dict[str, Any]]:
+    """Each personal query of the styles (the judged ones), with each system's top 10."""
     return {
         qid: {
             "style": r["style"],
@@ -91,7 +94,7 @@ def top_tens(runs: dict[str, Any], texts: dict[str, str]) -> dict[str, dict[str,
             },
         }
         for qid, r in runs.items()
-        if r["set"] == "jmap" and r["style"] in STYLES
+        if r["set"] == "jmap" and r["style"] in styles
     }
 
 
@@ -438,14 +441,9 @@ def _sample(cases: list[Case], judged: Judged, seed: int) -> list[tuple[Case, st
     return out
 
 
-def _shown(text: str) -> str:
-    """Text safe to print: an email can't send the terminal control codes."""
-    return "".join(c for c in text if c == "\n" or c.isprintable())
-
-
-def _ask(case: Case, doc: Mapping[str, Any]) -> bool:
+def _ask(case: Case, doc: Mapping[str, Any], number: int, total: int) -> bool:
     text = "\n".join([*header_lines(doc), "", doc.get("body_en") or ""])
-    print(f"\n{'-' * 60}\nYou searched for: {_shown(case.query)}\n\n{_shown(text)}\n")
+    show_email(number, total, case.query, text)
     while True:
         ans = input("Would you accept this as what you searched for? [y/n] > ").strip().lower()
         if ans in ("y", "yes", "n", "no"):
@@ -490,8 +488,8 @@ def judge_top_check(ctx: Any, stage: str) -> None:
         sample = _sample(p.cases, judged, ctx.cfg.seed)
         print(f"{len(sample)} emails to judge, each for the search shown with it.")
         counts = {j: {"owner_yes": 0, "owner_no": 0} for j in ("judge_accepted", "judge_rejected")}
-        for case, key, verdict in sample:
-            yes = _ask(case, p.docs[key])
+        for i, (case, key, verdict) in enumerate(sample, 1):
+            yes = _ask(case, p.docs[key], i, len(sample))
             side = counts["judge_accepted" if verdict else "judge_rejected"]
             side["owner_yes" if yes else "owner_no"] += 1
         agreed = counts["judge_accepted"]["owner_yes"] + counts["judge_rejected"]["owner_no"]

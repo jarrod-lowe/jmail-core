@@ -185,6 +185,11 @@ flowchart LR
    the app, date sort is a re-sort of the top results, and text searches
    show "200+" rather than exact counts. Exact-filter queries never touch S3
    Vectors, so search degrades to "filters plus meaning" rather than failing.
+   The app merges the text and vector lists itself, and Cohere Rerank 3.5
+   on Bedrock reorders the first 50, except for lookups such as codes. It
+   runs in us-west-2, so the query and up to 50 email excerpts leave
+   Australia, though not AWS (the owner agreed, 2026-12-24). If it is slow
+   or down, the merged order is shown.
 8. **AI:** Titan V2 embeddings in-Region and Claude Haiku 5.5 through the
    `au.` geo profile (Sydney and Melbourne only), thinking off. Thread
    summaries are incremental and debounced, and imported history is
@@ -241,7 +246,7 @@ flowchart LR
     to test with an independent-client end-to-end suite, merge to deploy
     prod. No VPC, NAT, provisioned concurrency or Secrets Manager.
 16. **Region:** ap-southeast-2. Every service named here is available
-    there. Model and profile IDs are configuration.
+    there, except the search reranker (element 7), in us-west-2. Model and profile IDs are configuration.
 17. **Per-account IAM scoping.** Lambda code that touches account data
     narrows its own credentials to one account after the membership check.
     STS `GetScopedCredentials` (released 2026-11-19) intersects the Lambda's
