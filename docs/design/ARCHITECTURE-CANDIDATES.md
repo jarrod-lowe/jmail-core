@@ -774,8 +774,8 @@ Each takes about 1–3 days, except the small checks in 7 and 8.
    1,000 synthetic "needles" (about $4, 14 hours, 2 days) and stops if
    red. Ranking is scored on about 300 known-item queries that Claude
    Haiku generates from sampled messages, plus about 20 topic queries it
-   grades, all through Bedrock's `au.` profile so personal mail stays in
-   Australia; the human writes and judges nothing, and spends about
+   grades, all through Bedrock's `au.` profile as we prefer to keep personal
+   mail in Australia; the human writes and judges nothing, and spends about
    1 hour in all. Stage 2 adds Enron to about 118k, then 535k only if
    118k is amber or latency, filter recall or ranking trends badly
    (about $5, or $17.60 to 535k; about $7 with synthetic vectors; 4 hours, 2 days). Long

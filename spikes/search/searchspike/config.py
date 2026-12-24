@@ -67,10 +67,11 @@ LLM_MAX_TOKENS = 1024
 
 
 # --- The model: one preset per au. inference profile, chosen when a run starts
-# (`make ... LLM=<name>`, SPIKE_LLM in the build). Only au. profiles, so
-# personal mail stays in Australia; Terraform's llm_profiles allows exactly
-# these (tests/test_infra_llm.py checks the two agree). Prices are USD per
-# million tokens, au. regional rate (Price List, 2026-12-21). ---
+# (`make ... LLM=<name>`, SPIKE_LLM in the build). Only au. profiles by
+# default, as we prefer to keep personal mail in Australia; Terraform's
+# llm_profiles allows exactly these (tests/test_infra_llm.py checks the
+# two agree). Prices are USD per million tokens, au. regional rate (Price
+# List, 2026-12-21). ---
 
 
 @dataclass(frozen=True)

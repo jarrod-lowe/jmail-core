@@ -45,8 +45,8 @@ is uploaded or started. The name is part of the run's input, and the
 state machine passes it to every build of the run as an environment
 override (`SPIKE_LLM`); the project itself holds no model.
 The presets live in `searchspike/config.py`. Only `au.` profiles are
-allowed: Terraform validation, the role's policy and the runner's
-configuration all check.
+allowed by default: Terraform validation, the role's policy and the
+runner's configuration all check.
 
 | `LLM=` | Profile | Applied tokens a minute (2026-12-21) | Price in / out per million | Effort | Model cap a stage |
 | --- | --- | --- | --- | --- | --- |

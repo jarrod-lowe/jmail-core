@@ -271,7 +271,8 @@ commands fail until you log in again.
   - personal mail, generated queries, model replies or per-query results (the
     aggregates above are fine);
   - AWS account IDs, profile or SSO names, or credentials.
-- Personal mail stays in Australia: Bedrock `au.` inference profiles only.
+- Prefer Australia for personal mail (`au.` profiles or in-Region models). Going
+  outside is fine when there's a real need: say why, and ask the owner first.
 - An agent never reads personal mail content into its conversation: no bodies,
   subjects, addresses, generated queries, model replies or per-query results.
   Aggregates only: counts, rates, latencies, costs. When downloading result
