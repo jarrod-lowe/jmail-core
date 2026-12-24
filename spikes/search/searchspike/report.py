@@ -807,6 +807,8 @@ def render_report(stage: str, s: dict[str, Any], v: Verdict) -> str:
         lines += ["", *judge_top_lines(s["judge-top"])]
         if s.get("judge-top-check"):
             lines += ["", *judge_top_check_lines(s["judge-top-check"])]
+    if s.get("rerank"):
+        lines += ["", *rerank_lines(s["rerank"])]
     selection = s.get("selection")
     if selection:
         lines += [
@@ -1060,6 +1062,73 @@ def judge_top_check_lines(m: dict[str, Any]) -> list[str]:
         f"- agreement: {_pct(m['agreement'])}. The sample takes as many accepted as rejected "
         "results, so this isn't the agreement over all results: read the two rates above.",
     ]
+
+
+def rerank_lines(m: dict[str, Any]) -> list[str]:
+    """The rerank step's figures (rerank.py), aggregates only."""
+
+    def ci(pair: Any) -> str:
+        return f" ({_pct(pair[0])} to {_pct(pair[1])})"
+
+    def ranged(d: dict[str, Any]) -> str:
+        low, high = _pct(d["low"]), _pct(d["high"])
+        return (low if not d["unjudged"] else f"{low} to {high}") + ci(d["ci"])
+
+    lines = [
+        "## Reranked in Oregon (not a verdict input)",
+        "",
+        f"{m['n']} personal queries. {m['model']}, in {m['region']}, scored up to "
+        f"{m['candidates']} candidates a query: the saved text and vector top 100s, merged "
+        f"(k {m['k']}, vector weight {m['weight']}). `rerank-50` reorders the first 50 "
+        "candidates by those scores, `rerank-100` all of them. `hybrid` and `split` "
+        f"(`{m['split']}`) are M4's saved lists.",
+        "",
+        "`Strict` is a right answer in the first 1, 3 or 10. `Accepted` also counts a miss "
+        "with a result in its top 10 that the judge-top step's saved verdicts accept; "
+        "nothing new was judged. `Open` is the queries left undecided by a result that was "
+        "never judged, which make the figure a range: a reranked list has more of those, so "
+        "its range is wider, and its low end isn't comparable with hybrid's or split's. "
+        "Brackets are 95% intervals (Wilson).",
+        "",
+        "| Style | n | System | strict@1 | strict@3 | strict@10 | accepted@10 | Open "
+        "| Answer in the pool |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for style, d in m["styles"].items():
+        for name, x in d["systems"].items():
+            strict = " | ".join(_pct(v["rate"]) + ci(v["ci"]) for v in x["strict"].values())
+            ceiling = d["ceilings"].get(name)
+            lines.append(
+                f"| {style} | {d['n']} | {name} | {strict} | {ranged(x['accepted'])} | "
+                f"{x['accepted']['unjudged']} | {'' if ceiling is None else _pct(ceiling)} |"
+            )
+    lines += ["", "strict@10, rerank-100 minus each baseline (95% interval, paired):", ""]
+    lines += [
+        f"- {style}: minus split {_points(d['rerank_100_minus']['split'])}; "
+        f"minus hybrid {_points(d['rerank_100_minus']['hybrid'])}"
+        for style, d in m["styles"].items()
+    ]
+    t = m["latency"]
+    if t["n"]:
+        lines += [
+            "",
+            f"Request time: p50 {t['p50']:.2f} s, p95 {t['p95']:.2f} s over {t['n']} requests, "
+            "retries included. That is from wherever the step ran to Oregon and back, so it "
+            "isn't what a service in Sydney would see.",
+        ]
+    lines += [
+        "",
+        f"Candidates no longer in the index, so left out: {m['dropped']}. Documents the model "
+        f"returned no score for, so ranked last: {m['unscored']}.",
+        "",
+        "Limits: only paraphrase, meaning and sender queries were reranked, so keyword, codes "
+        "and filters searches are untested; the model read at most "
+        f"{m['doc_chars']:,} characters of query, headers and body together, not whole emails; "
+        "and there are only "
+        + ", ".join(f"{d['n']} {style}" for style, d in m["styles"].items())
+        + " queries.",
+    ]
+    return lines
 
 
 def _rate(st: dict[str, Any] | None, key: str) -> str:

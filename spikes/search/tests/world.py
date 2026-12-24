@@ -11,7 +11,7 @@ import re
 
 import numpy as np
 
-from searchspike import chunks, deepen, evaluate, judgetop, lineage, paths, rescore
+from searchspike import chunks, deepen, evaluate, judgetop, lineage, paths, rerank, rescore
 from searchspike.checkpoint import MemoryStore
 from searchspike.pipeline import gz_json_lines, npy_bytes
 from tests.test_evaluate import _ctx
@@ -192,6 +192,23 @@ class FakeBedrock:
         return {"body": io.BytesIO(json.dumps(out).encode())}
 
 
+class FakeRerank:
+    """Oregon's endpoint: scores each document by the query's words it holds."""
+
+    def __init__(self):
+        self.seen = []  # each request's body
+
+    def invoke_model(self, modelId, body, **kw):
+        assert modelId == rerank.MODEL
+        asked = json.loads(body)
+        self.seen.append(asked)
+        words = set(asked["query"].lower().split())
+        scores = [len(words & set(d.lower().split())) / 100 for d in asked["documents"]]
+        order = sorted(range(len(scores)), key=lambda i: -scores[i])
+        out = {"results": [{"index": i, "relevance_score": scores[i]} for i in order]}
+        return {"body": io.BytesIO(json.dumps(out).encode())}
+
+
 def make(monkeypatch, vectors="real", llm=H55, fresh=False, store=None):
     """A context over the world's store (a new one unless given)."""
     ctx = _ctx(vectors, llm=llm, fresh=fresh)
@@ -202,6 +219,9 @@ def make(monkeypatch, vectors="real", llm=H55, fresh=False, store=None):
         corpus(ctx)
     ctx.store = store
     ctx._clients["bedrock-runtime"] = FakeBedrock()
+    ctx._clients[f"bedrock-runtime@{rerank.REGION}"] = FakeRerank()
+    monkeypatch.setenv(rerank.CONSENT, "1")  # the owner's agreement, as make passes it
+    monkeypatch.delenv("CODEBUILD_BUILD_ID", raising=False)
     search = {}
 
     def searcher(ctx):
@@ -247,6 +267,7 @@ STEPS = {
     "deep": deepen.deep,
     "judge-top": judgetop.judge_top,
     "judge-top-check": judgetop.judge_top_check,
+    "rerank": rerank.rerank,
     "report": evaluate.report,
 }
 

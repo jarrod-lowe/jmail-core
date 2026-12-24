@@ -2410,7 +2410,8 @@ def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
     m6 = result("m6")
     review = applicable_review(ctx, stage, want, topics, checks)
     optional = {}
-    for name in ("merge", "deep", "judge-top", "judge-top-check"):  # each made by its own step only
+    # Each made by its own step only.
+    for name in ("merge", "deep", "judge-top", "judge-top-check", "rerank"):
         why = stale(ctx, stage, name, want)
         if why:
             remake = lineage.step_command(stage, name, llm or ctx.cfg.llm, ctx.mode(stage))

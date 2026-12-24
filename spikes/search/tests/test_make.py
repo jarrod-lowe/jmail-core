@@ -128,6 +128,17 @@ def test_local_runs_get_the_model(target):
         assert "SPIKE_FRESH=1" in r.stdout
 
 
+def test_only_a_local_run_can_carry_the_owners_agreement_to_send_mail_offshore():
+    local = ("spike-local", "STEP=rerank")
+    assert not re.search(r"SPIKE_ALLOW_OFFSHORE=\S", make(*local).stdout)
+    assert "SPIKE_ALLOW_OFFSHORE=1 " in make(*local, "ALLOW_OFFSHORE=1").stdout
+    assert "SPIKE_ALLOW_OFFSHORE=0 " in make(*local, "ALLOW_OFFSHORE=0").stdout  # not a yes
+    out = make("spike-run", "STEP=rerank", "ALLOW_OFFSHORE=1").stdout
+    assert "stepfunctions start-execution" in out and "OFFSHORE" not in out
+    for path in ("buildspec.yml", "infra/orchestrator.asl.json", "infra/main.tf"):
+        assert "OFFSHORE" not in (SPIKE / path).read_text()
+
+
 def test_unknown_model_fails_before_anything_starts(tmp_path):
     calls = tmp_path / "calls"
     fake = tmp_path / "bin"

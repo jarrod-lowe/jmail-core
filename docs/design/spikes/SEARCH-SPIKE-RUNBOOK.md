@@ -257,6 +257,9 @@ under other merges and routers, free, and `report` then shows it. `deep` is
 also optional: it searches the same queries for 100 results a list (cents).
 `judge-top`, optional too, has the model judge every result in the top 10s that
 missed; run `make spike-local STEP=judge-top-price` first for its cost.
+`rerank`, optional and `spike-local` only, reranks the `deep` lists in Oregon: it
+sends personal mail offshore, so it needs the owner's agreement and
+`ALLOW_OFFSHORE=1`; run `STEP=rerank-price` first.
 `make spike-local STEP=... STAGE=...` runs it on the laptop against the
 same S3 state, mirrored to `data/`. Every step skips work whose output
 already exists, so a rerun is always safe. Everything that depends on

@@ -62,10 +62,11 @@ STEPS = (
     "deep",
     "judge-top",
     "judge-top-check",
+    "rerank",
     "report",
 )
 # Steps no stage's chain runs: each is run by hand, if at all.
-OPTIONAL_STEPS = ("review", "merge", "deep", "judge-top", "judge-top-check")
+OPTIONAL_STEPS = ("review", "merge", "deep", "judge-top", "judge-top-check", "rerank")
 STAGES = ("stage1", "stage2a", "stage2b", "confirm-a", "confirm-b")
 
 QUERIES = ("personal-queries", "enron-queries", "topup-queries")
@@ -107,6 +108,8 @@ ARTIFACTS: tuple[Artifact, ...] = (
     # and the owner's own check of a sample of those verdicts.
     Artifact("judge-top", "judge-top"),
     Artifact("judge-top-check", "judge-top-check"),
+    # Optional, and only on the owner's say: the deep lists reranked (rerank.py).
+    Artifact("rerank", "rerank"),
     # summary.json.
     Artifact("report", "report"),
 )
@@ -132,6 +135,10 @@ NOT_DEPENDENCIES = {
     "llm": (
         "the model's reply cache (each reply is kept under a hash of the profile and "
         "the request) and its spend ledger"
+    ),
+    "rerank": (
+        "the reranker's saved scores (each kept under a hash of the model, the query and "
+        "the documents) and its spend ledger"
     ),
     "progress": "progress reporting only",
     "chain": "the build chain's own records: when a wait that spans builds began",
@@ -344,4 +351,6 @@ def step_command(stage: str, step: str, llm: str, mode: str) -> str:
     if step == "judge-top-check":  # interactive: never in a build
         return f"make spike-judge-check STAGE={stage} LLM={llm}"
     vectors = "" if stage == "stage1" or stage.startswith("confirm-") else f" VECTORS={mode}"
+    if step == "rerank":  # refused in a build, and without the owner's ALLOW_OFFSHORE=1
+        return f"make spike-local STEP=rerank STAGE={stage} LLM={llm}{vectors}"
     return f"make spike-run STEP={step} STAGE={stage} LLM={llm}{vectors}"

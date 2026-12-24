@@ -16,6 +16,10 @@ VECTORS ?= real
 LLM ?= haiku-5-5
 FRESH ?=
 FRESH_FLAG = $(if $(FRESH),1,0)
+# ALLOW_OFFSHORE=1 lets the rerank step send personal queries and email excerpts to
+# Oregon (us-west-2). Only with the owner's agreement, on the command line for that one
+# run (never in local.mk). Local runs only: spike-run doesn't pass it on.
+ALLOW_OFFSHORE ?=
 # How messages become vectors (searchspike/config.py; these defaults must match
 # it). A run with other chunk settings needs its own INDEX, and keeps its own
 # results: make spike-stage1 INDEX=spike-chunks-para CHUNK_UNIT=paragraph
@@ -63,7 +67,8 @@ RUN_STAGE = $(or $(STAGE),stage1)
 RUN_NAME = $(if $(filter $(STEP),$(RUN_STAGE)),$(STEP),$(RUN_STAGE)-$(STEP))-$(shell date -u +%Y%m%dT%H%M%SZ)
 LOCAL_ENV = SPIKE_BUCKET=$(BUCKET) SPIKE_VECTOR_BUCKET=$(VECTOR_BUCKET) \
 	JMAP_BLOB_BUCKET=jmap-service-core-blobs-test-$(ACCOUNT) JMAP_ACCOUNT_ID=auto \
-	SPIKE_LLM=$(LLM) SPIKE_FRESH=$(FRESH_FLAG) VECTORS=$(VECTORS) $(CHUNK_ENV)
+	SPIKE_LLM=$(LLM) SPIKE_FRESH=$(FRESH_FLAG) VECTORS=$(VECTORS) $(CHUNK_ENV) \
+	SPIKE_ALLOW_OFFSHORE=$(ALLOW_OFFSHORE)
 
 .PHONY: test lint fmt aws-profile llm-check spike-preflight spike-plan spike-infra spike-upload \
 	spike-stage1 spike-stage2a spike-stage2b spike-confirm spike-run spike-local \

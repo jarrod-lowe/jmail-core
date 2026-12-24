@@ -227,8 +227,8 @@ is what a reranker, which reads the query and email together, is meant to do.
 2. The owner decides which figure the mark should use, strict or accepted.
 3. Whichever they choose, the partial matches are worth fixing. The options:
 
-- **Rerank test (suggested).** Rerank the saved text and vector top 100s and score the
-  new top 10, strict and accepted.
+- **Rerank test (suggested; built, not run).** Rerank the saved text and vector top 100s
+  and score the new top 10, strict and accepted. See the next section.
 - **Improve the vector half** (another embedding model, or other chunking). This means
   re-embedding, and is aimed at the 22% of paraphrase answers that reranking can't
   reach. Cohere Embed v3 is available in-Region in Sydney.
@@ -240,11 +240,46 @@ Rerank models listed for this account, in Regions the organisation already permi
 
 Both would send queries and candidate text to the US, so ask the owner first. Tokyo
 isn't a permitted Region. The models were listed on 2026-12-24 with
-`ListFoundationModels`; none has been tried.
+`ListFoundationModels`; none has been tried. The owner chose Cohere Rerank 3.5 in
+Oregon for the test, and has approved building it, not running it.
 
 Plan on Haiku 4.5: Haiku 5.5 won't be available to this account for the foreseeable
 future. Haiku 4.5 costs about ten times as much, which also makes it a dear way to
 rerank every search in production.
+
+### The rerank test: built, not run
+
+The `rerank` step (`searchspike/rerank.py`) sends the 200 paraphrase, meaning and
+sender queries to Cohere Rerank 3.5 in Oregon (us-west-2), each with its best 100
+candidates from the saved text and vector top 100s. It scores the first 50 and all 100,
+reordered, against hybrid and split. It makes no Claude call: a result the judge never
+saw leaves its query undecided, so the accepted figures will be ranges.
+
+1. `make spike-local STEP=rerank-price LLM=haiku-4-5` prices it. Read-only, and sends
+   nothing to Oregon.
+2. Once the owner agrees, `make spike-local STEP=rerank LLM=haiku-4-5 ALLOW_OFFSHORE=1`.
+   Without `ALLOW_OFFSHORE=1` it refuses. It never runs in CodeBuild.
+3. `make spike-local STEP=report LLM=haiku-4-5` adds it to the report. The verdict
+   doesn't change.
+
+What to know before running it:
+
+- **What leaves Australia:** the 200 queries, and for each candidate the subject, sender,
+  date and start of the body, at most 1,200 characters with the query. AWS says it doesn't
+  [share prompts with model providers or train on them](https://repost.aws/knowledge-center/amazon-bedrock-model-data-use),
+  and the model has [no cross-Region routing](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-cohere-rerank-3-5.html).
+- **Cost: about $0.40.** That is $0.002 a query with up to 100 documents of up to 500
+  tokens ([pricing](https://aws.amazon.com/bedrock/pricing/), and the us-west-2 price list,
+  2026-12-24). The step has its own $1.00 cap and ledger
+  (`state/vectors=real/rerank-stage1.json`). Every query's scores are saved, so a rerun
+  is free.
+- **The first request subscribes the account** to the model on AWS Marketplace and
+  [accepts its licence](https://docs.aws.amazon.com/bedrock/latest/userguide/model-access.html).
+  Unless the account already has it, the role needs `aws-marketplace:Subscribe`,
+  `Unsubscribe` and `ViewSubscriptions` as well as `bedrock:InvokeModel` in us-west-2.
+- **Check that Bedrock invocation logging is off in us-west-2** first. It is set per
+  Region, and `spike-preflight` only checks Sydney:
+  `aws bedrock get-model-invocation-logging-configuration --region us-west-2`.
 
 ## What exists, and how not to rebuild it
 
@@ -341,6 +376,8 @@ first.
 | `make spike-local STEP=judge-top-price LLM=haiku-4-5` | Prices the `judge-top` step from its real prompts. Read-only, no model call. |
 | `make spike-local STEP=judge-top LLM=haiku-4-5` | *Writes*, and calls Bedrock. Judges every result in the top 10s that missed. Done for run 2; a rerun reuses every saved reply. |
 | `make spike-judge-check LLM=haiku-4-5` | *Writes* counts only. The owner's own check of the judge. It shows personal mail: for the owner only, never an agent. Run on 2026-12-24. |
+| `make spike-local STEP=rerank-price LLM=haiku-4-5` | Prices the `rerank` step from its real requests. Read-only, and sends nothing to Oregon. |
+| `make spike-local STEP=rerank LLM=haiku-4-5 ALLOW_OFFSHORE=1` | *Writes*, and **sends personal queries and email excerpts to Oregon**: only when the owner agrees to it. Not run yet. |
 | `make spike-local STEP=report LLM=haiku-4-5` | *Writes.* Rebuilds the report from the saved results. |
 | `make spike-stop` | *Writes.* Stops the running execution, then its build. Rerun the same command to resume. |
 | `make spike-review` | The owner's own review of M4 misses. It shows personal mail: for the owner only, never an agent. |

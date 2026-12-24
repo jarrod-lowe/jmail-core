@@ -153,8 +153,12 @@ def session(region: str) -> boto3.Session:
     return boto3.Session(region_name=region)
 
 
-def client(sess: boto3.Session, name: str) -> Any:
-    return sess.client(name, config=BotoConfig(retries={"max_attempts": 10, "mode": "adaptive"}))
+def client(sess: boto3.Session, name: str, region: str | None = None) -> Any:
+    """A client with the spike's retries, in the session's Region unless one is given."""
+    where = {"region_name": region} if region else {}
+    return sess.client(
+        name, config=BotoConfig(retries={"max_attempts": 10, "mode": "adaptive"}), **where
+    )
 
 
 class TitanEmbedder:

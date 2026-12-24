@@ -9,7 +9,7 @@ import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
-from . import chain, deepen, evaluate, judgetop, orchestrator, pipeline, rescore
+from . import chain, deepen, evaluate, judgetop, orchestrator, pipeline, rerank, rescore
 from .checkpoint import LocalStore, MirroredStore, Progress, S3Store
 from .config import DEFAULT_LLM, LLM_PRESETS, Config, ConfigError, llm_preset
 from .inventory import run_inventory
@@ -87,6 +87,8 @@ LOCAL_ONLY = {
     "review",
     "judge-top-price",
     "judge-top-check",
+    "rerank",
+    "rerank-price",
     "results",
     "status",
     "run-status",
@@ -135,6 +137,7 @@ def run_step(ctx: pipeline.Ctx, step: str, stage: str) -> None:
         "deep": lambda: deepen.deep(ctx, stage),
         "merge": lambda: rescore.merge(ctx, stage),
         "judge-top": lambda: judgetop.judge_top(ctx, stage),
+        "rerank": lambda: rerank.rerank(ctx, stage),
         "report": lambda: evaluate.report(ctx, stage),
     }
     if step not in steps:
@@ -265,7 +268,7 @@ def main(argv: list[str] | None = None) -> None:
         "that have changed since (SPIKE_FRESH=1)",
     )
     args = p.parse_args(argv)
-    if args.step == "judge-top-price":
+    if args.step in ("judge-top-price", "rerank-price"):
         args.cache = None  # it writes nothing, a local mirror included
     if args.s3:
         os.environ["SPIKE_BUCKET"] = args.s3
@@ -333,6 +336,8 @@ def main(argv: list[str] | None = None) -> None:
                 lines = orchestrator.status(sfn, cb, _state_machine(sess), orchestrator.PROJECT)
                 print("\n".join(lines))
             return
+        if args.step == "rerank":
+            rerank.need_consent()  # before build_ctx makes any client
         ctx = build_ctx(args, args.step if args.step in STAGES else args.stage)
         if args.step == "status":
             print(Progress(ctx.store).summary())
@@ -342,6 +347,9 @@ def main(argv: list[str] | None = None) -> None:
             return
         if args.step == "judge-top-price":  # not run_step, which records progress
             judgetop.judge_top_price(ctx, args.stage)
+            return
+        if args.step == "rerank-price":
+            rerank.rerank_price(ctx, args.stage)
             return
         if args.step == "judge-top-check":
             if not sys.stdin.isatty():

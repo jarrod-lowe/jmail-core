@@ -189,17 +189,19 @@ def make_case(
     )
 
 
-def fetch(ctx: Any, keys: list[str]) -> dict[str, dict[str, Any]]:
-    """What the prompt shows of each message, from the index."""
+def fetch(ctx: Any, keys: list[str], excerpt: int | None = None) -> dict[str, dict[str, Any]]:
+    """What a model is shown of each message, from the index: its body is cut
+    to `excerpt` characters (the judge's EXCERPT unless given)."""
+    excerpt = EXCERPT if excerpt is None else excerpt
     docs: dict[str, dict[str, Any]] = {}
     idx = ctx.index() if keys else None
     for i in range(0, len(keys), S3V_GET_MAX_VECTORS):
-        chain.check("reading the emails to judge")
+        chain.check("reading the emails to show")
         found = evaluate.doc_metadata(idx, keys[i : i + S3V_GET_MAX_VECTORS])
         for key, md in found.items():
             if md:
                 doc = {k: md.get(k) for k in ("subject", "from", "from_display", "date")}
-                docs[key] = {**doc, "body_en": (md.get("body_en") or "").strip()[:EXCERPT]}
+                docs[key] = {**doc, "body_en": (md.get("body_en") or "").strip()[:excerpt]}
     return docs
 
 

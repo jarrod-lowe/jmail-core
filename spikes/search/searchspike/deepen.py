@@ -15,7 +15,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from . import chain, evaluate, rescore
+from . import chain, evaluate, lineage, rescore
 from .config import ConfigError
 from .metrics import mean
 from .report import deep_lines
@@ -75,6 +75,20 @@ def search_deep(ctx: Any, stage: str, queries: list[dict[str, Any]]) -> dict[str
         raise
     if todo:
         save()
+    return {evaluate.query_id(q): cache[evaluate.run_id(q)] for q in queries}
+
+
+def saved_runs(ctx: Any, stage: str, queries: list[dict[str, Any]]) -> dict[str, Any]:
+    """These queries' saved lists, by query id, for another step to read. Inside
+    `producing`, lists the deep step hasn't finished are refused."""
+    key = evaluate.artifact_key(ctx, stage, "deep-runs")
+    cache = ctx.store.get_json(key) if ctx.store.exists(key) else {}
+    missing = sum(evaluate.run_id(q) not in cache for q in queries)
+    if missing:
+        raise evaluate.Incomplete(
+            f"{stage}: {key} has no lists for {missing} of {len(queries)} queries. Run deep "
+            "first: " + lineage.step_command(stage, "deep", ctx.cfg.llm, ctx.mode(stage))
+        )
     return {evaluate.query_id(q): cache[evaluate.run_id(q)] for q in queries}
 
 

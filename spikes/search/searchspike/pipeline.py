@@ -84,10 +84,12 @@ class Ctx:
     sess: Any = None
     _clients: dict[str, Any] = field(default_factory=dict)
 
-    def client(self, name: str) -> Any:
-        if name not in self._clients:
-            self._clients[name] = aws.client(self.sess, name)
-        return self._clients[name]
+    def client(self, name: str, region: str | None = None) -> Any:
+        """The run's client for a service; one in another Region is kept apart."""
+        key = f"{name}@{region}" if region else name
+        if key not in self._clients:
+            self._clients[key] = aws.client(self.sess, name, region)
+        return self._clients[key]
 
     def mode(self, stage: str) -> str:
         """The run's vector mode: stage 1 and confirmations are always real."""
