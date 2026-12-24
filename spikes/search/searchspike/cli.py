@@ -145,6 +145,7 @@ def run_step(ctx: pipeline.Ctx, step: str, stage: str) -> None:
         "bench": lambda: evaluate.bench(ctx, stage),
         "judge": lambda: evaluate.judge(ctx, stage),
         "cold": lambda: evaluate.cold(ctx, stage),
+        "m3": lambda: evaluate.m3(ctx, stage),
         "m9": lambda: evaluate.m9(ctx, stage),
         "deep": lambda: deepen.deep(ctx, stage),
         "merge": lambda: rescore.merge(ctx, stage),

@@ -446,6 +446,36 @@ even with mitigations is amber, never red on its own. A class within 5
 points of its pass mark (or rare words within 5 points of 75%) is
 doubled with new targets drawn the same way before it counts.
 
+**Amended 2026-12-24, by the owner, after M3 rare words missed their mark:
+how the words are chosen.** The original sampler took, from a random message,
+the alphabetically first run of over 4 letters found in no other message. At
+stage 1 it scored 84% (42 of 50) against the 90% mark. That figure stands and
+stays in the report. All 8 misses were fragments cut from tokens inside URLs,
+which nobody would type, and only 14 of the 50 cases were whole words in
+visible text. The new sampler (`searchspike/rarewords.py`) takes instead:
+
+- **A random word (seeded) from the message's visible text**: its indexed
+  subject and body, outside URLs and email addresses.
+- **Over 4 letters, letters only, and whole**: not joined to a digit, an
+  underscore, or another letter or accent.
+- **Words beside dots, apostrophes, colons and hyphens stay in.** The index
+  can treat such a pair as one token, so these are the hard ones.
+- **Found in no other message**, counted as before: as a letter run anywhere in
+  another personal message or needle, URLs included.
+- **200 words, not 50**, for this class only. A near miss is still doubled. If
+  the corpus has fewer, the mark is judged on what there is, down to the
+  original 50, and the report gives the number.
+
+The mark, and what makes it amber or red, are unchanged. The original sampler
+still runs, unchanged, and the report shows its figure beside the new one, but
+the verdict uses only the new one. The other classes' cases are the same as
+before.
+
+**Known limit at stage 2:** a word is rare among personal mail and needles
+only, so it can be common in Enron mail and still be a case. The report says
+how many of the words another message now holds. For the messages step B adds,
+it can check only the subject.
+
 Also record: whether multi-term queries behave as AND or OR, how quoted
 text is treated, how the standard analyzer splits `jane.doe@example.com`,
 `B-213` and `113-4829301-2217465`, and the BM25 score gap between the

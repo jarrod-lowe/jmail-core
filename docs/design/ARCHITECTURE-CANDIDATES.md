@@ -189,7 +189,10 @@ flowchart LR
    on Bedrock reorders the first 50, except for lookups such as codes. It
    runs in us-west-2, so the query and up to 50 email excerpts leave
    Australia, though not AWS (the owner agreed, 2026-12-24). If it is slow
-   or down, the merged order is shown.
+   or down, the merged order is shown. Also index a copy of the text with
+   words split at dots and apostrophes, because the index treats such a pair
+   as one token (15 of the 24 misses in the spike's 400-word sample;
+   untested).
 8. **AI:** Titan V2 embeddings in-Region and Claude Haiku 5.5 through the
    `au.` geo profile (Sydney and Melbourne only), thinking off. Thread
    summaries are incremental and debounced, and imported history is

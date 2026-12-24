@@ -49,6 +49,8 @@ class Artifact:
     # (paths.scheme_key) as an input, so it is stale once the index holds
     # other vectors. Generated query sets are not: they are reused.
     indexed: bool = True
+    # How it is made, where that has changed: one made any other way is stale.
+    version: str | None = None
 
 
 # The order a stage runs its steps: a step may rely on the work of those before it.
@@ -98,7 +100,9 @@ ARTIFACTS: tuple[Artifact, ...] = (
     Artifact("m4-runs", "bench", stamped=False, completed_by="m4"),
     Artifact("m1", "bench", model=False),
     Artifact("m2", "bench", model=False),
-    Artifact("m3", "bench", model=False),
+    # Its version is how the rare words are chosen (rarewords.py). The m3 step
+    # remakes it alone.
+    Artifact("m3", "bench", model=False, version="rare-words-in-visible-text"),
     Artifact("m4", "bench"),
     Artifact("m5", "bench"),
     Artifact("m6", "bench", model=False),
@@ -190,21 +194,31 @@ def listing_identity(keys: list[str]) -> str:
     return hashlib.sha256("\n".join(sorted(keys)).encode()).hexdigest()[:16]
 
 
-def stamp(model: str | None, inputs: Mapping[str, str]) -> dict[str, Any]:
-    """The provenance of an artifact: its model and each input's identity."""
-    return {"model": model, "inputs": dict(sorted(inputs.items()))}
+def stamp(
+    model: str | None, inputs: Mapping[str, str], version: str | None = None
+) -> dict[str, Any]:
+    """The provenance of an artifact: its model, each input's identity and, if
+    it has one, the version of how it is made."""
+    out: dict[str, Any] = {"model": model, "inputs": dict(sorted(inputs.items()))}
+    return {**out, "version": version} if version else out
 
 
 def check(
-    artifact: Any, model: str | None, current: Callable[[str], str] | Mapping[str, str]
+    artifact: Any,
+    model: str | None,
+    current: Callable[[str], str] | Mapping[str, str],
+    version: str | None = None,
 ) -> str | None:
     """Why the artifact is stale, or None if it is valid: made by `model` (None
-    accepts any) and every input it recorded is as `current` says it is now."""
+    accepts any), by `version` of how it is made (None: it has none), and every
+    input it recorded is as `current` says it is now."""
     found = artifact.get(FIELD) if isinstance(artifact, Mapping) else None
     if not found:
         return "it has no provenance stamp, so what made it is unknown"
     if model is not None and found.get("model") != model:
         return f"it was made by {found.get('model') or 'an unknown model'}, not {model}"
+    if version is not None and found.get("version") != version:
+        return f"it was made by {found.get('version') or 'an earlier version'}, not {version}"
     now = current if callable(current) else (lambda k: current.get(k, ABSENT))
     recorded = found.get("inputs") or {}
     changed = sorted(k for k, v in recorded.items() if now(k) != v)
@@ -368,6 +382,8 @@ def step_command(stage: str, step: str, llm: str, mode: str) -> str:
     if step == "grade-top-check":
         return f"make spike-grade-check STAGE={stage} LLM={llm}"
     vectors = "" if stage == "stage1" or stage.startswith("confirm-") else f" VECTORS={mode}"
+    if step == "m3":  # M3 alone, with no model call
+        return f"make spike-local STEP=m3 STAGE={stage} LLM={llm}{vectors}"
     if step == "rerank":  # refused in a build, and without the owner's ALLOW_OFFSHORE=1
         return f"make spike-local STEP=rerank STAGE={stage} LLM={llm}{vectors}"
     return f"make spike-run STEP={step} STAGE={stage} LLM={llm}{vectors}"

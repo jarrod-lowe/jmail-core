@@ -437,8 +437,8 @@ def test_gen_queries_stops_between_model_calls_and_keeps_its_replies(monkeypatch
 def test_bench_stops_between_phases_and_queries_keeping_m4_runs(monkeypatch):
     ctx = world.make(monkeypatch)
     evaluate.gen_queries(ctx, "stage1")
-    # m1, m2, m3 (and five checks while building its cases) and m4, then two M4 queries
-    with chain.working_to(AfterChecks(11)), pytest.raises(chain.Deadline):
+    # m1, m2, m3 (and eight checks while building its cases) and m4, then two M4 queries
+    with chain.working_to(AfterChecks(14)), pytest.raises(chain.Deadline):
         evaluate.bench(ctx, "stage1")
     for name in ("m1", "m2", "m3"):
         assert evaluate.read(ctx, "stage1", name, world.H55) is not None

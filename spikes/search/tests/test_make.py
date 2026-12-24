@@ -140,6 +140,11 @@ def test_only_a_local_run_can_carry_the_owners_agreement_to_send_mail_offshore()
         assert "OFFSHORE" not in (SPIKE / path).read_text()
 
 
+def test_the_m3_step_is_a_local_run_that_never_asks_for_a_rebuild():
+    out = make("spike-local", "STEP=m3", "STAGE=stage1").stdout
+    assert "spike.py m3 --stage stage1" in out and "SPIKE_FRESH=0" in out
+
+
 def test_only_a_local_run_can_raise_the_model_cap_and_only_when_asked():
     local = ("spike-local", "STEP=grade-top")
     assert "CAP_USD" not in make(*local).stdout

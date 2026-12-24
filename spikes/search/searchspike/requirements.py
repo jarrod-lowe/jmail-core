@@ -40,6 +40,10 @@ M2_SELECTIVE_FILTERS = 20
 M2_RESTRICTIVE_FILTERS = 20
 M2_TEXT_FILTER_QUERIES = 20
 
+# Rare words: the original sampler's 50, which is also the fewest the mark is
+# judged on. The verdict's own words (rarewords.py) are M3_RARE_WANT, or as many
+# as the corpus has.
+M3_RARE_WANT = 200
 M3_COUNTS = {
     "rare_word": 50,
     "phrase": 30,
