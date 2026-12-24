@@ -12,8 +12,8 @@ session without rebuilding data or paying for model work again. Read with
 2. Set up the machine ("Moving to another machine" below), then run
    `make spike-status` from `spikes/search/`. Expect the last run, finished and
    SUCCEEDED, and nothing running.
-3. "Merging and routing: results" below is the latest finding. It needs a decision
-   from the owner before stage 2.
+3. "Deeper lists: results" below is the latest finding. It ends with options that
+   need a decision from the owner before stage 2.
 4. Ask the owner before anything that writes to AWS, starts a build, or calls
    Bedrock. Reading status and results metadata is fine.
 
@@ -76,8 +76,7 @@ Other run 2 results:
 
 The `merge` step (`searchspike/rescore.py`) re-scored run 2's 550 saved queries under
 30 other ways of combining text and vector search, with no new searches or model
-calls. The figures were computed read-only; the step has not saved its result to the
-spike bucket, so the report there doesn't show them yet.
+calls. Its result is saved in the spike bucket, and the report there shows it.
 
 Success@10, as the verdict counts it (%):
 
@@ -99,49 +98,73 @@ Counting answers the model judged equally good, split scores 96.7 keyword, 80 co
   its mark held out too.
 - **Merging can't fix paraphrase, codes or sender.** The right message is in none of
   the three saved top 10s often enough: their ceilings are 58, 76 and 68, all under
-  the marks. Merging already gets paraphrase to its ceiling. What is left is finding
-  the message at all, or queries too vague to have one right answer.
+  the marks. Merging already gets paraphrase to its ceiling. The next section looks
+  below the top 10.
 - **The usual k = 60 was the trap.** On 10-long lists its weights only switch between
   the two lists; k = 1 mixes them.
 - Split was added after seeing the merges and routers on these queries, so its own row
   is the most flattering. The held-out row is the fairer guide.
 
-Stage 1 stays **RED** on paraphrase under the plan's rules. The owner's options:
+## Deeper lists: results (2026-12-24)
 
-1. Accept the "equally good" figure for paraphrase, whose queries are vague by
-   design. It is then exactly at its mark (70), with nothing to spare.
-2. Search deeper (top 50 from each half, say) and merge. This needs new searches
-   (cents), and shows whether the right messages sit just below the top 10.
-3. Improve the vector half (another embedding model, or other chunking): re-embedding.
+The `deep` step (`searchspike/deepen.py`) searched the same 550 queries again for 100
+results from each of text, vector and hybrid. Its result is saved and in the report.
+The verdict is still **RED**: this section isn't an input to it.
 
-Option 2 is the cheapest way to learn which of the others is needed, and the owner
-chose it. The `deep` step (`searchspike/deepen.py`) is built and has not run yet:
+How often a right answer is in the first N results (%):
 
-```bash
-make spike-local STEP=deep LLM=haiku-4-5
-```
+| | keyword | codes | filters | sender | paraphrase | meaning |
+|---|---|---|---|---|---|---|
+| mark (first 10) | 90 | 85 | 90 | 85 | 70 | 70 |
+| text or vector, first 10 | 90.7 | 76 | 92.0 | 70 | 58 | 78 |
+| text or vector, first 20 | 94.7 | 78 | 96.0 | 84 | 64 | 86 |
+| text or vector, first 50 | 98.0 | 82 | 98.7 | 84 | 70 | 90 |
+| text or vector, first 100 | 98.0 | 88 | 100 | 88 | 78 | 97 |
 
-It searches the 550 queries again for 100 results from each of text, vector and hybrid
-(1,650 S3 Vectors searches and 550 short Titan embeddings: cents, and no Claude call),
-so ask the owner first. It then reports how deep the right answers sit, what merging
-the first 10, 20, 50 or 100 of each list scores, and how many top 10s still match the
-ones M4 saved. Lists are saved as they come (`deep-runs.json`, beside `m4-runs.json`),
-so a stopped run resumes and a rerun only re-scores.
+Vector alone does nearly as well on the natural-language styles:
 
-How to read it: if paraphrase's "text or vector, first 100" is well over 70%, the right
-messages are there and ranking is the problem (tune the merge, or add a reranker). If
-it is near 58%, vector search doesn't find them at all, and only option 1 or 3 is left.
+| vector alone | first 10 | first 20 | first 50 | first 100 |
+|---|---|---|---|---|
+| paraphrase | 58 | 64 | 70 | 78 |
+| meaning | 78 | 84 | 88 | 95 |
 
-To save the result and add it to the report (both write to the spike bucket, so ask
-the owner first):
+How to read it:
 
-```bash
-make spike-local STEP=merge LLM=haiku-4-5
-```
+- **Merging deeper lists doesn't help.** No split candidate gets paraphrase above 58%
+  at any depth. Held out, paraphrase scores 55.8 and meaning 75.5.
+- **Ranking is much of the problem.** Many of the missing answers sit between 11th
+  and 100th, so a reranker over the first 100 could in principle pass paraphrase. It
+  would have to put about 9 in 10 of the answers it is given into the top 10 (70 out
+  of 78). Over the first 50 it would have to be perfect.
+- **It isn't the whole problem.** About 22% of paraphrase answers aren't in the first
+  100 at all. With only 50 paraphrase queries, the 78% is loose too: its 95% interval
+  is roughly 65 to 87.
+- **Codes and sender have less room.** Both reach 88% within 100, against marks of 85.
 
-```bash
-make spike-local STEP=report LLM=haiku-4-5
-```
+**S3 Vectors' hybrid ranking changes with `topK`.** Asked for 100 results, only 23.1%
+of its top 10s matched those M4 saved when asking for 10 (text 79.8%, vector 59.8%).
+Its own top-10 success on meaning fell from 64% to 52%. Records added or removed since
+M4, and approximate search, could account for some of this; the cause isn't
+established. In practice:
+
+- Ask hybrid for exactly the number of results wanted, and fetch deeper candidates
+  from text and vector.
+- Don't compare the `deep` rows for hybrid, or for codes in split (which returns
+  hybrid's top 10), with run 2's.
+
+The step took about 35 minutes or more from a cloud session, at 3 to 4 seconds a
+query. Its lists are saved (`deep-runs.json`, beside `m4-runs.json`), so a rerun only
+re-scores them.
+
+The owner's options:
+
+1. **Rerank test (suggested next).** Rerank the text and vector top 100 and score the
+   new top 10. The candidate lists are already saved. It shows how much of the gap
+   ranking can close.
+2. Accept the "equally good" figure for paraphrase, whose queries are vague by
+   design. On run 2's lists it is exactly at its mark (70), with nothing to spare.
+3. Improve the vector half (another embedding model, or other chunking). This means
+   re-embedding, and is aimed at the 22% that reranking can't reach.
 
 ## What exists, and how not to rebuild it
 
@@ -233,8 +256,9 @@ first.
 | `make spike-stage1 LLM=haiku-4-5` | *Writes.* Starts a stage 1 run; finished work is reused. |
 | `make spike-run STEP=<step> STAGE=stage1 LLM=haiku-4-5` | *Writes.* Runs one step in CodeBuild through the state machine. Uploads the current code first. |
 | `make spike-local STEP=<step> LLM=haiku-4-5` | Runs one step on this machine against the same S3 data. Writes if the step does. |
-| `make spike-local STEP=merge LLM=haiku-4-5` | *Writes* its result only. Re-scores M4's saved lists under other merges and routers. Free. |
-| `make spike-local STEP=deep LLM=haiku-4-5` | *Writes*, and calls Titan. Searches M4's queries again for 100 results a list. Cents. |
+| `make spike-local STEP=merge LLM=haiku-4-5` | *Writes* its result only. Re-scores M4's saved lists under other merges and routers. Free. Done for run 2. |
+| `make spike-local STEP=deep LLM=haiku-4-5` | *Writes* its result only, now that its lists are saved: a rerun re-scores them. From scratch it searches again and calls Titan (cents). |
+| `make spike-local STEP=report LLM=haiku-4-5` | *Writes.* Rebuilds the report from the saved results. |
 | `make spike-stop` | *Writes.* Stops the running execution, then its build. Rerun the same command to resume. |
 | `make spike-review` | The owner's own review of M4 misses. It shows personal mail: for the owner only, never an agent. |
 | `make spike-plan`, then `make spike-infra` | *Writes.* Terraform changes: review the plan before applying. |
@@ -293,7 +317,7 @@ commands fail until you log in again.
 
 ## Later
 
-- Stage 2 (Enron, 2a and 2b), once the merge question is settled.
+- Stage 2 (Enron, 2a and 2b), once the ranking question is settled.
 - Optional human review of M4 misses: the owner reads their own mail; tooling is
   `make spike-review`.
 - Teardown.
