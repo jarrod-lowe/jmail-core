@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .config import EMBED_QUOTA_TPM, LOADING_MARKS, TITAN_PRICE_PER_M
+from .metrics import wilson_ci
 from .requirements import get_path, missing_measurements
 
 M3_MARKS = {
@@ -39,6 +40,8 @@ M3_MARKS = {
     "non_english": 0.70,
 }
 M3_RARE_RED = 0.75
+# When the owner changed how M3's rare words are chosen (SEARCH-SPIKE.md, M3).
+RARE_CHANGED_ON = "2026-12-24"
 M4_MARKS = {
     "keyword": 0.90,
     "codes": 0.85,
@@ -854,6 +857,8 @@ def render_report(
         lines += ["", "## Reasons", ""] + [f"- {r}" for r in v.reasons]
     if v.followups:
         lines += ["", "## Follow-ups", ""] + [f"- {f}" for f in v.followups]
+    if s.get("m3_rare"):
+        lines += ["", *rare_word_lines(s)]
     if original:
         lines += ["", *agreed_lines(s, chosen=hybrid is not None)]
     figure = "M4's original figure, not the verdict's" if original else "the verdict's figure"
@@ -948,6 +953,53 @@ def render_report(
     if extra:
         lines += ["", "## Notes", ""] + [f"- {n}" for n in extra]
     return "\n".join(lines) + "\n"
+
+
+def rare_word_lines(s: dict[str, Any]) -> list[str]:
+    """How M3's rare words were chosen, before and after the owner's change."""
+    r = s["m3_rare"]
+    n, wanted, rate = r["words"], r["wanted"], _get(s, "m3.rare_word")
+    lines = [
+        "## M3 rare words: how they are chosen",
+        "",
+        f"**This test was changed by the owner's decision of {RARE_CHANGED_ON}, made after it "
+        "missed its mark.** The original sampler took the alphabetically first run of over 4 "
+        "letters found in no other message. At stage 1 all 8 of its misses were fragments cut "
+        "from tokens inside URLs, which nobody would type. The verdict now uses a random word "
+        "from each message's visible text, outside URLs and email addresses, words beside dots, "
+        "apostrophes, colons and hyphens included. The mark, and what makes it amber or red, "
+        "are unchanged.",
+        "",
+    ]
+    if rate is None:
+        lines.append("- new sampler (the verdict's): not measured")
+    else:
+        lo, hi = wilson_ci(round(rate * n), n)
+        short = f"; only {n} of the {wanted} wanted could be found" if n < wanted else ""
+        lines.append(
+            f"- new sampler (the verdict's): {_pct(rate)} of {n} "
+            f"(95% interval {lo * 100:.0f} to {hi * 100:.0f}{short})"
+        )
+    first = r["original"]
+    if first["rate"] is None:
+        lines.append("- original sampler: not measured")
+    else:
+        met = "met" if first["rate"] >= M3_MARKS["rare_word"] - EPS else "missed"
+        lines.append(
+            f"- original sampler: {_pct(first['rate'])} of {first['n']} ({met} the mark), "
+            "not a verdict input"
+        )
+    partly = (
+        f", {r['subject_only']:,} of them by subject only (their text isn't kept in memory)"
+        if r["subject_only"]
+        else ""
+    )
+    lines.append(
+        f"- {r['elsewhere']} of the {n} words are now in another message too, counted over "
+        f"{r['messages']:,} messages{partly}. Words are chosen as rare among personal mail and "
+        "needles only, so Enron mail can hold them."
+    )
+    return lines
 
 
 def _chosen_lines(s: dict[str, Any], v: Verdict, original: Verdict, hybrid: Verdict) -> list[str]:

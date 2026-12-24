@@ -261,6 +261,10 @@ missed; run `make spike-local STEP=judge-top-price` first for its cost.
 sends personal mail offshore, so it needs the owner's agreement and
 `ALLOW_OFFSHORE=1`; run `STEP=rerank-price` first. It never sends a lookup (a code,
 an address or a quoted phrase).
+`m3` remakes M3 alone if its result is missing or stale (one from the original
+rare-word sampler is), with no model call and no `FRESH=1`: run
+`make spike-local STEP=m3 STAGE=stage1`, then `report`. The stage's own chain makes
+M3 in `bench`.
 `grade-top`, optional, grades the top 10s that missed against the whole query,
 and M4's marks then use it; run `STEP=grade-top-price` first, and after `rerank`.
 If both cover the chosen setup in every style, the verdict judges that setup.

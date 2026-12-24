@@ -15,14 +15,14 @@ import re
 import sys
 import time
 from collections import Counter, defaultdict
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
-from . import chain, chunks, lineage
+from . import chain, chunks, lineage, rarewords
 from .aws import INDEX_WAIT_S, DeltestIndex, LabeltestIndex
 from .config import LLM_PRESETS, S3V_PUT_PER_GB, TITAN_PRICE_PER_M
 from .corpustext import CorpusText
@@ -98,6 +98,7 @@ from .requirements import (
     M2_SELECTIVE_FILTERS,
     M2_TEXT_FILTER_QUERIES,
     M3_COUNTS,
+    M3_RARE_WANT,
     M4_PER_STYLE,
 )
 from .sampling import near_duplicate_clusters, stratified_sample
@@ -229,7 +230,12 @@ def stale(ctx: Ctx, stage: str, name: str, model: str | None) -> str | None:
     if key is None or not ctx.store.exists(key):
         return None
     want = _expects(stage, name, _owner(name, stage), model)
-    return lineage.check(ctx.store.get_json(key), want, lambda k: _current(ctx, k))
+    return _check(ctx, name, ctx.store.get_json(key), want)
+
+
+def _check(ctx: Ctx, name: str, value: Any, want: str | None) -> str | None:
+    version = lineage.BY_NAME[name].version
+    return lineage.check(value, want, lambda k: _current(ctx, k), version)
 
 
 def read(ctx: Ctx, stage: str, name: str, model: str | None) -> dict[str, Any] | None:
@@ -239,19 +245,20 @@ def read(ctx: Ctx, stage: str, name: str, model: str | None) -> dict[str, Any] |
         return None
     value = ctx.store.get_json(key)
     want = _expects(stage, name, _owner(name, stage), model)
-    return None if lineage.check(value, want, lambda k: _current(ctx, k)) else value
+    return None if _check(ctx, name, value, want) else value
 
 
 class Making:
     """An artifact being made: `save` stamps it with what was read meanwhile."""
 
-    def __init__(self, ctx: Ctx, p: lineage.Production) -> None:
+    def __init__(self, ctx: Ctx, p: lineage.Production, version: str | None = None) -> None:
         self.ctx = ctx
         self.p = p
+        self.version = version
 
     def save(self, value: dict[str, Any]) -> None:
         inputs = {k: v or _current(self.ctx, k) for k, v in self.p.reads.items()}
-        stamp = lineage.stamp(self.p.model, inputs)
+        stamp = lineage.stamp(self.p.model, inputs, self.version)
         self.ctx.store.put_json(self.p.key, {**value, lineage.FIELD: stamp})
 
 
@@ -272,7 +279,7 @@ def producing(
     with lineage.producing(key, stage=stage, step=a.step, model=made_by, guard=guard) as p:
         if a.indexed:
             read_scheme(ctx)
-        yield Making(ctx, p)
+        yield Making(ctx, p, a.version)
 
 
 def read_scheme(ctx: Ctx) -> dict[str, Any] | None:
@@ -327,6 +334,16 @@ def _rebuild_command(ctx: Ctx, stage: str, model: str | None) -> str:
     return lineage.stage_command(stage, model or ctx.cfg.llm, ctx.mode(stage))
 
 
+def _rebuild(ctx: Ctx, stage: str, name: str, model: str | None) -> str:
+    """How to rebuild a stale artifact. M3 has a step of its own, which
+    remakes nothing else and needs no FRESH=1."""
+    whole = _rebuild_command(ctx, stage, model)
+    if name != "m3":
+        return whole
+    alone = lineage.step_command(stage, "m3", model or ctx.cfg.llm, ctx.mode(stage))
+    return f"{alone} (M3 alone, no model call), or everything stale in the stage: {whole}"
+
+
 def check_before(ctx: Ctx, stage: str, step: str, model: str) -> None:
     """Every artifact the step makes, and every one made by a step before it,
     must be valid for `model`. A stale one the step makes is rebuilt only with
@@ -340,7 +357,7 @@ def check_before(ctx: Ctx, stage: str, step: str, model: str) -> None:
         why = stale(ctx, stage, a.name, model)
         if why is None or (ctx.cfg.fresh and a.step == step and owner == stage):
             continue
-        command = _rebuild_command(ctx, owner, model)
+        command = _rebuild(ctx, owner, a.name, model)
         key = artifact_key(ctx, stage, a.name)
         problems.append(f"{key} is stale: {why}. Rebuild it: {command}")
     if problems:
@@ -1427,10 +1444,61 @@ def _hit(keys: list[str], hits: set[str], k: int = 10) -> int:
     return success_at_k(keys, hits, k)
 
 
-M3_WANT = M3_COUNTS
+M3_WANT = M3_COUNTS  # the original sampler's quotas (m3_cases)
+RARE_WANT = M3_RARE_WANT
+
+
+def m3(ctx: Ctx, stage: str) -> None:
+    """M3 on its own (`make spike-local STEP=m3 STAGE=stage1`): remakes a missing
+    or stale result, such as one from the original rare-word sampler, and
+    nothing else. It needs no FRESH=1, which guards work that costs money: this
+    makes no model call, and only the report reads the result."""
+    if read(ctx, stage, "m3", None) is not None:
+        print(f"M3: {artifact_key(ctx, stage, 'm3')} is current: nothing to do")
+        return
+    recs = load_records(ctx, stage)
+    with producing(ctx, stage, "m3", None) as made:
+        made.save(m3_bm25(ctx, stage, recs, Searcher(ctx)))
+    clear_m3_cases(ctx, stage)
 
 
 def m3_bm25(ctx, stage, recs, search) -> dict[str, Any]:
+    """Every class, with rare words from rarewords.py. The original sampler's
+    words are scored too, for the report only: they are drawn first and as they
+    always were, so the other classes' cases (whose top-ups avoid the messages
+    already used) are unchanged."""
+    out, cases = _m3_original(ctx, stage, recs, search)
+    originals = cases.pop("rare_word", [])
+    near = [c for c in out["topped_up"] if c != "rare_word"]
+    original = {"rate": out["classes"].get("rare_word"), "n": len(originals)}
+
+    want, wanted = {"rare_word": RARE_WANT}, RARE_WANT
+    first, extra = RARE_SEED_OFFSETS
+    found = saved_m3_cases(ctx, stage, recs, want, set(), first, rarewords.cases)
+    scored = _score_m3(search, found)
+    if topup_m3_classes(scored["classes"]):
+        used = {c["target"] for c in found["rare_word"]}
+        more = saved_m3_cases(ctx, stage, recs, want, used, extra, rarewords.cases)
+        found = {"rare_word": found["rare_word"] + more.get("rare_word", [])}
+        scored = _score_m3(search, found)
+        near.append("rare_word")
+        wanted += RARE_WANT
+    for part in ("classes", "raw", "counts"):
+        kept = {c: v for c, v in out.get(part, {}).items() if c != "rare_word"}
+        out[part] = {**scored.get(part, {}), **kept}
+    rare = found.get("rare_word", [])
+    out["original_sampler"] = original
+    out["rare_words"] = {"wanted": wanted, **rarewords.elsewhere(recs, rare)}
+    out["topped_up"] = near
+    saved = {**cases, "rare_word": rare, "rare_word_original": originals}
+    ctx.store.put_json(_q(ctx, stage, "m3-cases.json"), saved)
+    out["probes"] = m3_probes(search)
+    return out
+
+
+def _m3_original(ctx, stage, recs, search) -> tuple[dict[str, Any], dict[str, list]]:
+    """M3 as first run: every class by m3_cases, near misses doubled. Returns
+    the scores and the cases."""
     cases = saved_m3_cases(ctx, stage, recs, M3_WANT, set(), seed_offset=3)
     out = _score_m3(search, cases)
     # Near misses: a class within 5 points of its mark is doubled with new targets.
@@ -1443,12 +1511,11 @@ def m3_bm25(ctx, stage, recs, search) -> dict[str, Any]:
             cases[cls] = cases.get(cls, []) + items
         out = _score_m3(search, cases)
     out["topped_up"] = near
-    ctx.store.put_json(_q(ctx, stage, "m3-cases.json"), cases)
-    out["probes"] = m3_probes(search)
-    return out
+    return out, cases
 
 
 M3_SEED_OFFSETS = (3, 4)  # the cases, then a near miss's extra cases
+RARE_SEED_OFFSETS = (30, 31)  # the same, for the rare words in visible text
 
 
 def _m3_wip_key(ctx: Ctx, stage: str, seed_offset: int) -> str:
@@ -1483,8 +1550,9 @@ def saved_m3_cases(
     want: dict[str, int],
     exclude: set[str],
     seed_offset: int,
+    build: Callable[..., dict[str, list[dict[str, Any]]]] | None = None,
 ) -> dict[str, list[dict[str, Any]]]:
-    """m3_cases, saved as soon as they are built: a build cut while scoring
+    """m3_cases (or `build`'s cases), saved as soon as they are built: a build cut while scoring
     them resumes with the same cases rather than build them again. Kept only
     while every input is the same (the basis); removed once M3 is saved."""
     store = lineage.untracked(ctx.store, "work-in-progress")
@@ -1496,14 +1564,14 @@ def saved_m3_cases(
             print(f"M3: reusing the cases saved in {key}")
             return found["cases"]
         print(f"M3: {key} is from other inputs: building the cases again")
-    cases = m3_cases(ctx, recs, want, exclude, seed_offset)
+    cases = (build or m3_cases)(ctx, recs, want, exclude, seed_offset)
     store.put_json(key, {"basis": basis, "cases": cases})
     return cases
 
 
 def clear_m3_cases(ctx: Ctx, stage: str) -> None:
     store = lineage.untracked(ctx.store, "work-in-progress")
-    for offset in M3_SEED_OFFSETS:
+    for offset in (*M3_SEED_OFFSETS, *RARE_SEED_OFFSETS):
         key = _m3_wip_key(ctx, stage, offset)
         if store.exists(key):
             store.delete(key)
@@ -2397,7 +2465,6 @@ CHUNK_M8_KEYS = (
 def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
     llm = stage_model(ctx, stage)
     checks: list[str] = []
-    command = _rebuild_command(ctx, stage, llm)
     # With no model recorded for the stage, none of its model work can be its.
     want = llm or "the stage's model (none recorded)"
 
@@ -2406,6 +2473,7 @@ def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
         model work) and its inputs are as they were."""
         why = stale(ctx, stage, name, want)
         if why:
+            command = _rebuild(ctx, stage, name, llm)
             checks.append(f"{name} is stale and was ignored: {why}. Rebuild it: {command}")
         return read(ctx, stage, name, want)
 
@@ -2489,6 +2557,8 @@ def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
         s["m2"]["person_ok"] = (m2.get("person_across_types") or {}).get("pass")
     if m3:
         s["m3"] = m3["classes"]
+        if m3.get("rare_words"):
+            s["m3_rare"] = {"original": m3["original_sampler"], **m3["rare_words"]}
     if m4:
         s["m4"] = {"styles": m4["styles"], "overall": m4["overall"], "strict": m4.get("strict")}
         by_mode = m4.get("styles_by_mode")

@@ -12,7 +12,7 @@ session without rebuilding data or paying for model work again. Read with
 2. Set up the machine ("Moving to another machine" below), then run
    `make spike-status` from `spikes/search/`. Expect the last run, finished and
    SUCCEEDED, and nothing running.
-3. "The chosen setup: AMBER" below is the latest finding.
+3. "The chosen setup: AMBER" and "Rare words: diagnosis" below are the latest findings.
    "Next step: stage 2" is what comes next.
 4. Ask the owner before anything that writes to AWS, starts a build, or calls
    Bedrock. Reading status and results metadata is fine.
@@ -65,7 +65,8 @@ Other run 2 results:
   about the same as warm. The slow part of a cold search (about 0.7 s) is the
   Bedrock embedding of the query.
 - M2 filters: precision 100%, recall 97–100%. Pass.
-- M3: phrase 97%; codes, email, stemming and non-English 100%; rare word 84% (fail).
+- M3: phrase 97%; codes, email, stemming and non-English 100%; rare word 84% (fail; the
+  test has since changed, see "Rare words: diagnosis").
 - M5 snippets: 26 ms p95 against a 5 ms mark (fail). This is our snippet code, not
   S3 Vectors. **Not worth fixing in the spike** (owner, 2026-12-24): the prototype stems
   every word of a body, each time, in pure Python. On made-up text, remembering stems
@@ -254,6 +255,43 @@ Pass rate under the owner's rule, set-aside queries counted as fails:
 - The added grading calls changed no earlier outcome. This cost $0.36 of reranking and
   $0.12 of grading.
 
+## Rare words: diagnosis (2026-12-24)
+
+M3 rare word scored 84% (42 of 50) against a 90% mark. A read-only look at the misses
+found that the test was at fault more than the search:
+
+- **All 8 misses were letter runs cut from tokens inside URLs**, which nobody would type.
+  The sampler took the alphabetically first run of letters found in no other message.
+- Only 14 of the 50 cases were whole words in visible text. All 14 were found.
+- On fresh samples, today's search finds:
+
+  | Words sampled | Found in the top 10 |
+  | --- | --- |
+  | Any word in visible text, including beside a dot, apostrophe, colon or hyphen | 376 of 400: 94% (95% interval 91 to 96) |
+  | Standalone words, first sample | 196 of 200: 98% |
+  | Standalone words, second sample | 296 of 300: 99% |
+
+- **What still misses:** 15 of the 24 misses in the 400 were words joined to another by a
+  dot or an apostrophe, which the index treats as one token.
+- **No query change fixes the original misses.** Putting matches in the exact (unstemmed)
+  fields first, every time, harms stemming: 10 of 20 falls to 3 of 20. Doing it only when 3
+  or fewer messages match exactly gains 1 to 2 points. Not adopted.
+- For production, indexing a second copy of the text, split at dots and apostrophes, might
+  fix the joined words. It is untested.
+
+**The owner then changed the sampler**, after it had missed its mark. The verdict will use
+200 random words from visible text, and the report keeps the original sampler's figure
+beside it (SEARCH-SPIKE.md, M3). The mark is unchanged. **This has not been measured yet**,
+and the saved M3 result now counts as stale: until M3 is remade, the report leaves M3 out
+and the stage's later model steps refuse to run. From `spikes/search/`:
+
+1. `make spike-local STEP=m3 STAGE=stage1 LLM=haiku-4-5` remakes M3 only. It makes no model
+   call, and needs no `FRESH=1`. It overwrites `m3.json` and `m3-cases.json`.
+2. `make spike-local STEP=report STAGE=stage1 LLM=haiku-4-5` rewrites the report.
+
+At 94%, M3 is within 5 points of its mark, so the plan's near-miss rule will probably
+double the sample to 400.
+
 ## Next step: stage 2
 
 The owner decided on 2026-12-24, after seeing the results above, that a result counts if
@@ -272,9 +310,9 @@ order.
    puts it at about $7.50 with Haiku 4.5, before reranking and grading. Ask the owner
    before starting it. The verdict needs `deep`, `rerank` and `grade-top` run for that
    stage too, or it falls back to the original rule and will read RED.
-2. **Before that, find out why rare words miss.** Enron would go into the same index, so
-   stage 1 can't be cleanly measured again afterwards. The other amber reason, snippets,
-   is the prototype's code and is being left.
+2. **Before that, re-measure rare words** with the new sampler (next section). Enron would
+   go into the same index, so stage 1 can't be cleanly measured again afterwards. The other
+   amber reason, snippets, is the prototype's code and is being left.
 
 If the setup falls short after all:
 
