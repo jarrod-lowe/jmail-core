@@ -13,7 +13,7 @@ session without rebuilding data or paying for model work again. Read with
    `make spike-status` from `spikes/search/`. Expect the last run, finished and
    SUCCEEDED, and nothing running.
 3. "Graded against the owner's rule: results" below is the latest finding.
-   "Next step: decide on a reranker" is what comes next.
+   "Next step: judge the chosen setup" is what comes next.
 4. Ask the owner before anything that writes to AWS, starts a build, or calls
    Bedrock. Reading status and results metadata is fine.
 
@@ -221,7 +221,7 @@ finds a boiler service quote for another house.) A single embedding blurs the pa
 together, and nothing in the pipeline checks that a result satisfies all of them. That
 is what a reranker, which reads the query and email together, is meant to do.
 
-## Next step: decide on a reranker
+## Next step: judge the chosen setup
 
 The owner decided on 2026-12-24, after seeing the results above, that a result counts if
 it matches the whole query, not only if it is the email the query was made from. A query
@@ -229,15 +229,23 @@ passes if that email is in the top 10, or if one of the top 3 matches every part
 grades at least as high as that email. The `grade-top` step applies the rule: results below. The
 verdict is still **RED**, on paraphrase alone (66% against 70%, 2 queries short).
 
+**Decided (2026-12-24): use split's merge, with Cohere Rerank 3.5 in Oregon reordering the
+first 50.** The owner agreed that everyday searches may send the query and up to 50 email
+excerpts there. It is the only setup tested that clears the sender, paraphrase and meaning
+marks. It costs about $2 per 1,000 searches. Lookups (codes, addresses, quoted phrases)
+pass without it, so they should skip it. If the reranker is slow or down, show the merge's
+order.
+
 1. The owner checks 21 grades: `make spike-grade-check LLM=haiku-4-5`, on their own
    computer, then `report`.
-2. The owner decides whether personal searches may go to a US reranker in production.
+2. Have the verdict judge the chosen setup. It still judges the index's own hybrid. The
+   reranker hasn't been tested on keyword or filters queries that aren't lookups: test
+   those first, as the setup would rerank them. On the figures so far, expect amber: M3
+   rare word is 84% against 90%.
+3. If it isn't red, stage 2 (scale) can go ahead.
 
-The options:
+If the setup falls short after all:
 
-- **Split's merge, reranking the first 50** for searches that aren't lookups. The only
-  setup tested that clears all three marks below. About $2 per 1,000 searches.
-- **Split's merge alone.** No new model and nothing offshore, but paraphrase stays at 66%.
 - **Improve the vector half** (another embedding model, or other chunking). This means
   re-embedding, and is aimed at the 22% of paraphrase answers that reranking can't
   reach. Cohere Embed v3 is available in-Region in Sydney.
@@ -247,7 +255,7 @@ Rerank models listed for this account, in Regions the organisation already permi
 - Cohere Rerank 3.5: us-west-2 and us-east-1.
 - Amazon Rerank 1.0: us-west-2.
 
-Both would send queries and candidate text to the US, so ask the owner first. Tokyo
+Both send queries and candidate text to the US. Tokyo
 isn't a permitted Region. The models were listed on 2026-12-24 with
 `ListFoundationModels`. Only Cohere Rerank 3.5 in Oregon has been tried; the owner has
 approved using Oregon for the spike, and tests up to $50 in total.
@@ -335,7 +343,7 @@ Pass rate, with set-aside queries counted as fails (the mark's figure):
 How far to trust it:
 
 - Samples are small: at 50 queries, rerank-50's 80% has a 95% interval of 67% to 89%, and
-  its 86% on sender is one query over the mark. No paired test was run on these rates.
+  its 86% on sender would miss the mark with one fewer pass. No paired test was run on these rates.
 - **The grader is not steady.** In 19 of the 61 queries graded in several batches, the
   expected email's grade differed between batches. The lowest is used, which sets more
   queries aside.
@@ -524,7 +532,7 @@ commands fail until you log in again.
 
 ## Later
 
-- Stage 2 (Enron, 2a and 2b), once the ranking question is settled.
+- Stage 2 (Enron, 2a and 2b), once the chosen setup is judged and isn't red.
 - Optional human review of M4 misses: the owner reads their own mail; tooling is
   `make spike-review`.
 - Teardown.
