@@ -13,6 +13,13 @@ One request a query, over one fixed candidate list: nothing is swept. Each
 query's scores are saved as they come, so a rerun asks nothing. It calls no
 Claude model: `accepted` uses the judge-top step's saved verdicts only.
 
+`chosen` is the setup the owner picked on 2026-12-24 (`chosen_list`): the first
+50 candidates reranked, except for lookups (rescore.is_lookup: a code, an
+address or a quoted phrase), which keep the index's hybrid, as split does. A
+lookup is never sent. Paraphrase, meaning and sender queries were first asked
+with 100 candidates, and still are, so that their saved scores stay valid; the
+other styles send the chosen setup's 50.
+
 `rerank-price` prices the step and writes nothing. Everything printed, or
 saved in the result, is an aggregate.
 """
@@ -24,6 +31,7 @@ import json
 import math
 import os
 import time
+from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -33,7 +41,7 @@ from .aws import call
 from .config import ConfigError
 from .llm import BudgetExceeded
 from .metrics import paired_bootstrap_diff, percentile, wilson_ci
-from .report import rerank_lines
+from .report import M4_MARKS, rerank_lines
 
 # Model and Regions, checked 2026-12-24 (not offered in ap-southeast-2; no
 # cross-Region inference, so a request stays in the Region it is sent to):
@@ -60,10 +68,13 @@ DOC_CHARS = 1200
 # This step's own cap, over every run of it. Claude's ledger and cap are untouched.
 CAP_USD = 1.00
 
-STYLES = ("paraphrase", "meaning", "sender")
+STYLES = ("paraphrase", "meaning", "sender")  # asked with all CANDIDATES
+NEW_STYLES = tuple(s for s in M4_MARKS if s not in STYLES)  # with the chosen setup's only
 # The candidates, fixed in advance: the merge step's best k and weight.
 WEIGHT, K, CANDIDATES = 0.7, 1, 100
 POOLS = {"rerank-50": 50, "rerank-100": 100}
+CHOSEN = "chosen"
+CHOSEN_POOL = "rerank-50"
 CUTS = (1, 3, 10)
 
 CONSENT = "SPIKE_ALLOW_OFFSHORE"
@@ -78,6 +89,7 @@ class Case:
     keys: list[str]  # the candidates still in the index, best first
     documents: list[str]  # what the model reads of each, in the same order
     dropped: int  # candidates the index no longer holds
+    lookup: bool = False  # its saved scores are used if there are any, but it is never sent
 
     @property
     def digest(self) -> str:
@@ -88,6 +100,10 @@ class Case:
     @property
     def units(self) -> int:
         return math.ceil(len(self.documents) / DOCS_PER_UNIT)
+
+    @property
+    def sendable(self) -> bool:
+        return bool(self.keys) and not self.lookup
 
 
 # --- the owner's agreement ---
@@ -123,29 +139,42 @@ def document(query: str, doc: Mapping[str, Any]) -> str:
     return text[: max(DOC_CHARS - len(query), DOC_CHARS // 2)].strip()
 
 
-def make_case(qid: str, query: str, ranked: list[str], docs: Mapping[str, Any]) -> Case:
+def make_case(
+    qid: str, query: str, ranked: list[str], docs: Mapping[str, Any], lookup: bool = False
+) -> Case:
     keys = [k for k in ranked if k in docs]
     texts = [document(query, docs[k]) for k in keys]
-    return Case(qid, query, keys, texts, dropped=len(ranked) - len(keys))
+    return Case(qid, query, keys, texts, len(ranked) - len(keys), lookup)
 
 
 @dataclass(frozen=True)
 class Plan:
     runs: dict[str, dict[str, Any]]  # query id -> style, hits, and M4's hybrid and split lists
     cases: list[Case]
+    lookups: frozenset[str] = frozenset()  # query ids: `chosen` keeps hybrid for these
 
 
 def plan(ctx: Any, stage: str) -> Plan:
-    """Every request the step makes. Reads only."""
+    """Every request the step makes. Reads only.
+
+    A filters query is sent as its text alone: the deep step searched with its
+    filters applied, so every candidate already satisfies them."""
     queries, m4 = evaluate.complete_runs(ctx, stage)
-    queries = [q for q in queries if q["set"] == "jmap" and q["style"] in STYLES]
+    styles = (*STYLES, *NEW_STYLES)
+    queries = [q for q in queries if q["set"] == "jmap" and q["style"] in styles]
     texts = {evaluate.query_id(q): q["query"] for q in queries}
-    runs = judgetop.top_tens({qid: m4[qid] for qid in texts}, texts)
-    deep = deepen.saved_runs(ctx, stage, queries)
-    ranked = {qid: candidates(deep[qid]) for qid in texts}
+    runs = judgetop.top_tens({qid: m4[qid] for qid in texts}, texts, styles)
+    lookups = frozenset(qid for qid, text in texts.items() if rescore.is_lookup(text))
+    asked = [q for q in queries if q["style"] in STYLES or evaluate.query_id(q) not in lookups]
+    deep = deepen.saved_runs(ctx, stage, asked)
+    ranked = {
+        qid: candidates(r)[: CANDIDATES if runs[qid]["style"] in STYLES else POOLS[CHOSEN_POOL]]
+        for qid, r in deep.items()
+    }
     wanted = list(dict.fromkeys(k for keys in ranked.values() for k in keys))
     docs = judgetop.fetch(ctx, wanted, DOC_CHARS)
-    return Plan(runs, [make_case(qid, texts[qid], ranked[qid], docs) for qid in texts])
+    cases = [make_case(qid, texts[qid], keys, docs, qid in lookups) for qid, keys in ranked.items()]
+    return Plan(runs, cases, lookups)
 
 
 # --- saved scores and the ledger ---
@@ -217,6 +246,8 @@ def read_scores(keys: list[str], reply: Any) -> dict[str, float]:
 def ask(ctx: Any, stage: str, case: Case) -> dict[str, Any]:
     """Score one query's candidates, and save the scores."""
     need_consent()
+    if case.lookup:
+        raise ValueError("rerank: a lookup is never sent")
     if _over(read_ledger(ctx, stage)["usd"], case.units * USD_PER_UNIT):
         raise BudgetExceeded(f"{stage} rerank: the next request would pass its ${CAP_USD:.2f} cap")
     client = ctx.client("bedrock-runtime", REGION)
@@ -248,11 +279,12 @@ def ask(ctx: Any, stage: str, case: Case) -> dict[str, Any]:
 
 def estimate(ctx: Any, stage: str, cases: list[Case]) -> dict[str, Any]:
     """What asking for the scores not yet saved would send and cost."""
-    todo = [c for c in cases if saved(ctx, stage, c) is None]
+    unsaved = [c for c in cases if saved(ctx, stage, c) is None]
+    todo = [c for c in unsaved if c.sendable]
     units = sum(c.units for c in todo)
     ledger = read_ledger(ctx, stage)
     return {
-        "requests": len(cases),
+        "requests": len(cases) - len(unsaved) + len(todo),
         "to_ask": len(todo),
         "documents": sum(len(c.documents) for c in todo),
         "characters": sum(len(c.query) + sum(map(len, c.documents)) for c in todo),
@@ -274,13 +306,26 @@ def rerank_price(ctx: Any, stage: str) -> dict[str, Any]:
     _need_real(ctx, stage, "rerank-price")
     # Never saved: `producing` is here for its refusal of stale or unfinished inputs.
     with evaluate.producing(ctx, stage, "rerank", ctx.cfg.llm):
-        cost = estimate(ctx, stage, plan(ctx, stage).cases)
+        p = plan(ctx, stage)
+        cost = estimate(ctx, stage, p.cases)
+        old = [c for c in p.cases if p.runs[c.qid]["style"] in STYLES]
+        first = estimate(ctx, stage, old)
+    kept = Counter(p.runs[qid]["style"] for qid in p.lookups)
     tokens = round(cost["characters"] / judgetop.CHARS_PER_TOKEN)
     print(
         f"rerank on {stage} with {MODEL} in {REGION} (Oregon): priced only, nothing sent or "
         "written\n"
         f"- requests: {cost['requests']}, one a query ({cost['requests'] - cost['to_ask']} "
         f"already saved, {cost['to_ask']} to ask)\n"
+        f"  - {', '.join(STYLES)}, up to {CANDIDATES} candidates each: {first['requests']} "
+        f"({first['requests'] - first['to_ask']} already saved, {first['to_ask']} to ask)\n"
+        f"  - {', '.join(NEW_STYLES)}, up to {POOLS[CHOSEN_POOL]} candidates each: "
+        f"{cost['requests'] - first['requests']} ("
+        f"{cost['requests'] - cost['to_ask'] - first['requests'] + first['to_ask']} already "
+        f"saved, {cost['to_ask'] - first['to_ask']} to ask)\n"
+        "- lookups (a code, an address or a quoted phrase), never sent: "
+        + (", ".join(f"{n} {style}" for style, n in kept.items()) or "none")
+        + "\n"
         f"- email excerpts to send: {cost['documents']:,}\n"
         f"- text to send: {cost['characters']:,} characters, about {tokens:,} tokens "
         f"(characters / {judgetop.CHARS_PER_TOKEN})\n"
@@ -297,6 +342,11 @@ def rerank_price(ctx: Any, stage: str) -> dict[str, Any]:
 # --- ranking and scoring ---
 
 
+# Nothing was sent for the query: nothing of it is left in the index, or it is a
+# lookup with no saved scores. Its candidates keep their order.
+UNASKED: dict[str, Any] = {"scores": {}, "seconds": None}
+
+
 def reorder(pool: list[str], scores: Mapping[str, float]) -> list[str]:
     """The pool by score, best first. Ties keep the candidates' order, and so
     do documents with no score, after all the scored ones."""
@@ -308,14 +358,42 @@ def ranked(case: Case, scores: Mapping[str, float]) -> dict[str, list[str]]:
     return {name: reorder(case.keys[:size], scores) for name, size in POOLS.items()}
 
 
-def saved_lists(ctx: Any, stage: str) -> dict[str, dict[str, list[str]]]:
-    """The reranked lists by query id, for another step to read, rebuilt from
-    the saved scores. Sends nothing, so it needs no agreement; a query whose
-    scores aren't saved is refused, never asked."""
-    cases = plan(ctx, stage).cases
+Lists = dict[str, dict[str, list[str]]]  # query id -> system -> its ranked keys
+
+
+def lists_of(p: Plan, scores: Mapping[str, Mapping[str, float]]) -> Lists:
+    """Each query's lists beside hybrid and split: `chosen` for all of them, and
+    each pool's for the first three styles."""
+    cases = {c.qid: c for c in p.cases}
+    out: Lists = {}
+    for qid, run in p.runs.items():
+        pools = ranked(cases[qid], scores[qid]) if qid in cases else {}
+        chosen = run["lists"]["hybrid"] if qid in p.lookups else pools[CHOSEN_POOL]
+        out[qid] = (pools if run["style"] in STYLES else {}) | {CHOSEN: chosen}
+    return out
+
+
+def covers_chosen(result: Mapping[str, Any] | None) -> bool:
+    """Whether a saved result was made with `chosen` in it, in every style."""
+    styles = (result or {}).get("styles") or {}
+    return set(styles) == set(M4_MARKS) and all(CHOSEN in d["systems"] for d in styles.values())
+
+
+def saved_lists(ctx: Any, stage: str, chosen: bool = True) -> Lists:
+    """The lists by query id, for another step to read, rebuilt from the saved
+    scores. Sends nothing, so it needs no agreement; a query whose scores aren't
+    saved is refused, never asked. Without `chosen` (a result made before the
+    step had it), only the first three styles' pools."""
+    p = plan(ctx, stage)
+    if not chosen:
+        runs = {qid: r for qid, r in p.runs.items() if r["style"] in STYLES}
+        p = Plan(runs, [c for c in p.cases if c.qid in runs], p.lookups)
+    cases = p.cases
     scores: dict[str, dict[str, float]] = {}
     for c in cases:
-        found = saved(ctx, stage, c) if c.keys else {"scores": {}}
+        found = saved(ctx, stage, c) if c.keys else UNASKED
+        if found is None and c.lookup:
+            found = UNASKED
         if found is not None:
             scores[c.qid] = found["scores"]
     if len(scores) < len(cases):
@@ -325,7 +403,11 @@ def saved_lists(ctx: Any, stage: str) -> dict[str, dict[str, list[str]]]:
             "owner's agreement: "
             + lineage.step_command(stage, "rerank", ctx.cfg.llm, ctx.mode(stage))
         )
-    return {c.qid: ranked(c, scores[c.qid]) for c in cases}
+    out = lists_of(p, scores)
+    if not chosen:
+        for got in out.values():
+            del got[CHOSEN]
+    return out
 
 
 def saved_verdicts(ctx: Any, stage: str) -> judgetop.Judged:
@@ -339,10 +421,10 @@ def saved_verdicts(ctx: Any, stage: str) -> judgetop.Judged:
 
 def score(p: Plan, replies: dict[str, dict[str, Any]], judged: judgetop.Judged) -> dict[str, Any]:
     """The step's result: aggregates only."""
-    pools = {c.qid: {name: c.keys[:size] for name, size in POOLS.items()} for c in p.cases}
-    reranked = {c.qid: ranked(c, replies[c.qid]["scores"]) for c in p.cases}
+    reranked = lists_of(p, {qid: r["scores"] for qid, r in replies.items()})
+    asked = [c for c in p.cases if replies[c.qid]["seconds"] is not None]
     styles: dict[str, Any] = {}
-    for style in STYLES:
+    for style in (*STYLES, *NEW_STYLES):
         mine = {qid: r for qid, r in p.runs.items() if r["style"] == style}
         if not mine:
             continue
@@ -350,7 +432,8 @@ def score(p: Plan, replies: dict[str, dict[str, Any]], judged: judgetop.Judged) 
         lists = {qid: r["lists"] | reranked[qid] for qid, r in mine.items()}
         systems: dict[str, Any] = {}
         top10: dict[str, list[int]] = {}
-        for name in (*judgetop.SYSTEMS, *POOLS):
+        pools = tuple(POOLS) if style in STYLES else ()
+        for name in (*judgetop.SYSTEMS, *pools, CHOSEN):
             strict = {
                 k: [evaluate._hit(lists[qid][name], r["hits"], k) for qid, r in mine.items()]
                 for k in CUTS
@@ -361,27 +444,30 @@ def score(p: Plan, replies: dict[str, dict[str, Any]], judged: judgetop.Judged) 
                     str(k): {"rate": sum(v) / n, "ci": list(wilson_ci(sum(v), n))}
                     for k, v in strict.items()
                 },
+                # The judge-top step judged only the first three styles.
                 "accepted": judgetop._range(
                     [
                         judgetop._outcome(lists[qid][name], r["hits"], judged.get(qid, {}), 10)
                         for qid, r in mine.items()
                     ]
-                ),
+                )
+                if style in STYLES
+                else None,
             }
         styles[style] = {
             "n": n,
             "systems": systems,
+            # A list only reorders its pool, so it holds the pool's keys.
             "ceilings": {
-                name: sum(evaluate._hit(pools[q][name], r["hits"], size) for q, r in mine.items())
+                name: sum(evaluate._hit(lists[q][name], r["hits"], 100) for q, r in mine.items())
                 / n
-                for name, size in POOLS.items()
+                for name in (*pools, CHOSEN)
             },
-            "rerank_100_minus": {
-                base: list(paired_bootstrap_diff(top10["rerank-100"], top10[base]))
-                for base in judgetop.SYSTEMS
-            },
+            f"{CHOSEN}_minus": _minus(top10, CHOSEN),
         }
-    seconds = [replies[c.qid]["seconds"] for c in p.cases if c.keys]
+        if pools:
+            styles[style]["rerank_100_minus"] = _minus(top10, "rerank-100")
+    small = [c for c in asked if len(c.documents) <= POOLS[CHOSEN_POOL]]
     return {
         "n": len(p.runs),
         "model": MODEL,
@@ -391,14 +477,28 @@ def score(p: Plan, replies: dict[str, dict[str, Any]], judged: judgetop.Judged) 
         "weight": WEIGHT,
         "split": judgetop.SYSTEMS["split"],
         "doc_chars": DOC_CHARS,
+        "requests": len(asked),
+        "lookups": dict(Counter(p.runs[qid]["style"] for qid in p.lookups)),
+        "lookups_unscored": sum(c.lookup for c in p.cases if c not in asked),
         "dropped": sum(c.dropped for c in p.cases),
-        "unscored": sum(len(c.keys) - len(replies[c.qid]["scores"]) for c in p.cases),
-        "latency": {
-            "n": len(seconds),
-            "p50": percentile(seconds, 50),
-            "p95": percentile(seconds, 95),
-        },
+        "unscored": sum(len(c.keys) - len(replies[c.qid]["scores"]) for c in asked),
+        "latency": _times([replies[c.qid]["seconds"] for c in asked]),
+        f"latency_{CHOSEN}": _times([replies[c.qid]["seconds"] for c in small]),
         "styles": styles,
+    }
+
+
+def _minus(top10: Mapping[str, list[int]], name: str) -> dict[str, list[float]]:
+    return {
+        base: list(paired_bootstrap_diff(top10[name], top10[base])) for base in judgetop.SYSTEMS
+    }
+
+
+def _times(seconds: list[float]) -> dict[str, Any]:
+    return {
+        "n": len(seconds),
+        "p50": percentile(seconds, 50),
+        "p95": percentile(seconds, 95),
     }
 
 
@@ -422,10 +522,10 @@ def rerank(ctx: Any, stage: str) -> None:
         replies: dict[str, dict[str, Any]] = {}
         for i, case in enumerate(p.cases, 1):
             chain.check(f"reranking query {i} of {len(p.cases)}")  # each query's scores are saved
-            if not case.keys:  # nothing of it is left in the index
-                replies[case.qid] = {"scores": {}, "seconds": 0.0}
-            else:
-                replies[case.qid] = saved(ctx, stage, case) or ask(ctx, stage, case)
+            found = saved(ctx, stage, case) if case.keys else None
+            if found is None:
+                found = ask(ctx, stage, case) if case.sendable else UNASKED
+            replies[case.qid] = found
             if i % 10 == 0 or i == len(p.cases):
                 ctx.progress.update(f"rerank-{stage}", done=i, total=len(p.cases))
         out = score(p, replies, judged)

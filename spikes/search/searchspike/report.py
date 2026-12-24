@@ -300,6 +300,7 @@ def _checks(s: dict[str, Any], final: bool) -> list[Check]:
         add(f"M3 {name.replace('_', ' ')}", f"m3.{name}", mark_text, _pct, fn)
     # M4 known-item
     rule = ", agreed rule" if _get(s, "m4.rule") == "agreed" else ""
+    system = "chosen setup" if _get(s, "m4.system") == "chosen" else "hybrid"
     for name, mark in M4_MARKS.items():
         if name in SEMANTIC_STYLES:
             fn = bands(lambda v, m=mark: v >= m - EPS, lambda v: True)
@@ -309,11 +310,12 @@ def _checks(s: dict[str, Any], final: bool) -> list[Check]:
                 lambda v, m=mark: v >= m - EPS, reason="narrow" if name == "codes" else "broad"
             )
             mark_text = f"≥ {mark * 100:.0f}%"
-        add(f"M4 {name} (hybrid success@10{rule})", f"m4.styles.{name}", mark_text, _pct, fn)
+        add(f"M4 {name} ({system} success@10{rule})", f"m4.styles.{name}", mark_text, _pct, fn)
     overall_bands = bands(
         lambda v: v >= OVERALL_GREEN - EPS, lambda v: v < OVERALL_RED - EPS, "broad"
     )
-    add(f"M4 overall success@10{rule}", "m4.overall", "≥ 80% (red < 65%)", _pct, overall_bands)
+    of = f" ({system})" if system != "hybrid" else ""
+    add(f"M4 overall success@10{rule}{of}", "m4.overall", "≥ 80% (red < 65%)", _pct, overall_bands)
     if final:  # every Enron step has Enron queries; unmeasured if they're missing
         add(
             "M4 Enron known-item overall",
@@ -456,6 +458,37 @@ def agreed_marks(s: dict[str, Any]) -> dict[str, Any]:
     if m4["overall"] is not None:
         m4["overall"] = max(m4["overall"], sum(hybrid.values()) / len(hybrid))
     m4["rule"] = "agreed"
+    return out
+
+
+def chosen_gap(s: dict[str, Any]) -> str | None:
+    """Why M4's marks can't judge the chosen setup (rerank.chosen_list); None if
+    they can. It must be graded in every style."""
+    if why := agreed_gap(s):
+        return why
+    styles = s["grade-top"]["styles"]
+    missing = [k for k in M4_MARKS if _get(styles, f"{k}.systems.chosen") is None]
+    return f"the chosen setup wasn't graded for {', '.join(missing)}" if missing else None
+
+
+def judged_system(s: dict[str, Any]) -> str | None:
+    """What M4's marks judge under the agreed rule: the chosen setup, or else the
+    index's own hybrid. None: neither can be, so the strict rule stands."""
+    if agreed_gap(s) is not None:
+        return None
+    return "chosen" if chosen_gap(s) is None else "hybrid"
+
+
+def chosen_marks(s: dict[str, Any]) -> dict[str, Any]:
+    """The summary with M4's personal figures those of the chosen setup, by the
+    agreed rule: set-aside and ungraded queries are fails. It is judged as it
+    is: own fusion never stands in for it."""
+    out = copy.deepcopy(s)
+    m4 = out["m4"]
+    styles = s["grade-top"]["styles"]
+    m4["styles"] = {k: styles[k]["systems"]["chosen"]["as_fails"]["low"] for k in M4_MARKS}
+    m4["overall"] = sum(m4["styles"].values()) / len(m4["styles"])
+    m4["rule"], m4["system"] = "agreed", "chosen"
     return out
 
 
@@ -765,15 +798,22 @@ def stage2a_decision(s1: dict[str, Any], s2a: dict[str, Any], synthetic: bool = 
 
 
 def render_report(
-    stage: str, s: dict[str, Any], v: Verdict, original: Verdict | None = None
+    stage: str,
+    s: dict[str, Any],
+    v: Verdict,
+    original: Verdict | None = None,
+    hybrid: Verdict | None = None,
 ) -> str:
     """The stage's report. `original` is the verdict under M4's original strict
-    rule, given when `v` uses the agreed one; `s` holds the strict figures."""
+    rule, given when `v` uses the agreed one; `hybrid` is the agreed rule's verdict
+    on the index's own hybrid, given when `v` judges the chosen setup; `s` holds
+    the strict figures."""
     lines = [
         f"# Search spike results: {stage}",
         "",
         f"**Verdict: {v.colour.upper()}**",
         "",
+        *(_chosen_lines(s, v, original, hybrid) if original and hybrid else []),
         *(_rule_lines(v, original) if original else []),
         f"Vectors: {s.get('vectors', 'real')}; index: {s.get('index', 'spike-main')}. "
         "Only real-mode measurements set quality verdicts.",
@@ -815,7 +855,7 @@ def render_report(
     if v.followups:
         lines += ["", "## Follow-ups", ""] + [f"- {f}" for f in v.followups]
     if original:
-        lines += ["", *agreed_lines(s)]
+        lines += ["", *agreed_lines(s, chosen=hybrid is not None)]
     figure = "M4's original figure, not the verdict's" if original else "the verdict's figure"
     strict = _get(s, "m4.strict")
     if strict:
@@ -910,6 +950,46 @@ def render_report(
     return "\n".join(lines) + "\n"
 
 
+def _chosen_lines(s: dict[str, Any], v: Verdict, original: Verdict, hybrid: Verdict) -> list[str]:
+    """What the report must say up front when the verdict judges the chosen setup."""
+    r = s.get("rerank") or {}
+    t = r.get("latency_chosen") or {}
+    if t.get("n"):
+        times = (
+            f"Its requests took {_secs(t['p50'])} (p50) and {_secs(t['p95'])} (p95), over "
+            f"{t['n']} of up to 50 candidates"
+        )
+    elif (t := r.get("latency") or {}).get("n"):
+        times = (
+            f"Its requests took {_secs(t['p50'])} (p50) and {_secs(t['p95'])} (p95), over "
+            f"{t['n']} of up to 100 candidates"
+        )
+    else:
+        times = "Its request time was not measured"
+    lines = [
+        f"**What M4's marks judge was changed by the owner's decision of {AGREED_ON}, made after "
+        "seeing the results.** The verdict above judges the chosen setup, not the index's own "
+        "hybrid: split's merge (k 1, vector weight 0.7) with Cohere Rerank 3.5 in Oregon "
+        "reordering its first 50 candidates, except that lookups (a code, an address or a quoted "
+        "phrase) keep the index's hybrid. Set-aside and ungraded queries count as fails, and own "
+        "fusion doesn't stand in for it.",
+        "",
+        "| Judged | Rule | Verdict |",
+        "| --- | --- | --- |",
+        f"| The chosen setup | agreed | {v.colour.upper()} |",
+        f"| The index's own hybrid | agreed | {hybrid.colour.upper()} |",
+        f"| The index's own hybrid | original, strict | {original.colour.upper()} |",
+        "",
+        f"**M1's latency does not include the reranker.** {times}, measured from where the step "
+        "ran, not from Sydney.",
+        "",
+    ]
+    if hybrid.reasons:
+        lines += ["Reasons for the index's own hybrid under the agreed rule:", ""]
+        lines += [*(f"- {r}" for r in hybrid.reasons), ""]
+    return lines
+
+
 def _rule_lines(v: Verdict, original: Verdict) -> list[str]:
     """What the report must say up front when the verdict uses the agreed rule."""
     lines = [
@@ -926,8 +1006,8 @@ def _rule_lines(v: Verdict, original: Verdict) -> list[str]:
     return lines
 
 
-def agreed_lines(s: dict[str, Any]) -> list[str]:
-    """M4's marks by both rules, side by side."""
+def agreed_lines(s: dict[str, Any], chosen: bool = False) -> list[str]:
+    """M4's marks by both rules, side by side, and the chosen setup's if it is judged."""
     after = agreed_marks(s)["m4"]
     before = s["m4"]
     hybrid = before["styles_by_mode"]["hybrid"]
@@ -955,6 +1035,23 @@ def agreed_lines(s: dict[str, Any]) -> list[str]:
         f"| overall | ≥ {OVERALL_GREEN * 100:.0f}% | {means[0]} | {means[1]} | "
         f"{_pct(before['overall'])} | {_pct(after['overall'])} |"
     )
+    if chosen:
+        lines[2] += (
+            " Those two columns are for the index's own hybrid. The verdict is held to the "
+            "chosen setup's agreed figure, in the last column."
+        )
+        picked = chosen_marks(s)["m4"]
+        strict = {k: d["systems"]["chosen"]["strict"] for k, d in s["grade-top"]["styles"].items()}
+        ends = [
+            ("Chosen, strict", "Chosen, agreed"),
+            ("---", "---"),
+            *((_pct(strict[k]), _pct(picked["styles"][k])) for k in M4_MARKS if k in hybrid),
+            (_pct(sum(strict.values()) / len(strict)), _pct(picked["overall"])),
+        ]
+        first = len(lines) - len(ends)
+        lines[first:] = [
+            f"{line} {a} | {b} |" for line, (a, b) in zip(lines[first:], ends, strict=True)
+        ]
     return lines
 
 
@@ -1169,6 +1266,15 @@ def judge_top_check_lines(m: dict[str, Any]) -> list[str]:
     ]
 
 
+def _chosen_minus(m: dict[str, Any]) -> list[str]:
+    return [
+        f"- {style}: minus hybrid {_points(d['chosen_minus']['hybrid'])}; "
+        f"minus split {_points(d['chosen_minus']['split'])}"
+        for style, d in m["styles"].items()
+        if "chosen_minus" in d
+    ]
+
+
 def rerank_lines(m: dict[str, Any]) -> list[str]:
     """The rerank step's figures (rerank.py), aggregates only."""
 
@@ -1179,15 +1285,34 @@ def rerank_lines(m: dict[str, Any]) -> list[str]:
         low, high = _pct(d["low"]), _pct(d["high"])
         return (low if not d["unjudged"] else f"{low} to {high}") + ci(d["ci"])
 
+    chosen = "lookups" in m  # absent from a result made before the step had it
     lines = [
         "## Reranked in Oregon (not a verdict input)",
         "",
         f"{m['n']} personal queries. {m['model']}, in {m['region']}, scored up to "
-        f"{m['candidates']} candidates a query: the saved text and vector top 100s, merged "
+        f"{m['candidates']} candidates a query"
+        + (" (up to 50 for keyword, codes and filters)" if chosen else "")
+        + ": the saved text and vector top 100s, merged "
         f"(k {m['k']}, vector weight {m['weight']}). `rerank-50` reorders the first 50 "
         "candidates by those scores, `rerank-100` all of them. `hybrid` and `split` "
         f"(`{m['split']}`) are M4's saved lists.",
         "",
+        *(
+            [
+                "`chosen` is the setup the owner picked: `rerank-50`, except that a lookup (a "
+                "code, an address or a quoted phrase) keeps hybrid's list. Lookups are never "
+                "sent; there are "
+                + (", ".join(f"{n} {k}" for k, n in m["lookups"].items()) or "none")
+                + ". Any that `rerank-50` and `rerank-100` show were scored before that was "
+                f"decided ({m['lookups_unscored']} were not, and keep the merge's order there). "
+                "Filters searches were sent as their text alone, since their candidates were "
+                "found with the filters applied. The verdict takes `chosen` from the graded "
+                "results, not from this table.",
+                "",
+            ]
+            if chosen
+            else []
+        ),
         "`Strict` is a right answer in the first 1, 3 or 10. `Accepted` also counts a miss "
         "with a result in its top 10 that the judge-top step's saved verdicts accept; "
         "nothing new was judged. `Open` is the queries left undecided by a result that was "
@@ -1202,17 +1327,23 @@ def rerank_lines(m: dict[str, Any]) -> list[str]:
     for style, d in m["styles"].items():
         for name, x in d["systems"].items():
             strict = " | ".join(_pct(v["rate"]) + ci(v["ci"]) for v in x["strict"].values())
+            accepted = x["accepted"]  # None: the judge-top step doesn't cover the style
+            judged = f"{ranged(accepted)} | {accepted['unjudged']}" if accepted else " | "
             ceiling = d["ceilings"].get(name)
             lines.append(
-                f"| {style} | {d['n']} | {name} | {strict} | {ranged(x['accepted'])} | "
-                f"{x['accepted']['unjudged']} | {'' if ceiling is None else _pct(ceiling)} |"
+                f"| {style} | {d['n']} | {name} | {strict} | {judged} | "
+                f"{'' if ceiling is None else _pct(ceiling)} |"
             )
     lines += ["", "strict@10, rerank-100 minus each baseline (95% interval, paired):", ""]
     lines += [
         f"- {style}: minus split {_points(d['rerank_100_minus']['split'])}; "
         f"minus hybrid {_points(d['rerank_100_minus']['hybrid'])}"
         for style, d in m["styles"].items()
+        if "rerank_100_minus" in d
     ]
+    if chosen:
+        lines += ["", "strict@10, chosen minus each baseline (95% interval, paired):", ""]
+        lines += _chosen_minus(m)
     t = m["latency"]
     if t["n"]:
         lines += [
@@ -1221,13 +1352,25 @@ def rerank_lines(m: dict[str, Any]) -> list[str]:
             "retries included. That is from wherever the step ran to Oregon and back, so it "
             "isn't what a service in Sydney would see.",
         ]
+        small = m.get("latency_chosen") or {}
+        if small.get("n"):
+            lines[-1] += (
+                f" With at most 50 candidates, as in `chosen`: p50 {small['p50']:.2f} s, p95 "
+                f"{small['p95']:.2f} s over {small['n']}."
+            )
     lines += [
         "",
         f"Candidates no longer in the index, so left out: {m['dropped']}. Documents the model "
         f"returned no score for, so ranked last: {m['unscored']}.",
         "",
-        "Limits: only paraphrase, meaning and sender queries were reranked, so keyword, codes "
-        "and filters searches are untested; the model read at most "
+        "Limits: "
+        + (
+            ""
+            if chosen
+            else "only paraphrase, meaning and sender queries were reranked, so keyword, codes "
+            "and filters searches are untested; "
+        )
+        + "the model read at most "
         f"{m['doc_chars']:,} characters of query, headers and body together, not whole emails; "
         "and there are only "
         + ", ".join(f"{d['n']} {style}" for style, d in m["styles"].items())
@@ -1249,6 +1392,7 @@ def grade_top_lines(m: dict[str, Any]) -> list[str]:
     def spread(d: dict[str, int]) -> str:
         return " | ".join(str(d[k]) for k in ("2", "1", "0", "ungraded"))
 
+    added = m.get("added")  # absent if `chosen` was not graded
     lines = [
         "## Graded top 10: does a result match the whole query?",
         "",
@@ -1260,6 +1404,12 @@ def grade_top_lines(m: dict[str, Any]) -> list[str]:
             "The reranked lists come from the rerank step's saved scores, for its three styles."
             if m["reranked"]
             else "**The reranked lists are not graded: the rerank step had not been run.**"
+        )
+        + (
+            " `chosen` is the setup the owner picked: `rerank-50`, except that a lookup (a code, "
+            "an address or a quoted phrase) keeps hybrid's list."
+            if added
+            else ""
         ),
         "",
         f"The rule, agreed by the owner on {AGREED_ON} after seeing the results: a query passes "
@@ -1268,8 +1418,8 @@ def grade_top_lines(m: dict[str, Any]) -> list[str]:
         "query is set aside. `Ungraded` is the queries left open by a missing grade.",
         "",
         "The pass rate is given both ways, so that setting queries aside can't hide failures. "
-        "The verdict uses hybrid's, set-asides and ungraded counted as fails (the low end of a "
-        "range). Brackets are 95% intervals (Wilson).",
+        f"The verdict uses {'`chosen`' if added else 'hybrid'}'s, set-asides and ungraded counted "
+        "as fails (the low end of a range). Brackets are 95% intervals (Wilson).",
         "",
         "| Style | System | n | Pass | Fail | Set aside | Ungraded | Strict success@10 "
         "| Pass rate, set-asides as fails | Pass rate, set-asides left out |",
@@ -1282,6 +1432,14 @@ def grade_top_lines(m: dict[str, Any]) -> list[str]:
                 f"{x['ungraded']} | {_pct(x['strict'])} | {ranged(x['as_fails'])} | "
                 f"{ranged(x['excluded'])} |"
             )
+    if added:
+        lines += [
+            "",
+            "Pass rate, chosen minus each baseline, with set-asides and ungraded as fails (95% "
+            "interval, paired by query):",
+            "",
+            *_chosen_minus(m),
+        ]
     lines += [
         "",
         "Not marks. `Pass within the top 3` is the expected email in the top 3, or a pass by the "
@@ -1319,6 +1477,16 @@ def grade_top_lines(m: dict[str, Any]) -> list[str]:
         f"{b['n']} queries were graded in more than one batch, with the expected email in each: "
         f"its grade differed between batches in {b['differ']}, and the lowest was used.",
     ]
+    if added:
+        changed = ", ".join(f"{n} for {name}" for name, n in added["changed"].items()) or "none"
+        lines += [
+            "",
+            f"`chosen` was added after the other systems were graded. Its results not graded yet "
+            f"took {added['calls']} more calls, for {added['queries']} queries. "
+            f"{added['again']} of those had been graded before, and the extra call lowered or "
+            f"lost the expected email's grade in {added['lowered']}, which can set a query aside. "
+            f"Queries whose outcome changed because of it: {changed}.",
+        ]
     return lines
 
 

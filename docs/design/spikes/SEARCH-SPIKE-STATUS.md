@@ -238,10 +238,20 @@ order.
 
 1. The owner checks 21 grades: `make spike-grade-check LLM=haiku-4-5`, on their own
    computer, then `report`.
-2. Have the verdict judge the chosen setup. It still judges the index's own hybrid. The
-   reranker hasn't been tested on keyword or filters queries that aren't lookups: test
-   those first, as the setup would rerank them. On the figures so far, expect amber: M3
-   rare word is 84% against 90%.
+2. Have the verdict judge the chosen setup. The code does this once `rerank` and then
+   `grade-top` have been rerun; until then it judges the index's own hybrid, as before. The
+   reruns add the keyword, codes and filters queries that aren't lookups. Everything already
+   saved is reused. Price each before running it, with `LLM=haiku-4-5` throughout:
+   1. `make spike-local STEP=rerank-price`: the paraphrase, meaning and sender queries
+      should show 0 to ask. The new ones cost $0.002 each. At most 300 fit the step's cap.
+   2. `make spike-local STEP=rerank ALLOW_OFFSHORE=1`.
+   3. `make spike-local STEP=grade-top-price`: the calls "for the other systems" should show
+      0 to ask. If they don't, stop: saved replies would be paid for again.
+   4. `make spike-local STEP=grade-top`, then `STEP=report`. The `rerank` rerun makes the old
+      `grade-top` result stale, so until this is done the verdict uses the original rule.
+      The owner's check (item 1) becomes stale too, so run it after this, or run it again.
+
+   On the figures so far, expect amber: M3 rare word is 84% against 90%.
 3. If it isn't red, stage 2 (scale) can go ahead.
 
 If the setup falls short after all:
@@ -285,6 +295,9 @@ The expected email only (strict), in the first 1, 3 and 10:
 - It cost $0.40. The first request accepted the model's licence on AWS Marketplace.
 
 ### How the rerank test works
+
+This describes the first run. The step now also covers keyword, codes and filters queries
+that aren't lookups, with 50 candidates each, and never sends a lookup.
 
 The `rerank` step (`searchspike/rerank.py`) sends the 200 paraphrase, meaning and
 sender queries to Cohere Rerank 3.5 in Oregon (us-west-2), each with its best 100

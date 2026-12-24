@@ -18,6 +18,13 @@ expected email in each, so that the grades can be compared.
 The reranked lists are rebuilt from the rerank step's saved scores: nothing is
 sent offshore. If that step hasn't been run, the other systems are graded.
 
+`chosen` (rerank.py), the setup the verdict judges, was added after the other
+systems had been graded. Its calls are kept apart (`make_cases`, `only`): the
+others' prompts, and so their saved replies, are as they were without it, and
+only results of its that no call shows yet are put in further calls. Those also
+hold the expected email, whose lowest grade counts, so they can set a query
+aside for every system: `added_effect` counts that.
+
 `grade-top-price` prices the step and writes nothing. `grade-top-check` has the
 owner grade a sample in their own terminal. Everything saved or printed is an
 aggregate, except what the check shows the owner. The reply's "parts" describe
@@ -30,7 +37,7 @@ import math
 import random
 import re
 from collections import Counter, defaultdict
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -39,13 +46,15 @@ from .codes import extract_codes
 from .judgetop import Case
 from .llm import BudgetExceeded, parse_json_reply
 from .metadata import BODY_LIMIT
-from .metrics import wilson_ci
+from .metrics import paired_bootstrap_diff, wilson_ci
 from .pipeline import _seed_for
 from .queries import PROMPTS
 from .report import M4_MARKS, grade_top_check_lines, grade_top_lines
+from .terminal import show_email
 
 STYLES = tuple(M4_MARKS)  # every personal style
 SYSTEMS = judgetop.SYSTEMS  # for every style; rerank's POOLS are added for its own
+CHOSEN = rerank.CHOSEN  # for every style, once the rerank step covers them all
 DEPTH = 10
 TOP = 3  # a result must be this near the top to stand in for the expected email
 PARTIAL, FULL = 1, 2
@@ -76,6 +85,7 @@ class Plan:
     docs: dict[str, dict[str, Any]]  # message key -> its fields, with the whole stored body
     looks: dict[str, Look]  # query id -> what its emails show
     reranked: bool
+    added: int = 0  # how many of the cases, the last ones, were added for `chosen`
 
 
 # --- what is graded ---
@@ -219,15 +229,19 @@ def make_cases(
     docs: Mapping[str, Any],
     look: Look,
     seed: int,
+    only: list[str] | None = None,
+    used: Collection[str] = (),
 ) -> list[Case]:
-    """The query's calls: its results in even batches, each with both controls."""
+    """The query's calls: its results in even batches, each with both controls.
+    `only` gives the results of further calls, with no decoy from `used`."""
     qid, search = evaluate.query_id(query), search_text(query)
-    rng = random.Random(_seed_for(seed, "grade-top", qid, search))
+    label = "grade-top" if only is None else f"grade-top-{CHOSEN}"
+    rng = random.Random(_seed_for(seed, label, qid, search))
     # One the index no longer holds can't be shown, so it stays ungraded.
-    found = [k for k in judgetop.candidates(run) if k in docs]
+    found = [k for k in (judgetop.candidates(run) if only is None else only) if k in docs]
     rng.shuffle(found)
     template = (PROMPTS / "grade_top.txt").read_text()
-    spare = list(pool)
+    spare = [k for k in pool if k not in used]
     out = []
     n = math.ceil(len(found) / (BATCH - 2))
     for b in range(n):
@@ -249,28 +263,50 @@ def make_cases(
     return out
 
 
+def _only(run: Mapping[str, Any], chosen: bool) -> dict[str, Any]:
+    """The query with `chosen`'s list alone, or with every list but that one."""
+    lists = {name: keys for name, keys in run["lists"].items() if (name == CHOSEN) == chosen}
+    return {**run, "lists": lists}
+
+
 def plan(ctx: Any, stage: str) -> Plan:
     """Every call the step makes, with its real prompt. Reads only."""
     queries, m4 = evaluate.complete_runs(ctx, stage)
     by_id = {evaluate.query_id(q): q for q in queries}
-    ran = evaluate.read(ctx, stage, "rerank", ctx.cfg.llm) is not None
-    reranked = rerank.saved_lists(ctx, stage) if ran else {}
+    made = evaluate.read(ctx, stage, "rerank", ctx.cfg.llm)
+    ran = made is not None
+    reranked = rerank.saved_lists(ctx, stage, rerank.covers_chosen(made)) if ran else {}
     runs = top_tens(m4, {qid: q["query"] for qid, q in by_id.items()}, reranked)
-    asked = [qid for qid, run in runs.items() if judgetop.candidates(run)]
+    before = {qid: _only(run, chosen=False) for qid, run in runs.items()}
+    asked = [qid for qid, run in before.items() if judgetop.candidates(run)]
+    missed = {qid: judgetop.candidates(_only(run, chosen=True)) for qid, run in runs.items()}
     pool = sorted({r["target"] for r in runs.values()})
-    wanted = [k for qid in asked for k in judgetop.candidates(runs[qid])]
-    keys = list(dict.fromkeys([*wanted, *pool])) if asked else []
+    wanted = [k for qid in asked for k in judgetop.candidates(before[qid])]
+    wanted += [k for keys in missed.values() for k in keys]
+    keys = list(dict.fromkeys([*wanted, *pool])) if wanted else []
     docs = judgetop.fetch(ctx, keys, BODY_LIMIT, (*judgetop.FIELDS, "to", "labels", "codes"))
     # Over the queries' own emails only, so a new list to grade changes no other prompt.
     own = [docs[k] for k in pool if k in docs]
     df = leakage.doc_freq(f"{d.get('subject') or ''}\n{d['body_en']}" for d in own)
-    looks = {qid: look_of(by_id[qid], df) for qid in asked}
+    looks = {qid: look_of(by_id[qid], df) for qid in runs if qid in asked or missed[qid]}
     cases = [
         c
         for qid in asked
-        for c in make_cases(stage, by_id[qid], runs[qid], pool, docs, looks[qid], ctx.cfg.seed)
+        for c in make_cases(stage, by_id[qid], before[qid], pool, docs, looks[qid], ctx.cfg.seed)
     ]
-    return Plan(runs, cases, docs, looks, ran)
+    # An email shown as another list's result, or as a decoy, has its grade already.
+    shown: dict[str, set[str]] = defaultdict(set)
+    for c in cases:
+        shown[c.qid] |= set(c.items.values())
+    added = [
+        c
+        for qid, keys in missed.items()
+        if (new := [k for k in keys if k not in shown[qid]])
+        for c in make_cases(
+            stage, by_id[qid], runs[qid], pool, docs, looks[qid], ctx.cfg.seed, new, shown[qid]
+        )
+    ]
+    return Plan(runs, [*cases, *added], docs, looks, ran, len(added))
 
 
 # --- the price ---
@@ -286,14 +322,28 @@ def grade_top_price(ctx: Any, stage: str) -> dict[str, Any]:
     # Never saved: `producing` is here for its refusal of stale inputs.
     with evaluate.producing(ctx, stage, "grade-top", ctx.cfg.llm):
         p = plan(ctx, stage)
-        cost = estimate(evaluate._llm(ctx, stage, None), p.cases)
+        llm = evaluate._llm(ctx, stage, None)
+        cost = estimate(llm, p.cases)
+        new = estimate(llm, p.cases[len(p.cases) - p.added :])
+    covered = any(CHOSEN in r["lists"] for r in p.runs.values())
+    old_calls, old_ask = cost["calls"] - new["calls"], cost["to_ask"] - new["to_ask"]
     after = cost["spent"] + cost["usd"]
     print(
         f"grade-top on {stage} with {ctx.cfg.llm}: priced only, nothing asked or written\n"
         f"- queries to grade: {len({c.qid for c in p.cases})} of {len(p.runs)}\n"
         + ("" if p.reranked else "- rerank has not been run, so its lists are NOT included\n")
+        + (
+            ""
+            if covered
+            else f"- `{CHOSEN}` is NOT included: rerank has not covered every style yet\n"
+        )
         + f"- model calls: {cost['calls']}, of up to {BATCH} emails each "
         f"({cost['calls'] - cost['to_ask']} already saved, {cost['to_ask']} to ask)\n"
+        f"  - for the other systems: {old_calls} ({old_calls - old_ask} already saved, "
+        f"{old_ask} to ask, about ${cost['usd'] - new['usd']:.2f})\n"
+        f"  - added for `{CHOSEN}`, its results not graded yet: {new['calls']} "
+        f"({new['calls'] - new['to_ask']} already saved, {new['to_ask']} to ask, about "
+        f"${new['usd']:.2f})\n"
         f"- input tokens to send: about {cost['input_tokens']:,} (estimated as prompt "
         f"characters / {CHARS_PER_TOKEN}: judge-top's {judgetop.CHARS_PER_TOKEN} came out 30% "
         "too low)\n"
@@ -409,6 +459,47 @@ def score_system(name: str, runs: Mapping[str, Any], grades: Grades) -> dict[str
     }
 
 
+def _minus(name: str, runs: Mapping[str, Any], grades: Grades) -> dict[str, list[float]]:
+    """A system's passes minus each baseline's, paired by query. A query set
+    aside or ungraded is a fail, as in the mark."""
+
+    def passes(system: str) -> list[int]:
+        return [
+            int(outcome(r["lists"][system], r, grades.get(qid, {})) == "pass")
+            for qid, r in runs.items()
+        ]
+
+    return {base: list(paired_bootstrap_diff(passes(name), passes(base))) for base in SYSTEMS}
+
+
+def added_effect(p: Plan, graded: list[dict[str, int]]) -> dict[str, Any]:
+    """What the calls added for `chosen` did to queries already graded: each is
+    one more chance for the expected email to get a lower grade, or none."""
+    n = len(p.cases) - p.added
+    first, final = combine(p.cases[:n], graded[:n]), combine(p.cases, graded)
+    added = {c.qid for c in p.cases[n:]}
+    again = added & set(first)
+    lowered = [
+        qid
+        for qid in again
+        if final[qid].get(p.runs[qid]["target"]) != first[qid].get(p.runs[qid]["target"])
+    ]
+    changed: Counter[str] = Counter()
+    for qid in lowered:
+        run = p.runs[qid]
+        # As it would be if the added call had left the expected email's grade alone.
+        kept = {**final[qid], run["target"]: first[qid][run["target"]]}
+        for name, keys in run["lists"].items():
+            changed[name] += outcome(keys, run, kept) != outcome(keys, run, final[qid])
+    return {
+        "calls": p.added,
+        "queries": len(added),
+        "again": len(again),
+        "lowered": len(lowered),
+        "changed": {name: n for name, n in changed.items() if n},
+    }
+
+
 def _spread(grades: list[int | None]) -> dict[str, int]:
     out = {str(g): grades.count(g) for g in (FULL, PARTIAL, 0)}
     return out | {"ungraded": grades.count(None)}
@@ -421,6 +512,8 @@ def score(p: Plan, graded: list[dict[str, int]]) -> dict[str, Any]:
     for case, got in zip(p.cases, graded, strict=True):
         own[case.qid].append(got.get(case.target))
     batched = [v for v in own.values() if len(v) > 1 and None not in v]
+    shown = {qid: {k for keys in r["lists"].values() for k in keys} for qid, r in p.runs.items()}
+    covered = False
     styles: dict[str, Any] = {}
     for style in STYLES:
         mine = {qid: r for qid, r in p.runs.items() if r["style"] == style}
@@ -430,15 +523,16 @@ def score(p: Plan, graded: list[dict[str, int]]) -> dict[str, Any]:
         decoys = [
             got.get(c.decoy)
             for c, got in zip(p.cases, graded, strict=True)
-            if c.style == style and c.decoy
+            # A base call's decoy that `chosen` returned is one of its results.
+            if c.style == style and c.decoy and c.decoy not in shown[c.qid]
         ]
+        systems = tuple(next(iter(mine.values()))["lists"])
+        covered = covered or CHOSEN in systems
         styles[style] = {
             "n": len(mine),
             "asked": len(asked),
-            "systems": {
-                name: score_system(name, mine, grades)
-                for name in next(iter(mine.values()))["lists"]
-            },
+            "systems": {name: score_system(name, mine, grades) for name in systems},
+            **({f"{CHOSEN}_minus": _minus(CHOSEN, mine, grades)} if CHOSEN in systems else {}),
             "expected": _spread([grades[qid].get(mine[qid]["target"]) for qid in asked]),
             "decoys": _spread(decoys),
         }
@@ -450,6 +544,7 @@ def score(p: Plan, graded: list[dict[str, int]]) -> dict[str, Any]:
         "split": SYSTEMS["split"],
         "reranked": p.reranked,
         "batched": {"n": len(batched), "differ": sum(len(set(v)) > 1 for v in batched)},
+        **({"added": added_effect(p, graded)} if covered else {}),
         "styles": styles,
     }
 
@@ -512,9 +607,8 @@ def _sample(
     return out
 
 
-def _ask(case: Case, text: str) -> str:
-    shown = judgetop._shown
-    print(f"\n{'-' * 60}\nYou searched for: {shown(case.query)}\n\n{shown(text)}\n")
+def _ask(case: Case, text: str, number: int, total: int) -> str:
+    show_email(number, total, case.query, text)
     while True:
         ans = input("Does it match the full search, part of it, or no part? [f/p/n] > ")
         if found := ANSWERS.get(ans.strip().lower()):
@@ -532,9 +626,9 @@ def grade_top_check(ctx: Any, stage: str) -> None:
         sample = _sample(p.cases, graded, ctx.cfg.seed)
         print(f"{len(sample)} emails to judge, each for the search shown with it.")
         counts = {str(g): {"full": 0, "partial": 0, "no": 0} for g in (FULL, PARTIAL, 0)}
-        for case, key, grade in sample:
+        for i, (case, key, grade) in enumerate(sample, 1):
             text = email_text(p.docs[key], p.looks[case.qid])
-            counts[str(grade)][_ask(case, text)] += 1
+            counts[str(grade)][_ask(case, text, i, len(sample))] += 1
         out = {"counts": counts}
         made.save(out)
     print("\n" + "\n".join(grade_top_check_lines(out)))

@@ -259,9 +259,11 @@ also optional: it searches the same queries for 100 results a list (cents).
 missed; run `make spike-local STEP=judge-top-price` first for its cost.
 `rerank`, optional and `spike-local` only, reranks the `deep` lists in Oregon: it
 sends personal mail offshore, so it needs the owner's agreement and
-`ALLOW_OFFSHORE=1`; run `STEP=rerank-price` first.
+`ALLOW_OFFSHORE=1`; run `STEP=rerank-price` first. It never sends a lookup (a code,
+an address or a quoted phrase).
 `grade-top`, optional, grades the top 10s that missed against the whole query,
 and M4's marks then use it; run `STEP=grade-top-price` first, and after `rerank`.
+If both cover the chosen setup in every style, the verdict judges that setup.
 `make spike-local STEP=... STAGE=...` runs it on the laptop against the
 same S3 state, mirrored to `data/`. Every step skips work whose output
 already exists, so a rerun is always safe. Everything that depends on

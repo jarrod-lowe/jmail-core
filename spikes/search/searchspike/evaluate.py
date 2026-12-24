@@ -80,8 +80,10 @@ from .report import (
     KEYWORD_LIKE,
     agreed_gap,
     agreed_marks,
+    chosen_marks,
     final_verdict,
     import_projection,
+    judged_system,
     render_report,
     stage1_verdict,
     stage2a_decision,
@@ -99,6 +101,7 @@ from .requirements import (
     M4_PER_STYLE,
 )
 from .sampling import near_duplicate_clusters, stratified_sample
+from .terminal import show_email
 from .testsets import is_test_key, is_test_record
 
 MODES = ("hybrid", "text", "vector")
@@ -2618,11 +2621,17 @@ def _report(ctx: Ctx, stage: str, made: Making) -> str:
     stage1 = summary(ctx, "stage1") if stage != "stage1" else None
     # M4's marks use the owner's agreed rule where this stage's top 10s were
     # graded for it, else the original strict one. The report gives both verdicts.
-    agreed = agreed_gap(s) is None
-    judged = agreed_marks(s) if agreed else s
+    # The agreed rule judges the setup the owner chose if it was graded in every
+    # style, else the index's own hybrid, whose verdict is always given too.
+    system = judged_system(s)
+    agreed, chosen = system is not None, system == "chosen"
+    judged = chosen_marks(s) if chosen else agreed_marks(s) if agreed else s
+    hybrid = None
     if stage == "stage1":
         v = stage1_verdict(judged)
         original = stage1_verdict(s) if agreed else v
+        if chosen:
+            hybrid = stage1_verdict(agreed_marks(s))
     else:
         # Stage 1's figures count by the same rule as this stage's, or not at all.
         base = stage1
@@ -2633,6 +2642,15 @@ def _report(ctx: Ctx, stage: str, made: Making) -> str:
                 s["notes"].append(
                     "Stage 1's M4 figures are taken by the original strict rule here, because "
                     f"{stage}'s top 10s were not graded for the agreed one."
+                )
+        if chosen:
+            hybrid = final_verdict(agreed_marks(s), stage1=base)
+            if stage1 and judged_system(stage1) == "chosen":
+                base = chosen_marks(stage1)
+            else:
+                s["notes"].append(
+                    "Stage 1's M4 figures are for the index's own hybrid here, because its top "
+                    "10s were not graded for the chosen setup."
                 )
         v = final_verdict(judged, stage1=base)
         original = final_verdict(s, stage1=stage1) if agreed else v
@@ -2646,7 +2664,7 @@ def _report(ctx: Ctx, stage: str, made: Making) -> str:
                 "Real-embedding confirmation in a fresh index: this verdict replaces the "
                 "synthetic step's pending one."
             )
-    md = render_report(stage, s, v, original if agreed else None)
+    md = render_report(stage, s, v, original if agreed else None, hybrid)
     ctx.store.put_bytes(_res(ctx, stage, "report.md"), md.encode())
     made.save(
         {
@@ -2655,6 +2673,8 @@ def _report(ctx: Ctx, stage: str, made: Making) -> str:
             "reasons": v.reasons,
             "m4_rule": "agreed" if agreed else "strict",
             "strict_verdict": original.colour,
+            "m4_system": "chosen" if chosen else "hybrid",
+            **({"hybrid_verdict": hybrid.colour} if hybrid else {}),
         }
     )
     m4 = read(ctx, stage, "m4", stage_model(ctx, stage))
@@ -2665,6 +2685,8 @@ def _report(ctx: Ctx, stage: str, made: Making) -> str:
         ctx.store.put_bytes(_res(ctx, stage, "m4-styles.csv"), ("\n".join(lines) + "\n").encode())
     print(md)
     where = _res(ctx, stage, "")
+    if hybrid:
+        print(f"The index's own hybrid under the agreed rule: {hybrid.colour.upper()}")
     if agreed:
         print(f"Under M4's original strict rule: {original.colour.upper()}")
     print(f"VERDICT {stage}: {v.colour.upper()}  (s3://{ctx.cfg.bucket}/{where})")
@@ -2743,11 +2765,10 @@ def _reviewed(ctx: Ctx, stage: str, llm: str, rng: random.Random) -> dict[str, A
     idx = ctx.index()
     human, model = [], []
     print("\nJudge check: 0 unrelated, 1 related, 2 what you wanted")
-    for topic, key, g in sample:
+    for i, (topic, key, g) in enumerate(sample, 1):
         md = doc_metadata(idx, [key]).get(key, {})
-        print(
-            f"\nQuery: {topic}\nSubject: {md.get('subject', '')}\n{(md.get('body_en') or '')[:600]}"
-        )
+        text = f"Subject: {md.get('subject', '')}\n{(md.get('body_en') or '')[:600]}"
+        show_email(i, len(sample), topic, text)
         ans = input("grade > ").strip()
         if ans in ("0", "1", "2"):
             human.append(int(ans))
