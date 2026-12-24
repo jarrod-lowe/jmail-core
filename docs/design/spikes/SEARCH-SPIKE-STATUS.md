@@ -12,8 +12,8 @@ session without rebuilding data or paying for model work again. Read with
 2. Set up the machine ("Moving to another machine" below), then run
    `make spike-status` from `spikes/search/`. Expect the last run, finished and
    SUCCEEDED, and nothing running.
-3. "Graded against the owner's rule: results" below is the latest finding.
-   "Next step: judge the chosen setup" is what comes next.
+3. "The chosen setup: AMBER" below is the latest finding.
+   "Next step: stage 2" is what comes next.
 4. Ask the owner before anything that writes to AWS, starts a build, or calls
    Bedrock. Reading status and results metadata is fine.
 
@@ -24,8 +24,12 @@ in [CONCEPT.md](../CONCEPT.md).
 
 ## Where we are
 
+**Stage 1 is AMBER (2026-12-24)** for the setup the owner chose, under the owner's rule:
+see "The chosen setup: AMBER". The index's own hybrid is RED under either rule. What
+follows is how it got there.
+
 Stage 1 (personal mail from the old JMAP test environment) has run twice on
-`main` (latest at 1887a98). Both runs are **RED** on the same two marks: meaning
+`main` (latest at 1887a98). Both runs were **RED** on the same two marks: meaning
 search. Every other mark passes except M3 rare word and M5 snippets.
 
 | | Run 1: one vector per message | Run 2: chunked (`chunks1-slice-4000-2-fixed-subj`) |
@@ -221,13 +225,37 @@ finds a boiler service quote for another house.) A single embedding blurs the pa
 together, and nothing in the pipeline checks that a result satisfies all of them. That
 is what a reranker, which reads the query and email together, is meant to do.
 
-## Next step: judge the chosen setup
+## The chosen setup: AMBER (2026-12-24)
+
+Pass rate under the owner's rule, set-aside queries counted as fails:
+
+| Style | Mark | Index's hybrid | Chosen | Chosen minus hybrid (95%, paired) |
+| --- | --- | --- | --- | --- |
+| keyword | 90 | 96.7 | 96.7 | 0 |
+| codes | 85 | 100 | 100 | 0 |
+| filters | 90 | 96.7 | 96.7 | 0 |
+| sender | 85 | 76 | 86 | +10 (0 to 20) |
+| paraphrase | 70 | 66 | 80 | +14 (2 to 28) |
+| meaning | 70 | 73 | 84 | +11 (5 to 18) |
+| overall | 80 | 84.7 | 90.6 | |
+
+- **Amber for two reasons, neither about ranking:** M3 rare word (84% against 90%) and M5
+  snippets (too slow, in our own code).
+- **Reranking ordinary keyword and filters queries does no harm under this rule.** On the
+  strict count it loses a little on keyword: 85.3%, against 88% for split (-2.7 points,
+  -5.3 to -0.7).
+- 169 lookups skip the reranker. The other 381 queries were sent.
+- With 50 candidates a request took 0.32 s (p50) and 0.45 s (p95) from where the step ran.
+  M1's latency doesn't include it.
+- The added grading calls changed no earlier outcome. This cost $0.36 of reranking and
+  $0.12 of grading.
+
+## Next step: stage 2
 
 The owner decided on 2026-12-24, after seeing the results above, that a result counts if
 it matches the whole query, not only if it is the email the query was made from. A query
 passes if that email is in the top 10, or if one of the top 3 matches every part and
-grades at least as high as that email. The `grade-top` step applies the rule: results below. The
-verdict is still **RED**, on paraphrase alone (66% against 70%, 2 queries short).
+grades at least as high as that email. The `grade-top` step applies the rule.
 
 **Decided (2026-12-24): use split's merge, with Cohere Rerank 3.5 in Oregon reordering the
 first 50.** The owner agreed that everyday searches may send the query and up to 50 email
@@ -236,22 +264,11 @@ marks. It costs about $2 per 1,000 searches. Lookups (codes, addresses, quoted p
 pass without it, so they should skip it. If the reranker is slow or down, show the merge's
 order.
 
-1. Done: the owner checked 21 grades (results below).
-2. Have the verdict judge the chosen setup. The code does this once `rerank` and then
-   `grade-top` have been rerun; until then it judges the index's own hybrid, as before. The
-   reruns add the keyword, codes and filters queries that aren't lookups. Everything already
-   saved is reused. Price each before running it, with `LLM=haiku-4-5` throughout:
-   1. `make spike-local STEP=rerank-price`: the paraphrase, meaning and sender queries
-      should show 0 to ask. The new ones cost $0.002 each. At most 300 fit the step's cap.
-   2. `make spike-local STEP=rerank ALLOW_OFFSHORE=1`.
-   3. `make spike-local STEP=grade-top-price`: the calls "for the other systems" should show
-      0 to ask. If they don't, stop: saved replies would be paid for again.
-   4. `make spike-local STEP=grade-top`, then `STEP=report`. The `rerank` rerun makes the old
-      `grade-top` result stale, so until this is done the verdict uses the original rule.
-      The owner's check (item 1) becomes stale too. Its counts are kept below.
-
-   On the figures so far, expect amber: M3 rare word is 84% against 90%.
-3. If it isn't red, stage 2 (scale) can go ahead.
+1. **Stage 2a (about 118k messages, with Enron)** tests the same setup at scale. The plan
+   puts it at about $7.50 with Haiku 4.5, before reranking and grading. Ask the owner
+   before starting it. The verdict needs `deep`, `rerank` and `grade-top` run for that
+   stage too, or it falls back to the original rule and will read RED.
+2. The two amber reasons can be fixed at any time: rare words, and the snippet code.
 
 If the setup falls short after all:
 
@@ -343,7 +360,7 @@ Pass rate, with set-aside queries counted as fails (the mark's figure):
 | paraphrase | 70 | 66 | 66 | 80 | 78 |
 | meaning | 70 | 73 | 84 | 84 | 83 |
 
-- **The verdict is RED under both rules.** The original fails paraphrase (46%) and meaning
+- **The index's own hybrid is RED under both rules.** The original fails paraphrase (46%) and meaning
   (64%); the new one fails paraphrase only. Sender is amber, as is M3 rare word (84%
   against 90%).
 - **Reranking removes paraphrase's outright fails:** 9 of 50 for hybrid and split, 1 for
@@ -439,10 +456,10 @@ ap-southeast-2. Every resource is tagged `Name`, `Application=jmail-spike` and
   For new latency evidence (after changing search code, say), delete the saved
   result first; `_bench` and `cold` in `searchspike/evaluate.py` name the keys. The
   cold probes then take about 3 hours of free idle.
-- **Haiku 4.5 ledger for stage 1: $15.50 of a $16 cap** (in
+- **Haiku 4.5 ledger for stage 1: $15.62 of a $16 cap** (in
   `state/vectors=real/llm-stage1.json`). The cap counts every run of the stage, and
   the run stops before passing it.
-- Whole spike spend so far is about $18–19: Haiku $15.50, Titan embeddings about
+- Whole spike spend so far is about $19–20: Haiku $15.62, reranking $0.76, Titan embeddings about
   $0.56, CodeBuild about $2–3. The monthly budget is $90.
 
 ## Moving to another machine
@@ -556,7 +573,7 @@ commands fail until you log in again.
 
 ## Later
 
-- Stage 2 (Enron, 2a and 2b), once the chosen setup is judged and isn't red.
+- Stage 2b (the rest of Enron), if 2a calls for it.
 - Optional human review of M4 misses: the owner reads their own mail; tooling is
   `make spike-review`.
 - Teardown.
