@@ -801,6 +801,8 @@ def render_report(stage: str, s: dict[str, Any], v: Verdict) -> str:
         )
     if s.get("merge"):
         lines += ["", *merge_lines(s["merge"])]
+    if s.get("deep"):
+        lines += ["", *deep_lines(s["deep"])]
     selection = s.get("selection")
     if selection:
         lines += [
@@ -913,6 +915,60 @@ def merge_lines(m: dict[str, Any]) -> list[str]:
     if m["best_minus_hybrid"]:
         lines += ["", f"{m['best']} minus hybrid (95% interval, paired):", ""]
         lines += [f"- {x}: {_points(m['best_minus_hybrid'][x])}" for x in styles]
+    return lines
+
+
+def deep_lines(m: dict[str, Any]) -> list[str]:
+    """The deep step's figures (deepen.py), aggregates only."""
+    styles = [x for x in M4_MARKS if x in m["found"]["any list"]["10"]]
+    head = ["| | " + " | ".join(styles) + " |", "| --- " * (len(styles) + 1) + "|"]
+
+    def row(name: str, by_style: dict[str, float]) -> str:
+        return f"| {name} | " + " | ".join(_pct(by_style.get(x)) for x in styles) + " |"
+
+    def rates(name: str, figure: str) -> dict[str, float]:
+        return {x: d[figure] for x, d in m["candidates"][name]["styles"].items()}
+
+    lines = [
+        "## Deeper lists (not a verdict input)",
+        "",
+        f"{m['n']} personal queries searched again for {m['depth']} results a list. How often "
+        "a right answer is in each list's first N results:",
+        "",
+        *head,
+        row("mark (first 10)", M4_MARKS),
+    ]
+    for name, by_depth in m["found"].items():
+        lines += [row(f"{name}, first {d}", v) for d, v in by_depth.items()]
+    lines += [
+        "",
+        "Success@10 when the lists are cut to d results and merged: `split-d<d>-k<k>-w<w>` "
+        "returns hybrid's top 10 for a code, address or quoted phrase, and the text and vector "
+        "merge for any other query (w is vector's weight):",
+        "",
+        *head,
+        row("mark", M4_MARKS),
+    ]
+    for name in m["candidates"]:
+        label = f"**{name}**" if name == m["best"] else name
+        lines.append(row(label, rates(name, "success10")))
+    lines.append(row("held out", m["held_out"]["styles"]))
+    if m["best"]:
+        lines += [
+            row(f"{m['best']}, equally good counted, at least", rates(m["best"], "adjusted_low")),
+            row(f"{m['best']}, equally good counted, at most", rates(m["best"], "adjusted_high")),
+        ]
+    lines += [
+        "",
+        "Bold is nearest to the marks on these queries, which flatters it; `held out` is what "
+        "picking that way scores on queries not used to pick. Most often picked: "
+        + ", ".join(f"{k} ({v})" for k, v in list(m["held_out"]["chosen"].items())[:3])
+        + ".",
+        "",
+        "Queries whose top 10 is still what M4 saved: "
+        + ", ".join(f"{k} {_pct(v)}" for k, v in m["same_top10"].items())
+        + ". Asking for more results, or records added since, can change it.",
+    ]
     return lines
 
 

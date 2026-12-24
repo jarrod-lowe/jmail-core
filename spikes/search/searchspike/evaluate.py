@@ -176,6 +176,7 @@ def _keys(ctx: Ctx, stage: str, name: str) -> list[str]:
         "topup-queries": _q(ctx, stage, "known-item-topup.json") if later else None,
         "topup-done": _b(ctx, stage, "topup-done.json"),
         "m4-runs": _b(ctx, stage, "m4-runs.json"),
+        "deep-runs": _b(ctx, stage, "deep-runs.json"),
         "m5": None if later else _res(ctx, stage, "m5.json"),
         "report": _res(ctx, stage, "summary.json"),
     }
@@ -2408,11 +2409,13 @@ def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
     m7, m8, cold_r = result("m7"), result("m8"), result("cold")
     m6 = result("m6")
     review = applicable_review(ctx, stage, want, topics, checks)
-    why = stale(ctx, stage, "merge", want)  # optional, and made by its own step only
-    if why:
-        remake = lineage.step_command(stage, "merge", llm or ctx.cfg.llm, ctx.mode(stage))
-        checks.append(f"merge is stale and was ignored: {why}. Remake it (free): {remake}")
-    merged = read(ctx, stage, "merge", want)
+    optional = {}
+    for name in ("merge", "deep"):  # each made by its own step only
+        why = stale(ctx, stage, name, want)
+        if why:
+            remake = lineage.step_command(stage, name, llm or ctx.cfg.llm, ctx.mode(stage))
+            checks.append(f"{name} is stale and was ignored: {why}. Remake it: {remake}")
+        optional[name] = read(ctx, stage, name, want)
     s: dict[str, Any] = {
         "stage": stage,
         "vectors": ctx.mode(stage),
@@ -2521,8 +2524,9 @@ def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
             s["warnings"].append(
                 "Topics were not judged for this stage, so the topic marks are not measured."
             )
-    if merged:
-        s["merge"] = {k: v for k, v in merged.items() if k != lineage.FIELD}
+    for name, found in optional.items():
+        if found:
+            s[name] = {k: v for k, v in found.items() if k != lineage.FIELD}
     if m5:
         s["m5"] = {k: m5.get(k) for k in ("pass", "coverage", "ms_p95")}
     if m6:  # informational: the vectors and calls a label change took

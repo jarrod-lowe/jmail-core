@@ -114,7 +114,23 @@ Stage 1 stays **RED** on paraphrase under the plan's rules. The owner's options:
    (cents), and shows whether the right messages sit just below the top 10.
 3. Improve the vector half (another embedding model, or other chunking): re-embedding.
 
-Option 2 is the cheapest way to learn which of the others is needed.
+Option 2 is the cheapest way to learn which of the others is needed, and the owner
+chose it. The `deep` step (`searchspike/deepen.py`) is built and has not run yet:
+
+```bash
+make spike-local STEP=deep LLM=haiku-4-5
+```
+
+It searches the 550 queries again for 100 results from each of text, vector and hybrid
+(1,650 S3 Vectors searches and 550 short Titan embeddings: cents, and no Claude call),
+so ask the owner first. It then reports how deep the right answers sit, what merging
+the first 10, 20, 50 or 100 of each list scores, and how many top 10s still match the
+ones M4 saved. Lists are saved as they come (`deep-runs.json`, beside `m4-runs.json`),
+so a stopped run resumes and a rerun only re-scores.
+
+How to read it: if paraphrase's "text or vector, first 100" is well over 70%, the right
+messages are there and ranking is the problem (tune the merge, or add a reranker). If
+it is near 58%, vector search doesn't find them at all, and only option 1 or 3 is left.
 
 To save the result and add it to the report (both write to the spike bucket, so ask
 the owner first):
@@ -218,6 +234,7 @@ first.
 | `make spike-run STEP=<step> STAGE=stage1 LLM=haiku-4-5` | *Writes.* Runs one step in CodeBuild through the state machine. Uploads the current code first. |
 | `make spike-local STEP=<step> LLM=haiku-4-5` | Runs one step on this machine against the same S3 data. Writes if the step does. |
 | `make spike-local STEP=merge LLM=haiku-4-5` | *Writes* its result only. Re-scores M4's saved lists under other merges and routers. Free. |
+| `make spike-local STEP=deep LLM=haiku-4-5` | *Writes*, and calls Titan. Searches M4's queries again for 100 results a list. Cents. |
 | `make spike-stop` | *Writes.* Stops the running execution, then its build. Rerun the same command to resume. |
 | `make spike-review` | The owner's own review of M4 misses. It shows personal mail: for the owner only, never an agent. |
 | `make spike-plan`, then `make spike-infra` | *Writes.* Terraform changes: review the plan before applying. |

@@ -9,7 +9,7 @@ import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
-from . import chain, evaluate, orchestrator, pipeline, rescore
+from . import chain, deepen, evaluate, orchestrator, pipeline, rescore
 from .checkpoint import LocalStore, MirroredStore, Progress, S3Store
 from .config import DEFAULT_LLM, LLM_PRESETS, Config, ConfigError, llm_preset
 from .inventory import run_inventory
@@ -129,6 +129,7 @@ def run_step(ctx: pipeline.Ctx, step: str, stage: str) -> None:
         "judge": lambda: evaluate.judge(ctx, stage),
         "cold": lambda: evaluate.cold(ctx, stage),
         "m9": lambda: evaluate.m9(ctx, stage),
+        "deep": lambda: deepen.deep(ctx, stage),
         "merge": lambda: rescore.merge(ctx, stage),
         "report": lambda: evaluate.report(ctx, stage),
     }

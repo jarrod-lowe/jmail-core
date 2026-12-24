@@ -11,7 +11,7 @@ import re
 
 import numpy as np
 
-from searchspike import chunks, evaluate, lineage, paths, rescore
+from searchspike import chunks, deepen, evaluate, lineage, paths, rescore
 from searchspike.checkpoint import MemoryStore
 from searchspike.pipeline import gz_json_lines, npy_bytes
 from tests.test_evaluate import _ctx
@@ -236,6 +236,7 @@ STEPS = {
     "cold": evaluate.cold,
     "review": evaluate.review,
     "merge": rescore.merge,
+    "deep": deepen.deep,
     "report": evaluate.report,
 }
 

@@ -61,8 +61,13 @@ _QUESTION = re.compile(
 )
 
 
+def is_lookup(q: str) -> bool:
+    """Whether the query holds a code, an address or a quoted phrase."""
+    return bool(_LOOKUP.search(q))
+
+
 def _natural(test: Callable[[str], bool]) -> Callable[[str], bool]:
-    return lambda q: not _LOOKUP.search(q) and test(q)
+    return lambda q: not is_lookup(q) and test(q)
 
 
 def _stopwords(q: str) -> int:
@@ -90,7 +95,7 @@ def _route(router: str, lookup: str) -> Ranker:
 
 def _split(weight: float, k: int) -> Ranker:
     merged = _merge(weight, k)
-    return lambda r, q: r["hybrid"] if _LOOKUP.search(q) else merged(r, q)
+    return lambda r, q: r["hybrid"] if is_lookup(q) else merged(r, q)
 
 
 def _mode(mode: str) -> Ranker:
@@ -103,11 +108,15 @@ CANDIDATES: dict[str, Ranker] = {
     **{f"route-{r}-{side}": _route(r, side) for r in ROUTERS for side in ("hybrid", "text")},
     **{f"split-k1-w{w}": _split(w, 1) for w in (0.5, 0.6, 0.7, 0.8)},
 }
-CHOICES = tuple(c for c in CANDIDATES if c not in evaluate.MODES)
+
+
+def choices(candidates: Mapping[str, Ranker]) -> tuple[str, ...]:
+    """The ways of combining, without the single modes they are compared with."""
+    return tuple(c for c in candidates if c not in evaluate.MODES)
 
 
 def _kind(name: str) -> str:
-    return name.split("-")[0] if name in CHOICES else "mode"
+    return "mode" if name in evaluate.MODES else name.split("-")[0]
 
 
 # --- scoring ---
@@ -116,9 +125,11 @@ def _kind(name: str) -> str:
 Table = dict[str, dict[str, dict[str, int]]]
 
 
-def score_table(runs: dict[str, Any], texts: dict[str, str]) -> Table:
+def score_table(
+    runs: dict[str, Any], texts: dict[str, str], candidates: Mapping[str, Ranker] = CANDIDATES
+) -> Table:
     out: Table = {}
-    for name, ranker in CANDIDATES.items():
+    for name, ranker in candidates.items():
         by_style: dict[str, dict[str, int]] = defaultdict(dict)
         for qid, r in runs.items():
             by_style[r["style"]][qid] = evaluate._hit(ranker(r, texts[qid]), set(r["hits"]))
@@ -139,7 +150,8 @@ def held_out(table: Table, seed: int) -> dict[str, Any]:
     both ways round, SPLITS times. The best of many candidates on the queries
     that picked it flatters itself; this doesn't."""
     rng = random.Random(seed)
-    by_style = {s: sorted(q) for s, q in sorted(table[CHOICES[0]].items())}
+    names = tuple(c for c in table if c not in evaluate.MODES)
+    by_style = {s: sorted(q) for s, q in sorted(table[names[0]].items())}
     chosen: Counter[str] = Counter()
     scores: dict[str, list[float]] = defaultdict(list)
     for _ in range(SPLITS):
@@ -156,7 +168,7 @@ def held_out(table: Table, seed: int) -> dict[str, Any]:
             def rates(name: str, half: dict[str, list[str]]) -> dict[str, float]:
                 return {s: mean([table[name][s][q] for q in qs]) for s, qs in half.items()}
 
-            best = max(CHOICES, key=lambda name: _fitness(rates(name, fit)))
+            best = max(names, key=lambda name: _fitness(rates(name, fit)))
             chosen[best] += 1
             for style, v in rates(best, test).items():
                 scores[style].append(v)
@@ -169,16 +181,20 @@ def held_out(table: Table, seed: int) -> dict[str, Any]:
 
 
 def score(
-    runs: dict[str, Any], texts: dict[str, str], judged: dict[tuple[str, str], bool], seed: int = 0
+    runs: dict[str, Any],
+    texts: dict[str, str],
+    judged: dict[tuple[str, str], bool],
+    seed: int = 0,
+    using: Mapping[str, Ranker] = CANDIDATES,
 ) -> dict[str, Any]:
     """Every candidate's success@10 by style. `judged` holds the judge step's
     verdicts on (query id, top result): a miss whose top result was judged just
     as good counts in the adjusted figures; one never judged makes them a range."""
     runs = {k: r for k, r in runs.items() if r["set"] == "jmap"}
-    table = score_table(runs, texts)
+    table = score_table(runs, texts, using)
     styles = list(dict.fromkeys(r["style"] for r in runs.values()))
     candidates: dict[str, Any] = {}
-    for name, ranker in CANDIDATES.items():
+    for name, ranker in using.items():
         per: dict[str, Any] = {}
         for style in styles:
             hits = table[name][style]
@@ -223,7 +239,7 @@ def score(
     best = None
     if runs:
         best = max(
-            CHOICES,
+            choices(using),
             key=lambda c: _fitness({s: candidates[c]["styles"][s]["success10"] for s in styles}),
         )
     return {

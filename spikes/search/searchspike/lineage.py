@@ -52,7 +52,7 @@ class Artifact:
 
 
 # The order a stage runs its steps: a step may rely on the work of those before it.
-STEPS = ("gen-queries", "bench", "judge", "cold", "review", "merge", "report")
+STEPS = ("gen-queries", "bench", "judge", "cold", "review", "merge", "deep", "report")
 STAGES = ("stage1", "stage2a", "stage2b", "confirm-a", "confirm-b")
 
 QUERIES = ("personal-queries", "enron-queries", "topup-queries")
@@ -87,6 +87,9 @@ ARTIFACTS: tuple[Artifact, ...] = (
     Artifact("review", "review"),
     # Optional: M4's saved lists re-scored under other merges (rescore.py).
     Artifact("merge", "merge"),
+    # Optional: longer lists for M4's queries, by query (deepen.py).
+    Artifact("deep-runs", "deep", stamped=False, completed_by="deep"),
+    Artifact("deep", "deep"),
     # summary.json.
     Artifact("report", "report"),
 )

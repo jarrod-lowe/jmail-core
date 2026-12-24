@@ -164,7 +164,7 @@ def test_held_out_scores_a_choice_on_queries_that_did_not_make_it():
 
 
 def test_held_out_never_offers_the_single_modes_as_a_merge():
-    assert {"text", "vector", "hybrid"}.isdisjoint(rescore.CHOICES)
+    assert {"text", "vector", "hybrid"}.isdisjoint(rescore.choices(rescore.CANDIDATES))
 
 
 # --- the step ---
