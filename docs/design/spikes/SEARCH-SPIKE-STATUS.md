@@ -158,6 +158,10 @@ re-scores them.
 
 ## Judged top 10: results (2026-12-24)
 
+"Accepted" here is not the "equally good" figure elsewhere on this page: that one
+judged only the top result of each miss, so it is lower (split on paraphrase: 70%
+there, 90% here).
+
 The `judge-top` step (`searchspike/judgetop.py`) took the 87 paraphrase, meaning and
 sender queries that hybrid or split missed, and asked Haiku 4.5 whether the owner would
 accept each result in the top 10s that missed. Strict counts only the email each query
