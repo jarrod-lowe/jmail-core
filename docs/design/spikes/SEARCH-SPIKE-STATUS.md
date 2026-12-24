@@ -12,8 +12,8 @@ session without rebuilding data or paying for model work again. Read with
 2. Set up the machine ("Moving to another machine" below), then run
    `make spike-status` from `spikes/search/`. Expect the last run, finished and
    SUCCEEDED, and nothing running.
-3. "Judged top 10: results" below is the latest finding. "Next step: a
-   decision on the mark, then a rerank test" is what comes next.
+3. "Judged top 10: results" below is the latest finding. "Next step:
+   grade against the owner's rule" is what comes next.
 4. Ask the owner before anything that writes to AWS, starts a build, or calls
    Bedrock. Reading status and results metadata is fine.
 
@@ -221,14 +221,17 @@ finds a boiler service quote for another house.) A single embedding blurs the pa
 together, and nothing in the pipeline checks that a result satisfies all of them. That
 is what a reranker, which reads the query and email together, is meant to do.
 
-## Next step: a decision on the mark, then a rerank test
+## Next step: grade against the owner's rule
 
-1. `make spike-local STEP=report LLM=haiku-4-5` puts the check in the saved report.
-2. The owner decides which figure the mark should use, strict or accepted.
-3. Whichever they choose, the partial matches are worth fixing. The options:
+The owner decided on 2026-12-24, after seeing the results above, that a result counts if
+it matches the whole query, not only if it is the email the query was made from. A query
+passes if that email is in the top 10, or if one of the top 3 matches every part and
+grades at least as high as that email. A new graded judging step applies the rule.
 
-- **Rerank test (suggested; built, not run).** Rerank the saved text and vector top 100s
-  and score the new top 10, strict and accepted. See the next section.
+After that:
+
+- **Ship split's merge in place of the index's own hybrid.** It needs no new model.
+- **Decide on a reranker** from the results below and the grades.
 - **Improve the vector half** (another embedding model, or other chunking). This means
   re-embedding, and is aimed at the 22% of paraphrase answers that reranking can't
   reach. Cohere Embed v3 is available in-Region in Sydney.
@@ -240,14 +243,34 @@ Rerank models listed for this account, in Regions the organisation already permi
 
 Both would send queries and candidate text to the US, so ask the owner first. Tokyo
 isn't a permitted Region. The models were listed on 2026-12-24 with
-`ListFoundationModels`; none has been tried. The owner chose Cohere Rerank 3.5 in
-Oregon for the test, and has approved building it, not running it.
+`ListFoundationModels`. Only Cohere Rerank 3.5 in Oregon has been tried; the owner has
+approved using Oregon for the spike, and tests up to $50 in total.
 
 Plan on Haiku 4.5: Haiku 5.5 won't be available to this account for the foreseeable
 future. Haiku 4.5 costs about ten times as much, which also makes it a dear way to
 rerank every search in production.
 
-### The rerank test: built, not run
+### The rerank test: results (2026-12-24)
+
+The expected email only (strict), in the first 1, 3 and 10:
+
+| Style | hybrid | split | rerank-50 | rerank-100 |
+| --- | --- | --- | --- | --- |
+| paraphrase | 8 / 24 / 46% | 34 / 42 / 58% | 40 / 54 / 62% | 38 / 54 / 62% |
+| meaning | 14 / 32 / 64% | 40 / 65 / 77% | 48 / 71 / 78% | 47 / 68 / 78% |
+| sender | 20 / 38 / 58% | 32 / 44 / 58% | 38 / 60 / 74% | 38 / 60 / 74% |
+
+- **Sender gains most:** +16 points over split in the top 10 (95% interval 4 to 28).
+- **Paraphrase and meaning hardly move in the top 10** against split: +4 (-6 to 14) and
+  +1 (-7 to 9). Paraphrase stays under its 70% mark on the strict count. Its top 3 is 12
+  points higher, not tested for significance.
+- **50 candidates do as well as 100**, and send half the text.
+- **Most of the gain at the top is the merge**, which costs nothing: the index's own
+  hybrid puts the expected email first for 8% of paraphrase queries, split for 34%.
+- A request took 0.47 s (p50) and 0.67 s (p95) from where the step ran, not from Sydney.
+- It cost $0.40. The first request accepted the model's licence on AWS Marketplace.
+
+### How the rerank test works
 
 The `rerank` step (`searchspike/rerank.py`) sends the 200 paraphrase, meaning and
 sender queries to Cohere Rerank 3.5 in Oregon (us-west-2), each with its best 100
@@ -257,12 +280,12 @@ saw leaves its query undecided, so the accepted figures will be ranges.
 
 1. `make spike-local STEP=rerank-price LLM=haiku-4-5` prices it. Read-only, and sends
    nothing to Oregon.
-2. Once the owner agrees, `make spike-local STEP=rerank LLM=haiku-4-5 ALLOW_OFFSHORE=1`.
+2. With the owner's agreement, `make spike-local STEP=rerank LLM=haiku-4-5 ALLOW_OFFSHORE=1`.
    Without `ALLOW_OFFSHORE=1` it refuses. It never runs in CodeBuild.
 3. `make spike-local STEP=report LLM=haiku-4-5` adds it to the report. The verdict
    doesn't change.
 
-What to know before running it:
+What to know before running it again:
 
 - **What leaves Australia:** the 200 queries, and for each candidate the subject, sender,
   date and start of the body, at most 1,200 characters with the query. AWS says it doesn't
@@ -377,7 +400,7 @@ first.
 | `make spike-local STEP=judge-top LLM=haiku-4-5` | *Writes*, and calls Bedrock. Judges every result in the top 10s that missed. Done for run 2; a rerun reuses every saved reply. |
 | `make spike-judge-check LLM=haiku-4-5` | *Writes* counts only. The owner's own check of the judge. It shows personal mail: for the owner only, never an agent. Run on 2026-12-24. |
 | `make spike-local STEP=rerank-price LLM=haiku-4-5` | Prices the `rerank` step from its real requests. Read-only, and sends nothing to Oregon. |
-| `make spike-local STEP=rerank LLM=haiku-4-5 ALLOW_OFFSHORE=1` | *Writes*, and **sends personal queries and email excerpts to Oregon**: only when the owner agrees to it. Not run yet. |
+| `make spike-local STEP=rerank LLM=haiku-4-5 ALLOW_OFFSHORE=1` | *Writes*, and **sends personal queries and email excerpts to Oregon**: only when the owner agrees to it. Run on 2026-12-24. |
 | `make spike-local STEP=report LLM=haiku-4-5` | *Writes.* Rebuilds the report from the saved results. |
 | `make spike-stop` | *Writes.* Stops the running execution, then its build. Rerun the same command to resume. |
 | `make spike-review` | The owner's own review of M4 misses. It shows personal mail: for the owner only, never an agent. |
