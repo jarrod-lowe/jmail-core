@@ -12,8 +12,8 @@ session without rebuilding data or paying for model work again. Read with
 2. Set up the machine ("Moving to another machine" below), then run
    `make spike-status` from `spikes/search/`. Expect the last run, finished and
    SUCCEEDED, and nothing running.
-3. "The chosen setup: AMBER" and "Rare words: 97.5%" below are the latest findings.
-   "Next step: stage 2" is what comes next.
+3. "Stage 2a: first results, and filtered search" below has the latest findings, and the
+   decision the owner has still to make.
 4. Ask the owner before anything that writes to AWS, starts a build, or calls
    Bedrock. Reading status and results metadata is fine.
 
