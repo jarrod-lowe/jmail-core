@@ -81,6 +81,7 @@ from .report import (
     agreed_gap,
     agreed_marks,
     chosen_marks,
+    enron_gap,
     final_verdict,
     import_projection,
     judged_system,
@@ -981,6 +982,15 @@ def query_sets(ctx: Ctx, stage: str, names: tuple[str, ...], model: str | None) 
 
 def warn(msg: str) -> None:
     print(f"WARNING: {msg}", file=sys.stderr, flush=True)
+
+
+def is_personal(x: dict[str, Any]) -> bool:
+    """Whether a query (or its saved run) is about the owner's own mail."""
+    return x["set"] == "jmap"
+
+
+def is_enron(x: dict[str, Any]) -> bool:
+    return x["set"].startswith("enron")
 
 
 def known_items(ctx: Ctx, stage: str, model: str | None) -> list[dict[str, Any]]:
@@ -1955,6 +1965,7 @@ def summarise_m4(runs: dict[str, Any], stage: str, vectors: str) -> dict[str, An
         hits = [_hit(r[mode], set(r["hits"])) for r in scored]
         out["enron_overall"] = mean(hits) if hits else None  # unmeasured, never 0%
         if hits and not synthetic:  # own fusion may stand in for hybrid
+            out["enron_hybrid"] = out["enron_overall"]  # what grade-top must agree with
             fused = mean([_hit(_ranked(r, "fusion"), set(r["hits"])) for r in scored])
             if fused > out["enron_overall"]:
                 out["enron_overall"], mode = fused, "fusion"
@@ -2583,6 +2594,8 @@ def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
         if stage != "stage1":
             # Every Enron step needs this mark: never drop it, report it unmeasured.
             s["m4"]["enron_overall"] = m4.get("enron_overall")
+            if m4.get("enron_hybrid") is not None:
+                s["m4"]["enron_hybrid"] = m4["enron_hybrid"]
             if s["m4"]["enron_overall"] is None:
                 s["warnings"].append(
                     "M4 Enron known-item overall is not measured: no Enron known-item queries "
@@ -2635,6 +2648,8 @@ def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
     s["n"] = samples(m1, cold_r, m2, m3, m4, topics, m5, m7, m8)
     if s.get("grade-top") and (why := agreed_gap(s)):
         s["warnings"].append(f"The verdict uses M4's original strict rule: {why}.")
+    elif s.get("grade-top") and stage != "stage1" and (why := enron_gap(s)):
+        s["warnings"].append(f"The Enron mark uses M4's original strict rule: {why}.")
     if review is None:
         s["notes"].append("Optional human review not done; model results are unchecked.")
     for w in s["warnings"]:
@@ -2714,7 +2729,7 @@ def _report(ctx: Ctx, stage: str, made: Making) -> str:
                     f"{stage}'s top 10s were not graded for the agreed one."
                 )
         if chosen:
-            hybrid = final_verdict(agreed_marks(s), stage1=base)
+            hybrid = final_verdict(agreed_marks(s, enron=True), stage1=base)
             if stage1 and judged_system(stage1) == "chosen":
                 base = chosen_marks(stage1)
             else:
@@ -2745,6 +2760,11 @@ def _report(ctx: Ctx, stage: str, made: Making) -> str:
             "strict_verdict": original.colour,
             "m4_system": "chosen" if chosen else "hybrid",
             **({"hybrid_verdict": hybrid.colour} if hybrid else {}),
+            **(
+                {"m4_enron": judged["m4"].get("enron_judged", "strict")}
+                if judged.get("m4") and stage != "stage1"
+                else {}
+            ),
         }
     )
     m4 = read(ctx, stage, "m4", stage_model(ctx, stage))

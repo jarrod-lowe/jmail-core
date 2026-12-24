@@ -81,9 +81,13 @@ class Plan:
 
 
 def top_tens(
-    runs: dict[str, Any], texts: dict[str, str], styles: tuple[str, ...] = STYLES
+    runs: dict[str, Any],
+    texts: dict[str, str],
+    styles: tuple[str, ...] = STYLES,
+    of: Callable[[dict[str, Any]], bool] = evaluate.is_personal,
 ) -> dict[str, dict[str, Any]]:
-    """Each personal query of the styles (the judged ones), with each system's top 10."""
+    """Each query of the styles (the judged ones), with each system's top 10:
+    personal queries only, unless `of` picks others."""
     return {
         qid: {
             "style": r["style"],
@@ -94,7 +98,7 @@ def top_tens(
             },
         }
         for qid, r in runs.items()
-        if r["set"] == "jmap" and r["style"] in styles
+        if of(r) and r["style"] in styles
     }
 
 

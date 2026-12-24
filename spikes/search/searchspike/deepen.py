@@ -1,4 +1,4 @@
-"""The deep step: M4's personal queries searched again for longer lists.
+"""The deep step: M4's queries searched again for longer lists.
 
 M4 keeps ten results a list, so no merge of its lists can find an answer
 ranked eleventh. This fetches DEPTH from each of text, vector and hybrid, and
@@ -8,16 +8,21 @@ It calls S3 Vectors (three searches a query) and Titan (one short embedding a
 query): cents in all, and no Claude call. Each query's lists are saved as they
 come, so a rerun only searches what is missing and always re-scores. Per-query
 lists stay in the spike bucket; results and output are aggregates only.
+
+A stage's Enron known-item queries (stage 2; stage 1 has none) are searched
+after the personal ones and reported apart, under `enron`: no personal figure
+includes them.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
+from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Any
 
 from . import chain, evaluate, lineage, rescore
 from .config import ConfigError
-from .metrics import mean
+from .metrics import mean, wilson_ci
 from .report import deep_lines
 from .testsets import is_test_key
 
@@ -26,6 +31,9 @@ DEPTHS = (10, 20, 50, 100)  # depths reported, all cut from the same lists
 KS = (1, 10, 60)
 WEIGHTS = (0.5, 0.6, 0.7, 0.8)  # the vector list's share
 SAVE_EVERY = 25
+# Queries searched at once. Each still makes its three searches in turn; botocore's
+# adaptive retries slow them all if AWS throttles, and Titan's rate limit is shared.
+WORKERS = 4
 
 
 def _cut(mode: str) -> rescore.Ranker:
@@ -48,7 +56,9 @@ CANDIDATES: dict[str, rescore.Ranker] = {
 
 
 def search_deep(ctx: Any, stage: str, queries: list[dict[str, Any]]) -> dict[str, Any]:
-    """Each personal query's lists, by query id: the saved ones, and the rest searched."""
+    """Each query's lists, by query id: the saved ones, and the rest searched,
+    WORKERS at a time. Only this thread touches the store, and it saves the
+    queries in their order. A deadline keeps every query that finished."""
     key = evaluate.artifact_key(ctx, stage, "deep-runs")
     cache = ctx.store.get_json(key) if ctx.store.exists(key) else {}
     todo = [q for q in queries if evaluate.run_id(q) not in cache]
@@ -58,21 +68,39 @@ def search_deep(ctx: Any, stage: str, queries: list[dict[str, Any]]) -> dict[str
         ctx.store.put_json(key, cache)
         ctx.progress.update(f"deep-{stage}", done=len(cache), total=len(queries))
 
-    try:
-        for i, q in enumerate(todo, 1):
-            chain.check(f"deep query {i} of {len(todo)}")
-            flt = evaluate.to_filter(q.get("filters") or {}) if q["style"] == "filters" else None
-            run: dict[str, Any] = {k: q[k] for k in ("style", "set", "hits", "target")}
-            for mode in evaluate.MODES:
-                got = search.run(mode, q["query"], flt=flt, top_k=DEPTH)
-                # M6's and M7's own records may be in the index by now; M4 ran before them.
-                run[mode] = [k for k in got["keys"] if not is_test_key(k)]
-            cache[evaluate.run_id(q)] = run
-            if i % SAVE_EVERY == 0:
+    def lists(q: dict[str, Any]) -> dict[str, Any]:
+        flt = evaluate.to_filter(q.get("filters") or {}) if q["style"] == "filters" else None
+        run: dict[str, Any] = {k: q[k] for k in ("style", "set", "hits", "target")}
+        for mode in evaluate.MODES:
+            got = search.run(mode, q["query"], flt=flt, top_k=DEPTH)
+            # M6's and M7's own records may be in the index by now; M4 ran before them.
+            run[mode] = [k for k in got["keys"] if not is_test_key(k)]
+        return run
+
+    unsaved = 0
+    with ThreadPoolExecutor(WORKERS) as pool:
+        for at in range(0, len(todo), WORKERS):
+            cut: chain.Deadline | None = None
+            started: list[tuple[dict[str, Any], Future[dict[str, Any]]]] = []
+            for i, q in enumerate(todo[at : at + WORKERS], at + 1):
+                try:
+                    chain.check(f"deep query {i} of {len(todo)}")
+                except chain.Deadline as exc:
+                    cut = exc
+                    break
+                started.append((q, pool.submit(lists, q)))
+            for q, search_of_q in started:
+                try:
+                    cache[evaluate.run_id(q)] = search_of_q.result()
+                    unsaved += 1
+                except chain.Deadline as exc:
+                    cut = cut or exc
+            if cut:
+                save()  # the next build carries on from here
+                raise cut
+            if unsaved >= SAVE_EVERY:
                 save()
-    except chain.Deadline:
-        save()  # the next build carries on from here
-        raise
+                unsaved = 0
     if todo:
         save()
     return {evaluate.query_id(q): cache[evaluate.run_id(q)] for q in queries}
@@ -111,24 +139,62 @@ def found_by_depth(runs: dict[str, Any]) -> dict[str, dict[str, dict[str, float]
     return out
 
 
+ENRON_SYSTEMS = (*evaluate.MODES, "split-d10-k1-w0.7", "split-d100-k1-w0.7")
+
+
+def enron_figures(
+    runs: dict[str, Any], m4: Mapping[str, Any], texts: Mapping[str, str]
+) -> dict[str, Any]:
+    """The Enron queries' own figures, over every style together: with 20 a
+    style, a style's own rate would be too uncertain to report."""
+    n = len(runs)
+    pooled = {qid: {**r, "style": "all"} for qid, r in runs.items()}
+    hits = {
+        name: sum(
+            evaluate._hit(CANDIDATES[name](r, texts[qid]), set(r["hits"]))
+            for qid, r in runs.items()
+        )
+        for name in ENRON_SYSTEMS
+    }
+    return {
+        "n": n,
+        "found": {
+            name: {d: by_style["all"] for d, by_style in by_depth.items()}
+            for name, by_depth in found_by_depth(pooled).items()
+        },
+        "systems": {k: {"success10": v / n, "ci": list(wilson_ci(v, n))} for k, v in hits.items()},
+        "same_top10": _same_top10(runs, m4),
+    }
+
+
+def _same_top10(runs: Mapping[str, Any], m4: Mapping[str, Any]) -> dict[str, float]:
+    return {m: mean([float(runs[q][m][:10] == m4[q][m]) for q in m4]) for m in evaluate.MODES}
+
+
 def deep(ctx: Any, stage: str) -> None:
     if ctx.mode(stage) != "real":
         raise ConfigError(f"{stage} deep needs real vectors: synthetic ones rank nothing")
     with evaluate.producing(ctx, stage, "deep", ctx.cfg.llm) as made:
         queries, m4 = evaluate.complete_runs(ctx, stage)
-        queries = [q for q in queries if q["set"] == "jmap"]
-        m4 = {k: r for k, r in m4.items() if r["set"] == "jmap"}
         texts = {evaluate.query_id(q): q["query"] for q in queries}
-        runs = search_deep(ctx, stage, queries)
+        personal = [q for q in queries if evaluate.is_personal(q)]
+        enron = [q for q in queries if evaluate.is_enron(q)]
+        found = search_deep(ctx, stage, [*personal, *enron])
+        runs, enron_runs = (
+            {evaluate.query_id(q): found[evaluate.query_id(q)] for q in part}
+            for part in (personal, enron)
+        )
+        enron_m4 = {k: m4[k] for k in enron_runs}
+        m4 = {k: r for k, r in m4.items() if evaluate.is_personal(r)}
         judged = rescore.saved_judgements(ctx, stage, m4, texts)
         out = rescore.score(runs, texts, judged, seed=ctx.cfg.seed, using=CANDIDATES)
         del out["ceilings"]  # `found` has them, by depth
         out |= {
             "depth": DEPTH,
             "found": found_by_depth(runs),
-            "same_top10": {
-                m: mean([float(runs[q][m][:10] == m4[q][m]) for q in m4]) for m in evaluate.MODES
-            },
+            "same_top10": _same_top10(runs, m4),
         }
+        if enron:
+            out["enron"] = enron_figures(enron_runs, enron_m4, texts)
         made.save(out)
     print("\n".join(deep_lines(out)))

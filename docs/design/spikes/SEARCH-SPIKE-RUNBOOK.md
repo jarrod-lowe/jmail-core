@@ -254,7 +254,9 @@ short extra run, `make spike-run STEP=m9 STAGE=stage2a`, then rerun
 `report`.
 `merge` is optional and in no stage's chain: it re-scores M4's saved lists
 under other merges and routers, free, and `report` then shows it. `deep` is
-also optional: it searches the same queries for 100 results a list (cents).
+also optional: it searches the same queries for 100 results a list (cents), four
+queries at a time. At stage 2, start it only once `cold` has finished: its
+searches would spoil the idle time that `cold` measures.
 `judge-top`, optional too, has the model judge every result in the top 10s that
 missed; run `make spike-local STEP=judge-top-price` first for its cost.
 `rerank`, optional and `spike-local` only, reranks the `deep` lists in Oregon: it
@@ -268,6 +270,9 @@ M3 in `bench`.
 `grade-top`, optional, grades the top 10s that missed against the whole query,
 and M4's marks then use it; run `STEP=grade-top-price` first, and after `rerank`.
 If both cover the chosen setup in every style, the verdict judges that setup.
+At stage 2, `deep`, `rerank` and `grade-top` cover the Enron known-item queries
+too, and the Enron mark follows the same rule. The commands for stage 2a are in
+[SEARCH-SPIKE-STATUS.md](SEARCH-SPIKE-STATUS.md#stage-2a-the-commands-in-order).
 `make spike-local STEP=... STAGE=...` runs it on the laptop against the
 same S3 state, mirrored to `data/`. Every step skips work whose output
 already exists, so a rerun is always safe. Everything that depends on
@@ -284,6 +289,9 @@ run in one mode never skips on the other mode's output.
   counts every model's spend against the cap, split by model. With the
   owner's agreement, `LLM_CAP_USD=` (at most 30) replaces the cap for one
   `spike-local` run.
+- `rerank` stops at $1 a stage, over all its runs. `RERANK_CAP_USD=` (at most
+  3) replaces that for one `spike-local` run, with the owner's agreement. It
+  refuses before sending anything if the estimate would pass the cap.
 - `gen-queries` tries at most 1,000 targets a known-item style and saves
   after every target. A style still short then is reported as not
   measured. The report's target selection table gives each style's

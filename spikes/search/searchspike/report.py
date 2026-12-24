@@ -320,8 +320,12 @@ def _checks(s: dict[str, Any], final: bool) -> list[Check]:
     of = f" ({system})" if system != "hybrid" else ""
     add(f"M4 overall success@10{rule}{of}", "m4.overall", "≥ 80% (red < 65%)", _pct, overall_bands)
     if final:  # every Enron step has Enron queries; unmeasured if they're missing
+        judged = {
+            "chosen": " (chosen setup success@10, agreed rule)",
+            "hybrid": " (hybrid success@10, agreed rule)",
+        }
         add(
-            "M4 Enron known-item overall",
+            "M4 Enron known-item overall" + judged.get(_get(s, "m4.enron_judged"), ""),
             "m4.enron_overall",
             "≥ 80% (red < 65%)",
             _pct,
@@ -445,10 +449,31 @@ def agreed_gap(s: dict[str, Any]) -> str | None:
     return None
 
 
-def agreed_marks(s: dict[str, Any]) -> dict[str, Any]:
+def enron_gap(s: dict[str, Any]) -> str | None:
+    """Why the Enron mark can't judge the chosen setup under the agreed rule;
+    None if it can. The graded top 10s must hold the chosen setup for every
+    Enron query M4 scored, and agree with M4 on hybrid's strict hits."""
+    graded = s.get("grade-top")
+    if not graded:
+        return "the top 10s have not been graded"
+    e = graded.get("enron")
+    if not e:
+        return "grade-top covered no Enron queries"
+    if "chosen" not in e["systems"]:
+        return "the chosen setup wasn't graded for the Enron queries"
+    strict = _get(s, "m4.enron_hybrid")
+    same_n = e["n"] == (s.get("n") or {}).get("m4.enron_overall")
+    if strict is None or not same_n or abs(e["systems"]["hybrid"]["strict"] - strict) > EPS:
+        return "grade-top and M4 don't agree on the Enron queries"
+    return None
+
+
+def agreed_marks(s: dict[str, Any], enron: bool = False) -> dict[str, Any]:
     """The summary with M4's personal figures by the agreed rule: hybrid's rate
     with every set-aside or ungraded query counted as a fail. Own fusion may
-    still stand in, by its strict figure, as nothing graded its lists."""
+    still stand in, by its strict figure, as nothing graded its lists.
+    `enron`: the Enron figure too, where its queries were graded. That is for
+    the verdict shown beside the chosen setup's; hybrid's own stays strict there."""
     out = copy.deepcopy(s)
     m4 = out["m4"]
     hybrid = {
@@ -461,6 +486,10 @@ def agreed_marks(s: dict[str, Any]) -> dict[str, Any]:
     if m4["overall"] is not None:
         m4["overall"] = max(m4["overall"], sum(hybrid.values()) / len(hybrid))
     m4["rule"] = "agreed"
+    if enron and enron_gap(s) is None:
+        graded = s["grade-top"]["enron"]["systems"]["hybrid"]["as_fails"]["low"]
+        m4["enron_overall"] = max(m4["enron_overall"], graded)
+        m4["enron_judged"] = "hybrid"
     return out
 
 
@@ -485,13 +514,17 @@ def judged_system(s: dict[str, Any]) -> str | None:
 def chosen_marks(s: dict[str, Any]) -> dict[str, Any]:
     """The summary with M4's personal figures those of the chosen setup, by the
     agreed rule: set-aside and ungraded queries are fails. It is judged as it
-    is: own fusion never stands in for it."""
+    is: own fusion never stands in for it. So is the Enron figure, if its
+    queries were graded (`enron_gap`); if not, it is left as M4 has it."""
     out = copy.deepcopy(s)
     m4 = out["m4"]
     styles = s["grade-top"]["styles"]
     m4["styles"] = {k: styles[k]["systems"]["chosen"]["as_fails"]["low"] for k in M4_MARKS}
     m4["overall"] = sum(m4["styles"].values()) / len(m4["styles"])
     m4["rule"], m4["system"] = "agreed", "chosen"
+    if enron_gap(s) is None:
+        m4["enron_overall"] = s["grade-top"]["enron"]["systems"]["chosen"]["as_fails"]["low"]
+        m4["enron_judged"] = "chosen"
     return out
 
 
@@ -818,6 +851,7 @@ def render_report(
         "",
         *(_chosen_lines(s, v, original, hybrid) if original and hybrid else []),
         *(_rule_lines(v, original) if original else []),
+        *(_enron_rule_lines(s, hybrid is not None) if original else []),
         f"Vectors: {s.get('vectors', 'real')}; index: {s.get('index', 'spike-main')}. "
         "Only real-mode measurements set quality verdicts.",
         "",
@@ -861,6 +895,7 @@ def render_report(
         lines += ["", *rare_word_lines(s)]
     if original:
         lines += ["", *agreed_lines(s, chosen=hybrid is not None)]
+        lines += enron_mark_lines(s)
     figure = "M4's original figure, not the verdict's" if original else "the verdict's figure"
     strict = _get(s, "m4.strict")
     if strict:
@@ -1107,6 +1142,58 @@ def agreed_lines(s: dict[str, Any], chosen: bool = False) -> list[str]:
     return lines
 
 
+def _enron_rule_lines(s: dict[str, Any], chosen: bool) -> list[str]:
+    """Which rule and setup the marks other than the personal ones judge, said
+    up front. Stage 1 has no Enron queries, so nothing to say."""
+    if "enron_overall" not in s["m4"]:
+        return []
+    why = enron_gap(s) if chosen else "the verdict judges the index's own hybrid"
+    if why is None:
+        enron = (
+            "The Enron known-item mark judges the chosen setup under the agreed rule too, as "
+            "the personal marks do."
+        )
+    else:
+        enron = (
+            "**M4's known-item marks are judged by two rules here.** The personal ones judge "
+            + ("the chosen setup" if chosen else "the index's own hybrid")
+            + " under the agreed rule. The Enron one still judges the index's own hybrid (or own "
+            f"fusion, if better) by the original strict rule, because {why}."
+        )
+    return [
+        enron + " The topic marks (nDCG@10) judge the index's own hybrid whatever the others "
+        "judge: topics were not run through the chosen setup.",
+        "",
+    ]
+
+
+def enron_mark_lines(s: dict[str, Any]) -> list[str]:
+    """The Enron mark's figures by both rules, apart from the personal ones."""
+    e = (s.get("grade-top") or {}).get("enron")
+    if not e or enron_gap(s) is not None:
+        return []
+    lines = [
+        "",
+        "## M4's Enron mark: both rules",
+        "",
+        f"{e['n']} Enron known-item queries, every style together and apart from the personal "
+        f"figures. The mark is ≥ {OVERALL_GREEN * 100:.0f}% (red < {OVERALL_RED * 100:.0f}%) of "
+        "all of them, set-aside and ungraded queries counted as fails.",
+        "",
+        "| Judged | Rule | Success@10 |",
+        "| --- | --- | --- |",
+    ]
+    for name, label in (("chosen", "The chosen setup"), ("hybrid", "The index's own hybrid")):
+        x = e["systems"][name]
+        lines.append(f"| {label} | agreed | {_pct(x['as_fails']['low'])} |")
+        lines.append(f"| {label} | strict | {_pct(x['strict'])} |")
+    lines.append(
+        "| M4's original figure (own fusion, if better than hybrid) | strict | "
+        f"{_pct(_get(s, 'm4.enron_overall'))} |"
+    )
+    return lines
+
+
 def _points(d: Any) -> str:
     return "{:+.1f} points ({:+.1f} to {:+.1f})".format(*(x * 100 for x in d))
 
@@ -1229,6 +1316,28 @@ def deep_lines(m: dict[str, Any]) -> list[str]:
         + ", ".join(f"{k} {_pct(v)}" for k, v in m["same_top10"].items())
         + ". Asking for more results, or records added since, can change it.",
     ]
+    if e := m.get("enron"):
+        depths = list(e["found"]["any list"])
+        lines += [
+            "",
+            f"Enron, apart from every figure above: {e['n']} known-item queries, every style "
+            "together (too few of each to give its own rate). How often a right answer is in "
+            "each list's first N results:",
+            "",
+            "| List | " + " | ".join(depths) + " |",
+            "| --- " * (len(depths) + 1) + "|",
+            *(
+                f"| {name} | " + " | ".join(_pct(d[x]) for x in depths) + " |"
+                for name, d in e["found"].items()
+            ),
+            "",
+            "Enron success@10 (95% interval, Wilson): "
+            + "; ".join(
+                f"{k} {_pct(x['success10'])} ({_pct(x['ci'][0])} to {_pct(x['ci'][1])})"
+                for k, x in e["systems"].items()
+            )
+            + ".",
+        ]
     return lines
 
 
@@ -1428,6 +1537,27 @@ def rerank_lines(m: dict[str, Any]) -> list[str]:
         + ", ".join(f"{d['n']} {style}" for style, d in m["styles"].items())
         + " queries.",
     ]
+    if e := m.get("enron"):
+        lines += [
+            "",
+            f"Enron, apart from every figure above: {e['n']} known-item queries over public "
+            "mail, every style together (too few of each to give its own rate), up to 50 "
+            f"candidates each. {e['lookups']} lookups were not sent. An answer is among the "
+            f"candidates for {_pct(e['ceiling'])}.",
+            "",
+            "| System | strict@1 | strict@3 | strict@10 |",
+            "| --- | --- | --- | --- |",
+            *(
+                f"| {name} | "
+                + " | ".join(_pct(v["rate"]) + ci(v["ci"]) for v in x.values())
+                + " |"
+                for name, x in e["systems"].items()
+            ),
+            "",
+            "Enron strict@10, chosen minus each baseline (95% interval, paired): "
+            f"hybrid {_points(e['chosen_minus']['hybrid'])}; "
+            f"split {_points(e['chosen_minus']['split'])}.",
+        ]
     return lines
 
 
@@ -1538,6 +1668,46 @@ def grade_top_lines(m: dict[str, Any]) -> list[str]:
             f"{added['again']} of those had been graded before, and the extra call lowered or "
             f"lost the expected email's grade in {added['lowered']}, which can set a query aside. "
             f"Queries whose outcome changed because of it: {changed}.",
+        ]
+    if e := m.get("enron"):
+        lines += [
+            "",
+            f"Enron, apart from every figure above: {e['n']} known-item queries over public "
+            f"mail, every style together (too few of each to give its own rate). {e['asked']} "
+            f"queries were graded, in {e['calls']} calls, with decoys from other Enron queries."
+            + (
+                ""
+                if e["reranked"]
+                else " **`chosen` is not graded: the rerank step had not covered them.**"
+            ),
+            "",
+            "| System | n | Pass | Fail | Set aside | Ungraded | Strict success@10 "
+            "| Pass rate, set-asides as fails | Pass rate, set-asides left out |",
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        ]
+        for name, x in e["systems"].items():
+            lines.append(
+                f"| {name} | {x['n']} | {x['pass']} | {x['fail']} | {x['set_aside']} | "
+                f"{x['ungraded']} | {_pct(x['strict'])} | {ranged(x['as_fails'])} | "
+                f"{ranged(x['excluded'])} |"
+            )
+        if "chosen_minus" in e:
+            lines += [
+                "",
+                "Enron pass rate, chosen minus each baseline: "
+                f"hybrid {_points(e['chosen_minus']['hybrid'])}; "
+                f"split {_points(e['chosen_minus']['split'])}.",
+            ]
+        lines += [
+            "",
+            "Enron controls: "
+            + "; ".join(
+                f"{label} graded 2, 1, 0 or ungraded: "
+                + ", ".join(str(d[k]) for k in ("2", "1", "0", "ungraded"))
+                for label, d in (("expected emails", e["expected"]), ("decoys", e["decoys"]))
+            )
+            + f". The expected email's grade differed between batches in {e['batched']['differ']} "
+            f"of {e['batched']['n']} queries.",
         ]
     return lines
 

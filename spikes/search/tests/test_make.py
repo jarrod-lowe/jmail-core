@@ -153,6 +153,13 @@ def test_only_a_local_run_can_raise_the_model_cap_and_only_when_asked():
     assert "stepfunctions start-execution" in out and "CAP_USD" not in out
 
 
+def test_only_a_local_run_can_raise_the_rerank_cap():
+    out = make("spike-local", "STEP=rerank", "RERANK_CAP_USD=2").stdout
+    assert "SPIKE_RERANK_CAP_USD=2 " in out and "SPIKE_LLM_CAP_USD" not in out
+    out = make("spike-run", "STEP=deep", "RERANK_CAP_USD=2").stdout
+    assert "stepfunctions start-execution" in out and "CAP_USD" not in out
+
+
 def test_unknown_model_fails_before_anything_starts(tmp_path):
     calls = tmp_path / "calls"
     fake = tmp_path / "bin"

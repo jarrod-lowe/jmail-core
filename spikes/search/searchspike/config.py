@@ -118,6 +118,11 @@ LLM_PRESETS = {
 # cap for one run, up to this, so more can be spent only on purpose. The owner
 # approved $50 for the whole spike (2026-12-24).
 LLM_CAP_CEILING_USD = 30.0
+# The rerank step's own cap over all its runs of a stage, apart from Claude's.
+# SPIKE_RERANK_CAP_USD (RERANK_CAP_USD= in make, local runs only) replaces it for
+# one run, up to the ceiling.
+RERANK_CAP_USD = 1.00
+RERANK_CAP_CEILING_USD = 3.00
 DEFAULT_LLM = "haiku-5-5"  # the Makefile's LLM default must match (tests/test_make.py)
 
 # S3 PutObject: one PUT takes up to 5 GB; upload_file switches to multipart
@@ -166,6 +171,7 @@ class Config:
     llm_price_out: float = LLM_PRESETS[DEFAULT_LLM].price_out
     llm_effort: str = LLM_PRESETS[DEFAULT_LLM].effort
     llm_cap_usd: float = LLM_PRESETS[DEFAULT_LLM].cap_usd
+    rerank_cap_usd: float = RERANK_CAP_USD
     fresh: bool = False  # rebuild stale work (another model's, or from changed inputs)
     seed: int = 20261221
     vectors: str = "real"
@@ -238,6 +244,7 @@ class Config:
             "llm_price_out": ("LLM_PRICE_OUT", float),
             "llm_effort": ("LLM_EFFORT", str),
             "llm_cap_usd": ("SPIKE_LLM_CAP_USD", float),
+            "rerank_cap_usd": ("SPIKE_RERANK_CAP_USD", float),
             "seed": ("SPIKE_SEED", int),
             "vectors": ("VECTORS", str),
             "cold_probes": ("COLD_PROBES", int),
@@ -267,6 +274,11 @@ class Config:
             raise ConfigError(
                 f"SPIKE_LLM_CAP_USD must be over 0 and at most {LLM_CAP_CEILING_USD:.0f} (USD), "
                 f"not {cfg.llm_cap_usd}"
+            )
+        if not 0 < cfg.rerank_cap_usd <= RERANK_CAP_CEILING_USD:
+            raise ConfigError(
+                f"SPIKE_RERANK_CAP_USD must be over 0 and at most {RERANK_CAP_CEILING_USD:.0f} "
+                f"(USD), not {cfg.rerank_cap_usd}"
             )
         if not cfg.llm_model_id.startswith("au."):
             raise ConfigError(

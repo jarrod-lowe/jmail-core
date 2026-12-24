@@ -25,6 +25,12 @@ only results of its that no call shows yet are put in further calls. Those also
 hold the expected email, whose lowest grade counts, so they can set a query
 aside for every system: `added_effect` counts that.
 
+A stage's Enron known-item queries (stage 2; stage 1 has none) are graded in a
+plan of their own (`plan(enron=True)`) and reported apart, under `enron`. Their
+decoys and word counts come from their own emails and the personal queries' from
+theirs, so neither set's prompts depend on the other. All their systems are
+graded in the same calls, as none was graded before `chosen` existed.
+
 `grade-top-price` prices the step and writes nothing. `grade-top-check` has the
 owner grade a sample in their own terminal. Everything saved or printed is an
 aggregate, except what the check shows the owner. The reply's "parts" describe
@@ -37,7 +43,7 @@ import math
 import random
 import re
 from collections import Counter, defaultdict
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -92,9 +98,12 @@ class Plan:
 
 
 def top_tens(
-    m4: Mapping[str, Any], texts: Mapping[str, str], reranked: Mapping[str, Any]
+    m4: Mapping[str, Any],
+    texts: Mapping[str, str],
+    reranked: Mapping[str, Any],
+    of: Callable[[dict[str, Any]], bool] = evaluate.is_personal,
 ) -> dict[str, dict[str, Any]]:
-    """Each personal query, with each system's top 10."""
+    """Each personal query (or each that `of` picks), with each system's top 10."""
     return {
         qid: {
             "style": r["style"],
@@ -109,7 +118,7 @@ def top_tens(
             },
         }
         for qid, r in m4.items()
-        if r["set"] == "jmap" and r["style"] in STYLES
+        if of(r) and r["style"] in STYLES
     }
 
 
@@ -269,17 +278,28 @@ def _only(run: Mapping[str, Any], chosen: bool) -> dict[str, Any]:
     return {**run, "lists": lists}
 
 
-def plan(ctx: Any, stage: str) -> Plan:
-    """Every call the step makes, with its real prompt. Reads only."""
+def plan(ctx: Any, stage: str, enron: bool = False) -> Plan:
+    """Every call the step makes for the personal queries, or for the stage's
+    Enron ones, with its real prompt. Reads only."""
     queries, m4 = evaluate.complete_runs(ctx, stage)
     by_id = {evaluate.query_id(q): q for q in queries}
     made = evaluate.read(ctx, stage, "rerank", ctx.cfg.llm)
-    ran = made is not None
-    reranked = rerank.saved_lists(ctx, stage, rerank.covers_chosen(made)) if ran else {}
-    runs = top_tens(m4, {qid: q["query"] for qid, q in by_id.items()}, reranked)
-    before = {qid: _only(run, chosen=False) for qid, run in runs.items()}
+    texts = {qid: q["query"] for qid, q in by_id.items()}
+    if enron:
+        ran = bool(made and made.get("enron"))
+        reranked = rerank.saved_lists(ctx, stage, enron=True) if ran else {}
+        runs = top_tens(m4, texts, reranked, evaluate.is_enron)
+        before = runs
+    else:
+        ran = made is not None
+        reranked = rerank.saved_lists(ctx, stage, rerank.covers_chosen(made)) if ran else {}
+        runs = top_tens(m4, texts, reranked)
+        before = {qid: _only(run, chosen=False) for qid, run in runs.items()}
     asked = [qid for qid, run in before.items() if judgetop.candidates(run)]
-    missed = {qid: judgetop.candidates(_only(run, chosen=True)) for qid, run in runs.items()}
+    missed = {
+        qid: [] if enron else judgetop.candidates(_only(run, chosen=True))
+        for qid, run in runs.items()
+    }
     pool = sorted({r["target"] for r in runs.values()})
     wanted = [k for qid in asked for k in judgetop.candidates(before[qid])]
     wanted += [k for keys in missed.values() for k in keys]
@@ -321,30 +341,49 @@ def grade_top_price(ctx: Any, stage: str) -> dict[str, Any]:
     judgetop._need_real(ctx, stage, "grade-top-price")
     # Never saved: `producing` is here for its refusal of stale inputs.
     with evaluate.producing(ctx, stage, "grade-top", ctx.cfg.llm):
-        p = plan(ctx, stage)
+        p, e = plan(ctx, stage), plan(ctx, stage, enron=True)
         llm = evaluate._llm(ctx, stage, None)
-        cost = estimate(llm, p.cases)
+        cost = estimate(llm, [*p.cases, *e.cases])
+        mine = estimate(llm, p.cases)
         new = estimate(llm, p.cases[len(p.cases) - p.added :])
+        public = estimate(llm, e.cases)
     covered = any(CHOSEN in r["lists"] for r in p.runs.values())
-    old_calls, old_ask = cost["calls"] - new["calls"], cost["to_ask"] - new["to_ask"]
+    old_calls, old_ask = mine["calls"] - new["calls"], mine["to_ask"] - new["to_ask"]
     after = cost["spent"] + cost["usd"]
     print(
         f"grade-top on {stage} with {ctx.cfg.llm}: priced only, nothing asked or written\n"
-        f"- queries to grade: {len({c.qid for c in p.cases})} of {len(p.runs)}\n"
+        f"- queries to grade: {len({c.qid for c in p.cases})} of {len(p.runs)}"
+        + (
+            f" personal, and {len({c.qid for c in e.cases})} of {len(e.runs)} Enron\n"
+            if e.runs
+            else "\n"
+        )
         + ("" if p.reranked else "- rerank has not been run, so its lists are NOT included\n")
         + (
             ""
             if covered
             else f"- `{CHOSEN}` is NOT included: rerank has not covered every style yet\n"
         )
+        + (
+            "- rerank has not covered the Enron queries, so theirs are for hybrid and split only\n"
+            if e.runs and not e.reranked
+            else ""
+        )
         + f"- model calls: {cost['calls']}, of up to {BATCH} emails each "
         f"({cost['calls'] - cost['to_ask']} already saved, {cost['to_ask']} to ask)\n"
         f"  - for the other systems: {old_calls} ({old_calls - old_ask} already saved, "
-        f"{old_ask} to ask, about ${cost['usd'] - new['usd']:.2f})\n"
+        f"{old_ask} to ask, about ${mine['usd'] - new['usd']:.2f})\n"
         f"  - added for `{CHOSEN}`, its results not graded yet: {new['calls']} "
         f"({new['calls'] - new['to_ask']} already saved, {new['to_ask']} to ask, about "
         f"${new['usd']:.2f})\n"
-        f"- input tokens to send: about {cost['input_tokens']:,} (estimated as prompt "
+        + (
+            f"  - for the Enron queries, every system: {public['calls']} "
+            f"({public['calls'] - public['to_ask']} already saved, {public['to_ask']} to ask, "
+            f"about ${public['usd']:.2f})\n"
+            if e.runs
+            else ""
+        )
+        + f"- input tokens to send: about {cost['input_tokens']:,} (estimated as prompt "
         f"characters / {CHARS_PER_TOKEN}: judge-top's {judgetop.CHARS_PER_TOKEN} came out 30% "
         "too low)\n"
         f"- output tokens: about {cost['output_tokens']:,} (assuming "
@@ -505,45 +544,62 @@ def _spread(grades: list[int | None]) -> dict[str, int]:
     return out | {"ungraded": grades.count(None)}
 
 
-def score(p: Plan, graded: list[dict[str, int]]) -> dict[str, Any]:
-    """The step's result: aggregates only."""
+def _figures(p: Plan, graded: list[dict[str, int]], mine: Mapping[str, Any]) -> dict[str, Any]:
+    """The figures of some of the plan's queries, taken together."""
     grades = combine(p.cases, graded)
+    calls = [(c, got) for c, got in zip(p.cases, graded, strict=True) if c.qid in mine]
+    asked = list(dict.fromkeys(c.qid for c, _ in calls))
+    shown = {qid: {k for keys in r["lists"].values() for k in keys} for qid, r in mine.items()}
+    # A base call's decoy that `chosen` returned is one of its results.
+    decoys = [got.get(c.decoy) for c, got in calls if c.decoy and c.decoy not in shown[c.qid]]
+    systems = tuple(next(iter(mine.values()))["lists"])
+    return {
+        "n": len(mine),
+        "asked": len(asked),
+        "systems": {name: score_system(name, mine, grades) for name in systems},
+        **({f"{CHOSEN}_minus": _minus(CHOSEN, mine, grades)} if CHOSEN in systems else {}),
+        "expected": _spread([grades[qid].get(mine[qid]["target"]) for qid in asked]),
+        "decoys": _spread(decoys),
+    }
+
+
+def _batched(p: Plan, graded: list[dict[str, int]]) -> dict[str, int]:
     own: dict[str, list[int | None]] = defaultdict(list)
     for case, got in zip(p.cases, graded, strict=True):
         own[case.qid].append(got.get(case.target))
     batched = [v for v in own.values() if len(v) > 1 and None not in v]
-    shown = {qid: {k for keys in r["lists"].values() for k in keys} for qid, r in p.runs.items()}
+    return {"n": len(batched), "differ": sum(len(set(v)) > 1 for v in batched)}
+
+
+def score_enron(e: Plan, graded: list[dict[str, int]]) -> dict[str, Any]:
+    """The Enron queries' own figures, over every style together: with 20 a
+    style, a style's own rate would be too uncertain to report."""
+    return {
+        **_figures(e, graded, e.runs),
+        "calls": len(e.cases),
+        "reranked": e.reranked,
+        "batched": _batched(e, graded),
+    }
+
+
+def score(p: Plan, graded: list[dict[str, int]]) -> dict[str, Any]:
+    """The step's result: aggregates only."""
     covered = False
     styles: dict[str, Any] = {}
     for style in STYLES:
         mine = {qid: r for qid, r in p.runs.items() if r["style"] == style}
         if not mine:
             continue
-        asked = [qid for qid in mine if qid in own]
-        decoys = [
-            got.get(c.decoy)
-            for c, got in zip(p.cases, graded, strict=True)
-            # A base call's decoy that `chosen` returned is one of its results.
-            if c.style == style and c.decoy and c.decoy not in shown[c.qid]
-        ]
-        systems = tuple(next(iter(mine.values()))["lists"])
-        covered = covered or CHOSEN in systems
-        styles[style] = {
-            "n": len(mine),
-            "asked": len(asked),
-            "systems": {name: score_system(name, mine, grades) for name in systems},
-            **({f"{CHOSEN}_minus": _minus(CHOSEN, mine, grades)} if CHOSEN in systems else {}),
-            "expected": _spread([grades[qid].get(mine[qid]["target"]) for qid in asked]),
-            "decoys": _spread(decoys),
-        }
+        styles[style] = _figures(p, graded, mine)
+        covered = covered or CHOSEN in styles[style]["systems"]
     return {
         "n": len(p.runs),
-        "asked": len(own),
+        "asked": len({c.qid for c in p.cases}),
         "calls": len(p.cases),
         "excerpt": EXCERPT,
         "split": SYSTEMS["split"],
         "reranked": p.reranked,
-        "batched": {"n": len(batched), "differ": sum(len(set(v)) > 1 for v in batched)},
+        "batched": _batched(p, graded),
         **({"added": added_effect(p, graded)} if covered else {}),
         "styles": styles,
     }
@@ -556,9 +612,10 @@ def grade_top(ctx: Any, stage: str) -> None:
     """Always remade, like judge-top: with every reply saved, that is free."""
     judgetop._need_real(ctx, stage, "grade-top")
     with evaluate.producing(ctx, stage, "grade-top", ctx.cfg.llm) as made:
-        p = plan(ctx, stage)
+        p, e = plan(ctx, stage), plan(ctx, stage, enron=True)
+        cases = [*p.cases, *e.cases]
         llm = evaluate.llm_for(ctx, stage)
-        cost = estimate(llm, p.cases)
+        cost = estimate(llm, cases)
         if not cost["fits"]:
             raise BudgetExceeded(
                 f"{stage} grade-top: nothing was asked. Its {cost['to_ask']} calls would cost "
@@ -567,12 +624,14 @@ def grade_top(ctx: Any, stage: str) -> None:
                 "LLM_CAP_USD= to the make command (spike-local only)"
             )
         graded = []
-        for i, case in enumerate(p.cases, 1):
-            chain.check(f"grading call {i} of {len(p.cases)}")  # each reply is saved
+        for i, case in enumerate(cases, 1):
+            chain.check(f"grading call {i} of {len(cases)}")  # each reply is saved
             graded.append(read_grades(case, llm.complete(case.prompt, case.cache_key)))
-            if i % 10 == 0 or i == len(p.cases):
-                ctx.progress.update(f"grade-top-{stage}", done=i, total=len(p.cases))
-        out = score(p, graded)
+            if i % 10 == 0 or i == len(cases):
+                ctx.progress.update(f"grade-top-{stage}", done=i, total=len(cases))
+        out = score(p, graded[: len(p.cases)])
+        if e.runs:
+            out["enron"] = score_enron(e, graded[len(p.cases) :])
         made.save(out)
     print("\n".join(grade_top_lines(out)))
 
@@ -617,7 +676,8 @@ def _ask(case: Case, text: str, number: int, total: int) -> str:
 
 def grade_top_check(ctx: Any, stage: str) -> None:
     """The owner grades a sample without seeing the model's grades. Shows
-    personal mail: for the owner only. Saves counts only."""
+    personal mail: for the owner only. Saves counts only. Enron results aren't
+    sampled: it checks the grades of the owner's own searches."""
     judgetop._need_real(ctx, stage, "grade-top-check")
     ctx = judgetop.as_judged(ctx, stage, "grade-top")
     with evaluate.producing(ctx, stage, "grade-top-check", ctx.cfg.llm) as made:

@@ -716,6 +716,16 @@ first 50 candidates. Lookups (a code, an address or a quoted phrase,
   p50 and p95 next to the verdict, measured from where the step ran.
 - The pass marks and every other measure are unchanged.
 
+**Amended 2026-12-24, before stage 2 has run: the Enron queries too.** Stage 2's
+`deep`, `rerank` and `grade-top` steps also cover its Enron known-item queries.
+Where a complete, current `grade-top` result covers `chosen` for all of them, the
+Enron mark judges `chosen` by the agreed rule, like the personal marks. Otherwise
+it judges the index's own hybrid (or own fusion) by the original rule, and the
+report says that the marks are judged by two rules. The report also gives
+hybrid's agreed figure and the original strict one. The mark and its bounds are
+unchanged. Enron figures are never mixed into the personal ones, and are given
+for all styles together. The topic marks still judge the index's own hybrid.
+
 | Measure | Green | Amber | Red |
 | --- | --- | --- | --- |
 | Hybrid success@10, keyword-like styles (exact, codes, filters plus text, sender plus topic) | each style's pass mark | below it | none on its own |
