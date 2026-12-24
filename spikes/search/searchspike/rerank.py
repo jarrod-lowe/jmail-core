@@ -114,8 +114,9 @@ class Case:
 # --- the owner's agreement ---
 
 
-def need_consent(env: Mapping[str, str] | None = None) -> None:
-    """Refuse unless the owner has agreed to send mail offshore, for this run."""
+def need_consent(env: Mapping[str, str] | None = None, step: str = "rerank") -> None:
+    """Refuse unless the owner has agreed to send mail offshore, for this run.
+    `step`-price is the step that prices it."""
     env = os.environ if env is None else env
     if env.get("CODEBUILD_BUILD_ID"):
         raise ConfigError("rerank sends personal mail offshore: it never runs in a build")
@@ -125,7 +126,7 @@ def need_consent(env: Mapping[str, str] | None = None) -> None:
             f"personal emails (subject, sender, date, start of the body) to {MODEL} on Amazon "
             f"Bedrock in {REGION} (Oregon, USA), outside Australia. The owner must agree to that "
             "first. If they have, add ALLOW_OFFSHORE=1 to the make command (it sets "
-            f"{CONSENT}=1). `make spike-local STEP=rerank-price` prices it and sends nothing."
+            f"{CONSENT}=1). `make spike-local STEP={step}-price` prices it and sends nothing."
         )
 
 

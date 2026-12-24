@@ -149,6 +149,11 @@ def put_batches(
     return batches
 
 
+# Connections kept open to a service: a filtered search makes 16 queries at once
+# (filtered.py), and past botocore's 10 each would pay for a new TLS handshake.
+POOL_CONNECTIONS = 32
+
+
 def session(region: str) -> boto3.Session:
     return boto3.Session(region_name=region)
 
@@ -157,7 +162,12 @@ def client(sess: boto3.Session, name: str, region: str | None = None) -> Any:
     """A client with the spike's retries, in the session's Region unless one is given."""
     where = {"region_name": region} if region else {}
     return sess.client(
-        name, config=BotoConfig(retries={"max_attempts": 10, "mode": "adaptive"}), **where
+        name,
+        config=BotoConfig(
+            retries={"max_attempts": 10, "mode": "adaptive"},
+            max_pool_connections=POOL_CONNECTIONS,
+        ),
+        **where,
     )
 
 
@@ -328,6 +338,7 @@ class S3VIndex:
         metadata: bool = False,
         scores: bool = False,
         fields: list[str] | None = None,
+        distance: bool = False,
     ) -> tuple[list[dict[str, Any]], float]:
         """Returns results and the S3 Vectors time in seconds (pages through nextToken).
 
@@ -356,6 +367,8 @@ class S3VIndex:
             ]
         if flt:
             kw["filter"] = flt
+        if distance:  # returnScores adds nothing to a vector-only query
+            kw["returnDistance"] = True
         results: list[dict[str, Any]] = []
         token = None
         t0 = time.perf_counter()

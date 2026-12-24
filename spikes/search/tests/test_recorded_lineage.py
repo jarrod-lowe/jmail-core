@@ -11,7 +11,9 @@ from searchspike import evaluate, lineage, paths
 from tests import world
 
 H55, H45 = world.H55, world.H45
-ALL_STEPS = lineage.STEPS
+# The filtered steps are stage 2's, with real vectors: tests/test_filtered.py runs them.
+FILTERED = ("filtered", "filtered-rerank")
+ALL_STEPS = tuple(s for s in lineage.STEPS if s not in FILTERED)
 
 
 def _both_stages(monkeypatch):
@@ -43,7 +45,7 @@ def ran(monkeypatch):
 
 def test_the_world_makes_every_stamped_artifact(ran):
     made = {name for _, name, _ in _saved(ran)}
-    assert made == {a.name for a in lineage.ARTIFACTS if a.stamped}
+    assert made == {a.name for a in lineage.ARTIFACTS if a.stamped and a.step not in FILTERED}
 
 
 def test_every_artifact_records_every_key_its_producer_read(ran):

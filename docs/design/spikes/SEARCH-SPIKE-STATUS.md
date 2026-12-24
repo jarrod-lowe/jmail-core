@@ -12,8 +12,8 @@ session without rebuilding data or paying for model work again. Read with
 2. Set up the machine ("Moving to another machine" below), then run
    `make spike-status` from `spikes/search/`. Expect the last run, finished and
    SUCCEEDED, and nothing running.
-3. "Stage 2a: first results, and filtered search" below has the latest findings, and the
-   decision the owner has still to make.
+3. "Stage 2a: first results, and filtered search" below has the latest findings, and "Next
+   step: filtered search in date windows" what to run next.
 4. Ask the owner before anything that writes to AWS, starts a build, or calls
    Bedrock. Reading status and results metadata is fine.
 
@@ -350,8 +350,31 @@ The marks have not been changed. Any change to them is the owner's decision.
 account) for full text and filters, and keep S3 Vectors for semantic search". Here filtered
 *text* search was complete for every word the index holds, and filtered *semantic* search is
 what fails, so E would replace the part that works. The plan also says not to run step B
-after a red. The owner has still to decide what to do instead. Suggested: keep S3 Vectors
-with the workaround, after testing it with the chosen setup.
+after a red. Suggested instead: keep S3 Vectors with the workaround. The owner has approved a
+small test of it with the chosen setup (next section), and decides after that.
+
+## Next step: filtered search in date windows
+
+Built on 2026-12-25, **not run yet**. It asks whether a search by meaning with a broad
+filter finds the right email as well as an exact filtered search would, once the filter is
+split into date windows of at most 100 matching vectors. The design, and the marks fixed
+before the run, are in SEARCH-SPIKE.md, "Filtered search in date windows". It is a result of
+its own: stage 2a's verdict and M2's marks don't change.
+
+Run from `spikes/search/`, each with `STAGE=stage2a LLM=haiku-4-5 VECTORS=real`:
+
+| | Command | Where | Writes, and cost |
+| --- | --- | --- | --- |
+| 1 | `make spike-local STEP=filtered-price` | local | Read-only. A range: the candidates aren't known yet |
+| 2 | `make spike-run STEP=filtered` | CodeBuild, so that the times are in-Region | Its plan, searches and result. About $0.10 and 15 minutes |
+| 3 | `make spike-local STEP=filtered-price RERANK_CAP_USD=2` | local | Read-only. Now the exact price |
+| 4 | `make spike-local STEP=filtered-rerank RERANK_CAP_USD=2 ALLOW_OFFSHORE=1` | local only | Rerank scores, ledger and result. About $0.80. **Sends personal mail to Oregon**: with the owner's agreement |
+| 5 | `make spike-local STEP=report` | local | The report, with a section of its own |
+
+- **The cap:** the stage's reranking ledger already holds $0.98, so the default $1 cap would
+  refuse command 4. `RERANK_CAP_USD=2` leaves room for about $1.
+- **If it is cut short**, rerun the same command: saved searches and scores are reused.
+- Steps 2 and 4 make no Claude call.
 
 ## Stage 2: how it was planned (stage 2a has now run)
 
@@ -643,6 +666,9 @@ first.
 | `make spike-local STEP=grade-top-price LLM=haiku-4-5` | Prices the `grade-top` step from its real prompts. Read-only, no model call. |
 | `make spike-local STEP=grade-top LLM=haiku-4-5` | *Writes*, and calls Bedrock. Grades the top 10s that missed against the whole query; M4's marks then use it. `LLM_CAP_USD=` raises the cap for this run, if the owner agrees. Run on 2026-12-24. |
 | `make spike-grade-check LLM=haiku-4-5` | *Writes* counts only. The owner's own check of the grades. It shows personal mail: for the owner only, never an agent. Run on 2026-12-24. |
+| `make spike-local STEP=filtered-price STAGE=stage2a LLM=haiku-4-5 VECTORS=real` | Prices `filtered` and `filtered-rerank`. Read-only, and sends nothing to Oregon. |
+| `make spike-run STEP=filtered STAGE=stage2a LLM=haiku-4-5 VECTORS=real` | *Writes.* Tests broad filters split into date windows ("Next step" above). |
+| `make spike-local STEP=filtered-rerank STAGE=stage2a LLM=haiku-4-5 VECTORS=real RERANK_CAP_USD=2 ALLOW_OFFSHORE=1` | *Writes*, and **sends personal queries and email excerpts to Oregon**: only when the owner agrees to it. |
 | `make spike-local STEP=report LLM=haiku-4-5` | *Writes.* Rebuilds the report from the saved results. |
 | `make spike-stop` | *Writes.* Stops the running execution, then its build. Rerun the same command to resume. |
 | `make spike-review` | The owner's own review of M4 misses. It shows personal mail: for the owner only, never an agent. |
