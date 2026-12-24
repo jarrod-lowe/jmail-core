@@ -291,6 +291,42 @@ That is a little above the 94% of the diagnosis, whose sample allowed for 91 to 
 as the mid-90s. `make spike-local STEP=m3 STAGE=stage1 LLM=haiku-4-5` remakes M3 alone if it
 goes stale, with no model call.
 
+## Stage 2a: first results, and filtered search (2026-12-25)
+
+The unattended run finished cleanly: 122,972 messages, 255,141 vectors, $3.44 of Claude, no
+reranking or grading yet. Its first report is **RED**. M4 there judges the index's own
+hybrid under the original rule, so ignore it until `rerank` and `grade-top` have run. Speed
+passes (warm p95 0.44 s, cold p95 0.87 s), as does the projected cost of loading 500k ($1.44).
+
+**M2 is red in its own right, and ranking can't change that:** restrictive recall 47.6%
+(mark 100%), text plus filter recall 73.3% (mark 95%, red under 85%). A read-only diagnosis
+reproduced both:
+
+- **Restrictive recall is a real limit of S3 Vectors.** A vector query with a filter
+  silently returns only part of the matches once more than roughly 100 to 300 vectors match.
+  Up to 100, all 24 trial filters were complete; at 300, none of 12. A larger top-K (to
+  10,000) or another form of filter changes nothing, and the index is already `ENHANCED`.
+  Stage 1 never ran this measure. A 17,751-vector index of one vector a message was not
+  affected. AWS promises "high recall" with filters, not complete recall; no documented
+  threshold was found.
+- **It affects ranking too:** recall@10 against an exact search was 82% for on-topic queries
+  in the 16 folders affected (58% off-topic). No M4 filters query was lost to it so far.
+- **Text plus filter recall is mostly the test.** All 58 misses of 217 come from three
+  cases: two used a stopword, and one a word only ever joined to others by a dot, apostrophe
+  or colon. The other 159 were all found. Leaving out stopwords alone gives 81%.
+- **M3 rare word (84.2% of 400):** words still unique score 93.5% of 245. The 155 that Enron
+  also holds score 69.7%, nearly all outranked, not lost.
+
+**What it means for production.** ARCHITECTURE-CANDIDATES.md element 7 already lists by
+filter from the database, never from S3 Vectors, and gives each account its own index. What
+stays exposed is a search by meaning with a filter that matches hundreds of messages. An
+index per account isn't a fix by itself: a large account would be bigger than this index.
+Measured workarounds, all complete on the 20 test filters: split the query into date windows
+of at most 100 vectors (about 8 queries a search), or pass message IDs from the database, 50
+at a time (about 8). The cost grows with the number of matches.
+
+The marks have not been changed. Any change to them is the owner's decision.
+
 ## Next step: stage 2
 
 The owner decided on 2026-12-24, after seeing the results above, that a result counts if
