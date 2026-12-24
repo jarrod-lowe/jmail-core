@@ -2,6 +2,7 @@
 figures made from them."""
 
 import json
+import threading
 
 import pytest
 
@@ -100,6 +101,43 @@ def test_a_run_cut_by_the_deadline_keeps_its_lists_and_saves_no_result(monkeypat
     assert not ctx.store.exists(evaluate.artifact_key(ctx, "stage1", "deep"))
     deepen.deep(ctx, "stage1")
     assert len(seen) == 3 * len(_personal(ctx))
+
+
+def test_queries_are_searched_a_few_at_once_and_saved_in_their_order(monkeypatch):
+    ctx = _benched(monkeypatch)
+    together = threading.Barrier(deepen.WORKERS, timeout=10)
+    first = list(range(deepen.WORKERS))
+    real = world.FakeSearch.run
+
+    def run(self, mode, text, **kw):
+        if mode == evaluate.MODES[0] and first:
+            first.pop()
+            together.wait()  # passes only if WORKERS queries are under way
+        return real(self, mode, text, **kw)
+
+    monkeypatch.setattr(world.FakeSearch, "run", run)
+    deepen.deep(ctx, "stage1")
+    kept = ctx.store.get_json(evaluate.artifact_key(ctx, "stage1", "deep-runs"))
+    assert list(kept) == [evaluate.run_id(q) for q in _personal(ctx)]
+
+
+def test_a_deadline_inside_a_search_keeps_the_queries_that_finished(monkeypatch):
+    ctx = _benched(monkeypatch)
+    queries = _personal(ctx)
+    real = world.FakeSearch.run
+
+    def run(self, mode, text, **kw):
+        if text == queries[1]["query"]:
+            raise chain.Deadline("cut in a worker")
+        return real(self, mode, text, **kw)
+
+    monkeypatch.setattr(world.FakeSearch, "run", run)
+    with pytest.raises(chain.Deadline):
+        deepen.deep(ctx, "stage1")
+    kept = ctx.store.get_json(evaluate.artifact_key(ctx, "stage1", "deep-runs"))
+    batch = queries[: deepen.WORKERS]
+    want = [evaluate.run_id(q) for q in batch if q["query"] != queries[1]["query"]]
+    assert want and list(kept) == want
 
 
 def test_the_step_calls_no_claude_model(monkeypatch):

@@ -241,6 +241,15 @@ def test_the_model_cap_can_be_raised_on_purpose_only_to_the_ceiling(name):
             Config.from_env(env(SPIKE_LLM=name, SPIKE_LLM_CAP_USD=bad))
 
 
+def test_the_rerank_cap_can_be_raised_on_purpose_only_to_its_ceiling():
+    assert Config.from_env(env()).rerank_cap_usd == 1.0
+    for value in ("2", "3", "0.5"):
+        assert Config.from_env(env(SPIKE_RERANK_CAP_USD=value)).rerank_cap_usd == float(value)
+    for bad in ("3.01", "0", "-1", "nan", "inf", "", "$2"):
+        with pytest.raises(ConfigError, match="SPIKE_RERANK_CAP_USD"):
+            Config.from_env(env(SPIKE_RERANK_CAP_USD=bad))
+
+
 def test_known_item_target_cap_defaults_and_is_configurable():
     assert Config.from_env(env()).gen_max_tried == 1000
     assert Config.from_env(env(SPIKE_GEN_MAX_TRIED="300")).gen_max_tried == 300

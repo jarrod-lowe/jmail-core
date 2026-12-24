@@ -45,3 +45,14 @@ def test_oversized_request_still_proceeds():
     lim.acquire(5000)
     lim.acquire(1)
     assert c.t > 0
+
+
+def test_threads_share_one_budget():
+    from concurrent.futures import ThreadPoolExecutor
+
+    c = Clock()
+    lim = TokenRateLimiter(60_000, now=c.now, sleep=c.sleep)
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(lambda _: lim.acquire(1_000), range(240)))
+    assert lim.used == sum(n for _, n in lim.events) <= 60_000
+    assert c.t >= 180  # four minutes' tokens: three waits

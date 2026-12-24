@@ -24,6 +24,8 @@ ALLOW_OFFSHORE ?=
 # to $30: only with the owner's agreement, on the command line (never in local.mk). Local
 # runs only: spike-run doesn't pass it on. The cap covers all the stage has ever spent.
 LLM_CAP_USD ?=
+# RERANK_CAP_USD=2 replaces the rerank step's $1 cap for a stage in the same way, up to $3.
+RERANK_CAP_USD ?=
 # How messages become vectors (searchspike/config.py; these defaults must match
 # it). A run with other chunk settings needs its own INDEX, and keeps its own
 # results: make spike-stage1 INDEX=spike-chunks-para CHUNK_UNIT=paragraph
@@ -73,7 +75,8 @@ LOCAL_ENV = SPIKE_BUCKET=$(BUCKET) SPIKE_VECTOR_BUCKET=$(VECTOR_BUCKET) \
 	JMAP_BLOB_BUCKET=jmap-service-core-blobs-test-$(ACCOUNT) JMAP_ACCOUNT_ID=auto \
 	SPIKE_LLM=$(LLM) SPIKE_FRESH=$(FRESH_FLAG) VECTORS=$(VECTORS) $(CHUNK_ENV) \
 	SPIKE_ALLOW_OFFSHORE=$(ALLOW_OFFSHORE) \
-	$(if $(LLM_CAP_USD),SPIKE_LLM_CAP_USD=$(LLM_CAP_USD))
+	$(if $(LLM_CAP_USD),SPIKE_LLM_CAP_USD=$(LLM_CAP_USD)) \
+	$(if $(RERANK_CAP_USD),SPIKE_RERANK_CAP_USD=$(RERANK_CAP_USD))
 
 .PHONY: test lint fmt aws-profile llm-check spike-preflight spike-plan spike-infra spike-upload \
 	spike-stage1 spike-stage2a spike-stage2b spike-confirm spike-run spike-local \

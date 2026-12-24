@@ -20,6 +20,10 @@ lookup is never sent. Paraphrase, meaning and sender queries were first asked
 with 100 candidates, and still are, so that their saved scores stay valid; the
 other styles send the chosen setup's 50.
 
+A stage's Enron known-item queries (stage 2; stage 1 has none) are reranked too,
+with the chosen setup's 50 candidates, and reported apart, under `enron`. That
+mail is public, but the step still needs the owner's agreement for the rest.
+
 `rerank-price` prices the step and writes nothing. Everything printed, or
 saved in the result, is an aggregate.
 """
@@ -38,7 +42,7 @@ from typing import Any
 
 from . import chain, deepen, evaluate, judgetop, lineage, rescore
 from .aws import call
-from .config import ConfigError
+from .config import RERANK_CAP_CEILING_USD, RERANK_CAP_USD, ConfigError
 from .llm import BudgetExceeded
 from .metrics import paired_bootstrap_diff, percentile, wilson_ci
 from .report import M4_MARKS, rerank_lines
@@ -65,8 +69,9 @@ DOCS_PER_UNIT = 100
 # so the ledger's units are computed, not reported by AWS. If every document did
 # break in two, 200 queries would cost $0.80, still inside the cap.
 DOC_CHARS = 1200
-# This step's own cap, over every run of it. Claude's ledger and cap are untouched.
-CAP_USD = 1.00
+# This step's own cap, over every run of it for a stage, unless RERANK_CAP_USD= raises
+# it for one run (config.py). Claude's ledger and cap are untouched.
+CAP_USD = RERANK_CAP_USD
 
 STYLES = ("paraphrase", "meaning", "sender")  # asked with all CANDIDATES
 NEW_STYLES = tuple(s for s in M4_MARKS if s not in STYLES)  # with the chosen setup's only
@@ -152,29 +157,37 @@ class Plan:
     runs: dict[str, dict[str, Any]]  # query id -> style, hits, and M4's hybrid and split lists
     cases: list[Case]
     lookups: frozenset[str] = frozenset()  # query ids: `chosen` keeps hybrid for these
+    enron: bool = False  # the stage's Enron queries, with the chosen setup only
 
 
-def plan(ctx: Any, stage: str) -> Plan:
-    """Every request the step makes. Reads only.
+def plan(ctx: Any, stage: str, enron: bool = False) -> Plan:
+    """Every request the step makes for the personal queries, or for the
+    stage's Enron ones. Reads only.
 
     A filters query is sent as its text alone: the deep step searched with its
     filters applied, so every candidate already satisfies them."""
     queries, m4 = evaluate.complete_runs(ctx, stage)
     styles = (*STYLES, *NEW_STYLES)
-    queries = [q for q in queries if q["set"] == "jmap" and q["style"] in styles]
+    of = evaluate.is_enron if enron else evaluate.is_personal
+    all_candidates = () if enron else STYLES
+    queries = [q for q in queries if of(q) and q["style"] in styles]
     texts = {evaluate.query_id(q): q["query"] for q in queries}
-    runs = judgetop.top_tens({qid: m4[qid] for qid in texts}, texts, styles)
+    runs = judgetop.top_tens({qid: m4[qid] for qid in texts}, texts, styles, of)
     lookups = frozenset(qid for qid, text in texts.items() if rescore.is_lookup(text))
-    asked = [q for q in queries if q["style"] in STYLES or evaluate.query_id(q) not in lookups]
+    asked = [
+        q for q in queries if q["style"] in all_candidates or evaluate.query_id(q) not in lookups
+    ]
     deep = deepen.saved_runs(ctx, stage, asked)
     ranked = {
-        qid: candidates(r)[: CANDIDATES if runs[qid]["style"] in STYLES else POOLS[CHOSEN_POOL]]
+        qid: candidates(r)[
+            : CANDIDATES if runs[qid]["style"] in all_candidates else POOLS[CHOSEN_POOL]
+        ]
         for qid, r in deep.items()
     }
     wanted = list(dict.fromkeys(k for keys in ranked.values() for k in keys))
     docs = judgetop.fetch(ctx, wanted, DOC_CHARS)
     cases = [make_case(qid, texts[qid], keys, docs, qid in lookups) for qid, keys in ranked.items()]
-    return Plan(runs, cases, lookups)
+    return Plan(runs, cases, lookups, enron)
 
 
 # --- saved scores and the ledger ---
@@ -203,8 +216,8 @@ def read_ledger(ctx: Any, stage: str) -> dict[str, Any]:
     return store.get_json(key) if store.exists(key) else {"requests": 0, "units": 0, "usd": 0.0}
 
 
-def _over(spent: float, more: float) -> bool:
-    return spent + more > CAP_USD + 1e-9  # the sums are floats
+def _over(spent: float, more: float, cap: float = CAP_USD) -> bool:
+    return spent + more > cap + 1e-9  # the sums are floats
 
 
 def charge(ctx: Any, stage: str, units: int) -> None:
@@ -248,8 +261,9 @@ def ask(ctx: Any, stage: str, case: Case) -> dict[str, Any]:
     need_consent()
     if case.lookup:
         raise ValueError("rerank: a lookup is never sent")
-    if _over(read_ledger(ctx, stage)["usd"], case.units * USD_PER_UNIT):
-        raise BudgetExceeded(f"{stage} rerank: the next request would pass its ${CAP_USD:.2f} cap")
+    cap = ctx.cfg.rerank_cap_usd
+    if _over(read_ledger(ctx, stage)["usd"], case.units * USD_PER_UNIT, cap):
+        raise BudgetExceeded(f"{stage} rerank: the next request would pass its ${cap:.2f} cap")
     client = ctx.client("bedrock-runtime", REGION)
     body = {"query": case.query, "documents": case.documents, "api_version": API_VERSION}
     t0 = time.perf_counter()
@@ -291,8 +305,8 @@ def estimate(ctx: Any, stage: str, cases: list[Case]) -> dict[str, Any]:
         "units": units,
         "usd": units * USD_PER_UNIT,
         "spent": ledger["usd"],
-        "cap": CAP_USD,
-        "fits": not todo or not _over(ledger["usd"], units * USD_PER_UNIT),
+        "cap": ctx.cfg.rerank_cap_usd,
+        "fits": not todo or not _over(ledger["usd"], units * USD_PER_UNIT, ctx.cfg.rerank_cap_usd),
     }
 
 
@@ -301,16 +315,26 @@ def _need_real(ctx: Any, stage: str, step: str) -> None:
         raise ConfigError(f"{stage} {step} needs real vectors: synthetic ones rank nothing")
 
 
+_RAISE = (
+    "If the owner agrees to spend more, add RERANK_CAP_USD= to the make command (spike-local "
+    f"only, at most {RERANK_CAP_CEILING_USD:.0f})"
+)
+
+
 def rerank_price(ctx: Any, stage: str) -> dict[str, Any]:
     """Price the step from its real requests. Nothing is sent to Oregon, and no write."""
     _need_real(ctx, stage, "rerank-price")
     # Never saved: `producing` is here for its refusal of stale or unfinished inputs.
     with evaluate.producing(ctx, stage, "rerank", ctx.cfg.llm):
-        p = plan(ctx, stage)
-        cost = estimate(ctx, stage, p.cases)
+        p, e = plan(ctx, stage), plan(ctx, stage, enron=True)
+        cost = estimate(ctx, stage, [*p.cases, *e.cases])
+        mine = estimate(ctx, stage, p.cases)
         old = [c for c in p.cases if p.runs[c.qid]["style"] in STYLES]
         first = estimate(ctx, stage, old)
     kept = Counter(p.runs[qid]["style"] for qid in p.lookups)
+    if e.runs:
+        kept["Enron"] = len(e.lookups)
+    public, public_ask = cost["requests"] - mine["requests"], cost["to_ask"] - mine["to_ask"]
     tokens = round(cost["characters"] / judgetop.CHARS_PER_TOKEN)
     print(
         f"rerank on {stage} with {MODEL} in {REGION} (Oregon): priced only, nothing sent or "
@@ -320,10 +344,16 @@ def rerank_price(ctx: Any, stage: str) -> dict[str, Any]:
         f"  - {', '.join(STYLES)}, up to {CANDIDATES} candidates each: {first['requests']} "
         f"({first['requests'] - first['to_ask']} already saved, {first['to_ask']} to ask)\n"
         f"  - {', '.join(NEW_STYLES)}, up to {POOLS[CHOSEN_POOL]} candidates each: "
-        f"{cost['requests'] - first['requests']} ("
-        f"{cost['requests'] - cost['to_ask'] - first['requests'] + first['to_ask']} already "
-        f"saved, {cost['to_ask'] - first['to_ask']} to ask)\n"
-        "- lookups (a code, an address or a quoted phrase), never sent: "
+        f"{mine['requests'] - first['requests']} ("
+        f"{mine['requests'] - mine['to_ask'] - first['requests'] + first['to_ask']} already "
+        f"saved, {mine['to_ask'] - first['to_ask']} to ask)\n"
+        + (
+            f"  - Enron queries (public mail), up to {POOLS[CHOSEN_POOL]} candidates each: "
+            f"{public} ({public - public_ask} already saved, {public_ask} to ask)\n"
+            if e.runs
+            else ""
+        )
+        + "- lookups (a code, an address or a quoted phrase), never sent: "
         + (", ".join(f"{n} {style}" for style, n in kept.items()) or "none")
         + "\n"
         f"- email excerpts to send: {cost['documents']:,}\n"
@@ -331,10 +361,20 @@ def rerank_price(ctx: Any, stage: str) -> dict[str, Any]:
         f"(characters / {judgetop.CHARS_PER_TOKEN})\n"
         f"- search units: {cost['units']}, at ${USD_PER_UNIT:.3f} each (one a query with up to "
         f"{DOCS_PER_UNIT} documents of up to 500 tokens)\n"
-        f"- cost: about ${cost['usd']:.2f}\n"
+        f"- cost: about ${cost['usd']:.2f}"
+        + (
+            f" (personal ${mine['usd']:.2f}, Enron ${cost['usd'] - mine['usd']:.2f})"
+            if e.runs
+            else ""
+        )
+        + "\n"
         f"- spent on reranking so far: ${cost['spent']:.2f} of a ${cost['cap']:.2f} cap; about "
         f"${cost['spent'] + cost['usd']:.2f} after\n"
-        + ("- it fits" if cost["fits"] else "- IT DOES NOT FIT: rerank would refuse to start")
+        + (
+            "- it fits"
+            if cost["fits"]
+            else f"- IT DOES NOT FIT: rerank would refuse to start. {_RAISE}"
+        )
     )
     return cost
 
@@ -363,13 +403,14 @@ Lists = dict[str, dict[str, list[str]]]  # query id -> system -> its ranked keys
 
 def lists_of(p: Plan, scores: Mapping[str, Mapping[str, float]]) -> Lists:
     """Each query's lists beside hybrid and split: `chosen` for all of them, and
-    each pool's for the first three styles."""
+    each pool's for the first three personal styles."""
     cases = {c.qid: c for c in p.cases}
     out: Lists = {}
     for qid, run in p.runs.items():
         pools = ranked(cases[qid], scores[qid]) if qid in cases else {}
         chosen = run["lists"]["hybrid"] if qid in p.lookups else pools[CHOSEN_POOL]
-        out[qid] = (pools if run["style"] in STYLES else {}) | {CHOSEN: chosen}
+        shown = pools if run["style"] in STYLES and not p.enron else {}
+        out[qid] = shown | {CHOSEN: chosen}
     return out
 
 
@@ -379,12 +420,13 @@ def covers_chosen(result: Mapping[str, Any] | None) -> bool:
     return set(styles) == set(M4_MARKS) and all(CHOSEN in d["systems"] for d in styles.values())
 
 
-def saved_lists(ctx: Any, stage: str, chosen: bool = True) -> Lists:
+def saved_lists(ctx: Any, stage: str, chosen: bool = True, enron: bool = False) -> Lists:
     """The lists by query id, for another step to read, rebuilt from the saved
     scores. Sends nothing, so it needs no agreement; a query whose scores aren't
     saved is refused, never asked. Without `chosen` (a result made before the
-    step had it), only the first three styles' pools."""
-    p = plan(ctx, stage)
+    step had it), only the first three styles' pools. `enron`: the stage's
+    Enron queries instead of the personal ones."""
+    p = plan(ctx, stage, enron)
     if not chosen:
         runs = {qid: r for qid, r in p.runs.items() if r["style"] in STYLES}
         p = Plan(runs, [c for c in p.cases if c.qid in runs], p.lookups)
@@ -488,6 +530,40 @@ def score(p: Plan, replies: dict[str, dict[str, Any]], judged: judgetop.Judged) 
     }
 
 
+def score_enron(p: Plan, replies: Mapping[str, dict[str, Any]]) -> dict[str, Any]:
+    """The Enron queries' own figures, over every style together: with 20 a
+    style, a style's own rate would be too uncertain to report."""
+    reranked = lists_of(p, {c.qid: replies[c.qid]["scores"] for c in p.cases})
+    n = len(p.runs)
+    systems: dict[str, Any] = {}
+    top10: dict[str, list[int]] = {}
+    for name in (*judgetop.SYSTEMS, CHOSEN):
+        strict = {
+            k: [
+                evaluate._hit((r["lists"] | reranked[qid])[name], r["hits"], k)
+                for qid, r in p.runs.items()
+            ]
+            for k in CUTS
+        }
+        top10[name] = strict[10]
+        systems[name] = {
+            str(k): {"rate": sum(v) / n, "ci": list(wilson_ci(sum(v), n))}
+            for k, v in strict.items()
+        }
+    return {
+        "n": n,
+        "requests": sum(replies[c.qid]["seconds"] is not None for c in p.cases),
+        "lookups": len(p.lookups),
+        "dropped": sum(c.dropped for c in p.cases),
+        "systems": systems,
+        "ceiling": sum(
+            evaluate._hit(reranked[qid][CHOSEN], r["hits"], 100) for qid, r in p.runs.items()
+        )
+        / n,
+        f"{CHOSEN}_minus": _minus(top10, CHOSEN),
+    }
+
+
 def _minus(top10: Mapping[str, list[int]], name: str) -> dict[str, list[float]]:
     return {
         base: list(paired_bootstrap_diff(top10[name], top10[base])) for base in judgetop.SYSTEMS
@@ -510,25 +586,28 @@ def rerank(ctx: Any, stage: str) -> None:
     need_consent()
     _need_real(ctx, stage, "rerank")
     with evaluate.producing(ctx, stage, "rerank", ctx.cfg.llm) as made:
-        p = plan(ctx, stage)
+        p, e = plan(ctx, stage), plan(ctx, stage, enron=True)
+        cases = [*p.cases, *e.cases]
         judged = saved_verdicts(ctx, stage)
-        cost = estimate(ctx, stage, p.cases)
+        cost = estimate(ctx, stage, cases)
         if not cost["fits"]:
             raise BudgetExceeded(
                 f"{stage} rerank: nothing was sent. Its {cost['to_ask']} requests would cost "
                 f"about ${cost['usd']:.2f}; with ${cost['spent']:.2f} already spent, that passes "
-                f"its ${cost['cap']:.2f} cap"
+                f"its ${cost['cap']:.2f} cap. {_RAISE}"
             )
         replies: dict[str, dict[str, Any]] = {}
-        for i, case in enumerate(p.cases, 1):
-            chain.check(f"reranking query {i} of {len(p.cases)}")  # each query's scores are saved
+        for i, case in enumerate(cases, 1):
+            chain.check(f"reranking query {i} of {len(cases)}")  # each query's scores are saved
             found = saved(ctx, stage, case) if case.keys else None
             if found is None:
                 found = ask(ctx, stage, case) if case.sendable else UNASKED
             replies[case.qid] = found
-            if i % 10 == 0 or i == len(p.cases):
-                ctx.progress.update(f"rerank-{stage}", done=i, total=len(p.cases))
-        out = score(p, replies, judged)
+            if i % 10 == 0 or i == len(cases):
+                ctx.progress.update(f"rerank-{stage}", done=i, total=len(cases))
+        out = score(p, {c.qid: replies[c.qid] for c in p.cases}, judged)
+        if e.runs:
+            out["enron"] = score_enron(e, replies)
         made.save(out)
     print("\n".join(rerank_lines(out)))
     ledger = read_ledger(ctx, stage)

@@ -305,15 +305,37 @@ marks. It costs about $2 per 1,000 searches. Lookups (codes, addresses, quoted p
 pass without it, so they should skip it. If the reranker is slow or down, show the merge's
 order.
 
-1. **Score the Enron queries with the chosen setup.** `deep`, `rerank` and `grade-top` cover
-   personal queries only, so stage 2's Enron mark would still judge the index's own hybrid
-   under the original rule. The rerank step's $1 cap needs raising for it.
-2. **Stage 2a (about 118k messages, with Enron)** tests the setup at scale. Expect about $13
-   to $16 with Haiku 4.5, $21 at worst (the plan's $8.25 leaves out reranking and grading),
-   and 9 to 14 hours unattended. Ask the owner before starting it. Run `deep`, `rerank` and
-   `grade-top` for that stage after `cold` has finished: without them the verdict falls back
-   to the original rule and will read RED. Enron goes into the same index, so stage 1 can't
-   be cleanly measured again afterwards.
+1. **Scoring the Enron queries with the chosen setup: built and tested offline, not run.**
+   In stage 2, `deep`, `rerank` and `grade-top` also cover the 120 Enron known-item queries
+   (20 a style), and report them apart from the personal ones. The Enron mark then judges the
+   chosen setup under the owner's rule. If the graded results are missing, stale or don't
+   cover them, it judges the index's own hybrid strictly, as before, and the report says so.
+   The topic marks still judge the index's own hybrid. Stage 1's saved work is unaffected.
+2. **Stage 2a (about 118k messages, with Enron)** tests the setup at scale. Expect about $14
+   to $18 with Haiku 4.5, $23 at worst (the plan's $8.25 leaves out reranking and grading),
+   and 9 to 14 hours unattended. Ask the owner before starting it. Enron goes into the same
+   index, so stage 1 can't be cleanly measured again afterwards.
+
+### Stage 2a: the commands, in order
+
+Run them from `spikes/search/`. Each needs `LLM=haiku-4-5 VECTORS=real`, and all but the
+first need `STAGE=stage2a`.
+
+| | Command | Where | Notes |
+| --- | --- | --- | --- |
+| 1 | `make spike-stage2a LLM=haiku-4-5 VECTORS=real` | CodeBuild | Everything up to `cold`, then a report |
+| 2 | `make spike-run STEP=deep STAGE=stage2a LLM=haiku-4-5 VECTORS=real` | CodeBuild | **Not until `cold` has finished**: its searches would wake the index |
+| 3 | `make spike-local STEP=rerank-price STAGE=stage2a LLM=haiku-4-5 VECTORS=real RERANK_CAP_USD=2` | local | Read-only |
+| 4 | `make spike-local STEP=rerank STAGE=stage2a LLM=haiku-4-5 VECTORS=real RERANK_CAP_USD=2 ALLOW_OFFSHORE=1` | local only | Sends personal mail to Oregon: with the owner's agreement |
+| 5 | `make spike-local STEP=grade-top-price STAGE=stage2a LLM=haiku-4-5 VECTORS=real` | local | Read-only |
+| 6 | `make spike-local STEP=grade-top STAGE=stage2a LLM=haiku-4-5 VECTORS=real` | local, or `spike-run` | `LLM_CAP_USD=` works only locally |
+| 7 | `make spike-local STEP=report STAGE=stage2a LLM=haiku-4-5 VECTORS=real` | local | The verdict. The one from command 1 uses the original rule, and may well read RED |
+
+- **The reranking cap.** Up to 381 personal and about 100 Enron requests (lookups aren't
+  sent) come to about $0.95, and each style topped up adds up to $0.10. That can pass the
+  default $1 cap, so 3 and 4 raise it to $2. The most it accepts is $3.
+- **The Enron additions** cost about $0.20 of reranking (at most $0.24) and an estimated $0.50
+  to $1.50 of grading, depending on how many queries miss. Commands 3 and 5 give real prices.
 
 If the setup falls short after all:
 
@@ -555,7 +577,7 @@ first.
 | `make spike-local STEP=judge-top LLM=haiku-4-5` | *Writes*, and calls Bedrock. Judges every result in the top 10s that missed. Done for run 2; a rerun reuses every saved reply. |
 | `make spike-judge-check LLM=haiku-4-5` | *Writes* counts only. The owner's own check of the judge. It shows personal mail: for the owner only, never an agent. Run on 2026-12-24. |
 | `make spike-local STEP=rerank-price LLM=haiku-4-5` | Prices the `rerank` step from its real requests. Read-only, and sends nothing to Oregon. |
-| `make spike-local STEP=rerank LLM=haiku-4-5 ALLOW_OFFSHORE=1` | *Writes*, and **sends personal queries and email excerpts to Oregon**: only when the owner agrees to it. Run on 2026-12-24. |
+| `make spike-local STEP=rerank LLM=haiku-4-5 ALLOW_OFFSHORE=1` | *Writes*, and **sends personal queries and email excerpts to Oregon**: only when the owner agrees to it. `RERANK_CAP_USD=` (at most 3) replaces its $1 cap for this run. Run on 2026-12-24. |
 | `make spike-local STEP=grade-top-price LLM=haiku-4-5` | Prices the `grade-top` step from its real prompts. Read-only, no model call. |
 | `make spike-local STEP=grade-top LLM=haiku-4-5` | *Writes*, and calls Bedrock. Grades the top 10s that missed against the whole query; M4's marks then use it. `LLM_CAP_USD=` raises the cap for this run, if the owner agrees. Run on 2026-12-24. |
 | `make spike-grade-check LLM=haiku-4-5` | *Writes* counts only. The owner's own check of the grades. It shows personal mail: for the owner only, never an agent. Run on 2026-12-24. |
