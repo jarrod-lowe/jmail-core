@@ -50,11 +50,11 @@ DEPTH = 10
 TOP = 3  # a result must be this near the top to stand in for the expected email
 PARTIAL, FULL = 1, 2
 EXCERPT = 2000  # characters of each body the model (and the owner) sees
-# Keyword queries are written from the email's first 8,000 characters
+# Keyword and filters queries are written from the email's first 8,000 characters
 # (queries.build_prompt), and codes ones from its codes, found anywhere in it. So
 # what the search names can be past the excerpt: those queries' emails also show a
 # passage around it. The index stores 32 KiB of each body, which covers the 8,000.
-PASSAGE_STYLES = ("keyword", "codes")
+PASSAGE_STYLES = ("keyword", "codes", "filters")
 PASSAGE = 400  # characters
 CODES_CHARS = 600  # of an email's codes, listed for codes queries
 BATCH = 15  # emails a call, the expected email and the decoy included

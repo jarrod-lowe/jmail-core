@@ -326,15 +326,18 @@ def test_the_codes_line_lists_the_searchs_code_first_and_says_what_it_cut():
 
 @pytest.fixture
 def long_ctx(ctx, monkeypatch):
-    """A codes query and a keyword query that miss, over bodies that say it late."""
+    """Codes, keyword and filters queries that miss, over bodies that say it late."""
     codes = (_query(8, "codes", "AB1008"), dict(h=9, t=9, v=9))
-    _put(ctx, [*CASES, FILTERED, codes])
+    filtered = (FILTERED[0] | {"query": "pottery"}, FILTERED[1])
+    _put(ctx, [*CASES, filtered, codes])
     real = world.FakeIndex.get
 
     def late(self, keys, metadata=False):
         got = real(self, keys, metadata)
         for v in got:
-            v["metadata"]["body_en"] = PAD + v["metadata"]["body_en"] + " kitchen AB1008 " + PAD
+            v["metadata"]["body_en"] = (
+                PAD + v["metadata"]["body_en"] + " kitchen pottery AB1008 " + PAD
+            )
         return got
 
     monkeypatch.setattr(world.FakeIndex, "get", late)
