@@ -658,7 +658,9 @@ result counts if it matches the whole query. The agreed rule, for each query:
 
 For the mark, set-aside and ungraded queries count as fails. The model gives
 the grades (0, 1 or 2), blind, in the optional `grade-top` step
-(`searchspike/gradetop.py`). The verdict uses this rule only where that step's
+(`searchspike/gradetop.py`). It sees the first 2,000 characters of each body.
+For keyword and codes queries, whose words can come from further on, it also
+sees a short passage around them, and for codes queries the email's codes. The verdict uses this rule only where that step's
 result is there, complete and current; otherwise it uses the original. The
 report then gives the verdict under both. The pass marks, and what makes a
 miss red or amber, are unchanged, and so are the Enron queries. Own fusion's

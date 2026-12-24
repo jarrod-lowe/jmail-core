@@ -28,14 +28,17 @@ from __future__ import annotations
 
 import math
 import random
+import re
 from collections import Counter, defaultdict
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
-from . import chain, evaluate, judgetop, rerank, rescore
+from . import chain, evaluate, judgetop, leakage, rerank, rescore
+from .codes import extract_codes
 from .judgetop import Case
 from .llm import BudgetExceeded, parse_json_reply
+from .metadata import BODY_LIMIT
 from .metrics import wilson_ci
 from .pipeline import _seed_for
 from .queries import PROMPTS
@@ -47,6 +50,13 @@ DEPTH = 10
 TOP = 3  # a result must be this near the top to stand in for the expected email
 PARTIAL, FULL = 1, 2
 EXCERPT = 2000  # characters of each body the model (and the owner) sees
+# Keyword queries are written from the email's first 8,000 characters
+# (queries.build_prompt), and codes ones from its codes, found anywhere in it. So
+# what the search names can be past the excerpt: those queries' emails also show a
+# passage around it. The index stores 32 KiB of each body, which covers the 8,000.
+PASSAGE_STYLES = ("keyword", "codes")
+PASSAGE = 400  # characters
+CODES_CHARS = 600  # of an email's codes, listed for codes queries
 BATCH = 15  # emails a call, the expected email and the decoy included
 RECIPIENTS = 10  # shown of an email, for a query with a person filter
 
@@ -63,8 +73,8 @@ Grades = dict[str, dict[str, int]]  # query id -> message key -> grade
 class Plan:
     runs: dict[str, dict[str, Any]]  # query id -> style, target, hits and each system's top 10
     cases: list[Case]  # one a call: a query with a long list has several
-    docs: dict[str, dict[str, Any]]
-    filters: dict[str, dict[str, Any]]  # query id -> its structured filters
+    docs: dict[str, dict[str, Any]]  # message key -> its fields, with the whole stored body
+    looks: dict[str, Look]  # query id -> what its emails show
     reranked: bool
 
 
@@ -113,17 +123,92 @@ def search_text(query: Mapping[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def email_text(doc: Mapping[str, Any], flt: Mapping[str, Any]) -> str:
-    """An email as shown: judge-top's headers, what the query's filters test, the body."""
+def _whole_word(term: str) -> re.Pattern[str]:
+    return re.compile(rf"(?<!\w){re.escape(term)}(?!\w)", re.I)
+
+
+def _code(term: str) -> re.Pattern[str]:
+    """A code however it is punctuated: codes.py also keeps codes without their
+    separators, and the letters and digits of a mixed one apart."""
+    chars = [re.escape(c) for c in term if c not in "-/.,"]
+
+    def kind(c: str) -> str:
+        return r"\d" if c.isdigit() else r"[^\W\d_]" if c.isalpha() else r"(?!)"
+
+    before, after = kind(term[0]), kind(term[-1])
+    return re.compile(rf"(?<!{before})" + "[-/.,]?".join(chars) + rf"(?!{after})", re.I)
+
+
+@dataclass(frozen=True)
+class Look:
+    """What a query's emails show besides their headers and the start of the
+    body: the same for every email of the query, whichever it is."""
+
+    filters: Mapping[str, Any] = field(default_factory=dict)
+    # The query's own codes, each listed first in an email that holds it (None: no list).
+    codes: tuple[str, ...] | None = None
+    terms: tuple[re.Pattern[str], ...] = ()  # looked for past the excerpt, rarest first
+
+
+def look_of(query: Mapping[str, Any], df: Mapping[str, int]) -> Look:
+    """`df`: how many of the queries' own emails hold each word."""
+    text, style = query["query"], query["style"]
+    codes: tuple[str, ...] | None = None
+    terms: list[re.Pattern[str]] = []
+    if style == "codes":
+        tokens = [t for t in (w.strip("\"'.,;:()#") for w in text.split()) if t]
+        codes = tuple(dict.fromkeys([*(t.lower() for t in tokens), *extract_codes(text).split()]))
+        terms = [_code(t) for t in sorted(tokens, key=len, reverse=True)]
+    elif style in PASSAGE_STYLES:
+        found = list(dict.fromkeys(leakage.content_words(text) or leakage.words(text)))
+        terms = [_whole_word(t) for t in sorted(found, key=lambda t: df.get(t, 0))]
+    return Look(filters_of(query), codes, tuple(terms))
+
+
+def codes_line(doc: Mapping[str, Any], wanted: tuple[str, ...]) -> str:
+    """The codes the index holds for the email, wherever in it they were found.
+    The list is cut, but never before a code the search asks for."""
+    held = str(doc.get("codes") or "").split()
+    asked = [c for c in wanted if c in set(held)]
+    rest = [c for c in held if c not in set(asked)]
+    shown, size = list(asked), sum(len(c) + 1 for c in asked)
+    for c in rest:
+        size += len(c) + 1
+        if size > CODES_CHARS:
+            break
+        shown.append(c)
+    more = len(held) - len(shown)
+    return f"Codes: {' '.join(shown) or 'none'}" + (f" (and {more} more)" if more > 0 else "")
+
+
+def later_passage(doc: Mapping[str, Any], terms: tuple[re.Pattern[str], ...]) -> str:
+    """PASSAGE characters around the first match of the rarest term that is in
+    the email but not in what is already shown of it. Empty if there is none."""
+    body = doc.get("body_en") or ""
+    shown = "\n".join([*judgetop.header_lines(doc), body[:EXCERPT]])
+    for term in terms if len(body) > EXCERPT else ():
+        if not term.search(shown) and (m := term.search(body)):
+            start = max(0, min(m.start() - PASSAGE // 2, len(body) - PASSAGE))
+            return body[start : start + PASSAGE]
+    return ""
+
+
+def email_text(doc: Mapping[str, Any], look: Look) -> str:
+    """An email as shown, to the model and the owner alike."""
     lines = judgetop.header_lines(doc)
-    if flt.get("person"):
-        person = str(flt["person"]).lower()
+    if look.filters.get("person"):
+        person = str(look.filters["person"]).lower()
         to = sorted(doc.get("to") or [], key=lambda a: a != person)  # never cut the one asked for
         more = f" (and {len(to) - RECIPIENTS} more)" if len(to) > RECIPIENTS else ""
         lines.append(f"To: {', '.join(map(judgetop._line, to[:RECIPIENTS]))}{more}")
-    if flt.get("label"):
+    if look.filters.get("label"):
         lines.append(f"Labels: {', '.join(map(judgetop._line, doc.get('labels') or []))}")
-    return "\n".join([*lines, "", doc.get("body_en") or ""])
+    if look.codes is not None:
+        lines.append(codes_line(doc, look.codes))
+    lines += ["", (doc.get("body_en") or "")[:EXCERPT]]
+    if passage := later_passage(doc, look.terms):
+        lines += ["", f"Later passage: ...{passage}..."]
+    return "\n".join(lines)
 
 
 def make_cases(
@@ -132,10 +217,11 @@ def make_cases(
     run: Mapping[str, Any],
     pool: list[str],
     docs: Mapping[str, Any],
+    look: Look,
     seed: int,
 ) -> list[Case]:
     """The query's calls: its results in even batches, each with both controls."""
-    qid, search, flt = evaluate.query_id(query), search_text(query), filters_of(query)
+    qid, search = evaluate.query_id(query), search_text(query)
     rng = random.Random(_seed_for(seed, "grade-top", qid, search))
     # One the index no longer holds can't be shown, so it stays ungraded.
     found = [k for k in judgetop.candidates(run) if k in docs]
@@ -153,7 +239,7 @@ def make_cases(
         rng.shuffle(keys)
         items = {f"r{i}": key for i, key in enumerate(keys, 1)}
         emails = "\n\n".join(
-            f'<email id="{rid}">\n{judgetop._inert(email_text(docs[k], flt))}\n</email>'
+            f'<email id="{rid}">\n{judgetop._inert(email_text(docs[k], look))}\n</email>'
             for rid, k in items.items()
         )
         prompt = template.format(query=judgetop._inert(search), emails=emails)
@@ -174,13 +260,17 @@ def plan(ctx: Any, stage: str) -> Plan:
     pool = sorted({r["target"] for r in runs.values()})
     wanted = [k for qid in asked for k in judgetop.candidates(runs[qid])]
     keys = list(dict.fromkeys([*wanted, *pool])) if asked else []
-    docs = judgetop.fetch(ctx, keys, EXCERPT, (*judgetop.FIELDS, "to", "labels"))
+    docs = judgetop.fetch(ctx, keys, BODY_LIMIT, (*judgetop.FIELDS, "to", "labels", "codes"))
+    # Over the queries' own emails only, so a new list to grade changes no other prompt.
+    own = [docs[k] for k in pool if k in docs]
+    df = leakage.doc_freq(f"{d.get('subject') or ''}\n{d['body_en']}" for d in own)
+    looks = {qid: look_of(by_id[qid], df) for qid in asked}
     cases = [
         c
         for qid in asked
-        for c in make_cases(stage, by_id[qid], runs[qid], pool, docs, ctx.cfg.seed)
+        for c in make_cases(stage, by_id[qid], runs[qid], pool, docs, looks[qid], ctx.cfg.seed)
     ]
-    return Plan(runs, cases, docs, {qid: filters_of(q) for qid, q in by_id.items()}, ran)
+    return Plan(runs, cases, docs, looks, ran)
 
 
 # --- the price ---
@@ -443,7 +533,7 @@ def grade_top_check(ctx: Any, stage: str) -> None:
         print(f"{len(sample)} emails to judge, each for the search shown with it.")
         counts = {str(g): {"full": 0, "partial": 0, "no": 0} for g in (FULL, PARTIAL, 0)}
         for case, key, grade in sample:
-            text = email_text(p.docs[key], p.filters[case.qid])
+            text = email_text(p.docs[key], p.looks[case.qid])
             counts[str(grade)][_ask(case, text)] += 1
         out = {"counts": counts}
         made.save(out)

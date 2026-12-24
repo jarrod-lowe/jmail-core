@@ -23,6 +23,7 @@ from searchspike import (
     rescore,
 )
 from searchspike.checkpoint import MemoryStore
+from searchspike.codes import extract_codes
 from searchspike.pipeline import gz_json_lines, npy_bytes
 from tests.test_evaluate import _ctx
 
@@ -180,6 +181,7 @@ class FakeIndex:
                 "date": r.get("date"),
                 "to": r.get("to"),
                 "labels": r.get("labels"),
+                "codes": extract_codes(f"{r.get('subject')}\n{r.get('body')}"),
             }
             out.append({"key": k, "metadata": md})
         return out

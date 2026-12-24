@@ -13,6 +13,13 @@ may have only one part. If a line starts with "Filter:", it is a condition the
 person set, and is one part: check it against the email's From, To, Date and
 Labels lines.
 
+Some emails have a "Codes:" line. It lists codes, numbers and addresses found
+anywhere in the email, including past the cut, some of them in parts or without
+their punctuation. A long list is cut short, but a code from the search is
+always listed first if the email has it. Some emails end with a "Later
+passage:", a short piece from further into the email around words of the search.
+Count both as part of what is shown.
+
 Then grade each email by how much of the search it matches:
 
 - 2: it matches every part of the search.
