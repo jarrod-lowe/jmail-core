@@ -12,8 +12,9 @@ session without rebuilding data or paying for model work again. Read with
 2. Set up the machine ("Moving to another machine" below), then run
    `make spike-status` from `spikes/search/`. Expect the last run, finished and
    SUCCEEDED, and nothing running.
-3. "Stage 2a: first results, and filtered search" below has the latest findings, and "Next
-   step: filtered search in date windows" what to run next.
+3. "Stage 2a: first results, and filtered search" below and "Filtered search in date
+   windows" have the latest findings. The owner has still to decide whether to keep S3
+   Vectors despite the red verdict.
 4. Ask the owner before anything that writes to AWS, starts a build, or calls
    Bedrock. Reading status and results metadata is fine.
 
@@ -353,7 +354,37 @@ what fails, so E would replace the part that works. The plan also says not to ru
 after a red. Suggested instead: keep S3 Vectors with the workaround. The owner has approved a
 small test of it with the chosen setup (next section), and decides after that.
 
-## Next step: filtered search in date windows
+## Filtered search in date windows: it works (2026-12-25)
+
+**Splitting a broad filter into date windows meets every mark, fixed before the run.** 100
+personal meaning, paraphrase and sender queries, each with a date range of every size:
+
+| Vectors matched, up to | 100 | 300 | 1,000 | 3,000 (no mark) |
+| --- | --- | --- | --- | --- |
+| Recall@10 against exact, one plain query | 99.9% | 99.5% | 88.1% | 86.6% |
+| Recall@10 against exact, windows (mark 95%) | 99.9% | 99.5% | 99.4% | 98.7% |
+| Right email in the reranked top 10, plain | 98% | 99% | 92% | 84% |
+| Right email in the reranked top 10, windows | 98% | 99% | 92% | 88% |
+| The same, exact search | 98% | 99% | 92% | 88% |
+| Right emails lost against exact (mark 2 of 100) | 0 | 0 | 0 | 0 |
+| Search part p95, windows (mark 1.2 s) | 0.17 s | 0.19 s | 0.20 s | 0.28 s |
+| Queries a search, windows | 2 | 4.5 | 12 | 32 |
+
+- **The gain in right emails shows only at 3,000** (+4 points, 1 to 8). Up to 1,000,
+  reranking hides the plain query's gaps, though its lists are still missing results.
+- **A window isn't guaranteed complete:** 0.3 to 0.8% of windows came back short in the three
+  larger sizes. No right email was lost by it. Listing must still come from the database.
+- **Limits:** one search at a time, date ranges only, and nothing over 3,000 matches. The
+  sample rules out a loss over about 4 points at each size (0 of 100: 0 to 3.7%). Times leave
+  out reranking (p95 0.43 s, not from Sydney), the API and the database's count.
+- **Cost:** $0.80 of reranking and about $0.10 for the rest.
+- **For the design:** one query up to about 100 matches, windows above that, 16 at a time.
+  The app needs counts of matches by date from its database to choose the windows.
+
+This changes neither stage 2a's verdict nor M2's marks.
+
+### How it was run
+
 
 Built on 2026-12-25, **not run yet**. It asks whether a search by meaning with a broad
 filter finds the right email as well as an exact filtered search would, once the filter is
@@ -667,7 +698,7 @@ first.
 | `make spike-local STEP=grade-top LLM=haiku-4-5` | *Writes*, and calls Bedrock. Grades the top 10s that missed against the whole query; M4's marks then use it. `LLM_CAP_USD=` raises the cap for this run, if the owner agrees. Run on 2026-12-24. |
 | `make spike-grade-check LLM=haiku-4-5` | *Writes* counts only. The owner's own check of the grades. It shows personal mail: for the owner only, never an agent. Run on 2026-12-24. |
 | `make spike-local STEP=filtered-price STAGE=stage2a LLM=haiku-4-5 VECTORS=real` | Prices `filtered` and `filtered-rerank`. Read-only, and sends nothing to Oregon. |
-| `make spike-run STEP=filtered STAGE=stage2a LLM=haiku-4-5 VECTORS=real` | *Writes.* Tests broad filters split into date windows ("Next step" above). |
+| `make spike-run STEP=filtered STAGE=stage2a LLM=haiku-4-5 VECTORS=real` | *Writes.* Tests broad filters split into date windows ("Filtered search in date windows" above). |
 | `make spike-local STEP=filtered-rerank STAGE=stage2a LLM=haiku-4-5 VECTORS=real RERANK_CAP_USD=2 ALLOW_OFFSHORE=1` | *Writes*, and **sends personal queries and email excerpts to Oregon**: only when the owner agrees to it. |
 | `make spike-local STEP=report LLM=haiku-4-5` | *Writes.* Rebuilds the report from the saved results. |
 | `make spike-stop` | *Writes.* Stops the running execution, then its build. Rerun the same command to resume. |
