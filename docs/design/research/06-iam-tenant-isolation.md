@@ -331,7 +331,9 @@ pattern:
      `s3:prefix`.
    - S3 Vectors: Query, Get, Put, Delete and List on
      `index/acct-<id>`.
-4. **Spikes** (about half a day):
+4. **Spikes** (about half a day). *Superseded 2026-12-25: the first two are now
+   [checks for the build](../ARCHITECTURE-CANDIDATES.md#checks-for-the-build), and
+   the DSQL one is spike 8, if C is chosen.*
    - GSI `LeadingKeys` behaviour.
    - `GetScopedCredentials` in ap-southeast-2 and the Go SDK, and its p50
      latency.

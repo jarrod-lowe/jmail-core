@@ -364,8 +364,9 @@ for a few general architecture options - turning the chosen one into a detailed
 architecture will come later.
 
 **Where this has got to:** the options are in
-[ARCHITECTURE-CANDIDATES.md](ARCHITECTURE-CANDIDATES.md). Next is to run spikes 3,
-5 and 6 there, or for the owner to agree to choose without them; then choose one;
-then write its detailed design, starting from
+[ARCHITECTURE-CANDIDATES.md](ARCHITECTURE-CANDIDATES.md). Next, the owner chooses
+one ([no spike has to run first](ARCHITECTURE-CANDIDATES.md#spikes-and-checks-for-the-build)).
+Then comes its detailed design, starting from
 [Open for detailed design](ARCHITECTURE-CANDIDATES.md#open-for-detailed-design)
-and [SEARCH-DESIGN.md](SEARCH-DESIGN.md).
+and [SEARCH-DESIGN.md](SEARCH-DESIGN.md). Which model writes the summaries is a
+separate question, with [its own spike planned](spikes/SUMMARY-SPIKE.md).
