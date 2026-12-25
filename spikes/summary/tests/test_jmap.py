@@ -1,11 +1,12 @@
 import io
+import time
 
 import pytest
 from boto3.dynamodb.types import TypeSerializer
 from botocore.exceptions import ClientError
 
 import summaryspike.jmap as jmap
-from summaryspike.jmap import MAX_BLOB, MAX_HEAD, JmapSource
+from summaryspike.jmap import HEADS, MAX_BLOB, JmapSource
 
 
 class Aws:
@@ -70,9 +71,48 @@ def sizes(src):
 def test_threads_are_grouped_from_headers_not_the_old_thread_ids():
     aws, src = source(*world([1, 3, 12]))
     assert sizes(src) == [1, 3, 12]
-    assert all(size == MAX_HEAD for _, size in aws.gets)
+    assert all(size == HEADS[0] for _, size in aws.gets)
     assert {i.domain for i in src.index().values()} == {"x.com"}
     assert len(aws.gets) == 16  # listed once
+
+
+def test_only_headers_are_parsed_and_long_ones_are_read_again():
+    items, blobs = world([2, 1])
+    for name, n in (("a1/b0-1", 300), ("a1/b1-0", 3000)):  # the second is past any limit
+        filler = b"".join(b"X-Filler-%d: %s\n" % (i, b"x" * 90) for i in range(n))
+        blobs[name] = filler + blobs[name]
+    aws, src = source(items, blobs)
+    assert sizes(src) == [1, 2]
+    assert [size for key, size in aws.gets if key == "a1/b0-1"] == list(HEADS)
+    assert [size for key, size in aws.gets if key == "a1/b0-0"] == [HEADS[0]]
+
+
+def test_headers_alone_say_who_and_what():
+    items, blobs = world([2])
+    blobs["a1/b0-1"] = (
+        b"From: b@x.com\r\nMessage-ID: <2@x>\r\nReferences: <b0-0@x>\r\n"
+        b"Content-Type: multipart/alternative; boundary=q\r\n\r\n--q\r\n\r\nhello\r\n--q--"
+    )
+    _, src = source(items, blobs)
+    ((_, info),) = src.index().items()
+    assert info == (2, "personal", "x.com", 2)
+
+
+def test_it_says_how_much_it_reads_and_nothing_else(capsys):
+    _, src = source(*world([3]))
+    src.index()
+    out = capsys.readouterr().out
+    assert "3 emails" in out and "at most 0 MB" in out and "hello" not in out and "b0" not in out
+
+
+def test_an_error_stops_the_reading_at_once():
+    aws, src = source(*world([2000]))
+    failing(aws, "AccessDenied", 403)
+    real = aws.get_object
+    aws.get_object = lambda **kw: time.sleep(0.001) or real(**kw)
+    with pytest.raises(ClientError):
+        src.index()
+    assert len(aws.gets) < 1500
 
 
 def test_incomplete_items_and_other_accounts_are_skipped():

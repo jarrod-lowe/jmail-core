@@ -48,8 +48,8 @@ def teardown(
     s3: Any, bucket: str, account: str, root: Path, dry_run: bool = False, force: bool = False
 ) -> None:
     would = "[dry run] would " if dry_run else ""
-    if not (root / "results" / "report.md").exists() and not force and not dry_run:
-        raise SafeError("there is no results/report.md: run `make report`, or add FORCE=1")
+    if not (root / "results" / "look.txt").exists() and not force and not dry_run:
+        raise SafeError("there is no results/look.txt: run `make look-tally`, or add FORCE=1")
     if bucket_exists(s3, bucket, account):
         where = {"Bucket": bucket, "ExpectedBucketOwner": account}
         tags = {t["Key"]: t["Value"] for t in s3.get_bucket_tagging(**where)["TagSet"]}

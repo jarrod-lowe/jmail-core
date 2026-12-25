@@ -10,6 +10,8 @@ about 500k messages and 50 GB of files.
 > - **Summary model:** this account can't use Claude Haiku 5.5 for the
 >   foreseeable future. Read every Haiku 5.5 cost below with
 >   [7f, re-costed for Haiku 4.5](#7f-re-costed-for-haiku-45-2026-12-25).
+>   Haiku 4.5 is now out too, as too expensive: the owner will choose among
+>   [five cheaper models](../spikes/SUMMARY-SPIKE.md#what-the-owner-decided-2026-12-25).
 > - **Search:** the search spike has since run. How search works now, with
 >   several vectors a message, our own merge and a reranker, is in
 >   [SEARCH-DESIGN.md](../SEARCH-DESIGN.md).
@@ -472,7 +474,8 @@ Options:
 ### 7f. Re-costed for Haiku 4.5 (2026-12-25)
 
 Haiku 5.5 isn't available to this account for the foreseeable future
-([spike status](../spikes/SEARCH-SPIKE-STATUS.md)), so plan on Haiku 4.5. These
+([spike status](../spikes/SEARCH-SPIKE-STATUS.md)), so this planned on Haiku 4.5
+(since [ruled out](../spikes/SUMMARY-SPIKE.md#what-the-owner-decided-2026-12-25) for summaries). These
 are **estimates**: 7d's token counts at 7c's prices, not measurements. Haiku 5.5 is
 listed for the account, but its tokens-a-minute quota is still 0 (checked
 2026-12-25).

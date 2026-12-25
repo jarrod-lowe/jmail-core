@@ -25,7 +25,7 @@ def error(code="ValidationException", status=400):
 
 
 def mailbox():
-    """150 single emails of each kind and 60 threads of 4, every part with a canary."""
+    """60 single emails of each kind and 50 threads of 4, every part with a canary."""
     items, blobs = [], {}
     ser = TypeSerializer()
     sizes = [(1, k) for k in KINDS for _ in range(60)] + [(4, "personal")] * 50
@@ -45,7 +45,8 @@ def mailbox():
                 f"From: {CANARY} Ann <{CANARY}@d{t}.example>\nTo: {CANARY}2@x.example\n"
                 f"Subject: {what} {t} {CANARY}\nMessage-ID: <{blob}@x>\n{KINDS[kind]}"
                 f"Date: Thu, 01 Jan 2026 00:0{i}:00 +0000\nReferences: <{CANARY}-b{t}-0@x>\n\n"
-                f"{language} {i}. Please pay $5 to {CANARY} by 3 May.\n"
+                f"{language} {i}. Please pay $5 to {CANARY} by 3 May, "
+                f"and tell {CANARY} where the ladder, the paint and the two brushes are.\n"
             ).encode()
     return items, blobs
 
@@ -171,9 +172,6 @@ class Aws:
         return self._do(
             "get_model", lambda: {"modelDetails": {"modelLifecycle": {"status": "ACTIVE"}}}
         )
-
-    def get_inference_profile(self, inferenceProfileIdentifier):
-        return {"status": "ACTIVE"}
 
     def converse(self, **kw):
         return self._do("converse", lambda: self.models.converse(**kw))

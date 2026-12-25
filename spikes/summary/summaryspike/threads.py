@@ -10,7 +10,6 @@ import email
 import email.policy
 import math
 import re
-from collections import Counter
 from collections.abc import Iterator
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
@@ -39,12 +38,6 @@ _DATED = re.compile(r"(.*?)\b\d{1,2}/\d{1,2}/\d{2,4},? \d{1,2}:\d\d(:\d\d)?( ?[A
 _MORE = re.compile(r"[@/;,<]|please respond to", re.I)  # a list of people, wrapped
 _WRAPPER = re.compile(
     r"[<＜‹〈](\s{0,20}[/／]?\s{0,20}(?:thread|summary|new_message)[^<>]{0,100})(>?)", re.I
-)
-_MONTH = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*"
-_ACTION = re.compile(
-    rf"[$£€]\s?\d|\b\d{{1,2}}\s+{_MONTH}\b|\b{_MONTH}\s+\d{{1,2}}\b|\b\d{{1,2}}/\d{{1,2}}\b|"
-    r"\b(?:please|could you|can you|would you|let me know|deadline|due|rsvp|asap)\b",
-    re.I,
 )
 _ID = re.compile(r"<[^<>\s]+>")
 
@@ -322,16 +315,3 @@ def render(messages: list[Message], skipped: int = 0, limit: int = THREAD_MAX_TO
     left = total - 1 - len(newest)
     note = [f"[{left} messages left out]"] if left else []
     return "\n".join([first, *note, *newest])
-
-
-def features(t: Thread) -> dict[str, Any]:
-    """What sampling needs to know of a thread, and nothing that says what is in it."""
-    text = "\n".join(f"{m.subject}\n{m.body[:20_000]}" for m in t.messages)
-    tokens = sum(est_tokens(show(m, 1, 1)) for m in t.messages)
-    return {
-        "messages": t.size,
-        "kind": Counter(m.kind for m in t.messages).most_common(1)[0][0],
-        "lang": detect_language(text[:8000]),
-        "action": bool(_ACTION.search(text)),
-        "very_long": bool(t.skipped) or tokens > THREAD_MAX_TOKENS,
-    }

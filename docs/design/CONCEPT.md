@@ -369,4 +369,4 @@ one ([no spike has to run first](ARCHITECTURE-CANDIDATES.md#spikes-and-checks-fo
 Then comes its detailed design, starting from
 [Open for detailed design](ARCHITECTURE-CANDIDATES.md#open-for-detailed-design)
 and [SEARCH-DESIGN.md](SEARCH-DESIGN.md). Which model writes the summaries is a
-separate question, with [its own spike planned](spikes/SUMMARY-SPIKE.md).
+separate question, with [its own spike](spikes/SUMMARY-SPIKE.md).

@@ -1,6 +1,6 @@
 """One entry point: `python spike.py <command>`, normally through make.
 
-Commands in OWNER show personal mail and refuse to run for an agent. All the others
+The command in OWNER shows personal mail and refuses to run for an agent. All the others
 print totals, or invented and Enron mail (the *-show ones), and nothing else.
 """
 
@@ -15,18 +15,16 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from typing import Any
 
-from . import enronmail, mark, report, safety, teardown, work
+from . import enronmail, mark, safety, teardown, work
 from .bedrock import ModelError
 from .checks import planted_shown
 from .config import (
     CAP_USD,
     CONTESTANTS,
     DATA,
-    JUDGE,
     MODELS,
     REGION,
     RESULTS,
-    SAMPLE,
     SEED,
     SPIKE_DIR,
     SUMMARY_MAX_OUT,
@@ -34,9 +32,9 @@ from .config import (
     TUNING,
 )
 from .grouping import length_counts
-from .jmap import JmapSource
+from .jmap import READERS, JmapSource
 from .safety import SafeError, say
-from .sample import Source, draw
+from .sample import Source, choose, draw
 from .store import LocalStore, S3Store, Store
 from .synthetic import modern_threads
 from .threads import Thread, render
@@ -65,7 +63,7 @@ class Aws:
             )
         else:
             config = Config(
-                retries={"max_attempts": 8, "mode": "adaptive"}, max_pool_connections=40
+                retries={"max_attempts": 8, "mode": "adaptive"}, max_pool_connections=READERS
             )
         return self.session.client(name, config=config)
 
@@ -78,7 +76,7 @@ class Env:
     """What a command works on. A rehearsal makes its own."""
 
     ctx: Ctx
-    sources: Callable[[], dict[str, Source]]  # the owner's mail and Enron
+    mail: Callable[[], Source]  # the owner's
     args: argparse.Namespace
 
 
@@ -134,11 +132,10 @@ def live(args: argparse.Namespace) -> Env:
         cap,
     )
 
-    def sources() -> dict[str, Source]:
-        mail = JmapSource(aws.client("dynamodb"), s3, JMAP_TABLE, aws.mail_bucket, aws.account)
-        return {"mail": mail, "enron": enronmail.EnronSource(_enron_threads(), "sample")}
+    def mail() -> Source:
+        return JmapSource(aws.client("dynamodb"), s3, JMAP_TABLE, aws.mail_bucket, aws.account)
 
-    return Env(ctx, sources, args)
+    return Env(ctx, mail, args)
 
 
 # --- commands with no AWS ---
@@ -168,7 +165,7 @@ def draw_tuning(public: Store, source: Callable[[], Source]) -> None:
     if public.get_json("sample.json"):
         say("The tuning threads are here already, and are kept.")
         return
-    found, threads = draw({"enron": source()}, TUNING, SEED, prefix="u", minimums={})
+    found, threads = draw(source(), TUNING, SEED)
     work.save_threads(public, threads)
     public.put_json("sample.json", found)
     say(f"Tuning: {len(threads)} Enron threads and {len(modern_threads())} invented ones")
@@ -200,11 +197,8 @@ def preflight(args: argparse.Namespace) -> None:
         raise SafeError("the bucket isn't private with an expiry: check infra/")
     say("The bucket is private, encrypted, and empties itself.")
     for m in MODELS.values():
-        if m.id.startswith("au."):
-            status = bedrock.get_inference_profile(inferenceProfileIdentifier=m.id)["status"]
-        else:
-            found = bedrock.get_foundation_model(modelIdentifier=m.id)["modelDetails"]
-            status = found["modelLifecycle"]["status"]
+        found = bedrock.get_foundation_model(modelIdentifier=m.id)["modelDetails"]
+        status = found["modelLifecycle"]["status"]
         say(f"{m.name}: {status if status in ('ACTIVE', 'LEGACY') else 'unknown status'}")
 
 
@@ -231,7 +225,7 @@ def smoke(env: Env) -> None:
     user = prompt.ask_whole(thread)
     caller = env.ctx.caller(env.ctx.public)
     bad = 0
-    for m in [*(MODELS[k] for k in CONTESTANTS), JUDGE]:
+    for m in MODELS.values():
         try:
             r = caller.ask(m, prompt.summary, user, SUMMARY_MAX_OUT, "smoke")
         except ModelError as exc:
@@ -247,34 +241,48 @@ def smoke(env: Env) -> None:
         raise SafeError(f"{bad} models need a fix in config.py before anything else is spent")
 
 
-OF_THE_SAMPLE = ("screen", "whole", "incremental", "judge", "marks")
-
-
-def sample(env: Env) -> None:
-    """The only step that reads the owner's mail. The tuning threads aren't touched."""
-    ctx = env.ctx
-    if ctx.store.get_json("sample.json"):
-        if not env.args.force:
-            raise SafeError("there is a sample already; FORCE=1 replaces it and all work on it")
-        for area in (*OF_THE_SAMPLE, "threads"):
-            for key in ctx.store.list(f"{area}/"):
-                ctx.store.delete(key)
-        ctx.store.delete("screen.json")
-    sources = env.sources()
-    found, threads = draw(sources, SAMPLE, SEED)
-    counts = getattr(sources["mail"], "counts", None)
-    if counts:
-        say("The owner's mail: " + ", ".join(f"{n:,} {k}" for k, n in sorted(counts.items())))
-    sizes = [i.size for i in sources["mail"].index().values()]
+def look_sample(env: Env) -> None:
+    """The only step that reads the owner's mail. It saves the five threads it chooses."""
+    store, seed = env.ctx.store, env.args.seed
+    old = store.get_json("sample.json")
+    if old and old["seed"] == seed and not env.args.force:
+        say("The threads for this seed are chosen already, and are kept.")
+        return
+    if store.list("answers/") and not env.args.force:
+        raise SafeError("the owner has begun to answer: FORCE=1 replaces the threads and answers")
+    mail = env.mail()
+    found, threads = choose(mail, seed)
+    store.delete("sample.json")
+    for area in ("threads", "look", "answers"):
+        for key in store.list(f"{area}/"):
+            store.delete(key)
+    work.save_threads(store, threads)
+    store.put_json("sample.json", found)
+    if counts := getattr(mail, "counts", None):
+        say("The old mail: " + _plain(counts))
+    sizes = [i.size for i in mail.index().values()]
     say(f"It makes {len(sizes):,} threads, by length: {_plain(length_counts(sizes))}")
-    work.save_threads(ctx.store, threads)
-    ctx.store.put_json("sample.json", found)
-    rows = found["threads"]
-    say(f"Sample: {len(rows)} threads, and {len(found['screen'])} for the screen")
-    say("  by source and length: " + _plain(Counter(f"{r['source']} {r['part']}" for r in rows)))
-    say("  by source and kind: " + _plain(Counter(f"{r['source']} {r['kind']}" for r in rows)))
-    say(f"  incremental: {len(found['incremental'])}, to mark: {len(found['marking'])}")
+    say(f"Chosen: {len(threads)}, from as many domains: " + _plain(_parts(found)))
     say("  short of: " + (_plain(found["short"]) or "nothing"))
+
+
+def _parts(found: dict[str, Any]) -> Counter[str]:
+    return Counter(r["part"] for r in found["threads"])
+
+
+def look_run(env: Env) -> None:
+    ctx = env.ctx
+    items = work.look_items(ctx)
+    work.price(ctx)
+    work.run(ctx, items)
+    work.health(ctx.store, "look", work.look_threads(ctx), CONTESTANTS)
+
+
+def look_tally(env: Env) -> None:
+    text = work.look_tally(env.ctx)
+    folder = getattr(env.args, "results", None) or RESULTS
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "look.txt").write_text(text)
 
 
 def _plain(counts: dict[str, int]) -> str:
@@ -325,12 +333,6 @@ def freeze(env: Env) -> None:
         raise SafeError("this prompt hasn't been tried in a round of tuning")
     ctx.store.put_json(work.FROZEN, asdict(work.current_prompt()))
     say("Frozen. Later steps refuse any other prompt.")
-
-
-def screen_run(env: Env) -> None:
-    work.followed(env.ctx)  # the held-out verdict comes first
-    work.price(env.ctx)
-    work.run(env.ctx, work.screen_items(env.ctx))
 
 
 def _set(env: Env) -> str:
@@ -388,46 +390,6 @@ def hidden_tally(env: Env) -> None:
         say(MODELS[m].name.ljust(26) + "".join(str(n).rjust(18) for n in counts))
 
 
-def run_models(env: Env) -> None:
-    ctx = env.ctx
-    models = work.kept(ctx)
-    work.price(ctx)
-    work.run(ctx, work.whole_items(ctx, models) + work.incremental_items(ctx, models))
-    ids = [r["id"] for r in work.load_sample(ctx)["threads"]]
-    work.health(ctx.store, "whole", work.load_threads(ctx.store, ids), models)
-
-
-def judge(env: Env) -> None:
-    ctx = env.ctx
-    work.price(ctx)
-    items = work.judge_items(ctx, work.kept(ctx))
-    work.run(ctx, items)
-
-
-def enron_show(env: Env) -> None:
-    """The sample's Enron threads and their summaries, never the owner's."""
-    ctx = env.ctx
-    models = work.kept(ctx)
-    rows = [r for r in work.load_sample(ctx)["threads"] if r["source"] == "enron"]
-    for row in rows:
-        if env.args.id and row["id"] != env.args.id:
-            continue
-        thread = work.load_threads(ctx.store, [row["id"]])[row["id"]]
-        _show(thread, bool(env.args.id), row["id"])
-        for m in models:
-            for mode in ("whole", "incremental"):
-                if found := ctx.store.get_json(f"{mode}/{row['id']}/{m}.json"):
-                    say(f"{MODELS[m].name}, {mode}: {mark.printable(found['text'])}")
-
-
-def write_report(env: Env) -> None:
-    text = report.build(env.ctx)
-    folder = getattr(env.args, "results", None) or RESULTS
-    folder.mkdir(parents=True, exist_ok=True)
-    (folder / "report.md").write_text(text)
-    say(text)
-
-
 PLAIN = {
     "fetch-enron": fetch_enron,
     "enron-stats": enron_stats,
@@ -439,7 +401,9 @@ PLAIN = {
 }
 STEPS: dict[str, Callable[[Env], None]] = {
     "smoke": smoke,
-    "sample": sample,
+    "look-sample": look_sample,
+    "look-run": look_run,
+    "look-tally": look_tally,
     "price": price,
     "tune": tune,
     "tune-show": tune_show,
@@ -448,18 +412,9 @@ STEPS: dict[str, Callable[[Env], None]] = {
     "hidden-show": hidden_show,
     "hidden-verdict": hidden_verdict,
     "hidden-tally": hidden_tally,
-    "screen-run": screen_run,
-    "run": run_models,
-    "judge": judge,
-    "enron-show": enron_show,
-    "report": write_report,
 }
-OWNER: dict[str, Callable[[Ctx], None]] = {
-    "screen": mark.screen,
-    "mark": mark.mark,
-    "flagged": mark.flagged,
-}
-CALLS_MODELS = {"smoke", "tune", "hidden", "screen-run", "run", "judge"}
+OWNER: dict[str, Callable[[Ctx], None]] = {"look": mark.look}
+CALLS_MODELS = {"smoke", "tune", "hidden", "look-run"}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -472,6 +427,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--followed")
     parser.add_argument("--id")
     parser.add_argument("--cap")
+    parser.add_argument("--seed", type=int, default=SEED)
     args = parser.parse_args(argv)
     os.umask(0o077)  # what is written here is for this user only
 
@@ -481,7 +437,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command in OWNER:
             mark.owner_only()
             OWNER[args.command](live(args).ctx)
-        elif args.command in CALLS_MODELS:
+        elif args.command in {*CALLS_MODELS, "look-sample"}:
             with _one_at_a_time():
                 STEPS[args.command](live(args))
         else:

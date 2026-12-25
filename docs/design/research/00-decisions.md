@@ -10,7 +10,7 @@
 > - E1 is done, and E4 was answered from documentation.
 > - **Spikes 3, 5 and 7 are no longer spikes** (2026-12-25): they became
 >   [checks for the build](../ARCHITECTURE-CANDIDATES.md#checks-for-the-build).
->   A [spike to choose the summary model](../spikes/SUMMARY-SPIKE.md) is planned.
+>   A [spike to choose the summary model](../spikes/SUMMARY-SPIKE.md) is under way.
 
 - Output: a published artifact page (diagrams + comparison matrix) AND a Markdown copy at docs/design/ARCHITECTURE-CANDIDATES.md.
 - Language/runtime: open per candidate.

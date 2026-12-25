@@ -188,6 +188,11 @@ other AI costs in this document still use it.
   about 47 hours an account at best for 560M tokens, unless it is raised.
   Nemotron and Qwen have 100M.
 
+- **Haiku 4.5 is no longer planned for summaries** (the owner, 2026-12-25): it is too
+  expensive. The owner will choose among the five cheaper models in
+  [spike 9](spikes/SUMMARY-SPIKE.md#what-the-owner-decided-2026-12-25). Read the Haiku 4.5
+  summary costs in this document as the dearest case.
+
 ## All four share one backbone
 
 Most of the system is the same whichever candidate is chosen. The
@@ -203,7 +208,7 @@ flowchart LR
   IN -->|raw MIME, parts, text| S3[(S3 raw store<br/>versioning + Object Lock)]
   IN -->|one commit + change item| DB[(metadata store<br/>+ per-account change log)]
   DB -->|stream or outbox| EN[enrichment]
-  EN -->|embed, summarise| BR[Bedrock<br/>Titan V2 + Haiku 4.5 au.]
+  EN -->|embed, summarise| BR[Bedrock<br/>Titan V2 + summary model]
   EN -->|PutVectors| VEC[(S3 Vectors<br/>text + vector index per account)]
   API[API front<br/>differs per candidate] -->|reads, commits,<br/>vector counts by date| DB
   API -->|embed query| BR
@@ -273,11 +278,14 @@ flowchart LR
    are filter metadata; labels and read state are re-checked against the
    database. Searches with filters alone, and all listing, come from the
    database and never touch S3 Vectors.
-8. **AI:** Titan V2 embeddings in-Region and Claude Haiku 4.5 through the
-   `au.` geo profile (Sydney and Melbourne only). Haiku 5.5 was the first
-   choice, but isn't available to this account. The summary model is open,
-   on cost ([above](#summaries-now-dominate-the-cost)) and quality
-   ([spike 9](spikes/SUMMARY-SPIKE.md)). Thread
+8. **AI:** Titan V2 embeddings in-Region, and one of five cheap models for
+   summaries, which the owner will choose ([spike 9](spikes/SUMMARY-SPIKE.md)).
+   Haiku 5.5 isn't available to this account, and Haiku 4.5 is too expensive
+   ([above](#summaries-now-dominate-the-cost)). These models can be made to
+   obey text in an email, which the owner accepts (2026-12-25) **because a
+   summary is only shown as plain text, without links, marked as written by
+   AI, never acted on, and untrusted to any other AI that reads it**. Text a
+   reader can't see is removed first. Thread
    summaries are incremental and debounced, and imported history is
    summarised up front for now, if the owner reconfirms it at the new price
    (a lazy summariser can be added later). A
@@ -966,7 +974,7 @@ still work.
 | 6. Object sizes and DLQ retention | Can wait until the detailed design |
 | 7. IAM scoping in DynamoDB | Not a spike: checked in the build |
 | 8. DSQL isolation views | Only if C is chosen |
-| 9. Summary model | [Tool built](spikes/SUMMARY-SPIKE.md), not approved to run |
+| 9. Summary model | [Enron stage run](spikes/SUMMARY-SPIKE.md); the owner's comparison is next |
 
 The owner agreed on 2026-12-25 that 3, 5 and 7 are no longer spikes. **If C is
 chosen, that changes a little:** 8 still applies, and the DSQL half of 3 matters
@@ -1018,11 +1026,10 @@ numbered spike.** If A is chosen, add one, or plan on a search Lambda.
    script: do custom settings (`SET LOCAL jmail.account` read through
    `current_setting`) and updatable `security_barrier` views with
    `CHECK OPTION` work in DSQL, and does a missing setting fail closed?
-9. **Which model writes the summaries.** Haiku 4.5 against five cheaper models, on
-   about 200 real threads (140 of the owner's and 60 from Enron's public mail), some of
-   them marked blind by the owner, whose marks decide. Claude Opus 4.6 gives a second opinion. The plan is
-   [SUMMARY-SPIKE.md](spikes/SUMMARY-SPIKE.md); the tool is built, and running it
-   needs the owner's approval. It doesn't affect the choice of candidate.
+9. **Which model writes the summaries.** The owner compares five cheap models, unnamed, on
+   five of their own threads, and chooses. Haiku 4.5 is out, as too expensive (2026-12-25).
+   The plan is [SUMMARY-SPIKE.md](spikes/SUMMARY-SPIKE.md); its Enron stage has run, and
+   reading the owner's mail needs their approval. It doesn't affect the choice of candidate.
 
 ### Checks for the build
 
@@ -1107,7 +1114,7 @@ The choice also decides how much the candidates
   B (the DSQL half can wait). The other choice is to run it before choosing.
 - **The summary model and budget**, and whether imported history is still
   summarised up front, [at the new price](#summaries-now-dominate-the-cost).
-  [Spike 9](spikes/SUMMARY-SPIKE.md) would inform both, if the owner approves running it.
+  [Spike 9](spikes/SUMMARY-SPIKE.md) is how the owner will choose the model.
   Note that the AWS Budgets action (element 8) blocks all of Bedrock, so it
   would also stop search from embedding queries and reranking.
 - **Consent for reranking outside Australia**, if family members join. The

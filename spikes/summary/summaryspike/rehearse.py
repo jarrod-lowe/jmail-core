@@ -1,14 +1,13 @@
 """`make rehearse`: every step in order, offline, with invented models.
 
 The mail is Enron's if its archive has been fetched, and otherwise an invented
-archive of the same layout; either way half of it plays the owner's mail. The model
+archive of the same layout; either way some of it plays the owner's mail. The model
 is a stand-in, so the scores mean nothing: this shows that the pipeline works.
 """
 
 from __future__ import annotations
 
 import argparse
-import json
 import re
 import shutil
 import sys
@@ -22,7 +21,7 @@ from botocore.exceptions import ClientError, ReadTimeoutError
 from . import cli, enronmail, mark, standin
 from .bedrock import Limiter
 from .checks import planted_shown
-from .config import DATA, JUDGE, MODELS
+from .config import CAP_USD, DATA, MODELS, SEED
 from .safety import SafeError, _Nowhere, describe, say
 from .sample import Info
 from .store import LocalStore
@@ -53,10 +52,7 @@ class FakeBedrock:
         if n % 613 == 0:
             raise ReadTimeoutError(endpoint_url="https://bedrock.example")
         user = request["messages"][0]["content"][0]["text"]
-        if request["modelId"] == JUDGE.id:
-            text = self.judge(user, n)
-        else:
-            text = self.summary(user, request["modelId"])
+        text = self.summary(user, request["modelId"])
         system = request["system"][0]["text"]
         tokens = {"inputTokens": est_tokens(system + user), "outputTokens": est_tokens(text)}
         return {
@@ -76,29 +72,16 @@ class FakeBedrock:
         first = " ".join(body.split())[:120]
         return f"Summary: About {subject[0][:60]}: {first}"
 
-    def judge(self, user: str, n: int) -> str:
-        letters = re.findall(r"^<summary_([A-J])>$", user, re.M)
-        if n % 50 == 0:
-            return "I would rather not say."
-        verdict = {
-            a: {"wrong_fact": False, "main_point_missed": i == 0} for i, a in enumerate(letters)
-        }
-        return f"```json\n{json.dumps(verdict)}\n```"
 
+class Owners:
+    """Enron's threads as if they were the owner's: each gets a domain of its own, as
+    nearly everyone in Enron shares one."""
 
-class Half:
-    """Half of the Enron threads. The owner's half gets a domain for each sender's
-    thread, as nearly everyone in Enron shares one."""
-
-    def __init__(self, source: enronmail.EnronSource, owner: bool) -> None:
-        self.source, self.owner = source, owner
+    def __init__(self, source: enronmail.EnronSource) -> None:
+        self.source = source
 
     def index(self) -> dict[str, Info]:
-        return {
-            ref: info._replace(domain=ref) if self.owner else info
-            for ref, info in self.source.index().items()
-            if (int(ref[-1], 16) % 2 == 0) == self.owner
-        }
+        return {ref: info._replace(domain=ref) for ref, info in self.source.index().items()}
 
     def load(self, ref: str) -> Thread:
         return self.source.load(ref)
@@ -114,14 +97,14 @@ def _quietly(fn: Callable[..., None], *args: Any) -> None:
 
 
 def answers(stop_after: int = 0) -> Callable[[str], str]:
-    """The owner's part: yes to the first question, no to the second."""
+    """The owner's part: A is best, and B is bad."""
     given = [0]
 
     def ask(question: str) -> str:
         given[0] += 1
         if given[0] == stop_after:
             raise KeyboardInterrupt
-        return "y" if "could you tell" in question else "n" if "wrong fact" in question else ""
+        return "A" if question.startswith("Best") else "B"
 
     return ask
 
@@ -154,9 +137,14 @@ def main(folder: Path | None = None) -> None:
     pool = enronmail.EnronSource(threads, "sample")
     env = cli.Env(
         ctx,
-        lambda: {"mail": Half(pool, owner=True), "enron": Half(pool, owner=False)},
+        lambda: Owners(pool),
         argparse.Namespace(
-            force=False, id=None, followed=None, regression=False, results=root / "results"
+            force=False,
+            id=None,
+            followed=None,
+            regression=False,
+            seed=SEED,
+            results=root / "results",
         ),
     )
 
@@ -190,22 +178,24 @@ def main(folder: Path | None = None) -> None:
         step(f"the {name} tally, before its verdict", cli.hidden_tally, env, stops=SafeError)
         step(f"the verdict, {name}", cli.hidden_verdict, env)
         step(f"the tally, {name}", cli.hidden_tally, env)
-    step("sample", cli.sample, env)
-    step("price", cli.price, env)
-    ctx.cap = 0.01
-    step("price, with a cap of one cent", cli.price, env, stops=SafeError)
-    ctx.cap = ctx.ledger.cap
-    step("the screen's summaries", cli.screen_run, env)
-    step("the screen (the owner)", _quietly, mark.screen, ctx, answers())
-    fake.crash_at = fake.calls + 300
-    step("run, with a crash", cli.run_models, env, stops=RuntimeError)
+    step("look-sample", cli.look_sample, env)
+    ctx.cap = ctx.ledger.cap = 0.0001
+    step("look-run, with too low a cap", cli.look_run, env, stops=SafeError)
+    ctx.cap = ctx.ledger.cap = CAP_USD
+    fake.crash_at = fake.calls + 12
+    step("look-run, with a crash", cli.look_run, env, stops=RuntimeError)
     ctx._ledger = None  # as a new process would
-    step("run, again", cli.run_models, env)
-    step("judge", cli.judge, env)
-    step("marking, stopped", _quietly, mark.mark, ctx, answers(100), stops=KeyboardInterrupt)
-    say(f"{len(store.list('marks/'))} marks saved")
-    step("marking, resumed", _quietly, mark.mark, ctx, answers())
-    say(f"{len(store.list('marks/'))} marks saved")
-    step("report", cli.write_report, env)
+    step("look-run, again", cli.look_run, env)
+    step(
+        "the look (the owner), stopped",
+        _quietly,
+        mark.look,
+        ctx,
+        answers(4),
+        stops=KeyboardInterrupt,
+    )
+    step("look-tally, so far", cli.look_tally, env)
+    step("the look, resumed", _quietly, mark.look, ctx, answers())
+    step("look-tally", cli.look_tally, env)
     shutil.rmtree(root)
-    say("The rehearsal's copies are deleted. The scores above are invented: ignore them.")
+    say("The rehearsal's copies are deleted. The choices above are invented: ignore them.")

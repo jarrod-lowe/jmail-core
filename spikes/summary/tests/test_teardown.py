@@ -9,7 +9,7 @@ from summaryspike.teardown import inventory, teardown
 @pytest.fixture
 def world(tmp_path):
     aws = Aws([], {}, {"threads/t1.json": b"mail", "ledger.json": b"{}"})
-    for name in ("data/enron/x", "infra/terraform.tfstate", "results/report.md"):
+    for name in ("data/enron/x", "infra/terraform.tfstate", "results/look.txt"):
         path = tmp_path / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("x")
@@ -21,7 +21,7 @@ def test_everything_goes_but_the_totals(world, capsys):
     teardown(aws, aws.bucket, ACCOUNT, root)
     assert not aws.exists and not aws.objects
     assert not (root / "data").exists() and not (root / "infra/terraform.tfstate").exists()
-    assert (root / "results/report.md").exists()
+    assert (root / "results/look.txt").exists()
     inventory(aws, aws, aws.bucket, ACCOUNT, root)
     assert "Nothing is left." in capsys.readouterr().out
     teardown(aws, aws.bucket, ACCOUNT, root)  # again is fine
@@ -44,10 +44,10 @@ def test_another_projects_bucket_is_left_alone(world):
     assert aws.exists and aws.objects and (root / "data").exists()
 
 
-def test_the_report_comes_first(world):
+def test_the_totals_come_first(world):
     aws, root = world
-    (root / "results/report.md").unlink()
-    with pytest.raises(SafeError, match="make report"):
+    (root / "results/look.txt").unlink()
+    with pytest.raises(SafeError, match="make look-tally"):
         teardown(aws, aws.bucket, ACCOUNT, root)
     teardown(aws, aws.bucket, ACCOUNT, root, force=True)
     assert not aws.exists

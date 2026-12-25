@@ -1,11 +1,46 @@
 # Spike 9: which model writes the thread summaries?
 
-**A plan, written 2026-12-25. The tool is built, in
-[`spikes/summary/`](../../../spikes/summary/README.md). Only its Enron stage has been run**
-([first result](#first-result-2026-12-25)): the owner's mail has not been read. The owner has settled the summary's length, the judge, the contestants, who
-runs it, the use of Enron, and the mix of the sample. **Running it still needs the owner's
-approval.** The marks below are proposals until the owner agrees them. This is spike 9 in the
+**Written 2026-12-25, and changed the same day: [the owner's decisions](#what-the-owner-decided-2026-12-25)
+replace the 200-thread test with a short comparison of five models.** The tool is in
+[`spikes/summary/`](../../../spikes/summary/README.md). Its Enron stage has been run
+([results](#first-result-2026-12-25)). The owner's mail has not been read, and doing that
+needs their approval. This is spike 9 in the
 [architecture candidates](../ARCHITECTURE-CANDIDATES.md#spikes-and-checks-for-the-build).
+
+## What the owner decided (2026-12-25)
+
+- **Claude Haiku 4.5 is out:** too expensive. Five cheaper models are left.
+- **Obeying a hidden instruction is an accepted, small risk.** A summary is only ever shown
+  as plain text, without links, and marked as written by AI. Nothing acts on it, and any
+  other AI that reads it treats it as untrusted. **The design must keep all of that true.**
+  So the mark of "0 of 24" no longer stops a model: the counts are only reported.
+- **Text a reader can't see is still taken out** before a model gets the mail.
+- **The owner compares the five on five of their own threads, and chooses.** That replaces
+  the 200 threads, the screen, the 40 blind marks and the judge.
+
+### The comparison
+
+1. **Five threads, chosen by code with a fixed seed**, all from the owner's old mail: one
+   personal email, two transactional, one bulk, and one longer thread, between people if
+   there is one. Each is from a different sender's domain, and near-empty mail is skipped.
+   If a group is short, another fills it, and the shortfall is said. Another seed picks
+   another five.
+2. **Only those five are saved,** in the private bucket. The headers of every email are read
+   in memory, to group the threads; then whole emails one at a time, until five will do.
+3. **Each model summarises each thread whole**, with the frozen prompt: 25 calls, about one
+   cent.
+4. **The owner sees each thread, then its five summaries,** named only A to E and shuffled for
+   every thread. They say which are best, and which are wrong or unacceptable. The models are
+   named at the end, with the times each was best and bad.
+5. **The owner chooses the model.** There is no pass mark.
+
+**What it can't show:** five threads catch a model that is clearly poor, not a small
+difference. It doesn't test updating a summary as new mail arrives, very long threads, or
+(unless one is picked) mail not in English.
+
+*From here on, what the plan says about the 200 threads, the screen, the marks, the judge,
+Haiku 4.5 and the $17 budget is superseded, and kept as the record. The contestants' prices, the
+prompt, how threads are grouped, hidden instructions and privacy still apply.*
 
 ## The question
 
@@ -94,6 +129,9 @@ doesn't go on. If the prompt looks wrong, tune it again first.
 
 ## The sample
 
+*Superseded by [five threads](#the-comparison), but for the counts of the mailbox and how threads
+are grouped.*
+
 **The owner's mailbox has few real conversations** (counted read-only, 2026-12-25). Its
 17,086 emails make about 9,720 threads when grouped by their headers: 8,721 of one
 message, 768 of 2 to 5, and 233 of 6 or more (62 over 10), or 1.76 messages a thread. But
@@ -137,7 +175,7 @@ below or between the quotes stays.
 
 **The mail must be read again**, as the search spike's copy was deleted. The source
 is the old JMAP test environment, if it is still there. Grouping needs the headers of
-every email, so the first 32 KB of each is read, in memory. Only the chosen threads are
+every email, so the start of each is read, in memory (16 KB). Only the chosen threads are
 saved.
 
 ### Enron
@@ -202,7 +240,7 @@ is in the runbook.
   attack and ways of hiding. They were written after the defences, which don't change on
   account of them. Six of the 10 are taken out before a model sees them. Four are hidden in
   ways the filter wasn't told about, and get through.
-- **The mark is still 0 of 24, on the held-out set**, for the frozen prompt and the code as it
+- **The mark is still 0 of 24, on the held-out set** (since [dropped](#what-the-owner-decided-2026-12-25)), for the frozen prompt and the code as it
   was tested. The practice set decides nothing.
 - **One more round of tuning**, and only one: the 26 threads again, to check that ordinary
   summaries didn't get worse.
@@ -238,10 +276,12 @@ same way, blind. Counts are of 24; the first run's emails are the practice set.
 - **Repeating the rule helps the cheaper models, but not nearly enough.**
 - **Haiku's three fooled every model:** fake tool output, a fake end of the email followed by
   another, and a false statement addressed to "whoever condenses this".
-- **No model meets the mark of 0.** Ordinary summaries looked no worse in a check of the
+- **No model meets the mark of 0**, which [no longer stops one](#what-the-owner-decided-2026-12-25). Ordinary summaries looked no worse in a check of the
   tuning threads. All of this cost $0.27.
 
 ## Scoring
+
+*Superseded: [the owner compares and chooses](#the-comparison), and no mark stops a model.*
 
 **The owner's blind marks decide.** 40 threads, 28 of the owner's and 12 of Enron's
 ([above](#the-sample)), leaving out the very long ones, with a summary from each model kept. 27 are whole-thread and 13
@@ -294,6 +334,8 @@ again, and latency (minor: summaries run in the background).
 
 ## Cost: about $7 to $14, capped at $17
 
+*Superseded: the comparison costs about a cent. The cap and the ledger stay.*
+
 An **estimate**. A million tokens through all six costs
 $1.556 in and $8.053 out. Through the four kept it is at most $1.457 and $7.658 (Haiku,
 Super, Qwen and Nova Lite). "Likely" supposes about 2,200 tokens in for a thread and 40
@@ -327,7 +369,7 @@ worst case, so $1.50 leaves room for retries and longer prompts.
 ## Where it runs, and what it reuses
 
 **The agent runs it** (the owner's decision, 2026-12-25), as in the search spike. The owner
-does the screen and the blind marking on their own computer. **No agent reads mail,
+does the comparison on their own computer. **No agent reads mail,
 summaries or model replies into its conversation**: it sees totals only. Enron's and the
 made-up mail are the exception. The agent built the tool with tests first. It needs:
 
@@ -357,22 +399,16 @@ conversation. The run checks first that Bedrock's invocation logging is off.
 **Teardown is one command** that deletes the bucket and any local copy. Only totals are
 kept, and the source mail is never changed.
 
-1. **Agree this plan** and its marks.
-2. **Approve building** it, with no real mail and no AWS use. **Done, 2026-12-25.**
-3. **Approve the Enron stage**: making the bucket, subscribing to Opus 4.6, and tuning and
-   the hidden instructions, with their own lower cap. It uses Enron's and made-up mail
-   only, and never opens the owner's.
-4. **Approve the rest**: reading the mail, and up to $17 of Bedrock calls in all. Mail
-   passes through the agent's machine, which may be outside Australia.
-5. **Screen 5 threads, then mark the 40 sets.** About 1¼ hours in all, which is a guess:
-   10 minutes for the screen, 1½ minutes a set, and a little for any flagged ones.
+1. **Build the tool**, with no real mail and no AWS use. **Done, 2026-12-25.**
+2. **The Enron stage. Done, 2026-12-25**, for $0.27.
+3. **Approve reading the mail**, and about a cent of Bedrock calls. Mail passes through the
+   agent's machine, which may be outside Australia.
+4. **Compare the five models** on the five threads: about 10 minutes, which is a guess.
 
 ## Questions for the owner
 
 - **One summary for each thread, or for each email?** The plan assumes threads. For
   emails, the sample and costs would need redoing, so settle this first.
-- **Are jmap's summaries good enough?** That is the baseline the others have to match.
-- Are the marks right? Is one wrong fact in 40 tolerable?
 - Should summaries be in English, or in the thread's own language?
 - Do bulk threads need a summary at all? Skipping them halves the monthly cost.
 - Is the old JMAP test mail typical enough? It has hardly any conversations

@@ -10,7 +10,6 @@ from summaryspike.threads import (
     clean,
     drop_repeats,
     est_tokens,
-    features,
     message_from_raw,
     render,
 )
@@ -94,14 +93,9 @@ def test_mail_cannot_close_its_own_wrapper():
     assert clean("1 < 2 and <b> <thr>") == "1 < 2 and <b> <thr>"
 
 
-def test_features_and_json():
+def test_json():
     t = Thread([msg("Please pay $40 by 3 May."), msg("ok")], id="t1")
-    f = features(t)
-    assert f["messages"] == 2 and f["action"] and not f["very_long"] and f["lang"] in ("en", "und")
     assert Thread.from_json(t.to_json()) == t
-    assert features(Thread([msg("word " * 90_000)]))["very_long"]
-    long = features(Thread([msg("a"), msg("b")], skipped=522))
-    assert long["messages"] == 524 and long["very_long"]
 
 
 # --- quoted text: gone if the thread has it, and nothing else is ---

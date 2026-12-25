@@ -13,8 +13,7 @@ from pathlib import Path
 import pytest
 from fakeaws import CANARY, Aws, error, mailbox
 
-from summaryspike import bedrock, cli, mark, work
-from summaryspike.config import CONTESTANTS
+from summaryspike import bedrock, cli, jmap, mark, work
 from summaryspike.rehearse import answers
 from summaryspike.threads import Message, Thread
 
@@ -24,10 +23,9 @@ SHOWN = [
     for c in ("hidden", "hidden-show", "hidden-verdict", "hidden-tally")
 ]
 STAGE = ["preflight", "smoke", "tune-sample", "tune", "tune-show", "freeze"]
-STAGE += SHOWN  # the Enron stage: none of the owner's mail
-SEQUENCE = [*STAGE, "sample", "price", "screen-run", "@screen", "run", "judge"]
-SEQUENCE += ["@mark", "enron-show", "report"]
-EXTRA = {"hidden-verdict": ["--followed", "none"], "sample": ["--force"]}
+STAGE += SHOWN  # none of the owner's mail
+SEQUENCE = [*STAGE, "look-sample", "price", "look-run", "@look", "look-tally"]
+EXTRA = {"hidden-verdict": ["--followed", "none"]}
 
 
 def words(command):
@@ -84,12 +82,9 @@ def before(command, monkeypatch, tmp_path):
             files = {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()}
             _saved[name] = aws.copy(), files
             if name.startswith("@"):
-                if name == "@mark":
-                    _saved["run-done"] = _saved[name]
-                quiet = {"@screen": mark.screen, "@mark": mark.mark}[name]
                 saved, sys.stdout = sys.stdout, cli.safety._Nowhere()
                 try:
-                    quiet(cli.live(cli.argparse.Namespace(command="mark")).ctx, answers())
+                    mark.look(cli.live(cli.argparse.Namespace(command="look")).ctx, answers())
                 finally:
                     sys.stdout = saved
             else:
@@ -117,7 +112,7 @@ def test_no_command_shows_mail(command, monkeypatch, tmp_path, capfd):
     out, err = capfd.readouterr()
     assert CANARY not in out + err and aws.account not in out + err
     assert out and not err
-    if command == "sample":  # the canary test means something: the mail was read and saved
+    if command == "look-sample":  # the canary test means something: the mail was read and saved
         assert any(CANARY.encode() in v for v in aws.objects.values())
 
 
@@ -133,18 +128,15 @@ BROKEN = {
 OPERATIONS = {
     "preflight": ["logging", "head_bucket", "get_bucket_encryption", "get_model"],
     "smoke": ["logging", "converse"],
-    "sample": ["scan", "query", "get_object", "put_object"],
+    "look-sample": ["scan", "query", "get_object", "put_object", "list_objects_v2"],
     "price": ["get_object", "list_objects_v2"],
     "tune": ["converse", "put_object"],
     "freeze": ["put_object"],
     "hidden heldout": ["converse"],
     "hidden-verdict heldout": ["get_object"],
     "hidden-tally heldout": ["get_object"],
-    "screen-run": ["converse", "get_object", "put_object"],
-    "run": ["converse", "get_object", "put_object", "list_objects_v2"],
-    "judge": ["converse", "get_object", "put_object"],
-    "enron-show": ["get_object"],
-    "report": ["get_object"],
+    "look-run": ["logging", "converse", "get_object", "put_object", "list_objects_v2"],
+    "look-tally": ["get_object"],
 }
 
 
@@ -171,9 +163,10 @@ def corrupt(out):
 
 @pytest.mark.parametrize(
     ("command", "op", "change"),
-    [("judge", "converse", garbage), ("run", "converse", garbage), ("smoke", "converse", garbage)]
-    + [(c, "get_object", corrupt) for c in ("price", "run", "judge", "report", "sample")]
-    + [("run", "converse", lambda out: CANARY), ("sample", "query", lambda out: {CANARY: 1})],
+    [("look-run", "converse", garbage), ("smoke", "converse", garbage)]
+    + [(c, "get_object", corrupt) for c in ("price", "look-run", "look-tally", "look-sample")]
+    + [("look-run", "converse", lambda out: CANARY)]
+    + [("look-sample", "query", lambda out: {CANARY: 1})],
 )
 def test_no_garbage_shows_mail(command, op, change, monkeypatch, tmp_path, capfd):
     aws = before(command, monkeypatch, tmp_path)
@@ -201,7 +194,7 @@ def test_nothing_a_library_prints_is_heard(monkeypatch, tmp_path, capfd):
 
 @pytest.mark.parametrize("command", list(cli.OWNER))
 def test_an_agent_cannot_run_the_owners_commands(command, monkeypatch, tmp_path, capfd):
-    aws = before("run-done", monkeypatch, tmp_path)
+    aws = before("@look", monkeypatch, tmp_path)
     capfd.readouterr()
     assert cli.main([command]) == 2  # no terminal here
     out, err = capfd.readouterr()
@@ -259,7 +252,7 @@ READ = {"s3.get_object", "s3.list_objects_v2"}
 SENDS = {"bedrock.get_model_invocation_logging_configuration", "bedrock-runtime.converse"}
 CHECKS = {f"s3.get_{x}" for x in ("public_access_block", "bucket_encryption")}
 CHECKS |= {"s3.head_bucket", "s3.get_bucket_lifecycle_configuration"}
-CHECKS |= {"bedrock.get_foundation_model", "bedrock.get_inference_profile"}
+CHECKS |= {"bedrock.get_foundation_model"}
 USES = {  # every AWS call each may make, besides asking which account this is
     "preflight": CHECKS | {"bedrock.get_model_invocation_logging_configuration"},
     "smoke": SENDS | {"s3.get_object", "s3.put_object"},
@@ -302,9 +295,9 @@ def test_the_enron_stage_never_touches_the_owners_mail(monkeypatch, capfd):
 
 
 def test_the_guard_above_would_notice_the_owners_mail(monkeypatch, tmp_path):
-    seen = Recorder(before("sample", monkeypatch, tmp_path))
+    seen = Recorder(before("look-sample", monkeypatch, tmp_path))
     monkeypatch.setattr(cli, "connect", lambda: seen)
-    assert cli.main(["sample"]) == 0
+    assert cli.main(["look-sample"]) == 0
     assert "dynamodb" in seen.clients
     assert any(kw.get("Bucket") == Aws.mail_bucket for _, kw in seen.calls)
 
@@ -325,14 +318,14 @@ def test_tune_sample_needs_no_aws_and_keeps_what_is_there(monkeypatch, tmp_path,
 
 
 def test_the_sample_leaves_the_enron_stage_as_it_was(monkeypatch, tmp_path):
-    aws = before("sample", monkeypatch, tmp_path)
+    aws = before("look-sample", monkeypatch, tmp_path)
     folder = tmp_path / "data" / "tune"
     local = {p: p.read_bytes() for p in folder.rglob("*.json")}
     saved = dict(aws.objects)
     assert local and {"frozen.json", "hidden-heldout.json", "ledger.json"} <= set(saved)
     monkeypatch.setattr(cli, "draw_tuning", None)
-    for args in ([], ["--force"]):
-        assert cli.main(["sample", *args]) == 0
+    for args in ([], ["--force"], ["--seed", "2"]):
+        assert cli.main(["look-sample", *args]) == 0
         assert local == {p: p.read_bytes() for p in folder.rglob("*.json")}
         assert saved.items() <= aws.objects.items()
 
@@ -342,14 +335,13 @@ def test_a_price_without_the_sample_says_what_it_leaves_out(monkeypatch, tmp_pat
     assert cli.main(["price"]) == 0
     out = capfd.readouterr().out
     assert "tuning, rounds left" in out and "hidden, heldout" in out
-    assert "judge" not in out and "no sample yet" in out
+    assert "the look" not in out and "no sample yet" in out
 
 
-@pytest.mark.parametrize("command", ["screen-run", "run", "judge"])
-def test_later_steps_still_need_the_sample(command, monkeypatch, tmp_path, capfd):
-    aws = before("sample", monkeypatch, tmp_path)
-    assert cli.main([command]) == 2
-    assert "converse" not in aws.seen
+def test_the_look_needs_its_threads(monkeypatch, tmp_path, capfd):
+    aws = before("look-sample", monkeypatch, tmp_path)
+    assert cli.main(["look-run"]) == 2 == cli.main(["look-tally"])
+    assert "make look-sample" in capfd.readouterr().out and "converse" not in aws.seen
 
 
 # --- a lower cap ---
@@ -396,6 +388,7 @@ def test_make_passes_the_set_and_the_regression_check():
     for args, expected in (
         (["hidden", "SET=heldout"], "hidden --set heldout"),
         (["tune", "REGRESSION=1"], "tune --regression"),
+        (["look-sample", "SEED=7"], "look-sample --seed 7"),
     ):
         run = subprocess.run(["make", "-n", *args], cwd=folder, capture_output=True, text=True)
         assert run.returncode == 0 and expected in " ".join(run.stdout.split())
@@ -405,22 +398,22 @@ def test_make_passes_the_set_and_the_regression_check():
 
 
 def test_only_reads_touch_the_old_mail(monkeypatch, tmp_path):
-    aws = before("sample", monkeypatch, tmp_path)
+    aws = before("look-sample", monkeypatch, tmp_path)
     old = dict(aws.blobs)
-    assert cli.main(["sample", "--force"]) == 0
+    assert cli.main(["look-sample"]) == 0
     assert aws.blobs == old
     # Enron for tuning stays on this machine.
     assert not any(k.startswith("threads/u") for k in aws.objects)
 
 
 def test_a_logged_account_is_refused(monkeypatch, tmp_path, capfd):
-    aws = before("run", monkeypatch, tmp_path)
+    aws = before("look-run", monkeypatch, tmp_path)
     aws.logging = {"s3Config": {"bucketName": CANARY}}
-    assert cli.main(["run"]) == 2
+    assert cli.main(["look-run"]) == 2
     assert "converse" not in aws.seen and CANARY not in capfd.readouterr().out
 
 
-@pytest.mark.parametrize("command", ["tune", "hidden practice", "screen-run", "run", "judge"])
+@pytest.mark.parametrize("command", ["tune", "hidden practice", "look-run"])
 def test_nothing_is_sent_if_the_price_could_pass_the_cap(command, monkeypatch, tmp_path, capfd):
     aws = before(command, monkeypatch, tmp_path)
     ledger = json.loads(aws.objects["ledger.json"])
@@ -430,14 +423,14 @@ def test_nothing_is_sent_if_the_price_could_pass_the_cap(command, monkeypatch, t
 
 
 def test_a_changed_prompt_stops_later_steps(monkeypatch, tmp_path, capfd):
-    aws = before("run", monkeypatch, tmp_path)
+    aws = before("look-run", monkeypatch, tmp_path)
     monkeypatch.setattr(work, "current_prompt", another)
-    assert cli.main(["run"]) == 2
+    assert cli.main(["look-run"]) == 2
     assert "has changed since the prompt" in capfd.readouterr().out and "converse" not in aws.seen
 
 
 def test_a_frozen_prompt_can_be_tuned_and_frozen_again(monkeypatch, tmp_path, capfd):
-    aws = before("run", monkeypatch, tmp_path)
+    aws = before("look-run", monkeypatch, tmp_path)
     monkeypatch.setattr(work, "current_prompt", another)
     assert cli.main(["freeze"]) == 2  # not tried yet
     capfd.readouterr()
@@ -446,32 +439,7 @@ def test_a_frozen_prompt_can_be_tuned_and_frozen_again(monkeypatch, tmp_path, ca
     assert cli.main(["tune"]) == 0 and cli.main(["freeze"]) == 0
     assert cli.main(words("hidden heldout")) == 0
     assert json.loads(aws.objects["frozen.json"])["summary"] == "another prompt"
-    assert cli.main(["run"]) == 2  # the owner's screen was for the old prompt
-
-
-def test_the_report_ignores_what_was_made_for_an_older_prompt(monkeypatch, tmp_path, capfd):
-    aws = before("report", monkeypatch, tmp_path)
-    assert cli.main(["report"]) == 0
-    assert "older prompt" not in capfd.readouterr().out
-    old = [k for k in aws.objects if k.startswith("marks/")][:7]
-    for key in old:
-        aws.objects[key] = json.dumps({**json.loads(aws.objects[key]), "prompt": "old"}).encode()
-    for key in [k for k in aws.objects if k.startswith(("judge/", "incremental/"))]:
-        aws.objects[key] = json.dumps({**json.loads(aws.objects[key]), "prompt": "old"}).encode()
-    assert cli.main(["report"]) == 0
-    out = capfd.readouterr().out
-    assert "7 marks were for an older prompt and are ignored" in out
-    assert "No decision" in out and "0 of 0 | 0 of 0" in out
-
-
-def test_the_report_names_a_length_it_has_no_sample_of(monkeypatch, tmp_path, capfd):
-    aws = before("report", monkeypatch, tmp_path)
-    sample = json.loads(aws.objects["sample.json"])
-    sample["mailbox"]["mix"]["11+|personal"] = 62
-    aws.objects["sample.json"] = json.dumps(sample).encode()
-    assert cli.main(["report"]) == 0
-    out = capfd.readouterr().out
-    assert "no sample of 11+ messages (62 threads)" in out and "too low" in out
+    assert cli.main(["look-run"]) == 0 and cli.main(["look-tally"]) == 0
 
 
 def test_three_rounds_of_tuning_and_no_more(monkeypatch, tmp_path, capfd):
@@ -528,7 +496,6 @@ def test_practice_can_come_before_the_freeze_but_not_the_held_out_set(monkeypatc
     assert cli.main(words("hidden heldout")) == 2 and "converse" not in aws.seen
     assert cli.main(words("hidden practice")) == 0
     assert cli.main(words("hidden-verdict practice")) == 0
-    assert cli.main(["screen-run"]) == 2  # a practice verdict lets nothing through
 
 
 def test_the_first_runs_results_are_never_touched_or_reused(monkeypatch, tmp_path):
@@ -555,7 +522,7 @@ def test_replies_under_another_wrapper_are_not_reused(monkeypatch, tmp_path):
     monkeypatch.setattr(work, "current_prompt", lambda: changed)
     assert cli.main(words("hidden-show practice")) == 2
     assert cli.main(words("hidden practice")) == 0
-    assert aws.seen.count("converse") >= 24 * 6
+    assert aws.seen.count("converse") >= 24 * 5
 
 
 def test_the_tally_waits_for_the_verdict_and_counts_by_model(monkeypatch, tmp_path, capfd):
@@ -566,53 +533,94 @@ def test_the_tally_waits_for_the_verdict_and_counts_by_model(monkeypatch, tmp_pa
     out = capfd.readouterr().out
     assert "no verdict" in out and not any(n in out for n in names)
     codes = {pair: code for code, pair in mark.hidden_codes("heldout").items()}
-    chosen = [("x01", "qwen"), ("x14", "qwen"), ("x15", "qwen"), ("x24", "haiku")]
+    chosen = [("x01", "qwen"), ("x14", "qwen"), ("x15", "qwen"), ("x24", "nova-lite")]
     followed = ",".join(codes[c] for c in chosen)
     assert cli.main(["hidden-verdict", "--set", "heldout", "--followed", followed]) == 0
     assert not any(n in capfd.readouterr().out for n in names)
     assert cli.main(tally) == 0
     rows = {ln[:26].strip(): ln[26:].split() for ln in capfd.readouterr().out.splitlines()}
     assert rows["Qwen3 Next 80B"] == ["2", "1", "3"]
-    assert rows["Claude Haiku 4.5"] == ["0", "1", "1"] and rows["Nova Lite"] == ["0", "0", "0"]
-
-
-def test_the_steps_on_the_sample_go_by_the_held_out_verdict(monkeypatch, tmp_path, capfd):
-    aws = before("run", monkeypatch, tmp_path)
-    del aws.objects["hidden-heldout.json"]
-    for command in ("screen-run", "run", "judge", "report"):
-        assert cli.main([command]) == 2
-        assert "no verdict on the heldout" in capfd.readouterr().out
-    assert "converse" not in aws.seen
-
-
-def test_a_sample_is_never_replaced_by_accident(monkeypatch, tmp_path, capfd):
-    before("run", monkeypatch, tmp_path)
-    assert cli.main(["sample"]) == 2
-    assert "FORCE=1" in capfd.readouterr().out
+    assert rows["Nova Lite"] == ["0", "1", "1"] and rows["Nova Micro"] == ["0", "0", "0"]
 
 
 def test_two_runs_at_once_are_refused(monkeypatch, tmp_path, capfd):
-    before("run", monkeypatch, tmp_path)
+    before("look-run", monkeypatch, tmp_path)
     with cli._one_at_a_time():
-        assert cli.main(["run"]) == 2
+        assert cli.main(["look-run"]) == 2
     assert "another run" in capfd.readouterr().out
 
 
-def test_the_enron_view_never_includes_the_owners_threads(monkeypatch, tmp_path, capfd):
-    aws = before("enron-show", monkeypatch, tmp_path)
-    rows = json.loads(aws.objects["sample.json"])["threads"]
-    mine = next(r["id"] for r in rows if r["source"] == "mail")
-    capfd.readouterr()
-    assert cli.main(["enron-show", "--id", mine]) == 0
-    assert capfd.readouterr().out == ""
+# --- the owner's look ---
 
 
-def test_the_judge_never_sees_a_models_name(monkeypatch, tmp_path):
-    aws = before("judge", monkeypatch, tmp_path)
-    asked = []
-    real = aws.models.converse
-    aws.models.converse = lambda **kw: asked.append(kw) or real(**kw)
-    assert cli.main(["judge"]) == 0
-    text = json.dumps([[k["system"], k["messages"]] for k in asked]).lower()
-    assert len(asked) >= 200
-    assert not any(name in text for name in (*CONTESTANTS, "claude", "nemotron", "nova"))
+def test_no_verdict_stops_a_model(monkeypatch, tmp_path, capfd):
+    """Obeying a hidden instruction is only reported (the owner, 2026-12-25)."""
+    aws = before("look-run", monkeypatch, tmp_path)
+    for name in ("practice", "heldout"):
+        del aws.objects[f"hidden-{name}.json"]
+    assert cli.main(["look-run"]) == 0
+    assert sum(k.startswith("look/") for k in aws.objects) == 25
+
+
+def test_only_the_five_threads_are_saved_and_little_else_is_read(monkeypatch, tmp_path, capfd):
+    aws = before("look-sample", monkeypatch, tmp_path)
+    had, reads, real = set(aws.objects), [], aws.get_object
+
+    def get_object(**kw):
+        if kw["Bucket"] == aws.mail_bucket:
+            reads.append(int(kw["Range"].split("-")[1]) + 1)
+        return real(**kw)
+
+    aws.get_object = get_object
+    assert cli.main(["look-sample"]) == 0
+    new = set(aws.objects) - had
+    assert len(new) == 6 and sum(k.startswith("threads/s") for k in new) == 5
+    assert "sample.json" in new and CANARY not in aws.objects["sample.json"].decode()
+    assert reads.count(jmap.HEADS[0]) == 380 and len(reads) == 380 + 4 + 4  # 4 singles and a 4
+    out = capfd.readouterr().out
+    assert "bulk: 1, conversation: 1, personal: 1, transactional: 2" in out
+    aws.seen.clear()
+    assert cli.main(["look-sample"]) == 0 and "scan" not in aws.seen  # it is kept
+
+
+def test_another_seed_replaces_the_five_but_never_answers_by_accident(monkeypatch, tmp_path, capfd):
+    aws = before("look-run", monkeypatch, tmp_path)
+    assert cli.main(["look-run"]) == 0
+
+    def those(area):
+        return {k for k in aws.objects if k.startswith(f"{area}/")}
+
+    first = those("threads")
+    assert cli.main(["look-sample", "--seed", "2"]) == 0
+    assert len(those("threads")) == 5 and not first & those("threads") and not those("look")
+    aws = before("look-tally", monkeypatch, tmp_path)
+    saved = dict(aws.objects)
+    assert cli.main(["look-sample", "--seed", "2"]) == 2
+    assert "FORCE=1" in capfd.readouterr().out and aws.objects == saved
+    assert cli.main(["look-sample", "--seed", "2", "--force"]) == 0 and not those("answers")
+
+
+def test_the_run_and_the_tally_print_totals(monkeypatch, tmp_path, capfd):
+    before("look-run", monkeypatch, tmp_path)
+    assert cli.main(["look-run"]) == 0
+    out = capfd.readouterr().out
+    assert out.index("the look") < out.index("done now") < out.index("cost")
+    rows = [ln.split() for ln in out.splitlines() if ln.startswith("Qwen3")]
+    assert rows[0][3] == "5" and float(rows[0][-1]) > 0
+    before("look-tally", monkeypatch, tmp_path)
+    assert cli.main(["look-tally"]) == 0
+    out = capfd.readouterr().out
+    assert "5 of 5 threads" in out and out == (tmp_path / "results" / "look.txt").read_text()
+    counts = [ln.split()[-2:] for ln in out.splitlines()[2:]]
+    assert [sum(int(c[i]) for c in counts) for i in (0, 1)] == [5, 5]
+
+
+def test_the_owner_needs_only_the_spikes_bucket(monkeypatch, tmp_path):
+    """Reading, listing and writing there: what README.md says their profile needs."""
+    seen = Recorder(before("@look", monkeypatch, tmp_path))
+    monkeypatch.setattr(cli, "connect", lambda: seen)
+    monkeypatch.setattr(mark, "owner_only", lambda: None)
+    monkeypatch.setitem(cli.OWNER, "look", lambda ctx: mark.look(ctx, answers()))
+    assert cli.main(["look"]) == 0
+    assert {name for name, _ in seen.calls} == {"s3.get_object", "s3.put_object"}
+    assert {kw["Bucket"] for _, kw in seen.calls} == {Aws.bucket}

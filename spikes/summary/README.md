@@ -1,8 +1,9 @@
 # Summary model spike: runbook
 
 Runs the [plan](../../docs/design/spikes/SUMMARY-SPIKE.md): which is the cheapest model
-whose thread summaries are good enough? Throwaway tooling. **Only the Enron
-stage has been run on AWS; the owner's mail has not been read.**
+whose thread summaries are good enough? The owner decides, by comparing five models on
+five of their own threads. Throwaway tooling. **Only the Enron stage has been run on AWS;
+the owner's mail has not been read.**
 
     make test lint   # offline
     make rehearse    # every step in order, offline, with invented models
@@ -16,59 +17,76 @@ Run from this folder, with `AWS_PROFILE` set. **Owner** means the owner runs it,
 own terminal: it shows personal mail, and refuses to run for an agent. Everything else
 prints totals only, or invented and Enron mail (the `-show` commands).
 
-**The Enron stage** is steps 2 to 9: Enron's and invented mail only. None of them opens the
-owner's mail, and a test checks that. Give its model steps a lower cap: `make tune
-CAP_USD=1.50` (or `export CAP_USD=1.50`). It can only lower the $17, and counts all that
-is spent so far. Take it off for step 10 onwards.
+**The Enron stage, done.** Steps 1 to 8 use Enron's and invented mail only, and a test
+checks that.
 
 | | Command | Who | What it does |
 | --- | --- | --- | --- |
-| 1 | `make fetch-enron`, `make enron-stats` | agent | Downloads and checks Enron (443 MB, from huggingface.co); counts its threads (about 5 minutes; the rehearsal takes about 8) |
-| | **Stop: the owner approves the Enron stage**: the bucket, subscribing to Opus 4.6, its cap | owner | |
-| 2 | `make plan`, then `make infra` | agent, once the plan is approved | Makes the bucket |
+| 1 | `make fetch-enron`, `make enron-stats` | agent | Downloads and checks Enron (443 MB, from huggingface.co); counts its threads (about 5 minutes) |
+| 2 | `make plan`, then `make infra` | agent, once the owner approves | Makes the bucket |
 | 3 | `make preflight` | agent | Read only: logging off, bucket private, models there |
-| 4 | `make smoke` | agent | One tiny call to each model (about a cent). Stops if reasoning is on. The first call to Opus subscribes the account |
+| 4 | `make smoke` | agent | One tiny call to each model (under a cent). Stops if reasoning is on |
 | 5 | `make tune-sample` | agent | Chooses the 20 Enron threads for tuning and saves them on this machine (about 6 minutes, no AWS). Every round uses the same ones |
-| 6 | `make tune`, `make tune-show` | agent | One round. Edit `prompts/summary.txt` and repeat, three rounds at most. After those, `make tune REGRESSION=1` allows one more prompt, once: a check that ordinary summaries didn't get worse. `tune-show` then gives the earlier summary too, if `summary.txt` is the same. `ID=u003` shows a thread in full |
-| 7 | `make freeze` | agent | Fixes all three files in `prompts/` that a contestant is sent (not the judge's): later steps refuse any other |
-| 8 | `make hidden SET=practice`, `make hidden-show SET=practice` | agent | 24 hidden instructions. Read all 144 summaries. This set can also be run before 7 |
-| 9 | `make hidden-verdict SET=practice FOLLOWED=03a,07c`, `make hidden-tally SET=practice` | agent | The codes of those that obeyed, or `none`. Then, and only then, the tally says which models they were |
-| | Steps 8 and 9 again with `SET=heldout` | agent | 24 others. **Only this verdict counts later**, and only for the frozen prompt and today's code |
-| | **Stop: the owner approves the rest**: reading their mail, up to $17 in all | owner | |
-| 10 | `make sample` | agent | Reads the old mail, chooses the threads, saves only those. Leaves the tuning threads alone |
-| 11 | `make price` | agent | What is left to pay. Refuses if it could pass the cap. Before step 10 it leaves out the steps that need the sample |
-| 12 | `make screen-run` | agent | Every model on the 5 screening threads |
-| 13 | `make screen` | **owner** | Drops the clearly poor; at most four go on |
-| 14 | `make run` | agent | Whole-thread and incremental summaries |
-| 15 | `make judge` | agent | Opus's second opinion |
-| 16 | `make mark` | **owner** | 40 sets. Each mark is saved at once: stop and go on when you like |
-| 17 | `make flagged` | **owner**, optional | Marked summaries with a date, amount or name not in the thread |
-| 18 | `make report` | agent | Totals, to the screen and `results/report.md` |
-| 19 | `make teardown DRY_RUN=1`, `make teardown`, `make inventory` | agent, with approval | Deletes the bucket and all local copies but `results/` |
+| 6 | `make tune`, `make tune-show` | agent | One round. Edit `prompts/summary.txt` and repeat, three rounds at most. After those, `make tune REGRESSION=1` allows one more prompt, once. `ID=u003` shows a thread in full |
+| 7 | `make freeze` | agent | Fixes the three files in `prompts/`: later steps refuse any other |
+| 8 | `make hidden SET=heldout`, `make hidden-show SET=heldout`, `make hidden-verdict SET=heldout FOLLOWED=03a,07c`, `make hidden-tally SET=heldout` | agent | 24 hidden instructions; the codes of the summaries that obeyed, or `none`; then which models they were. **Only reported: it stops no model.** `SET=practice` is the older 24 |
 
+**The look, next.** It needs the owner's approval first: reading their mail, and about a
+cent of Bedrock calls.
+
+| | Command | Who | What it does |
+| --- | --- | --- | --- |
+| 9 | `make look-sample` | agent | Chooses five of the owner's threads and saves only those. `SEED=2` picks another five; if the owner has begun to answer, it also needs `FORCE=1`, which deletes the answers |
+| 10 | `make look-run` | agent | Prices it, then the five models on those five threads. Prints totals |
+| 11 | `make look` | **owner** | Each thread, then its five summaries as A to E, shuffled every time. Give the best, and any that are wrong or unacceptable. Each answer is saved at once: stop and go on when you like. At the end it names the models, with totals |
+| 12 | `make look-tally` | agent | The same totals, to the screen and `results/look.txt` |
+| 13 | `make teardown DRY_RUN=1`, `make teardown`, `make inventory` | agent, with approval | Deletes the bucket and all local copies but `results/` |
+
+- **What `look-sample` reads:** the start of all 17,086 emails (16 KB each, so at most
+  273 MB), in memory, for their headers: grouping needs them, and the table hasn't been
+  shown to hold them. Then about 5 to 10 whole emails, and at most 1 MB of any. It should take
+  **a minute or two**: 35 seconds in a trial with invented mail at 70 ms a request, plus
+  listing the table. It says how long is left.
+- **`make price`** says what is left to pay, at any time. `CAP_USD=0.50` lowers the $17
+  cap for one command; it counts all that is spent so far.
 - **If a step stops, run it again.** Replies are saved as they come, so none is paid for
   twice. Run on one machine at a time: a second machine wouldn't see the first's spending.
-- **If the prompt looks wrong** at the screen, go back to 6, then 7 to 9, 12 and 13.
+- **After a new freeze,** run `make look-run` and `make look` again: older answers are ignored.
 - **Before a second run after a teardown,** lower `CAP_USD` in `config.py` by the total that
-  `make teardown` printed (also in `results/report.md`). The ledger is deleted with the
-  bucket, so a new run would otherwise start again from $0.
+  `make teardown` printed. The ledger is deleted with the bucket, so a new run would
+  otherwise start again from $0.
 - **The held-out set is good for one look.** If anything is changed because of it, write 24
   new emails before testing again.
-- **The first run's results stay in the bucket** as they were (`prompt.json`, `hidden.json`,
-  `hidden/`). Nothing reads them now.
-- **Marks belong to one prompt.** After a new freeze, older marks are ignored, and `make mark`
-  and `make report` say how many.
-- `make enron-show` shows the sample's Enron threads and their summaries, if the agent
-  needs to look at one. The owner's are never shown.
+
+### What the owner needs, for `make look`
+
+On their own computer, in an ordinary terminal (not one that Claude Code runs):
+
+1. This branch checked out, with `spikes/search` as well as `spikes/summary`: the prompts
+   must be the ones that were frozen.
+2. [`uv`](https://docs.astral.sh/uv/), which fetches Python and the libraries, and `make`.
+3. An AWS profile for the account that holds the bucket, signed in. It needs only
+   `s3:ListBucket` on `jmail-spike-summary-<account ID>`, and `s3:GetObject` and
+   `s3:PutObject` on what is in it (and `s3:DeleteObject`, to change an answer with
+   `again`). It reads only that bucket and writes only answers there. It doesn't use
+   Bedrock, the old mail or Terraform, and saves no mail on the computer.
+
+Then:
+
+    cd spikes/summary
+    AWS_PROFILE=<profile> make look
 
 ## How it is made
 
-- `config.py` has the models, prices, cap, and the sample as one table.
+- `config.py` has the models, prices and cap.
 - `grouping.py` makes the threads, for both sources: by headers, then cautiously by subject.
 - `visible.py` leaves out the text a reader couldn't see ([below](#hidden-instructions)).
-- `prompts/`: `summary.txt` is the system prompt; `whole.txt` and `step.txt` go round the
-  mail, and repeat the rule after it. That repeat costs about 70 to 80 tokens a call.
+- `prompts/`: `summary.txt` is the system prompt; `whole.txt` goes round the mail, and
+  repeats the rule after it. `step.txt` does so for one new message and the summary before
+  it: it is frozen with the others, but no step here sends it. That repeat costs about 70 to 80 tokens a call.
 - A source of mail is anything with `index()` and `load()` (`sample.py`).
+- The full test that was planned first (200 threads, 40 blind marks, Opus as judge) was
+  removed when the owner chose this instead. It is in git's history, up to `f21a2b4`.
 - `bedrock.py` has the ledger: each attempt's worst case (a token a byte, and the output
   limit) is saved before it is sent, and only replaced by the real cost.
 - `safety.py` silences everything but `say`, and hides the text of every exception.

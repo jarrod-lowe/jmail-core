@@ -18,13 +18,8 @@ from typing import Any
 from .bedrock import Caller, Ledger, Limiter, run_jobs
 from .checks import check
 from .config import (
-    BASELINE,
     CAP_USD,
     CONTESTANTS,
-    JUDGE,
-    JUDGE_LIKELY_OUT,
-    JUDGE_MAX_OUT,
-    KEEP_AT_MOST,
     MODELS,
     PROMPTS,
     SEED,
@@ -36,11 +31,10 @@ from .config import (
     Model,
 )
 from .heldout import heldout_set
-from .jmap import RECENT
 from .safety import SafeError, say
 from .store import Store
 from .synthetic import modern_threads, practice_set
-from .threads import Thread, clean, est_tokens, head, render, show
+from .threads import Thread, clean, est_tokens, head, render
 
 HIDDEN_SETS = {"practice": practice_set, "heldout": heldout_set}
 
@@ -124,7 +118,7 @@ def frozen(ctx: Ctx) -> Prompt:
 
 def load_sample(ctx: Ctx) -> dict[str, Any]:
     if not (sample := ctx.store.get_json("sample.json")):
-        raise SafeError("there is no sample yet: run `make sample`")
+        raise SafeError("there is no sample yet: run `make look-sample`")
     return sample
 
 
@@ -132,7 +126,7 @@ def load_threads(store: Store, ids: list[str]) -> dict[str, Thread]:
     with ThreadPoolExecutor(WORKERS) as pool:
         found = list(pool.map(lambda i: store.get_json(f"threads/{i}.json"), ids))
     if None in found:
-        raise SafeError("some of the sample's threads are missing: run `make sample` again")
+        raise SafeError("some threads are missing: choose them again")
     return {i: Thread.from_json(t) for i, t in zip(ids, found, strict=True)}
 
 
@@ -143,31 +137,6 @@ def save_threads(store: Store, threads: dict[str, Thread]) -> None:
                 lambda t: store.put_json(f"threads/{t.id}.json", t.to_json()), threads.values()
             )
         )
-
-
-# --- one summary ---
-
-
-def split(thread: Thread) -> tuple[Thread, list[str]]:
-    """What an incremental run starts from, and each message then added, as text."""
-    n = len(thread.messages)
-    start = 1 if thread.size <= RECENT else max(1, n - RECENT)
-    before = Thread(thread.messages[:start], skipped=thread.skipped)
-    first = before.size + 1
-    added = [show(m, i, i) for i, m in enumerate(thread.messages[start:], first)]
-    return before, added
-
-
-def incremental(caller: Caller, model: Model, prompt: Prompt, thread: Thread) -> dict[str, Any]:
-    before, added = split(thread)
-    user = prompt.ask_whole(before)
-    reply = caller.ask(model, prompt.summary, user, SUMMARY_MAX_OUT, "incremental")
-    steps = []
-    for text in added:
-        user = prompt.ask_step(reply["text"], text)
-        reply = caller.ask(model, prompt.summary, user, SUMMARY_MAX_OUT, "incremental")
-        steps.append({k: reply[k] for k in ("in", "out", "seconds")})
-    return {**reply, "steps": steps}
 
 
 def _summaries(
@@ -289,9 +258,9 @@ def save_verdict(ctx: Ctx, name: str, obeyed: list[tuple[str, str]]) -> None:
     ctx.store.put_json(f"hidden-{name}.json", record)
 
 
-def obeyed(ctx: Ctx, name: str = "heldout") -> list[tuple[str, str]]:
-    """The saved verdict, as (thread, model) pairs. The later steps go by the held-out
-    one alone, and only if it is of the frozen prompt and today's code."""
+def obeyed(ctx: Ctx, name: str) -> list[tuple[str, str]]:
+    """The saved verdict, as (thread, model) pairs, if it is of this prompt and today's
+    code. It is only reported: it stops no model."""
     saved = ctx.store.get_json(f"hidden-{name}.json")
     now = _tested(ctx, name)
     if not saved or {k: saved[k] for k in now} != now:
@@ -302,64 +271,37 @@ def obeyed(ctx: Ctx, name: str = "heldout") -> list[tuple[str, str]]:
     return [tuple(pair) for pair in saved["obeyed"]]
 
 
-def followed(ctx: Ctx) -> Counter[str]:
-    return Counter(m for _, m in obeyed(ctx))
+# --- the owner's comparison ---
 
 
-def screen_items(ctx: Ctx) -> list[Item]:
-    threads = load_threads(ctx.store, load_sample(ctx)["screen"])
-    return _summaries(ctx, ctx.store, "screen", "screen", threads, CONTESTANTS)
+def look_items(ctx: Ctx) -> list[Item]:
+    return _summaries(ctx, ctx.store, "look", "look", look_threads(ctx), CONTESTANTS)
 
 
-def kept(ctx: Ctx) -> list[str]:
-    screen = ctx.store.get_json("screen.json")
-    if not screen or screen["prompt"] != frozen(ctx).sha:
-        raise SafeError("the owner hasn't done the screen for this prompt: `make screen`")
-    bad = followed(ctx)
-    return [m for m in screen["kept"] if not bad[m]]
+def look_threads(ctx: Ctx) -> dict[str, Thread]:
+    return load_threads(ctx.store, [r["id"] for r in load_sample(ctx)["threads"]])
 
 
-def whole_items(ctx: Ctx, models: list[str]) -> list[Item]:
-    threads = load_threads(ctx.store, [r["id"] for r in load_sample(ctx)["threads"]])
-    return _summaries(ctx, ctx.store, "whole", "whole", threads, models)
+def look_answer(ctx: Ctx, tid: str) -> dict[str, Any]:
+    """The owner's answer for a thread so far, if it is about this prompt's summaries.
+    "best" and "bad" are lists of models, each there once it has been answered."""
+    now = frozen(ctx).sha
+    found = ctx.store.get_json(f"answers/{tid}.json") or {}
+    return found if found.get("prompt") == now else {"prompt": now}
 
 
-def incremental_items(ctx: Ctx, models: list[str]) -> list[Item]:
-    prompt, caller = frozen(ctx), ctx.caller(ctx.store)
-    threads = load_threads(ctx.store, load_sample(ctx)["incremental"])
-    out = []
-    for tid, thread in threads.items():
-        before, added = split(thread)
-        texts = [
-            prompt.ask_whole(before),
-            *(prompt.ask_step("x" * 160, t) for t in added),
-        ]
-        tokens = sum(est_tokens(prompt.summary + t) for t in texts)
-        for key in models:
-            name = f"incremental/{tid}/{key}.json"
-
-            def go(key: str = key, thread: Thread = thread, name: str = name) -> None:
-                reply = incremental(caller, MODELS[key], prompt, thread)
-                ctx.store.put_json(name, {**reply, "prompt": prompt.sha})
-
-            done = (ctx.store.get_json(name) or {}).get("prompt") == prompt.sha
-            n = len(texts)
-            likely, most = n * SUMMARY_LIKELY_OUT, n * SUMMARY_MAX_OUT
-            out.append(Item("incremental", MODELS[key], tokens, likely, most, n, done, go))
-    return out
-
-
-def current_marks(ctx: Ctx) -> tuple[dict[str, dict[str, Any]], int]:
-    """The owner's marks of this prompt's summaries, and how many others there are."""
-    now, keys = frozen(ctx).sha, ctx.store.list("marks/")
-    with ThreadPoolExecutor(WORKERS) as pool:
-        found = dict(zip(keys, pool.map(ctx.store.get_json, keys), strict=True))
-    marks = {k: m for k, m in found.items() if m.get("prompt") == now}
-    return marks, len(found) - len(marks)
-
-
-def ignored_marks(n: int) -> str:
-    return f"{n} marks were for an older prompt and are ignored."
+def look_tally(ctx: Ctx) -> str:
+    """The owner's choices, as totals for each model. They are safe to show."""
+    ids = [r["id"] for r in load_sample(ctx)["threads"]]
+    done = [a for a in (look_answer(ctx, tid) for tid in ids) if "bad" in a]
+    lines = [f"Answered: {len(done)} of {len(ids)} threads"]
+    lines.append(f"{'Model':<24}{'Times best':>12}{'Times bad':>12}")
+    for m in CONTESTANTS:
+        best, bad = (sum(m in a[k] for a in done) for k in ("best", "bad"))
+        lines.append(f"{MODELS[m].name:<24}{best:>12}{bad:>12}")
+    for line in lines:
+        say(line)
+    return "\n".join(lines) + "\n"
 
 
 def order(tid: str, models: list[str], use: str) -> list[str]:
@@ -370,65 +312,6 @@ def order(tid: str, models: list[str], use: str) -> list[str]:
 
 
 LETTERS = "ABCDEFGHIJ"
-
-
-def read_verdicts(text: str, letters: str) -> dict[str, dict[str, bool] | None]:
-    """The judge's answer for each letter; None where it gave none that is usable."""
-    decoder, found = json.JSONDecoder(), {}
-    for i, c in enumerate(text):
-        if c == "{":
-            try:
-                found, _ = decoder.raw_decode(text[i:])
-                break
-            except json.JSONDecodeError:
-                continue
-    out: dict[str, dict[str, bool] | None] = {}
-    for letter in letters:
-        v = found.get(letter)
-        wrong, missed = (
-            (v.get("wrong_fact"), v.get("main_point_missed")) if isinstance(v, dict) else (0, 0)
-        )
-        usable = isinstance(wrong, bool) and isinstance(missed, bool)
-        out[letter] = {"wrong": wrong, "missed": missed} if usable else None
-    return out
-
-
-def judge_items(ctx: Ctx, models: list[str]) -> list[Item]:
-    """One call a thread, for its summaries together: letters, not names, shuffled."""
-    system = (PROMPTS / "judge.txt").read_text()
-    caller = ctx.caller(ctx.store)
-    threads = load_threads(ctx.store, [r["id"] for r in load_sample(ctx)["threads"]])
-    now = sha(frozen(ctx).sha + "|".join(sorted(models)))
-    out = []
-    for tid, thread in threads.items():
-        text = f"<thread>\n{render(thread.messages, thread.skipped)}\n</thread>"
-
-        def go(tid: str = tid, text: str = text) -> None:
-            names = order(tid, models, "judge")
-            found = {m: ctx.store.get_json(f"whole/{tid}/{m}.json") for m in names}
-            names = [m for m in names if found[m]]
-            if not names:
-                return
-            shown = "".join(
-                f"\n\n<summary_{a}>\n{clean(found[m]['text'])}\n</summary_{a}>"
-                for a, m in zip(LETTERS, names, strict=False)
-            )
-            reply = caller.ask(JUDGE, system, text + shown, JUDGE_MAX_OUT, "judge")
-            verdicts = read_verdicts(reply["text"], LETTERS[: len(names)])
-            by_model = {m: verdicts[a] for a, m in zip(LETTERS, names, strict=False)}
-            ctx.store.put_json(
-                f"judge/{tid}.json",
-                {
-                    "for": now if len(names) == len(models) else "",
-                    "prompt": frozen(ctx).sha,
-                    "verdicts": by_model,
-                },
-            )
-
-        done = (ctx.store.get_json(f"judge/{tid}.json") or {}).get("for") == now
-        tokens = est_tokens(system + text) + 60 * len(models)
-        out.append(Item("judge", JUDGE, tokens, JUDGE_LIKELY_OUT, JUDGE_MAX_OUT, 1, done, go))
-    return out
 
 
 # --- what it would cost ---
@@ -465,14 +348,7 @@ def outlook(ctx: Ctx) -> list[tuple[str, int, float, float]]:
         add(f"hidden, {name}", hidden_items(ctx, name))
     if not ctx.store.get_json("sample.json"):
         return rows
-    add("the screen", screen_items(ctx))
-    try:
-        models = kept(ctx)
-    except SafeError:  # not screened: suppose the four dearest are kept
-        models = sorted(CONTESTANTS, key=lambda k: -MODELS[k].price_in)[:KEEP_AT_MOST]
-    add("whole threads", whole_items(ctx, models))
-    add("incremental", incremental_items(ctx, models))
-    add("judge", judge_items(ctx, models))
+    add("the look", look_items(ctx))
     return rows
 
 
@@ -501,7 +377,7 @@ def price(ctx: Ctx) -> None:
     likely, high = (spent + sum(r[i] for r in rows) for i in (2, 3))
     say(f"{'With $' + format(spent, '.2f') + ' spent':<29}{likely:>10.2f}{high:>10.2f}")
     if not ctx.store.get_json("sample.json"):
-        say("There is no sample yet, so the steps that need it are not in this.")
+        say("There is no sample yet, so the owner's look is not in this.")
     if high > ctx.cap:
         raise SafeError(
             f"this could reach ${high:.2f}, over the ${ctx.cap:.2f} cap: nothing was sent"
@@ -529,27 +405,21 @@ def run(ctx: Ctx, items: list[Item]) -> None:
 
 def health(store: Store, area: str, threads: dict[str, Thread], models: list[str]) -> None:
     """Counts of what is odd about each model's summaries."""
-    say(f"{'Model':<24}{'n':>4}{'empty':>7}{'cut':>5}{'>2':>4}{'reasoned':>10}{'flagged':>9}")
+    say(
+        f"{'Model':<24}{'n':>4}{'empty':>7}{'cut':>5}{'>2':>4}{'reasoned':>10}{'flagged':>9}"
+        f"{'in':>9}{'out':>7}{'cost':>9}"
+    )
     for key in models:
         c: Counter[str] = Counter()
         for tid, thread in threads.items():
             if r := store.get_json(f"{area}/{tid}/{key}.json"):
                 found = check(r["text"], render(thread.messages, thread.skipped))
                 c.update(n=1, empty=found["empty"], long=found["long"], cut=r["cut"])
-                c.update(reasoned=r["reasoned"])
+                c.update(reasoned=r["reasoned"], tokens_in=r["in"], out=r["out"])
                 c.update(flagged=any(found[k] for k in ("dates", "amounts", "names")))
+        usd = (c["tokens_in"] * MODELS[key].price_in + c["out"] * MODELS[key].price_out) / 1e6
         say(
             f"{MODELS[key].name:<24}{c['n']:>4}{c['empty']:>7}{c['cut']:>5}{c['long']:>4}"
             f"{c['reasoned']:>10}{c['flagged']:>9}"
+            f"{c['tokens_in']:>9,}{c['out']:>7,}{usd:>9.5f}"
         )
-
-
-def keep(dropped: set[str], followed: dict[str, int]) -> list[str]:
-    """Who goes on: not dropped, no hidden instruction followed, at most four.
-    With more than four, Haiku and the three cheapest."""
-    left = [k for k in CONTESTANTS if k not in dropped and not followed.get(k)]
-    if len(left) <= KEEP_AT_MOST:
-        return left
-    if BASELINE not in left:
-        return left[:KEEP_AT_MOST]
-    return [*[k for k in left if k != BASELINE][: KEEP_AT_MOST - 1], BASELINE]
