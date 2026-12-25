@@ -6,7 +6,7 @@
 > [what that means for each candidate](../../ARCHITECTURE-CANDIDATES.md#what-the-search-result-means-for-each-candidate).
 > Haiku 5.5 isn't available to this account, so its costs here are too low: see
 > [the new figures](../03-search-ai.md#7f-re-costed-for-haiku-45-2026-12-25).
-> Nova batch, suggested here, leaves Australia, so it is ruled out.
+> With Nova batch, suggested here, mail may leave Australia: an option for the owner.
 > The list of spikes to run before choosing is superseded too: see
 > [where they stand](../../ARCHITECTURE-CANDIDATES.md#spikes-and-checks-for-the-build).
 > The rest is kept as written on 2026-12-21.
