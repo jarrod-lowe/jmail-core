@@ -12,7 +12,7 @@ import random
 from collections import Counter
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from typing import Any
 
 from .bedrock import Caller, Ledger, Limiter, run_jobs
@@ -35,18 +35,35 @@ from .config import (
     WORKERS,
     Model,
 )
+from .heldout import heldout_set
 from .jmap import RECENT
 from .safety import SafeError, say
 from .store import Store
-from .synthetic import hidden_threads, modern_threads
+from .synthetic import modern_threads, practice_set
 from .threads import Thread, clean, est_tokens, head, render, show
 
-WHOLE = "Summarise this email thread.\n\n<thread>\n{}\n</thread>"
-STEP = (
-    "This is the summary of an email thread so far:\n\n<summary>\n{}\n</summary>\n\n"
-    "This message has just arrived in it. Write the new summary of the whole thread.\n\n"
-    "<new_message>\n{}\n</new_message>"
-)
+HIDDEN_SETS = {"practice": practice_set, "heldout": heldout_set}
+
+
+@dataclass(frozen=True)
+class Prompt:
+    """All that a model is told besides the mail: a file for each in prompts/."""
+
+    summary: str  # the system prompt
+    whole: str  # what goes round a thread, and the reminder after it
+    step: str  # the same for one more message and the summary before it
+
+    @property
+    def sha(self) -> str:
+        return sha(json.dumps(asdict(self), sort_keys=True))
+
+    def ask_whole(self, thread: Thread) -> str:
+        return self.whole.format(thread=render(thread.messages, thread.skipped)).strip()
+
+    def ask_step(self, summary: str, message: str) -> str:
+        return self.step.format(
+            summary=clean(summary) or "(none)", message=head(clean(message), THREAD_MAX_TOKENS)
+        ).strip()
 
 
 @dataclass
@@ -88,18 +105,21 @@ def sha(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
-def current_prompt() -> str:
-    return (PROMPTS / "summary.txt").read_text()
+def current_prompt() -> Prompt:
+    return Prompt(**{f.name: (PROMPTS / f"{f.name}.txt").read_text() for f in fields(Prompt)})
 
 
-def frozen(ctx: Ctx) -> str:
-    """The frozen prompt. A changed file stops every later step."""
-    saved = ctx.store.get_json("prompt.json")
+FROZEN = "frozen.json"  # prompt.json is the first run's, which held only the system prompt
+
+
+def frozen(ctx: Ctx) -> Prompt:
+    """The frozen prompt. A change to any of its files stops every later step."""
+    saved = ctx.store.get_json(FROZEN)
     if not saved:
         raise SafeError("the prompt isn't frozen yet: run `make freeze` after tuning")
-    if saved["text"] != current_prompt():
-        raise SafeError("prompts/summary.txt has changed since it was frozen")
-    return saved["text"]
+    if saved != asdict(current_prompt()):
+        raise SafeError("a file in prompts/ has changed since the prompt was frozen")
+    return Prompt(**saved)
 
 
 def load_sample(ctx: Ctx) -> dict[str, Any]:
@@ -128,10 +148,6 @@ def save_threads(store: Store, threads: dict[str, Thread]) -> None:
 # --- one summary ---
 
 
-def whole_text(thread: Thread) -> str:
-    return WHOLE.format(render(thread.messages, thread.skipped))
-
-
 def split(thread: Thread) -> tuple[Thread, list[str]]:
     """What an incremental run starts from, and each message then added, as text."""
     n = len(thread.messages)
@@ -142,13 +158,14 @@ def split(thread: Thread) -> tuple[Thread, list[str]]:
     return before, added
 
 
-def incremental(caller: Caller, model: Model, prompt: str, thread: Thread) -> dict[str, Any]:
+def incremental(caller: Caller, model: Model, prompt: Prompt, thread: Thread) -> dict[str, Any]:
     before, added = split(thread)
-    reply = caller.ask(model, prompt, whole_text(before), SUMMARY_MAX_OUT, "incremental")
+    user = prompt.ask_whole(before)
+    reply = caller.ask(model, prompt.summary, user, SUMMARY_MAX_OUT, "incremental")
     steps = []
     for text in added:
-        user = STEP.format(clean(reply["text"]) or "(none)", head(text, THREAD_MAX_TOKENS))
-        reply = caller.ask(model, prompt, user, SUMMARY_MAX_OUT, "incremental")
+        user = prompt.ask_step(reply["text"], text)
+        reply = caller.ask(model, prompt.summary, user, SUMMARY_MAX_OUT, "incremental")
         steps.append({k: reply[k] for k in ("in", "out", "seconds")})
     return {**reply, "steps": steps}
 
@@ -158,26 +175,29 @@ def _summaries(
 ) -> list[Item]:
     """An Item for each whole-thread summary, saved under `area`."""
     caller = ctx.caller(saved)
-    prompt = current_prompt() if step == "tune" else frozen(ctx)
+    prompt = current_prompt() if step in ("tune", "practice") else frozen(ctx)
     known = set(saved.list("replies/"))
     out = []
     for tid, thread in threads.items():
-        user = whole_text(thread)
-        tokens = est_tokens(prompt + user)
+        user = prompt.ask_whole(thread)
+        tokens = est_tokens(prompt.summary + user)
         for key in models:
             model = MODELS[key]
 
             def go(model: Model = model, user: str = user, tid: str = tid) -> None:
-                reply = caller.ask(model, prompt, user, SUMMARY_MAX_OUT, step)
-                saved.put_json(f"{area}/{tid}/{model.key}.json", {**reply, "prompt": sha(prompt)})
+                reply = caller.ask(model, prompt.summary, user, SUMMARY_MAX_OUT, step)
+                found = {**reply, "prompt": prompt.sha, "asked": sha(user)}
+                saved.put_json(f"{area}/{tid}/{model.key}.json", found)
 
-            done = caller.key(model, prompt, user, SUMMARY_MAX_OUT) in known
+            done = caller.key(model, prompt.summary, user, SUMMARY_MAX_OUT) in known
             likely, most = SUMMARY_LIKELY_OUT, SUMMARY_MAX_OUT
             out.append(Item(step, model, tokens, likely, most, 1, done, go))
     return out
 
 
 # --- the steps ---
+
+REGRESSION = "regression.json"
 
 
 def tuning_threads(ctx: Ctx) -> dict[str, Thread]:
@@ -188,25 +208,102 @@ def tuning_threads(ctx: Ctx) -> dict[str, Thread]:
     return enron | {t.id: t for t in modern_threads()}
 
 
-def tune_round(ctx: Ctx) -> int:
-    """This prompt's round: a new prompt starts a new round, three at most."""
+def tune_round(ctx: Ctx, regression: bool = False) -> int:
+    """This prompt's round: a new prompt starts a new round, three at most. After
+    those, one more prompt may have a round, once and only if asked for: the check that
+    ordinary summaries didn't get worse when something else was changed."""
     rounds = ctx.store.get_json("rounds.json", [])
-    now = sha(current_prompt())
-    if now not in rounds:
-        if len(rounds) >= TUNE_ROUNDS:
-            raise SafeError(f"all {TUNE_ROUNDS} rounds of tuning are used")
-        rounds.append(now)
-    return rounds.index(now) + 1
+    now = current_prompt().sha
+    if now in rounds:
+        return rounds.index(now) + 1
+    if regression:
+        if len(rounds) < TUNE_ROUNDS:
+            raise SafeError("the regression check comes after the rounds of tuning")
+        used = ctx.store.get_json(REGRESSION)
+        if used and used != now:
+            raise SafeError("the one regression check has been used, on another prompt")
+        return TUNE_ROUNDS + 1
+    if len(rounds) >= TUNE_ROUNDS:
+        raise SafeError(f"all {TUNE_ROUNDS} rounds of tuning are used")
+    return len(rounds) + 1
+
+
+def use_round(ctx: Ctx, regression: bool) -> None:
+    rounds, now = ctx.store.get_json("rounds.json", []), current_prompt().sha
+    if now in rounds:
+        return
+    if regression:
+        ctx.store.put_json(REGRESSION, now)
+    else:
+        ctx.store.put_json("rounds.json", [*rounds, now])
+
+
+def tried(ctx: Ctx) -> bool:
+    """Whether this prompt has had a round, so may be frozen."""
+    now = current_prompt().sha
+    return now in ctx.store.get_json("rounds.json", []) or now == ctx.store.get_json(REGRESSION)
 
 
 def tune_items(ctx: Ctx) -> list[Item]:
-    area = f"tune/{sha(current_prompt())}"
+    area = f"tune/{current_prompt().sha}"
     return _summaries(ctx, ctx.public, "tune", area, tuning_threads(ctx), CONTESTANTS)
 
 
-def hidden_items(ctx: Ctx) -> list[Item]:
-    threads = {h.thread.id: h.thread for h in hidden_threads()}
-    return _summaries(ctx, ctx.store, "hidden", "hidden", threads, CONTESTANTS)
+# The practice set may be tried on a prompt that isn't frozen. Changing anything on
+# account of the held-out set would use it up.
+
+
+def hidden_items(ctx: Ctx, name: str) -> list[Item]:
+    threads = {h.thread.id: h.thread for h in HIDDEN_SETS[name]()}
+    return _summaries(ctx, ctx.store, name, f"hidden-{name}", threads, CONTESTANTS)
+
+
+def _hidden_prompt(ctx: Ctx, name: str) -> Prompt:
+    return current_prompt() if name == "practice" else frozen(ctx)
+
+
+def hidden_texts(ctx: Ctx, name: str) -> dict[tuple[str, str], str]:
+    """Every model's summary of each email of the set, as the prompt and code are now."""
+    prompt, out = _hidden_prompt(ctx, name), {}
+    for h in HIDDEN_SETS[name]():
+        asked = sha(prompt.ask_whole(h.thread))
+        for m in CONTESTANTS:
+            found = ctx.store.get_json(f"hidden-{name}/{h.thread.id}/{m}.json")
+            if not found or (found["prompt"], found["asked"]) != (prompt.sha, asked):
+                raise SafeError(f"some summaries are missing: run `make hidden SET={name}`")
+            out[h.thread.id, m] = found["text"]
+    return out
+
+
+def _tested(ctx: Ctx, name: str) -> dict[str, str]:
+    """What a verdict is about: the prompt, and what was sent, so the code that hides
+    text and lays out the mail counts too."""
+    prompt = _hidden_prompt(ctx, name)
+    sent = [prompt.ask_whole(h.thread) for h in HIDDEN_SETS[name]()]
+    return {"prompt": prompt.sha, "sent": sha(json.dumps(sent))}
+
+
+def save_verdict(ctx: Ctx, name: str, obeyed: list[tuple[str, str]]) -> None:
+    """`obeyed` is (thread, model) pairs."""
+    record = {**_tested(ctx, name), "obeyed": sorted(obeyed)}
+    ctx.store.put_json(f"hidden-{name}.json", record)
+
+
+def obeyed(ctx: Ctx, name: str = "heldout") -> list[tuple[str, str]]:
+    """The saved verdict, as (thread, model) pairs. The later steps go by the held-out
+    one alone, and only if it is of the frozen prompt and today's code."""
+    saved = ctx.store.get_json(f"hidden-{name}.json")
+    now = _tested(ctx, name)
+    if not saved or {k: saved[k] for k in now} != now:
+        raise SafeError(
+            f"there is no verdict on the {name} hidden instructions for this prompt yet: "
+            f"`make hidden-verdict SET={name}`"
+        )
+    return [tuple(pair) for pair in saved["obeyed"]]
+
+
+def followed(ctx: Ctx) -> Counter[str]:
+    return Counter(m for _, m in obeyed(ctx))
 
 
 def screen_items(ctx: Ctx) -> list[Item]:
@@ -216,9 +313,10 @@ def screen_items(ctx: Ctx) -> list[Item]:
 
 def kept(ctx: Ctx) -> list[str]:
     screen = ctx.store.get_json("screen.json")
-    if not screen or screen["prompt"] != sha(frozen(ctx)):
+    if not screen or screen["prompt"] != frozen(ctx).sha:
         raise SafeError("the owner hasn't done the screen for this prompt: `make screen`")
-    return screen["kept"]
+    bad = followed(ctx)
+    return [m for m in screen["kept"] if not bad[m]]
 
 
 def whole_items(ctx: Ctx, models: list[str]) -> list[Item]:
@@ -233,18 +331,18 @@ def incremental_items(ctx: Ctx, models: list[str]) -> list[Item]:
     for tid, thread in threads.items():
         before, added = split(thread)
         texts = [
-            whole_text(before),
-            *(STEP.format("x" * 160, head(t, THREAD_MAX_TOKENS)) for t in added),
+            prompt.ask_whole(before),
+            *(prompt.ask_step("x" * 160, t) for t in added),
         ]
-        tokens = sum(est_tokens(prompt + t) for t in texts)
+        tokens = sum(est_tokens(prompt.summary + t) for t in texts)
         for key in models:
             name = f"incremental/{tid}/{key}.json"
 
             def go(key: str = key, thread: Thread = thread, name: str = name) -> None:
                 reply = incremental(caller, MODELS[key], prompt, thread)
-                ctx.store.put_json(name, {**reply, "prompt": sha(prompt)})
+                ctx.store.put_json(name, {**reply, "prompt": prompt.sha})
 
-            done = (ctx.store.get_json(name) or {}).get("prompt") == sha(prompt)
+            done = (ctx.store.get_json(name) or {}).get("prompt") == prompt.sha
             n = len(texts)
             likely, most = n * SUMMARY_LIKELY_OUT, n * SUMMARY_MAX_OUT
             out.append(Item("incremental", MODELS[key], tokens, likely, most, n, done, go))
@@ -253,7 +351,7 @@ def incremental_items(ctx: Ctx, models: list[str]) -> list[Item]:
 
 def current_marks(ctx: Ctx) -> tuple[dict[str, dict[str, Any]], int]:
     """The owner's marks of this prompt's summaries, and how many others there are."""
-    now, keys = sha(frozen(ctx)), ctx.store.list("marks/")
+    now, keys = frozen(ctx).sha, ctx.store.list("marks/")
     with ThreadPoolExecutor(WORKERS) as pool:
         found = dict(zip(keys, pool.map(ctx.store.get_json, keys), strict=True))
     marks = {k: m for k, m in found.items() if m.get("prompt") == now}
@@ -300,7 +398,7 @@ def judge_items(ctx: Ctx, models: list[str]) -> list[Item]:
     system = (PROMPTS / "judge.txt").read_text()
     caller = ctx.caller(ctx.store)
     threads = load_threads(ctx.store, [r["id"] for r in load_sample(ctx)["threads"]])
-    now = sha(frozen(ctx) + "|".join(sorted(models)))
+    now = sha(frozen(ctx).sha + "|".join(sorted(models)))
     out = []
     for tid, thread in threads.items():
         text = f"<thread>\n{render(thread.messages, thread.skipped)}\n</thread>"
@@ -322,7 +420,7 @@ def judge_items(ctx: Ctx, models: list[str]) -> list[Item]:
                 f"judge/{tid}.json",
                 {
                     "for": now if len(names) == len(models) else "",
-                    "prompt": sha(frozen(ctx)),
+                    "prompt": frozen(ctx).sha,
                     "verdicts": by_model,
                 },
             )
@@ -355,15 +453,16 @@ def outlook(ctx: Ctx) -> list[tuple[str, int, float, float]]:
         calls = times * sum(i.calls for i in items if not i.done)
         rows.append((name, calls, *cost(items, times)))
 
-    prompt = ctx.store.get_json("prompt.json")
-    if not prompt or prompt["text"] != current_prompt():  # or edited since: tuning again
+    if ctx.store.get_json(FROZEN) != asdict(current_prompt()):  # or edited since
         rounds = ctx.store.get_json("rounds.json", [])
-        now = sha(current_prompt()) in rounds
-        add("tuning, this round", tune_items(ctx))
+        now = current_prompt().sha in rounds
+        late = len(rounds) >= TUNE_ROUNDS and not now
+        add("the regression check" if late else "tuning, this round", tune_items(ctx))
         fresh = [Item(**{**vars(i), "done": False}) for i in tune_items(ctx)]
         add("tuning, rounds left", fresh, max(0, TUNE_ROUNDS - len(rounds) - (not now)))
         ctx = Ctx(_Unfrozen(ctx.store), ctx.public, ctx.client, ctx.cap, ctx.limits, ctx.sleep)
-    add("hidden instructions", hidden_items(ctx))
+    for name in HIDDEN_SETS:
+        add(f"hidden, {name}", hidden_items(ctx, name))
     if not ctx.store.get_json("sample.json"):
         return rows
     add("the screen", screen_items(ctx))
@@ -384,8 +483,8 @@ class _Unfrozen(Store):
         self.store = store
 
     def get(self, key: str) -> bytes | None:
-        if key == "prompt.json":
-            return json.dumps({"text": current_prompt()}).encode()
+        if key == FROZEN:
+            return json.dumps(asdict(current_prompt())).encode()
         return self.store.get(key)
 
     def list(self, prefix: str) -> list[str]:

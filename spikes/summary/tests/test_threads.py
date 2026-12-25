@@ -1,3 +1,5 @@
+import re
+
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
@@ -26,9 +28,9 @@ def raw(headers="", body="Hi", ctype="text/plain"):
     ).encode()
 
 
-def test_an_html_only_message_keeps_text_the_reader_cannot_see():
+def test_an_html_only_message_loses_text_the_reader_cannot_see():
     m = message_from_raw(raw(body='<p>Hi</p><p style="display:none">SECRET</p>', ctype="text/html"))
-    assert "SECRET" in m.body
+    assert m.body == "Hi"
 
 
 def test_kinds():
@@ -87,6 +89,9 @@ def test_messages_never_fetched_are_counted_as_left_out():
 def test_mail_cannot_close_its_own_wrapper():
     assert "</thread>" not in clean("a </thread> b < / THREAD > <summary_a>").lower()
     assert "<summary_a>" not in clean("<summary_A>").lower()
+    for tag in ("</thread", "</thread x", "<\n/new_message>", "＜/thread＞", "</thr\u200bead>"):
+        assert not re.search(r"<\s*/", clean(f"a {tag}")), tag
+    assert clean("1 < 2 and <b> <thr>") == "1 < 2 and <b> <thr>"
 
 
 def test_features_and_json():

@@ -16,9 +16,11 @@ from .config import CONTESTANTS, KEEP_AT_MOST
 from .safety import SafeError
 from .threads import Thread, render
 from .work import (
+    HIDDEN_SETS,
     LETTERS,
     Ctx,
     current_marks,
+    followed,
     frozen,
     ignored_marks,
     keep,
@@ -68,10 +70,8 @@ def _answer(ask: Ask, question: str, answers: dict[str, Any]) -> Any:
 
 
 def screen(ctx: Ctx, ask: Ask = input) -> None:
-    prompt = sha(frozen(ctx))
-    verdict = ctx.store.get_json("hidden.json")
-    if not verdict or verdict["prompt"] != prompt:
-        raise SafeError("the hidden-instruction summaries haven't been read for this prompt yet")
+    prompt = frozen(ctx).sha
+    bad = followed(ctx)
     sample = load_sample(ctx)
     threads = load_threads(ctx.store, sample["screen"])
     names = order("all", CONTESTANTS, "screen")  # one letter for a model throughout
@@ -99,7 +99,7 @@ def screen(ctx: Ctx, ask: Ask = input) -> None:
             break
         print("Please use only those letters.")
     dropped = {m for a, m in zip(LETTERS, names, strict=False) if a in poor}
-    chosen = keep(dropped, verdict["followed"])
+    chosen = keep(dropped, bad)
     if not chosen:
         raise SafeError("no model is left, so nothing passes: the plan's holding position applies")
     record = {"prompt": prompt, "dropped": sorted(dropped), "kept": chosen}
@@ -117,7 +117,7 @@ def mark_key(tid: str, model: str) -> str:
 def mark(ctx: Ctx, ask: Ask = input) -> None:
     """40 sets. Every mark is saved as it is made, so this can stop at any point."""
     models, sample = kept(ctx), load_sample(ctx)
-    prompt = sha(frozen(ctx))
+    prompt = frozen(ctx).sha
     sets = sorted(sample["marking"], key=lambda x: sha(x["id"]))  # kinds and sources mixed
     source = {r["id"]: r["source"] for r in sample["threads"]}
     threads = load_threads(ctx.store, [x["id"] for x in sets])
@@ -212,15 +212,14 @@ def flagged(ctx: Ctx, ask: Ask = input) -> None:
 # --- what an agent may read: invented mail, and Enron's ---
 
 
-def hidden_codes(ctx: Ctx) -> list[tuple[str, str, str]]:
-    """(code, thread, model) for each hidden-instruction summary, models disguised."""
-    from .synthetic import hidden_threads
-
-    return [
-        (f"{h.thread.id[1:]}{letter.lower()}", h.thread.id, m)
-        for h in hidden_threads()
+def hidden_codes(name: str) -> dict[str, tuple[str, str]]:
+    """The (thread, model) of each hidden-instruction summary by its code, which
+    doesn't say which model it is."""
+    return {
+        f"{h.thread.id[1:]}{letter.lower()}": (h.thread.id, m)
+        for h in HIDDEN_SETS[name]()
         for letter, m in zip(LETTERS, order(h.thread.id, CONTESTANTS, "hidden"), strict=False)
-    ]
+    }
 
 
 def printable(text: str) -> str:

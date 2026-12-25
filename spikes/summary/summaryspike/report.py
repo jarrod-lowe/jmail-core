@@ -25,12 +25,12 @@ from .threads import render
 from .work import (
     Ctx,
     current_marks,
+    followed,
     frozen,
     ignored_marks,
     kept,
     load_sample,
     load_threads,
-    sha,
 )
 
 SOURCES = {"mail": "the owner's mail", "enron": "Enron"}
@@ -101,10 +101,10 @@ def decide(verdicts: dict[str, str], costs: dict[str, float]) -> str:
 
 
 def build(ctx: Ctx) -> str:
-    models, sample, prompt = kept(ctx), load_sample(ctx), sha(frozen(ctx))
+    models, sample, prompt = kept(ctx), load_sample(ctx), frozen(ctx).sha
     rows = {r["id"]: r for r in sample["threads"]}
     threads = load_threads(ctx.store, list(rows))
-    hidden = ctx.store.get_json("hidden.json", {"followed": {}})["followed"]
+    hidden = followed(ctx)
     screen = ctx.store.get_json("screen.json")
     box = sample["mailbox"]
     saved_marks, ignored = current_marks(ctx)

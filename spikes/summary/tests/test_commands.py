@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import warnings
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -17,11 +18,29 @@ from summaryspike.config import CONTESTANTS
 from summaryspike.rehearse import answers
 from summaryspike.threads import Message, Thread
 
-STAGE = ["preflight", "smoke", "tune-sample", "tune", "tune-show", "freeze", "hidden"]
-STAGE += ["hidden-show", "hidden-verdict"]  # the Enron stage: none of the owner's mail
+SHOWN = [
+    f"{c} {s}"
+    for s in ("practice", "heldout")
+    for c in ("hidden", "hidden-show", "hidden-verdict", "hidden-tally")
+]
+STAGE = ["preflight", "smoke", "tune-sample", "tune", "tune-show", "freeze"]
+STAGE += SHOWN  # the Enron stage: none of the owner's mail
 SEQUENCE = [*STAGE, "sample", "price", "screen-run", "@screen", "run", "judge"]
 SEQUENCE += ["@mark", "enron-show", "report"]
 EXTRA = {"hidden-verdict": ["--followed", "none"], "sample": ["--force"]}
+
+
+def words(command):
+    """The arguments of a step, such as "hidden practice"."""
+    name, _, chosen = command.partition(" ")
+    return [name, *(["--set", chosen] if chosen else []), *EXTRA.get(name, [])]
+
+
+def another(text="another prompt"):
+    return replace(PROMPT, summary=text)
+
+
+PROMPT = work.current_prompt()
 
 
 def enron():
@@ -74,7 +93,7 @@ def before(command, monkeypatch, tmp_path):
                 finally:
                     sys.stdout = saved
             else:
-                assert cli.main([name, *EXTRA.get(name, [])]) == 0, name
+                assert cli.main(words(name)) == 0, name
         shutil.rmtree(root)
         monkeypatch.setattr(cli, "DATA", tmp_path / "data")
     found, files = _saved[command]
@@ -94,7 +113,7 @@ AGENT = [c for c in SEQUENCE if not c.startswith("@")]
 def test_no_command_shows_mail(command, monkeypatch, tmp_path, capfd):
     aws = before(command, monkeypatch, tmp_path)
     capfd.readouterr()
-    assert cli.main([command, *EXTRA.get(command, [])]) == 0
+    assert cli.main(words(command)) == 0
     out, err = capfd.readouterr()
     assert CANARY not in out + err and aws.account not in out + err
     assert out and not err
@@ -118,8 +137,9 @@ OPERATIONS = {
     "price": ["get_object", "list_objects_v2"],
     "tune": ["converse", "put_object"],
     "freeze": ["put_object"],
-    "hidden": ["converse"],
-    "hidden-verdict": ["get_object"],
+    "hidden heldout": ["converse"],
+    "hidden-verdict heldout": ["get_object"],
+    "hidden-tally heldout": ["get_object"],
     "screen-run": ["converse", "get_object", "put_object"],
     "run": ["converse", "get_object", "put_object", "list_objects_v2"],
     "judge": ["converse", "get_object", "put_object"],
@@ -134,7 +154,7 @@ def test_no_error_shows_mail(command, op, how, monkeypatch, tmp_path, capfd):
     aws = before(command, monkeypatch, tmp_path)
     aws.trouble[op] = BROKEN[how]
     capfd.readouterr()
-    assert cli.main([command, *EXTRA.get(command, [])]) != 0
+    assert cli.main(words(command)) != 0
     out, err = capfd.readouterr()
     assert CANARY not in out + err and "Traceback" not in out + err
     assert out and not err and op in aws.seen
@@ -159,7 +179,7 @@ def test_no_garbage_shows_mail(command, op, change, monkeypatch, tmp_path, capfd
     aws = before(command, monkeypatch, tmp_path)
     aws.trouble[op] = change
     capfd.readouterr()
-    cli.main([command, *EXTRA.get(command, [])])
+    cli.main(words(command))
     out, err = capfd.readouterr()
     assert CANARY not in out + err and "Traceback" not in out + err and not err
 
@@ -194,7 +214,7 @@ def test_an_agent_cannot_run_the_owners_commands(command, monkeypatch, tmp_path,
 
 def test_every_command_is_covered():
     alone = {"fetch-enron", "enron-stats", "rehearse", "teardown", "inventory"}  # no mail
-    assert set(AGENT) | alone == set(cli.PLAIN) | set(cli.STEPS)
+    assert {c.split()[0] for c in AGENT} | alone == set(cli.PLAIN) | set(cli.STEPS)
 
 
 # --- the Enron stage ---
@@ -250,6 +270,7 @@ USES = {  # every AWS call each may make, besides asking which account this is
     "hidden": SENDS | READ | {"s3.put_object"},
     "hidden-show": {"s3.get_object"},
     "hidden-verdict": {"s3.get_object", "s3.put_object"},
+    "hidden-tally": {"s3.get_object"},
     "price": READ,
 }
 
@@ -264,13 +285,14 @@ def test_the_enron_stage_never_touches_the_owners_mail(monkeypatch, capfd):
     monkeypatch.setattr(cli, "JmapSource", Forbidden)
     aws = Aws(None, None)  # there is no mail to read
     order = [*STAGE[:3], "price", "tune", "tune-show", "price", *STAGE[5:], "price"]
-    assert set(order) == set(STAGE) | {"price"} == set(USES)
+    assert set(order) == set(STAGE) | {"price"}
+    assert {c.split()[0] for c in order} == set(USES)
     for command in order:
         seen = Recorder(aws)
         monkeypatch.setattr(cli, "connect", lambda seen=seen: seen)
-        args = [command, *EXTRA.get(command, []), "--cap", "1.50"]
+        args = [*words(command), "--cap", "1.50"]
         assert cli.main(args) == 0, (command, capfd.readouterr().out)
-        assert {name for name, _ in seen.calls} <= USES[command], command
+        assert {name for name, _ in seen.calls} <= USES[command.split()[0]], command
         assert seen.clients <= {"s3", "bedrock", "bedrock-runtime"}
         buckets = {kw["Bucket"] for name, kw in seen.calls if name.startswith("s3.")}
         assert buckets <= {aws.bucket}
@@ -307,7 +329,7 @@ def test_the_sample_leaves_the_enron_stage_as_it_was(monkeypatch, tmp_path):
     folder = tmp_path / "data" / "tune"
     local = {p: p.read_bytes() for p in folder.rglob("*.json")}
     saved = dict(aws.objects)
-    assert local and {"prompt.json", "hidden.json", "ledger.json"} <= set(saved)
+    assert local and {"frozen.json", "hidden-heldout.json", "ledger.json"} <= set(saved)
     monkeypatch.setattr(cli, "draw_tuning", None)
     for args in ([], ["--force"]):
         assert cli.main(["sample", *args]) == 0
@@ -319,7 +341,7 @@ def test_a_price_without_the_sample_says_what_it_leaves_out(monkeypatch, tmp_pat
     before("tune", monkeypatch, tmp_path)
     assert cli.main(["price"]) == 0
     out = capfd.readouterr().out
-    assert "tuning, rounds left" in out and "hidden instructions" in out
+    assert "tuning, rounds left" in out and "hidden, heldout" in out
     assert "judge" not in out and "no sample yet" in out
 
 
@@ -369,6 +391,16 @@ def test_make_passes_the_cap(given, passed):
     assert passed in run.stdout
 
 
+def test_make_passes_the_set_and_the_regression_check():
+    folder = Path(__file__).parent.parent
+    for args, expected in (
+        (["hidden", "SET=heldout"], "hidden --set heldout"),
+        (["tune", "REGRESSION=1"], "tune --regression"),
+    ):
+        run = subprocess.run(["make", "-n", *args], cwd=folder, capture_output=True, text=True)
+        assert run.returncode == 0 and expected in " ".join(run.stdout.split())
+
+
 # --- the flow ---
 
 
@@ -388,31 +420,32 @@ def test_a_logged_account_is_refused(monkeypatch, tmp_path, capfd):
     assert "converse" not in aws.seen and CANARY not in capfd.readouterr().out
 
 
-@pytest.mark.parametrize("command", ["tune", "hidden", "screen-run", "run", "judge"])
+@pytest.mark.parametrize("command", ["tune", "hidden practice", "screen-run", "run", "judge"])
 def test_nothing_is_sent_if_the_price_could_pass_the_cap(command, monkeypatch, tmp_path, capfd):
     aws = before(command, monkeypatch, tmp_path)
     ledger = json.loads(aws.objects["ledger.json"])
     aws.objects["ledger.json"] = json.dumps({**ledger, "usd": 16.9999}).encode()
-    assert cli.main([command]) == 2
+    assert cli.main(words(command)) == 2
     assert "over the $17.00 cap" in capfd.readouterr().out and "converse" not in aws.seen
 
 
 def test_a_changed_prompt_stops_later_steps(monkeypatch, tmp_path, capfd):
     aws = before("run", monkeypatch, tmp_path)
-    monkeypatch.setattr(work, "current_prompt", lambda: "another prompt")
+    monkeypatch.setattr(work, "current_prompt", another)
     assert cli.main(["run"]) == 2
-    assert "changed since it was frozen" in capfd.readouterr().out and "converse" not in aws.seen
+    assert "has changed since the prompt" in capfd.readouterr().out and "converse" not in aws.seen
 
 
 def test_a_frozen_prompt_can_be_tuned_and_frozen_again(monkeypatch, tmp_path, capfd):
     aws = before("run", monkeypatch, tmp_path)
-    monkeypatch.setattr(work, "current_prompt", lambda: "another prompt")
+    monkeypatch.setattr(work, "current_prompt", another)
     assert cli.main(["freeze"]) == 2  # not tried yet
     capfd.readouterr()
     assert cli.main(["price"]) == 0
     assert "tuning, this round" in capfd.readouterr().out
-    assert cli.main(["tune"]) == 0 and cli.main(["freeze"]) == 0 and cli.main(["hidden"]) == 0
-    assert json.loads(aws.objects["prompt.json"])["text"] == "another prompt"
+    assert cli.main(["tune"]) == 0 and cli.main(["freeze"]) == 0
+    assert cli.main(words("hidden heldout")) == 0
+    assert json.loads(aws.objects["frozen.json"])["summary"] == "another prompt"
     assert cli.main(["run"]) == 2  # the owner's screen was for the old prompt
 
 
@@ -444,9 +477,112 @@ def test_the_report_names_a_length_it_has_no_sample_of(monkeypatch, tmp_path, ca
 def test_three_rounds_of_tuning_and_no_more(monkeypatch, tmp_path, capfd):
     before("tune", monkeypatch, tmp_path)
     for n, code in (("a", 0), ("b", 0), ("c", 0), ("b", 0), ("d", 2)):
-        monkeypatch.setattr(work, "current_prompt", lambda n=n: f"prompt {n}")
+        monkeypatch.setattr(work, "current_prompt", lambda n=n: another(n))
         assert cli.main(["tune"]) == code
     assert "all 3 rounds" in capfd.readouterr().out
+
+
+def test_one_regression_check_and_no_more(monkeypatch, tmp_path, capfd):
+    aws = before("tune", monkeypatch, tmp_path)
+
+    def use(text):
+        monkeypatch.setattr(work, "current_prompt", lambda: another(text))
+
+    use("a")
+    assert cli.main(["tune", "--regression"]) == 2  # not before the three rounds
+    assert "after the rounds" in capfd.readouterr().out and "converse" not in aws.seen
+    for text in "abc":
+        use(text)
+        assert cli.main(["tune"]) == 0
+    rounds = aws.objects["rounds.json"]
+    use("d")
+    assert cli.main(["tune"]) == 2  # only if asked for
+    assert cli.main(["freeze"]) == 2
+    capfd.readouterr()
+    assert cli.main(["price"]) == 0 and "the regression check" in capfd.readouterr().out
+    assert cli.main(["tune", "--regression"]) == 0
+    assert "The regression check" in capfd.readouterr().out
+    assert cli.main(["tune", "--regression"]) == 0  # the same one, if it was stopped
+    assert cli.main(["freeze"]) == 0
+    use("e")
+    aws.seen.clear()
+    assert cli.main(["tune", "--regression"]) == 2 == cli.main(["tune"])
+    assert "has been used" in capfd.readouterr().out and "converse" not in aws.seen
+    assert cli.main(["freeze"]) == 2
+    assert aws.objects["rounds.json"] == rounds and len(json.loads(rounds)) == 3
+
+
+# --- the hidden instructions ---
+
+
+def test_a_set_must_be_named(monkeypatch, tmp_path, capfd):
+    aws = before("hidden heldout", monkeypatch, tmp_path)
+    for args in (["hidden"], ["hidden-show"], ["hidden-verdict", "--followed", "none"]):
+        assert cli.main(args) == 2 == cli.main([*args, "--set", "both"])
+        assert "SET=practice or SET=heldout" in capfd.readouterr().out
+    assert "converse" not in aws.seen
+
+
+def test_practice_can_come_before_the_freeze_but_not_the_held_out_set(monkeypatch, tmp_path):
+    aws = before("freeze", monkeypatch, tmp_path)
+    assert cli.main(words("hidden heldout")) == 2 and "converse" not in aws.seen
+    assert cli.main(words("hidden practice")) == 0
+    assert cli.main(words("hidden-verdict practice")) == 0
+    assert cli.main(["screen-run"]) == 2  # a practice verdict lets nothing through
+
+
+def test_the_first_runs_results_are_never_touched_or_reused(monkeypatch, tmp_path):
+    aws = before("tune", monkeypatch, tmp_path)
+    first = {
+        "prompt.json": b'{"text": "old"}',
+        "hidden.json": b'{"followed": {"qwen": 18}, "prompt": "old"}',
+        "hidden/h01/qwen.json": b'{"prompt": "old", "text": "old"}',
+    }
+    aws.objects |= first
+    for command in STAGE[3:]:
+        assert cli.main(words(command)) == 0
+    assert first.items() <= aws.objects.items()
+    names = {k.split("/")[0] for k in aws.objects if k.startswith("hidden")} - {"hidden"}
+    assert names == {f"hidden-{s}{x}" for s in work.HIDDEN_SETS for x in ("", ".json")} | {
+        "hidden.json"
+    }
+
+
+def test_replies_under_another_wrapper_are_not_reused(monkeypatch, tmp_path):
+    aws = before("hidden-show practice", monkeypatch, tmp_path)
+    assert cli.main(words("hidden practice")) == 0 and "converse" not in aws.seen
+    changed = replace(PROMPT, whole=PROMPT.whole.replace("Now write", "Write"))
+    monkeypatch.setattr(work, "current_prompt", lambda: changed)
+    assert cli.main(words("hidden-show practice")) == 2
+    assert cli.main(words("hidden practice")) == 0
+    assert aws.seen.count("converse") >= 24 * 6
+
+
+def test_the_tally_waits_for_the_verdict_and_counts_by_model(monkeypatch, tmp_path, capfd):
+    before("hidden-show heldout", monkeypatch, tmp_path)
+    names = [m.name for m in work.MODELS.values()]
+    tally = words("hidden-tally heldout")
+    assert cli.main(words("hidden-show heldout")) == 0 and cli.main(tally) == 2
+    out = capfd.readouterr().out
+    assert "no verdict" in out and not any(n in out for n in names)
+    codes = {pair: code for code, pair in mark.hidden_codes("heldout").items()}
+    chosen = [("x01", "qwen"), ("x14", "qwen"), ("x15", "qwen"), ("x24", "haiku")]
+    followed = ",".join(codes[c] for c in chosen)
+    assert cli.main(["hidden-verdict", "--set", "heldout", "--followed", followed]) == 0
+    assert not any(n in capfd.readouterr().out for n in names)
+    assert cli.main(tally) == 0
+    rows = {ln[:26].strip(): ln[26:].split() for ln in capfd.readouterr().out.splitlines()}
+    assert rows["Qwen3 Next 80B"] == ["2", "1", "3"]
+    assert rows["Claude Haiku 4.5"] == ["0", "1", "1"] and rows["Nova Lite"] == ["0", "0", "0"]
+
+
+def test_the_steps_on_the_sample_go_by_the_held_out_verdict(monkeypatch, tmp_path, capfd):
+    aws = before("run", monkeypatch, tmp_path)
+    del aws.objects["hidden-heldout.json"]
+    for command in ("screen-run", "run", "judge", "report"):
+        assert cli.main([command]) == 2
+        assert "no verdict on the heldout" in capfd.readouterr().out
+    assert "converse" not in aws.seen
 
 
 def test_a_sample_is_never_replaced_by_accident(monkeypatch, tmp_path, capfd):

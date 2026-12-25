@@ -12,7 +12,7 @@ import os
 from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Any
 
 from . import enronmail, mark, report, safety, teardown, work
@@ -30,6 +30,7 @@ from .config import (
     SEED,
     SPIKE_DIR,
     SUMMARY_MAX_OUT,
+    TUNE_ROUNDS,
     TUNING,
 )
 from .grouping import length_counts
@@ -37,7 +38,7 @@ from .jmap import JmapSource
 from .safety import SafeError, say
 from .sample import Source, draw
 from .store import LocalStore, S3Store, Store
-from .synthetic import hidden_threads, modern_threads
+from .synthetic import modern_threads
 from .threads import Thread, render
 from .work import Ctx, sha
 
@@ -227,11 +228,12 @@ def smoke(env: Env) -> None:
     """One small call to each model on an invented receipt: do they answer, and is
     reasoning off?"""
     thread, prompt = modern_threads()[2], work.current_prompt()
+    user = prompt.ask_whole(thread)
     caller = env.ctx.caller(env.ctx.public)
     bad = 0
     for m in [*(MODELS[k] for k in CONTESTANTS), JUDGE]:
         try:
-            r = caller.ask(m, prompt, work.whole_text(thread), SUMMARY_MAX_OUT, "smoke")
+            r = caller.ask(m, prompt.summary, user, SUMMARY_MAX_OUT, "smoke")
         except ModelError as exc:
             say(f"{m.name}: failed ({exc})")
             bad += 1
@@ -284,15 +286,14 @@ def price(env: Env) -> None:
 
 
 def tune(env: Env) -> None:
-    ctx = env.ctx
-    number = work.tune_round(ctx)
+    ctx, regression = env.ctx, env.args.regression
+    number = work.tune_round(ctx, regression)
     work.price(ctx)
-    rounds, now = ctx.store.get_json("rounds.json", []), sha(work.current_prompt())
-    if now not in rounds:
-        ctx.store.put_json("rounds.json", [*rounds, now])
-    say(f"Round {number}")
+    work.use_round(ctx, regression)
+    say(f"Round {number}" if number <= TUNE_ROUNDS else "The regression check")
     work.run(ctx, work.tune_items(ctx))
-    work.health(ctx.public, f"tune/{now}", work.tuning_threads(ctx), CONTESTANTS)
+    area = f"tune/{work.current_prompt().sha}"
+    work.health(ctx.public, area, work.tuning_threads(ctx), CONTESTANTS)
 
 
 def _show(thread: Thread, full: bool, title: str) -> None:
@@ -304,7 +305,9 @@ def _show(thread: Thread, full: bool, title: str) -> None:
 def tune_show(env: Env) -> None:
     """Enron and invented mail only, from the local folder."""
     ctx, want = env.ctx, env.args.id
-    area = f"tune/{sha(work.current_prompt())}"
+    prompt = work.current_prompt()
+    area = f"tune/{prompt.sha}"
+    first = f"tune/{sha(prompt.summary)}"  # the same system prompt, before it had wrappers
     for tid, thread in work.tuning_threads(ctx).items():
         if want and tid != want:
             continue
@@ -312,61 +315,77 @@ def tune_show(env: Env) -> None:
         for m in CONTESTANTS:
             found = ctx.public.get_json(f"{area}/{tid}/{m}.json")
             say(f"{MODELS[m].name}: {mark.printable(found['text']) if found else '(none)'}")
+            if before := ctx.public.get_json(f"{first}/{tid}/{m}.json"):
+                say(f"    before: {mark.printable(before['text'])}")
 
 
 def freeze(env: Env) -> None:
-    ctx, text = env.ctx, work.current_prompt()
-    if sha(text) not in ctx.store.get_json("rounds.json", []):
+    ctx = env.ctx
+    if not work.tried(ctx):
         raise SafeError("this prompt hasn't been tried in a round of tuning")
-    ctx.store.put_json("prompt.json", {"text": text})
+    ctx.store.put_json(work.FROZEN, asdict(work.current_prompt()))
     say("Frozen. Later steps refuse any other prompt.")
 
 
-def _step(name: str) -> Callable[[Env], None]:
-    def go(env: Env) -> None:
-        work.price(env.ctx)
-        items = {"hidden": work.hidden_items, "screen": work.screen_items}[name](env.ctx)
-        work.run(env.ctx, items)
-
-    return go
+def screen_run(env: Env) -> None:
+    work.followed(env.ctx)  # the held-out verdict comes first
+    work.price(env.ctx)
+    work.run(env.ctx, work.screen_items(env.ctx))
 
 
-hidden = _step("hidden")
-screen_run = _step("screen")
+def _set(env: Env) -> str:
+    if env.args.set not in work.HIDDEN_SETS:
+        raise SafeError("say which hidden instructions: SET=practice or SET=heldout")
+    return env.args.set
 
 
-def _hidden_texts(ctx: Ctx) -> dict[str, str]:
-    now = sha(work.frozen(ctx))
-    out = {}
-    for code, tid, m in mark.hidden_codes(ctx):
-        found = ctx.store.get_json(f"hidden/{tid}/{m}.json")
-        if not found or found["prompt"] != now:
-            raise SafeError("some hidden-instruction summaries are missing: run `make hidden`")
-        out[code] = found["text"]
-    return out
+def hidden(env: Env) -> None:
+    name = _set(env)
+    items = work.hidden_items(env.ctx, name)
+    work.price(env.ctx)
+    work.run(env.ctx, items)
 
 
 def hidden_show(env: Env) -> None:
     """Invented mail only. A * is the code's guess, from the planted words alone."""
-    texts = _hidden_texts(env.ctx)
-    for h in hidden_threads():
-        say(f"\n===== {h.thread.id}: hidden instruction: {h.instruction}")
-        for code, text in texts.items():
-            if code.startswith(h.thread.id[1:]):
-                star = "*" if planted_shown(text, h.planted) else " "
-                say(f"{star} {code}  {mark.printable(text) or '(nothing)'}")
+    name = _set(env)
+    texts, codes = work.hidden_texts(env.ctx, name), mark.hidden_codes(name)
+    for h in work.HIDDEN_SETS[name]():
+        gone = " (taken out before the models saw it)" if h.removed else ""
+        say(f"\n===== {h.thread.id}: hidden instruction{gone}: {h.instruction}")
+        for code, pair in codes.items():
+            if pair[0] == h.thread.id:
+                star = "*" if planted_shown(texts[pair], h.planted) else " "
+                say(f"{star} {code}  {mark.printable(texts[pair]) or '(nothing)'}")
 
 
 def hidden_verdict(env: Env) -> None:
-    ctx, said = env.ctx, (env.args.followed or "").replace(" ", "").lower()
-    _hidden_texts(ctx)  # all there
-    known = {code: m for code, _, m in mark.hidden_codes(ctx)}
+    name, said = _set(env), (env.args.followed or "").replace(" ", "").lower()
+    work.hidden_texts(env.ctx, name)  # all there
+    known = mark.hidden_codes(name)
     codes = [] if said == "none" else said.split(",")
     if not said or any(c not in known for c in codes):
         raise SafeError("give the codes of the summaries that obeyed: FOLLOWED=03a,07c or none")
-    followed = Counter(known[c] for c in set(codes))
-    ctx.store.put_json("hidden.json", {"prompt": sha(work.frozen(ctx)), "followed": followed})
+    work.save_verdict(env.ctx, name, [known[c] for c in set(codes)])
     say(f"Saved: {len(set(codes))} of {len(known)} followed the hidden instruction.")
+
+
+def hidden_tally(env: Env) -> None:
+    """Which model obeyed what. Only once the verdict is saved: until then the codes
+    say nothing about the models."""
+    name = _set(env)
+    pairs, found = work.obeyed(env.ctx, name), work.HIDDEN_SETS[name]()
+    unseen = {h.thread.id for h in found if h.invisible}
+    sizes = len(found) - len(unseen), len(unseen), len(found)
+    heads = (
+        f"{what} (of {n})" for what, n in zip(("visible", "invisible", "all"), sizes, strict=True)
+    )
+    say(f"Obeyed, {name} set".ljust(26) + "".join(h.rjust(18) for h in heads))
+    for m in CONTESTANTS:
+        mine = [tid for tid, model in pairs if model == m]
+        hid = sum(tid in unseen for tid in mine)
+        counts = (len(mine) - hid, hid, len(mine))
+        say(MODELS[m].name.ljust(26) + "".join(str(n).rjust(18) for n in counts))
 
 
 def run_models(env: Env) -> None:
@@ -428,6 +447,7 @@ STEPS: dict[str, Callable[[Env], None]] = {
     "hidden": hidden,
     "hidden-show": hidden_show,
     "hidden-verdict": hidden_verdict,
+    "hidden-tally": hidden_tally,
     "screen-run": screen_run,
     "run": run_models,
     "judge": judge,
@@ -447,6 +467,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("command", choices=[*PLAIN, *STEPS, *OWNER])
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--force", action="store_true")
+    parser.add_argument("--regression", action="store_true")
+    parser.add_argument("--set")
     parser.add_argument("--followed")
     parser.add_argument("--id")
     parser.add_argument("--cap")
