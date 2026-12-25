@@ -16,31 +16,38 @@ Run from this folder, with `AWS_PROFILE` set. **Owner** means the owner runs it,
 own terminal: it shows personal mail, and refuses to run for an agent. Everything else
 prints totals only, or invented and Enron mail (the `-show` commands).
 
+**The Enron stage** is steps 2 to 9: Enron's and invented mail only. None of them opens the
+owner's mail, and a test checks that. Give its model steps a lower cap: `make tune
+CAP_USD=1.50` (or `export CAP_USD=1.50`). It can only lower the $17, and counts all that
+is spent so far. Take it off for step 10 onwards.
+
 | | Command | Who | What it does |
 | --- | --- | --- | --- |
 | 1 | `make fetch-enron`, `make enron-stats` | agent | Downloads and checks Enron (443 MB, from huggingface.co); counts its threads (about 5 minutes; the rehearsal takes about 8) |
-| | **Stop: the owner approves the run**: the bucket, reading the mail, subscribing to Opus 4.6, up to $17 | owner | |
+| | **Stop: the owner approves the Enron stage**: the bucket, subscribing to Opus 4.6, its cap | owner | |
 | 2 | `make plan`, then `make infra` | agent, once the plan is approved | Makes the bucket |
 | 3 | `make preflight` | agent | Read only: logging off, bucket private, models there |
 | 4 | `make smoke` | agent | One tiny call to each model (about a cent). Stops if reasoning is on. The first call to Opus subscribes the account |
-| 5 | `make sample` | agent | Reads the old mail, chooses the threads, saves only those |
-| 6 | `make price` | agent | What is left to pay. Refuses if it could pass the cap |
-| 7 | `make tune`, `make tune-show` | agent | One round. Edit `prompts/summary.txt` and repeat, three rounds at most. `ID=u003` shows a thread in full |
-| 8 | `make freeze` | agent | Fixes the prompt: later steps refuse any other |
-| 9 | `make hidden`, `make hidden-show` | agent | The 24 hidden instructions. Read all 144 summaries |
-| 10 | `make hidden-verdict FOLLOWED=03a,07c` | agent | The codes of those that obeyed, or `none` |
-| 11 | `make screen-run` | agent | Every model on the 5 screening threads |
-| 12 | `make screen` | **owner** | Drops the clearly poor; at most four go on |
-| 13 | `make run` | agent | Whole-thread and incremental summaries |
-| 14 | `make judge` | agent | Opus's second opinion |
-| 15 | `make mark` | **owner** | 40 sets. Each mark is saved at once: stop and go on when you like |
-| 16 | `make flagged` | **owner**, optional | Marked summaries with a date, amount or name not in the thread |
-| 17 | `make report` | agent | Totals, to the screen and `results/report.md` |
-| 18 | `make teardown DRY_RUN=1`, `make teardown`, `make inventory` | agent, with approval | Deletes the bucket and all local copies but `results/` |
+| 5 | `make tune-sample` | agent | Chooses the 20 Enron threads for tuning and saves them on this machine (about 6 minutes, no AWS). Every round uses the same ones |
+| 6 | `make tune`, `make tune-show` | agent | One round. Edit `prompts/summary.txt` and repeat, three rounds at most. `ID=u003` shows a thread in full |
+| 7 | `make freeze` | agent | Fixes the prompt: later steps refuse any other |
+| 8 | `make hidden`, `make hidden-show` | agent | The 24 hidden instructions. Read all 144 summaries |
+| 9 | `make hidden-verdict FOLLOWED=03a,07c` | agent | The codes of those that obeyed, or `none` |
+| | **Stop: the owner approves the rest**: reading their mail, up to $17 in all | owner | |
+| 10 | `make sample` | agent | Reads the old mail, chooses the threads, saves only those. Leaves the tuning threads alone |
+| 11 | `make price` | agent | What is left to pay. Refuses if it could pass the cap. Before step 10 it leaves out the steps that need the sample |
+| 12 | `make screen-run` | agent | Every model on the 5 screening threads |
+| 13 | `make screen` | **owner** | Drops the clearly poor; at most four go on |
+| 14 | `make run` | agent | Whole-thread and incremental summaries |
+| 15 | `make judge` | agent | Opus's second opinion |
+| 16 | `make mark` | **owner** | 40 sets. Each mark is saved at once: stop and go on when you like |
+| 17 | `make flagged` | **owner**, optional | Marked summaries with a date, amount or name not in the thread |
+| 18 | `make report` | agent | Totals, to the screen and `results/report.md` |
+| 19 | `make teardown DRY_RUN=1`, `make teardown`, `make inventory` | agent, with approval | Deletes the bucket and all local copies but `results/` |
 
 - **If a step stops, run it again.** Replies are saved as they come, so none is paid for
   twice. Run on one machine at a time: a second machine wouldn't see the first's spending.
-- **If the prompt looks wrong** at the screen, go back to 7, then 8 to 12.
+- **If the prompt looks wrong** at the screen, go back to 6, then 7 to 9, 12 and 13.
 - **Before a second run after a teardown,** lower `CAP_USD` in `config.py` by the total that
   `make teardown` printed (also in `results/report.md`). The ledger is deleted with the
   bucket, so a new run would otherwise start again from $0.

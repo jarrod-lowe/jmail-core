@@ -153,7 +153,6 @@ def main(folder: Path | None = None) -> None:
     env = cli.Env(
         ctx,
         lambda: {"mail": Half(pool, owner=True), "enron": Half(pool, owner=False)},
-        lambda: enronmail.EnronSource(threads, "tune"),
         argparse.Namespace(force=False, id=None, followed=None, results=root / "results"),
     )
 
@@ -170,11 +169,8 @@ def main(folder: Path | None = None) -> None:
                 raise RuntimeError("a rehearsed stop didn't happen")
 
     step("smoke", cli.smoke, env)
-    step("sample", cli.sample, env)
-    step("price", cli.price, env)
-    ctx.cap = 0.01
-    step("price, with a cap of one cent", cli.price, env, stops=SafeError)
-    ctx.cap = ctx.ledger.cap
+    tuning = enronmail.EnronSource(threads, "tune")
+    step("tune-sample", cli.draw_tuning, ctx.public, lambda: tuning)
     step("tune", cli.tune, env)
     step("freeze", cli.freeze, env)
     step("hidden instructions", cli.hidden, env)
@@ -187,6 +183,11 @@ def main(folder: Path | None = None) -> None:
     ]
     env.args.followed = ",".join(obeyed) or "none"
     step("hidden instructions: the verdict", cli.hidden_verdict, env)
+    step("sample", cli.sample, env)
+    step("price", cli.price, env)
+    ctx.cap = 0.01
+    step("price, with a cap of one cent", cli.price, env, stops=SafeError)
+    ctx.cap = ctx.ledger.cap
     step("the screen's summaries", cli.screen_run, env)
     step("the screen (the owner)", _quietly, mark.screen, ctx, answers())
     fake.crash_at = fake.calls + 300

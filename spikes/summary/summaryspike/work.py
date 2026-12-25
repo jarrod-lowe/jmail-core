@@ -183,7 +183,7 @@ def _summaries(
 def tuning_threads(ctx: Ctx) -> dict[str, Thread]:
     sample = ctx.public.get_json("sample.json")
     if not sample:
-        raise SafeError("there are no tuning threads yet: run `make sample`")
+        raise SafeError("there are no tuning threads yet: run `make tune-sample`")
     enron = load_threads(ctx.public, [r["id"] for r in sample["threads"]])
     return enron | {t.id: t for t in modern_threads()}
 
@@ -347,7 +347,8 @@ def cost(items: list[Item], times: int = 1) -> tuple[float, float]:
 
 
 def outlook(ctx: Ctx) -> list[tuple[str, int, float, float]]:
-    """Every step still to pay for: (name, calls, likely, high)."""
+    """Every step still to pay for: (name, calls, likely, high). Those that need the
+    sample are left out until there is one, as tuning comes before it."""
     rows = []
 
     def add(name: str, items: list[Item], times: int = 1) -> None:
@@ -363,6 +364,8 @@ def outlook(ctx: Ctx) -> list[tuple[str, int, float, float]]:
         add("tuning, rounds left", fresh, max(0, TUNE_ROUNDS - len(rounds) - (not now)))
         ctx = Ctx(_Unfrozen(ctx.store), ctx.public, ctx.client, ctx.cap, ctx.limits, ctx.sleep)
     add("hidden instructions", hidden_items(ctx))
+    if not ctx.store.get_json("sample.json"):
+        return rows
     add("the screen", screen_items(ctx))
     try:
         models = kept(ctx)
@@ -398,6 +401,8 @@ def price(ctx: Ctx) -> None:
     spent = ctx.ledger.spent
     likely, high = (spent + sum(r[i] for r in rows) for i in (2, 3))
     say(f"{'With $' + format(spent, '.2f') + ' spent':<29}{likely:>10.2f}{high:>10.2f}")
+    if not ctx.store.get_json("sample.json"):
+        say("There is no sample yet, so the steps that need it are not in this.")
     if high > ctx.cap:
         raise SafeError(
             f"this could reach ${high:.2f}, over the ${ctx.cap:.2f} cap: nothing was sent"

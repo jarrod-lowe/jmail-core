@@ -3,8 +3,11 @@ terminal, whatever goes wrong."""
 
 import json
 import logging
+import os
+import subprocess
 import sys
 import warnings
+from pathlib import Path
 
 import pytest
 from fakeaws import CANARY, Aws, error, mailbox
@@ -14,8 +17,9 @@ from summaryspike.config import CONTESTANTS
 from summaryspike.rehearse import answers
 from summaryspike.threads import Message, Thread
 
-SEQUENCE = ["preflight", "smoke", "sample", "price", "tune", "tune-show", "freeze", "hidden"]
-SEQUENCE += ["hidden-show", "hidden-verdict", "screen-run", "@screen", "run", "judge"]
+STAGE = ["preflight", "smoke", "tune-sample", "tune", "tune-show", "freeze", "hidden"]
+STAGE += ["hidden-show", "hidden-verdict"]  # the Enron stage: none of the owner's mail
+SEQUENCE = [*STAGE, "sample", "price", "screen-run", "@screen", "run", "judge"]
 SEQUENCE += ["@mark", "enron-show", "report"]
 EXTRA = {"hidden-verdict": ["--followed", "none"], "sample": ["--force"]}
 
@@ -191,6 +195,178 @@ def test_an_agent_cannot_run_the_owners_commands(command, monkeypatch, tmp_path,
 def test_every_command_is_covered():
     alone = {"fetch-enron", "enron-stats", "rehearse", "teardown", "inventory"}  # no mail
     assert set(AGENT) | alone == set(cli.PLAIN) | set(cli.STEPS)
+
+
+# --- the Enron stage ---
+
+
+class Recorder:
+    """Notes every client made, and every call with its arguments."""
+
+    account, bucket, mail_bucket = Aws.account, Aws.bucket, Aws.mail_bucket
+
+    def __init__(self, aws):
+        self.aws, self.clients, self.calls = aws, set(), []
+
+    def client(self, service):
+        self.clients.add(service)
+        recorder = self
+
+        class Client:
+            exceptions = recorder.aws.exceptions
+
+            def __getattr__(self, op):
+                real = getattr(recorder.aws, op)
+
+                def call(*args, **kw):
+                    if op == "get_paginator":
+                        name, pages = args[0], real(*args)
+                        paginate = pages.paginate
+                        pages.paginate = lambda **k: note(name, k) or paginate(**k)
+                        return pages
+                    note(op, kw)
+                    return real(*args, **kw)
+
+                def note(name, kw):
+                    recorder.calls.append((f"{service}.{name}", kw))
+
+                return call
+
+        return Client()
+
+
+READ = {"s3.get_object", "s3.list_objects_v2"}
+SENDS = {"bedrock.get_model_invocation_logging_configuration", "bedrock-runtime.converse"}
+CHECKS = {f"s3.get_{x}" for x in ("public_access_block", "bucket_encryption")}
+CHECKS |= {"s3.head_bucket", "s3.get_bucket_lifecycle_configuration"}
+CHECKS |= {"bedrock.get_foundation_model", "bedrock.get_inference_profile"}
+USES = {  # every AWS call each may make, besides asking which account this is
+    "preflight": CHECKS | {"bedrock.get_model_invocation_logging_configuration"},
+    "smoke": SENDS | {"s3.get_object", "s3.put_object"},
+    "tune-sample": set(),
+    "tune": SENDS | READ | {"s3.put_object"},
+    "tune-show": set(),
+    "freeze": {"s3.get_object", "s3.put_object"},
+    "hidden": SENDS | READ | {"s3.put_object"},
+    "hidden-show": {"s3.get_object"},
+    "hidden-verdict": {"s3.get_object", "s3.put_object"},
+    "price": READ,
+}
+
+
+def test_the_enron_stage_never_touches_the_owners_mail(monkeypatch, capfd):
+    """In order from nothing, with no sample: each works, and only on the spike's bucket."""
+
+    class Forbidden:
+        def __init__(self, *args):
+            raise AssertionError("the owner's mail was opened")
+
+    monkeypatch.setattr(cli, "JmapSource", Forbidden)
+    aws = Aws(None, None)  # there is no mail to read
+    order = [*STAGE[:3], "price", "tune", "tune-show", "price", *STAGE[5:], "price"]
+    assert set(order) == set(STAGE) | {"price"} == set(USES)
+    for command in order:
+        seen = Recorder(aws)
+        monkeypatch.setattr(cli, "connect", lambda seen=seen: seen)
+        args = [command, *EXTRA.get(command, []), "--cap", "1.50"]
+        assert cli.main(args) == 0, (command, capfd.readouterr().out)
+        assert {name for name, _ in seen.calls} <= USES[command], command
+        assert seen.clients <= {"s3", "bedrock", "bedrock-runtime"}
+        buckets = {kw["Bucket"] for name, kw in seen.calls if name.startswith("s3.")}
+        assert buckets <= {aws.bucket}
+        assert not any(aws.mail_bucket in str(kw) for _, kw in seen.calls)
+    assert "sample.json" not in aws.objects and not {"scan", "query"} & set(aws.seen)
+    assert not any(k.startswith("threads/") for k in aws.objects)
+
+
+def test_the_guard_above_would_notice_the_owners_mail(monkeypatch, tmp_path):
+    seen = Recorder(before("sample", monkeypatch, tmp_path))
+    monkeypatch.setattr(cli, "connect", lambda: seen)
+    assert cli.main(["sample"]) == 0
+    assert "dynamodb" in seen.clients
+    assert any(kw.get("Bucket") == Aws.mail_bucket for _, kw in seen.calls)
+
+
+def test_tune_sample_needs_no_aws_and_keeps_what_is_there(monkeypatch, tmp_path, capfd):
+    def no_aws():
+        raise AssertionError("AWS was used")
+
+    monkeypatch.setattr(cli, "connect", no_aws)
+    folder = tmp_path / "data" / "tune"
+    assert cli.main(["tune-sample"]) == 0
+    assert "20 Enron threads and 6 invented" in capfd.readouterr().out
+    first = {p.name: p.read_bytes() for p in folder.rglob("*.json")}
+    assert len(first) == 21
+    monkeypatch.setattr(cli, "_enron_threads", no_aws)  # a second time reads nothing
+    assert cli.main(["tune-sample"]) == 0
+    assert first == {p.name: p.read_bytes() for p in folder.rglob("*.json")}
+
+
+def test_the_sample_leaves_the_enron_stage_as_it_was(monkeypatch, tmp_path):
+    aws = before("sample", monkeypatch, tmp_path)
+    folder = tmp_path / "data" / "tune"
+    local = {p: p.read_bytes() for p in folder.rglob("*.json")}
+    saved = dict(aws.objects)
+    assert local and {"prompt.json", "hidden.json", "ledger.json"} <= set(saved)
+    monkeypatch.setattr(cli, "draw_tuning", None)
+    for args in ([], ["--force"]):
+        assert cli.main(["sample", *args]) == 0
+        assert local == {p: p.read_bytes() for p in folder.rglob("*.json")}
+        assert saved.items() <= aws.objects.items()
+
+
+def test_a_price_without_the_sample_says_what_it_leaves_out(monkeypatch, tmp_path, capfd):
+    before("tune", monkeypatch, tmp_path)
+    assert cli.main(["price"]) == 0
+    out = capfd.readouterr().out
+    assert "tuning, rounds left" in out and "hidden instructions" in out
+    assert "judge" not in out and "no sample yet" in out
+
+
+@pytest.mark.parametrize("command", ["screen-run", "run", "judge"])
+def test_later_steps_still_need_the_sample(command, monkeypatch, tmp_path, capfd):
+    aws = before("sample", monkeypatch, tmp_path)
+    assert cli.main([command]) == 2
+    assert "converse" not in aws.seen
+
+
+# --- a lower cap ---
+
+
+@pytest.mark.parametrize("cap", ["17.01", "1000", "0", "-1", "nan", "inf", "", "x"])
+def test_the_cap_can_only_be_lowered(cap, monkeypatch, tmp_path, capfd):
+    aws = before("tune", monkeypatch, tmp_path)
+    assert cli.main(["tune", f"--cap={cap}"]) == 2
+    assert "CAP_USD" in capfd.readouterr().out and not aws.seen
+
+
+def test_a_lower_cap_counts_what_is_already_spent(monkeypatch, tmp_path, capfd):
+    aws = before("tune", monkeypatch, tmp_path)
+    ledger = json.loads(aws.objects["ledger.json"])
+    aws.objects["ledger.json"] = json.dumps({**ledger, "usd": 1.4999}).encode()
+    assert cli.main(["tune", "--cap", "1.50"]) == 2
+    assert "over the $1.50 cap" in capfd.readouterr().out and "converse" not in aws.seen
+    assert cli.main(["tune"]) == 0  # the cap of every run together is still $17
+    assert "of $17.00" in capfd.readouterr().out
+
+
+def test_the_lower_cap_reaches_the_ledger(monkeypatch, tmp_path):
+    aws = before("smoke", monkeypatch, tmp_path)  # smoke has no price check before it
+    assert cli.main(["smoke", "--cap", "0.000001"]) == 2
+    assert "converse" not in aws.seen
+
+
+@pytest.mark.parametrize(
+    ("given", "passed"), [(["CAP_USD=1.50"], "--cap='1.50'"), (["CAP_USD="], "--cap=''"), ([], "")]
+)
+def test_make_passes_the_cap(given, passed):
+    env = {k: v for k, v in os.environ.items() if k != "CAP_USD"}
+    folder = Path(__file__).parent.parent
+    run = subprocess.run(
+        ["make", "-n", "tune", *given], cwd=folder, env=env, capture_output=True, text=True
+    )
+    assert run.returncode == 0 and ("--cap" in run.stdout) == bool(passed)
+    assert passed in run.stdout
 
 
 # --- the flow ---

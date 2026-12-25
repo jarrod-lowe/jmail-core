@@ -19,6 +19,7 @@ from . import enronmail, mark, report, safety, teardown, work
 from .bedrock import ModelError
 from .checks import planted_shown
 from .config import (
+    CAP_USD,
     CONTESTANTS,
     DATA,
     JUDGE,
@@ -35,7 +36,7 @@ from .grouping import length_counts
 from .jmap import JmapSource
 from .safety import SafeError, say
 from .sample import Source, draw
-from .store import LocalStore, S3Store
+from .store import LocalStore, S3Store, Store
 from .synthetic import hidden_threads, modern_threads
 from .threads import Thread, render
 from .work import Ctx, sha
@@ -77,7 +78,6 @@ class Env:
 
     ctx: Ctx
     sources: Callable[[], dict[str, Source]]  # the owner's mail and Enron
-    tuning: Callable[[], Source]
     args: argparse.Namespace
 
 
@@ -107,7 +107,21 @@ def _one_at_a_time() -> Iterator[None]:
         yield
 
 
+def _cap(given: str | None) -> float:
+    """The cap for every run together, or a lower one given for this command."""
+    if given is None:
+        return CAP_USD
+    try:
+        cap = float(given)
+    except ValueError:
+        cap = 0.0
+    if not 0 < cap <= CAP_USD:  # false for nan too
+        raise SafeError(f"CAP_USD can only lower the cap: more than 0, and at most {CAP_USD:.2f}")
+    return cap
+
+
 def live(args: argparse.Namespace) -> Env:
+    cap = _cap(getattr(args, "cap", None))
     aws = connect()
     if args.command in CALLS_MODELS:
         _logging_is_off(aws.client("bedrock"))
@@ -116,19 +130,14 @@ def live(args: argparse.Namespace) -> Env:
         S3Store(s3, aws.bucket, aws.account),
         LocalStore(DATA / "tune"),
         aws.client("bedrock-runtime"),
+        cap,
     )
-    threads: list[Thread] = []
-
-    def enron(pool: str) -> Source:
-        if not threads:
-            threads.extend(_enron_threads())
-        return enronmail.EnronSource(threads, pool)
 
     def sources() -> dict[str, Source]:
         mail = JmapSource(aws.client("dynamodb"), s3, JMAP_TABLE, aws.mail_bucket, aws.account)
-        return {"mail": mail, "enron": enron("sample")}
+        return {"mail": mail, "enron": enronmail.EnronSource(_enron_threads(), "sample")}
 
-    return Env(ctx, sources, lambda: enron("tune"), args)
+    return Env(ctx, sources, args)
 
 
 # --- commands with no AWS ---
@@ -147,6 +156,22 @@ def say_lengths(threads: list[Thread]) -> None:
     counts = length_counts([t.size for t in threads])
     say(f"{len(threads):,} threads of {sum(t.size for t in threads):,} different messages")
     say("By length: " + ", ".join(f"{k}: {n:,}" for k, n in counts.items()))
+
+
+def tune_sample(args: argparse.Namespace) -> None:
+    draw_tuning(LocalStore(DATA / "tune"), lambda: enronmail.EnronSource(_enron_threads(), "tune"))
+
+
+def draw_tuning(public: Store, source: Callable[[], Source]) -> None:
+    """The tuning threads, from Enron alone. Every round uses the same ones."""
+    if public.get_json("sample.json"):
+        say("The tuning threads are here already, and are kept.")
+        return
+    found, threads = draw({"enron": source()}, TUNING, SEED, prefix="u", minimums={})
+    work.save_threads(public, threads)
+    public.put_json("sample.json", found)
+    say(f"Tuning: {len(threads)} Enron threads and {len(modern_threads())} invented ones")
+    say("  short of: " + (_plain(found["short"]) or "nothing"))
 
 
 def rehearse(args: argparse.Namespace) -> None:
@@ -215,7 +240,7 @@ def smoke(env: Env) -> None:
         bad += not fine
         state = "ok" if fine else "REASONING IS ON" if r["reasoned"] else "empty or cut short"
         say(f"{m.name}: {state}, {r['in']} tokens in, {r['out']} out, {r['seconds']} s")
-    say(f"Spent ${env.ctx.ledger.spent:.4f} so far.")
+    say(f"Spent ${env.ctx.ledger.spent:.4f} so far, of ${env.ctx.cap:.2f}.")
     if bad:
         raise SafeError(f"{bad} models need a fix in config.py before anything else is spent")
 
@@ -224,6 +249,7 @@ OF_THE_SAMPLE = ("screen", "whole", "incremental", "judge", "marks")
 
 
 def sample(env: Env) -> None:
+    """The only step that reads the owner's mail. The tuning threads aren't touched."""
     ctx = env.ctx
     if ctx.store.get_json("sample.json"):
         if not env.args.force:
@@ -232,11 +258,6 @@ def sample(env: Env) -> None:
             for key in ctx.store.list(f"{area}/"):
                 ctx.store.delete(key)
         ctx.store.delete("screen.json")
-    if not ctx.public.get_json("sample.json"):
-        found, threads = draw({"enron": env.tuning()}, TUNING, SEED, prefix="u", minimums={})
-        work.save_threads(ctx.public, threads)
-        ctx.public.put_json("sample.json", found)
-        say(f"Tuning: {len(threads)} Enron threads and {len(modern_threads())} invented ones")
     sources = env.sources()
     found, threads = draw(sources, SAMPLE, SEED)
     counts = getattr(sources["mail"], "counts", None)
@@ -391,6 +412,7 @@ def write_report(env: Env) -> None:
 PLAIN = {
     "fetch-enron": fetch_enron,
     "enron-stats": enron_stats,
+    "tune-sample": tune_sample,
     "rehearse": rehearse,
     "preflight": preflight,
     "teardown": tear_down,
@@ -427,6 +449,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--followed")
     parser.add_argument("--id")
+    parser.add_argument("--cap")
     args = parser.parse_args(argv)
     os.umask(0o077)  # what is written here is for this user only
 
