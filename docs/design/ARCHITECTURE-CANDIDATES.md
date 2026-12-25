@@ -51,7 +51,8 @@ research behind them was done on 2026-12-21. The search parts were updated on
    code. A lazy summariser, run when a thread is first opened, can be added
    later. **Needs the owner's reconfirmation:** this was decided at Haiku
    5.5's price, about $100 an account. Haiku 5.5 isn't available to this
-   account for the foreseeable future, and on Haiku 4.5 it is about $780.
+   account for the foreseeable future, and on Haiku 4.5 it is about $780
+   (about $660 with one-sentence summaries).
    The cheaper options are in
    [Summaries now dominate the cost](#summaries-now-dominate-the-cost).
 3. **S3 Vectors is the search engine** (decided 2026-12-25), after the
@@ -132,7 +133,7 @@ month on Haiku 4.5, or about $6–10 on Nova Micro (next section).
   Micro it is about $7–10.
 - The import figures leave out summaries, which are the same for every
   candidate. Summarising all imported history up front on Haiku 4.5 would add
-  about $780 per account.
+  about $780 per account (about $660 with one-sentence summaries).
 - Reranking searches adds $0.002 a search, which isn't in the table: ten a day
   is about $0.60 a month.
 
@@ -158,7 +159,7 @@ other AI costs in this document still use it.
 | Nova Lite | about $37 / $43 (batch: $19 / $21) | about $0.94 / $1.30 |
 | Nova Micro | about $22 / $25 (batch: $11 / $13) | about $0.55 / $0.77 |
 | Nemotron Nano 3 30B | about $37 (batch: $18) / – | about $0.93 / – |
-| GPT-6 Luna (US), proposed | about $66 / – | about $1.68 / – |
+| GPT-6 Luna (US), in reserve | about $66 / – | about $1.68 / – |
 | Nemotron Super 3 120B | about $89 / – | about $2.27 / – |
 | Qwen3 Next 80B | about $91 / – | about $2.39 / – |
 
@@ -168,12 +169,14 @@ other AI costs in this document still use it.
   chosen here.
 - **Where they run, on demand:** Nova, Nemotron and Qwen in Sydney itself, and
   Haiku 4.5 through the `au.` profile (Sydney and Melbourne). GPT-6 Luna runs in
-  the US, so trying it needs the owner's agreement.
+  the US. It is in reserve, mainly because AWS keeps flagged traffic for up to 30
+  days, against our [7-day horizon](#hard-delete-means-unreadable-everywhere-within-7-days),
+  and because a retention setting of `none` may block it (untested).
 - **Batch differs.** Nova's is half price, but its `apac.` profile may take mail
   outside Australia, and may fail here because the organisation blocks some of
-  its Regions (not tested). It is an option for the owner. Nemotron Nano and Qwen have batch in Sydney itself. Haiku 4.5's goes
-  through a cross-Region profile, and whether `au.` is accepted hasn't been
-  confirmed.
+  its Regions (not tested). It is an option for the owner. Nemotron Nano and
+  Qwen have batch in Sydney itself. Haiku 4.5's goes through a cross-Region
+  profile, and whether `au.` is accepted hasn't been confirmed.
 - **Nova, Nemotron and Qwen haven't been tried** on this mail. Haiku 4.5 has, but
   only for one short line for each email, in the previous system (jmap). Nobody
   has tried any of them on whole threads. [Spike 9](spikes/SUMMARY-SPIKE.md) is
@@ -1015,9 +1018,9 @@ numbered spike.** If A is chosen, add one, or plan on a search Lambda.
    script: do custom settings (`SET LOCAL jmail.account` read through
    `current_setting`) and updatable `security_barrier` views with
    `CHECK OPTION` work in DSQL, and does a missing setting fail closed?
-9. **Which model writes the summaries.** Haiku 4.5 against five cheaper models
-   (and a sixth, GPT-6 Luna, if the owner agrees), on
-   about 200 real threads, some of them marked blind by the owner. The plan is
+9. **Which model writes the summaries.** Haiku 4.5 against five cheaper models, on
+   about 200 real threads, some of them marked blind by the owner, whose marks
+   decide. Claude Opus 4.6 gives a second opinion. The plan is
    [SUMMARY-SPIKE.md](spikes/SUMMARY-SPIKE.md); building it and running it each
    need the owner's approval. It doesn't affect the choice of candidate.
 
@@ -1127,6 +1130,7 @@ given. "Unverified" marks items not yet confirmed.
 | Search quality, latency and limits ([spike status](spikes/SEARCH-SPIKE-STATUS.md)) | Measured 2026-12-24 and 25 |
 | Claude Haiku 4.5, Nova Lite and Nova Micro authorised and available to the account; on-demand quotas a minute: 200 requests and 200,000 tokens for each Nova, 10,000 and 5M for Haiku 4.5 | Checked read-only, 2026-12-25 |
 | Nemotron Nano 3 30B, Nemotron Super 3 120B and Qwen3 Next 80B: on demand in Sydney, available to the account, 100M tokens a minute each. "No sooner than" retirement dates: 2026-12-15, 2027-03-11 and 2026-09-11 | Checked read-only, 2026-12-25; prices from the Price List, that date |
+| Claude Opus 4.6, `au.` profile: $5.50 / $27.50 per million tokens, 3M tokens a minute; no Marketplace agreement yet, so the first call subscribes the account | Checked read-only, 2026-12-25 |
 | GPT-6 Luna, `us.` profile from Oregon: $0.11 / $0.55 per million tokens, 4M tokens a minute, authorised but no Marketplace agreement yet; flagged traffic kept up to 30 days | Checked read-only, 2026-12-25 |
 | Claude Haiku 5.5 listed for the account, with a tokens-a-minute quota of 0, global included | Checked read-only, 2026-12-25 |
 | jmap's summaries on Haiku 4.5: 16,195 calls, about 1,180 tokens in and 20 out | CloudWatch, 2026-02-08 to 2026-12-25; cost calculated from list price |

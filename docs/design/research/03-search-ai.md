@@ -516,7 +516,7 @@ were added the same day, at the price list's rates. Nano and Qwen are listed und
 | Nova Lite | 0.063 / 0.252 | $35.28 + $2.02 = about $37 | $0.85 + $0.09 = about $0.94 |
 | Nova Micro | 0.037 / 0.148 | $20.72 + $1.18 = about $22 | $0.50 + $0.05 = about $0.55 |
 | Nemotron Nano 3 30B | 0.062 / 0.247 | $34.72 + $1.98 = about $37 | $0.84 + $0.09 = about $0.93 |
-| GPT-6 Luna (US), proposed | 0.11 / 0.55 | $61.60 + $4.40 = about $66 | $1.49 + $0.20 = about $1.68 |
+| GPT-6 Luna (US), in reserve | 0.11 / 0.55 | $61.60 + $4.40 = about $66 | $1.49 + $0.20 = about $1.68 |
 | Nemotron Super 3 120B | 0.15 / 0.67 | $84 + $5.36 = about $89 | $2.03 + $0.24 = about $2.27 |
 | Qwen3 Next 80B | 0.144 / 1.236 | $80.64 + $9.89 = about $91 | $1.94 + $0.44 = about $2.39 |
 
@@ -561,7 +561,9 @@ Qwen have 100M tokens a minute. The plan to
 compare the models is [SUMMARY-SPIKE.md](../spikes/SUMMARY-SPIKE.md).
 
 **Outside Australia, compared on 2026-12-25:** GPT-6 Luna through the `us.` profile is
-proposed, pending the owner's agreement. Its `global.` profile is a little cheaper (about
+in reserve: tried only if none of the cheaper models passes and the owner agrees. AWS
+keeps its flagged traffic for up to 30 days, against our 7-day "gone for good" rule, and a
+retention setting of `none` may block it (7b; untested). Its `global.` profile is a little cheaper (about
 $60 and $1.53), but the organisation's policy may block some of its destinations. Nova 2
 Lite (about $200 an import), Haiku 4.5 through `global.` (9% cheaper) and Haiku 5.5 (no
 quota, global included) weren't added.
