@@ -385,8 +385,7 @@ This changes neither stage 2a's verdict nor M2's marks.
 
 ### How it was run
 
-
-Built on 2026-12-25, **not run yet**. It asks whether a search by meaning with a broad
+Built and run on 2026-12-25. It asks whether a search by meaning with a broad
 filter finds the right email as well as an exact filtered search would, once the filter is
 split into date windows of at most 100 matching vectors. The design, and the marks fixed
 before the run, are in SEARCH-SPIKE.md, "Filtered search in date windows". It is a result of
@@ -402,8 +401,8 @@ Run from `spikes/search/`, each with `STAGE=stage2a LLM=haiku-4-5 VECTORS=real`:
 | 4 | `make spike-local STEP=filtered-rerank RERANK_CAP_USD=2 ALLOW_OFFSHORE=1` | local only | Rerank scores, ledger and result. About $0.80. **Sends personal mail to Oregon**: with the owner's agreement |
 | 5 | `make spike-local STEP=report` | local | The report, with a section of its own |
 
-- **The cap:** the stage's reranking ledger already holds $0.98, so the default $1 cap would
-  refuse command 4. `RERANK_CAP_USD=2` leaves room for about $1.
+- **The cap:** the stage's reranking ledger held $0.98 before this, so the default $1 cap would
+  refuse command 4. It now holds $1.78.
 - **If it is cut short**, rerun the same command: saved searches and scores are reused.
 - Steps 2 and 4 make no Claude call.
 
