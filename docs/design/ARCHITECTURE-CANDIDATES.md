@@ -26,8 +26,8 @@ research behind them was done on 2026-12-21. The search parts were updated on
   apps, HTTP caching, correct delta sync, low vendor coupling, and the
   freedom to swap search engines in code. Its one real cost is a cold start
   on user calls. Spike 2 would measure it, but is postponed, so choosing B now
-  means accepting that risk unmeasured
-  ([a decision for the owner](#open-for-detailed-design)).
+  means accepting that risk unmeasured. The recommendation is to measure it
+  first when building B ([the owner decides](#open-for-detailed-design)).
 - **Keep C as the store alternative behind the same protocol.** C shares
   B's whole shape, so the question becomes "DynamoDB or DSQL behind B's
   protocol". DSQL is better at move, merge and split, people merges, ad hoc
@@ -66,8 +66,8 @@ research behind them was done on 2026-12-21. The search parts were updated on
 4. **A's signed-cookie window** (about 15 minutes in which a deleted file
    can still be fetched) is acceptable as stated.
 
-**Still open:** which candidate goes into detailed design. The spikes below
-are ordered so the choice can rest on measurements rather than paper. The
+**Still open:** which candidate goes into detailed design. That is the owner's
+choice, and [no spike has to run before it](#spikes-and-checks-for-the-build). The
 search spike's result doesn't change the lean, but it does shift the balance:
 see [What the search result means for each
 candidate](#what-the-search-result-means-for-each-candidate).
@@ -162,8 +162,14 @@ and not ten.
   itself. Haiku 4.5 runs through the `au.` profile (Sydney and Melbourne).
   Batch, for either, goes through a cross-Region profile, and whether `au.` is
   accepted hasn't been confirmed. Nova 2 Lite is global only.
-- **Nova's summaries haven't been tried** on this mail, and neither have
-  Haiku 4.5's.
+- **Nova's summaries haven't been tried** on this mail. Haiku 4.5's have, but
+  only as one short line for each email, in the previous system (jmap). Nobody has
+  tried either on whole threads. [Spike 9](spikes/SUMMARY-SPIKE.md) is the plan to
+  compare them.
+- **Shorter summaries don't fix the import cost**, because input dominates. At the
+  20 output tokens jmap averages, Haiku 4.5 would still cost about $638.
+- **An import on Nova is slow at today's quota:** 200,000 tokens a minute, so
+  about 47 hours an account at best for 560M tokens, unless it is raised.
 
 ## All four share one backbone
 
@@ -253,7 +259,8 @@ flowchart LR
 8. **AI:** Titan V2 embeddings in-Region and Claude Haiku 4.5 through the
    `au.` geo profile (Sydney and Melbourne only). Haiku 5.5 was the first
    choice, but isn't available to this account. The summary model is open,
-   on cost ([above](#summaries-now-dominate-the-cost)). Thread
+   on cost ([above](#summaries-now-dominate-the-cost)) and quality
+   ([spike 9](spikes/SUMMARY-SPIKE.md)). Thread
    summaries are incremental and debounced, and imported history is
    summarised up front for now, if the owner reconfirms it at the new price
    (a lazy summariser can be added later). A
@@ -347,9 +354,10 @@ flowchart LR
 ### Per-account writes are serialised, which suits live mail
 
 Every commit for an account goes through one counter (or log head), which
-keeps the change feed gapless. That allows tens of commits a second per
-account against about 300 messages a day, and a 50-message burst clears in
-1–5 seconds. Only the Gmail import needs a separate, batched path.
+keeps the change feed gapless. That allows an estimated 5–50 commits a second
+per account, depending on the candidate, against about 300 messages a day, and
+a 50-message burst clears in 1–10 seconds. Only the Gmail import needs a
+separate, batched path.
 
 | | Commit cycle | Commits/s per account | Import, 500k messages |
 | --- | --- | --- | --- |
@@ -918,19 +926,36 @@ February), with one search a day. Sydney prices, tax excluded.
   bigger one: very roughly **$3 to $6 a month**. That is 2,204 emails at
   1,500 tokens in ($1.10 a million) and 200 out ($5.50 a million): $3.64 +
   $2.42 = $6.06, or half if bulk mail is skipped. On Nova Micro it would be
-  about $0.10 to $0.20. The rest of the app (database, files, API) is not
+  about $0.10 to $0.20. As a cross-check, jmap's summaries on Haiku 4.5, one
+  short line for each email, measured about 1,180 tokens in and 20 out, or about
+  $2 a month since February ($2.61 in November), at list price. At 2,204
+  emails that is about $3. The rest of the app (database, files, API) is not
   included.
 
-## Spikes to run before choosing, in order
+## Spikes, and checks for the build
 
-Each takes about 1–3 days, except the small checks in 7 and 8.
+**Nothing here has to run before a candidate is chosen (2026-12-25).** The
+candidate is still not chosen: that is the owner's decision, and the reviewer
+leans to B. The numbers are kept from the first list, so that older references
+still work.
 
-**Where they stand (2026-12-25):** 1 is done, 4 was answered from
-documentation, and 2 is postponed. That leaves 3, 5 and 6, plus 7 if B or D is
-chosen, or 8 if C is. **None of them depends on the search result**, so any can
-go ahead now. Run 3, 5 and 6 before choosing, unless the owner agrees to choose
-without them. One gap: **A's path from AppSync to S3 Vectors has no numbered
-spike.** If A is chosen, add one, or plan on a search Lambda.
+| Spike | Where it stands |
+| --- | --- |
+| 1. S3 Vectors search | Done |
+| 2. Cold path | Postponed. Recommended first step when building B |
+| 3. Commits and import | Not a spike: checked in the build |
+| 4. DSQL cost and PITR | Answered from documentation |
+| 5. AppSync Events | Not a spike: checked in the build |
+| 6. Object sizes and DLQ retention | Can wait until the detailed design |
+| 7. IAM scoping in DynamoDB | Not a spike: checked in the build |
+| 8. DSQL isolation views | Only if C is chosen |
+| 9. Summary model | [Planned](spikes/SUMMARY-SPIKE.md), not approved to build or run |
+
+The owner agreed on 2026-12-25 that 3, 5 and 7 are no longer spikes. **If C is
+chosen, that changes a little:** 8 still applies, and the DSQL half of 3 matters
+more, because C's commit rate rests on DSQL's conflict retries, which this
+project hasn't measured. One gap: **A's path from AppSync to S3 Vectors has no
+numbered spike.** If A is chosen, add one, or plan on a search Lambda.
 
 1. **S3 Vectors search: done.** It ran in stages to 122,972 messages (real
    mail plus Enron), with queries generated and graded by Claude Haiku 4.5
@@ -943,33 +968,61 @@ spike.** If A is chosen, add one, or plan on a search Lambda.
    DynamoDB shows a problem that needs solving. When run: a Go arm64 `api`
    behind HTTP API and CloudFront, with 5 parallel cold requests; then the
    same with a DSQL connect and 4 queries. Pass mark: startup under 1 s
-   cold and under 300 ms warm.
-3. **Per-account commit serialisation and import mode.** A DynamoDB counter
-   transaction against a DSQL `account_state` row, under an intake burst,
-   bulk user actions and 50k-message import batches. Measure commits a
-   second, conflict rate and import time, and prove a randomised client
-   poller misses no changes.
+   cold and under 300 ms warm. **Recommended, not decided:** if B is chosen,
+   measure its half first when building it, with the
+   [A+B hybrid](#two-hybrids-are-worth-keeping-in-view) as the fallback.
+3. **Per-account commit serialisation and import mode: not a spike, checked in
+   the build.** The database limits are published, and the estimated 5–50
+   commits a second for an account (it depends on the candidate) is far above
+   the 73 to 300 emails that arrive in a day. What is left is whether a client poller misses a change,
+   and whether the batched import works. Those test our own code, so they
+   belong in the build.
 4. **DSQL economics and PITR: answered from documentation, no spike
    needed.** DPU metering is published as formulas, and two independent
    measurements match them: about $0–3 of DPU a month and $1–5 per import,
    within about 2–3x. PITR is configurable from 1 to 35 days, so 7 days
    (about $2.75 a month) matches the horizon. Bytes per message, which sets
    storage, is still worth measuring if C goes ahead.
-5. **AppSync Events:** an IAM SigV4 publish from Go, an `onSubscribe`
-   membership check without Lambda, and end-to-end nudge latency.
-6. **Paper checks:** the object size distribution from a Takeout sample (to
-   set the 128 KB split and import PUT cost), and DLQ retention (to meet
-   the 7-day horizon; ses-mail's bucket is out of scope for now).
-7. **IAM scoping in DynamoDB (small; run only if B or D is chosen).** Docs
-   plus a script: does `dynamodb:LeadingKeys` apply to a GSI query on the
-   index's own partition key (query a GSI whose key lacks the prefix and
-   expect `AccessDenied`)? Also confirm that `GetScopedCredentials` is
-   available in ap-southeast-2 and in the pinned Go SDK, and time its first
-   call; fall back to `AssumeRole` plus `TagSession` if not.
+5. **AppSync Events: not a spike, checked in the build.** Its authorisation,
+   the `onSubscribe` check and IAM publishing are documented. No published
+   figure for the delay was found, but a late or lost nudge does no lasting
+   harm, because clients catch up anyway. Measure it during the build.
+6. **Paper checks: can wait until the detailed design.** The object size
+   distribution from a Takeout sample (to set the 128 KB split and import PUT
+   cost), and DLQ retention (to meet the 7-day horizon; ses-mail's bucket is
+   out of scope for now). They set thresholds and the import cost, not the
+   choice.
+7. **IAM scoping in DynamoDB: not a spike, checked in the build.** It follows
+   from our key design: every table and index partition key starts with the
+   account. AWS's documentation doesn't say outright that
+   `dynamodb:LeadingKeys` checks an index's own partition key, so one
+   automated test stays (below).
 8. **DSQL isolation views (small; run only if C is chosen).** Docs plus a
    script: do custom settings (`SET LOCAL jmail.account` read through
    `current_setting`) and updatable `security_barrier` views with
    `CHECK OPTION` work in DSQL, and does a missing setting fail closed?
+9. **Which model writes the summaries.** Haiku 4.5, Nova Lite and Nova Micro on
+   about 200 real threads, some of them marked blind by the owner. The plan is
+   [SUMMARY-SPIKE.md](spikes/SUMMARY-SPIKE.md); building it and running it each
+   need the owner's approval. It doesn't affect the choice of candidate.
+
+### Checks for the build
+
+Tests of our own code and setup, written as each part is built:
+
+- **No missed changes (from 3).** A randomised client poller, running against
+  bursts of intake and bulk user actions, ends with exactly what the server
+  has.
+- **Batched import (from 3).** 50,000-message batches finish in the expected
+  time and leave live mail unaffected. Record commits a second and conflicts.
+- **Nudge delay (from 5).** Time from commit to an open client, and confirm that
+  the `onSubscribe` check refuses another account's channel.
+- **Index keys and IAM (from 7, wherever scoped credentials reach DynamoDB).**
+  Query a GSI with a key that lacks the account's prefix, and expect
+  `AccessDenied`. Automate it, and keep it for good.
+- **`GetScopedCredentials` (from 7, any candidate that uses it).** Confirm it
+  works in ap-southeast-2 and in the pinned Go SDK, and time its first call. If
+  it doesn't, fall back to `AssumeRole` plus `TagSession`.
 
 ### Open for detailed design
 
@@ -1030,12 +1083,13 @@ The choice also decides how much the candidates
 
 **Decisions for the owner**
 
-- **Whether to run B's half of spike 2 before committing to B.** B's cold start
-  is its main risk, and moving to the A+B hybrid depends on that spike's
-  result, yet it is postponed. Either run B's half (the DSQL half can wait), or
-  accept the risk.
+- **When to run B's half of spike 2.** B's cold start is its main risk, and
+  moving to the A+B hybrid depends on that spike's result, yet it is postponed.
+  The recommendation is to choose without it, and measure it first when building
+  B (the DSQL half can wait). The other choice is to run it before choosing.
 - **The summary model and budget**, and whether imported history is still
   summarised up front, [at the new price](#summaries-now-dominate-the-cost).
+  [Spike 9](spikes/SUMMARY-SPIKE.md) would inform both, if the owner approves it.
   Note that the AWS Budgets action (element 8) blocks all of Bedrock, so it
   would also stop search from embedding queries and reranking.
 - **Consent for reranking outside Australia**, if family members join. The
@@ -1056,6 +1110,9 @@ given. "Unverified" marks items not yet confirmed.
 | Claude Haiku 4.5: `au.` profile, $1.10 / $5.50 per million tokens; Haiku 5.5 not available to this account for the foreseeable future | Price List 2026-12-21; [spike status](spikes/SEARCH-SPIKE-STATUS.md), 2026-12-24 |
 | Cohere Rerank 3.5: us-west-2, not Sydney; no cross-Region routing; $0.002 a search unit | Model card and price list, 2026-12-24 |
 | Search quality, latency and limits ([spike status](spikes/SEARCH-SPIKE-STATUS.md)) | Measured 2026-12-24 and 25 |
+| Claude Haiku 4.5, Nova Lite and Nova Micro authorised and available to the account; on-demand quotas a minute: 200 requests and 200,000 tokens for each Nova, 10,000 and 5M for Haiku 4.5 | Checked read-only, 2026-12-25 |
+| Claude Haiku 5.5 listed for the account, with a tokens-a-minute quota of 0 | Checked read-only, 2026-12-25 |
+| jmap's summaries on Haiku 4.5: 16,195 calls, about 1,180 tokens in and 20 out | CloudWatch, 2026-02-08 to 2026-12-25; cost calculated from list price |
 | Titan Text Embeddings V2 in-Region, $0.026 per million tokens | Price list 2026-12-21 |
 | AWS Budgets action to block Bedrock through an SCP | 2026-12-01 (re:Invent) |
 | DSQL in Sydney: single-Region / multi-Region | 2026-02-11 / 2026-12-10 |
@@ -1090,5 +1147,6 @@ research 02, marked there to verify); Merged API with subscriptions and the
 EventBridge target; C's 0.6–1.2 s cold start; Go cold-start
 figures of about 50–200 ms; DSQL storage of about 5 KB per message (which
 also sets DSQL's write DPU); `dynamodb:LeadingKeys` on GSI queries,
-`GetScopedCredentials` in Sydney and its 10–50 ms first-call cost, and
-custom settings in DSQL (spikes 7 and 8).
+`GetScopedCredentials` in Sydney and its 10–50 ms first-call cost (both in
+[Checks for the build](#checks-for-the-build)); and custom settings in DSQL
+(spike 8).
