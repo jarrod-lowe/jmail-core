@@ -2,7 +2,9 @@
 
 Planned 2026-12-21, revised the same day (staged, run unattended in AWS,
 explicit teardown; queries generated and judged by a model, not the
-human). Not yet run. This is spike 1 in
+human). **Run to 118k messages: red. The owner kept S3 Vectors as a
+deliberate exception (2026-12-25, see
+[SEARCH-SPIKE-STATUS.md](SEARCH-SPIKE-STATUS.md)).** This is spike 1 in
 [ARCHITECTURE-CANDIDATES.md](../ARCHITECTURE-CANDIDATES.md), scaled down to
 fit practical limits on cost, time and complexity. It decides D4: whether
 S3 Vectors is the search engine, or whether we fall back to per-account

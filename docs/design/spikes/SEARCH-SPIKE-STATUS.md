@@ -13,8 +13,9 @@ session without rebuilding data or paying for model work again. Read with
    `make spike-status` from `spikes/search/`. Expect the last run, finished and
    SUCCEEDED, and nothing running.
 3. "Stage 2a: first results, and filtered search" below and "Filtered search in date
-   windows" have the latest findings. The owner has still to decide whether to keep S3
-   Vectors despite the red verdict.
+   windows" have the latest findings. **On 2026-12-25 the owner decided to
+   keep S3 Vectors, with date windows, despite the red verdict**
+   (ARCHITECTURE-CANDIDATES.md, "Decided"). Only teardown is left to run: ask first.
 4. Ask the owner before anything that writes to AWS, starts a build, or calls
    Bedrock. Reading status and results metadata is fine.
 
@@ -351,8 +352,8 @@ The marks have not been changed. Any change to them is the owner's decision.
 account) for full text and filters, and keep S3 Vectors for semantic search". Here filtered
 *text* search was complete for every word the index holds, and filtered *semantic* search is
 what fails, so E would replace the part that works. The plan also says not to run step B
-after a red. Suggested instead: keep S3 Vectors with the workaround. The owner has approved a
-small test of it with the chosen setup (next section), and decides after that.
+after a red. **The owner decided on 2026-12-25 to depart from the rule:** keep S3
+Vectors with the workaround, which was tested first (next section). E is not built.
 
 ## Filtered search in date windows: it works (2026-12-25)
 
