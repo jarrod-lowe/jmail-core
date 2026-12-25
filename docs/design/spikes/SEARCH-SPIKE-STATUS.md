@@ -15,7 +15,9 @@ session without rebuilding data or paying for model work again. Read with
 3. "Stage 2a: first results, and filtered search" below and "Filtered search in date
    windows" have the latest findings. **On 2026-12-25 the owner decided to
    keep S3 Vectors, with date windows, despite the red verdict**
-   (ARCHITECTURE-CANDIDATES.md, "Decided"). Only teardown is left to run: ask first.
+   (ARCHITECTURE-CANDIDATES.md, "Decided"). **The spike is
+   finished and was torn down on 2026-12-25:** the inventory found nothing left. The indexes,
+   saved results and model replies are gone, so the commands below need a full rebuild first.
 4. Ask the owner before anything that writes to AWS, starts a build, or calls
    Bedrock. Reading status and results metadata is fine.
 
