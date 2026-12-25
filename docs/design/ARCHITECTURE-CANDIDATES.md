@@ -45,9 +45,14 @@ research behind them was done on 2026-12-21.
 2. **Imported history is summarised up front** for now (about $125–150 per
    account), which needs no extra code. A lazy summariser, run when a
    thread is first opened (about $35–60), can be added later.
-3. **The S3 Vectors bet is decided by the search spike**
-   ([spike 1](spikes/SEARCH-SPIKE.md)), with per-account index files as
-   the fallback.
+3. **S3 Vectors is the search engine** (decided 2026-12-25), after the
+   [search spike](spikes/SEARCH-SPIKE-STATUS.md). **The spike's verdict was
+   red**, and its rule was to fall back to per-account index files (E) for
+   text and filters. The owner made an exception: a vector query with a
+   filter misses results once a few hundred vectors match, but filtered
+   text search was complete, so E would have replaced the part that works.
+   Splitting the query into date windows fixed it in a test whose marks
+   were set beforehand. Element 7 has the design. E is not built.
 4. **A's signed-cookie window** (about 15 minutes in which a deleted file
    can still be fetched) is acceptable as stated.
 
@@ -185,6 +190,13 @@ flowchart LR
    the app, date sort is a re-sort of the top results, and text searches
    show "200+" rather than exact counts. Exact-filter queries never touch S3
    Vectors, so search degrades to "filters plus meaning" rather than failing.
+   **A vector query whose filter matches more than about 100 vectors is
+   split into date windows** of at most 100, run up to 16 at a time and
+   merged, because a single query silently misses some. The database gives
+   the counts by date that set the windows. In the spike this lost none of
+   the right emails an exact search found, at up to 3,000 matches, with the
+   search part at 0.28 s p95. Other filters, more matches and searches at
+   the same time are untested.
    The app merges the text and vector lists itself, and Cohere Rerank 3.5
    on Bedrock reorders the first 50, except for lookups such as codes. It
    runs in us-west-2, so the query and up to 50 email excerpts leave
@@ -771,6 +783,29 @@ Weaknesses and risks:
   merges, and harder hard delete. **Kept as the search fallback** if S3
   Vectors full text falls short; it favours B and C.
 
+### Search for one account like ses-mail costs about 20 to 40 cents a month
+
+Worked out on 2026-12-25 from the ses-mail account's own rate: 2,204 emails
+in the last 30 days (73 a day, up from 46 a day over the whole period since
+February), with one search a day. Sydney prices, tax excluded.
+
+| Each month | Basis | Cost |
+| --- | --- | --- |
+| Reranking | 30 searches at $0.002, if none is a lookup | $0.06 |
+| Adding emails to the index | one write each, billed as at least 128 KB, at $0.219 per GB | $0.06 |
+| Embedding | about 435 tokens an email, at $0.026 per million | $0.02 |
+| Index storage | about 13 KB an email, at $0.066 per GB: 16,751 emails now, about 149,000 in 5 years | $0.01, rising to $0.13 |
+| Index queries | up to 33 a search, at $2.70 per million | under $0.01 |
+| **Total** | | **about $0.17 now, $0.28 in 5 years** |
+
+- S3 Vectors also has a charge of $0.06 per 1,000 for some requests. If it
+  applies to each write it adds $0.13, which is not in the total.
+- Search use hardly matters: 10 searches a day would add about $0.55.
+- Loading an existing mailbox is a one-off: about $7 for 500,000 emails.
+- This is search only. Summaries are a separate cost: scaling the table
+  above by volume gives very roughly $0.40 to $0.70 a month. The rest of
+  the app (database, files, API) is not included.
+
 ## Spikes to run before choosing, in order
 
 Each takes about 1–3 days, except the small checks in 7 and 8.
@@ -793,7 +828,8 @@ Each takes about 1–3 days, except the small checks in 7 and 8.
    removes them all, the runner included. Fixed thresholds give green
    (adopt S3 Vectors), amber (adopt it, with index files designed for one
    weak query class) or red (fallback E for full text, which favours B
-   and C).
+   and C). **Done: red at 118k, and S3 Vectors was kept as a deliberate
+   exception** (see "Decided" above).
 2. **The cold path from Sydney** (B, and B with DSQL). **Postponed** until
    DynamoDB shows a problem that needs solving. When run: a Go arm64 `api`
    behind HTTP API and CloudFront, with 5 parallel cold requests; then the

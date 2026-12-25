@@ -12,8 +12,10 @@ session without rebuilding data or paying for model work again. Read with
 2. Set up the machine ("Moving to another machine" below), then run
    `make spike-status` from `spikes/search/`. Expect the last run, finished and
    SUCCEEDED, and nothing running.
-3. "The chosen setup: AMBER" and "Rare words: 97.5%" below are the latest findings.
-   "Next step: stage 2" is what comes next.
+3. "Stage 2a: first results, and filtered search" below and "Filtered search in date
+   windows" have the latest findings. **On 2026-12-25 the owner decided to
+   keep S3 Vectors, with date windows, despite the red verdict**
+   (ARCHITECTURE-CANDIDATES.md, "Decided"). Only teardown is left to run: ask first.
 4. Ask the owner before anything that writes to AWS, starts a build, or calls
    Bedrock. Reading status and results metadata is fine.
 
@@ -291,7 +293,121 @@ That is a little above the 94% of the diagnosis, whose sample allowed for 91 to 
 as the mid-90s. `make spike-local STEP=m3 STAGE=stage1 LLM=haiku-4-5` remakes M3 alone if it
 goes stale, with no model call.
 
-## Next step: stage 2
+## Stage 2a: first results, and filtered search (2026-12-25)
+
+The run finished cleanly: 122,972 messages, 255,141 vectors. The verdict is **RED**, for M2's
+two filter marks only (below). Speed passes (warm p95 0.44 s, cold p95 0.87 s), as does the
+projected cost of loading 500k ($1.44).
+
+**The chosen setup still finds the right email with Enron added.** Every personal mark
+passes, under the agreed rule:
+
+| Style | Mark | Hybrid, agreed | Chosen, stage 1 | Chosen, stage 2a |
+| --- | --- | --- | --- | --- |
+| keyword | 90 | 93.5 | 96.7 | 95.5 |
+| codes | 85 | 100 | 100 | 100 |
+| filters | 90 | 99.5 | 96.7 | 99.0 |
+| sender | 85 | 76.0 | 86 | 86.0 |
+| paraphrase | 70 | 68.0 | 80 | 72.0 |
+| meaning | 70 | 72.0 | 84 | 81.0 |
+| overall | 80 | 84.8 | 90.6 | 88.9 |
+
+- **Sender and paraphrase pass narrowly**, on 50 queries each: 95% intervals 74 to 93 and 58
+  to 83. Paraphrase is down 8 points on stage 1, which is within that noise. The top-up
+  changed some styles' queries between stages.
+- **The Enron mark is amber:** 75.8% of 120 (mark 80%, red under 65%; interval 67 to 83),
+  against 69.2% for the index's own hybrid. 16 queries were set aside, counted as fails.
+- **Spend:** Claude $6.67 for stage 2a ($3.44 in the run, $3.23 grading), reranking $0.98.
+
+**M2 is red in its own right, and ranking can't change that:** restrictive recall 47.6%
+(mark 100%), text plus filter recall 73.3% (mark 95%, red under 85%). A read-only diagnosis
+reproduced both:
+
+- **Restrictive recall is a real limit of S3 Vectors.** A vector query with a filter
+  silently returns only part of the matches once more than roughly 100 to 300 vectors match.
+  Up to 100, all 24 trial filters were complete; at 300, none of 12. A larger top-K (to
+  10,000) or another form of filter changes nothing, and the index is already `ENHANCED`.
+  Stage 1 never ran this measure. A 17,751-vector index of one vector a message was not
+  affected. AWS promises "high recall" with filters, not complete recall; no documented
+  threshold was found.
+- **It affects ranking too:** recall@10 against an exact search was 82% for on-topic queries
+  in the 16 folders affected (58% off-topic). No M4 filters query was lost to it so far.
+- **Text plus filter recall is mostly the test.** All 58 misses of 217 come from three
+  cases: two used a stopword, and one a word only ever joined to others by a dot, apostrophe
+  or colon. The other 159 were all found. Leaving out stopwords alone gives 81%.
+- **M3 rare word (84.2% of 400):** words still unique score 93.5% of 245. The 155 that Enron
+  also holds score 69.7%, nearly all outranked, not lost.
+
+**What it means for production.** ARCHITECTURE-CANDIDATES.md element 7 already lists by
+filter from the database, never from S3 Vectors, and gives each account its own index. What
+stays exposed is a search by meaning with a filter that matches hundreds of messages. An
+index per account isn't a fix by itself: a large account would be bigger than this index.
+Measured workarounds, all complete on the 20 test filters: split the query into date windows
+of at most 100 vectors (about 8 queries a search), or pass message IDs from the database, 50
+at a time (about 8). The cost grows with the number of matches.
+
+The marks have not been changed. Any change to them is the owner's decision.
+
+**What the plan's rule says, and why it doesn't fit.** Red means "use E (index files per
+account) for full text and filters, and keep S3 Vectors for semantic search". Here filtered
+*text* search was complete for every word the index holds, and filtered *semantic* search is
+what fails, so E would replace the part that works. The plan also says not to run step B
+after a red. **The owner decided on 2026-12-25 to depart from the rule:** keep S3
+Vectors with the workaround, which was tested first (next section). E is not built.
+
+## Filtered search in date windows: it works (2026-12-25)
+
+**Splitting a broad filter into date windows meets every mark, fixed before the run.** 100
+personal meaning, paraphrase and sender queries, each with a date range of every size:
+
+| Vectors matched, up to | 100 | 300 | 1,000 | 3,000 (no mark) |
+| --- | --- | --- | --- | --- |
+| Recall@10 against exact, one plain query | 99.9% | 99.5% | 88.1% | 86.6% |
+| Recall@10 against exact, windows (mark 95%) | 99.9% | 99.5% | 99.4% | 98.7% |
+| Right email in the reranked top 10, plain | 98% | 99% | 92% | 84% |
+| Right email in the reranked top 10, windows | 98% | 99% | 92% | 88% |
+| The same, exact search | 98% | 99% | 92% | 88% |
+| Right emails lost against exact (mark 2 of 100) | 0 | 0 | 0 | 0 |
+| Search part p95, windows (mark 1.2 s) | 0.17 s | 0.19 s | 0.20 s | 0.28 s |
+| Queries a search, windows | 2 | 4.5 | 12 | 32 |
+
+- **The gain in right emails shows only at 3,000** (+4 points, 1 to 8). Up to 1,000,
+  reranking hides the plain query's gaps, though its lists are still missing results.
+- **A window isn't guaranteed complete:** 0.3 to 0.8% of windows came back short in the three
+  larger sizes. No right email was lost by it. Listing must still come from the database.
+- **Limits:** one search at a time, date ranges only, and nothing over 3,000 matches. The
+  sample rules out a loss over about 4 points at each size (0 of 100: 0 to 3.7%). Times leave
+  out reranking (p95 0.43 s, not from Sydney), the API and the database's count.
+- **Cost:** $0.80 of reranking and about $0.10 for the rest.
+- **For the design:** one query up to about 100 matches, windows above that, 16 at a time.
+  The app needs counts of matches by date from its database to choose the windows.
+
+This changes neither stage 2a's verdict nor M2's marks.
+
+### How it was run
+
+Built and run on 2026-12-25. It asks whether a search by meaning with a broad
+filter finds the right email as well as an exact filtered search would, once the filter is
+split into date windows of at most 100 matching vectors. The design, and the marks fixed
+before the run, are in SEARCH-SPIKE.md, "Filtered search in date windows". It is a result of
+its own: stage 2a's verdict and M2's marks don't change.
+
+Run from `spikes/search/`, each with `STAGE=stage2a LLM=haiku-4-5 VECTORS=real`:
+
+| | Command | Where | Writes, and cost |
+| --- | --- | --- | --- |
+| 1 | `make spike-local STEP=filtered-price` | local | Read-only. A range: the candidates aren't known yet |
+| 2 | `make spike-run STEP=filtered` | CodeBuild, so that the times are in-Region | Its plan, searches and result. About $0.10 and 15 minutes |
+| 3 | `make spike-local STEP=filtered-price RERANK_CAP_USD=2` | local | Read-only. Now the exact price |
+| 4 | `make spike-local STEP=filtered-rerank RERANK_CAP_USD=2 ALLOW_OFFSHORE=1` | local only | Rerank scores, ledger and result. About $0.80. **Sends personal mail to Oregon**: with the owner's agreement |
+| 5 | `make spike-local STEP=report` | local | The report, with a section of its own |
+
+- **The cap:** the stage's reranking ledger held $0.98 before this, so the default $1 cap would
+  refuse command 4. It now holds $1.78.
+- **If it is cut short**, rerun the same command: saved searches and scores are reused.
+- Steps 2 and 4 make no Claude call.
+
+## Stage 2: how it was planned (stage 2a has now run)
 
 The owner decided on 2026-12-24, after seeing the results above, that a result counts if
 it matches the whole query, not only if it is the email the query was made from. A query
@@ -305,7 +421,7 @@ marks. It costs about $2 per 1,000 searches. Lookups (codes, addresses, quoted p
 pass without it, so they should skip it. If the reranker is slow or down, show the merge's
 order.
 
-1. **Scoring the Enron queries with the chosen setup: built and tested offline, not run.**
+1. **Scoring the Enron queries with the chosen setup.**
    In stage 2, `deep`, `rerank` and `grade-top` also cover the 120 Enron known-item queries
    (20 a style), and report them apart from the personal ones. The Enron mark then judges the
    chosen setup under the owner's rule. If the graded results are missing, stale or don't
@@ -581,6 +697,9 @@ first.
 | `make spike-local STEP=grade-top-price LLM=haiku-4-5` | Prices the `grade-top` step from its real prompts. Read-only, no model call. |
 | `make spike-local STEP=grade-top LLM=haiku-4-5` | *Writes*, and calls Bedrock. Grades the top 10s that missed against the whole query; M4's marks then use it. `LLM_CAP_USD=` raises the cap for this run, if the owner agrees. Run on 2026-12-24. |
 | `make spike-grade-check LLM=haiku-4-5` | *Writes* counts only. The owner's own check of the grades. It shows personal mail: for the owner only, never an agent. Run on 2026-12-24. |
+| `make spike-local STEP=filtered-price STAGE=stage2a LLM=haiku-4-5 VECTORS=real` | Prices `filtered` and `filtered-rerank`. Read-only, and sends nothing to Oregon. |
+| `make spike-run STEP=filtered STAGE=stage2a LLM=haiku-4-5 VECTORS=real` | *Writes.* Tests broad filters split into date windows ("Filtered search in date windows" above). |
+| `make spike-local STEP=filtered-rerank STAGE=stage2a LLM=haiku-4-5 VECTORS=real RERANK_CAP_USD=2 ALLOW_OFFSHORE=1` | *Writes*, and **sends personal queries and email excerpts to Oregon**: only when the owner agrees to it. |
 | `make spike-local STEP=report LLM=haiku-4-5` | *Writes.* Rebuilds the report from the saved results. |
 | `make spike-stop` | *Writes.* Stops the running execution, then its build. Rerun the same command to resume. |
 | `make spike-review` | The owner's own review of M4 misses. It shows personal mail: for the owner only, never an agent. |

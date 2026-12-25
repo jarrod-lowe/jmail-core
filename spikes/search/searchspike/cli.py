@@ -13,6 +13,7 @@ from . import (
     chain,
     deepen,
     evaluate,
+    filtered,
     gradetop,
     judgetop,
     orchestrator,
@@ -99,6 +100,8 @@ LOCAL_ONLY = {
     "judge-top-check",
     "rerank",
     "rerank-price",
+    "filtered-rerank",
+    "filtered-price",
     "grade-top-price",
     "grade-top-check",
     "results",
@@ -152,6 +155,8 @@ def run_step(ctx: pipeline.Ctx, step: str, stage: str) -> None:
         "judge-top": lambda: judgetop.judge_top(ctx, stage),
         "rerank": lambda: rerank.rerank(ctx, stage),
         "grade-top": lambda: gradetop.grade_top(ctx, stage),
+        "filtered": lambda: filtered.filtered(ctx, stage),
+        "filtered-rerank": lambda: filtered.filtered_rerank(ctx, stage),
         "report": lambda: evaluate.report(ctx, stage),
     }
     if step not in steps:
@@ -282,7 +287,7 @@ def main(argv: list[str] | None = None) -> None:
         "that have changed since (SPIKE_FRESH=1)",
     )
     args = p.parse_args(argv)
-    if args.step in ("judge-top-price", "rerank-price", "grade-top-price"):
+    if args.step in ("judge-top-price", "rerank-price", "grade-top-price", "filtered-price"):
         args.cache = None  # it writes nothing, a local mirror included
     if args.s3:
         os.environ["SPIKE_BUCKET"] = args.s3
@@ -352,6 +357,8 @@ def main(argv: list[str] | None = None) -> None:
             return
         if args.step == "rerank":
             rerank.need_consent()  # before build_ctx makes any client
+        if args.step == "filtered-rerank":
+            rerank.need_consent(step="filtered")
         ctx = build_ctx(args, args.step if args.step in STAGES else args.stage)
         if args.step == "status":
             print(Progress(ctx.store).summary())
@@ -367,6 +374,9 @@ def main(argv: list[str] | None = None) -> None:
             return
         if args.step == "grade-top-price":
             gradetop.grade_top_price(ctx, args.stage)
+            return
+        if args.step == "filtered-price":
+            filtered.filtered_price(ctx, args.stage)
             return
         if args.step in ("judge-top-check", "grade-top-check"):
             if not sys.stdin.isatty():

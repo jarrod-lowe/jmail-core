@@ -184,6 +184,10 @@ def _keys(ctx: Ctx, stage: str, name: str) -> list[str]:
         "topup-done": _b(ctx, stage, "topup-done.json"),
         "m4-runs": _b(ctx, stage, "m4-runs.json"),
         "deep-runs": _b(ctx, stage, "deep-runs.json"),
+        "filtered-plan": _b(ctx, stage, "filtered-plan.json") if later else None,
+        "filtered-runs": _b(ctx, stage, "filtered-runs.json") if later else None,
+        "filtered": _res(ctx, stage, "filtered.json") if later else None,
+        "filtered-rerank": _res(ctx, stage, "filtered-rerank.json") if later else None,
         "m5": None if later else _res(ctx, stage, "m5.json"),
         "report": _res(ctx, stage, "summary.json"),
     }
@@ -2503,6 +2507,8 @@ def summary(ctx: Ctx, stage: str) -> dict[str, Any]:
         "rerank",
         "grade-top",
         "grade-top-check",
+        "filtered",  # stage 2 only: stage 1 has no such artifact
+        "filtered-rerank",
     ):
         why = stale(ctx, stage, name, want)
         if why:

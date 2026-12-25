@@ -2,7 +2,9 @@
 
 Planned 2026-12-21, revised the same day (staged, run unattended in AWS,
 explicit teardown; queries generated and judged by a model, not the
-human). Not yet run. This is spike 1 in
+human). **Run to 118k messages: red. The owner kept S3 Vectors as a
+deliberate exception (2026-12-25, see
+[SEARCH-SPIKE-STATUS.md](SEARCH-SPIKE-STATUS.md)).** This is spike 1 in
 [ARCHITECTURE-CANDIDATES.md](../ARCHITECTURE-CANDIDATES.md), scaled down to
 fit practical limits on cost, time and complexity. It decides D4: whether
 S3 Vectors is the search engine, or whether we fall back to per-account
@@ -862,6 +864,66 @@ the last stage 2 build run (a short extra build if stage 2 stops at
 step A), if time allows, add one more full-text field to the loaded
 index and time its `BUILDING` to `ACTIVE` backfill. This tells us whether
 a new message type can add a searchable field later without a reload.
+
+### Filtered search in date windows (added 2026-12-25, before it has run)
+
+**A result of its own.** It changes neither stage 2a's verdict nor M2's
+marks, and the report shows it apart.
+
+Stage 2a found that a vector query with a filter silently returns only part
+of its matches once more than about 100 to 300 vectors match. The owner
+approved a small test of a workaround with the chosen setup: does a search by
+meaning with a broad filter find the right email as well as an exact filtered
+search would, how fast, and with how many queries? The code is
+`searchspike/filtered.py`.
+
+- **Queries:** 100 of stage 2a's personal queries (50 meaning, 25
+  paraphrase, 25 sender; seeded). Lookups are left out, as they keep the
+  index's hybrid.
+- **Filters:** a date range true of the target, which sits at random inside
+  it. Each query gets one range at each size: up to 100, 300, 1,000 and
+  3,000 matching vectors (at least 75% of that). Dates are the only filter: a
+  person rarely matches this many messages, and labels and read state aren't
+  filter metadata in the real design.
+- **Windows:** the range is split into windows of at most 100 matching
+  vectors, counted from the saved records as an app would count from its
+  database. They meet with no gap and never cut a timestamp in two. A
+  timestamp holding over 100 vectors is split by message ID, at most 50 a
+  query, and a message holding over 100 by chunk.
+- **Top-K is 100 a window**, so each window returns all its matches. The
+  merge by distance is then exact, and a window that comes back short shows
+  itself.
+- **Arms for the vector half:** `exact` (every match scored from the saved
+  vectors: the truth), `plain` (one filtered query, as now) and `windowed`.
+  Each is merged with one filtered text query (k 1, vector weight 0.7), and
+  Cohere Rerank 3.5 reorders the first 50. One rerank request a search holds
+  all three arms' candidates, so the exact arm costs nothing extra. That
+  assumes the model scores each email on its own, as the `rerank` step does.
+- **Latency:** embedding, then the text query and the windows side by side,
+  at most 16 queries at once, one search at a time. It is timed in a build,
+  in-Region. Reranking is timed apart, from wherever it runs.
+
+**Marks, fixed before any run** (`FILTERED_MARKS` in
+`searchspike/report.py`). Each must hold at 100, 300 and 1,000 vectors. The
+3,000 size is there only to show where splitting stops being sensible.
+
+| Mark | Pass | Why |
+| --- | --- | --- |
+| Windowed vector recall@10 against exact | ≥ 95% | The plain query scored 82% in stage 2a's affected folders. Ties with the tenth count |
+| Right emails that exact search has in its reranked top 10 and windows lose | ≤ 2% (2 of 100) | The finest this sample supports. 2 lost of 100 has a 95% interval of 0.6% to 7.0%, so a pass rules out a loss over about 7 points, not over 2. Emails gained don't offset losses |
+| Search part, p95 | ≤ 1.2 s | M1's warm mark |
+
+A size with under 80 queries counts as not measured. So does the latency mark
+if any search was timed outside a build. "Right" is the strict count: the
+target or an accepted near duplicate, with nothing graded.
+
+**Cost:** about $0.90.
+
+| Item | Working | Estimate |
+| --- | --- | --- |
+| Reranking | 100 queries × 4 sizes = 400 requests × $0.002. One with over 100 emails costs double: at most $1.40 | $0.80 |
+| S3 Vectors queries | about 48 windows a query over the four sizes, plus text and plain: 5,700 to 7,300, at $2.70 a million | $0.02 |
+| CodeBuild | about 15 minutes | $0.07 |
 
 ## 3. Unattended runner
 

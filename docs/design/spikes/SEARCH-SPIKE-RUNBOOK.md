@@ -221,6 +221,7 @@ deleting `infra/.terraform/`), delete or move the local
 | 8 | `make spike-stage2a VECTORS=synthetic LLM=<model>` (or `real`) | Fetches and verifies Enron, adds about 100k messages and re-runs the evaluation (about 9 to 12 hours) | about $6 real; synthetic about $7.75 for both steps (Haiku 5.5). With Haiku 4.5, about $8.25 real; synthetic about $10.90 for both | yes, as step 4 |
 | 9 | `make spike-results`, decide | Read `data/results/vectors=<mode>/<scheme>/stage2a/report.md`. Its notes give the step A decision: `stop` (green), `run-step-b`, `decide-now`, or `confirm-real` | free | |
 | 9a | `make spike-confirm STEP=a LLM=<model>` (only if the verdict is pending, `confirm-real`) | Embeds step A's corpus for real into a fresh `spike-chunks-confirm-a` index and re-runs the benchmarks there (about 3 hours of embedding, plus benchmarks and cold probes); its report (`vectors=real/<scheme>/confirm-a/`) replaces the pending verdict | about $3.50 to $5 (about $1 more with Haiku 4.5) | yes, as step 4 |
+| 9b | `make spike-run STEP=filtered STAGE=stage2a VECTORS=real LLM=<model>` (optional) | Tests broad filters split into date windows, apart from the verdict (SEARCH-SPIKE.md, "Filtered search in date windows"). Then `STEP=filtered-rerank`, `spike-local` only, reranks its lists in Oregon. The ordered commands are in [SEARCH-SPIKE-STATUS.md](SEARCH-SPIKE-STATUS.md#next-step-filtered-search-in-date-windows) | about $0.10, then about $0.80 | yes, as step 4 |
 | 10 | `make spike-stage2b VECTORS=... LLM=<model>` (only if step A says `run-step-b`) | Adds the rest of Enron (about 535k vectors in all) | about $15.40 real ($16.30 with Haiku 4.5) | yes, as step 4 |
 | 10a | `make spike-confirm STEP=b LLM=<model>` (only if step B's verdict is pending) | As 9a, for all of Enron, into `spike-chunks-confirm-b` (about 26 hours); if step A's real-mode Enron queries don't exist yet (no 9a or real step A), it generates them first | about $17.50 (about $18.50 with Haiku 4.5) | yes, as step 4 |
 | 11 | `make spike-teardown DRY_RUN=1` | Lists what teardown would remove; changes nothing | free | yes |
@@ -246,7 +247,7 @@ parsed, never extracted or executed, and tar members with absolute or
 `make spike-run STEP=<step> STAGE=<stage> LLM=<model>` starts a run of one step:
 `extract-jmap`, `fetch-enron`, `parse`, `embed`, `create`, `load`,
 `gen-queries`, `bench`, `judge`, `cold`, `m9`, `merge`, `deep`, `judge-top`,
-`grade-top` or `report`, with `STAGE`
+`grade-top`, `filtered` or `report`, with `STAGE`
 one of `stage1`, `stage2a`, `stage2b`, `confirm-a` or `confirm-b` (the
 confirmations need `VECTORS=real`). Step B's benchmarks include M9 (the
 field backfill, informational); if stage 2 stops at step A, run it as a
@@ -263,6 +264,9 @@ missed; run `make spike-local STEP=judge-top-price` first for its cost.
 sends personal mail offshore, so it needs the owner's agreement and
 `ALLOW_OFFSHORE=1`; run `STEP=rerank-price` first. It never sends a lookup (a code,
 an address or a quoted phrase).
+`filtered-rerank` sends personal mail offshore under the same agreement, and is
+also `spike-local` only. `filtered` and `filtered-rerank` run at stage 2 only,
+with real vectors; `STEP=filtered-price` prices both.
 `m3` remakes M3 alone if its result is missing or stale (one from the original
 rare-word sampler is), with no model call and no `FRESH=1`: run
 `make spike-local STEP=m3 STAGE=stage1`, then `report`. The stage's own chain makes
@@ -292,6 +296,7 @@ run in one mode never skips on the other mode's output.
 - `rerank` stops at $1 a stage, over all its runs. `RERANK_CAP_USD=` (at most
   3) replaces that for one `spike-local` run, with the owner's agreement. It
   refuses before sending anything if the estimate would pass the cap.
+  `filtered-rerank` shares that cap and ledger.
 - `gen-queries` tries at most 1,000 targets a known-item style and saves
   after every target. A style still short then is reported as not
   measured. The report's target selection table gives each style's

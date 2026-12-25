@@ -67,6 +67,8 @@ STEPS = (
     "rerank",
     "grade-top",
     "grade-top-check",
+    "filtered",
+    "filtered-rerank",
     "report",
 )
 # Steps no stage's chain runs: each is run by hand, if at all.
@@ -79,6 +81,8 @@ OPTIONAL_STEPS = (
     "rerank",
     "grade-top",
     "grade-top-check",
+    "filtered",
+    "filtered-rerank",
 )
 STAGES = ("stage1", "stage2a", "stage2b", "confirm-a", "confirm-b")
 
@@ -129,6 +133,12 @@ ARTIFACTS: tuple[Artifact, ...] = (
     # (gradetop.py). M4's marks use it if it is there. And the owner's check of it.
     Artifact("grade-top", "grade-top"),
     Artifact("grade-top-check", "grade-top-check"),
+    # Optional, stage 2 on: broad filters split into date windows (filtered.py), and
+    # its lists reranked, only on the owner's say. No verdict or mark reads either.
+    Artifact("filtered-plan", "filtered", completed_by="filtered"),
+    Artifact("filtered-runs", "filtered", stamped=False, completed_by="filtered"),
+    Artifact("filtered", "filtered"),
+    Artifact("filtered-rerank", "filtered-rerank"),
     # summary.json.
     Artifact("report", "report"),
 )
@@ -384,6 +394,7 @@ def step_command(stage: str, step: str, llm: str, mode: str) -> str:
     vectors = "" if stage == "stage1" or stage.startswith("confirm-") else f" VECTORS={mode}"
     if step == "m3":  # M3 alone, with no model call
         return f"make spike-local STEP=m3 STAGE={stage} LLM={llm}{vectors}"
-    if step == "rerank":  # refused in a build, and without the owner's ALLOW_OFFSHORE=1
-        return f"make spike-local STEP=rerank STAGE={stage} LLM={llm}{vectors}"
+    # Refused in a build, and without the owner's ALLOW_OFFSHORE=1.
+    if step in ("rerank", "filtered-rerank"):
+        return f"make spike-local STEP={step} STAGE={stage} LLM={llm}{vectors}"
     return f"make spike-run STEP={step} STAGE={stage} LLM={llm}{vectors}"

@@ -68,6 +68,18 @@ LATENCY_THRESHOLDS = {
     "cold_p95_e2e": (COLD_GREEN, COLD_RED),
     "topk1000_p95": (TOPK_GREEN, TOPK_LIMIT),
 }
+# The filtered test's own marks (filtered.py; SEARCH-SPIKE.md, "Filtered search in date
+# windows"), fixed on 2026-12-25, before it had run. No verdict reads them. Each must hold
+# in every one of these sizes (vectors matched); a larger one is shown only.
+FILTERED_MARKS = {
+    "bands": (100, 300, 1000),
+    "recall10": 0.95,  # windowed against exact, at least
+    # Queries whose right email exact search has in its reranked top 10 and the windows
+    # don't, at most. With 100 queries that is two, and rules out a loss over about 7 points.
+    "lost": 0.02,
+    "p95": WARM_GREEN,  # embedding and every search query, timed in-Region, at most
+    "min_n": 80,  # queries a size needs, else it is not measured
+}
 NEAR = 0.20  # vector latency within 20% of a threshold needs real embeddings
 EPS = 1e-9
 
@@ -946,6 +958,8 @@ def render_report(
         lines += ["", *grade_top_lines(s["grade-top"])]
         if s.get("grade-top-check"):
             lines += ["", *grade_top_check_lines(s["grade-top-check"])]
+    if s.get("filtered"):
+        lines += ["", *filtered_lines(s["filtered"], s.get("filtered-rerank"))]
     selection = s.get("selection")
     if selection:
         lines += [
@@ -1727,6 +1741,192 @@ def grade_top_check_lines(m: dict[str, Any]) -> list[str]:
         "",
         "The sample takes as many of each grade as it can, so read each row by itself: this "
         "isn't the agreement over all results.",
+    ]
+    return lines
+
+
+_ARMS = ("exact", "plain", "windowed")
+
+
+def filtered_marks(
+    m: dict[str, Any], reranked: dict[str, Any] | None = None
+) -> list[tuple[str, dict[str, str], bool | None]]:
+    """Each mark of the filtered test: its label, its value by size, and whether
+    it is met in every size it covers (None: not measured in one of them)."""
+    marks = FILTERED_MARKS
+    values: list[tuple[str, dict[str, Any], Callable[[float], bool], Callable[[Any], str]]] = [
+        (
+            f"Vector recall@10 against exact, at least {_pct(marks['recall10'])}",
+            {b: d["recall"]["windowed"]["10"]["mean"] for b, d in m["bands"].items()},
+            lambda v: v >= marks["recall10"] - EPS,
+            _pct,
+        ),
+        (
+            "Right emails exact search has in its reranked top 10 and windows lose, at most "
+            f"{_pct(marks['lost'])}",
+            {b: d["lost"]["rate"] for b, d in (reranked or {"bands": {}})["bands"].items()},
+            lambda v: v <= marks["lost"] + EPS,
+            _pct,
+        ),
+        (
+            f"Search part p95, at most {_secs(marks['p95'])}",
+            {
+                b: d["seconds"]["windowed"]["p95"] if d["in_build"] else None
+                for b, d in m["bands"].items()
+            },
+            lambda v: v <= marks["p95"] + EPS,
+            _secs,
+        ),
+    ]
+    out = []
+    for label, by_band, ok, fmt in values:
+        judged = [
+            None if m["bands"][b]["n"] < marks["min_n"] else by_band.get(b)
+            for b in map(str, marks["bands"])
+        ]
+        if any(v is not None and not ok(v) for v in judged):
+            met: bool | None = False
+        else:
+            met = None if None in judged else True
+        out.append((label, {b: fmt(by_band.get(b)) for b in m["bands"]}, met))
+    return out
+
+
+def filtered_lines(m: dict[str, Any], reranked: dict[str, Any] | None = None) -> list[str]:
+    """The filtered steps' figures and marks (filtered.py), aggregates only."""
+    bands = m["bands"]
+    head = [
+        "| | " + " | ".join(f"up to {int(b):,}" for b in bands) + " |",
+        "| --- " * (len(bands) + 1) + "|",
+    ]
+
+    def row(name: str, value: Callable[[dict[str, Any]], str], of: Any = None) -> str:
+        return f"| {name} | " + " | ".join(value(d) for d in (of or bands).values()) + " |"
+
+    def with_ci(value: float, ci: Any) -> str:
+        return f"{_pct(value)} ({_pct(ci[0])} to {_pct(ci[1])})"
+
+    def found(arm: str) -> Callable[[dict[str, Any]], str]:
+        return lambda d: with_ci(d["found"][arm]["rate"], d["found"][arm]["ci"])
+
+    def recalled(arm: str, k: str) -> Callable[[dict[str, Any]], str]:
+        return lambda d: with_ci(d["recall"][arm][k]["mean"], d["recall"][arm][k]["ci"])
+
+    def pairs(d: dict[str, Any]) -> str:
+        return (
+            f"{d['lost']['n']} lost, {d['gained']} gained; loss "
+            f"{with_ci(d['lost']['rate'], d['lost']['ci'])}"
+        )
+
+    checks = filtered_marks(m, reranked)
+    met = [ok for _, _, ok in checks]
+    verdict = (
+        "The windows MISS a mark."
+        if False in met
+        else "Not every mark is measured yet."
+        if None in met
+        else "The windows meet every mark."
+    )
+    judged = ", ".join(f"{b:,}" for b in FILTERED_MARKS["bands"])
+    lines = [
+        "## Filtered search in date windows (a result of its own, not a verdict input)",
+        "",
+        f"**{verdict}** This changes neither the verdict above nor M2's marks.",
+        "",
+        "A filtered vector query returns only part of its matches once a few hundred vectors "
+        f"match. `windowed` splits the filter's dates into windows of at most {m['window']} "
+        "matching vectors and merges their results; `plain` is one filtered query; `exact` "
+        "scores every match from the saved vectors, and is the truth. Each is merged with the "
+        "same filtered text search as in the chosen setup. "
+        + ", ".join(f"{n} {k}" for k, n in m["styles"].items())
+        + " personal queries, each with one date range a size, by vectors matched. The same "
+        "queries are in every column. Brackets are 95% intervals.",
+        "",
+        head[0].replace("| |", "| Mark |", 1)[:-1] + "| Met |",
+        "| --- " * (len(bands) + 2) + "|",
+    ]
+    for label, by_band, ok in checks:
+        shown = "not measured" if ok is None else "yes" if ok else "no"
+        lines.append(f"| {label} | " + " | ".join(by_band.values()) + f" | {shown} |")
+    lines += [
+        "",
+        f"The marks cover up to {judged}. The largest size is there to show where splitting "
+        "stops being sensible.",
+        "",
+        *head,
+        row("Queries", lambda d: str(d["n"])),
+        row(
+            "Vectors matched, mean (messages)",
+            lambda d: f"{d['vectors']['mean']:,.0f} ({d['messages']['mean']:,.0f})",
+        ),
+        row(
+            "Windows a search, mean (most)",
+            lambda d: f"{d['windows']['mean']:.1f} ({d['windows']['max']})",
+        ),
+        row("Windows returned in full", lambda d: _pct(d["windows_full"])),
+    ]
+    for arm in ("plain", "windowed"):
+        lines += [row(f"Vector recall@{k}, {arm}", recalled(arm, k)) for k in ("10", "50")]
+    lines += [row(f"Right email in the merged top 10, {arm}", found(arm)) for arm in _ARMS]
+    lines.append(row("Before reranking, windowed against exact", pairs))
+    lines.append(
+        row("Windowed minus plain, paired", lambda d: _points(d["windowed_minus"]["plain"]))
+    )
+    if reranked:
+        after = reranked["bands"]
+        lines += [row(f"Reranked top 10, {arm}", found(arm), after) for arm in _ARMS]
+        lines.append(row("After reranking, windowed against exact", pairs, after))
+        lines.append(
+            row(
+                "After reranking, windowed minus plain, paired",
+                lambda d: _points(d["windowed_minus"]["plain"]),
+                after,
+            )
+        )
+    for arm in ("plain", "windowed"):
+        lines += [
+            row(
+                f"S3 Vectors queries a search, {arm}, mean (most)",
+                lambda d, a=arm: f"{d['queries'][a]['mean']:.1f} ({d['queries'][a]['max']})",
+            ),
+            row(
+                f"Search part, {arm}, p50 / p95",
+                lambda d, a=arm: (
+                    f"{_secs(d['seconds'][a]['p50'])} / {_secs(d['seconds'][a]['p95'])}"
+                ),
+            ),
+        ]
+    lines += [
+        "",
+        "The search part is embedding the query, then the text query and every window side by "
+        f"side, at most {m['parallel']} at once, one search at a time. It leaves out reranking, "
+        "the API and the database's count of matches."
+        + (
+            ""
+            if all(d["in_build"] for d in bands.values())
+            else " It was NOT all timed in a build, so not in-Region: its mark isn't measured."
+        ),
+    ]
+    if reranked:
+        t = reranked["latency"]
+        lines += [
+            "",
+            f"Reranking ({reranked['model']}, in {reranked['region']}): {reranked['requests']} "
+            f"requests, one a search holding every arm's first 50 (mean "
+            f"{reranked['documents']['mean']:.0f} emails, most {reranked['documents']['max']})"
+            + (f", p50 {_secs(t['p50'])}, p95 {_secs(t['p95'])}" if t["n"] else "")
+            + ", from wherever the step ran, not from Sydney. The real setup would send 50. "
+            f"Candidates no longer in the index, so left out: {reranked['dropped']}.",
+        ]
+    else:
+        lines += ["", "Not reranked yet: the second mark needs `filtered-rerank`."]
+    lines += [
+        "",
+        "Limits: a right email is the expected one or an accepted near duplicate (the strict "
+        "count: nothing was graded). Dates are the only filter tried. "
+        f"{m['skipped']} queries were left out, as no range of every size fits their email. "
+        "Two lost in 100 is as fine as this sample can judge: it rules out a loss over about 7 "
+        "points, not one over 2.",
     ]
     return lines
 
