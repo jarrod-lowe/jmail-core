@@ -966,7 +966,7 @@ still work.
 | 6. Object sizes and DLQ retention | Can wait until the detailed design |
 | 7. IAM scoping in DynamoDB | Not a spike: checked in the build |
 | 8. DSQL isolation views | Only if C is chosen |
-| 9. Summary model | [Planned](spikes/SUMMARY-SPIKE.md), not approved to build or run |
+| 9. Summary model | [Tool built](spikes/SUMMARY-SPIKE.md), not approved to run |
 
 The owner agreed on 2026-12-25 that 3, 5 and 7 are no longer spikes. **If C is
 chosen, that changes a little:** 8 still applies, and the DSQL half of 3 matters
@@ -1019,10 +1019,10 @@ numbered spike.** If A is chosen, add one, or plan on a search Lambda.
    `current_setting`) and updatable `security_barrier` views with
    `CHECK OPTION` work in DSQL, and does a missing setting fail closed?
 9. **Which model writes the summaries.** Haiku 4.5 against five cheaper models, on
-   about 200 real threads, some of them marked blind by the owner, whose marks
-   decide. Claude Opus 4.6 gives a second opinion. The plan is
-   [SUMMARY-SPIKE.md](spikes/SUMMARY-SPIKE.md); building it and running it each
-   need the owner's approval. It doesn't affect the choice of candidate.
+   about 200 real threads (140 of the owner's and 60 from Enron's public mail), some of
+   them marked blind by the owner, whose marks decide. Claude Opus 4.6 gives a second opinion. The plan is
+   [SUMMARY-SPIKE.md](spikes/SUMMARY-SPIKE.md); the tool is built, and running it
+   needs the owner's approval. It doesn't affect the choice of candidate.
 
 ### Checks for the build
 
@@ -1107,7 +1107,7 @@ The choice also decides how much the candidates
   B (the DSQL half can wait). The other choice is to run it before choosing.
 - **The summary model and budget**, and whether imported history is still
   summarised up front, [at the new price](#summaries-now-dominate-the-cost).
-  [Spike 9](spikes/SUMMARY-SPIKE.md) would inform both, if the owner approves it.
+  [Spike 9](spikes/SUMMARY-SPIKE.md) would inform both, if the owner approves running it.
   Note that the AWS Budgets action (element 8) blocks all of Bedrock, so it
   would also stop search from embedding queries and reranking.
 - **Consent for reranking outside Australia**, if family members join. The

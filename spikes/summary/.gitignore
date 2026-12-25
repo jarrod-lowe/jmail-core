@@ -1,0 +1,12 @@
+# Mail (Enron's included), summaries, saved replies and marks never go in git.
+data/
+results/
+.venv/
+.pytest_cache/
+.ruff_cache/
+.hypothesis/
+infra/.terraform/
+infra/*.tfstate*
+infra/tfplan
+infra/*.tfvars
+local.mk
