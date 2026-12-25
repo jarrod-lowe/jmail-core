@@ -1,5 +1,14 @@
 # Search spike runbook
 
+> **Historical: the spike was torn down on 2026-12-25.** Nothing below exists in
+> AWS any more, so every command but `make test lint` needs a full rebuild first,
+> and the owner's approval. The results are in
+> [SEARCH-SPIKE-STATUS.md](SEARCH-SPIKE-STATUS.md), and what to build is in
+> [SEARCH-DESIGN.md](../SEARCH-DESIGN.md).
+>
+> If you do rebuild, use `LLM=haiku-4-5`: Haiku 5.5, still the Makefile's
+> default, isn't available to this account.
+
 How to run [spike 1](SEARCH-SPIKE.md) with the tooling in
 `spikes/search/`. Every command runs from that folder. Costs are USD in
 ap-southeast-2, from the plan's section 4; the human's part is about an
@@ -221,7 +230,7 @@ deleting `infra/.terraform/`), delete or move the local
 | 8 | `make spike-stage2a VECTORS=synthetic LLM=<model>` (or `real`) | Fetches and verifies Enron, adds about 100k messages and re-runs the evaluation (about 9 to 12 hours) | about $6 real; synthetic about $7.75 for both steps (Haiku 5.5). With Haiku 4.5, about $8.25 real; synthetic about $10.90 for both | yes, as step 4 |
 | 9 | `make spike-results`, decide | Read `data/results/vectors=<mode>/<scheme>/stage2a/report.md`. Its notes give the step A decision: `stop` (green), `run-step-b`, `decide-now`, or `confirm-real` | free | |
 | 9a | `make spike-confirm STEP=a LLM=<model>` (only if the verdict is pending, `confirm-real`) | Embeds step A's corpus for real into a fresh `spike-chunks-confirm-a` index and re-runs the benchmarks there (about 3 hours of embedding, plus benchmarks and cold probes); its report (`vectors=real/<scheme>/confirm-a/`) replaces the pending verdict | about $3.50 to $5 (about $1 more with Haiku 4.5) | yes, as step 4 |
-| 9b | `make spike-run STEP=filtered STAGE=stage2a VECTORS=real LLM=<model>` (optional) | Tests broad filters split into date windows, apart from the verdict (SEARCH-SPIKE.md, "Filtered search in date windows"). Then `STEP=filtered-rerank`, `spike-local` only, reranks its lists in Oregon. The ordered commands are in [SEARCH-SPIKE-STATUS.md](SEARCH-SPIKE-STATUS.md#next-step-filtered-search-in-date-windows) | about $0.10, then about $0.80 | yes, as step 4 |
+| 9b | `make spike-run STEP=filtered STAGE=stage2a VECTORS=real LLM=<model>` (optional) | Tests broad filters split into date windows, apart from the verdict (SEARCH-SPIKE.md, "Filtered search in date windows"). Then `STEP=filtered-rerank`, `spike-local` only, reranks its lists in Oregon. The ordered commands are in [SEARCH-SPIKE-STATUS.md](SEARCH-SPIKE-STATUS.md#how-it-was-run) | about $0.10, then about $0.80 | yes, as step 4 |
 | 10 | `make spike-stage2b VECTORS=... LLM=<model>` (only if step A says `run-step-b`) | Adds the rest of Enron (about 535k vectors in all) | about $15.40 real ($16.30 with Haiku 4.5) | yes, as step 4 |
 | 10a | `make spike-confirm STEP=b LLM=<model>` (only if step B's verdict is pending) | As 9a, for all of Enron, into `spike-chunks-confirm-b` (about 26 hours); if step A's real-mode Enron queries don't exist yet (no 9a or real step A), it generates them first | about $17.50 (about $18.50 with Haiku 4.5) | yes, as step 4 |
 | 11 | `make spike-teardown DRY_RUN=1` | Lists what teardown would remove; changes nothing | free | yes |

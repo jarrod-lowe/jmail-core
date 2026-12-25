@@ -1,5 +1,13 @@
 # Review of candidates A–D
 
+> **Superseded on search and on the summary model (2026-12-25).** The search spike
+> has run, S3 Vectors was kept, and E is no longer the fallback. How search
+> works now is in [SEARCH-DESIGN.md](../../SEARCH-DESIGN.md) and
+> [what that means for each candidate](../../ARCHITECTURE-CANDIDATES.md#what-the-search-result-means-for-each-candidate).
+> Haiku 5.5 isn't available to this account, so its costs here are too low: see
+> [the new figures](../03-search-ai.md#7f-re-costed-for-haiku-45-2026-12-25).
+> The rest is kept as written on 2026-12-21.
+
 Reviewer: critical architecture review, 2026-12-21. Inputs: `CONCEPT.md`,
 research notes 00–04, and the candidates A–D. Web checks are cited inline with
 the date they were made. Prices are for Sydney and come from the research notes'

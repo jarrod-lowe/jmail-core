@@ -1,32 +1,31 @@
-# Search spike: status and handover (2026-12-24)
+# Search spike: results, and how it was run (finished 2026-12-25)
 
-Where the search spike stands, so work can carry on from another machine or
-session without rebuilding data or paying for model work again. Read with
-[SEARCH-SPIKE.md](SEARCH-SPIKE.md) (the plan and marks) and
-[SEARCH-SPIKE-RUNBOOK.md](SEARCH-SPIKE-RUNBOOK.md) (how to run it).
+> **Historical: the spike is finished, and was torn down on 2026-12-25.** The
+> inventory found nothing left. The indexes, saved results and model replies are
+> gone. Where this page says something exists, or tells you to run a command, it
+> describes the time before that: every command but `make test lint` would need a
+> full rebuild first, and the owner's approval.
 
-## Start here (for a person or agent taking over)
+What the search spike found. Read with [SEARCH-SPIKE.md](SEARCH-SPIKE.md) (the plan
+and marks) and [SEARCH-SPIKE-RUNBOOK.md](SEARCH-SPIKE-RUNBOOK.md) (how it ran).
 
-1. Read this page, then "Working rules carried over" below. They are not
-   optional: the repo is public, and the data is the owner's personal mail.
-2. Set up the machine ("Moving to another machine" below), then run
-   `make spike-status` from `spikes/search/`. Expect the last run, finished and
-   SUCCEEDED, and nothing running.
-3. "Stage 2a: first results, and filtered search" below and "Filtered search in date
-   windows" have the latest findings. **On 2026-12-25 the owner decided to
-   keep S3 Vectors, with date windows, despite the red verdict**
-   (ARCHITECTURE-CANDIDATES.md, "Decided"). **The spike is
-   finished and was torn down on 2026-12-25:** the inventory found nothing left. The indexes,
-   saved results and model replies are gone, so the commands below need a full rebuild first.
-4. Ask the owner before anything that writes to AWS, starts a build, or calls
-   Bedrock. Reading status and results metadata is fine.
+## Start here
 
-Wider context: the spike tests the search part of the architecture in
+1. **To design or build search**, read [SEARCH-DESIGN.md](../SEARCH-DESIGN.md) instead.
+   It has the chosen setup, in one place.
+2. **For the evidence**, "Stage 2a: first results, and filtered search" and "Filtered
+   search in date windows" below are the final results. The sections before them are
+   how the setup was arrived at, in order.
+3. **On 2026-12-25 the owner decided to keep S3 Vectors, with date windows, despite the
+   red verdict** ([ARCHITECTURE-CANDIDATES.md](../ARCHITECTURE-CANDIDATES.md), "Decided").
+4. **The working rules** are in [CLAUDE.md](../../../CLAUDE.md).
+
+Wider context: the spike tested the search part of the architecture in
 [ARCHITECTURE-CANDIDATES.md](../ARCHITECTURE-CANDIDATES.md). Candidate B is the
 lean there. Research notes are in [research/](../research/), and the concept is
 in [CONCEPT.md](../CONCEPT.md).
 
-## Where we are
+## Stage 1: where it ended up
 
 **Stage 1 is AMBER (2026-12-24)** for the setup the owner chose, under the owner's rule:
 see "The chosen setup: AMBER". The index's own hybrid is RED under either rule. What
@@ -409,7 +408,7 @@ Run from `spikes/search/`, each with `STAGE=stage2a LLM=haiku-4-5 VECTORS=real`:
 - **If it is cut short**, rerun the same command: saved searches and scores are reused.
 - Steps 2 and 4 make no Claude call.
 
-## Stage 2: how it was planned (stage 2a has now run)
+## Stage 2: how it was planned (historical: stage 2a has run)
 
 The owner decided on 2026-12-24, after seeing the results above, that a result counts if
 it matches the whole query, not only if it is the email the query was made from. A query
@@ -455,7 +454,7 @@ first need `STAGE=stage2a`.
 - **The Enron additions** cost about $0.20 of reranking (at most $0.24) and an estimated $0.50
   to $1.50 of grading, depending on how many queries miss. Commands 3 and 5 give real prices.
 
-If the setup falls short after all:
+If the setup had fallen short after all:
 
 - **Improve the vector half** (another embedding model, or other chunking). This means
   re-embedding, and is aimed at the 22% of paraphrase answers that reranking can't
@@ -513,7 +512,8 @@ saw leaves its query undecided, so the accepted figures will be ranges.
 3. `make spike-local STEP=report LLM=haiku-4-5` adds it to the report. The verdict
    doesn't change.
 
-What to know before running it again:
+What there was to know before running it again (the points on what leaves Australia,
+the licence and logging apply to production too):
 
 - **What leaves Australia:** the 200 queries, and for each candidate the subject, sender,
   date and start of the body, at most 1,200 characters with the query. AWS says it doesn't
@@ -599,7 +599,10 @@ fail in the mark. Without its result, the verdict uses the original rule. Rerunn
 Reranked lists come from `rerank`'s saved scores: nothing is sent to Oregon, and
 `ALLOW_OFFSHORE` isn't needed.
 
-## What exists, and how not to rebuild it
+## What existed, and how not to rebuild it
+
+> **Historical.** All of this was deleted on 2026-12-25. It is kept to show what a
+> rebuild would make.
 
 All in the AWS account that holds the old JMAP test environment, in
 ap-southeast-2. Every resource is tagged `Name`, `Application=jmail-spike` and
@@ -649,6 +652,9 @@ ap-southeast-2. Every resource is tagged `Name`, `Application=jmail-spike` and
 
 ## Moving to another machine
 
+> **Historical.** The state bucket went with the teardown, so `make spike-config-pull`
+> has nothing to fetch. The AWS sign-in steps still hold.
+
 Terraform's state, `infra/spike.tfvars` and `local.mk` are kept in the state
 bucket, so nothing needs copying by hand (see "State and config in S3" in the
 runbook). Never commit `spike.tfvars` or `local.mk`.
@@ -676,6 +682,8 @@ showed no changes. Don't run `make spike-state-migrate` again. Local
 `infra/terraform.tfstate*` files on the original laptop are no longer used.
 
 ## Make commands
+
+> **Historical.** Only `make test` and `make lint` work without a rebuild.
 
 Run from `spikes/search/`. Commands marked *writes* need the owner's approval
 first.
@@ -733,35 +741,22 @@ commands fail until you log in again.
 - Leakage-guard rejections for meaning and sender queries are high. Generation
   makes 2 attempts and grows its pool up to 1,000 candidates.
 
-## Working rules carried over
+## Working rules
 
-- This repo is public. Never commit:
-  - personal mail, generated queries, model replies or per-query results (the
-    aggregates above are fine);
-  - AWS account IDs, profile or SSO names, or credentials.
-- Prefer Australia for personal mail (`au.` profiles or in-Region models). Going
-  outside is fine when there's a real need: say why, and ask the owner first.
-- An agent never reads personal mail content into its conversation: no bodies,
-  subjects, addresses, generated queries, model replies or per-query results.
-  Aggregates only: counts, rates, latencies, costs. When downloading result
-  files to compute aggregates, print numbers only, and delete the files
-  afterwards. Mask 12-digit account IDs in anything shown.
-- Get explicit approval before AWS writes, `terraform apply`, starting builds or
-  Bedrock calls.
-- Everything the spike creates is torn down at the end (`make spike-teardown`,
-  then `make spike-inventory` to confirm), including the runner and the state
-  machine.
-- Changes go through a PR. Codex reviews each PR; reply to every comment and fix
-  or explain it. Codex reacts 👀 while reviewing and 👍 when it has nothing
-  more. If no review starts, comment `@codex review`. The repo owner merges.
-- Write changes test-first, and run `make test lint` before pushing.
-- Every AWS resource carries `Name` and `Application=jmail-spike` tags.
-- Commits are signed through 1Password's SSH agent. A commit can hang waiting
-  for approval: if it does, stop and ask the owner.
+The rules for the whole repo are in [CLAUDE.md](../../../CLAUDE.md). These were the
+spike's own:
 
-## Later
+- Never commit generated queries, model replies or per-query results. The aggregates
+  above are fine.
+- When downloading result files to compute aggregates, print numbers only, and delete
+  the files afterwards.
+- Every AWS resource carries `Name` and `Application=jmail-spike` tags, and everything
+  is torn down at the end (`make spike-teardown`, then `make spike-inventory` to
+  confirm), including the runner and the state machine.
+- On the owner's laptop, commits are signed through 1Password's SSH agent. A commit can
+  hang waiting for approval: if it does, stop and ask the owner.
 
-- Stage 2b (the rest of Enron), if 2a calls for it.
-- Optional human review of M4 misses: the owner reads their own mail; tooling is
-  `make spike-review`.
-- Teardown.
+## Not done
+
+- **Stage 2b** (the rest of Enron). Not needed, as the owner decided on stage 2a.
+- **The optional human review of M4 misses.** The data for it is gone.

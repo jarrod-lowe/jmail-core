@@ -3,6 +3,12 @@
 Researched 2026-12-21 from documentation and price files only. No AWS resources
 were created and no account calls were made.
 
+> **Import totals superseded (2026-12-25).** The totals in "Effect on the import
+> estimate" below include summaries at Haiku 5.5's price, which this account can't
+> use. C's import is now given as about $26–42 before summaries: see
+> [the candidates' costs](../ARCHITECTURE-CANDIDATES.md#cost-is-level-c-pays-a-few-dollars-more-for-storage).
+> The DSQL figures themselves stand.
+
 ## Answers in brief
 
 - **Q1 (cost).** The way DPUs are metered is now **published as formulas**, and two

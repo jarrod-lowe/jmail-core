@@ -1,0 +1,30 @@
+# Working rules
+
+Start with [README.md](README.md) for what this is, its status and the reading order.
+
+## Privacy
+
+- **This repo is public.** Never commit personal mail or anything derived from it that
+  could identify it, AWS account IDs, profile or SSO names, email addresses or
+  credentials. Aggregates (counts, rates, times, costs) are fine.
+- **Never read personal mail into a conversation:** no bodies, subjects, addresses,
+  search queries made from mail, or model replies about it. Work with aggregates only.
+  Mask 12-digit account IDs in anything shown.
+- **Prefer Australia for personal mail** (in-Region models or `au.` profiles). Going
+  outside is fine when there's a real need: say why, and ask the owner first. What is
+  already approved is in [CONCEPT.md](docs/design/CONCEPT.md#region).
+
+## AWS
+
+- **Get the owner's explicit approval before anything that writes or spends:** AWS
+  writes, `terraform apply`, starting builds, and Bedrock calls. Reading status is fine.
+- Plan on Claude Haiku 4.5. Haiku 5.5 isn't available to this account.
+
+## Changes
+
+- **Write tests first.** In `spikes/search/`, run `make test lint` before pushing.
+- **Changes go through a pull request.** Codex reviews it (👀 while it works, 👍 if it has
+  nothing to say); if no review starts, comment `@codex review`. Reply to every comment,
+  and fix it or explain why not. The owner merges.
+- When a decision changes, update the document that states it, and mark older ones as
+  superseded instead of rewriting them.
