@@ -16,8 +16,8 @@ that receives and sends the mail, hands over.
      [No spike has to run first](docs/design/ARCHITECTURE-CANDIDATES.md#spikes-and-checks-for-the-build).
   2. Someone writes its detailed design.
 - **Separately:** a [spike to choose the summary model](docs/design/spikes/SUMMARY-SPIKE.md)
-  is planned. It doesn't affect the choice, and needs the owner's approval to build
-  and run.
+  has its tool built, but hasn't run. It doesn't affect the choice, and running it needs
+  the owner's approval.
 
 ## Reading order
 
@@ -43,6 +43,10 @@ For more depth:
 
 ## Code
 
-The only code is the search spike's, in [spikes/search/](spikes/search/) (Python). It is
-kept as the exact record of what was tested, not as a base for production. Its tests
-need no AWS access: `make test lint` from that folder.
+All of it is for spikes, in Python, and none is a base for production. The tests need no
+AWS access: `make test lint` from each folder.
+
+- [spikes/search/](spikes/search/): the search spike, kept as the exact record of what was
+  tested.
+- [spikes/summary/](spikes/summary/README.md): the summary model spike, not yet run. It
+  imports a little of the search spike's code.
