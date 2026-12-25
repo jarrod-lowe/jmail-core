@@ -5,7 +5,10 @@ detailed design. They answer the task at the end of
 [CONCEPT.md](CONCEPT.md). Every candidate meets the concept. They differ in
 where the logic lives, which database holds the metadata, and how clients
 talk to the system. Prices are Sydney (ap-southeast-2) list prices, and the
-research behind them was done on 2026-12-21.
+research behind them was done on 2026-12-21. The search parts were updated on
+2026-12-25, after the search spike; the full search design is in
+[SEARCH-DESIGN.md](SEARCH-DESIGN.md). What is left to settle is in
+[Open for detailed design](#open-for-detailed-design).
 
 ## The reviewer leans to B, and the choice is yours
 
@@ -22,7 +25,9 @@ research behind them was done on 2026-12-21.
   test-first development, protocol control and versions for late mobile
   apps, HTTP caching, correct delta sync, low vendor coupling, and the
   freedom to swap search engines in code. Its one real cost is a cold start
-  on user calls, which a spike can measure.
+  on user calls. Spike 2 would measure it, but is postponed, so choosing B now
+  means accepting that risk unmeasured
+  ([a decision for the owner](#open-for-detailed-design)).
 - **Keep C as the store alternative behind the same protocol.** C shares
   B's whole shape, so the question becomes "DynamoDB or DSQL behind B's
   protocol". DSQL is better at move, merge and split, people merges, ad hoc
@@ -42,9 +47,13 @@ research behind them was done on 2026-12-21.
 1. **A 7-day "gone for good" horizon** is accepted (see
    [Hard delete](#hard-delete-means-unreadable-everywhere-within-7-days)).
    Data held by ses-mail, including its bucket, is out of scope for now.
-2. **Imported history is summarised up front** for now (about $125–150 per
-   account), which needs no extra code. A lazy summariser, run when a
-   thread is first opened (about $35–60), can be added later.
+2. **Imported history is summarised up front** for now, which needs no extra
+   code. A lazy summariser, run when a thread is first opened, can be added
+   later. **Needs the owner's reconfirmation:** this was decided at Haiku
+   5.5's price, about $100 an account. Haiku 5.5 isn't available to this
+   account for the foreseeable future, and on Haiku 4.5 it is about $780.
+   The cheaper options are in
+   [Summaries now dominate the cost](#summaries-now-dominate-the-cost).
 3. **S3 Vectors is the search engine** (decided 2026-12-25), after the
    [search spike](spikes/SEARCH-SPIKE-STATUS.md). **The spike's verdict was
    red**, and its rule was to fall back to per-account index files (E) for
@@ -52,12 +61,16 @@ research behind them was done on 2026-12-21.
    filter misses results once a few hundred vectors match, but filtered
    text search was complete, so E would have replaced the part that works.
    Splitting the query into date windows fixed it in a test whose marks
-   were set beforehand. Element 7 has the design. E is not built.
+   were set beforehand. [SEARCH-DESIGN.md](SEARCH-DESIGN.md) has the design.
+   E is not built, and it is no longer the standing fallback.
 4. **A's signed-cookie window** (about 15 minutes in which a deleted file
    can still be fetched) is acceptable as stated.
 
 **Still open:** which candidate goes into detailed design. The spikes below
-are ordered so the choice can rest on measurements rather than paper.
+are ordered so the choice can rest on measurements rather than paper. The
+search spike's result doesn't change the lean, but it does shift the balance:
+see [What the search result means for each
+candidate](#what-the-search-result-means-for-each-candidate).
 
 ## Cost does not separate the candidates; risk and testability do
 
@@ -75,35 +88,36 @@ Security Token Service.
 | --- | --- | --- | --- | --- |
 | Idle cost | ✅ ~$15, storage only | ✅ ~$15, storage only | ⚠️ ~$21 (DSQL storage 3x) | ✅ ~$15 (+$1 KMS) |
 | Normal month, 10 accounts, excl. AI | ✅ ~$24–28 | ✅ ~$21–25 | ✅ ~$24–30, mostly storage | ✅ ~$22–26 |
-| Gmail import per account | ✅ ~$35–60 lazy | ✅ same as A | ✅ ~$36–62 | ✅ same as A |
-| Lambdas; on the request path? | ✅ 4 (+import, export); only cookies and presign | ⚠️ 5; every request | ⚠️ 6; every request plus a DB connect | ✅ 3 (+export later); commands and search only |
+| Gmail import per account, excl. summaries | ✅ ~$25–40 | ✅ same as A | ✅ ~$26–42 | ✅ same as A |
+| Lambdas; on the request path? | ✅ 4 (+import, export); only cookies and presign, and probably search | ⚠️ 5; every request | ⚠️ 6; every request plus a DB connect | ✅ 3 (+export later); commands and search only |
 | Startup / open thread, incl. cold | ✅ 150–300 ms, no cold start on reads | ⚠️ 150–300 ms warm, +150–300 ms cold, parallel colds | ⚠️ 0.6–1.2 s cold (unverified) | ✅ 150–400 ms, no Lambda on reads |
-| Search and highlighting | ⚠️ native hybrid; JS highlighting; fallback needs a Lambda | ⚠️ hybrid plus Go highlighting, date re-sort | ⚠️ as B, plus the best exact filters (SQL) | ⚠️ as B; a swap is a new projection |
+| Search and highlighting (analysis, not measured) | ⚠️ weakest: dozens to hundreds of queries for a broad filter, our own merge and a rerank probably need a search Lambda | ⚠️ ordinary Go code; needs a projection of vector counts by date, and probably by address | ⚠️ as B, but SQL gives the counts, and the best exact filters | ⚠️ in its command Lambda; the counts are one more projection |
 | Delta sync | ❌ as written (GSI) → ✅ (fixed) | ✅ base-table change log | ✅ one snapshot, the best | ❌ as written (GSI) → ✅ (fixed) |
 | Live updates | ✅ Streams → Pipe → EventBridge → AppSync, no code | ✅ IAM publish to AppSync Events from code | ✅ as B, plus catch-up | ✅ as A |
 | Mixed-type threads; move, merge, split | ⚠️ procedural, chunked workflow | ⚠️ procedural, chunked jobs | ✅ SQL `UPDATE`s; chunk above ~1,400 | ✅ first-class events; views still chunked |
 | Hard delete | ⚠️ cookie window; 7-day PITR | ✅ purge plus invalidation; 7-day PITR | ⚠️ chunked purge; 7-day PITR | ⚠️ strongest in theory, most moving parts; key backup trap |
 | Export and backup | ✅ EML plus JSONL | ✅ as A | ✅ SQL makes ad hoc export easy | ✅ best (replayable log); view restore time unknown |
-| Account isolation | ⚠️ resolver convention; data sources use a fixed role, so no IAM scoping | ✅ IAM-scoped credentials per account (DynamoDB, S3, vectors) | ⚠️ C1 views keyed on a session setting; ✅ C2 cluster per account; no RLS | ⚠️ command Lambda IAM-scoped; AppSync reads by convention; key for events only |
+| Account isolation | ⚠️ resolver convention; data sources use a fixed role, so no IAM scoping (a search Lambda could have it) | ✅ IAM-scoped credentials per account (DynamoDB, S3, vectors) | ⚠️ C1 views keyed on a session setting; ✅ C2 cluster per account; no RLS | ⚠️ command Lambda IAM-scoped; AppSync reads by convention; key for events only |
 | Schema change without downtime | ⚠️ no staged AppSync rollout | ✅ versioned items, Lambda aliases | ⚠️ DSQL DDL rules, no `ALTER COLUMN TYPE` | ⚠️ upcasters forever; projections rebuild cleanly |
 | Test-first | ❌ APPSYNC_JS, JSONata and Go; `EvaluateCode` | ✅ plain Go, local fakes, independent client | ✅ plain Go and SQL; no local DSQL | ⚠️ deciders ✅; resolvers and ASL ⚠️ |
 | One-person operation | ⚠️ few parts, logic spread across services | ✅ one language, SQS everywhere | ⚠️ young service, OCC tuning | ❌ projections, checkpoints, poison events, keys |
 | Vendor coupling | ❌ protocol, auth and push all in AppSync | ✅ lowest | ⚠️ Postgres-like SQL; DSQL limits | ⚠️ AppSync plus DynamoDB |
-| Maturity risk | ⚠️ AppSync → S3 Vectors unproven | ✅ only the shared S3 Vectors risk | ❌ DSQL FKs 4 months, triggers 4 days, PITR 11 days old | ⚠️ home-grown crypto layer |
+| Maturity risk | ⚠️ AppSync → S3 Vectors unproven, and no numbered spike tests it | ✅ only the shared S3 Vectors risk | ❌ DSQL FKs 4 months, triggers 4 days, PITR 11 days old | ⚠️ home-grown crypto layer |
 | New message types | ✅ type table, normaliser, interface | ✅ `MessageType` package | ✅ detail table plus package | ✅ new event type plus adapter |
 
 ### Cost is level; C pays a few dollars more for storage
 
 Normalised for all four: 10 accounts, 5M messages, 500 GB of files,
 3k messages a day, 300k API calls and 50k pushes a month, 7-day PITR, small
-objects in S3 Standard; AI adds $15–27 a month to every candidate.
+objects in S3 Standard. AI adds the same to every candidate: about $125–250 a
+month on Haiku 4.5, or about $6–10 on Nova Micro (next section).
 
-| | Idle / month | Normal / month, excl. AI | Gmail import / account, lazy |
+| | Idle / month | Normal / month, excl. AI | Gmail import / account, excl. summaries |
 | --- | --- | --- | --- |
-| A | `███████▌` ~$14–16 | `█████████████` ~$24–28 | `████████████▌` ~$35–60 |
-| B | `███████▌` ~$14–16 | `███████████▌` ~$21–25 | `████████████▌` ~$35–60 |
-| C | `██████████▌` ~$21 | `█████████████▌` ~$24–30 | `█████████████` ~$36–62 |
-| D | `███████▌` ~$14–16 | `████████████` ~$22–26 | `████████████▌` ~$35–60 |
+| A | `███████▌` ~$14–16 | `█████████████` ~$24–28 | `████████▌` ~$25–40 |
+| B | `███████▌` ~$14–16 | `███████████▌` ~$21–25 | `████████▌` ~$25–40 |
+| C | `██████████▌` ~$21 | `█████████████▌` ~$24–30 | `█████████` ~$26–42 |
+| D | `███████▌` ~$14–16 | `████████████` ~$22–26 | `████████▌` ~$25–40 |
 
 - Idle cost is data at rest (DynamoDB or DSQL storage, PITR, S3), not
   compute: it grows with the data held, not with time, but at ~$15 for
@@ -112,13 +126,44 @@ objects in S3 Standard; AI adds $15–27 a month to every candidate.
 - C's premium is almost all DSQL storage at $0.36/GB: about $6 idle and
   $3–5 a month against B. DSQL compute (DPU) is about $0–3 a month, and its
   uncertainty is now about 2–3x rather than ten times.
-- Including AI, a normal month is about $40–55 (A), $37–52 (B), $40–57 (C)
-  and $38–53 (D). One heavy account is about $8–12 a month (about $1 more
-  on C), inside the concept's $10–20. Ten heavy accounts are not, and AI is about
-  half of that.
-- Imported history is summarised up front for now, so the import is about
-  $125–150 per account ($125–155 on C). The lazy figures above show how the
-  candidates differ.
+- Including AI on Haiku 4.5, a normal month is about $150–280 (A), $145–275
+  (B), $150–280 (C) and $150–275 (D). One heavy account is about $19–34 a
+  month (about $1 more on C), which can pass the concept's $10–20. On Nova
+  Micro it is about $7–10.
+- The import figures leave out summaries, which are the same for every
+  candidate. Summarising all imported history up front on Haiku 4.5 would add
+  about $780 per account.
+- Reranking searches adds $0.002 a search, which isn't in the table: ten a day
+  is about $0.60 a month.
+
+### Summaries now dominate the cost
+
+These are **estimates**, from the token counts and prices in
+[research/03-search-ai.md](research/03-search-ai.md#7f-re-costed-for-haiku-45-2026-12-25),
+which has the working. The candidates were first costed on Haiku 5.5, which
+this account can't use for the foreseeable future. Haiku 4.5 costs ten times
+as much a token. Haiku 5.5 counts about 30% more tokens in the same text, and
+the import was costed with that added, so the import goes up about eight times
+and not ten.
+
+| Summaries, per account | Import, once (200k threads) | Each month (9k messages) |
+| --- | --- | --- |
+| Haiku 5.5, as first costed | about $100 | about $2.50 |
+| **Haiku 4.5** | **about $780** | **about $25** (half if bulk mail is skipped) |
+| Haiku 4.5, batch | about $390 | not suited: a batch can take a day |
+| Nova Lite | about $43 (batch: $21) | about $1.30 |
+| Nova Micro | about $25 (batch: $13) | about $0.77 |
+
+- **The owner should reconfirm summarising imported history up front**, at
+  this price. The options in the research are batch, Nova, summarising only
+  recent threads or on first open (5 to 10 times fewer), or a mix. None is
+  chosen here.
+- **On demand, all of these stay in Australia.** Nova Micro and Lite run in Sydney
+  itself. Haiku 4.5 runs through the `au.` profile (Sydney and Melbourne).
+  Batch, for either, goes through a cross-Region profile, and whether `au.` is
+  accepted hasn't been confirmed. Nova 2 Lite is global only.
+- **Nova's summaries haven't been tried** on this mail, and neither have
+  Haiku 4.5's.
 
 ## All four share one backbone
 
@@ -135,10 +180,12 @@ flowchart LR
   IN -->|raw MIME, parts, text| S3[(S3 raw store<br/>versioning + Object Lock)]
   IN -->|one commit + change item| DB[(metadata store<br/>+ per-account change log)]
   DB -->|stream or outbox| EN[enrichment]
-  EN -->|embed, summarise| BR[Bedrock<br/>Titan V2 + Haiku 5.5 au.]
-  EN -->|PutVectors| VEC[(S3 Vectors<br/>hybrid index per account)]
-  API[API front<br/>differs per candidate] -->|reads, commits| DB
-  API -->|hybrid query| VEC
+  EN -->|embed, summarise| BR[Bedrock<br/>Titan V2 + Haiku 4.5 au.]
+  EN -->|PutVectors| VEC[(S3 Vectors<br/>text + vector index per account)]
+  API[API front<br/>differs per candidate] -->|reads, commits,<br/>vector counts by date| DB
+  API -->|embed query| BR
+  API -->|text + vector queries,<br/>1 more per 100 matches| VEC
+  API -->|query + 50 excerpts| RR[Bedrock us-west-2<br/>Cohere Rerank 3.5]
   DB -.->|nudge| PUSH[push<br/>differs per candidate]
   PUSH -.->|state changed| CL[clients]
   CL -->|calls| API
@@ -184,31 +231,32 @@ flowchart LR
    presigned PUT or multipart upload with a size limit and a quota check.
    Cookie lifetimes are short (about 15 minutes) and a purge invalidates the
    CloudFront paths.
-7. **Search:** an S3 Vectors `ENHANCED` index per account, hybrid BM25 plus
-   Titan V2 vectors. Only immutable fields are filter metadata; labels and
-   read state are re-checked against the database. Highlighting is done by
-   the app, date sort is a re-sort of the top results, and text searches
-   show "200+" rather than exact counts. Exact-filter queries never touch S3
-   Vectors, so search degrades to "filters plus meaning" rather than failing.
-   **A vector query whose filter matches more than about 100 vectors is
-   split into date windows** of at most 100, run up to 16 at a time and
-   merged, because a single query silently misses some. The database gives
-   the counts by date that set the windows. In the spike this lost none of
-   the right emails an exact search found, at up to 3,000 matches, with the
-   search part at 0.28 s p95. Other filters, more matches and searches at
-   the same time are untested.
-   The app merges the text and vector lists itself, and Cohere Rerank 3.5
-   on Bedrock reorders the first 50, except for lookups such as codes. It
-   runs in us-west-2, so the query and up to 50 email excerpts leave
-   Australia, though not AWS (the owner agreed, 2026-12-24). If it is slow
-   or down, the merged order is shown. Also index a copy of the text with
-   words split at dots and apostrophes, because the index treats such a pair
-   as one token (15 of the 24 misses in the spike's 400-word sample;
-   untested).
-8. **AI:** Titan V2 embeddings in-Region and Claude Haiku 5.5 through the
-   `au.` geo profile (Sydney and Melbourne only), thinking off. Thread
+7. **Search:** specified in [SEARCH-DESIGN.md](SEARCH-DESIGN.md), with what was
+   tested and what wasn't. In short: an S3 Vectors `ENHANCED` index per
+   account, with several Titan V2 vectors a message and one full-text
+   document. The app runs a text query and a vector query, **merges the two
+   lists itself**, and Cohere Rerank 3.5 reorders the first 50. Lookups
+   (codes, addresses, quoted phrases) use the index's own hybrid instead and
+   are never reranked. **A vector query whose filter matches more than about
+   100 vectors is split into date windows** of at most 100, up to 16 queries
+   at a time, because a single query silently misses some. So **the database
+   must give vector counts by date**. **The number of queries has no ceiling
+   yet:** it grows by one for each 100 matching vectors. The most tested was
+   3,000 vectors (about 1,400 emails), at about 33 queries. A filter for one
+   year of an account like ses-mail would need over 570, so broad filters need
+   [a decision](#open-for-detailed-design). The reranker runs in us-west-2: the query and up to 50 email
+   excerpts leave Australia, though not AWS (the owner agreed, 2026-12-24).
+   If it is slow or down, the merged order is shown. Only immutable fields
+   are filter metadata; labels and read state are re-checked against the
+   database. Searches with filters alone, and all listing, come from the
+   database and never touch S3 Vectors.
+8. **AI:** Titan V2 embeddings in-Region and Claude Haiku 4.5 through the
+   `au.` geo profile (Sydney and Melbourne only). Haiku 5.5 was the first
+   choice, but isn't available to this account. The summary model is open,
+   on cost ([above](#summaries-now-dominate-the-cost)). Thread
    summaries are incremental and debounced, and imported history is
-   summarised up front for now (a lazy summariser can be added later). A
+   summarised up front for now, if the owner reconfirms it at the new price
+   (a lazy summariser can be added later). A
    per-account monthly token ledger (a conditional
    write) defers summaries over the cap; an AWS Budgets action blocks
    Bedrock account-wide through an SCP; Bedrock data retention is `none`.
@@ -261,7 +309,9 @@ flowchart LR
     to test with an independent-client end-to-end suite, merge to deploy
     prod. No VPC, NAT, provisioned concurrency or Secrets Manager.
 16. **Region:** ap-southeast-2. Every service named here is available
-    there, except the search reranker (element 7), in us-west-2. Model and profile IDs are configuration.
+    there, except the search reranker (element 7), in us-west-2: the one
+    exception the owner has approved ([CONCEPT.md](CONCEPT.md#region)).
+    Model and profile IDs, and the reranker's Region, are configuration.
 17. **Per-account IAM scoping.** Lambda code that touches account data
     narrows its own credentials to one account after the membership check.
     STS `GetScopedCredentials` (released 2026-11-19) intersects the Lambda's
@@ -280,7 +330,13 @@ flowchart LR
     cookies don't use IAM, so their path is set by app code. **S3 Vectors**
     is scoped by index ARN, which works only because each account has its
     own index (element 7). A shared index with a metadata filter can't be
-    scoped, so **one index per account is now a constraint**. This guards
+    scoped, so **one index per account is now a constraint**. **Bedrock** has
+    no per-account resource: whatever runs a search needs
+    `bedrock:InvokeModel` on Titan V2 in ap-southeast-2 and on Cohere Rerank
+    3.5 in us-west-2, and any policy that limits Regions must allow that one
+    use. A role that runs `QueryVectors` with a filter, or that returns
+    metadata, **also needs `s3vectors:GetVectors`** on the account's index
+    ([research 06](research/06-iam-tenant-isolation.md#4-s3-vectors)). This guards
     against bugs: a handler using the wrong account ID, a missing key prefix
     or a key built from client input. It doesn't stop a compromised Lambda,
     whose base role can mint credentials for any account. Step Functions,
@@ -302,6 +358,34 @@ account against about 300 messages a day, and a 50-message burst clears in
 | C | one DSQL transaction, OCC on `account_state` | ~10–30 | ~35–90 min, ~50 messages a transaction |
 | D | consistent read of the log head, then append | ~20–50, ≤1,000 WCU/s on the tail | ~1–3 h, through the log |
 
+### What the search result means for each candidate
+
+**This is analysis, not a measurement.** The [search
+design](SEARCH-DESIGN.md) asks more of the API than one hybrid call: a text
+query, and with a broad filter one vector query for each 100 matching vectors,
+16 at a time; our own merge; a Bedrock call to us-west-2; and vector counts by
+date from the database, with IAM to match. That was about 33 queries at 3,000
+vectors, the most tested, and would be over 570 for a year of an account like
+ses-mail unless the design [sets a limit](#open-for-detailed-design).
+
+| | Fit | Why |
+| --- | --- | --- |
+| A | Weaker | Probably needs a search Lambda. A pipeline resolver has at most 10 functions, each making one data-source call, one after another, so it runs out at fewer than 10 windows, and can't run 16 at once. A limit on broad filters would have to be very low to change that. Merging and highlighting would also have to fit 1,000 loop iterations and 32 KB of code a function. A Lambda resolver solves this, at the cost of A's "no Lambda on reads" for search |
+| B | Ordinary | The Go `api` Lambda runs the queries side by side and merges them in plain code. DynamoDB can't sum by date, so it needs a projection of vector counts by date, and probably by address (below), kept up to date at intake, delete and re-index |
+| C | Best for counts | As B, but the counts are one SQL query, for any mix of filters. That saves the projection |
+| D | Workable | Search already runs in its `api` Lambda, so the queries, merge and rerank fit there. The counts are one more projection, built and rebuilt from the log |
+
+A projection by date alone counts every message, so with a sender or type
+filter it gives more windows than needed. That is safe, but can be far slower: a
+sender's 20 emails over a year would still be split into over 570 windows, when
+one query would do. Counting by filter as well means a bigger projection (B, D)
+or nothing extra (C). So C's edge grows as filters cover longer periods, unless
+broad filters are capped. A cap helps all four.
+
+None of this settles the choice. B stays the lean, C's edge on counts is one
+more reason to keep it as the store alternative, and A's case is weaker than
+it was.
+
 ### Hard delete means unreadable everywhere within 7 days
 
 "Deleted for good" is defined as unreadable everywhere within **7 days**.
@@ -313,7 +397,7 @@ summaries straight away; the copies below age out.
 | Database point-in-time backups | 7 days everywhere (DSQL's window is configurable from 1 to 35 days) |
 | S3 object versions | purge lists and deletes every version, bypassing governance |
 | Cross-Region replica, if any | version deletes aren't replicated: purge the replica too, or don't replicate |
-| S3 Vectors | `DeleteVectors` is immediate; the index can be rebuilt from S3 text (about $13 per account) |
+| S3 Vectors | `DeleteVectors` is immediate; the index can be rebuilt from S3 text (about $7 per account, [projected by the spike](SEARCH-DESIGN.md#what-was-measured)) |
 | CloudFront edge and cookies | short cookie lifetime plus invalidation on purge |
 | DLQs and queues | retention of 7 days or less, or payloads without content |
 | DynamoDB Streams | 24 hours; accept and document |
@@ -337,8 +421,11 @@ flowchart LR
   CL[client] -->|GraphQL POST| GQL[AppSync GraphQL<br/>APPSYNC_JS resolvers]
   GQL -->|direct reads and commits| DDB[(DynamoDB<br/>core + per-type tables)]
   GQL -->|cookies, presign only| LA[λ api-assist]
-  GQL -->|embed| BR[Bedrock Titan V2]
-  GQL -->|signed HTTP, unproven| VEC[(S3 Vectors)]
+  GQL -->|search| LS[λ search, probably needed]
+  LS -->|text + vector queries,<br/>1 more per 100 matches| VEC[(S3 Vectors)]
+  LS -->|embed| BR[Bedrock Titan V2]
+  LS -->|rerank 50| RR[Bedrock us-west-2<br/>Cohere Rerank]
+  LS -->|counts by date| DDB
   Q[SQS intake] -->|Pipe| SFN[Step Functions Express]
   SFN -->|parse, thread| LN[λ normalise, thread-people]
   SFN -->|TransactWriteItems| DDB
@@ -370,11 +457,16 @@ flowchart LR
 - **Push.** Streams → Pipe → EventBridge → an IAM-only AppSync mutation →
   a filtered subscription. No code. A single API is the safe default:
   Merged API plus subscriptions plus the EventBridge target is unverified.
-- **Search.** A resolver pipeline embeds the query with Bedrock, calls
-  S3 Vectors through an HTTP data source signed for `s3vectors` (plausible
-  but unproven), re-checks labels and read state, then groups and
-  highlights in JS. Falling back to index files would need a Lambda
-  resolver on the search path, which moves A toward B.
+- **Search.** The original design was a resolver pipeline: embed the query
+  with Bedrock, call S3 Vectors once through an HTTP data source signed for
+  `s3vectors` (plausible but unproven), re-check labels and read state, then
+  group and highlight in JS. The spike's search doesn't fit that: a query for
+  each 100 vectors a broad filter matches, our own merge and a rerank in
+  us-west-2. **It probably needs a
+  search Lambda behind the resolver**, which moves A toward B for search only
+  ([analysis](#what-the-search-result-means-for-each-candidate)). A narrow
+  filter needs only a text and a vector query, so a pipeline might still serve
+  those, but then search has two code paths.
 - **Hard delete.** A Standard workflow purges items, vectors and every S3
   version; short cookie lifetimes plus CloudFront invalidation narrow the
   download window, but someone already holding a cookie can still fetch a
@@ -387,16 +479,16 @@ flowchart LR
   Distributed Map can't split an mbox.
 
 **Lambdas:** `normalise-email`, `normalise-rss`, `thread-people`,
-`api-assist`, plus `import-split` and `export` later. Go on arm64, reusing
-the previous attempt's MIME code. Resolvers are TypeScript compiled to
+`api-assist`, probably `search`, plus `import-split` and `export` later. Go on
+arm64, reusing the previous attempt's MIME code. Resolvers are TypeScript compiled to
 APPSYNC_JS; workflows are ASL with JSONata.
 
 ### A: cost and latency
 
 Idle about $14–16, a normal month about $24–28 before AI, import about
-$35–60 per account with lazy summaries. Startup 150–300 ms and open thread
+$25–40 per account before summaries. Startup 150–300 ms and open thread
 100–250 ms, with no cold start on reads. Typical calls 50–150 ms. Search
-about 0.4–1.5 s (the AppSync to S3 Vectors path is unmeasured). A new
+about 0.4–1.5 s (an estimate, plus a cold start if it needs a Lambda). A new
 message is visible in about 3–8 s.
 
 ### A: strengths, weaknesses and risks
@@ -417,8 +509,10 @@ Weaknesses and risks:
   AppSync. A breaking version means a second API, and there is no staged
   rollout.
 - **No HTTP caching of metadata**, because GraphQL uses POST.
-- **The most exposed to S3 Vectors.** Its fallback breaks the "no Lambda on
-  reads" thesis, and highlighting runs in APPSYNC_JS.
+- **The weakest fit for search as it now stands.** Date windows, our own
+  merge and reranking probably need a Lambda, which breaks the "no Lambda on
+  reads" thesis for search. Calling S3 Vectors straight from AppSync is
+  unproven, and none of the numbered spikes tests it.
 - **Isolation by convention.** AppSync data sources sign with a fixed role,
   so every resolver must start with an authorise step that puts the account
   in the stash, and every key must be built from the stash, checked by
@@ -444,7 +538,9 @@ flowchart LR
   CF -->|JWT or IAM route| HAPI[API Gateway HTTP API]
   HAPI -->|every request| API[λ api, Go]
   API -->|read N, commit, retry loop| DDB[(DynamoDB<br/>+ base-table change log)]
-  API -->|hybrid query| VEC[(S3 Vectors)]
+  API -->|text + vector queries,<br/>1 more per 100 matches| VEC[(S3 Vectors)]
+  API -->|embed query| BR[Bedrock Titan V2]
+  API -->|rerank 50| RR[Bedrock us-west-2<br/>Cohere Rerank]
   Q[SQS intake] --> IW[λ intake-worker]
   IW -->|commit| DDB
   API -->|IAM publish after commit| EVT[AppSync Events]
@@ -486,9 +582,12 @@ flowchart LR
   only GraphQL APIs, so a code-free path to Events would need an API key in
   an EventBridge connection. A lost nudge is harmless: clients catch up on
   reconnect and focus.
-- **Search.** The Lambda earns its place: Snowball-stemmed highlighting,
-  date re-sort of the top 200–500, label and read re-checks, thread
-  grouping and cursor paging. The fallback swaps in ordinary code.
+- **Search.** The Lambda earns its place: it runs the text query and the date
+  windows side by side, merges them, calls the reranker in us-west-2, then
+  re-checks labels and read state, highlights (Snowball-stemmed) and groups by
+  thread, all in ordinary Go. DynamoDB needs a **projection of vector counts
+  by date** to choose the windows. Date sort and paging beyond the 50 reranked
+  are [open](#open-for-detailed-design).
 - **Hard delete.** A purge worker covers items, vectors, every S3 version
   and CloudFront invalidation. The `302` download path checks `deletedAt`;
   direct cookie holders are cut off by cookie lifetime and invalidation.
@@ -502,7 +601,7 @@ features kept apart by Go `internal/` packages and an import linter.
 ### B: cost and latency
 
 Idle about $14–16, a normal month about $21–25 before AI, import about
-$35–60 per account with lazy summaries. The CloudFront Free plan bundles
+$25–40 per account before summaries. The CloudFront Free plan bundles
 WAF and Route 53; pay-as-you-go is about $0 plus $0.50 for Route 53.
 Startup 150–300 ms warm, plus 150–300 ms cold, and an app opening with
 several parallel requests may hit several cold starts. Open thread
@@ -554,7 +653,9 @@ flowchart LR
   HAPI -->|every request| API[λ api, Go]
   DSQL[(Aurora DSQL<br/>metadata, change log,<br/>outbox, AI ledger)]
   API -->|TLS + IAM token connect| DSQL
-  API -->|hybrid query| VEC[(S3 Vectors)]
+  API -->|text + vector queries,<br/>1 more per 100 matches| VEC[(S3 Vectors)]
+  API -->|embed query| BR[Bedrock Titan V2]
+  API -->|rerank 50| RR[Bedrock us-west-2<br/>Cohere Rerank]
   Q[SQS intake] --> IN[λ intake]
   IN -->|one transaction| DSQL
   IN -->|enrich job| QE[SQS enrich] --> EN[λ enrich]
@@ -588,7 +689,8 @@ flowchart LR
   writer publishes to AppSync Events after commit; an outbox row in the
   same transaction lets the 5-minute sweeper re-send lost work.
 - **Search.** As B, plus SQL joins for exact filters and person filters,
-  which are the best of the four.
+  which are the best of the four. The vector counts by date that choose the
+  windows are one query, for any mix of filters, with no projection to keep.
 - **Hard delete.** Mark deleted at once, then purge bottom-up in chunks of
   at most about 2,500 rows, plus S3 versions and vectors. Downloads use
   short-lived signed URLs issued after a deleted check.
@@ -612,8 +714,8 @@ connection per execution environment, no proxy.
 
 ### C: cost and latency
 
-Idle about $21, a normal month about $24–30 before AI, import about $36–62
-per account with lazy summaries. DSQL compute is small: its metering is
+Idle about $21, a normal month about $24–30 before AI, import about $26–42
+per account before summaries. DSQL compute is small: its metering is
 published as formulas that match measurements, giving about $0–3 of DPU a
 month and $1–5 per import, within about 2–3x. DSQL storage at $0.36/GB is
 the swing factor: the 25 GB estimate assumes about 5 KB per message; at
@@ -671,6 +773,10 @@ flowchart LR
   EV -->|Streams → Pipe → bus| FQ[SQS FIFO per projection]
   FQ --> PJ[λ projector<br/>search, people, purge]
   PJ -->|PutVectors| VEC[(S3 Vectors)]
+  API -->|text + vector queries,<br/>1 more per 100 matches| VEC
+  API -->|embed query| BR[Bedrock Titan V2]
+  API -->|rerank 50| RR[Bedrock us-west-2<br/>Cohere Rerank]
+  API -->|counts by date| VIEW
   EV -->|Streams → Pipe → bus| GQL
   GQL -.->|subscription nudge| CL
   KEYS[(keys table<br/>per-message data keys)] -.-> API
@@ -704,6 +810,9 @@ flowchart LR
   versions. Ciphertext left in backups becomes unreadable **once the
   `keys` PITR window (7 days) has passed**. Summary prompts written to S3
   expire within a day and are included in the purge.
+- **Search** runs in the `api` Lambda: the parallel queries, our merge, the
+  rerank in us-west-2 and the re-checks. The vector counts by date are one
+  more projection, rebuilt by replay like the rest.
 - **Summaries** run in Step Functions; their append should go through the
   shared append code rather than a separate loop in ASL.
 
@@ -716,7 +825,7 @@ falls short.
 
 Idle about $14–16, which includes about $1 a month of KMS, the one small
 standing fee unique to D. A normal month about $22–26 before AI, import
-about $35–60 per account with lazy summaries. Startup 150–400 ms with no
+about $25–40 per account before summaries. Startup 150–400 ms with no
 Lambda on reads; open thread 100–300 ms. Commands 60–150 ms warm and
 400–700 ms cold (Node init plus one KMS decrypt). Search about 0.5–1.5 s, a
 new message visible in about 2–6 s.
@@ -780,8 +889,10 @@ Weaknesses and risks:
 - **E, per-account index files on S3** (Tantivy or SQLite FTS5, queried by
   a Lambda): full search features at no standing cost, but 0.5–1 GB of
   index per account, a 5–15 s cold load without range-read work, segment
-  merges, and harder hard delete. **Kept as the search fallback** if S3
-  Vectors full text falls short; it favours B and C.
+  merges, and harder hard delete. It was held as the fallback until the search
+  spike. S3 Vectors was then kept, so **E is not built and is no longer the
+  standing fallback**. If S3 Vectors has to go later, the replacement is a new
+  decision.
 
 ### Search for one account like ses-mail costs about 20 to 40 cents a month
 
@@ -793,43 +904,41 @@ February), with one search a day. Sydney prices, tax excluded.
 | --- | --- | --- |
 | Reranking | 30 searches at $0.002, if none is a lookup | $0.06 |
 | Adding emails to the index | one write each, billed as at least 128 KB, at $0.219 per GB | $0.06 |
-| Embedding | about 435 tokens an email, at $0.026 per million | $0.02 |
+| Embedding | about 435 tokens an email ([measured](SEARCH-DESIGN.md#what-was-measured)), at $0.026 per million | $0.02 |
 | Index storage | about 13 KB an email, at $0.066 per GB: 16,751 emails now, about 149,000 in 5 years | $0.01, rising to $0.13 |
-| Index queries | up to 33 a search, at $2.70 per million | under $0.01 |
+| Index queries | 30 searches of up to 33 queries (3,000 matching vectors), at $2.70 per million. If every search covered a year, over 570 each and about $0.05 | under $0.01 |
 | **Total** | | **about $0.17 now, $0.28 in 5 years** |
 
 - S3 Vectors also has a charge of $0.06 per 1,000 for some requests. If it
   applies to each write it adds $0.13, which is not in the total.
 - Search use hardly matters: 10 searches a day would add about $0.55.
-- Loading an existing mailbox is a one-off: about $7 for 500,000 emails.
-- This is search only. Summaries are a separate cost: scaling the table
-  above by volume gives very roughly $0.40 to $0.70 a month. The rest of
-  the app (database, files, API) is not included.
+- Loading an existing mailbox is a one-off: about $7 for 500,000 emails
+  ([how that compares with other figures](SEARCH-DESIGN.md#what-was-measured)).
+- This is search only. Summaries are a separate cost, and on Haiku 4.5 a
+  bigger one: very roughly **$3 to $6 a month**. That is 2,204 emails at
+  1,500 tokens in ($1.10 a million) and 200 out ($5.50 a million): $3.64 +
+  $2.42 = $6.06, or half if bulk mail is skipped. On Nova Micro it would be
+  about $0.10 to $0.20. The rest of the app (database, files, API) is not
+  included.
 
 ## Spikes to run before choosing, in order
 
 Each takes about 1–3 days, except the small checks in 7 and 8.
 
-1. **S3 Vectors hybrid search** (planned in
-   [spikes/SEARCH-SPIKE.md](spikes/SEARCH-SPIKE.md)). The previous system
-   holds only 16,701 emails (test only; prod was never deployed), so it is
-   staged. Stage 1 tests quality on its 16,685 real emails plus about
-   1,000 synthetic "needles" (about $4, 14 hours, 2 days) and stops if
-   red. Ranking is scored on about 300 known-item queries that Claude
-   Haiku generates from sampled messages, plus about 20 topic queries it
-   grades, all through Bedrock's `au.` profile as we prefer to keep personal
-   mail in Australia; the human writes and judges nothing, and spends about
-   1 hour in all. Stage 2 adds Enron to about 118k, then 535k only if
-   118k is amber or latency, filter recall or ranking trends badly
-   (about $5, or $17.60 to 535k; about $7 with synthetic vectors; 4 hours, 2 days). Long
-   steps run unattended in
-   CodeBuild with S3 checkpoints, so the laptop needn't stay connected.
-   Every resource is tagged, and `make spike-teardown` plus an inventory
-   removes them all, the runner included. Fixed thresholds give green
-   (adopt S3 Vectors), amber (adopt it, with index files designed for one
-   weak query class) or red (fallback E for full text, which favours B
-   and C). **Done: red at 118k, and S3 Vectors was kept as a deliberate
-   exception** (see "Decided" above).
+**Where they stand (2026-12-25):** 1 is done, 4 was answered from
+documentation, and 2 is postponed. That leaves 3, 5 and 6, plus 7 if B or D is
+chosen, or 8 if C is. **None of them depends on the search result**, so any can
+go ahead now. Run 3, 5 and 6 before choosing, unless the owner agrees to choose
+without them. One gap: **A's path from AppSync to S3 Vectors has no numbered
+spike.** If A is chosen, add one, or plan on a search Lambda.
+
+1. **S3 Vectors search: done.** It ran in stages to 122,972 messages (real
+   mail plus Enron), with queries generated and graded by Claude Haiku 4.5
+   through Bedrock's `au.` profile, and was torn down on 2026-12-25. **Red at
+   118k, and S3 Vectors was kept as a deliberate exception** (see "Decided"
+   above). The outcome is in [SEARCH-DESIGN.md](SEARCH-DESIGN.md), the
+   results in [the status page](spikes/SEARCH-SPIKE-STATUS.md) and the plan
+   in [SEARCH-SPIKE.md](spikes/SEARCH-SPIKE.md).
 2. **The cold path from Sydney** (B, and B with DSQL). **Postponed** until
    DynamoDB shows a problem that needs solving. When run: a Go arm64 `api`
    behind HTTP API and CloudFront, with 5 parallel cold requests; then the
@@ -862,6 +971,76 @@ Each takes about 1–3 days, except the small checks in 7 and 8.
    `current_setting`) and updatable `security_barrier` views with
    `CHECK OPTION` work in DSQL, and does a missing setting fail closed?
 
+### Open for detailed design
+
+What the detailed design has to settle on search, summaries and the choices
+around them. The first group could change how a user sees search work.
+
+**Broad filters: this needs a decision first**
+
+A search by meaning takes one more query for each 100 vectors its filter
+matches, and nothing in the tested design stops that growing. Ordinary filters
+reach it: at ses-mail's 73 emails a day and 2.15 vectors an email, **"this
+year" matches about 57,000 vectors, so over 570 queries**, in about 36 rounds
+of 16. The most tested was 3,000 vectors, about 1,400 emails or 19 days of that
+mail. Options, **none tested beyond 3,000**:
+
+- **A cap:** window only up to a limit, and tell the user to narrow the filter.
+- **Newest first:** window the newest matches up to a limit, and search older
+  ones only if asked. Older, better matches would be missed at first.
+- **One plain query** above a limit: fast, but it misses results. Its
+  recall@10 was 86.6% at 3,000 vectors, and unknown above that.
+
+The choice also decides how much the candidates
+[differ on search](#what-the-search-result-means-for-each-candidate).
+
+**Search behaviour**
+
+- **Label, read and flag filters with a search by meaning.** These aren't in
+  the index, so they are re-checked after the results come back. If few
+  messages carry the label, that can leave few results or none. One way out is
+  to get the matching message IDs from the database and put them in the filter,
+  50 at a time. In the spike that was complete on the 20 filters tried
+  (about 8 queries each, for a few hundred matches), but it wasn't tested with
+  reranking, and the cost grows with the number of matches.
+- **Person and other filters** (sender, recipient, type). Windows were tested
+  with dates alone. A person with many addresses also uses up the 100 filter
+  constraints a query may have.
+- **Date sort, paging and thread grouping beyond the 50 reranked.** What comes
+  after the 50, whether page two is reranked, and how many threads 50 messages
+  make.
+- **Splitting words at dots and apostrophes:** whether to add the extra text
+  field. It would take the last of the ten.
+- **Faster previews.** The prototype highlighter took 26 ms at p95 for a
+  result, against a 5 ms mark. Remembering stems cut that to 1.5 ms on made-up
+  text, which the real one should do.
+- **Rechecking sender and paraphrase searches.** Both passed narrowly on 50
+  queries each, so measure them again in the first working version.
+
+**How it runs**
+
+- **Which changeable metadata to index**, if any: labels, read, flagged, and
+  `threadId`, which changes when a message is moved. Each change rewrites every
+  vector of the messages it touches.
+- **Searches at the same time.** Only one at a time was tested. Each can have 16
+  queries under way.
+- **The rerank timeout**, after which the merged order is shown.
+- **Where the vector counts by date live** and how finely they count, in the
+  candidate chosen.
+
+**Decisions for the owner**
+
+- **Whether to run B's half of spike 2 before committing to B.** B's cold start
+  is its main risk, and moving to the A+B hybrid depends on that spike's
+  result, yet it is postponed. Either run B's half (the DSQL half can wait), or
+  accept the risk.
+- **The summary model and budget**, and whether imported history is still
+  summarised up front, [at the new price](#summaries-now-dominate-the-cost).
+  Note that the AWS Budgets action (element 8) blocks all of Bedrock, so it
+  would also stop search from embedding queries and reranking.
+- **Consent for reranking outside Australia**, if family members join. The
+  owner agreed when the only mail was their own.
+
 ## Sources and dates
 
 Written on 2026-12-21. Facts come from AWS documentation, What's New posts
@@ -874,6 +1053,9 @@ given. "Unverified" marks items not yet confirmed.
 | S3 Vectors full-text BM25 and hybrid search (`ENHANCED` indexes) | 2026-11-16, five weeks old |
 | Step Functions SDK integration for S3 Vectors | March 2026 |
 | Claude Haiku 5.5 released; `au.` profile routes to Sydney and Melbourne only | 2026-10-07; model card checked 2026-12-21 |
+| Claude Haiku 4.5: `au.` profile, $1.10 / $5.50 per million tokens; Haiku 5.5 not available to this account for the foreseeable future | Price List 2026-12-21; [spike status](spikes/SEARCH-SPIKE-STATUS.md), 2026-12-24 |
+| Cohere Rerank 3.5: us-west-2, not Sydney; no cross-Region routing; $0.002 a search unit | Model card and price list, 2026-12-24 |
+| Search quality, latency and limits ([spike status](spikes/SEARCH-SPIKE-STATUS.md)) | Measured 2026-12-24 and 25 |
 | Titan Text Embeddings V2 in-Region, $0.026 per million tokens | Price list 2026-12-21 |
 | AWS Budgets action to block Bedrock through an SCP | 2026-12-01 (re:Invent) |
 | DSQL in Sydney: single-Region / multi-Region | 2026-02-11 / 2026-12-10 |
@@ -902,9 +1084,10 @@ given. "Unverified" marks items not yet confirmed.
 | DSQL: no RLS, `security_barrier` views ([CREATE VIEW](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/create-view.html)), `SECURITY DEFINER` SQL functions ([CREATE FUNCTION](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/create-function-syntax-support.html)), IAM role to DB role mapping ([roles](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/using-database-and-iam-roles.html)), triggers supported ([compatibility](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-postgresql-compatibility-unsupported-features.html)) | Docs fetched 2026-12-21 |
 | DSQL [quotas](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/CHAP_quotas.html) (20 clusters per Region, adjustable; 1,000 schemas and tables per database), [IAM resources](https://docs.aws.amazon.com/service-authorization/latest/reference/list_amazonauroradsql.html), [free tier per AWS account](https://aws.amazon.com/rds/aurora/dsql/pricing/) | Docs fetched 2026-12-21 |
 
-Unverified: AppSync to S3 Vectors through an HTTP data source (spike);
-Merged API with subscriptions and the EventBridge target; S3 Vectors
-full-text latency (unpublished); C's 0.6–1.2 s cold start; Go cold-start
+Unverified: AppSync to S3 Vectors through an HTTP data source (no numbered
+spike covers it); one data-source call per AppSync pipeline function (from
+research 02, marked there to verify); Merged API with subscriptions and the
+EventBridge target; C's 0.6–1.2 s cold start; Go cold-start
 figures of about 50–200 ms; DSQL storage of about 5 KB per message (which
 also sets DSQL's write DPU); `dynamodb:LeadingKeys` on GSI queries,
 `GetScopedCredentials` in Sydney and its 10–50 ms first-call cost, and

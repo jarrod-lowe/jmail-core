@@ -1,0 +1,410 @@
+# Search design
+
+How search works in jmail-core, whichever candidate is chosen in
+[ARCHITECTURE-CANDIDATES.md](ARCHITECTURE-CANDIDATES.md). It is the starting
+point for the search part of the detailed design.
+
+It rests on the [search spike](spikes/SEARCH-SPIKE-STATUS.md), which ran in
+December 2026 and was torn down on 2026-12-25. The spike's verdict was red, on
+filters. The owner kept S3 Vectors anyway, with broad filters split into date
+windows (see "Decided" in the candidates document).
+
+Two labels are used throughout:
+
+- **As tested:** what the spike's code did when it measured the results below.
+  The code in [`spikes/search/searchspike/`](../../spikes/search/searchspike/)
+  is the source of truth.
+- **Proposed:** what production should do, but nobody has measured.
+
+## In short
+
+1. **Each account has its own S3 Vectors index**, holding several vectors a
+   message and one full-text document a message.
+2. **A lookup** (a code, an address or a quoted phrase) goes to the index's own
+   hybrid search, and its order is final.
+3. **Any other search** runs a text query and a vector query, merges the two
+   lists in our code, and has Cohere Rerank 3.5 reorder the first 50.
+4. **A vector query whose filter matches more than about 100 vectors is split
+   into date windows** of at most 100. The database supplies the counts. That is
+   **one more query for each 100 matching vectors, with no ceiling yet**: about
+   33 at the most tested, but over 570 for a year of a mailbox like ses-mail.
+   [It needs a decision](ARCHITECTURE-CANDIDATES.md#open-for-detailed-design).
+5. **Listing never touches S3 Vectors.** Anything with no text to search for
+   comes from the database.
+
+```mermaid
+flowchart TD
+  Q[search request] --> T{any search text?}
+  T -->|no| DB[(database<br/>list by filter)]
+  T -->|yes| L{lookup?}
+  L -->|yes| EL[embed query, Titan V2]
+  EL --> HY[S3 Vectors hybrid,<br/>exactly the results wanted]
+  L -->|no| E[embed query, Titan V2]
+  DB -.->|vector counts by date| W
+  E --> W[vector query, or<br/>date windows if broad]
+  L -->|no| BM[one full-text query]
+  W --> M[our merge,<br/>first 50]
+  BM --> M
+  M --> R[Cohere Rerank 3.5<br/>us-west-2]
+  R -.->|slow or down| O[merged order]
+  R --> C[recheck labels and read state,<br/>highlight, group by thread]
+  O --> C
+  HY --> C
+```
+
+## The index
+
+**One index per account and embedding setup.** An index is an IAM resource, so
+its ARN is what keeps accounts apart, and deleting it deletes the account's
+search data. Every message type shares the account's index, told apart by the
+`type` field, because one search covers all types. A change to the embedding
+model, dimensions or chunking needs a new index, not a mixed one.
+
+| Setting | As tested | Source |
+| --- | --- | --- |
+| Data type and dimensions | `float32`, 1,024 | `aws.py` (`S3VIndex.create`) |
+| Distance metric | cosine | `aws.py` |
+| Index mode | `ENHANCED`, which full text and pre-filters need. The code never sets it: `create` only passes the full-text fields, and the index was found to be `ENHANCED` afterwards. Check it on every new index | [status](spikes/SEARCH-SPIKE-STATUS.md#stage-2a-first-results-and-filtered-search-2026-12-25) |
+| Embedding model | `amazon.titan-embed-text-v2:0`, on demand in ap-southeast-2, `normalize: true` | `config.py`, `aws.py` (`TitanEmbedder`) |
+| Longest text embedded | 30,000 characters; if Titan refuses it for tokens, halved until it fits | `config.py` (`EMBED_MAX_CHARS`) |
+
+As tested, all mail was in one index of email only, and Enron mail was put in
+the same index as personal mail. An index per account, and other message types,
+are proposed.
+
+### Vectors: several to a message
+
+As tested, with the scheme the spike calls `chunks1-slice-4000-2-fixed-subj`
+(`chunks.py`, `textchain.py`):
+
+- **Clean the body:** strip HTML, drop quoted lines (`>`), reply headers and
+  what follows them, signatures, UUIDs, long hex strings and version strings,
+  and cut URLs to their domain. Markers count only at the start of a line.
+- **Cut it into chunks** of whole paragraphs, up to **4,000 characters**, each
+  starting with the last **2 paragraphs** of the one before (none, if that one
+  had only two or fewer). A longer single
+  paragraph is a chunk of its own (one over 100,000 characters is split).
+- **Put a header in front of every chunk** before embedding it: `Subject:`,
+  `From:` (name and address) and `To:` (addresses, with Cc and Bcc) lines, then
+  a blank line. The header isn't counted in the 4,000.
+- **Add one vector for the subject alone.**
+- **Keys** are `<message>#0`, `<message>#1` and on, and `<message>#subject`. A
+  message with an empty body still gets `#0`.
+
+Stage 1 averaged 1.15 chunks and 2.15 vectors a message (at most 22 chunks);
+stage 2a, 255,141 vectors for 122,972 messages. So 100 vectors is roughly 50
+messages.
+
+The existing `jmap-service-email` indexer also adds a vector for a summary. The
+spike had no summaries, so whether one helps is unknown.
+
+### Full-text fields
+
+The full text is on chunk 0 only, so BM25 scores one document a message. As
+tested, every text query searches all nine fields at once (`metadata.py`):
+
+| Field | Analyzer | Holds |
+| --- | --- | --- |
+| `subject` | English | the subject, up to 2 KB (also filterable) |
+| `body_en` | English | the body, up to 32 KiB, quoted text included |
+| `body_std` | standard | the same text |
+| `body_de`, `body_fr`, `body_es`, `body_ja` | that language's | the same text, only in the field of the language detected, if it is one of these |
+| `codes` | standard | extracted codes, addresses and numbers (below) |
+| `from_display` | standard | the sender's display name |
+
+- A field's analyzer can't be changed afterwards.
+- The language detector is crude: it counts stopwords. Dutch and Māori use
+  `body_std`.
+- `subject` is text-searched only on chunk 0. The other vectors carry it as
+  `msg_subject`, or each would count as another document.
+- **Proposed: a copy of the text with words split at dots and apostrophes.**
+  The index treats such a pair as one token: 15 of the 24 misses in the
+  400-word rare-word sample were joined words. It is untested. It would be the
+  tenth full-text field, and S3 Vectors allows ten, so adding it leaves no room
+  for another language or type unless one is dropped.
+
+### Codes
+
+At intake, `codes.py` takes these from the subject and body and writes them,
+lower-cased and without repeats, to the `codes` field:
+
+- **Email addresses:** whole, the part before the `@`, that part up to any `+`,
+  the domain, and the domain's first label.
+- **Money amounts** after `$`, `€`, `£` or `¥`: without commas, and with cents if
+  given.
+- **Codes:** tokens with a digit in them, including groups joined by `-`, `/`
+  or `.`. Each is written whole, with the joiners removed, without its last
+  group, by group, and split between letters and digits. So `B-213` also gives
+  `b213`, `b` and `213`. Plain numbers under 5 digits are left out.
+
+### Filter metadata
+
+| Field | As tested | Proposed |
+| --- | --- | --- |
+| `type`, `from`, `to` (To, Cc and Bcc), `date` (epoch seconds), `threadId` | on every vector | the same |
+| `msg` (the message's key), `chunk`, `kind` (`body` or `subject`) | on every vector | the same: windows and message filters use them |
+| `labels`, `read`, `flagged` | on every vector | **left out**: a change would rewrite every vector of a message (3 gets and 1 put for a 100-message thread of 207 vectors) |
+| `set` | which test corpus | not needed |
+
+Moving a message between threads changes `threadId`, so whether to index it is
+[an open question](ARCHITECTURE-CANDIDATES.md#open-for-detailed-design).
+
+Limits to stay inside: 40 KB of filterable metadata and 100 KB in all on a
+vector, counted as serialised JSON (the code keeps 1 KiB spare); 2 KB a
+filterable string; 100 filter constraints a query, where each value in a list
+counts. A long recipient list is cut to fit, so a filter on a recipient can miss
+a message sent to a very large list.
+
+## How a search runs
+
+### 1. Decide what kind of search it is
+
+- **No search text:** list from the database. S3 Vectors has no filter-only
+  query, sort by date or count.
+- **A lookup:** the text matches the pattern below. In stage 1, 169 of 550
+  queries did.
+- **Anything else** is an ordinary search.
+
+The pattern (`rescore.py`, `is_lookup`) matches an `@`, a double quote (`"` or
+`“`), a word mixing letters and digits, digits joined by `-`, `/` or `.`, or a
+number of five or more digits:
+
+```text
+@|\"|“|\b(?=\w*\d)(?=\w*[^\W\d_])\w+\b|\d[-/.]\d|\b\d{5,}\b
+```
+
+A year alone isn't a lookup, but anything like `2pm` or `Q3` is, even inside a
+sentence. How often that sends a plain-language search the wrong way hasn't
+been measured. Go's standard `regexp` package has no lookahead, so there the
+third part needs a small function instead.
+
+### 2. Lookups: the index's own hybrid
+
+As tested: one `QueryVectors` call with the query's embedding, its text and any
+filter. The index merges the two rankings itself.
+
+- **Never sent to the reranker**, so a lookup never leaves Australia.
+- **Ask for exactly the number of results wanted.** The hybrid ranking changes
+  with top-K: asked for 100, only 23.1% of its top 10s matched those from asking
+  for 10. As tested, 10 messages were wanted, so the call asked for 50 vectors
+  (3 × 10, but at least 50), and kept each message's best.
+- **Quoted phrases are only approximate.** S3 Vectors documents no phrase
+  search. A separate test (M3) fetched the top 200 by text and moved exact
+  phrases to the front, finding 97%. The chosen setup doesn't include that
+  step, so adding it is proposed.
+- **A lookup with a broad filter is untested.** Its text half should be
+  complete, but its vector half has the limit that date windows work around.
+
+### 3. Ordinary searches: two lists
+
+Both queries carry the same filter and run at the same time. Text is cut to
+1,024 characters, S3 Vectors' limit.
+
+- **Text list:** one text-only query over the nine fields, for the best 100
+  messages. Filtered text search was complete for every word the index holds,
+  so it is never split.
+- **Vector list:** the query is embedded as typed, with the same Titan settings
+  as the messages. One query asks for 3 × the messages wanted (at least 50 and
+  at most 1,000, so 300 here). Each message counts once, at its nearest vector.
+  If that leaves too few messages, it asks again, leaving out those it has, up
+  to 5 queries in all. It stops sooner if the filter would pass 100 constraints,
+  as each message left out counts as one, and then returns fewer than 100. With a broad filter, date windows replace this query.
+
+**Follow the pages.** `QueryVectors` returns at most 100 results a page,
+whatever top-K asks for, so keep calling with `nextToken`. Asking for 300 is
+three calls, one after another. A window's 100 fits in one.
+
+### 4. Date windows, for broad filters
+
+**Why they exist.** A vector query with a filter silently returns only part of
+its matches once more than roughly 100 to 300 vectors match. At up to 100, all
+24 trial filters were complete; at 300, none of 12. A larger top-K changes
+nothing. AWS promises "high recall" with filters, not complete recall, and no
+documented threshold was found.
+
+**How they work** (`filtered.py`):
+
+- Split the filter's date range into windows of **at most 100 matching
+  vectors** (vectors, not messages). Windows meet with no gap, so a message the
+  database hasn't counted yet is still searched.
+- Never cut a timestamp in two. If one timestamp holds over 100 vectors, name
+  its messages in the filter (`msg` `$in`), at most 50 a query. A message that
+  itself holds over 100 is split by `chunk`.
+- Ask each window for its top 100, with distances returned, **at most 16 queries
+  at once**, the text query included.
+- Merge the windows by distance, nearest first, keep each message once, and keep
+  the first 100.
+
+**So the database must supply vector counts by date** for the messages a filter
+matches: each message needs its number of body chunks and whether it has a
+subject vector, saved when it is indexed. Counts that are too high are safe and
+only add queries; counts that are too low can lose results.
+
+**When to split:** as tested, every search in the windows test was split,
+whatever its size. Proposed: one plain query up to about 100 matching vectors,
+and windows above that. A search with no filter uses the plain query.
+
+**Where to stop splitting is not decided.** The code has no cap: each further 100
+matching vectors is another query. The most tested was 3,000 vectors, about 1,400
+emails at 2.15 vectors each, which took 32 queries on average. A year at
+ses-mail's 73 emails a day is about 26,600 emails and 57,000 vectors: over 570
+queries, or about 36 rounds of 16. Its time, and whether S3 Vectors would throttle
+it, are unknown. The options are in
+[Open for detailed design](ARCHITECTURE-CANDIDATES.md#open-for-detailed-design).
+
+### 5. Merge
+
+Weighted reciprocal rank fusion (`rescore.py`, `wrrf`). For each message, with
+its rank in each list counted from 1:
+
+```text
+score = 0.7 / (1 + rank in vector list) + 0.3 / (1 + rank in text list)
+```
+
+- **k = 1 and a vector weight of 0.7.** A message missing from a list gets
+  nothing from it. Ties go to the vector list's order.
+- Each list gives its first **100 messages**, and the merge's first **50** go to
+  the reranker.
+- The usual k = 60 is a trap: on short lists its weights only switch between the
+  two lists.
+
+### 6. Rerank
+
+| Setting | As tested | Source |
+| --- | --- | --- |
+| Model | Cohere Rerank 3.5, `cohere.rerank-v3-5:0`, through Bedrock `InvokeModel` with `api_version` 2 | `rerank.py` |
+| Region | **us-west-2 (Oregon)** | `rerank.py` |
+| Candidates | the merge's first 50 (100 did no better) | `rerank.py` |
+| Text sent for each | `Subject:`, `From:` and `Date:` lines, a blank line, then the start of the body, cut so that it and the query come to 1,200 characters. An excerpt is never cut below 600, so a query over 600 characters takes the total past 1,200 | `rerank.py` (`document`) |
+| Price | $0.002 a search, for up to 100 documents of up to 500 tokens | `rerank.py` |
+
+The result is the 50 in order of score. Ties keep the merged order.
+
+**Permissions on the index:** the searching role needs `s3vectors:QueryVectors`, and
+`s3vectors:GetVectors` too, because a query with a filter or returned metadata
+requires both ([research 06](research/06-iam-tenant-isolation.md#4-s3-vectors)).
+
+**The Oregon exception.** The model isn't offered in Sydney. On 2026-12-24 the
+owner agreed that everyday searches may send the query and up to 50 email
+excerpts to it in Oregon. That leaves Australia, though not AWS. It covers this
+model, for this purpose. The rule for anything else is in
+[CONCEPT.md](CONCEPT.md#region). What it needs:
+
+- `bedrock:InvokeModel` in us-west-2 on this model, in the role that searches,
+  and an organisation policy that allows that Region;
+- the model's licence accepted in each AWS account: the first request subscribes
+  the account through AWS Marketplace, which takes the permissions listed in the
+  [status page](spikes/SEARCH-SPIKE-STATUS.md#how-the-rerank-test-works);
+- Bedrock's invocation logging off in us-west-2 too, as it is set per Region.
+
+**If the reranker is slow or down**, show the merged order. This is decided but
+not built or tested, and the timeout is open. Without reranking, paraphrase and
+sender searches drop below their marks (66% and 74% in stage 1, against 80% and
+86%).
+
+### 7. Finish in the API
+
+Proposed, and not part of the spike's search path:
+
+- Recheck labels, read state and deletion against the database, and drop what no
+  longer matches.
+- Group by thread if asked.
+- Highlight. S3 Vectors returns no highlights, so the app stems the query and
+  the text the same way (Snowball English) and marks matches (`highlight.py` is
+  a prototype).
+- Show "200+" rather than an exact count for a text search.
+
+## What was measured
+
+Personal mail with Enron added (stage 2a: 122,972 messages), top 10, under the
+owner's rule: a search passes if the expected email is in the top 10, or one of
+the top 3 matches every part of the search at least as well.
+
+| Style | Mark | Index's own hybrid | Chosen setup |
+| --- | --- | --- | --- |
+| keyword | 90 | 93.5 | 95.5 |
+| codes | 85 | 100 | 100 |
+| filters | 90 | 99.5 | 99.0 |
+| sender | 85 | 76.0 | 86.0 |
+| paraphrase | 70 | 68.0 | 72.0 |
+| meaning | 70 | 72.0 | 81.0 |
+| overall | 80 | 84.8 | 88.9 |
+
+Sender and paraphrase pass narrowly, on 50 queries each. On Enron's own mail the
+chosen setup scored 75.8% against a mark of 80%.
+
+**Broad filters**, 100 searches at each size, dates as the only filter:
+
+| Vectors matched, up to | 100 | 300 | 1,000 | 3,000 |
+| --- | --- | --- | --- | --- |
+| Recall@10 against exact, one plain query | 99.9% | 99.5% | 88.1% | 86.6% |
+| Recall@10 against exact, windows | 99.9% | 99.5% | 99.4% | 98.7% |
+| Right emails lost against exact, windows | 0 | 0 | 0 | 0 |
+| Queries a search, windows (mean) | 2 | 4.5 | 12 | 32 |
+| Search part p95, windows | 0.17 s | 0.19 s | 0.20 s | 0.28 s |
+
+**Latency.** These parts were timed apart, never as one search:
+
+| Part | Warm p95 | From |
+| --- | --- | --- |
+| Embedding plus one query, 122,972 messages | 0.44 s (cold: 0.87 s) | Sydney |
+| Embedding plus windows, up to 3,000 vectors | 0.28 s | Sydney |
+| Reranking 50 | 0.43 to 0.45 s | not Sydney |
+| Reading the 50 excerpts, the database's counts, the recheck, the API | not measured | |
+
+The two slow parts add up to about 0.7 to 0.9 s, which leaves room inside the
+2-second target. That is a sum, not a measurement.
+
+**Cost:**
+
+- **A search:** $0.002 for reranking. The S3 Vectors queries cost $2.70 a
+  million: 33 are under $0.0001, and 570 about $0.0015. Lookups skip the $0.002.
+- **An account like ses-mail:** about $0.17 a month now, worked out in the
+  [candidates document](ARCHITECTURE-CANDIDATES.md#search-for-one-account-like-ses-mail-costs-about-20-to-40-cents-a-month).
+- **Loading 500,000 emails:** about **$7** and 18 hours. Four figures appear in
+  these documents:
+
+| Figure | What it is |
+| --- | --- |
+| $7.43 | Stage 1's projection from measured tokens: embedding plus loading. **Use this one** |
+| $1.44 | Stage 2a's projection for loading alone, with no embedding |
+| $13 | The first research estimate: 500,000 × 1,000 tokens at $0.026 a million, embedding only |
+| $27 | The spike plan's estimate, at 2,100 tokens a message, embedding only |
+
+**Tokens a message** are well under both guesses: stage 1 measured **about 435**,
+as printed by the stage 2a run. That gives about $5.70 to embed 500,000 emails, and
+about $7 with loading, in line with the projection. Mail with longer bodies would cost more.
+
+## Known limits
+
+- **Queries grow with the filter, without a ceiling:** one for each 100 matching
+  vectors, so a filter like "this year" can need hundreds
+  ([step 4](#4-date-windows-for-broad-filters)).
+- **S3 Vectors returns 100 results a page**, so larger requests take several calls
+  in turn.
+- **A window isn't guaranteed complete.** 0.3 to 0.8% of windows came back short
+  in the three larger sizes. No right email was lost by it. This is why listing
+  must come from the database.
+- **The reranker sees only the start of an email.** A match deep in a long body
+  can be found by a later chunk, and then judged on text that doesn't show it.
+- **About a fifth of paraphrase answers weren't in the first 100** of either list
+  in stage 1. No merge or reranker can recover those.
+- **Rare words joined by a dot or apostrophe** can be missed, and a word that is
+  rare in your mail but common elsewhere can be outranked.
+- **The reranker costs a dependency** on a second Region and a third party's
+  model.
+
+## Untested
+
+- More than one search at a time, and more than 3,000 matching vectors.
+- Windows with any filter other than dates.
+- Labels and read state. They were index filters in the spike and won't be in
+  production.
+- An index near 500,000 messages. The largest held 122,972.
+- Reranking called from Sydney, and a whole search timed end to end.
+- The fallback when reranking fails.
+- Every message type but email.
+- The split-word field, and adding a full-text field to a loaded index.
+
+What the detailed design has to settle is listed in
+[Open for detailed design](ARCHITECTURE-CANDIDATES.md#open-for-detailed-design).

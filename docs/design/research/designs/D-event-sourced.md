@@ -1,5 +1,14 @@
 # Candidate D: Event-sourced core
 
+> **Superseded on search and on the summary model (2026-12-25).** Messages have
+> several vectors, not one, search is no longer one hybrid call, and E is no longer
+> the fallback. How search
+> works now is in [SEARCH-DESIGN.md](../../SEARCH-DESIGN.md) and
+> [what that means for each candidate](../../ARCHITECTURE-CANDIDATES.md#what-the-search-result-means-for-each-candidate).
+> Haiku 5.5 isn't available to this account, so its costs here are too low: see
+> [the new figures](../03-search-ai.md#7f-re-costed-for-haiku-45-2026-12-25).
+> The rest is kept as written on 2026-12-21.
+
 ## One-line pitch
 
 Each account's history is an append-only, gapless event log in DynamoDB. Every

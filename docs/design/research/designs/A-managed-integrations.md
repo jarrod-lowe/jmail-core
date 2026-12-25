@@ -1,5 +1,13 @@
 # Candidate A: Managed integrations (AppSync-first, minimal Lambda)
 
+> **Superseded on search and on the summary model (2026-12-25).** Search no
+> longer fits one `QueryVectors` call from a resolver, and probably needs a Lambda. How search
+> works now is in [SEARCH-DESIGN.md](../../SEARCH-DESIGN.md) and
+> [what that means for each candidate](../../ARCHITECTURE-CANDIDATES.md#what-the-search-result-means-for-each-candidate).
+> Haiku 5.5 isn't available to this account, so its costs here are too low: see
+> [the new figures](../03-search-ai.md#7f-re-costed-for-haiku-45-2026-12-25).
+> The rest is kept as written on 2026-12-21.
+
 ## One-line pitch
 
 AWS managed services do most of the work: AppSync GraphQL reads and writes

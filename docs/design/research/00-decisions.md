@@ -1,5 +1,14 @@
 # Decisions from the human (2026-12-21)
 
+> **Later decisions (to 2026-12-25) override some of these:**
+>
+> - **D4 is settled:** S3 Vectors is the search engine, and E isn't the fallback.
+>   See [SEARCH-DESIGN.md](../SEARCH-DESIGN.md).
+> - **D3 needs the owner's reconfirmation:** it was made at Haiku 5.5's price, and
+>   this account can't use Haiku 5.5. See
+>   [Summaries now dominate the cost](../ARCHITECTURE-CANDIDATES.md#summaries-now-dominate-the-cost).
+> - E1 is done, and E4 was answered from documentation.
+
 - Output: a published artifact page (diagrams + comparison matrix) AND a Markdown copy at docs/design/ARCHITECTURE-CANDIDATES.md.
 - Language/runtime: open per candidate.
 - Candidates: 4-5, broadly different, may include a riskier/unconventional one.

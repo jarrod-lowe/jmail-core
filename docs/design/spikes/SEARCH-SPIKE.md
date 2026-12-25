@@ -4,9 +4,13 @@ Planned 2026-12-21, revised the same day (staged, run unattended in AWS,
 explicit teardown; queries generated and judged by a model, not the
 human). **Run to 118k messages: red. The owner kept S3 Vectors as a
 deliberate exception (2026-12-25, see
-[SEARCH-SPIKE-STATUS.md](SEARCH-SPIKE-STATUS.md)).** This is spike 1 in
+[SEARCH-SPIKE-STATUS.md](SEARCH-SPIKE-STATUS.md)), and the spike was torn
+down that day.** What was learned is in
+[SEARCH-DESIGN.md](../SEARCH-DESIGN.md). The rest of this page is the plan, kept
+as a record: where it says what a result would lead to, the owner's decision
+came instead. This is spike 1 in
 [ARCHITECTURE-CANDIDATES.md](../ARCHITECTURE-CANDIDATES.md), scaled down to
-fit practical limits on cost, time and complexity. It decides D4: whether
+fit practical limits on cost, time and complexity. It was to decide D4: whether
 S3 Vectors is the search engine, or whether we fall back to per-account
 index files (E). The spike judges S3 Vectors against fixed pass marks
 only, without running a comparison engine; E is the fallback design, not
@@ -833,7 +837,9 @@ reported beside it. With chunking (the header on every chunk, overlap,
 no 8,000-token cut and a subject vector) that is about 2,100 tokens a
 message: at the 300,000-token quota, about 1,050M tokens, about 60 hours
 and about $27. That's a multi-day import, which the import design must
-plan for, but not a verdict on S3 Vectors.
+plan for, but not a verdict on S3 Vectors. (Stage 1 then measured far fewer
+tokens, for a projection of about 18 hours and $7.43, loading included:
+[the figures compared](../SEARCH-DESIGN.md#what-was-measured).)
 
 **With synthetic vectors, the import-planning figure still includes
 real embedding.** A synthetic-vector step measures loading only, which
@@ -865,7 +871,11 @@ step A), if time allows, add one more full-text field to the loaded
 index and time its `BUILDING` to `ACTIVE` backfill. This tells us whether
 a new message type can add a searchable field later without a reload.
 
-### Filtered search in date windows (added 2026-12-25, before it has run)
+### Filtered search in date windows (added 2026-12-25, before it ran)
+
+**It has since run, and met every mark:** see [the
+result](SEARCH-SPIKE-STATUS.md#filtered-search-in-date-windows-it-works-2026-12-25).
+This section is the plan, as fixed before the run.
 
 **A result of its own.** It changes neither stage 2a's verdict nor M2's
 marks, and the report shows it apart.
@@ -1833,6 +1843,18 @@ forced a change to this plan, or settled something it left open
 The first stage 1 run used one vector per message. It was RED, and it is
 superseded by the chunked rerun (section 1, "Vectors: chunked, as the
 existing indexer does it").
+
+The final results, in [SEARCH-SPIKE-STATUS.md](SEARCH-SPIKE-STATUS.md):
+
+- **Stage 1 (about 17.7k messages): amber** for
+  [the setup the owner chose](SEARCH-SPIKE-STATUS.md#the-chosen-setup-amber-2026-12-24):
+  our own merge with reranking. The index's own hybrid was red.
+- **Stage 2a (122,972 messages): red**, for
+  [two filter marks only](SEARCH-SPIKE-STATUS.md#stage-2a-first-results-and-filtered-search-2026-12-25).
+- **Date windows: every mark met**, for
+  [broad date filters](SEARCH-SPIKE-STATUS.md#filtered-search-in-date-windows-it-works-2026-12-25).
+- **Stage 2b was not run.** The owner kept S3 Vectors with date windows, so E was
+  not built.
 
 ## Sources
 

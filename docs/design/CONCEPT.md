@@ -5,7 +5,8 @@ do there that I would like to get past, and I want more control over my data.
 So, I want to build my own messaging service: a universal inbox, starting with
 email. This does *not* include speaking SMTP; I'll use AWS SES to do that.
 
-I have a previous attempt - see `../jmap-*`. In that, I tried to stick to the
+I have a previous attempt - see `../jmap-*` (separate repos, not in this one;
+[summarised here](research/01-previous-attempt.md)). In that, I tried to stick to the
 JMAP standard. However, as I worked on it, I found that the standard is rarely
 implemented as defined. Each service and client has a set of extensions they
 require to operate, so you can't just pick up an existing client and use it.
@@ -294,6 +295,11 @@ email.
   uses whichever region it's deployed into, and the system can be deployed into
   any region that has the services it needs.
 - Don't design around any service that isn't available in ap-southeast-2.
+  **One exception is approved** (2026-12-24): search may send the query and up
+  to 50 email excerpts to Cohere Rerank on Bedrock in Oregon (us-west-2), as that
+  model isn't offered in Sydney.
+- Prefer Australia for personal mail. Going outside is fine when there's a real
+  need: say why, and ask the owner first.
 
 ### Scale
 
@@ -356,3 +362,10 @@ possible; so no EC2 or permanent ECS. Serverless is the best, so even limit
 lambda if there are other options available. At this time we are looking only
 for a few general architecture options - turning the chosen one into a detailed
 architecture will come later.
+
+**Where this has got to:** the options are in
+[ARCHITECTURE-CANDIDATES.md](ARCHITECTURE-CANDIDATES.md). Next is to run spikes 3,
+5 and 6 there, or for the owner to agree to choose without them; then choose one;
+then write its detailed design, starting from
+[Open for detailed design](ARCHITECTURE-CANDIDATES.md#open-for-detailed-design)
+and [SEARCH-DESIGN.md](SEARCH-DESIGN.md).
