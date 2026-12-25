@@ -11,6 +11,9 @@ from summaryspike.threads import Message
 A, B = "a@example.com", "b@example.com"
 
 
+LONG = "on Monday, " + " ".join(f"word{i}" for i in range(20))
+
+
 def test_copies_in_other_folders_count_once():
     one = Message(A, [B], 1_000_000_000, "Gas", "same text", message_id="<1>")
     again = Message(A, [B], 1_000_000_000, "Gas", "same  text\n", message_id="<2>")
@@ -23,10 +26,10 @@ def test_a_copy_saved_hours_apart_and_wrapped_again_counts_once():
 
     mail = [
         at(0, "Shall we buy it?", subject="Gas"),
-        at(1, "Yes, on Monday."),
-        at(2, "Yes, on Monday.", sender=B),  # someone else saying the same
-        at(11, "Yes, on\nMonday."),  # the copy
-        at(60, "Yes, on Monday."),  # said again, days later
+        at(1, f"Yes, {LONG}"),
+        at(2, f"Yes, {LONG}", sender=B),  # someone else saying the same
+        at(11, f"Yes,\n{LONG}"),  # the copy
+        at(60, f"Yes, {LONG}"),  # said again, days later
     ]
     (thread,) = enronmail.build_threads(mail)
     assert [(m.sender, m.date - 1_000_000_000) for m in thread.messages] == [
@@ -35,6 +38,23 @@ def test_a_copy_saved_hours_apart_and_wrapped_again_counts_once():
         (B, 7200),
         (A, 60 * 3600),
     ]
+
+
+def test_a_short_reply_given_twice_is_not_a_copy():
+    def at(minutes, body, sender, number, parent=()):
+        date = 1_000_000_000 + minutes * 60
+        return Message(
+            sender, [A, B], date, "Re: Gas", body, message_id=f"<{number}>", refs=list(parent)
+        )
+
+    mail = [
+        at(0, "Can I send the draft?", A, 1),
+        at(5, "Yes.", B, 2, ("<1>",)),
+        at(9, "Can I also approve the payment?", A, 3, ("<2>",)),
+        at(12, "Yes.", B, 4, ("<3>",)),
+    ]
+    (thread,) = enronmail.build_threads(mail)
+    assert [m.body for m in thread.messages] == [m.body for m in mail]
 
 
 def test_copies_are_not_parsed_but_different_mail_is(tmp_path):

@@ -60,6 +60,9 @@ def fetch(folder: Path, opener: Callable[[str], IO[bytes]] = _open) -> Path:
     return path
 
 
+COPY_WORDS = 20
+
+
 def _part(text: str) -> float:
     return int.from_bytes(hashlib.sha256(text.encode()).digest()[:8], "big") / 2**64
 
@@ -99,12 +102,14 @@ def _print(m: Message) -> str:
 
 def _without_copies(messages: list[Message]) -> list[Message]:
     """Enron also holds copies made hours apart, wrapped differently and to other lists
-    of people: the same sender and words, in one thread and within a day."""
+    of people: the same sender and words, in one thread and within a day. Short messages
+    are all kept: two of "Yes." may answer two questions, and a spare copy does no harm."""
     last: dict[tuple[str, str], int] = {}
     out = []
     for m in messages:
         said, date = (m.sender, " ".join(m.body.split())), m.date or 0
-        if said not in last or date - last[said] > 86400:
+        short = len(m.body.split()) < COPY_WORDS
+        if short or said not in last or date - last[said] > 86400:
             last[said] = date
             out.append(m)
     return out
