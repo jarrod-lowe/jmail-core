@@ -56,8 +56,8 @@ about 500k messages and 50 GB of files.
   in-Region. Embed v4 is global-only. Nova Multimodal Embeddings is
   us-east-1 only. Backfill per account comes to about **$15 for
   embeddings** plus about **$80–100 for thread summaries on Haiku 5.5**
-  (about $25 on Nova Micro. Nova batch would be about $13, but it leaves Australia: see
-  7c).
+  (about $25 on Nova Micro. Nova batch would be about $13, but mail may leave
+  Australia: see 7c).
 - **Budget cap:** As of re:Invent (2026-12-01), **AWS Budgets can hard-block
   Bedrock** at the account level by updating an SCP when a budget hits 100%.
   Bedrock Gateway has per-principal caps, but it's a gated preview.
@@ -400,8 +400,8 @@ Sources:
 Batch support for Sydney comes from the
 [batch-inference table](https://docs.aws.amazon.com/bedrock/latest/userguide/batch-inference-supported.html).
 Nova Micro, Lite, Pro and Nova 2 Lite get batch through cross-Region
-profiles. **From Sydney the only one for Nova is `apac.`, which leaves Australia, so
-Nova batch is ruled out for mail** (corrected 2026-12-25). Claude Haiku 4.5, Sonnet 4.5/4.6 and Opus 4.5/4.6/5 do too.
+profiles. **From Sydney the only one for Nova is `apac.`**, so mail may leave
+Australia: an option for the owner (corrected 2026-12-25). Claude Haiku 4.5, Sonnet 4.5/4.6 and Opus 4.5/4.6/5 do too.
 **Haiku 5.5 and Titan Text V2 don't have batch in Sydney.** Batch is 50% off
 (per the [2024 What's New](https://aws.amazon.com/about-aws/whats-new/2024/08/amazon-bedrock-fms-batch-inference-50-price)
 and the price file). Bedrock also now has **Flex** service tiers for some
@@ -428,7 +428,7 @@ Assumptions:
 | Thread summaries, output | about 30 M (about 39 M) | $21 | $4.4 | $2.2 | $3.8 |
 | **Total, summaries + embeddings** | | **about $115** | **about $38** | **about $25** | **about $35** |
 
-The Nova batch columns can't be used: Nova batch leaves Australia (7c).
+With Nova batch, mail may leave Australia (7c).
 
 Options:
 
@@ -500,11 +500,13 @@ These are 7d's counts before the 30% it adds for Haiku 5.5's tokenizer.
 | **Haiku 4.5** | 560M × $1.10 = $616 | 30M × $5.50 = $165 | **about $780** |
 | Haiku 4.5, batch (half price) | $308 | $82.50 | about $390 |
 | Nova Lite | 560M × $0.063 = $35 | 30M × $0.252 = $7.60 | about $43 |
+| Nova Lite, batch | $18 | $3.80 | about $21 |
 | Nova Micro | 560M × $0.037 = $21 | 30M × $0.148 = $4.40 | about $25 |
+| Nova Micro, batch | $10 | $2.20 | about $13 |
 
 **At 40 tokens out**, for the one-sentence summaries the owner chose on 2026-12-25: the
 import is 560M in and 200k × 40 = 8M out, and a month is 13.5M in and 9,000 × 40 = 0.36M
-out. The tables above and below keep the first, longer assumption. The last three models
+out. The tables above and below keep the first, longer assumption. The last four models
 were added the same day, at the price list's rates. Nano and Qwen are listed under the
 `mantle` endpoint, and are assumed to cost the same on the ordinary runtime.
 
@@ -514,11 +516,12 @@ were added the same day, at the price list's rates. Nano and Qwen are listed und
 | Nova Lite | 0.063 / 0.252 | $35.28 + $2.02 = about $37 | $0.85 + $0.09 = about $0.94 |
 | Nova Micro | 0.037 / 0.148 | $20.72 + $1.18 = about $22 | $0.50 + $0.05 = about $0.55 |
 | Nemotron Nano 3 30B | 0.062 / 0.247 | $34.72 + $1.98 = about $37 | $0.84 + $0.09 = about $0.93 |
+| GPT-6 Luna (US), in reserve | 0.11 / 0.55 | $61.60 + $4.40 = about $66 | $1.49 + $0.20 = about $1.68 |
 | Nemotron Super 3 120B | 0.15 / 0.67 | $84 + $5.36 = about $89 | $2.03 + $0.24 = about $2.27 |
 | Qwen3 Next 80B | 0.144 / 1.236 | $80.64 + $9.89 = about $91 | $1.94 + $0.44 = about $2.39 |
 
-Half-price batch would make the import about $330 on Haiku 4.5, or about $18 on Nemotron
-Nano.
+Half-price batch would make the import about $330 on Haiku 4.5, $19 on Nova Lite, $18 on
+Nemotron Nano or $11 on Nova Micro.
 
 **Short summaries alone don't fix the import cost**, because input dominates. At
 jmap's 20 tokens out, Haiku 4.5 would still cost $616 + (4M × $5.50 = $22) =
@@ -545,7 +548,10 @@ Nova Micro. (7d's monthly Haiku 5.5 figure left out the extra 30% of tokens.)
 Sydney itself.
 Haiku 4.5 is offered through the `au.` profile, which stays in Sydney and
 Melbourne. Batch in Sydney itself is offered for Nemotron Nano (half price) and Qwen3 Next (price
-not checked). Nova batch needs the `apac.` profile, which leaves Australia, so it is out.
+not checked). Nova batch, at half price, uses the `apac.` profile, so mail may leave
+Australia: an option for the owner. It may not work here: the organisation blocks five of
+the profile's Regions, and AWS says a profile fails if any is blocked, unless the policy
+exempts it (not tested).
 Haiku 4.5's batch goes through a cross-Region profile (7c); confirm that `au.` is
 accepted.
 Batch jobs can take a day, so batch suits the import and not live mail. This
@@ -553,6 +559,14 @@ account can use both Nova models, at 200 requests and 200,000 tokens a minute ea
 (checked 2026-12-25), so this import would take about 47 hours at best on Nova. Nemotron and
 Qwen have 100M tokens a minute. The plan to
 compare the models is [SUMMARY-SPIKE.md](../spikes/SUMMARY-SPIKE.md).
+
+**Outside Australia, compared on 2026-12-25:** GPT-6 Luna through the `us.` profile is
+in reserve: tried only if none of the cheaper models passes and the owner agrees. AWS
+keeps its flagged traffic for up to 30 days, against our 7-day "gone for good" rule, and a
+retention setting of `none` may block it (7b; untested). Its `global.` profile is a little cheaper (about
+$60 and $1.53), but the organisation's policy may block some of its destinations. Nova 2
+Lite (about $200 an import), Haiku 4.5 through `global.` (9% cheaper) and Haiku 5.5 (no
+quota, global included) weren't added.
 
 **Embeddings:** the spike projected about $7 to embed and load 500k messages,
 against $13 for embedding alone in 7d. See
@@ -612,7 +626,7 @@ against $13 for embedding alone in 7d. See
   - Per account per month: S3 Vectors about $0.35, DynamoDB a few dollars,
     AI about $2.50.
   - Backfill per account: about $115 (Haiku 5.5, full) or about $25–35
-    (Nova batch, since ruled out in 7c, or summarising only recent threads).
+    (Nova batch, or summarising only recent threads).
 - **Risks:**
   - BM25 quality and query syntax (no phrases or highlighting).
   - Write amplification on label changes if labels are stored in vectors.
