@@ -146,30 +146,42 @@ as much a token. Haiku 5.5 counts about 30% more tokens in the same text, and
 the import was costed with that added, so the import goes up about eight times
 and not ten.
 
-| Summaries, per account | Import, once (200k threads) | Each month (9k messages) |
+The owner has since chosen one-sentence summaries (2026-12-25), so about **40 tokens
+out**. The first assumption was 150 for the import and 200 for each new message, and the
+other AI costs in this document still use it.
+
+| Summaries, per account | Import, once (200k threads): 40 out / as first assumed | Each month (9k messages): 40 out / as first assumed |
 | --- | --- | --- |
-| Haiku 5.5, as first costed | about $100 | about $2.50 |
-| **Haiku 4.5** | **about $780** | **about $25** (half if bulk mail is skipped) |
-| Haiku 4.5, batch | about $390 | not suited: a batch can take a day |
-| Nova Lite | about $43 (batch: $21) | about $1.30 |
-| Nova Micro | about $25 (batch: $13) | about $0.77 |
+| Haiku 5.5, as first costed | – / about $100 | – / about $2.50 |
+| **Haiku 4.5** | **about $660** / $780 | **about $17** / $25 (half if bulk mail is skipped) |
+| Haiku 4.5, batch | about $330 / $390 | not suited: a batch can take a day |
+| Nova Lite | about $37 / $43 | about $0.94 / $1.30 |
+| Nova Micro | about $22 / $25 | about $0.55 / $0.77 |
+| Nemotron Nano 3 30B | about $37 (batch: $18) / – | about $0.93 / – |
+| Nemotron Super 3 120B | about $89 / – | about $2.27 / – |
+| Qwen3 Next 80B | about $91 / – | about $2.39 / – |
 
 - **The owner should reconfirm summarising imported history up front**, at
-  this price. The options in the research are batch, Nova, summarising only
-  recent threads or on first open (5 to 10 times fewer), or a mix. None is
+  this price. The options in the research are batch, a cheaper model, summarising
+  only recent threads or on first open (5 to 10 times fewer), or a mix. None is
   chosen here.
-- **On demand, all of these stay in Australia.** Nova Micro and Lite run in Sydney
-  itself. Haiku 4.5 runs through the `au.` profile (Sydney and Melbourne).
-  Batch, for either, goes through a cross-Region profile, and whether `au.` is
-  accepted hasn't been confirmed. Nova 2 Lite is global only.
-- **Nova's summaries haven't been tried** on this mail. Haiku 4.5's have, but
-  only as one short line for each email, in the previous system (jmap). Nobody has
-  tried either on whole threads. [Spike 9](spikes/SUMMARY-SPIKE.md) is the plan to
-  compare them.
-- **Shorter summaries don't fix the import cost**, because input dominates. At the
-  20 output tokens jmap averages, Haiku 4.5 would still cost about $638.
+- **On demand, all of these stay in Australia.** Nova, Nemotron and Qwen run in
+  Sydney itself. Haiku 4.5 runs through the `au.` profile (Sydney and Melbourne).
+  Nova 2 Lite is global only.
+- **Batch differs.** Nova's needs the `apac.` profile, which leaves Australia, so
+  it is out. Nemotron Nano and Qwen have batch in Sydney itself. Haiku 4.5's goes
+  through a cross-Region profile, and whether `au.` is accepted hasn't been
+  confirmed.
+- **Nova, Nemotron and Qwen haven't been tried** on this mail. Haiku 4.5 has, but
+  only for one short line for each email, in the previous system (jmap). Nobody
+  has tried any of them on whole threads. [Spike 9](spikes/SUMMARY-SPIKE.md) is
+  the plan to compare them.
+- **Shorter summaries don't fix the import cost**, because input dominates:
+  about $660 on Haiku 4.5 at 40 tokens out, and still about $638 at the 20 that
+  jmap averages.
 - **An import on Nova is slow at today's quota:** 200,000 tokens a minute, so
   about 47 hours an account at best for 560M tokens, unless it is raised.
+  Nemotron and Qwen have 100M.
 
 ## All four share one backbone
 
@@ -1001,7 +1013,7 @@ numbered spike.** If A is chosen, add one, or plan on a search Lambda.
    script: do custom settings (`SET LOCAL jmail.account` read through
    `current_setting`) and updatable `security_barrier` views with
    `CHECK OPTION` work in DSQL, and does a missing setting fail closed?
-9. **Which model writes the summaries.** Haiku 4.5, Nova Lite and Nova Micro on
+9. **Which model writes the summaries.** Haiku 4.5 against five cheaper models, on
    about 200 real threads, some of them marked blind by the owner. The plan is
    [SUMMARY-SPIKE.md](spikes/SUMMARY-SPIKE.md); building it and running it each
    need the owner's approval. It doesn't affect the choice of candidate.
@@ -1111,6 +1123,7 @@ given. "Unverified" marks items not yet confirmed.
 | Cohere Rerank 3.5: us-west-2, not Sydney; no cross-Region routing; $0.002 a search unit | Model card and price list, 2026-12-24 |
 | Search quality, latency and limits ([spike status](spikes/SEARCH-SPIKE-STATUS.md)) | Measured 2026-12-24 and 25 |
 | Claude Haiku 4.5, Nova Lite and Nova Micro authorised and available to the account; on-demand quotas a minute: 200 requests and 200,000 tokens for each Nova, 10,000 and 5M for Haiku 4.5 | Checked read-only, 2026-12-25 |
+| Nemotron Nano 3 30B, Nemotron Super 3 120B and Qwen3 Next 80B: on demand in Sydney, available to the account, 100M tokens a minute each. "No sooner than" retirement dates: 2026-12-15, 2027-03-11 and 2026-09-11 | Checked read-only, 2026-12-25; prices from the Price List, that date |
 | Claude Haiku 5.5 listed for the account, with a tokens-a-minute quota of 0 | Checked read-only, 2026-12-25 |
 | jmap's summaries on Haiku 4.5: 16,195 calls, about 1,180 tokens in and 20 out | CloudWatch, 2026-02-08 to 2026-12-25; cost calculated from list price |
 | Titan Text Embeddings V2 in-Region, $0.026 per million tokens | Price list 2026-12-21 |
