@@ -286,7 +286,7 @@ requires both ([research 06](research/06-iam-tenant-isolation.md#4-s3-vectors)).
 
 **The Oregon exception.** The model isn't offered in Sydney. On 2026-12-24 the
 owner agreed that everyday searches may send the query and up to 50 email
-excerpts to it in Oregon. That leaves Australia, though not AWS. It covers this
+excerpts to it in Oregon, and on 2026-12-26 that this applies to every account. That leaves Australia, though not AWS. It covers this
 model, for this purpose. The rule for anything else is in
 [CONCEPT.md](CONCEPT.md#region). What it needs:
 

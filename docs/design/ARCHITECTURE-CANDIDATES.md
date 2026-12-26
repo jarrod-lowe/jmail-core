@@ -1,5 +1,17 @@
 # Architecture candidates
 
+> **Settled (2026-12-26): the owner chose B**, split by repository. Its detailed design is in
+> [architecture/](architecture/README.md), which wins where the two differ
+> ([what changed](architecture/README.md#what-changed-from-candidate-b)) and answers most of
+> [Open for detailed design](#open-for-detailed-design). This page is kept as the comparison.
+>
+> **Also settled that day, and replacing what is said below:** imported history is summarised up
+> front, but importing waits for a later version. AI spending gets an alarm only, with no token ledger
+> and no block on Bedrock (element 8). Reranking in Oregon applies to every account. Sync compares
+> fingerprints and has no change number (element 11), and each repo has one DynamoDB table, with no
+> separate directory table (element 17)
+> ([why](architecture/DATA-MODEL.md#why-not-one-version-number-for-each-account)).
+
 Four general AWS architectures for jmail-core, written at the stage before a
 detailed design. They answer the task at the end of
 [CONCEPT.md](CONCEPT.md). Every candidate meets the concept. They differ in
@@ -70,8 +82,8 @@ research behind them was done on 2026-12-21. The search parts were updated on
    Their open concern is that its summaries may be too long. See
    [the decision](spikes/SUMMARY-SPIKE.md#the-decision-2026-12-26).
 
-**Still open:** which candidate goes into detailed design. That is the owner's
-choice, and [no spike has to run before it](#spikes-and-checks-for-the-build). The
+**Settled since (2026-12-26): B goes into detailed design.** As first written: which
+candidate goes into detailed design is still open. That is the owner's choice, and [no spike has to run before it](#spikes-and-checks-for-the-build). The
 search spike's result doesn't change the lean, but it does shift the balance:
 see [What the search result means for each
 candidate](#what-the-search-result-means-for-each-candidate).

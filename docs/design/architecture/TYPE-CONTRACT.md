@@ -1,0 +1,253 @@
+# The contract between core and a message type
+
+A type repo and core meet in three places, and nowhere else. Shapes here are the design. The
+`contract` module's JSON Schemas become the source of truth once they exist.
+
+| | Direction | Through |
+| --- | --- | --- |
+| 1. Registration | type → core | HTTPS `/sys/v1/types/<type>/manifest`, IAM-signed, at each deploy |
+| 2. Calls | type → core | HTTPS `/sys/v1/types/<type>/…`, IAM-signed |
+| 3. Events | core → type | EventBridge bus, to a queue the type owns |
+
+**Neither side touches the other's storage.** That covers tables, buckets, vector indexes, queues'
+contents and stored parameters. Everything goes through an entry point the owner provides, so the
+owner can change how it stores things without telling anyone.
+
+- **A short-lived link from an owner's endpoint is allowed.** The caller treats it as opaque: a
+  method, a URL and headers, to use as given. It must not parse it, build one, or assume S3.
+- **SSM holds addresses only:** an owner publishes where its own entry points are (API URL, bus ARN).
+  Never data or configuration for another repo to read.
+- **How it is enforced:** a type's role has no permission on any core store, and a CI check on
+  each repo's Terraform fails if it names another repo's bucket, table or index.
+
+## 1. Registration
+
+The last step of a type's deploy sends its manifest to core, using `typekit`'s command. Core validates
+it, stores it, and refuses a bad one, which fails the deploy and leaves the last good one in use. Core's
+Lambdas re-read the stored manifests every 5 minutes.
+
+```json
+{
+  "type": "email",
+  "contractVersion": 1,
+  "displayName": "Email",
+  "addressKinds": ["email"],
+  "detailSchema": "email/1",
+  "compose": { "subject": true, "html": true, "roles": ["to", "cc", "bcc"], "maxBytes": 40000000 },
+  "actions": ["send"],
+  "settings": false,
+  "summarise": true
+}
+```
+
+- `compose` is absent until the type can send, so clients offer no reply.
+- Core passes the manifest's public parts to clients at startup. A client must cope with a type it
+  has never seen, using the generic display fields.
+
+## 2. Intake calls
+
+All repeatable. A type keeps its source item until `commit` succeeds.
+
+| Call | Does |
+| --- | --- |
+| `POST …/addresses:resolve` | Takes candidate addresses in order (exact, normalised, `*@domain`), returns the first match's account or none |
+| `POST …/accounts/{acct}/messages:prepare` | Takes the dedupe key and a list of files (name, size, SHA-256, media type, role). Returns the message ID, whether it already exists, and a short-lived upload link for each |
+| `POST …/accounts/{acct}/messages:commit` | Takes the envelope. Returns message ID and thread ID |
+| `PUT …/accounts/{acct}/messages/{id}/content` | Replaces `content.json` with a new version, for a better parser or sanitiser |
+| `GET …/accounts/{acct}/messages/{id}`, `…/settings` | Reads a message or draft of this type (its files as short-lived links), or its settings |
+| `POST …/accounts/{acct}/actions/{id}:report` | [Reports](#4-actions-and-reports) how an action went |
+| `POST …/messages:lookup` | Finds a message by address and canary ID, among the newest at that address, with its labels. For [`ses-mail`'s canary](SES-MAIL-CHANGES.md#7-the-canary-checks-jmail), which needs no knowledge of email's thread keys |
+
+**Errors:** `invalidRequest` (don't retry: set it aside), `notFound`, `conflict` and `serverFail`
+(retry). An account over quota still accepts incoming messages, and raises an alarm.
+
+### Message ID and duplicates
+
+`messageId = base32(SHA-256(account, type, dedupeKey))`, cut to 26 characters. Clients treat it as
+opaque. Because it is fixed by the content, file names and rows are the same on every retry.
+
+`commit` on a message that exists:
+
+- **A `deliveryId` seen before** (the last 20 are kept): a retry. Nothing changes, and the stored result
+  is returned.
+- **New `deliveryId`:** a second real delivery, such as mail to yourself. Core adds the delivered
+  address and any suggested label the thread lacks **except `spam`**, unless the thread is in archive, trash
+  or spam.
+  **If core only had the copy you sent,** this is its first arrival, and counts as new mail.
+- **A copy the type suggests as spam needs its own `dedupeKey`,** so it is a separate message. Otherwise a
+  forged copy could move the real one into spam or, arriving first, take its place there.
+- **Purged, or being purged:** refused for 90 days by a tombstone, so a replayed queue can't bring back
+  deleted mail. The type treats this as success.
+
+### The envelope
+
+```json
+{
+  "contractVersion": 1,
+  "dedupeKey": "…",
+  "deliveryId": "…",
+  "direction": "in",
+  "sortAt": "2026-12-26T08:20:00Z",
+  "senderVerified": "yes",
+  "title": "…",
+  "preview": "…",
+  "participants": [
+    { "role": "from", "address": { "kind": "email", "value": "a@example.com" }, "name": "A" },
+    { "role": "to", "address": { "kind": "email", "value": "me@example.com" } }
+  ],
+  "deliveredTo": ["me@example.com"],
+  "threading": {
+    "own": "mid:…",
+    "joins": ["mid:…", "mid:…"],
+    "weak": { "key": "subj:…", "search": false, "withinDays": 30, "sharedParticipant": true }
+  },
+  "suggestLabels": ["inbox"],
+  "hints": { "bulk": false, "lossy": false, "truncated": false, "canary": "…" },
+  "files": [{ "id": "raw", "role": "raw" }, { "id": "p1", "role": "attachment", "name": "x.pdf" }],
+  "content": { "file": "content", "sha256": "…" }
+}
+```
+
+- `sortAt` is when the item reached us, not a date the sender wrote.
+- `senderVerified` is `yes`, `no` or `unknown`: whether the type can vouch for the `from` address. **Every
+  client shows anything but `yes`,** and flags a sender who is new to the thread.
+- Limits: 1 MB an envelope, 1,000 participants (core indexes them all, some in the background),
+  12 thread keys, 1,000 files. A type must trim to these and set `truncated`, not have the message
+  refused.
+- `ingest` reads `content.json` before committing, checks its shape and hash, and counts its chunks
+  with the same code `enrich` uses. That count is what search windows rely on.
+- An upload refused because the file exists is a success. `typekit` handles that, and any retry.
+
+### `content.json`
+
+One stored object for each message version, gzipped. It never changes, so clients may cache it
+forever. At most 1 MB unzipped; longer bodies are cut, `truncated` is set, and the full part
+stays a file.
+
+| Part | Read by | Holds |
+| --- | --- | --- |
+| `display` | Any client | `text`, and optionally sanitised `html`. Inline images are named by file ID |
+| `detail` | A client that knows the type | Opaque to core, versioned by `detailSchema` |
+| `text` | Core's search and summaries | `subject`; `body` without quotes or signatures; `full` with them; `codesFrom`. All with text a person can't see removed |
+
+**Core never interprets `detail`.** If core needs a fact, it becomes an envelope field for every
+type.
+
+### How core finds the thread
+
+Core's rules, the same for every type. Keys are opaque, and separate for each type.
+
+**A message whose `suggestLabels` includes `spam` skips all of this.** Core ignores its keys, `own`
+included, starts a thread for it alone, and points no keys at that thread. So it can't pull a real thread into
+spam by reusing a real message's ID, or catch a real message that arrives later. If the user moves it out of
+spam, core then registers those of its keys that nothing else uses.
+
+1. If the message is a reply sent from here, its thread is already known.
+2. Look up `own`. **It exists if a reply arrived first** and reserved it.
+3. Look up `joins` in order. The first that exists wins.
+4. If `weak.search` is set, look up its key. **A weak key holds up to 10 threads**, the most recently used,
+   as unrelated threads often share a subject. The newest that is recent enough wins, and that shares a
+   participant if asked. Every message *registers* its weak key, but only some *search* by it.
+5. Otherwise start a thread.
+6. Point `own` and every `joins` key at that thread, **including keys of messages not yet seen**. One of
+   these already used by another live thread is left alone, unless that thread is in spam, when the key
+   moves to this one. The weak key instead **adds** this thread to its list, or moves it to the front.
+
+**A stranger can write any key**, so two rules limit what that does. A key reserved for a message
+not yet seen counts only if the two messages share a participant besides the account's own
+addresses. And a thread in spam takes a new message only [from the same verified
+sender](DATA-MODEL.md#trash-spam-and-new-mail).
+
+A key that leads to a thread being purged counts as absent. In a weak key, only that thread's entry does.
+
+If the keys lead to two threads, the first wins and core records a merge candidate. Acting on it
+is the later merge feature.
+
+## 3. Events from core
+
+On bus `jmail-<env>-events`, source `jmail.core`. A type adds a rule and a queue in its own stack.
+
+**One bus event for each commit**, holding a list, because one stream row becomes one event:
+
+```json
+{ "account": "…", "commit": "…", "correlationId": "…",
+  "events": [{ "name": "message.stored", "type": "email", "messageId": "…", "threadId": "…" }] }
+```
+
+A rule matches on `detail.events.name`. The consumer then skips entries that aren't for it. IDs only.
+
+| Event | Typical consumer |
+| --- | --- |
+| `account.created`, `account.deleted` | A type that keeps account data |
+| `type.settingsChanged` | RSS, to update its schedules |
+| `message.stored`, `message.contentChanged` | Core's indexing |
+| `thread.contentChanged` | Core's summaries. **Not** sent for labels, read state or a new summary |
+| `action.requested` | The type that owns the action, such as `send` |
+| `thread.purging` | Core's `jobs` |
+| `message.purged` | A type that keeps data about messages |
+
+A type installed after accounts exist gets `account.created` again for each through
+`make announce-accounts TYPE=<type>`. The old system had no such backfill.
+
+## 4. Actions and reports
+
+An action is something a user starts and a type carries out.
+
+1. The client calls core: `POST /v1/…/messages/{id}/actions/{name}`, with an idempotency key.
+2. Core checks it against the manifest and commits it as `requested`.
+3. The event reaches the type, which does the work.
+4. The type reports `POST …/actions/{id}:report` with `done`, `failed` or `unknown`, and any new
+   thread keys.
+5. Core commits the outcome, and clients see it through sync.
+
+An action with no report after 15 minutes raises an alarm. **Sending is an action**, held for a
+short undo window first. SES can't recognise a repeated send, so `jmail-email` records an attempt
+before it calls. If it dies in between, it reports `unknown` for the user to judge, rather than
+risk sending twice.
+
+**If a type ever needs an instant answer,** its stack can attach its own Lambda at
+`/v1/accounts/{acct}/x/<type>/…` on core's HTTP API. That breaks invariant 3, so it needs its own
+decision.
+
+## Settings
+
+A type with `"settings": true` gets one JSON document for each account, at most 100 KB, at
+`/v1/…/types/<type>/settings`. Core stores it without reading it, and emits
+`type.settingsChanged`. The type reads it back at `GET …/accounts/{acct}/settings`.
+
+## Compatibility
+
+- Within `contractVersion` 1, only optional fields are added. Unknown fields are ignored.
+- Core accepts versions N and N−1.
+- `typekit` holds a fake core server that enforces the schemas, so a type's tests run on a laptop.
+- CI compares Go signatures **and** the JSON Schemas with the last tag. The old check covered
+  signatures only, so changes in a payload passed.
+
+## Proof: what RSS would need
+
+A `jmail-rss` repo, with no change to core:
+
+| Piece | RSS's answer |
+| --- | --- |
+| Trigger | A schedule that finds feeds due for a check, to a queue |
+| **Its own storage** | One `jmail-rss` table. For each feed: which accounts follow it, when it was last checked, its `ETag` and `Last-Modified`, the next check, recent failures, and the entries already delivered to each account |
+| Settings | The list of feeds, edited through core's API. On `type.settingsChanged` it reads the list from core's endpoint and updates its table |
+| Address | Kind `feed`, the feed's URL. The account is known from its table |
+| Dedupe key | Feed and entry ID |
+| **What it stores in core** | The same as email, through `prepare`, the upload links and `commit`: the raw entry, images it keeps, `content.json`, and the message |
+| Thread | Joins `entry:<id>`, so each article is a thread, or `feed:<id>` for a thread for each feed |
+| Display | Sanitised article HTML |
+| Compose, actions | None |
+
+Its table, in [single-table design](README.md#repositories):
+
+| PK | SK | |
+| --- | --- | --- |
+| `FEED#<hash of URL>` | `META` | URL, last check, `ETag`, `Last-Modified`, failures |
+| `FEED#<hash of URL>` | `ACCT#<acct>` | An account that follows it |
+| `ACCT#<acct>` | `FEED#<hash of URL>` | The same, the other way round, to compare with a changed list |
+| `DONE#<acct>#<hash of URL>` | `<entry hash>` | An entry already delivered. Kept while the feed still lists it |
+| `DUE#<yyyy-mm-ddThh>` | `<minute>#<hash of URL>` | When to check next. The schedule reads this hour and the ones before it |
+
+It marks an entry delivered only after core says it is stored. If it stops in between, it sends the
+entry again, and core recognises it.

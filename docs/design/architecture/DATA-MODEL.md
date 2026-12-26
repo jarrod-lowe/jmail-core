@@ -1,0 +1,330 @@
+# Data, commits and sync
+
+Everything here belongs to `jmail-core`. Types reach it only through the
+[contract](TYPE-CONTRACT.md).
+
+## Stores
+
+| Store | Holds | Protection |
+| --- | --- | --- |
+| DynamoDB `jmail-<env>-core`, **one table** | Everything below under [Keys](#keys) | Point-in-time recovery, 7 days. One stream |
+| S3 `files` | Raw originals, parts, `content.json` | Versioned, Object Lock (governance): 30 days in prod, 1 in test |
+| S3 `staging` | Client uploads not yet in a message | No lock, deleted after 7 days |
+| S3 `exports` | Finished exports, under the account's prefix | No lock or versions, deleted after 3 days. Never put in `files`, where the lock would keep deleted mail alive |
+| S3 Vectors | One index for each account | Rebuilt from `content.json` |
+
+**This is the [single-table design](README.md#repositories) every repo uses.** In core's code, only the
+package that owns a kind of row reads or writes it.
+
+On-demand billing throughout. **No GSIs or LSIs:** every list is ordinary rows, written in the same
+transaction as the change, so lists are always current.
+
+## Keys
+
+There are two families of partition key:
+
+- **Account rows** start `A#<acct>#`, which is what per-account credentials match.
+- **Directory rows** don't, so those credentials can't reach them. They are looked up before the account
+  is known.
+
+**No Lambda is allowed to `Scan`**, as key conditions can't limit a scan. Sweeps go through `ACCTS`, one
+account at a time.
+
+Account IDs are lowercase letters and digits. Times in sort keys are zero-padded milliseconds.
+
+### Directory rows
+
+| PK | SK | |
+| --- | --- | --- |
+| `LOGIN#<issuer>#<sub>` | `META`, `ACCT#<acct>` | → user ID, and a copy of each membership so the live-update check needs one read |
+| `USER#<user>` | `META`, `ACCT#<acct>`, `LOGIN#<issuer>#<sub>` | The user, each membership with its role, and each login. A login's two rows are always written together, so a user's logins can be found and removed |
+| `INVITE#<hash of a one-time code>` | `META` | Quota, and expiry after 7 days, which the claim checks itself |
+| `ADDR#<kind>#<value>` | `META` | → account. `*@domain` allowed |
+| `ACCTS` | `<acct>` | For sweeps and announcements |
+| `TYPES` | `<type>` | The manifest each type registered |
+| `DIRLOG` | `META`, `<n, zero-padded>` | The last number used, and one row for each change to the rows above except `TYPES`. Kept 90 days. These changes are rare, so one counter is enough |
+
+### Account rows: settings, log and jobs
+
+| PK (after `A#<acct>#`) | SK | |
+| --- | --- | --- |
+| `STATE` | `META`, `USAGE`, `SET#<type>` | Settings, bytes stored, type settings |
+| `LOG` | `<time-ordered ID>` | One row a commit: changed IDs, events, who, correlation. Feeds the event bus. Kept 30 days |
+| `LABELS` | `<label>` | Name, role, colour |
+| `MONTH#<label>` | `<yyyy-mm>` | Threads in the label that month: total, unread, fingerprint |
+| `VEC` | `<yyyy-mm-dd>` | Vectors by day, for search windows |
+| `ACTION` | `<id>` | State of a requested action |
+| `IDEM` | `<key>` | A client's repeated request and its result, 24 hours |
+| `PREP` | `<msg>` | Uploads promised for a message. One row however many tries, removed by the commit. After 21 days, past the longest queue wait, a sweep deletes the files **only if the message row doesn't exist** |
+| `PURGE` | `<due>#<thread>` | Trash waiting to be deleted, and purges. State `trash`, `waiting` or `erasing`. The thread row holds `<due>` |
+| `AI` | `<yyyy-mm>` | Tokens and cost, for the alarm |
+
+### Account rows: threads and messages
+
+| PK (after `A#<acct>#`) | SK | |
+| --- | --- | --- |
+| `T#<thread>` | `META` | Subject, people shown, preview, summary, labels, flags, `unread`, `lastAt`, `count`, `purging`, `contentRev`, `rev` |
+| `T#<thread>` | `M#<sortAt>#<msg>` | Membership |
+| `M#<msg>` | `META` | Envelope fields, read state, thread, file list, content in use, vector count, the last 20 `deliveryId`s, `rev` |
+| `M#<msg>` | `INDEX` | What has been indexed, and when |
+| `L#<label>` | `<lastAt>#<thread>` | Label row, with the thread's `rev`. One for each label on the thread |
+| `K#<type>#<hash>` | `META` | Thread key → thread, and when last used. A weak key holds up to 10 of these, newest first |
+| `AD#<kind>#<value>` | `<sortAt>#<msg>` | Messages to or from an address, with role and vector count |
+| `GONE#<msg>` | `META` | Tombstone of a purged message, 90 days |
+
+Core also keeps label rows for `all` (everything but trash and spam), `unread` and `flagged`, so
+those lists need no scan.
+
+### Account rows: people
+
+| PK (after `A#<acct>#`) | SK | |
+| --- | --- | --- |
+| `P#<person>` | `META` | Name, addresses, whether made automatically |
+| `PA#<kind>#<value>` | `META` | → person, names seen. Not `AD#`, which lists messages |
+
+### `files` object names
+
+`<acct>/<msg>/<file>-<hash>`, for example `…/raw-3f2a`, `…/p1-90cc`, `…/content-7be1.json`. The hash
+means a retry after a parser release writes a new name and isn't refused. The commit records which
+files are in use. **A file belongs to one
+message**, so there is no reference counting, and a purge deletes one prefix. The same attachment
+in two emails is stored twice. Attachments also exist inside the raw original, so files take
+roughly twice the size of the mail, at S3 prices.
+
+Under 128 KB: S3 Standard. Larger: Intelligent-Tiering for new mail, Glacier Instant Retrieval for
+imported history.
+
+## Commits
+
+Every change a client can see goes through one helper.
+
+1. Read everything the decision depends on, strongly consistent. Decide.
+2. Write one transaction: the changed rows, each with a new `rev`; the month rows they affect; and one
+   `LOG` row listing what happened. **Put a condition on everything read:**
+   - Found: its `rev` is unchanged, on the write itself or as a `ConditionCheck`.
+   - **Absent: it still doesn't exist.** Otherwise two messages could each start a thread under the
+     same key.
+3. On a conflict, start again from step 1 after a short random wait, up to 8 times.
+4. Publish the nudge. If that fails, carry on.
+
+**`rev` is a random stamp, not a counter.** It is only ever compared for equality. A counter could
+repeat a value after a restore from backup, and a stamp can't. A thread's `rev` changes whenever
+anything about it or its messages changes, and every label row of the thread carries a copy.
+
+**There is no account-wide number.** The conditions above are what keep changes correct, and
+[sync](#sync) doesn't need one. Changes to different threads can still conflict on a shared month row,
+which only costs a retry.
+
+**Budget: 100 items, 4 MB, and 400 KB a row.** The helper packs by measured size. A new message, at
+worst:
+
+| | Items |
+| --- | --- |
+| Log row, message, membership, thread | 4 |
+| Tombstone check | 1 |
+| Label rows and month rows: 12 labels (the limit) and the 3 kept by core, 4 each | 60 |
+| Thread keys, at most 12 | 12 |
+| Vector count, usage, `PREP` and `PURGE` rows removed | 4 |
+| **Always in the commit** | **81** |
+| People and address rows | what fits, and the rest by `enrich` at once afterwards |
+
+A typical message is about 20 items. A bulk edit is split into transactions of about 15 threads, each
+complete in itself. A client's `Idempotency-Key` becomes a row holding the result of each piece as it
+is saved, in the same transaction. A repeat resumes until the row says complete.
+
+**Long lists stay in S3.** A row holds the first 100 participants and files. The rest are read from
+the stored envelope, which `ingest` keeps in S3 under the message's own prefix, so a purge removes it too.
+
+**Outside the helper:** vectors, overflow address rows, index marks and tokens used. No client syncs
+them.
+
+**`contentRev`** on a thread changes only when a message is added, removed or given new content. A
+summary is queued by, and checked against, `contentRev`. If it used `rev`, writing the summary
+would queue another one, forever.
+
+## Read state
+
+Each message has `read`. A thread is unread when its **latest incoming message** is unread, and a
+thread with none is read. The thread row holds the result, updated in the same commit. Marking a thread
+read or unread marks that same message, even when a reply of yours is newer. Marking all of a thread's
+messages is a separate option.
+
+## Sync
+
+**A client compares what it holds with what core has.** It doesn't ask "what changed since N?", so
+there is no history to keep, expire or replay.
+
+Each label has one row a month (`MONTH#<label>`), holding its thread counts and a **fingerprint**: the
+sum of a 64-bit hash of (thread ID, `rev`) over the threads in that label and month. A commit adjusts it
+with an `ADD` of new minus old. A client works out the same sum from the list it holds.
+
+1. The client sends each label with the first month it wants, its fingerprint for each month it
+   holds, and for the latest two months one for each day as well.
+2. For each month that differs, core reads that month's label rows and returns the list: thread ID,
+   `rev`, last date. **A later month the client didn't mention counts as different**, so January's
+   mail reaches a client that last looked in December. Given day fingerprints, it returns only the
+   days that differ, so a busy inbox doesn't resend a whole month because one email came in.
+3. Once every page of the list is in and its sum matches the fingerprint sent with it, the client
+   replaces its own list. If it doesn't match, a commit was landing: it asks again after a moment, up
+   to 5 times, then carries on and tries later.
+4. It fetches every thread whose stored copy has a different `rev` from the list. **It keeps the two
+   `rev`s apart**, so an app closed half way still knows what it has to fetch.
+
+**Equal fingerprints mean the client's list is core's list**, however long it was away. A half-seen
+commit, a lost nudge or a bug on either side shows as a difference and is put right next time.
+
+- **While the app is open,** the nudge lists the thread IDs that changed, so it fetches just those in
+  one call. It compares fingerprints at startup, on reconnecting, on regaining focus, and every few
+  minutes.
+- **A window is a label and a range of whole months.** Widening it means asking for another month. A
+  client can hold a month's list without fetching all its threads. Long lists are paged.
+- **A missing thread is gone.** No tombstones are kept for clients.
+- **Labels** are few, so sync compares one fingerprint for all of them. An open thread, people and
+  settings use an `ETag`.
+- **A nightly job recalculates every current fingerprint.** It corrects a wrong one, on condition that
+  it hasn't changed meanwhile, and raises an alarm.
+
+### Why not one version number for each account
+
+JMAP needs a number, and the previous system had one. The first draft here did too.
+
+| | Account-wide number | Comparing |
+| --- | --- | --- |
+| After a mistake | A missed change stays missed | The next comparison repairs it |
+| Away a long time | Reload everything after 90 days | The same as any other time |
+| A client after a restore | Needs a special marker | Nothing special |
+| Rules to get right | Gaps, expired rows, rows still landing, deletions, first position | Sums match, or ask again |
+| Catching up | One call, sized by the changes | Usually two calls, sized by the months that changed |
+| Writes | Fewer | Each label row is rewritten when its thread changes: about $0.50 a month for ten accounts |
+
+Reviewing the draft found six separate ways its number could lose or stall changes. Each was fixable,
+but the comparison has none of them. The price is a little more reading and writing, and a client that must
+keep its list and its sums in step.
+
+## Any position in a big inbox
+
+The month rows' counts turn a scroll position into a month, and the label rows for that month give
+the place. That is one small read (20 years is 240 rows) and one page.
+
+## Import (a later version)
+
+Not part of 0.1 to 0.3 (the owner, 2026-12-26), so nothing here is to be planned now. What the design
+already gives it: repeatable message IDs, `sortAt` for original dates, and a commit path that
+doesn't care how old a message is. **Imported messages must use that path**: an earlier idea of a
+separate fast one let imported and live copies of an email overwrite each other. When it comes, old
+mail is summarised up front, at about $37 an account.
+
+## Trash, spam and new mail
+
+Trash and spam take a thread out of `inbox` and `all`. **When a new message arrives in a thread that
+is** ([decision 8](README.md#decisions-for-the-owner)):
+
+| Thread is in | Then |
+| --- | --- |
+| Archive | It returns to the inbox |
+| Trash | It returns to the inbox, and its `PURGE` row is removed in the same commit |
+| Spam | If **every** incoming message in the thread is verified and from one address, and this one is too, it stays in spam, unread. Otherwise it starts a thread of its own, so nobody can hide real mail by getting a thread marked as spam first |
+
+**Any way out of the trash removes the `PURGE` row in the same commit**, including restoring by hand.
+Otherwise trashing it again later would delete it on the old date.
+
+This is only for a live, incoming message stored for the first time, which includes the first delivery
+to you of something you sent yourself. **Imported messages and repeat
+deliveries never move a thread** out of archive, trash or spam.
+
+## Deleting for good
+
+Trash writes a `PURGE` row with its due date, and a daily job works through those due. "Delete for
+good" doesn't wait for the job: the user's own request makes the commit in step 1, so a reply arriving
+a moment later starts a new thread. (DynamoDB's own expiry can run days late.)
+
+1. **One commit** checks the thread is still in trash with this same due date, or that the user is asking
+   now, then marks the
+   thread row `purging`, removes its label rows and updates their months, and logs it. The user sees
+   it at once, and no new download links are given.
+   **If the user asked for it directly, erasing waits 7 days** (the owner, 2026-12-26), in case someone else
+   did the deleting. The `PURGE` row is re-dated and marked `waiting`. Mail that aged out of the trash goes
+   straight to `erasing`, as it has waited already. **`jobs` never starts step 3 before the row's due date,
+   whatever asked it to:** the event, the daily job or a retry.
+2. **From then on nothing can join the thread.** Intake treats a key that leads to a purging or missing
+   thread as absent, and points it at the new thread. A repeat of one of its messages counts as purged.
+3. **`jobs` first saves a marker in S3:** the thread's message IDs and vector counts. Every pass and
+   restart works from it, as the rows it describes are about to go.
+4. **For each message, `jobs` first writes its tombstone, which stays for 90 days.** Then it removes the
+   message, in an order that can restart anywhere: its vectors; its address rows, and **only the keys
+   that still point to this thread** (a weak key loses just this thread's entry, and its row goes only
+   when no entry is left); every S3 version under its prefix, bypassing the lock, with the
+   stored envelope last; then its row, lowering the vector count in the same transaction so that a
+   repeat can't lower it twice. After the last message go people made automatically who have nothing
+   left, then the thread row, with `message.purged`.
+5. **A second pass an hour later** removes anything written by work that was already under way,
+   such as indexing or an upload link. `enrich` also re-checks the tombstone after it writes. Only
+   then does the `PURGE` row go. The daily job starts any `waiting` row that is due, and restarts any `erasing`
+   one left unfinished.
+
+**Undoing it** within the 7 days is an operator command. It clears `purging`, rebuilds the label and month
+rows, and puts the thread back in the trash with a new due date. Replies that came meanwhile stay in their own
+thread. Until then lists, search and sync all treat a `purging` thread as gone. A restore from backup may
+bring a waiting thread back into the trash, like any other recent change.
+
+Backups hold the deleted rows for up to 7 days, the accepted limit. So mail deleted directly is gone from
+everywhere in jmail within about 14 days. Vector counts are written
+before vectors and removed after them: a count that is too high is harmless, and one too low hides
+results. Replacing a message's content follows that order too: raise the count if there are more
+vectors than before, write the new ones, delete the leftovers, lower the count if there are fewer. The
+[keys](../SEARCH-DESIGN.md) are the same each time (`<message>#0` and on), so a new vector overwrites the
+old one, and **only chunk numbers the new version doesn't have are deleted**.
+
+**Other big deletions run as jobs in pieces:** removing a label from many threads, and closing an
+account.
+
+**Closing an account** stops all access at once, and also waits 7 days. Nothing else changes in that time: its
+directory rows stay and its mail is still received, so an operator can undo it with nothing lost. Then `jobs`
+marks its addresses closed, purges every thread, its vector index and its other directory rows, and sends
+`account.deleted`. **The address rows stay, marked closed**, so that its mail is refused and doesn't fall
+through to whoever owns `*@domain`. Only the operator can release one.
+
+## Lists with several filters
+
+One set of rows drives each list, and the rest of the filter is checked on each thread or message:
+the address if there is one, otherwise the label, otherwise `all`. Type, dates, and read and
+flagged state are carried on, or found from, those rows. Each call examines at most 2,000 rows,
+then returns what it has with a cursor.
+
+## Moving, merging and splitting
+
+Not built yet, but the model allows it. A move rewrites the message's thread and its membership
+row, and recalculates both thread rows. A merge repeats that in pieces of about 25 messages. The
+losing thread's row becomes a pointer to the winner first, so links and new replies already go to
+the right place. Search needs no change, as vectors don't hold the thread.
+
+## Backup, restore and export
+
+- Point-in-time recovery on the table, 7 days. A restore makes a new table, so its name is a
+  setting. Files are protected by versions and Object Lock.
+- **A restore mustn't lose mail accepted after the restore point.** So `ingest` stores each envelope
+  in S3 before committing, and each purge's marker (IDs and counts only) stays in S3 for 90 days.
+  After a restore, and before anyone can log in, a repair job runs every marked purge again,
+  since restored rows would bring that mail back. It then commits every envelope stored since 15 days
+  before the restore point, as one may have waited 14 days in a queue. Envelopes already present
+  change nothing. Clients need nothing special: comparing puts them right. Label and read changes
+  made since that point are lost.
+- **Nor may it undo a change of who owns what.** Every change to [directory rows](#directory-rows),
+  removals included, adds a numbered `DIRLOG` row in the same transaction, so **only changes that
+  happened are recorded, in their real order**. The row is copied to S3, under a prefix only the base
+  role can read, before the caller is told the change is done. The daily sweep copies any that were
+  missed. Copies are kept 90 days.
+- **The repair job applies the `DIRLOG` copies after the restore point first**, before any mail. So a new
+  account's owner can log in, a moved address delivers to the right account, and a closed account stays
+  closed and gets no replayed mail. Account setup then runs again for any account that lacks it. Type
+  manifests aren't recorded, as each type can register again.
+- **One table returns to one moment**, logins and mail together. AWS doesn't say whether a commit in
+  progress at that moment can come back in part, so before replaying, the same job commits again any message that
+  is incomplete, and repairs the rest. **The thread row's own state is kept as restored:** labels, flags,
+  trash and its due date, and `purging`. Only what comes from messages is worked out again (`count`, `unread`,
+  `lastAt`, people, preview), then the label and month rows are rebuilt from the thread rows. If a thread row
+  is missing, its labels come from any label rows left, or else from the stored envelopes' suggestions. It writes the tombstones of every marked purge.
+- **No thread is purged by date for 30 days after a restore**, as one taken out of the trash since the
+  restore point is back in it.
+- Export is a Step Functions job: raw originals with their media types, and JSON Lines for threads,
+  labels, people and summaries. Raw email comes out as EML without core knowing what EML is.

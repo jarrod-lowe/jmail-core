@@ -21,6 +21,18 @@ Start with [README.md](README.md) for what this is, its status and the reading o
 - Email summaries use Nemotron Nano 3 30B (Nova Lite is the backup). For other AI work, plan
   on Claude Haiku 4.5. Haiku 5.5 isn't available to this account.
 
+## Design
+
+- **Never use another repo's storage directly** (tables, buckets, indexes, parameters). Go through an
+  entry point its owner provides, so nobody depends on how it is stored. A short-lived link from the
+  owner's endpoint is fine, and so is reading an address the owner publishes in SSM.
+- **One DynamoDB table for each repo, always in single-table design:** generic `PK` and `SK` keys with a
+  prefix for each kind of row, even when the table holds only one kind so far.
+- **The environment goes in the middle of every AWS name** (`jmail-<env>-core`), as test and prod share an
+  account until go-live.
+- **Cognito does the login.** Don't write login code, and don't assume a login was defined in Cognito, as
+  federation comes later.
+
 ## Changes
 
 - **Write tests first.** In `spikes/search/` and `spikes/summary/`, run `make test lint`

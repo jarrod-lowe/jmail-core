@@ -74,7 +74,7 @@ Later features, not designed for yet but not to be ruled out:
 - Moving messages between threads, merging threads, and splitting them.
 - Managing people by hand: creating, editing and merging them.
 - Automatic rules that label, archive or flag messages as they arrive.
-- Bulk import of existing history from Gmail.
+- Bulk import of existing history from Gmail. Its summaries are made up front (2026-12-26).
 - Push notifications to phones.
 - Programmatic access for scripts or AI assistants, with scoped tokens.
 - Calendar invites in email.
@@ -297,7 +297,7 @@ email.
 - Don't design around any service that isn't available in ap-southeast-2.
   **One exception is approved** (2026-12-24): search may send the query and up
   to 50 email excerpts to Cohere Rerank on Bedrock in Oregon (us-west-2), as that
-  model isn't offered in Sydney.
+  model isn't offered in Sydney. It applies to every account (2026-12-26).
 - Prefer Australia for personal mail. Going outside is fine when there's a real
   need: say why, and ask the owner first.
 
@@ -314,8 +314,8 @@ email.
 
 - Low standing costs overall: close to zero when idle, and roughly $10–20 a
   month at normal personal use. Cost grows with use, not with time.
-- AI work (summaries, search indexing) is the main variable cost, and has a cap
-  or budget.
+- AI work (summaries, search indexing) is the main variable cost. It has an
+  alarm and no cap (2026-12-26).
 
 ### Responsiveness
 
@@ -364,9 +364,6 @@ for a few general architecture options - turning the chosen one into a detailed
 architecture will come later.
 
 **Where this has got to:** the options are in
-[ARCHITECTURE-CANDIDATES.md](ARCHITECTURE-CANDIDATES.md). Next, the owner chooses
-one ([no spike has to run first](ARCHITECTURE-CANDIDATES.md#spikes-and-checks-for-the-build)).
-Then comes its detailed design, starting from
-[Open for detailed design](ARCHITECTURE-CANDIDATES.md#open-for-detailed-design)
-and [SEARCH-DESIGN.md](SEARCH-DESIGN.md). Nemotron Nano 3 30B will write the
+[ARCHITECTURE-CANDIDATES.md](ARCHITECTURE-CANDIDATES.md). The owner chose B on
+2026-12-26, and its detailed design is in [architecture/](architecture/README.md). Nemotron Nano 3 30B will write the
 summaries ([decided 2026-12-26](spikes/SUMMARY-SPIKE.md#the-decision-2026-12-26)).
