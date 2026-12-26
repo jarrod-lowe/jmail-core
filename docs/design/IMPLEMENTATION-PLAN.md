@@ -22,9 +22,13 @@ it.
 | [8](#goal-8-never-lose-one) | Know that no email is lost, and that a backup can be restored | core, email, `ses-mail` |
 | [9](#goal-9-delete-for-good-and-export) | Have things really deleted, and take a copy out | core |
 
-Goals 1 to 4 are in order. After that, 5 to 8 can go in any order, except that 7 needs PRs 6.1 and 6.5, and 9
-needs 6.1 and 6.5 too. This is all of [the concept's 0.1](CONCEPT.md#versions), plus the API that 0.2's client
-will call.
+Goals 1 to 4 are in order. After that, 5 and 6 can go in either order, and so can 7 and 8 once these are done:
+
+- 7 needs PRs 6.1 (events) and 6.5 (`jobs` and its daily sweep).
+- 8 needs 6.5, and 6.7 (rows for each address, which the canary's lookup reads).
+- 9 needs 6.1, 6.5 and all of 8.
+
+This is all of [the concept's 0.1](CONCEPT.md#versions), plus the API that 0.2's client will call.
 
 ## Rules for every pull request
 

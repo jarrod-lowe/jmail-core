@@ -118,8 +118,8 @@ The repos are public, and merging deploys to prod.
   request's code.
 - **Actions are pinned to a commit.** Dependency updates open pull requests by themselves but **never merge
   by themselves**, as some of the old repos allowed.
-- **Terraform plans and account IDs are visible in public logs.** rdk's pipeline prints them, and they can't all be
-  hidden (the owner, 2026-12-27). So no secret or private value may be in a Terraform input, output or resource.
+- **Terraform plans and account IDs are visible in public logs.** rdk's pipeline prints them, and they can't all
+  be hidden (the owner, 2026-12-27). So no secret or private value may be in a Terraform input, output or resource.
 - **Deletion protection** on prod's table and user pool. `make reset` refuses to run on prod.
 - **Test's deploy role may only touch `jmail-test-*` names,** and roles it creates must carry a boundary
   with the same limit. **Names don't work for API Gateway, Cognito, AppSync and CloudFront,** whose addresses
