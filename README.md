@@ -16,9 +16,9 @@ that receives and sends the mail, hands over.
   The architecture is candidate B, split by repository: this one is the core, and
   `jmail-email` (not created yet) will hold what is specific to email.
 - **Next, in order:**
-  1. Someone plans the build from the [detailed architecture](docs/design/architecture/README.md),
-     whose [decisions](docs/design/architecture/README.md#decisions-for-the-owner) are all made. The
-     first step is to measure the cold start.
+  1. The owner agrees the [implementation plan](docs/design/IMPLEMENTATION-PLAN.md) and answers its
+     [decisions](docs/design/IMPLEMENTATION-PLAN.md#decisions-for-the-owner). The first goal
+     measures the cold start.
   2. **`ses-mail` changes too.** jmail can't receive mail until it does. The
      [list, with scope and status](docs/design/architecture/SES-MAIL-CHANGES.md), is part of 0.1.
 
@@ -26,10 +26,12 @@ that receives and sends the mail, hands over.
 
 1. [CLAUDE.md](CLAUDE.md): the working rules. They apply to people too.
 2. [CONCEPT.md](docs/design/CONCEPT.md): what it should do, and the requirements.
-3. [architecture/](docs/design/architecture/README.md): the detailed architecture. Plan from
+3. [architecture/](docs/design/architecture/README.md): the detailed architecture. Build from
    this. Its first page says which of its other pages you need.
-4. [SEARCH-DESIGN.md](docs/design/SEARCH-DESIGN.md): how search works.
-5. [ARCHITECTURE-CANDIDATES.md](docs/design/ARCHITECTURE-CANDIDATES.md): the four candidates
+4. [IMPLEMENTATION-PLAN.md](docs/design/IMPLEMENTATION-PLAN.md): the order to build it in, as goals
+   and small pull requests, with what each needs from rdk.
+5. [SEARCH-DESIGN.md](docs/design/SEARCH-DESIGN.md): how search works.
+6. [ARCHITECTURE-CANDIDATES.md](docs/design/ARCHITECTURE-CANDIDATES.md): the four candidates
    that were compared, and why B. The detailed architecture replaces it where they differ.
 
 For more depth:
