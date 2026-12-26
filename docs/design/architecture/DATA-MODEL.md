@@ -7,7 +7,7 @@ Everything here belongs to `jmail-core`. Types reach it only through the
 
 | Store | Holds | Protection |
 | --- | --- | --- |
-| DynamoDB `jmail-core-<env>`, **one table** | Everything below under [Keys](#keys) | Point-in-time recovery, 7 days. One stream |
+| DynamoDB `jmail-<env>-core`, **one table** | Everything below under [Keys](#keys) | Point-in-time recovery, 7 days. One stream |
 | S3 `files` | Raw originals, parts, `content.json` | Versioned, Object Lock (governance): 30 days in prod, 1 in test |
 | S3 `staging` | Client uploads not yet in a message | No lock, deleted after 7 days |
 | S3 `exports` | Finished exports, under the account's prefix | No lock or versions, deleted after 3 days. Never put in `files`, where the lock would keep deleted mail alive |
@@ -38,7 +38,7 @@ Account IDs are lowercase letters and digits. Times in sort keys are zero-padded
 | --- | --- | --- |
 | `LOGIN#<issuer>#<sub>` | `META`, `ACCT#<acct>` | → user ID, and a copy of each membership so the live-update check needs one read |
 | `USER#<user>` | `META`, `ACCT#<acct>` | The user, and each membership with its role |
-| `INVITE#<hash of a one-time code>` | `META` | Quota, expiry |
+| `INVITE#<hash of a one-time code>` | `META` | Quota, expiry, and the existing user if it is for one, with whether it replaces their logins |
 | `ADDR#<kind>#<value>` | `META` | → account. `*@domain` allowed |
 | `ACCTS` | `<acct>` | For sweeps and announcements |
 | `TYPES` | `<type>` | The manifest each type registered |
@@ -242,6 +242,10 @@ a moment later starts a new thread. (DynamoDB's own expiry can run days late.)
    now, then marks the
    thread row `purging`, removes its label rows and updates their months, and logs it. The user sees
    it at once, and no new download links are given.
+   **If the user asked for it directly, the files and rows then wait 7 days** (the owner, 2026-12-26), with the
+   `PURGE` row re-dated to match. In that time an operator can undo it, in case someone else did the
+   deleting. Closing an account waits too. Mail that aged out of the trash doesn't, as it has waited
+   already.
 2. **From then on nothing can join the thread.** Intake treats a key that leads to a purging or missing
    thread as absent, and points it at the new thread. A repeat of one of its messages counts as purged.
 3. **`jobs` first saves a marker in S3:** the thread's message IDs and vector counts. Every pass and
@@ -256,7 +260,8 @@ a moment later starts a new thread. (DynamoDB's own expiry can run days late.)
    such as indexing or an upload link. `enrich` also re-checks the tombstone after it writes. Only
    then does the `PURGE` row go. The daily job restarts any purge left unfinished.
 
-Backups hold the deleted rows for up to 7 days, the accepted limit. Vector counts are written
+Backups hold the deleted rows for up to 7 days, the accepted limit. So mail deleted directly is gone from
+everywhere in jmail within about 14 days. Vector counts are written
 before vectors and removed after them: a count that is too high is harmless, and one too low hides
 results. Replacing a message's content follows that order too: raise the count, write the new
 vectors, delete the old, lower the count.

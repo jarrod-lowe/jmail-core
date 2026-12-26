@@ -34,7 +34,7 @@ routing rule for a test address, then 7, then real addresses.
 ## 2. A rule to jmail's queue
 
 - **Why:** this is the handover.
-- **Scope:** an EventBridge rule and target for the `jmail-email-receive-<env>` queue, with permission
+- **Scope:** an EventBridge rule and target for the `jmail-<env>-email-receive` queue, with permission
   for `ses-mail`'s EventBridge role to send there. `jmail-email` owns the queue and its policy, and
   publishes its address.
 - **The event:** version, SES message ID, recipients, time received, SES's own results for

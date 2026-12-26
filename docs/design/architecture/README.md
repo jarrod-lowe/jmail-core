@@ -14,7 +14,7 @@ This says what the system is, not the order to build it in. Nothing is built.
 | [DATA-MODEL.md](DATA-MODEL.md) | Storage, commits, sync, import, purge |
 | [PROTOCOL.md](PROTOCOL.md) | The client API, login, files, search calls, live updates |
 | [EMAIL.md](EMAIL.md) | `jmail-email` |
-| [SECURITY.md](SECURITY.md) | Anything. Threat model, sessions, roles, delivery, **open decisions** |
+| [SECURITY.md](SECURITY.md) | Anything. Threat model, sessions, roles, delivery, decisions |
 | [**SES-MAIL-CHANGES.md**](SES-MAIL-CHANGES.md) | 0.1, or anything to do with receiving mail. **`ses-mail` must change before jmail works** |
 
 Requirements are in [CONCEPT.md](../CONCEPT.md), and search internals in
@@ -203,7 +203,7 @@ Expected: visible in about 2 to 6 seconds (the candidate's estimate). Any failur
 ## Background work
 
 One stream reader serves everyone: DynamoDB Streams → one EventBridge Pipe, which passes on only new
-`LOG` rows, so message content never leaves the stream → the `jmail-<env>` bus → a rule and queue
+`LOG` rows, so message content never leaves the stream → the `jmail-<env>-events` bus → a rule and queue
 for each consumer. The commit itself feeds the stream, so an event can't be forgotten, as the old
 system could forget `account.created`. Streams allow only two readers, so **types subscribe to the
 bus, never to the stream**.
@@ -225,8 +225,10 @@ neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-even
 - **The rules that make Nano's weakness acceptable** are part of the design: a summary is plain
   text, is marked as AI-written, contains no links, and nothing acts on it.
 - **Spending has an alarm and no limit** (the owner, 2026-12-26). Core records tokens and cost for
-  each account and alarms on the daily and monthly totals, and on messages an hour. Nothing is
-  paused or blocked, so there is no token ledger and no AWS Budgets action.
+  each account and alarms on the daily and monthly totals, and on messages an hour. Nothing
+  pauses by itself, so there is no token ledger and no AWS Budgets action. The operator can pause
+  summaries by switching off that queue's trigger to `enrich`. The work waits in the queue for up to 14
+  days, and search indexing carries on.
 
 ## Isolation and trust
 
@@ -249,6 +251,11 @@ neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-even
 
 - **Same AWS account and Region as `ses-mail` (assumed).** A separate account also works, with
   permission granted on the endpoint and the queue.
+- **Test and prod share that account for now** (the owner, 2026-12-26). The environment goes in the middle of
+  every name, so nothing clashes and a policy can match one environment: `jmail-<env>-core`,
+  `jmail-<env>-email-receive`, `/jmail/<env>/…`. This covers queues, buckets, roles, functions and user
+  pools too. **They move to separate accounts before really going live,** so no code or Terraform may
+  assume that both are in one.
 - **Finding each other:** an owner publishes the addresses of its own entry points in SSM Parameter
   Store, such as `/jmail/<env>/core/api-url`. No data goes there. A type registers through core's API.
 - **Order:** core, then types, then [the `ses-mail` changes](SES-MAIL-CHANGES.md). After that each
@@ -327,7 +334,7 @@ proposed, except where they appear under [Decisions](#decisions-for-the-owner).
 ## Decisions for the owner
 
 All answered on 2026-12-26. Five more, from the security
-review, [are open](SECURITY.md#decisions-for-the-owner).
+review, are in [SECURITY.md](SECURITY.md#decisions).
 
 | | Decided |
 | --- | --- |
@@ -335,7 +342,7 @@ review, [are open](SECURITY.md#decisions-for-the-owner).
 | 2. Cold start | Measure it first, before building the rest. It is B's main risk, and the pass mark is startup under 1 second cold |
 | 3. Imported history | Summarise it up front, at about $37 an account. **Importing itself waits for a later version** |
 | 4. Summaries | One for each conversation, not each email |
-| 5. AI spending | An alarm only. Nothing is paused or blocked |
+| 5. AI spending | An alarm only. Nothing pauses by itself |
 | 6. Reranking in Oregon | On for every account |
 | 7. The web client | In its own `jmail-web` repo. Needed only at 0.2 |
 | 8. New mail in a thread that is in the trash | The whole thread returns to the inbox. Otherwise an unread reply could be deleted on the old thread's date |
@@ -358,7 +365,7 @@ review, [are open](SECURITY.md#decisions-for-the-owner).
 | Reply before original | One thread, whichever arrives first |
 | Trash, restore, trash again | Purged on the second date only |
 | Handover from `ses-mail` | Every "done when" in [SES-MAIL-CHANGES.md](SES-MAIL-CHANGES.md) |
-| Security | A type role is refused every call it doesn't need. A signed-out token stops within a minute. A crafted email past every parsing limit is still stored, and holds up no other |
+| Security | A type role is refused every call it doesn't need. A person whose login row is removed is refused within a minute. A reset login reaches the same mail, and the old one doesn't. A second kind of login works with no code change. A crafted email past every parsing limit is still stored, and holds up no other |
 | Restore | To a moment in the middle of a burst of commits. Mail accepted after the restore point is back, purged mail isn't, and an old client ends up right. An account created since then can log in, a closed one stays closed, a moved address stays moved, and an invite claimed twice at once still has one owner |
 | Core names no type | CI passes with only `note` installed, and fails if core imports a type |
 

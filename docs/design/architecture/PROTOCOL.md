@@ -17,7 +17,7 @@ All under `/v1/accounts/{acct}` except the first two.
 | `GET /messages/{id}/content/{version}` | One body. A version never changes, so a client fetches it once |
 | `POST /threads:modify` | Labels, read, flag, archive, trash, spam on up to 100 threads. A result for each |
 | `POST /messages:modify` | Read state of single messages |
-| `POST /threads:delete` | Delete for good |
+| `POST /threads:delete` | Delete for good. Needs a [recent login](SECURITY.md#decisions) |
 | `POST /search` | See [below](#search) |
 | `POST /sync` | Takes labels, a start month and the fingerprints held. Returns the list of each month that differs or is new. [How](DATA-MODEL.md#sync) |
 | `POST /threads:get` | Up to 100 threads by ID, with the fields asked for. Used after a nudge or a sync |
@@ -28,7 +28,7 @@ All under `/v1/accounts/{acct}` except the first two.
 | `GET`, `PUT /types/{type}/settings` | A type's settings |
 | `POST /drafts`, `PATCH /drafts/{id}` | 0.3: common fields, plus `typeOptions` that core doesn't read |
 | `POST /messages/{id}/actions/{name}` | 0.3: send |
-| `POST /exports` | Start an export |
+| `POST /exports` | Start an export. Needs a [recent login](SECURITY.md#decisions) |
 
 - **Fields:** `fields` picks what comes back. Asking for an unknown field is an error.
 - **Repeats:** any `POST` that changes something takes an `Idempotency-Key`, remembered 24 hours.
@@ -41,7 +41,7 @@ All under `/v1/accounts/{acct}` except the first two.
 
 ## Errors
 
-A fixed set: `invalidRequest`, `unauthenticated`, `forbidden`, `notFound`, `conflict`,
+A fixed set: `invalidRequest`, `unauthenticated`, `loginTooOld`, `forbidden`, `notFound`, `conflict`,
 `overQuota`, `rateLimited`, `unsupportedVersion`, `serverFail`. Each has
 an HTTP status, and appears on each item in a bulk reply. An account the caller doesn't belong to
 gives `notFound`.
@@ -61,8 +61,8 @@ edge.
 
 ## Login
 
-Cognito Essentials, passkeys or an authenticator app, no trigger Lambdas. The HTTP API's JWT check
-rejects bad tokens before any code runs.
+Cognito Essentials with its managed login pages, passkeys or an authenticator app, and no trigger
+Lambdas. The HTTP API's JWT check rejects bad tokens before any code runs.
 
 1. `api` maps the token's issuer and `sub` to a jmail user. Accounts belong to the user, never to
    the `sub`, so a second login method can be added later.
@@ -73,9 +73,9 @@ rejects bad tokens before any code runs.
    ordinary commit creates the account and its labels, and emits `account.created`. The next call
    finishes an interrupted setup.
 3. `jobs` creates the account's vector index. Search says "not ready" until then.
-4. Every request checks membership of the account in its path, and that the user hasn't signed out
-   everywhere since the token's login. Both are cached for 60 seconds. [Sessions](SECURITY.md#sessions)
-   has the rest.
+4. Every request checks membership of the account in its path. That is cached for 60 seconds.
+
+The rest is Cognito's, and [works for federated logins too](SECURITY.md#sessions).
 
 Claiming an address for an account is an operator command in 0.1.
 
