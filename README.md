@@ -9,7 +9,7 @@ that receives and sends the mail, hands over.
 **Design stage: nothing is built or deployed.**
 
 - **Done:** the concept, four candidate architectures, and two spikes. The one that tested
-  search has been torn down; so has the one that chose the summary model.
+  search and the one that chose the summary model have both been torn down.
 - **Decided:** search uses Amazon S3 Vectors, with broad filters split into date windows.
   [Nemotron Nano 3 30B writes the summaries](docs/design/spikes/SUMMARY-SPIKE.md#the-decision-2026-12-26),
   with Nova Lite as the backup. The owner's open concern is that they may be too long.
