@@ -314,8 +314,8 @@ email.
 
 - Low standing costs overall: close to zero when idle, and roughly $10–20 a
   month at normal personal use. Cost grows with use, not with time.
-- AI work (summaries, search indexing) is the main variable cost, and has a cap
-  or budget.
+- AI work (summaries, search indexing) is the main variable cost. It has an
+  alarm and no cap (2026-12-26).
 
 ### Responsiveness
 

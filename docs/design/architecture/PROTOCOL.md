@@ -14,7 +14,7 @@ All under `/v1/accounts/{acct}` except the first two.
 | `POST /v1/invites:accept` | First login only: takes the invite code |
 | `GET /threads?label=&before=&at=&fields=` | A page of a label, newest first. `at` is a date or a position |
 | `GET /threads/{id}?fields=&content=` | The thread and its messages. `content=auto` includes the bodies of unread messages and the latest, up to 5 |
-| `GET /messages/{id}/content/{version}` | One body. Never changes, so cached for a year |
+| `GET /messages/{id}/content/{version}` | One body. A version never changes, so a client fetches it once |
 | `POST /threads:modify` | Labels, read, flag, archive, trash, spam on up to 100 threads. A result for each |
 | `POST /messages:modify` | Read state of single messages |
 | `POST /threads:delete` | Delete for good |
@@ -54,7 +54,8 @@ startup says the oldest version supported.
 
 ## Caching
 
-Bodies: `private, max-age=31536000, immutable`. Threads and lists: `private, no-cache` with an
+Bodies: `no-store`, as the app keeps them itself, by version, where
+[logging out can wipe them](SECURITY.md#sessions). Threads and lists: `private, no-cache` with an
 `ETag` made from `rev`, so an unchanged screen costs a `304`. Nothing private is cached at an
 edge.
 
@@ -72,7 +73,9 @@ rejects bad tokens before any code runs.
    ordinary commit creates the account and its labels, and emits `account.created`. The next call
    finishes an interrupted setup.
 3. `jobs` creates the account's vector index. Search says "not ready" until then.
-4. Every request checks membership of the account in its path. That is cached for 60 seconds.
+4. Every request checks membership of the account in its path, and that the user hasn't signed out
+   everywhere since the token's login. Both are cached for 60 seconds. [Sessions](SECURITY.md#sessions)
+   has the rest.
 
 Claiming an address for an account is an operator command in 0.1.
 
@@ -92,7 +95,8 @@ One AppSync Events channel for each account. After each commit core publishes th
 that changed, and nothing else, signed with IAM. The channel's subscribe handler makes one read, of
 the row joining this login to this account. Its role may read `LOGIN#` keys and nothing else. A
 client fetches the threads named. It calls `sync` on reconnecting or regaining focus, so a lost
-nudge does no harm.
+nudge does no harm. Channels allow no wildcards and only core may publish. The channel's name changes when
+someone loses access, as an open connection isn't checked again.
 
 ## Search
 
@@ -126,6 +130,7 @@ Targets from the concept, and estimates to check:
 
 CloudFront serves the app and passes `/v1/*` to the HTTP API, so there is one origin and no CORS.
 Prod can use the Free plan. It allows three plans an AWS account and only AWS's own cache and
-header policies, so the app sets its content security policy in the page. Test uses
+header policies, so the app sets its content security policy in the page, and AWS's managed
+security-headers policy stops other sites from framing it. Test uses
 pay-as-you-go. The HTTP API stays reachable directly, which is acceptable as it checks the token
 itself.

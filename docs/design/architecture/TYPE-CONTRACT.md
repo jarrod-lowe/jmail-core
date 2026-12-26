@@ -55,7 +55,7 @@ All repeatable. A type keeps its source item until `commit` succeeds.
 | `POST …/accounts/{acct}/messages:commit` | Takes the envelope. Returns message ID and thread ID |
 | `PUT …/accounts/{acct}/messages/{id}/content` | Replaces `content.json` with a new version, for a better parser or sanitiser |
 | `GET …/accounts/{acct}/messages/{id}`, `…/settings` | Reads a message or draft of this type (its files as short-lived links), or its settings |
-| `POST …/actions/{id}:report` | [Reports](#4-actions-and-reports) how an action went |
+| `POST …/accounts/{acct}/actions/{id}:report` | [Reports](#4-actions-and-reports) how an action went |
 | `POST …/messages:lookup` | Finds a message by address and canary ID, among the newest at that address, with its labels. For [`ses-mail`'s canary](SES-MAIL-CHANGES.md#7-the-canary-checks-jmail), which needs no knowledge of email's thread keys |
 
 **Errors:** `invalidRequest` (don't retry: set it aside), `notFound`, `conflict` and `serverFail`
@@ -85,6 +85,7 @@ opaque. Because it is fixed by the content, file names and rows are the same on 
   "deliveryId": "…",
   "direction": "in",
   "sortAt": "2026-12-26T08:20:00Z",
+  "senderVerified": "yes",
   "title": "…",
   "preview": "…",
   "participants": [
@@ -105,8 +106,11 @@ opaque. Because it is fixed by the content, file names and rows are the same on 
 ```
 
 - `sortAt` is when the item reached us, not a date the sender wrote.
+- `senderVerified` is `yes`, `no` or `unknown`: whether the type can vouch for the `from` address. **Every
+  client shows anything but `yes`,** and flags a sender who is new to the thread.
 - Limits: 1 MB an envelope, 1,000 participants (core indexes them all, some in the background),
-  12 thread keys, 1,000 files.
+  12 thread keys, 1,000 files. A type must trim to these and set `truncated`, not have the message
+  refused.
 - `ingest` reads `content.json` before committing, checks its shape and hash, and counts its chunks
   with the same code `enrich` uses. That count is what search windows rely on.
 - An upload refused because the file exists is a success. `typekit` handles that, and any retry.
@@ -138,6 +142,11 @@ Core's rules, the same for every type. Keys are opaque, and separate for each ty
 5. Otherwise start a thread.
 6. Point `own`, every `joins` key and the weak key at that thread, **including keys of messages not
    yet seen**. A `joins` key already used by another live thread is left alone.
+
+**A stranger can write any key**, so two rules limit what that does. A key reserved for a message
+not yet seen counts only if the two messages share a participant besides the account's own
+addresses. And a thread in spam takes a new message only [from the same verified
+sender](DATA-MODEL.md#trash-spam-and-new-mail).
 
 A key that leads to a thread being purged counts as absent.
 

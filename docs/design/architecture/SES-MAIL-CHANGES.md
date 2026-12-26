@@ -37,7 +37,9 @@ routing rule for a test address, then 7, then real addresses.
 - **Scope:** an EventBridge rule and target for the `jmail-email-receive-<env>` queue, with permission
   for `ses-mail`'s EventBridge role to send there. `jmail-email` owns the queue and its policy, and
   publishes its address.
-- **The event:** version, SES message ID, recipients, time received, and the canary ID if there is one.
+- **The event:** version, SES message ID, recipients, time received, SES's own results for
+  SPF, DKIM, DMARC, spam and virus, the DMARC policy, and the canary ID if there is one. jmail can't get
+  those results safely from the email itself, as a sender can forge the header.
   No bucket or key, which are `ses-mail`'s business. No subject or headers, so no queue holds mail
   content. The router's own event carries both, so the target must pass on only these fields.
 - **Done when:** an email to a test address puts exactly those fields on the queue.
@@ -109,4 +111,6 @@ routing rule for a test address, then 7, then real addresses.
 core's table.
 
 `ses-mail` still receives and sends the mail, decides routing, and drops or bounces mail that fails its
-spam, virus and sender checks, which never reaches jmail. Sending (0.3) may add to this list.
+spam and virus checks, or SPF or DKIM, which never reaches jmail. A DMARC failure is
+dropped only if the sender's policy is `reject`. With any other policy it arrives, and jmail marks the
+sender as not verified. Sending (0.3) may add to this list.

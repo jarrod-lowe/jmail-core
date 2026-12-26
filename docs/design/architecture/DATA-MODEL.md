@@ -10,6 +10,7 @@ Everything here belongs to `jmail-core`. Types reach it only through the
 | DynamoDB `jmail-core-<env>`, **one table** | Everything below under [Keys](#keys) | Point-in-time recovery, 7 days. One stream |
 | S3 `files` | Raw originals, parts, `content.json` | Versioned, Object Lock (governance): 30 days in prod, 1 in test |
 | S3 `staging` | Client uploads not yet in a message | No lock, deleted after 7 days |
+| S3 `exports` | Finished exports, under the account's prefix | No lock or versions, deleted after 3 days. Never put in `files`, where the lock would keep deleted mail alive |
 | S3 Vectors | One index for each account | Rebuilt from `content.json` |
 
 **This is the [single-table design](README.md#repositories) every repo uses.** In core's code, only the
@@ -222,7 +223,7 @@ is** ([decision 8](README.md#decisions-for-the-owner)):
 | --- | --- |
 | Archive | It returns to the inbox |
 | Trash | It returns to the inbox, and its `PURGE` row is removed in the same commit |
-| Spam | It stays in spam, unread |
+| Spam | If a **verified** message from the same address is already in the thread, and this one is verified too, it stays in spam, unread. Otherwise it starts a thread of its own, so nobody can hide real mail by getting a thread marked as spam first |
 
 **Any way out of the trash removes the `PURGE` row in the same commit**, including restoring by hand.
 Otherwise trashing it again later would delete it on the old date.
@@ -262,7 +263,9 @@ vectors, delete the old, lower the count.
 
 **Other big deletions run as jobs in pieces:** removing a label from many threads, and closing an
 account. Closing marks the account first, which stops access, then purges every thread, its vector
-index and its directory rows, and sends `account.deleted`.
+index and its directory rows, and sends `account.deleted`. **Its address rows stay, marked closed**, so
+that its mail is refused and doesn't fall through to whoever owns `*@domain`. Only the operator can
+release one.
 
 ## Lists with several filters
 

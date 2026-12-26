@@ -13,8 +13,9 @@ the queue holds the delivery until core has both. Its one table arrives in
 `receive`. The queue belongs to `jmail-email`.
 
 1. **Find the accounts.** For each recipient, ask core for the exact address, then the one with its
-   `+tag` removed, then `*@domain`. Group recipients by account. A recipient nobody owns goes to an
-   `unrouted` queue with an alarm, and doesn't hold up the others.
+   `+tag` removed, then `*@domain`. The first match ends the search, even if that account is closed,
+   when the delivery is counted and dropped. Group recipients by account. A recipient nobody owns
+   goes to an `unrouted` queue with an alarm, and doesn't hold up the others.
 2. **Fetch the raw email.** Ask `ses-mail`'s endpoint for a short-lived link, then download to temporary
    disk. This repo has no permission on `ses-mail`'s bucket. Read headers from the email, not from the
    event, which can cut them short.
@@ -30,9 +31,10 @@ An email that can't be parsed is still stored: the raw file, whatever headers ca
 
 | Contract field | Rule |
 | --- | --- |
-| `dedupeKey` | `Message-ID` plus a hash of the body. Without a `Message-ID`, a hash of the whole raw email. The body is included so that someone reusing a known ID can't hide a real email |
+| `dedupeKey` | `Message-ID` plus a hash of the whole body with attachments, `From`, `Subject` and `Date`. Without a `Message-ID`, a hash of the whole raw email. The body is included so that someone reusing a known ID can't hide a real email |
 | `deliveryId` | The SES message ID |
 | `sortAt` | When SES received it |
+| `senderVerified` | From SES's own DMARC result in the event: pass is `yes`, fail is `no`, anything else `unknown`. **Never from an `Authentication-Results` header in the email**, which a sender can forge |
 | `threading.own` | This `Message-ID` |
 | `threading.joins` | `In-Reply-To`, then `References` from last to first. At most 10: the first and the last 9 |
 | `threading.weak` | The subject without `Re:` and similar, on every email. `search` is set only for a reply that has neither header. 30 days, with a shared participant |
@@ -51,11 +53,24 @@ long for `content.json`, and `content.json` itself.
 - **HTML for display:** an allowlist sanitiser removes scripts, forms, frames and event handlers.
   Remote images are disarmed, so the client can load them on request, which stops tracking. Inline
   images point to file IDs. The original stays in `raw`.
+- **Links** may be `http`, `https` or `mailto` only, unsubscribe links included. SVG is never shown inline.
+- **Showing it:** a frame whose sandbox allows neither scripts nor same-origin, with a policy that blocks
+  remote loads even if the sanitiser misses one, such as a CSS `url()`.
 - **Text for search and summaries:** two versions, with and without quoted replies and signatures.
   Text a person can't see is removed from both. The rules are in `spikes/summary/`, which is a
   record to learn from, not code to import.
 - **A better parser later:** run the raw files through it again and replace the content with
   `PUT …/content`. Core then re-indexes and re-summarises.
+
+## Limits on hostile email
+
+`receive` handles whatever strangers send, so it assumes the worst:
+
+- It takes **one email at a time** from the queue, so a bad one can't use up another's attempts.
+- It limits MIME depth, number of parts, header size, decoded size and parsing time. **Past any limit it
+  stops parsing** and stores the raw file with the headers it has, marked `truncated`.
+- The number running at once is capped, so a flood can't starve `ses-mail` or core in a shared AWS account.
+  The rest wait in the queue.
 
 ## What `ses-mail` has to change
 
@@ -76,8 +91,9 @@ Reading a Takeout archive will belong to this repo, storing it to core.
 
 Drafts, replies, the undo window and thread placement are core's. On `action.requested` with `send`:
 
-1. Load the draft and its files from core's endpoint, and check the sender address belongs to the
-   account.
+1. Load the draft and its files from core's endpoint. Check that looking up the sender address, exactly
+   as for incoming mail, gives this account. Matching a `*@domain` it owns isn't enough, as someone else
+   may own the exact address.
 2. Build the MIME, with `In-Reply-To` and `References` from the message replied to, and upload it as
    `raw`.
 3. Record the attempt in the `jmail-email` table (below), then send through SES with `ses-mail`'s

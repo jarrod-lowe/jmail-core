@@ -14,6 +14,7 @@ This says what the system is, not the order to build it in. Nothing is built.
 | [DATA-MODEL.md](DATA-MODEL.md) | Storage, commits, sync, import, purge |
 | [PROTOCOL.md](PROTOCOL.md) | The client API, login, files, search calls, live updates |
 | [EMAIL.md](EMAIL.md) | `jmail-email` |
+| [SECURITY.md](SECURITY.md) | Anything. Threat model, sessions, roles, delivery, **open decisions** |
 | [**SES-MAIL-CHANGES.md**](SES-MAIL-CHANGES.md) | 0.1, or anything to do with receiving mail. **`ses-mail` must change before jmail works** |
 
 Requirements are in [CONCEPT.md](../CONCEPT.md), and search internals in
@@ -223,9 +224,9 @@ neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-even
   off: ask once more, then use the backup (proposed). Bulk mail is summarised like any other for now.
 - **The rules that make Nano's weakness acceptable** are part of the design: a summary is plain
   text, is marked as AI-written, contains no links, and nothing acts on it.
-- **Spending has an alarm and no limit** (the owner, 2026-12-26). Core records tokens and cost for each
-  account and alarms on the monthly total. Nothing is paused or blocked, so there is no token ledger
-  and no AWS Budgets action.
+- **Spending has an alarm and no limit** (the owner, 2026-12-26). Core records tokens and cost for
+  each account and alarms on the daily and monthly totals, and on messages an hour. Nothing is
+  paused or blocked, so there is no token ledger and no AWS Budgets action.
 
 ## Isolation and trust
 
@@ -233,8 +234,9 @@ neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-even
   `GetScopedCredentials` (Sydney's endpoint) for credentials limited to one account's DynamoDB
   keys, S3 prefix and vector index. They are cached, and renewed while 15 minutes remain. It guards
   against bugs, not against a compromised Lambda. `AssumeRole` with session tags is the fallback.
-- **A type's identity is its IAM role.** Its policy allows
-  `execute-api:Invoke` on `/sys/v1/types/email/*` only, so AWS stops email from posing as RSS.
+- **A type's identity is its IAM role.** Each of its functions has a role allowed
+  only [the calls it makes](SECURITY.md#a-role-for-each-function) under `/sys/v1/types/email/`, so AWS
+  stops email from posing as RSS.
   Core keeps no caller list. A type may act on any account, as intake must.
 - **Directory rows** (logins, users, memberships, invites, addresses, account list) span accounts.
   They share core's one table but not its `A#<acct>#` keys, so per-account credentials can't read
@@ -324,7 +326,8 @@ proposed, except where they appear under [Decisions](#decisions-for-the-owner).
 
 ## Decisions for the owner
 
-All answered on 2026-12-26.
+All answered on 2026-12-26. Five more, from the security
+review, [are open](SECURITY.md#decisions-for-the-owner).
 
 | | Decided |
 | --- | --- |
@@ -355,6 +358,7 @@ All answered on 2026-12-26.
 | Reply before original | One thread, whichever arrives first |
 | Trash, restore, trash again | Purged on the second date only |
 | Handover from `ses-mail` | Every "done when" in [SES-MAIL-CHANGES.md](SES-MAIL-CHANGES.md) |
+| Security | A type role is refused every call it doesn't need. A signed-out token stops within a minute. A crafted email past every parsing limit is still stored, and holds up no other |
 | Restore | To a moment in the middle of a burst of commits. Mail accepted after the restore point is back, purged mail isn't, and an old client ends up right. An account created since then can log in, a closed one stays closed, a moved address stays moved, and an invite claimed twice at once still has one owner |
 | Core names no type | CI passes with only `note` installed, and fails if core imports a type |
 
