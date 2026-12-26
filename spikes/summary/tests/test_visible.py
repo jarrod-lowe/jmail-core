@@ -59,6 +59,9 @@ HIDING = [
     "color:#00000000",
     "background-color:black",
     "color:#eee;background:#eee",
+    "color:white;background-color:white;background-image:none",
+    "color:white;background-image:url(sky.png);background:white",
+    "color:white;background-color:black;background:none",
 ]
 
 
@@ -90,6 +93,11 @@ SEEN = [
     "color:white;background:linear-gradient(red, blue)",
     "color:white;background:var(--brand)",
     "color:white;background:somecolour",
+    "color:white;background-color:black;background-image:none",
+    "color:white;background-image:none;background-color:black",
+    "color:white;background:black;background-image:none",
+    "color:white;background-image:url(sky.png);background-color:white",
+    "color:white;background:url(sky.png);background-color:white",
     "opacity:0.6",
     "font-size:11px",
     "font:bold 14px/1.4 Arial",

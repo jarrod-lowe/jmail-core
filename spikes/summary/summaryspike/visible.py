@@ -125,6 +125,9 @@ def _declarations(css: str) -> list[tuple[str, str, bool]]:
     return out
 
 
+_PICTURE = re.compile(r"url\(|gradient|var\(|image|^unknown$")
+
+
 def _put(style: Style, css: list[tuple[str, str, bool]], rank: tuple[int, ...]) -> None:
     """Add declarations, where they outrank what is there. Shorthands are spelled out."""
     for name, value, important in css:
@@ -133,13 +136,16 @@ def _put(style: Style, css: list[tuple[str, str, bool]], rank: tuple[int, ...]) 
             if not size:
                 continue
             name, value = "font-size", size[1]
-        elif name.startswith("background"):
-            name = "background"
         elif name.startswith("overflow"):
             name = "overflow"
         full = (int(important), *rank)
-        if name not in style or style[name][0] <= full:
-            style[name] = (full, value)
+        parts = {name: value}
+        if name == "background":  # sets the colour and the picture, even to nothing
+            picture = value if _PICTURE.search(value) else "none"
+            parts = {"background-color": value, "background-image": picture}
+        for key, part in parts.items():
+            if key not in style or style[key][0] <= full:
+                style[key] = (full, part)
 
 
 # --- style sheets: tag, .class, #id, and those inside one another ---
@@ -321,13 +327,13 @@ class _Page(HTMLParser):
     def _style(self, node: _Simple, attrs: dict[str, str]) -> Style:
         style: Style = {}
         plain = {"hidden": "display:none"} if "hidden" in attrs else {}
-        plain |= {k: f"background:{attrs[k]}" for k in ("bgcolor",) if k in attrs}
+        plain |= {k: f"background-color:{attrs[k]}" for k in ("bgcolor",) if k in attrs}
         if node.tag == "font" and "color" in attrs:
             plain["color"] = f"color:{attrs['color']}"
         if node.tag == "body" and "text" in attrs:
             plain["color"] = f"color:{attrs['text']}"
         if "background" in attrs:
-            plain["background"] = "background:unknown"  # a picture
+            plain["background"] = "background-image:unknown"  # a picture
         _put(style, _declarations(";".join(plain.values())), (-1,))
         above = None
         for key in (f"#{node.id}", *(f".{c}" for c in node.classes), node.tag, ""):
@@ -383,8 +389,10 @@ class _Page(HTMLParser):
             box = replace(box, size=size)
         if (indent := _px(css.get("text-indent", ""))) is not None:
             box = replace(box, indent=indent)
-        if value := css.get("background"):
+        if value := css.get("background-color"):
             box = replace(box, under=_background(value, up.under))
+        if _PICTURE.search(css.get("background-image", "")):
+            box = replace(box, under=None)
         if value := css.get("color"):
             if value not in ("inherit", "currentcolor"):
                 box = replace(box, colour=_colour(value, box.under))
@@ -401,7 +409,7 @@ def _small(value: str | None) -> bool:
 def _background(value: str, under: RGB | None) -> RGB | None:
     if value in ("none", "inherit", "initial", "unset"):
         return under
-    if re.search(r"url\(|gradient|var\(|image", value):
+    if _PICTURE.search(value):
         return None
     if (whole := _colour(value, under)) is not None:
         return whole
