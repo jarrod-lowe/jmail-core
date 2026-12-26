@@ -15,12 +15,14 @@ Checked against `ses-mail`'s `main` branch of 2026-12-22.
 | [5](#5-retry-for-24-hours) | Retry for 24 hours, with a dead-letter queue and alarm | Before anyone relies on jmail | Not started |
 | [6](#6-stop-hiding-errors) | Stop hiding errors | Before anyone relies on jmail | **Being worked on** (the owner, 2026-12-26) |
 | [7](#7-the-canary-checks-jmail) | The canary checks jmail | Before anyone relies on jmail | Not started |
+| [8](#8-send-stored-events-again) | Keep each event for 90 days, and send them again on request | Before the first email, as only email from then on can be sent again | Not started |
 
-**0.1 isn't finished until all seven are done.** "Relies on" means that jmail is the only place an address
+**0.1 isn't finished until all eight are done.** "Relies on" means that jmail is the only place an address
 is delivered to. Until then, keep Gmail delivery on the same address: one rule can hold both actions.
 
-**Order:** 6 can go at any time. `jmail-email`'s queue comes first, then 1 to 5 in one release, then the
-routing rule for a test address, then 7, then real addresses.
+**Order:** 8 is best done first, and 6 can go at any time. `jmail-email`'s queue comes before 1 to 4, then the
+routing rule for a test address, then your own address beside Gmail. 5 and 7 come before anyone relies on
+jmail. The [implementation plan](../IMPLEMENTATION-PLAN.md) has the steps.
 
 ## 1. A `deliver-to-jmail` action
 
@@ -34,7 +36,7 @@ routing rule for a test address, then 7, then real addresses.
 ## 2. A rule to jmail's queue
 
 - **Why:** this is the handover.
-- **Scope:** an EventBridge rule and target for the `jmail-<env>-email-receive` queue, with permission
+- **Scope:** an EventBridge rule and target for the `jmail-email-<env>-receive` queue, with permission
   for `ses-mail`'s EventBridge role to send there. `jmail-email` owns the queue and its policy, and
   publishes its address.
 - **The event:** version, SES message ID, recipients, time received, SES's own results for
@@ -103,6 +105,17 @@ routing rule for a test address, then 7, then real addresses.
   account in jmail owns the canary address, and its old canaries need clearing out now and then.
 - **Not in scope:** search and summaries, which take minutes and have their own alarms.
 - **Done when:** stopping `receive` fails jmail's check and leaves Gmail's passing.
+
+## 8. Send stored events again
+
+- **Why:** while jmail is being built its data may be wiped. The stored email alone isn't enough to refill it,
+  as it doesn't record SES's results or the full list of recipients.
+- **Scope:** keep the fields of [the event](#2-a-rule-to-jmails-queue) for each email, for 90 days, as long as
+  the raw email. A command sends the last N days of them to jmail again, only for email whose rule has
+  `deliver-to-jmail` now.
+- **Take care:** what is kept holds recipient addresses, so it needs the same care as the email.
+- **Done when:** run twice, it leaves one copy of each email in jmail, and nothing dropped as spam or a virus
+  is sent.
 
 ## What doesn't change
 

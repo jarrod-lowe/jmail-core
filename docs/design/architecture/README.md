@@ -128,12 +128,12 @@ jmail-core/
   internal/
     kernel/     protocol, auth, commit, files, events, type registry
     features/   threads, labels, people, search, summaries, uploads, accounts, actions
-  cmd/          api, ingest, enrich, jobs
-  infra/        Terraform: _shared, test, prod, personal
+  handlers/     api, ingest, enrich, jobs
+  rdk/          rdk's definitions. rdk makes the Terraform and pipeline, in rdk-managed/
 jmail-email/
   internal/     parse, charset, sanitise, clean, threadkeys (later: build, send)
-  cmd/          receive (later: send, outcomes)
-  infra/        Terraform, same layout
+  handlers/     receive (later: send, outcomes)
+  rdk/          the same
 ```
 
 - **A repo that needs DynamoDB has one table, in single-table design** (the owner, 2026-12-26): generic
@@ -203,7 +203,7 @@ Expected: visible in about 2 to 6 seconds (the candidate's estimate). Any failur
 ## Background work
 
 One stream reader serves everyone: DynamoDB Streams → one EventBridge Pipe, which passes on only new
-`LOG` rows, so message content never leaves the stream → the `jmail-<env>-events` bus → a rule and queue
+`LOG` rows, so message content never leaves the stream → the `jmail-core-<env>-events` bus → a rule and queue
 for each consumer. The commit itself feeds the stream, so an event can't be forgotten, as the old
 system could forget `account.created`. Streams allow only two readers, so **types subscribe to the
 bus, never to the stream**.
@@ -251,20 +251,21 @@ neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-even
 
 - **Same AWS account and Region as `ses-mail` (assumed).** A separate account also works, with
   permission granted on the endpoint and the queue.
-- **Test and prod share that account for now** (the owner, 2026-12-26). The environment goes in the middle of
-  every name, so nothing clashes and a policy can match one environment: `jmail-<env>-core`,
-  `jmail-<env>-email-receive`, `/jmail/<env>/…`. This covers queues, buckets, roles, functions and user
-  pools too. **They move to separate accounts before really going live,** so no code or Terraform may
-  assume that both are in one.
+- **Test and prod share that account for now** (the owner, 2026-12-26). Names are the ones rdk makes,
+  `<repo>-<env>-<name>` (the owner, 2026-12-27), so nothing clashes and a policy can match one environment:
+  `jmail-core-<env>-api`, `jmail-email-<env>-receive`, `/jmail-core/<env>/…`. This covers queues, buckets,
+  roles, functions and user pools too. **They move to separate accounts before really going live,** so no code
+  or Terraform may assume that both are in one.
 - **Finding each other:** an owner publishes the addresses of its own entry points in SSM Parameter
-  Store, such as `/jmail/<env>/core/api-url`. No data goes there. A type registers through core's API.
+  Store, such as `/jmail-core/<env>/api-url`. No data goes there. A type registers through core's API.
 - **Order:** core, then types, then [the `ses-mail` changes](SES-MAIL-CHANGES.md). After that each
   deploys alone.
 - **Contract changes are additive within a version.** Core accepts the current contract version and
   the one before, so core always goes first. A new version needs both sides' CI green before the
   old one is dropped.
-- **CI in every repo from the first commit:** format, lint, unit tests, vulnerability, secret and
-  Terraform checks, then deploy to test and run end-to-end tests there. Merging deploys prod.
+- **CI in every repo from the first commit:** format, lint, unit tests, vulnerability and
+  secret checks, which rdk supplies. Merging deploys test and runs the end-to-end tests there, then deploys prod
+  if they pass, with no separate approval (the owner, 2026-12-27).
 - **Contract tests both ways.** A type runs `typekit`'s conformance tests. Core's CI replays the
   sample envelopes attached to each type's latest release.
 - **Live data changes:** items carry a shape version, readers accept old and new, and writers
@@ -272,9 +273,9 @@ neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-even
 
 ## Running it
 
-Carried over unchanged from [the candidates](../ARCHITECTURE-CANDIDATES.md#shared-elements)
+Carried over from [the candidates](../ARCHITECTURE-CANDIDATES.md#shared-elements)
 (elements 10, 14 and 15): dead-letter queues with a redrive runbook, structured logs, tracing
-without the ADOT layer, about 12 alarms, up to 3 dashboards, Terraform with a Makefile, `make
+(OpenTelemetry, as rdk sets it up), about 12 alarms, up to 3 dashboards, Terraform with a Makefile, `make
 reset` with a dry run, a generated test user and `make get-token`, and automatic dependency
 updates. Each repo has its own alarms. A `correlationId` starts at the type's queue and follows a
 message through `ingest`, the commit log and every event.

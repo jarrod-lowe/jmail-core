@@ -274,10 +274,11 @@ email.
   from my machine to test quickly, to try it against real AWS services, real
   clients and real incoming messages (e.g. from ses-mail's test environment),
   before raising a pull request. Mocks and local emulation don't replace this.
-- Prod is only ever deployed from the pipeline, never from a laptop. A pull
-  request is deployed to test, with the checks and end-to-end tests run against
-  it there. Merging the pull request is the gate to prod: once merged, it's
-  deployed to prod.
+- Prod is only ever deployed from the pipeline, never from a laptop. Merging the
+  pull request is the gate: once merged, it's deployed to test, the end-to-end
+  tests run there, and it goes on to prod only if they pass. Prod deploys need no
+  separate approval. (Changed 2026-12-27: a pull request used to be deployed to
+  test before merging, which rdk doesn't do.)
 - Infrastructure changes show their planned effect for review before they're
   applied.
 - Changes to how data is stored are safe to apply to the live system, since

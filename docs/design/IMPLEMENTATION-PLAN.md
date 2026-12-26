@@ -1,0 +1,387 @@
+# Implementation plan
+
+How to build [the detailed architecture](architecture/README.md), as goals made of small pull requests.
+Written 2026-12-27, against rdk at commit `289aa18`. **Nothing here is built yet.**
+
+**It stops at a working API. There is no UI in it** (the owner, 2026-12-27), as a lot about the UI is still to
+be worked out. What waits for it is under [Later](#later).
+
+**The order follows use, not layers.** The first target is one real thing from end to end: an email someone
+sent you, coming back from the API when you ask for your inbox. Everything before that exists only to reach
+it.
+
+| Goal | When it's done, you can | Repos |
+| --- | --- | --- |
+| [1](#goal-1-the-base-works-and-is-fast-enough) | Know that a cold start is under a second, or change the design | core |
+| [2](#goal-2-log-in-and-call-the-api) | Log in, and call the API from your command line | core |
+| [3](#goal-3-a-real-email-comes-back-from-the-api) | **Get your own new email back in a list.** Real testing starts | core, email, `ses-mail` |
+| [4](#goal-4-read-an-email) | Read it whole: text, safe HTML, attachments, and its conversation | core, email, `ses-mail` |
+| [5](#goal-5-deal-with-an-email) | Archive, label, flag and bin it | core |
+| [6](#goal-6-find-things) | Search by words and by meaning | core |
+| [7](#goal-7-summaries) | Get a summary of each conversation | core |
+| [8](#goal-8-never-lose-one) | Know that no email is lost, and that a backup can be restored | core, email, `ses-mail` |
+| [9](#goal-9-delete-for-good-and-export) | Have things really deleted, and take a copy out | core |
+
+Goals 1 to 4 are in order. After that, 5 and 6 can go in either order, and so can 7 and 8 once these are done:
+
+- 7 needs PRs 6.1 (events) and 6.5 (`jobs` and its daily sweep).
+- 8 needs 6.5, and 6.7 (rows for each address, which the canary's lookup reads).
+- 9 needs 6.1, 6.5 and all of 8.
+
+This is all of [the concept's 0.1](CONCEPT.md#versions), plus the API that 0.2's client will call.
+
+## Rules for every pull request
+
+1. **One step, and `main` always works.** Aim for under 300 lines written by hand. Generated files don't
+   count. If "and" is needed to describe it, split it.
+2. **Wire it first, fill it later.** New infrastructure arrives with a stub, and the code follows. What a stub
+   does depends on who is waiting:
+
+   | Waiting | The stub | Because |
+   | --- | --- | --- |
+   | A person or a caller | Answers 501 with `serverFail` | They find out at once |
+   | A queue holding mail | Fails, so the message stays in the queue | Nothing is lost. The queue isn't connected to real mail yet |
+   | A queue of work that can be redone | Counts it and accepts it | Failing would fill the dead-letter queue and set off alarms. The daily sweep redoes the work |
+
+3. **Tests first**, as [CLAUDE.md](../../CLAUDE.md) says.
+4. **Core before types.** Something a type needs is deployed before the PR that uses it.
+5. **The API is written down as it grows.** A PR that adds or changes a call updates the OpenAPI document, and
+   the tests check real replies against it. The UI will be designed from that document.
+6. **Changes to stored data are additive.** Until people rely on jmail, an environment may be wiped instead
+   (below).
+7. **A PR marked 🔑 needs you.** It uses a new kind or a new permission, so an administrator must run rdk's
+   `bootstrap.sh` in each environment **before it merges**, or the deploy fails. These are kept apart from
+   code PRs, so there are few of them.
+8. **After goal 8, a PR that stores something new also teaches the [repair
+   job](architecture/DATA-MODEL.md#backup-restore-and-export) about it,** and tests a restore. Otherwise a
+   restore would lose it, or bring back what was deleted.
+
+"Done" always means deployed to `test` and checked there, as well as what the table says.
+
+**Nobody relies on jmail in this plan, so everything stored can be thrown away.** Without a UI, Gmail stays
+your real mailbox and every address keeps going there too. That is what lets goal 3 store something simple and
+goal 4 improve it. An empty jmail can be filled again from `ses-mail` (PRs 3.13 and 4.6).
+
+**Agents use the command line on test only.** On prod it shows real mail, so only you run it there.
+
+## How rdk is used
+
+rdk makes the Terraform, permissions and pipeline for `jmail-core` and `jmail-email`. `ses-mail` keeps its own
+Terraform.
+
+**We don't use `kind: terraform`** (the owner, 2026-12-27). It is rdk's escape hatch. Instead, **rdk is
+extended just ahead of the work:** each goal below starts with what it needs from rdk, what that must do for
+jmail, and the PR that can't start without it. Build a goal's rdk work while the goal before it is under way.
+If something isn't ready, do another PR meanwhile, and don't work round it.
+
+The needs come from what jmail does, checked against rdk's code. They aren't taken from rdk's own list of what
+jmail would need. Today rdk has only `lambda` and `s3-bucket` that we can use.
+
+| Goal | New kinds | Added to what exists |
+| --- | --- | --- |
+| 1 | HTTP API, DynamoDB table | Standard code checks, narrower deploy roles, a release. `lambda`: settings, limited credentials. Tests after a deploy |
+| 2 | User pool, published address | HTTP API: login tokens. Things that exist only outside production |
+| 3 | Queue, alarm | `s3-bucket`: versions, lifecycle. Calling another repo's API |
+| 4, 5 | – | – |
+| 6 | Event bus, table-to-bus link, event rule, vector bucket, schedule | Table: stream. `lambda`: AI models |
+| 7 | – | Queue: delay, pausing |
+| 8 | Dashboard | Table: backups, protection, using a restored copy. `s3-bucket`: Object Lock |
+| 9 | State machine | `s3-bucket`: deleting locked files |
+
+**Three rules for every kind:**
+
+- **Each comes with narrow grants,** such as "read" or "send", for the functions that use it. The tables below
+  name the ones jmail needs. The environment's permissions boundary has to allow the same.
+- **A later feature is switched on in place.** Adding a stream, backups or Object Lock must never replace a
+  table, bucket or user pool that holds data.
+- **Its permissions have to fit.** AWS limits the size of a policy, and each kind adds to the deploy roles and
+  the boundary. Watch the size with each kind, and split the policy before it fills.
+
+**A static site kind** will be needed for the UI, and not before. **Deploying a PR to test before it merges**
+isn't needed ([decision 2](#decisions-for-the-owner)).
+
+## Goal 1: the base works, and is fast enough
+
+**Done when** the slowest of five requests at once, all cold, starts in under 1 second, measured from Sydney.
+Nothing here is useful by itself, so it is as short as it can be. It comes first because failing it changes
+the design.
+
+| | Needed from rdk | What jmail needs it to do | Before |
+| --- | --- | --- | --- |
+| R1 | **Standard code checks** | Before anything deploys, and on every pull request: formatting, lint, unit tests, known vulnerabilities and committed secrets. It covers every Go module in the repo, as `contract` and `typekit` are their own, and Markdown. The same checks run on a laptop with one command. Today rdk checks only that its generated files are up to date | 1.1 |
+| R2 | Deploy roles that can't read data | Below | 1.1 |
+| R3 | A tagged release | There are none yet, so nothing to pin | 1.1 |
+| R4 | Kind: **HTTP API** | Sends a method and path to a function. IAM login for each route. Throttling. Grants "call" for named routes only. Gives out its URL | 1.4 |
+| R5 | Tests after a deploy | The `post-apply` hook may call the project's own IAM routes, and is told their address | 1.4 |
+| R6 | Kind: **DynamoDB table** | Two string keys, an expiry attribute, pay per request. Grants "read" and "read and write". **Neither allows a scan** | 1.5 |
+| R7 | `lambda`: settings | Plain values as environment variables | 1.6 |
+| R8 | `lambda`: limited credentials | The function may ask STS for credentials narrower than its own (`GetScopedCredentials`) | 1.6 |
+
+**R2 is the most serious.** Both of rdk's deploy roles have AWS's `ReadOnlyAccess`, for the whole account, and
+any pull request from a branch in the repo can use the plan role. In the shared account that reaches
+`ses-mail`'s stored email **from the first bootstrap,** before jmail holds anything. `ses-mail` also keeps its
+Gmail login tokens in SSM. They are encrypted, but with the default key, which probably lets this role read
+them. The fix is small: refuse the actions that read contents (objects other than its own state, table rows
+and streams, vectors, log contents, SSM parameters, secrets), as rdk already refuses `sqs:ReceiveMessage`.
+Published addresses stay allowed.
+
+**Account numbers will be visible** (the owner, 2026-12-27). rdk already does the best it can. They can't be
+kept out of a public repo that deploys to AWS, as logs and addresses contain them too. So nothing may depend
+on them being secret. Email addresses, SSO names, credentials and anything from mail are still never
+committed.
+
+| PR | Repo | What | Done when |
+| --- | --- | --- | --- |
+| 1.1 🔑 | core | The rdk project with a `test` environment and nothing in it, with rdk's code checks | An empty apply succeeds from `main`. A bad example of each kind of mistake fails. **The plan role is refused** an email and a parameter in `ses-mail` |
+| 1.2 | core | A check of our own: fails if a definition uses `kind: terraform`. That also stops one repo naming another's storage, as no other kind can | A definition that uses it fails |
+| 1.3 | core | `api` Lambda answering 501 to everything | Invoking it returns the error shape in [PROTOCOL.md](architecture/PROTOCOL.md#errors) |
+| 1.4 🔑 | core | HTTP API sending `/v1/*` to `api`, IAM only for now, throttled. The first test run after each deploy, allowed to call it | A signed call gets the 501. An unsigned one is refused |
+| 1.5 🔑 | core | The table, with `PK`, `SK` and an expiry attribute. `api` may read and write, but not scan | `api` starts with the table's name. Nothing uses it yet |
+| 1.6 🔑 | core | `GET /v1/startup` does its real work on made-up rows: membership with its own role, then one account's rows with credentials limited to that account | Rows return. **The limited credentials are refused** on another account's rows and on a scan. This test stays for good |
+| 1.7 | core | `make cold-start`: five calls at once to new instances, with tracing on, as rdk sets it up and as it will really run. Results written down | Numbers recorded, against the 1-second mark |
+
+**Stop here and decide.** Pass: carry on. Fail: SnapStart, or [the A+B
+hybrid](ARCHITECTURE-CANDIDATES.md#two-hybrids-are-worth-keeping-in-view), before anything else is built.
+
+## Goal 2: log in and call the API
+
+**Done when** you log in with a passkey, run one command, and get back your name and an empty inbox.
+
+| | Needed from rdk | What jmail needs it to do | Before |
+| --- | --- | --- | --- |
+| R9 | Kind: **user pool** | Managed login with its own address, an app client with its return addresses, our own scope, and [every setting in SECURITY.md](architecture/SECURITY.md#sessions). Grants "manage users" | 2.1 |
+| R10 | Only outside production | A route, function or app client can be left out of production. rdk makes the same things everywhere today | 2.2 |
+| R11 | HTTP API: login tokens | A route accepts tokens from a user pool, with a scope | 2.3 |
+| R12 | Kind: **published address** | Puts one of our addresses in SSM for other repos, and reads one that another repo put there. **Still deploys when it isn't there yet** | 2.7 |
+
+| PR | Repo | What | Done when |
+| --- | --- | --- | --- |
+| 2.1 🔑 | core | User pool, managed login and app client, with [every setting in SECURITY.md](architecture/SECURITY.md#sessions). The app client is for the command line, so it returns to `localhost` | Someone made by hand can add a passkey and log in |
+| 2.2 🔑 | core | A made-up test user, and an IAM-only call that returns a token for it. The call works in test only | Prod has no route to it |
+| 2.3 | core | `/v1/*` needs a login token with jmail's own scope. The tests after each deploy, and `make cold-start`, now log in as the test user | No token, an ID token and a token without the scope are each refused |
+| 2.4 | core | Rows for users, logins and memberships. The operator command that creates a user and links an issuer and `sub`. `startup` reads them | Startup names the user and account. A valid login with no rows gets `forbidden` |
+| 2.5 | core | The `jmail` command: `jmail login` opens Cognito's page in a browser, using a maintained OAuth library. `jmail call GET /threads` calls anything and prints the reply | You drive the API as yourself. No token is printed or left readable by others |
+| 2.6 | core | The OpenAPI document, starting with `startup` and the errors. Tests check replies against it | A reply that doesn't match fails CI |
+| 2.7 🔑 | core | Publishes its API and login addresses | Another repo can read them, and nothing private is in them |
+
+One general `jmail call` is enough for the whole plan, so no later goal needs work on the command.
+
+The tests after a deploy run in rdk's `post-apply` hook, which is what makes a failure in test hold back prod.
+That hook has no secrets from GitHub, hence 2.2. The login pages themselves are Cognito's, and are checked by
+hand.
+
+## Goal 3: a real email comes back from the API
+
+**Done when** an email sent to your address is in the reply to `jmail call GET /threads` within 30 seconds,
+and in Gmail as before. It has the sender, subject, preview and time. **This is where real testing starts.**
+
+| | Needed from rdk | What jmail needs it to do | Before |
+| --- | --- | --- | --- |
+| R13 | `s3-bucket`: versions and lifecycle | Keeps old versions, and moves or removes files by age and prefix | 3.4 |
+| R14 | Kind: **queue** | A dead-letter queue, kept 14 days. Triggers a function: how many at once, how many functions at most, and failures reported one by one. Grants "send". A rule in a repo that doesn't use rdk may send to it | 3.11 |
+| R15 | Kind: **alarm** | On a queue's depth or age, a function's errors, or a pattern in a log. Tells a topic, to which you add your address by hand, so it is never committed | 3.11 |
+| R16 | Calling another repo's API | A function, or the `post-apply` hook, may call named methods and paths on **the exact API** whose address was published. A test function must not reach prod's. It covers `ses-mail`'s endpoint too, which rdk didn't make | 3.17 |
+
+`note` is the made-up message type that core tests with. It gives the API something to return in 3.8, before
+any of the email work. The email and `ses-mail` PRs can go on beside core's.
+
+| PR | Repo | What | Done when |
+| --- | --- | --- | --- |
+| 3.1 | core | `contract`, a Go module of its own: the envelope and `content.json` as types and JSON Schemas. Tagged, as other repos can only use a tagged version | Good and bad samples pass and fail as they should. CI fails if the types and schemas differ, and tests this module too |
+| 3.2 | core | `ingest` Lambda on `/sys/v1/types/<type>/*`, IAM only, answering 501. CI fails if core names a type | A role allowed one type is refused another |
+| 3.3 | core | Address rows, the operator command to claim an address, and `addresses:resolve` | The first candidate that is claimed wins |
+| 3.4 | core | The `files` bucket, versioned, and `messages:prepare` returning upload links | A file with the wrong checksum is refused |
+| 3.5 | core | The [commit helper](architecture/DATA-MODEL.md#commits): one transaction, a condition on everything read, retries | A random test with commits racing each other ends correct |
+| 3.6 | core | `messages:commit`: stores the envelope, then the message, a thread of its own and the log row | The same delivery sent twice, or killed at any step, leaves one message |
+| 3.7 | core | Commits also write the list rows (`inbox`, `all`, `unread`) and each month's totals. `startup` and `GET /threads` read them | Newest first, one page, with the right unread count |
+| 3.8 | core | `typekit`, also a tagged module: the signed client. `make note` sends a note through it | **A note comes back from `GET /threads`** |
+| 3.9 | core | [Registration](architecture/TYPE-CONTRACT.md#1-registration): a type sends its manifest at each deploy. `startup` lists the types | A bad manifest fails the deploy, and the last good one stays |
+| 3.10 🔑 | email | New repo: an rdk project with nothing in it, with the same checks as core | An empty apply succeeds |
+| 3.11 🔑 | email | The queue, its dead-letter queue and alarm, and a `receive` that always fails. Publishes the queue's address and `receive`'s role | A hand-made event ends in the dead-letter queue, and the alarm reaches you |
+| 3.12 | `ses-mail` | [Changes 3 and 4](architecture/SES-MAIL-CHANGES.md): the raw-email endpoint and its published address. Off unless an environment names its jmail, as it does for JMAP today | A link opens that one email. Any role but `receive` is refused. **`ses-mail` prod still deploys, with it off** |
+| 3.13 | `ses-mail` | [Change 8](architecture/SES-MAIL-CHANGES.md#8-send-stored-events-again), first half: keeps the fields of the jmail event for each email, for 90 days | Kept for every email the router handles from then on |
+| 3.14 | `ses-mail` | [Change 1](architecture/SES-MAIL-CHANGES.md#1-a-deliver-to-jmail-action): the `deliver-to-jmail` action, used by no rule yet | A rule with both actions triggers both |
+| 3.15 | `ses-mail` | [Change 2](architecture/SES-MAIL-CHANGES.md#2-a-rule-to-jmails-queue): the rule to the queue, with the same switch | Exactly the agreed fields reach the queue |
+| 3.16 | email | The parser for headers, as a library, with its [limits](architecture/EMAIL.md#limits-on-hostile-email) | Handles the old repo's samples and a fuzz test. Past a limit it still returns the headers |
+| 3.17 🔑 | email | `receive` finds the accounts. An address nobody owns goes to `unrouted`. The rest still fails | **Test's role is refused by prod's API**, checked again in 3.22 |
+| 3.18 | email | `receive` fetches the email, and stores the raw file and headers | **An email to a test address comes back from the API.** One that can't be parsed is stored too |
+| 3.19 | email | Body text and the preview, with charsets | The list shows a preview |
+| 3.20 | email | Spam and `senderVerified`, from SES's verdicts | As [EMAIL.md](architecture/EMAIL.md#what-email-supplies) says |
+| 3.21 | core | `make reset`, with a dry run. Refuses prod | Test is empty and still works |
+| 3.22 🔑 | core, email | A `prod` environment. One PR in each, in that order | A merge deploys test, runs its tests, then deploys prod |
+
+**3.13 is worth doing first of all.** Only email from that day on can be sent to jmail again later.
+`ses-mail`'s stored files don't record SES's verdicts, or the full list of recipients.
+
+Then, one step at a time: turn jmail on in `ses-mail` prod, run `jmail-email`'s deploy again so that it finds
+`ses-mail`'s address, claim your address in jmail, and give its routing rule **both** `forward-to-gmail` and
+`deliver-to-jmail`.
+
+**Before that last step,** check that:
+
+- R2 is live in the account, and an alarm reaches you.
+- No subject, address or body is in any of jmail's logs or metrics.
+- `receive`'s queue, its dead-letter queue and `unrouted` hold [the agreed
+  fields](architecture/SES-MAIL-CHANGES.md#2-a-rule-to-jmails-queue) and nothing else. Those include the
+  recipient addresses, which `receive` needs to find the account.
+
+## Goal 4: read an email
+
+**Done when** everything in an ordinary day's email can be had from the API, in a form a UI could show safely.
+
+**Needed from rdk:** nothing new.
+
+| PR | Repo | What | Done when |
+| --- | --- | --- | --- |
+| 4.1 | core | `GET /threads/{id}` with bodies, and `POST /files:link` | A thread and its text return in one call |
+| 4.2 | email | [Safe HTML](architecture/EMAIL.md#parsing): allowlist, remote images disarmed | A set of attack emails comes out harmless |
+| 4.3 | email | Stores attachments and inline pictures as files | Each has the right name, type and checksum |
+| 4.4 | core | [Joins messages into threads](architecture/TYPE-CONTRACT.md#how-core-finds-the-thread) by the keys they carry | One thread, whichever arrives first. Mail suggested as spam joins nothing |
+| 4.5 | email | Supplies the thread keys | A real conversation comes back in order, as one thread |
+| 4.6 | `ses-mail` | Change 8, second half: a command that sends the last N days of the events kept by 3.13 to jmail again. Only for email whose rule has `deliver-to-jmail` now | Run twice, it leaves one copy of each. Nothing dropped as spam or a virus is sent |
+
+4.6 refills jmail after a wipe, with everything since 3.13. It isn't the [import
+feature](architecture/DATA-MODEL.md#import-a-later-version), which stays out.
+
+## Goal 5: deal with an email
+
+**Done when** a day's email can be sorted entirely through the API.
+
+**Needed from rdk:** nothing new.
+
+| PR | Repo | What | Done when |
+| --- | --- | --- | --- |
+| 5.1 | core | `POST /threads:modify` for read and unread, with `Idempotency-Key` | Sent twice, it changes things once. The reply gives the new state |
+| 5.2 | core | Archive, trash, spam and back again. New mail [brings a thread back](architecture/DATA-MODEL.md#trash-spam-and-new-mail) to the inbox, except where the rule for spam says not | Each move can be reversed, restoring the labels it had. Real mail can't be hidden by a thread marked as spam |
+| 5.3 | core | Labels: create, rename, delete, put on, take off. Flags, and the `flagged` list | Up to 100 threads in a call, with a result for each |
+| 5.4 | core | `POST /messages:modify`, for the read state of one message | Marking one email unread leaves the others alone |
+| 5.5 | core | `GET /threads` for any label, a page at a time | A label of 5,000 threads can be read to its end, with none missed or repeated |
+
+**Trash doesn't empty until goal 9.**
+
+## Goal 6: find things
+
+**Done when** you find an old email by describing it, in under 2 seconds.
+
+| | Needed from rdk | What jmail needs it to do | Before |
+| --- | --- | --- | --- |
+| R17 | Table: stream | New versions of changed rows | 6.1 |
+| R18 | Kind: **event bus** | One for each environment. Grants "publish" | 6.1 |
+| R19 | Kind: **table-to-bus link** | An EventBridge Pipe from a table's stream to a bus. Passes on only matching rows (new `LOG` rows), and **only named fields**. A dead-letter queue | 6.1 |
+| R20 | Kind: **event rule** | Sends matching events from a bus to a queue. Later, to a queue in another repo | 6.1 |
+| R21 | Kind: **vector bucket** | S3 Vectors. The function makes the indexes itself, so grants are "create an index", "write" and "query" | 6.2 |
+| R22 | `lambda`: AI models | May call named Bedrock models and inference profiles, in named Regions. Oregon for 6.10 | 6.2 |
+| R23 | Kind: **schedule** | Calls a function at a set time, in New Zealand time | 6.5 |
+
+Bedrock calls cost money, so the first one needs your approval.
+
+| PR | Repo | What | Done when |
+| --- | --- | --- | --- |
+| 6.1 🔑 | core | Stream → Pipe → bus → rule → `index` queue → `enrich` stub | Storing a message counts one event, holding IDs only |
+| 6.2 🔑 | core | The vector bucket, and permission for the embedding model. Account setup creates the index, from Go | All ten fields, confirmed as `ENHANCED`. Credentials for another account are refused |
+| 6.3 | core | Splitting text into chunks, counted the same way by `ingest` and `enrich` | Matches [SEARCH-DESIGN.md](SEARCH-DESIGN.md) on made-up mail |
+| 6.4 | core | `enrich` embeds and stores | A new message is in the index within minutes |
+| 6.5 🔑 | core | The `jobs` Lambda and its daily sweep: finds messages not indexed, and queues them. It also clears abandoned uploads. `jobs` has its own input type, as three kinds of caller will use it. A one-off run covers everything, counting each message's chunks first | All mail from before 6.4 is indexed. Embedding cost is recorded for each account, with an alarm |
+| 6.6 | core | `POST /search` with text only | The [search spike's](spikes/SEARCH-SPIKE-STATUS.md) made-up questions score as they did |
+| 6.7 | core | Commits write rows for each address and person | Everything from one address can be listed. Mail with 1,000 recipients is still stored |
+| 6.8 | core | Filters: dates, sender, label, unread, flagged. Broad ones [split into date windows](SEARCH-DESIGN.md) | The reply says how far back it went, and if anything was left out |
+| 6.9 | core | `GET /people`, and everything from one person | People made from your mail come back, with their messages |
+| 6.10 🔑 | core | Reranking in Oregon, with its 1-second limit | With it blocked, search still answers, and says so |
+
+## Goal 7: summaries
+
+**Done when** each conversation in the list has a summary you find useful.
+
+| | Needed from rdk | What jmail needs it to do | Before |
+| --- | --- | --- | --- |
+| R24 | Queue: delay | New messages wait 2 minutes | 7.1 |
+| R25 | Queue: pausing | A trigger switched off by hand stays off through a deploy. An ordinary apply would switch it back on | 7.4 |
+
+| PR | Repo | What | Done when |
+| --- | --- | --- | --- |
+| 7.1 🔑 | core | `summarise` queue with its 2-minute delay, to a stub in `enrich`, with permission for both models | Three quick messages in a thread lead to one job that isn't skipped |
+| 7.2 | core | Writes a summary with Nemotron Nano 3 30B. The API returns it, marked as written by AI | Saving a summary doesn't queue another one. It is plain text with no links |
+| 7.3 | core | Too long or cut off: ask again, then Nova Lite | Lengths recorded, as counts only |
+| 7.4 | core | Spending alarm. Pausing by hand, with a runbook | Still paused after a deploy. Search indexing carries on |
+| 7.5 | core | The sweep covers missing summaries | Older conversations have one |
+
+## Goal 8: never lose one
+
+**Done when** all eight [`ses-mail` changes](architecture/SES-MAIL-CHANGES.md) are done, which 0.1 requires,
+and a restore has been tried for real.
+
+| | Needed from rdk | What jmail needs it to do | Before |
+| --- | --- | --- | --- |
+| R26 | Kind: **dashboard** | Graphs of the project's own functions, queues and table | 8.5 |
+| R27 | `s3-bucket`: Object Lock | 30 days, in governance mode, switched on for a bucket that has files | 8.7 |
+| R28 | Table: backups and protection | Point-in-time recovery for 7 days, and deletion protection | 8.7 |
+| R29 | Table: using a restored copy | **AWS restores into a new table.** The kind has to be able to take that one over in place of the old, with every grant, stream and link moved to it | 8.9 |
+
+| PR | Repo | What | Done when |
+| --- | --- | --- | --- |
+| 8.1 | `ses-mail` | [Change 5](architecture/SES-MAIL-CHANGES.md#5-retry-for-24-hours): retry for 24 hours, dead-letter queue, alarm | Permission removed and put back, the email still arrives |
+| 8.2 | `ses-mail` | [Change 6](architecture/SES-MAIL-CHANGES.md#6-stop-hiding-errors): stop hiding errors. **Already being worked on** | As that page says |
+| 8.3 | core, email | `messages:lookup`, and the canary ID passed through. One PR in each | A canary email is found, with its labels |
+| 8.4 | `ses-mail` | [Change 7](architecture/SES-MAIL-CHANGES.md#7-the-canary-checks-jmail): the canary checks jmail | Stopping `receive` sets off the canary's alarm |
+| 8.5 🔑 | core, email | The rest of the alarms, a dashboard, and `make redrive`. One PR in each | Each alarm has been made to go off once |
+| 8.6 | core, email | Reading a message back and replacing its content, and a command that parses stored email again. One PR in each | A better parser reaches email already stored |
+| 8.7 🔑 | core | Point-in-time recovery, deletion protection, and Object Lock for 30 days | A locked file can't be deleted. An upload link still works into the locked bucket |
+| 8.8 🔑 | core | A stub in `jobs` for the [repair job](architecture/DATA-MODEL.md#backup-restore-and-export), and the copies of ownership changes it needs | Ownership changes are copied out before the caller is told |
+| 8.9 | core | The repair job, in three PRs: ownership, then mail, then thread state | A restore to the middle of a burst of mail passes the parts of the [Restore check](architecture/README.md#checks-to-build-in) that exist by now. The rest come under rule 8 |
+
+## Goal 9: delete for good, and export
+
+**Done when** something deleted is really gone everywhere, on time, and you hold a full copy of your mail.
+
+| | Needed from rdk | What jmail needs it to do | Before |
+| --- | --- | --- | --- |
+| R30 | Kind: **state machine** | Step Functions: runs a function step by step, with retries and waits. Grants "start" | 9.2 |
+| R31 | `s3-bucket`: deleting locked files | A separate grant, that only `jobs` gets | 9.2 |
+
+R30 is a lot of rdk work for one goal. The alternative is for `jobs` to pass each next step to itself through
+its queue, which needs no new kind. Decide when goal 8 is under way.
+
+| PR | Repo | What | Done when |
+| --- | --- | --- | --- |
+| 9.1 | core | Trash and spam get a due date. Everything already there gets one 30 days from now | Trash, restore, trash again: the second date counts |
+| 9.2 🔑 | core | `jobs` queue, state machine and the permission, with a purge that only reports what it would delete | A week of reports looks right |
+| 9.3 | core | The real purge | [Nothing left](architecture/README.md#checks-to-build-in) but tombstones, with replies arriving throughout |
+| 9.4 | core | `POST /threads:delete`: recent login, hidden at once, erased after 7 days, operator undo | An old login gets `loginTooOld`. An undo on day 6 works |
+| 9.5 🔑 | core | `exports` bucket, and `POST /exports` | The export opens in another mail program |
+
+## Later
+
+Not planned in detail. Each gets its own goals and pull requests when its turn comes.
+
+| | What | Waits for |
+| --- | --- | --- |
+| **A UI** | `jmail-web`, on CloudFront. It adds a second app client in Cognito and starts from the OpenAPI document | You, on what it should be |
+| **Staying in step** | Month fingerprints, `POST /sync`, `POST /threads:get`, and live updates | The UI. The nightly recount fills in older months, so nothing is lost by waiting |
+| **Sending** | Drafts, `send` and `outcomes`, bounces from `ses-mail`, attachments to upload | Whether `jmail-email` or `ses-mail` calls SES ([left open](architecture/EMAIL.md#sending-03)). It can go before the UI if you want it |
+| **Other people** | Invites, limits and quotas, closing an account, a second kind of login | Someone else wanting an account |
+
+`ETag`, `Client-Version`, a separately written client, settings for each type and `announce-accounts` wait
+too.
+
+### Before anyone relies on it
+
+That is, before an address stops going to Gmail:
+
+- **Prod moves to its own AWS account,** as a fresh start and not a move of data. It is refilled by 4.6.
+  Published addresses must then be readable from another account, which SSM allows through AWS RAM (to check).
+- **Your own domain name, if you want one.** A passkey belongs to the login page's domain, so changing it
+  later means everyone adds theirs again.
+- **A security review of the real code and permissions,** and the rest of [Before really going
+  live](architecture/SECURITY.md#before-really-going-live).
+
+## Decisions for the owner
+
+All answered on 2026-12-27. The other documents have been brought into line.
+
+| | Decided |
+| --- | --- |
+| 1. Names | The ones rdk makes: `jmail-core-<env>-api`, in place of `jmail-<env>-core` |
+| 2. Testing before merging | Not on AWS. Merging deploys test and runs its tests, and prod deploys only if they pass. Small PRs make a bad merge cheap to undo |
+| 3. Approving each prod deploy | Not needed. Merging is the approval. Worth looking at again once people rely on jmail |
+| 4. Account numbers in public repos | [Accepted](#goal-1-the-base-works-and-is-fast-enough), where rdk puts them |
+| 5. `kind: terraform` | [Not used](#how-rdk-is-used). rdk is extended just ahead of the work |
