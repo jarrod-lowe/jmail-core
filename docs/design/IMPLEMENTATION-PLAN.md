@@ -217,8 +217,13 @@ Then, one step at a time: turn jmail on in `ses-mail` prod, run `jmail-email`'s 
 `ses-mail`'s address, claim your address in jmail, and give its routing rule **both** `forward-to-gmail` and
 `deliver-to-jmail`.
 
-**Before that last step,** check that R2 is live in the account, that an alarm reaches you, and that no
-subject, address or body is in any of jmail's logs, queues or metrics.
+**Before that last step,** check that:
+
+- R2 is live in the account, and an alarm reaches you.
+- No subject, address or body is in any of jmail's logs or metrics.
+- `receive`'s queue, its dead-letter queue and `unrouted` hold
+  [the agreed fields](architecture/SES-MAIL-CHANGES.md#2-a-rule-to-jmails-queue) and nothing else. Those include the
+  recipient addresses, which `receive` needs to find the account.
 
 ## Goal 4: read an email
 
