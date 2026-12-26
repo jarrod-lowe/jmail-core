@@ -29,6 +29,7 @@ that receives and sends the mail, hands over.
    this. Its first page says which of its other pages you need.
 4. [IMPLEMENTATION-PLAN.md](docs/design/IMPLEMENTATION-PLAN.md): the order to build it in, as goals
    and small pull requests, with what each needs from rdk.
+   [RDK-REQUIREMENTS.md](docs/design/RDK-REQUIREMENTS.md) has those needs in full, for whoever extends rdk.
 5. [SEARCH-DESIGN.md](docs/design/SEARCH-DESIGN.md): how search works.
 6. [ARCHITECTURE-CANDIDATES.md](docs/design/ARCHITECTURE-CANDIDATES.md): the four candidates
    that were compared, and why B. The detailed architecture replaces it where they differ.

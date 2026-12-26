@@ -74,14 +74,17 @@ extended just ahead of the work:** each goal below starts with what it needs fro
 jmail, and the PR that can't start without it. Build a goal's rdk work while the goal before it is under way.
 If something isn't ready, do another PR meanwhile, and don't work round it.
 
+**[RDK-REQUIREMENTS.md](RDK-REQUIREMENTS.md) has the full requirements** for each, in order. The tables below
+are a summary.
+
 The needs come from what jmail does, checked against rdk's code. They aren't taken from rdk's own list of what
 jmail would need. Today rdk has only `lambda` and `s3-bucket` that we can use.
 
 | Goal | New kinds | Added to what exists |
 | --- | --- | --- |
-| 1 | HTTP API, DynamoDB table | Standard code checks, narrower deploy roles, a release. `lambda`: settings, limited credentials. Tests after a deploy |
-| 2 | User pool, published address | HTTP API: login tokens. Things that exist only outside production |
-| 3 | Queue, alarm | `s3-bucket`: versions, lifecycle. Calling another repo's API |
+| 1 | HTTP API, DynamoDB table | Standard code checks, narrower deploy roles. `lambda`: settings, limited credentials. Tests after a deploy |
+| 2 | User pool, published address | HTTP API: login tokens |
+| 3 | Queue, alarm | `s3-bucket`: versions, lifecycle. Calling another repo's API. Values that differ by environment |
 | 4, 5 | – | – |
 | 6 | Event bus, table-to-bus link, event rule, vector bucket, schedule | Table: stream. `lambda`: AI models |
 | 7 | – | Queue: delay, pausing |
@@ -110,7 +113,7 @@ the design.
 | --- | --- | --- | --- |
 | R1 | **Standard code checks** | Before anything deploys, and on every pull request: formatting, lint, unit tests, known vulnerabilities and committed secrets. It covers every Go module in the repo, as `contract` and `typekit` are their own, and Markdown. The same checks run on a laptop with one command. Today rdk checks only that its generated files are up to date | 1.1 |
 | R2 | Deploy roles that can't read data | Below | 1.1 |
-| R3 | A tagged release | There are none yet, so nothing to pin | 1.1 |
+| R3 | A tagged release | **Done:** v0.1.0 | – |
 | R4 | Kind: **HTTP API** | Sends a method and path to a function. IAM login for each route. Throttling. Grants "call" for named routes only. Gives out its URL | 1.4 |
 | R5 | Tests after a deploy | The `post-apply` hook may call the project's own IAM routes, and is told their address | 1.4 |
 | R6 | Kind: **DynamoDB table** | Two string keys, an expiry attribute, pay per request. Grants "read" and "read and write". **Neither allows a scan** | 1.5 |
@@ -120,9 +123,9 @@ the design.
 **R2 is the most serious.** Both of rdk's deploy roles have AWS's `ReadOnlyAccess`, for the whole account, and
 any pull request from a branch in the repo can use the plan role. In the shared account that reaches
 `ses-mail`'s stored email **from the first bootstrap,** before jmail holds anything. `ses-mail` also keeps its
-Gmail login tokens in SSM. They are encrypted, but with the default key, which probably lets this role read
-them. The fix is small: refuse the actions that read contents (objects other than its own state, table rows
-and streams, vectors, log contents, SSM parameters, secrets), as rdk already refuses `sqs:ReceiveMessage`.
+Gmail login tokens in SSM. They are encrypted, but the default key lets anyone who may read them decrypt them.
+The fix is small: refuse the actions that read contents (objects other than its own state, table rows and
+streams, vectors, log contents, SSM parameters, secrets), as rdk already refuses `sqs:ReceiveMessage`.
 Published addresses stay allowed.
 
 **Account numbers will be visible** (the owner, 2026-12-27). rdk already does the best it can. They can't be
@@ -149,17 +152,16 @@ hybrid](ARCHITECTURE-CANDIDATES.md#two-hybrids-are-worth-keeping-in-view), befor
 
 | | Needed from rdk | What jmail needs it to do | Before |
 | --- | --- | --- | --- |
-| R9 | Kind: **user pool** | Managed login with its own address, an app client with its return addresses, our own scope, and [every setting in SECURITY.md](architecture/SECURITY.md#sessions). Grants "manage users" | 2.1 |
-| R10 | Only outside production | A route, function or app client can be left out of production. rdk makes the same things everywhere today | 2.2 |
+| R9 | Kind: **user pool** | Managed login with its own address, an app client with its return addresses, our own scope, and [every setting in SECURITY.md](architecture/SECURITY.md#sessions). Three of them aren't in Terraform yet. Grants "manage users" | 2.1 |
 | R11 | HTTP API: login tokens | A route accepts tokens from a user pool, with a scope | 2.3 |
 | R12 | Kind: **published address** | Puts one of our addresses in SSM for other repos, and reads one that another repo put there. **Still deploys when it isn't there yet** | 2.7 |
 
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
 | 2.1 🔑 | core | User pool, managed login and app client, with [every setting in SECURITY.md](architecture/SECURITY.md#sessions). The app client is for the command line, so it returns to `localhost` | Someone made by hand can add a passkey and log in |
-| 2.2 🔑 | core | A made-up test user, and an IAM-only call that returns a token for it. The call works in test only | Prod has no route to it |
-| 2.3 | core | `/v1/*` needs a login token with jmail's own scope. The tests after each deploy, and `make cold-start`, now log in as the test user | No token, an ID token and a token without the scope are each refused |
-| 2.4 | core | Rows for users, logins and memberships. The operator command that creates a user and links an issuer and `sub`. `startup` reads them | Startup names the user and account. A valid login with no rows gets `forbidden` |
+| 2.2 🔑 | core | [A machine client](RDK-REQUIREMENTS.md#the-test-login) for the tests, which get its token from Cognito. It exists in prod too, but only test will link it to a made-up user | The tests after a deploy get a token with our scope |
+| 2.3 | core | `/v1/*` needs a login token with jmail's own scope. The tests after each deploy, and `make cold-start`, now use the machine client's token | No token, an ID token and a token without the scope are each refused |
+| 2.4 | core | Rows for users, logins and memberships. The operator command that creates a user and links an issuer and `sub`. `startup` reads them | Startup names the user and account. A valid login with no rows gets `forbidden`, as the machine client does in prod |
 | 2.5 | core | The `jmail` command: `jmail login` opens Cognito's page in a browser, using a maintained OAuth library. `jmail call GET /threads` calls anything and prints the reply | You drive the API as yourself. No token is printed or left readable by others |
 | 2.6 | core | The OpenAPI document, starting with `startup` and the errors. Tests check replies against it | A reply that doesn't match fails CI |
 | 2.7 🔑 | core | Publishes its API and login addresses | Another repo can read them, and nothing private is in them |
@@ -167,8 +169,8 @@ hybrid](ARCHITECTURE-CANDIDATES.md#two-hybrids-are-worth-keeping-in-view), befor
 One general `jmail call` is enough for the whole plan, so no later goal needs work on the command.
 
 The tests after a deploy run in rdk's `post-apply` hook, which is what makes a failure in test hold back prod.
-That hook has no secrets from GitHub, hence 2.2. The login pages themselves are Cognito's, and are checked by
-hand.
+That hook has no secrets from GitHub, so it reads the machine client's from Cognito. The login pages
+themselves are Cognito's, and are checked by hand.
 
 ## Goal 3: a real email comes back from the API
 
@@ -181,6 +183,7 @@ and in Gmail as before. It has the sender, subject, preview and time. **This is 
 | R14 | Kind: **queue** | A dead-letter queue, kept 14 days. Triggers a function: how many at once, how many functions at most, and failures reported one by one. Grants "send". A rule in a repo that doesn't use rdk may send to it | 3.11 |
 | R15 | Kind: **alarm** | On a queue's depth or age, a function's errors, or a pattern in a log. Tells a topic, to which you add your address by hand, so it is never committed | 3.11 |
 | R16 | Calling another repo's API | A function, or the `post-apply` hook, may call named methods and paths on **the exact API** whose address was published. A test function must not reach prod's. It covers `ses-mail`'s endpoint too, which rdk didn't make | 3.17 |
+| R10 | Values that differ by environment | Deletion protection and lock times differ between prod and test. The resources are the same, as rdk's rules ask | 3.22 |
 
 `note` is the made-up message type that core tests with. It gives the API something to return in 3.8, before
 any of the email work. The email and `ses-mail` PRs can go on beside core's.
@@ -368,7 +371,8 @@ too.
 That is, before an address stops going to Gmail:
 
 - **Prod moves to its own AWS account,** as a fresh start and not a move of data. It is refilled by 4.6.
-  Published addresses must then be readable from another account, which SSM allows through AWS RAM (to check).
+  Published addresses must then be readable from another account, which SSM allows through AWS RAM. Calls to an
+  HTTP API from another account need a role to assume in the API's account.
 - **Your own domain name, if you want one.** A passkey belongs to the login page's domain, so changing it
   later means everyone adds theirs again.
 - **A security review of the real code and permissions,** and the rest of [Before really going
