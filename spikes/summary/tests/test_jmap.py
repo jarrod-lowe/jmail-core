@@ -109,7 +109,8 @@ def test_an_error_stops_the_reading_at_once():
     aws, src = source(*world([2000]))
     failing(aws, "AccessDenied", 403)
     real = aws.get_object
-    aws.get_object = lambda **kw: time.sleep(0.001) or real(**kw)
+    # all 2,000 reads would take over a second
+    aws.get_object = lambda **kw: time.sleep(0.05) or real(**kw)
     with pytest.raises(ClientError):
         src.index()
     assert len(aws.gets) < 1500

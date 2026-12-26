@@ -150,7 +150,7 @@ def _put(style: Style, css: list[tuple[str, str, bool]], rank: tuple[int, ...]) 
 
 # --- style sheets: tag, .class, #id, and those inside one another ---
 
-_SIMPLE = re.compile(r"(\*|[a-z][\w-]*)?((?:[.#][\w-]+)*)")
+_SIMPLE = re.compile(r"(\*|[a-zA-Z][\w-]*)?((?:[.#][\w-]+)*)")
 
 
 @dataclass(frozen=True)
@@ -180,7 +180,7 @@ def _simple(text: str) -> _Simple | None:
     names = re.findall(r"([.#])([\w-]+)", found[2])
     ids = [n for kind, n in names if kind == "#"]
     classes = frozenset(n for kind, n in names if kind == ".")
-    return _Simple((found[1] or "").replace("*", ""), classes, ids[0] if ids else "")
+    return _Simple((found[1] or "").replace("*", "").lower(), classes, ids[0] if ids else "")
 
 
 def _unsure(css: list[tuple[str, str, bool]]) -> list[tuple[str, str, bool]]:
@@ -196,7 +196,7 @@ def _rules(sheet: str) -> list[_Rule]:
     for found in re.finditer(r"([^{};]*)([{};])", sheet):
         if len(out) >= MAX_RULES:
             break
-        head = " ".join(found[1].lower().split())
+        head = " ".join(found[1].split())
         if found[2] == "}":
             inside = max(0, inside - 1)
         elif found[2] == "{" and head.startswith("@"):
@@ -354,8 +354,8 @@ class _Page(HTMLParser):
 
     def _box(self, tag: str, attrs: dict[str, str]) -> _Box:
         up = self.boxes[-1]
-        names = frozenset(attrs.get("class", "").lower().split())
-        node = _Simple(tag, names, attrs.get("id", "").strip().lower())
+        names = frozenset(attrs.get("class", "").split())
+        node = _Simple(tag, names, attrs.get("id", "").strip())
         if up.gone or tag in _NEVER:
             return _Box(node, gone=True)
         css = {k: value for k, (_, value) in self._style(node, attrs).items()}

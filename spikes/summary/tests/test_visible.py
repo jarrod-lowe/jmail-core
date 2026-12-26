@@ -330,3 +330,16 @@ def test_an_unknown_charset_and_a_cut_off_mail_are_read():
     raw += b"Content-Type: text/plain; charset=nonsense\n\ncaf\xe9 and mo"
     assert message_from_raw(raw).body == "café and mo"
     assert email.message_from_bytes(raw, policy=email.policy.default)
+
+
+@pytest.mark.parametrize(
+    ("css", "attr", "text"),
+    [
+        (".hidden", 'class="Hidden"', "GOOD"),
+        ("#note", 'id="Note"', "GOOD"),
+        ("P.Hidden", 'class="Hidden"', ""),
+        ("#Note", 'id="Note"', ""),
+    ],
+)
+def test_the_case_of_a_class_or_id_matters_but_not_of_a_tag(css, attr, text):
+    assert shown(f"<style>{css}{{display:none}}</style><p {attr}>GOOD</p>") == text
