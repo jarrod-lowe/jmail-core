@@ -147,8 +147,9 @@ jmail-email/
   feature exposes one `api` package. The kernel imports no feature.
 - **Carried over from the old code:** `textproc`, `logging` and `awsinit` to core or `typekit`;
   `charset`, `headers` and the MIME parser to `jmail-email`. Each has some JMAP shape to remove.
-- **The web client (0.2) needs its own home:** a `jmail-web` repo, because it
-  versions and deploys apart from both. See [decision 7](#decisions-for-the-owner).
+- **The web client (0.2) has its own home,** [`jmail-web`](https://github.com/jarrod-lowe/jmail-web), because it
+  versions and deploys apart from both. See [decision 7](#decisions-for-the-owner). Everything on the UI's side
+  of `/v1` is decided there, such as the toolkit and which systems it runs on. The API stays here.
 
 ## Compute
 
@@ -345,7 +346,7 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | 4. Summaries | One for each conversation, not each email |
 | 5. AI spending | An alarm only. Nothing pauses by itself |
 | 6. Reranking in Oregon | On for every account |
-| 7. The web client | In its own `jmail-web` repo. Needed only at 0.2 |
+| 7. The web client | In its own [`jmail-web`](https://github.com/jarrod-lowe/jmail-web) repo, created 2026-12-27. Needed only at 0.2 |
 | 8. New mail in a thread that is in the trash | The whole thread returns to the inbox. Otherwise an unread reply could be deleted on the old thread's date |
 | Storage | [Invariant 2](#invariants) |
 
