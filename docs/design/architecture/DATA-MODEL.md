@@ -288,6 +288,12 @@ the right place. Search needs no change, as vectors don't hold the thread.
   before the restore point, as one may have waited 14 days in a queue. Envelopes already present
   change nothing. Clients need nothing special: comparing puts them right. Label and read changes
   made since that point are lost.
+- **Nor may it undo a change of who owns what.** Every change to [directory rows](#directory-rows),
+  removals included, is first saved in S3, under a prefix only the base role can read, and kept 90 days.
+  The repair job applies the ones since the restore point, in order, **before anything else**. So a new
+  account's owner can log in, a moved address delivers to the right account, and a closed account stays
+  closed and gets no replayed mail. Account setup then runs again for any account that lacks it. Type
+  manifests aren't saved, as each type can register again.
 - **One table returns to one moment**, logins and mail together. AWS doesn't say whether a commit in
   progress at that moment can come back in part, so before replaying, the same job rebuilds each
   thread, label and month row from the message rows, and commits again any message that is

@@ -355,7 +355,7 @@ All answered on 2026-12-26.
 | Reply before original | One thread, whichever arrives first |
 | Trash, restore, trash again | Purged on the second date only |
 | Handover from `ses-mail` | Every "done when" in [SES-MAIL-CHANGES.md](SES-MAIL-CHANGES.md) |
-| Restore | To a moment in the middle of a burst of commits. Mail accepted after the restore point is back, purged mail isn't, and an old client ends up right |
+| Restore | To a moment in the middle of a burst of commits. Mail accepted after the restore point is back, purged mail isn't, and an old client ends up right. An account created since then can log in, a closed one stays closed, and a moved address stays moved |
 | Core names no type | CI passes with only `note` installed, and fails if core imports a type |
 
 ## Later features
