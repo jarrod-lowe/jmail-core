@@ -1,0 +1,128 @@
+# The client protocol
+
+JSON over HTTPS at `/v1`, served only by core's `api` Lambda. The contract will be an OpenAPI 3.1
+document in `jmail-core`, tested by a separately written TypeScript client. Internal callers use
+`/sys/v1`, described in [TYPE-CONTRACT.md](TYPE-CONTRACT.md).
+
+## Calls
+
+All under `/v1/accounts/{acct}` except the first two.
+
+| Call | Does |
+| --- | --- |
+| `GET /v1/startup` | User, accounts, message types, features, limits, labels, first inbox page, state token, live-update channel, protocol range |
+| `POST /v1/invites:accept` | First login only: takes the invite code |
+| `GET /threads?label=&before=&at=&fields=` | A page of a label, newest first. `at` is a date or a position |
+| `GET /threads/{id}?fields=&content=` | The thread and its messages. `content=auto` includes the bodies of unread messages and the latest, up to 5 |
+| `GET /messages/{id}/content/{version}` | One body. Never changes, so cached for a year |
+| `POST /threads:modify` | Labels, read, flag, archive, trash, spam on up to 100 threads. A result for each |
+| `POST /messages:modify` | Read state of single messages |
+| `POST /threads:delete` | Delete for good |
+| `POST /search` | See [below](#search) |
+| `POST /sync` | Changes since a state token, for the client's windows |
+| `POST /files:link` | Download links for up to 50 files |
+| `POST /uploads` | A checked upload link |
+| `GET`, `POST`, `PATCH`, `DELETE /labels` | Labels |
+| `GET /people`, `GET /people/{id}` | People |
+| `GET`, `PUT /types/{type}/settings` | A type's settings |
+| `POST /drafts`, `PATCH /drafts/{id}` | 0.3: common fields, plus `typeOptions` that core doesn't read |
+| `POST /messages/{id}/actions/{name}` | 0.3: send |
+| `POST /exports` | Start an export |
+
+- **Fields:** `fields` picks what comes back. Asking for an unknown field is an error.
+- **Repeats:** any `POST` that changes something takes an `Idempotency-Key`, remembered 24 hours.
+- **Undo** is the client sending the opposite change. Results include the previous labels and state
+  to make that possible.
+- **Order:** a change returns the sequence number it got, so a client knows when a sync includes it.
+  It is [not a place to sync from](DATA-MODEL.md#sync).
+- **A generic client can show any type** from the common fields and `display`. A client that knows
+  the type also uses `detail`.
+
+## Errors
+
+A fixed set: `invalidRequest`, `unauthenticated`, `forbidden`, `notFound`, `conflict`,
+`cannotCalculateChanges`, `overQuota`, `rateLimited`, `unsupportedVersion`, `serverFail`. Each has
+an HTTP status, and appears on each item in a bulk reply. An account the caller doesn't belong to
+gives `notFound`.
+
+## Versions
+
+`/v1` only gains optional things, never a new error kind. A breaking change is `/v2`, with `/v1`
+kept as a translating package until logs show nobody uses it. Clients send `Client-Version`, and
+startup says the oldest version supported.
+
+## Caching
+
+Bodies: `private, max-age=31536000, immutable`. Threads and lists: `private, no-cache` with an
+`ETag` made from `rev`, so an unchanged screen costs a `304`. Nothing private is cached at an
+edge.
+
+## Login
+
+Cognito Essentials, passkeys or an authenticator app, no trigger Lambdas. The HTTP API's JWT check
+rejects bad tokens before any code runs.
+
+1. `api` maps the token's issuer and `sub` to a jmail user. Accounts belong to the user, never to
+   the `sub`, so a second login method can be added later.
+2. On the first login, startup refuses with a reason, and the client sends its one-time invite code
+   to `invites:accept`. (Matching by email address wouldn't work: it isn't in the access token.)
+   Setup is two repeatable steps. The base role claims the invite and writes the user, membership and
+   account ID in `directory`, in one transaction. Then an ordinary commit creates the account and
+   its labels, and emits `account.created`. The next call finishes an interrupted setup.
+3. `jobs` creates the account's vector index. Search says "not ready" until then.
+4. Every request checks membership of the account in its path. That is cached for 60 seconds.
+
+Claiming an address for an account is an operator command in 0.1.
+
+## Files
+
+- **Download:** `api` checks the message still exists, then signs an S3 link with the account's
+  scoped credentials. It lasts about 10 minutes. A link dies with the credentials that signed it, so
+  they are renewed while 15 minutes remain. Links differ each time, so clients cache files by
+  file ID. Everything but images and PDFs is forced to download.
+- **Upload:** `api` checks quota and returns a presigned PUT, or parts for a large file, into
+  `staging`, with the size and checksum signed. The file is copied to `files` when a message uses
+  it.
+
+## Live updates
+
+One AppSync Events channel for each account. Core publishes `{state}` after each commit, signed
+with IAM. The channel's subscribe handler makes one read in `directory`: the row joining this login to this
+account. A client that
+gets a nudge, reconnects or regains focus calls `sync`, so a lost nudge does no harm.
+
+## Search
+
+`POST /search` with text, filters, `as` (threads or messages), `sort` (relevance or date) and
+`fields`.
+
+- **No text:** listed from DynamoDB: a label, a sender or person, dates, type, read or flagged.
+- **With text:** as [SEARCH-DESIGN.md](../SEARCH-DESIGN.md), in ordinary Go, at most 16 queries at
+  once. Afterwards core checks labels, read state and deletion against DynamoDB, groups by thread,
+  and marks matches.
+- **Filter counts:** by date from the daily rows, by sender or person from their address rows.
+- **The reply says what was left out:** `meaningBackTo` (how far back the search by meaning went),
+  `reranked: false` if the reranker was slow, off or down, and `incomplete` when a label filter
+  was applied afterwards.
+- **An account with reranking off** gets the merged order, and nothing leaves Australia.
+
+## Speed
+
+Targets from the concept, and estimates to check:
+
+| | Target | How |
+| --- | --- | --- |
+| Startup | 1 s | The sync token first, then side by side: membership, labels, inbox rows then 50 threads |
+| Open a thread | 1 s | One query, one batch read, up to 5 bodies from S3 at once |
+| Other calls | 300 ms | One or two reads, or one commit |
+| Search | 2 s | About 0.7 to 0.9 s for its two slowest parts |
+
+`api` loads no Bedrock or S3 Vectors client until a search needs one, to keep its start short.
+
+## The web app's edge (0.2)
+
+CloudFront serves the app and passes `/v1/*` to the HTTP API, so there is one origin and no CORS.
+Prod can use the Free plan. It allows three plans an AWS account and only AWS's own cache and
+header policies, so the app sets its content security policy in the page. Test uses
+pay-as-you-go. The HTTP API stays reachable directly, which is acceptable as it checks the token
+itself.

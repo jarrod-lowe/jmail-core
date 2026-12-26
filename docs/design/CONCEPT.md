@@ -364,9 +364,6 @@ for a few general architecture options - turning the chosen one into a detailed
 architecture will come later.
 
 **Where this has got to:** the options are in
-[ARCHITECTURE-CANDIDATES.md](ARCHITECTURE-CANDIDATES.md). Next, the owner chooses
-one ([no spike has to run first](ARCHITECTURE-CANDIDATES.md#spikes-and-checks-for-the-build)).
-Then comes its detailed design, starting from
-[Open for detailed design](ARCHITECTURE-CANDIDATES.md#open-for-detailed-design)
-and [SEARCH-DESIGN.md](SEARCH-DESIGN.md). Nemotron Nano 3 30B will write the
+[ARCHITECTURE-CANDIDATES.md](ARCHITECTURE-CANDIDATES.md). The owner chose B on
+2026-12-26, and its detailed design is in [architecture/](architecture/README.md). Nemotron Nano 3 30B will write the
 summaries ([decided 2026-12-26](spikes/SUMMARY-SPIKE.md#the-decision-2026-12-26)).

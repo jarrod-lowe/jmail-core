@@ -1,5 +1,10 @@
 # Architecture candidates
 
+> **Settled (2026-12-26): the owner chose B**, split by repository. Its detailed design is in
+> [architecture/](architecture/README.md), which wins where the two differ
+> ([what changed](architecture/README.md#what-changed-from-candidate-b)) and answers most of
+> [Open for detailed design](#open-for-detailed-design). This page is kept as the comparison.
+
 Four general AWS architectures for jmail-core, written at the stage before a
 detailed design. They answer the task at the end of
 [CONCEPT.md](CONCEPT.md). Every candidate meets the concept. They differ in
@@ -70,8 +75,8 @@ research behind them was done on 2026-12-21. The search parts were updated on
    Their open concern is that its summaries may be too long. See
    [the decision](spikes/SUMMARY-SPIKE.md#the-decision-2026-12-26).
 
-**Still open:** which candidate goes into detailed design. That is the owner's
-choice, and [no spike has to run before it](#spikes-and-checks-for-the-build). The
+**Settled since (2026-12-26): B goes into detailed design.** As first written: which
+candidate goes into detailed design is still open. That is the owner's choice, and [no spike has to run before it](#spikes-and-checks-for-the-build). The
 search spike's result doesn't change the lean, but it does shift the balance:
 see [What the search result means for each
 candidate](#what-the-search-result-means-for-each-candidate).
