@@ -88,7 +88,7 @@ Every Lambda has its own role, allowed only the calls it makes, by method and pa
 | Role | May call in core |
 | --- | --- |
 | `jmail-email` `receive` | `addresses:resolve`, `messages:prepare`, `messages:commit` |
-| `jmail-email` `send` (0.3) | Read a message or draft, `prepare`, `commit`, report an action |
+| `jmail-email` `send` (0.3) | `addresses:resolve`, read a message or draft, `messages:prepare`, `messages:commit`, report an action |
 | `jmail-email` `outcomes` (0.3) | Report an action |
 | Re-parsing, when it exists | Read a message, replace its content |
 | The type's deploy | Register its manifest |
