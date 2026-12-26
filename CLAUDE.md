@@ -5,8 +5,11 @@ Start with [README.md](README.md) for what this is, its status and the reading o
 ## Privacy
 
 - **This repo is public.** Never commit personal mail or anything derived from it that
-  could identify it, AWS account IDs, profile or SSO names, email addresses or
+  could identify it, profile or SSO names, email addresses or
   credentials. Aggregates (counts, rates, times, costs) are fine.
+- **AWS account IDs may appear only where rdk puts them:** its deployment files, what it generates, and its
+  pipeline's logs. They can't be hidden in a public repo that deploys (the owner, 2026-12-27), so nothing may
+  depend on them being secret. Don't write them anywhere else.
 - **Never read personal mail into a conversation:** no bodies, subjects, addresses,
   search queries made from mail, or model replies about it. Work with aggregates only.
   Mask 12-digit account IDs in anything shown.

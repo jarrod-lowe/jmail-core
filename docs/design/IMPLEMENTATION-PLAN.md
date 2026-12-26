@@ -375,9 +375,6 @@ That is, before an address stops going to Gmail:
 
 **Documents to bring into line,** in a PR of their own before 1.1:
 
-- [CLAUDE.md](../../CLAUDE.md#privacy) forbids committing account numbers, and
-  [SECURITY.md](architecture/SECURITY.md#delivery) keeps Terraform plans out of public logs because they show
-  them. Neither can hold with rdk.
 - If 1 and 2 are agreed: names in the architecture and CLAUDE.md, and testing before merging in the concept.
 - rdk's folders (`handlers/`, `rdk/`) replace `cmd/` and `infra/`.
 - `ses-mail`'s change 5 comes in goal 8, not in the same release as 1 to 4. 3.13 with 4.6 becomes its eighth
