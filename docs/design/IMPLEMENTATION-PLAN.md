@@ -45,9 +45,9 @@ will call.
    the tests check real replies against it. The UI will be designed from that document.
 6. **Changes to stored data are additive.** Until people rely on jmail, an environment may be wiped instead
    (below).
-7. **A PR marked 🔑 needs you.** It adds AWS permissions, so an administrator must run rdk's `bootstrap.sh` in
-   each environment **before it merges**, or the deploy fails. These are kept apart from code PRs, so there
-   are few of them.
+7. **A PR marked 🔑 needs you.** It uses a new kind or a new permission, so an administrator must run rdk's
+   `bootstrap.sh` in each environment **before it merges**, or the deploy fails. These are kept apart from
+   code PRs, so there are few of them.
 8. **After goal 8, a PR that stores something new also teaches the [repair
    job](architecture/DATA-MODEL.md#backup-restore-and-export) about it,** and tests a restore. Otherwise a
    restore would lose it, or bring back what was deleted.
@@ -62,63 +62,39 @@ goal 4 improve it. An empty jmail can be filled again from `ses-mail` (PRs 3.13 
 
 ## How rdk is used
 
-rdk makes each repo's Terraform, permissions and pipeline. The needs below come from what jmail does, checked
-against rdk's code. They aren't taken from rdk's own list of what jmail would need.
+rdk makes the Terraform, permissions and pipeline for `jmail-core` and `jmail-email`. `ses-mail` keeps its own
+Terraform.
 
-**A missing kind rarely has to hold us up.** `kind: terraform` can make any AWS resource, so each need is one
-of:
+**We don't use `kind: terraform`** (the owner, 2026-12-27). It is rdk's escape hatch. Instead, **rdk is
+extended just ahead of the work:** each goal below starts with what it needs from rdk, what that must do for
+jmail, and the PR that can't start without it. Build a goal's rdk work while the goal before it is under way.
+If something isn't ready, do another PR meanwhile, and don't work round it.
 
-- **Blocks:** no reasonable way round it. Do it in rdk before the PR named.
-- **Kind wanted:** start with `kind: terraform` if the kind isn't ready, and swap later.
-- **Raw is fine:** used once, so a kind isn't worth making.
+The needs come from what jmail does, checked against rdk's code. They aren't taken from rdk's own list of what
+jmail would need. Today rdk has only `lambda` and `s3-bucket` that we can use.
 
-**Swapping isn't free for things that hold data.** Going from raw Terraform to a kind changes the resource's
-address, so Terraform would delete the table and make a new one. The last cheap moment is the fresh start
-[before anyone relies on jmail](#before-anyone-relies-on-it). **So the kinds for the table and the user pool
-must exist by then,** or rdk must be able to adopt a resource that already exists.
+| Goal | New kinds | Added to what exists |
+| --- | --- | --- |
+| 1 | HTTP API, DynamoDB table | Private values, narrower deploy roles, a release. `lambda`: no tracing, settings, limited credentials. Tests after a deploy |
+| 2 | User pool, published address | HTTP API: login tokens. Things that exist only outside production |
+| 3 | Queue, alarm | `s3-bucket`: versions, lifecycle. Calling another repo's API |
+| 4, 5 | – | – |
+| 6 | Event bus, table-to-bus link, event rule, vector bucket, schedule | Table: stream. `lambda`: AI models |
+| 7 | – | Queue: delay, pausing |
+| 8 | Dashboard | Table: backups, protection, using a restored copy. `s3-bucket`: Object Lock |
+| 9 | State machine | `s3-bucket`: deleting locked files |
 
-### Everything needed from rdk, in order
+**Three rules for every kind:**
 
-| | Need | First needed | Class |
-| --- | --- | --- | --- |
-| R1 | **Nothing private in a public repo:** account numbers come from GitHub secrets, and job logs show no plan or apply detail | 1.2 | Blocks |
-| R2 | **Deploy roles that can't read data or secrets** | 1.2 | Blocks |
-| R3 | A `lambda` without the tracing layer, and without the tracer in rdk's own start-up code | 1.7 | Blocks the measurement |
-| R4 | A tagged release to pin. There are none yet | 1.2 | Wanted. A commit can be pinned meanwhile |
-| R5 | Plain settings on a `lambda`, as environment variables | 1.6 | Wanted. An `access` profile's values do it meanwhile |
-| R6 | Kind: HTTP API. Routes to functions, IAM or JWT for each route, throttling | 1.4 | Kind wanted |
-| R7 | Kind: DynamoDB table. Expiry, stream, point-in-time recovery, deletion protection, and separate read and write grants, neither allowing `Scan` | 1.5 | Kind wanted, **before anyone relies on it** |
-| R8 | Kind: user pool with a managed login and an app client | 2.1 | Kind wanted, **before anyone relies on it** |
-| R9 | Publish an address in SSM, and read one another repo published, **coping when it isn't there yet** | 2.7 | Kind wanted |
-| R10 | Kind: queue. Dead-letter queue, trigger, one-at-a-time and concurrency limits, delay, partial failures, a rule in another repo allowed to send, and a trigger paused by hand that stays paused | 3.11 | Kind wanted |
-| R11 | `s3-bucket`: versions, Object Lock and lifecycle | 3.4 | Kind wanted. Use rdk's bucket now, with a raw module beside it for these settings, so nothing holding data is ever swapped |
-| R12 | A function allowed to call one other repo's API, by method and path | 3.17 | Raw is fine. The raw module must attach a policy naming **the exact API** to the function's role. rdk's own `access` can only name every API in the account, so test could call prod |
-| R13 | Kind: alarm, on a metric or on a pattern in a log | 3.11 | Kind wanted |
-| R14 | Kind: schedule that calls a function | 6.5 | Kind wanted |
-| R15 | Room for permissions. rdk allows 6,144 characters for a repo's deploy permissions, and the same for what its functions may do | Unknown | **Blocks when core outgrows it.** Write down the size at every 🔑, and have rdk split the policy before it fills |
-| R16 | Adopt an existing resource without replacing it | Once people rely on it | Wanted. Blocks any later swap of something that holds data |
-| – | Event bus, Pipe and rules; vector bucket; Step Functions | 6, 9 | Raw is fine |
+- **Each comes with narrow grants,** such as "read" or "send", for the functions that use it. The tables below
+  name the ones jmail needs. The environment's permissions boundary has to allow the same.
+- **A later feature is switched on in place.** Adding a stream, backups or Object Lock must never replace a
+  table, bucket or user pool that holds data.
+- **Its permissions have to fit.** AWS limits the size of a policy, and each kind adds to the deploy roles and
+  the boundary. Watch the size with each kind, and split the policy before it fills.
 
-**On R2, the most serious.** Both of rdk's deploy roles have AWS's `ReadOnlyAccess`, for the whole account,
-and any pull request from a branch in the repo can use the plan role. In the shared account that reaches
-`ses-mail`'s stored email **from the first bootstrap,** before jmail holds anything. `ses-mail` also keeps its
-Gmail login tokens in SSM. They are encrypted, but with the default key, which probably lets this role read
-them. The fix is small: refuse the actions that read contents (objects other than its own state, table rows
-and streams, vectors, log contents, SSM parameters, secrets), as rdk already refuses `sqs:ReceiveMessage`.
-Published addresses stay allowed, as Terraform needs them.
-
-**On R1.** rdk commits account numbers and says so openly. AWS doesn't treat them as secret, but [our
-rule](../../CLAUDE.md#privacy) forbids it, and a number can't be taken back out of a public repo's history.
-rdk also prints the whole plan to the job log, which [SECURITY.md](architecture/SECURITY.md#delivery) rules
-out. Its summary comment on the pull request, which shows only names and counts, is fine.
-
-### What jmail doesn't need from rdk
-
-- **A static site kind, for now.** The UI will need one: a bucket, CloudFront and built files.
-- **Deploying a PR to test before it merges.** See [decision 3](#decisions-for-the-owner).
-- **A general way to share resources between repos.** Repos share entry points only, so R9 and R12 are enough.
-- **Kinds for the raw rows above.** Each is used once.
-- **Different resources in different environments.** A raw module can already look at the environment's type.
+**A static site kind** will be needed for the UI, and not before. **Deploying a PR to test before it merges**
+isn't needed ([decision 3](#decisions-for-the-owner)).
 
 ## Goal 1: the base works, and is fast enough
 
@@ -126,7 +102,30 @@ out. Its summary comment on the pull request, which shows only names and counts,
 Nothing here is useful by itself, so it is as short as it can be. It comes first because failing it changes
 the design.
 
-**rdk:** R1, R2 and R3 block. R4 to R7 are wanted.
+| | Needed from rdk | What jmail needs it to do | Before |
+| --- | --- | --- | --- |
+| R1 | Private values | Account numbers come from GitHub secrets and are never committed. Job logs in a public repo show no plan or apply detail | 1.2 |
+| R2 | Deploy roles that can't read data | Below | 1.2 |
+| R3 | A tagged release | There are none yet, so nothing to pin | 1.2 |
+| R4 | Kind: **HTTP API** | Sends a method and path to a function. IAM login for each route. Throttling. Grants "call" for named routes only. Gives out its URL | 1.4 |
+| R5 | Tests after a deploy | The `post-apply` hook may call the project's own IAM routes, and is told their address | 1.4 |
+| R6 | Kind: **DynamoDB table** | Two string keys, an expiry attribute, pay per request. Grants "read" and "read and write". **Neither allows a scan** | 1.5 |
+| R7 | `lambda`: settings | Plain values as environment variables | 1.6 |
+| R8 | `lambda`: limited credentials | The function may ask STS for credentials narrower than its own (`GetScopedCredentials`) | 1.6 |
+| R9 | `lambda`: tracing off | No tracing layer, and no tracer in rdk's own start-up code | 1.7 |
+
+**R2 is the most serious.** Both of rdk's deploy roles have AWS's `ReadOnlyAccess`, for the whole account, and
+any pull request from a branch in the repo can use the plan role. In the shared account that reaches
+`ses-mail`'s stored email **from the first bootstrap,** before jmail holds anything. `ses-mail` also keeps its
+Gmail login tokens in SSM. They are encrypted, but with the default key, which probably lets this role read
+them. The fix is small: refuse the actions that read contents (objects other than its own state, table rows
+and streams, vectors, log contents, SSM parameters, secrets), as rdk already refuses `sqs:ReceiveMessage`.
+Published addresses stay allowed.
+
+**On R1.** rdk commits account numbers and says so openly. AWS doesn't treat them as secret, but [our
+rule](../../CLAUDE.md#privacy) forbids it, and a number can't be taken back out of a public repo's history.
+rdk also prints the whole plan to the job log, which [SECURITY.md](architecture/SECURITY.md#delivery) rules
+out. Its summary comment on the pull request, which shows only names and counts, is fine.
 
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
@@ -145,7 +144,12 @@ hybrid](ARCHITECTURE-CANDIDATES.md#two-hybrids-are-worth-keeping-in-view), befor
 
 **Done when** you log in with a passkey, run one command, and get back your name and an empty inbox.
 
-**rdk:** nothing blocks. The user pool and published address kinds (R8, R9) are wanted.
+| | Needed from rdk | What jmail needs it to do | Before |
+| --- | --- | --- | --- |
+| R10 | Kind: **user pool** | Managed login with its own address, an app client with its return addresses, our own scope, and [every setting in SECURITY.md](architecture/SECURITY.md#sessions). Grants "manage users" | 2.1 |
+| R11 | Only outside production | A route, function or app client can be left out of production. rdk makes the same things everywhere today | 2.2 |
+| R12 | HTTP API: login tokens | A route accepts tokens from a user pool, with a scope | 2.3 |
+| R13 | Kind: **published address** | Puts one of our addresses in SSM for other repos, and reads one that another repo put there. **Still deploys when it isn't there yet** | 2.7 |
 
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
@@ -168,7 +172,12 @@ hand.
 **Done when** an email sent to your address is in the reply to `jmail call GET /threads` within 30 seconds,
 and in Gmail as before. It has the sender, subject, preview and time. **This is where real testing starts.**
 
-**rdk:** nothing blocks. R10, R11 and R13 are wanted. R12 is raw.
+| | Needed from rdk | What jmail needs it to do | Before |
+| --- | --- | --- | --- |
+| R14 | `s3-bucket`: versions and lifecycle | Keeps old versions, and moves or removes files by age and prefix | 3.4 |
+| R15 | Kind: **queue** | A dead-letter queue, kept 14 days. Triggers a function: how many at once, how many functions at most, and failures reported one by one. Grants "send". A rule in a repo that doesn't use rdk may send to it | 3.11 |
+| R16 | Kind: **alarm** | On a queue's depth or age, a function's errors, or a pattern in a log. Tells a topic, to which you add your address by hand, so it is never committed | 3.11 |
+| R17 | Calling another repo's API | A function, or the `post-apply` hook, may call named methods and paths on **the exact API** whose address was published. A test function must not reach prod's. It covers `ses-mail`'s endpoint too, which rdk didn't make | 3.17 |
 
 `note` is the made-up message type that core tests with. It gives the API something to return in 3.8, before
 any of the email work. The email and `ses-mail` PRs can go on beside core's.
@@ -201,8 +210,9 @@ any of the email work. The email and `ses-mail` PRs can go on beside core's.
 **3.13 is worth doing first of all.** Only email from that day on can be sent to jmail again later.
 `ses-mail`'s stored files don't record SES's verdicts, or the full list of recipients.
 
-Then, one step at a time: turn jmail on in `ses-mail` prod, claim your address in jmail, and give its routing
-rule **both** `forward-to-gmail` and `deliver-to-jmail`.
+Then, one step at a time: turn jmail on in `ses-mail` prod, run `jmail-email`'s deploy again so that it finds
+`ses-mail`'s address, claim your address in jmail, and give its routing rule **both** `forward-to-gmail` and
+`deliver-to-jmail`.
 
 **Before that last step,** check that R2 is live in the account, that an alarm reaches you, and that no
 subject, address or body is in any of jmail's logs, queues or metrics.
@@ -211,7 +221,7 @@ subject, address or body is in any of jmail's logs, queues or metrics.
 
 **Done when** everything in an ordinary day's email can be had from the API, in a form a UI could show safely.
 
-**rdk:** nothing new.
+**Needed from rdk:** nothing new.
 
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
@@ -229,7 +239,7 @@ feature](architecture/DATA-MODEL.md#import-a-later-version), which stays out.
 
 **Done when** a day's email can be sorted entirely through the API.
 
-**rdk:** nothing new.
+**Needed from rdk:** nothing new.
 
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
@@ -245,8 +255,17 @@ feature](architecture/DATA-MODEL.md#import-a-later-version), which stays out.
 
 **Done when** you find an old email by describing it, in under 2 seconds.
 
-**rdk:** the schedule kind (R14) is wanted, and the stream from R7. The bus, Pipe, rule and vector bucket are
-raw. Bedrock calls cost money, so the first one needs your approval.
+| | Needed from rdk | What jmail needs it to do | Before |
+| --- | --- | --- | --- |
+| R18 | Table: stream | New versions of changed rows | 6.1 |
+| R19 | Kind: **event bus** | One for each environment. Grants "publish" | 6.1 |
+| R20 | Kind: **table-to-bus link** | An EventBridge Pipe from a table's stream to a bus. Passes on only matching rows (new `LOG` rows), and **only named fields**. A dead-letter queue | 6.1 |
+| R21 | Kind: **event rule** | Sends matching events from a bus to a queue. Later, to a queue in another repo | 6.1 |
+| R22 | Kind: **vector bucket** | S3 Vectors. The function makes the indexes itself, so grants are "create an index", "write" and "query" | 6.2 |
+| R23 | `lambda`: AI models | May call named Bedrock models and inference profiles, in named Regions. Oregon for 6.10 | 6.2 |
+| R24 | Kind: **schedule** | Calls a function at a set time, in New Zealand time | 6.5 |
+
+Bedrock calls cost money, so the first one needs your approval.
 
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
@@ -265,8 +284,10 @@ raw. Bedrock calls cost money, so the first one needs your approval.
 
 **Done when** each conversation in the list has a summary you find useful.
 
-**rdk:** the delay comes with R10. For 7.4, an ordinary apply would switch a paused trigger back on. A raw
-module can be told to leave it alone, and a queue kind must do the same.
+| | Needed from rdk | What jmail needs it to do | Before |
+| --- | --- | --- | --- |
+| R25 | Queue: delay | New messages wait 2 minutes | 7.1 |
+| R26 | Queue: pausing | A trigger switched off by hand stays off through a deploy. An ordinary apply would switch it back on | 7.4 |
 
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
@@ -281,7 +302,12 @@ module can be told to leave it alone, and a queue kind must do the same.
 **Done when** all seven [`ses-mail` changes](architecture/SES-MAIL-CHANGES.md) are done, which 0.1 requires,
 and a restore has been tried for real.
 
-**rdk:** the alarm kind (R13) is wanted.
+| | Needed from rdk | What jmail needs it to do | Before |
+| --- | --- | --- | --- |
+| R27 | Kind: **dashboard** | Graphs of the project's own functions, queues and table | 8.5 |
+| R28 | `s3-bucket`: Object Lock | 30 days, in governance mode, switched on for a bucket that has files | 8.7 |
+| R29 | Table: backups and protection | Point-in-time recovery for 7 days, and deletion protection | 8.7 |
+| R30 | Table: using a restored copy | **AWS restores into a new table.** The kind has to be able to take that one over in place of the old, with every grant, stream and link moved to it | 8.9 |
 
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
@@ -299,7 +325,13 @@ and a restore has been tried for real.
 
 **Done when** something deleted is really gone everywhere, on time, and you hold a full copy of your mail.
 
-**rdk:** Step Functions is raw. `jobs` needs a permission that no other function has, to delete locked files.
+| | Needed from rdk | What jmail needs it to do | Before |
+| --- | --- | --- | --- |
+| R31 | Kind: **state machine** | Step Functions: runs a function step by step, with retries and waits. Grants "start" | 9.2 |
+| R32 | `s3-bucket`: deleting locked files | A separate grant, that only `jobs` gets | 9.2 |
+
+R31 is a lot of rdk work for one goal. The alternative is for `jobs` to pass each next step to itself through
+its queue, which needs no new kind. Decide when goal 8 is under way.
 
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
@@ -329,7 +361,6 @@ That is, before an address stops going to Gmail:
 
 - **Prod moves to its own AWS account,** as a fresh start and not a move of data. It is refilled by 4.6.
   Published addresses must then be readable from another account, which SSM allows through AWS RAM (to check).
-- **The table and user pool use rdk's kinds,** and not raw Terraform.
 - **Your own domain name, if you want one.** A passkey belongs to the login page's domain, so changing it
   later means everyone adds theirs again.
 - **A security review of the real code and permissions,** and the rest of [Before really going
@@ -346,5 +377,5 @@ That is, before an address stops going to Gmail:
 
 If 2 and 3 are agreed, the architecture, the concept and [CLAUDE.md](../../CLAUDE.md) need updating to match,
 in a PR of their own before 1.1. That PR also covers three smaller differences: rdk's folders (`handlers/`,
-`rdk/`, `terraform/`) replace `cmd/` and `infra/`; `ses-mail`'s change 5 comes in goal 8, not in the same
-release as 1 to 4; and 3.13 with 4.6 becomes its eighth change.
+`rdk/`) replace `cmd/` and `infra/`; `ses-mail`'s change 5 comes in goal 8, not in the same release as 1 to 4;
+and 3.13 with 4.6 becomes its eighth change.
