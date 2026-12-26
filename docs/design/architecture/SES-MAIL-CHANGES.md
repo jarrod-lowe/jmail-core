@@ -15,9 +15,8 @@ Checked against `ses-mail`'s `main` branch of 2026-12-22.
 | [5](#5-retry-for-24-hours) | Retry for 24 hours, with a dead-letter queue and alarm | Before anyone relies on jmail | Not started |
 | [6](#6-stop-hiding-errors) | Stop hiding errors | Before anyone relies on jmail | **Being worked on** (the owner, 2026-12-26) |
 | [7](#7-the-canary-checks-jmail) | The canary checks jmail | Before anyone relies on jmail | Not started |
-| [8](#8-remove-the-old-jmap-route) | Remove the old JMAP route | Any time | Not started |
 
-**0.1 isn't finished until 1 to 7 are done.** "Relies on" means that jmail is the only place an address
+**0.1 isn't finished until all seven are done.** "Relies on" means that jmail is the only place an address
 is delivered to. Until then, keep Gmail delivery on the same address: one rule can hold both actions.
 
 **Order:** 6 can go at any time. `jmail-email`'s queue comes first, then 1 to 5 in one release, then the
@@ -103,16 +102,11 @@ routing rule for a test address, then 7, then real addresses.
 - **Not in scope:** search and summaries, which take minutes and have their own alarms.
 - **Done when:** stopping `receive` fails jmail's check and leaves Gmail's passing.
 
-## 8. Remove the old JMAP route
-
-- **Why:** `ses-mail` still has code for the previous attempt: a `deliver-to-jmap` action, a queue and a
-  Lambda, off unless `jmap_deployment` is set. It writes a row straight into the old core's table, which
-  is what the storage rule forbids, so **it mustn't be copied for jmail**.
-- **Scope:** delete `jmap.tf`, its Lambda, the action and the setting, after checking that no routing
-  rule uses the action.
-- **Done when:** nothing in `ses-mail` mentions JMAP.
-
 ## What doesn't change
+
+**The old JMAP route gets no work** (the owner, 2026-12-26): jmail replaces JMAP. Don't fix its
+`deliver-to-jmap` action, queue or Lambda, and don't copy them, as they write straight into the old
+core's table.
 
 `ses-mail` still receives and sends the mail, decides routing, and drops or bounces mail that fails its
 spam, virus and sender checks, which never reaches jmail. Sending (0.3) may add to this list.

@@ -58,7 +58,7 @@ long for `content.json`, and `content.json` itself.
 
 ## What `ses-mail` has to change
 
-**jmail can't receive mail until `ses-mail` changes.** Eight changes, with their scope and status, are in
+**jmail can't receive mail until `ses-mail` changes.** Seven changes, with their scope and status, are in
 [SES-MAIL-CHANGES.md](SES-MAIL-CHANGES.md). A plan for this repo must include them.
 
 **Everything the two share is an entry point:** `ses-mail`'s endpoint and (in 0.3) outcome topics,
