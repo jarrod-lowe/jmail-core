@@ -118,15 +118,16 @@ The repos are public, and merging deploys to prod.
   request's code.
 - **Actions are pinned to a commit.** Dependency updates open pull requests by themselves but **never merge
   by themselves**, as some of the old repos allowed.
-- **Terraform plans and account IDs are visible in public logs.** rdk's pipeline prints them, and they can't all
-  be hidden (the owner, 2026-12-27). So no secret or private value may be in a Terraform input, output or resource.
+- **Terraform plans and account IDs are visible in public logs.** rdk's pipeline prints them, and they can't
+  all be hidden (the owner, 2026-12-27). So no secret or private value may be in a Terraform input, output or
+  resource.
 - **Deletion protection** on prod's table and user pool. `make reset` refuses to run on prod.
-- **Test's deploy role may only touch `jmail-test-*` names,** and roles it creates must carry a boundary
-  with the same limit. **Names don't work for API Gateway, Cognito, AppSync and CloudFront,** whose addresses
-  hold a generated ID. For those the role needs an `Environment=test` tag on the resource and on creating it,
-  and can't change that tag.
+- **Test's deploy role may only touch its own repo's test names,** such as `jmail-core-test-*`, and roles it
+  creates must carry a boundary with the same limit. **Names don't work for API Gateway, Cognito, AppSync and
+  CloudFront,** whose addresses hold a generated ID. For those the role needs rdk's `rdk:environment` tag, set
+  to `test`, on the resource and on creating it, and can't change that tag.
 - **The test role can't raise its own rights.** The deploy roles, the boundary policy and the GitHub trust
-  are set up apart, outside `jmail-test-*`. It can't remove or swap a boundary, and may pass only test roles.
+  are set up apart, outside those names. It can't remove or swap a boundary, and may pass only test roles.
   See the accepted risk below.
 
 ## Encryption

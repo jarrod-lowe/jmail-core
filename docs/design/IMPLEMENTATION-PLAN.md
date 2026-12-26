@@ -1,7 +1,7 @@
 # Implementation plan
 
 How to build [the detailed architecture](architecture/README.md), as goals made of small pull requests.
-Written 2026-12-27, against rdk at commit `289aa18`. **Proposed: nothing here is built.**
+Written 2026-12-27, against rdk at commit `289aa18`. **Nothing here is built yet.**
 
 **It stops at a working API. There is no UI in it** (the owner, 2026-12-27), as a lot about the UI is still to
 be worked out. What waits for it is under [Later](#later).
@@ -199,7 +199,7 @@ any of the email work. The email and `ses-mail` PRs can go on beside core's.
 | 3.10 🔑 | email | New repo: an rdk project with nothing in it, with the same checks as core | An empty apply succeeds |
 | 3.11 🔑 | email | The queue, its dead-letter queue and alarm, and a `receive` that always fails. Publishes the queue's address and `receive`'s role | A hand-made event ends in the dead-letter queue, and the alarm reaches you |
 | 3.12 | `ses-mail` | [Changes 3 and 4](architecture/SES-MAIL-CHANGES.md): the raw-email endpoint and its published address. Off unless an environment names its jmail, as it does for JMAP today | A link opens that one email. Any role but `receive` is refused. **`ses-mail` prod still deploys, with it off** |
-| 3.13 | `ses-mail` | **New, change 8:** keeps the fields of the jmail event for each email, for 90 days | Kept for every email the router handles from then on |
+| 3.13 | `ses-mail` | [Change 8](architecture/SES-MAIL-CHANGES.md#8-send-stored-events-again), first half: keeps the fields of the jmail event for each email, for 90 days | Kept for every email the router handles from then on |
 | 3.14 | `ses-mail` | [Change 1](architecture/SES-MAIL-CHANGES.md#1-a-deliver-to-jmail-action): the `deliver-to-jmail` action, used by no rule yet | A rule with both actions triggers both |
 | 3.15 | `ses-mail` | [Change 2](architecture/SES-MAIL-CHANGES.md#2-a-rule-to-jmails-queue): the rule to the queue, with the same switch | Exactly the agreed fields reach the queue |
 | 3.16 | email | The parser for headers, as a library, with its [limits](architecture/EMAIL.md#limits-on-hostile-email) | Handles the old repo's samples and a fuzz test. Past a limit it still returns the headers |
@@ -221,8 +221,8 @@ Then, one step at a time: turn jmail on in `ses-mail` prod, run `jmail-email`'s 
 
 - R2 is live in the account, and an alarm reaches you.
 - No subject, address or body is in any of jmail's logs or metrics.
-- `receive`'s queue, its dead-letter queue and `unrouted` hold
-  [the agreed fields](architecture/SES-MAIL-CHANGES.md#2-a-rule-to-jmails-queue) and nothing else. Those include the
+- `receive`'s queue, its dead-letter queue and `unrouted` hold [the agreed
+  fields](architecture/SES-MAIL-CHANGES.md#2-a-rule-to-jmails-queue) and nothing else. Those include the
   recipient addresses, which `receive` needs to find the account.
 
 ## Goal 4: read an email
@@ -238,7 +238,7 @@ Then, one step at a time: turn jmail on in `ses-mail` prod, run `jmail-email`'s 
 | 4.3 | email | Stores attachments and inline pictures as files | Each has the right name, type and checksum |
 | 4.4 | core | [Joins messages into threads](architecture/TYPE-CONTRACT.md#how-core-finds-the-thread) by the keys they carry | One thread, whichever arrives first. Mail suggested as spam joins nothing |
 | 4.5 | email | Supplies the thread keys | A real conversation comes back in order, as one thread |
-| 4.6 | `ses-mail` | A command that sends the last N days of the events kept by 3.13 to jmail again. Only for email whose rule has `deliver-to-jmail` now | Run twice, it leaves one copy of each. Nothing dropped as spam or a virus is sent |
+| 4.6 | `ses-mail` | Change 8, second half: a command that sends the last N days of the events kept by 3.13 to jmail again. Only for email whose rule has `deliver-to-jmail` now | Run twice, it leaves one copy of each. Nothing dropped as spam or a virus is sent |
 
 4.6 refills jmail after a wipe, with everything since 3.13. It isn't the [import
 feature](architecture/DATA-MODEL.md#import-a-later-version), which stays out.
@@ -307,7 +307,7 @@ Bedrock calls cost money, so the first one needs your approval.
 
 ## Goal 8: never lose one
 
-**Done when** all seven [`ses-mail` changes](architecture/SES-MAIL-CHANGES.md) are done, which 0.1 requires,
+**Done when** all eight [`ses-mail` changes](architecture/SES-MAIL-CHANGES.md) are done, which 0.1 requires,
 and a restore has been tried for real.
 
 | | Needed from rdk | What jmail needs it to do | Before |
@@ -376,15 +376,12 @@ That is, before an address stops going to Gmail:
 
 ## Decisions for the owner
 
-| | Recommendation | Otherwise |
-| --- | --- | --- |
-| 1. Names | rdk makes `jmail-core-<env>-api`. **Accept that,** and change our `jmail-<env>-core` rule. The environment is still in the middle, and one pattern still matches one environment of one repo | rdk learns a second naming style, or every repo shares the project name `jmail` and its deploy permissions |
-| 2. No deploy to test before merging | **Accept it.** Merging deploys test and runs its tests, and prod deploys only if they pass. Small PRs make a bad merge cheap to undo. This changes [the concept's](CONCEPT.md#ways-of-working) "a pull request is deployed to test" | rdk needs a way for one PR at a time to hold test, and to put it back |
-| 3. Approving each prod deploy | Not needed: test's results are the gate, and merging is your decision, as the concept says | rdk supports a required reviewer. Worth adding once people rely on it |
+All answered on 2026-12-27. The other documents have been brought into line.
 
-**Documents to bring into line,** in a PR of their own before 1.1:
-
-- If 1 and 2 are agreed: names in the architecture and CLAUDE.md, and testing before merging in the concept.
-- rdk's folders (`handlers/`, `rdk/`) replace `cmd/` and `infra/`.
-- `ses-mail`'s change 5 comes in goal 8, not in the same release as 1 to 4. 3.13 with 4.6 becomes its eighth
-  change.
+| | Decided |
+| --- | --- |
+| 1. Names | The ones rdk makes: `jmail-core-<env>-api`, in place of `jmail-<env>-core` |
+| 2. Testing before merging | Not on AWS. Merging deploys test and runs its tests, and prod deploys only if they pass. Small PRs make a bad merge cheap to undo |
+| 3. Approving each prod deploy | Not needed. Merging is the approval. Worth looking at again once people rely on jmail |
+| 4. Account numbers in public repos | [Accepted](#goal-1-the-base-works-and-is-fast-enough), where rdk puts them |
+| 5. `kind: terraform` | [Not used](#how-rdk-is-used). rdk is extended just ahead of the work |

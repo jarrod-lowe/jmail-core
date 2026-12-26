@@ -31,8 +31,8 @@ Start with [README.md](README.md) for what this is, its status and the reading o
   owner's endpoint is fine, and so is reading an address the owner publishes in SSM.
 - **One DynamoDB table for each repo, always in single-table design:** generic `PK` and `SK` keys with a
   prefix for each kind of row, even when the table holds only one kind so far.
-- **The environment goes in the middle of every AWS name** (`jmail-<env>-core`), as test and prod share an
-  account until go-live.
+- **AWS names are the ones rdk makes:** `<repo>-<env>-<name>`, such as `jmail-core-<env>-api`. The environment
+  is in every name, as test and prod share an account until go-live.
 - **Cognito does the login.** Don't write login code, and don't assume a login was defined in Cognito, as
   federation comes later.
 

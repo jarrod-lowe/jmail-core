@@ -165,7 +165,7 @@ is the later merge feature.
 
 ## 3. Events from core
 
-On bus `jmail-<env>-events`, source `jmail.core`. A type adds a rule and a queue in its own stack.
+On bus `jmail-core-<env>-events`, source `jmail.core`. A type adds a rule and a queue in its own stack.
 
 **One bus event for each commit**, holding a list, because one stream row becomes one event:
 

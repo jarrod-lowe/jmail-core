@@ -7,7 +7,7 @@ Everything here belongs to `jmail-core`. Types reach it only through the
 
 | Store | Holds | Protection |
 | --- | --- | --- |
-| DynamoDB `jmail-<env>-core`, **one table** | Everything below under [Keys](#keys) | Point-in-time recovery, 7 days. One stream |
+| DynamoDB `jmail-core-<env>-main`, **one table** | Everything below under [Keys](#keys) | Point-in-time recovery, 7 days. One stream |
 | S3 `files` | Raw originals, parts, `content.json` | Versioned, Object Lock (governance): 30 days in prod, 1 in test |
 | S3 `staging` | Client uploads not yet in a message | No lock, deleted after 7 days |
 | S3 `exports` | Finished exports, under the account's prefix | No lock or versions, deleted after 3 days. Never put in `files`, where the lock would keep deleted mail alive |
@@ -318,12 +318,13 @@ the right place. Search needs no change, as vectors don't hold the thread.
   account's owner can log in, a moved address delivers to the right account, and a closed account stays
   closed and gets no replayed mail. Account setup then runs again for any account that lacks it. Type
   manifests aren't recorded, as each type can register again.
-- **One table returns to one moment**, logins and mail together. AWS doesn't say whether a commit in
-  progress at that moment can come back in part, so before replaying, the same job commits again any message that
-  is incomplete, and repairs the rest. **The thread row's own state is kept as restored:** labels, flags,
-  trash and its due date, and `purging`. Only what comes from messages is worked out again (`count`, `unread`,
+- **One table returns to one moment**, logins and mail together. AWS doesn't say whether a commit in progress
+  at that moment can come back in part, so before replaying, the same job commits again any message that is
+  incomplete, and repairs the rest. **The thread row's own state is kept as restored:** labels, flags, trash
+  and its due date, and `purging`. Only what comes from messages is worked out again (`count`, `unread`,
   `lastAt`, people, preview), then the label and month rows are rebuilt from the thread rows. If a thread row
-  is missing, its labels come from any label rows left, or else from the stored envelopes' suggestions. It writes the tombstones of every marked purge.
+  is missing, its labels come from any label rows left, or else from the stored envelopes' suggestions. It
+  writes the tombstones of every marked purge.
 - **No thread is purged by date for 30 days after a restore**, as one taken out of the trash since the
   restore point is back in it.
 - Export is a Step Functions job: raw originals with their media types, and JSON Lines for threads,
