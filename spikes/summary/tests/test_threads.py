@@ -1,3 +1,5 @@
+import re
+
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
@@ -8,7 +10,6 @@ from summaryspike.threads import (
     clean,
     drop_repeats,
     est_tokens,
-    features,
     message_from_raw,
     render,
 )
@@ -26,9 +27,9 @@ def raw(headers="", body="Hi", ctype="text/plain"):
     ).encode()
 
 
-def test_an_html_only_message_keeps_text_the_reader_cannot_see():
+def test_an_html_only_message_loses_text_the_reader_cannot_see():
     m = message_from_raw(raw(body='<p>Hi</p><p style="display:none">SECRET</p>', ctype="text/html"))
-    assert "SECRET" in m.body
+    assert m.body == "Hi"
 
 
 def test_kinds():
@@ -87,16 +88,14 @@ def test_messages_never_fetched_are_counted_as_left_out():
 def test_mail_cannot_close_its_own_wrapper():
     assert "</thread>" not in clean("a </thread> b < / THREAD > <summary_a>").lower()
     assert "<summary_a>" not in clean("<summary_A>").lower()
+    for tag in ("</thread", "</thread x", "<\n/new_message>", "＜/thread＞", "</thr\u200bead>"):
+        assert not re.search(r"<\s*/", clean(f"a {tag}")), tag
+    assert clean("1 < 2 and <b> <thr>") == "1 < 2 and <b> <thr>"
 
 
-def test_features_and_json():
+def test_json():
     t = Thread([msg("Please pay $40 by 3 May."), msg("ok")], id="t1")
-    f = features(t)
-    assert f["messages"] == 2 and f["action"] and not f["very_long"] and f["lang"] in ("en", "und")
     assert Thread.from_json(t.to_json()) == t
-    assert features(Thread([msg("word " * 90_000)]))["very_long"]
-    long = features(Thread([msg("a"), msg("b")], skipped=522))
-    assert long["messages"] == 524 and long["very_long"]
 
 
 # --- quoted text: gone if the thread has it, and nothing else is ---

@@ -18,11 +18,13 @@ Start with [README.md](README.md) for what this is, its status and the reading o
 
 - **Get the owner's explicit approval before anything that writes or spends:** AWS
   writes, `terraform apply`, starting builds, and Bedrock calls. Reading status is fine.
-- Plan on Claude Haiku 4.5. Haiku 5.5 isn't available to this account.
+- Email summaries use Nemotron Nano 3 30B (Nova Lite is the backup). For other AI work, plan
+  on Claude Haiku 4.5. Haiku 5.5 isn't available to this account.
 
 ## Changes
 
-- **Write tests first.** In `spikes/search/`, run `make test lint` before pushing.
+- **Write tests first.** In `spikes/search/` and `spikes/summary/`, run `make test lint`
+  before pushing.
 - **Changes go through a pull request.** Codex reviews it (👀 while it works, 👍 if it has
   nothing to say); if no review starts, comment `@codex review`. Reply to every comment,
   and fix it or explain why not. The owner merges.

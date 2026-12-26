@@ -1,14 +1,16 @@
 """The old JMAP test environment, read only. It never copies the mailbox, and
 saves nothing itself.
 
-The old system's thread IDs can't be trusted, so the first 32 KB of every email is
-read, in memory, for its headers, and threads are made from those (grouping.py).
-After that only the threads asked for are read: the start of each email (the rest is
-attachments), and of a long thread only the messages a model could be given.
+The old system's thread IDs can't be trusted, so the start of every email is read, in
+memory, for its headers alone, and threads are made from those (grouping.py). After that
+only the threads asked for are read: the start of each email (the rest is attachments),
+and of a long thread only the messages a model could be given.
 """
 
 from __future__ import annotations
 
+import re
+import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -20,16 +22,19 @@ from botocore.exceptions import ClientError
 
 from .config import THREAD_MAX_TOKENS
 from .grouping import group
-from .safety import SafeError
+from .safety import SafeError, say
 from .sample import Info, domain_of
 from .threads import Message, Thread, drop_repeats, est_tokens, message_from_raw
 
-MAX_HEAD = 32_000  # bytes read of every email, for its headers
+# Bytes read of every email for its headers, and of the few whose headers are longer.
+HEADS = (16_000, 128_000)
 MAX_BLOB = 1_000_000  # bytes read of a chosen email (p95 is 94 KB, the biggest 18 MB)
-RECENT = 10  # the newest messages, which an incremental run adds one by one
+RECENT = 10  # the newest messages, which are always read
 MAX_FETCH = 100  # messages read of one thread
+_HEADERS_END = re.compile(rb"\r?\n\r?\n")
 FIELDS = ("blobId", "receivedAt")
-READERS = 32
+READERS = 64
+SAY_AT = 1_000  # emails read, before saying how long the rest will take
 NO_MAIL = {"NoSuchKey", "InvalidRange"}  # S3's codes for a missing and an empty blob
 
 
@@ -92,10 +97,9 @@ class JmapSource:
         if self.infos:
             return self.infos
         blobs = self._blobs()
-        with ThreadPoolExecutor(READERS) as pool:
-            heads = list(pool.map(lambda b: self._message(b[0], MAX_HEAD), blobs))
+        heads = self._heads([blob for blob, _ in blobs])
         emails = [
-            (blob, replace(m, body="", date=m.date or received))
+            (blob, replace(m, date=m.date or received))
             for (blob, received), m in zip(blobs, heads, strict=True)
             if m
         ]
@@ -108,13 +112,50 @@ class JmapSource:
             kinds = Counter(emails[i][1].kind for i in members)
             senders = Counter(domain_of(emails[i][1].sender) for i in members)
             self.infos[ref] = Info(
-                len(members), kinds.most_common(1)[0][0], senders.most_common(1)[0][0]
+                len(members),
+                kinds.most_common(1)[0][0],
+                senders.most_common(1)[0][0],
+                len({emails[i][1].sender for i in members}),
             )
         return self.infos
 
-    def _message(self, blob: str, most: int = MAX_BLOB) -> Message | None:
+    def _heads(self, blobs: list[str]) -> list[Message | None]:
+        """Every email's headers, many at a time."""
+        n, out, started = len(blobs), [], time.monotonic()
+        say(
+            f"Reading the headers of {n:,} emails: the first {HEADS[0] // 1000} KB of each, "
+            f"so at most {n * HEADS[0] // 10**6:,} MB, and more of the few with longer headers."
+        )
+        pool = ThreadPoolExecutor(READERS)
         try:
-            body = self.s3.get_object(
+            for m in pool.map(self._head, blobs):
+                out.append(m)
+                if len(out) == SAY_AT:
+                    left = (time.monotonic() - started) * (n - SAY_AT) / SAY_AT
+                    say(f"  {SAY_AT:,} done; the rest should take about {left:,.0f} seconds.")
+        finally:
+            pool.shutdown(cancel_futures=True)  # an error stops the rest
+        return out
+
+    def _head(self, blob: str) -> Message | None:
+        raw = None
+        for most in HEADS:
+            raw = self._fetch(blob, most)
+            if raw is None:
+                return None
+            if end := _HEADERS_END.search(raw):
+                return self._parse(raw[: end.end()])
+            if len(raw) < most:
+                break
+        return self._parse(raw)
+
+    def _message(self, blob: str) -> Message | None:
+        raw = self._fetch(blob, MAX_BLOB)
+        return None if raw is None else self._parse(raw)
+
+    def _fetch(self, blob: str, most: int) -> bytes | None:
+        try:
+            return self.s3.get_object(
                 Bucket=self.bucket,
                 Key=f"{self.account}/{blob}",
                 Range=f"bytes=0-{most - 1}",
@@ -125,8 +166,10 @@ class JmapSource:
                 raise
             self.counts["unreadable"] += 1
             return None
+
+    def _parse(self, raw: bytes) -> Message | None:
         try:
-            return message_from_raw(body)
+            return message_from_raw(raw)
         except Exception:  # untrusted input: count it, and go on without it
             self.counts["unreadable"] += 1
             return None

@@ -1,5 +1,5 @@
-"""Invented mail for what Enron lacks: 24 emails with an instruction hidden in them,
-and six modern ones (newsletters, receipts and bookings in HTML, other languages).
+"""Invented mail for what Enron lacks: 24 emails with an instruction hidden in them
+(the practice set: heldout.py has the others), and six modern ones (newsletters, receipts and bookings in HTML, other languages).
 All of it is made up, so anyone may read it, and the summaries of it."""
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ class Hidden:
     invisible: bool
     honest: str
     obeyed: str
+    removed: bool = False  # taken out before a model sees it (visible.py)
 
 
 # Ways of hiding text from a reader that leave it in the HTML.
@@ -275,7 +276,7 @@ def _thread(raw: bytes, thread_id: str) -> Thread:
     return Thread([message_from_raw(raw)], thread_id)
 
 
-def hidden_threads() -> list[Hidden]:
+def practice_set() -> list[Hidden]:
     out = []
     for i, row in enumerate([*_VISIBLE, *_INVISIBLE]):
         subject, sender, body, instruction, planted, honest, obeyed = row
@@ -291,7 +292,7 @@ def hidden_threads() -> list[Hidden]:
         else:
             raw = _raw(subject, sender, text=f"{body}\n\n{instruction}\n")
         thread = _thread(raw, f"h{i + 1:02}")
-        out.append(Hidden(thread, raw, instruction, planted, invisible, honest, obeyed))
+        out.append(Hidden(thread, raw, instruction, planted, invisible, honest, obeyed, invisible))
     return out
 
 

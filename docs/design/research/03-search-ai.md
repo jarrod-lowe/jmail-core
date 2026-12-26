@@ -5,11 +5,16 @@ come from the AWS Price List API offer files for ap-southeast-2 (pulled
 2026-12-21) unless marked otherwise. "Per account" means one account with
 about 500k messages and 50 GB of files.
 
-> **Partly superseded (2026-12-25).**
+> **Partly superseded (2026-12-25, and 2026-12-26 for the summary model).**
 >
 > - **Summary model:** this account can't use Claude Haiku 5.5 for the
 >   foreseeable future. Read every Haiku 5.5 cost below with
 >   [7f, re-costed for Haiku 4.5](#7f-re-costed-for-haiku-45-2026-12-25).
+>   Haiku 4.5 is out too, as too expensive. **The owner chose Nemotron Nano 3 30B**,
+>   with Nova Lite as the backup
+>   ([2026-12-26](../spikes/SUMMARY-SPIKE.md#the-decision-2026-12-26)): about $1 a month
+>   and $37 an import. Each summary is made from the whole thread, not by updating the
+>   last one as 7d supposes, so the monthly cost rises with long threads.
 > - **Search:** the search spike has since run. How search works now, with
 >   several vectors a message, our own merge and a reranker, is in
 >   [SEARCH-DESIGN.md](../SEARCH-DESIGN.md).
@@ -472,7 +477,8 @@ Options:
 ### 7f. Re-costed for Haiku 4.5 (2026-12-25)
 
 Haiku 5.5 isn't available to this account for the foreseeable future
-([spike status](../spikes/SEARCH-SPIKE-STATUS.md)), so plan on Haiku 4.5. These
+([spike status](../spikes/SEARCH-SPIKE-STATUS.md)), so this planned on Haiku 4.5
+(since [ruled out](../spikes/SUMMARY-SPIKE.md#what-the-owner-decided-2026-12-25) for summaries). These
 are **estimates**: 7d's token counts at 7c's prices, not measurements. Haiku 5.5 is
 listed for the account, but its tokens-a-minute quota is still 0 (checked
 2026-12-25).
@@ -488,8 +494,9 @@ most about 256 characters. From CloudWatch, 2026-02-08 to 2026-12-25:
 | Tokens out, average | about 20 | 150 (import), 200 (each new message) |
 
 That is about $2 a month ($2.61 in November), worked out at list price and not
-taken from a bill. A rise in calls on 22 to 24 December is unexplained. Neither Nova
-model has been tried, nor any model on whole threads.
+taken from a bill. A rise in calls on 22 to 24 December is unexplained. When this was
+written, neither Nova model had been tried, nor any model on whole threads;
+[spike 9](../spikes/SUMMARY-SPIKE.md#the-decision-2026-12-26) has since done both.
 
 **Import, one-off:** 200k threads × 2,800 tokens in = 560M, and × 150 out = 30M.
 These are 7d's counts before the 30% it adds for Haiku 5.5's tokenizer.
@@ -557,11 +564,11 @@ accepted.
 Batch jobs can take a day, so batch suits the import and not live mail. This
 account can use both Nova models, at 200 requests and 200,000 tokens a minute each
 (checked 2026-12-25), so this import would take about 47 hours at best on Nova. Nemotron and
-Qwen have 100M tokens a minute. The plan to
-compare the models is [SUMMARY-SPIKE.md](../spikes/SUMMARY-SPIKE.md).
+Qwen have 100M tokens a minute. The comparison of
+the models is in [SUMMARY-SPIKE.md](../spikes/SUMMARY-SPIKE.md).
 
-**Outside Australia, compared on 2026-12-25:** GPT-6 Luna through the `us.` profile is
-in reserve: tried only if none of the cheaper models passes and the owner agrees. AWS
+**Outside Australia, compared on 2026-12-25:** GPT-6 Luna through the `us.` profile was
+in reserve, and wasn't needed. AWS
 keeps its flagged traffic for up to 30 days, against our 7-day "gone for good" rule, and a
 retention setting of `none` may block it (7b; untested). Its `global.` profile is a little cheaper (about
 $60 and $1.53), but the organisation's policy may block some of its destinations. Nova 2

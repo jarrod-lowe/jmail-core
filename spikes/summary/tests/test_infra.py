@@ -30,7 +30,7 @@ def test_tags_and_name():
 
 
 def test_nothing_personal_can_be_committed():
-    for path in ("data/enron/x", "results/report.md", "infra/terraform.tfstate", "infra/tfplan"):
+    for path in ("data/enron/x", "results/look.txt", "infra/terraform.tfstate", "infra/tfplan"):
         done = subprocess.run(["git", "check-ignore", "-q", path], cwd=ROOT, check=False)
         assert done.returncode == 0, path
 

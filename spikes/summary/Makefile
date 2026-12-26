@@ -13,12 +13,15 @@ TF := terraform -chdir=infra
 # The bucket's name holds the account's ID, so 12-digit numbers are masked in what
 # Terraform prints. With pipefail, its failure still stops make.
 masked = set -o pipefail; $(1) 2>&1 | sed -E 's/[0-9]{12}/************/g'
+# CAP_USD=1.50 lowers the cap for a command. Set but empty is refused, not ignored.
 ARGS = $(if $(DRY_RUN),--dry-run) $(if $(FORCE),--force) $(if $(ID),--id $(ID)) \
-	$(if $(FOLLOWED),--followed $(FOLLOWED))
+	$(if $(FOLLOWED),--followed $(FOLLOWED)) $(if $(SET),--set $(SET)) \
+	$(if $(REGRESSION),--regression) $(if $(SEED),--seed $(SEED)) \
+	$(if $(filter undefined,$(origin CAP_USD)),,--cap='$(CAP_USD)')
 
-COMMANDS := rehearse fetch-enron enron-stats preflight smoke sample price tune tune-show \
-	freeze hidden hidden-show hidden-verdict screen-run screen run judge enron-show mark \
-	flagged report teardown inventory
+COMMANDS := rehearse fetch-enron enron-stats preflight smoke tune-sample tune tune-show \
+	freeze hidden hidden-show hidden-verdict hidden-tally price look-sample look-run look \
+	look-tally teardown inventory
 
 .PHONY: test lint fmt plan infra $(COMMANDS)
 

@@ -1,6 +1,7 @@
 """Threads of parsed mail, and the text of one that a model is given.
 
-The parser is the search spike's. Input is untrusted: it is parsed, never run.
+The parser is the search spike's, but for the text of the body (visible.py).
+Input is untrusted: it is parsed, never run.
 """
 
 from __future__ import annotations
@@ -9,7 +10,6 @@ import email
 import email.policy
 import math
 import re
-from collections import Counter
 from collections.abc import Iterator
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
@@ -19,6 +19,7 @@ from typing import Any
 from searchspike.mime import detect_language, parse_message
 
 from .config import THREAD_MAX_TOKENS
+from .visible import body_text, strip_invisible
 
 MAX_BODY = 200_000  # characters kept of one message: over twice what a model is sent
 CROWD = 25  # this many recipients is a list, whatever the headers say
@@ -35,12 +36,8 @@ _RULE = re.compile(r"-{2,}\s*(Original Message|Forwarded by)\b", re.I)
 _WROTE = re.compile(r"On .{0,300}\bwrote:", re.I)
 _DATED = re.compile(r"(.*?)\b\d{1,2}/\d{1,2}/\d{2,4},? \d{1,2}:\d\d(:\d\d)?( ?[AP]M)?", re.I)
 _MORE = re.compile(r"[@/;,<]|please respond to", re.I)  # a list of people, wrapped
-_WRAPPER = re.compile(r"<(\s*/?\s*(?:thread|summary|new_message)\w*[^>]*)>", re.I)
-_MONTH = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*"
-_ACTION = re.compile(
-    rf"[$£€]\s?\d|\b\d{{1,2}}\s+{_MONTH}\b|\b{_MONTH}\s+\d{{1,2}}\b|\b\d{{1,2}}/\d{{1,2}}\b|"
-    r"\b(?:please|could you|can you|would you|let me know|deadline|due|rsvp|asap)\b",
-    re.I,
+_WRAPPER = re.compile(
+    r"[<＜‹〈](\s{0,20}[/／]?\s{0,20}(?:thread|summary|new_message)[^<>]{0,100})(>?)", re.I
 )
 _ID = re.compile(r"<[^<>\s]+>")
 
@@ -101,16 +98,15 @@ def _kind(headers: Any, subject: str, recipients: int, automated: bool) -> str:
 
 def message_from_raw(raw: bytes) -> Message:
     p = parse_message(raw)
-    top = re.split(rb"\r?\n\r?\n", raw, maxsplit=1)[0]
-    headers = email.message_from_bytes(top + b"\n\n", policy=email.policy.default)
+    msg = email.message_from_bytes(raw, policy=email.policy.default)
     return Message(
         sender=p.from_addr,
         sender_name=p.from_name,
         to=list(dict.fromkeys(p.to)),
         date=p.date,
         subject=p.subject,
-        body=p.body[:MAX_BODY],
-        kind=_kind(headers, p.subject, len(set(p.to)), p.bulk),
+        body=body_text(msg)[:MAX_BODY],
+        kind=_kind(msg, p.subject, len(set(p.to)), p.bulk),
         message_id="".join(_ID.findall(p.message_id)[:1]),
         refs=list(dict.fromkeys(_ID.findall(" ".join([p.in_reply_to, *p.references])))),
     )
@@ -279,8 +275,9 @@ def head(text: str, tokens: int) -> str:
 
 
 def clean(text: str) -> str:
-    """Mail can't close, or imitate, the tags that wrap it in a prompt."""
-    return _WRAPPER.sub(r"(\1)", text)
+    """Without characters that show nothing. Mail can't close, or imitate, the tags
+    that wrap it in a prompt, even with a tag it never ends."""
+    return _WRAPPER.sub(lambda m: f"({m[1]}{')' if m[2] else ''}", strip_invisible(text))
 
 
 def show(m: Message, number: int, total: int) -> str:
@@ -318,16 +315,3 @@ def render(messages: list[Message], skipped: int = 0, limit: int = THREAD_MAX_TO
     left = total - 1 - len(newest)
     note = [f"[{left} messages left out]"] if left else []
     return "\n".join([first, *note, *newest])
-
-
-def features(t: Thread) -> dict[str, Any]:
-    """What sampling needs to know of a thread, and nothing that says what is in it."""
-    text = "\n".join(f"{m.subject}\n{m.body[:20_000]}" for m in t.messages)
-    tokens = sum(est_tokens(show(m, 1, 1)) for m in t.messages)
-    return {
-        "messages": t.size,
-        "kind": Counter(m.kind for m in t.messages).most_common(1)[0][0],
-        "lang": detect_language(text[:8000]),
-        "action": bool(_ACTION.search(text)),
-        "very_long": bool(t.skipped) or tokens > THREAD_MAX_TOKENS,
-    }

@@ -12,7 +12,7 @@ from summaryspike.bedrock import (
     run_jobs,
     worst_usd,
 )
-from summaryspike.config import CAP_USD, CONTESTANTS, JUDGE, MODELS
+from summaryspike.config import CAP_USD, CONTESTANTS, MODELS
 from summaryspike.store import MemoryStore
 
 MICRO = MODELS["nova-micro"]
@@ -52,10 +52,9 @@ def caller(client, cap=CAP_USD, store=None):
 
 
 def test_the_table():
-    assert len(CONTESTANTS) == 6 and JUDGE.id.startswith("au.") and CAP_USD == 17
-    assert all(m.id.startswith("au.") for m in MODELS.values() if "anthropic" in m.id)
-    assert round(sum(MODELS[k].price_in for k in CONTESTANTS), 3) == 1.556
-    assert round(sum(MODELS[k].price_out for k in CONTESTANTS), 3) == 8.053
+    assert len(CONTESTANTS) == 5 and list(MODELS) == CONTESTANTS and CAP_USD == 17
+    assert round(sum(MODELS[k].price_in for k in CONTESTANTS), 3) == 0.456
+    assert round(sum(MODELS[k].price_out for k in CONTESTANTS), 3) == 2.553
 
 
 def test_the_request():
