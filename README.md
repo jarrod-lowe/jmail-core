@@ -14,7 +14,8 @@ that receives and sends the mail, hands over.
   [Nemotron Nano 3 30B writes the summaries](docs/design/spikes/SUMMARY-SPIKE.md#the-decision-2026-12-26),
   with Nova Lite as the backup. The owner's open concern is that they may be too long.
   The architecture is candidate B, split by repository: this one is the core, and
-  `jmail-email` (not created yet) will hold what is specific to email.
+  `jmail-email` (not created yet) will hold what is specific to email. The UI, and every decision
+  about it, is in [`jmail-web`](https://github.com/jarrod-lowe/jmail-web).
 - **Next, in order:**
   1. Follow the [implementation plan](docs/design/IMPLEMENTATION-PLAN.md), whose decisions are all made. It
      starts with what rdk needs, and its first goal measures the cold start.

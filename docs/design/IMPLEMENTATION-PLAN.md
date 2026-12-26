@@ -358,7 +358,7 @@ Not planned in detail. Each gets its own goals and pull requests when its turn c
 
 | | What | Waits for |
 | --- | --- | --- |
-| **A UI** | `jmail-web`, on CloudFront. It adds a second app client in Cognito and starts from the OpenAPI document | You, on what it should be |
+| **A UI** | [`jmail-web`](https://github.com/jarrod-lowe/jmail-web), on CloudFront. It adds a second app client in Cognito and starts from the OpenAPI document | You, on what it should be. That is worked out in its own repo |
 | **Staying in step** | Month fingerprints, `POST /sync`, `POST /threads:get`, and live updates | The UI. The nightly recount fills in older months, so nothing is lost by waiting |
 | **Sending** | Drafts, `send` and `outcomes`, bounces from `ses-mail`, attachments to upload, with a limit on uploads for each person | Whether `jmail-email` or `ses-mail` calls SES ([left open](architecture/EMAIL.md#sending-03)). It can go before the UI if you want it |
 | **Other people** | Invites, storage quotas, closing an account, a second kind of login | Someone else wanting an account |
