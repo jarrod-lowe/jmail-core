@@ -31,10 +31,10 @@ An email that can't be parsed is still stored: the raw file, whatever headers ca
 
 | Contract field | Rule |
 | --- | --- |
-| `dedupeKey` | `Message-ID` plus a hash of the whole body with attachments, `From`, `Subject` and `Date`. Without a `Message-ID`, a hash of the whole raw email. The body is included so that someone reusing a known ID can't hide a real email |
+| `dedupeKey` | `Message-ID` plus a hash of the whole body with attachments, `From`, `Subject` and `Date`. Without a `Message-ID`, a hash of the whole raw email. The body is included so that someone reusing a known ID can't hide a real email. An email suggested as `spam` adds a marker to the hash, so a forged copy is never taken for the real one |
 | `deliveryId` | The SES message ID |
 | `sortAt` | When SES received it |
-| `senderVerified` | From SES's own DMARC result in the event: pass is `yes`, fail is `no`, anything else `unknown`. **Never from an `Authentication-Results` header in the email**, which a sender can forge |
+| `senderVerified` | From SES's own DMARC result in the event: pass is `yes`, fail is `no`, anything else `unknown`. Also `unknown` unless there is exactly one `From` header with one address, as SES and our parser could pick different ones. **Never from an `Authentication-Results` header in the email**, which a sender can forge |
 | `threading.own` | This `Message-ID` |
 | `threading.joins` | `In-Reply-To`, then `References` from last to first. At most 10: the first and the last 9 |
 | `threading.weak` | The subject without `Re:` and similar, on every email. `search` is set only for a reply that has neither header. 30 days, with a shared participant |

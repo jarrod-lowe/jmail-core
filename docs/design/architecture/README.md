@@ -362,10 +362,11 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | Full-text index | Created with all ten fields and confirmed as `ENHANCED`. Terraform has no setting for it, so account setup creates it from Go |
 | Upload link into the locked bucket | Accepted with a signed SHA-256 checksum and `If-None-Match: *` |
 | Purge | Only tombstones left in DynamoDB, and nothing in any S3 version or vectors, with replies arriving and indexing under way throughout. No reply lost, and an old delivery sent again stays deleted |
+| Direct delete | Survives the event, the daily job and retries for 7 days, and an undo brings it back. The same for closing an account, with mail that came meanwhile |
 | Reply before original | One thread, whichever arrives first |
 | Trash, restore, trash again | Purged on the second date only |
 | Handover from `ses-mail` | Every "done when" in [SES-MAIL-CHANGES.md](SES-MAIL-CHANGES.md) |
-| Security | A type role is refused every call it doesn't need. A person whose login row is removed is refused within a minute. A reset login reaches the same mail, and the old one doesn't. A second kind of login works with no code change. A quarantined email reusing a real email's `Message-ID` leaves the real thread where it was. A crafted email past every parsing limit is still stored, and holds up no other |
+| Security | A type role is refused every call it doesn't need. A person whose login row is removed is refused within a minute. A reset login reaches the same mail, and the old one doesn't. A second kind of login works with no code change. A quarantined email reusing a real email's `Message-ID`, or an exact copy of it, leaves the real one where it was, whichever arrives first. An ID token is refused. A crafted email past every parsing limit is still stored, and holds up no other |
 | Restore | To a moment in the middle of a burst of commits. Mail accepted after the restore point is back, purged mail isn't, and an old client ends up right. An account created since then can log in, a closed one stays closed, a moved address stays moved, and an invite claimed twice at once still has one owner |
 | Core names no type | CI passes with only `note` installed, and fails if core imports a type |
 

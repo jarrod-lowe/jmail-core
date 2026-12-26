@@ -37,8 +37,8 @@ Account IDs are lowercase letters and digits. Times in sort keys are zero-padded
 | PK | SK | |
 | --- | --- | --- |
 | `LOGIN#<issuer>#<sub>` | `META`, `ACCT#<acct>` | → user ID, and a copy of each membership so the live-update check needs one read |
-| `USER#<user>` | `META`, `ACCT#<acct>` | The user, and each membership with its role |
-| `INVITE#<hash of a one-time code>` | `META` | Quota, expiry, and the existing user if it is for one, with whether it replaces their logins |
+| `USER#<user>` | `META`, `ACCT#<acct>`, `LOGIN#<issuer>#<sub>` | The user, each membership with its role, and each login. A login's two rows are always written together, so a user's logins can be found and removed |
+| `INVITE#<hash of a one-time code>` | `META` | Quota, and expiry after 7 days, which the claim checks itself |
 | `ADDR#<kind>#<value>` | `META` | → account. `*@domain` allowed |
 | `ACCTS` | `<acct>` | For sweeps and announcements |
 | `TYPES` | `<type>` | The manifest each type registered |
@@ -56,7 +56,7 @@ Account IDs are lowercase letters and digits. Times in sort keys are zero-padded
 | `ACTION` | `<id>` | State of a requested action |
 | `IDEM` | `<key>` | A client's repeated request and its result, 24 hours |
 | `PREP` | `<msg>` | Uploads promised for a message. One row however many tries, removed by the commit. After 21 days, past the longest queue wait, a sweep deletes the files **only if the message row doesn't exist** |
-| `PURGE` | `<due>#<thread>` | Trash waiting to be deleted, and purges under way. The thread row holds `<due>` |
+| `PURGE` | `<due>#<thread>` | Trash waiting to be deleted, and purges. State `trash`, `waiting` or `erasing`. The thread row holds `<due>` |
 | `AI` | `<yyyy-mm>` | Tokens and cost, for the alarm |
 
 ### Account rows: threads and messages
@@ -223,7 +223,7 @@ is** ([decision 8](README.md#decisions-for-the-owner)):
 | --- | --- |
 | Archive | It returns to the inbox |
 | Trash | It returns to the inbox, and its `PURGE` row is removed in the same commit |
-| Spam | If a **verified** message from the same address is already in the thread, and this one is verified too, it stays in spam, unread. Otherwise it starts a thread of its own, so nobody can hide real mail by getting a thread marked as spam first |
+| Spam | If **every** incoming message in the thread is verified and from one address, and this one is too, it stays in spam, unread. Otherwise it starts a thread of its own, so nobody can hide real mail by getting a thread marked as spam first |
 
 **Any way out of the trash removes the `PURGE` row in the same commit**, including restoring by hand.
 Otherwise trashing it again later would delete it on the old date.
@@ -242,10 +242,10 @@ a moment later starts a new thread. (DynamoDB's own expiry can run days late.)
    now, then marks the
    thread row `purging`, removes its label rows and updates their months, and logs it. The user sees
    it at once, and no new download links are given.
-   **If the user asked for it directly, the files and rows then wait 7 days** (the owner, 2026-12-26), with the
-   `PURGE` row re-dated to match. In that time an operator can undo it, in case someone else did the
-   deleting. Closing an account waits too. Mail that aged out of the trash doesn't, as it has waited
-   already.
+   **If the user asked for it directly, erasing waits 7 days** (the owner, 2026-12-26), in case someone else
+   did the deleting. The `PURGE` row is re-dated and marked `waiting`. Mail that aged out of the trash goes
+   straight to `erasing`, as it has waited already. **`jobs` never starts step 3 before the row's due date,
+   whatever asked it to:** the event, the daily job or a retry.
 2. **From then on nothing can join the thread.** Intake treats a key that leads to a purging or missing
    thread as absent, and points it at the new thread. A repeat of one of its messages counts as purged.
 3. **`jobs` first saves a marker in S3:** the thread's message IDs and vector counts. Every pass and
@@ -258,7 +258,13 @@ a moment later starts a new thread. (DynamoDB's own expiry can run days late.)
    left, then the thread row, with `message.purged`.
 5. **A second pass an hour later** removes anything written by work that was already under way,
    such as indexing or an upload link. `enrich` also re-checks the tombstone after it writes. Only
-   then does the `PURGE` row go. The daily job restarts any purge left unfinished.
+   then does the `PURGE` row go. The daily job starts any `waiting` row that is due, and restarts any `erasing`
+   one left unfinished.
+
+**Undoing it** within the 7 days is an operator command. It clears `purging`, rebuilds the label and month
+rows, and puts the thread back in the trash with a new due date. Replies that came meanwhile stay in their own
+thread. Until then lists, search and sync all treat a `purging` thread as gone. A restore from backup may
+bring a waiting thread back into the trash, like any other recent change.
 
 Backups hold the deleted rows for up to 7 days, the accepted limit. So mail deleted directly is gone from
 everywhere in jmail within about 14 days. Vector counts are written
@@ -267,10 +273,13 @@ results. Replacing a message's content follows that order too: raise the count, 
 vectors, delete the old, lower the count.
 
 **Other big deletions run as jobs in pieces:** removing a label from many threads, and closing an
-account. Closing marks the account first, which stops access, then purges every thread, its vector
-index and its directory rows, and sends `account.deleted`. **Its address rows stay, marked closed**, so
-that its mail is refused and doesn't fall through to whoever owns `*@domain`. Only the operator can
-release one.
+account.
+
+**Closing an account** stops all access at once, and also waits 7 days. Nothing else changes in that time: its
+directory rows stay and its mail is still received, so an operator can undo it with nothing lost. Then `jobs`
+marks its addresses closed, purges every thread, its vector index and its other directory rows, and sends
+`account.deleted`. **The address rows stay, marked closed**, so that its mail is refused and doesn't fall
+through to whoever owns `*@domain`. Only the operator can release one.
 
 ## Lists with several filters
 

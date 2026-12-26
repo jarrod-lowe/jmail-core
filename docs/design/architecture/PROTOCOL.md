@@ -28,7 +28,8 @@ All under `/v1/accounts/{acct}` except the first two.
 | `GET`, `PUT /types/{type}/settings` | A type's settings |
 | `POST /drafts`, `PATCH /drafts/{id}` | 0.3: common fields, plus `typeOptions` that core doesn't read |
 | `POST /messages/{id}/actions/{name}` | 0.3: send |
-| `POST /exports` | Start an export. Needs a [recent login](SECURITY.md#decisions) |
+| `POST /exports`, `GET /exports/{id}` | Start an export, and get its link when ready. Both need a [recent login](SECURITY.md#decisions) |
+| `POST /account:close` | Close the account. Needs a [recent login](SECURITY.md#decisions) |
 
 - **Fields:** `fields` picks what comes back. Asking for an unknown field is an error.
 - **Repeats:** any `POST` that changes something takes an `Idempotency-Key`, remembered 24 hours.
@@ -62,14 +63,17 @@ edge.
 ## Login
 
 Cognito Essentials with its managed login pages, passkeys or an authenticator app, and no trigger
-Lambdas. The HTTP API's JWT check rejects bad tokens before any code runs.
+Lambdas. The HTTP API's JWT check rejects bad tokens
+before any code runs. Every `/v1` route requires the app's own scope, as otherwise an ID token would be
+accepted in place of an access token.
 
 1. `api` maps the token's issuer and `sub` to a jmail user. Accounts belong to the user, never to
    the `sub`, so a second login method can be added later.
 2. On the first login, startup refuses with a reason, and the client sends its one-time invite code
    to `invites:accept`. (Matching by email address wouldn't work: it isn't in the access token.)
    Setup is two repeatable steps. The base role claims the invite and writes the user, membership
-   and account ID as [directory rows](DATA-MODEL.md#directory-rows), in one transaction. Then an
+   and account ID as [directory rows](DATA-MODEL.md#directory-rows), in one transaction,
+   and refuses a login that already belongs to a user. Then an
    ordinary commit creates the account and its labels, and emits `account.created`. The next call
    finishes an interrupted setup.
 3. `jobs` creates the account's vector index. Search says "not ready" until then.

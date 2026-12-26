@@ -39,6 +39,12 @@ verification, and count as MFA only with `FactorConfiguration` set to
 recovery is `admin_only`. The app's tokens don't carry the `aws.cognito.signin.user.admin` scope, which would
 let a stolen one add its own passkey.
 
+- **Session tracking is on, and the app client's `SSOSession.MaxValidityMinutes` is 0,** so Cognito always asks
+  for a real login. Otherwise its browser cookie hands out new tokens for an hour with no login. People stay
+  logged in through refresh tokens, so they won't notice.
+- **The issuer type is `UPDATED`,** which AWS recommends, chosen before the first login. Changing it later
+  changes every token's issuer, which would lock everyone out until their login rows are moved.
+
 ### Ready for federation
 
 Logging in through another provider is a later requirement, so nothing may assume that a login was
@@ -51,14 +57,16 @@ defined in Cognito:
 - **The invite is the gate, not "no self sign-up".** A federated user appears in Cognito at their first
   login whatever that setting says. Without an invite they reach nothing.
 - **MFA is the provider's job** for a federated login, as Cognito's doesn't apply.
-- **One user may have several logins,** so moving to a provider means claiming an invite with the new one.
+- **One user may have several logins,** and the command below adds one, so that is how someone moves to a
+  provider.
 
 ### Ending access
 
-- **Sign out everywhere** is Cognito's `AdminUserGlobalSignOut`. It stops refreshes at once, but an access
+- **Sign out everywhere** is Cognito's `AdminUserGlobalSignOut`. It stops refreshes at once, and with
+  session tracking on it ends browser sessions too. But an access
   token already issued works until it expires, **up to 15 minutes**, as API Gateway doesn't check for
   revocation.
-- **Faster:** removing the login's row in jmail stops it within a minute.
+- **Faster:** removing the login's rows in jmail stops it within a minute.
 - **Logging out** goes through Cognito's logout page and wipes local data: the app keeps bodies in storage it
   controls, not in the browser's HTTP cache.
 
@@ -68,12 +76,15 @@ Someone with AWS access does it, with a written runbook. Cognito has no administ
 passkey, so the login is replaced:
 
 1. Delete the person's user in Cognito, which also makes the lost passkey useless.
-2. Create a new one, in the console or CLI.
-3. Run the command that makes an invite **for the existing jmail user**, marked to replace their old logins.
-4. They log in and claim it. Their accounts and mail are untouched.
+2. Create a new one, in the console or CLI. Cognito shows its `sub`.
+3. Run the command that links that issuer and `sub` to the existing jmail user and removes the old logins. It is
+   one transaction, which also changes the live-update channel's name. It refuses a login that already
+   belongs to someone.
 
-The invite is the normal one, with a user named in it. It works the same for any kind of login. Each person
-should add a second passkey, so that this is rare.
+The person then logs in and finds their mail as it was. **There is no code or invite that opens an existing
+mailbox,** so there is none to leak. A federated login works the same way: the person logs in once, gets
+nothing, and the operator links the `sub` that Cognito now shows. Each person should add a second passkey, so
+that this is rare.
 
 ### Limits
 
@@ -110,7 +121,12 @@ The repos are public, and merging deploys to prod.
 - **Terraform plans stay out of public logs,** as they show account IDs.
 - **Deletion protection** on prod's table and user pool. `make reset` refuses to run on prod.
 - **Test's deploy role may only touch `jmail-test-*` names,** and roles it creates must carry a boundary
-  with the same limit. See the accepted risk below.
+  with the same limit. **Names don't work for API Gateway, Cognito, AppSync and CloudFront,** whose addresses
+  hold a generated ID. For those the role needs an `Environment=test` tag on the resource and on creating it,
+  and can't change that tag.
+- **The test role can't raise its own rights.** The deploy roles, the boundary policy and the GitHub trust
+  are set up apart, outside `jmail-test-*`. It can't remove or swap a boundary, and may pass only test roles.
+  See the accepted risk below.
 
 ## Encryption
 
@@ -128,16 +144,16 @@ All by the owner, on 2026-12-26.
 | C. Test and prod in one AWS account | Together for now, kept apart by [names](README.md#environments-and-releases). **Separated before really going live** |
 | D. DMARC failure when the sender's policy is `quarantine` | [Spam](EMAIL.md#what-email-supplies) |
 | E. When the AI spending alarm goes off | The operator can [pause summaries by hand](README.md#background-work). Nothing pauses by itself |
-
 **The recent login (A)** uses the token's `auth_time`. The app sends the user to Cognito with
-`prompt=login`, so that an open session isn't simply reused. To check for each provider when federation
-comes: it may log someone in again without asking. The 7 days protect the mail either way.
+`prompt=login`, which Cognito also passes to a provider. Refreshing a token doesn't change `auth_time`. To
+check for each provider when federation comes: it may log someone in again without asking. The 7 days
+protect the mail either way.
 
 ## Accepted risks
 
-- **Until go-live, test and prod share an AWS account.** Names stop them colliding, but are a weaker wall
-  than an account: one policy mistake in test could reach prod. **Separate them before prod holds mail that
-  anyone relies on.**
+- **Until go-live, test and prod share an AWS account.** Names and tags stop them colliding, but are a
+  weaker wall than an account: one policy mistake in test could reach prod. **Separate them before prod
+  holds mail that anyone relies on.**
 - **A compromised core Lambda can reach every account.** Per-account credentials guard against bugs.
 - **The operator can read everyone's mail.** Family members should be told.
 - **Up to 50 excerpts for each search go to Oregon,** including mail others sent to that account.
@@ -147,4 +163,17 @@ comes: it may log someone in again without asking. The 7 days protect the mail e
 - **A download link works for anyone who holds it,** for about 10 minutes.
 - **A hostile email can make a summary or a search order misleading.** Nothing acts on either.
 - **Records of address changes outlive a closed account** by 90 days.
-- **Cognito has no backup.** Losing the pool means a new invite for every person.
+- **Cognito has no backup.** Losing the pool means linking every person again by hand.
+
+## Before really going live
+
+- Test and prod are in separate AWS accounts.
+- The real code and AWS permissions have had a security review. This one was only on paper.
+- These have been tried on AWS, as its documentation doesn't settle them:
+  - `auth_time` changes only with a real login, including a federated one.
+  - The page for adding a passkey asks for a fresh login.
+  - Deleting a Cognito user stops its refresh tokens and browser session at once.
+  - API Gateway's IAM check tells apart every path in the [role table](#a-role-for-each-function), such as
+    `{id}:report`.
+  - The tag conditions hold for every call Terraform makes.
+  - What SES reports for an email with two `From` headers.

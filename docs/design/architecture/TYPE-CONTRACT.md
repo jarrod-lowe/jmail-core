@@ -71,8 +71,11 @@ opaque. Because it is fixed by the content, file names and rows are the same on 
 - **A `deliveryId` seen before** (the last 20 are kept): a retry. Nothing changes, and the stored result
   is returned.
 - **New `deliveryId`:** a second real delivery, such as mail to yourself. Core adds the delivered
-  address and any suggested label the thread lacks, unless the thread is in archive, trash or spam.
+  address and any suggested label the thread lacks **except `spam`**, unless the thread is in archive, trash
+  or spam.
   **If core only had the copy you sent,** this is its first arrival, and counts as new mail.
+- **A copy the type suggests as spam needs its own `dedupeKey`,** so it is a separate message. Otherwise a
+  forged copy could move the real one into spam or, arriving first, take its place there.
 - **Purged, or being purged:** refused for 90 days by a tombstone, so a replayed queue can't bring back
   deleted mail. The type treats this as success.
 
