@@ -252,7 +252,8 @@ a moment later starts a new thread. (DynamoDB's own expiry can run days late.)
    restart works from it, as the rows it describes are about to go.
 4. **For each message, `jobs` first writes its tombstone, which stays for 90 days.** Then it removes the
    message, in an order that can restart anywhere: its vectors; its address rows, and **only the keys
-   that still point to this thread**; every S3 version under its prefix, bypassing the lock, with the
+   that still point to this thread** (a weak key loses just this thread's entry, and its row goes only
+   when no entry is left); every S3 version under its prefix, bypassing the lock, with the
    stored envelope last; then its row, lowering the vector count in the same transaction so that a
    repeat can't lower it twice. After the last message go people made automatically who have nothing
    left, then the thread row, with `message.purged`.
