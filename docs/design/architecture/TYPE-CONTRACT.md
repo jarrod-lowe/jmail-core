@@ -134,6 +134,11 @@ type.
 
 Core's rules, the same for every type. Keys are opaque, and separate for each type.
 
+**A message whose `suggestLabels` includes `spam` skips all of this.** Core ignores its keys, `own`
+included, starts a thread for it alone, and points no keys at that thread. So it can't pull a real thread into
+spam by reusing a real message's ID, or catch a real message that arrives later. If the user moves it out of
+spam, core then registers those of its keys that nothing else uses.
+
 1. If the message is a reply sent from here, its thread is already known.
 2. Look up `own`. **It exists if a reply arrived first** and reserved it.
 3. Look up `joins` in order. The first that exists wins.
@@ -141,7 +146,8 @@ Core's rules, the same for every type. Keys are opaque, and separate for each ty
    if asked. Every message *registers* its weak key, but only some *search* by it.
 5. Otherwise start a thread.
 6. Point `own`, every `joins` key and the weak key at that thread, **including keys of messages not
-   yet seen**. A `joins` key already used by another live thread is left alone.
+   yet seen**. A key already used by another live thread is left alone, `own`
+   included, unless that thread is in spam, when the key moves to this one.
 
 **A stranger can write any key**, so two rules limit what that does. A key reserved for a message
 not yet seen counts only if the two messages share a participant besides the account's own

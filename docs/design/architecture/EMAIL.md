@@ -40,7 +40,7 @@ An email that can't be parsed is still stored: the raw file, whatever headers ca
 | `threading.weak` | The subject without `Re:` and similar, on every email. `search` is set only for a reply that has neither header. 30 days, with a shared participant |
 | Address value | Lowercased, with an internationalised domain in its ASCII form. The `+tag` is kept |
 | `hints.bulk` | `List-Unsubscribe`, `List-Id` or `Precedence: bulk` |
-| `suggestLabels` | `inbox`. **`spam` instead when DMARC failed and the sender's policy is `quarantine`** (the owner, 2026-12-26). Such an email gives no `joins` or weak key, so it can't pull a real thread into spam |
+| `suggestLabels` | `inbox`. **`spam` instead when DMARC failed and the sender's policy is `quarantine`** (the owner, 2026-12-26). Core then [ignores its thread keys](TYPE-CONTRACT.md#how-core-finds-the-thread), so it can't pull a real thread into spam |
 | `detail` (`email/1`) | Selected headers, MIME structure, authentication results, `Reply-To`, mailing list and unsubscribe links, calendar parts |
 
 **Files:** `raw` (the original, `message/rfc822`), each attachment and inline image, any body too
