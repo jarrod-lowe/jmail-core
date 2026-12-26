@@ -142,12 +142,13 @@ spam, core then registers those of its keys that nothing else uses.
 1. If the message is a reply sent from here, its thread is already known.
 2. Look up `own`. **It exists if a reply arrived first** and reserved it.
 3. Look up `joins` in order. The first that exists wins.
-4. If `weak.search` is set, look up its key: recent enough, and a participant shared with the thread
-   if asked. Every message *registers* its weak key, but only some *search* by it.
+4. If `weak.search` is set, look up its key. **A weak key holds up to 10 threads**, the most recently used,
+   as unrelated threads often share a subject. The newest that is recent enough wins, and that shares a
+   participant if asked. Every message *registers* its weak key, but only some *search* by it.
 5. Otherwise start a thread.
-6. Point `own`, every `joins` key and the weak key at that thread, **including keys of messages not
-   yet seen**. A key already used by another live thread is left alone, `own`
-   included, unless that thread is in spam, when the key moves to this one.
+6. Point `own` and every `joins` key at that thread, **including keys of messages not yet seen**. One of
+   these already used by another live thread is left alone, unless that thread is in spam, when the key
+   moves to this one. The weak key instead **adds** this thread to its list, or moves it to the front.
 
 **A stranger can write any key**, so two rules limit what that does. A key reserved for a message
 not yet seen counts only if the two messages share a participant besides the account's own

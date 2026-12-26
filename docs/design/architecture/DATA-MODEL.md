@@ -68,7 +68,7 @@ Account IDs are lowercase letters and digits. Times in sort keys are zero-padded
 | `M#<msg>` | `META` | Envelope fields, read state, thread, file list, content in use, vector count, the last 20 `deliveryId`s, `rev` |
 | `M#<msg>` | `INDEX` | What has been indexed, and when |
 | `L#<label>` | `<lastAt>#<thread>` | Label row, with the thread's `rev`. One for each label on the thread |
-| `K#<type>#<hash>` | `META` | Thread key → thread, and when last used |
+| `K#<type>#<hash>` | `META` | Thread key → thread, and when last used. A weak key holds up to 10 of these, newest first |
 | `AD#<kind>#<value>` | `<sortAt>#<msg>` | Messages to or from an address, with role and vector count |
 | `GONE#<msg>` | `META` | Tombstone of a purged message, 90 days |
 
