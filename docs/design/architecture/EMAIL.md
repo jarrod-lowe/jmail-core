@@ -80,10 +80,17 @@ Drafts, replies, the undo window and thread placement are core's. On `action.req
    account.
 2. Build the MIME, with `In-Reply-To` and `References` from the message replied to, and upload it as
    `raw`.
-3. Record the attempt in the `jmail-email` table, then send through SES with `ses-mail`'s
+3. Record the attempt in the `jmail-email` table (below), then send through SES with `ses-mail`'s
    configuration set.
 4. Report `done`, with the SES message ID and this message's thread key, so replies find the thread.
 5. `outcomes` subscribes to `ses-mail`'s bounce and complaint topics and reports them against the
    sent message.
+
+The table is in [single-table design](README.md#repositories), though it starts with two kinds of row:
+
+| PK | SK | |
+| --- | --- | --- |
+| `SEND#<action>` | `META` | State of an attempt, account, message, SES message ID |
+| `SES#<SES message ID>` | `META` | → the action, so that a bounce or complaint finds it |
 
 Whether this calls SES itself or asks `ses-mail` to send can wait for 0.3. Both fit the contract.

@@ -135,6 +135,9 @@ jmail-email/
   infra/        Terraform, same layout
 ```
 
+- **A repo that needs DynamoDB has one table, in single-table design** (the owner, 2026-12-26): generic
+  `PK` and `SK` keys, a prefix for each kind of row, and one expiry attribute. This holds **even while
+  it has only one kind of row**, so a second kind never needs a new table or new keys.
 - **There is no `jmail-libs` repo (proposed).** The shared code is the contract and its helpers,
   and both belong to core. They are separate Go modules, so a type pulls in neither core's code
   nor its dependencies. `jmap-service-libs` had one version number for everything, and core and

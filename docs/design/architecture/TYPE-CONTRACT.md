@@ -220,5 +220,15 @@ A `jmail-rss` repo, with no change to core:
 | Display | Sanitised article HTML |
 | Compose, actions | None |
 
+Its table, in [single-table design](README.md#repositories):
+
+| PK | SK | |
+| --- | --- | --- |
+| `FEED#<hash of URL>` | `META` | URL, last check, `ETag`, `Last-Modified`, failures |
+| `FEED#<hash of URL>` | `ACCT#<acct>` | An account that follows it |
+| `ACCT#<acct>` | `FEED#<hash of URL>` | The same, the other way round, to compare with a changed list |
+| `DONE#<acct>#<hash of URL>` | `<entry hash>` | An entry already delivered. Kept while the feed still lists it |
+| `DUE#<yyyy-mm-ddThh>` | `<minute>#<hash of URL>` | When to check next. The schedule reads this hour and the ones before it |
+
 It marks an entry delivered only after core says it is stored. If it stops in between, it sends the
 entry again, and core recognises it.

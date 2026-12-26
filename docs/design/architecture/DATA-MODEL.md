@@ -12,8 +12,7 @@ Everything here belongs to `jmail-core`. Types reach it only through the
 | S3 `staging` | Client uploads not yet in a message | No lock, deleted after 7 days |
 | S3 Vectors | One index for each account | Rebuilt from `content.json` |
 
-**One table for each repo, in single-table design** (the owner, 2026-12-26). Every kind of row shares
-generic `PK` and `SK` keys, told apart by prefix, and one expiry attribute. In core's code, only the
+**This is the [single-table design](README.md#repositories) every repo uses.** In core's code, only the
 package that owns a kind of row reads or writes it.
 
 On-demand billing throughout. **No GSIs or LSIs:** every list is ordinary rows, written in the same
