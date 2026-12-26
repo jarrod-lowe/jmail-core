@@ -368,5 +368,5 @@ architecture will come later.
 one ([no spike has to run first](ARCHITECTURE-CANDIDATES.md#spikes-and-checks-for-the-build)).
 Then comes its detailed design, starting from
 [Open for detailed design](ARCHITECTURE-CANDIDATES.md#open-for-detailed-design)
-and [SEARCH-DESIGN.md](SEARCH-DESIGN.md). Which model writes the summaries is a
-separate question, with [its own spike](spikes/SUMMARY-SPIKE.md).
+and [SEARCH-DESIGN.md](SEARCH-DESIGN.md). Nemotron Nano 3 30B will write the
+summaries ([decided 2026-12-26](spikes/SUMMARY-SPIKE.md#the-decision-2026-12-26)).

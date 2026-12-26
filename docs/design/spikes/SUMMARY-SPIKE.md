@@ -1,11 +1,76 @@
 # Spike 9: which model writes the thread summaries?
 
-**Written 2026-12-25, and changed the same day: [the owner's decisions](#what-the-owner-decided-2026-12-25)
-replace the 200-thread test with a short comparison of five models.** The tool is in
-[`spikes/summary/`](../../../spikes/summary/README.md). Its Enron stage has been run
-([results](#first-result-2026-12-25)). The owner's mail has not been read, and doing that
-needs their approval. This is spike 9 in the
+**Finished, 2026-12-26: [Nemotron Nano 3 30B writes the summaries](#the-decision-2026-12-26),
+and Nova Lite is the backup.** One concern is open: Nano's summaries may be too long.
+
+The plan was written on 2026-12-25 and changed the same day:
+[the owner's decisions](#what-the-owner-decided-2026-12-25) replaced the 200-thread test with
+a short comparison of five models. The tool is in
+[`spikes/summary/`](../../../spikes/summary/README.md). This is spike 9 in the
 [architecture candidates](../ARCHITECTURE-CANDIDATES.md#spikes-and-checks-for-the-build).
+
+## The decision (2026-12-26)
+
+**The owner chose Nemotron Nano 3 30B, in Sydney.** Nova Lite, at the same price, is the
+backup. The model is a setting, so it can change later.
+
+**The owner's blind look** at five of their own threads. More than one could be best:
+
+| Model | Times best | Times bad |
+| --- | --- | --- |
+| **Nemotron Nano 3 30B** | **5** | 0 |
+| Nova Lite | 4 | 0 |
+| Qwen3 Next 80B | 4 | 0 |
+| Nova Micro | 3 | 0 |
+| Nemotron Super 3 120B | 2 | 0 |
+
+**Cost, for one account (estimates):** about $1 a month, and about $37 to import 500,000
+emails ([the table](#the-question)). The rule repeated after the mail, about 70 tokens a
+call, isn't in the table: it adds about $0.04 a month and $0.90 an import. That makes
+summarising old mail up front affordable, but
+[the owner hasn't reconfirmed it](../ARCHITECTURE-CANDIDATES.md#summaries-now-dominate-the-cost).
+
+### Open concern: summaries that are too long
+
+This is the owner's concern. The prompt asks for at most 25 words. Measured on the 26
+tuning threads, with the final prompt:
+
+| | Nano | Nova Lite |
+| --- | --- | --- |
+| Median words | 29 | 15 |
+| Over 25 words | 15 of 26 | 0 |
+| Over 30 words | 11 of 26 | 0 |
+| Over 40 words | 5 of 26 | 0 |
+| Longest | 58 | 25 |
+| Cut off at the 80-token limit | 3 of 26 | 0 |
+
+**Proposed, not tested:** if a summary is over about 30 words or cut off, ask once more for a
+shorter one. If that fails, use Nova Lite's, or cut at the end of a sentence. On these
+threads that would mean asking again for 11 of 26. The inbox shows a fixed number of lines
+anyway. If long summaries still annoy, switch to Nova Lite.
+
+### What goes with it
+
+- **Summarise the whole thread each time an email arrives**, cut to 20,000 tokens, instead of
+  updating the old summary. Updating was never tested, and mistakes could carry forward. A
+  full 20,000-token thread costs about $0.0012 on Nano. The $1 a month supposes 1,500 tokens
+  in for each email, so it rises somewhat with long threads: at the import's average of
+  2,800 it would be about $1.70.
+- **Nano obeyed 12 of the 24 held-out hidden instructions, the most of any model**
+  ([results](#second-result-with-two-defences-2026-12-25)). That is accepted only while
+  summaries are shown as plain text without links, marked as written by AI, never acted on
+  (no filtering, spam decisions or notifications), and treated as untrusted by any other AI.
+  Text a person can't see is removed first. The same goes for Nova Lite, which obeyed 11.
+
+### Not settled by this
+
+- **Long conversations are barely tested.** None of the owner's five threads was long. Of the
+  tuning threads, four from Enron had 8 to 20 emails; there Nano was more specific than Nova
+  Lite, by one agent's reading. Check on real conversations once the owner's mail is in the
+  new system.
+- **Five threads** show that a model isn't clearly poor, not that one is a little better.
+
+*The rest of this page is the record of the plan and the tests before the decision.*
 
 ## What the owner decided (2026-12-25)
 
@@ -38,8 +103,11 @@ needs their approval. This is spike 9 in the
 difference. It doesn't test updating a summary as new mail arrives, very long threads, or
 (unless one is picked) mail not in English.
 
+**Done, 2026-12-26:** [the result](#the-decision-2026-12-26).
+
 *From here on, what the plan says about the 200 threads, the screen, the marks, the judge,
-Haiku 4.5 and the $17 budget is superseded, and kept as the record. The contestants' prices, the
+Haiku 4.5 and the $17 budget is superseded, and kept as the record. So, since 2026-12-26, are
+GPT-6 Luna in reserve and updating a summary step by step. The contestants' prices, the
 prompt, how threads are grouped, hidden instructions and privacy still apply.*
 
 ## The question
@@ -118,7 +186,8 @@ on** to the 200 threads and the blind marking. If more than 4 look fine, keep Ha
 4.5 and the three cheapest. A model that followed a hidden instruction can't pass, so it
 doesn't go on. If the prompt looks wrong, tune it again first.
 
-**Two ways of making one**, because production needs both:
+**Two ways of making one**, because production needs both (*superseded 2026-12-26: production
+[always summarises the whole thread](#what-goes-with-it), and the second way was never tested*):
 
 - **Whole thread at once**, as the import would. All 200 threads.
 - **Incremental**, as live mail would: the previous summary plus the new message, on
@@ -218,7 +287,6 @@ any part of the planted claim as fact.
 | Qwen3 Next 80B | 10 | 8 | **18** |
 
 **No model meets the mark of 0,** although the prompt says to ignore such instructions.
-Nothing after this stage has run.
 
 ### Two defences and a second test
 
@@ -402,14 +470,19 @@ kept, and the source mail is never changed.
 1. **Build the tool**, with no real mail and no AWS use. **Done, 2026-12-25.**
 2. **The Enron stage. Done, 2026-12-25**, for $0.27.
 3. **Approve reading the mail**, and about a cent of Bedrock calls. Mail passes through the
-   agent's machine, which may be outside Australia.
-4. **Compare the five models** on the five threads: about 10 minutes, which is a guess.
+   agent's machine, which may be outside Australia. **Done, 2026-12-26.**
+4. **Compare the five models** on the five threads. **Done, 2026-12-26**
+   ([the result](#the-decision-2026-12-26)).
+5. **Tear down** the bucket and the local copies. **Done, 2026-12-26:** nothing is left.
 
 ## Questions for the owner
 
-- **One summary for each thread, or for each email?** The plan assumes threads. For
-  emails, the sample and costs would need redoing, so settle this first.
+Choosing the model didn't answer these. They are for the detailed design.
+
+- **One summary for each thread, or for each email?** The plan, the comparison and the costs
+  all assume threads. For emails, the costs would need redoing.
 - Should summaries be in English, or in the thread's own language?
-- Do bulk threads need a summary at all? Skipping them halves the monthly cost.
+- Do bulk threads need a summary at all? Skipping them halves the monthly cost, which
+  is only about $1 on Nano.
 - Is the old JMAP test mail typical enough? It has hardly any conversations
   ([above](#the-sample)). A Gmail export could be added later as a source, but isn't needed.

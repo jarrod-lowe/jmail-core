@@ -4,20 +4,19 @@ A personal messaging service on AWS: a universal inbox that starts with email an
 adds other kinds of message later. It picks up where `ses-mail`, a separate project
 that receives and sends the mail, hands over.
 
-## Status (2026-12-25)
+## Status (2026-12-26)
 
 **Design stage: nothing is built or deployed.**
 
-- **Done:** the concept, four candidate architectures, and a spike that tested search.
-  The spike has been torn down.
+- **Done:** the concept, four candidate architectures, and two spikes. The one that tested
+  search has been torn down; so has the one that chose the summary model.
 - **Decided:** search uses Amazon S3 Vectors, with broad filters split into date windows.
+  [Nemotron Nano 3 30B writes the summaries](docs/design/spikes/SUMMARY-SPIKE.md#the-decision-2026-12-26),
+  with Nova Lite as the backup. The owner's open concern is that they may be too long.
 - **Next, in order:**
   1. The owner chooses a candidate (A to D; the reviewer leans to B).
      [No spike has to run first](docs/design/ARCHITECTURE-CANDIDATES.md#spikes-and-checks-for-the-build).
   2. Someone writes its detailed design.
-- **Separately:** a [spike to choose the summary model](docs/design/spikes/SUMMARY-SPIKE.md)
-  has run on public and invented mail. Next, the owner compares five cheap models on five
-  of their own threads, once they approve reading that mail. It doesn't affect the choice.
 
 ## Reading order
 
@@ -39,7 +38,7 @@ For more depth:
   [results](docs/design/spikes/SEARCH-SPIKE-STATUS.md),
   [plan](docs/design/spikes/SEARCH-SPIKE.md) and
   [runbook](docs/design/spikes/SEARCH-SPIKE-RUNBOOK.md), and the
-  [plan for the summary model spike](docs/design/spikes/SUMMARY-SPIKE.md).
+  [decision, results and plan of the summary model spike](docs/design/spikes/SUMMARY-SPIKE.md).
 
 ## Code
 
@@ -48,5 +47,5 @@ AWS access: `make test lint` from each folder.
 
 - [spikes/search/](spikes/search/): the search spike, kept as the exact record of what was
   tested.
-- [spikes/summary/](spikes/summary/README.md): the summary model spike, partly run. It
+- [spikes/summary/](spikes/summary/README.md): the summary model spike, finished. It
   imports a little of the search spike's code.

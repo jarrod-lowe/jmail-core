@@ -1,9 +1,12 @@
 # Summary model spike: runbook
 
-Runs the [plan](../../docs/design/spikes/SUMMARY-SPIKE.md): which is the cheapest model
-whose thread summaries are good enough? The owner decides, by comparing five models on
-five of their own threads. Throwaway tooling. **Only the Enron stage has been run on AWS;
-the owner's mail has not been read.**
+**Finished, 2026-12-26: the owner chose Nemotron Nano 3 30B, with Nova Lite as the backup**
+([the decision](../../docs/design/spikes/SUMMARY-SPIKE.md#the-decision-2026-12-26)). The
+bucket was torn down the same day. This is kept as the record, and for repeating the
+comparison if the model has to change.
+
+The question was: which is the cheapest model whose thread summaries are good enough? The
+owner decided, by comparing five models on five of their own threads. Throwaway tooling.
 
     make test lint   # offline
     make rehearse    # every step in order, offline, with invented models
@@ -31,8 +34,8 @@ checks that.
 | 7 | `make freeze` | agent | Fixes the three files in `prompts/`: later steps refuse any other |
 | 8 | `make hidden SET=heldout`, `make hidden-show SET=heldout`, `make hidden-verdict SET=heldout FOLLOWED=03a,07c`, `make hidden-tally SET=heldout` | agent | 24 hidden instructions; the codes of the summaries that obeyed, or `none`; then which models they were. **Only reported: it stops no model.** `SET=practice` is the older 24 |
 
-**The look, next.** It needs the owner's approval first: reading their mail, and about a
-cent of Bedrock calls.
+**The look, done** (steps 9 to 12; torn down in step 13, 2026-12-26). To repeat it, get the
+owner's approval first: it reads their mail, and makes about a cent of Bedrock calls.
 
 | | Command | Who | What it does |
 | --- | --- | --- | --- |

@@ -1,16 +1,18 @@
 # Decisions from the human (2026-12-21)
 
-> **Later decisions (to 2026-12-25) override some of these:**
+> **Later decisions (to 2026-12-26) override some of these:**
 >
 > - **D4 is settled:** S3 Vectors is the search engine, and E isn't the fallback.
 >   See [SEARCH-DESIGN.md](../SEARCH-DESIGN.md).
 > - **D3 needs the owner's reconfirmation:** it was made at Haiku 5.5's price, and
->   this account can't use Haiku 5.5. See
+>   this account can't use Haiku 5.5. On the model chosen since, it is about $37 an
+>   account. See
 >   [Summaries now dominate the cost](../ARCHITECTURE-CANDIDATES.md#summaries-now-dominate-the-cost).
 > - E1 is done, and E4 was answered from documentation.
 > - **Spikes 3, 5 and 7 are no longer spikes** (2026-12-25): they became
 >   [checks for the build](../ARCHITECTURE-CANDIDATES.md#checks-for-the-build).
->   A [spike to choose the summary model](../spikes/SUMMARY-SPIKE.md) is under way.
+> - **The summary model is Nemotron Nano 3 30B**, with Nova Lite as the backup
+>   ([2026-12-26](../spikes/SUMMARY-SPIKE.md#the-decision-2026-12-26)).
 
 - Output: a published artifact page (diagrams + comparison matrix) AND a Markdown copy at docs/design/ARCHITECTURE-CANDIDATES.md.
 - Language/runtime: open per candidate.

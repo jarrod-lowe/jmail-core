@@ -49,12 +49,10 @@ research behind them was done on 2026-12-21. The search parts were updated on
    Data held by ses-mail, including its bucket, is out of scope for now.
 2. **Imported history is summarised up front** for now, which needs no extra
    code. A lazy summariser, run when a thread is first opened, can be added
-   later. **Needs the owner's reconfirmation:** this was decided at Haiku
-   5.5's price, about $100 an account. Haiku 5.5 isn't available to this
-   account for the foreseeable future, and on Haiku 4.5 it is about $780
-   (about $660 with one-sentence summaries).
-   The cheaper options are in
-   [Summaries now dominate the cost](#summaries-now-dominate-the-cost).
+   later. **Still needs the owner's reconfirmation:** this was decided at Haiku
+   5.5's price, about $100 an account, and this account can't use Haiku 5.5.
+   Price is no longer the obstacle: on Nemotron Nano, chosen since (5 below),
+   it is about $37 ([the costs](#summaries-now-dominate-the-cost)).
 3. **S3 Vectors is the search engine** (decided 2026-12-25), after the
    [search spike](spikes/SEARCH-SPIKE-STATUS.md). **The spike's verdict was
    red**, and its rule was to fall back to per-account index files (E) for
@@ -66,6 +64,11 @@ research behind them was done on 2026-12-21. The search parts were updated on
    E is not built, and it is no longer the standing fallback.
 4. **A's signed-cookie window** (about 15 minutes in which a deleted file
    can still be fetched) is acceptable as stated.
+5. **Nemotron Nano 3 30B writes the thread summaries** (decided 2026-12-26), in
+   Sydney, with Nova Lite as the backup at the same price. The owner chose it
+   after a blind look at five of their own threads. The model is a setting.
+   Their open concern is that its summaries may be too long. See
+   [the decision](spikes/SUMMARY-SPIKE.md#the-decision-2026-12-26).
 
 **Still open:** which candidate goes into detailed design. That is the owner's
 choice, and [no spike has to run before it](#spikes-and-checks-for-the-build). The
@@ -111,7 +114,8 @@ Security Token Service.
 Normalised for all four: 10 accounts, 5M messages, 500 GB of files,
 3k messages a day, 300k API calls and 50k pushes a month, 7-day PITR, small
 objects in S3 Standard. AI adds the same to every candidate: about $125–250 a
-month on Haiku 4.5, or about $6–10 on Nova Micro (next section).
+month on Haiku 4.5, or about $6–10 on Nova Micro (next section). **On Nemotron
+Nano, the model chosen on 2026-12-26, it is about $12**, or more with long threads.
 
 | | Idle / month | Normal / month, excl. AI | Gmail import / account, excl. summaries |
 | --- | --- | --- | --- |
@@ -130,14 +134,22 @@ month on Haiku 4.5, or about $6–10 on Nova Micro (next section).
 - Including AI on Haiku 4.5, a normal month is about $150–280 (A), $145–275
   (B), $150–280 (C) and $150–275 (D). One heavy account is about $19–34 a
   month (about $1 more on C), which can pass the concept's $10–20. On Nova
-  Micro it is about $7–10.
+  Micro it is about $7–10, and on Nemotron Nano, the model chosen, about $7–11.
 - The import figures leave out summaries, which are the same for every
-  candidate. Summarising all imported history up front on Haiku 4.5 would add
-  about $780 per account (about $660 with one-sentence summaries).
+  candidate. Summarising all imported history up front would add about $37 per
+  account on Nemotron Nano (on Haiku 4.5, about $660).
 - Reranking searches adds $0.002 a search, which isn't in the table: ten a day
   is about $0.60 a month.
 
 ### Summaries now dominate the cost
+
+**No longer true on the chosen model (2026-12-26).** Nemotron Nano 3 30B costs about
+**$1 a month and $37 an import** for each account, and Nova Lite, the backup, the same.
+The rule repeated after the mail (about 70 tokens a call) adds about $0.04 a month and
+$0.90 an import. The monthly figure supposes 1,500 tokens in for each new email. We now
+[summarise the whole thread each time](spikes/SUMMARY-SPIKE.md#what-goes-with-it), so it
+rises with long threads: about $1.70 at 2,800 tokens, and about $0.0012 for one full
+thread of 20,000. The rest of this section is the comparison that led there.
 
 These are **estimates**, from the token counts and prices in
 [research/03-search-ai.md](research/03-search-ai.md#7f-re-costed-for-haiku-45-2026-12-25),
@@ -158,15 +170,14 @@ other AI costs in this document still use it.
 | Haiku 4.5, batch | about $330 / $390 | not suited: a batch can take a day |
 | Nova Lite | about $37 / $43 (batch: $19 / $21) | about $0.94 / $1.30 |
 | Nova Micro | about $22 / $25 (batch: $11 / $13) | about $0.55 / $0.77 |
-| Nemotron Nano 3 30B | about $37 (batch: $18) / – | about $0.93 / – |
+| **Nemotron Nano 3 30B (chosen)** | **about $37** (batch: $18) / – | **about $0.93** / – |
 | GPT-6 Luna (US), in reserve | about $66 / – | about $1.68 / – |
 | Nemotron Super 3 120B | about $89 / – | about $2.27 / – |
 | Qwen3 Next 80B | about $91 / – | about $2.39 / – |
 
-- **The owner should reconfirm summarising imported history up front**, at
-  this price. The options in the research are batch, a cheaper model, summarising
-  only recent threads or on first open (5 to 10 times fewer), or a mix. None is
-  chosen here.
+- **The owner should still reconfirm summarising imported history up front.** At
+  about $37 an account it is affordable. The other options are batch, or summarising
+  only recent threads or on first open (5 to 10 times fewer).
 - **Where they run, on demand:** Nova, Nemotron and Qwen in Sydney itself, and
   Haiku 4.5 through the `au.` profile (Sydney and Melbourne). GPT-6 Luna runs in
   the US. It is in reserve, mainly because AWS keeps flagged traffic for up to 30
@@ -177,10 +188,9 @@ other AI costs in this document still use it.
   its Regions (not tested). It is an option for the owner. Nemotron Nano and
   Qwen have batch in Sydney itself. Haiku 4.5's goes through a cross-Region
   profile, and whether `au.` is accepted hasn't been confirmed.
-- **Nova, Nemotron and Qwen haven't been tried** on this mail. Haiku 4.5 has, but
-  only for one short line for each email, in the previous system (jmap). Nobody
-  has tried any of them on whole threads. [Spike 9](spikes/SUMMARY-SPIKE.md) is
-  the plan to compare them.
+- **Tried on little of this mail:** the five cheaper models on five of the owner's
+  threads, none of them long ([spike 9](spikes/SUMMARY-SPIKE.md#the-decision-2026-12-26)).
+  Haiku 4.5 has written one short line for each email, in the previous system (jmap).
 - **Shorter summaries don't fix the import cost**, because input dominates:
   about $660 on Haiku 4.5 at 40 tokens out, and still about $638 at the 20 that
   jmap averages.
@@ -189,8 +199,8 @@ other AI costs in this document still use it.
   Nemotron and Qwen have 100M.
 
 - **Haiku 4.5 is no longer planned for summaries** (the owner, 2026-12-25): it is too
-  expensive. The owner will choose among the five cheaper models in
-  [spike 9](spikes/SUMMARY-SPIKE.md#what-the-owner-decided-2026-12-25). Read the Haiku 4.5
+  expensive. The owner chose Nemotron Nano from the five cheaper models
+  ([spike 9](spikes/SUMMARY-SPIKE.md#the-decision-2026-12-26)). Read the Haiku 4.5
   summary costs in this document as the dearest case.
 
 ## All four share one backbone
@@ -278,17 +288,19 @@ flowchart LR
    are filter metadata; labels and read state are re-checked against the
    database. Searches with filters alone, and all listing, come from the
    database and never touch S3 Vectors.
-8. **AI:** Titan V2 embeddings in-Region, and one of five cheap models for
-   summaries, which the owner will choose ([spike 9](spikes/SUMMARY-SPIKE.md)).
-   Haiku 5.5 isn't available to this account, and Haiku 4.5 is too expensive
-   ([above](#summaries-now-dominate-the-cost)). These models can be made to
-   obey text in an email, which the owner accepts (2026-12-25) **because a
-   summary is only shown as plain text, without links, marked as written by
-   AI, never acted on, and untrusted to any other AI that reads it**. Text a
-   reader can't see is removed first. Thread
-   summaries are incremental and debounced, and imported history is
-   summarised up front for now, if the owner reconfirms it at the new price
-   (a lazy summariser can be added later). A
+8. **AI:** Titan V2 embeddings in-Region, and Nemotron Nano 3 30B in Sydney for
+   summaries, with Nova Lite as the backup
+   ([decided 2026-12-26](spikes/SUMMARY-SPIKE.md#the-decision-2026-12-26)). The
+   model is a setting. Nano can be made to
+   obey text in an email (12 of 24 in a test), which the owner accepts **only while a
+   summary is shown as plain text, without links, marked as written by
+   AI, never acted on (no filtering, spam decisions or notifications), and
+   untrusted to any other AI that reads it**. Text a
+   reader can't see is removed first. Summaries are debounced, and each is made
+   from the whole thread, cut to 20,000 tokens, not by updating the last one
+   (changed 2026-12-26). Imported history is
+   summarised up front for now, if the owner reconfirms it at about $37 an
+   account (a lazy summariser can be added later). A
    per-account monthly token ledger (a conditional
    write) defers summaries over the cap; an AWS Budgets action blocks
    Bedrock account-wide through an SCP; Bedrock data retention is `none`.
@@ -947,7 +959,8 @@ February), with one search a day. Sydney prices, tax excluded.
 - Search use hardly matters: 10 searches a day would add about $0.55.
 - Loading an existing mailbox is a one-off: about $7 for 500,000 emails
   ([how that compares with other figures](SEARCH-DESIGN.md#what-was-measured)).
-- This is search only. Summaries are a separate cost, and on Haiku 4.5 a
+- This is search only. Summaries are a separate cost: well under $1 a month
+  here on Nemotron Nano, chosen on 2026-12-26. On Haiku 4.5 it would be a
   bigger one: very roughly **$3 to $6 a month**. That is 2,204 emails at
   1,500 tokens in ($1.10 a million) and 200 out ($5.50 a million): $3.64 +
   $2.42 = $6.06, or half if bulk mail is skipped. On Nova Micro it would be
@@ -974,7 +987,7 @@ still work.
 | 6. Object sizes and DLQ retention | Can wait until the detailed design |
 | 7. IAM scoping in DynamoDB | Not a spike: checked in the build |
 | 8. DSQL isolation views | Only if C is chosen |
-| 9. Summary model | [Enron stage run](spikes/SUMMARY-SPIKE.md); the owner's comparison is next |
+| 9. Summary model | Done: [Nemotron Nano 3 30B](spikes/SUMMARY-SPIKE.md#the-decision-2026-12-26) |
 
 The owner agreed on 2026-12-25 that 3, 5 and 7 are no longer spikes. **If C is
 chosen, that changes a little:** 8 still applies, and the DSQL half of 3 matters
@@ -1026,10 +1039,11 @@ numbered spike.** If A is chosen, add one, or plan on a search Lambda.
    script: do custom settings (`SET LOCAL jmail.account` read through
    `current_setting`) and updatable `security_barrier` views with
    `CHECK OPTION` work in DSQL, and does a missing setting fail closed?
-9. **Which model writes the summaries.** The owner compares five cheap models, unnamed, on
-   five of their own threads, and chooses. Haiku 4.5 is out, as too expensive (2026-12-25).
-   The plan is [SUMMARY-SPIKE.md](spikes/SUMMARY-SPIKE.md); its Enron stage has run, and
-   reading the owner's mail needs their approval. It doesn't affect the choice of candidate.
+9. **Which model writes the summaries: done (2026-12-26).** The owner compared five cheap
+   models, unnamed, on five of their own threads, and chose Nemotron Nano 3 30B, with Nova
+   Lite as the backup. Haiku 4.5 was out, as too expensive. Results and what is still
+   uncertain are in [SUMMARY-SPIKE.md](spikes/SUMMARY-SPIKE.md#the-decision-2026-12-26). It
+   doesn't affect the choice of candidate.
 
 ### Checks for the build
 
@@ -1095,6 +1109,15 @@ The choice also decides how much the candidates
 - **Rechecking sender and paraphrase searches.** Both passed narrowly on 50
   queries each, so measure them again in the first working version.
 
+**Summaries**
+
+- **Keeping them short.** The owner is concerned that Nano's may be too long: on 26 test
+  threads, 15 went over the 25 words asked for, and 3 were cut off. A retry, then Nova Lite
+  or a cut at a sentence, is [proposed but not
+  tested](spikes/SUMMARY-SPIKE.md#open-concern-summaries-that-are-too-long).
+- **Long conversations** are barely tested. Check the summaries of real ones once the
+  owner's mail is in the new system.
+
 **How it runs**
 
 - **Which changeable metadata to index**, if any: labels, read, flagged, and
@@ -1112,9 +1135,9 @@ The choice also decides how much the candidates
   moving to the A+B hybrid depends on that spike's result, yet it is postponed.
   The recommendation is to choose without it, and measure it first when building
   B (the DSQL half can wait). The other choice is to run it before choosing.
-- **The summary model and budget**, and whether imported history is still
-  summarised up front, [at the new price](#summaries-now-dominate-the-cost).
-  [Spike 9](spikes/SUMMARY-SPIKE.md) is how the owner will choose the model.
+- **The summary budget**, and whether imported history is still summarised up
+  front, now [about $37 an account](#summaries-now-dominate-the-cost). The model
+  [is chosen](spikes/SUMMARY-SPIKE.md#the-decision-2026-12-26).
   Note that the AWS Budgets action (element 8) blocks all of Bedrock, so it
   would also stop search from embedding queries and reranking.
 - **Consent for reranking outside Australia**, if family members join. The
