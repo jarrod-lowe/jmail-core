@@ -272,7 +272,7 @@ feature](architecture/DATA-MODEL.md#import-a-later-version), which stays out.
 | R19 | Kind: **table-to-bus link** | An EventBridge Pipe from a table's stream to a bus. Passes on only matching rows (new `LOG` rows), and **only named fields**. A dead-letter queue | 6.1 |
 | R20 | Kind: **event rule** | Sends matching events from a bus to a queue. Later, to a queue in another repo | 6.1 |
 | R21 | Kind: **vector bucket** | S3 Vectors. The function makes the indexes itself, so grants are "create an index", "write" and "query" | 6.2 |
-| R22 | `lambda`: AI models | May call named Bedrock models and inference profiles, in named Regions. Oregon for 6.10 | 6.2 |
+| R22 | `lambda`: AI models | May call named Bedrock models and inference profiles, in named Regions. Oregon for 6.11 | 6.2 |
 | R23 | Kind: **schedule** | Calls a function at a set time, in New Zealand time | 6.5 |
 
 Bedrock calls cost money, so the first one needs your approval.
@@ -288,7 +288,8 @@ Bedrock calls cost money, so the first one needs your approval.
 | 6.7 | core | Commits write rows for each address and person | Everything from one address can be listed. Mail with 1,000 recipients is still stored |
 | 6.8 | core | Filters: dates, sender, label, unread, flagged. Broad ones [split into date windows](SEARCH-DESIGN.md) | The reply says how far back it went, and if anything was left out |
 | 6.9 | core | `GET /people`, and everything from one person | People made from your mail come back, with their messages |
-| 6.10 🔑 | core | Reranking in Oregon, with its 1-second limit | With it blocked, search still answers, and says so |
+| 6.10 | core | A limit on searches for each person, answered with `rateLimited`. Before reranking, which is what makes a search cost money | Past the limit, that person is refused and nobody else is. A normal day's use never reaches it |
+| 6.11 🔑 | core | Reranking in Oregon, with its 1-second limit | With it blocked, search still answers, and says so |
 
 ## Goal 7: summaries
 
@@ -349,7 +350,7 @@ its queue, which needs no new kind. Decide when goal 8 is under way.
 | 9.2 🔑 | core | `jobs` queue, state machine and the permission, with a purge that only reports what it would delete | A week of reports looks right |
 | 9.3 | core | The real purge | [Nothing left](architecture/README.md#checks-to-build-in) but tombstones, with replies arriving throughout |
 | 9.4 | core | `POST /threads:delete`: recent login, hidden at once, erased after 7 days, operator undo | An old login gets `loginTooOld`. An undo on day 6 works |
-| 9.5 🔑 | core | `exports` bucket, and `POST /exports` | The export opens in another mail program |
+| 9.5 🔑 | core | `exports` bucket, and `POST /exports`, with a limit on exports for each person from the start | The export opens in another mail program. Past the limit, another is refused with `rateLimited` |
 
 ## Later
 
@@ -359,8 +360,8 @@ Not planned in detail. Each gets its own goals and pull requests when its turn c
 | --- | --- | --- |
 | **A UI** | `jmail-web`, on CloudFront. It adds a second app client in Cognito and starts from the OpenAPI document | You, on what it should be |
 | **Staying in step** | Month fingerprints, `POST /sync`, `POST /threads:get`, and live updates | The UI. The nightly recount fills in older months, so nothing is lost by waiting |
-| **Sending** | Drafts, `send` and `outcomes`, bounces from `ses-mail`, attachments to upload | Whether `jmail-email` or `ses-mail` calls SES ([left open](architecture/EMAIL.md#sending-03)). It can go before the UI if you want it |
-| **Other people** | Invites, limits and quotas, closing an account, a second kind of login | Someone else wanting an account |
+| **Sending** | Drafts, `send` and `outcomes`, bounces from `ses-mail`, attachments to upload, with a limit on uploads for each person | Whether `jmail-email` or `ses-mail` calls SES ([left open](architecture/EMAIL.md#sending-03)). It can go before the UI if you want it |
+| **Other people** | Invites, storage quotas, closing an account, a second kind of login | Someone else wanting an account |
 
 `ETag`, `Client-Version`, a separately written client, settings for each type and `announce-accounts` wait
 too.
