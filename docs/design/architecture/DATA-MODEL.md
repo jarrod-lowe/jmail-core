@@ -270,8 +270,10 @@ bring a waiting thread back into the trash, like any other recent change.
 Backups hold the deleted rows for up to 7 days, the accepted limit. So mail deleted directly is gone from
 everywhere in jmail within about 14 days. Vector counts are written
 before vectors and removed after them: a count that is too high is harmless, and one too low hides
-results. Replacing a message's content follows that order too: raise the count, write the new
-vectors, delete the old, lower the count.
+results. Replacing a message's content follows that order too: raise the count if there are more
+vectors than before, write the new ones, delete the leftovers, lower the count if there are fewer. The
+[keys](../SEARCH-DESIGN.md) are the same each time (`<message>#0` and on), so a new vector overwrites the
+old one, and **only chunk numbers the new version doesn't have are deleted**.
 
 **Other big deletions run as jobs in pieces:** removing a label from many threads, and closing an
 account.
@@ -317,9 +319,11 @@ the right place. Search needs no change, as vectors don't hold the thread.
   closed and gets no replayed mail. Account setup then runs again for any account that lacks it. Type
   manifests aren't recorded, as each type can register again.
 - **One table returns to one moment**, logins and mail together. AWS doesn't say whether a commit in
-  progress at that moment can come back in part, so before replaying, the same job rebuilds each
-  thread, label and month row from the message rows, and commits again any message that is
-  incomplete. It writes the tombstones of every marked purge.
+  progress at that moment can come back in part, so before replaying, the same job commits again any message that
+  is incomplete, and repairs the rest. **The thread row's own state is kept as restored:** labels, flags,
+  trash and its due date, and `purging`. Only what comes from messages is worked out again (`count`, `unread`,
+  `lastAt`, people, preview), then the label and month rows are rebuilt from the thread rows. If a thread row
+  is missing, its labels come from any label rows left, or else from the stored envelopes' suggestions. It writes the tombstones of every marked purge.
 - **No thread is purged by date for 30 days after a restore**, as one taken out of the trash since the
   restore point is back in it.
 - Export is a Step Functions job: raw originals with their media types, and JSON Lines for threads,

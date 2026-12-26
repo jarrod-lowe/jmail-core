@@ -367,7 +367,7 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | Trash, restore, trash again | Purged on the second date only |
 | Handover from `ses-mail` | Every "done when" in [SES-MAIL-CHANGES.md](SES-MAIL-CHANGES.md) |
 | Security | A type role is refused every call it doesn't need. A person whose login row is removed is refused within a minute. A reset login reaches the same mail, and the old one doesn't. A second kind of login works with no code change. A quarantined email reusing a real email's `Message-ID`, or an exact copy of it, leaves the real one where it was, whichever arrives first. An ID token is refused. A crafted email past every parsing limit is still stored, and holds up no other |
-| Restore | To a moment in the middle of a burst of commits. Mail accepted after the restore point is back, purged mail isn't, and an old client ends up right. An account created since then can log in, a closed one stays closed, a moved address stays moved, and an invite claimed twice at once still has one owner |
+| Restore | To a moment in the middle of a burst of commits. Mail accepted after the restore point is back, purged mail isn't, labels and flags set before it are kept, and an old client ends up right. An account created since then can log in, a closed one stays closed, a moved address stays moved, and an invite claimed twice at once still has one owner |
 | Core names no type | CI passes with only `note` installed, and fails if core imports a type |
 
 ## Later features
