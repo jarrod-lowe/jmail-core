@@ -75,7 +75,7 @@ jmail would need. Today rdk has only `lambda` and `s3-bucket` that we can use.
 
 | Goal | New kinds | Added to what exists |
 | --- | --- | --- |
-| 1 | HTTP API, DynamoDB table | Standard code checks, narrower deploy roles, a release. `lambda`: no tracing, settings, limited credentials. Tests after a deploy |
+| 1 | HTTP API, DynamoDB table | Standard code checks, narrower deploy roles, a release. `lambda`: settings, limited credentials. Tests after a deploy |
 | 2 | User pool, published address | HTTP API: login tokens. Things that exist only outside production |
 | 3 | Queue, alarm | `s3-bucket`: versions, lifecycle. Calling another repo's API |
 | 4, 5 | – | – |
@@ -112,7 +112,6 @@ the design.
 | R6 | Kind: **DynamoDB table** | Two string keys, an expiry attribute, pay per request. Grants "read" and "read and write". **Neither allows a scan** | 1.5 |
 | R7 | `lambda`: settings | Plain values as environment variables | 1.6 |
 | R8 | `lambda`: limited credentials | The function may ask STS for credentials narrower than its own (`GetScopedCredentials`) | 1.6 |
-| R9 | `lambda`: tracing off | No tracing layer, and no tracer in rdk's own start-up code | 1.7 |
 
 **R2 is the most serious.** Both of rdk's deploy roles have AWS's `ReadOnlyAccess`, for the whole account, and
 any pull request from a branch in the repo can use the plan role. In the shared account that reaches
@@ -135,7 +134,7 @@ committed.
 | 1.4 🔑 | core | HTTP API sending `/v1/*` to `api`, IAM only for now, throttled. The first test run after each deploy, allowed to call it | A signed call gets the 501. An unsigned one is refused |
 | 1.5 🔑 | core | The table, with `PK`, `SK` and an expiry attribute. `api` may read and write, but not scan | `api` starts with the table's name. Nothing uses it yet |
 | 1.6 🔑 | core | `GET /v1/startup` does its real work on made-up rows: membership with its own role, then one account's rows with credentials limited to that account | Rows return. **The limited credentials are refused** on another account's rows and on a scan. This test stays for good |
-| 1.7 | core | `make cold-start`: five calls at once to new instances, with and without the tracing layer. Results written down | Numbers recorded, and tracing settled |
+| 1.7 | core | `make cold-start`: five calls at once to new instances, with tracing on, as rdk sets it up and as it will really run. Results written down | Numbers recorded, against the 1-second mark |
 
 **Stop here and decide.** Pass: carry on. Fail: SnapStart, or [the A+B
 hybrid](ARCHITECTURE-CANDIDATES.md#two-hybrids-are-worth-keeping-in-view), before anything else is built.
@@ -146,10 +145,10 @@ hybrid](ARCHITECTURE-CANDIDATES.md#two-hybrids-are-worth-keeping-in-view), befor
 
 | | Needed from rdk | What jmail needs it to do | Before |
 | --- | --- | --- | --- |
-| R10 | Kind: **user pool** | Managed login with its own address, an app client with its return addresses, our own scope, and [every setting in SECURITY.md](architecture/SECURITY.md#sessions). Grants "manage users" | 2.1 |
-| R11 | Only outside production | A route, function or app client can be left out of production. rdk makes the same things everywhere today | 2.2 |
-| R12 | HTTP API: login tokens | A route accepts tokens from a user pool, with a scope | 2.3 |
-| R13 | Kind: **published address** | Puts one of our addresses in SSM for other repos, and reads one that another repo put there. **Still deploys when it isn't there yet** | 2.7 |
+| R9 | Kind: **user pool** | Managed login with its own address, an app client with its return addresses, our own scope, and [every setting in SECURITY.md](architecture/SECURITY.md#sessions). Grants "manage users" | 2.1 |
+| R10 | Only outside production | A route, function or app client can be left out of production. rdk makes the same things everywhere today | 2.2 |
+| R11 | HTTP API: login tokens | A route accepts tokens from a user pool, with a scope | 2.3 |
+| R12 | Kind: **published address** | Puts one of our addresses in SSM for other repos, and reads one that another repo put there. **Still deploys when it isn't there yet** | 2.7 |
 
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
@@ -174,10 +173,10 @@ and in Gmail as before. It has the sender, subject, preview and time. **This is 
 
 | | Needed from rdk | What jmail needs it to do | Before |
 | --- | --- | --- | --- |
-| R14 | `s3-bucket`: versions and lifecycle | Keeps old versions, and moves or removes files by age and prefix | 3.4 |
-| R15 | Kind: **queue** | A dead-letter queue, kept 14 days. Triggers a function: how many at once, how many functions at most, and failures reported one by one. Grants "send". A rule in a repo that doesn't use rdk may send to it | 3.11 |
-| R16 | Kind: **alarm** | On a queue's depth or age, a function's errors, or a pattern in a log. Tells a topic, to which you add your address by hand, so it is never committed | 3.11 |
-| R17 | Calling another repo's API | A function, or the `post-apply` hook, may call named methods and paths on **the exact API** whose address was published. A test function must not reach prod's. It covers `ses-mail`'s endpoint too, which rdk didn't make | 3.17 |
+| R13 | `s3-bucket`: versions and lifecycle | Keeps old versions, and moves or removes files by age and prefix | 3.4 |
+| R14 | Kind: **queue** | A dead-letter queue, kept 14 days. Triggers a function: how many at once, how many functions at most, and failures reported one by one. Grants "send". A rule in a repo that doesn't use rdk may send to it | 3.11 |
+| R15 | Kind: **alarm** | On a queue's depth or age, a function's errors, or a pattern in a log. Tells a topic, to which you add your address by hand, so it is never committed | 3.11 |
+| R16 | Calling another repo's API | A function, or the `post-apply` hook, may call named methods and paths on **the exact API** whose address was published. A test function must not reach prod's. It covers `ses-mail`'s endpoint too, which rdk didn't make | 3.17 |
 
 `note` is the made-up message type that core tests with. It gives the API something to return in 3.8, before
 any of the email work. The email and `ses-mail` PRs can go on beside core's.
@@ -257,13 +256,13 @@ feature](architecture/DATA-MODEL.md#import-a-later-version), which stays out.
 
 | | Needed from rdk | What jmail needs it to do | Before |
 | --- | --- | --- | --- |
-| R18 | Table: stream | New versions of changed rows | 6.1 |
-| R19 | Kind: **event bus** | One for each environment. Grants "publish" | 6.1 |
-| R20 | Kind: **table-to-bus link** | An EventBridge Pipe from a table's stream to a bus. Passes on only matching rows (new `LOG` rows), and **only named fields**. A dead-letter queue | 6.1 |
-| R21 | Kind: **event rule** | Sends matching events from a bus to a queue. Later, to a queue in another repo | 6.1 |
-| R22 | Kind: **vector bucket** | S3 Vectors. The function makes the indexes itself, so grants are "create an index", "write" and "query" | 6.2 |
-| R23 | `lambda`: AI models | May call named Bedrock models and inference profiles, in named Regions. Oregon for 6.10 | 6.2 |
-| R24 | Kind: **schedule** | Calls a function at a set time, in New Zealand time | 6.5 |
+| R17 | Table: stream | New versions of changed rows | 6.1 |
+| R18 | Kind: **event bus** | One for each environment. Grants "publish" | 6.1 |
+| R19 | Kind: **table-to-bus link** | An EventBridge Pipe from a table's stream to a bus. Passes on only matching rows (new `LOG` rows), and **only named fields**. A dead-letter queue | 6.1 |
+| R20 | Kind: **event rule** | Sends matching events from a bus to a queue. Later, to a queue in another repo | 6.1 |
+| R21 | Kind: **vector bucket** | S3 Vectors. The function makes the indexes itself, so grants are "create an index", "write" and "query" | 6.2 |
+| R22 | `lambda`: AI models | May call named Bedrock models and inference profiles, in named Regions. Oregon for 6.10 | 6.2 |
+| R23 | Kind: **schedule** | Calls a function at a set time, in New Zealand time | 6.5 |
 
 Bedrock calls cost money, so the first one needs your approval.
 
@@ -286,8 +285,8 @@ Bedrock calls cost money, so the first one needs your approval.
 
 | | Needed from rdk | What jmail needs it to do | Before |
 | --- | --- | --- | --- |
-| R25 | Queue: delay | New messages wait 2 minutes | 7.1 |
-| R26 | Queue: pausing | A trigger switched off by hand stays off through a deploy. An ordinary apply would switch it back on | 7.4 |
+| R24 | Queue: delay | New messages wait 2 minutes | 7.1 |
+| R25 | Queue: pausing | A trigger switched off by hand stays off through a deploy. An ordinary apply would switch it back on | 7.4 |
 
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
@@ -304,10 +303,10 @@ and a restore has been tried for real.
 
 | | Needed from rdk | What jmail needs it to do | Before |
 | --- | --- | --- | --- |
-| R27 | Kind: **dashboard** | Graphs of the project's own functions, queues and table | 8.5 |
-| R28 | `s3-bucket`: Object Lock | 30 days, in governance mode, switched on for a bucket that has files | 8.7 |
-| R29 | Table: backups and protection | Point-in-time recovery for 7 days, and deletion protection | 8.7 |
-| R30 | Table: using a restored copy | **AWS restores into a new table.** The kind has to be able to take that one over in place of the old, with every grant, stream and link moved to it | 8.9 |
+| R26 | Kind: **dashboard** | Graphs of the project's own functions, queues and table | 8.5 |
+| R27 | `s3-bucket`: Object Lock | 30 days, in governance mode, switched on for a bucket that has files | 8.7 |
+| R28 | Table: backups and protection | Point-in-time recovery for 7 days, and deletion protection | 8.7 |
+| R29 | Table: using a restored copy | **AWS restores into a new table.** The kind has to be able to take that one over in place of the old, with every grant, stream and link moved to it | 8.9 |
 
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
@@ -327,10 +326,10 @@ and a restore has been tried for real.
 
 | | Needed from rdk | What jmail needs it to do | Before |
 | --- | --- | --- | --- |
-| R31 | Kind: **state machine** | Step Functions: runs a function step by step, with retries and waits. Grants "start" | 9.2 |
-| R32 | `s3-bucket`: deleting locked files | A separate grant, that only `jobs` gets | 9.2 |
+| R30 | Kind: **state machine** | Step Functions: runs a function step by step, with retries and waits. Grants "start" | 9.2 |
+| R31 | `s3-bucket`: deleting locked files | A separate grant, that only `jobs` gets | 9.2 |
 
-R31 is a lot of rdk work for one goal. The alternative is for `jobs` to pass each next step to itself through
+R30 is a lot of rdk work for one goal. The alternative is for `jobs` to pass each next step to itself through
 its queue, which needs no new kind. Decide when goal 8 is under way.
 
 | PR | Repo | What | Done when |

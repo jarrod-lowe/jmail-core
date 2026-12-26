@@ -272,9 +272,9 @@ neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-even
 
 ## Running it
 
-Carried over unchanged from [the candidates](../ARCHITECTURE-CANDIDATES.md#shared-elements)
+Carried over from [the candidates](../ARCHITECTURE-CANDIDATES.md#shared-elements)
 (elements 10, 14 and 15): dead-letter queues with a redrive runbook, structured logs, tracing
-without the ADOT layer, about 12 alarms, up to 3 dashboards, Terraform with a Makefile, `make
+(OpenTelemetry, as rdk sets it up), about 12 alarms, up to 3 dashboards, Terraform with a Makefile, `make
 reset` with a dry run, a generated test user and `make get-token`, and automatic dependency
 updates. Each repo has its own alarms. A `correlationId` starts at the type's queue and follows a
 message through `ingest`, the commit log and every event.
