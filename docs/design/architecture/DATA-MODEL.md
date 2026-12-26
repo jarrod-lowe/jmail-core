@@ -134,9 +134,10 @@ would queue another one, forever.
 
 ## Read state
 
-Each message has `read`. A thread is unread when its **latest incoming message** is unread. The
-thread row holds the result, updated in the same commit. Marking a thread read marks its latest
-message. Marking all of a thread's messages is a separate option.
+Each message has `read`. A thread is unread when its **latest incoming message** is unread, and a
+thread with none is read. The thread row holds the result, updated in the same commit. Marking a thread
+read or unread marks that same message, even when a reply of yours is newer. Marking all of a thread's
+messages is a separate option.
 
 ## Sync
 
