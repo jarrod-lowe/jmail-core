@@ -56,7 +56,7 @@ All repeatable. A type keeps its source item until `commit` succeeds.
 | `PUT …/accounts/{acct}/messages/{id}/content` | Replaces `content.json` with a new version, for a better parser or sanitiser |
 | `GET …/accounts/{acct}/messages/{id}`, `…/settings` | Reads a message or draft of this type (its files as short-lived links), or its settings |
 | `POST …/actions/{id}:report` | [Reports](#4-actions-and-reports) how an action went |
-| `POST …/messages:lookup` | Finds a message by address and thread key, with its labels. For the canary |
+| `POST …/messages:lookup` | Finds a message by address and canary ID, among the newest at that address, with its labels. For [`ses-mail`'s canary](SES-MAIL-CHANGES.md#7-the-canary-checks-jmail), which needs no knowledge of email's thread keys |
 
 **Errors:** `invalidRequest` (don't retry: set it aside), `notFound`, `conflict` and `serverFail`
 (retry). An account over quota still accepts incoming messages, and raises an alarm.
@@ -98,7 +98,7 @@ opaque. Because it is fixed by the content, file names and rows are the same on 
     "weak": { "key": "subj:…", "search": false, "withinDays": 30, "sharedParticipant": true }
   },
   "suggestLabels": ["inbox"],
-  "hints": { "bulk": false, "lossy": false, "truncated": false, "canary": false },
+  "hints": { "bulk": false, "lossy": false, "truncated": false, "canary": "…" },
   "files": [{ "id": "raw", "role": "raw" }, { "id": "p1", "role": "attachment", "name": "x.pdf" }],
   "content": { "file": "content", "sha256": "…" }
 }

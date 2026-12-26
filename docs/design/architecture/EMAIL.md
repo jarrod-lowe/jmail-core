@@ -58,32 +58,13 @@ long for `content.json`, and `content.json` itself.
 
 ## What `ses-mail` has to change
 
-None of this is done, and `ses-mail` is a separate project.
+**jmail can't receive mail until `ses-mail` changes.** Eight changes, with their scope and status, are in
+[SES-MAIL-CHANGES.md](SES-MAIL-CHANGES.md). A plan for this repo must include them.
 
-1. **A `deliver-to-jmail` action** in the router, listing recipient addresses with no account or
-   mailbox. **Deploy that before writing any rule that uses it:** today an unknown action raises an
-   error that is swallowed, and the message goes to no handler at all.
-2. **A rule** that sends a small event to the jmail queue: version, SES message ID, recipients, time
-   received, canary ID. Not the bucket or key, which are `ses-mail`'s business. No subject or headers,
-   so no queue holds mail content.
-3. **An endpoint for the raw email,** owned by `ses-mail`: given an SES message ID, it returns a link
-   that lasts about 10 minutes. A small Lambda with an IAM-protected function URL is enough. The link
-   can't travel in the event, as it would expire while the event waits in a queue. Its EventBridge
-   role also needs permission to send to jmail's queue.
-4. **Retry for 24 hours**, not one, with a dead-letter queue and an alarm.
-5. **Stop swallowing errors.** The router reports success even when a record fails or an event
-   isn't published, so a message can vanish before jmail hears of it. **This is the one known gap in
-   "never lose a message".** The fix belongs in `ses-mail`, as does any check of its bucket against what
-   it handed over.
-6. **SSM parameters** for the addresses of its bus and that endpoint. `ses-mail` keeps raw mail for 90
-   days, which bounds how far back a replay can go.
-7. **The canary** calls `messages:lookup` to confirm the email arrived with the `inbox` label, and
-   needs its own status field beside Gmail's.
-
-**Everything the two share is an entry point:** `ses-mail`'s endpoint, bus and (in 0.3) outcome topics,
+**Everything the two share is an entry point:** `ses-mail`'s endpoint and (in 0.3) outcome topics,
 and `jmail-email`'s queue. Neither reads the other's stored data.
 
-Gmail and jmail can both receive the same address already, as a rule may hold several actions.
+Gmail and jmail can both receive the same address, as a rule may hold several actions.
 
 ## Importing from Gmail (a later version)
 

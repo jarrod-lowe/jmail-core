@@ -206,7 +206,7 @@ mail is summarised up front, at about $37 an account.
 ## Trash, spam and new mail
 
 Trash and spam take a thread out of `inbox` and `all`. **When a new message arrives in a thread that
-is** (proposed, [decision 8](README.md#decisions-for-the-owner)):
+is** ([decision 8](README.md#decisions-for-the-owner)):
 
 | Thread is in | Then |
 | --- | --- |

@@ -16,9 +16,11 @@ that receives and sends the mail, hands over.
   The architecture is candidate B, split by repository: this one is the core, and
   `jmail-email` (not created yet) will hold what is specific to email.
 - **Next, in order:**
-  1. The owner reviews the [detailed architecture](docs/design/architecture/README.md) and
-     [settles what is still open](docs/design/architecture/README.md#decisions-for-the-owner).
-  2. Someone plans the build from it.
+  1. Someone plans the build from the [detailed architecture](docs/design/architecture/README.md),
+     whose [decisions](docs/design/architecture/README.md#decisions-for-the-owner) are all made. The
+     first step is to measure the cold start.
+  2. **`ses-mail` changes too.** jmail can't receive mail until it does. The
+     [list, with scope and status](docs/design/architecture/SES-MAIL-CHANGES.md), is part of 0.1.
 
 ## Reading order
 

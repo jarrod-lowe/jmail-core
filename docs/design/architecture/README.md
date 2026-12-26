@@ -9,11 +9,12 @@ This says what the system is, not the order to build it in. Nothing is built.
 
 | Read | When you are planning |
 | --- | --- |
-| This page | Anything. It holds the shape, the invariants and the open decisions |
+| This page | Anything. It holds the shape, the invariants and the decisions |
 | [TYPE-CONTRACT.md](TYPE-CONTRACT.md) | Anything that crosses between core and a type |
 | [DATA-MODEL.md](DATA-MODEL.md) | Storage, commits, sync, import, purge |
 | [PROTOCOL.md](PROTOCOL.md) | The client API, login, files, search calls, live updates |
-| [EMAIL.md](EMAIL.md) | `jmail-email`, and the changes `ses-mail` needs |
+| [EMAIL.md](EMAIL.md) | `jmail-email` |
+| [**SES-MAIL-CHANGES.md**](SES-MAIL-CHANGES.md) | 0.1, or anything to do with receiving mail. **`ses-mail` must change before jmail works** |
 
 Requirements are in [CONCEPT.md](../CONCEPT.md), and search internals in
 [SEARCH-DESIGN.md](../SEARCH-DESIGN.md). Where these pages differ from
@@ -142,7 +143,7 @@ jmail-email/
   feature exposes one `api` package. The kernel imports no feature.
 - **Carried over from the old code:** `textproc`, `logging` and `awsinit` to core or `typekit`;
   `charset`, `headers` and the MIME parser to `jmail-email`. Each has some JMAP shape to remove.
-- **The web client (0.2) needs its own home.** Recommended: a `jmail-web` repo, because it
+- **The web client (0.2) needs its own home:** a `jmail-web` repo, because it
   versions and deploys apart from both. See [decision 7](#decisions-for-the-owner).
 
 ## Compute
@@ -242,7 +243,8 @@ neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-even
   permission granted on the endpoint and the queue.
 - **Finding each other:** an owner publishes the addresses of its own entry points in SSM Parameter
   Store, such as `/jmail/<env>/core/api-url`. No data goes there. A type registers through core's API.
-- **Order:** core, then types, then the `ses-mail` rule. After that each deploys alone.
+- **Order:** core, then types, then [the `ses-mail` changes](SES-MAIL-CHANGES.md). After that each
+  deploys alone.
 - **Contract changes are additive within a version.** Core accepts the current contract version and
   the one before, so core always goes first. A new version needs both sides' CI green before the
   old one is dropped.
@@ -315,26 +317,19 @@ proposed, except where they appear under [Decisions](#decisions-for-the-owner).
 
 ## Decisions for the owner
 
-**Answered (2026-12-26):**
+All answered on 2026-12-26.
 
 | | Decided |
 | --- | --- |
+| 1. How far back a broad search by meaning goes | The newest 3,000 vectors (about 1,400 emails), the most tested. **Matching words are still found across the whole period**, since that half is never split. The reply says how far back it went, and the client offers "search further back" |
+| 2. Cold start | Measure it first, before building the rest. It is B's main risk, and the pass mark is startup under 1 second cold |
 | 3. Imported history | Summarise it up front, at about $37 an account. **Importing itself waits for a later version** |
+| 4. Summaries | One for each conversation, not each email |
 | 5. AI spending | An alarm only. Nothing is paused or blocked |
 | 6. Reranking in Oregon | On for every account |
+| 7. The web client | In its own `jmail-web` repo. Needed only at 0.2 |
+| 8. New mail in a thread that is in the trash | The whole thread returns to the inbox. Otherwise an unread reply could be deleted on the old thread's date |
 | Storage | [Invariant 2](#invariants) |
-
-**Still proposed.** These stand unless the owner objects:
-
-1. **How far back a broad search by meaning goes.** The newest 3,000 vectors (about 1,400 emails), the
-   most tested. **Matching words are still found across the whole period**, since that half is never
-   split. The reply says how far back it went, and the client offers "search further back".
-2. **Measure the cold start first**, before building the rest. It is B's main risk, and the pass mark
-   is startup under 1 second cold.
-4. **One summary for each conversation**, not each email, as the concept says.
-7. **The web client lives in a `jmail-web` repo.** Needed only at 0.2.
-8. **New mail in a thread that is in the trash** brings the whole thread back to the inbox. Otherwise an
-   unread reply could be deleted on the old thread's date.
 
 ## Checks to build in
 
@@ -352,6 +347,7 @@ proposed, except where they appear under [Decisions](#decisions-for-the-owner).
 | Purge | Nothing left in DynamoDB, any S3 version, or vectors, with replies arriving and indexing under way throughout. No reply lost |
 | Reply before original | One thread, whichever arrives first |
 | Trash, restore, trash again | Purged on the second date only |
+| Handover from `ses-mail` | Every "done when" in [SES-MAIL-CHANGES.md](SES-MAIL-CHANGES.md) |
 | Restore | Each table to a different moment. Mail accepted after the restore point is back, purged mail isn't, and an old client ends up right |
 | Core names no type | CI passes with only `note` installed, and fails if core imports a type |
 
