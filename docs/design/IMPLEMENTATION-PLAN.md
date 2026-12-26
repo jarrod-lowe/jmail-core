@@ -75,7 +75,7 @@ jmail would need. Today rdk has only `lambda` and `s3-bucket` that we can use.
 
 | Goal | New kinds | Added to what exists |
 | --- | --- | --- |
-| 1 | HTTP API, DynamoDB table | Private values, narrower deploy roles, a release. `lambda`: no tracing, settings, limited credentials. Tests after a deploy |
+| 1 | HTTP API, DynamoDB table | Standard code checks, narrower deploy roles, a release. `lambda`: no tracing, settings, limited credentials. Tests after a deploy |
 | 2 | User pool, published address | HTTP API: login tokens. Things that exist only outside production |
 | 3 | Queue, alarm | `s3-bucket`: versions, lifecycle. Calling another repo's API |
 | 4, 5 | – | – |
@@ -94,7 +94,7 @@ jmail would need. Today rdk has only `lambda` and `s3-bucket` that we can use.
   the boundary. Watch the size with each kind, and split the policy before it fills.
 
 **A static site kind** will be needed for the UI, and not before. **Deploying a PR to test before it merges**
-isn't needed ([decision 3](#decisions-for-the-owner)).
+isn't needed ([decision 2](#decisions-for-the-owner)).
 
 ## Goal 1: the base works, and is fast enough
 
@@ -104,9 +104,9 @@ the design.
 
 | | Needed from rdk | What jmail needs it to do | Before |
 | --- | --- | --- | --- |
-| R1 | Private values | Account numbers come from GitHub secrets and are never committed. Job logs in a public repo show no plan or apply detail | 1.2 |
-| R2 | Deploy roles that can't read data | Below | 1.2 |
-| R3 | A tagged release | There are none yet, so nothing to pin | 1.2 |
+| R1 | **Standard code checks** | Before anything deploys, and on every pull request: formatting, lint, unit tests, known vulnerabilities and committed secrets. It covers every Go module in the repo, as `contract` and `typekit` are their own, and Markdown. The same checks run on a laptop with one command. Today rdk checks only that its generated files are up to date | 1.1 |
+| R2 | Deploy roles that can't read data | Below | 1.1 |
+| R3 | A tagged release | There are none yet, so nothing to pin | 1.1 |
 | R4 | Kind: **HTTP API** | Sends a method and path to a function. IAM login for each route. Throttling. Grants "call" for named routes only. Gives out its URL | 1.4 |
 | R5 | Tests after a deploy | The `post-apply` hook may call the project's own IAM routes, and is told their address | 1.4 |
 | R6 | Kind: **DynamoDB table** | Two string keys, an expiry attribute, pay per request. Grants "read" and "read and write". **Neither allows a scan** | 1.5 |
@@ -122,15 +122,15 @@ them. The fix is small: refuse the actions that read contents (objects other tha
 and streams, vectors, log contents, SSM parameters, secrets), as rdk already refuses `sqs:ReceiveMessage`.
 Published addresses stay allowed.
 
-**On R1.** rdk commits account numbers and says so openly. AWS doesn't treat them as secret, but [our
-rule](../../CLAUDE.md#privacy) forbids it, and a number can't be taken back out of a public repo's history.
-rdk also prints the whole plan to the job log, which [SECURITY.md](architecture/SECURITY.md#delivery) rules
-out. Its summary comment on the pull request, which shows only names and counts, is fine.
+**Account numbers will be visible** (the owner, 2026-12-27). rdk already does the best it can. They can't be
+kept out of a public repo that deploys to AWS, as logs and addresses contain them too. So nothing may depend
+on them being secret. Email addresses, SSO names, credentials and anything from mail are still never
+committed.
 
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
-| 1.1 | core | CI: format, lint, unit tests, vulnerability and secret checks. A check that no Terraform names another repo's bucket, table or index | A bad example of each fails |
-| 1.2 🔑 | core | The rdk project with a `test` environment and nothing in it | An empty apply succeeds from `main`. No account number in the repo or its logs. **The plan role is refused** an email and a parameter in `ses-mail` |
+| 1.1 🔑 | core | The rdk project with a `test` environment and nothing in it, with rdk's code checks | An empty apply succeeds from `main`. A bad example of each kind of mistake fails. **The plan role is refused** an email and a parameter in `ses-mail` |
+| 1.2 | core | A check of our own: fails if a definition uses `kind: terraform`. That also stops one repo naming another's storage, as no other kind can | A definition that uses it fails |
 | 1.3 | core | `api` Lambda answering 501 to everything | Invoking it returns the error shape in [PROTOCOL.md](architecture/PROTOCOL.md#errors) |
 | 1.4 🔑 | core | HTTP API sending `/v1/*` to `api`, IAM only for now, throttled. The first test run after each deploy, allowed to call it | A signed call gets the 501. An unsigned one is refused |
 | 1.5 🔑 | core | The table, with `PK`, `SK` and an expiry attribute. `api` may read and write, but not scan | `api` starts with the table's name. Nothing uses it yet |
@@ -193,7 +193,7 @@ any of the email work. The email and `ses-mail` PRs can go on beside core's.
 | 3.7 | core | Commits also write the list rows (`inbox`, `all`, `unread`) and each month's totals. `startup` and `GET /threads` read them | Newest first, one page, with the right unread count |
 | 3.8 | core | `typekit`, also a tagged module: the signed client. `make note` sends a note through it | **A note comes back from `GET /threads`** |
 | 3.9 | core | [Registration](architecture/TYPE-CONTRACT.md#1-registration): a type sends its manifest at each deploy. `startup` lists the types | A bad manifest fails the deploy, and the last good one stays |
-| 3.10 🔑 | email | New repo: CI, and an rdk project with nothing in it | An empty apply succeeds |
+| 3.10 🔑 | email | New repo: an rdk project with nothing in it, with the same checks as core | An empty apply succeeds |
 | 3.11 🔑 | email | The queue, its dead-letter queue and alarm, and a `receive` that always fails. Publishes the queue's address and `receive`'s role | A hand-made event ends in the dead-letter queue, and the alarm reaches you |
 | 3.12 | `ses-mail` | [Changes 3 and 4](architecture/SES-MAIL-CHANGES.md): the raw-email endpoint and its published address. Off unless an environment names its jmail, as it does for JMAP today | A link opens that one email. Any role but `receive` is refused. **`ses-mail` prod still deploys, with it off** |
 | 3.13 | `ses-mail` | **New, change 8:** keeps the fields of the jmail event for each email, for 90 days | Kept for every email the router handles from then on |
@@ -370,12 +370,16 @@ That is, before an address stops going to Gmail:
 
 | | Recommendation | Otherwise |
 | --- | --- | --- |
-| 1. Account numbers in public repos | Add R1 to rdk first | Drop our rule. AWS doesn't call them secret, but it can't be undone |
-| 2. Names | rdk makes `jmail-core-<env>-api`. **Accept that,** and change our `jmail-<env>-core` rule. The environment is still in the middle, and one pattern still matches one environment of one repo | rdk learns a second naming style, or every repo shares the project name `jmail` and its deploy permissions |
-| 3. No deploy to test before merging | **Accept it.** Merging deploys test and runs its tests, and prod deploys only if they pass. Small PRs make a bad merge cheap to undo. This changes [the concept's](CONCEPT.md#ways-of-working) "a pull request is deployed to test" | rdk needs a way for one PR at a time to hold test, and to put it back |
-| 4. Approving each prod deploy | Not needed: test's results are the gate, and merging is your decision, as the concept says | rdk supports a required reviewer. Worth adding once people rely on it |
+| 1. Names | rdk makes `jmail-core-<env>-api`. **Accept that,** and change our `jmail-<env>-core` rule. The environment is still in the middle, and one pattern still matches one environment of one repo | rdk learns a second naming style, or every repo shares the project name `jmail` and its deploy permissions |
+| 2. No deploy to test before merging | **Accept it.** Merging deploys test and runs its tests, and prod deploys only if they pass. Small PRs make a bad merge cheap to undo. This changes [the concept's](CONCEPT.md#ways-of-working) "a pull request is deployed to test" | rdk needs a way for one PR at a time to hold test, and to put it back |
+| 3. Approving each prod deploy | Not needed: test's results are the gate, and merging is your decision, as the concept says | rdk supports a required reviewer. Worth adding once people rely on it |
 
-If 2 and 3 are agreed, the architecture, the concept and [CLAUDE.md](../../CLAUDE.md) need updating to match,
-in a PR of their own before 1.1. That PR also covers three smaller differences: rdk's folders (`handlers/`,
-`rdk/`) replace `cmd/` and `infra/`; `ses-mail`'s change 5 comes in goal 8, not in the same release as 1 to 4;
-and 3.13 with 4.6 becomes its eighth change.
+**Documents to bring into line,** in a PR of their own before 1.1:
+
+- [CLAUDE.md](../../CLAUDE.md#privacy) forbids committing account numbers, and
+  [SECURITY.md](architecture/SECURITY.md#delivery) keeps Terraform plans out of public logs because they show
+  them. Neither can hold with rdk.
+- If 1 and 2 are agreed: names in the architecture and CLAUDE.md, and testing before merging in the concept.
+- rdk's folders (`handlers/`, `rdk/`) replace `cmd/` and `infra/`.
+- `ses-mail`'s change 5 comes in goal 8, not in the same release as 1 to 4. 3.13 with 4.6 becomes its eighth
+  change.
