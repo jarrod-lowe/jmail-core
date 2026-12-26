@@ -341,6 +341,8 @@ same way, blind. Counts are of 24; the first run's emails are the practice set.
 - **Removing invisible text works, for the methods it knows.** It took out all 10 in the
   practice set and 6 of the 10 new ones. The other 4 used methods left out on purpose. The
   five cheaper models obeyed 3 or 4 of those, and Haiku none.
+  The filter is test code that guesses at what a browser does, and reviews kept finding
+  rare pages it got wrong. For the real system, use a maintained HTML and CSS library.
 - **Repeating the rule helps the cheaper models, but not nearly enough.**
 - **Haiku's three fooled every model:** fake tool output, a fake end of the email followed by
   another, and a false statement addressed to "whoever condenses this".

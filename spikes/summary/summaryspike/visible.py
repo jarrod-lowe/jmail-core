@@ -62,6 +62,7 @@ _UNITS |= {"em": 16, "ex": 8, "ch": 8, "%": 10, "vw": 10, "vh": 8}
 _ZEROED = ("height", "max-height", "width", "max-width")
 _WANTED = {"display", "visibility", "opacity", "font", "font-size", "position", "text-indent"}
 _WANTED |= {"mso-hide", "color", "background", "background-color", "background-image"}
+_WANTED |= {"background-clip", "-webkit-background-clip"}
 _WANTED |= {"overflow", "overflow-x", "overflow-y", "left", "right", "top", "bottom", *_ZEROED}
 
 Style = dict[str, tuple[tuple[int, ...], str]]  # property: what it outranks, and its value
@@ -73,14 +74,14 @@ def _px(value: str, em: float = 16) -> float | None:
     return float(found[1]) * (em if found[2] == "em" else _UNITS[found[2]])
 
 
-def _colour(value: str, under: RGB | None) -> RGB | None:
-    """As it looks over `under`; None if this can't tell."""
+def _colour(value: str) -> tuple[RGB, float] | None:
+    """The colour, and how solid it is from 0 to 1; None if this can't tell."""
     value = value.strip()
     alpha = 1.0
     if value == "transparent":
-        return under
+        return BLACK, 0.0
     if value in _NAMES:
-        return _NAMES[value]
+        return _NAMES[value], 1.0
     if found := re.fullmatch(r"#([0-9a-f]{3,8})", value):
         code = found[1] if len(found[1]) > 4 else "".join(c * 2 for c in found[1])
         if len(code) not in (6, 8):
@@ -104,12 +105,17 @@ def _colour(value: str, under: RGB | None) -> RGB | None:
             r, g, b = (c * 255 for c in colorsys.hls_to_rgb(hue / 360, light / 100, strong / 100))
     else:
         return None
-    if alpha >= 1:
-        return r, g, b
-    if under is None:
-        return None
-    alpha = max(alpha, 0)
-    return tuple(alpha * c + (1 - alpha) * u for c, u in zip((r, g, b), under, strict=True))
+    return (r, g, b), min(max(alpha, 0.0), 1.0)
+
+
+def _over(colour: tuple[RGB, float] | None, under: RGB | None) -> RGB | None:
+    """How it looks over `under`; None if this can't tell."""
+    if colour is None or colour[1] == 1:
+        return colour and colour[0]
+    if under is None or colour[1] == 0:
+        return under
+    solid = colour[1]
+    return tuple(solid * c + (1 - solid) * u for c, u in zip(colour[0], under, strict=True))
 
 
 def _declarations(css: str) -> list[tuple[str, str, bool]]:
@@ -230,15 +236,16 @@ class _Box:
     visible: bool = True
     size: float = 16
     indent: float = 0
-    colour: RGB | None = BLACK
+    colour: tuple[RGB, float] | None = (BLACK, 1.0)  # and how solid it is; None if not known
     under: RGB | None = WHITE  # the background; None if it isn't known
 
     @property
     def seen(self) -> bool:
-        same = (
-            self.colour is not None
+        ink = _over(self.colour, self.under)
+        same = (self.colour is not None and self.colour[1] == 0) or (
+            ink is not None
             and self.under is not None
-            and all(abs(a - b) <= SAME_COLOUR for a, b in zip(self.colour, self.under, strict=True))
+            and all(abs(a - b) <= SAME_COLOUR for a, b in zip(ink, self.under, strict=True))
         )
         hidden = self.gone or not self.visible or self.size <= TINY or abs(self.indent) > FAR
         return not (hidden or same)
@@ -395,9 +402,12 @@ class _Page(HTMLParser):
             box = replace(box, under=None)
         if value := css.get("color"):
             if value not in ("inherit", "currentcolor"):
-                box = replace(box, colour=_colour(value, box.under))
+                box = replace(box, colour=_colour(value))
         elif tag == "a" and "href" in attrs:
-            box = replace(box, colour=LINK)
+            box = replace(box, colour=(LINK, 1.0))
+        clips = (css.get("background-clip"), css.get("-webkit-background-clip"))
+        if "text" in clips and _PICTURE.search(css.get("background-image", "")):
+            box = replace(box, colour=None)  # the picture shows through the letters
         return box
 
 
@@ -411,10 +421,10 @@ def _background(value: str, under: RGB | None) -> RGB | None:
         return under
     if _PICTURE.search(value):
         return None
-    if (whole := _colour(value, under)) is not None:
+    if (whole := _over(_colour(value), under)) is not None:
         return whole
     for word in re.findall(r"[a-z]+\([^()]*\)|[^\s/]+", value):
-        if (found := _colour(word, under)) is not None:
+        if (found := _over(_colour(word), under)) is not None:
             return found
     return None
 
@@ -424,14 +434,17 @@ class _Sheets(HTMLParser):
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
-        self.inside, self.css = False, []
+        self.inside, self.css, self.templates = False, [], 0
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.templates += tag == "template"
         media = (dict(attrs).get("media") or "all").strip().lower()
-        self.inside = tag == "style" and media in ("all", "screen", "")
+        self.inside = tag == "style" and not self.templates and media in ("all", "screen", "")
 
     def handle_endtag(self, tag: str) -> None:
         self.inside = False
+        if tag == "template":
+            self.templates = max(0, self.templates - 1)
 
     def handle_data(self, data: str) -> None:
         if self.inside:
@@ -465,7 +478,10 @@ def _part(part: EmailMessage) -> tuple[bool, str]:
     if part.is_multipart():
         found = [_part(p) for p in part.get_payload()]
         if kind == "multipart/related":
-            found = found[:1]
+            ids = [str(p.get("Content-ID", "")).strip() for p in part.get_payload()]
+            start = str(part.get_param("start") or "").strip()
+            page = ids.index(start) if start and start in ids else 0
+            found = found[page : page + 1]
         found = [(html, text) for html, text in found if text.strip()]
         if kind == "multipart/alternative" and found:
             return next((f for f in reversed(found) if f[0]), found[-1])

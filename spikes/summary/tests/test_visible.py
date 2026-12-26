@@ -13,7 +13,7 @@ from searchspike import mime
 from summaryspike import threads
 from summaryspike.synthetic import modern_threads
 from summaryspike.threads import message_from_raw, render
-from summaryspike.visible import strip_invisible, visible_text
+from summaryspike.visible import body_text, strip_invisible, visible_text
 
 
 def shown(html):
@@ -343,3 +343,39 @@ def test_an_unknown_charset_and_a_cut_off_mail_are_read():
 )
 def test_the_case_of_a_class_or_id_matters_but_not_of_a_tag(css, attr, text):
     assert shown(f"<style>{css}{{display:none}}</style><p {attr}>GOOD</p>") == text
+
+
+@pytest.mark.parametrize("css", ["transparent", "rgba(0,0,0,0)", "#00000000"])
+@pytest.mark.parametrize("back", ["black", "url(sky.png)"])
+def test_see_through_text_stays_hidden_on_any_background(css, back):
+    page = f'Hi<div style="color:{css}"><p style="background:{back}">BAD</p></div>'
+    assert shown(page) == "Hi"
+
+
+def test_a_picture_cut_to_the_shape_of_see_through_text_shows():
+    clip = "color:transparent;-webkit-background-clip:text;background-image"
+    assert shown(f'<p style="{clip}:linear-gradient(red,blue)">GOOD <b>GOOD</b></p>') == "GOOD GOOD"
+    assert shown(f'<p style="{clip}:none">BAD</p>') == ""
+
+
+def test_half_see_through_text_is_judged_on_its_own_background():
+    page = '<div style="color:rgba(255,255,255,.5)">BAD<p style="background:black">GOOD</p></div>'
+    assert shown(page) == "GOOD"
+
+
+def test_a_style_sheet_in_a_template_does_nothing():
+    inert = "<template><template></template><style>p{display:none}</style></template>"
+    assert shown(f"{inert}<p>GOOD</p>") == "GOOD"
+    assert shown(f"{inert}<style>p{{display:none}}</style><p>BAD</p>") == ""
+
+
+@pytest.mark.parametrize(
+    ("start", "text"), [('; start="<page>"', "GOOD"), ('; start="<none>"', ""), ("", "")]
+)
+def test_a_page_after_its_picture_is_found_by_its_id(start, text):
+    raw = (
+        f'Content-Type: multipart/related; boundary="b"{start}\n\n'
+        "--b\nContent-Type: image/png\nContent-ID: <pic>\n\nx\n"
+        "--b\nContent-Type: text/html\nContent-ID: <page>\n\n<p>GOOD</p>\n--b--\n"
+    )
+    assert body_text(email.message_from_string(raw, policy=email.policy.default)) == text
