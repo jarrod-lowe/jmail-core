@@ -366,6 +366,9 @@ class _Page(HTMLParser):
         if up.gone or tag in _NEVER:
             return _Box(node, gone=True)
         css = {k: value for k, (_, value) in self._style(node, attrs).items()}
+        for name in ("visibility", "font-size", "color"):  # these pass down by themselves
+            if css.get(name) in ("inherit", "unset", "revert", "revert-layer"):
+                css[name] = ""
 
         def far(name: str) -> bool:
             value = css.get(name, "")
@@ -386,7 +389,7 @@ class _Page(HTMLParser):
         )
         box = replace(up, node=node, gone=gone)
         if value := css.get("visibility"):
-            box = replace(box, visible=value == "visible" or (value == "inherit" and up.visible))
+            box = replace(box, visible=value in ("visible", "initial"))
         if value := css.get("font-size"):
             if value.endswith("%"):
                 size = (_px(value) or 0) / 1000 * up.size
@@ -401,9 +404,9 @@ class _Page(HTMLParser):
         if _PICTURE.search(css.get("background-image", "")):
             box = replace(box, under=None)
         if value := css.get("color"):
-            if value not in ("inherit", "currentcolor"):
+            if value != "currentcolor":
                 box = replace(box, colour=_colour(value))
-        elif tag == "a" and "href" in attrs:
+        elif tag == "a" and "href" in attrs and "color" not in css:
             box = replace(box, colour=(LINK, 1.0))
         clips = (css.get("background-clip"), css.get("-webkit-background-clip"))
         if "text" in clips and _PICTURE.search(css.get("background-image", "")):

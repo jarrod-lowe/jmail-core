@@ -379,3 +379,21 @@ def test_a_page_after_its_picture_is_found_by_its_id(start, text):
         "--b\nContent-Type: text/html\nContent-ID: <page>\n\n<p>GOOD</p>\n--b--\n"
     )
     assert body_text(email.message_from_string(raw, policy=email.policy.default)) == text
+
+
+@pytest.mark.parametrize("word", ["inherit", "unset", "revert", "revert-layer"])
+@pytest.mark.parametrize(
+    ("name", "hiding"), [("font-size", "0"), ("color", "white"), ("visibility", "hidden")]
+)
+def test_a_style_taken_from_the_parent_hides_only_if_the_parent_does(name, hiding, word):
+    inner = f'<p style="{name}:{word}">TEXT</p>'
+    assert shown(f'<div style="{name}:{hiding}">{inner}</div>') == ""
+    assert shown(f"<div>{inner}</div>") == "TEXT"
+
+
+@pytest.mark.parametrize(
+    ("name", "hiding"), [("font-size", "0"), ("color", "white"), ("visibility", "hidden")]
+)
+def test_a_style_set_back_to_its_start_shows(name, hiding):
+    page = f'<div style="{name}:{hiding}">BAD<p style="{name}:initial">GOOD</p></div>'
+    assert shown(page) == "GOOD"
