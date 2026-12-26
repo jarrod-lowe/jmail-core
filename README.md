@@ -17,7 +17,7 @@ that receives and sends the mail, hands over.
   `jmail-email` (not created yet) will hold what is specific to email.
 - **Next, in order:**
   1. The owner reviews the [detailed architecture](docs/design/architecture/README.md) and
-     [settles its open decisions](docs/design/architecture/README.md#decisions-for-the-owner).
+     [settles what is still open](docs/design/architecture/README.md#decisions-for-the-owner).
   2. Someone plans the build from it.
 
 ## Reading order

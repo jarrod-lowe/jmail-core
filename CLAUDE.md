@@ -21,6 +21,12 @@ Start with [README.md](README.md) for what this is, its status and the reading o
 - Email summaries use Nemotron Nano 3 30B (Nova Lite is the backup). For other AI work, plan
   on Claude Haiku 4.5. Haiku 5.5 isn't available to this account.
 
+## Design
+
+- **Never use another repo's storage directly** (tables, buckets, indexes, parameters). Go through an
+  entry point its owner provides, so nobody depends on how it is stored. A short-lived link from the
+  owner's endpoint is fine, and so is reading an address the owner publishes in SSM.
+
 ## Changes
 
 - **Write tests first.** In `spikes/search/` and `spikes/summary/`, run `make test lint`

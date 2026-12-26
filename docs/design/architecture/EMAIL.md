@@ -3,8 +3,8 @@
 Everything that is true only of email. Move this page to the `jmail-email` repo when that exists.
 It relies on the [contract](TYPE-CONTRACT.md) and nothing else of core's.
 
-**In 0.1 it has no database.** It is a queue and one Lambda. A table arrives in 0.3, to track what
-is being sent.
+**In 0.1 it has no database.** It is a queue and one Lambda, because `ses-mail` holds the raw email and
+the queue holds the delivery until core has both. A table arrives in 0.3, to track what is being sent.
 
 ## Receiving
 
@@ -14,10 +14,11 @@ is being sent.
 1. **Find the accounts.** For each recipient, ask core for the exact address, then the one with its
    `+tag` removed, then `*@domain`. Group recipients by account. A recipient nobody owns goes to an
    `unrouted` queue with an alarm, and doesn't hold up the others.
-2. **Fetch the raw email** from `ses-mail`'s bucket to temporary disk. Read headers from it, not from
-   the event, which can cut them short.
+2. **Fetch the raw email.** Ask `ses-mail`'s endpoint for a short-lived link, then download to temporary
+   disk. This repo has no permission on `ses-mail`'s bucket. Read headers from the email, not from the
+   event, which can cut them short.
 3. **Parse** (below), once, whatever the number of accounts.
-4. **For each account:** `prepare`, upload, `commit`.
+4. **For each account:** `prepare`, upload to the links it returns, `commit`.
 5. Acknowledge only when every account has succeeded. Report failures by `messageId`: the old
    deliverer used `receiptHandle`, which only worked because it took one message at a time.
 
@@ -30,7 +31,7 @@ An email that can't be parsed is still stored: the raw file, whatever headers ca
 | --- | --- |
 | `dedupeKey` | `Message-ID` plus a hash of the body. Without a `Message-ID`, a hash of the whole raw email. The body is included so that someone reusing a known ID can't hide a real email |
 | `deliveryId` | The SES message ID |
-| `sortAt` | When SES received it. For imports, the date in the newest `Received` header, then `Date` |
+| `sortAt` | When SES received it |
 | `threading.own` | This `Message-ID` |
 | `threading.joins` | `In-Reply-To`, then `References` from last to first. At most 10: the first and the last 9 |
 | `threading.weak` | The subject without `Re:` and similar, on every email. `search` is set only for a reply that has neither header. 30 days, with a shared participant |
@@ -62,40 +63,39 @@ None of this is done, and `ses-mail` is a separate project.
 1. **A `deliver-to-jmail` action** in the router, listing recipient addresses with no account or
    mailbox. **Deploy that before writing any rule that uses it:** today an unknown action raises an
    error that is swallowed, and the message goes to no handler at all.
-2. **A rule** that sends a small event to the jmail queue: version, SES message ID, bucket, key,
-   recipients, time received, canary ID. No subject or headers, so no queue holds mail content.
-3. **Permissions:** its EventBridge role may send to the queue, and `receive` may read
-   `emails/*`. The bucket uses S3's own encryption, so no key access is needed.
+2. **A rule** that sends a small event to the jmail queue: version, SES message ID, recipients, time
+   received, canary ID. Not the bucket or key, which are `ses-mail`'s business. No subject or headers,
+   so no queue holds mail content.
+3. **An endpoint for the raw email,** owned by `ses-mail`: given an SES message ID, it returns a link
+   that lasts about 10 minutes. A small Lambda with an IAM-protected function URL is enough. The link
+   can't travel in the event, as it would expire while the event waits in a queue. Its EventBridge
+   role also needs permission to send to jmail's queue.
 4. **Retry for 24 hours**, not one, with a dead-letter queue and an alarm.
 5. **Stop swallowing errors.** The router reports success even when a record fails or an event
    isn't published, so a message can vanish before jmail hears of it. **This is the one known gap in
-   "never lose a message".** Until it is fixed, a daily check in `jmail-email` can compare the raw
-   bucket's routing tags with what core has stored.
-6. **SSM parameters** for its bucket and bus. Mail is kept there 90 days, which bounds how far back a
-   replay can go.
+   "never lose a message".** The fix belongs in `ses-mail`, as does any check of its bucket against what
+   it handed over.
+6. **SSM parameters** for the addresses of its bus and that endpoint. `ses-mail` keeps raw mail for 90
+   days, which bounds how far back a replay can go.
 7. **The canary** calls `messages:lookup` to confirm the email arrived with the `inbox` label, and
    needs its own status field beside Gmail's.
 
+**Everything the two share is an entry point:** `ses-mail`'s endpoint, bus and (in 0.3) outcome topics,
+and `jmail-email`'s queue. Neither reads the other's stored data.
+
 Gmail and jmail can both receive the same address already, as a rule may hold several actions.
 
-## Importing from Gmail
+## Importing from Gmail (a later version)
 
-A Step Functions job in this repo, over a Takeout archive uploaded to this repo's own bucket.
-
-1. Index the archive: where each message starts, its IDs, date, labels and size.
-2. Group everything into threads from the headers alone.
-3. Parse and upload in parallel, then [send whole threads](DATA-MODEL.md#import) from one writer for each account.
-
-Gmail labels become jmail labels. `X-GM-THRID` gives Gmail's own grouping, used when headers don't
-settle it. An email that also arrived through SES has the same `Message-ID` and usually the same
-body, so it is stored once. If Gmail altered the body it is stored twice in one thread, which is
-acceptable.
+Reading a Takeout archive will belong to this repo, storing it to core.
+[Not to be planned now](DATA-MODEL.md#import-a-later-version).
 
 ## Sending (0.3)
 
 Drafts, replies, the undo window and thread placement are core's. On `action.requested` with `send`:
 
-1. Load the draft from core, and check the sender address belongs to the account.
+1. Load the draft and its files from core's endpoint, and check the sender address belongs to the
+   account.
 2. Build the MIME, with `In-Reply-To` and `References` from the message replied to, and upload it as
    `raw`.
 3. Record the attempt in the `jmail-email` table, then send through SES with `ses-mail`'s

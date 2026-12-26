@@ -74,7 +74,7 @@ Later features, not designed for yet but not to be ruled out:
 - Moving messages between threads, merging threads, and splitting them.
 - Managing people by hand: creating, editing and merging them.
 - Automatic rules that label, archive or flag messages as they arrive.
-- Bulk import of existing history from Gmail.
+- Bulk import of existing history from Gmail. Its summaries are made up front (2026-12-26).
 - Push notifications to phones.
 - Programmatic access for scripts or AI assistants, with scoped tokens.
 - Calendar invites in email.
@@ -297,7 +297,7 @@ email.
 - Don't design around any service that isn't available in ap-southeast-2.
   **One exception is approved** (2026-12-24): search may send the query and up
   to 50 email excerpts to Cohere Rerank on Bedrock in Oregon (us-west-2), as that
-  model isn't offered in Sydney.
+  model isn't offered in Sydney. It applies to every account (2026-12-26).
 - Prefer Australia for personal mail. Going outside is fine when there's a real
   need: say why, and ask the owner first.
 

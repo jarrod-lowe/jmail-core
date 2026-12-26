@@ -1,19 +1,30 @@
 # The contract between core and a message type
 
-A type repo and core meet in four places, and nowhere else. Shapes here are the design. The
+A type repo and core meet in three places, and nowhere else. Shapes here are the design. The
 `contract` module's JSON Schemas become the source of truth once they exist.
 
 | | Direction | Through |
 | --- | --- | --- |
-| 1. Manifest | type → core | SSM parameter `/jmail/<env>/types/<type>` |
-| 2. Intake calls | type → core | HTTPS `/sys/v1/types/<type>/…`, IAM-signed |
+| 1. Registration | type → core | HTTPS `/sys/v1/types/<type>/manifest`, IAM-signed, at each deploy |
+| 2. Calls | type → core | HTTPS `/sys/v1/types/<type>/…`, IAM-signed |
 | 3. Events | core → type | EventBridge bus, to a queue the type owns |
-| 4. Reports | type → core | HTTPS, same path as 2 |
 
-## 1. Manifest
+**Neither side touches the other's storage.** That covers tables, buckets, vector indexes, queues'
+contents and stored parameters. Everything goes through an entry point the owner provides, so the
+owner can change how it stores things without telling anyone.
 
-Written by the type's Terraform. Core re-reads all manifests every 5 minutes, because the old
-registry was read only at a cold start and went stale.
+- **A short-lived link from an owner's endpoint is allowed.** The caller treats it as opaque: a
+  method, a URL and headers, to use as given. It must not parse it, build one, or assume S3.
+- **SSM holds addresses only:** an owner publishes where its own entry points are (API URL, bus ARN).
+  Never data or configuration for another repo to read.
+- **How it is enforced:** a type's role has no permission on any core store, and a CI check on
+  each repo's Terraform fails if it names another repo's bucket, table or index.
+
+## 1. Registration
+
+The last step of a type's deploy sends its manifest to core, using `typekit`'s command. Core validates
+it, stores it, and refuses a bad one, which fails the deploy and leaves the last good one in use. Core's
+Lambdas re-read the stored manifests every 5 minutes.
 
 ```json
 {
@@ -32,7 +43,6 @@ registry was read only at a cold start and went stale.
 - `compose` is absent until the type can send, so clients offer no reply.
 - Core passes the manifest's public parts to clients at startup. A client must cope with a type it
   has never seen, using the generic display fields.
-- A manifest may be at most 4 KB. An invalid one raises an alarm and leaves the last good one in use.
 
 ## 2. Intake calls
 
@@ -41,11 +51,10 @@ All repeatable. A type keeps its source item until `commit` succeeds.
 | Call | Does |
 | --- | --- |
 | `POST …/addresses:resolve` | Takes candidate addresses in order (exact, normalised, `*@domain`), returns the first match's account or none |
-| `POST …/accounts/{acct}/messages:prepare` | Takes the dedupe key and a list of files (name, size, SHA-256, media type, role). Returns the message ID, whether it already exists, and presigned PUTs |
-| `POST …/accounts/{acct}/messages:commit` | Takes the envelope. Returns message ID, thread ID and sequence number |
-| `POST …/accounts/{acct}/threads:import` | Bulk history: whole threads of envelopes. [How](DATA-MODEL.md#import) |
+| `POST …/accounts/{acct}/messages:prepare` | Takes the dedupe key and a list of files (name, size, SHA-256, media type, role). Returns the message ID, whether it already exists, and a short-lived upload link for each |
+| `POST …/accounts/{acct}/messages:commit` | Takes the envelope. Returns message ID and thread ID |
 | `PUT …/accounts/{acct}/messages/{id}/content` | Replaces `content.json` with a new version, for a better parser or sanitiser |
-| `GET …/accounts/{acct}/messages/{id}`, `…/settings` | Reads a message or draft of this type, or its settings, to carry out an action |
+| `GET …/accounts/{acct}/messages/{id}`, `…/settings` | Reads a message or draft of this type (its files as short-lived links), or its settings |
 | `POST …/actions/{id}:report` | [Reports](#4-actions-and-reports) how an action went |
 | `POST …/messages:lookup` | Finds a message by address and thread key, with its labels. For the canary |
 
@@ -59,9 +68,11 @@ opaque. Because it is fixed by the content, file names and rows are the same on 
 
 `commit` on a message that exists:
 
-- **A `deliveryId` seen before** (the last 20 are kept): a retry. Nothing changes, and the stored result is returned.
+- **A `deliveryId` seen before** (the last 20 are kept): a retry. Nothing changes, and the stored result
+  is returned.
 - **New `deliveryId`:** a second real delivery, such as mail to yourself. Core adds the delivered
   address and any suggested label the thread lacks, unless the thread is in archive, trash or spam.
+  **If core only had the copy you sent,** this is its first arrival, and counts as new mail.
 - **Purged, or being purged:** refused for 90 days by a tombstone, so a replayed queue can't bring back
   deleted mail. The type treats this as success.
 
@@ -93,13 +104,12 @@ opaque. Because it is fixed by the content, file names and rows are the same on 
 }
 ```
 
-- `sortAt` is when the item reached us, not a date the sender wrote. Imports use the original
-  arrival time.
+- `sortAt` is when the item reached us, not a date the sender wrote.
 - Limits: 1 MB an envelope, 1,000 participants (core indexes them all, some in the background),
   12 thread keys, 1,000 files.
 - `ingest` reads `content.json` before committing, checks its shape and hash, and counts its chunks
   with the same code `enrich` uses. That count is what search windows rely on.
-- A PUT refused because the object exists is a success: the name includes the hash.
+- An upload refused because the file exists is a success. `typekit` handles that, and any retry.
 
 ### `content.json`
 
@@ -141,7 +151,7 @@ On bus `jmail-<env>`, source `jmail.core`. A type adds a rule and a queue in its
 **One bus event for each commit**, holding a list, because one stream row becomes one event:
 
 ```json
-{ "account": "…", "seq": 44, "correlationId": "…",
+{ "account": "…", "commit": "…", "correlationId": "…",
   "events": [{ "name": "message.stored", "type": "email", "messageId": "…", "threadId": "…" }] }
 ```
 
@@ -200,10 +210,15 @@ A `jmail-rss` repo, with no change to core:
 
 | Piece | RSS's answer |
 | --- | --- |
-| Trigger | One schedule for each feed, to a queue |
-| Settings | The list of feeds |
-| Address | Kind `feed`, the feed's URL. The account is known from the settings |
+| Trigger | A schedule that finds feeds due for a check, to a queue |
+| **Its own storage** | A `jmail-rss` table. For each feed: which accounts follow it, when it was last checked, its `ETag` and `Last-Modified`, the next check, recent failures, and the entries already delivered to each account |
+| Settings | The list of feeds, edited through core's API. On `type.settingsChanged` it reads the list from core's endpoint and updates its table |
+| Address | Kind `feed`, the feed's URL. The account is known from its table |
 | Dedupe key | Feed and entry ID |
+| **What it stores in core** | The same as email, through `prepare`, the upload links and `commit`: the raw entry, images it keeps, `content.json`, and the message |
 | Thread | Joins `entry:<id>`, so each article is a thread, or `feed:<id>` for a thread for each feed |
 | Display | Sanitised article HTML |
 | Compose, actions | None |
+
+It marks an entry delivered only after core says it is stored. If it stops in between, it sends the
+entry again, and core recognises it.

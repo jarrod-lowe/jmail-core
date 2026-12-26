@@ -4,6 +4,12 @@
 > [architecture/](architecture/README.md), which wins where the two differ
 > ([what changed](architecture/README.md#what-changed-from-candidate-b)) and answers most of
 > [Open for detailed design](#open-for-detailed-design). This page is kept as the comparison.
+>
+> **Also settled that day, and replacing what is said below:** imported history is summarised up
+> front, but importing waits for a later version. AI spending gets an alarm only, with no token ledger
+> and no block on Bedrock (element 8). Reranking in Oregon applies to every account. Sync compares
+> fingerprints and has no change number (element 11)
+> ([why](architecture/DATA-MODEL.md#why-not-one-version-number-for-each-account)).
 
 Four general AWS architectures for jmail-core, written at the stage before a
 detailed design. They answer the task at the end of

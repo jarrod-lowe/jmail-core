@@ -46,11 +46,13 @@ flowchart LR
     VEC[(S3 Vectors)]
   end
   CL[Clients]
-  SES -->|address + S3 location| EM
+  SES -->|recipients, message ID| EM
+  EM -->|asks for a link to the raw email| SES
   FEED --> RS
   EM -->|normalised message| ING
   RS -->|normalised message| ING
-  EM -->|presigned PUT| S3
+  RS --- RDB[(its own table:<br/>feeds, last checked)]
+  EM -->|upload, by a link core issued| S3
   ING -->|commit| DDB
   API -->|read, commit| DDB
   API --> VEC
@@ -60,7 +62,7 @@ flowchart LR
   BUS --> ENR --> VEC
   BUS --> JOB
   BUS -.->|action.requested, message.purged| EM
-  API -.->|nudge, AppSync Events| CL
+  API -.->|nudge: changed IDs| CL
 ```
 
 **A type turns something from outside into a normalised message. Core does everything after
@@ -76,13 +78,15 @@ Every plan must keep these. Each has a test.
 
 1. **Core names no type.** Core code contains no "email" logic and imports no type repo. Core's own
    tests use an invented type, `note`, which exists only there.
-2. **A type depends only on the contract.** `jmail-email` imports the `contract` and `typekit`
-   modules, calls `/sys/v1` and reads events. It never touches core's tables, bucket or queues.
+2. **No repo uses another's storage** (the owner's rule, 2026-12-26). Stored data is reached only
+   through an entry point its owner provides, so nobody depends on how it is kept. A short-lived link
+   handed out by the owner's endpoint is fine. This covers `ses-mail` too. What `jmail-email` may use
+   of core is [the contract](TYPE-CONTRACT.md) and nothing else.
 3. **No type code runs while a user waits.** Clients talk only to core. Type work that a user
-   starts, such as sending, is recorded by core, done in the background and reported through the
-   change log.
+   starts, such as sending, is recorded by core, done in the background and reported through
+   sync.
 4. **One commit path.** Every change a client can see goes through core's commit helper, which
-   gives it the next number in the account's sequence.
+   checks that nothing it relied on has changed.
 5. **Nothing is acknowledged before it is committed.** A source keeps its item until core says
    the message is stored.
 6. **Intake is repeatable.** The same item delivered twice gives the same message ID, so a retry
@@ -105,7 +109,7 @@ Every plan must keep these. Each has a test.
 | Files | Owns storage, access and deletion | Uploads through links core gives it |
 | Showing a message | Generic text, HTML, files | Produces the safe HTML, and an opaque `detail` |
 | Search | Chunks, embeds, indexes, queries | Supplies cleaned text |
-| Summaries | Prompt, model, budget | Supplies text with hidden parts removed |
+| Summaries | Prompt, model, spending alarm | Supplies text with hidden parts removed |
 | Client API and sync | All of it | – |
 | Sending | Drafts, state, undo window, thread | Builds and hands over the message, reports the result |
 | Export | Raw files and JSON | Stores the raw original as a file |
@@ -126,7 +130,7 @@ jmail-core/
   infra/        Terraform: _shared, test, prod, personal
 jmail-email/
   internal/     parse, charset, sanitise, clean, threadkeys (later: build, send)
-  cmd/          receive (later: send, outcomes, import)
+  cmd/          receive (later: send, outcomes)
   infra/        Terraform, same layout
 ```
 
@@ -136,9 +140,8 @@ jmail-email/
   email drifted 118 releases apart without anything noticing.
 - **Features inside core stay apart** through Go `internal/` packages and an import linter. A
   feature exposes one `api` package. The kernel imports no feature.
-- **Carried over from the old code:** `textproc`, `logging`, `awsinit` and the change-log pattern
-  to core or `typekit`; `charset`, `headers` and the MIME parser to `jmail-email`. Each has some
-  JMAP shape to remove.
+- **Carried over from the old code:** `textproc`, `logging` and `awsinit` to core or `typekit`;
+  `charset`, `headers` and the MIME parser to `jmail-email`. Each has some JMAP shape to remove.
 - **The web client (0.2) needs its own home.** Recommended: a `jmail-web` repo, because it
   versions and deploys apart from both. See [decision 7](#decisions-for-the-owner).
 
@@ -170,19 +173,21 @@ sequenceDiagram
   participant D as core DynamoDB
   participant A as core λ api
   participant C as open client
-  S->>Q: recipients, bucket, key
+  S->>Q: recipients, message ID
   Q->>R: deliver
   R->>I: which account owns this address?
-  R->>R: parse, sanitise, clean text
+  R->>S: link to the raw email, please
+  S-->>R: short-lived link
+  R->>R: download, parse, sanitise, clean text
   R->>I: prepare (dedupe key, file list)
   I-->>R: message ID, upload links
-  R->>F: PUT raw, parts, content.json
+  R->>F: upload raw, parts, content.json by those links
   R->>I: commit (envelope)
   I->>D: one transaction
-  I-->>C: nudge (sequence number only)
+  I-->>C: nudge (thread ID only)
   I-->>R: stored
   R->>Q: acknowledge
-  C->>A: sync since my last number
+  C->>A: fetch that thread
   A-->>C: the new thread
   Note over D: stream → bus → search index and summary, minutes later
 ```
@@ -192,13 +197,13 @@ Expected: visible in about 2 to 6 seconds (the candidate's estimate). Any failur
 
 ## Background work
 
-One stream reader serves everyone: DynamoDB Streams (filtered to new `CHG` rows) → one
+One stream reader serves everyone: DynamoDB Streams (filtered to new `LOG` rows) → one
 EventBridge Pipe → the `jmail-<env>` bus → a rule and queue for each consumer. The commit itself
 feeds the stream, so an event can't be forgotten, as the old system could forget `account.created`.
 Streams allow only two readers, so **types subscribe to the bus, never to the stream**.
 
 A stream keeps records for 24 hours. The Pipe has a dead-letter queue and an alarm, and a daily sweep
-walks the last three days of the change log and re-sends any message not indexed, thread not
+walks the last three days of the commit log and re-sends any message not indexed, thread not
 summarised or purge not finished.
 
 Delivery is at least once and unordered. Consumers re-read current state and are repeatable, so
@@ -208,11 +213,14 @@ neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-even
   `content.json`.
 - **Summaries** are one for each thread, on Nemotron Nano 3 30B with Nova Lite as the backup
   (decided). The queue is delayed 2 minutes. The worker skips the job if the thread's
-  [`contentRev`](DATA-MODEL.md#commits) has moved on, because that change queued its own. It reads the whole thread, cut to 20,000 tokens, and
-  writes through the commit helper. Over about 30 words or cut off: ask once more, then use the
-  backup (proposed). Bulk mail is summarised like any other for now.
+  [`contentRev`](DATA-MODEL.md#commits) has moved on, because that change queued its own. It reads the
+  whole thread, cut to 20,000 tokens, and writes through the commit helper. Over about 30 words or cut
+  off: ask once more, then use the backup (proposed). Bulk mail is summarised like any other for now.
 - **The rules that make Nano's weakness acceptable** are part of the design: a summary is plain
   text, is marked as AI-written, contains no links, and nothing acts on it.
+- **Spending has an alarm and no limit** (the owner, 2026-12-26). Core records tokens and cost for each
+  account and alarms on the monthly total. Nothing is paused or blocked, so there is no token ledger
+  and no AWS Budgets action.
 
 ## Isolation and trust
 
@@ -230,10 +238,10 @@ neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-even
 
 ## Environments and releases
 
-- **Same AWS account and Region as `ses-mail` (assumed).** A separate account also works, but
-  needs statements in two bucket and queue policies.
-- **Discovery through SSM Parameter Store.** Core writes `/jmail/<env>/core/*`. Each type writes
-  only `/jmail/<env>/types/<type>`. No repo writes into another's table.
+- **Same AWS account and Region as `ses-mail` (assumed).** A separate account also works, with
+  permission granted on the endpoint and the queue.
+- **Finding each other:** an owner publishes the addresses of its own entry points in SSM Parameter
+  Store, such as `/jmail/<env>/core/api-url`. No data goes there. A type registers through core's API.
 - **Order:** core, then types, then the `ses-mail` rule. After that each deploys alone.
 - **Contract changes are additive within a version.** Core accepts the current contract version and
   the one before, so core always goes first. A new version needs both sides' CI green before the
@@ -252,7 +260,7 @@ Carried over unchanged from [the candidates](../ARCHITECTURE-CANDIDATES.md#share
 without the ADOT layer, about 12 alarms, up to 3 dashboards, Terraform with a Makefile, `make
 reset` with a dry run, a generated test user and `make get-token`, and automatic dependency
 updates. Each repo has its own alarms. A `correlationId` starts at the type's queue and follows a
-message through `ingest`, the change log and every event.
+message through `ingest`, the commit log and every event.
 
 **Retention rules by type** (call recordings, say) are a setting in core that writes the same
 `PURGE` row as trash. Not built until a type needs it.
@@ -267,6 +275,7 @@ data. AI adds about $1 an account each month.
 | --- | --- |
 | Index rows written in the transaction, instead of database indexes: about 45 write units a message, not 25 (a stored envelope adds about $0.50 more) | +$1.80 |
 | Event bus and Pipe, under 500,000 events | +$0.50 to $0.70 |
+| Label rows rewritten when a thread changes, for sync by comparison | about +$0.50 |
 | Files straight from S3: the first 100 GB a month out of AWS is free | about $0 |
 
 ## What changed from candidate B
@@ -281,7 +290,9 @@ data. AI adds about $1 an account each month.
 | Database indexes (GSIs) for labels and thread members | Ordinary rows written in the same transaction | Always current, and removes the unproven IAM behaviour on indexes |
 | CloudFront signed cookies for files | S3 presigned links, about 10 minutes | IAM limits them to one account, a purged file stops at once, no signing key to rotate, and no copies held at edges outside Australia |
 | Content-addressed files | Files owned by one message | Deleting one message can't break another's attachment |
-| A separate fast path for import | The ordinary commit, packed | Imported and live copies of one email could overwrite each other |
+| One change number for each account | Comparing fingerprints | It repairs itself, and works after any absence. [Compared](DATA-MODEL.md#why-not-one-version-number-for-each-account) |
+| `receive` reads ses-mail's bucket | It asks ses-mail for a link | The storage rule |
+| Import designed in | A later version | The owner, 2026-12-26 |
 | CloudFront from the start | Only with the web client, in 0.2 | Nothing in 0.1 needs it |
 
 ## Open points now settled
@@ -304,49 +315,52 @@ proposed, except where they appear under [Decisions](#decisions-for-the-owner).
 
 ## Decisions for the owner
 
-The design works with each recommendation. Only 2 changes what is built first.
+**Answered (2026-12-26):**
 
-1. **How far back a broad search by meaning goes.** Recommended: the newest 3,000 vectors
-   (about 1,400 emails), the most tested. **Matching words are still found across the whole
-   period**, since that half is never split. The reply says how far back it went, and the client
-   offers "search further back".
-2. **Measure the cold start first.** Recommended: yes, as the first thing built. It is B's main
-   risk, and the pass mark is startup under 1 second cold.
-3. **Summarise imported history up front.** Recommended: yes, about $37 an account.
-4. **One summary for each conversation**, not each email. Recommended: conversation, as the
-   concept says.
-5. **AI spending.** Recommended: a monthly cap for each account that pauses its summaries, plus a
-   billing *alert*. The earlier idea, a budget action that blocks Bedrock, would also break
-   search.
-6. **Reranking in Oregon for other people.** Recommended: a setting on each account, on for the
-   owner and off for anyone else until they agree.
-7. **Where the web client lives.** Recommended: a `jmail-web` repo. Needed only at 0.2.
-8. **New mail in a thread that is in the trash.** Recommended: the whole thread returns to the inbox
-   and isn't deleted. Otherwise an unread reply could be deleted on the old thread's date.
+| | Decided |
+| --- | --- |
+| 3. Imported history | Summarise it up front, at about $37 an account. **Importing itself waits for a later version** |
+| 5. AI spending | An alarm only. Nothing is paused or blocked |
+| 6. Reranking in Oregon | On for every account |
+| Storage | [Invariant 2](#invariants) |
+
+**Still proposed.** These stand unless the owner objects:
+
+1. **How far back a broad search by meaning goes.** The newest 3,000 vectors (about 1,400 emails), the
+   most tested. **Matching words are still found across the whole period**, since that half is never
+   split. The reply says how far back it went, and the client offers "search further back".
+2. **Measure the cold start first**, before building the rest. It is B's main risk, and the pass mark
+   is startup under 1 second cold.
+4. **One summary for each conversation**, not each email, as the concept says.
+7. **The web client lives in a `jmail-web` repo.** Needed only at 0.2.
+8. **New mail in a thread that is in the trash** brings the whole thread back to the inbox. Otherwise an
+   unread reply could be deleted on the old thread's date.
 
 ## Checks to build in
 
 | Check | Passes when |
 | --- | --- |
 | Cold start | Startup under 1 s cold, five requests at once, from Sydney. If it fails: the [A+B hybrid](../ARCHITECTURE-CANDIDATES.md#two-hybrids-are-worth-keeping-in-view), or SnapStart, which for Go needs a container image and hand-written hooks |
-| No missed changes | A random poller running against bursts of intake and edits ends equal to the server |
+| No missed changes | A random client, dropping nudges at will, against bursts of intake and edits, ends equal to the server |
+| Fingerprints | Recalculated from the rows after a random run of every kind of edit, and equal |
+| No shared storage | CI fails if a repo's Terraform names another's bucket, table or index |
 | Same delivery repeated, and killed at every step | One message, no stray label changes |
 | Wrong account | Scoped credentials are refused on every table, the bucket and the vector index. Kept for good |
 | `GetScopedCredentials` | Works in Sydney from the pinned Go SDK. First call timed |
 | Full-text index | Created with all ten fields and confirmed as `ENHANCED`. Terraform has no setting for it, so account setup creates it from Go |
-| Presigned PUT into a locked bucket | Accepted with a signed SHA-256 checksum and `If-None-Match: *` |
-| Import | 50,000 messages while live mail arrives, some of it the same emails. One copy of each |
+| Upload link into the locked bucket | Accepted with a signed SHA-256 checksum and `If-None-Match: *` |
 | Purge | Nothing left in DynamoDB, any S3 version, or vectors, with replies arriving and indexing under way throughout. No reply lost |
 | Reply before original | One thread, whichever arrives first |
-| Restore | Mail accepted after the restore point is back, and purged mail isn't |
-| An expired token | Told to reload, never "no changes" |
+| Trash, restore, trash again | Purged on the second date only |
+| Restore | Each table to a different moment. Mail accepted after the restore point is back, purged mail isn't, and an old client ends up right |
 | Core names no type | CI passes with only `note` installed, and fails if core imports a type |
 
 ## Later features
 
 | Feature | Where it lands |
 | --- | --- |
-| RSS | A new repo: a schedule, `fetch`, the contract. [Worked through](TYPE-CONTRACT.md#proof-what-rss-would-need) |
+| Importing old mail | `jmail-email` reads it, core stores it. [Notes](DATA-MODEL.md#import-a-later-version) |
+| RSS | A new repo: a schedule, `fetch`, its own table, the contract. [Worked through](TYPE-CONTRACT.md#proof-what-rss-would-need) |
 | Texts, calls | A new repo each. Recordings are files, and transcripts are `text` |
 | Replying on another channel | Core: an action names the target message and the type to send with |
 | Moving, merging and splitting threads | Core: [chunked jobs](DATA-MODEL.md#moving-merging-and-splitting) |

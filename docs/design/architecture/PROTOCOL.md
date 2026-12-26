@@ -10,7 +10,7 @@ All under `/v1/accounts/{acct}` except the first two.
 
 | Call | Does |
 | --- | --- |
-| `GET /v1/startup` | User, accounts, message types, features, limits, labels, first inbox page, state token, live-update channel, protocol range |
+| `GET /v1/startup` | User, accounts, message types, features, limits, labels, first inbox page, this month's list for the inbox, live-update channel, protocol range |
 | `POST /v1/invites:accept` | First login only: takes the invite code |
 | `GET /threads?label=&before=&at=&fields=` | A page of a label, newest first. `at` is a date or a position |
 | `GET /threads/{id}?fields=&content=` | The thread and its messages. `content=auto` includes the bodies of unread messages and the latest, up to 5 |
@@ -19,7 +19,8 @@ All under `/v1/accounts/{acct}` except the first two.
 | `POST /messages:modify` | Read state of single messages |
 | `POST /threads:delete` | Delete for good |
 | `POST /search` | See [below](#search) |
-| `POST /sync` | Changes since a state token, for the client's windows |
+| `POST /sync` | Takes labels, a start month and the fingerprints held. Returns the list of each month that differs or is new. [How](DATA-MODEL.md#sync) |
+| `POST /threads:get` | Up to 100 threads by ID, with the fields asked for. Used after a nudge or a sync |
 | `POST /files:link` | Download links for up to 50 files |
 | `POST /uploads` | A checked upload link |
 | `GET`, `POST`, `PATCH`, `DELETE /labels` | Labels |
@@ -33,15 +34,15 @@ All under `/v1/accounts/{acct}` except the first two.
 - **Repeats:** any `POST` that changes something takes an `Idempotency-Key`, remembered 24 hours.
 - **Undo** is the client sending the opposite change. Results include the previous labels and state
   to make that possible.
-- **Order:** a change returns the sequence number it got, so a client knows when a sync includes it.
-  It is [not a place to sync from](DATA-MODEL.md#sync).
+- **After a change,** the reply gives each thread's new state and `rev`, so the client needn't sync to
+  see its own edit.
 - **A generic client can show any type** from the common fields and `display`. A client that knows
   the type also uses `detail`.
 
 ## Errors
 
 A fixed set: `invalidRequest`, `unauthenticated`, `forbidden`, `notFound`, `conflict`,
-`cannotCalculateChanges`, `overQuota`, `rateLimited`, `unsupportedVersion`, `serverFail`. Each has
+`overQuota`, `rateLimited`, `unsupportedVersion`, `serverFail`. Each has
 an HTTP status, and appears on each item in a bulk reply. An account the caller doesn't belong to
 gives `notFound`.
 
@@ -86,10 +87,10 @@ Claiming an address for an account is an operator command in 0.1.
 
 ## Live updates
 
-One AppSync Events channel for each account. Core publishes `{state}` after each commit, signed
-with IAM. The channel's subscribe handler makes one read in `directory`: the row joining this login to this
-account. A client that
-gets a nudge, reconnects or regains focus calls `sync`, so a lost nudge does no harm.
+One AppSync Events channel for each account. After each commit core publishes the IDs of the threads
+that changed, and nothing else, signed with IAM. The channel's subscribe
+handler makes one read in `directory`: the row joining this login to this account. A client fetches the
+threads named. It calls `sync` on reconnecting or regaining focus, so a lost nudge does no harm.
 
 ## Search
 
@@ -102,9 +103,9 @@ gets a nudge, reconnects or regains focus calls `sync`, so a lost nudge does no 
   and marks matches.
 - **Filter counts:** by date from the daily rows, by sender or person from their address rows.
 - **The reply says what was left out:** `meaningBackTo` (how far back the search by meaning went),
-  `reranked: false` if the reranker was slow, off or down, and `incomplete` when a label filter
+  `reranked: false` if the reranker was slow or down, and `incomplete` when a label filter
   was applied afterwards.
-- **An account with reranking off** gets the merged order, and nothing leaves Australia.
+- **Reranking runs in Oregon for every account** (the owner, 2026-12-26). Lookups are never sent.
 
 ## Speed
 
@@ -112,7 +113,7 @@ Targets from the concept, and estimates to check:
 
 | | Target | How |
 | --- | --- | --- |
-| Startup | 1 s | The sync token first, then side by side: membership, labels, inbox rows then 50 threads |
+| Startup | 1 s | Reads run side by side: membership, labels, inbox rows then 50 threads |
 | Open a thread | 1 s | One query, one batch read, up to 5 bodies from S3 at once |
 | Other calls | 300 ms | One or two reads, or one commit |
 | Search | 2 s | About 0.7 to 0.9 s for its two slowest parts |
