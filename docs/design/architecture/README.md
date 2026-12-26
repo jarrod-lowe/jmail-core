@@ -351,11 +351,11 @@ All answered on 2026-12-26.
 | `GetScopedCredentials` | Works in Sydney from the pinned Go SDK. First call timed |
 | Full-text index | Created with all ten fields and confirmed as `ENHANCED`. Terraform has no setting for it, so account setup creates it from Go |
 | Upload link into the locked bucket | Accepted with a signed SHA-256 checksum and `If-None-Match: *` |
-| Purge | Nothing left in DynamoDB, any S3 version, or vectors, with replies arriving and indexing under way throughout. No reply lost |
+| Purge | Only tombstones left in DynamoDB, and nothing in any S3 version or vectors, with replies arriving and indexing under way throughout. No reply lost, and an old delivery sent again stays deleted |
 | Reply before original | One thread, whichever arrives first |
 | Trash, restore, trash again | Purged on the second date only |
 | Handover from `ses-mail` | Every "done when" in [SES-MAIL-CHANGES.md](SES-MAIL-CHANGES.md) |
-| Restore | To a moment in the middle of a burst of commits. Mail accepted after the restore point is back, purged mail isn't, and an old client ends up right. An account created since then can log in, a closed one stays closed, and a moved address stays moved |
+| Restore | To a moment in the middle of a burst of commits. Mail accepted after the restore point is back, purged mail isn't, and an old client ends up right. An account created since then can log in, a closed one stays closed, a moved address stays moved, and an invite claimed twice at once still has one owner |
 | Core names no type | CI passes with only `note` installed, and fails if core imports a type |
 
 ## Later features

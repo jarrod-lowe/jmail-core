@@ -41,6 +41,7 @@ Account IDs are lowercase letters and digits. Times in sort keys are zero-padded
 | `ADDR#<kind>#<value>` | `META` | → account. `*@domain` allowed |
 | `ACCTS` | `<acct>` | For sweeps and announcements |
 | `TYPES` | `<type>` | The manifest each type registered |
+| `DIRLOG` | `META`, `<n, zero-padded>` | The last number used, and one row for each change to the rows above except `TYPES`. Kept 90 days. These changes are rare, so one counter is enough |
 
 ### Account rows: settings, log and jobs
 
@@ -244,12 +245,12 @@ a moment later starts a new thread. (DynamoDB's own expiry can run days late.)
    thread as absent, and points it at the new thread. A repeat of one of its messages counts as purged.
 3. **`jobs` first saves a marker in S3:** the thread's message IDs and vector counts. Every pass and
    restart works from it, as the rows it describes are about to go.
-4. **`jobs` removes the rest, one message at a time,** in an order that can restart anywhere: its
-   tombstone; its vectors; its address rows, and **only the keys that still point to this thread**;
-   every S3 version under its prefix, bypassing the lock, with the stored envelope last; then its
-   row, lowering the vector count in the same transaction so that a repeat can't lower it twice.
-   Next, people made automatically who have nothing left. The thread row goes last, with
-   `message.purged`.
+4. **For each message, `jobs` first writes its tombstone, which stays for 90 days.** Then it removes the
+   message, in an order that can restart anywhere: its vectors; its address rows, and **only the keys
+   that still point to this thread**; every S3 version under its prefix, bypassing the lock, with the
+   stored envelope last; then its row, lowering the vector count in the same transaction so that a
+   repeat can't lower it twice. After the last message go people made automatically who have nothing
+   left, then the thread row, with `message.purged`.
 5. **A second pass an hour later** removes anything written by work that was already under way,
    such as indexing or an upload link. `enrich` also re-checks the tombstone after it writes. Only
    then does the `PURGE` row go. The daily job restarts any purge left unfinished.
@@ -289,11 +290,14 @@ the right place. Search needs no change, as vectors don't hold the thread.
   change nothing. Clients need nothing special: comparing puts them right. Label and read changes
   made since that point are lost.
 - **Nor may it undo a change of who owns what.** Every change to [directory rows](#directory-rows),
-  removals included, is first saved in S3, under a prefix only the base role can read, and kept 90 days.
-  The repair job applies the ones since the restore point, in order, **before anything else**. So a new
+  removals included, adds a numbered `DIRLOG` row in the same transaction, so **only changes that
+  happened are recorded, in their real order**. The row is copied to S3, under a prefix only the base
+  role can read, before the caller is told the change is done. The daily sweep copies any that were
+  missed. Copies are kept 90 days.
+- **The repair job applies the `DIRLOG` copies after the restore point first**, before any mail. So a new
   account's owner can log in, a moved address delivers to the right account, and a closed account stays
   closed and gets no replayed mail. Account setup then runs again for any account that lacks it. Type
-  manifests aren't saved, as each type can register again.
+  manifests aren't recorded, as each type can register again.
 - **One table returns to one moment**, logins and mail together. AWS doesn't say whether a commit in
   progress at that moment can come back in part, so before replaying, the same job rebuilds each
   thread, label and month row from the message rows, and commits again any message that is
