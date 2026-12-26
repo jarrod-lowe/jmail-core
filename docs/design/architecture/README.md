@@ -92,7 +92,7 @@ Every plan must keep these. Each has a test.
    the message is stored.
 6. **Intake is repeatable.** The same item delivered twice gives the same message ID, so a retry
    changes nothing.
-7. **One account at a time.** Data access uses credentials limited to a single account.
+7. **One account at a time.** Access to an account's data uses credentials limited to that account.
 8. **Mail content stays out of logs, events, queues and metrics.** They carry IDs and counts.
 9. **Derived data can be rebuilt** from S3 and DynamoDB without the type's code: search vectors,
    summaries and counts.
@@ -198,10 +198,11 @@ Expected: visible in about 2 to 6 seconds (the candidate's estimate). Any failur
 
 ## Background work
 
-One stream reader serves everyone: DynamoDB Streams (filtered to new `LOG` rows) → one
-EventBridge Pipe → the `jmail-<env>` bus → a rule and queue for each consumer. The commit itself
-feeds the stream, so an event can't be forgotten, as the old system could forget `account.created`.
-Streams allow only two readers, so **types subscribe to the bus, never to the stream**.
+One stream reader serves everyone: DynamoDB Streams → one EventBridge Pipe, which passes on only new
+`LOG` rows, so message content never leaves the stream → the `jmail-<env>` bus → a rule and queue
+for each consumer. The commit itself feeds the stream, so an event can't be forgotten, as the old
+system could forget `account.created`. Streams allow only two readers, so **types subscribe to the
+bus, never to the stream**.
 
 A stream keeps records for 24 hours. The Pipe has a dead-letter queue and an alarm, and a daily sweep
 walks the last three days of the commit log and re-sends any message not indexed, thread not
@@ -232,8 +233,10 @@ neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-even
 - **A type's identity is its IAM role.** Its policy allows
   `execute-api:Invoke` on `/sys/v1/types/email/*` only, so AWS stops email from posing as RSS.
   Core keeps no caller list. A type may act on any account, as intake must.
-- **The directory table** (logins, users, memberships, invites, addresses, account list) spans
-  accounts, so only core's base role reads it.
+- **Directory rows** (logins, users, memberships, invites, addresses, account list) span accounts.
+  They share core's one table but not its `A#<acct>#` keys, so per-account credentials can't read
+  them. Only the directory package uses the base role. The key condition must also require that a key
+  is present, as AWS treats a missing one as a match.
 - **Untrusted HTML** is sanitised by the type, then shown in a sandboxed frame. Files come from
   the S3 host, never the app's own origin.
 
@@ -293,6 +296,7 @@ data. AI adds about $1 an account each month.
 | CloudFront signed cookies for files | S3 presigned links, about 10 minutes | IAM limits them to one account, a purged file stops at once, no signing key to rotate, and no copies held at edges outside Australia |
 | Content-addressed files | Files owned by one message | Deleting one message can't break another's attachment |
 | One change number for each account | Comparing fingerprints | It repairs itself, and works after any absence. [Compared](DATA-MODEL.md#why-not-one-version-number-for-each-account) |
+| Several DynamoDB tables | One for each repo, in single-table design | The owner, 2026-12-26 |
 | `receive` reads ses-mail's bucket | It asks ses-mail for a link | The storage rule |
 | Import designed in | A later version | The owner, 2026-12-26 |
 | CloudFront from the start | Only with the web client, in 0.2 | Nothing in 0.1 needs it |
@@ -340,7 +344,7 @@ All answered on 2026-12-26.
 | Fingerprints | Recalculated from the rows after a random run of every kind of edit, and equal |
 | No shared storage | CI fails if a repo's Terraform names another's bucket, table or index |
 | Same delivery repeated, and killed at every step | One message, no stray label changes |
-| Wrong account | Scoped credentials are refused on every table, the bucket and the vector index. Kept for good |
+| Wrong account | Scoped credentials are refused on any scan, on directory rows, and on another account's rows, files and vector index. Kept for good |
 | `GetScopedCredentials` | Works in Sydney from the pinned Go SDK. First call timed |
 | Full-text index | Created with all ten fields and confirmed as `ENHANCED`. Terraform has no setting for it, so account setup creates it from Go |
 | Upload link into the locked bucket | Accepted with a signed SHA-256 checksum and `If-None-Match: *` |
@@ -348,7 +352,7 @@ All answered on 2026-12-26.
 | Reply before original | One thread, whichever arrives first |
 | Trash, restore, trash again | Purged on the second date only |
 | Handover from `ses-mail` | Every "done when" in [SES-MAIL-CHANGES.md](SES-MAIL-CHANGES.md) |
-| Restore | Each table to a different moment. Mail accepted after the restore point is back, purged mail isn't, and an old client ends up right |
+| Restore | To a moment in the middle of a burst of commits. Mail accepted after the restore point is back, purged mail isn't, and an old client ends up right |
 | Core names no type | CI passes with only `note` installed, and fails if core imports a type |
 
 ## Later features

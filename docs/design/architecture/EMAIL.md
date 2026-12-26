@@ -4,7 +4,8 @@ Everything that is true only of email. Move this page to the `jmail-email` repo 
 It relies on the [contract](TYPE-CONTRACT.md) and nothing else of core's.
 
 **In 0.1 it has no database.** It is a queue and one Lambda, because `ses-mail` holds the raw email and
-the queue holds the delivery until core has both. A table arrives in 0.3, to track what is being sent.
+the queue holds the delivery until core has both. Its one table arrives in
+0.3, to track what is being sent.
 
 ## Receiving
 

@@ -67,9 +67,10 @@ rejects bad tokens before any code runs.
    the `sub`, so a second login method can be added later.
 2. On the first login, startup refuses with a reason, and the client sends its one-time invite code
    to `invites:accept`. (Matching by email address wouldn't work: it isn't in the access token.)
-   Setup is two repeatable steps. The base role claims the invite and writes the user, membership and
-   account ID in `directory`, in one transaction. Then an ordinary commit creates the account and
-   its labels, and emits `account.created`. The next call finishes an interrupted setup.
+   Setup is two repeatable steps. The base role claims the invite and writes the user, membership
+   and account ID as [directory rows](DATA-MODEL.md#directory-rows), in one transaction. Then an
+   ordinary commit creates the account and its labels, and emits `account.created`. The next call
+   finishes an interrupted setup.
 3. `jobs` creates the account's vector index. Search says "not ready" until then.
 4. Every request checks membership of the account in its path. That is cached for 60 seconds.
 
@@ -88,9 +89,10 @@ Claiming an address for an account is an operator command in 0.1.
 ## Live updates
 
 One AppSync Events channel for each account. After each commit core publishes the IDs of the threads
-that changed, and nothing else, signed with IAM. The channel's subscribe
-handler makes one read in `directory`: the row joining this login to this account. A client fetches the
-threads named. It calls `sync` on reconnecting or regaining focus, so a lost nudge does no harm.
+that changed, and nothing else, signed with IAM. The channel's subscribe handler makes one read, of
+the row joining this login to this account. Its role may read `LOGIN#` keys and nothing else. A
+client fetches the threads named. It calls `sync` on reconnecting or regaining focus, so a lost
+nudge does no harm.
 
 ## Search
 

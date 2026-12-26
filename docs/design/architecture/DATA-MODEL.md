@@ -7,23 +7,32 @@ Everything here belongs to `jmail-core`. Types reach it only through the
 
 | Store | Holds | Protection |
 | --- | --- | --- |
-| DynamoDB `directory` | Logins, users, memberships, invites, addresses, account list, type manifests | Point-in-time recovery, 7 days. Base role only |
-| DynamoDB `core` | Account settings, commit log, labels, month rows, actions, AI use | Same recovery. Scoped by account. Stream on |
-| DynamoDB `messages` | Threads, messages, label rows, thread keys, address rows | Same |
-| DynamoDB `people` | People and their addresses | Same |
+| DynamoDB `jmail-core-<env>`, **one table** | Everything below under [Keys](#keys) | Point-in-time recovery, 7 days. One stream |
 | S3 `files` | Raw originals, parts, `content.json` | Versioned, Object Lock (governance): 30 days in prod, 1 in test |
 | S3 `staging` | Client uploads not yet in a message | No lock, deleted after 7 days |
 | S3 Vectors | One index for each account | Rebuilt from `content.json` |
+
+**One table for each repo, in single-table design** (the owner, 2026-12-26). Every kind of row shares
+generic `PK` and `SK` keys, told apart by prefix, and one expiry attribute. In core's code, only the
+package that owns a kind of row reads or writes it.
 
 On-demand billing throughout. **No GSIs or LSIs:** every list is ordinary rows, written in the same
 transaction as the change, so lists are always current.
 
 ## Keys
 
-Every key outside `directory` starts `A#<acct>#`, which is what per-account credentials match.
+There are two families of partition key:
+
+- **Account rows** start `A#<acct>#`, which is what per-account credentials match.
+- **Directory rows** don't, so those credentials can't reach them. They are looked up before the account
+  is known.
+
+**No Lambda is allowed to `Scan`**, as key conditions can't limit a scan. Sweeps go through `ACCTS`, one
+account at a time.
+
 Account IDs are lowercase letters and digits. Times in sort keys are zero-padded milliseconds.
 
-### `directory`
+### Directory rows
 
 | PK | SK | |
 | --- | --- | --- |
@@ -34,7 +43,7 @@ Account IDs are lowercase letters and digits. Times in sort keys are zero-padded
 | `ACCTS` | `<acct>` | For sweeps and announcements |
 | `TYPES` | `<type>` | The manifest each type registered |
 
-### `core`
+### Account rows: settings, log and jobs
 
 | PK (after `A#<acct>#`) | SK | |
 | --- | --- | --- |
@@ -49,7 +58,7 @@ Account IDs are lowercase letters and digits. Times in sort keys are zero-padded
 | `PURGE` | `<due>#<thread>` | Trash waiting to be deleted, and purges under way. The thread row holds `<due>` |
 | `AI` | `<yyyy-mm>` | Tokens and cost, for the alarm |
 
-### `messages`
+### Account rows: threads and messages
 
 | PK (after `A#<acct>#`) | SK | |
 | --- | --- | --- |
@@ -65,12 +74,12 @@ Account IDs are lowercase letters and digits. Times in sort keys are zero-padded
 Core also keeps label rows for `all` (everything but trash and spam), `unread` and `flagged`, so
 those lists need no scan.
 
-### `people`
+### Account rows: people
 
 | PK (after `A#<acct>#`) | SK | |
 | --- | --- | --- |
 | `P#<person>` | `META` | Name, addresses, whether made automatically |
-| `AD#<kind>#<value>` | `META` | → person, names seen |
+| `PA#<kind>#<value>` | `META` | → person, names seen. Not `AD#`, which lists messages |
 
 ### `files` object names
 
@@ -271,7 +280,8 @@ the right place. Search needs no change, as vectors don't hold the thread.
 
 ## Backup, restore and export
 
-- Point-in-time recovery on all four tables, 7 days. Files are protected by versions and Object Lock.
+- Point-in-time recovery on the table, 7 days. A restore makes a new table, so its name is a
+  setting. Files are protected by versions and Object Lock.
 - **A restore mustn't lose mail accepted after the restore point.** So `ingest` stores each envelope
   in S3 before committing, and each purge's marker (IDs and counts only) stays in S3 for 90 days.
   After a restore, and before anyone can log in, a repair job runs every marked purge again,
@@ -279,9 +289,10 @@ the right place. Search needs no change, as vectors don't hold the thread.
   before the restore point, as one may have waited 14 days in a queue. Envelopes already present
   change nothing. Clients need nothing special: comparing puts them right. Label and read changes
   made since that point are lost.
-- **The four tables are restored separately, so a commit can come back in part.** Before replaying, the
-  same job rebuilds each thread, label and month row from the message rows, and commits again any
-  message that is incomplete. It writes the tombstones of every marked purge.
+- **One table returns to one moment**, logins and mail together. AWS doesn't say whether a commit in
+  progress at that moment can come back in part, so before replaying, the same job rebuilds each
+  thread, label and month row from the message rows, and commits again any message that is
+  incomplete. It writes the tombstones of every marked purge.
 - **No thread is purged by date for 30 days after a restore**, as one taken out of the trash since the
   restore point is back in it.
 - Export is a Step Functions job: raw originals with their media types, and JSON Lines for threads,

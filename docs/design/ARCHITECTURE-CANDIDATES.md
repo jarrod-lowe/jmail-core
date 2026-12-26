@@ -8,7 +8,8 @@
 > **Also settled that day, and replacing what is said below:** imported history is summarised up
 > front, but importing waits for a later version. AI spending gets an alarm only, with no token ledger
 > and no block on Bedrock (element 8). Reranking in Oregon applies to every account. Sync compares
-> fingerprints and has no change number (element 11)
+> fingerprints and has no change number (element 11), and each repo has one DynamoDB table, with no
+> separate directory table (element 17)
 > ([why](architecture/DATA-MODEL.md#why-not-one-version-number-for-each-account)).
 
 Four general AWS architectures for jmail-core, written at the stage before a

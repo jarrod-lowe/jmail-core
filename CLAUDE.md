@@ -26,6 +26,7 @@ Start with [README.md](README.md) for what this is, its status and the reading o
 - **Never use another repo's storage directly** (tables, buckets, indexes, parameters). Go through an
   entry point its owner provides, so nobody depends on how it is stored. A short-lived link from the
   owner's endpoint is fine, and so is reading an address the owner publishes in SSM.
+- **One DynamoDB table for each repo,** in single-table design.
 
 ## Changes
 

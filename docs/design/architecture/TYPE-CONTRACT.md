@@ -211,7 +211,7 @@ A `jmail-rss` repo, with no change to core:
 | Piece | RSS's answer |
 | --- | --- |
 | Trigger | A schedule that finds feeds due for a check, to a queue |
-| **Its own storage** | A `jmail-rss` table. For each feed: which accounts follow it, when it was last checked, its `ETag` and `Last-Modified`, the next check, recent failures, and the entries already delivered to each account |
+| **Its own storage** | One `jmail-rss` table. For each feed: which accounts follow it, when it was last checked, its `ETag` and `Last-Modified`, the next check, recent failures, and the entries already delivered to each account |
 | Settings | The list of feeds, edited through core's API. On `type.settingsChanged` it reads the list from core's endpoint and updates its table |
 | Address | Kind `feed`, the feed's URL. The account is known from its table |
 | Dedupe key | Feed and entry ID |
