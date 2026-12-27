@@ -359,6 +359,7 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | 11. Places and labels | Two separate things. Labels are for narrowing searches, mostly put on by rules, and by hand when needed (2026-12-27). [How](ORGANISING.md) |
 | 12. Rules | The user picks which details to match and what each looks like (2026-12-27). [How](ORGANISING.md#rules) |
 | 13. App settings | A separate store for each app, known from its login (2026-12-27). [How](PROTOCOL.md#settings-for-each-app) |
+| 14. Phone notifications | What they say is each user's choice, for each device (2026-12-27). [How](CLIENT-NEEDS.md#phone-notifications) |
 | Storage | [Invariant 2](#invariants) |
 
 ## Checks to build in

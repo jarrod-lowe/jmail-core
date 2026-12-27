@@ -30,7 +30,7 @@ Nothing is built. **Designed** means another page says how. **Proposed** means i
 | Lists each place, the day a thread comes back, and why it did | [Places](ORGANISING.md#places) | Designed | 5, 6 |
 | Asks "Still want this?" once | `keptAt` | Designed | 10 |
 | Shows your next step | `nextStep` | Designed | 5 |
-| Shows what someone is asking you | `ask` | [Proposed](#what-someone-is-asking) | 10 |
+| Shows what someone is asking you | The preview for now, and `ask` later | [Put off](#what-someone-is-asking) | Later |
 | **A thread** | | | |
 | Shows messages of any type, safely | `GET /threads/{id}`, [manifest](TYPE-CONTRACT.md#1-registration) | Designed | 4 |
 | Shows pictures without downloading the originals | Small copies | [Proposed](#small-pictures) | 10 |
@@ -78,6 +78,8 @@ A reply is from the address the message was sent to, which `deliveredTo` gives, 
 
 ### What someone is asking
 
+**Put off until later** (the owner, 2026-12-27). Until then the client shows the preview. This is the idea to start from.
+
 On a card kept for thinking about, the client shows the question itself, such as "Reply with a day that suits".
 
 - The summary worker asks for it in the same call: `ask`, one short sentence, or nothing if nothing is asked.
@@ -86,7 +88,7 @@ On a card kept for thinking about, the client shows the question itself, such as
 - [The rules for summaries](README.md#background-work) hold: plain text, marked as written by AI, no links, and nothing
   acts on it.
 - **To test first, as the summary spike didn't cover it:** how often Nano invents a question or misses one. That spends
-  a little on Bedrock, so it needs the owner's approval. Until it passes, the client shows the preview.
+  a little on Bedrock, so it needs the owner's approval.
 
 ### Changing and deleting a note
 
@@ -163,9 +165,12 @@ A new Lambda, `notify`, listens to the bus and uses Web Push.
 - The key that signs them is a secret in SSM, and [can be changed](../CONCEPT.md#files-and-attachments) without every device
   signing up again on the same day.
 
-**Needs the owner's decision.** A notification passes through Apple, Google or Mozilla, outside Australia. Its content is
-encrypted so that only the device can read it, but they see when one is sent. The choices are to include the sender and
-subject, or say only "New message".
+**What it says is the user's choice** (the owner, 2026-12-27): the sender and subject, or only "New message". The app asks
+when notifications are turned on, so there is no default to get wrong. This and the choices above are kept for each
+device, as a shared tablet may need to say less than your own phone.
+
+A notification passes through Apple, Google or Mozilla, outside Australia. Its content is encrypted so that only the
+device can read it, but they see when one is sent. The app says so when it asks.
 
 ## Undecided
 

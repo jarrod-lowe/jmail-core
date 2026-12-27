@@ -379,7 +379,6 @@ client, live updates (AppSync Events), and a static site kind for `jmail-web`.
 | 10.5 | core | [Left for later](architecture/CLIENT-NEEDS.md#left-for-later), and "still want this" | Both hold on another device |
 | 10.6 | core | [Undoing a deleted label](architecture/CLIENT-NEEDS.md#undoing-a-deleted-label) | Every thread and rule has it back |
 | 10.7 🔑 | core | [Small pictures](architecture/CLIENT-NEEDS.md#small-pictures) | A hostile picture fails alone, and the original still opens |
-| 10.8 | core | [What someone is asking](architecture/CLIENT-NEEDS.md#what-someone-is-asking), after a test | The test's results are recorded, and good enough for you |
 
 ### Goal 11: notes
 
@@ -408,8 +407,8 @@ client, live updates (AppSync Events), and a static site kind for `jmail-web`.
 
 ### Goal 13: phone notifications
 
-**Done when** your phone tells you about a message from a person. **Needed first:** your [decision on what they
-say](architecture/CLIENT-NEEDS.md#phone-notifications).
+**Done when** your phone tells you about a message from a person. What it says is [set by the user for
+each device](architecture/CLIENT-NEEDS.md#phone-notifications).
 
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
@@ -422,6 +421,7 @@ Not planned in detail. Each gets its own goals and pull requests when its turn c
 | | What | Waits for |
 | --- | --- | --- |
 | **A UI** | [`jmail-web`](https://github.com/jarrod-lowe/jmail-web), on CloudFront. It starts from the OpenAPI document | Goal 10, and you, on what it should be. That is worked out in its own repo |
+| **What someone is asking** | [Picking out the question](architecture/CLIENT-NEEDS.md#what-someone-is-asking) in a thread | A small paid test, and your approval of it |
 | **Other people** | Invites, storage quotas, closing an account, a second kind of login | Someone else wanting an account |
 
 `ETag`, `Client-Version`, a separately written client, settings for each type and `announce-accounts` wait
