@@ -255,10 +255,11 @@ feature](architecture/DATA-MODEL.md#import-a-later-version), which stays out.
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
 | 5.1 | core | `POST /threads:modify` for read and unread, with `Idempotency-Key` | Sent twice, it changes things once. The reply gives the new state |
-| 5.2 | core | Moving between [places](architecture/ORGANISING.md#places): each waiting place, archive, trash, spam and back again. New mail [brings a thread back](architecture/DATA-MODEL.md#trash-spam-and-new-mail) to the inbox, except where the rule for spam says not | Each move can be reversed, restoring the labels it had. Real mail can't be hidden by a thread marked as spam |
+| 5.2 | core | Moving between [places](architecture/ORGANISING.md#places): each waiting place, archive, trash, spam and back again. New mail [brings a thread back](architecture/DATA-MODEL.md#trash-spam-and-new-mail) to the inbox, except where the rule for spam says not | Each move can be reversed, restoring the labels it had. Real mail can't be hidden by a thread marked as spam, or by [a move that crosses a reply](architecture/ORGANISING.md#moving-a-thread-that-has-just-changed) |
 | 5.3 | core | Labels: create, rename, delete, put on, take off, and who put each on. Flags, and the `flagged` list | Up to 100 threads in a call, with a result for each |
 | 5.4 | core | `POST /messages:modify`, for the read state of one message | Marking one email unread leaves the others alone |
 | 5.5 | core | `GET /threads` for any place or label, a page at a time | A label of 5,000 threads can be read to its end, with none missed or repeated |
+| 5.6 | core, email | `senderKind` and `about` [in the envelope](architecture/ORGANISING.md#who-sent-it-and-what-its-about). One PR in each | A build email from GitHub says what it is about, and that it failed |
 
 **Trash doesn't empty until goal 9.**
 
@@ -362,7 +363,7 @@ Not planned in detail. Each gets its own goals and pull requests when its turn c
 
 | | What | Waits for |
 | --- | --- | --- |
-| **A UI** | [`jmail-web`](https://github.com/jarrod-lowe/jmail-web), on CloudFront. It adds a second app client in Cognito and starts from the OpenAPI document | You, on what it should be. That is worked out in its own repo |
+| **A UI** | [`jmail-web`](https://github.com/jarrod-lowe/jmail-web), on CloudFront. It adds a second app client in Cognito, needs [settings for each app](architecture/PROTOCOL.md#settings-for-each-app), and starts from the OpenAPI document | You, on what it should be. That is worked out in its own repo |
 | **Staying in step** | Month fingerprints, `POST /sync`, `POST /threads:get`, and live updates | The UI. The nightly recount fills in older months, so nothing is lost by waiting |
 | **Sending** | Drafts, `send` and `outcomes`, bounces from `ses-mail`, attachments to upload, with a limit on uploads for each person | Whether `jmail-email` or `ses-mail` calls SES ([left open](architecture/EMAIL.md#sending-03)). It can go before the UI if you want it |
 | **Other people** | Invites, storage quotas, closing an account, a second kind of login | Someone else wanting an account |

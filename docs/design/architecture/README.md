@@ -357,6 +357,7 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | 10. Languages | Each service keeps its own words in every language it has, and a client asks for one. Summaries are in the account's language (2026-12-27). [How](PROTOCOL.md#languages) |
 | 11. Places and labels | Two separate things. Labels are for narrowing searches, mostly put on by rules, and by hand when needed (2026-12-27). [How](ORGANISING.md) |
 | 12. Rules | The user picks which details to match and what each looks like (2026-12-27). [How](ORGANISING.md#rules) |
+| 13. App settings | A separate store for each app, known from its login (2026-12-27). [How](PROTOCOL.md#settings-for-each-app) |
 | Storage | [Invariant 2](#invariants) |
 
 ## Checks to build in
@@ -380,6 +381,8 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | Security | A type role is refused every call it doesn't need. A person whose login row is removed is refused within a minute. A reset login reaches the same mail, and the old one doesn't. A second kind of login works with no code change. A quarantined email reusing a real email's `Message-ID`, or an exact copy of it, leaves the real one where it was, whichever arrives first. An ID token is refused. A crafted email past every parsing limit is still stored, and holds up no other |
 | Restore | To a moment in the middle of a burst of commits. Mail accepted after the restore point is back, purged mail isn't, labels and flags set before it are kept, and an old client ends up right. An account created since then can log in, a closed one stays closed, a moved address stays moved, and an invite claimed twice at once still has one owner |
 | Core names no type | CI passes with only `sample` installed, and fails if core imports a type |
+| A move that crosses a reply | Archive a thread from a client that hasn't seen its newest message: the thread is in `inbox`, unread |
+| Settings for each app | Two apps with the same login use the same setting name, and neither sees the other's |
 | One place | After random moves, arrivals and returns racing each other, every thread is in exactly one place |
 | By hand wins | A label taken off by hand stays off, whatever arrives and whichever rules run |
 | Search in a label | A search in a label of 50 among 100,000 messages finds what the same search finds when only those 50 exist |

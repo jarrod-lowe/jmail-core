@@ -38,11 +38,12 @@ Account IDs are lowercase letters and digits. Times in sort keys are zero-padded
 | --- | --- | --- |
 | `LOGIN#<issuer>#<sub>` | `META`, `ACCT#<acct>` | → user ID, and a copy of each membership so the live-update check needs one read |
 | `USER#<user>` | `META`, `ACCT#<acct>`, `LOGIN#<issuer>#<sub>` | The user, each membership with its role, and each login. A login's two rows are always written together, so a user's logins can be found and removed |
+| `USER#<user>` | `APP#<app>#<name>` | One [setting of one app](PROTOCOL.md#settings-for-each-app) |
 | `INVITE#<hash of a one-time code>` | `META` | Quota, and expiry after 7 days, which the claim checks itself |
 | `ADDR#<kind>#<value>` | `META` | → account. `*@domain` allowed |
 | `ACCTS` | `<acct>` | For sweeps and announcements |
 | `TYPES` | `<type>` | The manifest each type registered |
-| `DIRLOG` | `META`, `<n, zero-padded>` | The last number used, and one row for each change to the rows above except `TYPES`. Kept 90 days. These changes are rare, so one counter is enough |
+| `DIRLOG` | `META`, `<n, zero-padded>` | The last number used, and one row for each change to the rows above except `TYPES` and `APP#`. Kept 90 days. These changes are rare, so one counter is enough |
 
 ### Account rows: settings, log and jobs
 
@@ -65,7 +66,7 @@ Account IDs are lowercase letters and digits. Times in sort keys are zero-padded
 
 | PK (after `A#<acct>#`) | SK | |
 | --- | --- | --- |
-| `T#<thread>` | `META` | Subject, people shown, preview, summary and its language, [place and what goes with it](ORGANISING.md#places), labels and who put each on, labels taken off by hand, flags, `unread`, `lastAt`, `count`, `types` (how many of each), `purging`, `contentRev`, `rev` |
+| `T#<thread>` | `META` | Subject, people shown, preview, summary and its language, [place and what goes with it](ORGANISING.md#places), labels and who put each on, labels taken off by hand, `senderKind` and `about`, flags, `unread`, `lastAt`, `count`, `types` (how many of each), `purging`, `contentRev`, `rev` |
 | `T#<thread>` | `M#<sortAt>#<msg>` | Membership |
 | `M#<msg>` | `META` | Envelope fields, `facts` among them, the type's `audience` when committed, read state, thread, file list, content in use, vector count, the last 20 `deliveryId`s, `rev` |
 | `M#<msg>` | `INDEX` | What has been indexed, and when |

@@ -39,8 +39,9 @@ An email that can't be parsed is still stored: the raw file, whatever headers ca
 | `threading.joins` | `In-Reply-To`, then `References` from last to first. At most 10: the first and the last 9 |
 | `threading.weak` | The subject without `Re:` and similar, on every email. `search` is set only for a reply that has neither header. 30 days, with a shared participant |
 | Address value | Lowercased, with an internationalised domain in its ASCII form. The `+tag` is kept |
-| `hints.bulk` | `List-Unsubscribe`, `List-Id` or `Precedence: bulk` |
-| `hints.automatic` | `Auto-Submitted` with any value but `no`, unless it is also bulk |
+| `senderKind` | `notification` for a service in the same table as `facts`. Otherwise `bulk` with `List-Unsubscribe`, `List-Id` or `Precedence: bulk`. Telling a `person` from an `organisation` is a guess from the address and name. **To check** how often it is right, by counts only |
+| `about` | For services in that table whose emails say it reliably, GitHub first. Left out otherwise |
+| `hints.automatic` | `Auto-Submitted` with any value but `no`, unless `senderKind` is `bulk` or `notification` |
 | `facts` | `list` from `List-Id`. `reason` from a small table of services that say why they wrote, starting with GitHub's `X-GitHub-Reason` header. **To check** against real GitHub email |
 | `suggestPlace` | `inbox`. **`spam` instead when DMARC failed and the sender's policy is `quarantine`** (the owner, 2026-12-26). Core then [ignores its thread keys](TYPE-CONTRACT.md#how-core-finds-the-thread), so it can't pull a real thread into spam |
 | `detail` (`email/1`) | Selected headers, MIME structure, authentication results, `Reply-To`, mailing list and unsubscribe links, calendar parts |

@@ -28,6 +28,8 @@ decide what that means.
 A thread also records:
 
 - **`placeSince`**, so a client can ask "Still want this?" of something left for weeks.
+- **`keptAt`**: when the user last answered "Still want this?" with yes. A client asks again only long after
+  that, and the answer holds on every device.
 - **`returnOn`**, the day, for a thread in `day`.
 - **`cameBack`**: why it returned (`day` or `message`), from which place, and when. A client always shows
   this. It is cleared when the thread is next moved.
@@ -37,6 +39,20 @@ A thread also records:
 
 **Moving a thread takes effect at once**, on every screen. Testers took a move that waited for a second button
 to be finished already.
+
+### Moving a thread that has just changed
+
+A reply can arrive while a thread is being archived on a phone that hasn't heard of it, above all one that is
+offline. The user would never see it. So **each thread in a `threads:modify` call that moves it or marks it read
+carries `seen`**, the newest message the client held.
+
+- **If a newer incoming message has arrived, the result is as though it came just after the move.** Archiving
+  then leaves the thread in `inbox`, and moving it to `desk` leaves it in `now`, with `cameBack`.
+- **Marking read marks only what was seen,** so the newer message stays unread.
+- Moving to `spam` or `trash`, or deleting for good, is refused with `conflict` instead, and the user looks again.
+- **Undo works the same way,** as it is an ordinary change carrying `seen`.
+- Labels, flags and the next step don't need it.
+- The reply gives each thread's real new state, and the client shows that.
 
 ### What brings a thread back
 
@@ -83,6 +99,24 @@ afterwards**. Checking them later could lose the right message before its label 
   says `incomplete` while a rewrite is waiting.
 - **Place, read and flagged stay out,** as they change all the time. A search with one of those is still
   checked afterwards.
+
+## Who sent it, and what it's about
+
+The client treats a friend, a shop and a build server differently, and folds together several notifications about
+the same thing. A type gives core two things to make that possible, both in
+[the envelope](TYPE-CONTRACT.md#the-envelope):
+
+- **`senderKind`**: `person`, `organisation`, `bulk`, `notification` or `unknown`. It is a guess, so it may change how
+  a thread looks, and never where it goes or whether it is shown. A client treats `unknown` as a person, so
+  nothing personal is folded away.
+- **`about`**, for a notification: a `key` for the thing, its name, how it stands (`good`, `bad`, `waiting` or
+  `none`, with the sender's own words for it), and one link.
+
+The thread row holds both, from its latest incoming message. Threads with the same `about.key` stay separate, and a
+client may fold them together on screen.
+
+**A stranger can write all of this.** The link must be `https`, a client shows which site it goes to, and nothing
+is fetched from it. The status is what the email said when it was sent, and may be out of date.
 
 ## Rules
 
@@ -140,3 +174,4 @@ undone: the labels it added carry the job's ID.
 - **Places of your own,** such as "At the shops". The rows allow it, but a list of fixed places keeps the
   buttons the same everywhere.
 - **Whether a rule may do more than label.**
+- **Correcting a wrong `senderKind`** for every message from an address.

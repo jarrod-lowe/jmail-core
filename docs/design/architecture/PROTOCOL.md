@@ -6,17 +6,18 @@ document in `jmail-core`, tested by a separately written TypeScript client. Inte
 
 ## Calls
 
-All under `/v1/accounts/{acct}` except the first three.
+All under `/v1/accounts/{acct}` except the first four.
 
 | Call | Does |
 | --- | --- |
-| `GET /v1/startup` | User, accounts, message types, features, limits, labels, first inbox page, this month's list for the inbox, live-update channel, protocol range |
+| `GET /v1/startup` | User, accounts, [this app's settings](#settings-for-each-app), message types, features, limits, labels, first inbox page, this month's list for the inbox, live-update channel, protocol range |
 | `GET /v1/words?lang=` | Every phrase from core and the types, [in one language](#languages) |
 | `POST /v1/invites:accept` | First login only: takes the invite code |
+| `PATCH`, `DELETE /v1/app-settings` | Changes some of [this app's settings](#settings-for-each-app), or clears them all |
 | `GET /threads?list=&before=&at=&fields=` | A page of a [place or label](ORGANISING.md), newest first. `at` is a date or a position |
 | `GET /threads/{id}?fields=&content=` | The thread and its messages. `content=auto` includes the bodies of unread messages and the latest, up to 5 |
 | `GET /messages/{id}/content/{version}` | One body. A version never changes, so a client fetches it once |
-| `POST /threads:modify` | Place (and its day), labels, next step, read, flag on up to 100 threads. A result for each |
+| `POST /threads:modify` | Place (and its day), labels, next step, read, flag, "still wanted" on up to 100 threads. A move says [what the client had seen](ORGANISING.md#moving-a-thread-that-has-just-changed). A result for each |
 | `POST /messages:modify` | Read state of single messages |
 | `POST /threads:delete` | Delete for good. Needs a [recent login](SECURITY.md#decisions) |
 | `POST /search` | See [below](#search) |
@@ -60,6 +61,33 @@ what it can do with them:
 - A thread gives how many messages of each type it holds, as `types`, so a list can say "Email" or
   "Note" without fetching messages.
 - A message whose type isn't in the list is shown from its common fields, and treated as private.
+
+## Settings for each app
+
+Settings live in one of three places:
+
+| What it affects | Kept | Example |
+| --- | --- | --- |
+| What core does | On the account, with `PATCH /settings` | Language, time zone |
+| How one app looks and works, on all your devices | Here | Shortcuts, tips dismissed |
+| One device | On the device, never sent | Text size, dark or light |
+
+**Each app has a store of its own,** as another client may have quite different options (the owner, 2026-12-27).
+Core keeps the values and never reads them, so an app can add a setting with no change here.
+
+- **The app is known from the login, not from what the client says.** Every access token carries the Cognito
+  `client_id` it was issued to, and core's configuration maps each one to an app ID, such as `jmail-web`. No call takes
+  an app ID, so an app can't read or change another's settings.
+- **Several `client_id`s can be one app,** such as the web app and a wrapped copy of it for phones.
+- **They belong to the person,** not the account, so they are the same in each account they use.
+- **Each setting is its own row,** so two devices changing different ones don't undo each other. For the same
+  one, the last change wins.
+- Startup returns the calling app's settings. An app that is already open gets a change the next time it calls startup.
+- At most 100 settings an app, 4 KB each and 64 KB in all. The value is any JSON.
+- **Nothing private goes in them:** no mail, addresses, searches or passwords. Core can't check, so it is a rule for
+  whoever writes an app. Anything about a thread belongs on the thread.
+- An unknown `client_id` can't log in at all, so **a client someone else writes needs the operator to add it.** What it
+  may then do with your mail is a separate decision, not made here.
 
 ## Languages
 

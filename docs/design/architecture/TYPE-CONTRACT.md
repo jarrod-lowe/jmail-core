@@ -197,8 +197,10 @@ opaque. Because it is fixed by the content, file names and rows are the same on 
     "weak": { "key": "subj:…", "search": false, "withinDays": 30, "sharedParticipant": true }
   },
   "suggestPlace": "inbox",
+  "senderKind": "notification",
+  "about": { "key": "…", "name": "…", "state": "bad", "says": "Failed", "link": "https://…" },
   "facts": { "list": "…" },
-  "hints": { "bulk": false, "automatic": false, "lossy": false, "truncated": false, "canary": "…" },
+  "hints": { "automatic": false, "lossy": false, "truncated": false, "canary": "…" },
   "files": [{ "id": "raw", "role": "raw" }, { "id": "p1", "role": "attachment", "name": "x.pdf" }],
   "content": { "file": "content", "sha256": "…" }
 }
@@ -209,6 +211,7 @@ opaque. Because it is fixed by the content, file names and rows are the same on 
   client shows anything but `yes`,** and flags a sender who is new to the thread.
 - `suggestPlace` is `inbox` or `spam`, and counts only for a new thread. For one that exists, core
   [decides](ORGANISING.md#what-brings-a-thread-back).
+- `senderKind` and the optional `about` say [who sent it and what it's about](ORGANISING.md#who-sent-it-and-what-its-about).
 - `hints.automatic` marks an out-of-office reply or similar, which doesn't bring a waiting thread back.
 - Limits: 1 MB an envelope, 1,000 participants (core indexes them all, some in the background),
   12 thread keys, 1,000 files. A type must trim to these and set `truncated`, not have the message
