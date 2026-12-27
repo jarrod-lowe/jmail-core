@@ -41,6 +41,7 @@ Nothing is built. **Designed** means another page says how. **Proposed** means i
 | Adds, takes off, makes and renames labels | `/labels`, `threads:modify` | Designed | 5 |
 | Undoes deleting a label | `labels:restore` | [Proposed](#undoing-a-deleted-label) | 10 |
 | Builds a rule from an email, with matches and near misses | [Rules](ORGANISING.md#making-one) | Designed | 6 |
+| Blocks a sender | [A rule that moves to spam](ORGANISING.md#trash-and-spam) | Designed. **Not in the mock-up yet** | 6 |
 | Leaves mail out of summaries, or gives it a summary of your own | [Summaries by rule](ORGANISING.md#summaries) | Designed. **Not in the mock-up yet** | 7 |
 | Archives, files or marks mail read by rule, and says which rule did it | [Your rules](ORGANISING.md#when-your-rule-moves-a-thread) | Designed. **Not in the mock-up yet** | 6 |
 | Shows the built-in rules among yours, and changes their few values | [Built-in rules](ORGANISING.md#the-built-in-rules) | Designed. **Not in the mock-up yet** | 6, 9 |

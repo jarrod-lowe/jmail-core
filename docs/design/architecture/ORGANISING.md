@@ -186,7 +186,7 @@ Your own rules can overrule 2 to 4, 8 and 9 for the messages they match.
 | Action | Values | If several of your rules match | By hand | Mail already here |
 | --- | --- | --- | --- | --- |
 | `addLabels` | Your labels, or `flagged` | All are added | A label you took off stays off | Yes |
-| `moveTo` | [Any ordinary place](#when-your-rule-moves-a-thread) but `day` | The first decides | Where you put a thread stands | Yes, if still in `inbox` |
+| `moveTo` | [Any place](#when-your-rule-moves-a-thread) but `day` | The first decides | Where you put a thread stands | Yes, if still in `inbox` |
 | `summary` | `ai`, `none`, or [text of your own](#summaries) | The first decides | – | Yes |
 | `markRead` | `true` | Any is enough | Marking it unread stands | Yes |
 | `notify` | `true` or `false` | The first decides | Reading it first means none is sent | No |
@@ -217,7 +217,8 @@ Your own rules can overrule 2 to 4, 8 and 9 for the messages they match.
   [a later idea](#later-details-filled-in).
 - **`none` is about summaries only.** The message is still [indexed for search](../SEARCH-DESIGN.md), which uses AI models of its
   own. Two of them see its text: one to index it, and one to put results in order, which runs outside Australia
-  ([decision 6](README.md#decisions-for-the-owner)). A client mustn't describe `none` as keeping mail from AI.
+  ([decision 6](README.md#decisions-for-the-owner)). No rule can change that (the owner, 2026-12-27), and a client
+  mustn't describe `none` as keeping mail from AI.
 - **A later message that doesn't match** gets a normal summary. So "Build failed again" doesn't hide a person's reply.
 - **No model call is made if nothing it would read has changed,** so a message with `none` costs nothing.
 - **`none` for mail already here** takes the old AI summary away at once. One is then made from what is left, if anything
@@ -256,15 +257,15 @@ pipeline failures has to look at why the email was sent:
 - **Fields of one type** are [declared in its manifest](TYPE-CONTRACT.md#facts) and named `<type>.<key>`. Core compares
   them without knowing what they mean.
 - **Rules look at messages. Labels and moves are on the thread.**
-- **A `from` condition fails if `senderVerified` is `no`,** so a forged email doesn't pick up a trusted label, or get
+- **A `from` condition fails if `senderVerified` is `no`,** [except to block a sender](#trash-and-spam), so a forged email doesn't pick up a trusted label, or get
   archived as though it came from a shop.
 - Your rules never match private messages, and don't run for a `suspect` message or a thread in `spam`.
 - At most 200 rules an account, 10 conditions a rule and 20 values a condition.
 
 ### When your rule moves a thread
 
-**A rule may archive, or move to any ordinary place** (the owner, 2026-12-27). That is `inbox`, `now`, `archive` and the waiting
-places, but not `day`, as a rule has no day to give.
+**A rule may archive, or move to any other place** (the owner, 2026-12-27) but `day`, as a rule has no day to give.
+[Trash and spam](#trash-and-spam) have limits of their own.
 
 The danger is hiding something the user hasn't seen. So **a rule decides about the message that matched, not about
 the rest of its thread:**
@@ -284,8 +285,20 @@ the rest of its thread:**
 - No [phone notification](CLIENT-NEEDS.md#phone-notifications) is sent for a message that a rule files anywhere but
   `inbox` or `now`, unless a rule says `notify`.
 
-**Your rules can't move to `trash` or `spam`, or delete for good** (proposed, and for the owner to
-[decide](#undecided)). A rule that is too wide then costs a look in Archive, and never the mail.
+#### Trash and spam
+
+**Your rules may move to `trash` and `spam` too** (the owner, 2026-12-27). "Block this sender" is a button that makes a rule
+moving their mail to `spam`. Mail there is deleted after 30 days, unseen, so these moves do less than the others:
+
+- **They only decide where a new thread starts.** In a thread already here, the message just doesn't bring it back,
+  wherever the thread is. Otherwise one matching message could send a whole conversation to be deleted.
+- **They can't delete for good.** That is only for you, and rule 7.
+- **A rule that moves to `spam` also matches a sender who failed the checks.** Forging a blocked address shouldn't get
+  through. Every other rule still needs a sender who isn't shown to be false.
+- **A thread they put in `spam` has the same [protections](DATA-MODEL.md#trash-spam-and-new-mail)** as any other: somebody
+  else's message can't join it.
+- **The client says, before such a rule is saved,** that what it matches will be deleted after so many days, and shows
+  the matches. The rules list shows how many threads each has put there that aren't deleted yet.
 
 ### How rules run
 
@@ -379,9 +392,6 @@ fill in the rule's text, such as a summary of "Build of {project}: {result}".
 
 ## Undecided
 
-- **Whether your own rules may move to `trash` or `spam`,** or delete for good. Proposed: no. "Block this sender" waits
-  for this, as it is a rule that moves to spam.
-- **Whether a rule may keep a message out of search by meaning, and of reranking,** so that no AI model sees it. It would still be found by its words.
 - **Places of your own,** such as "At the shops". Each would be one more label in the `place` set, added to rule 3. But a
   list of fixed places keeps the buttons the same everywhere, and deleting a place needs somewhere for its threads to go.
 - **More special cases that could go the same way:** `nextStep` could be a private message pinned to its thread, and

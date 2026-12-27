@@ -299,7 +299,7 @@ Bedrock calls cost money, so the first one needs your approval.
 | 6.12 | core | The [rule](architecture/ORGANISING.md#the-built-in-rules) for a day that comes (6), run hourly, in the account's time zone | One due today is back in `now`, once, and says why. Moving it first cancels that |
 | 6.13 | core, email | [Facts](architecture/TYPE-CONTRACT.md#facts) in the envelope. One PR in each | A pipeline email from GitHub says so |
 | 6.14 | core | [Your own rules](architecture/ORGANISING.md#what-a-rule-can-match), adding labels only, with the [preview](architecture/ORGANISING.md#making-one) | A rule for GitHub's pipeline emails labels those and no others from GitHub |
-| 6.15 | core | [Your rules may move threads](architecture/ORGANISING.md#when-your-rule-moves-a-thread), in the order you choose | The [checks](architecture/README.md#checks-to-build-in) for a rule that archives, and for rules that disagree |
+| 6.15 | core | [Your rules may move threads](architecture/ORGANISING.md#when-your-rule-moves-a-thread), in the order you choose | The [checks](architecture/README.md#checks-to-build-in) for a rule that archives, one that trashes, and rules that disagree |
 | 6.16 | core | Applying a rule to old mail, to label, move or both, and undoing it | It moves only what is still in the inbox and matches in full. Undoing leaves alone what you have moved since |
 | 6.17 | core | [Rules that mark read](architecture/ORGANISING.md#what-a-rule-can-do) or correct `senderKind` | A message that a rule marks read never hides an unread one |
 

@@ -363,9 +363,10 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | 14. Phone notifications | What they say is each user's choice, for each device (2026-12-27). [How](CLIENT-NEEDS.md#phone-notifications) |
 | 15. Places are labels | One concept in core. A place is a label that a thread has exactly one of, which core enforces (2026-12-27). [How](ORGANISING.md) |
 | 16. Built-in rules | What places, trash and spam do is in rules that can't be deleted, not in special code. The safeguards stay in core (2026-12-27). [Which](ORGANISING.md#the-built-in-rules) |
-| 17. What your own rules may do | Add labels, archive, and move to other ordinary places (2026-12-27). [How](ORGANISING.md#when-your-rule-moves-a-thread). Trash, spam and deleting are [still open](ORGANISING.md#undecided) |
+| 17. What your own rules may do | Add labels, archive, and move to any other place, [trash and spam](ORGANISING.md#trash-and-spam) included, but not delete for good (2026-12-27). [How](ORGANISING.md#when-your-rule-moves-a-thread) |
 | 18. Summaries by rule | A rule can leave messages out of the AI summary, or set a summary of your own (2026-12-27). [How](ORGANISING.md#summaries) |
 | 19. More for rules to do | Mark read, notify or not, and correct the kind of sender (2026-12-27). [All the actions](ORGANISING.md#what-a-rule-can-do). Keeping messages together or apart [comes later](ORGANISING.md#later-keeping-messages-together-or-apart) |
+| 20. Rules and search | No rule keeps a message out of search by meaning (2026-12-27) |
 | Storage | [Invariant 2](#invariants) |
 
 ## Checks to build in
@@ -394,6 +395,7 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | One place | After random moves, arrivals, rules and returns racing each other, every thread is in exactly one place |
 | Core names no ordinary place | CI passes with a data file that has an extra waiting place, and fails if core's code names one other than `inbox`, `trash` or `spam` |
 | A rule that archives | A message it matches, in a thread with other mail in `inbox`, moves nothing. A reply it doesn't match brings an archived thread back. The same when an offline move crosses either |
+| A rule that trashes | A message it matches, in a thread that is archived, waiting or in the inbox, moves nothing. A forged copy of a blocked sender still goes to spam |
 | Rules that disagree | Two of your rules with different moves give the first one's place, and both their labels, whatever the timing. Changing the order while mail arrives gives one or the other, never a mixture |
 | A broken rule | One of your rules made to fail: the message is still stored, in `inbox`. If the rule said `none`, its text still isn't sent to the model |
 | Kept out of summaries | Marked text in a message that a rule leaves out is in no request to the model: not when a later message arrives, nor from the sweep or a new parse |
