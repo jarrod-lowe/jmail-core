@@ -101,8 +101,9 @@ arrived is never changed, and is deleted by the thread.
 
 ### Undoing a deleted label
 
-Deleting a label marks it `deleted` and stops its rules. Clients, search and the limit of 9 ignore it from then on. **The
-job that takes it off every thread waits a day**, and until then `POST /labels/{id}:restore` puts everything back,
+Deleting a label marks it `deleted` and stops its rules. Clients and search ignore it from then on, but **it still
+counts towards a thread's limit of 9** until it is really gone, so restoring it always fits. **The job that takes
+it off every thread waits a day**, and until then `POST /labels/{id}:restore` puts everything back,
 including its rules, because no thread has changed yet. A new label may take the name meanwhile. The restored one then
 needs another, and the reply says so.
 
@@ -142,8 +143,10 @@ kept for this: `PF`, one for each word of a name and each address.
 An action of `jmail-email`, `unsubscribe`, offered on a message only when the sender supports the one-click standard
 (RFC 8058) and `senderVerified` is `yes`. Otherwise the client shows the link, if there is one.
 
-- `jmail-email` makes the request, from a function with a role of its own that can only report the result. A browser
-  can't, as other sites don't allow it.
+- `jmail-email` makes the request, as a browser can't: other sites don't allow it. **Two functions share the work,** so
+  the one that contacts a stranger's site can't read mail. `unsubscribe-start` gets the event, which holds only IDs, reads
+  that message and puts the address and the action's ID on a queue. `unsubscribe` takes them from there, makes the
+  request and reports the result. It can call nothing else in core.
 - **The address came from a stranger.** So: `https` only, public addresses only, checked after the name is looked up; no
   redirects; 5 seconds; and the reply is thrown away.
 - It tells the sender that the address is real, so it happens only when the user taps.
