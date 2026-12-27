@@ -45,7 +45,7 @@ Nothing is built. **Designed** means another page says how. **Proposed** means i
 | Leaves mail out of summaries, or gives it a summary of your own | [Summaries by rule](ORGANISING.md#summaries) | Designed. **Not in the mock-up yet** | 7 |
 | Archives, files or marks mail read by rule, and says which rule did it | [Your rules](ORGANISING.md#when-your-rule-moves-a-thread) | Designed. **Not in the mock-up yet** | 6 |
 | Adds a next step or note by rule, and says which rule wrote it | [Adding a message](ORGANISING.md#adding-a-message) | Designed. **Not in the mock-up yet** | 11 |
-| Shows the built-in rules among yours, and changes their few values | [Built-in rules](ORGANISING.md#the-built-in-rules) | Designed. **Not in the mock-up yet** | 6, 9 |
+| Shows the built-in rules above and below yours in one list, and changes their few values | [Built-in rules](ORGANISING.md#the-built-in-rules) | Designed. **Not in the mock-up yet** | 6, 9 |
 | **Everything** | | | |
 | Finds by words, meaning, place, label, person and date | `POST /search` | Designed | 6 |
 | Scrolls anywhere in a long list | [Month totals](DATA-MODEL.md#any-position-in-a-big-inbox) | Designed | 5 |

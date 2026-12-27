@@ -370,6 +370,9 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | 21. Next steps | A private message, like a note, and not a field of the thread (2026-12-27). [How](ORGANISING.md#next-steps) |
 | 22. Rules that add a message | A rule can add a note or next step to the thread (2026-12-27). Never anything that is sent. [How](ORGANISING.md#adding-a-message) |
 | 23. Parsers | They give variables that rules use. A type's own come first, and others, perhaps for spam, later (2026-12-27). [How](ORGANISING.md#variables-and-parsers) |
+| 24. Rules are steps | A list read from top to bottom: check, run a parser, act, stop (2026-12-27). [Steps](ORGANISING.md#steps). **Proposed:** the [order of the list](ORGANISING.md#the-built-in-rules), and that [`stop`](ORGANISING.md#stop) in your rule skips only yours |
+| 25. What a parser found | Stored on the message, so it runs once (2026-12-27). [How](ORGANISING.md#what-a-parser-found-is-kept), as proposed |
+| 26. Sweep and Inbox | **Proposed:** one place, `inbox`, which a client shows as Sweep |
 | Storage | [Invariant 2](#invariants) |
 
 ## Checks to build in
@@ -391,7 +394,7 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | Trash, restore, trash again | Purged on the second date only |
 | Handover from `ses-mail` | Every "done when" in [SES-MAIL-CHANGES.md](SES-MAIL-CHANGES.md) |
 | Security | A type role is refused every call it doesn't need. A person whose login row is removed is refused within a minute. A reset login reaches the same mail, and the old one doesn't. A second kind of login works with no code change. A quarantined email reusing a real email's `Message-ID`, or an exact copy of it, leaves the real one where it was, whichever arrives first. An ID token is refused. A crafted email past every parsing limit is still stored, and holds up no other |
-| Restore | To a moment in the middle of a burst of commits. Mail accepted after the restore point is back, purged mail isn't, labels, places and rules set before it are kept, and an old client ends up right. An account created since then can log in, a closed one stays closed, a moved address stays moved, and an invite claimed twice at once still has one owner |
+| Restore | To a moment in the middle of a burst of commits. Mail accepted after the restore point is back, purged mail isn't, labels, places and rules set before it are kept, and an old client ends up right. An account created since then can log in, a closed one stays closed, a moved address stays moved, and an invite claimed twice at once still has one owner. Notes and next steps written since then are back as last changed, finished or deleted, those a rule added included, even if that rule was made or edited after the restore point. None appears that was never committed |
 | Core names no type | CI passes with only `sample` installed, and fails if core imports a type |
 | A move that crosses a reply | Archive a thread from a client that hasn't seen its newest message: the thread is in `inbox`, unread |
 | Settings for each app | Two apps with the same login use the same setting name, and neither sees the other's |
@@ -400,6 +403,8 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | A rule that archives | A message it matches, in a thread with other mail in `inbox`, moves nothing. A reply it doesn't match brings an archived thread back. The same when an offline move crosses either |
 | A rule that trashes | A message it matches, in a thread that is archived, waiting or in the inbox, moves nothing. A forged copy of a blocked sender still goes to spam |
 | Rules that disagree | Two of your rules with different moves give the first one's place, and both their labels, whatever the timing. Changing the order while mail arrives gives one or the other, never a mixture |
+| Stop | A rule of yours that only labels and stops, for a reply in an archived thread: the thread is back in `inbox`. No order of your rules lets suspect mail join a thread or leaves a thread with no place. A rule changed while its message is being committed gives the old result or the new one, never a mixture |
+| A parser runs once | Three rules that run it, a commit that starts again, and a delivery killed just before the commit: one run. A restore makes none. One that times out ends its rule, and the message is in `inbox` |
 | A broken rule | One of your rules made to fail: the message is still stored, in `inbox`. If the rule said `none`, its text still isn't sent to the model |
 | Kept out of summaries | Marked text in a message that a rule leaves out is in no request to the model: not when a later message arrives, nor from the sweep or a new parse |
 | Your own summary | It shows at once with no model call, and a later message that doesn't match replaces it |
@@ -423,7 +428,7 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | Texts, calls | A new repo each. Recordings are files, and transcripts are `text` |
 | Replying on another channel | Core: an action names the target message and the type to send with |
 | Moving, merging and splitting threads | Core: [chunked jobs](DATA-MODEL.md#moving-merging-and-splitting) |
-| Rules that keep messages together or apart | A stage [before joining](ORGANISING.md#later-keeping-messages-together-or-apart), after splitting and merging exist |
+| Rules that keep messages together or apart | [Your own rules above "Join"](ORGANISING.md#later-keeping-messages-together-or-apart), after splitting and merging exist |
 | Parsers: rules that fill in details, and spam checking | [More parsers](ORGANISING.md#later-more-parsers), from a pattern, core or another repo |
 | Rules that act on more than an arriving message | [The rules](ORGANISING.md#rules) already have a **when**. They must not read summaries |
 | Phone notifications | A core consumer of the bus. [Proposed](CLIENT-NEEDS.md#phone-notifications) |

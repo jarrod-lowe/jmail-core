@@ -3,8 +3,8 @@
 How a thread is kept track of. This came from trying the [`jmail-web`](https://github.com/jarrod-lowe/jmail-web)
 mock-up on real people (2026-12-27).
 
-**Core has two ideas here: labels and rules.** A label says something about a thread. A rule says **when**
-something happens, **if** something is true, **do** something. A place, such as Desk or Archive, is a label that a
+**Core has two ideas here: labels and rules.** A label says something about a thread. A rule is a short list of steps
+that runs **when** something happens, such as a message arriving. A place, such as Desk or Archive, is a label that a
 thread has exactly one of.
 
 This replaces two earlier ideas: that Inbox and Archive are labels like any other, which let a thread be in both, and
@@ -166,36 +166,80 @@ adding a note to an old thread doesn't bring it to the top of a list (proposed).
 
 ## Rules
 
-A rule is **when**, **if** and **do**. Built-in rules and your own are the same thing, run by the same code and shown in the same
-list.
+**A rule is a list of steps, read from top to bottom** (the owner, 2026-12-27). Built-in rules and your own are the same
+thing, run by the same code and shown in the same list. The details below are proposed.
 
-| | Built-in rules | Your own |
-| --- | --- | --- |
-| **When** | A message is about to join a thread. One arrives or is saved. A label's day comes. A time in a label has passed | A message arrives |
-| **If** | The above, and also where the thread is | [Details of the message](#what-a-rule-can-match) |
-| **Do** | One of the [actions](#what-a-rule-can-do), or delete for good | One or more of the [actions](#what-a-rule-can-do) |
+### Steps
+
+| Step | Does |
+| --- | --- |
+| `if` | Checks one or more [conditions](#what-a-rule-can-match). If any fails, **this rule ends** and the next one starts |
+| `run` | Runs a [parser](#variables-and-parsers), so that later steps can use what it finds. Refused until there is a parser to run |
+| An [action](#what-a-rule-can-do) | One thing to do, such as `moveTo` or `addLabels` |
+| `stop` | Ends this rule, and [skips others](#stop) |
+
+- **Most rules are "if this, do that":** one `if`, then actions. The client's form can stay that simple.
+- **Actions above an `if` that fails still count.** So "label it, and if it also failed, add a next step" is one rule.
+- **No else, no loops,** and no rule calls another.
+- **At most 20 steps in a rule,** of which 3 may be `run`, with 10 conditions in all. An account has at most 200 rules.
+- **Refused when saving:** a rule of yours with an action or `stop` before its first `if`, anything after a `stop`,
+  two of an action where [only the first counts](#what-a-rule-can-do), and a condition or text that uses a parser's
+  variable with no `run` of it above, in the same rule. So moving or deleting one rule never breaks another.
 
 ### The built-in rules
 
-Every account has these. They can't be deleted.
+Every account has these. They can't be deleted, and their order is fixed. **Each kind of event has its own list.**
 
-| | When | If | Do | You can change |
-| --- | --- | --- | --- | --- |
-| 1 | A message is about to join a thread | [`suspect`](TYPE-CONTRACT.md#variables) is yes | Join nothing, and start a thread in `spam` | – |
-| 2 | A message arrives | It starts a thread | Put it in `inbox` | – |
-| 3 | A message arrives | The thread is in `listen`, `desk`, `think` or `day`, and [`automatic`](TYPE-CONTRACT.md#variables) isn't yes | Move to `now` | Which of these places |
-| 4 | A message arrives | The thread is in `archive` or `trash` | Move to `inbox` | – |
-| 5 | You save or send a message | It starts a thread, and you chose no place | Put it in `now` | – |
-| 6 | Its day comes | The thread is in `day` | Move to `now` | – |
-| 7 | 30 days have passed | The thread is in `trash` or `spam` | [Delete for good](DATA-MODEL.md#deleting-for-good) | The number of days, from 7 to 90 (proposed) |
-| 8 | A message arrives, or you save or send one | Its type says it has [text worth summarising](TYPE-CONTRACT.md#1-registration), and the thread isn't in `spam` | Summarise the thread with AI | – |
-| 9 | A message arrives | It is unread, and its thread is now in `inbox` or `now` | Send a [phone notification](CLIENT-NEEDS.md#phone-notifications) | For each device: nothing, people only, or everything |
+**When a message arrives,** this is the whole list. The thread isn't known until "Join", so rules above it see only the
+message:
 
-Your own rules can overrule 2 to 4, 8 and 9 for the messages they match.
+| | Rule | Steps | You can change |
+| --- | --- | --- | --- |
+| **First** | Suspect mail | `if` [`suspect`](TYPE-CONTRACT.md#variables) is yes; `moveTo` spam; `stop` | – |
+| | Join | [Find its thread](TYPE-CONTRACT.md#how-core-finds-the-thread), or start one | – |
+| | Already in spam | `if` the thread is in `spam`; `stop` | – |
+| **Yours** | Your own rules | In the order you choose | Everything |
+| **Last** | Answers | `if` the thread is in `listen`, `desk`, `think` or `day`, and [`automatic`](TYPE-CONTRACT.md#variables) isn't yes; `moveTo` now | Which of these places |
+| | Back again | `if` the thread is in `archive` or `trash`; `moveTo` inbox | – |
+| | New mail | `if` it started a thread; `moveTo` inbox | – |
+| | Summarise | `if` its type has [text worth summarising](TYPE-CONTRACT.md#1-registration), and the thread isn't in `spam`; `summary` ai | – |
+| | Notify | `if` it is unread, and its thread is now in `inbox` or `now`; `notify` ([on your phone](CLIENT-NEEDS.md#phone-notifications)) | For each device: nothing, people only, or everything |
 
-- **They are part of core's release,** like built-in labels. An account stores only the values it changed.
-- **Rule 1 runs [before joining](#later-keeping-messages-together-or-apart)**, and the others after. If it matches, it
-  alone decides where the message goes.
+**The other lists** hold only built-in rules for now:
+
+| When | Rule | Steps | You can change |
+| --- | --- | --- | --- |
+| You save or send a message | Join | The thread you chose, or start one | – |
+| | New thread of yours | `if` it started a thread, and you chose no place; `moveTo` now | – |
+| | Summarise | As above | – |
+| A day comes | Its day | `if` the thread is in `day`; `moveTo` now | – |
+| Time has passed | Emptying | `if` the thread has been in `trash` or `spam` for 30 days; [delete for good](DATA-MODEL.md#deleting-for-good) | The number of days, from 7 to 90 (proposed) |
+
+- **Yours come before the last group, and the first to choose wins.** So your rules overrule that group for the messages
+  they match, with nothing special to make it so.
+- **Yours can't go in the first group.** Spam must be stopped before "Join", or it could get into a real thread.
+- **They are part of core's release,** like built-in labels. An account stores only the values it changed and the
+  order of its own rules. So a release can add a built-in rule to the first or last group, and no account's order
+  needs changing. That is why they have names here and not numbers.
+- **New mail goes to one place, `inbox`,** which a client shows as Sweep. There is no second label for it (proposed).
+
+### Stop
+
+**`stop` in a built-in rule ends the list. In one of yours it skips the rest of yours,** and the last group still runs.
+Otherwise a rule that only labels and stops would leave a reply unseen in the archive. To keep a message from being
+moved, summarised or notified about, say so with an action.
+
+**Whatever the rules say, core makes sure that:**
+
+- the message is stored
+- one that never reached "Join" starts a thread of its own, and [none of its keys lead other messages
+  there](TYPE-CONTRACT.md#how-core-finds-the-thread)
+- a new thread that no rule gave a place is in `inbox`
+
+So suspect mail is stored alone in `spam`. It isn't labelled, summarised or notified about, and your rules don't see it.
+
+### Days, answers and automatic replies
+
 - **An automatic reply**, such as an out-of-office message, is stored and shown, and the day stands.
 - **What you add to a thread yourself, email or note, moves nothing.**
 - **"No answer yet" isn't stored.** A client sees it from the messages: you wrote last, private messages aside. So "wait
@@ -206,7 +250,7 @@ Your own rules can overrule 2 to 4, 8 and 9 for the messages they match.
 
 ### What a rule can do
 
-| Action | Values | If several of your rules match | By hand | Mail already here |
+| Action | Values | If several rules reach one | By hand | Mail already here |
 | --- | --- | --- | --- | --- |
 | `addLabels` | Your labels, or `flagged` | All are added | A label you took off stays off | Yes |
 | `moveTo` | [Any place](#when-your-rule-moves-a-thread) but `day` | The first decides | Where you put a thread stands | Yes, if still in `inbox` |
@@ -216,7 +260,9 @@ Your own rules can overrule 2 to 4, 8 and 9 for the messages they match.
 | `senderKind` | A [kind of sender](#who-sent-it-and-what-its-about) | The first decides | – | Yes |
 | `addMessage` | A [type and your text](#adding-a-message) | Each adds its own, up to 3 | One you deleted or finished stays so | Yes, one a thread |
 
-- **"First" is counted for each action on its own.** One rule can decide the place and a later one the summary.
+- **"First" is from the top of the list, for each action on its own.** One rule can decide the place and a later one the
+  summary. It is decided even if [the thread then stays where it is](#when-your-rule-moves-a-thread).
+- **`moveTo` puts on a label too.** It has its own name because the thread's old place comes off.
 - **What was decided is stored on the message,** with which rule decided. Background work follows that, and never runs the
   rules again. So changing or deleting a rule changes nothing that has already arrived.
 - **`markRead` never hides something else unread.** A thread's read state [passes over](DATA-MODEL.md#read-state) a message
@@ -268,6 +314,8 @@ pipeline", when one fails.
 - **No model call is made if nothing it would read has changed,** so a message with `none` costs nothing.
 - **`none` for mail already here** takes the old AI summary away at once. One is then made from what is left, if anything
   is. The client says first how many threads would be summarised, as that costs money.
+- **Your rules never saw mail that was in `spam`.** So if you take a thread out, their `summary` steps run on its
+  messages first, before any text goes to the model (proposed).
 - `ai` does nothing for a type that says it has no text worth summarising.
 - **Your rules never match a private message, so none of this changes notes.** Whether they are summarised is for their
   type to say, in its manifest.
@@ -281,17 +329,22 @@ pipeline failures has to look at why the email was sent:
 ```json
 {
   "when": "message.arrives",
-  "match": [
-    { "field": "from", "op": "is", "values": ["notifications@github.com"] },
-    { "field": "email.reason", "op": "is", "values": ["ci_activity"] },
-    { "field": "subject", "op": "contains", "values": ["run failed"] }
-  ],
-  "except": [{ "field": "email.list", "op": "contains", "values": ["sandbox"] }],
-  "do": { "addLabels": ["lb_7f2"], "moveTo": "archive", "summary": { "text": "A pipeline failed" } }
+  "steps": [
+    { "if": [
+      { "field": "from", "op": "is", "values": ["notifications@github.com"] },
+      { "field": "email.reason", "op": "is", "values": ["ci_activity"] },
+      { "field": "subject", "op": "contains", "values": ["run failed"] },
+      { "field": "email.list", "op": "contains", "values": ["sandbox"], "not": true }
+    ] },
+    { "addLabels": ["lb_7f2"] },
+    { "moveTo": "archive" },
+    { "summary": { "text": "A pipeline failed" } }
+  ]
 }
 ```
 
-- **Every `match` must hold, and no `except`.** Any one of a condition's `values` is enough. Nothing nests.
+- **Every condition in an `if` must hold.** Any one of its `values` is enough. `not` turns a condition round. Nothing
+  nests.
 - **Ways to match:** `is`, `contains`, `startsWith`, `endsWith`. Case is ignored.
 - **In text** (`subject`, `text` and variables of kind `text`), punctuation and repeated spaces are ignored too, and
   words match from their start, so `tidewatch rel` finds "Tidewatch: release".
@@ -301,12 +354,12 @@ pipeline failures has to look at why the email was sent:
 - **Fields every type has:** `type`, `from`, `to`, `subject`, `text`, `hasFile`, `automatic`.
 - **Every other field is a [variable](#variables-and-parsers).** One from the message's type is named `<type>.<key>`. Core
   compares them without knowing what they mean.
-- **Rules look at messages. Labels and moves are on the thread.**
+- **Your rules look at the message, never the thread,** though labels and moves are on the thread. So a preview, and a
+  run over old mail, give the same answer as when it arrived. Only built-in rules ask where the thread is.
 - **A `from` condition fails if `senderVerified` is `no`,** [except to block a sender](#trash-and-spam), so a forged email doesn't pick up a trusted label, or get
   archived as though it came from a shop.
-- Your rules never match private messages, and don't run for a message that a built-in rule puts in `spam`, or one
-  that joins a thread there.
-- At most 200 rules an account, 10 conditions a rule and 20 values a condition.
+- Your rules never match private messages.
+- At most 20 values a condition.
 
 ### Variables and parsers
 
@@ -314,9 +367,9 @@ pipeline failures has to look at why the email was sent:
 
 | Where a parser comes from | Runs | |
 | --- | --- | --- |
-| The message's type | In the type's own repo, before the message reaches core. [The results](TYPE-CONTRACT.md#variables) come with it | **Designed.** Always there, so no rule has to ask for it |
-| A pattern of your own | In core | [Later](#later-more-parsers) |
-| Core, or another repo | A spam score, say | [Later](#later-more-parsers) |
+| The message's type | In the type's own repo, before the message reaches core. [The results](TYPE-CONTRACT.md#variables) come with it | **Designed.** It has always run already, so no rule needs a `run` for it |
+| A pattern of your own | In core, when a rule says `run` | [Later](#later-more-parsers) |
+| Core, or another repo, such as one that scores spam | When a rule says `run` | [Later](#later-more-parsers) |
 
 **What a variable may do:** decide whether a rule matches and, later, fill in text.
 
@@ -324,7 +377,7 @@ pipeline failures has to look at why the email was sent:
 is always one you chose when you made the rule. A stranger can write most variables, so they mustn't be able to steer
 it further than "it matched".
 
-A variable the message doesn't have matches nothing.
+A variable the message doesn't have matches nothing, so `not` holds for it.
 
 ### When your rule moves a thread
 
@@ -339,9 +392,9 @@ the rest of its thread:**
 | New | It starts there | It starts there |
 | In `archive` or `trash` | It goes there. So an archived thread stays archived, and what a rule files is never left in the trash to be deleted | It goes there |
 | In `inbox` or `now` | It stays, as other mail in it may be unseen | It stays |
-| In a waiting place | It stays. This message doesn't bring it back | Rule 3 applies as usual |
+| In a waiting place | It stays. This message doesn't bring it back | "Answers" applies as usual |
 
-- **It replaces rules 2 to 4 for that message, never rule 1.**
+- **It takes the place of "Answers", "Back again" and "New mail" for that message.**
 - **A later message that the rule doesn't match brings the thread back as usual.** If a person replies in a thread of
   notifications your rule archives, you see it.
 - **A client always shows that a rule did it, and which.** The thread is in `all` and in every search, and stays unread
@@ -356,7 +409,7 @@ moving their mail to `spam`. Mail there is deleted after 30 days, unseen, so the
 
 - **They only decide where a new thread starts.** In a thread already here, the message just doesn't bring it back,
   wherever the thread is. Otherwise one matching message could send a whole conversation to be deleted.
-- **They can't delete for good.** That is only for you, and rule 7.
+- **They can't delete for good.** That is only for you, and "Emptying".
 - **A rule that moves to `spam` also matches a sender who failed the checks.** Forging a blocked address shouldn't get
   through. Every other rule still needs a sender who isn't shown to be false.
 - **A thread they put in `spam` has the same [protections](DATA-MODEL.md#trash-spam-and-new-mail)** as any other: somebody
@@ -366,16 +419,14 @@ moving their mail to `spam`. Mail there is deleted after 30 days, unseen, so the
 
 ### How rules run
 
-- **Each event runs the rules once, and a rule can't set off another,** not even by adding a message. Every rule sees
-  the thread as it was before the event. So two rules can't pass a thread back and forth.
-- **Your rules are in an order you choose.** For most actions [the first that matches decides](#what-a-rule-can-do). Labels
-  add up.
+- **Each event runs its list once, and a rule can't set off another,** not even by adding a message. Two rules can't
+  pass a thread back and forth, as only the first to choose a place counts.
 - **`ingest` runs them inside the commit,** so a message arrives labelled and in its place, and is indexed once. If
-  the commit has to start again because something changed, so do the rules.
+  the commit has to start again because something changed, so do the rules, as they are by then.
 - **A repeated delivery runs nothing,** as its message is already there.
-- **A rule that fails to run is logged, and never stops a message being stored.** If one of your rules fails, the built-in ones
-  still run, so the message is seen. If the one that failed says `none` for the summary, the text is kept from the model, as
-  though it had matched.
+- **A rule of yours that fails is logged, ends there, and never stops a message being stored.** The next one runs,
+  even if the failed one had a `stop`. The last group always runs, so the message is seen. If the failed rule might
+  have gone on to say `none` for the summary, the text is kept from the model.
 - Rules must not read summaries, as [nothing acts on those](README.md#background-work).
 
 ### Making one
@@ -387,7 +438,9 @@ how each must match. Nothing is picked for them.
 
 - **the threads it matches**, with what each action would have done, and any that an earlier rule would have decided, and
 - **near misses:** messages that fail exactly one condition, and which. They show whether a rule is too
-  narrow.
+  narrow
+- **how many messages would need a parser run,** later, and what that would cost. A preview runs only your own patterns,
+  which are free. For other parsers it uses what is stored, and says which messages it can't answer for.
 
 It reads one address's messages if the rule has a `from` that `is` something, and otherwise the newest.
 It examines at most 2,000, and says how far back it got.
@@ -407,8 +460,8 @@ A rule decides **when** something happens. Core decides **how** it is done safel
 - **Exactly one place,** and [`seen`](#moving-a-thread-that-has-just-changed) on every move by hand.
 - **Deleting for good:** checking that the thread is still in the trash, [the order things are
   erased in](DATA-MODEL.md#deleting-for-good), and holding off [after a restore](DATA-MODEL.md#backup-restore-and-export).
-- **What may join a thread in `spam`,** which is settled [before the rules that ask about the
-  thread](DATA-MODEL.md#trash-spam-and-new-mail).
+- **What may join a thread in `spam`,** which is [part of "Join"](DATA-MODEL.md#trash-spam-and-new-mail).
+- **[What happens whatever the rules say](#stop):** a message is always stored, in a thread with a place.
 - **By hand wins,** and private messages never match your rules.
 
 These may look like rules, and aren't, as each is a fact with one right answer:
@@ -423,27 +476,27 @@ These may look like rules, and aren't, as each is a fact with one right answer:
 ## Later: keeping messages together or apart
 
 Which thread a message joins could follow rules too, such as "keep every email about this order together", or "give each
-of these its own thread". It fits, but only as a **stage of its own before the other rules**, as they ask which thread
-the message is in.
+of these its own thread". These would be **a second group of your rules, just above "Join"** and below everything that
+stops spam. They need two new steps, allowed only there:
 
-1. **Before joining.** Built-in rule 1 runs here already. These rules see only the message's details. They could do
-   two things: **add one key,** made from the rule, the sender's address and one variable; or **drop the keys** the
-   message would join by. It still registers its own key, so replies to it find it.
-2. **Core [joins](TYPE-CONTRACT.md#how-core-finds-the-thread) as always,** trying an added key last. Every protection
-   holds: what rule 1 catches joins nothing, a thread in spam takes only its own sender, and a reply sent from here stays
-   where it belongs.
-3. **Then the other rules run.**
+- **`addKey`** adds one key to join by, made from the rule, the sender's address and one variable.
+  ["Join"](TYPE-CONTRACT.md#how-core-finds-the-thread) tries it last.
+- **`dropKeys`** ignores the keys it would join by. The message still registers its own, so replies to it find it.
+
+Only `if`, `run` and these two are allowed there, so such a rule can't skip "Join" or choose a place. Every protection
+holds: spam never gets that far, a thread in spam takes only its own sender, and a reply sent from here stays where it
+belongs.
 
 - A rule that adds a key works only if `senderVerified` is `yes`, so a stranger can't get into the thread.
 - An added key counts among the 12 a message may have.
-- **It comes last, because a mistake is hard to undo:** it needs [splitting and merging
+- **It is built last, because a mistake is hard to undo:** it needs [splitting and merging
   threads](DATA-MODEL.md#moving-merging-and-splitting), which come later themselves.
 
 ## Later: more parsers
 
-A rule could **match, parse, then do** (the owner's idea, 2026-12-27). It would name the
-[parsers](#variables-and-parsers) it needs, then use their variables to match, or in text: a summary or added message
-of "Build of {project}: {result}".
+A [`run` step](#steps) names a parser, and later steps use its variables: in an `if`, or in text, such as a summary or
+added message of "Build of {project}: {result}" (the owner's idea, 2026-12-27). An `if` above the `run` saves running it
+for nothing.
 
 - **A pattern of your own** is made from an example message by marking the parts that change: "Run failed: {workflow} on
   {branch}". Core runs it, with no regular expressions and a limit on the work it does.
@@ -455,29 +508,58 @@ of "Build of {project}: {result}".
   next step.
 - **If a value is missing, the action that needs it is skipped,** as though the rule didn't have it. The preview shows
   which messages that happens to.
-- **Today's rules leave room for it:** an optional `parse` can go beside `match` and `do`, and no saved text has braces in
-  it, so none would change its meaning.
+- **Today's rules leave room for it:** no saved text has braces in it, so none would change its meaning.
 
-**Slow or failed.** Parsers run once, before the commit, with a time limit (2 seconds in all, proposed). If one gives
-nothing in time, **rules that need it count as not matching,** and the message is stored and shown as usual. The
-exception is [a rule that says `none`](#how-rules-run), which still keeps the text from the model.
+**Slow or failed.** All the `run` steps for one message share 2 seconds (proposed). **A `run` that gives no result ends
+its rule,** like an `if` that fails, and the message is stored and shown as usual. The exception is
+[a rule that might say `none`](#how-rules-run), which keeps the text from the model.
+
+### What a parser found is kept
+
+**A parser runs once for a message, and what it found is stored on the message** (the owner, 2026-12-27), beside [the
+type's own variables](TYPE-CONTRACT.md#variables). A later `run` of it, in any rule, does nothing. The details are
+proposed.
+
+- **A parser may use only the message.** Not the thread, your settings, or what it remembers of other mail, or the
+  stored result would be wrong for the next rule. So a level you can set belongs in the rule's `if`. If a parser looks
+  something up outside, such as a list of bad senders, the result is what was true then.
+- **Each result says which parser made it, which version, and from which version of the message's content.** New content
+  makes it out of date, and the next `run` replaces it. A pattern you edit is a new version.
+- **A new version changes nothing already stored.** New mail uses it. When applying a rule to mail already here, you can
+  ask for it. A changed pattern of your own is always run again then, as it is free.
+- **A failure is stored too,** so no other rule tries again for the same event. A later event may.
+- **Limits:** 20 variables and 4 KB a result, and 10 parsers a message. A `run` past that ends its rule.
+- **A paid parser isn't paid for twice.** `ingest` saves each result in the message's [stored
+  envelope](DATA-MODEL.md#backup-restore-and-export) in S3 as soon as it has it, before the commit. If the commit starts
+  again it has the results in memory, and if `ingest` died, the next delivery finds them there. Only dying between the
+  answer and the save, or two deliveries at the same moment, costs a second run.
+- **A restore uses those saved results and runs no parser.** Where there is none, the `run` counts as failed.
+- **They go when the message does.** An export leaves them out, as they can be worked out again. Deleting a parser or
+  pattern leaves its results.
+
+**For mail already here,** a job runs what is missing, outside the 2 seconds, and saves it with what the rule did. The
+client first says [how many runs, and the cost](#making-one), and starts only when you agree.
 
 ### Spam, as the example
 
-1. A spam parser gives `spam.score`, from 0 to 100.
-2. A built-in rule, beside rule 1 and like it: when a message is about to join a thread, if `spam.score` is at least
-   90, join nothing and start a thread in `spam`. You can change the level.
-3. **It has to be before joining,** or spam could join a real thread and then either hide it or be hidden in it. So the
-   score must be there by then, and a slow parser misses its chance.
-4. **A score that comes late is an event of its own,** with its own rule. That moves the thread to `spam` only if the
-   message started it, nothing else has joined, and you haven't read it, moved it or added anything. Otherwise the
-   client only shows a warning.
+A new built-in rule in the first group, just below "Suspect mail":
+
+> **Spam check:** `if` `type` is email; `run` spam; `if` `spam.score` is at least 90; `moveTo` spam; `stop`
+
+- **You can change the level,** or turn it off.
+- **It is above "Join"** because spam that joined a real thread would either hide it or be hidden in it. So a slow
+  parser misses its chance.
+- **Your own rules can use `spam.score` as well,** at a lower level, say to label. The parser doesn't run again.
+- **A score that comes late is an event of its own,** with its own list. It is stored, and moves the thread to `spam`
+  only if the message started it, nothing else has joined, and you haven't read it, moved it or added anything.
+  Otherwise the client only shows a warning.
 
 This needs two small additions: a `number` kind of variable, and `atLeast` as a way to match.
 
 ## Undecided
 
-- **Places of your own,** such as "At the shops". Each would be one more label in the `place` set, added to rule 3. But a
-  list of fixed places keeps the buttons the same everywhere, and deleting a place needs somewhere for its threads to go.
+- **Places of your own,** such as "At the shops". Each would be one more label in the `place` set, added to "Answers".
+  But a list of fixed places keeps the buttons the same everywhere, and deleting a place needs somewhere for its
+  threads to go.
 - **More that could go the same way:** `senderKind` and `about` could be [variables](TYPE-CONTRACT.md#variables)
   common to every type, as `suspect` and `automatic` are. Unchanged for now.

@@ -108,8 +108,8 @@ is left out is `no`:
 
 | | `yes` when | [Built-in rule](ORGANISING.md#the-built-in-rules) that uses it |
 | --- | --- | --- |
-| `suspect` | The type thinks the message is forged or spam | 1: it joins nothing, and goes in spam |
-| `automatic` | It is an out-of-office reply or similar | 3: it doesn't bring a waiting thread back |
+| `suspect` | The type thinks the message is forged or spam | "Suspect mail": it joins nothing, and goes in spam |
+| `automatic` | It is an out-of-office reply or similar | "Answers": it doesn't bring a waiting thread back |
 
 **A stranger can write what most variables are taken from.** So they may make a rule match, and
 [nothing else](ORGANISING.md#variables-and-parsers). `suspect` is the type's own judgement, never the message's word.
@@ -260,8 +260,8 @@ type.
 
 Core's rules, the same for every type. Keys are opaque, and separate for each type.
 
-**A message skips all of this if a rule says it joins nothing,** which [built-in rule
-1](ORGANISING.md#the-built-in-rules) says of a `suspect` one. Core ignores its keys, `own`
+**A message skips all of this if a rule [stops](ORGANISING.md#stop) before "Join",** as the [built-in
+rule](ORGANISING.md#the-built-in-rules) for `suspect` mail does. Core ignores its keys, `own`
 included, starts a thread for it alone, and points no keys at that thread. So it can't pull a real thread into
 spam by reusing a real message's ID, or catch a real message that arrives later. If the user moves it out of
 spam, core then registers those of its keys that nothing else uses.

@@ -26,8 +26,8 @@ All under `/v1/accounts/{acct}` except the first four.
 | `POST /files:link` | Download links for up to 50 files, or [small copies](CLIENT-NEEDS.md#small-pictures) of pictures |
 | `POST /uploads` | A checked upload link |
 | `GET`, `POST`, `PATCH`, `DELETE /labels` | Your own labels. `POST /labels/{id}:restore` [undoes deleting one](CLIENT-NEEDS.md#undoing-a-deleted-label) |
-| `GET`, `POST`, `PATCH`, `DELETE /rules` | [Rules](ORGANISING.md#rules), in order. Built-in ones are marked, and only their few values can change. `POST /rules/{id}:apply` runs [the actions you name](ORGANISING.md#making-one) over mail already here |
-| `POST /rules:preview` | What an unsaved rule matches, what each action would do, and its near misses |
+| `GET`, `POST`, `PATCH`, `DELETE /rules` | [Rules](ORGANISING.md#rules) and their steps, in one list for each kind of event. Built-in ones are marked, and only their few values can change. `POST /rules/{id}:apply` runs [the actions you name](ORGANISING.md#making-one) over mail already here |
+| `POST /rules:preview` | What an unsaved rule matches, what each action would do, its near misses, and later how many parser runs it needs |
 | `GET /people`, `GET /people/{id}` | People. `starting=` [finds them as you type](CLIENT-NEEDS.md#finding-people-as-you-type) |
 | `PATCH /settings` | The account's own settings: its language and time zone |
 | `GET`, `PUT /types/{type}/settings` | A type's settings |

@@ -123,8 +123,8 @@ Later features, not designed for yet but not to be ruled out:
   mainly for narrowing a search. There's one Inbox across all message types.
   Inside core a place is a label too, one that a thread has exactly one of.
   [How](architecture/ORGANISING.md).
-- **Rules** (2026-12-27) say when something happens, if something is true, do
-  something. Built-in ones, which can't be deleted, do what places need, such as
+- **Rules** (2026-12-27) are lists of steps, run when something happens: check this,
+  then do that. Built-in ones, which can't be deleted, do what places need, such as
   bringing a thread back. Your own can label, archive and move, mark read, choose
   what notifies you, leave messages out of AI summaries or set the summary, and
   add a note or next step.
