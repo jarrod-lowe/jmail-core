@@ -12,6 +12,7 @@ This says what the system is, not the order to build it in. Nothing is built.
 | This page | Anything. It holds the shape, the invariants and the decisions |
 | [TYPE-CONTRACT.md](TYPE-CONTRACT.md) | Anything that crosses between core and a type |
 | [DATA-MODEL.md](DATA-MODEL.md) | Storage, commits, sync, import, purge |
+| [ORGANISING.md](ORGANISING.md) | Places, labels, rules, and threads that come back |
 | [PROTOCOL.md](PROTOCOL.md) | The client API, login, files, search calls, live updates |
 | [EMAIL.md](EMAIL.md) | `jmail-email` |
 | [SECURITY.md](SECURITY.md) | Anything. Threat model, sessions, roles, delivery, decisions |
@@ -79,7 +80,7 @@ in the email repo, and RSS would have had to copy them.
 Every plan must keep these. Each has a test.
 
 1. **Core names no type.** Core code contains no "email" logic and imports no type repo. Core's own
-   tests use an invented type, `note`, which exists only there.
+   tests use an invented type, `sample`, which exists only there.
 2. **No repo uses another's storage** (the owner's rule, 2026-12-26). Stored data is reached only
    through an entry point its owner provides, so nobody depends on how it is kept. A short-lived link
    handed out by the owner's endpoint is fine. This covers `ses-mail` too. What `jmail-email` may use
@@ -106,10 +107,12 @@ Every plan must keep these. Each has a test.
 | Duplicates | Enforces | Supplies the key that identifies an item |
 | Accounts and addresses | Owns the address map | Supplies the addresses to look up, in order of preference |
 | Threads | Owns, and resolves the keys | Supplies the keys to join on |
-| Labels, read state, flags, trash, spam | All of it | May suggest `inbox`, `sent` or `spam` at intake |
+| Places, labels, read state, flags | All of it | May suggest `inbox` or `spam` at intake |
+| Rules | All of it | Supplies [facts](TYPE-CONTRACT.md#facts) to match on |
 | People | Owns | Supplies addresses, names and roles |
 | Files | Owns storage, access and deletion | Uploads through links core gives it |
 | Showing a message | Generic text, HTML, files | Produces the safe HTML, and an opaque `detail` |
+| How a type appears | Passes it on, and enforces who may see it | [Its manifest](TYPE-CONTRACT.md#1-registration): words in each language, icon name, tone, audience |
 | Search | Chunks, embeds, indexes, queries | Supplies cleaned text |
 | Summaries | Prompt, model, spending alarm | Supplies text with hidden parts removed |
 | Client API and sync | All of it | – |
@@ -223,6 +226,8 @@ neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-even
   [`contentRev`](DATA-MODEL.md#commits) has moved on, because that change queued its own. It reads the
   whole thread, cut to 20,000 tokens, and writes through the commit helper. Over about 30 words or cut
   off: ask once more, then use the backup (proposed). Bulk mail is summarised like any other for now.
+- **Summaries are in [the account's language](PROTOCOL.md#the-language-of-summaries)** (the owner, 2026-12-27), once
+  that language has been tested. English until then.
 - **The rules that make Nano's weakness acceptable** are part of the design: a summary is plain
   text, is marked as AI-written, contains no links, and nothing acts on it.
 - **Spending has an alarm and no limit** (the owner, 2026-12-26). Core records tokens and cost for
@@ -348,6 +353,11 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | 6. Reranking in Oregon | On for every account |
 | 7. The web client | In its own [`jmail-web`](https://github.com/jarrod-lowe/jmail-web) repo, created 2026-12-27. Needed only at 0.2 |
 | 8. New mail in a thread that is in the trash | The whole thread returns to the inbox. Otherwise an unread reply could be deleted on the old thread's date |
+| 9. Message types describe themselves | Each type's repo registers settings that clients can see: whether it is private, can be created, and how to show it (2026-12-27). [Shape](TYPE-CONTRACT.md#1-registration) |
+| 10. Languages | Each service keeps its own words in every language it has, and a client asks for one. Summaries are in the account's language (2026-12-27). [How](PROTOCOL.md#languages) |
+| 11. Places and labels | Two separate things. Labels are for narrowing searches, mostly put on by rules, and by hand when needed (2026-12-27). [How](ORGANISING.md) |
+| 12. Rules | The user picks which details to match and what each looks like (2026-12-27). [How](ORGANISING.md#rules) |
+| 13. App settings | A separate store for each app, known from its login (2026-12-27). [How](PROTOCOL.md#settings-for-each-app) |
 | Storage | [Invariant 2](#invariants) |
 
 ## Checks to build in
@@ -370,7 +380,14 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | Handover from `ses-mail` | Every "done when" in [SES-MAIL-CHANGES.md](SES-MAIL-CHANGES.md) |
 | Security | A type role is refused every call it doesn't need. A person whose login row is removed is refused within a minute. A reset login reaches the same mail, and the old one doesn't. A second kind of login works with no code change. A quarantined email reusing a real email's `Message-ID`, or an exact copy of it, leaves the real one where it was, whichever arrives first. An ID token is refused. A crafted email past every parsing limit is still stored, and holds up no other |
 | Restore | To a moment in the middle of a burst of commits. Mail accepted after the restore point is back, purged mail isn't, labels and flags set before it are kept, and an old client ends up right. An account created since then can log in, a closed one stays closed, a moved address stays moved, and an invite claimed twice at once still has one owner |
-| Core names no type | CI passes with only `note` installed, and fails if core imports a type |
+| Core names no type | CI passes with only `sample` installed, and fails if core imports a type |
+| A move that crosses a reply | Archive a thread from a client that hasn't seen its newest message: the thread is in `inbox`, unread |
+| Settings for each app | Two apps with the same login use the same setting name, and neither sees the other's |
+| One place | After random moves, arrivals and returns racing each other, every thread is in exactly one place |
+| By hand wins | A label taken off by hand stays off, whatever arrives and whichever rules run |
+| Search in a label | A search in a label of 50 among 100,000 messages finds what the same search finds when only those 50 exist |
+| Private messages | A draft that replies to, quotes, forwards or takes a file from one is refused, and so is a manifest that would let one be sent |
+| Words | Registration refuses a manifest with an incomplete `en`, or a translation whose placeholders differ |
 
 ## Later features
 
@@ -378,10 +395,11 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | --- | --- |
 | Importing old mail | `jmail-email` reads it, core stores it. [Notes](DATA-MODEL.md#import-a-later-version) |
 | RSS | A new repo: a schedule, `fetch`, its own table, the contract. [Worked through](TYPE-CONTRACT.md#proof-what-rss-would-need) |
+| Notes: messages you write that go to nobody | A new repo, [little more than a manifest](TYPE-CONTRACT.md#types-that-only-save) |
 | Texts, calls | A new repo each. Recordings are files, and transcripts are `text` |
 | Replying on another channel | Core: an action names the target message and the type to send with |
 | Moving, merging and splitting threads | Core: [chunked jobs](DATA-MODEL.md#moving-merging-and-splitting) |
-| Rules | A core feature listening for `message.stored`. Must not read summaries |
+| Rules that do more than label | `ingest` runs [the rules](ORGANISING.md#rules). They must not read summaries |
 | Phone notifications | A core consumer of the bus |
 | Scripts and assistants | Scoped tokens on `/v1`, through a second authoriser |
 | Shared accounts | More membership rows. Read state is by account, so personal read state would need new rows |

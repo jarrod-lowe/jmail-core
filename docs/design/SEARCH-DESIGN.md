@@ -143,7 +143,8 @@ lower-cased and without repeats, to the `codes` field:
 | --- | --- | --- |
 | `type`, `from`, `to` (To, Cc and Bcc), `date` (epoch seconds), `threadId` | on every vector | the same |
 | `msg` (the message's key), `chunk`, `kind` (`body` or `subject`) | on every vector | the same: windows and message filters use them |
-| `labels`, `read`, `flagged` | on every vector | **left out**: a change would rewrite every vector of a message (3 gets and 1 put for a 100-message thread of 207 vectors) |
+| `labels` | on every vector | **the same, since 2026-12-27**: [why](architecture/ORGANISING.md#labels-are-in-the-search-index). A change rewrites every vector of the thread (3 gets and 1 put for a 100-message thread of 207 vectors) |
+| `read`, `flagged`, and the thread's place | the first two, on every vector | **left out**: they change too often to rewrite the vectors each time |
 | `set` | which test corpus | not needed |
 
 Moving a message between threads changes `threadId`, so whether to index it is
@@ -306,7 +307,7 @@ sender searches drop below their marks (66% and 74% in stage 1, against 80% and
 
 Proposed, and not part of the spike's search path:
 
-- Recheck labels, read state and deletion against the database, and drop what no
+- Recheck place, labels, read state and deletion against the database, and drop what no
   longer matches.
 - Group by thread if asked.
 - Highlight. S3 Vectors returns no highlights, so the app stems the query and
@@ -398,8 +399,9 @@ about $7 with loading, in line with the projection. Mail with longer bodies woul
 
 - More than one search at a time, and more than 3,000 matching vectors.
 - Windows with any filter other than dates.
-- Labels and read state. They were index filters in the spike and won't be in
+- Read state. It was an index filter in the spike and won't be in
   production.
+- A small label in a large index. Labels were index filters in the spike, but not tested that way.
 - An index near 500,000 messages. The largest held 122,972.
 - Reranking called from Sydney, and a whole search timed end to end.
 - The fallback when reranking fails.

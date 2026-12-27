@@ -184,7 +184,8 @@ and in Gmail as before. It has the sender, subject, preview and time. **This is 
 | R16 | Calling another repo's API | A function, or the `post-apply` hook, may call named methods and paths on **the exact API** whose address was published. A test function must not reach prod's. It covers `ses-mail`'s endpoint too, which rdk didn't make | 3.17 |
 | R10 | Values that differ by environment | Deletion protection and lock times differ between prod and test. The resources are the same, as rdk's rules ask | 3.22 |
 
-`note` is the made-up message type that core tests with. It gives the API something to return in 3.8, before
+`sample` is the made-up message type that core tests with. (It was called `note` until 2026-12-27, when notes
+became a real type planned for later.) It gives the API something to return in 3.8, before
 any of the email work. The email and `ses-mail` PRs can go on beside core's.
 
 | PR | Repo | What | Done when |
@@ -196,8 +197,8 @@ any of the email work. The email and `ses-mail` PRs can go on beside core's.
 | 3.5 | core | The [commit helper](architecture/DATA-MODEL.md#commits): one transaction, a condition on everything read, retries | A random test with commits racing each other ends correct |
 | 3.6 | core | `messages:commit`: stores the envelope, then the message, a thread of its own and the log row | The same delivery sent twice, or killed at any step, leaves one message |
 | 3.7 | core | Commits also write the list rows (`inbox`, `all`, `unread`) and each month's totals. `startup` and `GET /threads` read them | Newest first, one page, with the right unread count |
-| 3.8 | core | `typekit`, also a tagged module: the signed client. `make note` sends a note through it | **A note comes back from `GET /threads`** |
-| 3.9 | core | [Registration](architecture/TYPE-CONTRACT.md#1-registration): a type sends its manifest at each deploy. `startup` lists the types | A bad manifest fails the deploy, and the last good one stays |
+| 3.8 | core | `typekit`, also a tagged module: the signed client. `make sample` sends a sample message through it | **It comes back from `GET /threads`** |
+| 3.9 | core | [Registration](architecture/TYPE-CONTRACT.md#1-registration): a type sends its manifest at each deploy. `startup` lists the types, and `GET /v1/words` gives their [words and core's](architecture/PROTOCOL.md#languages) | A bad manifest fails the deploy, and the last good one stays. So does an incomplete `en`, or a changed `audience` |
 | 3.10 🔑 | email | New repo: an rdk project with nothing in it, with the same checks as core | An empty apply succeeds |
 | 3.11 🔑 | email | The queue, its dead-letter queue and alarm, and a `receive` that always fails. Publishes the queue's address and `receive`'s role | A hand-made event ends in the dead-letter queue, and the alarm reaches you |
 | 3.12 | `ses-mail` | [Changes 3 and 4](architecture/SES-MAIL-CHANGES.md): the raw-email endpoint and its published address. Off unless an environment names its jmail, as it does for JMAP today | A link opens that one email. Any role but `receive` is refused. **`ses-mail` prod still deploys, with it off** |
@@ -254,10 +255,11 @@ feature](architecture/DATA-MODEL.md#import-a-later-version), which stays out.
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
 | 5.1 | core | `POST /threads:modify` for read and unread, with `Idempotency-Key` | Sent twice, it changes things once. The reply gives the new state |
-| 5.2 | core | Archive, trash, spam and back again. New mail [brings a thread back](architecture/DATA-MODEL.md#trash-spam-and-new-mail) to the inbox, except where the rule for spam says not | Each move can be reversed, restoring the labels it had. Real mail can't be hidden by a thread marked as spam |
-| 5.3 | core | Labels: create, rename, delete, put on, take off. Flags, and the `flagged` list | Up to 100 threads in a call, with a result for each |
+| 5.2 | core | Moving between [places](architecture/ORGANISING.md#places): each waiting place, archive, trash, spam and back again. New mail [brings a thread back](architecture/DATA-MODEL.md#trash-spam-and-new-mail) to the inbox, except where the rule for spam says not | Each move can be reversed, restoring the labels it had. Real mail can't be hidden by a thread marked as spam, or by [a move that crosses a reply](architecture/ORGANISING.md#moving-a-thread-that-has-just-changed) |
+| 5.3 | core | Labels: create, rename, delete, put on, take off, and who put each on. Flags, and the `flagged` list | Up to 100 threads in a call, with a result for each |
 | 5.4 | core | `POST /messages:modify`, for the read state of one message | Marking one email unread leaves the others alone |
-| 5.5 | core | `GET /threads` for any label, a page at a time | A label of 5,000 threads can be read to its end, with none missed or repeated |
+| 5.5 | core | `GET /threads` for any place or label, a page at a time | A label of 5,000 threads can be read to its end, with none missed or repeated |
+| 5.6 | core, email | `senderKind` and `about` [in the envelope](architecture/ORGANISING.md#who-sent-it-and-what-its-about). One PR in each | A build email from GitHub says what it is about, and that it failed |
 
 **Trash doesn't empty until goal 9.**
 
@@ -286,10 +288,13 @@ Bedrock calls cost money, so the first one needs your approval.
 | 6.5 🔑 | core | The `jobs` Lambda and its daily sweep: finds messages not indexed, and queues them. It also clears abandoned uploads. `jobs` has its own input type, as three kinds of caller will use it. A one-off run covers everything, counting each message's chunks first | All mail from before 6.4 is indexed. Embedding cost is recorded for each account, with an alarm |
 | 6.6 | core | `POST /search` with text only | The [search spike's](spikes/SEARCH-SPIKE-STATUS.md) made-up questions score as they did |
 | 6.7 | core | Commits write rows for each address and person | Everything from one address can be listed. Mail with 1,000 recipients is still stored |
-| 6.8 | core | Filters: dates, sender, label, unread, flagged. Broad ones [split into date windows](SEARCH-DESIGN.md) | The reply says how far back it went, and if anything was left out |
+| 6.8 | core | Filters: dates, sender, place, label, unread, flagged. Labels go in the index. Broad ones [split into date windows](SEARCH-DESIGN.md) | The reply says how far back it went, and if anything was left out |
 | 6.9 | core | `GET /people`, and everything from one person | People made from your mail come back, with their messages |
 | 6.10 | core | A limit on searches for each person, answered with `rateLimited`. Before reranking, which is what makes a search cost money | Past the limit, that person is refused and nobody else is. A normal day's use never reaches it |
 | 6.11 🔑 | core | Reranking in Oregon, with its 1-second limit | With it blocked, search still answers, and says so |
+| 6.12 | core | Threads in `day` [come back](architecture/ORGANISING.md#what-brings-a-thread-back), hourly, in the account's time zone | One due today is back in `now`, once, and says why. Moving it first cancels that |
+| 6.13 | core, email | [Facts](architecture/TYPE-CONTRACT.md#facts) in the envelope. One PR in each | A pipeline email from GitHub says so |
+| 6.14 | core | [Rules](architecture/ORGANISING.md#rules), with the preview, and applying one to old mail | A rule for GitHub's pipeline emails labels those and no others from GitHub |
 
 ## Goal 7: summaries
 
@@ -358,7 +363,7 @@ Not planned in detail. Each gets its own goals and pull requests when its turn c
 
 | | What | Waits for |
 | --- | --- | --- |
-| **A UI** | [`jmail-web`](https://github.com/jarrod-lowe/jmail-web), on CloudFront. It adds a second app client in Cognito and starts from the OpenAPI document | You, on what it should be. That is worked out in its own repo |
+| **A UI** | [`jmail-web`](https://github.com/jarrod-lowe/jmail-web), on CloudFront. It adds a second app client in Cognito, needs [settings for each app](architecture/PROTOCOL.md#settings-for-each-app), and starts from the OpenAPI document | You, on what it should be. That is worked out in its own repo |
 | **Staying in step** | Month fingerprints, `POST /sync`, `POST /threads:get`, and live updates | The UI. The nightly recount fills in older months, so nothing is lost by waiting |
 | **Sending** | Drafts, `send` and `outcomes`, bounces from `ses-mail`, attachments to upload, with a limit on uploads for each person | Whether `jmail-email` or `ses-mail` calls SES ([left open](architecture/EMAIL.md#sending-03)). It can go before the UI if you want it |
 | **Other people** | Invites, storage quotas, closing an account, a second kind of login | Someone else wanting an account |

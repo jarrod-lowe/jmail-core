@@ -6,27 +6,33 @@ document in `jmail-core`, tested by a separately written TypeScript client. Inte
 
 ## Calls
 
-All under `/v1/accounts/{acct}` except the first two.
+All under `/v1/accounts/{acct}` except the first four.
 
 | Call | Does |
 | --- | --- |
-| `GET /v1/startup` | User, accounts, message types, features, limits, labels, first inbox page, this month's list for the inbox, live-update channel, protocol range |
+| `GET /v1/startup` | User, accounts, [this app's settings](#settings-for-each-app), message types, features, limits, labels, first inbox page, this month's list for the inbox, live-update channel, protocol range |
+| `GET /v1/words?lang=` | Every phrase from core and the types, [in one language](#languages) |
 | `POST /v1/invites:accept` | First login only: takes the invite code |
-| `GET /threads?label=&before=&at=&fields=` | A page of a label, newest first. `at` is a date or a position |
+| `PATCH`, `DELETE /v1/app-settings` | Changes some of [this app's settings](#settings-for-each-app), or clears them all |
+| `GET /threads?list=&before=&at=&fields=` | A page of a [place or label](ORGANISING.md), newest first. `at` is a date or a position |
 | `GET /threads/{id}?fields=&content=` | The thread and its messages. `content=auto` includes the bodies of unread messages and the latest, up to 5 |
 | `GET /messages/{id}/content/{version}` | One body. A version never changes, so a client fetches it once |
-| `POST /threads:modify` | Labels, read, flag, archive, trash, spam on up to 100 threads. A result for each |
+| `POST /threads:modify` | Place (and its day), labels, next step, read, flag, "still wanted" on up to 100 threads. A move says [what the client had seen](ORGANISING.md#moving-a-thread-that-has-just-changed). A result for each |
 | `POST /messages:modify` | Read state of single messages |
 | `POST /threads:delete` | Delete for good. Needs a [recent login](SECURITY.md#decisions) |
 | `POST /search` | See [below](#search) |
-| `POST /sync` | Takes labels, a start month and the fingerprints held. Returns the list of each month that differs or is new. [How](DATA-MODEL.md#sync) |
+| `POST /sync` | Takes lists (places and labels), a start month and the fingerprints held. Returns the list of each month that differs or is new. [How](DATA-MODEL.md#sync) |
 | `POST /threads:get` | Up to 100 threads by ID, with the fields asked for. Used after a nudge or a sync |
 | `POST /files:link` | Download links for up to 50 files |
 | `POST /uploads` | A checked upload link |
 | `GET`, `POST`, `PATCH`, `DELETE /labels` | Labels |
+| `GET`, `POST`, `PATCH`, `DELETE /rules` | [Rules](ORGANISING.md#rules). `POST /rules/{id}:apply` runs one over mail already here |
+| `POST /rules:preview` | What an unsaved rule matches, and its near misses |
 | `GET /people`, `GET /people/{id}` | People |
+| `PATCH /settings` | The account's own settings: its language and time zone |
 | `GET`, `PUT /types/{type}/settings` | A type's settings |
 | `POST /drafts`, `PATCH /drafts/{id}` | 0.3: common fields, plus `typeOptions` that core doesn't read |
+| `POST /messages` | Saves a message of a type that [only saves](TYPE-CONTRACT.md#types-that-only-save), such as a note, in a thread or a new one. Comes with the first such type |
 | `POST /messages/{id}/actions/{name}` | 0.3: send |
 | `POST /exports`, `GET /exports/{id}` | Start an export, and get its link when ready. Both need a [recent login](SECURITY.md#decisions) |
 | `POST /account:close` | Close the account. Needs a [recent login](SECURITY.md#decisions) |
@@ -39,6 +45,81 @@ All under `/v1/accounts/{acct}` except the first two.
   see its own edit.
 - **A generic client can show any type** from the common fields and `display`. A client that knows
   the type also uses `detail`.
+
+## Message types
+
+Startup lists each type's [public manifest](TYPE-CONTRACT.md#1-registration) once, and for each account
+what it can do with them:
+
+```json
+{ "types": [{ "type": "email", "icon": "envelope", "…": "…" }],
+  "accounts": [{ "id": "…", "types": { "email": { "create": false, "why": "noAddress" } } }] }
+```
+
+- `create` is true if the type has `compose` and, when it sends, the account holds an address of one of
+  its `addressKinds`. `why` is a code.
+- A thread gives how many messages of each type it holds, as `types`, so a list can say "Email" or
+  "Note" without fetching messages.
+- A message whose type isn't in the list is shown from its common fields, and treated as private.
+
+## Settings for each app
+
+Settings live in one of three places:
+
+| What it affects | Kept | Example |
+| --- | --- | --- |
+| What core does | On the account, with `PATCH /settings` | Language, time zone |
+| How one app looks and works, on all your devices | Here | Shortcuts, tips dismissed |
+| One device | On the device, never sent | Text size, dark or light |
+
+**Each app has a store of its own,** as another client may have quite different options (the owner, 2026-12-27).
+Core keeps the values and never reads them, so an app can add a setting with no change here.
+
+- **The app is known from the login, not from what the client says.** Every access token carries the Cognito
+  `client_id` it was issued to, and core's configuration maps each one to an app ID, such as `jmail-web`. No call takes
+  an app ID, so an app can't read or change another's settings.
+- **Several `client_id`s can be one app,** such as the web app and a wrapped copy of it for phones.
+- **They belong to the person,** not the account, so they are the same in each account they use.
+- **Each setting is its own row,** so two devices changing different ones don't undo each other. For the same
+  one, the last change wins.
+- Startup returns the calling app's settings. An app that is already open gets a change the next time it calls startup.
+- At most 100 settings an app, 4 KB each and 64 KB in all. The value is any JSON.
+- **Nothing private goes in them:** no mail, addresses, searches or passwords. Core can't check, so it is a rule for
+  whoever writes an app. Anything about a thread belongs on the thread.
+- An unknown `client_id` can't log in at all, so **a client someone else writes needs the operator to add it.** What it
+  may then do with your mail is a separate decision, not made here.
+
+## Languages
+
+`GET /v1/words?lang=mi` returns every phrase core and the types have, in that one language, with
+[gaps filled](TYPE-CONTRACT.md#words-and-languages):
+
+```json
+{ "lang": "mi", "version": "…",
+  "core": { "error.overQuota": "…", "place.inbox": "…", "why.noAddress": "…" },
+  "types": { "email": { "name": "…", "finish": "…" } } }
+```
+
+- **Core's other replies hold codes and data, never sentences.** The client looks up a code in the words it
+  holds. A code with no phrase gets the client's own general wording.
+- **Startup gives the `version` of the words and the languages there are.** A client asks again only if
+  the version or the language has changed, and keeps the last set, so it works offline.
+- **Dates are UTC timestamps and counts are numbers.** The client formats them for the language and
+  time zone.
+- **An account has a `language`,** chosen by its owner, and set at first to the one the client was using. A
+  client uses it unless the person picks another on that device.
+- **Mail stays in its own language and direction,** whatever the language of the screen.
+
+### The language of summaries
+
+**Summaries are written in the account's language,** whatever the thread's (the owner, 2026-12-27).
+
+- Each summary records the language it is in, so a client can mark it for screen readers.
+- After a change of language, a thread keeps its old summary until its next message. Rewriting
+  them all would cost about as much as an import.
+- **Only English has been tested.** Nano is listed for English, Spanish, French, German, Japanese and
+  Italian. Any other language, Māori included, needs a test first, and perhaps another
+  model. Until a language has passed one, its summaries are in English.
 
 ## Errors
 
@@ -107,14 +188,15 @@ someone loses access, as an open connection isn't checked again.
 `POST /search` with text, filters, `as` (threads or messages), `sort` (relevance or date) and
 `fields`.
 
-- **No text:** listed from DynamoDB: a label, a sender or person, dates, type, read or flagged.
+- **No text:** listed from DynamoDB: a place, a label, a sender or person, dates, type, read or flagged.
 - **With text:** as [SEARCH-DESIGN.md](../SEARCH-DESIGN.md), in ordinary Go, at most 16 queries at
-  once. Afterwards core checks labels, read state and deletion against DynamoDB, groups by thread,
+  once. Labels are [part of the search](ORGANISING.md#labels-are-in-the-search-index). Afterwards
+  core checks place, labels, read state and deletion against DynamoDB, groups by thread,
   and marks matches.
 - **Filter counts:** by date from the daily rows, by sender or person from their address rows.
 - **The reply says what was left out:** `meaningBackTo` (how far back the search by meaning went),
-  `reranked: false` if the reranker was slow or down, and `incomplete` when a label filter
-  was applied afterwards.
+  `reranked: false` if the reranker was slow or down, and `incomplete` when a filter on
+  place, read or flagged was applied afterwards, or a label is still being indexed.
 - **Reranking runs in Oregon for every account** (the owner, 2026-12-26). Lookups are never sent.
 
 ## Speed

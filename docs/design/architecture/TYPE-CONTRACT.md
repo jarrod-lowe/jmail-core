@@ -30,19 +30,115 @@ Lambdas re-read the stored manifests every 5 minutes.
 {
   "type": "email",
   "contractVersion": 1,
-  "displayName": "Email",
+  "icon": "envelope",
+  "tone": "plain",
+  "audience": "participants",
   "addressKinds": ["email"],
   "detailSchema": "email/1",
-  "compose": { "subject": true, "html": true, "roles": ["to", "cc", "bcc"], "maxBytes": 40000000 },
+  "compose": {
+    "finish": "send",
+    "subject": true, "html": true, "roles": ["to", "cc", "bcc"], "maxBytes": 40000000
+  },
   "actions": ["send"],
   "settings": false,
-  "summarise": true
+  "summarise": true,
+  "facts": [
+    { "key": "list", "kind": "text" },
+    { "key": "reason", "kind": "choice", "values": ["ci_activity", "review_requested"] }
+  ],
+  "words": {
+    "en": {
+      "name": "Email",
+      "count": "{count, plural, one {# email} other {# emails}}",
+      "create": "Write an email",
+      "finish": "Send email",
+      "replyTo": "Reply by email to {name}",
+      "replyAll": "{count, plural, one {Reply by email to # person} other {Reply by email to # people}}",
+      "fact.list": "Mailing list",
+      "fact.reason": "Reason",
+      "fact.reason.ci_activity": "Pipeline",
+      "fact.reason.review_requested": "Review asked for"
+    }
+  }
 }
 ```
 
-- `compose` is absent until the type can send, so clients offer no reply.
-- Core passes the manifest's public parts to clients at startup. A client must cope with a type it
-  has never seen, using the generic display fields.
+Core passes the public parts to clients at startup: everything above except `contractVersion`,
+`detailSchema`, `summarise` and `words`, which has [its own call](PROTOCOL.md#languages). **A client names no type either.** It draws and offers what the
+manifest says, so a new type needs no client release. It may add a richer view for a `detail` it knows.
+
+| Field | Says | If a client doesn't know the value |
+| --- | --- | --- |
+| `icon` | The name of a picture, from a list in `contract` | Shows a plain one |
+| `tone` | What the message means, from a list in `contract`: `plain` or `private` for now | Treats it as `plain` |
+| `audience` | Who can ever see it: `participants`, or `account` for [private types](#private-types) | Treats it as `account` |
+| `compose` | That a user can create one, and what the form needs. Absent for a type that can't, such as RSS, and for email until 0.3 | – |
+| `compose.finish` | `send`: the type carries out a `send` action. `save`: [core stores it](#types-that-only-save) | Doesn't offer it |
+
+- **A type says what it means, never how it looks.** No colours, CSS classes or drawings. The client
+  decides that `private` is yellow, so a new look needs no type's deploy, and a client that isn't a web page
+  can use the same manifest.
+- **Core refuses a value it doesn't know,** as a bad manifest. The last column is for an old client
+  meeting a newer list.
+- **What an account can do** is separate, as it differs between accounts: one with no email address
+  can't send email. Startup gives that [for each account](PROTOCOL.md#message-types).
+- At most 256 KB, nearly all of it for `words`.
+
+### Facts
+
+Details of a message that a [rule](ORGANISING.md#rules) can match, and a client can show as a choice. Core never reads
+`detail`, so a type hands these over separately.
+
+- **The manifest lists them:** a `key`, a `kind` (`text`, `choice`, `address` or `yesNo`), and for a `choice` the
+  values that have a name. Its `words` name each one. A value without a name is shown as it is.
+- **Each message carries its own** in the envelope: `"facts": { "reason": "ci_activity" }`. At most 20, of 500
+  characters each. One the manifest doesn't list is dropped, not refused.
+- **They come from the message, so a stranger can write them.** They may choose a label, and nothing else.
+- A fact added to a manifest later exists only on messages that arrive after that.
+
+### Words and languages
+
+Everything a person reads must be translatable, though only English is written for now. **Each service
+keeps its own words, in every language it has** (the owner, 2026-12-27): a type in its manifest, core in
+its own repo. `jmail-web` holds only the words of its own screens. So a new phrase or language ships
+with the service it belongs to, and no two repos have to change together.
+
+- **A client asks for one language** and gets [every service's words in it](PROTOCOL.md#languages). It
+  never receives the whole set.
+- **`words` is keyed by language tag** (BCP 47, such as `en`, `mi` or `pt-BR`). `en` is required and must be
+  complete, or registration fails. Any other language may leave phrases out.
+- **Core fills the gaps, phrase by phrase:** the language asked for, then the same without its region, then
+  `en`. Services will gain languages at different times, so a screen may be mixed for a while.
+- **Whole phrases, never pieces.** "Reply by email to {name}" is one phrase. A client must not
+  build it from "Reply by" and a type's name, as word order, gender and plurals differ between languages.
+- **Placeholders and plurals use ICU MessageFormat,** as libraries exist for every platform we might use.
+  `contract` lists each phrase's placeholders. Registration fails if a translation adds or drops one.
+- **Phrases are plain text.** A client never treats them, or what fills them, as HTML.
+
+### Private types
+
+A type with `"audience": "account"`, such as a note, is seen only inside the account. **Core enforces
+this, and doesn't rely on the client:**
+
+- The audience is stored on each message when it is committed. A later manifest can't make old ones
+  public, and core refuses a manifest that changes a registered type's `audience`.
+- Registration fails if a private type has `actions`, or a `finish` of `send`.
+- Core refuses a draft that replies to, quotes or forwards a private message, or that takes a file from
+  one. The draft must name its sources, and the client leaves private messages out of them.
+- No event about a private message goes to another type.
+
+**The limit:** core can't recognise private words that a person pastes into an email, or that a
+faulty client copies in without naming the source. So the client must also keep the two apart on
+screen, with a different look and different words on the button.
+
+### Types that only save
+
+With `"finish": "save"`, creating a message involves nobody outside, so core does it alone. The
+client calls [`POST /messages`](PROTOCOL.md#calls), naming a thread or none, and core commits it through
+the usual path, with the `Idempotency-Key` as its `dedupeKey`. No type code runs, which keeps
+[invariant 3](README.md#invariants).
+
+**So a note's repo is little more than its manifest.** It still has one, as core names no type.
 
 ## 2. Intake calls
 
@@ -71,8 +167,7 @@ opaque. Because it is fixed by the content, file names and rows are the same on 
 - **A `deliveryId` seen before** (the last 20 are kept): a retry. Nothing changes, and the stored result
   is returned.
 - **New `deliveryId`:** a second real delivery, such as mail to yourself. Core adds the delivered
-  address and any suggested label the thread lacks **except `spam`**, unless the thread is in archive, trash
-  or spam.
+  address. The thread's [place](ORGANISING.md#places) doesn't change, with one exception.
   **If core only had the copy you sent,** this is its first arrival, and counts as new mail.
 - **A copy the type suggests as spam needs its own `dedupeKey`,** so it is a separate message. Otherwise a
   forged copy could move the real one into spam or, arriving first, take its place there.
@@ -101,8 +196,11 @@ opaque. Because it is fixed by the content, file names and rows are the same on 
     "joins": ["mid:…", "mid:…"],
     "weak": { "key": "subj:…", "search": false, "withinDays": 30, "sharedParticipant": true }
   },
-  "suggestLabels": ["inbox"],
-  "hints": { "bulk": false, "lossy": false, "truncated": false, "canary": "…" },
+  "suggestPlace": "inbox",
+  "senderKind": "notification",
+  "about": { "key": "…", "name": "…", "state": "bad", "says": "Failed", "link": "https://…" },
+  "facts": { "list": "…" },
+  "hints": { "automatic": false, "lossy": false, "truncated": false, "canary": "…" },
   "files": [{ "id": "raw", "role": "raw" }, { "id": "p1", "role": "attachment", "name": "x.pdf" }],
   "content": { "file": "content", "sha256": "…" }
 }
@@ -111,6 +209,10 @@ opaque. Because it is fixed by the content, file names and rows are the same on 
 - `sortAt` is when the item reached us, not a date the sender wrote.
 - `senderVerified` is `yes`, `no` or `unknown`: whether the type can vouch for the `from` address. **Every
   client shows anything but `yes`,** and flags a sender who is new to the thread.
+- `suggestPlace` is `inbox` or `spam`, and counts only for a new thread. For one that exists, core
+  [decides](ORGANISING.md#what-brings-a-thread-back).
+- `senderKind` and the optional `about` say [who sent it and what it's about](ORGANISING.md#who-sent-it-and-what-its-about).
+- `hints.automatic` marks an out-of-office reply or similar, which doesn't bring a waiting thread back.
 - Limits: 1 MB an envelope, 1,000 participants (core indexes them all, some in the background),
   12 thread keys, 1,000 files. A type must trim to these and set `truncated`, not have the message
   refused.
@@ -137,7 +239,7 @@ type.
 
 Core's rules, the same for every type. Keys are opaque, and separate for each type.
 
-**A message whose `suggestLabels` includes `spam` skips all of this.** Core ignores its keys, `own`
+**A message whose `suggestPlace` is `spam` skips all of this.** Core ignores its keys, `own`
 included, starts a thread for it alone, and points no keys at that thread. So it can't pull a real thread into
 spam by reusing a real message's ID, or catch a real message that arrives later. If the user moves it out of
 spam, core then registers those of its keys that nothing else uses.
@@ -237,6 +339,7 @@ A `jmail-rss` repo, with no change to core:
 | **What it stores in core** | The same as email, through `prepare`, the upload links and `commit`: the raw entry, images it keeps, `content.json`, and the message |
 | Thread | Joins `entry:<id>`, so each article is a thread, or `feed:<id>` for a thread for each feed |
 | Display | Sanitised article HTML |
+| Facts | Feed, author, category |
 | Compose, actions | None |
 
 Its table, in [single-table design](README.md#repositories):
