@@ -483,7 +483,8 @@ Choosing the model didn't answer these. They are for the detailed design.
 
 - **One summary for each thread, or for each email?** The plan, the comparison and the costs
   all assume threads. For emails, the costs would need redoing.
-- Should summaries be in English, or in the thread's own language?
+- Should summaries be in English, or in the thread's own language? **Answered, 2026-12-27:** neither.
+  They are in [the account's language](../architecture/PROTOCOL.md#the-language-of-summaries).
 - Do bulk threads need a summary at all? Skipping them halves the monthly cost, which
   is only about $1 on Nano.
 - Is the old JMAP test mail typical enough? It has hardly any conversations

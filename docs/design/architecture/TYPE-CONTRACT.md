@@ -56,7 +56,7 @@ Lambdas re-read the stored manifests every 5 minutes.
 ```
 
 Core passes the public parts to clients at startup: everything above except `contractVersion`,
-`detailSchema` and `summarise`. **A client names no type either.** It draws and offers what the
+`detailSchema`, `summarise` and `words`, which has [its own call](PROTOCOL.md#languages). **A client names no type either.** It draws and offers what the
 manifest says, so a new type needs no client release. It may add a richer view for a `detail` it knows.
 
 | Field | Says | If a client doesn't know the value |
@@ -74,24 +74,26 @@ manifest says, so a new type needs no client release. It may add a richer view f
   meeting a newer list.
 - **What an account can do** is separate, as it differs between accounts: one with no email address
   can't send email. Startup gives that [for each account](PROTOCOL.md#message-types).
-- At most 32 KB.
+- At most 256 KB, nearly all of it for `words`.
 
 ### Words and languages
 
-Everything a person reads must be translatable, though only English is written for now.
+Everything a person reads must be translatable, though only English is written for now. **Each service
+keeps its own words, in every language it has** (the owner, 2026-12-27): a type in its manifest, core in
+its own repo. `jmail-web` holds only the words of its own screens. So a new phrase or language ships
+with the service it belongs to, and no two repos have to change together.
 
+- **A client asks for one language** and gets [every service's words in it](PROTOCOL.md#languages). It
+  never receives the whole set.
 - **`words` is keyed by language tag** (BCP 47, such as `en`, `mi` or `pt-BR`). `en` is required and must be
   complete, or registration fails. Any other language may leave phrases out.
-- **A client picks for each phrase:** the user's language, then the same without its region, then `en`.
+- **Core fills the gaps, phrase by phrase:** the language asked for, then the same without its region, then
+  `en`. Services will gain languages at different times, so a screen may be mixed for a while.
 - **Whole phrases, never pieces.** "Reply by email to {name}" is one phrase. A client must not
   build it from "Reply by" and a type's name, as word order, gender and plurals differ between languages.
 - **Placeholders and plurals use ICU MessageFormat,** as libraries exist for every platform we might use.
   `contract` lists each phrase's placeholders. Registration fails if a translation adds or drops one.
 - **Phrases are plain text.** A client never treats them, or what fills them, as HTML.
-- **All languages are sent at startup,** so changing language works offline. With a few types it's a
-  few KB.
-- What isn't about one type, such as "Only you can see this", belongs to
-  [the client](PROTOCOL.md#languages).
 
 ### Private types
 

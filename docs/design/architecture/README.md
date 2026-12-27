@@ -224,6 +224,8 @@ neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-even
   [`contentRev`](DATA-MODEL.md#commits) has moved on, because that change queued its own. It reads the
   whole thread, cut to 20,000 tokens, and writes through the commit helper. Over about 30 words or cut
   off: ask once more, then use the backup (proposed). Bulk mail is summarised like any other for now.
+- **Summaries are in [the account's language](PROTOCOL.md#the-language-of-summaries)** (the owner, 2026-12-27), once
+  that language has been tested. English until then.
 - **The rules that make Nano's weakness acceptable** are part of the design: a summary is plain
   text, is marked as AI-written, contains no links, and nothing acts on it.
 - **Spending has an alarm and no limit** (the owner, 2026-12-26). Core records tokens and cost for
@@ -350,7 +352,7 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | 7. The web client | In its own [`jmail-web`](https://github.com/jarrod-lowe/jmail-web) repo, created 2026-12-27. Needed only at 0.2 |
 | 8. New mail in a thread that is in the trash | The whole thread returns to the inbox. Otherwise an unread reply could be deleted on the old thread's date |
 | 9. Message types describe themselves | Each type's repo registers settings that clients can see: whether it is private, can be created, and how to show it (2026-12-27). [Shape](TYPE-CONTRACT.md#1-registration) |
-| 10. Languages | Nothing may rule out translation (2026-12-27). [Types](TYPE-CONTRACT.md#words-and-languages), [protocol](PROTOCOL.md#languages) |
+| 10. Languages | Each service keeps its own words in every language it has, and a client asks for one. Summaries are in the account's language (2026-12-27). [How](PROTOCOL.md#languages) |
 | Storage | [Invariant 2](#invariants) |
 
 ## Checks to build in

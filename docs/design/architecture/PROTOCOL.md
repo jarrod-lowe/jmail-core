@@ -6,11 +6,12 @@ document in `jmail-core`, tested by a separately written TypeScript client. Inte
 
 ## Calls
 
-All under `/v1/accounts/{acct}` except the first two.
+All under `/v1/accounts/{acct}` except the first three.
 
 | Call | Does |
 | --- | --- |
 | `GET /v1/startup` | User, accounts, message types, features, limits, labels, first inbox page, this month's list for the inbox, live-update channel, protocol range |
+| `GET /v1/words?lang=` | Every phrase from core and the types, [in one language](#languages) |
 | `POST /v1/invites:accept` | First login only: takes the invite code |
 | `GET /threads?label=&before=&at=&fields=` | A page of a label, newest first. `at` is a date or a position |
 | `GET /threads/{id}?fields=&content=` | The thread and its messages. `content=auto` includes the bodies of unread messages and the latest, up to 5 |
@@ -25,6 +26,7 @@ All under `/v1/accounts/{acct}` except the first two.
 | `POST /uploads` | A checked upload link |
 | `GET`, `POST`, `PATCH`, `DELETE /labels` | Labels |
 | `GET /people`, `GET /people/{id}` | People |
+| `PATCH /settings` | The account's own settings: its language |
 | `GET`, `PUT /types/{type}/settings` | A type's settings |
 | `POST /drafts`, `PATCH /drafts/{id}` | 0.3: common fields, plus `typeOptions` that core doesn't read |
 | `POST /messages` | Saves a message of a type that [only saves](TYPE-CONTRACT.md#types-that-only-save), such as a note, in a thread or a new one. Comes with the first such type |
@@ -59,15 +61,35 @@ what it can do with them:
 
 ## Languages
 
-- **Core sends codes and data, never sentences.** That covers errors, reasons, states and built-in labels,
-  which are known by their role (`inbox`), not their name. The client has the words.
-- **Dates are UTC timestamps and counts are numbers.** The client formats them for the user's
-  language and time zone.
-- **The one exception is a [type's words](TYPE-CONTRACT.md#words-and-languages),** which come in every
-  language the type has.
+`GET /v1/words?lang=mi` returns every phrase core and the types have, in that one language, with
+[gaps filled](TYPE-CONTRACT.md#words-and-languages):
+
+```json
+{ "lang": "mi", "version": "…",
+  "core": { "error.overQuota": "…", "label.inbox": "…", "why.noAddress": "…" },
+  "types": { "email": { "name": "…", "finish": "…" } } }
+```
+
+- **Core's other replies hold codes and data, never sentences.** The client looks up a code in the words it
+  holds. A code with no phrase gets the client's own general wording.
+- **Startup gives the `version` of the words and the languages there are.** A client asks again only if
+  the version or the language has changed, and keeps the last set, so it works offline.
+- **Dates are UTC timestamps and counts are numbers.** The client formats them for the language and
+  time zone.
+- **An account has a `language`,** chosen by its owner, and set at first to the one the client was using. A
+  client uses it unless the person picks another on that device.
 - **Mail stays in its own language and direction,** whatever the language of the screen.
-- **Still open:** whether summaries are in English or the thread's own language, as
-  [the summary spike asked](../spikes/SUMMARY-SPIKE.md).
+
+### The language of summaries
+
+**Summaries are written in the account's language,** whatever the thread's (the owner, 2026-12-27).
+
+- Each summary records the language it is in, so a client can mark it for screen readers.
+- After a change of language, a thread keeps its old summary until its next message. Rewriting
+  them all would cost about as much as an import.
+- **Only English has been tested.** Nano is listed for English, Spanish, French, German, Japanese and
+  Italian. Any other language, Māori included, needs a test first, and perhaps another
+  model. Until a language has passed one, its summaries are in English.
 
 ## Errors
 

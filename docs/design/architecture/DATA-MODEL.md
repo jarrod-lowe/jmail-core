@@ -48,7 +48,7 @@ Account IDs are lowercase letters and digits. Times in sort keys are zero-padded
 
 | PK (after `A#<acct>#`) | SK | |
 | --- | --- | --- |
-| `STATE` | `META`, `USAGE`, `SET#<type>` | Settings, bytes stored, type settings |
+| `STATE` | `META`, `USAGE`, `SET#<type>` | Settings (the account's language among them), bytes stored, type settings |
 | `LOG` | `<time-ordered ID>` | One row a commit: changed IDs, events, who, correlation. Feeds the event bus. Kept 30 days |
 | `LABELS` | `<label>` | Name, role, colour |
 | `MONTH#<label>` | `<yyyy-mm>` | Threads in the label that month: total, unread, fingerprint |
@@ -63,7 +63,7 @@ Account IDs are lowercase letters and digits. Times in sort keys are zero-padded
 
 | PK (after `A#<acct>#`) | SK | |
 | --- | --- | --- |
-| `T#<thread>` | `META` | Subject, people shown, preview, summary, labels, flags, `unread`, `lastAt`, `count`, `types` (how many of each), `purging`, `contentRev`, `rev` |
+| `T#<thread>` | `META` | Subject, people shown, preview, summary and its language, labels, flags, `unread`, `lastAt`, `count`, `types` (how many of each), `purging`, `contentRev`, `rev` |
 | `T#<thread>` | `M#<sortAt>#<msg>` | Membership |
 | `M#<msg>` | `META` | Envelope fields, the type's `audience` when committed, read state, thread, file list, content in use, vector count, the last 20 `deliveryId`s, `rev` |
 | `M#<msg>` | `INDEX` | What has been indexed, and when |
