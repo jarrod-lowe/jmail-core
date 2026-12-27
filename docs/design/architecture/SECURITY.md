@@ -101,6 +101,8 @@ Every Lambda has its own role, allowed only the calls it makes, by method and pa
 | `jmail-email` `receive` | `addresses:resolve`, `messages:prepare`, `messages:commit` |
 | `jmail-email` `send` (0.3) | `addresses:resolve`, read a message or draft, `messages:prepare`, `messages:commit`, report an action |
 | `jmail-email` `outcomes` (0.3) | Report an action |
+| `jmail-email` `unsubscribe-start` | Read a message. It passes one address to `unsubscribe`, by a queue |
+| `jmail-email` `unsubscribe` | Report an action. It [calls addresses that strangers chose](CLIENT-NEEDS.md#unsubscribing), so it can't read mail |
 | Re-parsing, when it exists | Read a message, replace its content |
 | The type's deploy | Register its manifest |
 | `ses-mail`'s canary | `messages:lookup` |

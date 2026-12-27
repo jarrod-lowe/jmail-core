@@ -10,30 +10,32 @@ All under `/v1/accounts/{acct}` except the first four.
 
 | Call | Does |
 | --- | --- |
-| `GET /v1/startup` | User, accounts, [this app's settings](#settings-for-each-app), message types, features, limits, labels, first inbox page, this month's list for the inbox, live-update channel, protocol range |
+| `GET /v1/startup` | User, accounts and [their addresses](CLIENT-NEEDS.md#your-own-addresses), [totals for each place](CLIENT-NEEDS.md#totals-for-each-place), [this app's settings](#settings-for-each-app), message types, features, limits, labels, first inbox page, this month's list for the inbox, live-update channel, protocol range |
 | `GET /v1/words?lang=` | Every phrase from core and the types, [in one language](#languages) |
 | `POST /v1/invites:accept` | First login only: takes the invite code |
 | `PATCH`, `DELETE /v1/app-settings` | Changes some of [this app's settings](#settings-for-each-app), or clears them all |
 | `GET /threads?list=&before=&at=&fields=` | A page of a [place or label](ORGANISING.md), newest first. `at` is a date or a position |
 | `GET /threads/{id}?fields=&content=` | The thread and its messages. `content=auto` includes the bodies of unread messages and the latest, up to 5 |
 | `GET /messages/{id}/content/{version}` | One body. A version never changes, so a client fetches it once |
-| `POST /threads:modify` | Place (and its day), labels, next step, read, flag, "still wanted" on up to 100 threads. A move says [what the client had seen](ORGANISING.md#moving-a-thread-that-has-just-changed). A result for each |
+| `POST /threads:modify` | Place (and its day), labels, next step, read, flag, "still wanted", ["later"](CLIENT-NEEDS.md#left-for-later) on up to 100 threads. A move says [what the client had seen](ORGANISING.md#moving-a-thread-that-has-just-changed). A result for each |
 | `POST /messages:modify` | Read state of single messages |
 | `POST /threads:delete` | Delete for good. Needs a [recent login](SECURITY.md#decisions) |
 | `POST /search` | See [below](#search) |
 | `POST /sync` | Takes lists (places and labels), a start month and the fingerprints held. Returns the list of each month that differs or is new. [How](DATA-MODEL.md#sync) |
 | `POST /threads:get` | Up to 100 threads by ID, with the fields asked for. Used after a nudge or a sync |
-| `POST /files:link` | Download links for up to 50 files |
+| `POST /files:link` | Download links for up to 50 files, or [small copies](CLIENT-NEEDS.md#small-pictures) of pictures |
 | `POST /uploads` | A checked upload link |
-| `GET`, `POST`, `PATCH`, `DELETE /labels` | Labels |
+| `GET`, `POST`, `PATCH`, `DELETE /labels` | Labels. `POST /labels/{id}:restore` [undoes deleting one](CLIENT-NEEDS.md#undoing-a-deleted-label) |
 | `GET`, `POST`, `PATCH`, `DELETE /rules` | [Rules](ORGANISING.md#rules). `POST /rules/{id}:apply` runs one over mail already here |
 | `POST /rules:preview` | What an unsaved rule matches, and its near misses |
-| `GET /people`, `GET /people/{id}` | People |
+| `GET /people`, `GET /people/{id}` | People. `starting=` [finds them as you type](CLIENT-NEEDS.md#finding-people-as-you-type) |
 | `PATCH /settings` | The account's own settings: its language and time zone |
 | `GET`, `PUT /types/{type}/settings` | A type's settings |
-| `POST /drafts`, `PATCH /drafts/{id}` | 0.3: common fields, plus `typeOptions` that core doesn't read |
+| `POST /drafts`, `PATCH`, `DELETE /drafts/{id}` | 0.3: common fields, plus `typeOptions` that core doesn't read. [More](CLIENT-NEEDS.md#drafts) |
 | `POST /messages` | Saves a message of a type that [only saves](TYPE-CONTRACT.md#types-that-only-save), such as a note, in a thread or a new one. Comes with the first such type |
-| `POST /messages/{id}/actions/{name}` | 0.3: send |
+| `PATCH /messages/{id}`, `POST /messages:delete`, `POST /messages:restore` | [Changes or deletes](CLIENT-NEEDS.md#changing-and-deleting-a-note) a message of such a type |
+| `POST /messages/{id}/actions/{name}` | 0.3: send, [cancel a send](CLIENT-NEEDS.md#cancelling-a-send), [unsubscribe](CLIENT-NEEDS.md#unsubscribing) |
+| `PUT`, `DELETE /devices/{id}` | [Phone notifications](CLIENT-NEEDS.md#phone-notifications) |
 | `POST /exports`, `GET /exports/{id}` | Start an export, and get its link when ready. Both need a [recent login](SECURITY.md#decisions) |
 | `POST /account:close` | Close the account. Needs a [recent login](SECURITY.md#decisions) |
 

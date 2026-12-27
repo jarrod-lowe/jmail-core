@@ -92,7 +92,7 @@ Reading a Takeout archive will belong to this repo, storing it to core.
 
 ## Sending (0.3)
 
-Drafts, replies, the undo window and thread placement are core's. On `action.requested` with `send`:
+Drafts, replies, the [undo window](CLIENT-NEEDS.md#cancelling-a-send) and thread placement are core's. On `action.requested` with `send`:
 
 1. Load the draft and its files from core's endpoint. Check that looking up the sender address, exactly
    as for incoming mail, gives this account. Matching a `*@domain` it owns isn't enough, as someone else

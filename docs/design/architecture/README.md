@@ -12,6 +12,7 @@ This says what the system is, not the order to build it in. Nothing is built.
 | This page | Anything. It holds the shape, the invariants and the decisions |
 | [TYPE-CONTRACT.md](TYPE-CONTRACT.md) | Anything that crosses between core and a type |
 | [DATA-MODEL.md](DATA-MODEL.md) | Storage, commits, sync, import, purge |
+| [CLIENT-NEEDS.md](CLIENT-NEEDS.md) | A client, or whether core is ready for one. Everything it does, and what makes it work |
 | [ORGANISING.md](ORGANISING.md) | Places, labels, rules, and threads that come back |
 | [PROTOCOL.md](PROTOCOL.md) | The client API, login, files, search calls, live updates |
 | [EMAIL.md](EMAIL.md) | `jmail-email` |
@@ -358,6 +359,7 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | 11. Places and labels | Two separate things. Labels are for narrowing searches, mostly put on by rules, and by hand when needed (2026-12-27). [How](ORGANISING.md) |
 | 12. Rules | The user picks which details to match and what each looks like (2026-12-27). [How](ORGANISING.md#rules) |
 | 13. App settings | A separate store for each app, known from its login (2026-12-27). [How](PROTOCOL.md#settings-for-each-app) |
+| 14. Phone notifications | What they say is each user's choice, for each device (2026-12-27). [How](CLIENT-NEEDS.md#phone-notifications) |
 | Storage | [Invariant 2](#invariants) |
 
 ## Checks to build in
@@ -386,6 +388,8 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | One place | After random moves, arrivals and returns racing each other, every thread is in exactly one place |
 | By hand wins | A label taken off by hand stays off, whatever arrives and whichever rules run |
 | Search in a label | A search in a label of 50 among 100,000 messages finds what the same search finds when only those 50 exist |
+| Cancel a send | Cancelled at the very moment it is due: it is either sent or a draft again, never both |
+| Unsubscribe | A link to a private address, one that redirects there, or a name that changes between the check and the call, reaches nothing |
 | Private messages | A draft that replies to, quotes, forwards or takes a file from one is refused, and so is a manifest that would let one be sent |
 | Words | Registration refuses a manifest with an incomplete `en`, or a translation whose placeholders differ |
 
@@ -400,6 +404,6 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | Replying on another channel | Core: an action names the target message and the type to send with |
 | Moving, merging and splitting threads | Core: [chunked jobs](DATA-MODEL.md#moving-merging-and-splitting) |
 | Rules that do more than label | `ingest` runs [the rules](ORGANISING.md#rules). They must not read summaries |
-| Phone notifications | A core consumer of the bus |
+| Phone notifications | A core consumer of the bus. [Proposed](CLIENT-NEEDS.md#phone-notifications) |
 | Scripts and assistants | Scoped tokens on `/v1`, through a second authoriser |
 | Shared accounts | More membership rows. Read state is by account, so personal read state would need new rows |

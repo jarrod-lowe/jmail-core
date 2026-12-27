@@ -30,6 +30,7 @@ A thread also records:
 - **`placeSince`**, so a client can ask "Still want this?" of something left for weeks.
 - **`keptAt`**: when the user last answered "Still want this?" with yes. A client asks again only long after
   that, and the answer holds on every device.
+- **`leftAt`**: when it was [left for later](CLIENT-NEEDS.md#left-for-later) in Sweep.
 - **`returnOn`**, the day, for a thread in `day`.
 - **`cameBack`**: why it returned (`day` or `message`), from which place, and when. A client always shows
   this. It is cleared when the thread is next moved.
@@ -80,7 +81,7 @@ carries `seen`**, the newest message the client held.
 - **By hand always wins.** Taking off a label that a rule added is remembered on the thread, and no
   rule puts it back. Putting it on by hand clears that.
 - Deleting a label takes it off every thread, as a [job](DATA-MODEL.md#deleting-for-good), and stops the rules that
-  add it. It never deletes mail.
+  add it. It never deletes mail, and [can be undone](CLIENT-NEEDS.md#undoing-a-deleted-label) for a day.
 
 ### Labels are in the search index
 
@@ -139,7 +140,12 @@ pipeline failures has to look at why the email was sent:
 ```
 
 - **Every `match` must hold, and no `except`.** Any one of a condition's `values` is enough. Nothing nests.
-- **Ways to match:** `is`, `contains`, `startsWith`, `endsWith`. Case is ignored. **No regular
+- **Ways to match:** `is`, `contains`, `startsWith`, `endsWith`. Case is ignored.
+- **In text** (`subject`, `text` and facts of kind `text`), punctuation and repeated spaces are ignored too, and words match
+  from their start, so `tidewatch rel` finds "Tidewatch: release".
+- **In addresses, and facts that are a choice, every character counts.** `build-bot@example.com` and
+  `build.bot@example.com` are different senders.
+- **No regular
   expressions**, as they are hard to read and a bad one can stall intake.
 - **Fields every type has:** `type`, `from`, `to`, `subject`, `text`, `hasFile`.
 - **Fields of one type** are [declared in its manifest](TYPE-CONTRACT.md#facts) and named `<type>.<key>`. Core compares

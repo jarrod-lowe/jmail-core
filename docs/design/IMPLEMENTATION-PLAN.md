@@ -3,8 +3,9 @@
 How to build [the detailed architecture](architecture/README.md), as goals made of small pull requests.
 Written 2026-12-27, against rdk at commit `289aa18`. **Nothing here is built yet.**
 
-**It stops at a working API. There is no UI in it** (the owner, 2026-12-27), as a lot about the UI is still to
-be worked out. What waits for it is under [Later](#later).
+**There is no UI in it** (the owner, 2026-12-27). Goals 1 to 9 end at a working API. [Goals 10 to
+13](#goals-10-to-13-ready-for-a-client) are what core still needs for the client designed since, in outline. The rest is
+under [Later](#later).
 
 **The order follows use, not layers.** The first target is one real thing from end to end: an email someone
 sent you, coming back from the API when you ask for your inbox. Everything before that exists only to reach
@@ -21,6 +22,7 @@ it.
 | [7](#goal-7-summaries) | Get a summary of each conversation | core |
 | [8](#goal-8-never-lose-one) | Know that no email is lost, and that a backup can be restored | core, email, `ses-mail` |
 | [9](#goal-9-delete-for-good-and-export) | Have things really deleted, and take a copy out | core |
+| [10 to 13](#goals-10-to-13-ready-for-a-client) | Build the client on it, write notes, send, and be told on your phone. In outline only | core, email, note |
 
 Goals 1 to 4 are in order. After that, 5 and 6 can go in either order, and so can 7 and 8 once these are done:
 
@@ -28,7 +30,7 @@ Goals 1 to 4 are in order. After that, 5 and 6 can go in either order, and so ca
 - 8 needs 6.5, and 6.7 (rows for each address, which the canary's lookup reads).
 - 9 needs 6.1, 6.5 and all of 8.
 
-This is all of [the concept's 0.1](CONCEPT.md#versions), plus the API that 0.2's client will call.
+Goals 1 to 9 are all of [the concept's 0.1](CONCEPT.md#versions), plus the API that 0.2's client will call.
 
 ## Rules for every pull request
 
@@ -357,15 +359,69 @@ its queue, which needs no new kind. Decide when goal 8 is under way.
 | 9.4 | core | `POST /threads:delete`: recent login, hidden at once, erased after 7 days, operator undo | An old login gets `loginTooOld`. An undo on day 6 works |
 | 9.5 🔑 | core | `exports` bucket, and `POST /exports`, with a limit on exports for each person from the start | The export opens in another mail program. Past the limit, another is refused with `rateLimited` |
 
+## Goals 10 to 13: ready for a client
+
+**Not planned as closely as the goals above,** and their numbers will change. They cover core's side of
+[what a client needs](architecture/CLIENT-NEEDS.md). The client itself is planned in `jmail-web`. What they need from rdk
+isn't in [RDK-REQUIREMENTS.md](RDK-REQUIREMENTS.md) yet.
+
+### Goal 10: a client can be built
+
+**Done when** the client can show and sort mail, with two devices staying in step. **Needed from rdk:** a second app
+client, live updates (AppSync Events), and a static site kind for `jmail-web`.
+
+| PR | Repo | What | Done when |
+| --- | --- | --- | --- |
+| 10.1 🔑 | core | The web app's client in Cognito, and app IDs. [Settings for each app](architecture/PROTOCOL.md#settings-for-each-app) | Two apps can't see each other's |
+| 10.2 | core | `POST /sync` and `POST /threads:get`, from the month fingerprints. A nightly recount fills in older months | A random client that misses nudges ends equal to the server |
+| 10.3 🔑 | core | Live updates | A change on one device shows on another within seconds |
+| 10.4 | core | [Your addresses](architecture/CLIENT-NEEDS.md#your-own-addresses) and [totals](architecture/CLIENT-NEEDS.md#totals-for-each-place) in startup | Startup is still under 1 second cold |
+| 10.5 | core | [Left for later](architecture/CLIENT-NEEDS.md#left-for-later), and "still want this" | Both hold on another device |
+| 10.6 | core | [Undoing a deleted label](architecture/CLIENT-NEEDS.md#undoing-a-deleted-label) | Every thread and rule has it back |
+| 10.7 🔑 | core | [Small pictures](architecture/CLIENT-NEEDS.md#small-pictures) | A hostile picture fails alone, and the original still opens |
+
+### Goal 11: notes
+
+**Done when** you can write, correct and delete a note in any thread. **Needed from rdk:** nothing new.
+
+| PR | Repo | What | Done when |
+| --- | --- | --- | --- |
+| 11.1 | core | `POST /messages`, with a private version of the `sample` type | [Every rule for private types](architecture/TYPE-CONTRACT.md#private-types) holds |
+| 11.2 | core | [Changing, deleting and restoring one](architecture/CLIENT-NEEDS.md#changing-and-deleting-a-note) | Two devices changing the same note: the second is told |
+| 11.3 🔑 | note | New repo: a manifest, and its registration | The client offers it with no change to the client |
+
+### Goal 12: sending
+
+**Done when** you can reply to an email and the answer joins the same thread. **Needed first:** the decision on
+[who calls SES](architecture/EMAIL.md#sending-03). It can go before goals 10 and 11.
+
+| PR | Repo | What | Done when |
+| --- | --- | --- | --- |
+| 12.1 | core | [Drafts](architecture/CLIENT-NEEDS.md#drafts) | A draft moves between devices, and an older copy never wins |
+| 12.2 | core | [Finding people](architecture/CLIENT-NEEDS.md#finding-people-as-you-type) | People you have written to come first |
+| 12.3 | core | `POST /uploads`, with a limit for each person | A 20 MB attachment arrives whole |
+| 12.4 🔑 | core | Actions, and [cancelling a send](architecture/CLIENT-NEEDS.md#cancelling-a-send), with `sample` | Cancelled at the last moment, it is sent or a draft, never both |
+| 12.5 🔑 | email | [`send`](architecture/EMAIL.md#sending-03) | A reply arrives, and its answer joins the thread |
+| 12.6 🔑 | email, `ses-mail` | Bounces and complaints | A bounce shows on the message sent |
+| 12.7 🔑 | email | [Unsubscribing](architecture/CLIENT-NEEDS.md#unsubscribing) | The Unsubscribe [check](architecture/README.md#checks-to-build-in) passes |
+
+### Goal 13: phone notifications
+
+**Done when** your phone tells you about a message from a person. What it says is [set by the user for
+each device](architecture/CLIENT-NEEDS.md#phone-notifications).
+
+| PR | Repo | What | Done when |
+| --- | --- | --- | --- |
+| 13.1 🔑 | core | Devices, the signing key, and `notify` | One notification for each message, and none after logging out |
+
 ## Later
 
 Not planned in detail. Each gets its own goals and pull requests when its turn comes.
 
 | | What | Waits for |
 | --- | --- | --- |
-| **A UI** | [`jmail-web`](https://github.com/jarrod-lowe/jmail-web), on CloudFront. It adds a second app client in Cognito, needs [settings for each app](architecture/PROTOCOL.md#settings-for-each-app), and starts from the OpenAPI document | You, on what it should be. That is worked out in its own repo |
-| **Staying in step** | Month fingerprints, `POST /sync`, `POST /threads:get`, and live updates | The UI. The nightly recount fills in older months, so nothing is lost by waiting |
-| **Sending** | Drafts, `send` and `outcomes`, bounces from `ses-mail`, attachments to upload, with a limit on uploads for each person | Whether `jmail-email` or `ses-mail` calls SES ([left open](architecture/EMAIL.md#sending-03)). It can go before the UI if you want it |
+| **A UI** | [`jmail-web`](https://github.com/jarrod-lowe/jmail-web), on CloudFront. It starts from the OpenAPI document | Goal 10, and you, on what it should be. That is worked out in its own repo |
+| **What someone is asking** | [Picking out the question](architecture/CLIENT-NEEDS.md#what-someone-is-asking) in a thread | A small paid test, and your approval of it |
 | **Other people** | Invites, storage quotas, closing an account, a second kind of login | Someone else wanting an account |
 
 `ETag`, `Client-Version`, a separately written client, settings for each type and `announce-accounts` wait
