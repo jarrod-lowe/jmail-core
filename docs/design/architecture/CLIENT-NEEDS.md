@@ -1,0 +1,170 @@
+# What a client needs from core
+
+Everything the client designed in the [`jmail-web`](https://github.com/jarrod-lowe/jmail-web) mock-up does, and what in
+core makes it work. **Check this list to see whether core is ready for a screen.** When the client's design changes, change
+this first.
+
+Nothing is built. **Designed** means another page says how. **Proposed** means it was missing, and is designed
+[below](#what-was-missing). The last column is the goal in the [plan](../IMPLEMENTATION-PLAN.md).
+
+## The list
+
+| The client | Core gives | State | Goal |
+| --- | --- | --- | --- |
+| **Starting up** | | | |
+| Logs in, and stays logged in | [Login](PROTOCOL.md#login) | Designed | 2, 10 |
+| Opens with one call | `GET /v1/startup` | Designed | 1 to 3, 10 |
+| Shows "26" on Sweep, "12" on Now | Totals for each place | [Proposed](#totals-for-each-place) | 10 |
+| Shows its own words, and the types', in one language | `GET /v1/words` | Designed | 3 |
+| Remembers its own settings on every device | [App settings](PROTOCOL.md#settings-for-each-app) | Designed | 10 |
+| Shows a change made on another device, and works offline | `sync`, `threads:get`, live updates | Designed | 10 |
+| Tells you on your phone | Push | [Proposed](#phone-notifications) | 13 |
+| **Sweep** | | | |
+| Lists what is new, with a summary | `GET /threads`, [summaries](README.md#background-work) | Designed | 3, 7 |
+| Says whether it is a person, a shop or a machine, and folds together what belongs together | [`senderKind` and `about`](ORGANISING.md#who-sent-it-and-what-its-about) | Designed | 5 |
+| Moves a thread, or a dozen, at once | `threads:modify` | Designed | 5 |
+| Never hides a reply that came meanwhile | [`seen`](ORGANISING.md#moving-a-thread-that-has-just-changed) | Designed | 5 |
+| Undoes a move | The opposite change | Designed | 5 |
+| Leaves some for later and shows the next few | `leftAt` | [Proposed](#left-for-later) | 10 |
+| **Now and Waiting** | | | |
+| Lists each place, the day a thread comes back, and why it did | [Places](ORGANISING.md#places) | Designed | 5, 6 |
+| Asks "Still want this?" once | `keptAt` | Designed | 10 |
+| Shows your next step | `nextStep` | Designed | 5 |
+| Shows what someone is asking you | `ask` | [Proposed](#what-someone-is-asking) | 10 |
+| **A thread** | | | |
+| Shows messages of any type, safely | `GET /threads/{id}`, [manifest](TYPE-CONTRACT.md#1-registration) | Designed | 4 |
+| Shows pictures without downloading the originals | Small copies | [Proposed](#small-pictures) | 10 |
+| Unsubscribes in one tap | An action | [Proposed](#unsubscribing) | 12 |
+| Adds a note | `POST /messages` | Designed | 11 |
+| Corrects or deletes a note, and undoes saving one | `PATCH /messages/{id}`, `messages:delete` | [Proposed](#changing-and-deleting-a-note) | 11 |
+| **Labels and rules** | | | |
+| Adds, takes off, makes and renames labels | `/labels`, `threads:modify` | Designed | 5 |
+| Undoes deleting a label | `labels:restore` | [Proposed](#undoing-a-deleted-label) | 10 |
+| Builds a rule from an email, with matches and near misses | [Rules](ORGANISING.md#rules) | Designed | 6 |
+| **Everything** | | | |
+| Finds by words, meaning, place, label, person and date | `POST /search` | Designed | 6 |
+| Scrolls anywhere in a long list | [Month totals](DATA-MODEL.md#any-position-in-a-big-inbox) | Designed | 5 |
+| **Create** | | | |
+| Offers the types you can create | [Startup](PROTOCOL.md#message-types) | Designed | 11, 12 |
+| Chooses which of your addresses it is from | Your addresses | [Proposed](#your-own-addresses) | 10 |
+| Finds people as you type | `GET /people?starting=` | [Proposed](#finding-people-as-you-type) | 12 |
+| Keeps a draft, and throws it away | `/drafts` | Designed, but [deleting is proposed](#drafts) | 12 |
+| Sends, and lets you change your mind | The `send` action | Designed, but [cancelling is proposed](#cancelling-a-send) | 12 |
+| Attaches a file | `POST /uploads` | Designed | 12 |
+
+## What was missing
+
+All of this is **proposed**.
+
+### Totals for each place
+
+Startup gives the total and unread count of `inbox`, `now` and each waiting place. They are the sums of that place's
+[month rows](DATA-MODEL.md#sync), read side by side, so there is nothing new to store or keep right. Archive isn't included,
+as it covers many years. A client then adjusts them from the changes it sees.
+
+### Your own addresses
+
+Startup gives, for each account, the addresses it holds: kind, value, the name to send as, whether it is the default,
+and whether it can send. The row is `OWN`, written in the same transaction as the [directory
+row](DATA-MODEL.md#directory-rows) that decides ownership. A `*@domain` is given as that, and the client may offer any
+address in it. Sending [checks ownership again](EMAIL.md#sending-03).
+
+A reply is from the address the message was sent to, which `deliveredTo` gives, and otherwise the default.
+
+### Left for later
+
+`threads:modify` can set `leftAt` on a thread in `inbox`. The client shows threads without it first, then the rest, oldest
+`leftAt` first. A move or a new incoming message clears it. Every device then agrees on what comes next.
+
+### What someone is asking
+
+On a card kept for thinking about, the client shows the question itself, such as "Reply with a day that suits".
+
+- The summary worker asks for it in the same call: `ask`, one short sentence, or nothing if nothing is asked.
+- It is made only when the latest message is incoming and its `senderKind` is `person`, `organisation` or `unknown`. The
+  user's own reply clears it.
+- [The rules for summaries](README.md#background-work) hold: plain text, marked as written by AI, no links, and nothing
+  acts on it.
+- **To test first, as the summary spike didn't cover it:** how often Nano invents a question or misses one. That spends
+  a little on Bedrock, so it needs the owner's approval. Until it passes, the client shows the preview.
+
+### Changing and deleting a note
+
+Only for messages the account made itself of a [type that only saves](TYPE-CONTRACT.md#types-that-only-save). Mail that
+arrived is never changed, and is deleted by the thread.
+
+- **`PATCH /messages/{id}`** replaces its content, as a new version, and sets `editedAt`. It carries the `rev` it
+  started from, so two devices can't overwrite each other: the second gets `conflict`.
+- **`POST /messages:delete`** hides it at once, and `jobs` erases it after 30 days, as for trash. `POST /messages:restore`
+  brings it back before then. Undoing a save is a delete.
+- Deleting the only message in a thread puts the thread in `trash` instead.
+
+### Undoing a deleted label
+
+Deleting a label marks it `deleted` and stops its rules. Clients, search and the limit of 9 ignore it from then on. **The
+job that takes it off every thread waits a day**, and until then `POST /labels/{id}:restore` puts everything back,
+including its rules, because no thread has changed yet. A new label may take the name meanwhile. The restored one then
+needs another, and the reply says so.
+
+### Small pictures
+
+A new Lambda, `pictures`, makes one copy of each JPEG, PNG, GIF and WebP image over 200 KB, at most 1,200 pixels a side.
+
+- It has a role of its own that can only read and write files, as **it opens pictures from strangers.** It refuses any over
+  50 million pixels before decoding, and runs in Go with no outside program.
+- It saves the copy under the message's own prefix, so a purge removes it too.
+- `files:link` takes `small: true`, and gives the original when there is no copy. A failure costs only speed.
+
+### Drafts
+
+- **`DELETE /drafts/{id}`** removes it, and its files with it. The client offers undo by holding the call back for
+  a few seconds.
+- **`PATCH` carries the `rev` it started from.** Someone may write on a phone and then a computer, and the older copy
+  gets `conflict` rather than winning.
+- `GET /threads/{id}` includes a thread's drafts, marked as such. A draft with no thread yet is in the `drafts` list.
+
+### Cancelling a send
+
+`send` is first committed as `held`. Its event goes through a queue with a **10-second delay**, and `jobs` then commits
+`requested`, which is what the type acts on. `POST /messages/{id}/actions/send:cancel` commits `cancelled` if it is
+still `held`, and the message is a draft again. Otherwise it gets `conflict`: it has gone.
+
+Both commits depend on the state being `held`, so exactly one wins. One held for over 5 minutes raises an alarm.
+
+### Finding people as you type
+
+`GET /people?starting=` matches the start of any word in a name, or of an address, and returns up to 20. **People you have
+written to come first**, most recent first, as every shop that ever emailed you is a person too. It reads rows
+kept for this: `PF`, one for each word of a name and each address.
+
+### Unsubscribing
+
+An action of `jmail-email`, `unsubscribe`, offered on a message only when the sender supports the one-click standard
+(RFC 8058) and `senderVerified` is `yes`. Otherwise the client shows the link, if there is one.
+
+- `jmail-email` makes the request, from a function with a role of its own that can only report the result. A browser
+  can't, as other sites don't allow it.
+- **The address came from a stranger.** So: `https` only, public addresses only, checked after the name is looked up; no
+  redirects; 5 seconds; and the reply is thrown away.
+- It tells the sender that the address is real, so it happens only when the user taps.
+
+### Phone notifications
+
+A new Lambda, `notify`, listens to the bus and uses Web Push.
+
+- **`PUT` and `DELETE /devices/{id}`** add and remove one. Logging out removes it, and so does a push service that says it
+  has gone.
+- The user chooses **nothing, people only, or everything**, and whether threads that come back count. "People only"
+  leaves out `bulk` and `notification`, so a wrong guess can cost a notification but never the message.
+- One is sent at most once for each message, and not for spam or for anything already read.
+- The key that signs them is a secret in SSM, and [can be changed](../CONCEPT.md#files-and-attachments) without every device
+  signing up again on the same day.
+
+**Needs the owner's decision.** A notification passes through Apple, Google or Mozilla, outside Australia. Its content is
+encrypted so that only the device can read it, but they see when one is sent. The choices are to include the sender and
+subject, or say only "New message".
+
+## Undecided
+
+- **What an app someone else wrote may do.** Any app the operator adds can read all your mail today.
+- **Deleting one email out of a thread,** rather than the whole thread.

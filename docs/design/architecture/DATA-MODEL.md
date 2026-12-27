@@ -51,7 +51,9 @@ Account IDs are lowercase letters and digits. Times in sort keys are zero-padded
 | --- | --- | --- |
 | `STATE` | `META`, `USAGE`, `SET#<type>` | Settings (the account's language among them), bytes stored, type settings |
 | `LOG` | `<time-ordered ID>` | One row a commit: changed IDs, events, who, correlation. Feeds the event bus. Kept 30 days |
-| `LABELS` | `<label>` | Name, colour |
+| `LABELS` | `<label>` | Name, colour, and when [deleted](CLIENT-NEEDS.md#undoing-a-deleted-label) |
+| `OWN` | `<kind>#<value>` | An address the account holds, the name to send as, whether it is the default |
+| `DEV` | `<device>` | Where to send [phone notifications](CLIENT-NEEDS.md#phone-notifications) |
 | `RULES` | `<rule>` | A [rule](ORGANISING.md#rules) |
 | `BACK#<yyyy-mm-dd>` | `<thread>` | A thread to return that day |
 | `MONTH#<list>` | `<yyyy-mm>` | Threads in the list that month: total, unread, fingerprint. A list is a place, a label, or one core keeps |
@@ -66,7 +68,7 @@ Account IDs are lowercase letters and digits. Times in sort keys are zero-padded
 
 | PK (after `A#<acct>#`) | SK | |
 | --- | --- | --- |
-| `T#<thread>` | `META` | Subject, people shown, preview, summary and its language, [place and what goes with it](ORGANISING.md#places), labels and who put each on, labels taken off by hand, `senderKind` and `about`, flags, `unread`, `lastAt`, `count`, `types` (how many of each), `purging`, `contentRev`, `rev` |
+| `T#<thread>` | `META` | Subject, people shown, preview, summary and its language, [`ask`](CLIENT-NEEDS.md#what-someone-is-asking), [place and what goes with it](ORGANISING.md#places), labels and who put each on, labels taken off by hand, `senderKind` and `about`, flags, `unread`, `lastAt`, `count`, `types` (how many of each), `purging`, `contentRev`, `rev` |
 | `T#<thread>` | `M#<sortAt>#<msg>` | Membership |
 | `M#<msg>` | `META` | Envelope fields, `facts` among them, the type's `audience` when committed, read state, thread, file list, content in use, vector count, the last 20 `deliveryId`s, `rev` |
 | `M#<msg>` | `INDEX` | What has been indexed, and when |
@@ -84,6 +86,7 @@ those lists need no scan.
 | --- | --- | --- |
 | `P#<person>` | `META` | Name, addresses, whether made automatically |
 | `PA#<kind>#<value>` | `META` | → person, names seen. Not `AD#`, which lists messages |
+| `PF` | `<word or address>#<person>` | [Finding people as you type](CLIENT-NEEDS.md#finding-people-as-you-type), and when you last wrote to them |
 
 ### `files` object names
 
