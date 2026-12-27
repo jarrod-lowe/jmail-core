@@ -51,33 +51,33 @@ Account IDs are lowercase letters and digits. Times in sort keys are zero-padded
 | --- | --- | --- |
 | `STATE` | `META`, `USAGE`, `SET#<type>` | Settings (the account's language among them), bytes stored, type settings |
 | `LOG` | `<time-ordered ID>` | One row a commit: changed IDs, events, who, correlation. Feeds the event bus. Kept 30 days |
-| `LABELS` | `<label>` | Name, colour, and when [deleted](CLIENT-NEEDS.md#undoing-a-deleted-label) |
+| `LABELS` | `<label>` | A label you made: name, colour, and when [deleted](CLIENT-NEEDS.md#undoing-a-deleted-label). [Built-in ones](ORGANISING.md#labels) are in core's release, not here |
 | `OWN` | `<kind>#<value>` | An address the account holds, the name to send as, whether it is the default |
 | `DEV` | `<device>` | Where to send [phone notifications](CLIENT-NEEDS.md#phone-notifications), which ones, and how much they say |
-| `RULES` | `<rule>` | A [rule](ORGANISING.md#rules) |
-| `BACK#<yyyy-mm-dd>` | `<thread>` | A thread to return that day |
-| `MONTH#<list>` | `<yyyy-mm>` | Threads in the list that month: total, unread, fingerprint. A list is a place, a label, or one core keeps |
+| `RULES` | `META`, `<rule>` | Your [rules](ORGANISING.md#rules). `META` holds their order, the values you changed in the built-in ones, and a `rev` that changes with any rule and when a label is deleted or restored |
+| `BACK#<yyyy-mm-dd>` | `<thread>` | A thread whose label's day that is |
+| `MONTH#<list>` | `<yyyy-mm>` | Threads in the list that month: total, unread, fingerprint. A list is any label, places and core's own included |
 | `VEC` | `<yyyy-mm-dd>` | Vectors by day, for search windows |
 | `ACTION` | `<id>` | State of a requested action |
 | `IDEM` | `<key>` | A client's repeated request and its result, 24 hours |
 | `PREP` | `<msg>` | Uploads promised for a message. One row however many tries, removed by the commit. After 21 days, past the longest queue wait, a sweep deletes the files **only if the message row doesn't exist** |
-| `PURGE` | `<due>#<thread>` | Trash waiting to be deleted, and purges. State `trash`, `waiting` or `erasing`. The thread row holds `<due>` |
+| `PURGE` | `<due>#<thread>` | Trash waiting to be deleted, and purges. State `trash`, `waiting` or `erasing`. The thread row holds `<due>`. Spam has one too |
 | `AI` | `<yyyy-mm>` | Tokens and cost, for the alarm |
 
 ### Account rows: threads and messages
 
 | PK (after `A#<acct>#`) | SK | |
 | --- | --- | --- |
-| `T#<thread>` | `META` | Subject, people shown, preview, summary and its language, [place and what goes with it](ORGANISING.md#places), labels and who put each on, labels taken off by hand, `senderKind` and `about`, flags, `unread`, `lastAt`, `count`, `types` (how many of each), `purging`, `contentRev`, `rev` |
+| `T#<thread>` | `META` | Subject, people shown, preview, summary and its language, [labels](ORGANISING.md#labels), its place among them, each with who put it on, when and any day; labels taken off by hand; `nextStep`, `senderKind` and `about`, `unread`, `lastAt`, `count`, `types` (how many of each), `purging`, `contentRev`, `rev` |
 | `T#<thread>` | `M#<sortAt>#<msg>` | Membership |
-| `M#<msg>` | `META` | Envelope fields, `facts` among them, the type's `audience` when committed, read state, thread, file list, content in use, vector count, the last 20 `deliveryId`s, `rev` |
+| `M#<msg>` | `META` | Envelope fields, `facts` among them, the type's `audience` when committed, read state, thread, file list, content in use, vector count, the last 20 `deliveryId`s, [where one of your rules sent it](ORGANISING.md#when-your-rule-moves-a-thread), `rev` |
 | `M#<msg>` | `INDEX` | What has been indexed, and when |
-| `L#<list>` | `<lastAt>#<thread>` | List row, with the thread's `rev`. One for the thread's place and one for each label. Called a label row below |
+| `L#<list>` | `<lastAt>#<thread>` | List row, with the thread's `rev`. One for each of the thread's labels. Called a label row below |
 | `K#<type>#<hash>` | `META` | Thread key → thread, and when last used. A weak key holds up to 10 of these, newest first |
 | `AD#<kind>#<value>` | `<sortAt>#<msg>` | Messages to or from an address, with role and vector count |
 | `GONE#<msg>` | `META` | Tombstone of a purged message, 90 days |
 
-Core also keeps label rows for `all` (everything but trash and spam), `unread` and `flagged`, so
+That includes `all` (everything but trash and spam), `unread`, `sent` and `drafts`, which only core puts on, so
 those lists need no scan.
 
 ### Account rows: people
@@ -128,10 +128,11 @@ worst:
 | --- | --- |
 | Log row, message, membership, thread | 4 |
 | Tombstone check | 1 |
-| Label rows and month rows: the place, 9 labels (the limit), `sent`, `drafts` and the 3 kept by core, 4 each | 60 |
+| Check that the [rules](ORGANISING.md#how-rules-run) it used haven't changed (`RULES` `META`) | 1 |
+| Label rows and month rows: the place, 9 labels (the limit), `flagged`, `sent`, `drafts`, `all` and `unread`, 4 each | 60 |
 | Thread keys, at most 12 | 12 |
-| Vector count, usage, `PREP` and `PURGE` rows removed | 4 |
-| **Always in the commit** | **81** |
+| Vector count, usage, and two rows removed: `PREP`, and `PURGE` or `BACK` (a thread never has both) | 4 |
+| **Always in the commit** | **82** |
 | People and address rows | what fits, and the rest by `enrich` at once afterwards |
 
 A typical message is about 20 items. A bulk edit is split into transactions of about 15 threads, each
@@ -160,7 +161,7 @@ messages is a separate option.
 **A client compares what it holds with what core has.** It doesn't ask "what changed since N?", so
 there is no history to keep, expire or replay.
 
-Each label has one row a month (`MONTH#<label>`), holding its thread counts and a **fingerprint**: the
+Each label, places and core's own included, has one row a month (`MONTH#<label>`), holding its thread counts and a **fingerprint**: the
 sum of a 64-bit hash of (thread ID, `rev`) over the threads in that label and month. A commit adjusts it
 with an `ADD` of new minus old. A client works out the same sum from the list it holds.
 
@@ -185,8 +186,8 @@ commit, a lost nudge or a bug on either side shows as a difference and is put ri
 - **A window is a label and a range of whole months.** Widening it means asking for another month. A
   client can hold a month's list without fetching all its threads. Long lists are paged.
 - **A missing thread is gone.** No tombstones are kept for clients.
-- **Labels** are few, so sync compares one fingerprint for all of them. An open thread, people and
-  settings use an `ETag`.
+- **Labels and rules** are few, so sync compares one fingerprint for all the labels and one for all the rules. An open
+  thread, people and settings use an `ETag`.
 - **A nightly job recalculates every current fingerprint.** It corrects a wrong one, on condition that
   it hasn't changed meanwhile, and raises an alarm.
 
@@ -223,29 +224,30 @@ mail is summarised up front, at about $37 an account.
 ## Trash, spam and new mail
 
 These are [places](ORGANISING.md#places), and a thread is in one place only. Trash and spam also take it out of
-`all`. **When a new message arrives in a thread that
-is** ([decision 8](README.md#decisions-for-the-owner)):
+`all`. A new message brings a thread back from archive or trash ([decision 8](README.md#decisions-for-the-owner)), by a
+[built-in rule](ORGANISING.md#the-built-in-rules) or one of your own.
 
-| Thread is in | Then |
+**Spam is protected before any rule runs:**
+
+| A new message | Then |
 | --- | --- |
-| Archive | It returns to the inbox |
-| Trash | It returns to the inbox, and its `PURGE` row is removed in the same commit |
-| Spam | If **every** incoming message in the thread is verified and from one address, and this one is too, it stays in spam, unread. Otherwise it starts a thread of its own, so nobody can hide real mail by getting a thread marked as spam first |
+| Is [`suspect`](TYPE-CONTRACT.md#the-envelope) | It [joins nothing](TYPE-CONTRACT.md#how-core-finds-the-thread), and starts a thread in spam |
+| Would join a thread in spam | If **every** incoming message in the thread is verified and from one address, and this one is too, it stays in spam, unread. Otherwise it starts a thread of its own, so nobody can hide real mail by getting a thread marked as spam first |
 
-**Any way out of the trash removes the `PURGE` row in the same commit**, including restoring by hand.
+**Any way out of trash or spam removes the `PURGE` row in the same commit**, including moving it by hand.
 Otherwise trashing it again later would delete it on the old date.
 
-This is only for a live, incoming message stored for the first time, which includes the first delivery
+A message "arrives" only when it is live, incoming and stored for the first time, which includes the first delivery
 to you of something you sent yourself. **Imported messages and repeat
-deliveries never move a thread** out of archive, trash or spam.
+deliveries run no rules,** so they never move a thread.
 
 ## Deleting for good
 
-Trash writes a `PURGE` row with its due date, and a daily job works through those due. "Delete for
+Going into trash or spam writes a `PURGE` row with its due date, from the [rule](ORGANISING.md#the-built-in-rules), and a daily job works through those due. "Delete for
 good" doesn't wait for the job: the user's own request makes the commit in step 1, so a reply arriving
 a moment later starts a new thread. (DynamoDB's own expiry can run days late.)
 
-1. **One commit** checks the thread is still in trash with this same due date, or that the user is asking
+1. **One commit** checks the thread is still in trash or spam with this same due date, or that the user is asking
    now, then marks the
    thread row `purging`, removes its label rows and updates their months, and logs it. The user sees
    it at once, and no new download links are given.
@@ -314,8 +316,8 @@ the right place. Search needs no change, as vectors don't hold the thread.
   After a restore, and before anyone can log in, a repair job runs every marked purge again,
   since restored rows would bring that mail back. It then commits every envelope stored since 15 days
   before the restore point, as one may have waited 14 days in a queue. Envelopes already present
-  change nothing. Clients need nothing special: comparing puts them right. Label and read changes
-  made since that point are lost.
+  change nothing, and new ones go through the rules as they were at the restore point. Clients need nothing special:
+  comparing puts them right. Changes to labels, places, rules and read state made since that point are lost.
 - **Nor may it undo a change of who owns what.** Every change to [directory rows](#directory-rows),
   removals included, adds a numbered `DIRLOG` row in the same transaction, so **only changes that
   happened are recorded, in their real order**. The row is copied to S3, under a prefix only the base
@@ -327,10 +329,11 @@ the right place. Search needs no change, as vectors don't hold the thread.
   manifests aren't recorded, as each type can register again.
 - **One table returns to one moment**, logins and mail together. AWS doesn't say whether a commit in progress
   at that moment can come back in part, so before replaying, the same job commits again any message that is
-  incomplete, and repairs the rest. **The thread row's own state is kept as restored:** labels, flags, trash
-  and its due date, and `purging`. Only what comes from messages is worked out again (`count`, `unread`,
-  `lastAt`, people, preview), then the label and month rows are rebuilt from the thread rows. If a thread row
-  is missing, its place and labels come from any label rows left, or else its place from the stored envelopes' suggestions. It
+  incomplete, and repairs the rest. **The thread row's own state is kept as restored:** its labels and place
+  with all they record, its due date, and `purging`. Only what comes from messages is worked out again (`count`, `unread`,
+  `lastAt`, people, preview), then the label, month and `BACK` rows are rebuilt from the thread rows. If a thread row
+  is missing, its place and labels come from any label rows left. Otherwise it goes in `spam` if its stored envelope says `suspect`,
+  and in `inbox` if not, without running your rules, so that nothing is hidden. It
   writes the tombstones of every marked purge.
 - **No thread is purged by date for 30 days after a restore**, as one taken out of the trash since the
   restore point is back in it.

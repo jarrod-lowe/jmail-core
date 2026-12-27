@@ -27,7 +27,7 @@ Nothing is built. **Designed** means another page says how. **Proposed** means i
 | Undoes a move | The opposite change | Designed | 5 |
 | Leaves some for later and shows the next few | `leftAt` | [Proposed](#left-for-later) | 10 |
 | **Now and Waiting** | | | |
-| Lists each place, the day a thread comes back, and why it did | [Places](ORGANISING.md#places) | Designed | 5, 6 |
+| Lists each place, the day a thread comes back, and why it did | [The place's entry](ORGANISING.md#places) on the thread | Designed | 5, 6 |
 | Asks "Still want this?" once | `keptAt` | Designed | 10 |
 | Shows your next step | `nextStep` | Designed | 5 |
 | Shows what someone is asking you | The preview for now, and `ask` later | [Put off](#what-someone-is-asking) | Later |
@@ -40,7 +40,9 @@ Nothing is built. **Designed** means another page says how. **Proposed** means i
 | **Labels and rules** | | | |
 | Adds, takes off, makes and renames labels | `/labels`, `threads:modify` | Designed | 5 |
 | Undoes deleting a label | `labels:restore` | [Proposed](#undoing-a-deleted-label) | 10 |
-| Builds a rule from an email, with matches and near misses | [Rules](ORGANISING.md#rules) | Designed | 6 |
+| Builds a rule from an email, with matches and near misses | [Rules](ORGANISING.md#making-one) | Designed | 6 |
+| Archives or files mail by rule, and says which rule did it | [Your rules](ORGANISING.md#when-your-rule-moves-a-thread) | Designed. **Not in the mock-up yet** | 6 |
+| Shows the built-in rules among yours, and changes their few values | [Built-in rules](ORGANISING.md#the-built-in-rules) | Designed. **Not in the mock-up yet** | 6, 9 |
 | **Everything** | | | |
 | Finds by words, meaning, place, label, person and date | `POST /search` | Designed | 6 |
 | Scrolls anywhere in a long list | [Month totals](DATA-MODEL.md#any-position-in-a-big-inbox) | Designed | 5 |
@@ -58,8 +60,8 @@ All of this is **proposed**.
 
 ### Totals for each place
 
-Startup gives the total and unread count of `inbox`, `now` and each waiting place. They are the sums of that place's
-[month rows](DATA-MODEL.md#sync), read side by side, so there is nothing new to store or keep right. Archive isn't included,
+Startup gives the total and unread count of each place but archive, trash and spam. They are the sums of that place's
+[month rows](DATA-MODEL.md#sync), read side by side, so there is nothing new to store or keep right. Archive is left out,
 as it covers many years. A client then adjusts them from the changes it sees.
 
 ### Your own addresses
@@ -73,7 +75,7 @@ A reply is from the address the message was sent to, which `deliveredTo` gives, 
 
 ### Left for later
 
-`threads:modify` can set `leftAt` on a thread in `inbox`. The client shows threads without it first, then the rest, oldest
+`threads:modify` can set `leftAt` on the [entry](ORGANISING.md#places) of a thread in `inbox`. The client shows threads without it first, then the rest, oldest
 `leftAt` first. A move or a new incoming message clears it. Every device then agrees on what comes next.
 
 ### What someone is asking
@@ -161,7 +163,8 @@ A new Lambda, `notify`, listens to the bus and uses Web Push.
   has gone.
 - The user chooses **nothing, people only, or everything**, and whether threads that come back count. "People only"
   leaves out `bulk` and `notification`, so a wrong guess can cost a notification but never the message.
-- One is sent at most once for each message, and not for spam or for anything already read.
+- One is sent at most once for each message, and not for spam, for anything already read, or for what [a rule of yours
+  filed](ORGANISING.md#when-your-rule-moves-a-thread) anywhere but `inbox` or `now`.
 - The key that signs them is a secret in SSM, and [can be changed](../CONCEPT.md#files-and-attachments) without every device
   signing up again on the same day.
 

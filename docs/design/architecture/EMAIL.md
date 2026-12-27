@@ -43,7 +43,7 @@ An email that can't be parsed is still stored: the raw file, whatever headers ca
 | `about` | For services in that table whose emails say it reliably, GitHub first. Left out otherwise |
 | `hints.automatic` | `Auto-Submitted` with any value but `no`, unless `senderKind` is `bulk` or `notification` |
 | `facts` | `list` from `List-Id`. `reason` from a small table of services that say why they wrote, starting with GitHub's `X-GitHub-Reason` header. **To check** against real GitHub email |
-| `suggestPlace` | `inbox`. **`spam` instead when DMARC failed and the sender's policy is `quarantine`** (the owner, 2026-12-26). Core then [ignores its thread keys](TYPE-CONTRACT.md#how-core-finds-the-thread), so it can't pull a real thread into spam |
+| `suspect` | **True when DMARC failed and the sender's policy is `quarantine`** (the owner, 2026-12-26). Core then puts it in spam and [ignores its thread keys](TYPE-CONTRACT.md#how-core-finds-the-thread), so it can't pull a real thread into spam |
 | `detail` (`email/1`) | Selected headers, MIME structure, authentication results, `Reply-To`, mailing list and unsubscribe links, calendar parts |
 
 **Files:** `raw` (the original, `message/rfc822`), each attachment and inline image, any body too

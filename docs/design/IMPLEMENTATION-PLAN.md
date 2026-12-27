@@ -241,7 +241,7 @@ Then, one step at a time: turn jmail on in `ses-mail` prod, run `jmail-email`'s 
 | 4.1 | core | `GET /threads/{id}` with bodies, and `POST /files:link` | A thread and its text return in one call |
 | 4.2 | email | [Safe HTML](architecture/EMAIL.md#parsing): allowlist, remote images disarmed | A set of attack emails comes out harmless |
 | 4.3 | email | Stores attachments and inline pictures as files | Each has the right name, type and checksum |
-| 4.4 | core | [Joins messages into threads](architecture/TYPE-CONTRACT.md#how-core-finds-the-thread) by the keys they carry | One thread, whichever arrives first. Mail suggested as spam joins nothing |
+| 4.4 | core | [Joins messages into threads](architecture/TYPE-CONTRACT.md#how-core-finds-the-thread) by the keys they carry | One thread, whichever arrives first. `suspect` mail joins nothing |
 | 4.5 | email | Supplies the thread keys | A real conversation comes back in order, as one thread |
 | 4.6 | `ses-mail` | Change 8, second half: a command that sends the last N days of the events kept by 3.13 to jmail again. Only for email whose rule has `deliver-to-jmail` now | Run twice, it leaves one copy of each. Nothing dropped as spam or a virus is sent |
 
@@ -257,11 +257,13 @@ feature](architecture/DATA-MODEL.md#import-a-later-version), which stays out.
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
 | 5.1 | core | `POST /threads:modify` for read and unread, with `Idempotency-Key` | Sent twice, it changes things once. The reply gives the new state |
-| 5.2 | core | Moving between [places](architecture/ORGANISING.md#places): each waiting place, archive, trash, spam and back again. New mail [brings a thread back](architecture/DATA-MODEL.md#trash-spam-and-new-mail) to the inbox, except where the rule for spam says not | Each move can be reversed, restoring the labels it had. Real mail can't be hidden by a thread marked as spam, or by [a move that crosses a reply](architecture/ORGANISING.md#moving-a-thread-that-has-just-changed) |
-| 5.3 | core | Labels: create, rename, delete, put on, take off, and who put each on. Flags, and the `flagged` list | Up to 100 threads in a call, with a result for each |
-| 5.4 | core | `POST /messages:modify`, for the read state of one message | Marking one email unread leaves the others alone |
-| 5.5 | core | `GET /threads` for any place or label, a page at a time | A label of 5,000 threads can be read to its end, with none missed or repeated |
-| 5.6 | core, email | `senderKind` and `about` [in the envelope](architecture/ORGANISING.md#who-sent-it-and-what-its-about). One PR in each | A build email from GitHub says what it is about, and that it failed |
+| 5.2 | core | [Labels](architecture/ORGANISING.md#labels) as data: the built-in ones, the `place` set, and an entry on the thread for each. Moving by hand | Each move can be reversed. After random moves at once, every thread is in exactly one place |
+| 5.3 | core | The rule engine, with only the [built-in rules](architecture/ORGANISING.md#the-built-in-rules) for a message that arrives or is saved (1 to 5) | Each row of that table has a test. The engine's code names no ordinary place |
+| 5.4 | core | [`seen`](architecture/ORGANISING.md#moving-a-thread-that-has-just-changed), and [what may join a thread in spam](architecture/DATA-MODEL.md#trash-spam-and-new-mail) | Real mail can't be hidden by a thread marked as spam, or by a move that crosses a reply |
+| 5.5 | core | Your own labels: create, rename, delete, put on, take off. `flagged` | Up to 100 threads in a call, with a result for each |
+| 5.6 | core | `POST /messages:modify`, for the read state of one message | Marking one email unread leaves the others alone |
+| 5.7 | core | `GET /threads` for any label, a page at a time | A label of 5,000 threads can be read to its end, with none missed or repeated |
+| 5.8 | core, email | `senderKind` and `about` [in the envelope](architecture/ORGANISING.md#who-sent-it-and-what-its-about). One PR in each | A build email from GitHub says what it is about, and that it failed |
 
 **Trash doesn't empty until goal 9.**
 
@@ -294,9 +296,11 @@ Bedrock calls cost money, so the first one needs your approval.
 | 6.9 | core | `GET /people`, and everything from one person | People made from your mail come back, with their messages |
 | 6.10 | core | A limit on searches for each person, answered with `rateLimited`. Before reranking, which is what makes a search cost money | Past the limit, that person is refused and nobody else is. A normal day's use never reaches it |
 | 6.11 🔑 | core | Reranking in Oregon, with its 1-second limit | With it blocked, search still answers, and says so |
-| 6.12 | core | Threads in `day` [come back](architecture/ORGANISING.md#what-brings-a-thread-back), hourly, in the account's time zone | One due today is back in `now`, once, and says why. Moving it first cancels that |
+| 6.12 | core | The [rule](architecture/ORGANISING.md#the-built-in-rules) for a day that comes (6), run hourly, in the account's time zone | One due today is back in `now`, once, and says why. Moving it first cancels that |
 | 6.13 | core, email | [Facts](architecture/TYPE-CONTRACT.md#facts) in the envelope. One PR in each | A pipeline email from GitHub says so |
-| 6.14 | core | [Rules](architecture/ORGANISING.md#rules), with the preview, and applying one to old mail | A rule for GitHub's pipeline emails labels those and no others from GitHub |
+| 6.14 | core | [Your own rules](architecture/ORGANISING.md#what-a-rule-can-match), adding labels only, with the [preview](architecture/ORGANISING.md#making-one) | A rule for GitHub's pipeline emails labels those and no others from GitHub |
+| 6.15 | core | [Your rules may move threads](architecture/ORGANISING.md#when-your-rule-moves-a-thread), in the order you choose | The [checks](architecture/README.md#checks-to-build-in) for a rule that archives, and for rules that disagree |
+| 6.16 | core | Applying a rule to old mail, to label, move or both, and undoing it | It moves only what is still in the inbox and matches in full. Undoing leaves alone what you have moved since |
 
 ## Goal 7: summaries
 
@@ -353,7 +357,7 @@ its queue, which needs no new kind. Decide when goal 8 is under way.
 
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
-| 9.1 | core | Trash and spam get a due date. Everything already there gets one 30 days from now | Trash, restore, trash again: the second date counts |
+| 9.1 | core | The [rule](architecture/ORGANISING.md#the-built-in-rules) for time in a label (7): trash and spam get a due date. Everything already there gets one 30 days from now | Trash, restore, trash again: the second date counts |
 | 9.2 🔑 | core | `jobs` queue, state machine and the permission, with a purge that only reports what it would delete | A week of reports looks right |
 | 9.3 | core | The real purge | [Nothing left](architecture/README.md#checks-to-build-in) but tombstones, with replies arriving throughout |
 | 9.4 | core | `POST /threads:delete`: recent login, hidden at once, erased after 7 days, operator undo | An old login gets `loginTooOld`. An undo on day 6 works |

@@ -13,7 +13,7 @@ This says what the system is, not the order to build it in. Nothing is built.
 | [TYPE-CONTRACT.md](TYPE-CONTRACT.md) | Anything that crosses between core and a type |
 | [DATA-MODEL.md](DATA-MODEL.md) | Storage, commits, sync, import, purge |
 | [CLIENT-NEEDS.md](CLIENT-NEEDS.md) | A client, or whether core is ready for one. Everything it does, and what makes it work |
-| [ORGANISING.md](ORGANISING.md) | Places, labels, rules, and threads that come back |
+| [ORGANISING.md](ORGANISING.md) | Labels (places are labels too), rules, and threads that come back |
 | [PROTOCOL.md](PROTOCOL.md) | The client API, login, files, search calls, live updates |
 | [EMAIL.md](EMAIL.md) | `jmail-email` |
 | [SECURITY.md](SECURITY.md) | Anything. Threat model, sessions, roles, delivery, decisions |
@@ -108,7 +108,7 @@ Every plan must keep these. Each has a test.
 | Duplicates | Enforces | Supplies the key that identifies an item |
 | Accounts and addresses | Owns the address map | Supplies the addresses to look up, in order of preference |
 | Threads | Owns, and resolves the keys | Supplies the keys to join on |
-| Places, labels, read state, flags | All of it | May suggest `inbox` or `spam` at intake |
+| Labels, places among them, and read state | All of it | Says when a message is [`suspect`](TYPE-CONTRACT.md#the-envelope) |
 | Rules | All of it | Supplies [facts](TYPE-CONTRACT.md#facts) to match on |
 | People | Owns | Supplies addresses, names and roles |
 | Files | Owns storage, access and deletion | Uploads through links core gives it |
@@ -131,7 +131,7 @@ jmail-core/
                 fake core server, conformance tests
   internal/
     kernel/     protocol, auth, commit, files, events, type registry
-    features/   threads, labels, people, search, summaries, uploads, accounts, actions
+    features/   threads, labels, rules, people, search, summaries, uploads, accounts, actions
   handlers/     api, ingest, enrich, jobs
   rdk/          rdk's definitions. rdk makes the Terraform and pipeline, in rdk-managed/
 jmail-email/
@@ -356,10 +356,13 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | 8. New mail in a thread that is in the trash | The whole thread returns to the inbox. Otherwise an unread reply could be deleted on the old thread's date |
 | 9. Message types describe themselves | Each type's repo registers settings that clients can see: whether it is private, can be created, and how to show it (2026-12-27). [Shape](TYPE-CONTRACT.md#1-registration) |
 | 10. Languages | Each service keeps its own words in every language it has, and a client asks for one. Summaries are in the account's language (2026-12-27). [How](PROTOCOL.md#languages) |
-| 11. Places and labels | Two separate things. Labels are for narrowing searches, mostly put on by rules, and by hand when needed (2026-12-27). [How](ORGANISING.md) |
-| 12. Rules | The user picks which details to match and what each looks like (2026-12-27). [How](ORGANISING.md#rules) |
+| 11. Places and labels | Two separate things. Labels are for narrowing searches, mostly put on by rules, and by hand when needed (2026-12-27). **Superseded inside core by 15.** People still see two things |
+| 12. Rules | The user picks which details to match and what each looks like (2026-12-27). [How](ORGANISING.md#what-a-rule-can-match). Extended by 16 and 17 |
 | 13. App settings | A separate store for each app, known from its login (2026-12-27). [How](PROTOCOL.md#settings-for-each-app) |
 | 14. Phone notifications | What they say is each user's choice, for each device (2026-12-27). [How](CLIENT-NEEDS.md#phone-notifications) |
+| 15. Places are labels | One concept in core. A place is a label that a thread has exactly one of, which core enforces (2026-12-27). [How](ORGANISING.md) |
+| 16. Built-in rules | What places, trash and spam do is in rules that can't be deleted, not in special code. The safeguards stay in core (2026-12-27). [Which](ORGANISING.md#the-built-in-rules) |
+| 17. What your own rules may do | Add labels, archive, and move to other ordinary places (2026-12-27). [How](ORGANISING.md#when-your-rule-moves-a-thread). Trash, spam and deleting are [still open](ORGANISING.md#undecided) |
 | Storage | [Invariant 2](#invariants) |
 
 ## Checks to build in
@@ -381,11 +384,15 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | Trash, restore, trash again | Purged on the second date only |
 | Handover from `ses-mail` | Every "done when" in [SES-MAIL-CHANGES.md](SES-MAIL-CHANGES.md) |
 | Security | A type role is refused every call it doesn't need. A person whose login row is removed is refused within a minute. A reset login reaches the same mail, and the old one doesn't. A second kind of login works with no code change. A quarantined email reusing a real email's `Message-ID`, or an exact copy of it, leaves the real one where it was, whichever arrives first. An ID token is refused. A crafted email past every parsing limit is still stored, and holds up no other |
-| Restore | To a moment in the middle of a burst of commits. Mail accepted after the restore point is back, purged mail isn't, labels and flags set before it are kept, and an old client ends up right. An account created since then can log in, a closed one stays closed, a moved address stays moved, and an invite claimed twice at once still has one owner |
+| Restore | To a moment in the middle of a burst of commits. Mail accepted after the restore point is back, purged mail isn't, labels, places and rules set before it are kept, and an old client ends up right. An account created since then can log in, a closed one stays closed, a moved address stays moved, and an invite claimed twice at once still has one owner |
 | Core names no type | CI passes with only `sample` installed, and fails if core imports a type |
 | A move that crosses a reply | Archive a thread from a client that hasn't seen its newest message: the thread is in `inbox`, unread |
 | Settings for each app | Two apps with the same login use the same setting name, and neither sees the other's |
-| One place | After random moves, arrivals and returns racing each other, every thread is in exactly one place |
+| One place | After random moves, arrivals, rules and returns racing each other, every thread is in exactly one place |
+| Core names no ordinary place | CI passes with a data file that has an extra waiting place, and fails if core's code names one other than `inbox`, `trash` or `spam` |
+| A rule that archives | A message it matches, in a thread with other mail in `inbox`, moves nothing. A reply it doesn't match brings an archived thread back. The same when an offline move crosses either |
+| Rules that disagree | Two of your rules with different moves give the first one's place, and both their labels, whatever the timing. Changing the order while mail arrives gives one or the other, never a mixture |
+| A broken rule | One of your rules made to fail: the message is still stored, in `inbox` |
 | By hand wins | A label taken off by hand stays off, whatever arrives and whichever rules run |
 | Search in a label | A search in a label of 50 among 100,000 messages finds what the same search finds when only those 50 exist |
 | Cancel a send | Cancelled at the very moment it is due: it is either sent or a draft again, never both |
@@ -403,7 +410,7 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | Texts, calls | A new repo each. Recordings are files, and transcripts are `text` |
 | Replying on another channel | Core: an action names the target message and the type to send with |
 | Moving, merging and splitting threads | Core: [chunked jobs](DATA-MODEL.md#moving-merging-and-splitting) |
-| Rules that do more than label | `ingest` runs [the rules](ORGANISING.md#rules). They must not read summaries |
+| Rules that act on more than an arriving message | [The rules](ORGANISING.md#rules) already have a **when**. They must not read summaries |
 | Phone notifications | A core consumer of the bus. [Proposed](CLIENT-NEEDS.md#phone-notifications) |
 | Scripts and assistants | Scoped tokens on `/v1`, through a second authoriser |
 | Shared accounts | More membership rows. Read state is by account, so personal read state would need new rows |

@@ -121,13 +121,16 @@ Later features, not designed for yet but not to be ruled out:
   what you're doing with it: Inbox, Now, one of the waiting places, Archive, Trash
   or Spam. It can also have any number of labels, which say what it's about and are
   mainly for narrowing a search. There's one Inbox across all message types.
-  This replaces "labels, not folders", where Inbox and Archive were labels too.
+  Inside core a place is a label too, one that a thread has exactly one of.
   [How](architecture/ORGANISING.md).
-- **Labels and flags belong to threads.** This is the starting assumption;
+- **Rules** (2026-12-27) say when something happens, if something is true, do
+  something. Built-in ones, which can't be deleted, do what places need, such as
+  bringing a thread back. Your own can label, archive and move.
+- **Labels belong to threads,** and a flag is one of them. This is the starting assumption;
   leave room to move them to messages if implementation shows that's the
   better choice.
 - **Archive, trash, spam and deletion.** Archiving removes a thread from the
-  Inbox. Trash keeps things for a set period, then deletes them for good.
+  Inbox, whether you do it or a rule does. Trash keeps things for a set period, then deletes them for good.
   Threads that get past ses-mail's checks can be marked as spam, or as not
   spam. Deleting for good really removes everything: the messages, their
   files, and anything derived from them, such as search entries and summaries.

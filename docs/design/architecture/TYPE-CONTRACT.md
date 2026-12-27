@@ -86,14 +86,15 @@ manifest says, so a new type needs no client release. It may add a richer view f
 
 ### Facts
 
-Details of a message that a [rule](ORGANISING.md#rules) can match, and a client can show as a choice. Core never reads
+Details of a message that a [rule](ORGANISING.md#what-a-rule-can-match) can match, and a client can show as a choice. Core never reads
 `detail`, so a type hands these over separately.
 
 - **The manifest lists them:** a `key`, a `kind` (`text`, `choice`, `address` or `yesNo`), and for a `choice` the
   values that have a name. Its `words` name each one. A value without a name is shown as it is.
 - **Each message carries its own** in the envelope: `"facts": { "reason": "ci_activity" }`. At most 20, of 500
   characters each. One the manifest doesn't list is dropped, not refused.
-- **They come from the message, so a stranger can write them.** They may choose a label, and nothing else.
+- **They come from the message, so a stranger can write them.** They may match one of your rules, and so label or
+  [file that message](ORGANISING.md#when-your-rule-moves-a-thread), and nothing else.
 - A fact added to a manifest later exists only on messages that arrive after that.
 
 ### Words and languages
@@ -167,9 +168,9 @@ opaque. Because it is fixed by the content, file names and rows are the same on 
 - **A `deliveryId` seen before** (the last 20 are kept): a retry. Nothing changes, and the stored result
   is returned.
 - **New `deliveryId`:** a second real delivery, such as mail to yourself. Core adds the delivered
-  address. The thread's [place](ORGANISING.md#places) doesn't change, with one exception.
+  address. No [rule](ORGANISING.md#rules) runs, with one exception.
   **If core only had the copy you sent,** this is its first arrival, and counts as new mail.
-- **A copy the type suggests as spam needs its own `dedupeKey`,** so it is a separate message. Otherwise a
+- **A copy the type marks `suspect` needs its own `dedupeKey`,** so it is a separate message. Otherwise a
   forged copy could move the real one into spam or, arriving first, take its place there.
 - **Purged, or being purged:** refused for 90 days by a tombstone, so a replayed queue can't bring back
   deleted mail. The type treats this as success.
@@ -196,7 +197,7 @@ opaque. Because it is fixed by the content, file names and rows are the same on 
     "joins": ["mid:…", "mid:…"],
     "weak": { "key": "subj:…", "search": false, "withinDays": 30, "sharedParticipant": true }
   },
-  "suggestPlace": "inbox",
+  "suspect": false,
   "senderKind": "notification",
   "about": { "key": "…", "name": "…", "state": "bad", "says": "Failed", "link": "https://…" },
   "facts": { "list": "…" },
@@ -209,8 +210,8 @@ opaque. Because it is fixed by the content, file names and rows are the same on 
 - `sortAt` is when the item reached us, not a date the sender wrote.
 - `senderVerified` is `yes`, `no` or `unknown`: whether the type can vouch for the `from` address. **Every
   client shows anything but `yes`,** and flags a sender who is new to the thread.
-- `suggestPlace` is `inbox` or `spam`, and counts only for a new thread. For one that exists, core
-  [decides](ORGANISING.md#what-brings-a-thread-back).
+- `suspect` is true when the type thinks the message is forged or spam. **A type names no place:** core's
+  [rules](ORGANISING.md#the-built-in-rules) decide where a message goes.
 - `senderKind` and the optional `about` say [who sent it and what it's about](ORGANISING.md#who-sent-it-and-what-its-about).
 - `hints.automatic` marks an out-of-office reply or similar, which doesn't bring a waiting thread back.
 - Limits: 1 MB an envelope, 1,000 participants (core indexes them all, some in the background),
@@ -239,7 +240,7 @@ type.
 
 Core's rules, the same for every type. Keys are opaque, and separate for each type.
 
-**A message whose `suggestPlace` is `spam` skips all of this.** Core ignores its keys, `own`
+**A `suspect` message skips all of this.** Core ignores its keys, `own`
 included, starts a thread for it alone, and points no keys at that thread. So it can't pull a real thread into
 spam by reusing a real message's ID, or catch a real message that arrives later. If the user moves it out of
 spam, core then registers those of its keys that nothing else uses.
