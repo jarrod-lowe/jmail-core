@@ -102,8 +102,7 @@ The entry for a thread's place replaces what were separate fields, and all of it
 
 The last two are the user's answers, so nothing else can give them.
 
-A thread also has **`nextStep`**: a line the user wrote about what to do. Private, like
-[a note](TYPE-CONTRACT.md#private-types).
+**What to do next isn't part of the thread's own data.** It is [a message](#next-steps), like a note.
 
 **Moving a thread takes effect at once**, on every screen. Testers took a move that waited for a second button
 to be finished already.
@@ -121,7 +120,7 @@ carries `seen`**, the newest message the client held.
 - **Marking read marks only what was seen,** so the newer message stays unread.
 - Moving to `spam` or `trash`, or deleting for good, is refused with `conflict` instead, and the user looks again.
 - **Undo works the same way,** as it is an ordinary change carrying `seen`.
-- Other labels and the next step don't need it.
+- Other labels don't need it.
 - The reply gives each thread's real new state, and the client shows that.
 
 ## Who sent it, and what it's about
@@ -142,6 +141,29 @@ client may fold them together on screen.
 **A stranger can write all of this.** The link must be `https`, a client shows which site it goes to, and nothing
 is fetched from it. The status is what the email said when it was sent, and may be out of date.
 
+## Next steps
+
+**A next step is a private message that core saves, like a note** (the owner, 2026-12-27). So it has a place in the
+thread, an author and a time, and is found by search. One in no thread yet starts its own, in `now`: a plain to-do.
+
+One thing sets it apart, and [its type's manifest](TYPE-CONTRACT.md#types-that-only-save) says it, so core and clients
+name no type: **`untilDone`. The client shows the message on its thread's card until it is marked done.**
+
+- **The thread row holds `open`:** the ID of each message not yet done, newest first, and the type, first 200
+  characters and author of the newest. So a list needs no extra read. The card shows the newest and how many more
+  there are.
+- **At most 20 open in a thread.** Another by hand is refused, and by a rule is skipped.
+- **Done** is `POST /messages:modify` with `done`, which records who and when. The message stays in the thread, shown as
+  done, and the next one takes its place on the card. Undoing is the opposite call.
+- **Changing and deleting** are [the same as for a note](CLIENT-NEEDS.md#changing-and-deleting-a-note). A deleted one
+  leaves the card, and restoring brings it back.
+- **None of this moves the thread,** and moving the thread finishes nothing. So a thread that comes back still has its
+  next step.
+- **Setting one while moving a thread is two calls,** and either is fine without the other.
+
+**Private messages never change a thread's date, preview or read state,** unless the thread holds nothing else. So
+adding a note to an old thread doesn't bring it to the top of a list (proposed).
+
 ## Rules
 
 A rule is **when**, **if** and **do**. Built-in rules and your own are the same thing, run by the same code and shown in the same
@@ -149,7 +171,7 @@ list.
 
 | | Built-in rules | Your own |
 | --- | --- | --- |
-| **When** | A message arrives or is saved. A label's day comes. A time in a label has passed | A message arrives |
+| **When** | A message is about to join a thread. One arrives or is saved. A label's day comes. A time in a label has passed | A message arrives |
 | **If** | The above, and also where the thread is | [Details of the message](#what-a-rule-can-match) |
 | **Do** | One of the [actions](#what-a-rule-can-do), or delete for good | One or more of the [actions](#what-a-rule-can-do) |
 
@@ -159,9 +181,9 @@ Every account has these. They can't be deleted.
 
 | | When | If | Do | You can change |
 | --- | --- | --- | --- | --- |
-| 1 | A message arrives | Its type says it is [`suspect`](TYPE-CONTRACT.md#the-envelope) | Start a thread in `spam` | – |
+| 1 | A message is about to join a thread | [`suspect`](TYPE-CONTRACT.md#variables) is yes | Join nothing, and start a thread in `spam` | – |
 | 2 | A message arrives | It starts a thread | Put it in `inbox` | – |
-| 3 | A message arrives | The thread is in `listen`, `desk`, `think` or `day`, and it isn't an automatic reply | Move to `now` | Which of these places |
+| 3 | A message arrives | The thread is in `listen`, `desk`, `think` or `day`, and [`automatic`](TYPE-CONTRACT.md#variables) isn't yes | Move to `now` | Which of these places |
 | 4 | A message arrives | The thread is in `archive` or `trash` | Move to `inbox` | – |
 | 5 | You save or send a message | It starts a thread, and you chose no place | Put it in `now` | – |
 | 6 | Its day comes | The thread is in `day` | Move to `now` | – |
@@ -172,10 +194,11 @@ Every account has these. They can't be deleted.
 Your own rules can overrule 2 to 4, 8 and 9 for the messages they match.
 
 - **They are part of core's release,** like built-in labels. An account stores only the values it changed.
-- **An automatic reply** is one with `hints.automatic`, such as an out-of-office message. It is stored and shown, and
-  the day stands.
+- **Rule 1 runs [before joining](#later-keeping-messages-together-or-apart)**, and the others after. If it matches, it
+  alone decides where the message goes.
+- **An automatic reply**, such as an out-of-office message, is stored and shown, and the day stands.
 - **What you add to a thread yourself, email or note, moves nothing.**
-- **"No answer yet" isn't stored.** A client sees it from the messages: you wrote last. So "wait
+- **"No answer yet" isn't stored.** A client sees it from the messages: you wrote last, private messages aside. So "wait
   for a reply" is just `day`, and every wait ends.
 - **Days are in the account's `timeZone`,** an account setting. Once an hour `jobs` returns the threads whose day
   has begun there. Each due thread has a `BACK#<day>` row, removed in the same commit as any move.
@@ -191,6 +214,7 @@ Your own rules can overrule 2 to 4, 8 and 9 for the messages they match.
 | `markRead` | `true` | Any is enough | Marking it unread stands | Yes |
 | `notify` | `true` or `false` | The first decides | Reading it first means none is sent | No |
 | `senderKind` | A [kind of sender](#who-sent-it-and-what-its-about) | The first decides | – | Yes |
+| `addMessage` | A [type and your text](#adding-a-message) | Each adds its own, up to 3 | One you deleted or finished stays so | Yes, one a thread |
 
 - **"First" is counted for each action on its own.** One rule can decide the place and a later one the summary.
 - **What was decided is stored on the message,** with which rule decided. Background work follows that, and never runs the
@@ -201,6 +225,27 @@ Your own rules can overrule 2 to 4, 8 and 9 for the messages they match.
   device set to nothing stays silent, and nothing is ever sent for spam or for what is already read.
 - **`senderKind` replaces the type's guess.** That is how a wrong guess is put right for everything from an address: the
   client makes the rule.
+
+### Adding a message
+
+**A rule can add a message of its own to the thread** (the owner, 2026-12-27), such as a next step, "Fix the
+pipeline", when one fails.
+
+- **Only types that core saves and that are private.** So a rule can never send anything. This is checked when the rule is
+  saved and again when it runs.
+- **It is quiet.** It isn't incoming or unread. It runs no rules, moves nothing and notifies nobody, and sits just
+  after the message that caused it. If the rule also archives, it is archived too.
+- **Marked as written by that rule,** on the message and on the card. Deleting the rule leaves it there.
+- **Once for each message and rule, however often delivered.** Its ID comes from those two.
+- **A chatty sender can't fill a thread.** A rule adds nothing while its last one in the thread is still open. For a
+  type without `untilDone`, such as a note, it adds one to a thread, ever. The thread row remembers the last one from
+  each rule, for up to 20 rules, and any more are skipped.
+- **Nothing is added to a thread in `spam` or `trash`,** or one that is about to start there.
+- **It is saved in the same commit as the message that caused it,** which [has room](DATA-MODEL.md#commits). So no
+  client sees one without the other, and nothing can be lost between them.
+- **Text** is plain, at most 500 characters, never translated. `{` and `}` are refused for now, as in a summary.
+- **For mail already here,** it adds one to each thread, for the newest message that matches, and none where the rule
+  has added one before. Undoing removes those you haven't changed or finished.
 
 ### Summaries
 
@@ -214,7 +259,7 @@ Your own rules can overrule 2 to 4, 8 and 9 for the messages they match.
 
 - **Your text is yours:** plain, at most 200 characters, never translated, and not marked as written by AI. It is set in
   the same commit as the message, costs nothing and goes to no model. `{` and `}` are refused for now, to keep them for
-  [a later idea](#later-details-filled-in).
+  [variables](#later-more-parsers).
 - **`none` is about summaries only.** The message is still [indexed for search](../SEARCH-DESIGN.md), which uses AI models of its
   own. Two of them see its text: one to index it, and one to put results in order, which runs outside Australia
   ([decision 6](README.md#decisions-for-the-owner)). No rule can change that (the owner, 2026-12-27), and a client
@@ -248,19 +293,38 @@ pipeline failures has to look at why the email was sent:
 
 - **Every `match` must hold, and no `except`.** Any one of a condition's `values` is enough. Nothing nests.
 - **Ways to match:** `is`, `contains`, `startsWith`, `endsWith`. Case is ignored.
-- **In text** (`subject`, `text` and facts of kind `text`), punctuation and repeated spaces are ignored too, and words match
-  from their start, so `tidewatch rel` finds "Tidewatch: release".
-- **In addresses, and facts that are a choice, every character counts.** `build-bot@example.com` and
+- **In text** (`subject`, `text` and variables of kind `text`), punctuation and repeated spaces are ignored too, and
+  words match from their start, so `tidewatch rel` finds "Tidewatch: release".
+- **In addresses, and variables that are a choice, every character counts.** `build-bot@example.com` and
   `build.bot@example.com` are different senders.
 - **No regular expressions**, as they are hard to read and a bad one can stall intake.
-- **Fields every type has:** `type`, `from`, `to`, `subject`, `text`, `hasFile`.
-- **Fields of one type** are [declared in its manifest](TYPE-CONTRACT.md#facts) and named `<type>.<key>`. Core compares
-  them without knowing what they mean.
+- **Fields every type has:** `type`, `from`, `to`, `subject`, `text`, `hasFile`, `automatic`.
+- **Every other field is a [variable](#variables-and-parsers).** One from the message's type is named `<type>.<key>`. Core
+  compares them without knowing what they mean.
 - **Rules look at messages. Labels and moves are on the thread.**
 - **A `from` condition fails if `senderVerified` is `no`,** [except to block a sender](#trash-and-spam), so a forged email doesn't pick up a trusted label, or get
   archived as though it came from a shop.
-- Your rules never match private messages, and don't run for a `suspect` message or a thread in `spam`.
+- Your rules never match private messages, and don't run for a message that a built-in rule puts in `spam`, or one
+  that joins a thread there.
 - At most 200 rules an account, 10 conditions a rule and 20 values a condition.
+
+### Variables and parsers
+
+**A parser takes a message and gives named values, called variables. A rule uses them** (the owner, 2026-12-27).
+
+| Where a parser comes from | Runs | |
+| --- | --- | --- |
+| The message's type | In the type's own repo, before the message reaches core. [The results](TYPE-CONTRACT.md#variables) come with it | **Designed.** Always there, so no rule has to ask for it |
+| A pattern of your own | In core | [Later](#later-more-parsers) |
+| Core, or another repo | A spam score, say | [Later](#later-more-parsers) |
+
+**What a variable may do:** decide whether a rule matches and, later, fill in text.
+
+**What it may never be:** the thing an action acts on. A place, label, address, link, message type or kind of sender
+is always one you chose when you made the rule. A stranger can write most variables, so they mustn't be able to steer
+it further than "it matched".
+
+A variable the message doesn't have matches nothing.
 
 ### When your rule moves a thread
 
@@ -302,8 +366,8 @@ moving their mail to `spam`. Mail there is deleted after 30 days, unseen, so the
 
 ### How rules run
 
-- **Each event runs the rules once, and a rule can't set off another.** Every rule sees the thread as it was before the
-  event. So two rules can't pass a thread back and forth.
+- **Each event runs the rules once, and a rule can't set off another,** not even by adding a message. Every rule sees
+  the thread as it was before the event. So two rules can't pass a thread back and forth.
 - **Your rules are in an order you choose.** For most actions [the first that matches decides](#what-a-rule-can-do). Labels
   add up.
 - **`ingest` runs them inside the commit,** so a message arrives labelled and in its place, and is indexed once. If
@@ -332,6 +396,7 @@ It examines at most 2,000, and says how far back it got.
 undone, since what it changed keeps the job's ID and what was there before:
 
 - **Labels, summaries, read state and kind of sender** change for every message that matches.
+- **[A message is added](#adding-a-message)** once to each thread.
 - **Threads move** with more care. Only those still in `inbox` in which **every** incoming message matches. Each is checked again in the
   commit that moves it. Undoing puts back only the threads still where the job left them.
 
@@ -342,8 +407,8 @@ A rule decides **when** something happens. Core decides **how** it is done safel
 - **Exactly one place,** and [`seen`](#moving-a-thread-that-has-just-changed) on every move by hand.
 - **Deleting for good:** checking that the thread is still in the trash, [the order things are
   erased in](DATA-MODEL.md#deleting-for-good), and holding off [after a restore](DATA-MODEL.md#backup-restore-and-export).
-- **What may join a thread in `spam`,** and what a `suspect` message may join. That is settled
-  [before any rule runs](DATA-MODEL.md#trash-spam-and-new-mail).
+- **What may join a thread in `spam`,** which is settled [before the rules that ask about the
+  thread](DATA-MODEL.md#trash-spam-and-new-mail).
 - **By hand wins,** and private messages never match your rules.
 
 These may look like rules, and aren't, as each is a fact with one right answer:
@@ -361,11 +426,11 @@ Which thread a message joins could follow rules too, such as "keep every email a
 of these its own thread". It fits, but only as a **stage of its own before the other rules**, as they ask which thread
 the message is in.
 
-1. **Before joining.** These rules see only the message's details. They can do two things: **add one key,** made from the
-   rule, the sender's address and one fact; or **drop the keys** the message would join by. It still registers its own
-   key, so replies to it find it.
+1. **Before joining.** Built-in rule 1 runs here already. These rules see only the message's details. They could do
+   two things: **add one key,** made from the rule, the sender's address and one variable; or **drop the keys** the
+   message would join by. It still registers its own key, so replies to it find it.
 2. **Core [joins](TYPE-CONTRACT.md#how-core-finds-the-thread) as always,** trying an added key last. Every protection
-   holds: a `suspect` message joins nothing, a thread in spam takes only its own sender, and a reply sent from here stays
+   holds: what rule 1 catches joins nothing, a thread in spam takes only its own sender, and a reply sent from here stays
    where it belongs.
 3. **Then the other rules run.**
 
@@ -374,25 +439,45 @@ the message is in.
 - **It comes last, because a mistake is hard to undo:** it needs [splitting and merging
   threads](DATA-MODEL.md#moving-merging-and-splitting), which come later themselves.
 
-## Later: details filled in
+## Later: more parsers
 
-A rule could **match, parse, then do** (the owner's idea, 2026-12-27). A parser takes details out of the message, and they
-fill in the rule's text, such as a summary of "Build of {project}: {result}".
+A rule could **match, parse, then do** (the owner's idea, 2026-12-27). It would name the
+[parsers](#variables-and-parsers) it needs, then use their variables to match, or in text: a summary or added message
+of "Build of {project}: {result}".
 
-- **A parser from a type.** This is what [facts](TYPE-CONTRACT.md#facts) already are: a type's parser would be a named
-  group of them, listed in its manifest and run in the type's own repo. Core still names no type.
-- **A pattern of your own,** made from an example message by marking the parts that change: "Run failed: {workflow} on
+- **A pattern of your own** is made from an example message by marking the parts that change: "Run failed: {workflow} on
   {branch}". Core runs it, with no regular expressions and a limit on the work it does.
-- **A stranger can write what is taken out.** So it is plain text of a limited length, and is only ever shown. It never
-  chooses a place, an address, a link or a sender.
-- **If a pattern doesn't fit a message, that action is skipped,** as though the rule didn't have it. The message then
-  gets a normal summary. The preview shows which messages it didn't fit.
+- **Core's own, or another repo's,** would be registered as a type is, with a manifest listing its variables. **No
+  parser is ever code that a user uploads.** One that calls AI or another service sees mail and costs money, so the
+  owner decides on each.
+- **Text that is filled in is partly a stranger's.** It stays plain, is cut to the usual length, and a client makes no
+  links from it and shows which parts came from the message. Otherwise "Pay at example.com" could look like your own
+  next step.
+- **If a value is missing, the action that needs it is skipped,** as though the rule didn't have it. The preview shows
+  which messages that happens to.
 - **Today's rules leave room for it:** an optional `parse` can go beside `match` and `do`, and no saved text has braces in
   it, so none would change its meaning.
+
+**Slow or failed.** Parsers run once, before the commit, with a time limit (2 seconds in all, proposed). If one gives
+nothing in time, **rules that need it count as not matching,** and the message is stored and shown as usual. The
+exception is [a rule that says `none`](#how-rules-run), which still keeps the text from the model.
+
+### Spam, as the example
+
+1. A spam parser gives `spam.score`, from 0 to 100.
+2. A built-in rule, beside rule 1 and like it: when a message is about to join a thread, if `spam.score` is at least
+   90, join nothing and start a thread in `spam`. You can change the level.
+3. **It has to be before joining,** or spam could join a real thread and then either hide it or be hidden in it. So the
+   score must be there by then, and a slow parser misses its chance.
+4. **A score that comes late is an event of its own,** with its own rule. That moves the thread to `spam` only if the
+   message started it, nothing else has joined, and you haven't read it, moved it or added anything. Otherwise the
+   client only shows a warning.
+
+This needs two small additions: a `number` kind of variable, and `atLeast` as a way to match.
 
 ## Undecided
 
 - **Places of your own,** such as "At the shops". Each would be one more label in the `place` set, added to rule 3. But a
   list of fixed places keeps the buttons the same everywhere, and deleting a place needs somewhere for its threads to go.
-- **More special cases that could go the same way:** `nextStep` could be a private message pinned to its thread, and
-  `senderKind` and `about` could be [facts](TYPE-CONTRACT.md#facts). Unchanged for now.
+- **More that could go the same way:** `senderKind` and `about` could be [variables](TYPE-CONTRACT.md#variables)
+  common to every type, as `suspect` and `automatic` are. Unchanged for now.

@@ -29,7 +29,7 @@ Nothing is built. **Designed** means another page says how. **Proposed** means i
 | **Now and Waiting** | | | |
 | Lists each place, the day a thread comes back, and why it did | [The place's entry](ORGANISING.md#places) on the thread | Designed | 5, 6 |
 | Asks "Still want this?" once | `at` and `keptAt`, on [the place's entry](ORGANISING.md#places) | Designed | 10 |
-| Shows your next step | `nextStep` | Designed | 5 |
+| Shows your next step, how many more there are, and marks one done | [`open`](ORGANISING.md#next-steps) on the thread, `messages:modify` | Designed | 11 |
 | Shows what someone is asking you | The preview for now, and `ask` later | [Put off](#what-someone-is-asking) | Later |
 | **A thread** | | | |
 | Shows messages of any type, safely | `GET /threads/{id}`, [manifest](TYPE-CONTRACT.md#1-registration) | Designed | 4 |
@@ -44,6 +44,7 @@ Nothing is built. **Designed** means another page says how. **Proposed** means i
 | Blocks a sender | [A rule that moves to spam](ORGANISING.md#trash-and-spam) | Designed. **Not in the mock-up yet** | 6 |
 | Leaves mail out of summaries, or gives it a summary of your own | [Summaries by rule](ORGANISING.md#summaries) | Designed. **Not in the mock-up yet** | 7 |
 | Archives, files or marks mail read by rule, and says which rule did it | [Your rules](ORGANISING.md#when-your-rule-moves-a-thread) | Designed. **Not in the mock-up yet** | 6 |
+| Adds a next step or note by rule, and says which rule wrote it | [Adding a message](ORGANISING.md#adding-a-message) | Designed. **Not in the mock-up yet** | 11 |
 | Shows the built-in rules among yours, and changes their few values | [Built-in rules](ORGANISING.md#the-built-in-rules) | Designed. **Not in the mock-up yet** | 6, 9 |
 | **Everything** | | | |
 | Finds by words, meaning, place, label, person and date | `POST /search` | Designed | 6 |
@@ -96,8 +97,9 @@ On a card kept for thinking about, the client shows the question itself, such as
 
 ### Changing and deleting a note
 
-Only for messages the account made itself of a [type that only saves](TYPE-CONTRACT.md#types-that-only-save). Mail that
-arrived is never changed, and is deleted by the thread.
+The same for a next step. Only for messages of a [type that only saves](TYPE-CONTRACT.md#types-that-only-save),
+written by you or [by your rule](ORGANISING.md#adding-a-message). Changing a rule's makes it yours. Mail that arrived
+is never changed, and is deleted by the thread.
 
 - **`PATCH /messages/{id}`** replaces its content, as a new version, and sets `editedAt`. It carries the `rev` it
   started from, so two devices can't overwrite each other: the second gets `conflict`.

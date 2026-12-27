@@ -70,7 +70,7 @@ Later features, not designed for yet but not to be ruled out:
 
 - RSS, then other message types (text messages, phone calls, ...).
 - **Notes** (2026-12-27): a message type for what you write yourself, in any thread or a new one. Nobody
-  else ever sees them.
+  else ever sees them. A next step is one too, shown on its thread until it is done.
 - Languages other than English. Nothing may rule them out (2026-12-27).
 - Smarter threading, including working out that a new message of one type
   belongs in a thread of another type.
@@ -126,7 +126,8 @@ Later features, not designed for yet but not to be ruled out:
 - **Rules** (2026-12-27) say when something happens, if something is true, do
   something. Built-in ones, which can't be deleted, do what places need, such as
   bringing a thread back. Your own can label, archive and move, mark read, choose
-  what notifies you, and leave messages out of AI summaries or set the summary.
+  what notifies you, leave messages out of AI summaries or set the summary, and
+  add a note or next step.
 - **Labels belong to threads,** and a flag is one of them. This is the starting assumption;
   leave room to move them to messages if implementation shows that's the
   better choice.

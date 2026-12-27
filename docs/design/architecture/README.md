@@ -108,8 +108,8 @@ Every plan must keep these. Each has a test.
 | Duplicates | Enforces | Supplies the key that identifies an item |
 | Accounts and addresses | Owns the address map | Supplies the addresses to look up, in order of preference |
 | Threads | Owns, and resolves the keys | Supplies the keys to join on |
-| Labels, places among them, and read state | All of it | Says when a message is [`suspect`](TYPE-CONTRACT.md#the-envelope) |
-| Rules | All of it | Supplies [facts](TYPE-CONTRACT.md#facts) to match on |
+| Labels, places among them, and read state | All of it | Says when a message is [`suspect`](TYPE-CONTRACT.md#variables) |
+| Rules | All of it | Supplies [variables](TYPE-CONTRACT.md#variables) to match on |
 | People | Owns | Supplies addresses, names and roles |
 | Files | Owns storage, access and deletion | Uploads through links core gives it |
 | Showing a message | Generic text, HTML, files | Produces the safe HTML, and an opaque `detail` |
@@ -367,6 +367,9 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | 18. Summaries by rule | A rule can leave messages out of the AI summary, or set a summary of your own (2026-12-27). [How](ORGANISING.md#summaries) |
 | 19. More for rules to do | Mark read, notify or not, and correct the kind of sender (2026-12-27). [All the actions](ORGANISING.md#what-a-rule-can-do). Keeping messages together or apart [comes later](ORGANISING.md#later-keeping-messages-together-or-apart) |
 | 20. Rules and search | No rule keeps a message out of search by meaning (2026-12-27) |
+| 21. Next steps | A private message, like a note, and not a field of the thread (2026-12-27). [How](ORGANISING.md#next-steps) |
+| 22. Rules that add a message | A rule can add a note or next step to the thread (2026-12-27). Never anything that is sent. [How](ORGANISING.md#adding-a-message) |
+| 23. Parsers | They give variables that rules use. A type's own come first, and others, perhaps for spam, later (2026-12-27). [How](ORGANISING.md#variables-and-parsers) |
 | Storage | [Invariant 2](#invariants) |
 
 ## Checks to build in
@@ -401,6 +404,8 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | Kept out of summaries | Marked text in a message that a rule leaves out is in no request to the model: not when a later message arrives, nor from the sweep or a new parse |
 | Your own summary | It shows at once with no model call, and a later message that doesn't match replaces it |
 | Marked read by rule | A friend's unread email, then one a rule marks read, in one thread: the thread is unread. A thread where a rule marked everything read can still be marked unread, and stays so |
+| Next steps | Two open in a thread: the card shows the newer and a count, then the older once it is done, from the thread row alone. The thread's place, date and read state don't change |
+| A rule that adds a message | One failing email delivered five times, killed at each step, adds one next step. Ten more failing emails add none until it is done. A deleted one doesn't return. A rule can't be saved with a type that sends or that others can see. A commit with every row at its limit and three added messages fits |
 | By hand wins | A label taken off by hand stays off, whatever arrives and whichever rules run |
 | Search in a label | A search in a label of 50 among 100,000 messages finds what the same search finds when only those 50 exist |
 | Cancel a send | Cancelled at the very moment it is due: it is either sent or a draft again, never both |
@@ -414,12 +419,12 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | --- | --- |
 | Importing old mail | `jmail-email` reads it, core stores it. [Notes](DATA-MODEL.md#import-a-later-version) |
 | RSS | A new repo: a schedule, `fetch`, its own table, the contract. [Worked through](TYPE-CONTRACT.md#proof-what-rss-would-need) |
-| Notes: messages you write that go to nobody | A new repo, [little more than a manifest](TYPE-CONTRACT.md#types-that-only-save) |
+| Notes and next steps: messages you write that go to nobody | A new repo, [little more than two manifests](TYPE-CONTRACT.md#types-that-only-save) |
 | Texts, calls | A new repo each. Recordings are files, and transcripts are `text` |
 | Replying on another channel | Core: an action names the target message and the type to send with |
 | Moving, merging and splitting threads | Core: [chunked jobs](DATA-MODEL.md#moving-merging-and-splitting) |
 | Rules that keep messages together or apart | A stage [before joining](ORGANISING.md#later-keeping-messages-together-or-apart), after splitting and merging exist |
-| Rules that fill in details | [A parser on the rule](ORGANISING.md#later-details-filled-in), from a type or made from an example |
+| Parsers: rules that fill in details, and spam checking | [More parsers](ORGANISING.md#later-more-parsers), from a pattern, core or another repo |
 | Rules that act on more than an arriving message | [The rules](ORGANISING.md#rules) already have a **when**. They must not read summaries |
 | Phone notifications | A core consumer of the bus. [Proposed](CLIENT-NEEDS.md#phone-notifications) |
 | Scripts and assistants | Scoped tokens on `/v1`, through a second authoriser |

@@ -42,7 +42,7 @@ Lambdas re-read the stored manifests every 5 minutes.
   "actions": ["send"],
   "settings": false,
   "summarise": true,
-  "facts": [
+  "variables": [
     { "key": "list", "kind": "text" },
     { "key": "reason", "kind": "choice", "values": ["ci_activity", "review_requested"] }
   ],
@@ -54,10 +54,10 @@ Lambdas re-read the stored manifests every 5 minutes.
       "finish": "Send email",
       "replyTo": "Reply by email to {name}",
       "replyAll": "{count, plural, one {Reply by email to # person} other {Reply by email to # people}}",
-      "fact.list": "Mailing list",
-      "fact.reason": "Reason",
-      "fact.reason.ci_activity": "Pipeline",
-      "fact.reason.review_requested": "Review asked for"
+      "variable.list": "Mailing list",
+      "variable.reason": "Reason",
+      "variable.reason.ci_activity": "Pipeline",
+      "variable.reason.review_requested": "Review asked for"
     }
   }
 }
@@ -74,6 +74,7 @@ manifest says, so a new type needs no client release. It may add a richer view f
 | `audience` | Who can ever see it: `participants`, or `account` for [private types](#private-types) | Treats it as `account` |
 | `compose` | That a user can create one, and what the form needs. Absent for a type that can't, such as RSS, and for email until 0.3 | – |
 | `compose.finish` | `send`: the type carries out a `send` action. `save`: [core stores it](#types-that-only-save) | Doesn't offer it |
+| `untilDone` | `true` if a message is [shown on its thread's card until it is done](ORGANISING.md#next-steps). Only for a private type that saves | Shows it as an ordinary message |
 
 - **`summarise`** says whether the type's messages have text worth summarising. Core's
   [built-in rule](ORGANISING.md#the-built-in-rules) reads it, as core names no type, and [the user's
@@ -88,18 +89,30 @@ manifest says, so a new type needs no client release. It may add a richer view f
   can't send email. Startup gives that [for each account](PROTOCOL.md#message-types).
 - At most 256 KB, nearly all of it for `words`.
 
-### Facts
+### Variables
 
 Details of a message that a [rule](ORGANISING.md#what-a-rule-can-match) can match, and a client can show as a choice. Core never reads
-`detail`, so a type hands these over separately.
+`detail`, so a type hands these over separately. They are what the type's own
+[parser](ORGANISING.md#variables-and-parsers) found.
+
+**A type's own** are named `<type>.<key>` in a rule:
 
 - **The manifest lists them:** a `key`, a `kind` (`text`, `choice`, `address` or `yesNo`), and for a `choice` the
   values that have a name. Its `words` name each one. A value without a name is shown as it is.
-- **Each message carries its own** in the envelope: `"facts": { "reason": "ci_activity" }`. At most 20, of 500
+- **Each message carries its own** in the envelope: `"variables": { "reason": "ci_activity" }`. At most 20, of 500
   characters each. One the manifest doesn't list is dropped, not refused.
-- **They come from the message, so a stranger can write them.** They may match one of your rules, and so cause
-  [what it does](ORGANISING.md#what-a-rule-can-do), and nothing else.
-- A fact added to a manifest later exists only on messages that arrive after that.
+- One added to a manifest later exists only on messages that arrive after that.
+
+**Two are common to every type.** Core names and words them, so no manifest lists them or uses their names. One that
+is left out is `no`:
+
+| | `yes` when | [Built-in rule](ORGANISING.md#the-built-in-rules) that uses it |
+| --- | --- | --- |
+| `suspect` | The type thinks the message is forged or spam | 1: it joins nothing, and goes in spam |
+| `automatic` | It is an out-of-office reply or similar | 3: it doesn't bring a waiting thread back |
+
+**A stranger can write what most variables are taken from.** So they may make a rule match, and
+[nothing else](ORGANISING.md#variables-and-parsers). `suspect` is the type's own judgement, never the message's word.
 
 ### Words and languages
 
@@ -143,7 +156,12 @@ client calls [`POST /messages`](PROTOCOL.md#calls), naming a thread or none, and
 the usual path, with the `Idempotency-Key` as its `dedupeKey`. No type code runs, which keeps
 [invariant 3](README.md#invariants).
 
-**So a note's repo is little more than its manifest.** It still has one, as core names no type.
+**So a note's repo is little more than its manifest.** It still has one, as core names no type. The same repo,
+`jmail-note`, registers a second type for [next steps](ORGANISING.md#next-steps), with `untilDone`. They are two types
+and not one with a choice, so that each has its own icon, words and count, and a client needs to know about neither.
+Next steps have `summarise` off, as the card shows them anyway.
+
+**A [rule](ORGANISING.md#adding-a-message) can add a message of such a type too,** if it is private.
 
 ## 2. Intake calls
 
@@ -201,11 +219,10 @@ opaque. Because it is fixed by the content, file names and rows are the same on 
     "joins": ["mid:…", "mid:…"],
     "weak": { "key": "subj:…", "search": false, "withinDays": 30, "sharedParticipant": true }
   },
-  "suspect": false,
   "senderKind": "notification",
   "about": { "key": "…", "name": "…", "state": "bad", "says": "Failed", "link": "https://…" },
-  "facts": { "list": "…" },
-  "hints": { "automatic": false, "lossy": false, "truncated": false, "canary": "…" },
+  "variables": { "suspect": "no", "automatic": "no", "list": "…" },
+  "hints": { "lossy": false, "truncated": false, "canary": "…" },
   "files": [{ "id": "raw", "role": "raw" }, { "id": "p1", "role": "attachment", "name": "x.pdf" }],
   "content": { "file": "content", "sha256": "…" }
 }
@@ -214,10 +231,9 @@ opaque. Because it is fixed by the content, file names and rows are the same on 
 - `sortAt` is when the item reached us, not a date the sender wrote.
 - `senderVerified` is `yes`, `no` or `unknown`: whether the type can vouch for the `from` address. **Every
   client shows anything but `yes`,** and flags a sender who is new to the thread.
-- `suspect` is true when the type thinks the message is forged or spam. **A type names no place:** core's
-  [rules](ORGANISING.md#the-built-in-rules) decide where a message goes.
+- `variables` holds [what the type's parser found](#variables), `suspect` and `automatic` among it. **A type names no
+  place:** core's [rules](ORGANISING.md#the-built-in-rules) decide where a message goes.
 - `senderKind` and the optional `about` say [who sent it and what it's about](ORGANISING.md#who-sent-it-and-what-its-about).
-- `hints.automatic` marks an out-of-office reply or similar, which doesn't bring a waiting thread back.
 - Limits: 1 MB an envelope, 1,000 participants (core indexes them all, some in the background),
   12 thread keys, 1,000 files. A type must trim to these and set `truncated`, not have the message
   refused.
@@ -237,14 +253,15 @@ stays a file.
 | `detail` | A client that knows the type | Opaque to core, versioned by `detailSchema` |
 | `text` | Core's search and summaries | `subject`; `body` without quotes or signatures; `full` with them; `codesFrom`. All with text a person can't see removed |
 
-**Core never interprets `detail`.** If core needs a fact, it becomes an envelope field for every
+**Core never interprets `detail`.** If core needs something from it, that becomes an envelope field for every
 type.
 
 ### How core finds the thread
 
 Core's rules, the same for every type. Keys are opaque, and separate for each type.
 
-**A `suspect` message skips all of this.** Core ignores its keys, `own`
+**A message skips all of this if a rule says it joins nothing,** which [built-in rule
+1](ORGANISING.md#the-built-in-rules) says of a `suspect` one. Core ignores its keys, `own`
 included, starts a thread for it alone, and points no keys at that thread. So it can't pull a real thread into
 spam by reusing a real message's ID, or catch a real message that arrives later. If the user moves it out of
 spam, core then registers those of its keys that nothing else uses.
@@ -344,7 +361,7 @@ A `jmail-rss` repo, with no change to core:
 | **What it stores in core** | The same as email, through `prepare`, the upload links and `commit`: the raw entry, images it keeps, `content.json`, and the message |
 | Thread | Joins `entry:<id>`, so each article is a thread, or `feed:<id>` for a thread for each feed |
 | Display | Sanitised article HTML |
-| Facts | Feed, author, category |
+| Variables | Feed, author, category |
 | Compose, actions | None |
 
 Its table, in [single-table design](README.md#repositories):

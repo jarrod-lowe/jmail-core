@@ -68,9 +68,9 @@ Account IDs are lowercase letters and digits. Times in sort keys are zero-padded
 
 | PK (after `A#<acct>#`) | SK | |
 | --- | --- | --- |
-| `T#<thread>` | `META` | Subject, people shown, preview, summary with who wrote it, its language and which messages it was made from, [labels](ORGANISING.md#labels), its place among them, each with who put it on, when and any day; labels taken off by hand; `nextStep`, `senderKind` and `about`, `unread`, `lastAt`, `count`, `types` (how many of each), `purging`, `contentRev`, `rev` |
+| `T#<thread>` | `META` | Subject, people shown, preview, summary with who wrote it, its language and which messages it was made from, [labels](ORGANISING.md#labels), its place among them, each with who put it on, when and any day; labels taken off by hand; [`open`](ORGANISING.md#next-steps), and the last message [each rule added](ORGANISING.md#adding-a-message); `senderKind` and `about`, `unread`, `lastAt`, `count`, `types` (how many of each), `purging`, `contentRev`, `rev` |
 | `T#<thread>` | `M#<sortAt>#<msg>` | Membership |
-| `M#<msg>` | `META` | Envelope fields, `facts` among them, the type's `audience` when committed, read state, thread, file list, content in use, vector count, the last 20 `deliveryId`s, [what the rules decided](ORGANISING.md#what-a-rule-can-do) and which rule for each, `rev` |
+| `M#<msg>` | `META` | Envelope fields, `variables` among them, the type's `audience` and `untilDone` when committed, read state, thread, file list, content in use, vector count, the last 20 `deliveryId`s, [what the rules decided](ORGANISING.md#what-a-rule-can-do) and which rule for each, `done`, the rule that wrote it if one did, `rev` |
 | `M#<msg>` | `INDEX` | What has been indexed, and when |
 | `L#<list>` | `<lastAt>#<thread>` | List row, with the thread's `rev`. One for each of the thread's labels. Called a label row below |
 | `K#<type>#<hash>` | `META` | Thread key → thread, and when last used. A weak key holds up to 10 of these, newest first |
@@ -133,7 +133,13 @@ worst:
 | Thread keys, at most 12 | 12 |
 | Vector count, usage, and two rows removed: `PREP`, and `PURGE` or `BACK` (a thread never has both) | 4 |
 | **Always in the commit** | **82** |
+| Messages [added by rules](ORGANISING.md#adding-a-message), at most 3: the message, its membership, a tombstone check and its `PREP` row removed, 4 each | 12 |
+| **With those** | **94** |
 | People and address rows | what fits, and the rest by `enrich` at once afterwards |
+
+**An added message needs no commit of its own.** It shares the log row, the thread's rows, and the vector and usage
+counts. `ingest` writes its `content.json` first, with a `PREP` row like any upload, so a file left by a commit that
+came to nothing is cleared away. The log row lists both messages, so it is indexed like any other.
 
 A typical message is about 20 items. A bulk edit is split into transactions of about 15 threads, each
 complete in itself. A client's `Idempotency-Key` becomes a row holding the result of each piece as it
@@ -238,11 +244,11 @@ These are [places](ORGANISING.md#places), and a thread is in one place only. Tra
 `all`. A new message brings a thread back from archive or trash ([decision 8](README.md#decisions-for-the-owner)), by a
 [built-in rule](ORGANISING.md#the-built-in-rules) or one of your own.
 
-**Spam is protected before any rule runs:**
+**Spam is dealt with before the message has a thread, so before any other rule:**
 
 | A new message | Then |
 | --- | --- |
-| Is [`suspect`](TYPE-CONTRACT.md#the-envelope) | It [joins nothing](TYPE-CONTRACT.md#how-core-finds-the-thread), and starts a thread in spam |
+| Is [`suspect`](TYPE-CONTRACT.md#variables) | [Rule 1](ORGANISING.md#the-built-in-rules): it [joins nothing](TYPE-CONTRACT.md#how-core-finds-the-thread), and starts a thread in spam |
 | Would join a thread in spam | If **every** incoming message in the thread is verified and from one address, and this one is too, it stays in spam, unread. Otherwise it starts a thread of its own, so nobody can hide real mail by getting a thread marked as spam first |
 
 **Any way out of trash or spam removes the `PURGE` row in the same commit**, including moving it by hand.
@@ -322,14 +328,15 @@ the right place. Search needs no change, as vectors don't hold the thread.
 
 - Point-in-time recovery on the table, 7 days. A restore makes a new table, so its name is a
   setting. Files are protected by versions and Object Lock.
-- **A restore mustn't lose mail accepted after the restore point.** So `ingest` stores each envelope
-  in S3 before committing, and each purge's marker (IDs and counts only) stays in S3 for 90 days.
-  After a restore, and before anyone can log in, a repair job runs every marked purge again,
-  since restored rows would bring that mail back. It then commits every envelope stored since 15 days
-  before the restore point, as one may have waited 14 days in a queue. Envelopes already present
-  change nothing, and new ones go through the rules as they were at the restore point. Clients need nothing special:
-  comparing puts them right. Changes to labels, places, rules and read state made since that point are lost. **So the
-  runbook pauses summaries first,** until the user has checked for a lost rule that kept something from the model.
+- **A restore mustn't lose mail accepted after the restore point.** So `ingest` stores each envelope in S3 before
+  committing, and each purge's marker (IDs and counts only) stays in S3 for 90 days. After a restore, and before
+  anyone can log in, a repair job runs every marked purge again, since restored rows would bring that mail back. It
+  then commits every envelope stored since 15 days before the restore point, as one may have waited 14 days in a
+  queue. Envelopes already present change nothing, and new ones go through the rules as they were at the restore
+  point. That adds any message a rule added, with the same ID, so those have no stored envelope of their own. Clients
+  need nothing special: comparing puts them right. Changes to labels, places, rules, read state and what is done made
+  since that point are lost. **So the runbook pauses summaries first,** until the user has checked for a lost rule
+  that kept something from the model.
 - **Nor may it undo a change of who owns what.** Every change to [directory rows](#directory-rows),
   removals included, adds a numbered `DIRLOG` row in the same transaction, so **only changes that
   happened are recorded, in their real order**. The row is copied to S3, under a prefix only the base
@@ -339,15 +346,16 @@ the right place. Search needs no change, as vectors don't hold the thread.
   account's owner can log in, a moved address delivers to the right account, and a closed account stays
   closed and gets no replayed mail. Account setup then runs again for any account that lacks it. Type
   manifests aren't recorded, as each type can register again.
-- **One table returns to one moment**, logins and mail together. AWS doesn't say whether a commit in progress
-  at that moment can come back in part, so before replaying, the same job commits again any message that is
-  incomplete, and repairs the rest. **The thread row's own state is kept as restored:** its labels and place
-  with all they record, its due date, and `purging`. Only what comes from messages is worked out again (`count`, `unread`,
-  `lastAt`, people, preview), then the label, month and `BACK` rows are rebuilt from the thread rows. If a thread row
-  is missing, its place and labels come from any label rows left. Otherwise it goes in `spam` if its stored envelope says `suspect`,
-  and in `inbox` if not, without running your rules, so that nothing is hidden. It
-  writes the tombstones of every marked purge.
+- **One table returns to one moment**, logins and mail together. AWS doesn't say whether a commit in progress at that
+  moment can come back in part, so before replaying, the same job commits again any message that is incomplete, and
+  repairs the rest. **The thread row's own state is kept as restored:** its labels and place with all they record, its
+  due date, and `purging`. Only what comes from messages is worked out again (`count`, `unread`, `lastAt`, people,
+  preview, `open`), then the label, month and `BACK` rows are rebuilt from the thread rows. If a thread row is
+  missing, its place and labels come from any label rows left. Otherwise it goes in `spam` if built-in rule 1 matches
+  its stored envelope, and in `inbox` if not, without running your rules, so that nothing is hidden. It writes the
+  tombstones of every marked purge.
 - **No thread is purged by date for 30 days after a restore**, as one taken out of the trash since the
   restore point is back in it.
-- Export is a Step Functions job: raw originals with their media types, and JSON Lines for threads,
-  labels, people and summaries. Raw email comes out as EML without core knowing what EML is.
+- Export is a Step Functions job: raw originals with their media types, and JSON Lines for threads, labels, people and
+  summaries, and for messages with no original, such as notes and next steps, with which are done and which a rule
+  wrote. Raw email comes out as EML without core knowing what EML is.

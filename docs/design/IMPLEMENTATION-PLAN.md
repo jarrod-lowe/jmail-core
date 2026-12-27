@@ -22,7 +22,7 @@ it.
 | [7](#goal-7-summaries) | Get a summary of each conversation | core |
 | [8](#goal-8-never-lose-one) | Know that no email is lost, and that a backup can be restored | core, email, `ses-mail` |
 | [9](#goal-9-delete-for-good-and-export) | Have things really deleted, and take a copy out | core |
-| [10 to 13](#goals-10-to-13-ready-for-a-client) | Build the client on it, write notes, send, and be told on your phone. In outline only | core, email, note |
+| [10 to 13](#goals-10-to-13-ready-for-a-client) | Build the client on it, write notes and next steps, send, and be told on your phone. In outline only | core, email, note |
 
 Goals 1 to 4 are in order. After that, 5 and 6 can go in either order, and so can 7 and 8 once these are done:
 
@@ -258,7 +258,7 @@ feature](architecture/DATA-MODEL.md#import-a-later-version), which stays out.
 | --- | --- | --- | --- |
 | 5.1 | core | `POST /threads:modify` for read and unread, with `Idempotency-Key` | Sent twice, it changes things once. The reply gives the new state |
 | 5.2 | core | [Labels](architecture/ORGANISING.md#labels) as data: the built-in ones, the `place` set, and an entry on the thread for each. Moving by hand | Each move can be reversed. After random moves at once, every thread is in exactly one place |
-| 5.3 | core | The rule engine, with only the [built-in rules](architecture/ORGANISING.md#the-built-in-rules) for a message that arrives or is saved (1 to 5) | Each row of that table has a test. The engine's code names no ordinary place |
+| 5.3 | core | The rule engine, with only the [built-in rules](architecture/ORGANISING.md#the-built-in-rules) for a message that arrives or is saved (1 to 5). Rule 1 runs before joining, and takes over what 4.4 did for `suspect` | Each row of that table has a test. The engine's code names no ordinary place |
 | 5.4 | core | [`seen`](architecture/ORGANISING.md#moving-a-thread-that-has-just-changed), and [what may join a thread in spam](architecture/DATA-MODEL.md#trash-spam-and-new-mail) | Real mail can't be hidden by a thread marked as spam, or by a move that crosses a reply |
 | 5.5 | core | Your own labels: create, rename, delete, put on, take off. `flagged` | Up to 100 threads in a call, with a result for each |
 | 5.6 | core | `POST /messages:modify`, for the read state of one message | Marking one email unread leaves the others alone |
@@ -297,7 +297,7 @@ Bedrock calls cost money, so the first one needs your approval.
 | 6.10 | core | A limit on searches for each person, answered with `rateLimited`. Before reranking, which is what makes a search cost money | Past the limit, that person is refused and nobody else is. A normal day's use never reaches it |
 | 6.11 🔑 | core | Reranking in Oregon, with its 1-second limit | With it blocked, search still answers, and says so |
 | 6.12 | core | The [rule](architecture/ORGANISING.md#the-built-in-rules) for a day that comes (6), run hourly, in the account's time zone | One due today is back in `now`, once, and says why. Moving it first cancels that |
-| 6.13 | core, email | [Facts](architecture/TYPE-CONTRACT.md#facts) in the envelope. One PR in each | A pipeline email from GitHub says so |
+| 6.13 | core, email | A type's own [variables](architecture/TYPE-CONTRACT.md#variables) in its manifest and the envelope. One PR in each | A pipeline email from GitHub says so |
 | 6.14 | core | [Your own rules](architecture/ORGANISING.md#what-a-rule-can-match), adding labels only, with the [preview](architecture/ORGANISING.md#making-one) | A rule for GitHub's pipeline emails labels those and no others from GitHub |
 | 6.15 | core | [Your rules may move threads](architecture/ORGANISING.md#when-your-rule-moves-a-thread), in the order you choose | The [checks](architecture/README.md#checks-to-build-in) for a rule that archives, one that trashes, and rules that disagree |
 | 6.16 | core | Applying a rule to old mail, to label, move or both, and undoing it | It moves only what is still in the inbox and matches in full. Undoing leaves alone what you have moved since |
@@ -386,15 +386,17 @@ client, live updates (AppSync Events), and a static site kind for `jmail-web`.
 | 10.6 | core | [Undoing a deleted label](architecture/CLIENT-NEEDS.md#undoing-a-deleted-label) | Every thread and rule has it back |
 | 10.7 🔑 | core | [Small pictures](architecture/CLIENT-NEEDS.md#small-pictures) | A hostile picture fails alone, and the original still opens |
 
-### Goal 11: notes
+### Goal 11: notes and next steps
 
-**Done when** you can write, correct and delete a note in any thread. **Needed from rdk:** nothing new.
+**Done when** you can write, correct and delete a note in any thread, and give it a next step. **Needed from rdk:** nothing new.
 
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
 | 11.1 | core | `POST /messages`, with a private version of the `sample` type | [Every rule for private types](architecture/TYPE-CONTRACT.md#private-types) holds |
 | 11.2 | core | [Changing, deleting and restoring one](architecture/CLIENT-NEEDS.md#changing-and-deleting-a-note) | Two devices changing the same note: the second is told |
-| 11.3 🔑 | note | New repo: a manifest, and its registration | The client offers it with no change to the client |
+| 11.3 | core | [`untilDone`](architecture/ORGANISING.md#next-steps): `open` on the thread, and marking done | The next steps [check](architecture/README.md#checks-to-build-in) passes |
+| 11.4 🔑 | note | New repo: a manifest each for notes and next steps, and their registration | The client offers both with no change to the client |
+| 11.5 | core | [Rules that add a message](architecture/ORGANISING.md#adding-a-message), on new mail and on mail already here. Needs 6.16 | The [check](architecture/README.md#checks-to-build-in) for one passes. Undoing leaves what you changed or finished |
 
 ### Goal 12: sending
 
@@ -430,6 +432,7 @@ Not planned in detail. Each gets its own goals and pull requests when its turn c
 | **A UI** | [`jmail-web`](https://github.com/jarrod-lowe/jmail-web), on CloudFront. It starts from the OpenAPI document | Goal 10, and you, on what it should be. That is worked out in its own repo |
 | **What someone is asking** | [Picking out the question](architecture/CLIENT-NEEDS.md#what-someone-is-asking) in a thread | A small paid test, and your approval of it |
 | **Rules that keep messages together or apart** | [A stage before joining](architecture/ORGANISING.md#later-keeping-messages-together-or-apart) | Splitting and merging threads |
+| **More parsers** | [Patterns of your own, and spam checking](architecture/ORGANISING.md#later-more-parsers) | 6.13 and 6.14. For any that calls AI or another service, your decision |
 | **Other people** | Invites, storage quotas, closing an account, a second kind of login | Someone else wanting an account |
 
 `ETag`, `Client-Version`, a separately written client, settings for each type and `announce-accounts` wait
