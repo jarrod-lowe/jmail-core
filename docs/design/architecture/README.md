@@ -400,7 +400,7 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | A broken rule | One of your rules made to fail: the message is still stored, in `inbox`. If the rule said `none`, its text still isn't sent to the model |
 | Kept out of summaries | Marked text in a message that a rule leaves out is in no request to the model: not when a later message arrives, nor from the sweep or a new parse |
 | Your own summary | It shows at once with no model call, and a later message that doesn't match replaces it |
-| Marked read by rule | A friend's unread email, then one a rule marks read, in one thread: the thread is unread |
+| Marked read by rule | A friend's unread email, then one a rule marks read, in one thread: the thread is unread. A thread where a rule marked everything read can still be marked unread, and stays so |
 | By hand wins | A label taken off by hand stays off, whatever arrives and whichever rules run |
 | Search in a label | A search in a label of 50 among 100,000 messages finds what the same search finds when only those 50 exist |
 | Cancel a send | Cancelled at the very moment it is due: it is either sent or a draft again, never both |

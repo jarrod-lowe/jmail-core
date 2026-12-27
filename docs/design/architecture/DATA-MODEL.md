@@ -159,9 +159,13 @@ what a rule kept out, and doesn't try again for ever.
 
 Each message has `read`. A thread is unread when its **latest incoming message** is unread, and a
 thread with none is read. **A message that a rule marked read is passed over** in finding the latest, so it can't hide an
-unread one before it. If every one was, the thread is read. Marking such a message by hand makes it count again. The thread row holds the result, updated in the same commit. Marking a thread
-read or unread marks that same message, even when a reply of yours is newer. Marking all of a thread's
-messages is a separate option.
+unread one before it. The thread row holds the result, updated in the same commit.
+
+- **Marking a thread read or unread marks that same message,** even when a reply of yours is newer. Marking all of a
+  thread's messages is a separate option.
+- **If a rule marked every incoming message read, the thread is read,** and marking the thread unread marks the newest of
+  them.
+- **Marking a message by hand, or through its thread, makes it count again,** as by hand wins. It is no longer passed over.
 
 ## Sync
 
