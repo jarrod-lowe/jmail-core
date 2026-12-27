@@ -28,7 +28,7 @@ Nothing is built. **Designed** means another page says how. **Proposed** means i
 | Leaves some for later and shows the next few | `leftAt` | [Proposed](#left-for-later) | 10 |
 | **Now and Waiting** | | | |
 | Lists each place, the day a thread comes back, and why it did | [The place's entry](ORGANISING.md#places) on the thread | Designed | 5, 6 |
-| Asks "Still want this?" once | `keptAt` | Designed | 10 |
+| Asks "Still want this?" once | `at` and `keptAt`, on [the place's entry](ORGANISING.md#places) | Designed | 10 |
 | Shows your next step | `nextStep` | Designed | 5 |
 | Shows what someone is asking you | The preview for now, and `ask` later | [Put off](#what-someone-is-asking) | Later |
 | **A thread** | | | |
@@ -41,7 +41,8 @@ Nothing is built. **Designed** means another page says how. **Proposed** means i
 | Adds, takes off, makes and renames labels | `/labels`, `threads:modify` | Designed | 5 |
 | Undoes deleting a label | `labels:restore` | [Proposed](#undoing-a-deleted-label) | 10 |
 | Builds a rule from an email, with matches and near misses | [Rules](ORGANISING.md#making-one) | Designed | 6 |
-| Archives or files mail by rule, and says which rule did it | [Your rules](ORGANISING.md#when-your-rule-moves-a-thread) | Designed. **Not in the mock-up yet** | 6 |
+| Leaves mail out of summaries, or gives it a summary of your own | [Summaries by rule](ORGANISING.md#summaries) | Designed. **Not in the mock-up yet** | 7 |
+| Archives, files or marks mail read by rule, and says which rule did it | [Your rules](ORGANISING.md#when-your-rule-moves-a-thread) | Designed. **Not in the mock-up yet** | 6 |
 | Shows the built-in rules among yours, and changes their few values | [Built-in rules](ORGANISING.md#the-built-in-rules) | Designed. **Not in the mock-up yet** | 6, 9 |
 | **Everything** | | | |
 | Finds by words, meaning, place, label, person and date | `POST /search` | Designed | 6 |
@@ -157,14 +158,16 @@ An action of `jmail-email`, `unsubscribe`, offered on a message only when the se
 
 ### Phone notifications
 
-A new Lambda, `notify`, listens to the bus and uses Web Push.
+A new Lambda, `notify`, listens to the bus and uses Web Push. A [built-in rule](ORGANISING.md#the-built-in-rules) says
+which messages count, and [your own](ORGANISING.md#what-a-rule-can-do) can say otherwise. The Lambda follows what is stored
+on the message.
 
 - **`PUT` and `DELETE /devices/{id}`** add and remove one. Logging out removes it, and so does a push service that says it
   has gone.
 - The user chooses **nothing, people only, or everything**, and whether threads that come back count. "People only"
   leaves out `bulk` and `notification`, so a wrong guess can cost a notification but never the message.
 - One is sent at most once for each message, and not for spam, for anything already read, or for what [a rule of yours
-  filed](ORGANISING.md#when-your-rule-moves-a-thread) anywhere but `inbox` or `now`.
+  filed](ORGANISING.md#when-your-rule-moves-a-thread) anywhere but `inbox` or `now`, unless a rule says `notify`.
 - The key that signs them is a secret in SSM, and [can be changed](../CONCEPT.md#files-and-attachments) without every device
   signing up again on the same day.
 

@@ -225,8 +225,9 @@ neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-even
 - **Summaries** are one for each thread, on Nemotron Nano 3 30B with Nova Lite as the backup
   (decided). The queue is delayed 2 minutes. The worker skips the job if the thread's
   [`contentRev`](DATA-MODEL.md#commits) has moved on, because that change queued its own. It reads the
-  whole thread, cut to 20,000 tokens, and writes through the commit helper. Over about 30 words or cut
-  off: ask once more, then use the backup (proposed). Bulk mail is summarised like any other for now.
+  thread, less what a rule leaves out, cut to 20,000 tokens, and writes through the commit helper. Over about 30 words or cut
+  off: ask once more, then use the backup (proposed). Bulk mail is summarised like any other,
+  unless [a rule leaves it out](ORGANISING.md#summaries). Spam isn't.
 - **Summaries are in [the account's language](PROTOCOL.md#the-language-of-summaries)** (the owner, 2026-12-27), once
   that language has been tested. English until then.
 - **The rules that make Nano's weakness acceptable** are part of the design: a summary is plain
@@ -363,6 +364,8 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | 15. Places are labels | One concept in core. A place is a label that a thread has exactly one of, which core enforces (2026-12-27). [How](ORGANISING.md) |
 | 16. Built-in rules | What places, trash and spam do is in rules that can't be deleted, not in special code. The safeguards stay in core (2026-12-27). [Which](ORGANISING.md#the-built-in-rules) |
 | 17. What your own rules may do | Add labels, archive, and move to other ordinary places (2026-12-27). [How](ORGANISING.md#when-your-rule-moves-a-thread). Trash, spam and deleting are [still open](ORGANISING.md#undecided) |
+| 18. Summaries by rule | A rule can leave messages out of the AI summary, or set a summary of your own (2026-12-27). [How](ORGANISING.md#summaries) |
+| 19. More for rules to do | Mark read, notify or not, and correct the kind of sender (2026-12-27). [All the actions](ORGANISING.md#what-a-rule-can-do). Keeping messages together or apart [comes later](ORGANISING.md#later-keeping-messages-together-or-apart) |
 | Storage | [Invariant 2](#invariants) |
 
 ## Checks to build in
@@ -392,7 +395,10 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | Core names no ordinary place | CI passes with a data file that has an extra waiting place, and fails if core's code names one other than `inbox`, `trash` or `spam` |
 | A rule that archives | A message it matches, in a thread with other mail in `inbox`, moves nothing. A reply it doesn't match brings an archived thread back. The same when an offline move crosses either |
 | Rules that disagree | Two of your rules with different moves give the first one's place, and both their labels, whatever the timing. Changing the order while mail arrives gives one or the other, never a mixture |
-| A broken rule | One of your rules made to fail: the message is still stored, in `inbox` |
+| A broken rule | One of your rules made to fail: the message is still stored, in `inbox`. If the rule said `none`, its text still isn't sent to the model |
+| Kept out of summaries | Marked text in a message that a rule leaves out is in no request to the model: not when a later message arrives, nor from the sweep or a new parse |
+| Your own summary | It shows at once with no model call, and a later message that doesn't match replaces it |
+| Marked read by rule | A friend's unread email, then one a rule marks read, in one thread: the thread is unread |
 | By hand wins | A label taken off by hand stays off, whatever arrives and whichever rules run |
 | Search in a label | A search in a label of 50 among 100,000 messages finds what the same search finds when only those 50 exist |
 | Cancel a send | Cancelled at the very moment it is due: it is either sent or a draft again, never both |
@@ -410,6 +416,8 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | Texts, calls | A new repo each. Recordings are files, and transcripts are `text` |
 | Replying on another channel | Core: an action names the target message and the type to send with |
 | Moving, merging and splitting threads | Core: [chunked jobs](DATA-MODEL.md#moving-merging-and-splitting) |
+| Rules that keep messages together or apart | A stage [before joining](ORGANISING.md#later-keeping-messages-together-or-apart), after splitting and merging exist |
+| Rules that fill in details | [A parser on the rule](ORGANISING.md#later-details-filled-in), from a type or made from an example |
 | Rules that act on more than an arriving message | [The rules](ORGANISING.md#rules) already have a **when**. They must not read summaries |
 | Phone notifications | A core consumer of the bus. [Proposed](CLIENT-NEEDS.md#phone-notifications) |
 | Scripts and assistants | Scoped tokens on `/v1`, through a second authoriser |

@@ -26,7 +26,7 @@ it.
 
 Goals 1 to 4 are in order. After that, 5 and 6 can go in either order, and so can 7 and 8 once these are done:
 
-- 7 needs PRs 6.1 (events) and 6.5 (`jobs` and its daily sweep).
+- 7 needs PRs 6.1 (events), 6.5 (`jobs` and its daily sweep), and 6.14 and 6.16 (your own rules).
 - 8 needs 6.5, and 6.7 (rows for each address, which the canary's lookup reads).
 - 9 needs 6.1, 6.5 and all of 8.
 
@@ -301,6 +301,7 @@ Bedrock calls cost money, so the first one needs your approval.
 | 6.14 | core | [Your own rules](architecture/ORGANISING.md#what-a-rule-can-match), adding labels only, with the [preview](architecture/ORGANISING.md#making-one) | A rule for GitHub's pipeline emails labels those and no others from GitHub |
 | 6.15 | core | [Your rules may move threads](architecture/ORGANISING.md#when-your-rule-moves-a-thread), in the order you choose | The [checks](architecture/README.md#checks-to-build-in) for a rule that archives, and for rules that disagree |
 | 6.16 | core | Applying a rule to old mail, to label, move or both, and undoing it | It moves only what is still in the inbox and matches in full. Undoing leaves alone what you have moved since |
+| 6.17 | core | [Rules that mark read](architecture/ORGANISING.md#what-a-rule-can-do) or correct `senderKind` | A message that a rule marks read never hides an unread one |
 
 ## Goal 7: summaries
 
@@ -309,15 +310,16 @@ Bedrock calls cost money, so the first one needs your approval.
 | | Needed from rdk | What jmail needs it to do | Before |
 | --- | --- | --- | --- |
 | R24 | Queue: delay | New messages wait 2 minutes | 7.1 |
-| R25 | Queue: pausing | A trigger switched off by hand stays off through a deploy. An ordinary apply would switch it back on | 7.4 |
+| R25 | Queue: pausing | A trigger switched off by hand stays off through a deploy. An ordinary apply would switch it back on | 7.5 |
 
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
 | 7.1 🔑 | core | `summarise` queue with its 2-minute delay, to a stub in `enrich`, with permission for both models | Three quick messages in a thread lead to one job that isn't skipped |
-| 7.2 | core | Writes a summary with Nemotron Nano 3 30B. The API returns it, marked as written by AI | Saving a summary doesn't queue another one. It is plain text with no links |
-| 7.3 | core | Too long or cut off: ask again, then Nova Lite | Lengths recorded, as counts only |
-| 7.4 | core | Spending alarm. Pausing by hand, with a runbook | Still paused after a deploy. Search indexing carries on |
-| 7.5 | core | The sweep covers missing summaries | Older conversations have one |
+| 7.2 | core | [What a rule says about summaries](architecture/ORGANISING.md#summaries), stored on each message: `ai`, `none` or your own text. Before any text goes to a model | Your own text shows at once, and a later message that doesn't match clears it. The stub's list of what it would read leaves out `none` |
+| 7.3 | core | Writes a summary with Nemotron Nano 3 30B. The API returns it, marked as written by AI | Saving a summary doesn't queue another one. It is plain text with no links |
+| 7.4 | core | Too long or cut off: ask again, then Nova Lite | Lengths recorded, as counts only |
+| 7.5 | core | Spending alarm. Pausing by hand, with a runbook | Still paused after a deploy. Search indexing carries on |
+| 7.6 | core | The sweep covers missing summaries, and a rule about them can be applied to old mail | Older conversations have one, but not those a rule left out |
 
 ## Goal 8: never lose one
 
@@ -417,6 +419,7 @@ each device](architecture/CLIENT-NEEDS.md#phone-notifications).
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
 | 13.1 🔑 | core | Devices, the signing key, and `notify` | One notification for each message, and none after logging out |
+| 13.2 | core | [Rules that notify or don't](architecture/ORGANISING.md#what-a-rule-can-do) | A device set to nothing stays silent whatever a rule says |
 
 ## Later
 
@@ -426,6 +429,7 @@ Not planned in detail. Each gets its own goals and pull requests when its turn c
 | --- | --- | --- |
 | **A UI** | [`jmail-web`](https://github.com/jarrod-lowe/jmail-web), on CloudFront. It starts from the OpenAPI document | Goal 10, and you, on what it should be. That is worked out in its own repo |
 | **What someone is asking** | [Picking out the question](architecture/CLIENT-NEEDS.md#what-someone-is-asking) in a thread | A small paid test, and your approval of it |
+| **Rules that keep messages together or apart** | [A stage before joining](architecture/ORGANISING.md#later-keeping-messages-together-or-apart) | Splitting and merging threads |
 | **Other people** | Invites, storage quotas, closing an account, a second kind of login | Someone else wanting an account |
 
 `ETag`, `Client-Version`, a separately written client, settings for each type and `announce-accounts` wait

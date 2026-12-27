@@ -26,8 +26,8 @@ All under `/v1/accounts/{acct}` except the first four.
 | `POST /files:link` | Download links for up to 50 files, or [small copies](CLIENT-NEEDS.md#small-pictures) of pictures |
 | `POST /uploads` | A checked upload link |
 | `GET`, `POST`, `PATCH`, `DELETE /labels` | Your own labels. `POST /labels/{id}:restore` [undoes deleting one](CLIENT-NEEDS.md#undoing-a-deleted-label) |
-| `GET`, `POST`, `PATCH`, `DELETE /rules` | [Rules](ORGANISING.md#rules), in order. Built-in ones are marked, and only their few values can change. `POST /rules/{id}:apply` runs one over mail already here, to add its labels, to move threads, or both |
-| `POST /rules:preview` | What an unsaved rule matches, where each thread would go, and its near misses |
+| `GET`, `POST`, `PATCH`, `DELETE /rules` | [Rules](ORGANISING.md#rules), in order. Built-in ones are marked, and only their few values can change. `POST /rules/{id}:apply` runs [the actions you name](ORGANISING.md#making-one) over mail already here |
+| `POST /rules:preview` | What an unsaved rule matches, what each action would do, and its near misses |
 | `GET /people`, `GET /people/{id}` | People. `starting=` [finds them as you type](CLIENT-NEEDS.md#finding-people-as-you-type) |
 | `PATCH /settings` | The account's own settings: its language and time zone |
 | `GET`, `PUT /types/{type}/settings` | A type's settings |
@@ -118,7 +118,8 @@ Core keeps the values and never reads them, so an app can add a setting with no 
 
 **Summaries are written in the account's language,** whatever the thread's (the owner, 2026-12-27).
 
-- Each summary records the language it is in, so a client can mark it for screen readers.
+- Each summary records the language it is in, so a client can mark it for screen readers, and who wrote it: `ai`, or a
+  rule. [Text from your own rule](ORGANISING.md#summaries) has no language recorded, and is never translated.
 - After a change of language, a thread keeps its old summary until its next message. Rewriting
   them all would cost about as much as an import.
 - **Only English has been tested.** Nano is listed for English, Spanish, French, German, Japanese and

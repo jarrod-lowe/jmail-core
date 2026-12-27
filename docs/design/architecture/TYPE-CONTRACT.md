@@ -75,6 +75,10 @@ manifest says, so a new type needs no client release. It may add a richer view f
 | `compose` | That a user can create one, and what the form needs. Absent for a type that can't, such as RSS, and for email until 0.3 | – |
 | `compose.finish` | `send`: the type carries out a `send` action. `save`: [core stores it](#types-that-only-save) | Doesn't offer it |
 
+- **`summarise`** says whether the type's messages have text worth summarising. Core's
+  [built-in rule](ORGANISING.md#the-built-in-rules) reads it, as core names no type, and [the user's
+  rules](ORGANISING.md#summaries) can leave messages out. For a private type it is the only say, as those rules never match
+  its messages.
 - **A type says what it means, never how it looks.** No colours, CSS classes or drawings. The client
   decides that `private` is yellow, so a new look needs no type's deploy, and a client that isn't a web page
   can use the same manifest.
@@ -93,8 +97,8 @@ Details of a message that a [rule](ORGANISING.md#what-a-rule-can-match) can matc
   values that have a name. Its `words` name each one. A value without a name is shown as it is.
 - **Each message carries its own** in the envelope: `"facts": { "reason": "ci_activity" }`. At most 20, of 500
   characters each. One the manifest doesn't list is dropped, not refused.
-- **They come from the message, so a stranger can write them.** They may match one of your rules, and so label or
-  [file that message](ORGANISING.md#when-your-rule-moves-a-thread), and nothing else.
+- **They come from the message, so a stranger can write them.** They may match one of your rules, and so cause
+  [what it does](ORGANISING.md#what-a-rule-can-do), and nothing else.
 - A fact added to a manifest later exists only on messages that arrive after that.
 
 ### Words and languages
@@ -284,7 +288,7 @@ A rule matches on `detail.events.name`. The consumer then skips entries that are
 | `account.created`, `account.deleted` | A type that keeps account data |
 | `type.settingsChanged` | RSS, to update its schedules |
 | `message.stored`, `message.contentChanged` | Core's indexing |
-| `thread.contentChanged` | Core's summaries. **Not** sent for labels, read state or a new summary |
+| `thread.contentChanged` | Core's summaries. Sent whenever [`contentRev`](DATA-MODEL.md#commits) changes. **Not** sent for labels, read state or a new summary |
 | `action.requested` | The type that owns the action, such as `send` |
 | `thread.purging` | Core's `jobs` |
 | `message.purged` | A type that keeps data about messages |
