@@ -209,12 +209,15 @@ Your own rules can overrule 2 to 4, 8 and 9 for the messages they match.
 | | The message's text | The thread shows |
 | --- | --- | --- |
 | `ai` | Goes to the model | One AI summary of the whole thread, as [designed](README.md#background-work) |
-| `none` | **Never goes to the model,** even when a later message in the thread is summarised | An AI summary of the other messages. If there are none, no summary, and the client shows the preview |
+| `none` | **Never goes to the summary model,** even when a later message in the thread is summarised | An AI summary of the other messages. If there are none, no summary, and the client shows the preview |
 | Your text | Goes to the model only if a later message leads to an AI summary, as it is part of the conversation. To keep it out as well, use `none` | Your text, for as long as the newest incoming message is one the rule matched |
 
 - **Your text is yours:** plain, at most 200 characters, never translated, and not marked as written by AI. It is set in
   the same commit as the message, costs nothing and goes to no model. `{` and `}` are refused for now, to keep them for
   [a later idea](#later-details-filled-in).
+- **`none` is about summaries only.** The message is still [indexed for search](../SEARCH-DESIGN.md), which uses AI models of its
+  own. Two of them see its text: one to index it, and one to put results in order, which runs outside Australia
+  ([decision 6](README.md#decisions-for-the-owner)). A client mustn't describe `none` as keeping mail from AI.
 - **A later message that doesn't match** gets a normal summary. So "Build failed again" doesn't hide a person's reply.
 - **No model call is made if nothing it would read has changed,** so a message with `none` costs nothing.
 - **`none` for mail already here** takes the old AI summary away at once. One is then made from what is left, if anything
@@ -378,6 +381,7 @@ fill in the rule's text, such as a summary of "Build of {project}: {result}".
 
 - **Whether your own rules may move to `trash` or `spam`,** or delete for good. Proposed: no. "Block this sender" waits
   for this, as it is a rule that moves to spam.
+- **Whether a rule may keep a message out of search by meaning, and of reranking,** so that no AI model sees it. It would still be found by its words.
 - **Places of your own,** such as "At the shops". Each would be one more label in the `place` set, added to rule 3. But a
   list of fixed places keeps the buttons the same everywhere, and deleting a place needs somewhere for its threads to go.
 - **More special cases that could go the same way:** `nextStep` could be a private message pinned to its thread, and
