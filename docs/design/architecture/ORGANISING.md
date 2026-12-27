@@ -140,8 +140,12 @@ pipeline failures has to look at why the email was sent:
 ```
 
 - **Every `match` must hold, and no `except`.** Any one of a condition's `values` is enough. Nothing nests.
-- **Ways to match:** `is`, `contains`, `startsWith`, `endsWith`. Case, punctuation and repeated
-  spaces are ignored, and words match from their start, so `tidewatch rel` finds "Tidewatch: release". **No regular
+- **Ways to match:** `is`, `contains`, `startsWith`, `endsWith`. Case is ignored.
+- **In text** (`subject`, `text` and facts of kind `text`), punctuation and repeated spaces are ignored too, and words match
+  from their start, so `tidewatch rel` finds "Tidewatch: release".
+- **In addresses, and facts that are a choice, every character counts.** `build-bot@example.com` and
+  `build.bot@example.com` are different senders.
+- **No regular
   expressions**, as they are hard to read and a bad one can stall intake.
 - **Fields every type has:** `type`, `from`, `to`, `subject`, `text`, `hasFile`.
 - **Fields of one type** are [declared in its manifest](TYPE-CONTRACT.md#facts) and named `<type>.<key>`. Core compares
