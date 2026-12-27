@@ -42,6 +42,10 @@ Lambdas re-read the stored manifests every 5 minutes.
   "actions": ["send"],
   "settings": false,
   "summarise": true,
+  "facts": [
+    { "key": "list", "kind": "text" },
+    { "key": "reason", "kind": "choice", "values": ["ci_activity", "review_requested"] }
+  ],
   "words": {
     "en": {
       "name": "Email",
@@ -49,7 +53,11 @@ Lambdas re-read the stored manifests every 5 minutes.
       "create": "Write an email",
       "finish": "Send email",
       "replyTo": "Reply by email to {name}",
-      "replyAll": "{count, plural, one {Reply by email to # person} other {Reply by email to # people}}"
+      "replyAll": "{count, plural, one {Reply by email to # person} other {Reply by email to # people}}",
+      "fact.list": "Mailing list",
+      "fact.reason": "Reason",
+      "fact.reason.ci_activity": "Pipeline",
+      "fact.reason.review_requested": "Review asked for"
     }
   }
 }
@@ -75,6 +83,18 @@ manifest says, so a new type needs no client release. It may add a richer view f
 - **What an account can do** is separate, as it differs between accounts: one with no email address
   can't send email. Startup gives that [for each account](PROTOCOL.md#message-types).
 - At most 256 KB, nearly all of it for `words`.
+
+### Facts
+
+Details of a message that a [rule](ORGANISING.md#rules) can match, and a client can show as a choice. Core never reads
+`detail`, so a type hands these over separately.
+
+- **The manifest lists them:** a `key`, a `kind` (`text`, `choice`, `address` or `yesNo`), and for a `choice` the
+  values that have a name. Its `words` name each one. A value without a name is shown as it is.
+- **Each message carries its own** in the envelope: `"facts": { "reason": "ci_activity" }`. At most 20, of 500
+  characters each. One the manifest doesn't list is dropped, not refused.
+- **They come from the message, so a stranger can write them.** They may choose a label, and nothing else.
+- A fact added to a manifest later exists only on messages that arrive after that.
 
 ### Words and languages
 
@@ -147,8 +167,7 @@ opaque. Because it is fixed by the content, file names and rows are the same on 
 - **A `deliveryId` seen before** (the last 20 are kept): a retry. Nothing changes, and the stored result
   is returned.
 - **New `deliveryId`:** a second real delivery, such as mail to yourself. Core adds the delivered
-  address and any suggested label the thread lacks **except `spam`**, unless the thread is in archive, trash
-  or spam.
+  address. The thread's [place](ORGANISING.md#places) doesn't change, with one exception.
   **If core only had the copy you sent,** this is its first arrival, and counts as new mail.
 - **A copy the type suggests as spam needs its own `dedupeKey`,** so it is a separate message. Otherwise a
   forged copy could move the real one into spam or, arriving first, take its place there.
@@ -177,8 +196,9 @@ opaque. Because it is fixed by the content, file names and rows are the same on 
     "joins": ["mid:…", "mid:…"],
     "weak": { "key": "subj:…", "search": false, "withinDays": 30, "sharedParticipant": true }
   },
-  "suggestLabels": ["inbox"],
-  "hints": { "bulk": false, "lossy": false, "truncated": false, "canary": "…" },
+  "suggestPlace": "inbox",
+  "facts": { "list": "…" },
+  "hints": { "bulk": false, "automatic": false, "lossy": false, "truncated": false, "canary": "…" },
   "files": [{ "id": "raw", "role": "raw" }, { "id": "p1", "role": "attachment", "name": "x.pdf" }],
   "content": { "file": "content", "sha256": "…" }
 }
@@ -187,6 +207,9 @@ opaque. Because it is fixed by the content, file names and rows are the same on 
 - `sortAt` is when the item reached us, not a date the sender wrote.
 - `senderVerified` is `yes`, `no` or `unknown`: whether the type can vouch for the `from` address. **Every
   client shows anything but `yes`,** and flags a sender who is new to the thread.
+- `suggestPlace` is `inbox` or `spam`, and counts only for a new thread. For one that exists, core
+  [decides](ORGANISING.md#what-brings-a-thread-back).
+- `hints.automatic` marks an out-of-office reply or similar, which doesn't bring a waiting thread back.
 - Limits: 1 MB an envelope, 1,000 participants (core indexes them all, some in the background),
   12 thread keys, 1,000 files. A type must trim to these and set `truncated`, not have the message
   refused.
@@ -213,7 +236,7 @@ type.
 
 Core's rules, the same for every type. Keys are opaque, and separate for each type.
 
-**A message whose `suggestLabels` includes `spam` skips all of this.** Core ignores its keys, `own`
+**A message whose `suggestPlace` is `spam` skips all of this.** Core ignores its keys, `own`
 included, starts a thread for it alone, and points no keys at that thread. So it can't pull a real thread into
 spam by reusing a real message's ID, or catch a real message that arrives later. If the user moves it out of
 spam, core then registers those of its keys that nothing else uses.
@@ -313,6 +336,7 @@ A `jmail-rss` repo, with no change to core:
 | **What it stores in core** | The same as email, through `prepare`, the upload links and `commit`: the raw entry, images it keeps, `content.json`, and the message |
 | Thread | Joins `entry:<id>`, so each article is a thread, or `feed:<id>` for a thread for each feed |
 | Display | Sanitised article HTML |
+| Facts | Feed, author, category |
 | Compose, actions | None |
 
 Its table, in [single-table design](README.md#repositories):

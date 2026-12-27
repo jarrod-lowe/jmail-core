@@ -76,7 +76,8 @@ Later features, not designed for yet but not to be ruled out:
   belongs in a thread of another type.
 - Moving messages between threads, merging threads, and splitting them.
 - Managing people by hand: creating, editing and merging them.
-- Automatic rules that label, archive or flag messages as they arrive.
+- Automatic rules that archive or flag messages as they arrive. Rules that label
+  have [been designed](architecture/ORGANISING.md#rules) (2026-12-27).
 - Bulk import of existing history from Gmail. Its summaries are made up front (2026-12-26).
 - Push notifications to phones.
 - Programmatic access for scripts or AI assistants, with scoped tokens.
@@ -116,9 +117,12 @@ Later features, not designed for yet but not to be ruled out:
   thread read, but reading the latest message does, and a new message arriving
   makes the thread unread again. Exactly how that's modelled is left to the
   design.
-- **Labels, not folders.** A thread can have any number of labels. Inbox,
-  Sent, Drafts, Archive, Trash and Spam are built-in labels, and there's one
-  Inbox across all message types.
+- **Places and labels** (2026-12-27). A thread is in exactly one place, which says
+  what you're doing with it: Inbox, Now, one of the waiting places, Archive, Trash
+  or Spam. It can also have any number of labels, which say what it's about and are
+  mainly for narrowing a search. There's one Inbox across all message types.
+  This replaces "labels, not folders", where Inbox and Archive were labels too.
+  [How](architecture/ORGANISING.md).
 - **Labels and flags belong to threads.** This is the starting assumption;
   leave room to move them to messages if implementation shows that's the
   better choice.

@@ -255,10 +255,10 @@ feature](architecture/DATA-MODEL.md#import-a-later-version), which stays out.
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
 | 5.1 | core | `POST /threads:modify` for read and unread, with `Idempotency-Key` | Sent twice, it changes things once. The reply gives the new state |
-| 5.2 | core | Archive, trash, spam and back again. New mail [brings a thread back](architecture/DATA-MODEL.md#trash-spam-and-new-mail) to the inbox, except where the rule for spam says not | Each move can be reversed, restoring the labels it had. Real mail can't be hidden by a thread marked as spam |
-| 5.3 | core | Labels: create, rename, delete, put on, take off. Flags, and the `flagged` list | Up to 100 threads in a call, with a result for each |
+| 5.2 | core | Moving between [places](architecture/ORGANISING.md#places): each waiting place, archive, trash, spam and back again. New mail [brings a thread back](architecture/DATA-MODEL.md#trash-spam-and-new-mail) to the inbox, except where the rule for spam says not | Each move can be reversed, restoring the labels it had. Real mail can't be hidden by a thread marked as spam |
+| 5.3 | core | Labels: create, rename, delete, put on, take off, and who put each on. Flags, and the `flagged` list | Up to 100 threads in a call, with a result for each |
 | 5.4 | core | `POST /messages:modify`, for the read state of one message | Marking one email unread leaves the others alone |
-| 5.5 | core | `GET /threads` for any label, a page at a time | A label of 5,000 threads can be read to its end, with none missed or repeated |
+| 5.5 | core | `GET /threads` for any place or label, a page at a time | A label of 5,000 threads can be read to its end, with none missed or repeated |
 
 **Trash doesn't empty until goal 9.**
 
@@ -287,10 +287,13 @@ Bedrock calls cost money, so the first one needs your approval.
 | 6.5 🔑 | core | The `jobs` Lambda and its daily sweep: finds messages not indexed, and queues them. It also clears abandoned uploads. `jobs` has its own input type, as three kinds of caller will use it. A one-off run covers everything, counting each message's chunks first | All mail from before 6.4 is indexed. Embedding cost is recorded for each account, with an alarm |
 | 6.6 | core | `POST /search` with text only | The [search spike's](spikes/SEARCH-SPIKE-STATUS.md) made-up questions score as they did |
 | 6.7 | core | Commits write rows for each address and person | Everything from one address can be listed. Mail with 1,000 recipients is still stored |
-| 6.8 | core | Filters: dates, sender, label, unread, flagged. Broad ones [split into date windows](SEARCH-DESIGN.md) | The reply says how far back it went, and if anything was left out |
+| 6.8 | core | Filters: dates, sender, place, label, unread, flagged. Labels go in the index. Broad ones [split into date windows](SEARCH-DESIGN.md) | The reply says how far back it went, and if anything was left out |
 | 6.9 | core | `GET /people`, and everything from one person | People made from your mail come back, with their messages |
 | 6.10 | core | A limit on searches for each person, answered with `rateLimited`. Before reranking, which is what makes a search cost money | Past the limit, that person is refused and nobody else is. A normal day's use never reaches it |
 | 6.11 🔑 | core | Reranking in Oregon, with its 1-second limit | With it blocked, search still answers, and says so |
+| 6.12 | core | Threads in `day` [come back](architecture/ORGANISING.md#what-brings-a-thread-back), hourly, in the account's time zone | One due today is back in `now`, once, and says why. Moving it first cancels that |
+| 6.13 | core, email | [Facts](architecture/TYPE-CONTRACT.md#facts) in the envelope. One PR in each | A pipeline email from GitHub says so |
+| 6.14 | core | [Rules](architecture/ORGANISING.md#rules), with the preview, and applying one to old mail | A rule for GitHub's pipeline emails labels those and no others from GitHub |
 
 ## Goal 7: summaries
 

@@ -12,6 +12,7 @@ This says what the system is, not the order to build it in. Nothing is built.
 | This page | Anything. It holds the shape, the invariants and the decisions |
 | [TYPE-CONTRACT.md](TYPE-CONTRACT.md) | Anything that crosses between core and a type |
 | [DATA-MODEL.md](DATA-MODEL.md) | Storage, commits, sync, import, purge |
+| [ORGANISING.md](ORGANISING.md) | Places, labels, rules, and threads that come back |
 | [PROTOCOL.md](PROTOCOL.md) | The client API, login, files, search calls, live updates |
 | [EMAIL.md](EMAIL.md) | `jmail-email` |
 | [SECURITY.md](SECURITY.md) | Anything. Threat model, sessions, roles, delivery, decisions |
@@ -106,7 +107,8 @@ Every plan must keep these. Each has a test.
 | Duplicates | Enforces | Supplies the key that identifies an item |
 | Accounts and addresses | Owns the address map | Supplies the addresses to look up, in order of preference |
 | Threads | Owns, and resolves the keys | Supplies the keys to join on |
-| Labels, read state, flags, trash, spam | All of it | May suggest `inbox`, `sent` or `spam` at intake |
+| Places, labels, read state, flags | All of it | May suggest `inbox` or `spam` at intake |
+| Rules | All of it | Supplies [facts](TYPE-CONTRACT.md#facts) to match on |
 | People | Owns | Supplies addresses, names and roles |
 | Files | Owns storage, access and deletion | Uploads through links core gives it |
 | Showing a message | Generic text, HTML, files | Produces the safe HTML, and an opaque `detail` |
@@ -353,6 +355,8 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | 8. New mail in a thread that is in the trash | The whole thread returns to the inbox. Otherwise an unread reply could be deleted on the old thread's date |
 | 9. Message types describe themselves | Each type's repo registers settings that clients can see: whether it is private, can be created, and how to show it (2026-12-27). [Shape](TYPE-CONTRACT.md#1-registration) |
 | 10. Languages | Each service keeps its own words in every language it has, and a client asks for one. Summaries are in the account's language (2026-12-27). [How](PROTOCOL.md#languages) |
+| 11. Places and labels | Two separate things. Labels are for narrowing searches, mostly put on by rules, and by hand when needed (2026-12-27). [How](ORGANISING.md) |
+| 12. Rules | The user picks which details to match and what each looks like (2026-12-27). [How](ORGANISING.md#rules) |
 | Storage | [Invariant 2](#invariants) |
 
 ## Checks to build in
@@ -376,6 +380,9 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | Security | A type role is refused every call it doesn't need. A person whose login row is removed is refused within a minute. A reset login reaches the same mail, and the old one doesn't. A second kind of login works with no code change. A quarantined email reusing a real email's `Message-ID`, or an exact copy of it, leaves the real one where it was, whichever arrives first. An ID token is refused. A crafted email past every parsing limit is still stored, and holds up no other |
 | Restore | To a moment in the middle of a burst of commits. Mail accepted after the restore point is back, purged mail isn't, labels and flags set before it are kept, and an old client ends up right. An account created since then can log in, a closed one stays closed, a moved address stays moved, and an invite claimed twice at once still has one owner |
 | Core names no type | CI passes with only `sample` installed, and fails if core imports a type |
+| One place | After random moves, arrivals and returns racing each other, every thread is in exactly one place |
+| By hand wins | A label taken off by hand stays off, whatever arrives and whichever rules run |
+| Search in a label | A search in a label of 50 among 100,000 messages finds what the same search finds when only those 50 exist |
 | Private messages | A draft that replies to, quotes, forwards or takes a file from one is refused, and so is a manifest that would let one be sent |
 | Words | Registration refuses a manifest with an incomplete `en`, or a translation whose placeholders differ |
 
@@ -389,7 +396,7 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | Texts, calls | A new repo each. Recordings are files, and transcripts are `text` |
 | Replying on another channel | Core: an action names the target message and the type to send with |
 | Moving, merging and splitting threads | Core: [chunked jobs](DATA-MODEL.md#moving-merging-and-splitting) |
-| Rules | A core feature listening for `message.stored`. Must not read summaries |
+| Rules that do more than label | `ingest` runs [the rules](ORGANISING.md#rules). They must not read summaries |
 | Phone notifications | A core consumer of the bus |
 | Scripts and assistants | Scoped tokens on `/v1`, through a second authoriser |
 | Shared accounts | More membership rows. Read state is by account, so personal read state would need new rows |

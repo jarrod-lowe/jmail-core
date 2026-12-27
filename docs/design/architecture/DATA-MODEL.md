@@ -50,8 +50,10 @@ Account IDs are lowercase letters and digits. Times in sort keys are zero-padded
 | --- | --- | --- |
 | `STATE` | `META`, `USAGE`, `SET#<type>` | Settings (the account's language among them), bytes stored, type settings |
 | `LOG` | `<time-ordered ID>` | One row a commit: changed IDs, events, who, correlation. Feeds the event bus. Kept 30 days |
-| `LABELS` | `<label>` | Name, role, colour |
-| `MONTH#<label>` | `<yyyy-mm>` | Threads in the label that month: total, unread, fingerprint |
+| `LABELS` | `<label>` | Name, colour |
+| `RULES` | `<rule>` | A [rule](ORGANISING.md#rules) |
+| `BACK#<yyyy-mm-dd>` | `<thread>` | A thread to return that day |
+| `MONTH#<list>` | `<yyyy-mm>` | Threads in the list that month: total, unread, fingerprint. A list is a place, a label, or one core keeps |
 | `VEC` | `<yyyy-mm-dd>` | Vectors by day, for search windows |
 | `ACTION` | `<id>` | State of a requested action |
 | `IDEM` | `<key>` | A client's repeated request and its result, 24 hours |
@@ -63,11 +65,11 @@ Account IDs are lowercase letters and digits. Times in sort keys are zero-padded
 
 | PK (after `A#<acct>#`) | SK | |
 | --- | --- | --- |
-| `T#<thread>` | `META` | Subject, people shown, preview, summary and its language, labels, flags, `unread`, `lastAt`, `count`, `types` (how many of each), `purging`, `contentRev`, `rev` |
+| `T#<thread>` | `META` | Subject, people shown, preview, summary and its language, [place and what goes with it](ORGANISING.md#places), labels and who put each on, labels taken off by hand, flags, `unread`, `lastAt`, `count`, `types` (how many of each), `purging`, `contentRev`, `rev` |
 | `T#<thread>` | `M#<sortAt>#<msg>` | Membership |
-| `M#<msg>` | `META` | Envelope fields, the type's `audience` when committed, read state, thread, file list, content in use, vector count, the last 20 `deliveryId`s, `rev` |
+| `M#<msg>` | `META` | Envelope fields, `facts` among them, the type's `audience` when committed, read state, thread, file list, content in use, vector count, the last 20 `deliveryId`s, `rev` |
 | `M#<msg>` | `INDEX` | What has been indexed, and when |
-| `L#<label>` | `<lastAt>#<thread>` | Label row, with the thread's `rev`. One for each label on the thread |
+| `L#<list>` | `<lastAt>#<thread>` | List row, with the thread's `rev`. One for the thread's place and one for each label. Called a label row below |
 | `K#<type>#<hash>` | `META` | Thread key → thread, and when last used. A weak key holds up to 10 of these, newest first |
 | `AD#<kind>#<value>` | `<sortAt>#<msg>` | Messages to or from an address, with role and vector count |
 | `GONE#<msg>` | `META` | Tombstone of a purged message, 90 days |
@@ -122,7 +124,7 @@ worst:
 | --- | --- |
 | Log row, message, membership, thread | 4 |
 | Tombstone check | 1 |
-| Label rows and month rows: 12 labels (the limit) and the 3 kept by core, 4 each | 60 |
+| Label rows and month rows: the place, 9 labels (the limit), `sent`, `drafts` and the 3 kept by core, 4 each | 60 |
 | Thread keys, at most 12 | 12 |
 | Vector count, usage, `PREP` and `PURGE` rows removed | 4 |
 | **Always in the commit** | **81** |
@@ -216,7 +218,8 @@ mail is summarised up front, at about $37 an account.
 
 ## Trash, spam and new mail
 
-Trash and spam take a thread out of `inbox` and `all`. **When a new message arrives in a thread that
+These are [places](ORGANISING.md#places), and a thread is in one place only. Trash and spam also take it out of
+`all`. **When a new message arrives in a thread that
 is** ([decision 8](README.md#decisions-for-the-owner)):
 
 | Thread is in | Then |
@@ -287,7 +290,7 @@ through to whoever owns `*@domain`. Only the operator can release one.
 ## Lists with several filters
 
 One set of rows drives each list, and the rest of the filter is checked on each thread or message:
-the address if there is one, otherwise the label, otherwise `all`. Type, dates, and read and
+the address if there is one, otherwise the label, otherwise the place, otherwise `all`. Type, dates, and read and
 flagged state are carried on, or found from, those rows. Each call examines at most 2,000 rows,
 then returns what it has with a cursor.
 
@@ -323,7 +326,7 @@ the right place. Search needs no change, as vectors don't hold the thread.
   incomplete, and repairs the rest. **The thread row's own state is kept as restored:** labels, flags, trash
   and its due date, and `purging`. Only what comes from messages is worked out again (`count`, `unread`,
   `lastAt`, people, preview), then the label and month rows are rebuilt from the thread rows. If a thread row
-  is missing, its labels come from any label rows left, or else from the stored envelopes' suggestions. It
+  is missing, its place and labels come from any label rows left, or else its place from the stored envelopes' suggestions. It
   writes the tombstones of every marked purge.
 - **No thread is purged by date for 30 days after a restore**, as one taken out of the trash since the
   restore point is back in it.

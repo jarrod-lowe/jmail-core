@@ -13,20 +13,22 @@ All under `/v1/accounts/{acct}` except the first three.
 | `GET /v1/startup` | User, accounts, message types, features, limits, labels, first inbox page, this month's list for the inbox, live-update channel, protocol range |
 | `GET /v1/words?lang=` | Every phrase from core and the types, [in one language](#languages) |
 | `POST /v1/invites:accept` | First login only: takes the invite code |
-| `GET /threads?label=&before=&at=&fields=` | A page of a label, newest first. `at` is a date or a position |
+| `GET /threads?list=&before=&at=&fields=` | A page of a [place or label](ORGANISING.md), newest first. `at` is a date or a position |
 | `GET /threads/{id}?fields=&content=` | The thread and its messages. `content=auto` includes the bodies of unread messages and the latest, up to 5 |
 | `GET /messages/{id}/content/{version}` | One body. A version never changes, so a client fetches it once |
-| `POST /threads:modify` | Labels, read, flag, archive, trash, spam on up to 100 threads. A result for each |
+| `POST /threads:modify` | Place (and its day), labels, next step, read, flag on up to 100 threads. A result for each |
 | `POST /messages:modify` | Read state of single messages |
 | `POST /threads:delete` | Delete for good. Needs a [recent login](SECURITY.md#decisions) |
 | `POST /search` | See [below](#search) |
-| `POST /sync` | Takes labels, a start month and the fingerprints held. Returns the list of each month that differs or is new. [How](DATA-MODEL.md#sync) |
+| `POST /sync` | Takes lists (places and labels), a start month and the fingerprints held. Returns the list of each month that differs or is new. [How](DATA-MODEL.md#sync) |
 | `POST /threads:get` | Up to 100 threads by ID, with the fields asked for. Used after a nudge or a sync |
 | `POST /files:link` | Download links for up to 50 files |
 | `POST /uploads` | A checked upload link |
 | `GET`, `POST`, `PATCH`, `DELETE /labels` | Labels |
+| `GET`, `POST`, `PATCH`, `DELETE /rules` | [Rules](ORGANISING.md#rules). `POST /rules/{id}:apply` runs one over mail already here |
+| `POST /rules:preview` | What an unsaved rule matches, and its near misses |
 | `GET /people`, `GET /people/{id}` | People |
-| `PATCH /settings` | The account's own settings: its language |
+| `PATCH /settings` | The account's own settings: its language and time zone |
 | `GET`, `PUT /types/{type}/settings` | A type's settings |
 | `POST /drafts`, `PATCH /drafts/{id}` | 0.3: common fields, plus `typeOptions` that core doesn't read |
 | `POST /messages` | Saves a message of a type that [only saves](TYPE-CONTRACT.md#types-that-only-save), such as a note, in a thread or a new one. Comes with the first such type |
@@ -66,7 +68,7 @@ what it can do with them:
 
 ```json
 { "lang": "mi", "version": "…",
-  "core": { "error.overQuota": "…", "label.inbox": "…", "why.noAddress": "…" },
+  "core": { "error.overQuota": "…", "place.inbox": "…", "why.noAddress": "…" },
   "types": { "email": { "name": "…", "finish": "…" } } }
 ```
 
@@ -158,14 +160,15 @@ someone loses access, as an open connection isn't checked again.
 `POST /search` with text, filters, `as` (threads or messages), `sort` (relevance or date) and
 `fields`.
 
-- **No text:** listed from DynamoDB: a label, a sender or person, dates, type, read or flagged.
+- **No text:** listed from DynamoDB: a place, a label, a sender or person, dates, type, read or flagged.
 - **With text:** as [SEARCH-DESIGN.md](../SEARCH-DESIGN.md), in ordinary Go, at most 16 queries at
-  once. Afterwards core checks labels, read state and deletion against DynamoDB, groups by thread,
+  once. Labels are [part of the search](ORGANISING.md#labels-are-in-the-search-index). Afterwards
+  core checks place, labels, read state and deletion against DynamoDB, groups by thread,
   and marks matches.
 - **Filter counts:** by date from the daily rows, by sender or person from their address rows.
 - **The reply says what was left out:** `meaningBackTo` (how far back the search by meaning went),
-  `reranked: false` if the reranker was slow or down, and `incomplete` when a label filter
-  was applied afterwards.
+  `reranked: false` if the reranker was slow or down, and `incomplete` when a filter on
+  place, read or flagged was applied afterwards, or a label is still being indexed.
 - **Reranking runs in Oregon for every account** (the owner, 2026-12-26). Lookups are never sent.
 
 ## Speed
