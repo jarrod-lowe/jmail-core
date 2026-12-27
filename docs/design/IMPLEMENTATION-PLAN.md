@@ -184,7 +184,8 @@ and in Gmail as before. It has the sender, subject, preview and time. **This is 
 | R16 | Calling another repo's API | A function, or the `post-apply` hook, may call named methods and paths on **the exact API** whose address was published. A test function must not reach prod's. It covers `ses-mail`'s endpoint too, which rdk didn't make | 3.17 |
 | R10 | Values that differ by environment | Deletion protection and lock times differ between prod and test. The resources are the same, as rdk's rules ask | 3.22 |
 
-`note` is the made-up message type that core tests with. It gives the API something to return in 3.8, before
+`sample` is the made-up message type that core tests with. (It was called `note` until 2026-12-27, when notes
+became a real type planned for later.) It gives the API something to return in 3.8, before
 any of the email work. The email and `ses-mail` PRs can go on beside core's.
 
 | PR | Repo | What | Done when |
@@ -196,8 +197,8 @@ any of the email work. The email and `ses-mail` PRs can go on beside core's.
 | 3.5 | core | The [commit helper](architecture/DATA-MODEL.md#commits): one transaction, a condition on everything read, retries | A random test with commits racing each other ends correct |
 | 3.6 | core | `messages:commit`: stores the envelope, then the message, a thread of its own and the log row | The same delivery sent twice, or killed at any step, leaves one message |
 | 3.7 | core | Commits also write the list rows (`inbox`, `all`, `unread`) and each month's totals. `startup` and `GET /threads` read them | Newest first, one page, with the right unread count |
-| 3.8 | core | `typekit`, also a tagged module: the signed client. `make note` sends a note through it | **A note comes back from `GET /threads`** |
-| 3.9 | core | [Registration](architecture/TYPE-CONTRACT.md#1-registration): a type sends its manifest at each deploy. `startup` lists the types | A bad manifest fails the deploy, and the last good one stays |
+| 3.8 | core | `typekit`, also a tagged module: the signed client. `make sample` sends a sample message through it | **It comes back from `GET /threads`** |
+| 3.9 | core | [Registration](architecture/TYPE-CONTRACT.md#1-registration): a type sends its manifest at each deploy. `startup` lists the types, with their [words](architecture/TYPE-CONTRACT.md#words-and-languages) | A bad manifest fails the deploy, and the last good one stays. So does an incomplete `en`, or a changed `audience` |
 | 3.10 🔑 | email | New repo: an rdk project with nothing in it, with the same checks as core | An empty apply succeeds |
 | 3.11 🔑 | email | The queue, its dead-letter queue and alarm, and a `receive` that always fails. Publishes the queue's address and `receive`'s role | A hand-made event ends in the dead-letter queue, and the alarm reaches you |
 | 3.12 | `ses-mail` | [Changes 3 and 4](architecture/SES-MAIL-CHANGES.md): the raw-email endpoint and its published address. Off unless an environment names its jmail, as it does for JMAP today | A link opens that one email. Any role but `receive` is refused. **`ses-mail` prod still deploys, with it off** |

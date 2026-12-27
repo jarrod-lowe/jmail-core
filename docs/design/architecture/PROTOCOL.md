@@ -27,6 +27,7 @@ All under `/v1/accounts/{acct}` except the first two.
 | `GET /people`, `GET /people/{id}` | People |
 | `GET`, `PUT /types/{type}/settings` | A type's settings |
 | `POST /drafts`, `PATCH /drafts/{id}` | 0.3: common fields, plus `typeOptions` that core doesn't read |
+| `POST /messages` | Saves a message of a type that [only saves](TYPE-CONTRACT.md#types-that-only-save), such as a note, in a thread or a new one. Comes with the first such type |
 | `POST /messages/{id}/actions/{name}` | 0.3: send |
 | `POST /exports`, `GET /exports/{id}` | Start an export, and get its link when ready. Both need a [recent login](SECURITY.md#decisions) |
 | `POST /account:close` | Close the account. Needs a [recent login](SECURITY.md#decisions) |
@@ -39,6 +40,34 @@ All under `/v1/accounts/{acct}` except the first two.
   see its own edit.
 - **A generic client can show any type** from the common fields and `display`. A client that knows
   the type also uses `detail`.
+
+## Message types
+
+Startup lists each type's [public manifest](TYPE-CONTRACT.md#1-registration) once, and for each account
+what it can do with them:
+
+```json
+{ "types": [{ "type": "email", "icon": "envelope", "…": "…" }],
+  "accounts": [{ "id": "…", "types": { "email": { "create": false, "why": "noAddress" } } }] }
+```
+
+- `create` is true if the type has `compose` and, when it sends, the account holds an address of one of
+  its `addressKinds`. `why` is a code.
+- A thread gives how many messages of each type it holds, as `types`, so a list can say "Email" or
+  "Note" without fetching messages.
+- A message whose type isn't in the list is shown from its common fields, and treated as private.
+
+## Languages
+
+- **Core sends codes and data, never sentences.** That covers errors, reasons, states and built-in labels,
+  which are known by their role (`inbox`), not their name. The client has the words.
+- **Dates are UTC timestamps and counts are numbers.** The client formats them for the user's
+  language and time zone.
+- **The one exception is a [type's words](TYPE-CONTRACT.md#words-and-languages),** which come in every
+  language the type has.
+- **Mail stays in its own language and direction,** whatever the language of the screen.
+- **Still open:** whether summaries are in English or the thread's own language, as
+  [the summary spike asked](../spikes/SUMMARY-SPIKE.md).
 
 ## Errors
 

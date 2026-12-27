@@ -69,6 +69,9 @@ Each version is a starting point, open to change as things turn up.
 Later features, not designed for yet but not to be ruled out:
 
 - RSS, then other message types (text messages, phone calls, ...).
+- **Notes** (2026-12-27): a message type for what you write yourself, in any thread or a new one. Nobody
+  else ever sees them.
+- Languages other than English. Nothing may rule them out (2026-12-27).
 - Smarter threading, including working out that a new message of one type
   belongs in a thread of another type.
 - Moving messages between threads, merging threads, and splitting them.

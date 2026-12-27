@@ -30,19 +30,93 @@ Lambdas re-read the stored manifests every 5 minutes.
 {
   "type": "email",
   "contractVersion": 1,
-  "displayName": "Email",
+  "icon": "envelope",
+  "tone": "plain",
+  "audience": "participants",
   "addressKinds": ["email"],
   "detailSchema": "email/1",
-  "compose": { "subject": true, "html": true, "roles": ["to", "cc", "bcc"], "maxBytes": 40000000 },
+  "compose": {
+    "finish": "send",
+    "subject": true, "html": true, "roles": ["to", "cc", "bcc"], "maxBytes": 40000000
+  },
   "actions": ["send"],
   "settings": false,
-  "summarise": true
+  "summarise": true,
+  "words": {
+    "en": {
+      "name": "Email",
+      "count": "{count, plural, one {# email} other {# emails}}",
+      "create": "Write an email",
+      "finish": "Send email",
+      "replyTo": "Reply by email to {name}",
+      "replyAll": "{count, plural, one {Reply by email to # person} other {Reply by email to # people}}"
+    }
+  }
 }
 ```
 
-- `compose` is absent until the type can send, so clients offer no reply.
-- Core passes the manifest's public parts to clients at startup. A client must cope with a type it
-  has never seen, using the generic display fields.
+Core passes the public parts to clients at startup: everything above except `contractVersion`,
+`detailSchema` and `summarise`. **A client names no type either.** It draws and offers what the
+manifest says, so a new type needs no client release. It may add a richer view for a `detail` it knows.
+
+| Field | Says | If a client doesn't know the value |
+| --- | --- | --- |
+| `icon` | The name of a picture, from a list in `contract` | Shows a plain one |
+| `tone` | What the message means, from a list in `contract`: `plain` or `private` for now | Treats it as `plain` |
+| `audience` | Who can ever see it: `participants`, or `account` for [private types](#private-types) | Treats it as `account` |
+| `compose` | That a user can create one, and what the form needs. Absent for a type that can't, such as RSS, and for email until 0.3 | – |
+| `compose.finish` | `send`: the type carries out a `send` action. `save`: [core stores it](#types-that-only-save) | Doesn't offer it |
+
+- **A type says what it means, never how it looks.** No colours, CSS classes or drawings. The client
+  decides that `private` is yellow, so a new look needs no type's deploy, and a client that isn't a web page
+  can use the same manifest.
+- **Core refuses a value it doesn't know,** as a bad manifest. The last column is for an old client
+  meeting a newer list.
+- **What an account can do** is separate, as it differs between accounts: one with no email address
+  can't send email. Startup gives that [for each account](PROTOCOL.md#message-types).
+- At most 32 KB.
+
+### Words and languages
+
+Everything a person reads must be translatable, though only English is written for now.
+
+- **`words` is keyed by language tag** (BCP 47, such as `en`, `mi` or `pt-BR`). `en` is required and must be
+  complete, or registration fails. Any other language may leave phrases out.
+- **A client picks for each phrase:** the user's language, then the same without its region, then `en`.
+- **Whole phrases, never pieces.** "Reply by email to {name}" is one phrase. A client must not
+  build it from "Reply by" and a type's name, as word order, gender and plurals differ between languages.
+- **Placeholders and plurals use ICU MessageFormat,** as libraries exist for every platform we might use.
+  `contract` lists each phrase's placeholders. Registration fails if a translation adds or drops one.
+- **Phrases are plain text.** A client never treats them, or what fills them, as HTML.
+- **All languages are sent at startup,** so changing language works offline. With a few types it's a
+  few KB.
+- What isn't about one type, such as "Only you can see this", belongs to
+  [the client](PROTOCOL.md#languages).
+
+### Private types
+
+A type with `"audience": "account"`, such as a note, is seen only inside the account. **Core enforces
+this, and doesn't rely on the client:**
+
+- The audience is stored on each message when it is committed. A later manifest can't make old ones
+  public, and core refuses a manifest that changes a registered type's `audience`.
+- Registration fails if a private type has `actions`, or a `finish` of `send`.
+- Core refuses a draft that replies to, quotes or forwards a private message, or that takes a file from
+  one. The draft must name its sources, and the client leaves private messages out of them.
+- No event about a private message goes to another type.
+
+**The limit:** core can't recognise private words that a person pastes into an email, or that a
+faulty client copies in without naming the source. So the client must also keep the two apart on
+screen, with a different look and different words on the button.
+
+### Types that only save
+
+With `"finish": "save"`, creating a message involves nobody outside, so core does it alone. The
+client calls [`POST /messages`](PROTOCOL.md#calls), naming a thread or none, and core commits it through
+the usual path, with the `Idempotency-Key` as its `dedupeKey`. No type code runs, which keeps
+[invariant 3](README.md#invariants).
+
+**So a note's repo is little more than its manifest.** It still has one, as core names no type.
 
 ## 2. Intake calls
 

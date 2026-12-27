@@ -79,7 +79,7 @@ in the email repo, and RSS would have had to copy them.
 Every plan must keep these. Each has a test.
 
 1. **Core names no type.** Core code contains no "email" logic and imports no type repo. Core's own
-   tests use an invented type, `note`, which exists only there.
+   tests use an invented type, `sample`, which exists only there.
 2. **No repo uses another's storage** (the owner's rule, 2026-12-26). Stored data is reached only
    through an entry point its owner provides, so nobody depends on how it is kept. A short-lived link
    handed out by the owner's endpoint is fine. This covers `ses-mail` too. What `jmail-email` may use
@@ -110,6 +110,7 @@ Every plan must keep these. Each has a test.
 | People | Owns | Supplies addresses, names and roles |
 | Files | Owns storage, access and deletion | Uploads through links core gives it |
 | Showing a message | Generic text, HTML, files | Produces the safe HTML, and an opaque `detail` |
+| How a type appears | Passes it on, and enforces who may see it | [Its manifest](TYPE-CONTRACT.md#1-registration): words in each language, icon name, tone, audience |
 | Search | Chunks, embeds, indexes, queries | Supplies cleaned text |
 | Summaries | Prompt, model, spending alarm | Supplies text with hidden parts removed |
 | Client API and sync | All of it | – |
@@ -348,6 +349,8 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | 6. Reranking in Oregon | On for every account |
 | 7. The web client | In its own [`jmail-web`](https://github.com/jarrod-lowe/jmail-web) repo, created 2026-12-27. Needed only at 0.2 |
 | 8. New mail in a thread that is in the trash | The whole thread returns to the inbox. Otherwise an unread reply could be deleted on the old thread's date |
+| 9. Message types describe themselves | Each type's repo registers settings that clients can see: whether it is private, can be created, and how to show it (2026-12-27). [Shape](TYPE-CONTRACT.md#1-registration) |
+| 10. Languages | Nothing may rule out translation (2026-12-27). [Types](TYPE-CONTRACT.md#words-and-languages), [protocol](PROTOCOL.md#languages) |
 | Storage | [Invariant 2](#invariants) |
 
 ## Checks to build in
@@ -370,7 +373,9 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | Handover from `ses-mail` | Every "done when" in [SES-MAIL-CHANGES.md](SES-MAIL-CHANGES.md) |
 | Security | A type role is refused every call it doesn't need. A person whose login row is removed is refused within a minute. A reset login reaches the same mail, and the old one doesn't. A second kind of login works with no code change. A quarantined email reusing a real email's `Message-ID`, or an exact copy of it, leaves the real one where it was, whichever arrives first. An ID token is refused. A crafted email past every parsing limit is still stored, and holds up no other |
 | Restore | To a moment in the middle of a burst of commits. Mail accepted after the restore point is back, purged mail isn't, labels and flags set before it are kept, and an old client ends up right. An account created since then can log in, a closed one stays closed, a moved address stays moved, and an invite claimed twice at once still has one owner |
-| Core names no type | CI passes with only `note` installed, and fails if core imports a type |
+| Core names no type | CI passes with only `sample` installed, and fails if core imports a type |
+| Private messages | A draft that replies to, quotes, forwards or takes a file from one is refused, and so is a manifest that would let one be sent |
+| Words | Registration refuses a manifest with an incomplete `en`, or a translation whose placeholders differ |
 
 ## Later features
 
@@ -378,6 +383,7 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | --- | --- |
 | Importing old mail | `jmail-email` reads it, core stores it. [Notes](DATA-MODEL.md#import-a-later-version) |
 | RSS | A new repo: a schedule, `fetch`, its own table, the contract. [Worked through](TYPE-CONTRACT.md#proof-what-rss-would-need) |
+| Notes: messages you write that go to nobody | A new repo, [little more than a manifest](TYPE-CONTRACT.md#types-that-only-save) |
 | Texts, calls | A new repo each. Recordings are files, and transcripts are `text` |
 | Replying on another channel | Core: an action names the target message and the type to send with |
 | Moving, merging and splitting threads | Core: [chunked jobs](DATA-MODEL.md#moving-merging-and-splitting) |
