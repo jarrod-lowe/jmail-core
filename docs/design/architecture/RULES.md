@@ -626,8 +626,8 @@ wherever the other rules say.
 
 #### When its time comes
 
-**A thread has at most one time. When it has come, the `time.comes` list runs for that thread, once.** One trigger for
-every kind of time, and that going into `spam` sets one, are the owner's (2026-12-29). The rest is proposed.
+**A thread has at most one time. When it has come, the `time.comes` list runs for that thread, once** (the owner,
+2026-12-29, as is a time set by going into `spam`). The rest is proposed.
 
 | The time | Comes from | `currentThread.next` |
 | --- | --- | --- |
@@ -642,23 +642,25 @@ when time.comes
 
 rule old-newsletters "Old newsletters"
   run currentThread
+  if currentThread.next missing
   if currentThread.place is archive
   if currentThread.labels contains lb_newsletters
   deleteForGood
 ```
 
+- **`next` stays as it was when the time came,** whatever an earlier rule moved. If it is missing, the time came from
+  the place itself. So these rules work in any order.
 - **The time is in the entry for the thread's place,** and goes when the thread moves. A delay comes before the
   place's days, which count again if it is cancelled.
 - **`jobs` looks once an hour,** with [a query for what is due](DATA-MODEL.md#account-rows-settings-log-and-jobs) and
   never a scan. What an outage left behind is found too.
-- **It is once even if no rule moves the thread,** as the commit that carries out the rules also marks the time as
-  come. If it crashes, a rule breaks or a module fails, the time stays, and is tried again an hour later. What the
-  other rules chose still counts, and they notify only once. A rule with a [`problem`](#turning-a-rule-off) counts as
-  off here, or it would be tried for ever.
-- **A rule added or turned on later doesn't catch up by itself.** [Applying it](#making-one) does that.
-- **If you change a place's days,** a job works out the times of the threads there. Until it reaches one, its old time
-  is checked against the setting before any rule runs. So a longer time never deletes on the old date, and a shorter
-  one is only late. A thread whose time had come gets another only if the new one is still ahead.
+- **The commit that carries out the rules marks the time as come,** even if none moved the thread. After a crash, or if
+  a rule broke or a module failed, it is tried again an hour later. The other rules still count, and notify only once.
+  A rule with a [`problem`](#turning-a-rule-off) counts as off here, or it would be tried for ever.
+- **A rule added or turned on later** acts on older threads only if you [apply it](#making-one).
+- **If you change a place's days,** a job works out the times of the threads there. Each time is also checked against
+  the setting before any rule runs, so nothing is deleted on an old, earlier date. A thread whose time had come gets
+  another only if the new one is still ahead.
 
 #### Trash and spam
 
@@ -692,7 +694,6 @@ at once and [erased 7 days later](DATA-MODEL.md#deleting-for-good), as when you 
   as [the message you sent](TYPE-CONTRACT.md#message-id-and-duplicates). So for a copy of mail you sent,
   `deleteForGood` in `message.arrives` does nothing. A rule that deletes what you send deletes mail to yourself
   altogether, as it is one message.
-- **How long a thread is kept first** is [a setting for its place](#when-its-time-comes).
 
 ### Before a message goes
 
@@ -911,8 +912,8 @@ as a job that can be undone, since what it changed keeps the job's ID and what w
 then on each is a rule like any other, to edit, move, turn off or delete. Names and descriptions are copied in the
 account's language (proposed), and are yours from then on. Core's code knows none of them by name.
 
-**When a message arrives,** in this order. A new rule goes just above "Join" here, just above "Its time" in
-`time.comes`, and last in any other list, unless the call says where (proposed):
+**When a message arrives,** in this order. A new rule goes just above "Join", or last in any other list, unless the
+call says where (proposed):
 
 | Rule | Steps |
 | --- | --- |
@@ -936,9 +937,9 @@ account's language (proposed), and are yours from then on. Core's code knows non
 | | Out of Spam (proposed) | `run` message; `run` currentThread; `if` `message.type` is email; `if` `currentThread.place` is spam; `moveThread place=inbox` |
 | | New thread of yours | `run` currentThread; `if` `currentThread.isNew` is true; `moveThread place=now` |
 | | Summarise what you write | As "Summarise" |
-| `time.comes` | Emptying | `run` currentThread; `if` `currentThread.place` is trash or spam; [`deleteForGood`](#deleting-for-good) |
-| | Its time | `run` currentThread; `if` `currentThread.next` exists; `moveThread place=currentThread.next` |
-| | Notify when it's back | `run` currentThread; `if` `currentThread.place` is now; `notify phone=true` |
+| `time.comes` | Its time | `run` currentThread; `if` `currentThread.next` exists; `moveThread place=currentThread.next` |
+| | Notify when it's back | `run` currentThread; `if` `currentThread.next` is now; `notify phone=true` |
+| | Emptying | `run` currentThread; `if` `currentThread.next` missing; `if` `currentThread.place` is trash or spam; [`deleteForGood`](#deleting-for-good) |
 
 - **"Notify" names the places that are quiet.** A thread nobody has placed yet is about to go to `inbox`, so you are
   told about that one. A client's choices [for each device](CLIENT-NEEDS.md#phone-notifications) come after it.
@@ -951,14 +952,13 @@ account's language (proposed), and are yours from then on. Core's code knows non
   nothing](#joining-a-thread).
 - **"Spam check":** spam may join a real thread by a reply header.
 - **"Where you wrote it":** each reply and note you write starts a thread of its own.
-- **"Its time":** a thread in `day` stays there when its day comes, and nothing with a delay moves.
+- **"Its time":** a thread in `day`, or with a delay, stays where it is.
 - **"Out of Spam":** when you answer something in `spam`, the thread stays there, and is deleted with your answer in it.
 
 **The order matters too,** and core refuses none of these: a rule that joins above "Blocked senders" or "Spam check",
 as spam can then be put in a real thread; a `stop` above "Back again", as an answer can then stay unannounced in
 `archive` or a waiting place; a rule that moves, below "Notify"; a `stop` above a rule that says `summariser=none`, as
-nothing it stops is summarised; one above "Where you wrote it", unless its rule chooses a thread; and a rule that
-deletes by place, such as "Emptying", below "Its time", as it would delete what that has just moved there.
+nothing it stops is summarised; and one above "Where you wrote it", unless its rule chooses a thread.
 
 ### When starting rules change
 
