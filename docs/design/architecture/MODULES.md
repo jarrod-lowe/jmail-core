@@ -26,7 +26,8 @@ spike](../../../spikes/rules/README.md) has run them, in memory only.
 | `dates` | `from`, and `daysBefore`, `daysAfter` or `within` | `day`: the date moved by that many days, if it [can be used](RULES.md#days-and-delays) |
 | `taggedThread`, later | `key`, a [tag of your own](RULES.md#tags), and `value` | `thread` |
 
-- **They work as a plugin does,** with the same manifest and checks. But they are core's own code, and may ask it more.
+- **They work as a plugin does,** with the same manifest, `reads` included, and checks. But they are core's own code,
+  and may ask it more.
 - **`message` and `currentThread` always give things as they are now,** with what earlier rules decided. "No thread yet"
   needs to know whether a rule has joined the message, and "Notify" where the thread will be. So their results aren't
   kept past a rule that changes them. `findThread` doesn't look again once a rule has chosen a thread. In one rule, a
@@ -59,7 +60,7 @@ hash, so that it fits (proposed).
   "module": "order",
   "contractVersion": 1,
   "version": 3,
-  "reads": ["type", "subject", "text"],
+  "reads": ["message.type", "message.subject", "message.text"],
   "args": [{ "key": "issuer", "kind": "text" }],
   "variables": [
     { "key": "isOrder", "kind": "yesNo" },
@@ -76,7 +77,7 @@ hash, so that it fits (proposed).
 | --- | --- |
 | `module` | Its name, which goes in front of its values. **Modules and types share one list of names,** and one already taken is refused. So are `my`, and any that starts `my-` |
 | `version` | Goes up when its answers might change |
-| `reads` | The parts of the message it needs, which core then sends. Any value that [`message`](#built-in-modules) gives, `to` and `toCount` included. A file is too big for a call. [Why not only arguments](#a-call-and-its-reply) |
+| `reads` | What it needs besides its arguments, which core then sends: any `message.` value that [`message`](#built-in-modules) gives, and any `thread.` value that `currentThread` gives, as in `thread.labels`. It may list both. Empty is a generic plugin, which gets only its arguments (the owner, 2026-12-29). A file is too big for a call. [Why not only arguments](#a-call-and-its-reply) |
 | `args` | What a `run` may pass it. A date, say, or a contact's ID. A rule may pass any value that is of the right kind. One with `"needed": true` must be in the rule, or it can't be saved. Its value may still be missing when the rule runs, and the module must cope |
 | `variables` | What it gives, at most 20. The same entries as [a type's](TYPE-CONTRACT.md#variables). Kinds are in [RULES.md](RULES.md#values) |
 | `call` | How core reaches it. Not for a type |
@@ -131,6 +132,8 @@ The same call again, now with these `answers`:
 - **What is sent is the rule's arguments, and what `reads` lists.** Arguments alone would be one thing less, but every
   rule that runs `order` would then have to pass it `subject` and `text`. Rules that passed different ones would each
   cost a run, and a new version that needs one more part would break them all.
+- **`thread.` values are what `currentThread` would give at that `run`,** in every list, so as the rules above have left
+  the thread.
 - **A value that isn't there is left out.** It is not empty text.
 - **Core checks the whole result:** each value is in the manifest and of its kind. If anything is wrong, none of it is
   used.
@@ -165,8 +168,8 @@ name one.
 - **All are written `{ "id": … }`,** as [a constant in a rule](RULES.md#the-stored-form) is. Core checks each against
   the kind its manifest says, as a label and a place could share an ID. Text is refused there, so text from a message
   is never an ID.
-- **A plugin gets only a stand-in,** such as `r1`, good for that call. Real thread IDs stay in core. A message type is
-  sent by its own ID.
+- **A plugin gets only a stand-in,** such as `r1`, good for that call. Real thread IDs stay in core. A message type or a
+  place is sent by its own ID.
 
 ### Limits
 
@@ -190,7 +193,8 @@ shown.** [RULES.md](RULES.md#when-something-fails) says what the rules make of t
 ## Keeping results
 
 **A module runs once for a message, and what it gave is kept** (the owner, 2026-12-27). A later `run` with the same
-arguments, in any rule, uses that. **`message` and `currentThread` are the exceptions.** They [always give things as
+arguments, in any rule, uses that, unless a `thread.` value it read has changed. In `time.comes`, it is kept only for
+that run of the list. **`message` and `currentThread` are the exceptions.** They [always give things as
 they are now](#built-in-modules), so one runs again if a rule has changed what it gave.
 
 - **What it was asked and told is kept with the result.** If the rules run again, as when a commit has to start over,
@@ -202,8 +206,9 @@ they are now](#built-in-modules), so one runs again if a rule has changed what i
 - **Contacts aren't checked,** nor whether a thread that wasn't chosen has gone to spam. A moment out of date does no
   harm.
 - **Kept on the message** and in its [stored envelope](DATA-MODEL.md#backup-restore-and-export): module, version,
-  arguments, which version of the message's content, questions and answers, and values. `ingest` saves a plugin's
-  there before the commit. So if it dies, the next delivery finds it, and a paid module is seldom paid for twice.
+  arguments, the `thread.` values it read, which version of the message's content, questions and answers, and values.
+  `ingest` saves a plugin's there before the commit. So if it dies, the next delivery finds it, and a paid module is
+  seldom paid for twice.
 - **A reference is kept as "the answer to that question",** not as a thread's ID. So it still means the right thing
   after a merge, or when a message is [replayed after a restore](DATA-MODEL.md#backup-restore-and-export).
 - **A new version of a module changes nothing already kept.** New mail uses it. When applying a rule to mail already

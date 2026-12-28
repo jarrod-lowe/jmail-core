@@ -213,8 +213,9 @@ and the notification, are separate choices anyway.
   message asks for](#after-you-save-or-send), and the rules decide.
 - **All the actions work in the three `message` lists,** except that `holdMessage` is only for `message.preSend`.
   `findThread` is only for `message.arrives`.
-- **`time.comes` has no message** (proposed). So its rules can't use `message`, `findThread`, or a
-  [plugin that reads](MODULES.md#the-manifest) any of one, and can only label, move, notify and delete.
+- **A list must have what a module [reads](MODULES.md#the-manifest).** `message.` values are only in the three `message`
+  lists, and `thread.` ones in all four.
+- **`time.comes` has no message** (proposed). So its rules can only label, move, notify and delete.
 
 **A rule that ends early lets a wider one below act.** If the module that reads bills fails, "Newsletters" might archive
 the bill. So a wide rule names its exceptions, with [`containsNot`](#conditions).
