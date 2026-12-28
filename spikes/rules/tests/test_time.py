@@ -7,17 +7,33 @@ import pytest
 from test_core import check
 from test_saved import her_thread
 
-from rulespike.build import STOP, do, on, pick, ref, rule, run, when
+from rulespike.build import STOP, changed, do, later, on, pick, put_off, ref, rule, run, when
 from rulespike.check import problems
 from rulespike.core import DAY, START
 from rulespike.modules import module, needed
 from rulespike.setup import IDS
+from rulespike.types import MOVED
 from rulespike.types import TIME as COMES
-from rulespike.walks import NOTE, POWER, SHOP, SISTER, Walk, crashes, swap, time_comes
+from rulespike.walks import NOTE, POWER, SHOP, SISTER, Walk, crashes, put, swap, time_comes
 
 
 def place(core, thread="th_2"):
     return core.threads[thread]["place"]
+
+
+def days(place, number, name="days"):
+    """A rule like "Keep for 30 days", for any place."""
+    return on(
+        MOVED,
+        rule(
+            name,
+            run("thread", thread=ref("trigger.thread")),
+            when("thread.place", "is", pick(place)),
+            when("thread.timer", "missing"),
+            run("dates", from_=ref("trigger.now"), plusDays=number),
+            do("setTimer", at=ref("dates.time")),
+        ),
+    )
 
 
 def time(core, thread="th_2"):
@@ -30,7 +46,7 @@ def time(core, thread="th_2"):
 
 def test_a_day_that_you_or_a_rule_chose():
     core = her_thread().core
-    core.you_move("th_2", "day", "2027-03-04")
+    core.you_move("th_2", "day", "2027-03-04", "now")
     assert time(core) == (3 * DAY, "now")
     assert core.hours_pass(3 * DAY - 1) == [] and place(core) == "day"
     (plan,) = core.hours_pass(1)
@@ -41,7 +57,7 @@ def test_a_day_that_you_or_a_rule_chose():
             rule(
                 "b",
                 run("bill", message=ref("trigger.message")),
-                do("moveThread", place=pick("day"), date=ref("bill.due")),
+                *put_off(ref("bill.due")),
             )
         ],
     )
@@ -52,7 +68,7 @@ def test_a_day_that_you_or_a_rule_chose():
 
 @pytest.mark.parametrize("to", ["archive", "trash"])
 def test_a_delay_that_a_rule_set(to):
-    walk = Walk("", yours=[rule("l", do("moveThreadLater", place=pick(to), hours=2))])
+    walk = Walk("", yours=[rule("l", *later(to, 2))])
     walk.mail("", SHOP, "Hello")
     core = walk.core
     assert time(core) == (2, to)
@@ -68,7 +84,7 @@ def test_a_delay_that_a_rule_set(to):
 
 def test_with_emptying_below_its_time_a_delay_to_trash_deletes_at_once():
     """Core doesn't prevent it. The rule's description and the README say so."""
-    walk = Walk("", yours=[rule("l", do("moveThreadLater", place=pick("trash"), hours=2))])
+    walk = Walk("", yours=[rule("l", *later("trash", 2))])
     walk.core.rules.sort(key=lambda rule: rule["id"] == "emptying")
     walk.mail("", SHOP, "Hello")
     walk.core.hours_pass(2)
@@ -76,18 +92,19 @@ def test_with_emptying_below_its_time_a_delay_to_trash_deletes_at_once():
 
 
 @pytest.mark.parametrize(
-    "move",
+    ("move", "seen"),
     [
-        [],
-        [do("moveThread", place=pick("now"))],
-        [do("moveThread", place=pick("day"), date=ref("dates.day"))],
-        [do("moveThreadLater", place=pick("archive"), hours=5)],
+        ([], True),
+        ([do("moveThread", place=pick("now"))], False),  # the move cancelled it
+        (put_off(ref("dates.day")), True),
+        (later("archive", 5), True),
+        ([do("setTimer", at=ref("dates.day"))], False),
     ],
 )
-def test_a_move_or_a_new_time_clears_next_for_the_rules_below(move):
+def test_the_rules_below_see_the_timer_as_it_is_now(move, seen):
     text = on(
         COMES,
-        rule("a", run("dates", today=ref("trigger.today"), from_="2027-03-02", daysAfter=3), *move),
+        rule("a", run("dates", now=ref("trigger.now"), from_="2027-03-02", plusDays=3), *move),
         rule(
             "b",
             run("thread", thread=ref("trigger.thread")),
@@ -99,7 +116,7 @@ def test_a_move_or_a_new_time_clears_next_for_the_rules_below(move):
     core.threads["th_2"]["time"] = {"due": DAY, "next": "archive", "by": "r"}
     core.rules = [rule for rule in core.rules if rule["id"] in ("a", "b")]
     core.hours_pass(DAY)
-    assert core.threads["th_2"]["labels"] == ({} if move else {"lb_x": "b"})
+    assert core.threads["th_2"]["labels"] == ({"lb_x": "b"} if seen else {})
 
 
 @pytest.mark.parametrize(("who", "to"), [("you", "trash"), ("rule", "trash"), ("rule", "spam")])
@@ -121,27 +138,25 @@ def test_days_in_a_place_count_from_when_it_got_there_whoever_moved_it(who, to):
 
 
 def test_any_place_can_have_a_number_of_days():
-    core = her_thread().core
-    core.set_days("now", 10)
-    core.you_move("th_2", "day", "2027-03-02")
+    core = her_thread(days("now", 10)).core
+    core.you_move("th_2", "day", "2027-03-02", "now")
     core.hours_pass(DAY)
     assert (place(core), time(core)) == ("now", (11 * DAY, None))
     assert len(core.hours_pass(10 * DAY)) == 1
     assert (place(core), time(core)) == ("now", None)
 
 
-def test_a_delay_goes_before_the_days_of_the_place():
-    walk = Walk("", yours=[rule("l", do("moveThreadLater", place=pick("archive"), hours=1))])
-    walk.core.set_days("inbox", 10)
+def test_a_timer_set_in_the_same_run_goes_before_the_days_of_the_place():
+    walk = Walk("", yours=[rule("l", *later("archive", 1)), *days("inbox", 10)])
     walk.mail("", SHOP, "Hello")
     assert time(walk.core) == (1, "archive")
 
 
-# --- a move clears it ---
+# --- a move cancels it ---
 
 
 @pytest.mark.parametrize("first", [("day", "2027-03-04"), ("trash",), ("spam",)])
-def test_a_move_clears_it(first):
+def test_a_move_cancels_it(first):
     core = her_thread().core
     core.you_move("th_2", *first)
     core.you_move("th_2", "archive")
@@ -162,20 +177,17 @@ def test_out_of_trash_on_day_29_is_safe_and_going_back_starts_again():
     assert "th_2" not in core.threads
 
 
-def test_more_in_the_thread_changes_no_day_and_no_count_of_days_but_ends_a_delay():
+def test_nothing_but_a_move_cancels_it():
     core = her_thread().core
-    core.set_days("inbox", 10)
-    core.you_move("th_2", "day", "2027-03-04")
+    core.you_move("th_2", "day", "2027-03-04", "now")
     core.you_save("th_2", "n1", type=NOTE)
+    core.you_label("th_2", "lb_x")
+    core.you_move("th_2", "day")  # where it is already
     assert time(core) == (3 * DAY, "now")
-    core.you_move("th_2", "inbox")
-    core.threads["th_2"]["time"] = {"due": 99, "next": "archive", "by": "r"}
+    core.you_move("th_2", "trash")
     core.hours_pass(DAY)
-    core.you_save("th_2", "n2", type=NOTE)
-    assert time(core) == (10 * DAY, None)
-    core.hours_pass(DAY)
-    core.you_save("th_2", "n3", type=NOTE)
-    assert time(core) == (10 * DAY, None)
+    core.you_move("th_2", "trash")
+    assert time(core) == (30 * DAY, None)
 
 
 def test_if_you_move_it_while_its_rules_run_your_move_stands():
@@ -196,7 +208,7 @@ def test_after_an_outage_everything_that_is_due_runs_once_in_order():
     core = Walk("").core
     threads = [core.new_thread("inbox") for _ in range(4)]
     for thread, day in zip(threads, ("04", "02", "10", "03"), strict=True):
-        core.you_move(thread, "day", f"2027-03-{day}")
+        core.you_move(thread, "day", f"2027-03-{day}", "now")
     plans = core.hours_pass(3 * DAY)
     assert [plan["thread"] for plan in plans] == [threads[n] for n in (1, 3, 0)]
     assert [place(core, thread) for thread in threads] == ["now", "now", "day", "now"]
@@ -207,7 +219,7 @@ def test_after_an_outage_everything_that_is_due_runs_once_in_order():
 def test_with_the_rule_off_nothing_moves_and_it_doesnt_come_again(off):
     core = her_thread(off=[off]).core
     where = "trash" if off == "emptying" else "day"
-    core.you_move("th_2", where, "2027-03-04")
+    core.you_move("th_2", where, "2027-03-04", None if off == "emptying" else "now")
     assert len(core.hours_pass(30 * DAY)) == 1
     assert (place(core), time(core)) == (where, None)
     assert core.hours_pass(90 * DAY) == []
@@ -219,7 +231,7 @@ def test_a_day_that_came_and_moved_nothing_breaks_no_rule_that_sets_one():
         rule(
             "b",
             run("bill", message=ref("trigger.message")),
-            do("moveThread", place=pick("day"), date=ref("bill.due")),
+            *put_off(ref("bill.due")),
             do("labelThread", label=pick("lb_x")),
         )
     ]
@@ -236,7 +248,7 @@ def test_a_day_that_came_and_moved_nothing_breaks_no_rule_that_sets_one():
 BAD = [
     rule(
         "bad",
-        run("holiday", today=ref("trigger.today")),
+        run("holiday", now=ref("trigger.now")),
         when("holiday.name", "missing"),
         do("labelThread", label=pick("lb_x")),
     )
@@ -247,7 +259,7 @@ def holiday(args, answers):
     return {"result": {}}
 
 
-HOLIDAY = module(holiday, {"name": "text"}, {"today": needed("date")}, plugin=True)
+HOLIDAY = module(holiday, {"name": "text"}, {"now": needed("time")}, plugin=True)
 
 
 @pytest.mark.parametrize("how", ["module", "off", "rule"])
@@ -261,7 +273,7 @@ def test_if_anything_failed_nothing_is_deleted_and_it_is_tried_again(how, where)
         core.modules["holiday"] |= {"run": crashes}
     if how == "off":
         core.off = {"holiday"}
-    core.you_move("th_2", where, "2027-03-31")
+    core.you_move("th_2", where, "2027-03-31", "now" if where == "day" else None)
     due = time(core)
     (plan,) = core.hours_pass(30 * DAY)
     if where == "day":  # what other rules asked for still counts, and so it has moved
@@ -280,8 +292,7 @@ def test_while_it_is_tried_again_the_phone_is_quiet():
         on(COMES, *BAD, rule("n", do("notify", phone=True))), replace=[dict(HOLIDAY)]
     ).core
     core.modules["holiday"] |= {"run": crashes}
-    core.set_days("now", 1)
-    core.you_move("th_2", "now")
+    core.you_move("th_2", "now", "2027-03-02")
     assert [plan["notify"] for plan in core.hours_pass(DAY)] == [False]
     core.rules = [rule for rule in core.rules if rule["id"] != "bad"]
     assert [plan["notify"] for plan in core.hours_pass(1)] == [True]
@@ -306,7 +317,7 @@ def test_a_rule_that_names_a_deleted_label_is_no_reason_to_try_again():
 
 def test_if_the_handler_breaks_it_is_tried_again(monkeypatch):
     core = her_thread().core
-    core.you_move("th_2", "day", "2027-03-02")
+    core.you_move("th_2", "day", "2027-03-02", "now")
     with monkeypatch.context() as patch:
         patch.setattr("rulespike.core.run_rules", crashes)
         core.hours_pass(DAY)
@@ -325,27 +336,18 @@ def test_actions_that_make_no_sense_are_tried_again():
     assert (place(core), time(core)) == ("trash", (30 * DAY, None))
 
 
-# --- a setting that changes ---
+# --- the number of days is in a rule ---
 
 
-@pytest.mark.parametrize(("days", "due"), [(10, 10), (40, 40), (None, None)])
-def test_a_changed_number_of_days_counts_for_what_is_there(days, due):
+def test_a_changed_number_is_for_threads_that_move_from_then_on():
+    """There is no setting, so nothing goes over the threads that are there already."""
     core = her_thread().core
     core.you_move("th_2", "trash")
-    other = core.new_thread("spam")
-    core.hours_pass(20 * DAY)
-    core.set_days("trash", days)
-    assert time(core) == (due and (due * DAY, None))
-    assert time(core, other) == (30 * DAY, None)
-    core.hours_pass(1)
-    assert ("th_2" in core.threads) == (days != 10)
-
-
-def test_a_changed_number_of_days_leaves_a_delay():
-    walk = Walk("", yours=[rule("l", do("moveThreadLater", place=pick("archive"), hours=1))])
-    walk.mail("", SHOP, "Hello")
-    walk.core.set_days("inbox", 10)
-    assert time(walk.core) == (1, "archive")
+    other = core.new_thread("inbox")
+    keep = next(rule for rule in core.rules if rule["id"] == "keep-30")
+    keep["steps"] = changed(keep["steps"], 30, 10)
+    core.you_move(other, "trash")
+    assert (time(core), time(core, other)) == ((30 * DAY, None), (10 * DAY, None))
 
 
 # --- rules of your own ---
@@ -364,7 +366,8 @@ KEEP = on(
 
 def test_a_rule_of_yours_keeps_one_label_out_of_emptying():
     core = her_thread(KEEP).core
-    other = core.new_thread("trash")
+    other = core.new_thread("inbox")
+    core.you_move(other, "trash")
     core.you_label("th_2", "lb_family")
     core.you_move("th_2", "trash")
     core.hours_pass(30 * DAY)
@@ -372,7 +375,9 @@ def test_a_rule_of_yours_keeps_one_label_out_of_emptying():
     assert core.hours_pass(90 * DAY) == []
 
 
-def test_a_rule_can_give_it_another_time():
+@pytest.mark.parametrize("stops", [True, False])
+def test_a_rule_can_give_it_another_time_and_needs_a_stop(stops):
+    """Or "Its time", below it, sees the new `next` and goes there at once."""
     text = on(
         COMES,
         rule(
@@ -380,14 +385,14 @@ def test_a_rule_can_give_it_another_time():
             run("thread", thread=ref("trigger.thread")),
             when("thread.next", "missing"),
             when("thread.place", "is", pick("inbox")),
-            do("moveThreadLater", place=pick("archive"), hours=5),
+            *later("archive", 5),
+            *([STOP] if stops else []),
         ),
     )
     core = her_thread(text).core
-    core.set_days("inbox", 1)
-    core.you_move("th_2", "inbox")
+    core.you_set_timer("th_2", "2027-03-02")
     core.hours_pass(DAY)
-    assert (place(core), time(core)) == ("inbox", (DAY + 5, "archive"))
+    assert (place(core), time(core)) == ("inbox" if stops else "archive", (DAY + 5, "archive"))
     core.hours_pass(5)
     assert place(core) == "archive"
 
@@ -396,8 +401,7 @@ def test_it_can_move_a_thread_you_can_see_anywhere():
     core = her_thread(
         on(COMES, rule("a", do("moveThread", place=pick("trash")))), off=["emptying"]
     ).core
-    core.set_days("now", 1)
-    core.you_move("th_2", "now")
+    core.you_move("th_2", "now", "2027-03-02")
     core.hours_pass(DAY)
     assert (place(core), time(core)) == ("trash", (31 * DAY, None))
 
@@ -416,7 +420,7 @@ def test_a_rule_sees_the_labels_that_rules_above_it_put_on_or_took_off():
     )
     core = her_thread(text).core
     core.threads["th_2"]["labels"]["lb_y"] = "r"
-    core.you_move("th_2", "day", "2027-03-02")
+    core.you_move("th_2", "day", "2027-03-02", "now")
     core.hours_pass(DAY)
     assert (place(core), core.threads["th_2"]["labels"]) == ("inbox", {"lb_x": "a"})
 
@@ -432,7 +436,7 @@ def test_only_the_thread_that_the_time_is_for_is_touched():
             ),
         )
     ).core
-    core.you_move("th_2", "day", "2027-03-02")
+    core.you_move("th_2", "day", "2027-03-02", "now")
     core.hours_pass(DAY)
     assert core.threads["th_2"]["labels"] == {"lb_x": "a"}
     assert core.threads["th_backups"]["labels"] == {}
@@ -453,8 +457,10 @@ def test_with_emptying_first_only_what_was_30_days_in_trash_or_spam_is_deleted(s
             walk.mail("", rng.choice([SHOP, SISTER, POWER]), "Order 1001", "Due 2027-05-01.")
         if core.threads and rng.random() < 0.6:
             thread = rng.choice(list(core.threads))
-            day = (START + timedelta(days=core.hours // DAY + rng.randint(1, 20))).isoformat()
-            core.you_move(thread, rng.choice(["trash", "spam", "day", "now", "archive"]), day)
+            day = (
+                (START + timedelta(days=core.hours // DAY + rng.randint(1, 20))).date().isoformat()
+            )
+            put(core, thread, rng.choice(["trash", "spam", "day", "now", "archive"]), day)
         before = {k: (t["place"], t["since"]) for k, t in core.threads.items()}
         plans = core.hours_pass(rng.choice([1, 24, 200, 720]))
         assert len({plan["thread"] for plan in plans}) == len(plans)
@@ -486,7 +492,7 @@ def test_what_its_rules_can_use():
     )
     for name in ("message", "findThread", "email", "bill", "order"):
         assert f"{name} needs message" in wrong([run(name), STOP])
-        steps = [run(name, message=ref("trigger.message")), STOP]
+        steps = [run(name, "m", message=ref("trigger.message")), STOP]
         assert "no trigger.message when time.comes" in wrong(steps)
     start = [run("thread", thread=ref("trigger.thread")), when("thread.place", "is", pick("now"))]
     good = (
@@ -495,7 +501,7 @@ def test_what_its_rules_can_use():
         [do("moveThread", place=pick("desk"))],
     )
     good += (
-        [do("moveThreadLater", place=pick("trash"), hours=1)],
+        [*later("trash", 1)],
         [do("notify", phone=True)],
         [do("deleteForGood")],
     )

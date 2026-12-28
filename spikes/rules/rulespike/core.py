@@ -5,12 +5,13 @@ has changed. For what you write, `you_send` and `you_save` do it all.
 """
 
 import json
-from datetime import date, timedelta
+from datetime import datetime, timedelta
+from math import ceil
 
 from rulespike.exchange import IDS, PARTS, Refused, exchange, is_id
 from rulespike.handler import run_rules
 from rulespike.senders import domains
-from rulespike.types import ARRIVES, PRE_SEND, SAVED, TIME, TYPES, can_add
+from rulespike.types import ARRIVES, MOVED, PRE_SEND, SAVED, TIME, TYPES, can_add
 
 BY_REPLY = "findThread.thread"  # where a reply header leads, whoever sent it
 HIDDEN = ("spam", "trash")
@@ -30,9 +31,13 @@ STANDARD, NONE = {"summariser": "standard"}, {"summariser": "none"}
 SUMMARISERS = ("standard", "none", "text")
 # Labels that core makes. They are about mail, so none goes on a person.
 BUILT_IN_LABELS = ("flagged", "unread", "sent", "drafts", "all")
-START, DAY = date(2027, 3, 1), 24  # when the clock starts, and the hours in a day
-DAYS = {"trash": 30, "spam": 30}  # how long a thread is in a place before its time comes
-FURTHEST = 400  # days ahead, whatever a module says
+# When the clock starts, which is also when a day starts in this account, and the hours in a day.
+# The clock is in the account's time zone, and the spike has no summer time.
+START, DAY = datetime(2027, 3, 1, 7), 24
+FURTHEST = 400  # days ahead that a timer can be set, whatever a module says
+# What an action's argument holds, if its name doesn't say so.
+HOLDS = {"next": "place", "at": "time"}
+ON_MESSAGE = ("setMessage", "holdMessage", "sendMessage")
 GUARDED = ("holdMessage", "deleteForGood")
 LOOKS = 2  # threads that a message's rules can look at, besides its own
 MOST = 2  # messages added because of one that arrives, and finished
@@ -56,13 +61,16 @@ class Core:
         self.deleted = set()  # by a rule, so that a repeat doesn't bring it back
         self.runs, self.log = [], []
         self.made = 0  # threads so far, as an ID is never used again
-        self.days = dict(DAYS)  # a setting of the account
         self.off = set(off)  # plugins the operator turned off, for every account
         self.hours = 0  # the clock
 
     def register(self, module):
         name = module["manifest"]["name"]
-        if name in ("my", "trigger") or name.startswith("my-") or name in self.modules:
+        if (
+            name in ("my", "trigger", "joinThread")
+            or name.startswith("my-")
+            or name in self.modules
+        ):
             raise ValueError(f"{name}: the name is taken")
         for arg in module["manifest"]["args"].values() if module["plugin"] else ():
             if set(arg.get("reads", ())) - set(PARTS.get(arg["kind"], ())):
@@ -78,8 +86,8 @@ class Core:
         self.contacts.append(contact)
 
     @property
-    def today(self):
-        return (START + timedelta(days=self.hours // DAY)).isoformat()
+    def now(self):
+        return moment(self.hours)
 
     # --- a message arrives ---
 
@@ -100,22 +108,23 @@ class Core:
             message |= {"from": mail["claimedFrom"], "domain": message["claimedDomain"]}
         return self.run_new(message | {"when": ARRIVES})
 
-    def run_new(self, message):
+    def run_new(self, message, looked=()):
         """`to` is everybody it goes to, each once: To, Cc and Bcc."""
         to = [
             address.casefold() for name in ("to", "cc", "bcc") for address in message.get(name, ())
         ]
         to = list(dict.fromkeys(to))
-        message = {"arrived": self.today} | message | {"to": to, "toCount": len(to)}
+        message = {"arrived": self.now[:10]} | message | {"to": to, "toCount": len(to)}
         draft = {"message": message, "results": {}, "failed": set(), "reruns": 0}
+        draft["before"] = set(looked)
         self.run(draft)
         return draft
 
     def run(self, draft):
-        draft["asked"], draft["broken"], draft["looked"] = [], [], set()
+        draft["asked"], draft["broken"], draft["looked"] = [], [], draft["before"]
         about = draft["message"].get("about")
         own = {"thread": about} if about else {"message": draft["message"]["id"]}
-        draft["trigger"] = {k: {"id": v} for k, v in own.items()} | {"today": self.today}
+        draft["trigger"] = {k: {"id": v} for k, v in own.items()} | {"now": self.now}
 
         def on_error(rule, error):
             draft["broken"].append(rule)
@@ -134,6 +143,7 @@ class Core:
                     ),
                     on_error,
                     draft["trigger"],
+                    lambda verb, actions, so_far=so_far: self.gives(draft, verb, so_far + actions),
                 )
             except Exception as error:
                 # Nothing that these asked for counts.
@@ -155,33 +165,64 @@ class Core:
         """The list for one trigger, without those that are off."""
         return [rule for rule in self.rules if rule.get("when") == when and is_on(rule)]
 
+    def gives(self, draft, verb, actions):
+        """What an action gives the steps below it: `joinThread.thread`, which is the thread that
+        the message is now in, even if a rule above put it there."""
+        if verb != "joinThread":
+            return {}
+        question = {"find": "soFar", "by": "message", "is": draft["message"]["id"]}
+        answer = self.answer(draft["message"], question, actions)
+        draft["asked"].append((question, actions, answer))
+        return {k: v for k, v in answer.items() if k == "thread"}
+
     def commit(self, draft):
-        """Store the message. If any answer has changed since, run all the rules again first."""
+        """Store the message. If any answer has changed since, run all the rules again first. If a
+        thread has moved, the rules for that are run too, and all is saved together."""
         message = draft["message"]
         if self.is_here(message["id"]):
             return None
-        about, again = message.get("about"), False
+        about, sense = message.get("about"), "the handler" not in draft["failed"]
         if about and self.threads.get(about, {}).get("time") != message["time"]:
             return None  # it has moved since
         try:
-            while draft["trigger"]["today"] != self.today or any(
-                self.answer(message, q, so_far) != a for q, so_far, a in draft["asked"]
-            ):
+            while any(self.answer(message, q, so_far) != a for q, so_far, a in draft["asked"]):
                 draft["reruns"] += 1
                 self.run(draft)
-            if again := bool(about and (draft["broken"] or draft["failed"])):
-                # What broke may be a rule that keeps it.
-                draft["actions"] = [a for a in draft["actions"] if a["do"] != "deleteForGood"]
-            plan = self.decide(message, draft["actions"], draft)
+            plan = self.decide_all(draft)
         except Exception as error:
             # An action that makes no sense, so none count. `decide` still gives it both.
             self.log.append(f"the actions: {type(error).__name__}: {error}")
-            plan, again = self.decide(message, []), True
+            plan, sense = self.decide(message, []), False
         if about:
-            self.time_came(about, plan, again)
+            self.time_came(about, plan, not sense or draft["broken"] or draft["failed"])
         else:
             self.store(message, plan)
+        if sense and plan["moved"] and plan["thread"] in self.threads:
+            also = self.has_moved(plan["thread"], draft["looked"])
+            plan["used"] += also["used"]
+            plan["deleted"] = plan["deleted"] or also["deleted"]
+            plan["notify"] = not also["deleted"] and (plan["notify"] or also["notify"])
         return plan | {"reruns": draft["reruns"]}
+
+    def decide_all(self, draft):
+        """What a list came to. For a thread, nothing is deleted if anything broke, as that may have
+        been a rule that keeps it."""
+        actions = draft["actions"]
+        if "about" in draft["message"] and (draft["broken"] or draft["failed"]):
+            actions = [a for a in actions if a["do"] != "deleteForGood"]
+        return self.decide(draft["message"], actions, draft)
+
+    def has_moved(self, thread_id, looked=()):
+        """Run `thread.moved` once, in the same commit as the move. A move that these rules make
+        doesn't run it again. If they break, the move stands."""
+        draft = self.run_new(self.about(thread_id, MOVED), looked)
+        try:
+            plan = self.decide_all(draft)
+        except Exception as error:
+            self.log.append(f"the actions: {type(error).__name__}: {error}")
+            plan = self.decide(draft["message"], [])
+        self.change(thread_id, plan)
+        return plan
 
     # --- modules, and their questions ---
 
@@ -248,6 +289,8 @@ class Core:
                 return source is None and is_your_key(value)  # never text from a message
             if kind == "addresses" and isinstance(value, list):
                 return all(isinstance(address, str) for address in value)
+            if kind == "time" and source:
+                return self.kind_of(source) in ("time", "date")  # a date is when that day starts
             if kind not in IDS:
                 return not isinstance(value, dict | list)
             return is_id(value) and (source is None or self.kind_of(source) == kind)
@@ -256,8 +299,8 @@ class Core:
 
     def kind_of(self, source):
         module, _, key = source.partition(".")
-        if module == "trigger":
-            return key  # each is named for its kind, and `today` isn't an ID
+        if module in ("trigger", "joinThread"):
+            return "time" if key == "now" else key  # the others are named for their kind
         return self.modules[module]["manifest"]["values"].get(key)
 
     def answer(self, message, question, actions):
@@ -280,7 +323,7 @@ class Core:
         wanted = message.get("wantedThread")  # what you write asks for a thread
         wanted = wanted if wanted and wanted["id"] in self.threads else None
         if find == "soFar":
-            held = {"held": True} if holds(actions) else {}
+            held = {"held": True} if holds(self.usable(message, actions)[1]) else {}
             asks = {"wantedThread": wanted} if wanted else {}
             return self.decide(message, actions)["joined"] | asks | held
         if by == "message.id":
@@ -301,7 +344,7 @@ class Core:
             if thread_id not in self.threads:
                 new = thread_id == "new" or thread_id.startswith("new:")
                 return {"id": thread_id, "isNew": True, "labels": []} if new else {}
-            plan = self.decide(self.about(thread_id), [])
+            plan = self.decide(self.about(thread_id, TIME), [])
         return {"id": thread_id, "isNew": plan["isNew"]} | plan["decided"]
 
     def live(self, thread_id):
@@ -326,9 +369,35 @@ class Core:
 
     # --- what the actions come to. This only reads ---
 
+    def usable(self, message, actions):
+        """The join that counts, and the actions that can be done. Each needs all its arguments, and
+        acts on the message that the rules are for, or the thread that this is in."""
+        about, whole = message.get("about"), []
+        for action in actions:
+            args = action["args"]
+            missing = any(v["value"] is None for v in args.values())
+            if not missing and self.right_kinds(args, {n: HOLDS.get(n, n) for n in args}):
+                whole.append(action)
+        mine = None if about else {"id": message["id"]}
+
+        def on_it(action):
+            return mine and value(action, "message") == mine
+
+        joined = self.join(message, [a for a in whole if a["do"] == "joinThread" and on_it(a)])
+        thread = value(joined, "thread") if joined else about and {"id": about}
+
+        def aimed(action):
+            verb, args = action["do"], action["args"]
+            if verb == "joinThread" or "message" in args:
+                return on_it(action)
+            allowed = verb not in ON_MESSAGE and (about or verb != "deleteForGood")
+            return bool(thread and allowed) and value(action, "thread") == thread
+
+        # `none` keeps the text back whatever thread it names, or if there was none yet.
+        return joined, [a for a in actions if says_no_summary(a) or (a in whole and aimed(a))]
+
     def decide(self, message, actions, draft=None):
-        # An argument that takes an ID is named for its kind. With a wrong one, nothing is done.
-        actions = [a for a in actions if self.right_kinds(a["args"], {n: n for n in a["args"]})]
+        joined, actions = self.usable(message, actions)
 
         def every(verb):
             return [a for a in actions if a["do"] == verb]
@@ -337,14 +406,8 @@ class Core:
             # Core's own rules are only for a message that stays.
             own = {rule["id"] for rule in self.after}
             actions = [a for a in actions if a["rule"] not in own]
+            joined = joined if joined in actions else None
 
-        def value(action, name, default=None):
-            return action["args"].get(name, {"value": default})["value"]
-
-        def picked(action, kind):
-            return value(action, kind, {}).get("id")
-
-        joined = self.join(message, every("joinThread"), picked)
         target = picked(joined, "thread") if joined else message.get("about")
         # A rule knew that it belongs there. A reply header, or starting a new thread, isn't that.
         # Nor is anything that you wrote, so that takes no tag from another thread.
@@ -384,11 +447,18 @@ class Core:
             plan["used"].append(action)
         still_open += filter(is_open, plan["add"].values())
 
-        plan["place"], day, mover = self.place(thread, every("moveThread"), picked, value)
+        plan["place"], mover = self.place(thread, every("moveThread"))
         # What the modules `message` and `thread` say: only what is really decided, not what
         # core falls back on.
         plan["joined"] = {"thread": {"id": target}} if target else {}
+        plan["moved"] = thread is None or plan["place"] != thread["place"]
+        plan["time"], timer = self.timer(every("setTimer"))
         plan["decided"] = {"place": {"id": plan["place"]}} if thread or mover else {}
+        # A move cancels the timer there was, unless one is set here.
+        old = thread["time"] if thread and not plan["moved"] else None
+        if time := plan["time"] or old:
+            plan["decided"]["timer"] = moment(time["due"])
+            plan["decided"] |= {"next": {"id": time["next"]}} if time["next"] else {}
         unread = any(not m.get("read", True) for m in held.values())
         plan["decided"] |= {"hasUnread": unread, "hasOpen": bool(still_open)}
         plan["isFallback"] = target is None or (thread is None and mover is None)
@@ -414,13 +484,6 @@ class Core:
             and (yours or "from" in message)
             and not message["suspect"]
         ]
-        later = next(iter(every("moveThreadLater")), None)
-        if later and picked(later, "place") in ("archive", "trash"):
-            due = self.hours + value(later, "hours", 0)
-            day = {"due": due, "next": picked(later, "place"), "by": later["rule"]}
-        plan["moved"], plan["time"] = bool(mover), day
-        if thread and thread["time"] and thread["time"]["next"] and not (mover or day):
-            plan["decided"]["next"] = {"id": thread["time"]["next"]}
         sets = [(k, v["value"]) for a in every("setMessage") for k, v in a["args"].items()]
         plan["fields"] = {
             name: field["combine"]([v for k, v in sets if k == name and v in field["allowed"]])
@@ -434,7 +497,7 @@ class Core:
         # `none` wins wherever its rule is, and otherwise the first does.
         plan["summary"], by = min(asked, key=lambda s: s[0] != NONE, default=(NONE, None))
         plan["notify"] = next((value(a, "phone") for a in every("notify")), False)
-        plan["used"] += [a for a in (by, *every("notify")[:1], later) if a]
+        plan["used"] += [a for a in (by, *every("notify")[:1], timer) if a]
 
         plan["used"] = sorted(plan["used"] + gone, key=actions.index)
 
@@ -453,30 +516,34 @@ class Core:
             plan["used"] = plan["used"] if thread else gone
         return plan
 
-    def join(self, message, actions, picked):
+    def join(self, message, actions):
         """The first `joinThread` that can be done. None leaves the message in a new thread."""
         yours = message["when"] != ARRIVES
         for action in actions:
             target = picked(action, "thread")
             if yours and target in self.threads:
                 return action  # in spam too, as only somebody else's message can't join there
-            if message["suspect"] and target != "new":
+            if message["suspect"] and target in self.threads:
                 continue  # whatever became of the "Suspect mail" rule
             if target and (target == "new" or target.startswith("new:") or self.live(target)):
                 return action
         return None
 
-    def place(self, thread, actions, picked, value):
-        """Where the thread goes, its day, and the action that chose: the first that can be done. It
-        takes the whole thread, from any place, so a careful rule looks at the thread first."""
+    def place(self, thread, actions):
+        """Where the thread goes, and the action that chose: the first that can be done. It takes
+        the whole thread, from any place, so a careful rule looks at the thread first."""
         for action in actions:
-            to, day = picked(action, "place"), None
-            if to == "day" and isinstance(on := value(action, "date"), str):
-                day = day_comes(on, action["rule"])
-            soon = day and self.hours < day["due"] <= self.hours + FURTHEST * DAY
-            if to in PLACES and (to != "day" or soon):
-                return to, day, action
-        return thread["place"] if thread else "inbox", None, None
+            if (to := picked(action, "place")) in PLACES:
+                return to, action
+        return thread["place"] if thread else "inbox", None
+
+    def timer(self, actions):
+        """The first timer that can be set, and the action that set it."""
+        for action in actions:
+            due, to = hours_at(value(action, "at")), picked(action, "next")
+            if due is not None and due <= self.hours + FURTHEST * DAY and to in (None, *PLACES):
+                return {"due": due, "next": to, "by": action["rule"]}, action
+        return None, None
 
     def might_be_private(self, draft):
         """A rule could have said `summariser=none`, but it broke, used a module that failed, or was
@@ -506,8 +573,6 @@ class Core:
         thread = self.threads[thread_id]
         yours = message["when"] == SAVED
         if not plan["deleted"]:
-            if thread["time"] and thread["time"]["next"] and thread["place"] != "day":
-                thread["time"] = self.days_over(thread["place"], thread["since"])  # no delay now
             thread["messages"].append(message["id"])
             kind = TYPES[message["type"]["id"]] if yours else {"private": False, "untilDone": False}
             self.messages[message["id"]] = {
@@ -539,33 +604,35 @@ class Core:
             k: by for k, by in thread["labels"].items() if k not in off or by == "you"
         }
 
-    def put(self, thread, place, time=None):
-        """The only way that a thread changes place. A move clears its time."""
-        time = time or self.days_over(place, self.hours)
-        thread |= {"place": place, "since": self.hours, "time": time}
+    def put(self, thread, place):
+        """The only way that a thread changes place. THIS CANCELS ITS TIMER, whoever moves it. Who
+        moves it can set another at once: `move` for a rule, and `you_move` for you."""
+        thread |= {"place": place, "since": self.hours, "time": None}
 
     def move(self, thread, plan):
         if plan["moved"]:
             self.put(thread, plan["place"])
         thread["time"] = plan["time"] or thread["time"]
 
-    def days_over(self, place, since):
-        days = self.days.get(place)
-        return {"due": since + days * DAY, "next": None, "by": None} if days else None
+    def change(self, thread_id, plan):
+        """What the rules for a thread did to it."""
+        thread = self.threads[thread_id]
+        if plan["deleted"]:
+            self.deleted |= set(thread["messages"])
+            return self.you_delete(thread_id)
+        thread["labels"] = self.labels_of(thread, plan)
+        self.move(thread, plan)
 
     def time_came(self, thread_id, plan, again):
         """It is over, even if no rule moved the thread. But if something broke, it stays, to be
         tried `again`, unless the thread has moved."""
-        thread = self.threads[thread_id]
-        if plan["deleted"]:
-            return self.you_delete(thread_id)
-        thread["labels"] = self.labels_of(thread, plan)
-        if plan["moved"] or plan["time"]:
-            self.move(thread, plan)
-        elif again:
+        self.change(thread_id, plan)
+        if plan["deleted"] or plan["moved"] or plan["time"]:
+            return
+        if again:
             plan["notify"] = False  # it would be sent each time
         else:
-            thread["time"] = None
+            self.threads[thread_id]["time"] = None
 
     def tag(self, tag, thread_id, may_move):
         """A tag leads to one thread. It moves only if a rule knew where the message belongs."""
@@ -616,9 +683,26 @@ class Core:
         self.you_draft(thread_id, message_id, **fields)
         self.go(message_id)
 
-    def you_move(self, thread_id, place, day=None):
-        time = day_comes(day, "you") if place == "day" else None
-        self.put(self.threads[thread_id], place, time)
+    def you_move(self, thread_id, place, at=None, next=None):
+        """Move it, with a timer if you want one: `at` is a date or a moment, and `next` a place.
+        They come together, so that the rules for a move see both. THE MOVE CANCELS ANY TIMER THERE
+        WAS, but moving it to where it is already changes nothing. The answer is what undoes it."""
+        thread, time = self.threads[thread_id], None
+        old = thread["time"] or {}
+        before = {"place": thread["place"], "next": old.get("next")}
+        before["at"] = moment(old["due"]) if old else None
+        if at:
+            time = {"due": hours_at(at), "next": next, "by": "you"}
+        moved = place != thread["place"]
+        self.move(thread, {"moved": moved, "place": place, "time": time})
+        if moved:
+            self.has_moved(thread_id)
+        return before
+
+    def you_set_timer(self, thread_id, at=None, next=None):
+        """Set it, in place of any there was, or clear it."""
+        time = {"due": hours_at(at), "next": next, "by": "you"} if at else None
+        self.threads[thread_id]["time"] = time
 
     def you_delete(self, thread_id):
         """For good, with its messages. A draft that was written in it stays."""
@@ -637,13 +721,6 @@ class Core:
         if message.get("done"):
             message |= {"done": None, "reopened": True}
 
-    def set_days(self, place, days):
-        """It counts for what is there already, from when that got there."""
-        self.days[place] = days
-        for thread in self.threads.values():
-            if thread["place"] == place and not (thread["time"] and thread["time"]["next"]):
-                thread["time"] = self.days_over(place, thread["since"])
-
     def hours_pass(self, hours):
         """Run the rules once for each thread whose time has come, the first to be due first."""
         self.hours += hours
@@ -652,19 +729,31 @@ class Core:
         return [self.commit(self.prepare_time(thread_id)) for thread_id, _ in due]
 
     def prepare_time(self, thread_id):
-        return self.run_new(self.about(thread_id))
+        return self.run_new(self.about(thread_id, TIME))
 
-    def about(self, thread_id):
-        """What stands for the message when a thread's time comes."""
-        what = {"id": (TIME, thread_id), "when": TIME, "about": thread_id, "suspect": False}
+    def about(self, thread_id, when):
+        """What stands for the message when the rules are for a thread."""
+        what = {"id": (when, thread_id), "when": when, "about": thread_id, "suspect": False}
         return what | {"time": self.threads[thread_id]["time"]}
+
+
+def value(action, name):
+    return action["args"].get(name, {"value": None})["value"]
+
+
+def picked(action, kind):
+    return (value(action, kind) or {}).get("id")
 
 
 def holds(actions):
     """Every hold. `allowSendAnyway` is only passed on, for the client to offer that or not."""
     asked = [a for a in actions if a["do"] == "holdMessage"]
-    found = [{"rule": a["rule"]} | {k: v["value"] for k, v in a["args"].items()} for a in asked]
-    return [{"allowSendAnyway": True} | hold for hold in found if isinstance(hold.get("text"), str)]
+    found = [(a["rule"], value(a, "text"), value(a, "allowSendAnyway")) for a in asked]
+    return [
+        {"rule": rule, "text": text, "allowSendAnyway": offer is not False}
+        for rule, text, offer in found
+        if isinstance(text, str)
+    ]
 
 
 def is_on(rule):
@@ -711,6 +800,20 @@ def says_none(rule):
     )
 
 
-def day_comes(day, by):
-    due = (date.fromisoformat(day) - START).days * DAY
-    return {"due": due, "next": "now", "by": by}
+def says_no_summary(action):
+    args = action["args"] if action["do"] == "summariseThread" else {}
+    return summary_of({k: v["value"] for k, v in args.items()}) == NONE
+
+
+def moment(hours):
+    return (START + timedelta(hours=hours)).isoformat(timespec="minutes")
+
+
+def hours_at(at):
+    """When a moment is, on the core's clock. A date is when that day starts."""
+    try:
+        when = datetime.fromisoformat(at)
+    except (TypeError, ValueError):
+        return None
+    when = when if "T" in at else when.replace(hour=START.hour)
+    return ceil((when - START) / timedelta(hours=1))

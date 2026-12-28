@@ -1,15 +1,17 @@
 [
-  {"id": "suspect-mail", "when": "message.arrives", "name": "Suspect mail", "description": "Mail that its own sender's domain says to refuse. It comes first, and the stop is so that nothing\nelse reads it.", "steps": [
+  {"id": "suspect-mail", "when": "message.arrives", "name": "Suspect mail", "description": "Mail that its own sender's domain says to refuse. It comes first, and the stop is so that nothing\nelse reads it. It joins a new thread, so that there is one to move.", "steps": [
     {"run": "message", "args": {"message": {"ref": "trigger.message"}}},
     {"if": ["message.suspect", "is", [true]]},
-    {"do": "moveThread", "args": {"place": {"id": "spam"}}},
+    {"do": "joinThread", "args": {"message": {"ref": "trigger.message"}, "thread": {"id": "new"}}},
+    {"do": "moveThread", "args": {"thread": {"ref": "joinThread.thread"}, "place": {"id": "spam"}}},
     {"stop": true}
   ]},
   {"id": "blocked-senders", "when": "message.arrives", "name": "Blocked senders", "description": "Put the Blocked label on people in your contacts, or on a whole domain. It goes by the claimed\naddress, as mail that only says it is from them isn't wanted either. Without the stop, \"Join\"\ncould put it in a real thread.", "steps": [
     {"run": "message", "args": {"message": {"ref": "trigger.message"}}},
     {"run": "contacts", "args": {"email": {"ref": "message.claimedFrom"}}},
     {"if": ["contacts.labels", "contains", [{"id": "lb_blocked"}]]},
-    {"do": "moveThread", "args": {"place": {"id": "spam"}}},
+    {"do": "joinThread", "args": {"message": {"ref": "trigger.message"}, "thread": {"id": "new"}}},
+    {"do": "moveThread", "args": {"thread": {"ref": "joinThread.thread"}, "place": {"id": "spam"}}},
     {"stop": true}
   ]},
   {"id": "spam-check", "when": "message.arrives", "name": "Spam check", "description": "Above every rule that joins, as spam in a real thread would hide it, or be hidden in it.\nPeople in your contacts are never scored. message.from is there only for a verified sender,\nso mail forged in a contact's name still is. Without the stop, \"Join\" could put it in a real thread.", "steps": [
@@ -19,98 +21,112 @@
     {"if": ["contacts.id", "missing"]},
     {"run": "spam", "args": {"message": {"ref": "trigger.message"}}},
     {"if": ["spam.score", "atLeast", [90]]},
-    {"do": "moveThread", "args": {"place": {"id": "spam"}}},
+    {"do": "joinThread", "args": {"message": {"ref": "trigger.message"}, "thread": {"id": "new"}}},
+    {"do": "moveThread", "args": {"thread": {"ref": "joinThread.thread"}, "place": {"id": "spam"}}},
     {"stop": true}
   ]},
   {"id": "replies-to-you", "when": "message.arrives", "name": "Replies to you", "description": "An answer to something you wrote stays with that conversation, even if a rule of yours would\nhave put it in another thread.", "steps": [
     {"run": "findThread", "args": {"message": {"ref": "trigger.message"}}},
     {"if": ["findThread.youWrote", "is", [true]]},
-    {"do": "joinThread", "args": {"thread": {"ref": "findThread.thread"}}}
+    {"do": "joinThread", "args": {"message": {"ref": "trigger.message"}, "thread": {"ref": "findThread.thread"}}}
   ]},
-  {"id": "join", "when": "message.arrives", "name": "Join", "description": "Ordinary replies. Below your rules, so theirs is the first choice of thread.", "steps": [
+  {"id": "join", "when": "message.arrives", "name": "Join", "description": "Ordinary replies, and anything else in a thread of its own. Below your rules that join, so theirs is\nthe first choice of thread. Put those that act on message.thread below this one.", "steps": [
     {"run": "findThread", "args": {"message": {"ref": "trigger.message"}}},
     {"if": ["findThread.thread", "exists"]},
-    {"do": "joinThread", "args": {"thread": {"ref": "findThread.thread"}}}
+    {"do": "joinThread", "args": {"message": {"ref": "trigger.message"}, "thread": {"ref": "findThread.thread"}}}
   ]},
   {"id": "answers", "when": "message.arrives", "name": "Answers", "description": "Somebody wrote back, so whatever you were waiting for may be here. An out-of-office reply\ndoesn't count.", "steps": [
     {"run": "message", "args": {"message": {"ref": "trigger.message"}}},
     {"run": "thread", "args": {"thread": {"ref": "message.thread"}}},
     {"if": ["thread.place", "is", [{"id": "listen"}, {"id": "desk"}, {"id": "think"}, {"id": "day"}]]},
     {"if": ["message.automatic", "isNot", [true]]},
-    {"do": "moveThread", "args": {"place": {"id": "now"}}}
+    {"do": "moveThread", "args": {"thread": {"ref": "message.thread"}, "place": {"id": "now"}}}
   ]},
   {"id": "back-again", "when": "message.arrives", "name": "Back again", "description": "New mail in a thread you had finished with is shown to you again.", "steps": [
     {"run": "message", "args": {"message": {"ref": "trigger.message"}}},
     {"run": "thread", "args": {"thread": {"ref": "message.thread"}}},
     {"if": ["thread.place", "is", [{"id": "archive"}, {"id": "trash"}]]},
-    {"do": "moveThread", "args": {"place": {"id": "inbox"}}}
+    {"do": "moveThread", "args": {"thread": {"ref": "message.thread"}, "place": {"id": "inbox"}}}
   ]},
   {"id": "summarise", "when": "message.arrives", "name": "Summarise", "description": "The usual summary, unless a rule above chose another, or any rule said none.", "steps": [
     {"run": "message", "args": {"message": {"ref": "trigger.message"}}},
     {"run": "thread", "args": {"thread": {"ref": "message.thread"}}},
     {"if": ["message.canSummarise", "is", [true]]},
     {"if": ["thread.place", "isNot", [{"id": "spam"}]]},
-    {"do": "summariseThread", "args": {"summariser": {"id": "standard"}}}
+    {"do": "summariseThread", "args": {"thread": {"ref": "message.thread"}, "summariser": {"id": "standard"}}}
   ]},
   {"id": "notify", "when": "message.arrives", "name": "Notify", "description": "Reads where the thread will be, so it must come after every rule that moves one. A thread that\nnobody has placed yet is about to go to the inbox, so it counts: isNot holds for it. If\n`thread` has failed it holds too, and an extra notification is better than a lost one.", "steps": [
     {"run": "message", "args": {"message": {"ref": "trigger.message"}}},
     {"run": "thread", "args": {"thread": {"ref": "message.thread"}}},
     {"if": ["thread.place", "isNot", [{"id": "archive"}, {"id": "listen"}, {"id": "desk"}, {"id": "think"}, {"id": "day"}, {"id": "spam"}, {"id": "trash"}]]},
-    {"do": "notify", "args": {"phone": true}}
+    {"do": "notify", "args": {"message": {"ref": "trigger.message"}, "phone": true}}
   ]},
   {"id": "forgot-file", "when": "message.preSend", "name": "Forgotten attachment", "description": "You can send it anyway: this rule asks about that, and then doesn't hold it.", "steps": [
     {"run": "message", "args": {"message": {"ref": "trigger.message"}}},
     {"if": ["message.sendAnyway", "isNot", [true]]},
     {"if": ["message.text", "contains", ["see attached", "is attached"]]},
     {"if": ["message.hasFile", "is", [false]]},
-    {"do": "holdMessage", "args": {"text": "You mention an attachment, but there isn't one.", "allowSendAnyway": true}}
+    {"do": "holdMessage", "args": {"message": {"ref": "trigger.message"}, "text": "You mention an attachment, but there isn't one.", "allowSendAnyway": true}}
   ]},
   {"id": "blocked-people", "when": "message.preSend", "name": "Blocked people", "description": "It finds somebody you blocked in To, Cc or Bcc, or by their whole domain.", "steps": [
     {"run": "message", "args": {"message": {"ref": "trigger.message"}}},
     {"if": ["message.sendAnyway", "isNot", [true]]},
     {"run": "contacts", "args": {"email": {"ref": "message.to"}}},
     {"if": ["contacts.labels", "contains", [{"id": "lb_blocked"}]]},
-    {"do": "holdMessage", "args": {"text": "This goes to someone you blocked."}}
+    {"do": "holdMessage", "args": {"message": {"ref": "trigger.message"}, "text": "This goes to someone you blocked."}}
   ]},
   {"id": "keep-place", "when": "message.saved", "name": "Where you wrote it", "description": "What you send or save asks for the thread you wrote it in. Put a rule of yours above this one to\nchoose another.", "steps": [
     {"run": "message", "args": {"message": {"ref": "trigger.message"}}},
     {"if": ["message.wantedThread", "exists"]},
-    {"do": "joinThread", "args": {"thread": {"ref": "message.wantedThread"}}}
+    {"do": "joinThread", "args": {"message": {"ref": "trigger.message"}, "thread": {"ref": "message.wantedThread"}}}
+  ]},
+  {"id": "join-yours", "when": "message.saved", "name": "Join", "description": "Nothing you write is joined by its subject, so without a thread asked for it gets a new one.", "steps": [
+    {"run": "findThread", "args": {"message": {"ref": "trigger.message"}}},
+    {"if": ["findThread.thread", "exists"]},
+    {"do": "joinThread", "args": {"message": {"ref": "trigger.message"}, "thread": {"ref": "findThread.thread"}}}
   ]},
   {"id": "out-of-spam", "when": "message.saved", "name": "Out of Spam", "description": "You answered something in spam, so you want the thread. Left there, it would be deleted with your\nanswer in it. A note moves nothing.", "steps": [
     {"run": "message", "args": {"message": {"ref": "trigger.message"}}},
     {"run": "thread", "args": {"thread": {"ref": "message.thread"}}},
     {"if": ["message.type", "is", [{"id": "email"}]]},
     {"if": ["thread.place", "is", [{"id": "spam"}]]},
-    {"do": "moveThread", "args": {"place": {"id": "inbox"}}}
+    {"do": "moveThread", "args": {"thread": {"ref": "message.thread"}, "place": {"id": "inbox"}}}
   ]},
   {"id": "new-thread-of-yours", "when": "message.saved", "name": "New thread of yours", "description": "Nothing has put it in a thread that was here already.", "steps": [
     {"run": "message", "args": {"message": {"ref": "trigger.message"}}},
     {"run": "thread", "args": {"thread": {"ref": "message.thread"}}},
-    {"if": ["thread.isNew", "isNot", [false]]},
-    {"do": "moveThread", "args": {"place": {"id": "now"}}}
+    {"if": ["thread.isNew", "is", [true]]},
+    {"do": "moveThread", "args": {"thread": {"ref": "message.thread"}, "place": {"id": "now"}}}
   ]},
   {"id": "summarise-yours", "when": "message.saved", "name": "Summarise what you write", "description": "The usual summary, unless a rule above chose another, or any rule said none.", "steps": [
     {"run": "message", "args": {"message": {"ref": "trigger.message"}}},
     {"run": "thread", "args": {"thread": {"ref": "message.thread"}}},
     {"if": ["message.canSummarise", "is", [true]]},
     {"if": ["thread.place", "isNot", [{"id": "spam"}]]},
-    {"do": "summariseThread", "args": {"summariser": {"id": "standard"}}}
+    {"do": "summariseThread", "args": {"thread": {"ref": "message.thread"}, "summariser": {"id": "standard"}}}
   ]},
-  {"id": "emptying", "when": "time.comes", "name": "Emptying", "description": "How many days a thread stays in Trash or Spam is a setting. This must be above \"Its time\", or a\nthread that has only just got to Trash is deleted at once. The stop is because nothing below it\nmatters to a thread that is gone.", "steps": [
+  {"id": "emptying", "when": "time.comes", "name": "Emptying", "description": "What is in Trash or Spam when its timer comes is deleted, unless it is set to go somewhere. This must be\nabove \"Its time\", or a thread that has only just got to Trash is deleted at once. The stop is because\nnothing below it matters to a thread that is gone.", "steps": [
     {"run": "thread", "args": {"thread": {"ref": "trigger.thread"}}},
     {"if": ["thread.place", "is", [{"id": "trash"}, {"id": "spam"}]]},
-    {"do": "deleteForGood"},
+    {"if": ["thread.next", "missing"]},
+    {"do": "deleteForGood", "args": {"thread": {"ref": "trigger.thread"}}},
     {"stop": true}
   ]},
-  {"id": "its-time", "when": "time.comes", "name": "Its time", "description": "The day that you or a rule chose has come, or a rule's delay is over.", "steps": [
+  {"id": "its-time", "when": "time.comes", "name": "Its time", "description": "The timer said where to go next: a day that was put off has come, or a delay is over.", "steps": [
     {"run": "thread", "args": {"thread": {"ref": "trigger.thread"}}},
     {"if": ["thread.next", "exists"]},
-    {"do": "moveThread", "args": {"place": {"ref": "thread.next"}}}
+    {"do": "moveThread", "args": {"thread": {"ref": "trigger.thread"}, "place": {"ref": "thread.next"}}}
   ]},
   {"id": "back", "when": "time.comes", "name": "Notify when it's back", "description": "Below \"Its time\", to see where that moved it.", "steps": [
     {"run": "thread", "args": {"thread": {"ref": "trigger.thread"}}},
     {"if": ["thread.place", "is", [{"id": "now"}]]},
-    {"do": "notify", "args": {"phone": true}}
+    {"do": "notify", "args": {"thread": {"ref": "trigger.thread"}, "phone": true}}
+  ]},
+  {"id": "keep-30", "when": "thread.moved", "name": "Keep for 30 days", "description": "Change the number here, or copy this for another place. \"Emptying\" deletes it when the timer comes. A\nmove cancels any timer, so taking it out is enough to save it.", "steps": [
+    {"run": "thread", "args": {"thread": {"ref": "trigger.thread"}}},
+    {"if": ["thread.place", "is", [{"id": "trash"}, {"id": "spam"}]]},
+    {"if": ["thread.timer", "missing"]},
+    {"run": "dates", "args": {"from": {"ref": "trigger.now"}, "plusDays": 30}},
+    {"do": "setTimer", "args": {"thread": {"ref": "trigger.thread"}, "at": {"ref": "dates.time"}}}
   ]}
 ]

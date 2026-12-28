@@ -4,7 +4,7 @@ The reading of mail here is as crude as it can be, as the spike isn't about that
 """
 
 import re
-from datetime import date, timedelta
+from datetime import datetime, timedelta
 
 from rulespike.exchange import PARTS
 
@@ -100,20 +100,24 @@ def taggedThread(args, answers):
 
 def thread(args, answers):
     """Any thread. The one that the message is in is as the rules above have left it. For a new one,
-    `place` is missing until a rule has chosen. `next` is where it goes when its time comes, and a
-    move or a new time clears that. `hasUnread` and `hasOpen` leave out this message."""
+    `place` is missing until a rule has chosen. `timer` is when its time comes, and `next` where it
+    goes then. A MOVE CANCELS BOTH, even one by a rule above, unless a timer is set too.
+    `hasUnread` and `hasOpen` leave out this message."""
     return result(**args["thread"])
 
 
 def dates(args, answers):
-    """The day to use, or nothing if it is already past or too far away."""
-    today, move = (
-        date.fromisoformat(args["today"]),
-        args.get("daysAfter", 0) - args.get("daysBefore", 0),
-    )
-    day = date.fromisoformat(args["from"]) + timedelta(days=move)
-    usable = today < day <= today + timedelta(days=args.get("within", 60))
-    return result(day=day.isoformat() if usable else None)
+    """A time some days or hours from another. From a date, there is only a `day`. Given `now`, it
+    says nothing unless that is ahead, and not too far."""
+    at = datetime.fromisoformat(args["from"])
+    at += timedelta(days=args.get("plusDays", 0) - args.get("daysBefore", 0))
+    at += timedelta(hours=args.get("plusHours", 0))
+    day, has_time = at.date().isoformat(), "T" in args["from"]
+    if "now" in args:
+        now = datetime.fromisoformat(args["now"] if has_time else args["now"][:10])
+        if not now < at <= now + timedelta(days=args.get("within", 60)):
+            return result()
+    return result(day=day, time=at.isoformat(timespec="minutes") if has_time else None)
 
 
 # --- plugins ---
@@ -220,18 +224,19 @@ BUILT_IN = [
         thread,
         {
             **dict.fromkeys(("isNew", "hasUnread", "hasOpen"), YES_NO),
-            "place": "place",
-            "next": "place",
+            "timer": "time",
+            **dict.fromkeys(("place", "next"), "place"),
             "labels": "labels",
         },
         {"thread": parts("thread", *PARTS["thread"][1:])},
     ),
     module(
         dates,
-        {"day": "date"},
+        {"day": "date", "time": "time"},
         {
-            **dict.fromkeys(("today", "from"), needed("date")),
-            **dict.fromkeys(("daysBefore", "daysAfter", "within"), "number"),
+            "from": needed("time"),
+            "now": "time",
+            **dict.fromkeys(("plusDays", "plusHours", "daysBefore", "within"), "number"),
         },
     ),
 ]

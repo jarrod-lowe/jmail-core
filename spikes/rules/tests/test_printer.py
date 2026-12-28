@@ -31,11 +31,12 @@ def test_each_kind_of_step_and_value():
         "  if message.toCount atLeast 10",
         "  if message.thread exists",
         "  if message.read is false",
-        "  notify phone=true",
+        "  notify message=trigger.message phone=true",
         "  stop",
         "",
         'rule b "Second" off',
-        "  labelThread label=lb_x",
+        "  run message message=trigger.message",
+        "  labelThread thread=message.thread label=lb_x",
     ]
 
 

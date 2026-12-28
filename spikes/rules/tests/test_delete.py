@@ -7,7 +7,7 @@ import pytest
 from test_core import check
 from test_saved import HOLD, STRANGER, finds, her_thread, state
 
-from rulespike.build import READ, STOP, changed, do, on, pick, ref, rule, run, when
+from rulespike.build import READ, STOP, changed, do, later, on, pick, ref, rule, run, when
 from rulespike.check import problems
 from rulespike.setup import IDS, account, load
 from rulespike.types import ARRIVES, PRE_SEND, SAVED
@@ -86,23 +86,23 @@ def test_a_thread_it_joined_is_as_it_was_if_nothing_else_was_asked(place):
 @pytest.mark.parametrize(
     ("trigger", "join", "move"),
     [
-        (ARRIVES, pick("th_2"), do("moveThreadLater", place=pick("trash"), hours=5)),
-        (ARRIVES, ref("findThread.thread"), do("moveThread", place=pick("now"))),
-        (SAVED, ref("message.wantedThread"), do("moveThread", place=pick("now"))),
+        (ARRIVES, pick("th_2"), later("trash", 5)),
+        (ARRIVES, ref("findThread.thread"), [do("moveThread", place=pick("now"))]),
+        (SAVED, ref("message.wantedThread"), [do("moveThread", place=pick("now"))]),
     ],
 )
 def test_a_thread_it_joined_can_be_moved(trigger, join, move):
     walk = her_thread()
     core = walk.core
     looks = run("findThread" if trigger == ARRIVES else "message", message=ref("trigger.message"))
-    core.rules = on(trigger, *GONE, rule("j", looks, do("joinThread", thread=join), move))
+    core.rules = on(trigger, *GONE, rule("j", looks, do("joinThread", thread=join), *move))
     if trigger == SAVED:
         core.you_draft("th_2", "y1", type=EMAIL, subject="bye")
         core.you_send("y1")
     else:
         walk.mail("", SISTER, "bye", references=["m1"])
     thread = core.threads["th_2"]
-    due = {"next": "trash", "due": 5, "by": "j"} if move["do"] == "moveThreadLater" else None
+    due = {"next": "trash", "due": 5, "by": "j"} if len(move) == 2 else None
     assert (thread["time"], thread["place"]) == (due, "inbox" if due else "now")
     assert thread["messages"] == ["m1"]
 
@@ -126,7 +126,14 @@ def test_a_stop_above_prevents_it():
 @pytest.mark.parametrize("trigger", [PRE_SEND, SAVED])
 @pytest.mark.parametrize("wants", ["th_2", None])
 def test_what_you_send_goes_and_your_copy_is_deleted(trigger, wants):
-    walk = her_thread(on(trigger, *GONE, rule("x", do("labelThread", label=pick("lb_x")))))
+    walk = her_thread(
+        on(
+            trigger,
+            *GONE,
+            rule("w", READ, do("joinThread", thread=ref("message.wantedThread"))),
+            rule("x", do("labelThread", label=pick("lb_x"))),
+        )
+    )
     core, threads = walk.core, len(walk.core.threads)
     core.you_draft(wants, "y1", type=EMAIL, subject="bye")
     assert core.you_send("y1") == {"sent": True, "held": []}
@@ -239,6 +246,11 @@ SOME = [
 ]
 
 
+def deletes_it(core, draft):
+    done = core.usable(draft["message"], draft["actions"])[1]
+    return any(action["do"] == "deleteForGood" for action in done)
+
+
 @pytest.mark.parametrize("seed", range(120))
 def test_shuffled_each_message_is_in_one_thread_or_deleted_by_a_rule_that_said_so(seed):
     rng = random.Random(seed)
@@ -260,6 +272,7 @@ def test_shuffled_each_message_is_in_one_thread_or_deleted_by_a_rule_that_said_s
             refer = rng.sample(came, min(1, len(came)))
             sender = rng.choice([SHOP, SISTER, STRANGER, CI])
             draft = walk.draft(sender, subject, references=refer, id=message)
+            said = deletes_it(core, draft)
             walk.commit("", draft)
             assert core.commit(draft) is None  # it comes again
         else:
@@ -268,9 +281,9 @@ def test_shuffled_each_message_is_in_one_thread_or_deleted_by_a_rule_that_said_s
             if not core.press(message)["sent"]:
                 continue  # with its steps in another order, a one holds everything
             draft = core.run_new(core.drafts.pop(message) | {"when": SAVED})
+            said = deletes_it(core, draft)
             core.commit(draft)
         came.append(message)
-        said = any(a["do"] == "deleteForGood" for a in draft["actions"])
         deleted |= {message} if said else set()
         assert (message in core.messages) != said
         assert (message in core.deleted) == said

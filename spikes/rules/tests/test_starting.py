@@ -7,11 +7,11 @@ from random import Random
 import pytest
 from test_core import busy_week, check
 
-from rulespike.build import READ, STOP, do, pick, ref, rule, run, when
+from rulespike.build import READ, STOP, do, later, pick, ref, rule, run, when
 from rulespike.core import PLACES, STANDARD
 from rulespike.setup import CONTACTS, RULES, account, load
 from rulespike.types import ARRIVES
-from rulespike.walks import COURIER, NAS, POWER, SHOP, SISTER, WINNER, Walk, crashes, swap
+from rulespike.walks import COURIER, NAS, POWER, SHOP, SISTER, WINNER, Walk, crashes, put, swap
 
 STARTING = [rule["id"] for rule in load("starting") if rule["when"] == ARRIVES]
 EVERY_CHOICE = list(chain(*(combinations(STARTING, n) for n in range(len(STARTING) + 1))))
@@ -131,7 +131,7 @@ def off(name, *mail, before=None, **extra):
             "join",
             {"before": "now"},
             ("now", True, "standard", True),
-            ("inbox", True, "standard", False),
+            ("inbox", True, "none", False),  # it is in no thread when "Summarise" looks
         ),
         (
             "answers",
@@ -182,7 +182,7 @@ def test_notify_knows_where_a_thread_will_be(place):
     assert Walk("", yours=rules).mail("", SHOP, "Hello")["notify"] == (expected or place == "day")
     walk = Walk("", yours=[], off=["answers", "back-again"])
     first = walk.mail("", SHOP, "Hello")
-    walk.core.you_move(first["thread"], place, "2027-03-20")
+    put(walk.core, first["thread"], place)
     row = walk.mail("", SHOP, "Re", references=[first["message"]])
     assert row["notify"] == (expected or place == "spam")  # nothing joins a thread in spam
 
@@ -194,7 +194,7 @@ def test_notify_still_notifies_when_it_cant_tell():
 
 
 def test_a_delayed_archive_works_for_a_thread_that_nobody_placed():
-    walk = Walk("", yours=[rule("l", do("moveThreadLater", place=pick("archive"), hours=1))])
+    walk = Walk("", yours=[rule("l", *later("archive", 1))])
     row = walk.mail("", SHOP, "Hello")
     walk.core.hours_pass(1)
     assert (row["place"], walk.core.threads[row["thread"]]["place"]) == ("inbox", "archive")
@@ -207,9 +207,9 @@ def test_your_rules_act_on_suspect_mail_when_suspect_mail_is_off():
             "bills",
             READ,
             run("bill", message=ref("trigger.message")),
-            do("labelThread", label=pick("lb_x")),
             do("joinThread", thread=pick("th_backups")),
-        )
+        ),
+        rule("label", do("labelThread", label=pick("lb_x"))),
     ]
     walk = Walk("", yours=text, off=["suspect-mail"])
     row = walk.mail("", POWER, "Your bill", suspect=True)
@@ -247,7 +247,7 @@ def test_any_rule_can_bring_a_waiting_thread_back(place, to):
         ]
         walk = Walk("", yours=rules, off=off)
         first = walk.mail("", SHOP, "Hello")
-        walk.core.you_move(first["thread"], place, "2027-03-20")
+        put(walk.core, first["thread"], place)
         row = walk.mail("", SHOP, "Re", references=[first["message"]], **extra)
         return row["place"], row["day"], "R" in row["rules"]
 
@@ -365,7 +365,7 @@ def test_join_above_spam_check_takes_a_real_thread_to_spam():
 
 
 def test_join_above_your_rules_keeps_an_order_in_pieces():
-    walk = moved("join", "clinic")
+    walk = moved("join", "backup-failed")
     first = walk.mail("", SHOP, "Order 1001", "Thank you.")
     assert walk.mail("", SHOP, "Order 1001 is on its way", "TRK-A1")["thread"] != first["thread"]
 
@@ -378,8 +378,8 @@ def test_a_rule_above_suspect_mail_can_show_it_but_not_join_or_tag_it():
             run("order", message=ref("trigger.message"), issuer="ct_shop"),
             do("joinThread", thread=ref("order.thread")),
             do("tagThread", value=ref("order.tracking")),
-            do("moveThread", place=pick("now")),
-        )
+        ),
+        rule("show", do("joinThread", thread=pick("new")), do("moveThread", place=pick("now"))),
     ]
     walk = with_rule(text, "suspect-mail")
     first = walk.mail("", SHOP, "Hello", "TRK-A1")
@@ -433,7 +433,8 @@ def test_new_mail_is_never_left_in_trash_unless_a_rule_chose_that(how, by):
             do("joinThread", thread=ref("findThread.thread")),
             *stop,
         )
-        rules = [*(JOINS if by == "a rule" else []), *more, joins]
+        first = JOINS if by == "a rule" else []
+        rules = [*first, *(rule("t", *joins["steps"][:2], *steps) for steps in more), joins]
         walk = Walk("", yours=rules, off=["back-again"] if how == "off" else [])
         if how == "deleted":
             walk.core.rules = [r for r in walk.core.rules if r["id"] != "back-again"]
@@ -445,14 +446,14 @@ def test_new_mail_is_never_left_in_trash_unless_a_rule_chose_that(how, by):
 
     assert place() == ("inbox", "Not left in Trash")
 
-    def chose(to, **more):
-        return rule("t", do("moveThread", place=pick(to), **more))
+    def chose(to):
+        return [do("moveThread", place=pick(to))]
 
     for to in ("trash", "archive", "now"):
         assert place(chose(to))[0] == to
         assert place(chose(to))[1] != "Not left in Trash"
     # A choice that can't be done isn't one.
-    assert place(chose("day", date=ref("bill.due")))[0] == "inbox"
+    assert place([do("moveThread", place=ref("bill.due"))])[0] == "inbox"
     assert place(chose("spam"))[0] == "spam"
 
 
@@ -467,14 +468,14 @@ def test_nor_if_current_thread_itself_breaks():
 
 
 def test_none_wins_wherever_its_rule_is():
-    walk = moved("summarise", "suspect-mail")
+    walk = moved("summarise", "clinic")
     assert walk.mail("", CLINIC, "Results")["summary"] == "none"
     assert walk.mail("", SHOP, "Hello")["summary"] == "standard"
 
 
 def test_none_wins_even_below_a_stop():
     """The rule never ran, so core can't know. As when it broke, the text is kept back."""
-    walk = moved("summarise", "suspect-mail")
+    walk = moved("summarise", "clinic")
     at = [r["id"] for r in walk.core.rules].index("clinic")
     walk.core.rules[at:at] = [rule("s", STOP)]
     assert walk.mail("", CLINIC, "Results")["summary"] == "none"

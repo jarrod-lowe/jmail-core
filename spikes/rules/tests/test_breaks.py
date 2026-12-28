@@ -2,7 +2,19 @@
 
 import pytest
 
-from rulespike.build import READ, STOP, changed, do, pick, ref, rule, run, when, without
+from rulespike.build import (
+    READ,
+    STOP,
+    changed,
+    do,
+    pick,
+    put_off,
+    ref,
+    rule,
+    run,
+    when,
+    without,
+)
 from rulespike.core import summary_of
 from rulespike.setup import account, load
 from rulespike.walks import CI, COURIER, POWER, SHOP, SISTER, Walk, crashes, swap
@@ -12,6 +24,9 @@ BILL = "Amount due $120."
 
 
 NOT_PEOPLE_YOU_KNOW = [run("contacts", email=ref("message.from")), when("contacts.count", "is", 0)]
+
+
+FINISH = do("finishMessages", thread=ref("joinThread.thread"), rule=pick("order-placed"))
 
 
 def yours(*dropped, guarded=True):
@@ -59,7 +74,7 @@ def test_still_a_danger_an_alert_that_your_rule_joined_is_archived_with_the_rest
 
 
 def test_a_next_step_of_another_rule_keeps_the_thread():
-    walk = Walk("", yours=yours(do("finishMessages", rule=pick("order-placed"))))
+    walk = Walk("", yours=yours(FINISH))
     walk.mail("", SHOP, "Order 1001", "Thank you.")
     assert delivered(walk)["place"] == "inbox"
 
@@ -158,7 +173,9 @@ def test_the_wrong_order_hides_a_confirmation():
 
 
 def test_a_bad_date_must_not_end_the_rule():
-    """Under the older design a `run` that gave nothing ended the rule, as this `if` does."""
+    """Under the older design a `run` that gave nothing ended the rule. Now an `if` does, and is
+    needed above the move, or it would be in `day` with no timer. So what is to be done whatever the
+    date goes above the `if`."""
     new = [
         rule(
             "bill",
@@ -166,17 +183,18 @@ def test_a_bad_date_must_not_end_the_rule():
             run(
                 "dates",
                 "pay",
-                today=ref("trigger.today"),
+                now=ref("trigger.now"),
                 from_=ref("bill.due"),
                 daysBefore=3,
                 within=60,
             ),
-            do("moveThread", place=pick("day"), date=ref("pay.day")),
             do("addMessage", type=pick("next-step"), text="Pay it"),
+            when("pay.day", "exists"),
+            *put_off(ref("pay.day")),
         )
     ]
-    first, dates, *rest = new[0]["steps"]
-    old = [rule("bill", first, dates, when("pay.day", "exists"), *rest)]
+    *above, add, exists, move, timer = new[0]["steps"]
+    old = [rule("bill", *above, exists, add, move, timer)]
     for text, todo in ((old, []), (new, ["Pay it"])):
         row = Walk("", yours=text).mail("", POWER, "Your bill", f"{BILL} Due 2099-01-01.")
         assert (row["place"], row["todo"]) == ("inbox", todo)

@@ -49,7 +49,7 @@ def test_each_trigger_runs_only_its_own_list(monkeypatch):
     assert seen[len(arrives) :] == [
         [FIRM, SOFT, "blocked-people"],
         ["send"],
-        ["keep-place", "out-of-spam", "new-thread-of-yours", "summarise-yours"],
+        ["keep-place", "join-yours", "out-of-spam", "new-thread-of-yours", "summarise-yours"],
         ["saved-no-thread", "saved-no-place", "saved-not-left-in-trash"],
     ]
 

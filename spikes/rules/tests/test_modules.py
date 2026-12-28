@@ -78,7 +78,7 @@ def test_a_reference_of_one_kind_cant_be_used_as_another():
 )
 def test_dates_gives_only_a_day_that_can_be_used(due, day):
     given = {"from": due, "daysBefore": 3, "within": 60}
-    result = modules.dates(given | {"today": "2027-03-01"}, [])["result"]
+    result = modules.dates(given | {"now": "2027-03-01T07:00"}, [])["result"]
     assert result.get("day") == day
 
 
@@ -291,9 +291,7 @@ def test_message_thread_is_as_it_is_now_and_nothing_else_of_the_message_changes(
     """A rule that ran `message` before the join got no thread. One that runs it after does, and so
     does a second `run` in the rule that joined. A `run` above the join keeps what it gave."""
     text = [
-        rule(
-            "before", READ, when("message.thread", "missing"), do("labelThread", label=pick("lb_x"))
-        ),
+        rule("before", READ, when("message.thread", "missing"), do("notify", phone=False)),
         rule(
             "joins",
             READ,
@@ -317,9 +315,11 @@ def test_message_thread_is_as_it_is_now_and_nothing_else_of_the_message_changes(
         seen.extend([reply["result"]] if "result" in reply else [])
         return reply
 
-    walk = Walk("", yours=text, replace=[swap("message", spy)])
+    walk = Walk("", replace=[swap("message", spy)])
+    walk.core.rules = text + walk.core.rules
     row = walk.mail("", SHOP, "Hello", "Some text")
-    assert (row["thread"], row["labels"]) == ("th_backups", ["family", "x", "y"])
+    assert (row["thread"], row["labels"]) == ("th_backups", ["family", "y"])
+    assert row["notify"] is False and "Before" in row["rules"]
     before, after = seen  # and it ran no more than that
     assert "thread" not in before
     assert after == before | {"thread": {"id": "th_backups"}}
@@ -332,14 +332,11 @@ def test_a_join_that_cant_be_done_leaves_message_thread_missing():
             do("joinThread", thread=pick("th_gone")),
             READ,
             when("message.thread", "missing"),
-            do("labelThread", label=pick("lb_x")),
+            do("notify", phone=False),
         )
     ]
     row = Walk("", yours=text).mail("", SHOP, "Hello")
-    assert (row["labels"], row["rules"]) == (
-        ["x"],
-        ["R", "Join", "Summarise", "Notify", "No place yet"],
-    )
+    assert row["rules"] == ["R", "Join", "Summarise", "No place yet"]
 
 
 def test_different_arguments_are_a_different_result():

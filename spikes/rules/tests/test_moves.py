@@ -4,10 +4,10 @@ import pytest
 from test_core import check
 from test_saved import STRANGER, her_thread
 
-from rulespike.build import READ, do, pick, ref, rule, run, when
+from rulespike.build import READ, do, later, pick, ref, rule, run, when
 from rulespike.core import PLACES
 from rulespike.setup import CONTACTS, load
-from rulespike.walks import CI, EMAIL, SHOP, SISTER, Walk
+from rulespike.walks import CI, EMAIL, SHOP, SISTER, Walk, put
 
 
 def files_a_sale(look=None, to="archive"):
@@ -26,7 +26,7 @@ def sale(look=None, to="archive", before="inbox", read=False, **setup):
     """Your sister wrote, and then somebody answers with a sale, which a rule files."""
     walk = Walk("", yours=[files_a_sale(look, to)], **setup)
     first = walk.mail("", STRANGER, "Hello")
-    walk.core.you_move(first["thread"], before, "2027-03-20")
+    put(walk.core, first["thread"], before)
     walk.core.messages["m1"]["read"] = read
     row = walk.mail("", SHOP, "A sale", references=["m1"])
     assert row["thread"] == first["thread"]
@@ -80,8 +80,6 @@ def test_has_open_is_about_the_rest_of_the_thread_and_what_the_rules_above_have_
         ),
         rule(
             "see",
-            run("findThread", message=ref("trigger.message")),
-            do("joinThread", thread=ref("findThread.thread")),
             READ,
             run("thread", thread=ref("message.thread")),
             when("thread.hasOpen", "is", True),
@@ -111,11 +109,11 @@ def test_a_delay_is_set_wherever_the_thread_is_and_replaces_its_time(before):
             "l",
             READ,
             when("message.subject", "is", "Re"),
-            do("moveThreadLater", place=pick("trash"), hours=5),
+            *later("trash", 5),
         )
     ]
     walk = her_thread(text, off=["answers", "back-again"])
-    walk.core.you_move("th_2", before, "2027-03-20")
+    put(walk.core, "th_2", before)
     row = walk.mail("", STRANGER, "Re", references=["m1"])
     if before == "spam":  # a stranger can't join it there
         assert row["thread"] != "th_2"
@@ -123,22 +121,25 @@ def test_a_delay_is_set_wherever_the_thread_is_and_replaces_its_time(before):
     thread = walk.core.threads["th_2"]
     assert (row["thread"], thread["time"]) == ("th_2", {"due": 5, "next": "trash", "by": "l"})
     assert thread["place"] == ("inbox" if before == "trash" else before)
-    # Another message ends it, unless its own rule sets one.
-    walk.core.you_move("th_2", "now")
-    walk.mail("", STRANGER, "Re", references=["m1"])
+    # Another message leaves it, unless a rule moves the thread.
     walk.mail("", STRANGER, "Hello", references=["m1"])
+    assert walk.core.threads["th_2"]["time"] == {"due": 5, "next": "trash", "by": "l"}
+    walk.core.you_move("th_2", "desk" if before != "desk" else "now")
     assert walk.core.threads["th_2"]["time"] is None
 
 
-@pytest.mark.parametrize("place", ["trash", "spam"])
-def test_going_into_trash_again_starts_its_days_again(place):
+@pytest.mark.parametrize(("place", "days"), [("trash", 30), ("spam", 31)])
+def test_only_another_place_starts_the_days_again(place, days):
     core = her_thread(
         [rule("r", do("joinThread", thread=pick("th_2")), do("moveThread", place=pick(place)))]
     ).core
     core.you_move("th_2", "trash")
     core.hours_pass(24)
     core.commit(core.prepare(core.messages["m1"]["message"] | {"id": "m2", "verified": True}))
-    assert core.threads["th_2"]["time"]["due"] == 31 * 24
+    assert (core.threads["th_2"]["place"], core.threads["th_2"]["time"]["due"]) == (
+        place,
+        days * 24,
+    )
 
 
 def test_a_blocked_person_in_a_group_conversation_doesnt_take_it_to_spam():

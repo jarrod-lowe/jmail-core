@@ -2,7 +2,7 @@
 
 import pytest
 
-from rulespike.build import READ, STOP, do, pick, ref, rule, run, when
+from rulespike.build import READ, STOP, do, later, pick, put_off, ref, rule, run, when
 from rulespike.check import problems
 from rulespike.modules import BUILT_IN, PLUGINS
 from rulespike.setup import FILES, IDS, load
@@ -18,8 +18,18 @@ SHOP = [
 IF = [READ, when("message.type", "is", pick("email"))]
 
 
+TARGET = ref("trigger.message")
+BARE = [
+    {"do": "notify", "args": {"phone": True}},
+    {"do": "moveThread", "args": {"place": pick("now")}},
+]
+
+
 def wrong_with(steps, **more):
-    return " ".join(problems(rule("r", *steps, **more), MANIFESTS, IDS))
+    one = rule("r", *steps, **more)
+    if steps in (BARE[:1], BARE[1:]):  # `rule` would fill in what they act on
+        one["steps"] = [*IF, *steps]
+    return " ".join(problems(one, MANIFESTS, IDS))
 
 
 @pytest.mark.parametrize("name", FILES)
@@ -62,7 +72,7 @@ def test_the_shipped_rules_can_be_saved_and_each_says_why_it_is_there(name):
         ([run("contacts")], "contacts needs email"),
         ([run("thread")], "thread needs thread"),
         ([run("thread", thread=ref("trigger.message"))], "must be a thread, and this is a message"),
-        ([run("message", message=ref("trigger.today"))], "must be a message, and this is a date"),
+        ([run("message", message=ref("trigger.now"))], "must be a message, and this is a time"),
         ([run("message", message=pick("m1"))], "no message called m1"),
         ([run("thread", thread=ref("trigger.thread"))], "no trigger.thread when message.arrives"),
         (
@@ -88,25 +98,43 @@ def test_the_shipped_rules_can_be_saved_and_each_says_why_it_is_there(name):
         ([*IF, do("joinThread")], "joinThread needs thread"),
         ([*IF, do("addMessage", type=pick("next-step"))], "addMessage needs text"),
         ([*IF, do("setMessage")], "setMessage needs a field"),
-        ([*IF, do("moveThread", place=pick("day"))], "place=day needs a date"),
+        ([*IF, do("moveThread", place=pick("day"))], "sets no timer to bring it back"),
+        ([*IF, do("setTimer", next=pick("now"))], "setTimer needs at"),
+        ([*IF, do("setTimer", at="soon")], "must be a time, and this is a text"),
+        ([*IF, do("setTimer", at=ref("trigger.now"), next=pick("lb_x"))], "no place called lb_x"),
+        ([*IF, *(2 * [do("setTimer", at=ref("trigger.now"))])], "two setTimer"),
+        ([*IF, do("moveThreadLater", place=pick("trash"), hours=1)], "no action moveThreadLater"),
+        # What it acts on.
+        (BARE[:1], "notify needs message or thread, and only"),
         (
             [
-                *IF,
-                run("bill", message=ref("trigger.message")),
-                do("moveThread", place=pick("now"), date=ref("bill.due")),
+                do(
+                    "notify",
+                    phone=True,
+                    message=ref("trigger.message"),
+                    thread=ref("message.thread"),
+                )
             ],
-            "no other place takes one",
+            "and only one",
         ),
+        (
+            BARE[1:],
+            "moveThread needs thread, and only one",
+        ),
+        ([do("moveThread", message=ref("trigger.message"), place=pick("now"))], "no argument mess"),
+        ([do("setMessage", thread=ref("message.thread"), read=True)], "no argument thread"),
+        ([do("labelThread", thread=pick("th_backups"), label=pick("lb_x"))], "a thread you picked"),
+        ([do("setMessage", message=pick("m1"), read=True)], "acts only on trigger.message"),
+        (
+            [{"do": "notify", "args": {"thread": ref("joinThread.thread"), "phone": True}}],
+            "joinThread.thread has no run above it",
+        ),
+        ([READ, do("deleteForGood", thread=ref("message.thread"))], "takes the message when"),
         (
             [*IF, do("moveThread", place=pick("archive"), wholeThread=True)],
             "no argument wholeThread",
         ),
         ([*IF, do("moveThread", place=pick("garden"))], "no place called garden"),
-        ([*IF, do("moveThreadLater", place=pick("now"), hours=1)], "only to archive or trash"),
-        *(
-            ([*IF, do("moveThreadLater", place=pick("trash"), hours=n)], "whole hours")
-            for n in (0, 1.5, 721)
-        ),
         ([*IF, do("tagThread", value="x", key="my.x")], "must be a module's value"),
         # Text of your own.
         (
@@ -291,14 +319,21 @@ def test_what_these_refuse_is_close_to_what_is_allowed():
         [
             *IF,
             run("bill", message=ref("trigger.message")),
-            do("moveThread", place=pick("day"), date=ref("bill.due")),
+            *put_off(ref("bill.due")),
+        ],
+        [*IF, do("setTimer", at=ref("trigger.now"))],
+        # `check` can't tell which thread a module gave. Core skips it if it is another.
+        [
+            *IF,
+            run("findThread", message=ref("trigger.message")),
+            do("labelThread", thread=ref("findThread.thread"), label=pick("lb_x")),
         ],
         [
             *IF,
             do("moveThread", place=pick("archive")),
             do("labelThread", label=pick("lb_x")),
             do("labelThread", label=pick("lb_y")),
-            do("moveThreadLater", place=pick("trash"), hours=720),
+            *later("trash", 720),
             STOP,
         ],
     ],

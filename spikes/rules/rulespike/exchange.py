@@ -5,7 +5,7 @@ again, with all the answers so far. A module keeps nothing between calls.
 """
 
 import json
-from datetime import date
+from datetime import date, datetime
 
 ROUNDS = 2
 # What every plugin may ask, about a tag named after itself and one of its values. None is approved.
@@ -16,7 +16,7 @@ PARTS = {
         *("type", "from", "domain", "claimedFrom", "claimedDomain", "subject", "text"),
         *("hasFile", "arrived", "to", "toCount"),
     ),
-    "thread": ("id", "isNew", "place", "next", "labels", "hasUnread", "hasOpen"),
+    "thread": ("id", "isNew", "place", "timer", "next", "labels", "hasUnread", "hasOpen"),
 }
 # What an ID can be the ID of. It is written {"id": "th_1"} whatever it is, so what holds it says
 # which: an argument or a value, by its kind in the manifest, and a part of an answer, by this.
@@ -119,10 +119,18 @@ def is_date(value):
         return False
 
 
+def is_time(value):
+    try:
+        return "T" in value and bool(datetime.fromisoformat(value))
+    except (TypeError, ValueError):
+        return False
+
+
 FITS = {
     "text": is_text,
     "addresses": lambda value: is_list(value) and all(map(is_text, value)),
     "yesNo": lambda value: isinstance(value, bool),
     "number": lambda value: isinstance(value, int | float) and not isinstance(value, bool),
     "date": is_date,
+    "time": is_time,
 }

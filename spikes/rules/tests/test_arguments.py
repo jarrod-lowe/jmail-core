@@ -4,31 +4,31 @@ import pytest
 from test_core import check
 from test_saved import STRANGER, her_thread
 
-from rulespike.build import READ, changed, do, on, pick, ref, rule, run, when
-from rulespike.check import problems
+from rulespike.build import READ, do, on, pick, put_off, ref, rule, run, when, without
+from rulespike.check import FOR_A_THREAD, problems
 from rulespike.exchange import PARTS
 from rulespike.modules import BUILT_IN, module, needed, parts
 from rulespike.setup import IDS, load, new_core
-from rulespike.types import ARRIVES, PRE_SEND, SAVED, TIME, TRIGGERS
+from rulespike.types import ARRIVES, MOVED, PRE_SEND, SAVED, TIME, TRIGGERS
 from rulespike.walks import EMAIL, SHOP, SISTER, Walk, crashes, swap
 
 THREAD = parts("thread", "place", "labels")
 KINDS = {
     "generic": {"with": "text"},
-    "today": {"today": needed("date")},
+    "now": {"now": needed("time")},
     "message": {"message": parts("message", "subject")},
     "thread": {"thread": THREAD},
     "both": {"message": parts("message", "subject"), "thread": THREAD},
 }
 GIVEN = {
     "with": "x",
-    "today": ref("trigger.today"),
+    "now": ref("trigger.now"),
     "message": ref("trigger.message"),
     "thread": pick("th_2"),
 }
 GOT = {
     "with": "x",
-    "today": "2027-03-01",
+    "now": "2027-03-01T07:00",
     "message": {"subject": "Hello"},
     "thread": {"place": {"id": "now"}, "labels": []},
 }
@@ -81,8 +81,11 @@ def happens(walk, trigger=ARRIVES):
     if trigger == ARRIVES:
         walk.mail("", SISTER, "Hello", id="x1")
     elif trigger == TIME:
-        core.set_days("now", 1)
+        core.you_set_timer("th_2", "2027-03-02")
         core.hours_pass(24)
+    elif trigger == MOVED:
+        core.threads["th_2"]["place"] = "archive"
+        core.you_move("th_2", "now")
     else:
         core.you_draft("th_2", "x1", type=EMAIL, subject="Hello")
         assert core.you_send("x1")["sent"]
@@ -102,16 +105,16 @@ def wrong(core, one):
 def test_each_kind_can_be_saved_and_run_wherever_there_is_what_it_wants(kind, when):
     wants = KINDS[kind]
     sent, plugin = spy(wants)
-    walk = core_with([*([] if when == TIME else JOIN), mine(wants)], plugin, when)
+    walk = core_with([*([] if when in FOR_A_THREAD else JOIN), mine(wants)], plugin, when)
     found = wrong(walk.core, walk.core.rules[-1])
-    if when == TIME and "message" in wants:
-        assert found == ["there is no trigger.message when time.comes"]
+    if when in FOR_A_THREAD and "message" in wants:
+        assert found == [f"there is no trigger.message when {when}"]
         return
     assert found == []
     happens(walk, when)
     # It is sent its arguments, cut to the parts it wants, and nothing else.
-    today = {"today": walk.core.today} if "today" in wants else {}
-    assert sent == [{name: GOT[name] for name in wants} | today]
+    now = {"now": walk.core.now} if "now" in wants else {}
+    assert sent == [{name: GOT[name] for name in wants} | now]
     assert walk.core.threads["th_2"]["labels"] == {"lb_x": "r"}
 
 
@@ -122,7 +125,7 @@ def test_the_thread_of_the_message_is_as_the_rules_above_have_left_it(when):
     moves = [
         rule("m", do("moveThread", place=pick("inbox")), do("labelThread", label=pick("lb_y")))
     ]
-    if when == TIME:
+    if when in FOR_A_THREAD:
         text = [*moves, mine(wants, thread=ref("trigger.thread"))]
     else:
         text = [*JOIN, *moves, rule("r", READ, run("mine", thread=ref("message.thread")))]
@@ -229,16 +232,16 @@ def test_without_a_value_for_what_it_needs_it_isnt_called_and_hasnt_failed(name)
 
 
 def test_what_it_doesnt_need_is_left_out():
-    sent, plugin = spy({"with": "text", "today": needed("date")})
+    sent, plugin = spy({"with": "text", "now": needed("time")})
     text = [
         rule(
             "r",
             run("contacts", email="x@y.example"),
-            run("mine", with_=ref("contacts.id"), today=ref("trigger.today")),
+            run("mine", with_=ref("contacts.id"), now=ref("trigger.now")),
         )
     ]
     happens(core_with(text, plugin))
-    assert sent == [{"today": "2027-03-01"}]
+    assert sent == [{"now": "2027-03-01T07:00"}]
 
 
 # --- the threads it can look at ---
@@ -252,7 +255,10 @@ def look(number, label):
     ]
 
 
-def looks(*numbers, own=(), join=()):
+NEW = [rule("n", do("joinThread", thread=pick("new")))]
+
+
+def looks(*numbers, own=(), join=NEW):
     """A message that looks at some threads, and what it came to. `th_2` to `th_5` are there."""
     labels = ("lb_x", "lb_y", "lb_family", "lb_builds")
     looking = [rule(f"r{n}", *look(n, k)) for n, k in zip(numbers, labels, strict=False)]
@@ -278,7 +284,7 @@ def test_a_message_can_look_at_two_threads_besides_its_own():
 def test_its_own_can_be_looked_at_even_after_that_failed():
     """Or "No place yet" would take it for a new one, and move it to the inbox."""
     own = [rule("j", do("joinThread", thread=pick("th_5")))]
-    row = looks(3, 4, 5, own=own)
+    row = looks(3, 4, 5, own=own, join=())
     assert (row["thread"], row["place"], len(row["log"])) == ("th_5", "now", 1)
 
 
@@ -335,17 +341,13 @@ def test_a_result_is_used_again_unless_a_part_that_it_wants_has_changed(between,
     assert len(sent) == times
 
 
-@pytest.mark.parametrize(("kind", "times"), [("today", 2), ("generic", 1), ("message", 1)])
-def test_a_result_from_an_earlier_day_isnt_used_again_if_it_was_given_today(kind, times):
-    sent, plugin = spy(KINDS[kind])
-    walk = core_with([*JOIN, mine(KINDS[kind])], plugin)
-    walk.core.hours_pass(23)
+def test_now_is_when_the_rules_ran_and_a_commit_an_hour_later_runs_none_again():
+    sent, plugin = spy(KINDS["now"])
+    walk = core_with([*JOIN, mine(KINDS["now"])], plugin)
     draft = walk.draft(SISTER, "Hello", id="x1")
     walk.core.hours_pass(1)
-    assert walk.core.commit(draft)["reruns"] == 1  # the rules, as any may use the day
-    assert len(sent) == times
-    if kind == "today":
-        assert [one["today"] for one in sent] == ["2027-03-01", "2027-03-02"]
+    assert walk.core.commit(draft)["reruns"] == 0
+    assert sent == [{"now": "2027-03-01T07:00"}]
 
 
 # --- what it can give back ---
@@ -378,28 +380,32 @@ def test_core_gives_no_message_but_the_one_the_rules_are_for():
     assert sent == [] and "Refused" in walk.core.log[0]
 
 
-# --- days are counted from today ---
+# --- days are counted from now ---
 
 
 DUE = [
     rule(
         "bill",
         run("bill", message=ref("trigger.message")),
-        run("dates", today=ref("trigger.today"), from_=ref("bill.due"), daysBefore=3),
-        do("moveThread", place=pick("day"), date=ref("dates.day")),
+        run("dates", now=ref("trigger.now"), from_=ref("bill.due"), daysBefore=3),
+        when("dates.day", "exists"),
+        *put_off(ref("dates.day")),
     )
 ]
 
 
-@pytest.mark.parametrize("rules", [DUE, changed(DUE, ref("dates.day"), ref("bill.due"))])
+@pytest.mark.parametrize("rules", [DUE, without(DUE, when("dates.day", "exists"))])
 def test_a_rule_run_on_an_old_message_uses_no_day_that_has_gone_by(rules):
-    """`bill.due` with no `dates` is core's own check. When the mail arrived makes no difference."""
+    """When the mail arrived makes no difference. Without the `if`, it is moved to `day` with no
+    timer, and nothing brings it back."""
     for due, place in (("2027-04-20", "inbox"), ("2027-05-20", "day")):
         walk = Walk("", yours=rules)
         walk.core.hours_pass(60 * 24)  # 30 April
         row = walk.mail("", SHOP, "Bill", f"Amount due. Due {due}")
         assert walk.core.messages["m1"]["message"]["arrived"] == "2027-03-01"
-        assert row["place"] == place
+        careful = when("dates.day", "exists") in rules[0]["steps"]
+        assert row["place"] == (place if careful else "day")
+        assert bool(row["day"]) == (place == "day")
 
 
 def test_dates_can_be_used_when_a_time_comes_and_to_wait_for_another_day():
@@ -409,14 +415,13 @@ def test_dates_can_be_used_when_a_time_comes_and_to_wait_for_another_day():
             "wait",
             run("thread", thread=ref("trigger.thread")),
             when("thread.place", "is", pick("archive")),
-            run("dates", today=ref("trigger.today"), from_=ref("trigger.today"), daysAfter=7),
-            do("moveThread", place=pick("day"), date=ref("dates.day")),
+            run("dates", now=ref("trigger.now"), from_=ref("trigger.now"), plusDays=7),
+            *put_off(ref("dates.day")),
         ),
     )
     core = her_thread(text).core
     assert wrong(core, text[0]) == []
-    core.set_days("archive", 1)
-    core.you_move("th_2", "archive")
+    core.you_move("th_2", "archive", "2027-03-02")
     core.hours_pass(24)
     thread = core.threads["th_2"]
     assert (thread["place"], thread["time"]["due"]) == ("day", 8 * 24)
@@ -425,13 +430,9 @@ def test_dates_can_be_used_when_a_time_comes_and_to_wait_for_another_day():
 
 
 def test_a_date_that_isnt_one_is_skipped_and_what_else_the_rule_asked_for_counts():
-    text = [
-        rule(
-            "r", do("moveThread", place=pick("day"), date=3), do("labelThread", label=pick("lb_x"))
-        )
-    ]
+    text = [rule("r", *put_off(3), do("labelThread", label=pick("lb_x")))]
     row = Walk("", yours=text).mail("", SHOP, "Hello")
-    assert (row["place"], row["labels"]) == ("inbox", ["x"])
+    assert (row["place"], row["day"], row["labels"]) == ("day", None, ["x"])
 
 
 # --- the parts ---
@@ -473,7 +474,7 @@ def test_for_what_you_write_find_thread_gives_a_new_one(trigger):
             run("findThread", message=ref("trigger.message")),
             run("thread", thread=ref("findThread.thread")),
             when("thread.isNew", "is", True),
-            do("labelThread", label=pick("lb_x")),
+            do("notify", phone=False),
         ),
     )
     walk = her_thread(rules)
@@ -481,7 +482,7 @@ def test_for_what_you_write_find_thread_gives_a_new_one(trigger):
     walk.core.you_draft("th_2", "x1", type=EMAIL, references=["m1"])
     walk.core.you_send("x1")
     assert walk.core.messages["x1"]["thread"] == "th_2"
-    assert walk.core.threads["th_2"]["labels"] == {"lb_x": "r"} and walk.core.log == []
+    assert "r" in walk.core.messages["x1"]["rules"] and walk.core.log == []
 
 
 def test_with_join_off_mail_that_a_rule_archived_notifies_too():

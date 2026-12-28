@@ -117,7 +117,7 @@ def test_nothing_below_a_stop_runs():
     assert [rule["id"] for rule in rules] == ["s"]
 
 
-def test_a_missing_value_skips_the_action_and_drops_the_argument():
+def test_a_missing_value_is_passed_on_as_none_and_drops_the_argument_of_a_run():
     text = [
         rule(
             "r",
@@ -129,7 +129,7 @@ def test_a_missing_value_skips_the_action_and_drops_the_argument():
         )
     ]
     done, calls, _ = outcome(text, {"a": {"n": 7}})
-    assert done == [2, "last"]
+    assert done == [None, 1, 2, "last"]  # core skips the first two
     assert calls[1] == ("b", {"y": {"value": 7, "source": "a.n"}}, 0)
 
 
@@ -153,7 +153,7 @@ def test_names_belong_to_one_rule():
         rule("r", run("a", "b"), do("act", it=ref("b.x")), do("act", it=ref("a.x"))),
         rule("s", do("act", it=ref("a.x")), do("act", it=ref("b.x"))),
     ]
-    assert outcome(text, {"a": {"x": 1}})[0] == [1, "last"]
+    assert outcome(text, {"a": {"x": 1}})[0] == [1, None, None, None, "last"]
 
 
 def test_an_action_says_which_module_its_value_came_from_whatever_the_rule_called_it():

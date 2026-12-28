@@ -12,7 +12,7 @@ from rulespike.exchange import exchange
 from rulespike.modules import module
 from rulespike.setup import account, load
 from rulespike.types import PRE_SEND, SAVED
-from rulespike.walks import EMAIL, NOTE, SHOP, SISTER, Walk, crashes, swap
+from rulespike.walks import EMAIL, NOTE, SHOP, SISTER, Walk, crashes, put, swap
 
 STRANGER, YOU = "new@stranger.example", "you@home.example"
 STARTING = [rule["id"] for rule in load("starting") if rule["when"] == SAVED]
@@ -42,7 +42,7 @@ def finds(walk, *references):
 @pytest.mark.parametrize("private", [False, True])
 def test_it_lands_where_you_wrote_it_and_an_answer_finds_it_there(private, place):
     walk = her_thread()
-    walk.core.you_move("th_2", place, "2027-03-20")
+    put(walk.core, "th_2", place)
     time = walk.core.threads["th_2"]["time"]
     assert walk.write("th_2", "y1", private, subject="Order 1001") == "th_2"
     thread = walk.core.threads["th_2"]
@@ -177,7 +177,7 @@ def test_what_you_write_takes_no_tag_from_another(trigger, place):
 
 @pytest.mark.parametrize("place", ["desk", "archive", "now"])
 def test_a_rule_can_file_a_thread_you_write_in_from_spam(place):
-    walk = her_thread(on(PRE_SEND, rule("r", do("moveThread", place=pick(place)))))
+    walk = her_thread(IN_PLACE + on(PRE_SEND, rule("r", do("moveThread", place=pick(place)))))
     walk.core.you_move("th_2", "spam")
     walk.write("th_2", "y1")
     assert walk.core.threads["th_2"]["place"] == place
@@ -199,7 +199,17 @@ def test_only_what_sends_is_sent_and_only_what_doesnt_is_saved():
 
 # --- what rules ask for before it goes ---
 
-ACTS = on(
+# A draft is in no thread, so a list that acts on the thread first says which.
+IN_PLACE = on(
+    PRE_SEND,
+    rule("asked", READ, do("joinThread", thread=ref("message.wantedThread"))),
+    rule(
+        "started",
+        run("findThread", message=ref("trigger.message")),
+        do("joinThread", thread=ref("findThread.thread")),
+    ),
+)
+ACTS = IN_PLACE + on(
     PRE_SEND,
     rule(
         "acts",
@@ -253,9 +263,9 @@ def test_the_first_to_choose_wins_across_both_lists():
     def files(name, place, label, *more):
         return rule(
             name,
+            *more,
             do("moveThread", place=pick(place)),
             do("labelThread", label=pick(label)),
-            *more,
         )
 
     first = files("a", "desk", "lb_x", do("joinThread", thread=pick("new")))
@@ -309,7 +319,7 @@ TEXT = [rule("t", do("summariseThread", summariser=pick("text"), text="Mine"))]
 @pytest.mark.parametrize(
     ("text", "summariser"),
     [
-        (on(PRE_SEND, *TEXT), "text"),
+        (IN_PLACE + on(PRE_SEND, *TEXT), "text"),
         ([*on(PRE_SEND, *TEXT), *on(SAVED, *NONE)], "none"),
         ([*on(PRE_SEND, *NONE), *on(SAVED, *TEXT)], "none"),
         (on(PRE_SEND, rule("s", STOP), *NONE), "none"),  # it never ran, so nobody knows
@@ -331,13 +341,13 @@ def test_none_wins_if_it_couldnt_be_said_as_a_module_failed():
 
 def test_a_limit_is_for_both_lists_together():
     a, b, c = (rule(name, do("addMessage", type=pick("note"), text="x")) for name in "abc")
-    walk = her_thread(on(PRE_SEND, a) + on(SAVED, b, c))
+    walk = her_thread(IN_PLACE + on(PRE_SEND, a) + on(SAVED, b, c))
     walk.write("th_2", "y1")
     assert walk.core.threads["th_2"]["messages"] == ["m1", "y1", ("y1", "a"), ("y1", "b")]
 
 
 def test_a_broken_rule_loses_its_hold_and_not_what_else_it_did():
-    text = on(PRE_SEND, rule("r", do("labelThread", label=pick("lb_x")), HOLD))
+    text = IN_PLACE + on(PRE_SEND, rule("r", do("labelThread", label=pick("lb_x")), HOLD))
     walk = her_thread(text)
     walk.core.you_draft("th_2", "y1", type=EMAIL)
     assert not walk.core.you_send("y1")["sent"]
@@ -514,7 +524,9 @@ def test_and_with_both_lists_shuffled_and_any_rules_missing_or_broken(seed):
         wrote.append(f"y{n}")
         thread = core.messages[wrote[-1]]["thread"]
         place = core.threads[thread]["place"]
-        assert place != "trash" and (place != "spam" or thread in spam)  # no one here chooses one
+        # No one here chooses one. Those after everything need `message` to find its thread.
+        assert fails == "message" or place != "trash"
+        assert place != "spam" or thread in spam
         if rng.random() < 0.3:
             thread = rng.choice(list(core.threads))
             core.you_move(thread, rng.choice(["trash", "spam", "archive", "desk"]))

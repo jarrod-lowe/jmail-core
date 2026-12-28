@@ -6,7 +6,7 @@ from collections import Counter
 import pytest
 
 from rulespike import core, modules
-from rulespike.build import READ, STOP, do, pick, ref, rule, run, when
+from rulespike.build import READ, STOP, do, later, pick, put_off, ref, rule, run, when
 from rulespike.core import PLACES
 from rulespike.handler import run_rules
 from rulespike.setup import account, load
@@ -135,17 +135,21 @@ def test_an_out_of_office_reply_leaves_the_thread_waiting():
 
 
 def test_a_day_no_module_should_have_given_isnt_used():
-    """`bill.due` with no `dates` between. Core has a limit of its own."""
+    """`bill.due` with no `dates` between. Core has a limit of its own for a timer. One that is past
+    comes within the hour. A thread in `day` with no timer waits for the next message."""
     text = [
         rule(
             "b",
             run("bill", message=ref("trigger.message")),
-            do("moveThread", place=pick("day"), date=ref("bill.due")),
+            *put_off(ref("bill.due")),
         )
     ]
     walk = Walk("", yours=text)
-    for due, place in (("2027-03-05", "day"), ("2099-01-01", "inbox"), ("2027-02-01", "inbox")):
-        assert walk.mail("", POWER, "Bill", f"Due {due}")["place"] == place
+    for due, place in (("2027-03-05", "day"), ("2099-01-01", "day"), ("2027-02-01", "now")):
+        row = walk.mail("", POWER, "Bill", f"Due {due}")
+        assert row["place"] == "day" and bool(row["day"]) == (due != "2099-01-01")
+        walk.core.hours_pass(1)
+        assert walk.core.threads[row["thread"]]["place"] == place
 
 
 DAYS = [
@@ -154,14 +158,14 @@ DAYS = [
         READ,
         when("message.subject", "is", "one"),
         run("bill", message=ref("trigger.message")),
-        do("moveThread", place=pick("day"), date=ref("bill.due")),
+        *put_off(ref("bill.due")),
     ),
     rule(
         "two",
         READ,
         when("message.subject", "is", "two"),
         run("bill", message=ref("trigger.message")),
-        do("moveThread", place=pick("day"), date=ref("bill.due")),
+        *put_off(ref("bill.due")),
     ),
 ]
 
@@ -178,14 +182,14 @@ def test_any_rule_can_change_a_day(subject, by_hand, day):
     walk = Walk("", yours=DAYS)
     first = walk.mail("", POWER, "one", "Due 2027-03-09")
     if by_hand:
-        walk.core.you_move(first["thread"], "day", "2027-03-20")
+        walk.core.you_move(first["thread"], "day", "2027-03-20", "now")
     reply = {"references": [first["message"]]}
     row = walk.mail("", POWER, subject, "Due 2027-03-05", **reply)
     assert (row["thread"], row["place"], row["day"]) == (first["thread"], "day", day)
     if subject == "one" and not by_hand:
-        # It is still that rule's, so it can change it again, and a bad date changes nothing.
+        # Its place is the same, so a date that can't be used leaves the timer it had.
         assert walk.mail("", POWER, "one", "Due 2027-03-07", **reply)["day"] == "2027-03-07"
-        assert walk.mail("", POWER, "one", "Due 2099-03-07", **reply)["place"] == "now"
+        assert walk.mail("", POWER, "one", "Due 2099-03-07", **reply)["day"] == "2027-03-07"
 
 
 def test_two_weeks_from_now():
@@ -193,15 +197,15 @@ def test_two_weeks_from_now():
         rule(
             "later",
             READ,
-            run("dates", today=ref("trigger.today"), from_=ref("message.arrived"), daysAfter=14),
-            do("moveThread", place=pick("day"), date=ref("dates.day")),
+            run("dates", from_=ref("message.arrived"), plusDays=14),
+            *put_off(ref("dates.day")),
         )
     ]
     assert Walk("", yours=text).mail("", SHOP, "Hello")["day"] == "2027-03-15"
 
 
 def test_a_delay_is_counted_from_when_it_was_set():
-    text = [rule("l", do("moveThreadLater", place=pick("archive"), hours=2))]
+    text = [rule("l", *later("archive", 2))]
     walk = Walk("", yours=text)
     walk.core.hours_pass(5)
     thread = walk.mail("", SHOP, "Hello")["thread"]
@@ -389,14 +393,20 @@ def test_after_everything_leaves_alone_what_the_rules_chose():
     first = walk.mail("", SISTER, "Hello")
     again = walk.mail("", SISTER, "Re: Hello", references=[first["message"]])
     assert first["place"] == again["place"] == "now"
-    assert first["rules"] == again["rules"] == ["Family", "Join", "Summarise", "Notify"]
+    assert first["rules"] == again["rules"] == ["Join", "Family", "Summarise", "Notify"]
 
 
 def test_each_of_the_two_works_without_the_other():
     walk = Walk("")
     walk.core.rules = [rule("m", do("moveThread", place=pick("now")))]
     row = walk.mail("", SHOP, "Hello")
-    assert (row["place"], row["rules"]) == ("now", ["M", "No thread yet"])
+    # It has no thread to move until the list is over, so nothing it asks for is done.
+    assert (row["place"], row["rules"]) == ("inbox", ["No thread yet", "No place yet"])
+    walk.core.rules = [
+        rule("m", do("joinThread", thread=pick("new")), do("moveThread", place=pick("now")))
+    ]
+    row = walk.mail("", SHOP, "Hello")
+    assert (row["place"], row["rules"]) == ("now", ["M"])
     walk.core.rules = [r for r in load("starting") if r["id"] == "join"]
     row = walk.mail("", SHOP, "Hello")
     assert (row["place"], row["rules"]) == ("inbox", ["Join", "No place yet"])
@@ -500,16 +510,14 @@ def test_spam_is_seen_and_your_rules_run_when_the_spam_check_has_broken():
     assert walk.mail("", SHOP, "Order 1001", "Thank you.")["labels"] == ["shopping"]
 
 
-@pytest.mark.parametrize(
-    "steps",
-    [
-        [{"do": "moveThreadLater", "args": {"place": {"id": "archive"}, "hours": "soon"}}],
-    ],
-)
-def test_an_action_that_core_cant_carry_out_doesnt_lose_the_message(steps):
-    walk = Walk("", yours=[{"id": "bad", "when": ARRIVES, "name": "Bad", "steps": steps}])
-    row = walk.mail("", SHOP, "Hello")
-    assert (row["place"], row["rules"], row["summary"]) == ("inbox", ["Core itself"], "none")
+def test_an_action_that_core_cant_carry_out_doesnt_lose_the_message():
+    walk = Walk("")
+    draft = walk.draft(SHOP, "Hello", id="m1")
+    draft["actions"].append({"do": "tagThread", "args": None, "rule": "bad"})
+    plan = walk.core.commit(draft)
+    kept = walk.core.messages["m1"]
+    assert (plan["used"], plan["summary"]["summariser"]) == ([], "none")
+    assert walk.core.threads[kept["thread"]]["place"] == "inbox"
 
 
 # --- tags ---
@@ -591,12 +599,12 @@ def incoming(walk):
     return [m for m, message in walk.core.messages.items() if message["by"] == "them"]
 
 
-def chosen_place(draft):
-    """What the first `moveThread` that isn't core's own asks for. No day here is a bad one."""
+def chosen_place(actions):
+    """What the first `moveThread` that isn't core's own asks for, of those that can be done."""
     own = ("no-thread", "no-place", "not-left-in-trash")
-    moves = [a for a in draft["actions"] if a["do"] == "moveThread" and a["rule"] not in own]
+    moves = [a for a in actions if a["do"] == "moveThread" and a["rule"] not in own]
     places = [a["args"]["place"]["value"]["id"] for a in moves]
-    return next((place for place in places if place != "day"), None)
+    return next(iter(places), None)
 
 
 BIN = [
@@ -628,9 +636,10 @@ def busy_week(walk, rng):
         mail = (rng.choice(senders), rng.choice(subjects), rng.choice(texts))
         before = {k: v["place"] for k, v in walk.core.threads.items()}
         draft = walk.draft(*mail, **extra)
+        actions = walk.core.usable(draft["message"], draft["actions"])[1]
         row = walk.commit("", draft)
         if row["place"] in ("spam", "trash"):  # only because a rule chose that
-            assert chosen_place(draft) == row["place"]
+            assert chosen_place(actions) == row["place"]
         assert before.get(row["thread"]) != "spam"
         assert not (extra["suspect"] and row["thread"] in before)
         if rng.random() < 0.2:

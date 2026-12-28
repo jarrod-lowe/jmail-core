@@ -6,7 +6,7 @@ from pathlib import Path
 
 from rulespike import modules
 from rulespike.core import PLACES, SUMMARISERS, Core
-from rulespike.types import TYPES
+from rulespike.types import ARRIVES, SAVED, TRIGGERS, TYPES
 
 RULES = Path(__file__).parent.parent / "rules"
 FILES = ("starting", "yours", "after", "orders-two-plugins", "pre-send")
@@ -71,12 +71,29 @@ TWO_LABELS = [
 
 
 def account(yours=None, off=()):
-    """One account's list: a copy of the starting rules, with more put in above "Join", and those in
-    `off` turned off."""
-    rules, more = load("starting"), load("yours") if yours is None else deepcopy(yours)
-    at = [rule["id"] for rule in rules].index("join")
-    rules[at:at] = more
+    """One account's list: a copy of the starting rules with more put in, and those in `off` turned
+    off. A rule that joins goes above those that join any message, and others go below, where every
+    message has a thread."""
+    more = load("yours") if yours is None else deepcopy(yours)
+    rules, starting = [], load("starting")
+    for trigger in TRIGGERS:
+        mine = [rule for rule in more if rule["when"] == trigger]
+        first, below = [], []
+        for rule in mine:
+            (first if joins(rule) else below).append(rule)
+        if trigger not in (ARRIVES, SAVED):
+            rules, first, below = rules + mine, [], []
+        for rule in (rule for rule in starting if rule["when"] == trigger):
+            if rule["id"] in ("join", "keep-place"):
+                rules, first = rules + first, []
+            rules.append(rule)
+            if rule["id"] in ("join", "join-yours"):
+                rules, below = rules + below, []
     return [rule | {"enabled": False} if rule["id"] in off else rule for rule in rules]
+
+
+def joins(rule):
+    return any(isinstance(step, dict) and step.get("do") == "joinThread" for step in rule["steps"])
 
 
 def new_core(yours=None, contacts=CONTACTS, replace=(), off=(), plugins_off=()):

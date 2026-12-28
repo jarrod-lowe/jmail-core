@@ -4,7 +4,7 @@ these rules. Core doesn't rely on that."""
 
 import pytest
 
-from rulespike.build import READ, do, pick, ref, rule, run, when
+from rulespike.build import READ, do, later, pick, ref, rule, run, when
 from rulespike.modules import module, parts
 from rulespike.walks import SHOP, Walk
 
@@ -22,17 +22,23 @@ def after(steps, reply=lambda args: args, subject="Hello", reads=("subject",)):
 
     plugin = module(echo, VALUES, KINDS | {"message": parts("message", *reads)}, plugin=True)
     walk = Walk("", yours=[rule("r", *steps)], replace=[plugin])
+    rest = [step for step in steps if step.get("do") != "joinThread"]
+    if len(rest) < len(steps):
+        # If its join finds nothing, it has no thread to act on. Below "Join" the rest has one.
+        below = [one["id"] for one in walk.core.rules].index("join") + 1
+        walk.core.rules[below:below] = [rule("rest", *rest)] if rest else []
     walk.core.labels |= {"now", "trash"}
     walk.core.new_thread("now", "now")
     row = walk.mail("", SHOP, subject)
-    return row, walk.core.threads[row["thread"]]["tags"]
+    thread = walk.core.threads[row["thread"]]
+    return row | {"timer": thread["time"]}, thread["tags"]
 
 
 def nothing_happened(steps, **more):
     row, tags = after(steps, **more)
     assert row["thread"] not in ("now", "th_backups")
     assert (row["place"], row["labels"], row["todo"]) == ("inbox", [], [])
-    assert (row["summary"], tags) == ("standard", set())
+    assert (row["summary"], row["timer"], tags) == ("standard", None, set())
     return row
 
 
@@ -85,8 +91,8 @@ def test_a_place_isnt_a_thread_or_a_label_even_when_one_has_its_id():
             do("labelThread", label=ref("echo.thread")),
         ],
         [
-            run("echo", message=ref("trigger.message"), label=pick("none")),
-            do("summariseThread", summariser=ref("echo.label")),
+            run("echo", message=ref("trigger.message"), label=pick("text")),
+            do("summariseThread", summariser=ref("echo.label"), text="x"),
         ],
         [
             run("echo", message=ref("trigger.message"), label=pick("next-step")),
@@ -110,7 +116,7 @@ def test_a_modules_id_goes_only_where_its_manifest_says(steps):
         [do("labelThread", label=pick("inbox"))],
         [do("labelThread", label=pick("r"))],
         [do("moveThread", place=pick("lb_family"))],
-        [do("moveThreadLater", place=pick("lb_family"), hours=1)],
+        [*later("lb_family", 1)],
         [do("addMessage", type=pick("now"), text="x")],
         [do("finishMessages", rule=pick("now"))],
         [do("summariseThread", summariser=pick("now"))],
@@ -217,7 +223,7 @@ def test_text_from_a_message_is_never_an_id(subject):
         do("joinThread", thread=said),
         do("labelThread", label=said),
         do("moveThread", place=said),
-        do("moveThreadLater", hours=1, place=said),
+        do("setTimer", at=ref("trigger.now"), next=said),
         do("addMessage", text="x", type=said),
         do("finishMessages", rule=said),
         do("summariseThread", summariser=said),

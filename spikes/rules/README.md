@@ -3,7 +3,7 @@
 **The question:** does the newer design for mail rules hold together when a realistic set of rules is really run? In it
 the rule handler is very simple, and everything hard is in the modules that `run` calls.
 
-**The answer:** yes, with the changes [below](#what-broke-and-what-changed). The handler is 66 lines of code and knows
+**The answer:** yes, with the changes [below](#what-broke-and-what-changed). The handler is 67 lines of code and knows
 nothing about mail. Renaming every action and adding more changed nothing in it. What is hard moved to core's
 carrying out of the actions, not only to the modules.
 
@@ -24,7 +24,8 @@ The design it led to is in [RULES.md](../../docs/design/architecture/RULES.md) a
 | [tests/test_send.py](tests/test_send.py) | Rules that hold a message before you send it |
 | [tests/test_saved.py](tests/test_saved.py) | Which thread what you write goes to, and what rules do with it |
 | [tests/test_delete.py](tests/test_delete.py) | Rules that delete the message they ran for |
-| [tests/test_time.py](tests/test_time.py) | Days, delays and emptying the trash |
+| [tests/test_time.py](tests/test_time.py) | Timers, and emptying the trash |
+| [tests/test_moved.py](tests/test_moved.py) | What a move does: it cancels the timer, and runs `thread.moved` |
 | [tests/test_arguments.py](tests/test_arguments.py) | What a module is sent, from the trigger or from another module |
 | [tests/test_moves.py](tests/test_moves.py) | Moving a whole thread, with care and without |
 | [modules.py](rulespike/modules.py) | The modules, built in and plugins |
@@ -53,9 +54,11 @@ rule power-bill "Power bill"
   if contacts.labels containsNot ["lb_family", "lb_orders"]
   run bill message=trigger.message
   if bill.isBill is true
-  addMessage type=next-step text="Pay the power bill"
-  run dates as pay today=trigger.today from=bill.due daysBefore=3 within=60
-  moveThread place=day date=pay.day
+  addMessage thread=message.thread type=next-step text="Pay the power bill"
+  run dates as pay from=bill.due daysBefore=3 now=trigger.now within=60
+  if pay.day exists
+  moveThread thread=message.thread place=day
+  setTimer thread=message.thread at=pay.day next=now
 ```
 
 **Every argument is `name=value`, named for what it holds,** and is kept in `args` in the JSON, for `run` and for every
@@ -102,18 +105,27 @@ all of them, and core carries them out:
 
 | Verb | Does | If several rules ask |
 | --- | --- | --- |
-| `joinThread thread=` | Puts the message in a thread | The first that can be done |
-| `tagThread value=` | Stores a key and a value on the thread, for a module to find | All |
-| `labelThread label=`, `unlabelThread label=` | Puts a label on, or takes off one that a rule put on. One put on by hand stays | For each label, the first |
-| `moveThread place=` | Gives the thread a place. `place=day` needs `date=` | The first |
-| `moveThreadLater place= hours=` | Moves it to `archive` or `trash` after a delay, wherever it is now. This replaces any time it had | The first |
-| `summariseThread summariser=` | `summariser=standard`, `summariser=none`, or `summariser=text` with `text=` | `none` if any asks for it, or else the first |
-| `addMessage type= text=` | Adds a private message, such as a next step or a note | All |
-| `finishMessages rule=` | Marks done the open messages that a named rule added, whatever their type | All |
-| `setMessage` | Sets a field of the message: `read=true`, `senderKind="person"` | Each field has its own way |
-| `notify phone=` | `true` or `false` | The first |
-| `holdMessage text= allowSendAnyway=` | Only [before sending](#before-you-send): keeps the message from going, and says why. `allowSendAnyway` tells the client whether to offer "Send anyway" | All |
-| `deleteForGood` | [Deletes the message](#deleting-the-message) that the rule ran for, or [the thread](#when-a-time-comes) if it ran for that | Any |
+| `joinThread message= thread=` | Puts the message in a thread, and gives the steps below it `joinThread.thread` | The first that can be done |
+| `tagThread thread= value=` | Stores a key and a value on the thread, for a module to find | All |
+| `labelThread thread= label=`, `unlabelThread` | Puts a label on, or takes off one that a rule put on. One put on by hand stays | For each label, the first |
+| `moveThread thread= place=` | Gives the thread a place, and [cancels its timer](#moving-a-thread-cancels-its-timer) | The first |
+| `setTimer thread= at= next=` | Sets the thread's [timer](#timers), in place of any it had. `next` may be left out. A timer set in the same run as a move isn't cancelled by it | The first that can be set |
+| `summariseThread thread= summariser=` | `summariser=standard`, `summariser=none`, or `summariser=text` with `text=` | `none` if any asks for it, or else the first |
+| `addMessage thread= type= text=` | Adds a private message, such as a next step or a note | All |
+| `finishMessages thread= rule=` | Marks done the open messages that a named rule added, whatever their type | All |
+| `setMessage message=` | Sets a field of the message: `read=true`, `senderKind="person"` | Each field has its own way |
+| `notify message= phone=` | `true` or `false`. It takes `thread=` in the lists for a thread | The first |
+| `holdMessage message= text= allowSendAnyway=` | Only [before sending](#before-you-send): keeps the message from going, and says why. `allowSendAnyway` tells the client whether to offer "Send anyway" | All |
+| `deleteForGood message=` | [Deletes the message](#deleting-the-message), or with `thread=`, in the lists for a thread, [the thread](#when-its-timer-comes) | Any |
+
+**Every action names what it acts on** (the owner, 2026-12-29), and that can only be `trigger.message`, the thread that this is
+in, or `trigger.thread`. A rule gets the message's thread from `message.thread`, or from `joinThread.thread` below its own join.
+
+- **Above every join there is no thread yet,** so what a rule asks of one is skipped. What it asks of the message counts. The message
+  still gets one thread and one place.
+- **If it names another thread, it is skipped.** Saving refuses a thread that was picked by hand, but it can't tell which thread a module
+  will give.
+- **`summariser=none` counts even so,** as it only protects.
 
 - **`setMessage` is a small table in core.** Each row is a field, with its allowed values and how several rules combine.
   A new field is one more row. The verbs for labels and places don't use it: what they do depends on the thread as it is,
@@ -173,7 +185,7 @@ What it saves is a yes or no on each thread for what you had done by hand, who s
 
 #### Which rules need a `stop`
 
-**Only the three that send mail to `spam`, and ["Emptying"](#when-a-time-comes).** Without it on those three, "Join" would put blocked mail or spam in a real thread, and take
+**Only the three that send mail to `spam`, and ["Emptying"](#timers).** Without it on those three, "Join" would put blocked mail or spam in a real thread, and take
 all of that thread to `spam`. With it, a blocked person who writes in a group conversation gets a thread alone, and the others carry on
 where they were: `findThread` passes over what is in `spam`. For "Suspect mail", core refuses the join, and the `stop` is so that no
 plugin reads it.
@@ -216,9 +228,11 @@ and with the whole list shuffled and some of it missing, 120 times.
 | "Where you wrote it" | Each thing they send or save starts a thread of its own, in `now`. Nothing is lost, and an answer finds that thread |
 | "Out of Spam" | An answer they write in a thread in `spam` stays there |
 | "New thread of yours", or "Summarise what you write" | What they start is in `inbox`, or what they write isn't in the summary |
-| "Emptying" | Nothing in `trash` or `spam` is deleted |
-| "Its time" | A thread waiting for a day or a delay stays where it is, and isn't tried again |
-| **Put "Its time" above "Emptying"** | **A thread that a delay moves to `trash` is deleted at once** |
+| "Emptying", or "Keep for 30 days" | Nothing in `trash` or `spam` is deleted |
+| "Its time" | A thread with a timer stays where it is, and isn't tried again |
+| **Put "Its time" above "Emptying"** | **A thread that a timer moves to `trash` is deleted at once** |
+| Move a thread to `trash` below "Keep for 30 days" | It has no timer, so it is never deleted |
+| Set another timer above "Its time" with no `stop` | "Its time" sees the new `next`, and moves the thread there at once |
 | Put a rule above "Suspect mail" that moves to `now` | Suspect mail in `now`. It still can't join or tag |
 | **Put one that joins above "Spam check" or "Blocked senders"** | **Spam takes the real thread it joins to `spam`** |
 | **Write a rule that moves mail and doesn't look first** | **A conversation goes with it, even one that was waiting in `desk`, and mail in it they haven't read.** From `trash` or `spam` it is deleted 30 days later |
@@ -248,19 +262,19 @@ nothing can turn them off. As a rule has one trigger, there are two copies, with
 rule no-thread "No thread yet"
   run message message=trigger.message
   if message.thread missing
-  joinThread thread=new
+  joinThread message=trigger.message thread=new
 
 rule no-place "No place yet"
   run message message=trigger.message
   run thread thread=message.thread
   if thread.place missing
-  moveThread place=inbox
+  moveThread thread=message.thread place=inbox
 
 rule not-left-in-trash "Not left in Trash"
   run message message=trigger.message
   run thread thread=message.thread
   if thread.place is trash
-  moveThread place=inbox
+  moveThread thread=message.thread place=inbox
 ```
 
 **The third is only for mail that nobody decided about** (proposed, 2026-12-29). The first rule to choose a place wins, so
@@ -289,7 +303,7 @@ rule forgot-file "Forgotten attachment"
   if message.sendAnyway isNot true
   if message.text contains "see attached", "is attached"
   if message.hasFile is false
-  holdMessage text="You mention an attachment, but there isn't one." allowSendAnyway=true
+  holdMessage message=trigger.message text="You mention an attachment, but there isn't one." allowSendAnyway=true
 ```
 
 - **Every hold counts,** and all come back together, each with its rule, its text and `allowSendAnyway`. One is enough: no
@@ -329,25 +343,30 @@ when message.saved
 rule keep-place "Where you wrote it"
   run message message=trigger.message
   if message.wantedThread exists
-  joinThread thread=message.wantedThread
+  joinThread message=trigger.message thread=message.wantedThread
+
+rule join-yours "Join"
+  run message message=trigger.message
+  if message.thread missing
+  joinThread message=trigger.message thread=new
 
 rule out-of-spam "Out of Spam"
   run message message=trigger.message
   run thread thread=message.thread
   if message.type is email
   if thread.place is spam
-  moveThread place=inbox
+  moveThread thread=message.thread place=inbox
 
 rule new-thread-of-yours "New thread of yours"
   run message message=trigger.message
   run thread thread=message.thread
-  if thread.isNew isNot false
-  moveThread place=now
+  if thread.isNew is true
+  moveThread thread=message.thread place=now
 
 rule summarise-yours "Summarise what you write"
   run message message=trigger.message
   if message.canSummarise is true
-  summariseThread summariser=standard
+  summariseThread thread=message.thread summariser=standard
 ```
 
 - **So a rule of yours above it, or one before sending, can choose another.** The tests use a subject that `startsWith` a
@@ -362,7 +381,9 @@ rule summarise-yours "Summarise what you write"
 - **What you write takes no tag from another thread,** whatever joined it.
 - **Mail that arrives with the ID of a message already here is that message, and runs no rules** (the owner, 2026-12-29). So mail
   you send to yourself is there once, and the rules for new mail never see it. Nor do they if a stranger sends your own mail back.
-- **With any of the four off, both lists shuffled, rules missing or broken, or a module that fails,** everything written was in
+- **A rule before sending has to join the message first** if it is to label or move the thread: `thread=message.wantedThread` for
+  one you wrote in, and in a second rule `thread=findThread.thread` for a new one.
+- **With any of the five off, both lists shuffled, rules missing or broken, or a module that fails,** everything written was in
   one thread and one place, 120 times, and never left in `trash`.
 
 **The handler needed nothing for this trigger.** Comparing text in a list, and how it starts or ends, took a few lines. Core has
@@ -371,7 +392,7 @@ these special cases for what you write: it can join a thread in `spam`, `wantedT
 ### Deleting the message
 
 **`deleteForGood` works in every list, like any other action** (the owner, 2026-12-29). In the three for a message, it deletes
-that message. [When a time comes](#when-a-time-comes), it deletes the thread. Nothing checks who sent a message. A `stop` above
+that message. [When a time comes](#timers), it deletes the thread. Nothing checks who sent a message. A `stop` above
 it prevents it. **It doesn't stop by itself, so a rule that deletes usually ends with `stop`.**
 
 - **What else was asked for still counts in a thread that is there already.** So "Build passed" can finish the open step, archive the
@@ -386,16 +407,39 @@ it prevents it. **It doesn't stop by itself, so a rule that deletes usually ends
 - **An answer to a deleted message** joins the thread of the newest message it names that is still there. If there is none, it
   starts a thread.
 
-### When a time comes
+### Timers
 
-**The fourth trigger, `time.comes`, is for a thread, and is the only one that time sets off** (the owner, 2026-12-29). A thread has
-at most one time, kept with its place, and a move clears it:
+**A thread has at most one timer** (the owner, 2026-12-29): when it comes, `thread.timer`, and perhaps where the thread goes then,
+`thread.next`. A rule sets it with `setTimer`, and you can by hand. **`at` is a moment, or a date,** which is when that day
+starts. A timer that is already past comes within the hour. One more than 400 days ahead isn't set.
 
-| Set by | It is due | `thread.next` |
-| --- | --- | --- |
-| `place=day`, by you or a rule | As that day starts | `now` |
-| `moveThreadLater` | After those hours | Its place |
-| Being in a place with a number of days: 30 for `trash` and `spam`, and any other may have one | That long after it got there, whoever moved it | Missing |
+| To | Steps |
+| --- | --- |
+| Put it off until a day | `moveThread place=day`, and `setTimer at=pay.day next=now` |
+| Archive it in an hour | `run dates from=trigger.now plusHours=1`, and `setTimer at=dates.time next=archive` |
+| Delete it in 30 days | It is in `trash`, and `setTimer at=dates.time` with no `next` |
+
+`moveThreadLater`, `moveThread date=` and the setting for days in a place are all gone. **Moving to `day` without a timer can't be
+saved.** A rule should ask `if pay.day exists` before it moves the thread. Without that, a bad date leaves it in `day`, and nothing brings
+it back.
+
+#### Moving a thread cancels its timer
+
+**This happens without being asked for, so it is easy to be surprised by it.** It is the only thing here that does (the owner,
+2026-12-29). Without it, a bill that you put off to Friday and archive on Wednesday would be back on Friday.
+
+- **When a thread's place changes, its timer and `next` are gone,** whoever moved it: you, a rule in any list, or "Its time".
+- **A timer set in the same run as the move stays,** whichever step came first, and whichever rules they are in. By hand, that is a
+  timer in the same request as the move.
+- **Moving it to the place where it is already changes nothing.** So the timer stays, and its 30 days don't start again.
+- **Nothing else cancels it:** no new message, label, note, or answer of yours, unless a rule moves the thread for it.
+- **To undo a move by hand,** the move gives back the place and timer that were there, and those can be sent as the next move.
+
+It is one line in core, in `put`, which is the only way a thread changes place.
+
+#### When its timer comes
+
+**The fourth trigger, `time.comes`, is for a thread, and is the only one that time sets off** (the owner, 2026-12-29):
 
 ```text
 when time.comes
@@ -403,35 +447,55 @@ when time.comes
 rule emptying "Emptying"
   run thread thread=trigger.thread
   if thread.place is ["trash", "spam"]
-  deleteForGood
+  if thread.next missing
+  deleteForGood thread=trigger.thread
   stop
 
 rule its-time "Its time"
   run thread thread=trigger.thread
   if thread.next exists
-  moveThread place=thread.next
+  moveThread thread=trigger.thread place=thread.next
 
 rule back "Notify when it's back"
   run thread thread=trigger.thread
   if thread.place is now
-  notify phone=true
+  notify thread=trigger.thread phone=true
 ```
 
 - **Core sorts the threads by when they are due, reads that list up to now, and runs the rules once for each.** After an
   outage of three days, all that was due ran once, in order.
-- **The time is then over, even if nothing moved.** So with "Emptying" off nothing is deleted, and it doesn't come again.
-- **If a rule broke or a module failed, nothing is deleted.** What else was asked for counts. If the thread didn't move, its time
+- **The timer is then over, even if nothing moved.** So with "Emptying" off nothing is deleted, and it doesn't come again.
+- **If a rule broke or a module failed, nothing is deleted.** What else was asked for counts. If the thread didn't move, its timer
   stays, to be tried again, with no notification until it works. A rule that names a deleted label isn't broken.
-- **`trigger.thread` is the thread, and `thread` shows it as the rules above left it.** A move or a new delay clears `next`. **So "Emptying" must be above "Its time".**
-  Below it, a thread that a delay has just moved to `trash` is deleted at once, and not after 30 days. Core doesn't prevent that.
-- **"Notify when it's back" also speaks up if you give `now` a number of days.**
-- **A changed number of days counts for what is there already,** from when it got there, even if its time had come and gone.
+- **`thread` shows the thread as the rules above left it.** So "Emptying" must be above "Its time". Below it, a thread that has just been
+  moved to `trash` has no `next`, and is deleted at once, and not after 30 days. Core doesn't prevent that.
+- **"Emptying" leaves a thread that has a `next`** (the owner, 2026-12-29), so one in `trash` that is set to go somewhere goes there.
+  If that is `trash` itself, nothing moves. It then has no timer, and isn't deleted.
 - **A rule of yours above "Emptying" can keep a label out of it:** `if thread.labels contains lb_family`, then `stop`.
-- **There is no `trigger.message` here,** so a module that needs one can't be given it, and the rule can't be saved. No other check
-  was needed. These rules can only label, move, notify and delete. "In a week" is
-  `run dates today=trigger.today from=trigger.today daysAfter=7`.
-- **Another message in the thread ends a delay,** and its own rules can set one again. It doesn't end a day.
-- **Moving a thread to `trash` when it is there already** counts as going in again, so its days start again.
+- **There is no `trigger.message` here,** so a module that needs one can't be given it, and the rule can't be saved. These rules can
+  only label, move, set a timer, notify and delete.
+
+#### After a thread moves
+
+**The fifth trigger, `thread.moved`, runs once after a thread has moved, whoever moved it** (the owner, 2026-12-29). A new thread's
+first place counts too. The number of days is now a rule:
+
+```text
+when thread.moved
+
+rule keep-30 "Keep for 30 days"
+  run thread thread=trigger.thread
+  if thread.place is ["trash", "spam"]
+  if thread.timer missing
+  run dates from=trigger.now plusDays=30
+  setTimer thread=trigger.thread at=dates.time
+```
+
+- **The move is done, and has cancelled the timer.** A timer that came with the move is there to see, so the rule leaves it alone.
+- **It is saved in the same commit as the move.** A move that these rules make doesn't run them again, so nothing can loop.
+- **If they break, the move stands.** A thread in `trash` then has no timer, and is never deleted.
+- **They don't run for a message that core stored because the other rules failed.**
+- **A changed number is only for threads that move from then on.** Nothing goes over the others.
 
 ## What core and a module say to each other
 
@@ -461,8 +525,8 @@ all others from a `run`:
 | | In | Is |
 | --- | --- | --- |
 | `trigger.message` | The three lists for a message | The message that the rules run for |
-| `trigger.thread` | `time.comes` | The thread whose time has come |
-| `trigger.today` | All four | The date now, in the account's time zone |
+| `trigger.thread` | `time.comes` and `thread.moved` | The thread whose timer has come, or that has moved |
+| `trigger.now` | All five | The date and time now, in the account's time zone |
 
 ```text
 run findThread message=trigger.message
@@ -481,8 +545,8 @@ if thread.place is archive
   is safe if contacts fail, but now leaves a newsletter from an unverified sender in the inbox.
 - **A message can look at 2 threads besides its own.** The commit checks each again. A third fails, but the message's own can always
   be looked at, or "No place yet" would move it.
-- **A result is used again only if its arguments are the same,** and the parts it was sent. So nothing given `trigger.today` is used
-  the next day.
+- **A result is used again only if its arguments are the same,** and the parts it was sent. So nothing given `trigger.now` is used
+  an hour later.
 - **Saving checks no list by name any more:** only that what a module needs is there, of the right kind, and given by that trigger.
 
 #### What it may ask
@@ -520,8 +584,8 @@ conversation. If a crash looked like "new", it would split the conversation. The
   value.
 - **A contact's ID as who issued an order.** `run order issuer=contacts.id` is one argument, and covers a shop that writes
   from two domains.
-- **`dates` as a module of its own.** Bills repeat no date sums. It counts from `trigger.today` and not from when the mail arrived, and so
-  does core's own limit. So a rule applied to old mail picks no day that has gone by.
+- **`dates` as a module of its own.** Bills repeat no date sums. Given `now=trigger.now`, it says nothing for a day that has gone by, or is more than 60 days
+  ahead. So a rule applied to old mail picks no day that has gone by.
 
 ## What broke, and what changed
 
@@ -531,7 +595,7 @@ Each has a test, most in [test_breaks.py](tests/test_breaks.py).
 | --- | --- |
 | **Core's guard on archiving needed one sender,** so a delivered order was never archived | Core has no guard. The rule asks `thread.hasOpen` |
 | **A rule that ends early lets a wider one below hide the mail,** as when `bill` crashes and "Newsletters" archives the bill | "Newsletters" leaves people in your contacts alone, with `contacts.count is 0`, which doesn't hold if contacts failed |
-| **A bad date ended the bill's rule** before the steps below it | A `run` never ends a rule. The `moveThread` has no day, so it is skipped |
+| **A bad date ended the bill's rule** before the steps below it | A `run` never ends a rule. What is needed whatever the date goes above `if pay.day exists` |
 | **`isNot` holds when a module failed.** With the sketch's `contacts.count isNot 0`, a stranger was trusted | `atLeast 1`, and for an exception, `containsNot`. Neither holds then |
 | Two shops both had an order 1001 | The rule passes the contact's ID, and `order` puts it in the value: `ct_shop/1001`. That belongs in the plugin, as only it knows a number isn't unique. With no issuer it gives no number. Tracking numbers stay as they are, so the courier still matches |
 | **An order in two parcels was finished by the first** | Tags are the memory. The rule tags `order.deliveredTracking`. `order` asks for its own tags on the thread, adds the current message's, which aren't stored yet, and gives `order.allDelivered`. Two deliveries at once work too |
@@ -541,10 +605,10 @@ Each has a test, most in [test_breaks.py](tests/test_breaks.py).
 | A step that isn't one was skipped, so a mistyped `if` would have made a rule match more | It is an error |
 | An action that core couldn't carry out lost the message | None of the actions count, and core stores it in a thread of its own, in `inbox` |
 | A repeat of a message ran every rule again | Core looks for it first, and again at commit |
-| A newer date from the same rule didn't move a thread's day | The first rule to choose moves it, whoever set the day |
+| A newer date from the same rule didn't move a thread's day | The first rule to set a timer sets it, whoever set the last |
 | A thread taken out of spam was still said to have a tag that had moved on | Only tags that lead to that thread count |
 | A plugin was sent the whole message, with its ID | Its manifest lists the parts it wants, and that is all it gets |
-| Two waits of an hour never set off a 2-hour `moveThreadLater` | Core keeps a clock, and the thread its due time |
+| Two waits of an hour never set off a delay of 2 hours | Core keeps a clock, and the thread its due time |
 | **The courier wrote first,** so its thread kept the tracking tag, and delivery never reached the order | A tag moves when a rule knew which thread the message belongs in. A reply that only quotes an order still doesn't move it |
 | "How did we do?" added "Watch for order" again after delivery | "Order placed" is a rule of its own, for the first email only |
 | Spam filed by the user still held the order's tag | A tag that leads to a thread in spam leads nowhere |
@@ -635,11 +699,11 @@ more than this. **These are known gaps, left out as the spike needn't prove them
 
 **Rules and events**
 
-- The hour that a day starts, and time zones. Here a day starts at midnight.
+- Time zones, and choosing the hour that a day starts. Here it is 7 am, on one clock.
 - The rules for what you save run at once here, and not in the background after a first commit. `message.suspect` and `automatic` are just given.
 - Previews, making a rule from a message, rules over old mail, and undoing any of it.
-- The limits of 200 rules for an account, and of 4 tags and 10 modules for a message. No commit is counted.
-
+- The limits of 200 rules for an account, and of 4 tags and 10 modules for a message. No commit is counted, so whether
+  a move and what `thread.moved` does fit in one is only worked out in the spec.
 - Which message a draft answers, the headers that say so, and the time to cancel a send.
 - Really sending. A sent draft is only stored as yours. Nor is there a check that the draft is the one you saw, or a
   way to tell what you wrote from what you quoted: the draft just says.
@@ -654,12 +718,12 @@ more than this. **These are known gaps, left out as the spike needn't prove them
 - `labelThread`: a label you took off by hand can come back, nothing stops a tenth, and a rule can't use `flagged`.
 - `addMessage`: the 20 rules a thread remembers. Here it looks at every message.
 - `finishMessages`: open messages you wrote or changed by hand.
-- `moveThread`: the account's time zone, threads coming back on their day, saying you still want one, and
+- `moveThread`: saying you still want a thread, and
   [moves that cross a message](../../docs/design/architecture/ORGANISING.md#moving-a-thread-that-has-just-changed).
-- Emptying the trash. So new mail that stays in a trashed thread can't start its time again.
+- Applying "Keep for 30 days" to what is in `trash` already.
 - Telling you that the starting rules have changed since they were copied.
 - `summariseThread`: only the choice for each message is kept. No summary is made, and nothing works out the thread's.
-- Which rule decided each thing is kept for labels, days and added messages only.
+- Which rule decided each thing is kept for labels, timers and added messages only.
 
 **Modules**
 
@@ -681,6 +745,6 @@ Lines of code, without blank lines, comments and docstrings:
 
 | Handler | Modules | Exchange | Core | Check on saving | Printer |
 | --- | --- | --- | --- | --- | --- |
-| **66** | 181 | 89 | 547 | 208 | 37 |
+| **67** | 184 | 95 | 616 | 227 | 37 |
 
 **Core is the big part,** not the modules. Over a third of it decides what the actions come to, with every guarantee in it.

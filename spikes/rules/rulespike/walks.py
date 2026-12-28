@@ -32,7 +32,7 @@ class Walk:
             "subject": subject,
             "text": text,
             "references": [],
-            "arrived": (START + timedelta(days=day)).isoformat(),
+            "arrived": (START + timedelta(days=day)).date().isoformat(),
         }
         return self.core.prepare(plain | extra)
 
@@ -48,7 +48,7 @@ class Walk:
 
     def day_of(self, thread):
         if thread["place"] == "day" and thread["time"]:
-            return (START + timedelta(days=thread["time"]["due"] // DAY)).isoformat()
+            return (START + timedelta(days=thread["time"]["due"] // DAY)).date().isoformat()
 
     def show(self, what, plan, message_id):
         rules = dict.fromkeys(self.name(a["rule"]) for a in plan["used"])
@@ -117,6 +117,11 @@ class Walk:
         }
         self.rows.append({"what": what, "thread": thread_id, **state, **more})
         return self.rows[-1]
+
+
+def put(core, thread, place, day="2027-03-20"):
+    """You move it. To put it off, that is `day` with a timer to bring it back."""
+    return core.you_move(thread, place, *((day, "now") if place == "day" else ()))
 
 
 def order_steps(walk):
@@ -468,10 +473,10 @@ def writing():
 
 
 def time_comes():
-    note = "A fourth list, for a thread whose time has come: a day, a delay, or 30 days in trash."
+    note = "Two lists for a thread: when its timer comes, and when it has moved. Trash has 30 days."
     walk = Walk("A day comes, and then 30 more", note)
     thread = walk.mail("Your sister", SISTER, "Hello")["thread"]
-    walk.you("You choose 5 March", walk.core.you_move, thread, "day", "2027-03-05")
+    walk.you("You choose 5 March", walk.core.you_move, thread, "day", "2027-03-05", "now")
     walk.hours("5 March", 4 * DAY)
     walk.you("You put it in trash", walk.core.you_move, thread, "trash")
     walk.hours("30 days later", 30 * DAY)
