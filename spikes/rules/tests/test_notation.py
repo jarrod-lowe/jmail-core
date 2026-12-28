@@ -64,7 +64,8 @@ def random_rule(rng):
         )
     about = "\n".join(rng.choices([*TEXTS, "stop", "  indented ", "run x"], k=rng.randint(1, 4)))
     more = {"description": about} if rng.random() < 0.7 else {}
-    return {"id": "r-1", "name": rng.choice(TEXTS), **more, "steps": steps}
+    when = rng.choice(["message.arrives", "message.preSend"])
+    return {"id": "r-1", "when": when, "name": rng.choice(TEXTS), **more, "steps": steps}
 
 
 def test_any_rule_goes_both_ways():

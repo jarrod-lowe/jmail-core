@@ -1,4 +1,4 @@
-# After everything. These three are core's own, so they aren't in the account's list. They always run,
+# After everything. These are core's own, so they aren't in the account's list. They always run,
 # whatever was asked for above, and no `stop` skips them.
 
 rule no-thread "No thread yet"
@@ -19,3 +19,11 @@ rule not-left-in-trash "Not left in Trash"
   run currentThread
   if currentThread.place is trash
   moveThread place=inbox
+
+when message.preSend
+
+rule send "Send it"
+  | You pressed Send, and nothing above held it.
+  run message
+  if message.held missing
+  sendMessage

@@ -1,0 +1,14 @@
+[
+  {"id": "everyone", "when": "message.preSend", "name": "Everyone at the club", "description": "A firm one. It doesn't ask about sendAnyway, so it always holds, and says that you can't send it anyway.", "steps": [
+    {"run": "message"},
+    {"if": ["message.to", "contains", ["everyone@club.example"]]},
+    {"do": "holdMessage", "args": {"text": "Only the secretary writes to the whole club.", "allowSendAnyway": false}}
+  ]},
+  {"id": "blocked-people", "when": "message.preSend", "name": "Blocked people", "description": "It finds somebody you blocked in To, Cc or Bcc, or by their whole domain.", "steps": [
+    {"run": "message"},
+    {"if": ["message.sendAnyway", "isNot", [true]]},
+    {"run": "contacts", "args": {"email": {"ref": "message.to"}}},
+    {"if": ["contacts.labels", "contains", [{"id": "lb_blocked"}]]},
+    {"do": "holdMessage", "args": {"text": "This goes to someone you blocked."}}
+  ]}
+]

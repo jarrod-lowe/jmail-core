@@ -10,14 +10,14 @@ from datetime import date
 ROUNDS = 2
 # All that a plugin may read of a message, if its manifest says so.
 READS = ("type", "from", "domain", "claimedFrom", "claimedDomain", "subject", "text")
-READS += ("hasFile", "arrived")
+READS += ("hasFile", "arrived", "to", "toCount")
 # What an ID can be the ID of. It is written {"id": "th_1"} whatever it is, so what holds it says
 # which: an argument or a value, by its kind in the manifest, and a part of an answer, by this.
 IDS = ("thread", "label", "place", "type", "rule", "summariser")
 ANSWERS = {
     "thread": {"thread": "thread"},
     "contact": {"labels": "label"},
-    "joined": {"thread": "thread"},
+    "soFar": {"thread": "thread"},
     "decided": {"place": "place"},
 }
 
@@ -104,6 +104,7 @@ def is_date(value):
 
 FITS = {
     "text": is_text,
+    "addresses": lambda value: is_list(value) and all(map(is_text, value)),
     "yesNo": lambda value: isinstance(value, bool),
     "number": lambda value: isinstance(value, int | float) and not isinstance(value, bool),
     "date": is_date,

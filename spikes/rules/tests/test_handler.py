@@ -57,6 +57,9 @@ def run(text, values=None):
         ("a.list contains one", True),
         ("a.list contains two", False),
         ('a.list contains "one"', False),
+        ('a.texts contains "x", "TWO"', True),  # one of them, whole, in any case
+        ('a.texts contains "tw"', False),
+        ('a.texts containsNot "two"', False),
     ],
 )
 def test_conditions(condition, holds):
@@ -68,6 +71,7 @@ def test_conditions(condition, holds):
         "none": [],
         "place": {"id": "now"},
         "list": [{"id": "one"}],
+        "texts": ["One", "Two"],
     }
     done, _, _ = run(f'rule r "R"\n run a\n if {condition}\n act it="yes"', {"a": values})
     assert done == (["yes"] if holds else []) + ["last"]

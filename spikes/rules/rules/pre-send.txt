@@ -1,0 +1,18 @@
+# Rules that a user made, for the walk-throughs. They run when you press Send, as "Forgotten attachment"
+# does, which every account starts with.
+
+when message.preSend
+
+rule everyone "Everyone at the club"
+  | A firm one. It doesn't ask about sendAnyway, so it always holds, and says that you can't send it anyway.
+  run message
+  if message.to contains "everyone@club.example"
+  holdMessage text="Only the secretary writes to the whole club." allowSendAnyway=false
+
+rule blocked-people "Blocked people"
+  | It finds somebody you blocked in To, Cc or Bcc, or by their whole domain.
+  run message
+  if message.sendAnyway isNot true
+  run contacts email=message.to
+  if contacts.labels contains lb_blocked
+  holdMessage text="This goes to someone you blocked."

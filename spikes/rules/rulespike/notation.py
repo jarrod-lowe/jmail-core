@@ -7,6 +7,7 @@
       moveThread place=day date=pay.day
       stop
 
+- `when message.preSend` is the trigger of every rule below it. Above it, that is message.arrives.
 - `off` after the name is for a rule that is turned off.
 - A line that starts with `|` is the description. No step can start with one.
 - A reference has a dot: `bill.due`.
@@ -18,6 +19,8 @@
 import json
 import re
 
+from rulespike.types import ARRIVES
+
 TOKEN = re.compile(r'\s*("(?:[^"\\]|\\.)*"|[,=]|[^\s,="]+)')
 NAME = re.compile(r"[A-Za-z][\w-]*")
 REF = re.compile(r"[A-Za-z][\w-]*\.[A-Za-z]\w*")
@@ -28,7 +31,7 @@ ALONE = ("exists", "missing")  # these take no values
 
 
 def parse(text):
-    rules = []
+    rules, when = [], ARRIVES
     for number, line in enumerate(text.split("\n"), 1):
         if not line.strip() or line.strip().startswith("#"):
             continue
@@ -37,12 +40,17 @@ def parse(text):
                 describe(rules[-1], line.lstrip()[1:].removeprefix(" "))
                 continue
             words = split(line)
-            if words[0] == "rule":
+            if words[0] == "when":
+                (_, when) = words
+                if not REF.fullmatch(when):
+                    raise ValueError("expected: when, and a trigger")
+            elif words[0] == "rule":
                 _, rule_id, name, *off = words
                 if off not in ([], ["off"]):
                     raise ValueError("only off can follow the name")
                 enabled = {"enabled": False} if off else {}
-                rules.append({"id": rule_id, "name": json.loads(name), **enabled, "steps": []})
+                head = {"id": rule_id, "when": when, "name": json.loads(name)}
+                rules.append(head | enabled | {"steps": []})
             else:
                 rules[-1]["steps"].append(parse_step(words))
         except (ValueError, IndexError) as error:
@@ -115,7 +123,13 @@ def parse_value(word):
 
 
 def show(rules):
-    return "\n\n".join("\n".join(show_rule(rule)) for rule in rules)
+    blocks, when = [], ARRIVES
+    for rule in rules:
+        if rule["when"] != when:
+            when = rule["when"]
+            blocks.append(f"when {when}")
+        blocks.append("\n".join(show_rule(rule)))
+    return "\n\n".join(blocks)
 
 
 def show_rule(rule):

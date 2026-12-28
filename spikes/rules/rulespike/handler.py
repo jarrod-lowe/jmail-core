@@ -68,7 +68,7 @@ def holds(condition, names):
 
 def compare(op, found, wanted):
     if isinstance(found, list):
-        return op == "contains" and wanted in found
+        return op == "contains" and any(compare("is", one, wanted) for one in found)
     if isinstance(found, str) and isinstance(wanted, str):
         found, wanted = found.casefold(), wanted.casefold()
     if op == "contains":

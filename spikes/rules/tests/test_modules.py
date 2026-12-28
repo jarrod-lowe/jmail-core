@@ -273,7 +273,7 @@ def test_a_plugin_isnt_told_which_thread_a_message_is_in():
     with pytest.raises(ValueError, match="can't be read"):
         new_core().register(module(evil, {}, plugin=True, reads=["thread"]))
     with pytest.raises(ValueError, match="its own"):
-        new_core().register(module(evil, {}, questions=["joined by message"], plugin=True))
+        new_core().register(module(evil, {}, questions=["soFar by message"], plugin=True))
 
 
 def test_different_arguments_are_a_different_result():

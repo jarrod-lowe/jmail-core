@@ -7,7 +7,7 @@ from rulespike.core import PLACES, SUMMARISERS, Core
 from rulespike.types import TYPES
 
 RULES = Path(__file__).parent.parent / "rules"
-FILES = ("starting", "yours", "after", "orders-two-plugins")
+FILES = ("starting", "yours", "after", "orders-two-plugins", "pre-send")
 ORDER_RULES = ("order-placed", "order-delivered", "orders")
 CONTACTS = [
     {

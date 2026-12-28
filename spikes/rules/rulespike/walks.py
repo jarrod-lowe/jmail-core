@@ -6,6 +6,8 @@ from rulespike import modules, notation
 from rulespike.core import is_open
 from rulespike.setup import CONTACTS, TWO_LABELS, load, new_core, two_plugins
 
+EMAIL = {"id": "email"}
+BLOCKED = {"id": "ct_pest", "addresses": ["@pest.example"], "labels": ["lb_blocked"]}
 START = date(2027, 3, 1)
 SHOP, COURIER = "orders@shop.example", "track@courier.example"
 CI, NAS = "builds@ci.example", "backup@nas.example"
@@ -21,7 +23,7 @@ class Walk:
     def draft(self, sender, subject, text="", day=0, **extra):
         plain = {
             "id": f"m{len(self.rows) + 1}",
-            "type": {"id": "email"},
+            "type": EMAIL,
             "claimedFrom": sender,
             "verified": True,
             "suspect": False,
@@ -58,6 +60,17 @@ class Walk:
     def you(self, what, act, thread, *args):
         act(thread, *args)
         return self.row(what, thread, rules=[], summary="", notify=False)
+
+    def send(self, what, draft_id, thread=None, anyway=False, **fields):
+        """Press Send, after writing or editing the draft if there are `fields`."""
+        if fields:
+            self.core.you_draft(
+                thread or self.core.drafts[draft_id]["thread"], draft_id, type=EMAIL, **fields
+            )
+        thread = self.core.drafts[draft_id]["thread"]
+        answer = self.core.you_send(draft_id, anyway)
+        rules = [self.name(hold["rule"]) for hold in answer["held"]]
+        return self.row(what, thread, rules=rules, summary="", notify=False, **answer)
 
     def row(self, what, thread_id, **more):
         thread = self.core.threads[thread_id]
@@ -326,10 +339,34 @@ def exceptions():
 
 def broken_rule():
     note = "One stored step makes no sense. That rule ends there, and the others run."
-    broken = [{"id": "bad", "name": "Bad", "steps": [{"if": []}]}]
+    broken = [{"id": "bad", "when": "message.arrives", "name": "Bad", "steps": [{"if": []}]}]
     walk = Walk("A rule that breaks", note, yours=[*broken, *load("yours")])
     first = walk.mail("Shop confirms", SHOP, "Order 1001", "Thank you.")
     walk.mail("A reply", SHOP, "Re: Order 1001", "...", references=[first["message"]])
+    return walk
+
+
+def before_sending():
+    note = "A second trigger, with a list of its own. A rule holds the message before it goes."
+    walk = Walk("You press Send", note, yours=load("pre-send"), contacts=[*CONTACTS, BLOCKED])
+    thread = walk.mail("Your sister", SISTER, "Hello")["thread"]
+    forgot = "The photos are attached. Please see attached."
+    walk.send("You forget the file", "d1", thread, text=forgot)
+    walk.send("Sent anyway", "d1", anyway=True)
+    walk.send("You forget again", "d2", thread, text=forgot)
+    walk.send("With the file added", "d2", text=forgot, hasFile=True)
+    walk.send("Only she says it", "d3", thread, text="Lovely!", quoted=forgot)
+    everyone = ["Everyone@club.example"]
+    walk.send("To the whole club", "d4", thread, text="Hello all", cc=everyone)
+    walk.send("That one, anyway", "d4", anyway=True)
+    walk.send("Both", "d5", thread, text=forgot, bcc=everyone)
+    friends = {"to": [SISTER, "aunt@family.example"], "bcc": ["pest@post.pest.example"]}
+    walk.send("Somebody blocked, in Bcc", "d6", thread, text="Our news", **friends)
+    walk.send("Sent to them anyway", "d6", anyway=True)
+    for rule in walk.core.rules:
+        if rule["when"] == "message.preSend":
+            rule["steps"].insert(0, {"if": []})
+    walk.send("The rules are broken", "d4")
     return walk
 
 
@@ -363,5 +400,6 @@ def all_walks():
         no_rules,
         broken_rule,
         exceptions,
+        before_sending,
     )
     return [walk() for walk in single] + bad_modules()

@@ -1,6 +1,7 @@
 """Core: what is stored, the answers to questions, and carrying out what the rules asked for.
 
-Everything is in memory. `prepare` runs the rules, and `commit` checks that no answer has changed.
+Everything is in memory. For new mail, `prepare` runs the rules, and `commit` checks that no answer
+has changed. For a draft, `you_send` does it all.
 """
 
 import json
@@ -9,7 +10,7 @@ from datetime import date, timedelta
 from rulespike.exchange import IDS, READS, exchange, is_id
 from rulespike.handler import run_rules
 from rulespike.senders import domains
-from rulespike.types import TYPES, can_add
+from rulespike.types import ARRIVES, PRE_SEND, TYPES, can_add
 
 BY_REPLY = "findThread.thread"  # where a reply header leads, whoever sent it
 SEEN = ("inbox", "now")
@@ -36,15 +37,15 @@ MOST = 2  # messages added because of one that arrives, and finished
 
 class Core:
     def __init__(self, modules, rules, after, contacts=(), labels=()):
-        """`rules` is the account's one list, in its order. `after` has the few that are core's own.
-        They run once those are done, so that no `stop` skips them."""
+        """`rules` has the account's rules in their order. Those with the same `when` are one list.
+        `after` has core's own, which run once those are done, so that no `stop` skips them."""
         self.rules, self.after, self.modules = rules, after, {}
         for module in modules:
             self.register(module)
         self.contacts, self.labels = [], set(labels)  # the labels of the user's own
         for contact in contacts:
             self.add_contact(contact)
-        self.threads, self.messages, self.tags = {}, {}, {}
+        self.threads, self.messages, self.tags, self.drafts = {}, {}, {}, {}
         self.runs, self.log = [], []
         self.hours = 0  # the clock, for delays
 
@@ -78,6 +79,15 @@ class Core:
         message["claimedDomain"] = mail["claimedFrom"].rpartition("@")[2]
         if mail["verified"]:
             message |= {"from": mail["claimedFrom"], "domain": message["claimedDomain"]}
+        return self.run_new(message | {"when": ARRIVES})
+
+    def run_new(self, message):
+        """`to` is everybody it goes to, each once: To, Cc and Bcc."""
+        to = [
+            address.casefold() for name in ("to", "cc", "bcc") for address in message.get(name, ())
+        ]
+        message["to"] = list(dict.fromkeys(to))
+        message["toCount"] = len(message["to"])
         draft = {"message": message, "results": {}, "failed": set(), "reruns": 0}
         self.run(draft)
         return draft
@@ -90,8 +100,9 @@ class Core:
             self.log.append(f"rule {rule['id']}: {type(error).__name__}: {error}")
 
         draft["actions"] = []
-        rules = iter(self.rules_on())
-        for some in (rules, self.after):
+        when = draft["message"]["when"]
+        rules = iter(self.rules_on(when))
+        for some in (rules, [rule for rule in self.after if rule["when"] == when]):
             so_far = list(draft["actions"])
             try:
                 draft["actions"] += run_rules(
@@ -106,8 +117,9 @@ class Core:
                 self.log.append(f"the handler: {type(error).__name__}: {error}")
         draft["skipped"] = list(rules)  # what a `stop` left
 
-    def rules_on(self):
-        return [rule for rule in self.rules if is_on(rule)]
+    def rules_on(self, when):
+        """The list for one trigger, without those that are off."""
+        return [rule for rule in self.rules if rule.get("when") == when and is_on(rule)]
 
     def commit(self, draft):
         """Store the message. If any answer has changed since, run all the rules again first."""
@@ -167,6 +179,8 @@ class Core:
             value, source = found["value"], found["source"]
             if kind == "key":
                 return source is None and is_your_key(value)  # never text from a message
+            if kind == "addresses" and isinstance(value, list):
+                return all(isinstance(address, str) for address in value)
             if kind not in IDS:
                 return not isinstance(value, dict | list)
             return is_id(value) and (source is None or self.kind_of(source) == kind)
@@ -192,7 +206,9 @@ class Core:
         if find == "decided":
             plan = self.decide(message, actions)
             return {"isNew": plan["isNew"]} | plan["decided"]
-        if find == "joined":
+        if find == "soFar" and message["when"] == PRE_SEND:
+            return {"held": True} if holds(actions) else {}
+        if find == "soFar":
             return self.decide(message, actions)["joined"]
         if by == "message.id":
             known = self.messages.get(value, {"private": True})
@@ -209,16 +225,20 @@ class Core:
         thread = self.threads.get(thread_id)
         return thread_id if thread and thread["place"] != "spam" else None
 
-    def contact(self, address):
+    def contact(self, addresses):
+        """Who one address belongs to, or everybody that a list of them does."""
+        each = [addresses] if isinstance(addresses, str) else addresses
+        found = {c["id"]: c for address in each for c in self.people_at(address.casefold())}
+        labels = sorted({n for c in found.values() for n in c["labels"]} & self.labels)
+        only = {"id": next(iter(found))} if len(found) == 1 else {}
+        return only | {"count": len(found), "labels": [{"id": n} for n in labels]}
+
+    def people_at(self, address):
         """The most exact match wins: the address, then its domain, then each domain above."""
-        address = address.casefold()
         for wanted in (address, *(f"@{d}" for d in domains(address))):
-            found = [c for c in self.contacts if wanted in c["addresses"]]
-            if found:
-                labels = sorted({n for c in found for n in c["labels"]} & self.labels)
-                who = min(c["id"] for c in found)
-                return {"id": who, "count": len(found), "labels": [{"id": n} for n in labels]}
-        return {"count": 0, "labels": []}
+            if found := [c for c in self.contacts if wanted in c["addresses"]]:
+                return found
+        return []
 
     # --- what the actions come to. This only reads ---
 
@@ -376,7 +396,7 @@ class Core:
         silent = draft["broken"] + draft["skipped"]
         return any(
             says_none(rule)
-            for rule in self.rules_on()
+            for rule in self.rules_on(ARRIVES)
             if rule in silent or uses(rule, draft["failed"])
         )
 
@@ -444,6 +464,25 @@ class Core:
             "read": True,
         }
 
+    def you_draft(self, thread_id, draft_id, **fields):
+        """Write a draft, or edit it, which clears the mark that says to send it anyway."""
+        plain = {"subject": "", "text": "", "quoted": "", "hasFile": False, "sendAnyway": False}
+        self.drafts[draft_id] = plain | fields | {"thread": thread_id}
+
+    def you_send(self, draft_id, anyway=False):
+        """Press Send, or "Send anyway" on what was held. It goes unless a rule holds it."""
+        draft = self.drafts[draft_id]
+        if not TYPES[draft["type"]["id"]]["sends"]:
+            raise ValueError(f"{draft_id} isn't a type that sends")
+        draft["sendAnyway"] |= anyway
+        actions = self.run_new(draft | {"id": draft_id, "when": PRE_SEND})["actions"]
+        # One hold is enough to keep it, whatever else a rule says.
+        held = holds(actions)
+        sent = not held and any(a["do"] == "sendMessage" for a in actions)
+        if sent:
+            self.you_write(self.drafts.pop(draft_id)["thread"], draft_id)
+        return {"sent": sent, "held": held}
+
     def you_move(self, thread_id, place, day=None):
         day = {"on": day, "by": "you"} if place == "day" else None
         self.put(self.threads[thread_id], place, kept=True, day=day)
@@ -466,6 +505,13 @@ class Core:
         for thread in self.threads.values():
             if thread["later"] and thread["later"]["due"] <= self.hours:
                 self.put(thread, thread["later"]["place"], thread["kept"])
+
+
+def holds(actions):
+    """Every hold. `allowSendAnyway` is only passed on, for the client to offer that or not."""
+    asked = [a for a in actions if a["do"] == "holdMessage"]
+    found = [{"rule": a["rule"]} | {k: v["value"] for k, v in a["args"].items()} for a in asked]
+    return [{"allowSendAnyway": True} | hold for hold in found if isinstance(hold.get("text"), str)]
 
 
 def by_reply(join):

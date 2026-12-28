@@ -41,7 +41,7 @@ def line(values):
 
 def demo():
     print("THE RULES, in order\n")
-    for rule in account():
+    for rule in [*account(), *load("pre-send")]:
         about = " ".join(rule["description"].split())
         text = textwrap.fill(about, 110, initial_indent=f"  {rule['name']}: ")
         print(text.replace("\n", "\n    "))
@@ -56,6 +56,11 @@ def demo():
         print(line(["-" * width for _, width in COLUMNS]))
         for row in walk.rows:
             print(line(cells(row)))
+            if row.get("sent"):
+                print("      sent")
+            for hold in row.get("held", ()):
+                offer = "" if hold["allowSendAnyway"] else " (no Send anyway)"
+                print(f"      held: {hold['text']}{offer}")
             for entry in row["log"]:
                 print(f"      ! {entry}")
             if row.get("reruns"):

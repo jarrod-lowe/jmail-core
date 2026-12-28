@@ -75,3 +75,13 @@ rule notify "Notify"
   run currentThread
   if currentThread.place isNot archive, listen, desk, think, day, spam, trash
   notify phone=true
+
+when message.preSend
+
+rule forgot-file "Forgotten attachment"
+  | You can send it anyway: this rule asks about that, and then doesn't hold it.
+  run message
+  if message.sendAnyway isNot true
+  if message.text contains "see attached", "is attached"
+  if message.hasFile is false
+  holdMessage text="You mention an attachment, but there isn't one." allowSendAnyway=true

@@ -10,9 +10,10 @@ from test_core import busy_week, check
 from rulespike.core import PLACES, STANDARD
 from rulespike.notation import parse
 from rulespike.setup import CONTACTS, RULES, account, load
+from rulespike.types import ARRIVES
 from rulespike.walks import COURIER, NAS, POWER, SHOP, SISTER, WINNER, Walk, crashes, swap
 
-STARTING = [rule["id"] for rule in load("starting")]
+STARTING = [rule["id"] for rule in load("starting") if rule["when"] == ARRIVES]
 EVERY_CHOICE = list(chain(*(combinations(STARTING, n) for n in range(len(STARTING) + 1))))
 CLINIC = "desk@clinic.example"
 STRANGER = "new@stranger.example"

@@ -211,3 +211,24 @@ def test_a_description_changes_nothing_that_a_rule_does():
     expected = walks.order().rows
     for rules in (changed, without):
         assert walks.order_steps(walks.Walk("", yours=rules)).rows == expected
+
+
+def test_what_happens_when_you_press_send():
+    walk = walks.before_sending()
+    forgot, club, pest = "Forgotten attachment", "Everyone at the club", "Blocked people"
+    assert [
+        (r["sent"], r["rules"], [h["allowSendAnyway"] for h in r["held"]]) for r in walk.rows[1:]
+    ] == [
+        (False, [forgot], [True]),
+        (True, [], []),
+        (False, [forgot], [True]),
+        (True, [], []),
+        (True, [], []),
+        (False, [club], [False]),
+        (False, [club], [False]),
+        (False, [club, forgot], [False, True]),
+        (False, [pest], [True]),
+        (True, [], []),
+        (True, [], []),
+    ]
+    assert len(walk.rows[-1]["log"]) == 3

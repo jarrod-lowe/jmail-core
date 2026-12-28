@@ -22,9 +22,10 @@ The design it led to is in [RULES.md](../../docs/design/architecture/RULES.md) a
 | [handler.py](rulespike/handler.py) | The rule handler |
 | [exchange.py](rulespike/exchange.py) | How core talks to a module, and what it refuses |
 | [tests/test_starting.py](tests/test_starting.py) | All 512 ways to turn starting rules off, and what a careless user can do |
+| [tests/test_send.py](tests/test_send.py) | Rules that run before you send |
 | [modules.py](rulespike/modules.py) | The modules, built in and plugins |
 | [core.py](rulespike/core.py) | Answers questions, notices changes, and carries out the actions |
-| [types.py](rulespike/types.py) | The types of message, and their flags |
+| [types.py](rulespike/types.py) | The types of message and their flags, and the triggers |
 | [senders.py](rulespike/senders.py) | Which domains a contact can stand for |
 | [check.py](rulespike/check.py) | What is refused when a rule is saved |
 | [notation.py](rulespike/notation.py) | Text to JSON, and back |
@@ -74,6 +75,9 @@ no labels, so isn't an exception.
 Nothing is written when it is on. It keeps its place in the order, and gets the same checks when saved. Core leaves it
 out before the handler sees the list, so the handler knows nothing of it. Turned on again, it works from the next message.
 
+**`when` says what sets a rule off.** It is on every rule in the JSON. In the text it is said once, above a list: `when
+message.preSend`. With none above it, a rule is for `message.arrives`.
+
 **The description** is plain text of up to 500 characters, and the handler never reads it. It belongs to the
 account, like the rest of the rule, so those of the starting rules aren't translated later.
 
@@ -94,6 +98,7 @@ all of them, and core carries them out:
 | `finishMessages rule=` | Marks done the open messages that a named rule added, whatever their type | All |
 | `setMessage` | Sets a field of the message: `read=true`, `senderKind="person"` | Each field has its own way |
 | `notify phone=` | `true` or `false` | The first |
+| `holdMessage text= allowSendAnyway=` | Only [before sending](#before-you-send): keeps the message from going, and says why. `allowSendAnyway` tells the client whether to offer "Send anyway" | All |
 
 - **`setMessage` is a small table in core.** Each row is a field, with its allowed values and how several rules combine.
   A new field is one more row. The verbs for labels and places don't use it: what they do depends on the thread as it is,
@@ -114,7 +119,7 @@ all of them, and core carries them out:
 
 ### One list of rules
 
-**An account has one list, and a new account's is a copy of [starting.txt](rules/starting.txt)** (the owner, 2026-12-29).
+**An account has one list for each trigger, and a new account's is a copy of [starting.txt](rules/starting.txt)** (the owner, 2026-12-29).
 From then on those are rules like any other: change, move, turn off or delete any. Core can't tell one from a rule you
 made. **`stop` means one thing: nothing below it runs,** but for the three [after everything](#after-everything).
 
@@ -132,7 +137,7 @@ thread, place, labels, next steps, summary and notification as when the starting
 | Archiving whole, and moving a tag, need every message, or this one, to be put there by your rule | Your rules | Every rule. The message was joined by something other than `findThread` or `new` |
 | Suspect mail joins and tags nothing | Every rule | The same |
 | `summariser=none` | It won if it was first | It wins wherever it is, and [below a `stop`](#what-a-careless-user-can-do) too |
-| Can't be turned off, changed or deleted | Two rules | [Three](#after-everything). They are core's own, so they aren't in the list, and no rule in it can have their IDs |
+| Can't be turned off, changed or deleted | Two rules | [Three](#after-everything), and [one before sending](#before-you-send). They are core's own, so they aren't in the list, and no rule in it can have their IDs |
 
 **Two things a rule of yours can now do, as "Answers" could:** move a thread from `inbox` to `now`, and bring back one
 that is waiting. If it is above "Answers", it does so for an out-of-office reply too.
@@ -198,7 +203,7 @@ and with the whole list shuffled and some of it missing, 120 times.
 
 ### After everything
 
-Three more rules always run last, in [after.txt](rules/after.txt). They are core's own, so they aren't in the list and
+For new mail, three more rules always run last, in [after.txt](rules/after.txt). They are core's own, so they aren't in the list and
 nothing can turn them off:
 
 ```text
@@ -229,6 +234,49 @@ of `exists`, and `message.thread`, which is there once a rule has joined the mes
 
 **Below them is a safety net in code,** for when the handler doesn't work at all, or the actions can't be carried out.
 Core then stores the message in a thread of its own, in `inbox`, with no notification, and no summariser sees it.
+
+### Before you send
+
+**A second trigger, `message.preSend`, runs when you press Send, and a rule can hold the message** (the owner,
+2026-12-29). It has a list of its own. An account starts with this rule in it, and those in
+[pre-send.txt](rules/pre-send.txt) are the user's:
+
+```text
+when message.preSend
+
+rule forgot-file "Forgotten attachment"
+  run message
+  if message.sendAnyway isNot true
+  if message.text contains "see attached", "is attached"
+  if message.hasFile is false
+  holdMessage text="You mention an attachment, but there isn't one." allowSendAnyway=true
+```
+
+- **Every hold counts,** and all come back together, each with its rule, its text and `allowSendAnyway`. One is enough: no
+  order of rules, and no `sendMessage`, beats it.
+- **The rule decides whether you can send it anyway** (the owner, 2026-12-29). "Send anyway" marks the draft, and the list
+  runs once, as for any Send. A rule that asks about `message.sendAnyway` lets it go then. One that doesn't is firm. Editing the
+  draft clears the mark.
+- **`allowSendAnyway` only tells the client whether to offer the button,** which it does if every hold says true, or nothing.
+  Core passes it on, and never compares it with the steps. A rule that says true and doesn't check holds the message again,
+  which is harmless. One that says false but does check can only be got past by a client that offers the button anyway.
+- **The mark is about the whole draft.** So a soft hold that you weren't shown gives way too, as when a rule was added in between.
+- **`message.to` is everybody it goes to,** in To, Cc and Bcc, each once, and `message.toCount` is how many. A list `contains` text
+  only if one of them is that text, whole, in any case.
+- **`contacts email=` takes one address or a list,** and answers for all of them together. `count` is how many people were
+  found, `labels` has every label that any of them has, and `id` is there only for exactly one. So "Blocked people" finds
+  somebody you blocked in Bcc, among others. A rule may give the list to a plugin too.
+- **After everything there is one more rule,** `rule send "Send it"`: if `message.held` is missing, `sendMessage`. Only core's rule can
+  say that, as no rule that does can be saved.
+- **What breaks holds nothing, and the message goes.** That goes for a firm rule too, so none is a guarantee. Only if "Send it" itself
+  can't run does the message stay a draft, with nothing held and an error in the log.
+- **`message.text` is only what you wrote,** without what you quoted. Rules never see a note, as it isn't sent.
+- **`findThread` and `currentThread` can't be used,** as you chose the draft's thread, and that is refused when the rule is
+  saved. It goes by the questions in their manifests. Any plugin can be used, and reads what you write before you send it.
+
+**The handler needed one line,** to compare text in a list as it does elsewhere, whatever its case.
+Core needed one line to pick the list, and one special case: what `message` is told so far is `held` for a draft, and
+`thread` for new mail.
 
 ## What core and a module say to each other
 
@@ -275,6 +323,7 @@ conversation. If a crash looked like "new", it would split the conversation. The
 - **`message.from` only for a verified sender.** It removed every special case about forgery from the handler.
 - **References only from what a module was given.** Every hostile module was stopped.
 - **Core's guarantees,** with the whole list shuffled, any rules missing, and their steps shuffled too, 120 times.
+- **One list for each trigger.** The second changed nothing in the first.
 - **Labels on people.** They come from the same list as those on threads: only your own, up to 9. [A new
   shop](rulespike/walks.py) needs no change to any rule. The handler needed one more check, that a list `contains` a
   value.
@@ -395,11 +444,14 @@ more than this. **These are known gaps, left out as the spike needn't prove them
 
 **Rules and events**
 
-- Only mail arriving. No `when`, and none of the other events: saving your own message, a day that comes, `daily` and
+- Only mail arriving, and pressing Send. None of the other triggers: saving your own message, a day that comes, `daily` and
   `deleteForGood`. A delay is moved by core's code, not by a rule.
 - Private messages, so nothing keeps your rules from seeing one. `message.suspect` and `automatic` are just given.
 - Previews, making a rule from a message, rules over old mail, and undoing any of it.
 - The limits of 200 rules for an account, and of 4 tags and 10 modules for a message. No commit is counted.
+
+- Really sending. A sent draft is only stored as yours. Nor is there a check that the draft is the one you saw, or a
+  way to tell what you wrote from what you quoted: the draft just says.
 
 **Actions**
 
@@ -429,7 +481,7 @@ more than this. **These are known gaps, left out as the spike needn't prove them
 **Where the two differ**
 
 - **Every answer is checked again at commit here.** The spec leaves out contacts, and threads that have gone to spam.
-- Some questions have other names: `contact by email` and `thread by message.id` here, `contact by address` and `thread
+- Some questions have other names: `contact by email`, `soFar by message` and `thread by message.id` here, `contact by address` and `thread
   by key` there.
 
 ## Size
@@ -438,6 +490,6 @@ Lines of code, without blank lines, comments and docstrings:
 
 | Handler | Modules | Exchange | Core | Check on saving | Notation |
 | --- | --- | --- | --- | --- | --- |
-| **60** | 176 | 74 | 402 | 165 | 117 |
+| **60** | 179 | 75 | 434 | 181 | 129 |
 
 **Core is the big part,** not the modules. Over a third of it decides what the actions come to, with every guarantee in it.

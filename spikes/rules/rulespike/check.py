@@ -12,7 +12,7 @@ from rulespike.core import (
 )
 from rulespike.exchange import IDS
 from rulespike.notation import parse, show
-from rulespike.types import can_add
+from rulespike.types import ARRIVES, PRE_SEND, TRIGGERS, can_add
 
 # Each action's arguments, and which of them it needs.
 ACTIONS = {
@@ -27,21 +27,30 @@ ACTIONS = {
     "summariseThread": ({"summariser": "summariser", "text": "text"}, ["summariser"]),
     "notify": ({"phone": "yesNo"}, ["phone"]),
     "setMessage": ({name: field["kind"] for name, field in FIELDS.items()}, []),
+    "holdMessage": ({"text": "text", "allowSendAnyway": "yesNo"}, ["text"]),
 }
+# What makes sense for each trigger. You chose a draft's thread, so no module looks for it, and
+# `sendMessage` is only core's, so it isn't an action here at all.
+DO = {ARRIVES: set(ACTIONS) - {"holdMessage"}, PRE_SEND: {"holdMessage"}}
+ONLY_A_DRAFT = {"sendAnyway", "held"}
+A_DRAFT_HAS = {"type", "subject", "text", "hasFile", "to", "toCount"} | ONLY_A_DRAFT
+NOT_OF_A_DRAFT = {"thread by message.id", "decided by message"}
 ONLY_THE_FIRST = ("joinThread", "moveThread", "moveThreadLater", "summariseThread", "notify")
+LISTS = {"labels": "label", "addresses": "text"}  # what each list holds
 LITERALS = {str: "text", bool: "yesNo", int: "number", float: "number"}
 ID = re.compile(r"[a-z][a-z0-9_-]{0,39}")
 # A label or a place says that you, core or a rule put it there. The next two aren't IDs in the
-# text, and the last three are the rules that are core's own.
-TAKEN_IDS = ("you", "core", "true", "false", "no-thread", "no-place", "not-left-in-trash")
+# text, and the last four are the rules that are core's own.
+TAKEN_IDS = ("you", "core", "true", "false", "no-thread", "no-place", "not-left-in-trash", "send")
 
 
 def problems(rule, manifests, ids):
     """Everything wrong with a rule, as text. An empty list means that it can be saved. `ids` has
     the IDs there are of each kind, as an ID in a rule doesn't say what it is the ID of."""
     found = list(outside_the_steps(rule))
-    if not fits(rule):
+    if rule.get("when") not in TRIGGERS or not fits(rule):
         return [*found, "it doesn't fit the stored form"]
+    when = rule["when"]
     names, about_sender, sender_checked, seen_if, verbs = {}, set(), False, False, []
 
     def real_name(ref):
@@ -61,6 +70,9 @@ def problems(rule, manifests, ids):
         declared = manifests[module]["values"] if module in manifests else {}
         if key not in declared:
             found.append(f"{name} has no run above it, or doesn't exist")
+        there = key in A_DRAFT_HAS if when == PRE_SEND else key not in ONLY_A_DRAFT
+        if module == "message" and key in declared and not there:
+            found.append(f"there is no message.{key} when {when}")
         return declared.get(key)
 
     def harmless(thread):
@@ -76,8 +88,8 @@ def problems(rule, manifests, ids):
             elif needs == "key":
                 if not is_your_key(value):
                     found.append("a key is written in the rule, and starts with my.")
-            elif (got := kind(value, needs)) and got != needs:
-                found.append(f"{name} must be a {needs}, and this is a {got}")
+            elif (got := kind(value, needs)) not in (None, needs, LISTS.get(needs)):
+                found.append(f"{name} must be a {LISTS.get(needs, needs)}, and this is a {got}")
 
     for number, step in enumerate(rule["steps"], 1):
         args = step.get("args", {})
@@ -89,6 +101,8 @@ def problems(rule, manifests, ids):
                 found.append(f"there is no module {step['run']}, or its name can't be used")
                 continue
             check_args(args, manifests[step["run"]]["args"])
+            if when == PRE_SEND and set(manifests[step["run"]]["questions"]) & NOT_OF_A_DRAFT:
+                found.append(f"{step['run']} asks which thread, and you chose that when {when}")
             names[name] = step["run"]
             asked = args.get("email")
             by_sender = (
@@ -99,11 +113,11 @@ def problems(rule, manifests, ids):
             ref, op, *values = step["if"]
             seen_if = True
             left = kind({"ref": ref})
-            wanted = "label" if left == "labels" else left
+            wanted = LISTS.get(left, left)
             kinds = [kind(value, wanted) for value in (values[0] if values else [])]
             if any(left and k and k != wanted and {k, wanted} & {*IDS, "ID"} for k in kinds):
                 found.append(f"{ref} is a {left}, and can't be compared with one of these")
-            if left == "labels" and op not in ("contains", "containsNot", "exists", "missing"):
+            if left in LISTS and op not in ("contains", "containsNot", "exists", "missing"):
                 found.append("a list needs contains, containsNot, exists or missing")
             for value in values[0] if left == "labels" and values else []:
                 if isinstance(value, dict) and value.get("id") in (*PLACES, *BUILT_IN_LABELS):
@@ -119,6 +133,8 @@ def problems(rule, manifests, ids):
             found.append(f"there is no action {step['do']}")
         elif "do" in step:
             verb, (wanted, needed) = step["do"], ACTIONS[step["do"]]
+            if verb not in DO[when]:
+                found.append(f"there is no {verb} when {when}")
             check_args(args, wanted)
             found += [f"{verb} needs {name}" for name in needed if name not in args]
             found += not_allowed(verb, args)
@@ -135,6 +151,8 @@ def problems(rule, manifests, ids):
 def outside_the_steps(rule):
     if not ID.fullmatch(rule["id"]) or rule["id"] in TAKEN_IDS:
         yield "it can't have that ID"
+    if rule.get("when") not in TRIGGERS:
+        yield "there is no trigger of that name"
     if not 1 <= len(rule["name"]) <= 80:
         yield "a name has 1 to 80 characters"
     about = rule.get("description", "")
@@ -185,7 +203,7 @@ def not_allowed(verb, args):
         yield "summariser=text needs text, and no other takes it"
     if not isinstance(text, str) or set(text) & set("{}"):
         yield "text must be written in the rule, with no { or }"
-    elif len(text) > (longest := 200 if verb == "summariseThread" else 500):
+    elif len(text) > (longest := 200 if verb in ("summariseThread", "holdMessage") else 500):
         yield f"text has at most {longest} characters"
     if verb == "setMessage" and not args:
         yield "setMessage needs a field"

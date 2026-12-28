@@ -1,18 +1,18 @@
 [
-  {"id": "suspect-mail", "name": "Suspect mail", "description": "Mail that its own sender's domain says to refuse. It comes first, and the stop is so that nothing\nelse reads it.", "steps": [
+  {"id": "suspect-mail", "when": "message.arrives", "name": "Suspect mail", "description": "Mail that its own sender's domain says to refuse. It comes first, and the stop is so that nothing\nelse reads it.", "steps": [
     {"run": "message"},
     {"if": ["message.suspect", "is", [true]]},
     {"do": "moveThread", "args": {"place": {"id": "spam"}}},
     {"stop": true}
   ]},
-  {"id": "blocked-senders", "name": "Blocked senders", "description": "Put the Blocked label on people in your contacts, or on a whole domain. It goes by the claimed\naddress, as mail that only says it is from them isn't wanted either. Without the stop, \"Join\"\ncould put it in a real thread.", "steps": [
+  {"id": "blocked-senders", "when": "message.arrives", "name": "Blocked senders", "description": "Put the Blocked label on people in your contacts, or on a whole domain. It goes by the claimed\naddress, as mail that only says it is from them isn't wanted either. Without the stop, \"Join\"\ncould put it in a real thread.", "steps": [
     {"run": "message"},
     {"run": "contacts", "args": {"email": {"ref": "message.claimedFrom"}}},
     {"if": ["contacts.labels", "contains", [{"id": "lb_blocked"}]]},
     {"do": "moveThread", "args": {"place": {"id": "spam"}}},
     {"stop": true}
   ]},
-  {"id": "spam-check", "name": "Spam check", "description": "Above every rule that joins, as spam in a real thread would hide it, or be hidden in it.\nPeople in your contacts are never scored. message.from is there only for a verified sender,\nso mail forged in a contact's name still is. Without the stop, \"Join\" could put it in a real thread.", "steps": [
+  {"id": "spam-check", "when": "message.arrives", "name": "Spam check", "description": "Above every rule that joins, as spam in a real thread would hide it, or be hidden in it.\nPeople in your contacts are never scored. message.from is there only for a verified sender,\nso mail forged in a contact's name still is. Without the stop, \"Join\" could put it in a real thread.", "steps": [
     {"run": "message"},
     {"if": ["message.type", "is", [{"id": "email"}]]},
     {"run": "contacts", "args": {"email": {"ref": "message.from"}}},
@@ -22,38 +22,45 @@
     {"do": "moveThread", "args": {"place": {"id": "spam"}}},
     {"stop": true}
   ]},
-  {"id": "replies-to-you", "name": "Replies to you", "description": "An answer to something you wrote stays with that conversation, even if a rule of yours would\nhave put it in another thread.", "steps": [
+  {"id": "replies-to-you", "when": "message.arrives", "name": "Replies to you", "description": "An answer to something you wrote stays with that conversation, even if a rule of yours would\nhave put it in another thread.", "steps": [
     {"run": "findThread"},
     {"if": ["findThread.youWrote", "is", [true]]},
     {"do": "joinThread", "args": {"thread": {"ref": "findThread.thread"}}}
   ]},
-  {"id": "join", "name": "Join", "description": "Ordinary replies. Below your rules, so theirs is the first choice of thread.", "steps": [
+  {"id": "join", "when": "message.arrives", "name": "Join", "description": "Ordinary replies. Below your rules, so theirs is the first choice of thread.", "steps": [
     {"run": "findThread"},
     {"if": ["findThread.thread", "exists"]},
     {"do": "joinThread", "args": {"thread": {"ref": "findThread.thread"}}}
   ]},
-  {"id": "answers", "name": "Answers", "description": "Somebody wrote back, so whatever you were waiting for may be here. An out-of-office reply\ndoesn't count.", "steps": [
+  {"id": "answers", "when": "message.arrives", "name": "Answers", "description": "Somebody wrote back, so whatever you were waiting for may be here. An out-of-office reply\ndoesn't count.", "steps": [
     {"run": "message"},
     {"run": "currentThread"},
     {"if": ["currentThread.place", "is", [{"id": "listen"}, {"id": "desk"}, {"id": "think"}, {"id": "day"}]]},
     {"if": ["message.automatic", "isNot", [true]]},
     {"do": "moveThread", "args": {"place": {"id": "now"}}}
   ]},
-  {"id": "back-again", "name": "Back again", "description": "New mail in a thread you had finished with is shown to you again.", "steps": [
+  {"id": "back-again", "when": "message.arrives", "name": "Back again", "description": "New mail in a thread you had finished with is shown to you again.", "steps": [
     {"run": "currentThread"},
     {"if": ["currentThread.place", "is", [{"id": "archive"}, {"id": "trash"}]]},
     {"do": "moveThread", "args": {"place": {"id": "inbox"}}}
   ]},
-  {"id": "summarise", "name": "Summarise", "description": "The usual summary, unless a rule above chose another, or any rule said none.", "steps": [
+  {"id": "summarise", "when": "message.arrives", "name": "Summarise", "description": "The usual summary, unless a rule above chose another, or any rule said none.", "steps": [
     {"run": "message"},
     {"run": "currentThread"},
     {"if": ["message.canSummarise", "is", [true]]},
     {"if": ["currentThread.place", "isNot", [{"id": "spam"}]]},
     {"do": "summariseThread", "args": {"summariser": {"id": "standard"}}}
   ]},
-  {"id": "notify", "name": "Notify", "description": "Reads where the thread will be, so it must come after every rule that moves one. A thread that\nnobody has placed yet is about to go to the inbox, so it counts: isNot holds for it. If\ncurrentThread has failed it holds too, and an extra notification is better than a lost one.", "steps": [
+  {"id": "notify", "when": "message.arrives", "name": "Notify", "description": "Reads where the thread will be, so it must come after every rule that moves one. A thread that\nnobody has placed yet is about to go to the inbox, so it counts: isNot holds for it. If\ncurrentThread has failed it holds too, and an extra notification is better than a lost one.", "steps": [
     {"run": "currentThread"},
     {"if": ["currentThread.place", "isNot", [{"id": "archive"}, {"id": "listen"}, {"id": "desk"}, {"id": "think"}, {"id": "day"}, {"id": "spam"}, {"id": "trash"}]]},
     {"do": "notify", "args": {"phone": true}}
+  ]},
+  {"id": "forgot-file", "when": "message.preSend", "name": "Forgotten attachment", "description": "You can send it anyway: this rule asks about that, and then doesn't hold it.", "steps": [
+    {"run": "message"},
+    {"if": ["message.sendAnyway", "isNot", [true]]},
+    {"if": ["message.text", "contains", ["see attached", "is attached"]]},
+    {"if": ["message.hasFile", "is", [false]]},
+    {"do": "holdMessage", "args": {"text": "You mention an attachment, but there isn't one.", "allowSendAnyway": true}}
   ]}
 ]

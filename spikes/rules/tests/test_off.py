@@ -51,7 +51,7 @@ def test_those_after_everything_cant_be_off():
     """They aren't in the list, and no rule in it can have their IDs. If they were changed anyway,
     they would still run."""
     for rule in load("after"):
-        assert problems_of(rule | {"enabled": False}) == "it can't have that ID"
+        assert problems_of(rule | {"enabled": False}).startswith("it can't have that ID")
     walk = Walk("")
     walk.core.rules = []
     for rule in walk.core.after:

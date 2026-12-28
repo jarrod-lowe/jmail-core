@@ -10,7 +10,7 @@ from rulespike.core import PLACES
 from rulespike.handler import run_rules
 from rulespike.notation import parse
 from rulespike.setup import account, load
-from rulespike.types import TYPES
+from rulespike.types import ARRIVES, TYPES
 from rulespike.walks import CI, COURIER, NAS, POWER, SHOP, SISTER, WINNER, Walk
 
 ANYONE_JOINS = """
@@ -357,7 +357,7 @@ def test_after_everything_still_runs_when_the_rules_above_break_the_handler(monk
     walk = Walk("")
 
     def broken(rules, call, on_error):
-        if rules is not walk.core.after:
+        if not isinstance(rules, list):  # only core's own come as one
             raise RuntimeError("broken")
         return run_rules(rules, call, on_error)
 
@@ -410,7 +410,9 @@ def break_rule(walk, rule_id):
 
 @pytest.mark.parametrize("bad", BAD_STEPS)
 def test_a_bad_rule_of_yours_stops_no_other(bad):
-    walk = Walk("", yours=[{"id": "bad", "name": "Bad", "steps": [bad]}, *load("yours")])
+    walk = Walk(
+        "", yours=[{"id": "bad", "when": ARRIVES, "name": "Bad", "steps": [bad]}, *load("yours")]
+    )
     order = walk.mail("", SHOP, "Order 1001", "Thank you.")
     assert (order["labels"], order["place"]) == (["shopping"], "inbox")
     assert "rule bad: " in order["log"][0]
@@ -454,7 +456,7 @@ def test_spam_is_seen_and_your_rules_run_when_the_spam_check_has_broken():
     ],
 )
 def test_an_action_that_core_cant_carry_out_doesnt_lose_the_message(steps):
-    walk = Walk("", yours=[{"id": "bad", "name": "Bad", "steps": steps}])
+    walk = Walk("", yours=[{"id": "bad", "when": ARRIVES, "name": "Bad", "steps": steps}])
     row = walk.mail("", SHOP, "Hello")
     assert (row["place"], row["rules"], row["summary"]) == ("inbox", ["Core itself"], "none")
 

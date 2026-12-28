@@ -49,10 +49,12 @@ def thread_from(answers):
 
 
 def message(message, args, answers):
-    """What it is, and `thread`, which is missing until a rule has joined it to one."""
+    """What it is, and what the rules have done so far: `thread`, once one has joined it, or `held`,
+    once one has held a draft."""
     if not answers:
-        return {"questions": [ask("joined", "message", message["id"])]}
-    values = {name: message.get(name) for name in (*READS, "automatic", "suspect")}
+        return {"questions": [ask("soFar", "message", message["id"])]}
+    names = (*READS, "automatic", "suspect", "sendAnyway")
+    values = {name: message.get(name) for name in names}
     return result(**values, canSummarise=message.get("canSummarise", True), **answers[0]["answer"])
 
 
@@ -185,14 +187,16 @@ BUILT_IN = [
                 "thread": "thread",
             },
             **dict.fromkeys(("hasFile", "automatic", "suspect", "canSummarise"), YES_NO),
+            **dict.fromkeys(("sendAnyway", "held"), YES_NO),
+            **{"to": "addresses", "toCount": "number"},
         },
-        questions=["joined by message"],
+        questions=["soFar by message"],
     ),
     module(email, {"list": TEXT}),
     module(
         contacts,
         {"id": TEXT, "count": "number", "labels": "labels"},
-        {"email": TEXT},
+        {"email": "addresses"},
         ["contact by email"],
     ),
     module(

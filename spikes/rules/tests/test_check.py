@@ -24,6 +24,7 @@ def test_the_shipped_rules_can_be_saved_and_each_says_why_it_is_there(name):
     for rule in load(name):
         # Core's own two aren't in the list. All that is wrong with them is their IDs.
         wrong = ["it can't have that ID"] if name == "after" else []
+        wrong += ["there is no action sendMessage"] if rule["id"] == "send" else []
         assert problems(rule, MANIFESTS, IDS) == wrong
         assert rule["description"]
 
@@ -205,7 +206,7 @@ def test_allowed(steps):
     ],
 )
 def test_what_doesnt_fit_the_stored_form_is_refused_and_not_an_error(bad):
-    good = {"id": "r", "name": "R", "steps": [{"run": "message"}]}
+    good = {"id": "r", "when": "message.arrives", "name": "R", "steps": [{"run": "message"}]}
     assert problems(good, MANIFESTS, IDS) == []
     assert problems(good | bad, MANIFESTS, IDS) != []
 
