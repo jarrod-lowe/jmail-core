@@ -6,16 +6,16 @@ The reading of mail here is as crude as it can be, as the spike isn't about that
 import re
 from datetime import date, timedelta
 
-from rulespike.exchange import READS
+from rulespike.exchange import OF_MESSAGE, OF_THREAD
 
 
-def module(run, values, args=(), plugin=False, version=1, reads=("subject", "text")):
+def module(run, values, args=(), plugin=False, version=1, reads=()):
     manifest = {
         "name": run.__name__,
         "version": version,
         "args": dict(args),
         "values": values,
-        "reads": list(reads) if plugin else [],  # core's own modules see it all
+        "reads": list(reads),
     }
     return {"manifest": manifest, "run": run, "plugin": plugin}
 
@@ -44,6 +44,10 @@ def thread_from(answers):
     return next((a for a in found if not a["isNew"]), found[0])["thread"] if found else None
 
 
+TEXT, YES_NO = "text", "yesNo"
+WORDS = ("message.subject", "message.text")
+MORE = ("automatic", "suspect", "sendAnyway", "canSummarise")  # that only core's own may read
+
 # --- built in ---
 
 
@@ -53,9 +57,8 @@ def message(message, args, answers):
     there."""
     if not answers:
         return {"questions": [ask("soFar", "message", message["id"])]}
-    names = (*READS, "automatic", "suspect", "sendAnyway")
-    values = {name: message.get(name) for name in names}
-    return result(**values, canSummarise=message.get("canSummarise", True), **answers[0]["answer"])
+    values = {"canSummarise": True} | {k: v for k, v in message.items() if k != "id"}
+    return result(**values, **answers[0]["answer"])
 
 
 def email(message, args, answers):
@@ -90,13 +93,10 @@ def taggedThread(message, args, answers):
     return result(thread=thread_from(answers))
 
 
-def currentThread(message, args, answers):
+def currentThread(message, args, answers, thread):
     """The thread as decided so far. For a new one, `place` is missing until a rule has chosen.
-    `next` is where it goes when its time comes, and a move or a new time
-    clears that."""
-    if not answers:
-        return {"questions": [ask("decided", "message", message["id"])]}
-    return result(**answers[0]["answer"])
+    `next` is where it goes when its time comes, and a move or a new time clears that."""
+    return result(**thread)
 
 
 def dates(message, args, answers):
@@ -176,7 +176,6 @@ def spam(message, args, answers):
     return result(score=min(99, 46 * sum(sign in words(message).lower() for sign in signs)))
 
 
-TEXT, YES_NO = "text", "yesNo"
 BUILT_IN = [
     module(
         message,
@@ -193,8 +192,9 @@ BUILT_IN = [
             **dict.fromkeys(("sendAnyway", "held"), YES_NO),
             **{"to": "addresses", "toCount": "number"},
         },
+        reads=[f"message.{name}" for name in ("id", *OF_MESSAGE, *MORE)],
     ),
-    module(email, {"list": TEXT}),
+    module(email, {"list": TEXT}, reads=["message.type", "message.list"]),
     module(
         contacts,
         {"id": TEXT, "count": "number", "labels": "labels"},
@@ -203,16 +203,19 @@ BUILT_IN = [
     module(
         findThread,
         {"thread": "thread", "youWrote": YES_NO},
+        reads=["message.id", "message.references"],
     ),
     module(taggedThread, {"thread": "thread"}, {"key": "key", "value": TEXT}),
     module(
         currentThread,
         {"isNew": YES_NO, "place": "place", "next": "place", "labels": "labels"},
+        reads=[f"thread.{name}" for name in OF_THREAD],
     ),
     module(
         dates,
         {"day": "date"},
         {"from": "date", **dict.fromkeys(("daysBefore", "daysAfter", "within"), "number")},
+        reads=["message.arrived"],
     ),
 ]
 PLUGINS = [
@@ -224,14 +227,15 @@ PLUGINS = [
         },
         {"issuer": TEXT},
         plugin=True,
+        reads=WORDS,
     ),
-    module(courier, {"tracking": TEXT, "status": TEXT}, plugin=True),
+    module(courier, {"tracking": TEXT, "status": TEXT}, plugin=True, reads=WORDS),
     module(
         build,
         {"result": TEXT, "branch": TEXT, "thread": "thread"},
         plugin=True,
-        reads=["domain", "subject", "text"],
+        reads=["message.domain", *WORDS],
     ),
-    module(bill, {"isBill": YES_NO, "due": "date"}, plugin=True),
-    module(spam, {"score": "number"}, plugin=True),
+    module(bill, {"isBill": YES_NO, "due": "date"}, plugin=True, reads=WORDS),
+    module(spam, {"score": "number"}, plugin=True, reads=WORDS),
 ]

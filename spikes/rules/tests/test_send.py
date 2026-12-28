@@ -194,7 +194,11 @@ def test_a_rule_can_give_the_list_to_a_plugin_or_the_plugin_can_read_it():
         return {"result": {"all": len(both[0]) if both[0] == both[1] else 0, "who": args["who"]}}
 
     plugin = module(
-        club, {"all": "number", "who": "addresses"}, {"who": "addresses"}, plugin=True, reads=["to"]
+        club,
+        {"all": "number", "who": "addresses"},
+        {"who": "addresses"},
+        plugin=True,
+        reads=["message.to"],
     )
     text = 'rule r "R"\n run message\n run club who=message.to\n if club.all is 2\n'
     text += ' if club.who contains "b@x.example"\n holdMessage text="No"'

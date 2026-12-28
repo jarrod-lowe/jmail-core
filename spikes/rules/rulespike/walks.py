@@ -316,7 +316,7 @@ def others():
 # --- modules that misbehave ---
 
 
-def crashes(message, args, answers):
+def crashes(*_, **__):
     raise RuntimeError("broken")
 
 

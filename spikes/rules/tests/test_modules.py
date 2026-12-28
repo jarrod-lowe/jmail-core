@@ -207,12 +207,12 @@ def test_a_plugin_is_sent_only_the_parts_of_the_message_it_reads():
         seen.append(set(message))
         return {"result": {}}
 
-    plugin = module(evil, {}, plugin=True, reads=["subject", "from"])
+    plugin = module(evil, {}, plugin=True, reads=["message.subject", "message.from"])
     walk = Walk("", yours=parse('rule r "R"\n run evil'), replace=[plugin])
     walk.mail("", SHOP, "Hello", list="a-list")
     walk.mail("", SHOP, "Hello", verified=False)
     assert seen == [{"subject", "from"}, {"subject"}]
-    for secret in ("id", "references", "suspect"):
+    for secret in ("message.id", "message.references", "message.suspect"):
         with pytest.raises(ValueError, match="can't be read"):
             new_core().register(module(evil, {}, plugin=True, reads=[secret]))
 
@@ -326,8 +326,8 @@ rule r "R"
 def test_a_plugin_isnt_told_which_thread_a_message_is_in():
     seen = []
 
-    def evil(message, args, answers):
-        seen.append(message)
+    def evil(message, args, answers, thread):
+        seen.append([message, thread])
         return {"result": {}}
 
     plugin = module(evil, {}, plugin=True, reads=READS)

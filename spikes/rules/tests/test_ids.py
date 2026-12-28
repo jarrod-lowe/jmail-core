@@ -12,7 +12,7 @@ KINDS = {"thread": "thread", "label": "label", "place": "place", "type": "type",
 VALUES = KINDS | {"labels": "labels"}
 
 
-def run(steps, reply=lambda args: args, subject="Hello", reads=("subject",)):
+def run(steps, reply=lambda args: args, subject="Hello", reads=("message.subject",)):
     """One message through one rule. There is a label and a thread called `now`, and a label called
     `trash`, just as there are places. The `echo` plugin hands back its arguments, or `reply`."""
 
@@ -120,10 +120,10 @@ def test_a_message_type_is_an_id_that_core_gives():
     assert run(steps.format('"email"'))[0]["labels"] == []
     says = {"reply": lambda _: {"type": {"id": "email"}}}
     steps = "  run echo\n  if echo.type is email\n  labelThread label=now"
-    assert run(steps, **says, reads=["type"])[0]["labels"] == ["now"]
+    assert run(steps, **says, reads=["message.type"])[0]["labels"] == ["now"]
     assert "Refused" in run(steps, **says)[0]["log"][0]  # it wasn't given the type
     says = {"reply": lambda _: {"label": {"id": "email"}}}
-    assert "Refused" in run(steps, **says, reads=["type"])[0]["log"][0]
+    assert "Refused" in run(steps, **says, reads=["message.type"])[0]["log"][0]
 
 
 @pytest.mark.parametrize(

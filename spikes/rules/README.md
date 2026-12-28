@@ -26,6 +26,7 @@ The design it led to is in [RULES.md](../../docs/design/architecture/RULES.md) a
 | [tests/test_saved.py](tests/test_saved.py) | Which thread what you write goes to, and what rules do with it |
 | [tests/test_delete.py](tests/test_delete.py) | Rules that delete the message they ran for |
 | [tests/test_time.py](tests/test_time.py) | Days, delays and emptying the trash |
+| [tests/test_reads.py](tests/test_reads.py) | What a module is sent, and in which lists it can be used |
 | [modules.py](rulespike/modules.py) | The modules, built in and plugins |
 | [core.py](rulespike/core.py) | Answers questions, notices changes, and carries out the actions |
 | [types.py](rulespike/types.py) | The types of message and their flags, and the triggers |
@@ -406,19 +407,17 @@ rule back "Notify when it's back"
 - **"Notify when it's back" also speaks up if you give `now` a number of days.**
 - **A changed number of days counts for what is there already,** from when it got there, even if its time had come and gone.
 - **A rule of yours above "Emptying" can keep a label out of it:** `if currentThread.labels contains lb_family`, then `stop`.
-- **These rules can use neither `message`, `email` nor `findThread`,** and can only label, move, notify and delete. A plugin that reads
-  the message fails, as there is none.
+- **These rules can't use a module that [reads a message](#what-a-module-reads),** as there is none, and can only label, move,
+  notify and delete. That leaves out `dates` too, which reads the day the message arrived.
 - **Only `currentThread.next` can put a thread you can see in `trash`,** as that was allowed when it was set.
 
 ## What core and a module say to each other
 
 A module has no access to core. Core calls it with the message, its arguments and the answers so far, and it replies with
-questions or a result. This is `order`, reading the shop's second email about an order. Some of the message
-is left out here.
+questions or a result. This is `order`, reading the shop's second email about an order.
 
 ```text
-core    {"message": {"from": "orders@shop.example", "domain": "shop.example",
-                     "subject": "Order 1001 is on its way", "text": "Tracking TRK-A1."},
+core    {"message": {"subject": "Order 1001 is on its way", "text": "Tracking TRK-A1."},
          "args": {"issuer": "ct_shop"}, "answers": []}
 order   {"questions": [{"find": "thread", "by": "order.number", "is": "ct_shop/1001"},
                        {"find": "thread", "by": "order.tracking", "is": "TRK-A1"}]}
@@ -432,6 +431,25 @@ order   {"result": {"isOrder": true, "number": "ct_shop/1001", "tracking": "TRK-
                     "status": "dispatched", "allDelivered": false, "thread": {"id": "th_2"}}}
 ```
 
+#### What a module reads
+
+**Its manifest lists what it `reads`, by full name, and it is sent only that** (the owner, 2026-12-29). Built-in modules too:
+
+| Reads | Such as | Can be used |
+| --- | --- | --- |
+| Some of the message | `message.subject` | In the three lists for a message |
+| Some of the thread: `isNew`, `place`, `next`, `labels` | `thread.labels` | In all four |
+| Both | | In the three for a message |
+| Nothing, so it gets only its arguments | | In all four |
+
+- **The thread is as the rules above have left it,** as `currentThread` shows it. That module is now only one that reads all four.
+- **A result is used again only if what it read of the thread is still the same,** as for the answers to its questions.
+- **One check when a rule is saved covers every module.** `findThread` is the exception: it reads a message, and works only for mail
+  that arrives.
+- **A plugin that lists a name there isn't is refused.**
+
+#### What it may ask
+
 - **`order` could only hand back one of those two threads,** and only as `thread`, which its manifest says is one. Any
   other ID, or one of another kind, refuses the whole result.
 - **Every plugin may ask the same two questions, with nothing to list or approve** (the owner, 2026-12-29): which thread has
@@ -442,7 +460,7 @@ order   {"result": {"isOrder": true, "number": "ct_shop/1001", "tracking": "TRK-
 - **That is both of its two rounds,** so `order` has none left.
 - **At commit core asks again.** If any answer has changed, all the rules run again. A module whose own answers are the
   same isn't run again. In the walk-through with two emails at once, only those that ask about threads ran again.
-- **Built-in modules work the same way,** and aren't held to those two questions, as they are part of core. `currentThread` asks "what is decided so far?" and `message` asks "what has it
+- **Built-in modules work the same way,** and aren't held to those two questions, as they are part of core. `message` asks "what has it
   joined?", so the handler has no special case. Core asks again at each `run`. So a rule below a join sees
   `message.thread`, though one above it ran `message` before there was a thread. No plugin is told it.
 - **That made no rules run again,** in 2,000 random messages, half of them arriving in pairs. `message` itself ran about
@@ -627,6 +645,6 @@ Lines of code, without blank lines, comments and docstrings:
 
 | Handler | Modules | Exchange | Core | Check on saving | Notation |
 | --- | --- | --- | --- | --- | --- |
-| **66** | 169 | 75 | 555 | 201 | 130 |
+| **66** | 173 | 80 | 556 | 201 | 130 |
 
 **Core is the big part,** not the modules. Over a third of it decides what the actions come to, with every guarantee in it.

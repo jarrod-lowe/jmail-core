@@ -250,7 +250,8 @@ class Core:
                 ask = {"thread": {"value": wanted, "source": None}}
                 actions = [*actions, {"do": "joinThread", "args": ask, "rule": None}]
             plan = self.decide(message, actions)
-            return {"isNew": plan["isNew"]} | plan["decided"]
+            now = {"isNew": plan["isNew"]} | plan["decided"]
+            return {k: v for k, v in now.items() if k in value}
         if find == "soFar":
             held = {"held": True} if holds(actions) else {}
             asks = {"wantedThread": wanted} if wanted else {}
