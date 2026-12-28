@@ -193,6 +193,7 @@ def test_allowed(steps):
         {"id": "core"},
         {"id": "no-thread"},
         {"id": "no-place"},
+        {"id": "not-left-in-trash"},
         {"id": "true"},
         {"id": "false"},
         {"id": "1st"},

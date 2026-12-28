@@ -47,7 +47,7 @@ def test_enabled_is_true_or_false(enabled):
     assert "enabled is true or false" in problems_of(rule | {"enabled": enabled})
 
 
-def test_the_two_after_everything_cant_be_off():
+def test_those_after_everything_cant_be_off():
     """They aren't in the list, and no rule in it can have their IDs. If they were changed anyway,
     they would still run."""
     for rule in load("after"):

@@ -8,5 +8,10 @@
     {"run": "currentThread"},
     {"if": ["currentThread.place", "missing"]},
     {"do": "moveThread", "args": {"place": {"id": "inbox"}}}
+  ]},
+  {"id": "not-left-in-trash", "name": "Not left in Trash", "description": "New mail joined a thread in trash, and nothing above chose a place for it. Left there, it would be\ndeleted unseen. A rule that chose trash for this message has already won.", "steps": [
+    {"run": "currentThread"},
+    {"if": ["currentThread.place", "is", [{"id": "trash"}]]},
+    {"do": "moveThread", "args": {"place": {"id": "inbox"}}}
   ]}
 ]

@@ -529,6 +529,27 @@ def incoming(walk):
     return [m for m, message in walk.core.messages.items() if message["by"] == "them"]
 
 
+def chosen_place(draft):
+    """What the first `moveThread` that isn't core's own asks for. No day here is a bad one."""
+    own = ("no-thread", "no-place", "not-left-in-trash")
+    moves = [a for a in draft["actions"] if a["do"] == "moveThread" and a["rule"] not in own]
+    places = [a["args"]["place"]["value"]["id"] for a in moves]
+    return next((place for place in places if place != "day"), None)
+
+
+BIN = """
+rule bin "Bin"
+  run message
+  if message.subject contains "bill"
+  moveThread place=trash
+
+rule halt "Halt"
+  run message
+  if message.subject contains "passed"
+  stop
+"""
+
+
 def busy_week(walk, rng):
     """Mail of every sort, forged and repeated, with the user joining in."""
     senders = [SHOP, COURIER, CI, NAS, POWER, SISTER, "desk@clinic.example", "news@garden.example"]
@@ -546,14 +567,17 @@ def busy_week(walk, rng):
         extra |= {"list": "a-list"} if rng.random() < 0.3 else {}
         mail = (rng.choice(senders), rng.choice(subjects), rng.choice(texts))
         before = {k: v["place"] for k, v in walk.core.threads.items()}
-        row = walk.mail("", *mail, **extra)
+        draft = walk.draft(*mail, **extra)
+        row = walk.commit("", draft)
+        if row["place"] == "trash":  # only because a rule chose to hide this very message
+            assert chosen_place(draft) in ("trash", "spam")
         if not extra["verified"]:
             assert not walk.core.messages[row["message"]]["ruleKnew"]
         assert before.get(row["thread"]) != "spam"
         assert not (extra["suspect"] and row["thread"] in before)
-        assert before.get(row["thread"]) is None or row["place"] not in ("spam", "trash")
+        assert row["place"] not in ("spam", "trash") or before.get(row["thread"]) in (None, "trash")
         if rng.random() < 0.2:
-            place = rng.choice(["now", "desk", "archive", "spam"])
+            place = rng.choice(["now", "desk", "archive", "spam", "trash", "trash"])
             walk.core.you_move(rng.choice(list(walk.core.threads)), place)
 
 
@@ -571,7 +595,7 @@ def check(walk):
 def test_the_guarantees_hold_with_the_whole_list_shuffled_and_any_rules_missing(seed):
     rng = random.Random(seed)
     walk = Walk("")
-    rules = [rule for rule in account() if rng.random() < rng.choice([1, 0.7])]
+    rules = [rule for rule in [*account(), *parse(BIN)] if rng.random() < rng.choice([1, 0.7])]
     rng.shuffle(rules)
     if steps := seed % 3 == 0:
         for rule in rules:

@@ -32,8 +32,8 @@ ONLY_THE_FIRST = ("joinThread", "moveThread", "moveThreadLater", "summariseThrea
 LITERALS = {str: "text", bool: "yesNo", int: "number", float: "number"}
 ID = re.compile(r"[a-z][a-z0-9_-]{0,39}")
 # A label or a place says that you, core or a rule put it there. The next two aren't IDs in the
-# text, and the last two are the rules that are core's own.
-TAKEN_IDS = ("you", "core", "true", "false", "no-thread", "no-place")
+# text, and the last three are the rules that are core's own.
+TAKEN_IDS = ("you", "core", "true", "false", "no-thread", "no-place", "not-left-in-trash")
 
 
 def problems(rule, manifests, ids):

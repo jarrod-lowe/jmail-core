@@ -116,7 +116,7 @@ all of them, and core carries them out:
 
 **An account has one list, and a new account's is a copy of [starting.txt](rules/starting.txt)** (the owner, 2026-12-29).
 From then on those are rules like any other: change, move, turn off or delete any. Core can't tell one from a rule you
-made. **`stop` means one thing: nothing below it runs,** but for the two [after everything](#after-everything).
+made. **`stop` means one thing: nothing below it runs,** but for the three [after everything](#after-everything).
 
 In the walk-throughs, [yours.txt](rules/yours.txt) goes above "Join". Every message there has the same
 thread, place, labels, next steps, summary and notification as when the starting rules were two groups of their own.
@@ -132,7 +132,7 @@ thread, place, labels, next steps, summary and notification as when the starting
 | Archiving whole, and moving a tag, need every message, or this one, to be put there by your rule | Your rules | Every rule. The message was joined by something other than `findThread` or `new` |
 | Suspect mail joins and tags nothing | Every rule | The same |
 | `summariser=none` | It won if it was first | It wins wherever it is, and [below a `stop`](#what-a-careless-user-can-do) too |
-| Can't be turned off, changed or deleted | Two rules | The same two. They are core's own, so they aren't in the list, and no rule in it can have their IDs |
+| Can't be turned off, changed or deleted | Two rules | [Three](#after-everything). They are core's own, so they aren't in the list, and no rule in it can have their IDs |
 
 **Two things a rule of yours can now do, as "Answers" could:** move a thread from `inbox` to `now`, and bring back one
 that is waiting. If it is above "Answers", it does so for an out-of-office reply too.
@@ -176,7 +176,7 @@ and with the whole list shuffled and some of it missing, 120 times.
 | The same for "Replies to you" | A rule of theirs can take an answer out of the conversation they wrote in. Otherwise "Join" keeps it there |
 | "Join" | Each reply starts a thread of its own, unless it answers them or another rule joins it |
 | "Answers" | An answer to something waiting stays there, with no notification |
-| "Back again" | **New mail in a thread that is in `archive` or `trash` stays there, with no notification** |
+| "Back again" | **New mail in a thread that is in `archive` stays there, with no notification.** From `trash` it comes back to `inbox`, but with none either |
 | "Summarise" | No AI summary, unless another rule asks for one. What none chose for counts as `none`, for good |
 | "Notify" | Nothing reaches the phone, unless another rule says so |
 | Put a rule above "Suspect mail" that moves to `now` | Suspect mail in `now`. It still can't join or tag |
@@ -185,19 +185,20 @@ and with the whole list shuffled and some of it missing, 120 times.
 | Put "Notify" above a rule that archives | A notification for mail that isn't in `inbox` |
 | Put "Summarise" above a rule that says `none` | Nothing changes, as `none` wins |
 | Put a `stop` on top | Everything in `inbox`, each message in a thread of its own, with no notification or summary |
-| **Put a `stop` anywhere above "Back again" and below a join** | **An answer joins a thread in `archive`, `desk` or `trash`, and stays there with no notification** |
+| **Put a `stop` anywhere above "Back again" and below a join** | **An answer joins a thread in `archive` or `desk`, and stays there with no notification.** From `trash` it comes back to `inbox` |
 
-**Only two of these need more than a warning:**
+**Two dangers needed more than a warning, and core now stops both:**
 
-- **Losing mail.** New mail that stays in a thread in `trash` goes when the trash is emptied, after a `stop` or with "Back
-  again" gone. **This isn't solved here.** A third rule after everything could move it to `inbox`, if no rule put it there.
+- **Losing mail.** New mail left in a thread in `trash` would be deleted unseen when that is emptied, after a `stop` or with
+  "Back again" gone. "Not left in Trash" now brings it out, unless a rule chose `trash` for that very message. The shuffled lists
+  check for this. Mail that a rule sent to `spam` stays there if it had already joined a thread in `trash`.
 - **Leaking text to the model.** One list made this possible, and core now stops it in two ways. `none` wins wherever its rule
   is. And if a `stop` meant that a rule which says `none` never ran, the text is kept back, as when such a rule breaks. So a rule with
   a `stop` above "Clinic" means no summary for what it stops, even one with text of its own.
 
 ### After everything
 
-Two more rules always run last, in [after.txt](rules/after.txt). They are core's own, so they aren't in the list and
+Three more rules always run last, in [after.txt](rules/after.txt). They are core's own, so they aren't in the list and
 nothing can turn them off:
 
 ```text
@@ -210,7 +211,17 @@ rule no-place "No place yet"
   run currentThread
   if currentThread.place missing
   moveThread place=inbox
+
+rule not-left-in-trash "Not left in Trash"
+  run currentThread
+  if currentThread.place is trash
+  moveThread place=inbox
 ```
+
+**The third is only for mail that nobody decided about** (proposed, 2026-12-29). The first rule to choose a place wins, so
+one that chose `trash` for this message gets its way. Mail in `archive` is left alone, as nothing there is ever deleted. It
+sends no notification, as "Notify" has already looked. If `currentThread` itself breaks, "No place yet" brings the
+mail out instead, as `missing` holds then.
 
 **These are real rules, run by the same handler.** Core runs them on their own once the rest are done, so no `stop`
 skips them, and they still run if the rules above broke the handler. They needed one more check, `missing`, the opposite

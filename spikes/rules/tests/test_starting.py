@@ -144,7 +144,7 @@ def off(name, *mail, before=None, **extra):
             "back-again",
             {"before": "trash"},
             ("inbox", True, "standard", True),
-            ("trash", False, "standard", True),
+            ("inbox", False, "standard", True),  # "Not left in Trash", which "Notify" is above
         ),
         ("summarise", {}, ("inbox", True, "standard", None), ("inbox", True, "none", None)),
         ("notify", {}, ("inbox", True, "standard", None), ("inbox", False, "standard", None)),
@@ -381,15 +381,59 @@ def test_a_stop_on_top_leaves_everything_in_the_inbox_and_silent():
         assert row["thread"] != first["thread"]
 
 
-@pytest.mark.parametrize("place", ["archive", "desk", "trash"])
+@pytest.mark.parametrize("place", ["archive", "desk"])
 def test_a_stop_below_a_join_hides_an_answer_in_a_thread_out_of_sight(place):
-    """The one that loses mail, when the thread is in trash."""
     walk = with_rule('rule s "S"\n stop', "clinic")
     first = walk.mail("", SHOP, "Hello")
     walk.core.you_write(first["thread"], "you1")
     walk.core.you_move(first["thread"], place)
     row = walk.mail("", SHOP, "Re", references=["you1"])
     assert (row["thread"], row["place"], row["notify"]) == (first["thread"], place, False)
+
+
+JOINS = """
+rule joins "Joins"
+  run message
+  if message.from is "orders@shop.example"
+  joinThread thread=th_backups"""
+
+
+@pytest.mark.parametrize("how", ["deleted", "off", "stop"])
+@pytest.mark.parametrize("by", ["a reply", "a rule"])
+def test_new_mail_is_never_left_in_trash_unless_a_rule_chose_that(how, by):
+    def place(more=""):
+        stop = "\n  stop" if how == "stop" else ""
+        rules = parse((JOINS if by == "a rule" else "") + more) + (
+            parse(f'rule h "H"\n run findThread\n joinThread thread=findThread.thread{stop}')
+        )
+        walk = Walk("", yours=rules, off=["back-again"] if how == "off" else [])
+        if how == "deleted":
+            walk.core.rules = [r for r in walk.core.rules if r["id"] != "back-again"]
+        old = walk.mail("", SHOP if by == "a rule" else SISTER, "Hello")["thread"]
+        walk.core.you_move(old, "trash")
+        row = walk.mail("", SHOP, "Re", references=["m1"])
+        assert row["thread"] == old
+        return row["place"], row["rules"][-1]
+
+    assert place() == ("inbox", "Not left in Trash")
+    chose = '\nrule t "T"\n moveThread place={}'
+    for to in ("trash", "archive", "now"):
+        assert place(chose.format(to))[0] == to
+        assert place(chose.format(to))[1] != "Not left in Trash"
+    # A choice that can't be done isn't one.
+    assert place(chose.format("day date=bill.due"))[0] == "inbox"
+    # Spam can't start in a thread that is here, so it stays, as a rule wanted it hidden.
+    assert place(chose.format("spam"))[0] == "trash"
+
+
+def test_nor_if_current_thread_itself_breaks():
+    """`missing` holds then, so "No place yet" brings it out."""
+    walk = Walk("", replace=[swap("currentThread", crashes)])
+    first = walk.mail("", SHOP, "Hello")
+    walk.core.you_move(first["thread"], "trash")
+    row = walk.mail("", SHOP, "Re", references=["m1"])
+    assert (row["thread"], row["place"]) == (first["thread"], "inbox")
+    assert row["rules"][-1] == "No place yet"
 
 
 def test_none_wins_wherever_its_rule_is():

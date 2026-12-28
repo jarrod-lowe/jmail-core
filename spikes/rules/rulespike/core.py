@@ -36,7 +36,7 @@ MOST = 2  # messages added because of one that arrives, and finished
 
 class Core:
     def __init__(self, modules, rules, after, contacts=(), labels=()):
-        """`rules` is the account's one list, in its order. `after` has the two that are core's own.
+        """`rules` is the account's one list, in its order. `after` has the few that are core's own.
         They run once those are done, so that no `stop` skips them."""
         self.rules, self.after, self.modules = rules, after, {}
         for module in modules:
