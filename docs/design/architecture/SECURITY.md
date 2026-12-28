@@ -152,10 +152,10 @@ All by the owner, on 2026-12-26.
 | D. DMARC failure when the sender's policy is `quarantine` | [Spam](EMAIL.md#what-email-supplies) |
 | E. When the AI spending alarm goes off | The operator can [pause summaries by hand](README.md#background-work). Nothing pauses by itself |
 
-**The recent login (A)** uses the token's `auth_time`. The app sends the user to Cognito with
-`prompt=login`, which Cognito also passes to a provider. Refreshing a token doesn't change `auth_time`. To
-check for each provider when federation comes: it may log someone in again without asking. The 7 days
-protect the mail either way.
+**The recent login (A)** uses the token's `auth_time`. The app sends the user to Cognito with `prompt=login`, which
+Cognito also passes to a provider. Refreshing a token doesn't change `auth_time`. To check for each provider when
+federation comes: it may log someone in again without asking. The 7 days protect the mail either way, and are the only
+protection from a [rule that deletes](RULES.md#deleting-for-good), as saving one needs no recent login.
 
 ## Accepted risks
 

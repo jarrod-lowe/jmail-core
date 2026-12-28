@@ -62,7 +62,7 @@ Account IDs are lowercase letters and digits. Times in sort keys are zero-padded
 | `ACTION` | `<id>` | State of a requested action |
 | `IDEM` | `<key>` | A client's repeated request and its result, 24 hours |
 | `PREP` | `<msg>` | Uploads promised for a message. One row however many tries, removed by the commit. After 21 days, past the longest queue wait, a sweep deletes the files **only if the message row doesn't exist** |
-| `PURGE` | `<due>#<thread>` | A thread in trash or spam, under the first day [a rule may delete it](RULES.md#deleting-for-good), and purges. State `trash`, `waiting` or `erasing`. The thread row holds `<due>` |
+| `PURGE` | `<due>#<thread or msg>` | A [deletion](#deleting-for-good) under way: `waiting`, or `erasing` |
 | `AI` | `<yyyy-mm>` | Tokens and cost, for the alarm |
 
 ### Account rows: threads and messages
@@ -135,7 +135,7 @@ worst:
 | Label rows and month rows: the place, 9 labels (the limit), `flagged`, `sent`, `drafts`, `all` and `unread`, 4 each | 60 |
 | Thread keys, at most 12 | 12 |
 | Vector count, usage, and `PREP` removed, or `WAITING` for one of yours | 3 |
-| A due row removed and another added, each a `PURGE` or a `DUE`, as a thread has one at a time. A new date for one in trash, when a rule chose that, counts as this | 2 |
+| A `DUE` row removed and another added, as a thread has one at a time | 2 |
 | [Tags](RULES.md#tags) asked about or set, at most 4: each row written, or checked | 4 |
 | Checks on threads it asked about and didn't join: the one [`findThread`](MODULES.md#built-in-modules) found, and the one whose tags were read | 2 |
 | **Always in the commit** | **89** |
@@ -144,9 +144,10 @@ worst:
 | **With those** | **99** |
 | People and address rows | what fits, and the rest by `enrich` at once afterwards |
 
-**It fits, with one to spare.** For a message you send, the row of its `ACTION` takes the place of the check on what
-`findThread` found, which isn't used. Tags needed 3 more than the single key they replace, so a message may now lead
-to 2 added messages and not 3. Anything new in this commit must take the place of something else.
+**It fits, with one to spare.** For a message that a rule deletes, a `PURGE` row takes the place of its membership.
+For a message you send, the row of its `ACTION` takes the place of the check on what `findThread` found, which isn't
+used. Tags needed 3 more than the single key they replace, so a message may now lead to 2 added messages and not 3.
+Anything new in this commit must take the place of something else.
 
 **The answers modules were given are among the conditions,** as they are what the rules relied on. [Two kinds
 aren't](MODULES.md#keeping-results): contacts, and whether a thread that wasn't chosen has gone to spam. A moment out
@@ -278,29 +279,19 @@ whatever the rules say:**
 **Writing in a thread in trash brings it back,** by ["Not left in Trash"](RULES.md#after-everything) too. Out of spam,
 a [starting rule](RULES.md#the-starting-rules) does it, and only for mail you send (proposed).
 
-**Any way out of trash or spam removes the `PURGE` row in the same commit**, including moving it by hand.
-Otherwise trashing it again later would delete it on the old date.
-
 A message "arrives" only when it is live, incoming and stored for the first time, which includes the first delivery
 to you of something you sent yourself. **Imported messages and repeat
 deliveries never move a thread or send a notification.** Repeats run no rules at all.
 
 ## Deleting for good
 
-**Going into trash or spam writes a `PURGE` row, due 7 days later** (proposed). Each day a job runs [the `daily`
-rules](RULES.md#deleting-for-good) for every thread whose row is due, and one of them, such as "Emptying", may delete
-it. If none does, the row stays, and the thread is looked at again the next day. So the number of days is only in the
-rule, and changing it rewrites no rows. With no such rule, trash and spam stay until you delete them. They then take
-up storage and the search index for ever. Rows marked `waiting` or `erasing` are your own deletions, or ones already
-begun, and need no rule. "Delete for good" doesn't wait for the job: the user's own request makes the commit in step
-1, so a reply arriving a moment later starts a new thread. (DynamoDB's own expiry can run days late.)
+**There is one way, whether you or [a rule](RULES.md#deleting-for-good) asked** (for rules, proposed). Until something
+does, trash and spam stay, and take up storage and the search index.
 
-1. **One commit** checks the thread is still in trash or spam with this same due date, or that the user is asking now,
-   then marks the thread row `purging`, removes its label rows and updates their months, and logs it. The user sees it
-   at once, and no new download links are given. **If the user asked for it directly, erasing waits 7 days** (the
-   owner, 2026-12-26), in case someone else did the deleting. The `PURGE` row is re-dated and marked `waiting`. Mail
-   that aged out of the trash goes straight to `erasing`, as it has waited already. **`jobs` never starts step 3
-   before the row's due date, whatever asked it to:** the event, the daily job or a retry.
+1. **One commit** marks the thread row `purging`, removes its label rows and updates their months, adds a `PURGE` row
+   for 7 days later, and logs who or which rule did it. It is hidden at once, and no new download links are given.
+   **The 7 days** (the owner, 2026-12-26) are in case somebody else did the deleting. **`jobs` never starts step 3
+   before then, whatever asked it to:** the event, the daily job or a retry.
 2. **From then on nothing can join the thread.** Intake treats a key that leads to a purging or missing
    thread as absent, and points it at the new thread. A repeat of one of its messages counts as purged.
 3. **`jobs` first saves a marker in S3:** the thread's message IDs and vector counts. Every pass and
@@ -311,24 +302,26 @@ begun, and need no rule. "Delete for good" doesn't wait for the job: the user's 
    loses just this thread's entry, and its row goes only when no entry is left); every S3 version under its prefix,
    bypassing the lock, with the stored envelope last; then its row, lowering the vector count in the same transaction
    so that a repeat can't lower it twice. After the last message go people made automatically who have nothing left,
-   then the thread row, with `message.purged`.
+   then the thread row, with `message.purged`. **For one message that a rule deletes,** the steps are the same with
+   the message row in place of the thread's, and the thread keeps its keys and tags. If the thread had counted it, as
+   with one you sent, it is worked out again, and goes too if nothing is left in it.
 5. **A second pass an hour later** removes anything written by work that was already under way,
    such as indexing or an upload link. `enrich` also re-checks the tombstone after it writes. Only
    then does the `PURGE` row go. The daily job starts any `waiting` row that is due, and restarts any `erasing`
    one left unfinished.
 
-**Undoing it** within the 7 days is an operator command. It clears `purging`, rebuilds the label and month
-rows, and puts the thread back in the trash, as if it had just gone in. Replies that came meanwhile stay in their own
-thread. Until then lists, search and sync all treat a `purging` thread as gone. A restore from backup may
-bring a waiting thread back into the trash, like any other recent change.
+**Undoing it** within the 7 days is an operator command. It clears `purging`, rebuilds the label and month rows, and
+puts the thread back in the trash, as if it had just gone in. A message goes back in its thread, or in one of its own
+in the trash. Replies that came meanwhile stay in their own thread. Until then lists, search and sync all treat a
+`purging` thread as gone. A restore from backup may bring a waiting thread back into the trash, like any other recent
+change.
 
-Backups hold the deleted rows for up to 7 days, the accepted limit. So mail deleted directly is gone from
-everywhere in jmail within about 14 days. Vector counts are written
-before vectors and removed after them: a count that is too high is harmless, and one too low hides
-results. Replacing a message's content follows that order too: raise the count if there are more
-vectors than before, write the new ones, delete the leftovers, lower the count if there are fewer. The
-[keys](../SEARCH-DESIGN.md) are the same each time (`<message>#0` and on), so a new vector overwrites the
-old one, and **only chunk numbers the new version doesn't have are deleted**.
+Backups hold the deleted rows for up to 7 days, the accepted limit. So what is deleted is gone from everywhere in
+jmail within about 14 days. Vector counts are written before vectors and removed after them: a count that is too high
+is harmless, and one too low hides results. Replacing a message's content follows that order too: raise the count if
+there are more vectors than before, write the new ones, delete the leftovers, lower the count if there are fewer. The
+[keys](../SEARCH-DESIGN.md) are the same each time (`<message>#0` and on), so a new vector overwrites the old one, and
+**only chunk numbers the new version doesn't have are deleted**.
 
 **Other big deletions run as jobs in pieces:** removing a label from many threads, and closing an
 account.
@@ -400,13 +393,13 @@ the right place. Search needs no change, as vectors don't hold the thread.
   manifests aren't recorded, as each type can register again.
 - **One table returns to one moment**, logins and mail together. AWS doesn't say whether a commit in progress at that
   moment can come back in part, so before replaying, the same job commits again any message that is incomplete, and
-  repairs the rest. **The thread row's own state is kept as restored:** its labels and place with all they record, its
-  due date, and `purging`. Only what comes from messages is worked out again (`count`, `unread`, `lastAt`, people,
-  preview, `open`, the last message each rule added), then the label, month and `DUE` rows are rebuilt from the thread
-  rows. If a thread row is missing, its place and labels come from any label rows left. Otherwise it goes in `spam` if
-  the message that started it is `suspect`, and in `inbox` if not, without running your rules, so that nothing is
-  hidden. It writes the tombstones of every marked purge.
-- **No rule deletes anything for 30 days after a restore**, as one taken out of the trash since the
+  repairs the rest. **The thread row's own state is kept as restored:** its labels and place with all they record, and
+  `purging`. Only what comes from messages is worked out again (`count`, `unread`, `lastAt`, people, preview, `open`,
+  the last message each rule added), then the label, month and `DUE` rows are rebuilt from the thread rows. If a
+  thread row is missing, its place and labels come from any label rows left. Otherwise it goes in `spam` if the
+  message that started it is `suspect`, and in `inbox` if not, without running your rules, so that nothing is hidden.
+  It writes the tombstones of every marked purge.
+- **No `daily` rule deletes anything for 30 days after a restore**, as one taken out of the trash since the
   restore point is back in it.
 - **Labels on people and contacts** made since the restore point are lost too, so a new shop has to be added again.
 - Export is a Step Functions job: raw originals with their media types, and JSON Lines for threads with their tags,

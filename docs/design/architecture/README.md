@@ -299,8 +299,8 @@ reset` with a dry run, a generated test user and `make get-token`, and automatic
 updates. Each repo has its own alarms. A `correlationId` starts at the type's queue and follows a
 message through `ingest`, the commit log and every event.
 
-**Retention rules by type** (call recordings, say) are a setting in core that writes the same
-`PURGE` row as trash. Not built until a type needs it.
+**Retention rules by type** (call recordings, say) are a setting in core that deletes in the usual way. Not built
+until a type needs it.
 
 ## Cost
 
@@ -374,7 +374,7 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | 14. Phone notifications | What they say is each user's choice, for each device (2026-12-27). [How](CLIENT-NEEDS.md#phone-notifications) |
 | 15. Places are labels | One concept in core. A place is a label that a thread has exactly one of, which core enforces (2026-12-27). [How](ORGANISING.md) |
 | 16. Default rules | What places, trash and spam do is in rules, not in special code. The safeguards stay in core (2026-12-27). [Which](RULES.md#the-starting-rules). **That they are special, and can't be removed, is superseded by 43** |
-| 17. What your own rules may do | Add labels, archive, and move to any other place, [trash and spam](RULES.md#trash-and-spam) included (2026-12-27). [How](RULES.md#when-your-rule-moves-a-thread). That they can't delete for good is **superseded by 43 and 45**, as a `daily` rule can |
+| 17. What your own rules may do | Add labels, archive, and move to any other place, [trash and spam](RULES.md#trash-and-spam) included (2026-12-27). [How](RULES.md#when-your-rule-moves-a-thread). That they can't delete for good is **superseded by 53** |
 | 18. Summaries by rule | A rule can leave messages out of the AI summary, or set a summary of your own (2026-12-27). [How](RULES.md#summaries) |
 | 19. More for rules to do | Mark read, notify or not, and correct the kind of sender (2026-12-27). [All the actions](RULES.md#actions). Extended by 29 to 31, and by 39 |
 | 20. Rules and search | No rule keeps a message out of search by meaning (2026-12-27) |
@@ -400,7 +400,7 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | 40. Rules that send | Not now, and the design leaves room (2026-12-28). [What it needs](RULES.md#later-sending) |
 | 41. When a day starts | A thread comes back at 7 am in the account's time zone, and the hour is an account setting (2026-12-28). [How](ORGANISING.md#when-a-day-starts) |
 | 42. Exceptions in rules | Each is one more `if`, and `containsNot` is added for text and lists (2026-12-28). [How](RULES.md#conditions) |
-| 43. Starting rules | Defaults are just the rules you start with. After that each is ordinary, to edit, move, turn off or delete. Only what must happen to keep the system from breaking is fixed: after everything (2026-12-29). [Which](RULES.md#the-starting-rules). **Proposed:** limits go by [what an action does](RULES.md#actions), and never by whose rule it is, and a rule may [delete only what has been in trash or spam for 7 days](RULES.md#deleting-for-good) |
+| 43. Starting rules | Defaults are just the rules you start with. After that each is ordinary, to edit, move, turn off or delete. Only what must happen to keep the system from breaking is fixed: after everything (2026-12-29). [Which](RULES.md#the-starting-rules). **Proposed:** limits go by [what an action does](RULES.md#actions), and never by whose rule it is |
 | 44. On or off | A setting on every rule, `enabled` (2026-12-29). A rule that jmail stopped, as when its label is deleted, keeps the setting. [How](RULES.md#turning-a-rule-off) |
 | 45. One list for each trigger | Each rule has exactly one trigger, and `stop` ends that run of the list (2026-12-29). Hardly any rule would act on more than one, and those that would, summary and notification, are separate choices anyway. What you see in a list is exactly what runs. [How](RULES.md#order-and-stop) |
 | 46. When starting rules change | Core says what is new or changed, and takes an answer for each. Nothing changes by itself (2026-12-29). [How](RULES.md#when-starting-rules-change), as proposed |
@@ -410,6 +410,7 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | 50. Clients | Core supports what a client may want, and never says how it does it (2026-12-29). [How](#invariants) |
 | 51. `startsWith` and `endsWith` | Two more ways to compare text in an `if` (2026-12-29). [How](RULES.md#conditions) |
 | 52. The thread of a message of yours | Rules decide it, like everything else. The call that creates it asks for a thread, `wantedThread`, and a starting rule, "Where you wrote it", accepts that (2026-12-29). [How](RULES.md#after-you-save-or-send). **Proposed:** a note is stored first, and gets its thread a moment later. A message you send gets it just before it goes |
+| 53. Deleting by rule | `deleteForGood` works in every list, like any other action (2026-12-29). [How](RULES.md#deleting-for-good). **Proposed:** it deletes the message or the thread, whichever the rule ran for, which is erased 7 days later, and `daily` runs for every thread |
 | Storage | [Invariant 2](#invariants) |
 
 ## Checks to build in
@@ -430,7 +431,7 @@ Each check has [the starting rules](RULES.md#the-starting-rules) unchanged, unle
 | Purge | Only tombstones left in DynamoDB, and nothing in any S3 version or vectors, with replies arriving and indexing under way throughout. No reply lost, and an old delivery sent again stays deleted |
 | Direct delete | Survives the event, the daily job and retries for 7 days, and an undo brings it back. The same for closing an account, with mail that came meanwhile |
 | Reply before original | One thread, whichever arrives first |
-| Trash, restore, trash again | Purged on the second date only |
+| Trash, restore, trash again | "Emptying" counts its days from the second time |
 | New mail in trash | With "Back again" off, or a `stop` above it, new mail in a thread in trash brings it to `inbox`, with no notification. If a rule chose trash for that mail, the thread stays, and its days start again. The same if the mail and the deletion race, or the mail starts a thread of its own |
 | Handover from `ses-mail` | Every "done when" in [SES-MAIL-CHANGES.md](SES-MAIL-CHANGES.md) |
 | Security | A type role is refused every call it doesn't need. A person whose login row is removed is refused within a minute. A reset login reaches the same mail, and the old one doesn't. A second kind of login works with no code change. A quarantined email reusing a real email's `Message-ID`, or an exact copy of it, leaves the real one where it was, whichever arrives first. An ID token is refused. A crafted email past every parsing limit is still stored, and holds up no other |
@@ -451,7 +452,7 @@ Each check has [the starting rules](RULES.md#the-starting-rules) unchanged, unle
 | A bad module | One that crashes, is slow, names a thread it wasn't given, asks what it may not, or gives something that isn't in its manifest: none of its values are used, and the message is stored and visible. One turned off gives nothing from the next deploy, its rules show `moduleOff` with their `enabled` as it was, and can be edited and saved. With it removed, they can still be turned off, moved, deleted, and saved without that `run` |
 | A rule turned off | One that is off: it does nothing, keeps its place, and saving it with a mistake is refused. A delay it had set still happens. With its label deleted and restored, a rule that was on runs again and one that was off stays off. Those that run after everything aren't in the list, and can't be changed |
 | Starting rules gone | Each one off or deleted alone, every pair, and all of them. Every message is stored, in one thread and one place, and suspect mail joins nothing. Without "Join", a new message still notifies. Without "Summarise", no request goes to a summary model, not from the sweep, and not for a note. Without "Spam check", its plugin isn't called |
-| Deleting by rule | A `daily` rule that deletes whatever it is run for removes nothing outside trash and spam, and nothing that went in under 7 days ago. Without any such rule nothing goes, and your own deletions go on time |
+| Deleting by rule | One email deleted as it arrives, in a thread with others: the next step it finished is done, and nothing else of it shows, in search or on a phone. One in no thread makes none. Delivered again, neither returns. No rule for a message deletes a thread. One you send goes, and then your copy does. With only "Emptying", no thread outside trash and spam is read. An undo within 7 days brings each back |
 | Starting rules that change | A new `rev` changes no account's rules. Renaming, moving or turning off a copy doesn't mark it edited, and changing a step does. After `leave`, it isn't given as changed again for that `rev`. With two new ones, answering one leaves the other new. A new account has none to answer, and a deleted rule isn't new. One with `security: true` is in startup until it is answered |
 | Rules for what you save | With a plugin that takes 2 seconds, saving a note is answered as fast as with no rules, with an ID that can be read at once. A note that asks for no thread ends in a new one, in `now`. Killed at any step, called again with the same key, or run twice, there is one message in one thread. Changed before the rules run, they read the change. Deleted before, it is in no thread. With its thread moved by hand meanwhile, the thread stays where you put it. With the rules made to fail every time, the message is in a new thread in `inbox`, with an alarm |
 | After everything | With the handler made to fail on every message, or no rules at all, each is in a thread and a place |

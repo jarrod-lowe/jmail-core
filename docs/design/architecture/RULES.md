@@ -202,7 +202,7 @@ and the notification, are separate choices anyway.
 | `message.saved` | Each message that core has for good: a note once you save it, and one you send once the time to cancel is over, just **before** it goes. [In the background](#after-you-save-or-send) |
 | `day.comes` | Each thread in `day` whose [day has started](ORGANISING.md#when-a-day-starts) |
 | `delay.over` | Each thread whose [delay](#days-and-delays) is over |
-| `daily` | Each thread that [may be deleted for good](#deleting-for-good), every day |
+| `daily` | Each thread, every day, [wherever it is](#deleting-for-good) |
 
 - **You choose the order. `stop` ends that run of the list** (the owner, 2026-12-29). Nothing below it runs, except
   [after everything](#after-everything). Few rules need one: of the starting rules, only the three that send mail to
@@ -215,8 +215,8 @@ and the notification, are separate choices anyway.
   message asks for](#after-you-save-or-send), and the rules decide.
 - **All the actions work in the three `message` lists,** except that `holdMessage` is only for `message.preSend`.
   `findThread` is only for `message.arrives`.
-- **The last three have no message** (proposed). So their rules can't use `message` or `findThread`, and can only label,
-  move, notify and, in `daily`, delete for good.
+- **The last three have no message** (proposed). So their rules can't use `message` or `findThread`, and can only
+  label, move, notify and delete.
 
 **A rule that ends early lets a wider one below act.** If the module that reads bills fails, "Newsletters" might archive
 the bill. So a wide rule names its exceptions, with [`containsNot`](#conditions).
@@ -376,7 +376,7 @@ use it for anything, and [doesn't stop a risky one](#what-core-doesnt-stop).
 | [`setMessage`](#setting-a-field-of-the-message) | One or more fields | It depends on the field | It depends on the field | Yes |
 | `notify` | `phone`: `true` or `false` | The first decides | Reading it first means none is sent | No |
 | [`holdMessage`](#before-a-message-goes) | `text`, and perhaps `allowSendAnyway=false`. Only in `message.preSend` | All count | You may send it anyway, if the rule checks for that | No |
-| [`deleteForGood`](#deleting-for-good) | –. Only in `daily` | – | – | No |
+| [`deleteForGood`](#deleting-for-good) | – | Once is enough | – | No |
 | `sendMessage`, only for [core's own rule](#before-a-message-goes) | – | – | – | – |
 
 **None that you can use sends anything now,** and [that comes later](#later-sending), if at all. **Limits go by what
@@ -626,7 +626,7 @@ wherever the other rules say.
 - **Any of these cancels it:** you move the thread, say you still want it, or write in it; or another message arrives,
   though that one's own rule can set it again.
 - **It is kept in the entry for the thread's place,** which goes when the thread moves. A thread has one due row at
-  most, for its day, its delay or its emptying.
+  most, for its day or its delay.
 
 #### Trash and spam
 
@@ -646,13 +646,19 @@ others:
 
 #### Deleting for good
 
-**`deleteForGood` is only for a `daily` rule, and core limits it whatever the rule says:** the thread is in `trash` or
-`spam`, and has been for at least 7 days (proposed). That list runs once a day for each such thread.
+**`deleteForGood` works in every list** (the owner, 2026-12-29). The rest is proposed. **It deletes what the rule ran
+for:** the message in the `message` lists, and the thread in the others. So no email can delete a thread. It is hidden
+at once and [erased 7 days later](DATA-MODEL.md#deleting-for-good), as when you delete something yourself.
 
-- **How long to keep them is a number in the rule:** `if currentThread.daysInPlace atLeast 30`.
-- **Changing it counts for what is already there.** Lower it from 30 to 10, and everything that has been there 10 days
-  or more goes that night. Turning the rule on after a long time off is the same. Core doesn't ask first. [The
-  preview](#making-one) gives how many threads would go.
+- **A message deleted as it arrives** still joins its thread for the other actions, so "Build passed" can finish the
+  next step and then delete itself. But it is never shown, indexed, summarised or notified about. If it joined no thread
+  that was there already, none is made, and there is nothing else to do.
+- **Something you send still goes.** Your copy is deleted once its type reports that it went, and stays if it didn't.
+- **How long to keep a thread is a number in a `daily` rule:** `if currentThread.daysInPlace atLeast 30`. Changing it
+  counts for what is already there, that night.
+- **Core skips the threads that a rule's own check on `currentThread.place` rules out.** So "Emptying" reads only trash
+  and spam. A rule for every thread in an account of 100,000 costs about US$0.43 a month in reads (worked out, not
+  measured: one row of up to 4 KB a thread, at US$0.1425 a million).
 
 ### Before a message goes
 
@@ -723,14 +729,13 @@ page.
 
 No step is needed for these. **No list of rules weakens any of them,** whatever is broken, missing, off or out of order:
 
-- The message is stored.
+- The message is stored. One that a rule deletes is kept, hidden, for 7 days.
 - **It is in a thread, the thread has a place, and new mail isn't left in `trash`** unless a rule chose that. One of
   yours is there [as soon as its rules have run](#after-you-save-or-send). That is
   ["after everything"](#after-everything).
 - [What may join a thread](#joining-a-thread), what may be [tagged](#tags), and [which moves
   work](#when-your-rule-moves-a-thread). So `suspect` mail joins nothing and sets no tag.
-- A day must be [a date that can be used](#days-and-delays), and only [what has been in `trash` or `spam` for
-  long enough](#deleting-for-good) can be deleted.
+- A day must be [a date that can be used](#days-and-delays).
 - A message you send goes, unless [a rule holds it](#before-a-message-goes), and then the answer says which.
 - Text goes to a summary model only if [a rule says so, and none says `none`](#summaries).
 - For mail that arrives in a thread in `spam`, only the summary your rules chose counts. Nothing they say moves it,
@@ -743,8 +748,7 @@ No step is needed for these. **No list of rules weakens any of them,** whatever 
 preview](#making-one), and what a client does with them is [its own affair](README.md#invariants). So nothing in core
 stops these:
 
-- **A rule that puts mail nobody has seen in `trash` or `spam`,** where it is deleted. The 7 days are core's only limit.
-- **Turning "Emptying" on, or lowering its number,** so that many threads are deleted that night.
+- **A rule that deletes mail nobody has seen,** itself, or by way of `trash` or `spam`.
 - **Turning off, deleting or moving a rule that others need,** as with ["Blocked senders"](#the-starting-rules).
 - **A rule that trusts `message.claimedFrom`** for something that matters.
 - **A new starting rule that closes a hole, and that nobody has taken.** [Core only says that it is
