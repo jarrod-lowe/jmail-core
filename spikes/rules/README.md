@@ -180,7 +180,7 @@ Each has a test, most in [test_breaks.py](tests/test_breaks.py).
 | Broke | Now |
 | --- | --- |
 | **`wholeThread` needed one sender,** so a delivered order was never archived | Every incoming message was put there by one of the user's rules, the user hasn't moved the thread or written in it, and no message in it is open |
-| That check would last for ever, so one move by hand would stop "Backup fine" for good | It counts only since the thread was last in the archive. It is one yes or no on the thread |
+| That check would last for ever, so one move by hand would stop "Backup fine" for good | It counts only since the thread was last in the archive, whether you, a rule or a delay put it there. It is one yes or no on the thread |
 | **A rule that ends early lets a wider one below hide the mail,** as when `bill` crashes and "Newsletters" archives the bill | A rule above it, "Known senders", that only stops. A check inside each wide rule works too, but each would need it |
 | **A bad date ended the bill's rule** before its `stop` | A `run` never ends a rule. The `moveThread` has no day, so it is skipped |
 | **`isNot` holds when a module failed.** With the sketch's `contacts.count isNot 0`, a stranger was trusted | `atLeast 1`. In "Known senders", `isNot 0` is right, as holding is the safe way round |
@@ -326,6 +326,6 @@ Lines of code, without blank lines, comments and docstrings:
 
 | Handler | Modules | Exchange | Core | Check on saving | Notation |
 | --- | --- | --- | --- | --- | --- |
-| **63** | 176 | 74 | 383 | 149 | 112 |
+| **63** | 176 | 74 | 381 | 149 | 112 |
 
 **Core is the big part,** not the modules. Over a third of it decides what the actions come to, with every guarantee in it.

@@ -396,9 +396,13 @@ class Core:
             k: by for k, by in thread["labels"].items() if k not in plan["unlabel"] or by == "you"
         }
         thread["labels"] = plan["labels"] | kept
-        thread |= {"place": plan["place"], "day": plan["day"], "later": plan["later"]}
-        # Whatever was kept has been dealt with once the thread is archived.
-        thread["kept"] = plan["kept"] and plan["place"] != "archive"
+        self.put(thread, plan["place"], plan["kept"], plan["day"], plan["later"])
+
+    def put(self, thread, place, kept, day=None, later=None):
+        """The only way that a thread changes place. Whatever kept it has been dealt with once it
+        is archived, whoever does that."""
+        thread |= {"place": place, "day": day, "later": later}
+        thread["kept"] = kept and place != "archive"
 
     def tag(self, tag, thread_id, may_move):
         """A tag leads to one thread. It moves only for a message that your rule put there."""
@@ -423,12 +427,8 @@ class Core:
         }
 
     def you_move(self, thread_id, place, day=None):
-        self.threads[thread_id] |= {
-            "place": place,
-            "day": {"on": day, "by": "you"} if place == "day" else None,
-            "later": None,
-            "kept": place != "archive",
-        }
+        day = {"on": day, "by": "you"} if place == "day" else None
+        self.put(self.threads[thread_id], place, kept=True, day=day)
 
     def you_label(self, thread_id, label):
         self.threads[thread_id]["labels"][label] = "you"
@@ -437,7 +437,7 @@ class Core:
         self.hours += hours
         for thread in self.threads.values():
             if thread["later"] and thread["later"]["due"] <= self.hours:
-                thread |= {"place": thread["later"]["place"], "later": None}
+                self.put(thread, thread["later"]["place"], thread["kept"])
 
 
 def tag_key(args):

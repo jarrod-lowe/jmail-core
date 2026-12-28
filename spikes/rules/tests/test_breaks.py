@@ -307,3 +307,32 @@ rule order "Order"
   run order
   joinThread thread=order.thread
 """.replace("%s", SHOP)
+
+
+@pytest.mark.parametrize(("delay_to", "after"), [("archive", "archive"), ("trash", "now")])
+def test_a_delay_that_archives_a_thread_is_the_end_of_what_kept_it(delay_to, after):
+    """As when you archive it, or a rule does. A thread in trash isn't finished with that way."""
+    text = f"""
+rule later "Later"
+  run message
+  if message.subject is "code"
+  moveThreadLater place={delay_to} hours=1
+
+rule again "Again"
+  run message
+  if message.subject is "again"
+  joinThread thread=th_2
+  moveThread place=now
+
+rule clear "Clear"
+  run message
+  if message.subject is "clear"
+  joinThread thread=th_2
+  moveThread place=archive wholeThread=true
+"""
+    walk = Walk("", yours=parse(text))
+    assert walk.mail("", SHOP, "code")["thread"] == "th_2"  # no rule of yours put it there
+    walk.core.hours_pass(1)
+    assert walk.core.threads["th_2"]["place"] == delay_to
+    assert walk.mail("", SHOP, "again")["place"] == "now"
+    assert walk.mail("", SHOP, "clear")["place"] == after
