@@ -51,6 +51,7 @@ class Walk:
             else plan["summary"]["summariser"],
             notify=plan["notify"],
             reruns=plan["reruns"],
+            **({"deleted": True} if plan["deleted"] else {}),
         )
 
     def name(self, rule_id):
@@ -89,7 +90,8 @@ class Walk:
         return self.core.messages[message_id]["thread"]
 
     def row(self, what, thread_id, **more):
-        thread = self.core.threads[thread_id]
+        nothing = {"place": "", "day": None, "labels": {}, "messages": []}
+        thread = self.core.threads.get(thread_id, nothing)
         messages = [self.core.messages[m] for m in thread["messages"]]
         logged = sum(len(row["log"]) for row in self.rows)
         state = {
@@ -214,6 +216,29 @@ def builds():
         ("Fails next week", "failed", 8),
     ):
         walk.mail(what, CI, f"Build {result} on main", day=day)
+    return walk
+
+
+PASSED = """
+rule passed "Build passed, and deleted"
+  run message
+  if message.from is "builds@ci.example"
+  run build
+  if build.result is "passed"
+  joinThread thread=build.thread
+  finishMessages rule=build-failed
+  moveThread place=archive wholeThread=true
+  deleteForGood
+  stop
+"""
+
+
+def deletes():
+    note = "It finishes the step, archives the thread and isn't kept. With no thread, none is made."
+    walk = Walk("A pass that deletes itself", note, yours=notation.parse(PASSED) + load("yours"))
+    walk.mail("Fails", CI, "Build failed on main")
+    walk.mail("Passes", CI, "Build passed on main")
+    walk.mail("Another passes", CI, "Build passed on docs")
     return walk
 
 
@@ -443,6 +468,7 @@ def all_walks():
         many_addresses,
         new_shop,
         builds,
+        deletes,
         pass_first,
         backups,
         bills,

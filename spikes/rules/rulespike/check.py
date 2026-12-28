@@ -28,6 +28,7 @@ ACTIONS = {
     "notify": ({"phone": "yesNo"}, ["phone"]),
     "setMessage": ({name: field["kind"] for name, field in FIELDS.items()}, []),
     "holdMessage": ({"text": "text", "allowSendAnyway": "yesNo"}, ["text"]),
+    "deleteForGood": ({}, []),
 }
 # What a trigger's rules can't ask of `message`. What you write has no sender, and mail that arrives
 # asks for no thread.

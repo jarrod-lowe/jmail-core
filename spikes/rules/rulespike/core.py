@@ -46,6 +46,7 @@ class Core:
         for contact in contacts:
             self.add_contact(contact)
         self.threads, self.messages, self.tags, self.drafts = {}, {}, {}, {}
+        self.deleted = set()  # by a rule, so that a repeat doesn't bring it back
         self.runs, self.log = [], []
         self.made = 0  # threads so far, as an ID is never used again
         self.today = "2027-03-01"  # for what you write
@@ -78,7 +79,8 @@ class Core:
         """What you send to yourself arrives too. It is still one message, so that is once more."""
         known = self.messages.get(message_id)
         sent = known and known["by"] == "you" and not known["private"] and not known["came"]
-        return bool(known) and not (sent and when == ARRIVES)
+        here = known and not (sent and when == ARRIVES)
+        return bool(here) or (message_id, when) in self.deleted
 
     def prepare(self, mail):
         """Run the rules. Nothing is stored, so two messages can be prepared side by side."""
@@ -274,6 +276,11 @@ class Core:
         def every(verb):
             return [a for a in actions if a["do"] == verb]
 
+        if gone := every("deleteForGood")[:1]:
+            # Core's own rules are only for a message that stays.
+            own = {rule["id"] for rule in self.after}
+            actions = [a for a in actions if a["rule"] not in own]
+
         def value(action, name, default=None):
             return action["args"].get(name, {"value": default})["value"]
 
@@ -373,7 +380,7 @@ class Core:
         plan["notify"] = next((value(a, "phone") for a in every("notify")), False)
         plan["used"] += [a for a in (by, *every("notify")[:1], later) if a]
 
-        plan["used"].sort(key=actions.index)
+        plan["used"] = sorted(plan["used"] + gone, key=actions.index)
 
         if plan["fields"]["read"]:
             plan["notify"] = False
@@ -384,6 +391,12 @@ class Core:
             plan |= {"add": {}, "labels": {}, "notify": False}
         if plan["place"] == "spam":
             plan |= {"tags": [], "summary": NONE}
+        plan |= {"deleted": bool(gone), "stays": False}
+        if gone:
+            # The message isn't there, so it doesn't change a thread that no rule moves.
+            plan |= {"isFallback": False, "notify": False, "summary": NONE}
+            plan |= {"kept": bool(thread and thread["kept"]), "stays": not (mover or plan["later"])}
+            plan["used"] = plan["used"] if thread else gone
         return plan
 
     def join(self, message, actions, picked):
@@ -446,10 +459,16 @@ class Core:
         return thread_id
 
     def store(self, message, plan):
+        if plan["deleted"]:
+            self.deleted.add((message["id"], message["when"]))
+            if not plan["thread"]:
+                return  # it would have started one
         thread_id = plan["thread"] = plan["thread"] or self.new_thread(plan["place"])
         thread = self.threads[thread_id]
         yours = message["when"] == SAVED
-        if known := self.messages.get(message["id"]):  # you sent it to yourself
+        if plan["deleted"]:
+            pass
+        elif known := self.messages.get(message["id"]):  # you sent it to yourself
             none = NONE in (known["summary"], plan["summary"])
             known |= {"came": True, **plan["fields"], "summary": NONE if none else plan["summary"]}
         else:
@@ -480,8 +499,9 @@ class Core:
             k: by for k, by in thread["labels"].items() if k not in plan["unlabel"] or by == "you"
         }
         thread["labels"] = plan["labels"] | kept
-        self.put(thread, plan["place"], plan["kept"], plan["day"], plan["later"])
-        thread["kept"] |= yours  # even in archive
+        if not plan["stays"]:
+            self.put(thread, plan["place"], plan["kept"], plan["day"], plan["later"])
+        thread["kept"] |= yours and not plan["deleted"]  # even in archive
 
     def put(self, thread, place, kept, day=None, later=None):
         """The only way that a thread changes place. Whatever kept it has been dealt with once it

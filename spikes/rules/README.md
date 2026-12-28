@@ -24,6 +24,7 @@ The design it led to is in [RULES.md](../../docs/design/architecture/RULES.md) a
 | [tests/test_starting.py](tests/test_starting.py) | All 512 ways to turn starting rules off, and what a careless user can do |
 | [tests/test_send.py](tests/test_send.py) | Rules that hold a message before you send it |
 | [tests/test_saved.py](tests/test_saved.py) | Which thread what you write goes to, and what rules do with it |
+| [tests/test_delete.py](tests/test_delete.py) | Rules that delete the message they ran for |
 | [modules.py](rulespike/modules.py) | The modules, built in and plugins |
 | [core.py](rulespike/core.py) | Answers questions, notices changes, and carries out the actions |
 | [types.py](rulespike/types.py) | The types of message and their flags, and the triggers |
@@ -105,6 +106,7 @@ all of them, and core carries them out:
 | `setMessage` | Sets a field of the message: `read=true`, `senderKind="person"` | Each field has its own way |
 | `notify phone=` | `true` or `false` | The first |
 | `holdMessage text= allowSendAnyway=` | Only [before sending](#before-you-send): keeps the message from going, and says why. `allowSendAnyway` tells the client whether to offer "Send anyway" | All |
+| `deleteForGood` | [Deletes the message](#deleting-the-message) that the rule ran for, never its thread | Any |
 
 - **`setMessage` is a small table in core.** Each row is a field, with its allowed values and how several rules combine.
   A new field is one more row. The verbs for labels and places don't use it: what they do depends on the thread as it is,
@@ -339,6 +341,23 @@ rule summarise-yours "Summarise what you write"
 these special cases for what you write: what `currentThread` says before sending, the sender check, spam, `wantedThread`, and
 a copy that arrives.
 
+### Deleting the message
+
+**`deleteForGood` works in all three lists, like any other action** (the owner, 2026-12-29). Nothing checks who sent the
+message. A `stop` above it prevents it.
+
+- **What else was asked for still counts in a thread that is there already.** So "Build passed" can finish the open step, archive the
+  thread and delete itself. The message isn't in the thread or summarised, and there is no notification. If it would have
+  started a thread, none is made, and nothing else counts.
+- **If no rule moves the thread, it is as it was.** Core's own rules after everything don't act, or a deleted message would bring
+  a thread back out of `trash`.
+- **What you send still goes,** and then your copy is deleted.
+- **A repeat doesn't bring it back.** Core keeps the ID, and which list it ran.
+- **Of mail to yourself, only the copy that the rule ran for goes.** Whoever you write to learns the message's ID. So a copy
+  that arrives with it can't delete what you sent.
+- **An answer to a deleted message** joins the thread of the newest message it names that is still there. If there is none, it
+  starts a thread.
+
 ## What core and a module say to each other
 
 A module has no access to core. Core calls it with the message, its arguments and the answers so far, and it replies with
@@ -457,6 +476,8 @@ check, so core now does that work.** [test_ids.py](tests/test_ids.py) tries each
 
 - **An `if` that compares IDs of two kinds holds if they are the same,** such as a place and a label both called `trash`.
   Only the check on saving refuses it. The handler can't tell, and used to by accident.
+- **A module that fails can delete mail.** `isNot` and `missing` hold when a value is missing, so a rule such as `if
+  contacts.labels missing`, then `deleteForGood`, deletes while `contacts` is down. A hold is dropped then, and this isn't.
 - **A security alert is protected only in part.** If just a reply header put it in the thread, the thread stays. That is
   better than the older check. But if it quotes the order number, "Orders" joins it, and delivery archives it, unread.
 - **Anyone with the Orders label is trusted with the others' parcels.** A shop that quotes another's tracking number can finish that
@@ -510,8 +531,8 @@ more than this. **These are known gaps, left out as the spike needn't prove them
 
 **Rules and events**
 
-- Only mail arriving, pressing Send, and what you send or save. None of the other triggers: a day that comes, `daily` and
-  `deleteForGood`. A delay is moved by core's code, not by a rule.
+- Only mail arriving, pressing Send, and what you send or save. None of the other triggers: a day that comes, and `daily`,
+  where `deleteForGood` deletes the thread. A delay is moved by core's code, not by a rule.
 - The rules for what you save run at once here, and not in the background after a first commit. `message.suspect` and `automatic` are just given.
 - Previews, making a rule from a message, rules over old mail, and undoing any of it.
 - The limits of 200 rules for an account, and of 4 tags and 10 modules for a message. No commit is counted.
@@ -557,6 +578,6 @@ Lines of code, without blank lines, comments and docstrings:
 
 | Handler | Modules | Exchange | Core | Check on saving | Notation |
 | --- | --- | --- | --- | --- | --- |
-| **66** | 169 | 75 | 480 | 188 | 130 |
+| **66** | 169 | 75 | 497 | 189 | 130 |
 
 **Core is the big part,** not the modules. Over a third of it decides what the actions come to, with every guarantee in it.

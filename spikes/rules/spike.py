@@ -25,7 +25,7 @@ def cells(row):
     return (
         row["what"],
         ", ".join(row["rules"]),
-        row["thread"],
+        row["thread"] or "none",
         f"{row['place']} {(row['day'] or '')[5:]}",
         ", ".join(row["labels"]),
         " ".join([*row["todo"], done]),
@@ -56,6 +56,8 @@ def demo():
         print(line(["-" * width for _, width in COLUMNS]))
         for row in walk.rows:
             print(line(cells(row)))
+            if row.get("deleted"):
+                print("      deleted for good")
             if row.get("sent"):
                 print("      sent")
             for hold in row.get("held", ()):
