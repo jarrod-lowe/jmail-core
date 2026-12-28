@@ -5,12 +5,12 @@ from copy import deepcopy
 
 import pytest
 from test_core import check
-from test_saved import AFTER, BEFORE, HOLD, STRANGER, YOU, finds, her_thread, state
+from test_saved import AFTER, BEFORE, HOLD, STRANGER, finds, her_thread, state
 
 from rulespike.check import problems
 from rulespike.notation import parse
 from rulespike.setup import IDS, account, load
-from rulespike.types import ARRIVES, SAVED
+from rulespike.types import SAVED
 from rulespike.walks import CI, EMAIL, SHOP, SISTER, Walk, crashes, deletes, swap
 
 GONE = (
@@ -69,7 +69,7 @@ def test_a_thread_it_joined_is_as_it_was_if_nothing_else_was_asked(place):
     walk = her_thread()
     core = walk.core
     core.you_move("th_2", place)
-    core.threads["th_2"] |= {"kept": False, "time": {"due": 9, "next": "trash", "by": "r"}}
+    core.threads["th_2"] |= {"time": {"due": 9, "next": "trash", "by": "r"}}
     core.rules = parse(
         f'{GONE}rule j "J"\n run findThread message=trigger.message\n'
         f" joinThread thread=findThread.thread"
@@ -87,10 +87,9 @@ def test_a_thread_it_joined_is_as_it_was_if_nothing_else_was_asked(place):
         (AFTER, "message.wantedThread", "moveThread place=now"),
     ],
 )
-def test_a_thread_it_joined_can_be_moved_and_isnt_kept_by_it(when, join, move):
+def test_a_thread_it_joined_can_be_moved(when, join, move):
     walk = her_thread()
     core = walk.core
-    core.threads["th_2"]["kept"] = False
     run = "message" if when else "findThread"
     text = (
         f'{when}{GONE}rule j "J"\n run {run} message=trigger.message\n'
@@ -105,7 +104,7 @@ def test_a_thread_it_joined_can_be_moved_and_isnt_kept_by_it(when, join, move):
     thread = core.threads["th_2"]
     due = {"next": "trash", "due": 5, "by": "j"} if "Later" in move else None
     assert (thread["time"], thread["place"]) == (due, "inbox" if due else "now")
-    assert not thread["kept"] and thread["messages"] == ["m1"]
+    assert thread["messages"] == ["m1"]
 
 
 def test_a_repeat_doesnt_bring_it_back():
@@ -148,21 +147,6 @@ def test_a_note_can_delete_itself():
     walk = her_thread(f"{AFTER}{GONE}")
     walk.core.you_save("th_2", "n1", type={"id": "note"}, subject="bye")
     assert in_it(walk.core) == ["m1"]
-
-
-def test_of_mail_to_yourself_only_the_copy_that_the_rule_ran_for_goes():
-    """Whoever you wrote to knows its ID. So a copy that arrives can't delete what you sent."""
-    walk = her_thread(GONE)
-    walk.write("th_2", "y1", subject="bye")
-    walk.mail("", STRANGER, "bye", id="y1", verified=False)
-    assert in_it(walk.core) == ["m1", "y1"]
-    # And the other way round, what you sent yourself still arrives.
-    walk = her_thread(AFTER + GONE)
-    walk.core.you_draft("th_2", "y1", type=EMAIL, subject="bye", to=[YOU])
-    walk.core.you_send("y1")
-    thread = walk.mail("", YOU, "bye", id="y1")["thread"]
-    assert in_it(walk.core, thread) == ["y1"]
-    check(walk)
 
 
 def test_an_answer_finds_no_deleted_message_but_an_older_one_it_names():
@@ -267,14 +251,14 @@ def test_shuffled_each_message_is_in_one_thread_or_deleted_by_a_rule_that_said_s
         others = set(core.messages)
         subject = rng.choice(["Order 1001", "bye", "boat", "Build passed on main", "Hello"])
         if rng.random() < 0.6:
-            message, when = f"m{n}", ARRIVES
+            message = f"m{n}"
             refer = rng.sample(came, min(1, len(came)))
             sender = rng.choice([SHOP, SISTER, STRANGER, CI])
             draft = walk.draft(sender, subject, references=refer, id=message)
             walk.commit("", draft)
             assert core.commit(draft) is None  # it comes again
         else:
-            message, when = f"y{n}", SAVED
+            message = f"y{n}"
             core.you_draft(rng.choice([None, *core.threads]), message, type=EMAIL, subject=subject)
             if not core.press(message)["sent"]:
                 continue  # with its steps in another order, a rule holds everything
@@ -284,7 +268,7 @@ def test_shuffled_each_message_is_in_one_thread_or_deleted_by_a_rule_that_said_s
         said = any(a["do"] == "deleteForGood" for a in draft["actions"])
         deleted |= {message} if said else set()
         assert (message in core.messages) != said
-        assert ((message, when) in core.deleted) == said
+        assert (message in core.deleted) == said
         assert others <= set(core.messages)  # and never another message
         if rng.random() < 0.3:
             core.you_move(rng.choice(list(core.threads)), rng.choice(["trash", "spam", "desk"]))

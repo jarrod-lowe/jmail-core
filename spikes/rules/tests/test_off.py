@@ -65,7 +65,7 @@ def test_a_rule_that_is_off_gets_the_usual_checks():
         "  joinThread thread=th_backups\n  labelThread label=lb_none"
     )
     found = problems_of(*parse(text))
-    for why in ("no label called lb_none", "check of who sent it", "before its first if"):
+    for why in ("no label called lb_none", "before its first if"):
         assert why in found
 
 

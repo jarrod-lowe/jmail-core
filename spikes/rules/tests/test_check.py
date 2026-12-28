@@ -51,11 +51,6 @@ def test_the_shipped_rules_can_be_saved_and_each_says_why_it_is_there(name):
         ('  run taggedThread key="order.number" value="1"', "starts with my."),
         ('  tagThread value="1001"', "must be a module's value"),
         ("  run message as my message=trigger.message", "can't be used"),
-        (
-            "  run order message=trigger.message\n  joinThread thread=order.thread",
-            "check of who sent it",
-        ),
-        ("  joinThread thread=th_backups", "check of who sent it"),
         ("  run order issuer=1", "order needs message"),
         ("  run contacts", "contacts needs email"),
         ("  run thread", "thread needs thread"),
@@ -68,12 +63,6 @@ def test_the_shipped_rules_can_be_saved_and_each_says_why_it_is_there(name):
         ("  run trigger", "no module trigger"),
         ("  run order colour=1", "no argument colour"),
         ("  explode", "no action explode"),
-        # Whose labels they are is only claimed.
-        (
-            "  run message message=trigger.message\n  run contacts email=message.claimedFrom\n"
-            "  if contacts.labels contains lb_orders\n  joinThread thread=th_backups",
-            "check of who sent it",
-        ),
         # The order of the steps, and two of an action.
         (IF + "  stop\n  notify phone=true", "after a stop"),
         (
@@ -91,7 +80,7 @@ def test_the_shipped_rules_can_be_saved_and_each_says_why_it_is_there(name):
             IF + "  run bill message=trigger.message\n  moveThread place=now date=bill.due",
             "no other place takes one",
         ),
-        (IF + "  moveThread place=now wholeThread=true", "only for place=archive"),
+        (IF + "  moveThread place=archive wholeThread=true", "no argument wholeThread"),
         (IF + "  moveThread place=garden", "no place called garden"),
         (IF + "  moveThreadLater place=now hours=1", "only to archive or trash"),
         *((IF + f"  moveThreadLater place=trash hours={n}", "whole hours") for n in (0, 1.5, 721)),
@@ -179,27 +168,6 @@ def test_the_shipped_rules_can_be_saved_and_each_says_why_it_is_there(name):
             "  run message message=trigger.message\n  if message.subject containsNot hello",
             "can't be compared",
         ),
-        # Not being somebody says nothing about who sent it.
-        *(
-            (
-                f"  run message message=trigger.message\n"
-                f"  run contacts email=message.from\n"
-                f"  if {check}\n"
-                "  joinThread thread=th_backups",
-                "check of who sent it",
-            )
-            for check in (
-                "contacts.labels containsNot lb_family",
-                'message.from containsNot "x"',
-                'message.domain containsNot "x"',
-            )
-        ),
-        # A check of who sent it has to be about who sent it.
-        (
-            '  run contacts email="friend@family.example"\n'
-            "  if contacts.labels contains lb_orders\n  joinThread thread=th_backups",
-            "check of who sent it",
-        ),
         ("  setMessage colour=1", "no argument colour"),
         ("  setMessage read=false", "read can't be"),
         ('  setMessage senderKind="friend"', "senderKind can't be friend"),
@@ -241,7 +209,7 @@ def test_what_these_refuse_is_close_to_what_is_allowed():
         IF + "  run findThread as order message=trigger.message\n  joinThread thread=order.thread",
         IF + "  joinThread thread=new",
         IF + "  run bill message=trigger.message\n  moveThread place=day date=bill.due",
-        IF + "  moveThread place=archive wholeThread=true\n  labelThread label=lb_x\n"
+        IF + "  moveThread place=archive\n  labelThread label=lb_x\n"
         "  labelThread label=lb_y\n  moveThreadLater place=trash hours=720\n  stop",
     ],
 )
@@ -312,10 +280,3 @@ def test_how_text_starts_or_ends_can_be_asked_of_text_and_of_a_list_of_it(op, va
         f'  if message.{value} {op} "a", message.text\n  notify phone=true'
     )
     assert wrong_with(asked) == ""
-
-
-def test_how_an_address_ends_isnt_a_check_of_who_sent_it():
-    """`endsWith "shop.example"` is true of notshop.example too."""
-    steps = '  run message message=trigger.message\n  if message.from endsWith "shop.example"\n'
-    steps += '  run order message=trigger.message issuer="x"\n'
-    assert "check of who sent it" in wrong_with(f"{steps}  joinThread thread=order.thread")

@@ -154,14 +154,12 @@ def test_a_next_step_of_your_own_is_open_until_it_is_done():
 
 @pytest.mark.parametrize("place", ["now", "archive"])
 @pytest.mark.parametrize("when", [None, BEFORE, AFTER])
-def test_what_you_write_keeps_the_thread_and_takes_no_tag_from_another(when, place):
+def test_what_you_write_takes_no_tag_from_another(when, place):
     """Even if a rule of yours put it there, and not only the thread it asked for."""
     walk = Walk("", yours=load("yours") + parse(when + BY_ORDER if when else ""))
     order = walk.mail("", SHOP, "Order 1001", "Thank you.")["thread"]
     walk.core.you_move(order, place)
-    walk.core.threads[order]["kept"] = False
     walk.write(order, "y1", text="Where is order 1001?")
-    assert walk.core.threads[order]["kept"]
     take = (
         f'{AFTER}rule t "T"\n run order message=trigger.message issuer="ct_shop"\n'
         f" joinThread thread=th_backups\n"
@@ -488,51 +486,44 @@ def test_if_the_handler_breaks_what_you_save_is_in_the_inbox(monkeypatch):
     check(walk)
 
 
-# --- mail to yourself, which arrives too ---
+# --- a copy of a message that is here already ---
+
+
+def mail_like(walk, message_id, **changes):
+    return walk.core.messages[message_id]["message"] | {"verified": True} | changes
 
 
 @pytest.mark.parametrize("early", [False, True])
-@pytest.mark.parametrize("target", ["th_backups", "new", "findThread.thread"])
-def test_what_you_send_yourself_is_there_once_in_the_thread_it_was_sent_in(target, early):
-    """`early` is when its rules ran before you sent it, and it is stored after."""
-    text = (
-        f'rule r "R"\n run findThread message=trigger.message\n'
-        f" joinThread thread={target}\n moveThread place=now"
-    )
+@pytest.mark.parametrize("sender", [YOU, STRANGER])
+def test_a_copy_of_what_you_sent_is_the_same_message_and_runs_no_rules(sender, early):
+    """Mail to yourself, or a stranger who sends your own mail back. `early` is when its rules ran
+    before you sent it."""
+    everything = """rule r "R"
+  joinThread thread=th_backups
+  labelThread label=lb_x
+  moveThread place=trash
+  setMessage read=true
+  notify phone=true
+  deleteForGood"""
     walk = her_thread()
     core = walk.core
-    core.rules = parse(text) + core.rules
-    thread = core.new_thread("inbox")
-    arrives = {"id": "y1", "references": ["m1"], "to": [YOU]}
-    draft = walk.draft(YOU, "Hello", **arrives) if early else None
-    assert walk.write(thread, "y1", to=[YOU]) == thread
-    row = walk.commit("", draft or walk.draft(YOU, "Hello", **arrives))
-    assert (row["thread"], row["place"]) == (thread, "now")  # its rules did run
-    assert core.messages["y1"]["by"] == "you"
-    check(walk)
+    copy = {"id": "y1", "references": ["m1"], "to": [YOU], "verified": sender == YOU}
+    draft = walk.draft(sender, "Hello", **copy) if early else None
+    assert walk.write("th_2", "y1", to=[YOU]) == "th_2"
+    core.rules = parse(everything)
     before = state(core)
-    assert core.commit(walk.draft(YOU, "Hello", **arrives)) is None  # it comes again
-    assert state(core) == before
+    if draft:
+        assert core.commit(draft) is None
+    core.runs.clear()
+    assert core.receive(mail_like(walk, "m1", **copy, claimedFrom=sender)) is None
+    assert (state(core), core.runs) == (before, [])
+    check(walk)
 
 
-def test_a_copy_that_arrives_takes_nothing_out_of_spam():
-    walk = her_thread()
-    walk.write("th_2", "y1")
-    walk.core.you_move("th_2", "spam")
-    walk.core.rules = parse('rule r "R"\n labelThread label=lb_x\n moveThread place=now')
-    row = walk.mail("", YOU, "Hello", id="y1")
-    assert (row["thread"], row["place"], row["labels"]) == ("th_2", "spam", [])
-
-
-def test_a_forged_copy_doesnt_stop_an_answer_from_finding_what_you_sent():
-    walk = her_thread()
-    walk.write("th_2", "y1")
-    walk.mail("", YOU, "Hello", id="y1", suspect=True, verified=False)
-    assert finds(walk, "y1") == "th_2"
-
-
-def test_none_wins_when_a_copy_arrives_too():
-    walk = her_thread(f'{AFTER}rule r "R"\n summariseThread summariser=none')
-    walk.write("th_2", "y1")
-    assert walk.mail("", YOU, "Hello", id="y1")["thread"] == "th_2"
-    assert walk.core.messages["y1"]["summary"] == {"summariser": "none"}
+def test_nor_does_one_that_a_rule_deleted_come_back():
+    walk = her_thread(f'{AFTER}rule r "R"\n deleteForGood')
+    walk.core.you_draft("th_2", "y1", type=EMAIL, to=[YOU])
+    walk.core.you_send("y1")
+    assert walk.core.receive(mail_like(walk, "m1", id="y1")) is None
+    assert "y1" not in walk.core.messages
+    check(walk)

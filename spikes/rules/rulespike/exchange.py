@@ -16,7 +16,7 @@ PARTS = {
         *("type", "from", "domain", "claimedFrom", "claimedDomain", "subject", "text"),
         *("hasFile", "arrived", "to", "toCount"),
     ),
-    "thread": ("id", "isNew", "place", "next", "labels"),
+    "thread": ("id", "isNew", "place", "next", "labels", "hasUnread", "hasOpen"),
 }
 # What an ID can be the ID of. It is written {"id": "th_1"} whatever it is, so what holds it says
 # which: an argument or a value, by its kind in the manifest, and a part of an answer, by this.

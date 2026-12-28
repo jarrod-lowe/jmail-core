@@ -143,7 +143,10 @@ def order_by_list():
 
 
 def question():
-    walk = Walk("You ask the shop a question midway", "You wrote in it, so it isn't archived.")
+    walk = Walk(
+        "You ask the shop a question midway",
+        "You wrote in it, and it is archived with the rest. Only what is open keeps it.",
+    )
     first = walk.mail("Shop confirms", SHOP, "Order 1001", "Thank you for your order.")
     walk.you("You ask: when?", walk.write, first["thread"], "you1")
     answer = "Order 1001 should leave on Tuesday."
@@ -238,14 +241,14 @@ rule passed "Build passed, and deleted"
   if build.result is "passed"
   joinThread thread=build.thread
   finishMessages rule=build-failed
-  moveThread place=archive wholeThread=true
+  moveThread place=archive
   deleteForGood
   stop
 """
 
 
 def deletes():
-    note = "It finishes the step, archives the thread and isn't kept. With no thread, none is made."
+    note = "It finishes the step, and archives the thread. With no thread, none is made."
     walk = Walk("A pass that deletes itself", note, yours=notation.parse(PASSED) + load("yours"))
     walk.mail("Fails", CI, "Build failed on main")
     walk.mail("Passes", CI, "Build passed on main")

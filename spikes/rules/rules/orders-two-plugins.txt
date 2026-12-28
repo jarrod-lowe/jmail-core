@@ -18,9 +18,13 @@ rule order-delivered "Order delivered"
   if contacts.labels contains lb_couriers
   run courier message=trigger.message
   if courier.status is "delivered"
+  run taggedThread as parcel key="my.parcel" value=courier.tracking
+  joinThread thread=parcel.thread
   finishMessages rule=order-placed
-  moveThread place=archive wholeThread=true
   summariseThread summariser=text text="Delivered"
+  run thread thread=parcel.thread
+  if thread.hasOpen is false
+  moveThread place=archive
 
 rule orders "Orders"
   | Keeps an order in one thread, whoever writes. Put the Orders label on new shops and couriers in

@@ -44,11 +44,11 @@ def test_a_shop_that_uses_a_list_is_not_a_newsletter():
     assert not newsletter["notify"]
 
 
-def test_a_question_midway_keeps_the_thread_where_you_see_it():
+def test_a_question_midway_doesnt_keep_the_thread():
     walk = walks.question()
     assert threads(walk) == [1] * 5
     assert walk.rows[2]["rules"][0] == "Replies to you"
-    assert (walk.rows[-1]["place"], walk.rows[-1]["todo"]) == ("inbox", [])
+    assert (walk.rows[-1]["place"], walk.rows[-1]["todo"]) == ("archive", [])
 
 
 def test_two_orders_from_one_shop_stay_apart():

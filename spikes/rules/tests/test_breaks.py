@@ -5,7 +5,7 @@ import pytest
 from rulespike.core import summary_of
 from rulespike.notation import parse, show
 from rulespike.setup import account, load
-from rulespike.walks import CI, COURIER, NAS, POWER, SHOP, SISTER, Walk, crashes, swap
+from rulespike.walks import CI, COURIER, POWER, SHOP, SISTER, Walk, crashes, swap
 
 WATCH = "Watch for order"
 BILL = "Amount due $120."
@@ -43,12 +43,12 @@ def test_mail_from_two_senders_can_be_archived_and_the_old_check_said_no():
     assert row["place"] == "archive"
 
 
-def test_an_alert_from_the_same_sender_keeps_the_thread_if_only_a_reply_header_put_it_there():
+def test_a_danger_an_alert_that_a_reply_header_put_there_is_archived_with_the_rest():
     walk = Walk("")
     first = walk.mail("", CI, "Build failed on main")
     walk.mail("", CI, "New sign-in to your account", references=[first["message"]])
     row = walk.mail("", CI, "Build passed on main")
-    assert (row["thread"], row["todo"], row["place"]) == (first["thread"], [], "now")
+    assert (row["thread"], row["todo"], row["place"]) == (first["thread"], [], "archive")
 
 
 def test_still_a_danger_an_alert_that_your_rule_joined_is_archived_with_the_rest():
@@ -59,54 +59,10 @@ def test_still_a_danger_an_alert_that_your_rule_joined_is_archived_with_the_rest
     assert not walk.core.messages[alert["message"]]["read"]
 
 
-@pytest.mark.parametrize("kept_by", ["a move", "a note"])
-def test_what_you_did_by_hand_keeps_the_thread(kept_by):
-    walk = Walk("")
-    thread = walk.mail("", SHOP, "Order 1001", "Thank you.")["thread"]
-    if kept_by == "a move":
-        walk.core.you_move(thread, "desk")
-    else:
-        walk.write(thread, "note", private=True)
-    # From desk, the shop's next email brings it to now, as any answer does.
-    assert delivered(walk)["place"] == ("now" if kept_by == "a move" else "inbox")
-
-
 def test_a_next_step_of_another_rule_keeps_the_thread():
     walk = Walk("", yours=yours("  finishMessages rule=order-placed\n"))
     walk.mail("", SHOP, "Order 1001", "Thank you.")
     assert delivered(walk)["place"] == "inbox"
-
-
-def test_archiving_by_hand_once_doesnt_stop_the_rule_for_ever():
-    """A thread for backups lives for years. What was done before it was last archived is over."""
-    walk = Walk("")
-    walk.mail("", NAS, "Backup failed")
-    walk.core.you_move("th_backups", "now")
-    assert walk.mail("", NAS, "Backup succeeded")["place"] == "now"
-    walk.core.you_move("th_backups", "archive")
-    walk.mail("", NAS, "Backup failed")
-    assert walk.mail("", NAS, "Backup succeeded")["place"] == "archive"
-
-
-def test_nor_does_mail_that_a_rule_archived_long_ago():
-    text = """
-rule file "File"
-  run message message=trigger.message
-  if message.subject is "old news"
-  moveThread place=archive
-
-rule keep "Keep together"
-  run message message=trigger.message
-  if message.domain is "nas.example"
-  joinThread thread=th_backups"""
-    walk = Walk("", yours=[*parse(text), *load("yours")])
-    first = walk.mail("", NAS, "Backup failed")
-    walk.core.you_move("th_backups", "archive")
-    # A reply header put this one there, not a rule of yours, and then it was archived.
-    reply = {"references": [first["message"]]}
-    assert walk.mail("", SHOP, "old news", **reply)["thread"] == "th_backups"
-    walk.mail("", NAS, "Backup failed")
-    assert walk.mail("", NAS, "Backup succeeded")["place"] == "archive"
 
 
 # --- 2. A rule that ends before its `stop` ---
@@ -373,32 +329,3 @@ rule order "Order"
   run order message=trigger.message issuer="ct_shop"
   joinThread thread=order.thread
 """.replace("%s", SHOP)
-
-
-@pytest.mark.parametrize(("delay_to", "after"), [("archive", "archive"), ("trash", "now")])
-def test_a_delay_that_archives_a_thread_is_the_end_of_what_kept_it(delay_to, after):
-    """As when you archive it, or a rule does. A thread in trash isn't finished with that way."""
-    text = f"""
-rule later "Later"
-  run message message=trigger.message
-  if message.subject is "code"
-  moveThreadLater place={delay_to} hours=1
-
-rule again "Again"
-  run message message=trigger.message
-  if message.subject is "again"
-  joinThread thread=th_2
-  moveThread place=now
-
-rule clear "Clear"
-  run message message=trigger.message
-  if message.subject is "clear"
-  joinThread thread=th_2
-  moveThread place=archive wholeThread=true
-"""
-    walk = Walk("", yours=parse(text))
-    assert walk.mail("", SHOP, "code")["thread"] == "th_2"  # no rule of yours put it there
-    walk.core.hours_pass(1)
-    assert walk.core.threads["th_2"]["place"] == delay_to
-    assert walk.mail("", SHOP, "again")["place"] == "now"
-    assert walk.mail("", SHOP, "clear")["place"] == after

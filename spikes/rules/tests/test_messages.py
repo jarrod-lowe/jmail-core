@@ -28,7 +28,9 @@ rule finishes "Finishes"
 rule clears "Clears"
   run message message=trigger.message
   if message.subject contains "clear"
-  moveThread place=archive wholeThread=true
+  run thread thread=th_backups
+  if thread.hasOpen is false
+  moveThread place=archive
 """
 
 
@@ -87,12 +89,11 @@ def test_done_says_who_and_when_and_undoing_it_clears_both():
     assert step["done"] == {"by": "finishes", "at": 5}
     walk.core.you_reopen(("m1", "adds"))
     assert step["done"] is None
-    # It is open again, and you have done something here by hand.
     assert walk.mail("", SHOP, "clear")["todo"] == ["Look at it"]
     walk.core.hours_pass(2)
     walk.core.you_finish(("m1", "adds"))
     assert step["done"] == {"by": "you", "at": 7}
-    assert walk.mail("", SHOP, "clear")["place"] == "inbox"
+    assert walk.mail("", SHOP, "clear")["place"] == "archive"
 
 
 def test_no_rule_finishes_what_you_reopened_or_adds_another_beside_it():
@@ -192,8 +193,8 @@ def test_a_rule_called_them_can_add_to_a_thread_with_mail_in_it():
     assert [m["text"] for m in walk.core.messages.values() if m["private"]] == ["1"]
 
 
-@pytest.mark.parametrize(("private", "place"), [(False, "inbox"), (True, "spam")])
-def test_a_private_message_isnt_something_you_wrote_to_anybody(private, place):
+@pytest.mark.parametrize("private", [False, True])
+def test_a_private_message_isnt_something_you_wrote_to_anybody(private):
     """An answer to you is above the rules that file mail. A note, yours or a rule's, isn't one."""
     file = 'rule f "File"\n joinThread thread=new\n moveThread place=spam'
     walk = walk_with("next-step")
@@ -201,16 +202,14 @@ def test_a_private_message_isnt_something_you_wrote_to_anybody(private, place):
     walk.write("th_backups", "you1", private=private)
     walk.core.rules = account(parse(file))
     row = walk.mail("", SHOP, "Re", references=["m1"])
-    assert (row["thread"] == "th_backups", row["place"]) == (not private, place)
+    assert (row["thread"] == "th_backups") != private
 
 
 def test_nor_is_it_mail_that_came():
-    """So it isn't unread, no mail can refer to it, and it doesn't keep a thread from being
-    archived, though no rule of yours joined it to one."""
+    """So it isn't unread, and no mail can refer to it."""
     walk = walk_with("note")
     walk.mail("", SHOP, "add")
     walk.write("th_backups", "note1", private=True)
-    walk.core.threads["th_backups"]["kept"] = False
     unread = [m for m, message in walk.core.messages.items() if message.get("read") is False]
     assert unread == ["m1"]
     reply = walk.mail("", "x@y.example", "Re", references=["note1"])

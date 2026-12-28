@@ -23,14 +23,17 @@ rule careless "Careless"
 """
 
 
-def test_a_forged_sender_joins_and_tags_nothing_even_with_a_careless_rule():
-    """`check` refuses this rule. Core doesn't rely on that."""
-    walk = Walk("", yours=parse(ANYONE_JOINS))
-    forged = walk.mail("", SHOP, "Hello", "TRK-A1", verified=False)
-    real = walk.mail("", SHOP, "Order 1001", "TRK-A1")
-    again = walk.mail("", SHOP, "Hello", "TRK-A1", verified=False)
-    assert len({forged["thread"], real["thread"], again["thread"]}) == 3
-    assert walk.mail("", SHOP, "Hello", "TRK-A1")["thread"] == real["thread"]
+def test_a_careless_rule_joins_a_forged_sender_and_a_careful_one_doesnt():
+    """Core doesn't check who sent it. But what a stranger sends tags nothing."""
+    careful = ANYONE_JOINS.replace("  joinThread", f'  if message.from is "{SHOP}"\n  joinThread')
+    for rule, joins in ((ANYONE_JOINS, True), (careful, False)):
+        walk = Walk("", yours=parse(rule))
+        real = walk.mail("", SHOP, "Order 1001", "TRK-A1")
+        forged = walk.mail("", SHOP, "Hello", "TRK-A1", verified=False)
+        assert (forged["thread"] == real["thread"]) == joins
+        new = walk.mail("", SHOP, "Hello", "TRK-B2", verified=False)["thread"]
+        assert walk.core.threads[new]["tags"] == set()
+        assert walk.mail("", SHOP, "Hello", "TRK-A1")["thread"] == real["thread"]
 
 
 def test_a_thread_in_spam_isnt_joined():
@@ -78,16 +81,12 @@ rule block "Block"
 
 
 @pytest.mark.parametrize("verified", [True, False])
-def test_blocking_goes_by_the_claimed_address_and_never_takes_a_conversation(verified):
+def test_blocking_goes_by_the_claimed_address(verified):
     walk = Walk("", yours=parse(BLOCK))
     row = walk.mail("", "pest@pest.example", "Hi", verified=verified)
     assert (row["place"], row["summary"], row["notify"]) == ("spam", "none", False)
     assert (row["labels"], row["todo"]) == ([], [])
     assert walk.core.threads[row["thread"]]["tags"] == set()
-    old = walk.mail("", SHOP, "Hello")
-    reply = {"references": [old["message"]], "verified": verified}
-    row = walk.mail("", "pest@pest.example", "Re: Hello", **reply)
-    assert (row["thread"], row["place"]) == (old["thread"], "inbox")
 
 
 @pytest.mark.parametrize(
@@ -96,18 +95,18 @@ def test_blocking_goes_by_the_claimed_address_and_never_takes_a_conversation(ver
         ("archive", "archive", "archive"),
         ("archive", "now", "now"),
         ("trash", "archive", "archive"),
-        ("inbox", "archive", "inbox"),
-        ("now", "archive", "now"),
-        ("inbox", "now", "now"),  # where you see it is always allowed
+        ("inbox", "archive", "archive"),
+        ("inbox", "now", "now"),
         ("now", "inbox", "inbox"),
-        ("desk", "archive", "desk"),
-        ("desk", "think", "desk"),
+        ("desk", "archive", "archive"),
+        ("desk", "think", "think"),
         ("desk", "inbox", "inbox"),
-        ("archive", "trash", "archive"),
+        ("archive", "trash", "trash"),
+        ("now", "spam", "spam"),
         ("archive", "nowhere", "inbox"),  # no such place, so "Back again" decides
     ],
 )
-def test_when_your_rule_moves_a_thread_that_is_already_here(before, to, after):
+def test_your_rule_moves_a_thread_from_any_place_to_any_other(before, to, after):
     text = (
         f'rule m "M"\n run message message=trigger.message\n'
         f' if message.subject is "move"\n moveThread place={to}'
@@ -155,11 +154,11 @@ rule two "Two"
     ("subject", "by_hand", "day"),
     [
         ("one", False, "2027-03-05"),  # the same rule, with a newer date
-        ("two", False, "2027-03-09"),
-        ("one", True, "2027-03-20"),
+        ("two", False, "2027-03-05"),
+        ("one", True, "2027-03-05"),
     ],
 )
-def test_only_the_rule_that_set_a_day_can_change_it(subject, by_hand, day):
+def test_any_rule_can_change_a_day(subject, by_hand, day):
     walk = Walk("", yours=parse(DAYS))
     first = walk.mail("", POWER, "one", "Due 2027-03-09")
     if by_hand:
@@ -578,13 +577,10 @@ def busy_week(walk, rng):
         before = {k: v["place"] for k, v in walk.core.threads.items()}
         draft = walk.draft(*mail, **extra)
         row = walk.commit("", draft)
-        if row["place"] == "trash":  # only because a rule chose to hide this very message
-            assert chosen_place(draft) in ("trash", "spam")
-        if not extra["verified"]:
-            assert not walk.core.messages[row["message"]]["ruleKnew"]
+        if row["place"] in ("spam", "trash"):  # only because a rule chose that
+            assert chosen_place(draft) == row["place"]
         assert before.get(row["thread"]) != "spam"
         assert not (extra["suspect"] and row["thread"] in before)
-        assert row["place"] not in ("spam", "trash") or before.get(row["thread"]) in (None, "trash")
         if rng.random() < 0.2:
             place = rng.choice(["now", "desk", "archive", "spam", "trash", "trash"])
             walk.core.you_move(rng.choice(list(walk.core.threads)), place)

@@ -251,16 +251,16 @@ def test_any_rule_can_bring_a_waiting_thread_back(place, to):
         assert after(off) == after(off, automatic=True) == (to, None, True)
 
 
-@pytest.mark.parametrize("place", ["archive", "desk"])
-def test_no_rule_can_hide_a_waiting_thread(place):
-    rules = parse(
-        f'rule r "R"\n run message message=trigger.message\n'
-        f' if message.subject is "Re"\n moveThread place={place}'
-    )
-    walk = Walk("", yours=rules, off=["answers"])
-    first = walk.mail("", SHOP, "Hello")
-    walk.core.you_move(first["thread"], "think")
-    assert walk.mail("", SHOP, "Re", references=[first["message"]])["place"] == "think"
+def test_a_rule_can_hide_a_waiting_thread_unless_it_looks_first():
+    for look, after in (("", "archive"), (" if thread.place isNot think\n", "think")):
+        rules = parse(
+            'rule r "R"\n run findThread message=trigger.message\n'
+            f" run thread thread=findThread.thread\n{look} moveThread place=archive"
+        )
+        walk = Walk("", yours=rules, off=["answers"])
+        first = walk.mail("", SHOP, "Hello")
+        walk.core.you_move(first["thread"], "think")
+        assert walk.mail("", SHOP, "Re", references=[first["message"]])["place"] == after
 
 
 @pytest.mark.parametrize("off", [[], ["suspect-mail"]])
@@ -346,11 +346,11 @@ def with_rule(text, above):
     return walk
 
 
-def test_join_above_spam_check_puts_spam_in_a_real_thread_where_you_see_it():
+def test_join_above_spam_check_takes_a_real_thread_to_spam():
     walk = moved("join", "spam-check")
     first = walk.mail("", SHOP, "Hello")
     row = walk.mail("", STRANGER, "Re", WINNER, references=["m1"])
-    assert (row["thread"], row["place"]) == (first["thread"], "inbox")
+    assert (row["thread"], row["place"]) == (first["thread"], "spam")
 
 
 def test_join_above_your_rules_keeps_an_order_in_pieces():
@@ -432,8 +432,7 @@ def test_new_mail_is_never_left_in_trash_unless_a_rule_chose_that(how, by):
         assert place(chose.format(to))[1] != "Not left in Trash"
     # A choice that can't be done isn't one.
     assert place(chose.format("day date=bill.due"))[0] == "inbox"
-    # Spam can't start in a thread that is here, so it stays, as a rule wanted it hidden.
-    assert place(chose.format("spam"))[0] == "trash"
+    assert place(chose.format("spam"))[0] == "spam"
 
 
 def test_nor_if_current_thread_itself_breaks():
@@ -466,16 +465,25 @@ def test_none_wins_even_below_a_stop():
 # --- what goes by what an action does, now that no rule is special ---
 
 
-def test_a_reply_header_and_a_new_thread_show_nothing_about_where_it_belongs():
-    """So neither lets a thread be archived whole, or moves a tag, in any rule."""
-    for text in (
-        "  run findThread message=trigger.message\n  joinThread thread=findThread.thread",
-        "  joinThread thread=new",
-    ):
-        walk = Walk("", yours=parse(f'rule r "R"\n{text}\n  tagThread value=order.tracking'))
-        row = walk.mail("", SHOP, "Hello")
-        assert not walk.core.messages[row["message"]]["ruleKnew"]
-        assert walk.core.threads[row["thread"]]["kept"]
+@pytest.mark.parametrize("by", ["order.thread", "findThread.thread", "new"])
+def test_a_reply_header_and_a_new_thread_show_nothing_about_where_a_tag_belongs(by):
+    """So neither moves one from another thread, in any rule."""
+    text = f"""
+rule r "R"
+  run message message=trigger.message
+  if message.subject is "Re"
+  run findThread message=trigger.message
+  run order message=trigger.message issuer="ct_shop"
+  joinThread thread={by}
+  tagThread value=order.tracking key="my.parcel"
+"""
+    walk = Walk("", yours=parse(text))
+    first = walk.mail("", SHOP, "Hello")["thread"]
+    walk.core.tag(("my.parcel", "TRK-A1"), first, may_move=True)
+    other = walk.mail("", SHOP, "Order 1", "Thanks.")["thread"]
+    walk.core.tag(("order.number", "ct_shop/1"), other, may_move=True)
+    walk.mail("", SHOP, "Re", "TRK-A1 order 1", references=["m2"])
+    assert walk.core.tags["my.parcel", "TRK-A1"] == (other if by == "order.thread" else first)
 
 
 def test_any_rule_can_join_by_a_reply_header_or_not_at_all_for_an_unverified_sender():

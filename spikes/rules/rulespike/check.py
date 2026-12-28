@@ -4,7 +4,6 @@ import re
 
 from rulespike.core import (
     BUILT_IN_LABELS,
-    BY_REPLY,
     FIELDS,
     PLACES,
     is_your_key,
@@ -20,7 +19,7 @@ ACTIONS = {
     "tagThread": ({"value": "text", "key": "key"}, ["value"]),
     "labelThread": ({"label": "label"}, ["label"]),
     "unlabelThread": ({"label": "label"}, ["label"]),
-    "moveThread": ({"place": "place", "date": "date", "wholeThread": "yesNo"}, ["place"]),
+    "moveThread": ({"place": "place", "date": "date"}, ["place"]),
     "moveThreadLater": ({"place": "place", "hours": "number"}, ["place", "hours"]),
     "addMessage": ({"type": "type", "text": "text"}, ["type", "text"]),
     "finishMessages": ({"rule": "rule"}, ["rule"]),
@@ -60,13 +59,8 @@ def problems(rule, manifests, ids):
     if rule.get("when") not in TRIGGERS or not fits(rule):
         return [*found, "it doesn't fit the stored form"]
     when = rule["when"]
-    names, about_sender = {"trigger": "trigger"}, set()
-    sender_checked, seen_if, verbs = False, False, []
+    names, seen_if, verbs = {"trigger": "trigger"}, False, []
     manifests = manifests | {"trigger": {"values": TRIGGERS[when]}}
-
-    def real_name(ref):
-        name, _, key = ref.partition(".")
-        return f"{names.get(name)}.{key}"
 
     def kind(value, wanted=None):
         """An ID is of the kind that is wanted, if there is one of that kind."""
@@ -77,7 +71,8 @@ def problems(rule, manifests, ids):
             if wanted in IDS and name not in ids.get(wanted, ()):
                 found.append(f"there is no {wanted} called {name}")
             return wanted if wanted in IDS else "ID"
-        module, key = real_name(name).split(".")
+        given_by, _, key = name.partition(".")
+        module = names.get(given_by)
         declared = manifests[module]["values"] if module in manifests else {}
         if key not in declared and module == "trigger":
             found.append(f"there is no {name} when {when}")
@@ -86,11 +81,6 @@ def problems(rule, manifests, ids):
         if module == "message" and key in HAS_NOT.get(when, ()):
             found.append(f"there is no message.{key} when {when}")
         return declared.get(key)
-
-    def harmless(thread):
-        """Where a reply header leads, or a new thread. Nobody forges their way in with those."""
-        ref = thread.get("ref", "") if isinstance(thread, dict) else ""
-        return thread == {"id": "new"} or real_name(ref) == BY_REPLY
 
     def check_args(args, wanted):
         for name, value in args.items():
@@ -117,11 +107,6 @@ def problems(rule, manifests, ids):
             missing = [k for k, arg in wanted.items() if arg.get("needed") and k not in args]
             found += [f"{step['run']} needs {k}" for k in missing]
             names[name] = step["run"]
-            asked = args.get("email")
-            by_sender = (
-                isinstance(asked, dict) and real_name(asked.get("ref", "")) == "message.from"
-            )
-            (about_sender.add if by_sender else about_sender.discard)(name)
         elif "if" in step:
             ref, op, *values = step["if"]
             seen_if = True
@@ -142,11 +127,6 @@ def problems(rule, manifests, ids):
                     found.append(f"{value['id']} can't go on a person: it isn't your own label")
             if op == "atLeast" and {left, *kinds} != {"number"}:
                 found.append("atLeast needs a number")
-            if op == "is" and real_name(ref) in ("message.from", "message.domain"):
-                sender_checked = True
-            # Whose labels? Only the sender's say anything about who sent it.
-            name, _, key = ref.partition(".")
-            sender_checked |= (op, key) == ("contains", "labels") and name in about_sender
         elif "do" in step and step["do"] not in ACTIONS:
             found.append(f"there is no action {step['do']}")
         elif "do" in step:
@@ -162,10 +142,6 @@ def problems(rule, manifests, ids):
                 found.append(f"there are two {verb}, and only the first counts")
             if not seen_if:
                 found.append("there is an action before its first if")
-            if when != ARRIVES:
-                sender_checked = True  # it is you
-            if verb == "joinThread" and not sender_checked and not harmless(args.get("thread")):
-                found.append("joinThread needs a check of who sent it, above it")
             verbs.append(verb)
     return found
 
@@ -209,8 +185,6 @@ def not_allowed(verb, args):
     place, text = picked("place"), args.get("text", "")
     if verb == "moveThread" and ("date" in args) != (place == "day"):
         yield "place=day needs a date, and no other place takes one"
-    if verb == "moveThread" and "wholeThread" in args and place != "archive":
-        yield "wholeThread is only for place=archive"
     if verb == "moveThreadLater" and place not in ("archive", "trash"):
         yield "moveThreadLater goes only to archive or trash"
     if verb == "moveThreadLater" and args.get("hours") not in range(1, 721):

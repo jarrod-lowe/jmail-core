@@ -101,7 +101,7 @@ def taggedThread(args, answers):
 def thread(args, answers):
     """Any thread. The one that the message is in is as the rules above have left it. For a new one,
     `place` is missing until a rule has chosen. `next` is where it goes when its time comes, and a
-    move or a new time clears that."""
+    move or a new time clears that. `hasUnread` and `hasOpen` leave out this message."""
     return result(**args["thread"])
 
 
@@ -218,8 +218,13 @@ BUILT_IN = [
     module(taggedThread, {"thread": "thread"}, {"key": needed("key"), "value": needed(TEXT)}),
     module(
         thread,
-        {"isNew": YES_NO, "place": "place", "next": "place", "labels": "labels"},
-        {"thread": parts("thread", "isNew", "place", "next", "labels")},
+        {
+            **dict.fromkeys(("isNew", "hasUnread", "hasOpen"), YES_NO),
+            "place": "place",
+            "next": "place",
+            "labels": "labels",
+        },
+        {"thread": parts("thread", *PARTS["thread"][1:])},
     ),
     module(
         dates,

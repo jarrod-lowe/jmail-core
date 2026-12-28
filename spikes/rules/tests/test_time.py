@@ -88,7 +88,6 @@ rule b "B"
   labelThread label=lb_x"""
     core = her_thread(text).core
     core.threads["th_2"]["time"] = {"due": DAY, "next": "archive", "by": "r"}
-    core.threads["th_2"]["kept"] = False
     core.rules = [rule for rule in core.rules if rule["id"] in ("a", "b")]
     core.hours_pass(DAY)
     assert core.threads["th_2"]["labels"] == ({} if move else {"lb_x": "b"})
@@ -216,14 +215,6 @@ def test_a_day_that_came_and_moved_nothing_breaks_no_rule_that_sets_one():
     walk.core.hours_pass(2 * DAY)
     row = walk.mail("", POWER, "Bill", "Due 2027-03-09", day=2, references=[first["message"]])
     assert (row["place"], row["labels"], row["log"]) == ("day", ["x"], [])
-
-
-def test_a_time_that_comes_is_nothing_you_did_so_the_thread_can_still_be_archived_whole():
-    core = her_thread().core
-    core.you_move("th_2", "day", "2027-03-02")
-    core.threads["th_2"]["kept"] = False
-    core.hours_pass(DAY)
-    assert not core.threads["th_2"]["kept"]
 
 
 # --- something breaks ---
@@ -359,27 +350,18 @@ def test_a_rule_can_give_it_another_time():
     core = her_thread(text).core
     core.set_days("inbox", 1)
     core.you_move("th_2", "inbox")
-    core.threads["th_2"]["kept"] = False
     core.hours_pass(DAY)
     assert (place(core), time(core)) == ("inbox", (DAY + 5, "archive"))
     core.hours_pass(5)
     assert place(core) == "archive"
 
 
-def test_only_next_can_hide_what_you_can_see():
-    """As for mail: your rule can't put a thread that is here already in trash."""
-    core = her_thread(f'{TIME}rule a "A"\n moveThread place=trash').core
+def test_it_can_move_a_thread_you_can_see_anywhere():
+    core = her_thread(f'{TIME}rule a "A"\n moveThread place=trash', off=["emptying"]).core
     core.set_days("now", 1)
     core.you_move("th_2", "now")
     core.hours_pass(DAY)
-    assert (place(core), time(core)) == ("now", None)
-    # And not because of a message that arrives.
-    core.threads["th_2"]["time"] = {"due": 99, "next": "archive", "by": "r"}
-    text = 'rule a "A"\n run thread thread=trigger.thread\n moveThread place=thread.next'
-    core.rules = parse(f'rule j "J"\n joinThread thread=th_2\n{text}')
-    draft = her_thread().draft(SHOP, "Hello", id="m9")["message"]
-    core.receive(draft | {"verified": True})
-    assert place(core) == "now"
+    assert (place(core), time(core)) == ("trash", (31 * DAY, None))
 
 
 def test_a_rule_sees_the_labels_that_rules_above_it_put_on_or_took_off():

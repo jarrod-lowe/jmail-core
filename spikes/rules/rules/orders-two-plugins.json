@@ -13,9 +13,13 @@
     {"if": ["contacts.labels", "contains", [{"id": "lb_couriers"}]]},
     {"run": "courier", "args": {"message": {"ref": "trigger.message"}}},
     {"if": ["courier.status", "is", ["delivered"]]},
+    {"run": "taggedThread", "as": "parcel", "args": {"key": "my.parcel", "value": {"ref": "courier.tracking"}}},
+    {"do": "joinThread", "args": {"thread": {"ref": "parcel.thread"}}},
     {"do": "finishMessages", "args": {"rule": {"id": "order-placed"}}},
-    {"do": "moveThread", "args": {"place": {"id": "archive"}, "wholeThread": true}},
-    {"do": "summariseThread", "args": {"summariser": {"id": "text"}, "text": "Delivered"}}
+    {"do": "summariseThread", "args": {"summariser": {"id": "text"}, "text": "Delivered"}},
+    {"run": "thread", "args": {"thread": {"ref": "parcel.thread"}}},
+    {"if": ["thread.hasOpen", "is", [false]]},
+    {"do": "moveThread", "args": {"place": {"id": "archive"}}}
   ]},
   {"id": "orders", "when": "message.arrives", "name": "Orders", "description": "Keeps an order in one thread, whoever writes. Put the Orders label on new shops and couriers in\nyour contacts, and change nothing here.", "steps": [
     {"run": "message", "args": {"message": {"ref": "trigger.message"}}},

@@ -37,9 +37,11 @@ rule backup-fine "Backup fine"
   if message.subject containsNot "failed"
   joinThread thread=th_backups
   finishMessages rule=backup-failed
-  moveThread place=archive wholeThread=true
   setMessage read=true
   summariseThread summariser=text text="Backups are fine"
+  run thread thread=th_backups
+  if thread.hasOpen is false
+  moveThread place=archive
 
 rule build-failed "Build failed"
   | One thread for each branch, with one next step however often it fails.
@@ -66,9 +68,11 @@ rule build-passed "Build passed"
   labelThread label=lb_builds
   unlabelThread label=lb_broken
   finishMessages rule=build-failed
-  moveThread place=archive wholeThread=true
   setMessage read=true
   summariseThread summariser=text text="Build passed"
+  run thread thread=build.thread
+  if thread.hasOpen is false
+  moveThread place=archive
 
 rule order-placed "Order placed"
   | Only the first email adds the next step, so a later "how did we do?" doesn't add it again.
@@ -89,9 +93,12 @@ rule order-delivered "Order delivered"
   run order message=trigger.message issuer=contacts.id
   if order.status is "delivered"
   if order.allDelivered is true
+  joinThread thread=order.thread
   finishMessages rule=order-placed
-  moveThread place=archive wholeThread=true
   summariseThread summariser=text text="Delivered"
+  run thread thread=order.thread
+  if thread.hasOpen is false
+  moveThread place=archive
 
 rule orders "Orders"
   | Keeps an order in one thread, whoever writes. Put the Orders label on new shops and couriers in
@@ -141,5 +148,8 @@ rule newsletters "Newsletters"
   if email.list exists
   if message.automatic isNot true
   labelThread label=lb_reading
-  moveThread place=archive
   notify phone=false
+  run findThread message=trigger.message
+  run thread thread=findThread.thread
+  if thread.place isNot inbox, now, listen, desk, think, day
+  moveThread place=archive

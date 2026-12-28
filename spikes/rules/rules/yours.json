@@ -28,9 +28,11 @@
     {"if": ["message.subject", "containsNot", ["failed"]]},
     {"do": "joinThread", "args": {"thread": {"id": "th_backups"}}},
     {"do": "finishMessages", "args": {"rule": {"id": "backup-failed"}}},
-    {"do": "moveThread", "args": {"place": {"id": "archive"}, "wholeThread": true}},
     {"do": "setMessage", "args": {"read": true}},
-    {"do": "summariseThread", "args": {"summariser": {"id": "text"}, "text": "Backups are fine"}}
+    {"do": "summariseThread", "args": {"summariser": {"id": "text"}, "text": "Backups are fine"}},
+    {"run": "thread", "args": {"thread": {"id": "th_backups"}}},
+    {"if": ["thread.hasOpen", "is", [false]]},
+    {"do": "moveThread", "args": {"place": {"id": "archive"}}}
   ]},
   {"id": "build-failed", "when": "message.arrives", "name": "Build failed", "description": "One thread for each branch, with one next step however often it fails.", "steps": [
     {"run": "message", "args": {"message": {"ref": "trigger.message"}}},
@@ -55,9 +57,11 @@
     {"do": "labelThread", "args": {"label": {"id": "lb_builds"}}},
     {"do": "unlabelThread", "args": {"label": {"id": "lb_broken"}}},
     {"do": "finishMessages", "args": {"rule": {"id": "build-failed"}}},
-    {"do": "moveThread", "args": {"place": {"id": "archive"}, "wholeThread": true}},
     {"do": "setMessage", "args": {"read": true}},
-    {"do": "summariseThread", "args": {"summariser": {"id": "text"}, "text": "Build passed"}}
+    {"do": "summariseThread", "args": {"summariser": {"id": "text"}, "text": "Build passed"}},
+    {"run": "thread", "args": {"thread": {"ref": "build.thread"}}},
+    {"if": ["thread.hasOpen", "is", [false]]},
+    {"do": "moveThread", "args": {"place": {"id": "archive"}}}
   ]},
   {"id": "order-placed", "when": "message.arrives", "name": "Order placed", "description": "Only the first email adds the next step, so a later \"how did we do?\" doesn't add it again.\n\"Orders\" does the rest.", "steps": [
     {"run": "message", "args": {"message": {"ref": "trigger.message"}}},
@@ -74,9 +78,12 @@
     {"run": "order", "args": {"message": {"ref": "trigger.message"}, "issuer": {"ref": "contacts.id"}}},
     {"if": ["order.status", "is", ["delivered"]]},
     {"if": ["order.allDelivered", "is", [true]]},
+    {"do": "joinThread", "args": {"thread": {"ref": "order.thread"}}},
     {"do": "finishMessages", "args": {"rule": {"id": "order-placed"}}},
-    {"do": "moveThread", "args": {"place": {"id": "archive"}, "wholeThread": true}},
-    {"do": "summariseThread", "args": {"summariser": {"id": "text"}, "text": "Delivered"}}
+    {"do": "summariseThread", "args": {"summariser": {"id": "text"}, "text": "Delivered"}},
+    {"run": "thread", "args": {"thread": {"ref": "order.thread"}}},
+    {"if": ["thread.hasOpen", "is", [false]]},
+    {"do": "moveThread", "args": {"place": {"id": "archive"}}}
   ]},
   {"id": "orders", "when": "message.arrives", "name": "Orders", "description": "Keeps an order in one thread, whoever writes. Put the Orders label on new shops and couriers in\nyour contacts, and change nothing here.\nMail with no order in it, such as a sale, isn't for this rule.", "steps": [
     {"run": "message", "args": {"message": {"ref": "trigger.message"}}},
@@ -117,7 +124,10 @@
     {"if": ["email.list", "exists"]},
     {"if": ["message.automatic", "isNot", [true]]},
     {"do": "labelThread", "args": {"label": {"id": "lb_reading"}}},
-    {"do": "moveThread", "args": {"place": {"id": "archive"}}},
-    {"do": "notify", "args": {"phone": false}}
+    {"do": "notify", "args": {"phone": false}},
+    {"run": "findThread", "args": {"message": {"ref": "trigger.message"}}},
+    {"run": "thread", "args": {"thread": {"ref": "findThread.thread"}}},
+    {"if": ["thread.place", "isNot", [{"id": "inbox"}, {"id": "now"}, {"id": "listen"}, {"id": "desk"}, {"id": "think"}, {"id": "day"}]]},
+    {"do": "moveThread", "args": {"place": {"id": "archive"}}}
   ]}
 ]

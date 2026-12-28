@@ -118,6 +118,7 @@ def test_the_thread_of_the_message_is_as_the_rules_above_have_left_it(when):
         text = JOIN + moves + run
     happens(core_with(text, plugin, when), when)
     ours = {"id": "th_2", "isNew": False, "place": {"id": "inbox"}, "labels": [{"id": "lb_y"}]}
+    ours |= {"hasUnread": True, "hasOpen": False}  # your sister's first one
     assert sent == [{"thread": ours}]
 
 
@@ -183,17 +184,6 @@ def test_an_action_never_touches_another_thread_that_was_looked_at():
         happens(walk, when)
         assert walk.core.threads["th_backups"] == before
         assert walk.core.threads["th_2"]["labels"] == {"lb_x": "r"}
-
-
-def test_another_threads_next_cant_put_a_thread_you_can_see_in_trash():
-    text = """rule r "R"
-  run thread thread=th_backups
-  moveThread place=thread.next"""
-    walk = core_with(text, spy({})[1], TIME)
-    delay = {"due": 999, "next": "trash", "by": "r"}
-    walk.core.threads["th_backups"] |= {"place": "inbox", "time": delay}
-    happens(walk, TIME)
-    assert walk.core.threads["th_2"]["place"] == "now"
 
 
 # --- an argument that is missing ---
