@@ -47,7 +47,7 @@ Nothing is built. **Designed** means another page says how. **Proposed** means i
 | Sends messages like this one to a thread you pick | [Joining a thread](RULES.md#joining-a-thread) | Designed. **Not in the mock-up yet** | 6 |
 | Archives a thread by rule after a delay, or brings it back on a date in the message, and says so on the card | [Days and delays](RULES.md#days-and-delays) | Designed. **Not in the mock-up yet** | 6 |
 | Adds a next step or note by rule, or [finishes one](RULES.md#finishing-messages), and says which rule did | [Adding a message](RULES.md#adding-a-message) | Designed. **Not in the mock-up yet** | 11 |
-| Shows the default rules above and below yours in one list, with the two that always run last. Turns a default off and on, with a warning where mail could be hidden, lost or kept for ever, and changes their few values | [Default rules](RULES.md#the-default-rules), [turning one off](RULES.md#turning-one-off) | Designed. **Not in the mock-up yet** | 6, 9 |
+| Shows the default rules above and below yours in one list, with the two that always run last. Turns any other rule off and on, yours or a default, with a warning where mail could be hidden, lost, kept for ever or sent to the summary model. Shows apart one that jmail stopped, and why. Changes the few values of a default | [Turning a rule off](RULES.md#turning-a-rule-off), [default rules](RULES.md#the-default-rules) | Designed. **Not in the mock-up yet** | 6, 9 |
 | Gives a rule a description, and says when no rule chose a message's thread | [The stored form](RULES.md#the-stored-form), [after everything](RULES.md#after-everything) | Designed. **Not in the mock-up yet** | 6 |
 | Keeps contacts, with labels and whole domains | [Contacts](ORGANISING.md#contacts) | Designed. **Not in the mock-up yet** | 6 |
 | Turns a plugin on, after showing what it sees and may ask | [Approving a plugin](MODULES.md#approving-a-plugin) | Designed. **Not in the mock-up yet** | Later |
@@ -117,8 +117,11 @@ is never changed, and is deleted by the thread.
 Deleting a label marks it `deleted` and stops its rules. Clients and search ignore it from then on, but **it still
 counts towards a thread's limit of 9** until it is really gone, so restoring it always fits. **The job that takes
 it off every thread and person waits a day**, and until then `POST /labels/{id}:restore` puts everything back,
-including its rules, because no thread or person has changed yet. A new label may take the name
+because no thread or person has changed yet. A new label may take the name
 meanwhile. The restored one then needs another, and the reply says so.
+
+**Its rules run again too, but only those you hadn't [turned off](RULES.md#turning-a-rule-off) yourself.** Deleting the
+label never changed their `enabled`. The client says which rules will stop before you delete one.
 
 ### Small pictures
 

@@ -51,6 +51,9 @@ read, one line for each step.
 up to 500 characters, and nothing acts on it. Those of default rules are core's words, and
 [translated](PROTOCOL.md#languages). Yours never are.
 
+**Every rule but [the two that always run](#after-everything) can be turned off, with `"enabled": false`** (the owner,
+2026-12-29). It is optional, and a rule without it is on. [What off means](#turning-a-rule-off).
+
 **Every argument is named for what it holds, and there are exactly three ways to write a value** (the owner,
 2026-12-28):
 
@@ -91,6 +94,7 @@ The schema. [Checks when saving](#checks-when-saving) are on top of it.
     "when": { "enum": ["message.arrives", "message.saved", "day.comes", "delay.over", "daily"] },
     "name": { "type": "string", "minLength": 1, "maxLength": 80 },
     "description": { "type": "string", "maxLength": 500 },
+    "enabled": { "type": "boolean" },
     "steps": { "type": "array", "minItems": 1, "maxItems": 20, "items": { "oneOf": [
       { "$ref": "#/$defs/run" }, { "$ref": "#/$defs/if" }, { "$ref": "#/$defs/do" }, { "$ref": "#/$defs/stop" }
     ] } }
@@ -174,6 +178,7 @@ rule orders "Orders"
   `"dispatched"`, is text.
 - `run dates as pay from=bill.due` gives this run another name: `"as": "pay"`.
 - In an `if`, `"a", "b"` means any of these. In JSON it is always a list, even of one.
+- A rule that is off says so at the end of its first line: `rule orders "Orders" off`. One that is on says nothing.
 - Lines that start with a bar are the description. `when` is given once, above the list.
 
 ## Order and stop
@@ -189,8 +194,8 @@ ones that go **last**. After the list, [two more always run](#after-everything).
 - **The handler only collects the actions.** Core works out what they come to and carries them out together at the
   end, in [one commit](DATA-MODEL.md#commits): join, finish messages, add messages, then tags, labels, place and
   delay. So a rule can say where a thread goes before any rule has said which thread it is.
-- **An account stores only its own rules and their order,** which defaults are off, and the few values it changed in
-  them. So a release can improve a default or add one, and no account's order needs changing.
+- **An account stores only its own rules and their order,** and for a default, only `enabled` and the few values it
+  changed. So a release can improve a default or add one, and no account's order needs changing.
 - **Each event runs its list once, and a rule can't set off another,** not even by adding a message.
 - **A repeated delivery runs nothing,** as its message is already there.
 - **Your rules never see a private message,** such as a note.
@@ -198,6 +203,31 @@ ones that go **last**. After the list, [two more always run](#after-everything).
 **A rule that ends early lets a wider one below act.** If the module that reads bills fails, "Newsletters" might
 archive the bill. So put a rule above the wide ones that only stops for people you know, as [the spike
 does](../../../spikes/rules/rules/yours.txt). A client offers it when you save a wide rule that archives.
+
+### Turning a rule off
+
+**It is one setting, `enabled`, the same for your rules and [the defaults](#the-default-rules)** (the owner,
+2026-12-29). Only [the two that always run](#after-everything) refuse it.
+
+- **The handler never sees a rule that is off.** It keeps its steps, its name and its place in the order.
+- **It is checked when saved, like any other,** and again when you turn it on. If something it needs has gone since, it
+  stays off and the reply says why.
+- **What it did stays, and what it asked for later still happens:** a thread it gave a day or a delay still moves then.
+  That is done by "Its day" and "Its delay", which are [rules of their own](#turning-a-default-off).
+- **`finishMessages` can still name it,** to finish what it added.
+- **It protects nothing while it is off.** One that says `summariser=none` no longer keeps text from the summary model,
+  and one with a `stop` no longer shields mail from the rules below. The client says so when you turn it off.
+
+**Off by you isn't the same as stopped by jmail.** A rule that something is wrong with keeps its `enabled`, and the API
+gives a `problem` beside it, which is worked out each time and never stored:
+
+| `problem` | What the rule does meanwhile |
+| --- | --- |
+| `labelDeleted`: it uses a label you deleted | Nothing. It counts as [broken](#when-something-fails) (proposed), so if it says `summariser=none`, text is still kept from the model |
+| `moduleOff`: it runs a plugin that is off | It runs, and the plugin [gives nothing](MODULES.md#approving-a-plugin) |
+| `threadGone`: it joins a thread that was deleted | It runs, but [doesn't join](#joining-a-thread) |
+
+So restoring a label brings back only the rules you hadn't turned off yourself.
 
 ## Values
 
@@ -344,7 +374,7 @@ For a thread you picked:
   otherwise each report is a paid summary of the whole thread.
 - **There is no limit on how long a thread gets.** A commit costs the same however long it is, a client gets [a page of
   messages at a time](PROTOCOL.md#calls), and a summary reads a limited amount.
-- **If the thread is deleted, the rule stays,** marked as having nowhere to send mail.
+- **If the thread is deleted, the rule stays,** [marked](#turning-a-rule-off) as having nowhere to send mail.
 - **It works for new mail only.** Moving what is already here needs [splitting and
   merging](DATA-MODEL.md#moving-merging-and-splitting), which come later. A mistake until then is a message in the wrong
   thread, visible, with nothing lost.
@@ -522,8 +552,8 @@ wherever the other rules say.
 #### Trash and spam
 
 **Your rules may move to `trash` and `spam` too** (the owner, 2026-12-27). "Block this sender" is a button that makes
-a rule moving their mail to `spam`. While ["Emptying"](#turning-one-off) is on, mail there is deleted after 30 days,
-unseen, so these moves do less than the others:
+a rule moving their mail to `spam`. While ["Emptying"](#turning-a-default-off) is on, mail there is deleted after 30
+days, unseen, so these moves do less than the others:
 
 - **They only decide where a new thread starts.** In a thread already here, the message just doesn't bring it back,
   wherever the thread is. Otherwise one matching message could send a whole conversation to be deleted.
@@ -592,7 +622,7 @@ rule no-place "No place yet"
 | A rule breaks, as with a step that isn't one | **It ends there, and the next rule runs.** What it had asked for still counts. Its `stop` doesn't, as it never got there |
 | The actions can't be carried out | None of them count. [Core itself](#after-everything) stores the message, in a new thread in `inbox`, with no summary and no notification. An alarm. The same if the handler itself fails |
 | The commit has to start again | The rules run again, as they are by then. [What modules gave is kept](MODULES.md#keeping-results) while it is still true |
-| Something might have said `summariser=none` | **The text is kept from the summary model.** That is when a rule that says it, or has a step that can't be read, either broke or used a module that failed. It holds whichever summariser another rule picked. `summariser=text` is dropped too, as [it would let the text through later](#summaries) |
+| Something might have said `summariser=none` | **The text is kept from the summary model.** That is when a rule that says it, or has a step that can't be read, either broke or used a module that failed. One you [turned off](#turning-a-rule-off) doesn't count. It holds whichever summariser another rule picked. `summariser=text` is dropped too, as [it would let the text through later](#summaries) |
 | "Suspect mail" or ["Spam check"](#spam-check) breaks, or is off | The mail is in `inbox`, where you see it. Suspect mail still [joins nothing](#joining-a-thread) and sets no tag. Spam is then like any other mail, and could join a thread by a reply header |
 
 Each is logged with the rule's ID and the module, and never the message. The rules list shows a rule whose modules keep
@@ -600,7 +630,8 @@ failing.
 
 ## Checks when saving
 
-The handler relies on none of these to be safe. They catch mistakes. A rule is refused if:
+The handler relies on none of these to be safe. They catch mistakes. A rule is refused, on or
+[off](#turning-a-rule-off), if:
 
 - it doesn't fit [the schema](#the-stored-form), or has anything after a `stop`
 - its ID is `you` or `core`, as [a label](ORGANISING.md#labels) says one of those, or a rule, put it there, or `true`
@@ -660,7 +691,7 @@ undone, since what it changed keeps the job's ID and what was there before:
 
 **Every account starts with these on, and you can turn any of them off, and on again** (the owner, 2026-12-29). They
 are in one data file. Core's code knows none of them by name but "Emptying", for [when it is turned on
-again](#turning-one-off).
+again](#turning-a-default-off).
 
 - **Some have a value to change. Their steps can't be edited** (proposed). To make one do something else, turn it off
   and write your own. So a release can still improve them, and an edited one never needs the checks that yours do.
@@ -683,7 +714,7 @@ again](#turning-one-off).
 | | Notify | `run` currentThread; `if` `currentThread.place` isNot archive, listen, desk, think, day, spam, trash; `notify phone=true` ([on your phone](CLIENT-NEEDS.md#phone-notifications)) | For each device: nothing, people only, or everything | No notification, for new mail or a thread that comes back, unless a rule of yours says `notify` |
 
 **Then [the two that always run](#after-everything),** "No thread yet" and "No place yet". They aren't defaults, and
-nobody can turn them off or change them.
+nobody can turn them off or change them: `"enabled": false` is refused.
 
 ### The other lists
 
@@ -704,10 +735,11 @@ They hold only default rules for now:
   told about that one.
 - **New mail goes to one place, `inbox`,** which a client shows as Sweep. There is no second label for it.
 
-### Turning one off
+### Turning a default off
 
-**It changes what happens next, and not mail already here.** What it did stays done, and summaries it made stay. A
-thread that is already waiting for its day, its delay or its deletion counts as "next", as that hasn't happened yet.
+**It works as for [any rule](#turning-a-rule-off):** it changes what happens next, and not mail already here. For "Its
+day", "Its delay" and "Emptying", a thread that is already waiting counts as "next", whoever set its day or delay, as
+they do the moving and the deleting.
 
 **[What core makes sure of](#what-core-makes-sure-of) stays the same.** The rest follows from the steps, and from these
 (proposed):

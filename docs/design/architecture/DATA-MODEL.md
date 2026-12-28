@@ -54,7 +54,7 @@ Account IDs are lowercase letters and digits. Times in sort keys are zero-padded
 | `LABELS` | `<label>` | A label you made: name, colour, and when [deleted](CLIENT-NEEDS.md#undoing-a-deleted-label). [Built-in ones](ORGANISING.md#labels) are in core's release, not here |
 | `OWN` | `<kind>#<value>` | An address the account holds, the name to send as, whether it is the default |
 | `DEV` | `<device>` | Where to send [phone notifications](CLIENT-NEEDS.md#phone-notifications), which ones, and how much they say |
-| `RULES` | `META`, `<rule>` | Your [rules](RULES.md), each with its steps. `META` holds their order, which [defaults](RULES.md#the-default-rules) are off, the values you changed in them, when "Emptying" was last turned on, and a `rev` that changes with any of these and when a label is deleted or restored |
+| `RULES` | `META`, `<rule>` | Your [rules](RULES.md), each with its steps and `enabled`. `META` holds their order, `enabled` and the values you changed for each [default](RULES.md#the-default-rules), when "Emptying" was last turned on, and a `rev` that changes with any of these and when a label is deleted or restored |
 | `DUE#<yyyy-mm-dd>` | `day#<thread>`, `<hour>#<thread>` | A thread that [comes back that day](ORGANISING.md#when-a-day-starts), as a date in the account's time zone and no hour, so that changing either setting needs no rows rewritten. Or one that [moves after a delay](RULES.md#days-and-delays), with its date and hour in UTC |
 | `MONTH#<list>` | `<yyyy-mm>` | Threads in the list that month: total, unread, fingerprint. A list is any label, places and core's own included |
 | `VEC` | `<yyyy-mm-dd>` | Vectors by day, for search windows |
@@ -263,7 +263,7 @@ mail is summarised up front, at about $37 an account, unless "Summarise" is off.
 These are [places](ORGANISING.md#places), and a thread is in one place only. Trash and spam also take it out of `all`.
 A new message brings a thread back from archive or trash ([decision 8](README.md#decisions-for-the-owner)), by the
 [default rule](RULES.md#the-default-rules) "Back again" or one of your own. With "Back again" off it doesn't, and the
-client [must warn of that](RULES.md#turning-one-off).
+client [must warn of that](RULES.md#turning-a-default-off).
 
 **New mail that stays in a thread in trash gives the thread a new due date** (proposed), the full number of days after
 that mail came. So nothing is deleted sooner than that, and the rest of the thread waits with it. It is in the same
@@ -384,9 +384,10 @@ the right place. Search needs no change, as vectors don't hold the thread.
 - **So a rule made, changed or deleted since the restore point makes no difference to what it had already added.** Its
   words, your changes to them, and whether it is done or deleted all come back.
 - Clients need nothing special: comparing puts them right. Changes to labels, places, rules and read state made since
-  the restore point are lost. So a default you turned off since then is on again, and mail that a lost rule put in a
-  thread you picked is back in the thread its keys lead to. **So the runbook pauses summaries first,** until the user
-  has checked for a lost rule that kept something from the model, and that "Summarise" is as they want it.
+  the restore point are lost. So a rule you turned off since then is on again, one you turned on is off, and mail that
+  a lost rule put in a thread you picked is back in the thread its keys lead to. **So the runbook pauses summaries
+  first,** until the user has checked for a rule, lost or off again, that kept something from the model, and that
+  "Summarise" is as they want it.
 - **Nor may it undo a change of who owns what.** Every change to [directory rows](#directory-rows),
   removals included, adds a numbered `DIRLOG` row in the same transaction, so **only changes that
   happened are recorded, in their real order**. The row is copied to S3, under a prefix only the base

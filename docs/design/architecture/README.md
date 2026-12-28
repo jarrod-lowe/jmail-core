@@ -392,7 +392,8 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | 40. Rules that send | Not now, and the design leaves room (2026-12-28). [What it needs](RULES.md#later-sending) |
 | 41. When a day starts | A thread comes back at 7 am in the account's time zone, and the hour is an account setting (2026-12-28). [How](ORGANISING.md#when-a-day-starts) |
 | 42. Exceptions in rules | Each is one more `if`, and `containsNot` is added for text and lists (2026-12-28). [How](RULES.md#conditions) |
-| 43. Turning rules off | Every other rule that comes with an account is only a default, and the user can turn it off, AI summaries and the spam check included. Only the two that run after everything always run (2026-12-29). [What happens then](RULES.md#the-default-rules). **Proposed:** the steps and order of a default can't be changed, and [how turning one off and on works](RULES.md#turning-one-off) |
+| 43. Turning rules off | Every other rule that comes with an account is only a default, and the user can turn it off, AI summaries and the spam check included. Only the two that run after everything always run (2026-12-29). [What happens then](RULES.md#the-default-rules). **Proposed:** the steps and order of a default can't be changed, and [how turning one off and on works](RULES.md#turning-a-default-off) |
+| 44. On or off | A setting on every rule, `enabled`, yours or a default (2026-12-29). A rule that jmail stopped, as when its label is deleted, keeps the setting. [How](RULES.md#turning-a-rule-off) |
 | Storage | [Invariant 2](#invariants) |
 
 ## Checks to build in
@@ -432,6 +433,7 @@ Every [default rule](RULES.md#the-default-rules) is on, unless a check says othe
 | Keeping messages together | A shop, then a courier who knows only the tracking number: one thread, whichever comes first, and the same if both arrive at once. No number: not joined, and stored. The known thread deleted or in spam: a new one. A sender who isn't a contact with the label, or isn't verified, never gets in and sets no tag |
 | The worked example | The [spike's](RULES-EXAMPLE.md) rules and walk-throughs run on the real code, with the same results |
 | A bad module | One that crashes, is slow, names a thread it wasn't given, asks what it may not, or gives something that isn't in its manifest: none of its values are used, and the message is stored and visible. One with a new manifest that asks more isn't sent more until you agree |
+| A rule turned off | One of yours, off: it does nothing, keeps its place, and saving it with a mistake is refused. A delay it had set still happens. With its label deleted and restored, a rule that was on runs again and one that was off stays off. The two that always run can't be turned off |
 | Default rules off | Each one off alone, every pair, and all of them. Every message is stored, in one thread and one place, and suspect mail joins nothing. With "Join" off, a new message still notifies. With "Summarise" off, no request goes to a summary model, not from the sweep, and not for a note. With "Spam check" off, its plugin isn't called. With "Emptying" off for a year and then on, nothing goes for the full number of days, and your own deletions went on time |
 | After everything | With the handler made to fail on every message, or no rules at all, each is in a thread and a place |
 | Contacts | `@shop.example` covers `mail.shop.example`, and not `evil-shop.example`. `@co.nz` and a shared host are refused |

@@ -229,7 +229,8 @@ Two people agree, and either can change their mind:
 
 **A new manifest that reads more, asks more or sends to somebody new isn't approved.** Reading or asking more is
 refused until the user agrees, and the rest goes on. Sending to somebody new stops all calls until then. Turning a
-plugin off keeps the rules that use it, which then find nothing, and the client marks them.
+plugin off keeps the rules that use it, which then find nothing, and
+the API gives each a [`problem`](RULES.md#turning-a-rule-off) for the client to show.
 
 ## Later: patterns of your own
 
