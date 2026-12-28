@@ -31,6 +31,12 @@ def test_an_order_across_two_senders(make):
     assert walk.rows[-1]["labels"] == ["shopping"]
 
 
+def test_except_from_family_and_except_about_an_order():
+    walk = walks.exceptions()
+    assert column(walk, "notify") == [False, True, False, False]
+    assert column(walk, "place") == ["inbox", "inbox", "archive", "inbox"]
+
+
 def test_a_shop_that_uses_a_list_is_not_a_newsletter():
     shop, newsletter = walks.order_by_list().rows
     assert (shop["place"], shop["labels"]) == ("inbox", ["shopping"])

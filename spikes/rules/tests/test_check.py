@@ -94,6 +94,23 @@ def test_the_shipped_rules_can_be_saved_and_each_says_why_it_is_there(name):
         ),
         ("  run contacts\n  if contacts.labels contains lb_none", "no label called lb_none"),
         ('  run contacts\n  if contacts.labels contains "lb_family"', "can't be compared"),
+        ("  run contacts\n  if contacts.labels containsNot inbox", "inbox can't go on"),
+        ("  run contacts\n  if contacts.labels containsNot lb_none", "no label called lb_none"),
+        ('  run contacts\n  if contacts.labels containsNot "lb_family"', "can't be compared"),
+        ("  run message\n  if message.subject containsNot hello", "can't be compared"),
+        # Not being somebody says nothing about who sent it.
+        *(
+            (
+                f"  run message\n  run contacts email=message.from\n  if {check}\n"
+                "  joinThread thread=th_backups",
+                "check of who sent it",
+            )
+            for check in (
+                "contacts.labels containsNot lb_family",
+                'message.from containsNot "x"',
+                'message.domain containsNot "x"',
+            )
+        ),
         # A check of who sent it has to be about who sent it.
         (
             '  run contacts email="friend@family.example"\n'
@@ -131,6 +148,9 @@ def test_what_these_refuse_is_close_to_what_is_allowed():
         '  run message as m\n  if m.from is "a@b.example"\n  joinThread thread=th_backups',
         "  run message\n  run contacts as who email=message.from\n"
         "  if who.labels contains lb_orders\n  joinThread thread=th_backups",
+        "  run message\n  run contacts email=message.from\n"
+        "  if contacts.labels containsNot lb_family, lb_orders\n"
+        '  if message.subject containsNot "order"\n  notify phone=false',
         IF + "  run bill\n  moveThread place=day date=bill.due",
         IF + "  moveThread place=archive wholeThread=true\n  labelThread label=lb_x\n"
         "  labelThread label=lb_y\n  moveThreadLater place=trash hours=720\n  stop",

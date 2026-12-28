@@ -2,7 +2,7 @@
 
 from datetime import date, timedelta
 
-from rulespike import modules
+from rulespike import modules, notation
 from rulespike.core import is_open
 from rulespike.setup import CONTACTS, TWO_LABELS, load, new_core, two_plugins
 
@@ -290,6 +290,40 @@ def bad_modules():
     return [*out, walk]
 
 
+EXCEPT = """
+rule quiet "Quiet"
+  | Nothing reaches the phone, except from family.
+  run message
+  run contacts email=message.from
+  if contacts.labels containsNot lb_family
+  notify phone=false
+
+rule sales "Sales"
+  | A shop's mailing list is archived, except when it is about an order.
+  run message
+  run contacts email=message.from
+  if contacts.labels contains lb_orders
+  run email
+  if email.list exists
+  if message.subject containsNot "order", "refund"
+  moveThread place=archive
+"""
+
+
+def exceptions():
+    note = "Each exception is one more `if`, with containsNot."
+    walk = Walk(
+        "Quiet except from family, and sales except about an order",
+        note,
+        yours=notation.parse(EXCEPT),
+    )
+    walk.mail("A stranger", "new@stranger.example", "Hello")
+    walk.mail("Your sister", SISTER, "Hello")
+    walk.mail("A sale", SHOP, "Half price", list="shop-mail")
+    walk.mail("An order, by a list", SHOP, "Order 1001", "Thank you.", list="shop-mail")
+    return walk
+
+
 def broken_rule():
     note = "One stored step makes no sense. That rule ends there, and the others run."
     broken = [{"id": "bad", "name": "Bad", "steps": [{"if": []}]}]
@@ -328,5 +362,6 @@ def all_walks():
         others,
         no_rules,
         broken_rule,
+        exceptions,
     )
     return [walk() for walk in single] + bad_modules()

@@ -3,7 +3,7 @@
 **The question:** does the newer design for mail rules hold together when a realistic set of rules is really run? In it
 the rule handler is very simple, and everything hard is in the modules that `run` calls.
 
-**The answer:** yes, with the changes [below](#what-broke-and-what-changed). The handler is 63 lines of code and knows
+**The answer:** yes, with the changes [below](#what-broke-and-what-changed). The handler is 66 lines of code and knows
 nothing about mail. Renaming every action and adding more changed nothing in it. What is hard moved to core's
 carrying out of the actions, not only to the modules.
 
@@ -62,6 +62,12 @@ type is an ID too, `if message.type is email`, but a choice that a module makes 
 
 `"a", "b"` in an `if` means any of these. In the JSON it is always a list, even of one. Lines that start with a bar are
 the description, `"description"` beside `"name"`.
+
+**"Except…" is one more `if`, with `containsNot`** (the owner, 2026-12-29): `if contacts.labels containsNot lb_family`. It
+holds when the value is there and has none of these in it. **If the value is missing it doesn't hold,** unlike `isNot`. So
+if the contacts can't be read, a rule that archives everything except family's mail archives nothing. The same goes if a
+value it is compared with is missing. It isn't a check of who sent the message: somebody forging your sister's address has
+no labels, so isn't an exception.
 
 **The description** is plain text of up to 500 characters, and the handler never reads it. Those of built-in rules are
 core's words, so they would be translated. The user's are not.
@@ -169,8 +175,9 @@ conversation. If a crash looked like "new", it would split the conversation. The
 - **`message.from` only for a verified sender.** It removed every special case about forgery from the handler.
 - **References only from what a module was given.** Every hostile module was stopped.
 - **Core's guarantees,** with the rules, their steps and their groups shuffled, 40 times.
-- **Labels on people.** They come from the same list as those on threads: only your own, up to 9. [A new shop](rulespike/walks.py) needs no change to any rule. The handler needed one more
-  check, that a list `contains` a value.
+- **Labels on people.** They come from the same list as those on threads: only your own, up to 9. [A new
+  shop](rulespike/walks.py) needs no change to any rule. The handler needed one more check, that a list `contains` a
+  value.
 - **A contact's ID as who issued an order.** `run order issuer=contacts.id` is one argument, and covers a shop that writes
   from two domains.
 - **`dates` as a module of its own.** Bills repeat no date sums.
@@ -183,12 +190,12 @@ Each has a test, most in [test_breaks.py](tests/test_breaks.py).
 | --- | --- |
 | **`wholeThread` needed one sender,** so a delivered order was never archived | Every incoming message was put there by one of the user's rules, the user hasn't moved the thread or written in it, and no message in it is open |
 | That check would last for ever, so one move by hand would stop "Backup fine" for good | It counts only since the thread was last in the archive, whether you, a rule or a delay put it there. It is one yes or no on the thread |
-| **A rule that ends early lets a wider one below hide the mail,** as when `bill` crashes and "Newsletters" archives the bill | A rule above it, "Known senders", that only stops. A check inside each wide rule works too, but each would need it |
+| **A rule that ends early lets a wider one below hide the mail,** as when `bill` crashes and "Newsletters" archives the bill | "Newsletters" leaves people in your contacts alone, with `contacts.count is 0`, which doesn't hold if contacts failed. A rule above it that only stops works too, and guards every rule below |
 | **A bad date ended the bill's rule** before its `stop` | A `run` never ends a rule. The `moveThread` has no day, so it is skipped |
-| **`isNot` holds when a module failed.** With the sketch's `contacts.count isNot 0`, a stranger was trusted | `atLeast 1`. In "Known senders", `isNot 0` is right, as holding is the safe way round |
+| **`isNot` holds when a module failed.** With the sketch's `contacts.count isNot 0`, a stranger was trusted | `atLeast 1`, and for an exception, `containsNot`. Neither holds then |
 | Two shops both had an order 1001 | The rule passes the contact's ID, and `order` puts it in the value: `ct_shop/1001`. That belongs in the plugin, as only it knows a number isn't unique. With no issuer it gives no number. Tracking numbers stay as they are, so the courier still matches |
 | **An order in two parcels was finished by the first** | Tags are the memory. The rule tags `order.deliveredTracking`. `order` asks for its own tags on the thread, adds the current message's, which aren't stored yet, and gives `order.allDelivered`. Two deliveries at once work too |
-| A shop's marketing was labelled Shopping | `if order.isOrder is true`, as with `bill.isBill`. "Known senders" then leaves it in `inbox` |
+| A shop's marketing was labelled Shopping | `if order.isOrder is true`, as with `bill.isBill`. "Newsletters" leaves it in `inbox`, as the shop is in the contacts |
 | Own text of "none" was carried out as `none`, but the check on failed modules missed it | One function says what a summary step means, for saving, carrying out and that check |
 | One stored rule that makes no sense stopped every rule, for all mail | A rule that raises an error ends there, keeps what it had collected, and the next one runs. If it could have said `summariser=none`, the text is kept back |
 | A step that isn't one was skipped, so a mistyped `if` would have made a rule match more | It is an error |
@@ -326,6 +333,6 @@ Lines of code, without blank lines, comments and docstrings:
 
 | Handler | Modules | Exchange | Core | Check on saving | Notation |
 | --- | --- | --- | --- | --- | --- |
-| **63** | 176 | 74 | 403 | 152 | 112 |
+| **66** | 176 | 74 | 403 | 152 | 112 |
 
 **Core is the big part,** not the modules. Over a third of it decides what the actions come to, with every guarantee in it.

@@ -22,7 +22,7 @@ NAME = re.compile(r"[A-Za-z][\w-]*")
 REF = re.compile(r"[A-Za-z][\w-]*\.[A-Za-z]\w*")
 ID = re.compile(r"[A-Za-z][A-Za-z0-9_-]*")
 NUMBER = re.compile(r"-?\d+(\.\d+)?")
-OPS = ("is", "isNot", "contains", "atLeast", "exists", "missing")
+OPS = ("is", "isNot", "contains", "containsNot", "atLeast", "exists", "missing")
 ALONE = ("exists", "missing")  # these take no values
 
 

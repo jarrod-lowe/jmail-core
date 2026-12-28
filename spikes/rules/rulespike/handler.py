@@ -64,6 +64,10 @@ def holds(condition, names):
     if op in ("exists", "missing"):
         return op == "exists"
     wanted = [fill(value, names)["value"] for value in rest[0]]
+    if op == "containsNot":
+        # An exception that can't be read isn't ruled out, so then the rule does nothing.
+        known = isinstance(found, str | list) and None not in wanted
+        return known and not any(compare("contains", found, value) for value in wanted)
     matches = any(compare(op, found, value) for value in wanted if value is not None)
     return not matches if op == "isNot" else matches
 

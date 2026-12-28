@@ -115,14 +115,10 @@
     {"do": "moveThreadLater", "args": {"place": {"id": "archive"}, "hours": 1}},
     {"stop": true}
   ]},
-  {"id": "known-senders", "name": "Known senders", "description": "Keeps your contacts' mail away from the wide rule below, even when a rule above should have\ncaught it and didn't. \"isNot 0\" also holds when contacts has failed, which is the safe way round\nhere. In \"Power bill\" it would be the wrong one.", "steps": [
+  {"id": "newsletters", "name": "Newsletters", "description": "Last, as it is the widest: anything sent by a mailing list. It leaves people you know alone, even\nwhen a rule above should have caught their mail and didn't, or when contacts has failed.", "steps": [
     {"run": "message"},
     {"run": "contacts", "args": {"email": {"ref": "message.from"}}},
-    {"if": ["contacts.count", "isNot", [0]]},
-    {"stop": true}
-  ]},
-  {"id": "newsletters", "name": "Newsletters", "description": "Last, as it is the widest: anything sent by a mailing list.", "steps": [
-    {"run": "message"},
+    {"if": ["contacts.count", "is", [0]]},
     {"run": "email"},
     {"if": ["email.list", "exists"]},
     {"if": ["message.automatic", "isNot", [true]]},

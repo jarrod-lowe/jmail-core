@@ -90,8 +90,8 @@ def problems(rule, manifests, ids, yours=True):
             kinds = [kind(value, wanted) for value in (values[0] if values else [])]
             if any(left and k and k != wanted and {k, wanted} & {*IDS, "ID"} for k in kinds):
                 found.append(f"{ref} is a {left}, and can't be compared with one of these")
-            if left == "labels" and op not in ("contains", "exists", "missing"):
-                found.append("a list needs contains, exists or missing")
+            if left == "labels" and op not in ("contains", "containsNot", "exists", "missing"):
+                found.append("a list needs contains, containsNot, exists or missing")
             for value in values[0] if left == "labels" and values else []:
                 if isinstance(value, dict) and value.get("id") in (*PLACES, *BUILT_IN_LABELS):
                     found.append(f"{value['id']} can't go on a person: it isn't your own label")

@@ -134,18 +134,12 @@ rule login-codes "Login codes"
   moveThreadLater place=archive hours=1
   stop
 
-rule known-senders "Known senders"
-  | Keeps your contacts' mail away from the wide rule below, even when a rule above should have
-  | caught it and didn't. "isNot 0" also holds when contacts has failed, which is the safe way round
-  | here. In "Power bill" it would be the wrong one.
+rule newsletters "Newsletters"
+  | Last, as it is the widest: anything sent by a mailing list. It leaves people you know alone, even
+  | when a rule above should have caught their mail and didn't, or when contacts has failed.
   run message
   run contacts email=message.from
-  if contacts.count isNot 0
-  stop
-
-rule newsletters "Newsletters"
-  | Last, as it is the widest: anything sent by a mailing list.
-  run message
+  if contacts.count is 0
   run email
   if email.list exists
   if message.automatic isNot true
