@@ -360,7 +360,7 @@ its queue, which needs no new kind. Decide when goal 8 is under way.
 
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
-| 9.1 | core | The [rule](architecture/ORGANISING.md#the-built-in-rules) that empties trash and spam ("Emptying"): trash and spam get a due date. Everything already there gets one 30 days from now | Trash, restore, trash again: the second date counts |
+| 9.1 | core | The [rule](architecture/ORGANISING.md#the-built-in-rules) that empties trash and spam ("Emptying"): trash and spam get a due date. Everything already there gets one 30 days from now | Trash, restore, trash again: the second date counts. Changing the number of days, up or down, moves no date already given |
 | 9.2 🔑 | core | `jobs` queue, state machine and the permission, with a purge that only reports what it would delete | A week of reports looks right |
 | 9.3 | core | The real purge | [Nothing left](architecture/README.md#checks-to-build-in) but tombstones, with replies arriving throughout |
 | 9.4 | core | `POST /threads:delete`: recent login, hidden at once, erased after 7 days, operator undo | An old login gets `loginTooOld`. An undo on day 6 works |

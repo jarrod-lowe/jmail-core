@@ -212,7 +212,7 @@ What `run` names is a **reader**. There are two sorts:
 | `message` | Parser | What every message has: `type`, `from`, `to`, `subject`, `text`, `hasFile`, `senderVerified`, [`suspect`, `automatic`](TYPE-CONTRACT.md#variables), and `canSummarise`, which [its type says](TYPE-CONTRACT.md#1-registration) | Never |
 | A type, such as `email` | Parser | [What that type lists](TYPE-CONTRACT.md#variables), such as `email.list` and `email.reason` | The message is of another type |
 | `findThread` | Lookup | `findThread.thread`, where [the message's keys](TYPE-CONTRACT.md#how-core-finds-the-thread) lead, and `findThread.youWrote`, if that thread holds a message you sent | They lead nowhere |
-| `thread` | Lookup | The message's thread as decided so far: `isNew`, `place`, and `days`, how long it has been there | Never |
+| `thread` | Lookup | The message's thread as decided so far: `isNew`, `place`, and `isDue`, if the day it was given in that place has come | Never |
 | [Later](#later-more-parsers) | Parser | A pattern of your own, or one such as `spam` | It doesn't fit, or fails |
 
 - **Your rules may use only parsers** (proposed). So a preview, or a run over old mail, gives the same answer as when
@@ -515,8 +515,8 @@ Every account has these. They can't be deleted, and their order is fixed.
 | --- | --- | --- | --- |
 | You save or send a message | New thread of yours | `run` thread; `if` `thread.isNew` is yes; `moveTo` now | – |
 | | Summarise | As above | – |
-| A day comes | Its day | `run` thread; `if` `thread.place` is day; `moveTo` now | – |
-| Once a day, for threads that are due | Emptying | `run` thread; `if` `thread.place` is trash or spam, and `thread.days` is at least 30; `deleteForGood` | The number of days, from 7 to 90 (proposed) |
+| A day comes | Its day | `run` thread; `if` `thread.place` is day, and `thread.isDue` is yes; `moveTo` now | – |
+| Once a day, for threads that are due | Emptying | `run` thread; `if` `thread.place` is trash or spam, and `thread.isDue` is yes; `deleteForGood` | How many days a thread is given, 30 unless you choose, from 7 to 90 (proposed) |
 
 - **What you chose yourself counts as the first choice:** the thread you write in, and the place you gave a new one.
 - **Suspect mail starts a thread of its own,** as it stops before any rule joins it to one. It isn't labelled,
@@ -533,7 +533,9 @@ Every account has these. They can't be deleted, and their order is fixed.
   for a reply" is just `day`, and every wait ends.
 - **Days are in the account's `timeZone`,** an account setting. Once an hour `jobs` returns the threads whose day
   has begun there. Each due thread has a `BACK#<day>` row, removed in the same commit as any move.
-- **A changed number of days** counts for what goes into the trash from then on, so nothing is suddenly due.
+- **A thread is given its due date as it goes into trash or spam,** and only that date decides when "Emptying" deletes it.
+  So a changed number of days counts for what goes in from then on. Nothing is suddenly due, and nothing waits longer
+  than it was going to.
 
 ## What isn't a rule
 
