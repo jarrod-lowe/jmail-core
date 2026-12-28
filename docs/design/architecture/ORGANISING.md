@@ -117,8 +117,8 @@ carries `seen`**, the newest message the client held.
   and for each runs [your rules](RULES.md#order-and-stop) again for its place alone (proposed), with the thread where
   you moved it. What they said on arrival doesn't count, as the thread was somewhere else then. No plugin is called
   again, as [what it gave is kept](MODULES.md#keeping-results).
-- **So mail that a rule archives doesn't undo your move,** as [that rule can't move a thread out of a waiting
-  place](RULES.md#when-your-rule-moves-a-thread).
+- **So a rule that archives such mail can undo your move,** unless it [looks at the thread's place
+  first](RULES.md#when-your-rule-moves-a-thread).
 - **So an automatic reply** leaves a thread you moved to `desk` there, and brings one you archived back to `inbox`,
   just as if it had come later.
 - **A [day or delay](RULES.md#days-and-delays) that a rule set for an unseen message** still counts, from when that
