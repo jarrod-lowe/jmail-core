@@ -18,7 +18,7 @@ FORGOT, CLUB = "Please see attached.", {"to": ["everyone@club.example"]}
 def write(text="Hello", rules=None, **more):
     """A draft in your sister's thread. `rules` are in the notation, without the `when`."""
     yours = load("pre-send") if rules is None else parse(f"when message.preSend\n{rules}")
-    setup = {k: more.pop(k) for k in ("replace", "off", "contacts") if k in more}
+    setup = {k: more.pop(k) for k in ("replace", "off", "plugins_off", "contacts") if k in more}
     walk = Walk("", yours=yours, **setup)
     thread = walk.mail("", SISTER, "Hello")["thread"]
     walk.core.you_draft(thread, "d1", **{"type": EMAIL, "text": text} | more)
@@ -198,7 +198,7 @@ def test_a_rule_can_give_the_list_to_a_plugin_or_the_plugin_can_read_it():
     text = 'rule r "R"\n run message\n run order issuer=message.to\n if order.isOrder missing\n'
     text += ' holdMessage text="No"'
     core = write("Order 1001", text, to=["a@x.example"])
-    assert held(core.you_send("d1")) == {"r": True} and "wrong kind" in core.log[-1]
+    assert core.you_send("d1")["sent"] and "wrong kind" in core.log[-1]
     text = 'rule r "R"\n run contacts email="pest@pest.example"\n run club who=contacts.labels\n'
     core = write(rules=text, contacts=[BLOCKED], replace=[plugin])
     core.you_send("d1")
@@ -289,6 +289,21 @@ def test_a_module_that_breaks_holds_nothing(name):
     answer = write(FORGOT, extra, replace=broken).you_send("d1")
     # What another rule could tell still counts.
     assert held(answer) == ({"c": True} if name == "message" else {SOFT: True})
+
+
+FAILS = {"replace": [swap("order", crashes)]}, {"plugins_off": ["order"]}
+
+
+@pytest.mark.parametrize("how", FAILS, ids=["crashes", "is off"])
+@pytest.mark.parametrize("condition", ["missing", 'isNot "1234"'])
+def test_a_rule_that_only_holds_as_its_plugin_failed_doesnt(condition, how):
+    """`missing` and `isNot` are true of what a failed module didn't say."""
+    text = 'rule o "O"\n run message\n run order\n'
+    text += f' if order.number {condition}\n holdMessage text="No order" allowSendAnyway=false\n'
+    other = 'rule h "H"\n run message\n if message.text contains "hi"\n holdMessage text="Hi?"'
+    assert held(write("Hello", text + other).you_send("d1")) == {"o": False}
+    assert write("Hello", text + other, **how).you_send("d1") == {"sent": True, "held": []}
+    assert held(write("Oh hi", text + other, **how).you_send("d1")) == {"h": True}
 
 
 @pytest.mark.parametrize("bad", [{"if": []}, "not a step", {"run": "nothing-of-that-name"}])

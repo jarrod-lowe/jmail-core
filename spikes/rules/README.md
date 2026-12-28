@@ -268,7 +268,7 @@ rule forgot-file "Forgotten attachment"
   somebody you blocked in Bcc, among others. A rule may give the list to a plugin too.
 - **After everything there is one more rule,** `rule send "Send it"`: if `message.held` is missing, `sendMessage`. Only core's rule can
   say that, as no rule that does can be saved.
-- **What breaks holds nothing, and the message goes.** That goes for a firm rule too, so none is a guarantee. Only if "Send it" itself
+- **What breaks holds nothing, and the message goes.** A hold doesn't count if its rule broke, or used a module that failed or is off. That goes for a firm rule too, so none is a guarantee. Only if "Send it" itself
   can't run does the message stay a draft, with nothing held and an error in the log.
 - **`message.text` is only what you wrote,** without what you quoted. Rules never see a note, as it isn't sent.
 - **`findThread` and `currentThread` can't be used,** as you chose the draft's thread, and that is refused when the rule is

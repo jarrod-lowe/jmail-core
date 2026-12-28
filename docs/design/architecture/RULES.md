@@ -633,8 +633,9 @@ The second finds the person in To, Cc or Bcc, or by their whole domain.
   shows if every hold says `true`. So a firm rule says `false`. Core passes it on, and never compares it with the
   steps. A rule that says `true` and doesn't check just holds the message again, which does no harm.
 - **The sent message keeps that it was sent anyway.**
-- **A rule or module that breaks holds nothing,** even if the rule had asked for a hold before it broke, as a
-  mistake in a rule mustn't stop your mail.
+- **A rule or module that breaks holds nothing,** as a mistake mustn't stop your mail. So a hold doesn't count if its
+  rule broke, even afterwards, or used a module that failed or is off. Otherwise `if order.number missing` would hold
+  every message while `order` was down.
 - **It runs only for types that send,** so never for a private message. Any plugin can be used here. `findThread` and
   `currentThread` can't, as you have already chosen the draft's thread (proposed).
 
