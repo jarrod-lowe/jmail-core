@@ -87,7 +87,7 @@ mind how they are divided.
 | | What jmail needs | Done when | Before |
 | --- | --- | --- | --- |
 | R24 | **Queue: delay.** Messages wait before they are handled. jmail wants 2 minutes | One arrives 2 minutes later | 7.1 |
-| R25 | **Queue: pausing.** The owner can stop a queue's work by hand, and **it stays stopped through deploys** until they start it. It is easy to see that it is stopped | Still stopped after two deploys, with its messages waiting | 7.4 |
+| R25 | **Queue: pausing.** The owner can stop a queue's work by hand, and **it stays stopped through deploys** until they start it. It is easy to see that it is stopped | Still stopped after two deploys, with its messages waiting | 7.5 |
 
 ## Goal 8: never lose one
 

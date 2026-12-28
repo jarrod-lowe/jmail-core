@@ -10,29 +10,31 @@ All under `/v1/accounts/{acct}` except the first four.
 
 | Call | Does |
 | --- | --- |
-| `GET /v1/startup` | User, accounts and [their addresses](CLIENT-NEEDS.md#your-own-addresses), [totals for each place](CLIENT-NEEDS.md#totals-for-each-place), [this app's settings](#settings-for-each-app), message types, features, limits, labels, first inbox page, this month's list for the inbox, live-update channel, protocol range |
+| `GET /v1/startup` | User, accounts and [their addresses](CLIENT-NEEDS.md#your-own-addresses), [totals for each place](CLIENT-NEEDS.md#totals-for-each-place), [this app's settings](#settings-for-each-app), message types, features, limits, [labels](ORGANISING.md#labels) with what each says about itself, first inbox page, this month's list for the inbox, live-update channel, protocol range |
 | `GET /v1/words?lang=` | Every phrase from core and the types, [in one language](#languages) |
 | `POST /v1/invites:accept` | First login only: takes the invite code |
 | `PATCH`, `DELETE /v1/app-settings` | Changes some of [this app's settings](#settings-for-each-app), or clears them all |
-| `GET /threads?list=&before=&at=&fields=` | A page of a [place or label](ORGANISING.md), newest first. `at` is a date or a position |
-| `GET /threads/{id}?fields=&content=` | The thread and its messages. `content=auto` includes the bodies of unread messages and the latest, up to 5 |
+| `GET /threads?list=&before=&at=&fields=` | A page of any [label](ORGANISING.md#labels), places included, newest first. `at` is a date or a position |
+| `GET /threads/{id}?fields=&content=` | The thread and its messages, newest first, 50 at a time with a cursor. `content=auto` includes the bodies of unread messages and the latest, up to 5 |
 | `GET /messages/{id}/content/{version}` | One body. A version never changes, so a client fetches it once |
-| `POST /threads:modify` | Place (and its day), labels, next step, read, flag, "still wanted", ["later"](CLIENT-NEEDS.md#left-for-later) on up to 100 threads. A move says [what the client had seen](ORGANISING.md#moving-a-thread-that-has-just-changed). A result for each |
-| `POST /messages:modify` | Read state of single messages |
+| `POST /threads:modify` | Labels to put on (with a day if one needs it) and take off, read, "still wanted", ["later"](CLIENT-NEEDS.md#left-for-later) on up to 100 threads. **Putting on a place is a move,** and says [what the client had seen](ORGANISING.md#moving-a-thread-that-has-just-changed). A result for each |
+| `POST /messages:modify` | Read state of single messages, and [`done`](ORGANISING.md#messages-to-be-done) on one of a type with `untilDone` |
 | `POST /threads:delete` | Delete for good. Needs a [recent login](SECURITY.md#decisions) |
 | `POST /search` | See [below](#search) |
-| `POST /sync` | Takes lists (places and labels), a start month and the fingerprints held. Returns the list of each month that differs or is new. [How](DATA-MODEL.md#sync) |
+| `POST /sync` | Takes labels, places included, a start month and the fingerprints held. Returns the list of each month that differs or is new. [How](DATA-MODEL.md#sync) |
 | `POST /threads:get` | Up to 100 threads by ID, with the fields asked for. Used after a nudge or a sync |
 | `POST /files:link` | Download links for up to 50 files, or [small copies](CLIENT-NEEDS.md#small-pictures) of pictures |
 | `POST /uploads` | A checked upload link |
-| `GET`, `POST`, `PATCH`, `DELETE /labels` | Labels. `POST /labels/{id}:restore` [undoes deleting one](CLIENT-NEEDS.md#undoing-a-deleted-label) |
-| `GET`, `POST`, `PATCH`, `DELETE /rules` | [Rules](ORGANISING.md#rules). `POST /rules/{id}:apply` runs one over mail already here |
-| `POST /rules:preview` | What an unsaved rule matches, and its near misses |
-| `GET /people`, `GET /people/{id}` | People. `starting=` [finds them as you type](CLIENT-NEEDS.md#finding-people-as-you-type) |
-| `PATCH /settings` | The account's own settings: its language and time zone |
+| `GET`, `POST`, `PATCH`, `DELETE /labels` | Your own labels. `POST /labels/{id}:restore` [undoes deleting one](CLIENT-NEEDS.md#undoing-a-deleted-label) |
+| `GET`, `POST`, `PATCH`, `DELETE /rules` | [Rules](RULES.md#the-stored-form), with their steps and descriptions, in one list for each kind of event. Built-in ones are marked, and only their few values can change. The list ends with ["after everything"](RULES.md#after-everything). `POST /rules/{id}:apply` runs [the actions you name](RULES.md#making-one) over mail already here |
+| `GET /modules`, `PATCH /modules/{name}` | What [modules](MODULES.md) there are, with the values and arguments of each. Turns a plugin on or off, and approves what it may see and ask |
+| `POST /rules:preview` | What an unsaved rule matches, what each action would do, its near misses, and later how many plugin runs it needs |
+| `GET /people`, `GET /people/{id}` | People. `starting=` [finds them as you type](CLIENT-NEEDS.md#finding-people-as-you-type), and `label=` lists a group |
+| `POST /people`, `PATCH /people/{id}` | Adds or changes a [contact](ORGANISING.md#contacts): its name, addresses, whole domains and labels |
+| `PATCH /settings` | The account's own settings: its language, time zone, and [when a day starts](ORGANISING.md#when-a-day-starts) |
 | `GET`, `PUT /types/{type}/settings` | A type's settings |
 | `POST /drafts`, `PATCH`, `DELETE /drafts/{id}` | 0.3: common fields, plus `typeOptions` that core doesn't read. [More](CLIENT-NEEDS.md#drafts) |
-| `POST /messages` | Saves a message of a type that [only saves](TYPE-CONTRACT.md#types-that-only-save), such as a note, in a thread or a new one. Comes with the first such type |
+| `POST /messages` | Saves a message of a type that [only saves](TYPE-CONTRACT.md#types-that-only-save), such as a note or a [next step](ORGANISING.md#messages-to-be-done), in a thread or a new one. Comes with the first such type |
 | `PATCH /messages/{id}`, `POST /messages:delete`, `POST /messages:restore` | [Changes or deletes](CLIENT-NEEDS.md#changing-and-deleting-a-note) a message of such a type |
 | `POST /messages/{id}/actions/{name}` | 0.3: send, [cancel a send](CLIENT-NEEDS.md#cancelling-a-send), [unsubscribe](CLIENT-NEEDS.md#unsubscribing) |
 | `PUT`, `DELETE /devices/{id}` | [Phone notifications](CLIENT-NEEDS.md#phone-notifications) |
@@ -43,6 +45,8 @@ All under `/v1/accounts/{acct}` except the first four.
 - **Repeats:** any `POST` that changes something takes an `Idempotency-Key`, remembered 24 hours.
 - **Undo** is the client sending the opposite change. Results include the previous labels and state
   to make that possible.
+- **A client learns the places from startup,** with the words, icon, tab and order of each. One that meets a label it
+  doesn't know shows it by those, and an unknown `tab` goes under Everything. So a new place needs no client release.
 - **After a change,** the reply gives each thread's new state and `rev`, so the client needn't sync to
   see its own edit.
 - **A generic client can show any type** from the common fields and `display`. A client that knows
@@ -70,7 +74,7 @@ Settings live in one of three places:
 
 | What it affects | Kept | Example |
 | --- | --- | --- |
-| What core does | On the account, with `PATCH /settings` | Language, time zone |
+| What core does | On the account, with `PATCH /settings` | Language, time zone, when a day starts |
 | How one app looks and works, on all your devices | Here | Shortcuts, tips dismissed |
 | One device | On the device, never sent | Text size, dark or light |
 
@@ -98,7 +102,7 @@ Core keeps the values and never reads them, so an app can add a setting with no 
 
 ```json
 { "lang": "mi", "version": "…",
-  "core": { "error.overQuota": "…", "place.inbox": "…", "why.noAddress": "…" },
+  "core": { "error.overQuota": "…", "label.inbox": "…", "rule.dayComes": "…", "why.noAddress": "…" },
   "types": { "email": { "name": "…", "finish": "…" } } }
 ```
 
@@ -116,7 +120,8 @@ Core keeps the values and never reads them, so an app can add a setting with no 
 
 **Summaries are written in the account's language,** whatever the thread's (the owner, 2026-12-27).
 
-- Each summary records the language it is in, so a client can mark it for screen readers.
+- Each summary records the language it is in, so a client can mark it for screen readers, and who wrote it: `ai`, or a
+  rule. [Text from your own rule](RULES.md#summaries) has no language recorded, and is never translated.
 - After a change of language, a thread keeps its old summary until its next message. Rewriting
   them all would cost about as much as an import.
 - **Only English has been tested.** Nano is listed for English, Spanish, French, German, Japanese and
@@ -157,7 +162,7 @@ accepted in place of an access token.
    Setup is two repeatable steps. The base role claims the invite and writes the user, membership
    and account ID as [directory rows](DATA-MODEL.md#directory-rows), in one transaction,
    and refuses a login that already belongs to a user. Then an
-   ordinary commit creates the account and its labels, and emits `account.created`. The next call
+   ordinary commit creates the account, and emits `account.created`. The next call
    finishes an interrupted setup.
 3. `jobs` creates the account's vector index. Search says "not ready" until then.
 4. Every request checks membership of the account in its path. That is cached for 60 seconds.
@@ -190,10 +195,10 @@ someone loses access, as an open connection isn't checked again.
 `POST /search` with text, filters, `as` (threads or messages), `sort` (relevance or date) and
 `fields`.
 
-- **No text:** listed from DynamoDB: a place, a label, a sender or person, dates, type, read or flagged.
+- **No text:** listed from DynamoDB: a label (places, unread and flagged are labels too), a sender or person, dates or type.
 - **With text:** as [SEARCH-DESIGN.md](../SEARCH-DESIGN.md), in ordinary Go, at most 16 queries at
-  once. Labels are [part of the search](ORGANISING.md#labels-are-in-the-search-index). Afterwards
-  core checks place, labels, read state and deletion against DynamoDB, groups by thread,
+  once. Your own labels are [part of the search](ORGANISING.md#labels-are-in-the-search-index). Afterwards
+  core checks every label, trash and spam, read state and deletion against DynamoDB, groups by thread,
   and marks matches.
 - **Filter counts:** by date from the daily rows, by sender or person from their address rows.
 - **The reply says what was left out:** `meaningBackTo` (how far back the search by meaning went),

@@ -1,0 +1,50 @@
+# Instead of the three order rules in yours.txt: `order` reads only the shop's mail and `courier`
+# only the courier's. The user's own tag, my.parcel, connects them.
+
+rule order-placed "Order placed"
+  | Only the first email adds the next step, so a later "how did we do?" doesn't add it again.
+  | There is no stop, as "Orders" does the rest.
+  run message
+  run contacts email=message.from
+  if contacts.groups contains gr_orders
+  run order issuer=contacts.id
+  if order.status is "placed"
+  addMessage type=next-step text="Watch for order"
+
+rule order-delivered "Order delivered"
+  | Above "Orders", as it only says what is special about the last email. No stop, for the same reason.
+  run message
+  run contacts email=message.from
+  if contacts.groups contains gr_couriers
+  run courier
+  if courier.status is "delivered"
+  finishMessages rule=order-placed
+  moveThread place=archive wholeThread=true
+  summariseThread summariser=text text="Delivered"
+
+rule orders "Orders"
+  | Keeps an order in one thread, whoever writes. Add new shops and couriers to the Orders group in
+  | your contacts, not here. The stop keeps confirmations sent by a list away from "Newsletters".
+  run message
+  run contacts email=message.from
+  if contacts.groups contains gr_orders
+  run order issuer=contacts.id
+  if order.isOrder is true
+  joinThread thread=order.thread
+  tagThread value=order.number
+  tagThread value=order.tracking key="my.parcel"
+  labelThread label=lb_shopping
+  stop
+
+rule parcels "Parcels"
+  | The courier knows only the tracking number. my.parcel is what "Orders" stored for it.
+  run message
+  run contacts email=message.from
+  if contacts.groups contains gr_couriers
+  run courier
+  if courier.tracking exists
+  run taggedThread as parcel key="my.parcel" value=courier.tracking
+  joinThread thread=parcel.thread
+  tagThread value=courier.tracking key="my.parcel"
+  labelThread label=lb_shopping
+  stop

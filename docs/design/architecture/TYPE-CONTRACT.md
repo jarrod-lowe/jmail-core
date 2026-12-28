@@ -42,7 +42,7 @@ Lambdas re-read the stored manifests every 5 minutes.
   "actions": ["send"],
   "settings": false,
   "summarise": true,
-  "facts": [
+  "variables": [
     { "key": "list", "kind": "text" },
     { "key": "reason", "kind": "choice", "values": ["ci_activity", "review_requested"] }
   ],
@@ -54,10 +54,10 @@ Lambdas re-read the stored manifests every 5 minutes.
       "finish": "Send email",
       "replyTo": "Reply by email to {name}",
       "replyAll": "{count, plural, one {Reply by email to # person} other {Reply by email to # people}}",
-      "fact.list": "Mailing list",
-      "fact.reason": "Reason",
-      "fact.reason.ci_activity": "Pipeline",
-      "fact.reason.review_requested": "Review asked for"
+      "variable.list": "Mailing list",
+      "variable.reason": "Reason",
+      "variable.reason.ci_activity": "Pipeline",
+      "variable.reason.review_requested": "Review asked for"
     }
   }
 }
@@ -74,7 +74,13 @@ manifest says, so a new type needs no client release. It may add a richer view f
 | `audience` | Who can ever see it: `participants`, or `account` for [private types](#private-types) | Treats it as `account` |
 | `compose` | That a user can create one, and what the form needs. Absent for a type that can't, such as RSS, and for email until 0.3 | – |
 | `compose.finish` | `send`: the type carries out a `send` action. `save`: [core stores it](#types-that-only-save) | Doesn't offer it |
+| `sends` | `true` if saving one leads to something being sent. A [rule can't add one](RULES.md#later-sending). Absent means `true`, unless the type is private and saves | – |
+| `untilDone` | `true` if a message is [shown on its thread's card until it is done](ORGANISING.md#messages-to-be-done). Only for a private type that saves | Shows it as an ordinary message |
 
+- **`summarise`** says whether the type's messages have text worth summarising. Core's
+  [built-in rule](RULES.md#the-built-in-rules) reads it, as core names no type, and [the user's
+  rules](RULES.md#summaries) can leave messages out. For a private type it is the only say, as those rules never match
+  its messages.
 - **A type says what it means, never how it looks.** No colours, CSS classes or drawings. The client
   decides that `private` is yellow, so a new look needs no type's deploy, and a client that isn't a web page
   can use the same manifest.
@@ -84,17 +90,32 @@ manifest says, so a new type needs no client release. It may add a richer view f
   can't send email. Startup gives that [for each account](PROTOCOL.md#message-types).
 - At most 256 KB, nearly all of it for `words`.
 
-### Facts
+### Variables
 
-Details of a message that a [rule](ORGANISING.md#rules) can match, and a client can show as a choice. Core never reads
-`detail`, so a type hands these over separately.
+Details of a message that a [rule](RULES.md) can match, and a client can show as a choice. Core never reads `detail`,
+so a type hands these over separately. **They make the type a [module](MODULES.md#a-message-types-own) like any
+other,** registered in the same way. The difference is that it has read the message already, so core never calls it.
 
-- **The manifest lists them:** a `key`, a `kind` (`text`, `choice`, `address` or `yesNo`), and for a `choice` the
+**A type's own** are read in a rule with `run` and the type's name, as in `run` email, which gives `email.reason`:
+
+- **The manifest lists them:** a `key`, a `kind` (`text`, `choice`, `address`, `yesNo`, `number`
+  or `date`, a day such as `2027-02-14`), and for a `choice` the
   values that have a name. Its `words` name each one. A value without a name is shown as it is.
-- **Each message carries its own** in the envelope: `"facts": { "reason": "ci_activity" }`. At most 20, of 500
+- **Each message carries its own** in the envelope: `"variables": { "reason": "ci_activity" }`. At most 20, of 500
   characters each. One the manifest doesn't list is dropped, not refused.
-- **They come from the message, so a stranger can write them.** They may choose a label, and nothing else.
-- A fact added to a manifest later exists only on messages that arrive after that.
+- One added to a manifest later exists only on messages that arrive after that.
+
+**Two are common to every type,** and read with `run` message, as `message.suspect` and `message.automatic`. Core names
+and words them, so no manifest lists them or uses their names. One that is left out is `false`:
+
+| | `true` when | [Built-in rule](RULES.md#the-built-in-rules) that uses it |
+| --- | --- | --- |
+| `suspect` | The type thinks the message is forged or spam | "Suspect mail": it starts a thread of its own, in spam |
+| `automatic` | It is an out-of-office reply or similar | "Answers": it doesn't bring a waiting thread back |
+
+**A stranger can write what most variables are taken from.** So [little can be done with one](RULES.md#values): it may
+make a rule match, be stored as a tag, or be a date within a limit. `suspect` is the type's own judgement, never the
+message's word.
 
 ### Words and languages
 
@@ -138,7 +159,12 @@ client calls [`POST /messages`](PROTOCOL.md#calls), naming a thread or none, and
 the usual path, with the `Idempotency-Key` as its `dedupeKey`. No type code runs, which keeps
 [invariant 3](README.md#invariants).
 
-**So a note's repo is little more than its manifest.** It still has one, as core names no type.
+**So a note's repo is little more than its manifest.** It still has one, as core names no type. The same repo,
+`jmail-note`, registers a second type for [next steps](ORGANISING.md#messages-to-be-done), with `untilDone`. They are two types
+and not one with a choice, so that each has its own icon, words and count, and a client needs to know about neither.
+Next steps have `summarise` off, as the card shows them anyway.
+
+**A [rule](RULES.md#adding-a-message) can add a message of such a type too,** if it is private.
 
 ## 2. Intake calls
 
@@ -167,9 +193,9 @@ opaque. Because it is fixed by the content, file names and rows are the same on 
 - **A `deliveryId` seen before** (the last 20 are kept): a retry. Nothing changes, and the stored result
   is returned.
 - **New `deliveryId`:** a second real delivery, such as mail to yourself. Core adds the delivered
-  address. The thread's [place](ORGANISING.md#places) doesn't change, with one exception.
+  address. No [rule](RULES.md) runs, with one exception.
   **If core only had the copy you sent,** this is its first arrival, and counts as new mail.
-- **A copy the type suggests as spam needs its own `dedupeKey`,** so it is a separate message. Otherwise a
+- **A copy the type marks `suspect` needs its own `dedupeKey`,** so it is a separate message. Otherwise a
   forged copy could move the real one into spam or, arriving first, take its place there.
 - **Purged, or being purged:** refused for 90 days by a tombstone, so a replayed queue can't bring back
   deleted mail. The type treats this as success.
@@ -187,7 +213,8 @@ opaque. Because it is fixed by the content, file names and rows are the same on 
   "title": "…",
   "preview": "…",
   "participants": [
-    { "role": "from", "address": { "kind": "email", "value": "a@example.com" }, "name": "A" },
+    { "role": "from", "address": { "kind": "email", "value": "a@example.com" }, "name": "A",
+      "domains": ["example.com"] },
     { "role": "to", "address": { "kind": "email", "value": "me@example.com" } }
   ],
   "deliveredTo": ["me@example.com"],
@@ -196,23 +223,25 @@ opaque. Because it is fixed by the content, file names and rows are the same on 
     "joins": ["mid:…", "mid:…"],
     "weak": { "key": "subj:…", "search": false, "withinDays": 30, "sharedParticipant": true }
   },
-  "suggestPlace": "inbox",
   "senderKind": "notification",
   "about": { "key": "…", "name": "…", "state": "bad", "says": "Failed", "link": "https://…" },
-  "facts": { "list": "…" },
-  "hints": { "automatic": false, "lossy": false, "truncated": false, "canary": "…" },
+  "variables": { "suspect": false, "automatic": false, "list": "…" },
+  "hints": { "lossy": false, "truncated": false, "canary": "…" },
   "files": [{ "id": "raw", "role": "raw" }, { "id": "p1", "role": "attachment", "name": "x.pdf" }],
   "content": { "file": "content", "sha256": "…" }
 }
 ```
 
 - `sortAt` is when the item reached us, not a date the sender wrote.
-- `senderVerified` is `yes`, `no` or `unknown`: whether the type can vouch for the `from` address. **Every
-  client shows anything but `yes`,** and flags a sender who is new to the thread.
-- `suggestPlace` is `inbox` or `spam`, and counts only for a new thread. For one that exists, core
-  [decides](ORGANISING.md#what-brings-a-thread-back).
+- `domains`, on the `from` address, is its domain and each one above it that has the same owner, nearest first. It
+  lets a [contact be a whole domain](ORGANISING.md#contacts). `contract` works it out, for kinds of address that have
+  domains.
+- `senderVerified` is `yes`, `no` or `unknown`: whether the type can vouch for the `from` address. Only `yes` lets a
+  rule see [`message.from`](RULES.md#conditions). **Every client shows anything but `yes`,** and flags a sender who is
+  new to the thread.
+- `variables` holds [what the type found](#variables), `suspect` and `automatic` among it. **A type names no
+  place:** core's [rules](RULES.md#the-built-in-rules) decide where a message goes.
 - `senderKind` and the optional `about` say [who sent it and what it's about](ORGANISING.md#who-sent-it-and-what-its-about).
-- `hints.automatic` marks an out-of-office reply or similar, which doesn't bring a waiting thread back.
 - Limits: 1 MB an envelope, 1,000 participants (core indexes them all, some in the background),
   12 thread keys, 1,000 files. A type must trim to these and set `truncated`, not have the message
   refused.
@@ -232,28 +261,35 @@ stays a file.
 | `detail` | A client that knows the type | Opaque to core, versioned by `detailSchema` |
 | `text` | Core's search and summaries | `subject`; `body` without quotes or signatures; `full` with them; `codesFrom`. All with text a person can't see removed |
 
-**Core never interprets `detail`.** If core needs a fact, it becomes an envelope field for every
+**Core never interprets `detail`.** If core needs something from it, that becomes an envelope field for every
 type.
 
 ### How core finds the thread
 
-Core's rules, the same for every type. Keys are opaque, and separate for each type.
+This is what [`run` findThread](MODULES.md#built-in-modules) does, the same for every type. The
+[rules](RULES.md#the-built-in-rules) then decide whether to join what it finds. Keys are opaque, and separate for
+each type.
 
-**A message whose `suggestPlace` is `spam` skips all of this.** Core ignores its keys, `own`
-included, starts a thread for it alone, and points no keys at that thread. So it can't pull a real thread into
-spam by reusing a real message's ID, or catch a real message that arrives later. If the user moves it out of
-spam, core then registers those of its keys that nothing else uses.
+**A `suspect` message never gets this far,** as a built-in rule [stops](RULES.md#order-and-stop) the list first. It
+starts a thread for itself alone, in spam.
 
-1. If the message is a reply sent from here, its thread is already known.
-2. Look up `own`. **It exists if a reply arrived first** and reserved it.
-3. Look up `joins` in order. The first that exists wins.
-4. If `weak.search` is set, look up its key. **A weak key holds up to 10 threads**, the most recently used,
+1. Look up `own`. **It exists if a reply arrived first** and reserved it.
+2. Look up `joins` in order. The first that exists wins.
+3. If `weak.search` is set, look up its key. **A weak key holds up to 10 threads**, the most recently used,
    as unrelated threads often share a subject. The newest that is recent enough wins, and that shares a
    participant if asked. Every message *registers* its weak key, but only some *search* by it.
-5. Otherwise start a thread.
-6. Point `own` and every `joins` key at that thread, **including keys of messages not yet seen**. One of
-   these already used by another live thread is left alone, unless that thread is in spam, when the key
-   moves to this one. The weak key instead **adds** this thread to its list, or moves it to the front.
+4. Otherwise it gives a [reference to a new thread](RULES.md#joining-a-thread), and a rule that joins it starts one.
+
+A reply sent from here needs none of this, as its thread is known.
+
+**Once the message is in a thread, whichever rule put it there or if it started one,** core points `own` and every
+`joins` key at that thread, **including keys of messages not yet seen**. One of these already used by another live
+thread is left alone, unless that thread is in spam, when the key moves to this one. The weak key instead **adds**
+this thread to its list, or moves it to the front.
+
+**A message that starts a thread in `spam` points no keys at it.** So it can't catch a real message that arrives
+later, by reusing its ID. If the user moves it out of spam, core then registers those of its keys that nothing else
+uses.
 
 **A stranger can write any key**, so two rules limit what that does. A key reserved for a message
 not yet seen counts only if the two messages share a participant besides the account's own
@@ -262,7 +298,8 @@ sender](DATA-MODEL.md#trash-spam-and-new-mail).
 
 A key that leads to a thread being purged counts as absent. In a weak key, only that thread's entry does.
 
-If the keys lead to two threads, the first wins and core records a merge candidate. Acting on it
+If the keys lead to two threads, the first wins and core records a merge candidate, unless
+a rule of the user's chose the thread. Acting on it
 is the later merge feature.
 
 ## 3. Events from core
@@ -283,7 +320,7 @@ A rule matches on `detail.events.name`. The consumer then skips entries that are
 | `account.created`, `account.deleted` | A type that keeps account data |
 | `type.settingsChanged` | RSS, to update its schedules |
 | `message.stored`, `message.contentChanged` | Core's indexing |
-| `thread.contentChanged` | Core's summaries. **Not** sent for labels, read state or a new summary |
+| `thread.contentChanged` | Core's summaries. Sent whenever [`contentRev`](DATA-MODEL.md#commits) changes. **Not** sent for labels, read state or a new summary |
 | `action.requested` | The type that owns the action, such as `send` |
 | `thread.purging` | Core's `jobs` |
 | `message.purged` | A type that keeps data about messages |
@@ -339,7 +376,7 @@ A `jmail-rss` repo, with no change to core:
 | **What it stores in core** | The same as email, through `prepare`, the upload links and `commit`: the raw entry, images it keeps, `content.json`, and the message |
 | Thread | Joins `entry:<id>`, so each article is a thread, or `feed:<id>` for a thread for each feed |
 | Display | Sanitised article HTML |
-| Facts | Feed, author, category |
+| Variables | Feed, author, category |
 | Compose, actions | None |
 
 Its table, in [single-table design](README.md#repositories):

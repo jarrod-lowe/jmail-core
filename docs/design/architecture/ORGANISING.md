@@ -1,19 +1,78 @@
-# Places, labels and rules
+# Labels, places and contacts
 
 How a thread is kept track of. This came from trying the [`jmail-web`](https://github.com/jarrod-lowe/jmail-web)
-mock-up on real people (2026-12-27). It replaces the earlier idea that Inbox, Archive, Trash and Spam
-are labels.
+mock-up on real people (2026-12-27).
+
+**Core has two ideas here: labels and rules.** A label says something about a thread. A rule is a short list of steps
+that runs **when** something happens, such as a message arriving. This page has what labels, places, open messages and
+contacts mean, and [RULES.md](RULES.md) has rules. A place, such as Desk or Archive, is a label that a thread has
+exactly one of.
+
+This replaces two earlier ideas: that Inbox and Archive are labels like any other, which let a thread be in both, and
+that places and labels are separate things, which made core treat each place as a special case.
+
+**People still see two things,** because they answer different questions:
 
 | | Place | Label |
 | --- | --- | --- |
 | Answers | What am I doing with this? | What is it about? |
 | How many | Exactly one | Any number, up to 9 |
-| Changes | When you move the thread | Only when you or a rule changes it. Moving or archiving doesn't |
-| Named by | jmail, and [translated](PROTOCOL.md#languages) | You, and never translated |
 | Mainly for | Getting through mail | Narrowing a search |
 
-If places were labels, a thread could be in Desk and Archive at once, and every client would have to
-decide what that means.
+## Labels
+
+What core knows about a label:
+
+| | Says | Example |
+| --- | --- | --- |
+| `set` | A thread has exactly one label from this set. **Core enforces it,** so no client can get it wrong. `place` is the only set | `place` for Desk, none for Travel |
+| `needsDay` | It can only be put on with a day | A day |
+| `indexed` | It is [in the search index](#labels-are-in-the-search-index) | Yes for your own labels |
+| `putOnBy` | Who may put it on: you, your rules, or only core | Only core for Sent |
+| `name` | Yours, and never translated. A built-in label has none, and its [words](PROTOCOL.md#languages) come from core | – |
+| `icon`, `tab`, `order` | How a client shows it. Core never reads these | Desk is under Waiting |
+
+**The label holds no behaviour.** What happens to a thread because of its labels is in [the rules](RULES.md).
+
+**Each label on a thread is an entry,** which says:
+
+- **`by`**: `you`, `core`, or which rule. One put on by a job carries the job's ID too.
+- **`at`**: when.
+- **`day`**, if the label needs one.
+- **`from`**, for a place: the one before it.
+
+A client can then always answer "why is this here?" and "since when?".
+
+- **A label has an ID, and its name is separate,** so renaming changes one row. Names are unique, ignoring
+  case. They are plain text.
+- **By hand always wins.** Taking off a label that a rule added is remembered on the thread, and no
+  rule puts it back. Putting it on by hand clears that, and no rule takes off one you put on.
+- **Built-in labels are part of core's release,** in one data file. They aren't stored for each account, so adding one needs
+  no change to stored data. They can't be deleted or renamed.
+- **`flagged` is a built-in label** that you or a rule can put on, and doesn't count towards the 9.
+- **`sent`, `drafts`, `unread` and `all`** are built-in labels only core puts on, worked out from the messages and
+  the place. `all` is everything but trash and spam.
+- A rule can't add a tenth label. It is skipped, and logged.
+- Deleting a label takes it off every thread, as a [job](DATA-MODEL.md#deleting-for-good), and stops the rules that
+  add it. It never deletes mail, and [can be undone](CLIENT-NEEDS.md#undoing-a-deleted-label) for a day.
+
+### Labels are in the search index
+
+Narrowing a search is what your own labels are for, so **the search must apply them, not drop results
+afterwards**. Checking them later could lose the right message before its label was looked at.
+
+- Each vector holds the IDs of its thread's `indexed` labels. This changes
+  [SEARCH-DESIGN.md](../SEARCH-DESIGN.md#filter-metadata), which left labels out. The spike's filter searches did
+  use them.
+- They were left out because changing one rewrites every vector of the thread. Most are put on by a rule
+  before the message is indexed, so that is rare.
+- **Cost, worked out from the spike's prices and not measured:** a label on 10,000 old messages rewrites about
+  0.19 GB of vectors, or about US$0.04.
+- `enrich` does the rewriting, minutes later at most. Core still checks labels against DynamoDB before
+  replying, so a label taken off never shows. One just added may be missed until then, and the reply
+  says `incomplete` while a rewrite is waiting.
+- **Places, `flagged` and `unread` aren't `indexed`,** as they change all the time. A search with one of those is still
+  checked afterwards. So is leaving out trash and spam.
 
 ## Places
 
@@ -23,20 +82,26 @@ decide what that means.
 | `now` | Now | Kept, to deal with |
 | `listen`, `desk`, `think` | Waiting | Needs headphones, a desk, or some thought |
 | `day` | Waiting | Comes back on a day, or sooner if something arrives |
-| `archive`, `trash`, `spam` | – | [As before](DATA-MODEL.md#trash-spam-and-new-mail) |
+| `archive` | – | Done with, and kept |
+| `trash`, `spam` | – | [Deleted after 30 days](RULES.md#the-built-in-rules) |
 
-A thread also records:
+**Core's code names only `inbox`, `trash` and `spam`:** the place to fall back on, and the two with
+[protections of their own](RULES.md#what-core-makes-sure-of). The rest are only in the data files of labels and rules.
 
-- **`placeSince`**, so a client can ask "Still want this?" of something left for weeks.
-- **`keptAt`**: when the user last answered "Still want this?" with yes. A client asks again only long after
-  that, and the answer holds on every device.
-- **`leftAt`**: when it was [left for later](CLIENT-NEEDS.md#left-for-later) in Sweep.
-- **`returnOn`**, the day, for a thread in `day`.
-- **`cameBack`**: why it returned (`day` or `message`), from which place, and when. A client always shows
-  this. It is cleared when the thread is next moved.
-- **`nextStep`**: a line the user wrote about what to do. Private, like [a note](TYPE-CONTRACT.md#private-types).
+**Moving a thread is putting on another place.** Core takes the old one off in the same commit. Taking a place off without
+giving another is refused, and so is giving two.
 
-**A thread you start yourself** begins in `now`, unless you choose a place as you create it.
+The entry for a thread's place replaces what were separate fields, and all of it goes when the thread next moves:
+
+| A client wants | From the place's entry |
+| --- | --- |
+| How long it has been there, to ask "Still want this?" | `at` |
+| The day it returns | `day` |
+| Why it came back, which a client always shows | `by`, `at` and `from` |
+| When you last answered "Still want this?" with yes | `keptAt`. A client asks again only long after that, on any device |
+| When it was [left for later](CLIENT-NEEDS.md#left-for-later) in Sweep | `leftAt` |
+
+The last two are the user's answers, so nothing else can give them.
 
 **Moving a thread takes effect at once**, on every screen. Testers took a move that waited for a second button
 to be finished already.
@@ -47,59 +112,24 @@ A reply can arrive while a thread is being archived on a phone that hasn't heard
 offline. The user would never see it. So **each thread in a `threads:modify` call that moves it or marks it read
 carries `seen`**, the newest message the client held.
 
-- **If a newer incoming message has arrived, the result is as though it came just after the move.** Archiving
-  then leaves the thread in `inbox`, and moving it to `desk` leaves it in `now`, with `cameBack`.
+- **If newer incoming messages have arrived, the result is as though they came just after the move.** Archiving then
+  leaves the thread in `inbox`, and moving it to `desk` leaves it in `now`. Core takes the unseen messages in order,
+  and for each:
+  1. If one of your rules chose a place for it when it arrived, that choice stands, and [is applied to the thread as
+     it now is](RULES.md#when-your-rule-moves-a-thread). Your rules aren't run again. So one that your rule archived
+     doesn't undo your move.
+  2. If none did, core runs the [last group of built-in rules](RULES.md#the-built-in-rules) again for its place alone,
+     with the thread where you moved it. What that group said on arrival doesn't count, as the thread was somewhere
+     else then.
+- **So an automatic reply** leaves a thread you moved to `desk` there, and brings one you archived back to `inbox`,
+  just as if it had come later.
+- **A [day or delay](RULES.md#days-and-delays) that a rule set for an unseen message** still counts, from when that
+  message arrived. If its time has passed, a day is no choice, and a delayed move happens at the next hourly job.
 - **Marking read marks only what was seen,** so the newer message stays unread.
 - Moving to `spam` or `trash`, or deleting for good, is refused with `conflict` instead, and the user looks again.
 - **Undo works the same way,** as it is an ordinary change carrying `seen`.
-- Labels, flags and the next step don't need it.
+- Other labels don't need it.
 - The reply gives each thread's real new state, and the client shows that.
-
-### What brings a thread back
-
-| Thread is in | A new incoming message |
-| --- | --- |
-| `inbox`, `now` | Leaves it there |
-| `listen`, `desk`, `think`, `day` | Moves it to `now`, with `cameBack` |
-| `archive`, `trash`, `spam` | [As before](DATA-MODEL.md#trash-spam-and-new-mail): to `inbox`, with care over spam |
-
-- **An automatic reply doesn't count.** The type sets `hints.automatic` for an out-of-office message. It is
-  stored and shown, and the day stands.
-- **What you add yourself, email or note, moves nothing.**
-- **Days are in the account's `timeZone`,** a new account setting. Once an hour `jobs` returns the threads whose day
-  has begun there. Each due thread has a `BACK#<day>` row, removed in the same commit as any move.
-- **"No answer yet" isn't stored.** A client sees it from the messages: you wrote last. So "wait
-  for a reply" is just `day`, and every wait ends.
-
-## Labels
-
-- **A label has an ID, and its name is separate,** so renaming changes one row. Names are unique, ignoring
-  case. They are plain text.
-- `sent` and `drafts` are kept by core from the messages. They aren't places, as a thread can be in one and
-  in Now.
-- **Each label on a thread says who put it there:** `you`, or a rule and which one.
-- **By hand always wins.** Taking off a label that a rule added is remembered on the thread, and no
-  rule puts it back. Putting it on by hand clears that.
-- Deleting a label takes it off every thread, as a [job](DATA-MODEL.md#deleting-for-good), and stops the rules that
-  add it. It never deletes mail, and [can be undone](CLIENT-NEEDS.md#undoing-a-deleted-label) for a day.
-
-### Labels are in the search index
-
-Narrowing a search is what labels are for, so **the search must apply them, not drop results
-afterwards**. Checking them later could lose the right message before its label was looked at.
-
-- Each vector holds its thread's label IDs. This changes
-  [SEARCH-DESIGN.md](../SEARCH-DESIGN.md#filter-metadata), which left them out. The spike's filter searches did
-  use them.
-- Labels were left out because changing one rewrites every vector of the thread. Most are put on by a rule
-  before the message is indexed, so that is rare.
-- **Cost, worked out from the spike's prices and not measured:** a label on 10,000 old messages rewrites about
-  0.19 GB of vectors, or about US$0.04.
-- `enrich` does the rewriting, minutes later at most. Core still checks labels against DynamoDB before
-  replying, so a label taken off never shows. One just added may be missed until then, and the reply
-  says `incomplete` while a rewrite is waiting.
-- **Place, read and flagged stay out,** as they change all the time. A search with one of those is still
-  checked afterwards.
 
 ## Who sent it, and what it's about
 
@@ -119,65 +149,99 @@ client may fold them together on screen.
 **A stranger can write all of this.** The link must be `https`, a client shows which site it goes to, and nothing
 is fetched from it. The status is what the email said when it was sent, and may be out of date.
 
+## Messages to be done
+
+**What to do next isn't part of the thread's own data. It is a message** (the owner, 2026-12-27), such as a next step:
+a private message that core saves, like a note. So it has a place in the thread, an author and a time, and is found by
+search. One in no thread yet starts its own, in `now`: a plain to-do.
+
+**Nothing in core is special to next steps** (the owner, 2026-12-28). They are one type, from the note repo, and any
+private type that saves can say the same in [its manifest](TYPE-CONTRACT.md#types-that-only-save): **`untilDone`. The
+client shows such a message on its thread's card until it is marked done.**
+
+**A message is open if its type has `untilDone` and it isn't done yet.** That is what "open" means everywhere here.
+
+- **The thread row holds `open`:** the ID of each open message, newest first, and the type, first 200
+  characters and author of the newest. So a list needs no extra read. The card shows the newest and how many more
+  there are.
+- **At most 20 open in a thread.** Another by hand is refused, and by a rule is skipped.
+- **Done** is `POST /messages:modify` with `done`, which records who and when. The message stays in the thread, shown as
+  done, and the next open one takes its place on the card. Undoing is the opposite call.
+- **Changing and deleting** are [the same as for a note](CLIENT-NEEDS.md#changing-and-deleting-a-note). A deleted one
+  leaves the card, and restoring brings it back.
+- **None of this moves the thread,** and moving the thread finishes nothing. So a thread that comes back still has its
+  open messages.
+- **Adding one while moving a thread is two calls,** and either is fine without the other.
+
+**Private messages never change a thread's date, preview or read state,** unless the thread holds nothing else. So
+adding a note to an old thread doesn't bring it to the top of a list (proposed).
+
+## Contacts
+
+**A person is a contact when you have added them, put a label on them, or written to them.** Taking somebody's mail
+out of `spam` counts too (proposed). Everybody else who ever sent you mail is a [person](../CONCEPT.md) as well, made
+automatically, and isn't a contact.
+
+**A group is a label on a person** (proposed). The owner asked for rules to go by groups in the contacts and not by
+growing lists of addresses (2026-12-28). A second kind of group would need its own names, renaming, deleting and
+undoing, and labels have all of that. So "Orders" on a shop and "Shopping" on a thread are two labels from one list,
+and may be the same one.
+
+- **A label on a person puts nothing on their mail.** [A rule](RULES.md) does that: `if contacts.labels contains
+  lb_orders`.
+- **A new shop is then one change, in your contacts,** and no rule changes.
+- **You choose who is in a group, and a rule trusts all of them alike.** Labels on people are put on only by hand.
+- **Deleting a label takes it off people too,** and stops the rules that look for it.
+
+**A contact's address can be a whole domain,** such as `@shop.example`, as shops write from many.
+
+- **It covers the domains under it,** such as `mail.shop.example`, but never crosses a domain whose owner gives names
+  under it to others: a public suffix such as `co.nz`, or a shared host.
+- **Saving `@` and one of those, or a big mail provider, is refused.** It would let strangers in.
+- **The most exact match wins:** the address, then its domain, then each one above. So one address of a shop can be
+  left out of its group.
+- **A contact can have several domains,** and its ID is the same for all. So a shop that writes from two has one set
+  of order numbers.
+- **A type supplies [the domains of an address](TYPE-CONTRACT.md#the-envelope),** nearest first, as only it knows what
+  its addresses mean. `contract` holds the list of shared ones, so that core refuses the same ones when a contact is
+  saved.
+
 ## Rules
 
-A rule puts a label on messages like the ones it describes. **Labelling is all it can do for now.** Archiving by
-rule can hide mail, so it needs its own decision.
+They have [a page of their own](RULES.md), and so has [what they know](MODULES.md).
 
-"Same sender" or "same subject" isn't enough. GitHub sends everything from one address, so a rule for
-pipeline failures has to look at why the email was sent:
+## Days, answers and automatic replies
 
-```json
-{
-  "label": "lb_7f2",
-  "match": [
-    { "field": "from", "op": "is", "values": ["notifications@github.com"] },
-    { "field": "email.reason", "op": "is", "values": ["ci_activity"] },
-    { "field": "subject", "op": "contains", "values": ["run failed"] }
-  ],
-  "except": [{ "field": "email.list", "op": "contains", "values": ["sandbox"] }]
-}
-```
+- **An automatic reply**, such as an out-of-office message, is stored and shown, and the day stands.
+- **What you add to a thread yourself, email or note, moves nothing.**
+- **"No answer yet" isn't stored.** A client sees it from the messages: you wrote last, private messages aside. So "wait
+  for a reply" is just `day`, and every wait ends.
+- **Once an hour `jobs` returns the threads whose day [has started](#when-a-day-starts).** Each has a `DUE` row, removed
+  in the same commit as any move.
+  A [delay](RULES.md#days-and-delays) uses the same kind of row and the same job.
+- **A thread is given its due date as it goes into trash or spam,** and only that date decides when "Emptying" deletes it.
+  So a changed number of days counts for what goes in from then on. Nothing is suddenly due, and nothing waits longer
+  than it was going to.
 
-- **Every `match` must hold, and no `except`.** Any one of a condition's `values` is enough. Nothing nests.
-- **Ways to match:** `is`, `contains`, `startsWith`, `endsWith`. Case is ignored.
-- **In text** (`subject`, `text` and facts of kind `text`), punctuation and repeated spaces are ignored too, and words match
-  from their start, so `tidewatch rel` finds "Tidewatch: release".
-- **In addresses, and facts that are a choice, every character counts.** `build-bot@example.com` and
-  `build.bot@example.com` are different senders.
-- **No regular
-  expressions**, as they are hard to read and a bad one can stall intake.
-- **Fields every type has:** `type`, `from`, `to`, `subject`, `text`, `hasFile`.
-- **Fields of one type** are [declared in its manifest](TYPE-CONTRACT.md#facts) and named `<type>.<key>`. Core compares
-  them without knowing what they mean.
-- **Rules look at messages. The label goes on the thread.**
-- **A `from` condition fails if `senderVerified` is `no`,** so a forged email doesn't pick up a trusted label.
-- Private messages never match.
-- At most 200 rules an account, 10 conditions a rule and 20 values a condition.
+### When a day starts
 
-**When they run:** `ingest` checks them just before it commits, so a new message arrives labelled and is indexed
-once. A rule that fails to run is logged, and never stops a message being stored.
+**A thread comes back at 7 am, not at midnight,** as it may notify your phone. The hour is an account setting,
+`dayStartsAt`, and is 7 unless you change it (the owner, 2026-12-28). It is a whole hour, and a thread can be up to an
+hour late.
 
-### Making one
-
-The client starts from a message, shows the details it really has, and the user picks which matter and
-how each must match. Nothing is picked for them.
-
-`POST /rules:preview` takes an unsaved rule, and returns:
-
-- **the threads it matches**, and
-- **near misses:** messages that fail exactly one condition, and which. They show whether a rule is too
-  narrow.
-
-It reads one address's messages if the rule has a `from` that `is` something, and otherwise the newest.
-It examines at most 2,000, and says how far back it got.
-
-Saving a rule affects new mail. **Including mail already here is a separate choice**, done as a job that can be
-undone: the labels it added carry the job's ID.
+- **It is one setting for every thread that comes back on a day,** whether you or a rule picked the day. So a rule gives
+  only a date.
+- **The time zone is the account's,** another setting. It isn't the device's or the sender's.
+- **Core stores the day, and not a moment.** So if you change either setting, threads that are waiting follow it. Friday
+  is then Friday morning where you are now.
+- **A date in a message is used as written.** "Due 15 January" is the 15th in your time zone, wherever it was sent from.
+- **Later, a time for one thread,** such as 5 pm today. It would be an optional `time` on
+  [`moveThread`](RULES.md#days-and-delays), and a time picker in the client.
 
 ## Undecided
 
-- **Places of your own,** such as "At the shops". The rows allow it, but a list of fixed places keeps the
-  buttons the same everywhere.
-- **Whether a rule may do more than label.**
-- **Correcting a wrong `senderKind`** for every message from an address.
+- **Places of your own,** such as "At the shops". Each would be one more label in the `place` set, added to "Answers".
+  But a list of fixed places keeps the buttons the same everywhere, and deleting a place needs somewhere for its
+  threads to go.
+- **More that could go the same way:** `senderKind` and `about` could be [variables](TYPE-CONTRACT.md#variables)
+  common to every type, as `suspect` and `automatic` are. Unchanged for now.

@@ -70,14 +70,17 @@ Later features, not designed for yet but not to be ruled out:
 
 - RSS, then other message types (text messages, phone calls, ...).
 - **Notes** (2026-12-27): a message type for what you write yourself, in any thread or a new one. Nobody
-  else ever sees them.
+  else ever sees them. A next step is one too, shown on its thread until it is done.
 - Languages other than English. Nothing may rule them out (2026-12-27).
 - Smarter threading, including working out that a new message of one type
   belongs in a thread of another type.
 - Moving messages between threads, merging threads, and splitting them.
-- Managing people by hand: creating, editing and merging them.
+- Merging people by hand. Adding contacts, and putting them in groups for rules to use, has [been
+  designed](architecture/ORGANISING.md#contacts) (2026-12-28).
+- Rules that send something, such as an automatic reply. None can now, and [the design leaves
+  room](architecture/RULES.md#later-sending) (2026-12-28).
 - Automatic rules that archive or flag messages as they arrive. Rules that label
-  have [been designed](architecture/ORGANISING.md#rules) (2026-12-27).
+  have [been designed](architecture/RULES.md) (2026-12-27).
 - Bulk import of existing history from Gmail. Its summaries are made up front (2026-12-26).
 - Push notifications to phones.
 - Programmatic access for scripts or AI assistants, with scoped tokens.
@@ -121,13 +124,20 @@ Later features, not designed for yet but not to be ruled out:
   what you're doing with it: Inbox, Now, one of the waiting places, Archive, Trash
   or Spam. It can also have any number of labels, which say what it's about and are
   mainly for narrowing a search. There's one Inbox across all message types.
-  This replaces "labels, not folders", where Inbox and Archive were labels too.
+  Inside core a place is a label too, one that a thread has exactly one of.
   [How](architecture/ORGANISING.md).
-- **Labels and flags belong to threads.** This is the starting assumption;
+- **Rules** (2026-12-27) are lists of steps, run when something happens: check this,
+  then do that. Built-in ones, which can't be deleted, do what places need, such as
+  bringing a thread back. Your own can label, archive and move, mark read, choose
+  what notifies you, leave messages out of AI summaries or set the summary, and
+  add a note or next step, put messages in a thread you picked or
+  keep those about one thing together, and act after a delay or on a date.
+  What a rule knows comes from modules, and [more can be added](architecture/MODULES.md) (2026-12-28).
+- **Labels belong to threads,** and a flag is one of them. This is the starting assumption;
   leave room to move them to messages if implementation shows that's the
   better choice.
 - **Archive, trash, spam and deletion.** Archiving removes a thread from the
-  Inbox. Trash keeps things for a set period, then deletes them for good.
+  Inbox, whether you do it or a rule does. Trash keeps things for a set period, then deletes them for good.
   Threads that get past ses-mail's checks can be marked as spam, or as not
   spam. Deleting for good really removes everything: the messages, their
   files, and anything derived from them, such as search entries and summaries.
@@ -140,7 +150,7 @@ Later features, not designed for yet but not to be ruled out:
   search work by person as well as by address, and tells a client which
   channels it can use to reach someone. Each account has its own people. For
   now, a person is created automatically for every address we see, and marked
-  as created automatically; managing people by hand comes later.
+  as created automatically. You can add contacts yourself, and group them. Merging comes later.
 - **Search works across types.** One search covers every message type at once,
   and narrowing to particular types is just another filter. Filters on the
   common fields (sender, recipient, date, label, read and flagged state) mean

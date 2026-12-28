@@ -8,8 +8,9 @@ that receives and sends the mail, hands over.
 
 **Design stage: nothing is built or deployed.**
 
-- **Done:** the concept, four candidate architectures, the detailed architecture, and two spikes. The one that
-  tested search and the one that chose the summary model have both been torn down.
+- **Done:** the concept, four candidate architectures, the detailed architecture, and three spikes. The one that
+  tested search and the one that chose the summary model have both been torn down. The third runs the design for
+  rules, and never used AWS.
 - **Decided:** search uses Amazon S3 Vectors, with broad filters split into date windows.
   [Nemotron Nano 3 30B writes the summaries](docs/design/spikes/SUMMARY-SPIKE.md#the-decision-2026-12-26),
   with Nova Lite as the backup. The owner's open concern is that they may be too long.
@@ -54,5 +55,7 @@ AWS access: `make test lint` from each folder.
 
 - [spikes/search/](spikes/search/): the search spike, kept as the exact record of what was
   tested.
+- [spikes/rules/](spikes/rules/README.md): the rules spike. It runs [the rules
+  design](docs/design/architecture/RULES.md) offline, on a realistic set of rules and invented mail.
 - [spikes/summary/](spikes/summary/README.md): the summary model spike, finished. It
   imports a little of the search spike's code.

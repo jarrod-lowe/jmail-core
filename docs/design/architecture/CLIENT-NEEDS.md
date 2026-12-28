@@ -27,9 +27,9 @@ Nothing is built. **Designed** means another page says how. **Proposed** means i
 | Undoes a move | The opposite change | Designed | 5 |
 | Leaves some for later and shows the next few | `leftAt` | [Proposed](#left-for-later) | 10 |
 | **Now and Waiting** | | | |
-| Lists each place, the day a thread comes back, and why it did | [Places](ORGANISING.md#places) | Designed | 5, 6 |
-| Asks "Still want this?" once | `keptAt` | Designed | 10 |
-| Shows your next step | `nextStep` | Designed | 5 |
+| Lists each place, the day a thread comes back, and why it did | [The place's entry](ORGANISING.md#places) on the thread | Designed | 5, 6 |
+| Asks "Still want this?" once | `at` and `keptAt`, on [the place's entry](ORGANISING.md#places) | Designed | 10 |
+| Shows what is to be done, such as a next step, how many more there are, and marks one done | [`open`](ORGANISING.md#messages-to-be-done) on the thread, `messages:modify` | Designed | 11 |
 | Shows what someone is asking you | The preview for now, and `ask` later | [Put off](#what-someone-is-asking) | Later |
 | **A thread** | | | |
 | Shows messages of any type, safely | `GET /threads/{id}`, [manifest](TYPE-CONTRACT.md#1-registration) | Designed | 4 |
@@ -40,7 +40,17 @@ Nothing is built. **Designed** means another page says how. **Proposed** means i
 | **Labels and rules** | | | |
 | Adds, takes off, makes and renames labels | `/labels`, `threads:modify` | Designed | 5 |
 | Undoes deleting a label | `labels:restore` | [Proposed](#undoing-a-deleted-label) | 10 |
-| Builds a rule from an email, with matches and near misses | [Rules](ORGANISING.md#rules) | Designed | 6 |
+| Builds a rule from an email, with matches and near misses | [Rules](RULES.md#making-one) | Designed | 6 |
+| Blocks a sender | [A rule that moves to spam](RULES.md#trash-and-spam) | Designed. **Not in the mock-up yet** | 6 |
+| Leaves mail out of summaries, or gives it a summary of your own | [Summaries by rule](RULES.md#summaries) | Designed. **Not in the mock-up yet** | 7 |
+| Archives, files or marks mail read by rule, and says which rule did it | [Your rules](RULES.md#when-your-rule-moves-a-thread) | Designed. **Not in the mock-up yet** | 6 |
+| Sends messages like this one to a thread you pick | [Joining a thread](RULES.md#joining-a-thread) | Designed. **Not in the mock-up yet** | 6 |
+| Archives a thread by rule after a delay, or brings it back on a date in the message, and says so on the card | [Days and delays](RULES.md#days-and-delays) | Designed. **Not in the mock-up yet** | 6 |
+| Adds a next step or note by rule, or [finishes one](RULES.md#finishing-messages), and says which rule did | [Adding a message](RULES.md#adding-a-message) | Designed. **Not in the mock-up yet** | 11 |
+| Shows the built-in rules above and below yours in one list, with "after everything" last, and changes their few values | [Built-in rules](RULES.md#the-built-in-rules) | Designed. **Not in the mock-up yet** | 6, 9 |
+| Gives a rule a description, and says when no rule chose a message's thread | [The stored form](RULES.md#the-stored-form), [after everything](RULES.md#after-everything) | Designed. **Not in the mock-up yet** | 6 |
+| Keeps contacts, with groups and whole domains | [Contacts](ORGANISING.md#contacts) | Designed. **Not in the mock-up yet** | 6 |
+| Turns a plugin on, after showing what it sees and may ask | [Approving a plugin](MODULES.md#approving-a-plugin) | Designed. **Not in the mock-up yet** | Later |
 | **Everything** | | | |
 | Finds by words, meaning, place, label, person and date | `POST /search` | Designed | 6 |
 | Scrolls anywhere in a long list | [Month totals](DATA-MODEL.md#any-position-in-a-big-inbox) | Designed | 5 |
@@ -58,8 +68,8 @@ All of this is **proposed**.
 
 ### Totals for each place
 
-Startup gives the total and unread count of `inbox`, `now` and each waiting place. They are the sums of that place's
-[month rows](DATA-MODEL.md#sync), read side by side, so there is nothing new to store or keep right. Archive isn't included,
+Startup gives the total and unread count of each place but archive, trash and spam. They are the sums of that place's
+[month rows](DATA-MODEL.md#sync), read side by side, so there is nothing new to store or keep right. Archive is left out,
 as it covers many years. A client then adjusts them from the changes it sees.
 
 ### Your own addresses
@@ -73,7 +83,7 @@ A reply is from the address the message was sent to, which `deliveredTo` gives, 
 
 ### Left for later
 
-`threads:modify` can set `leftAt` on a thread in `inbox`. The client shows threads without it first, then the rest, oldest
+`threads:modify` can set `leftAt` on the [entry](ORGANISING.md#places) of a thread in `inbox`. The client shows threads without it first, then the rest, oldest
 `leftAt` first. A move or a new incoming message clears it. Every device then agrees on what comes next.
 
 ### What someone is asking
@@ -92,8 +102,9 @@ On a card kept for thinking about, the client shows the question itself, such as
 
 ### Changing and deleting a note
 
-Only for messages the account made itself of a [type that only saves](TYPE-CONTRACT.md#types-that-only-save). Mail that
-arrived is never changed, and is deleted by the thread.
+The same for any private message, such as a next step. Only for messages of a [type that only
+saves](TYPE-CONTRACT.md#types-that-only-save), written by you or [by your rule](RULES.md#adding-a-message). Changing a rule's makes it yours. Mail that arrived
+is never changed, and is deleted by the thread.
 
 - **`PATCH /messages/{id}`** replaces its content, as a new version, and sets `editedAt`. It carries the `rev` it
   started from, so two devices can't overwrite each other: the second gets `conflict`.
@@ -155,13 +166,16 @@ An action of `jmail-email`, `unsubscribe`, offered on a message only when the se
 
 ### Phone notifications
 
-A new Lambda, `notify`, listens to the bus and uses Web Push.
+A new Lambda, `notify`, listens to the bus and uses Web Push. A [built-in rule](RULES.md#the-built-in-rules) says
+which messages count, and [your own](RULES.md#actions) can say otherwise. The Lambda follows what is stored
+on the message.
 
 - **`PUT` and `DELETE /devices/{id}`** add and remove one. Logging out removes it, and so does a push service that says it
   has gone.
 - The user chooses **nothing, people only, or everything**, and whether threads that come back count. "People only"
   leaves out `bulk` and `notification`, so a wrong guess can cost a notification but never the message.
-- One is sent at most once for each message, and not for spam or for anything already read.
+- One is sent at most once for each message, and not for spam, for anything already read, or for what [a rule of yours
+  filed](RULES.md#when-your-rule-moves-a-thread) anywhere but `inbox` or `now`, unless a rule says `notify`.
 - The key that signs them is a secret in SSM, and [can be changed](../CONCEPT.md#files-and-attachments) without every device
   signing up again on the same day.
 

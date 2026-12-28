@@ -31,19 +31,20 @@ An email that can't be parsed is still stored: the raw file, whatever headers ca
 
 | Contract field | Rule |
 | --- | --- |
-| `dedupeKey` | `Message-ID` plus a hash of the whole body with attachments, `From`, `Subject` and `Date`. Without a `Message-ID`, a hash of the whole raw email. The body is included so that someone reusing a known ID can't hide a real email. An email suggested as `spam` adds a marker to the hash, so a forged copy is never taken for the real one |
+| `dedupeKey` | `Message-ID` plus a hash of the whole body with attachments, `From`, `Subject` and `Date`. Without a `Message-ID`, a hash of the whole raw email. The body is included so that someone reusing a known ID can't hide a real email. An email marked `suspect` adds a marker to the hash, so a forged copy is never taken for the real one |
 | `deliveryId` | The SES message ID |
 | `sortAt` | When SES received it |
 | `senderVerified` | From SES's own DMARC result in the event: pass is `yes`, fail is `no`, anything else `unknown`. Also `unknown` unless there is exactly one `From` header with one address, as SES and our parser could pick different ones. **Never from an `Authentication-Results` header in the email**, which a sender can forge |
 | `threading.own` | This `Message-ID` |
 | `threading.joins` | `In-Reply-To`, then `References` from last to first. At most 10: the first and the last 9 |
 | `threading.weak` | The subject without `Re:` and similar, on every email. `search` is set only for a reply that has neither header. 30 days, with a shared participant |
+| `domains`, on `from` | From the part after the `@`, by `contract`'s list of public suffixes and shared hosts |
 | Address value | Lowercased, with an internationalised domain in its ASCII form. The `+tag` is kept |
-| `senderKind` | `notification` for a service in the same table as `facts`. Otherwise `bulk` with `List-Unsubscribe`, `List-Id` or `Precedence: bulk`. Telling a `person` from an `organisation` is a guess from the address and name. **To check** how often it is right, by counts only |
+| `senderKind` | `notification` for a service in the same table as `variables.reason`. Otherwise `bulk` with `List-Unsubscribe`, `List-Id` or `Precedence: bulk`. Telling a `person` from an `organisation` is a guess from the address and name. **To check** how often it is right, by counts only |
 | `about` | For services in that table whose emails say it reliably, GitHub first. Left out otherwise |
-| `hints.automatic` | `Auto-Submitted` with any value but `no`, unless `senderKind` is `bulk` or `notification` |
-| `facts` | `list` from `List-Id`. `reason` from a small table of services that say why they wrote, starting with GitHub's `X-GitHub-Reason` header. **To check** against real GitHub email |
-| `suggestPlace` | `inbox`. **`spam` instead when DMARC failed and the sender's policy is `quarantine`** (the owner, 2026-12-26). Core then [ignores its thread keys](TYPE-CONTRACT.md#how-core-finds-the-thread), so it can't pull a real thread into spam |
+| `variables.automatic` | `true` for `Auto-Submitted` with any value but `no`, unless `senderKind` is `bulk` or `notification` |
+| `variables.list`, `variables.reason` | `list` from `List-Id`. `reason` from a small table of services that say why they wrote, starting with GitHub's `X-GitHub-Reason` header. **To check** against real GitHub email |
+| `variables.suspect` | **`true` when DMARC failed and the sender's policy is `quarantine`** (the owner, 2026-12-26). Core then puts it in spam and [ignores its thread keys](TYPE-CONTRACT.md#how-core-finds-the-thread), so it can't pull a real thread into spam |
 | `detail` (`email/1`) | Selected headers, MIME structure, authentication results, `Reply-To`, mailing list and unsubscribe links, calendar parts |
 
 **Files:** `raw` (the original, `message/rfc822`), each attachment and inline image, any body too

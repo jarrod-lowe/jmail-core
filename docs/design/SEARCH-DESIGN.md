@@ -143,7 +143,7 @@ lower-cased and without repeats, to the `codes` field:
 | --- | --- | --- |
 | `type`, `from`, `to` (To, Cc and Bcc), `date` (epoch seconds), `threadId` | on every vector | the same |
 | `msg` (the message's key), `chunk`, `kind` (`body` or `subject`) | on every vector | the same: windows and message filters use them |
-| `labels` | on every vector | **the same, since 2026-12-27**: [why](architecture/ORGANISING.md#labels-are-in-the-search-index). A change rewrites every vector of the thread (3 gets and 1 put for a 100-message thread of 207 vectors) |
+| `labels`: those marked `indexed`, which are the user's own | on every vector | **the same, since 2026-12-27**: [why](architecture/ORGANISING.md#labels-are-in-the-search-index). A change rewrites every vector of the thread (3 gets and 1 put for a 100-message thread of 207 vectors) |
 | `read`, `flagged`, and the thread's place | the first two, on every vector | **left out**: they change too often to rewrite the vectors each time |
 | `set` | which test corpus | not needed |
 

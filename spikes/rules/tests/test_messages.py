@@ -1,0 +1,161 @@
+"""What `addMessage` adds is a message like any other, but a private one. Core goes by the flags of
+its type, so a next step gets nothing special."""
+
+from pathlib import Path
+
+import pytest
+
+from rulespike import core
+from rulespike.notation import parse
+from rulespike.types import TYPES
+from rulespike.walks import SHOP, Walk
+
+MADE_UP = {"sends": False, "private": True, "untilDone": True}
+RULES = """
+rule adds "Adds"
+  run message
+  if message.from is "orders@shop.example"
+  joinThread thread=th_backups
+  if message.subject contains "add"
+  addMessage type={type} text="Look at it"
+
+rule finishes "Finishes"
+  run message
+  if message.subject contains "finish"
+  finishMessages rule=adds
+
+rule clears "Clears"
+  run message
+  if message.subject contains "clear"
+  moveThread place=archive wholeThread=true
+"""
+
+
+def walk_with(message_type):
+    walk = Walk("", yours=parse(RULES.replace("{type}", message_type)))
+    walk.core.threads["th_backups"]["place"] = "inbox"
+    return walk
+
+
+def added(walk):
+    return [m for m in walk.core.messages.values() if m["by"] not in ("them", "you")]
+
+
+def test_it_is_a_message_in_the_thread_just_after_the_one_that_caused_it():
+    walk = walk_with("next-step")
+    walk.mail("", SHOP, "add")
+    walk.mail("", SHOP, "Hello")
+    first, step, second = walk.core.threads["th_backups"]["messages"]
+    assert (first, second) == ("m1", "m2")
+    assert walk.core.messages[step] == {
+        "type": "next-step",
+        "text": "Look at it",
+        "private": True,
+        "by": "adds",
+        "thread": "th_backups",
+        "done": False,
+    }
+    assert "steps" not in walk.core.threads["th_backups"]
+
+
+@pytest.mark.parametrize("message_type", ["next-step", "chore"])
+def test_any_type_with_until_done_works_the_same(monkeypatch, message_type):
+    """`chore` is made up here, and core has never heard of it."""
+    monkeypatch.setitem(TYPES, "chore", MADE_UP)
+    walk = walk_with(message_type)
+    for _ in range(2):  # the second has the last one still open, so it adds nothing
+        assert walk.mail("", SHOP, "add")["todo"] == ["Look at it"]
+    assert walk.mail("", SHOP, "clear")["place"] == "inbox"
+    row = walk.mail("", SHOP, "finish and clear")
+    assert (row["todo"], row["done"], row["place"]) == ([], 1, "archive")
+    assert walk.mail("", SHOP, "add")["todo"] == ["Look at it"]
+    assert [(m["type"], m["done"]) for m in added(walk)] == [
+        (message_type, True),
+        (message_type, False),
+    ]
+
+
+def test_one_added_by_the_same_email_keeps_the_thread_too():
+    assert walk_with("next-step").mail("", SHOP, "add, clear")["place"] == "inbox"
+
+
+def test_a_rule_adds_one_for_each_email():
+    """Its ID comes from the rule and the email, so a second would take the place of the first."""
+    text = 'rule r "R"\n addMessage type=note text="1"\n addMessage type=next-step text="2"'
+    walk = Walk("", yours=parse(text))
+    walk.mail("", SHOP, "Hello")
+    assert [m["text"] for m in added(walk)] == ["1"]
+
+
+def test_one_with_no_until_done_is_added_once_to_a_thread_ever():
+    walk = walk_with("note")
+    # It is never open, so the thread can be archived, and there is nothing to finish.
+    row = walk.mail("", SHOP, "add, clear")
+    assert (row["todo"], row["done"], row["place"]) == ([], 0, "archive")
+    assert "Finishes" not in walk.mail("", SHOP, "add, finish")["rules"]
+    (note,) = added(walk)
+    assert (note["type"], "done" in note) == ("note", False)
+
+
+def test_each_thread_and_each_rule_has_its_own():
+    """Even a rule whose ID is the word core uses for who sent a message."""
+    text = """
+rule them "One"
+  addMessage type=note text="1"
+
+rule two "Two"
+  addMessage type=note text="2"
+"""
+    walk = Walk("", yours=parse(text))
+    first = walk.mail("", SHOP, "Hello")
+    walk.mail("", SHOP, "Re", references=[first["message"]])
+    walk.core.new_thread("inbox", "th_old")
+    walk.mail("", SHOP, "Another")
+    notes = [(m["by"], m["thread"]) for m in walk.core.messages.values() if m["private"]]
+    assert notes == [("them", "th_2"), ("two", "th_2"), ("them", "th_4"), ("two", "th_4")]
+
+
+def test_a_rule_called_them_can_add_to_a_thread_with_mail_in_it():
+    walk = Walk("", yours=[])
+    first = walk.mail("", SHOP, "Hello")
+    walk.core.groups[1]["rules"] = parse('rule them "T"\n addMessage type=note text="1"')
+    walk.mail("", SHOP, "Re", references=[first["message"]])
+    assert [m["text"] for m in walk.core.messages.values() if m["private"]] == ["1"]
+
+
+@pytest.mark.parametrize(("private", "place"), [(False, "inbox"), (True, "spam")])
+def test_a_private_message_isnt_something_you_wrote_to_anybody(private, place):
+    """An answer to you is above the rules that file mail. A note, yours or a rule's, isn't one."""
+    file = 'rule f "File"\n joinThread thread=new\n moveThread place=spam'
+    walk = walk_with("next-step")
+    walk.mail("", SHOP, "add")
+    walk.core.you_write("th_backups", "you1", private=private)
+    walk.core.groups[1]["rules"] = parse(file)
+    row = walk.mail("", SHOP, "Re", references=["m1"])
+    assert (row["thread"] == "th_backups", row["place"]) == (not private, place)
+
+
+def test_nor_is_it_mail_that_came():
+    """So it isn't unread, no mail can refer to it, and it doesn't keep a thread from being
+    archived, though no rule of yours joined it to one."""
+    walk = walk_with("note")
+    walk.mail("", SHOP, "add")
+    walk.core.you_write("th_backups", "note1", private=True)
+    walk.core.threads["th_backups"]["kept"] = False
+    unread = [m for m, message in walk.core.messages.items() if message.get("read") is False]
+    assert unread == ["m1"]
+    reply = walk.mail("", "x@y.example", "Re", references=["note1"])
+    assert reply["thread"] != "th_backups"
+    assert walk.mail("", SHOP, "clear")["place"] == "archive"
+
+
+def test_no_email_can_take_the_id_of_one():
+    walk = walk_with("next-step")
+    walk.mail("", SHOP, "add")
+    ids = [m for m, message in walk.core.messages.items() if message["private"]]
+    assert ids and not any(isinstance(m, str) for m in ids)
+
+
+def test_core_names_no_type():
+    code = Path(core.__file__).read_text()
+    assert not [name for name in TYPES if f'"{name}"' in code]
