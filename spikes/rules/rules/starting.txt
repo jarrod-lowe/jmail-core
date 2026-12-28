@@ -124,7 +124,9 @@ rule new-thread-of-yours "New thread of yours"
 rule summarise-yours "Summarise what you write"
   | The usual summary, unless a rule above chose another, or any rule said none.
   run message message=trigger.message
+  run thread thread=message.thread
   if message.canSummarise is true
+  if thread.place isNot spam
   summariseThread summariser=standard
 
 when time.comes

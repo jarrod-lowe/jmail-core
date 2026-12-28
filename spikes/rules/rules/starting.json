@@ -92,7 +92,9 @@
   ]},
   {"id": "summarise-yours", "when": "message.saved", "name": "Summarise what you write", "description": "The usual summary, unless a rule above chose another, or any rule said none.", "steps": [
     {"run": "message", "args": {"message": {"ref": "trigger.message"}}},
+    {"run": "thread", "args": {"thread": {"ref": "message.thread"}}},
     {"if": ["message.canSummarise", "is", [true]]},
+    {"if": ["thread.place", "isNot", [{"id": "spam"}]]},
     {"do": "summariseThread", "args": {"summariser": {"id": "standard"}}}
   ]},
   {"id": "emptying", "when": "time.comes", "name": "Emptying", "description": "How many days a thread stays in Trash or Spam is a setting. This must be above \"Its time\", or a\nthread that has only just got to Trash is deleted at once. The stop is because nothing below it\nmatters to a thread that is gone.", "steps": [
