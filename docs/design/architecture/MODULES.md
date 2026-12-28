@@ -151,7 +151,8 @@ told.
 or an answer. Any other refuses the whole result. So a module can choose between threads that core found, and can never name one.
 
 All are written `{ "id": … }`, as [a constant in a rule](RULES.md#the-stored-form) is. The manifest says which kind each
-is, and core checks that it is one. **Text from a message is never an ID:** where a reference belongs, text is
+is. **Core checks every one against that kind, and against what the module was given of that kind,** as a label and a
+place could share an ID. **Text from a message is never an ID:** where a reference belongs, text is
 refused.
 
 In a call to a plugin a reference is only a stand-in, such as `r1`, good for that call. Real thread IDs stay in core. A

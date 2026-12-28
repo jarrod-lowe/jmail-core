@@ -64,8 +64,17 @@ The thread `new` is a new thread.
 
 **A constant doesn't say what kind of thing it is, as what it is written beside does:** the action's argument, or the
 value that an `if` compares it with, whose kind is in [the module's manifest](MODULES.md#the-manifest). So `label=`
-takes only a label, and `currentThread.place is` only places. This is checked when the rule is saved. If an ID of
-the wrong kind got through, it would find nothing when the rule runs, and so do nothing.
+takes only a label, and `currentThread.place is` only places. This is checked when the rule is saved.
+
+**Two things of different kinds could share an ID,** such as a label and a place. So these are checked when the rule
+runs, too:
+
+- **An action's ID must exist as the kind its argument takes.** `label=` looks only among labels. If there is none, the
+  action is skipped.
+- **Each ID in a module's result** must be of the kind its manifest declares, and [one it was
+  given](MODULES.md#references).
+
+An `if` that compares IDs of different kinds is refused only when saving. The handler just compares the two IDs.
 
 The schema. [Checks when saving](#checks-when-saving) are on top of it.
 
@@ -94,7 +103,8 @@ The schema. [Checks when saving](#checks-when-saving) are on top of it.
     },
     "constant": {
       "type": "object", "required": ["id"], "additionalProperties": false,
-      "properties": { "id": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,99}$" } }
+      "properties": { "id": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,99}$",
+                              "not": { "enum": ["true", "false"] } } }
     },
     "value": { "oneOf": [
       { "type": "string", "maxLength": 500 }, { "type": "number" }, { "type": "boolean" },
@@ -238,7 +248,7 @@ such a rule does anything else.
 | [`tagThread`](#tags) | `value`: one that a module gave. Later, [`key`](#tags) | All are added, up to 4 | – | Yes |
 | `labelThread` | `label` | For each label, the first to put it on or take it off decides | One you took off stays off | Yes |
 | `unlabelThread` | `label` | The same | **Takes off only one that a rule put on** | Yes |
-| [`moveThread`](#when-your-rule-moves-a-thread) | `place`. With `place=day`, `day`: a date. With `place=archive`, perhaps `wholeThread=true` | The first that can be done decides | Where you put a thread stands | Yes, if still in `inbox` |
+| [`moveThread`](#when-your-rule-moves-a-thread) | `place`. With `place=day`, `date`. With `place=archive`, perhaps `wholeThread=true` | The first that can be done decides | Where you put a thread stands | Yes, if still in `inbox` |
 | [`moveThreadLater`](#days-and-delays) | `place`: `archive` or `trash`. `hours` | The first decides | Moving, keeping or writing in the thread cancels it | No |
 | [`summariseThread`](#summaries) | `summariser`. With `summariser=text`, `text` | The first decides | – | Yes |
 | [`addMessage`](#adding-a-message) | `type`, `text` | Each adds its own, up to 2 | One you deleted or finished stays so | Yes, one a thread |
@@ -337,8 +347,8 @@ owner, 2026-12-28). People see labels, and never need to see tags. A client may 
 - **The two sides are apart.** A module [asks which thread has a tag](MODULES.md#questions), and a rule says what is
   tagged. A module can't set one.
 - **Keys of your own,** as in `tagThread value=order.tracking key="my.parcel"`, connect two plugins that know nothing
-  of each other. A key is plain text. A small module, `taggedThread`, looks them up. **They can wait** until there are two
-  such plugins.
+  of each other. A key is text written in the rule, never a reference, or a stranger's text could choose it. A small module,
+  `taggedThread`, looks them up. **They can wait** until there are two such plugins.
 
 **Two that arrive at once:** one commit goes through. The other finds that its answer has changed, runs again, and
 joins the first one's thread.
@@ -459,7 +469,7 @@ archived with the rest. It would still be unread, in every search, and marked as
 
 ```text
 run dates as pay from=bill.due daysBefore=3 within=60
-moveThread place=day day=pay.day
+moveThread place=day date=pay.day
 ```
 
 - **A date may be a stranger's, so it is limited.** `dates` gives nothing for a day that isn't after today, or is more
@@ -565,11 +575,12 @@ The handler relies on none of these to be safe. They catch mistakes. A rule is r
 - a module isn't there, or [isn't turned on](MODULES.md#approving-a-plugin) for this account
 - a `run` or an action has an argument it doesn't take, lacks one it needs, or is given the wrong kind
 - an ID isn't of the kind that is wanted there, such as a rule's ID in `label`. A `thread` goes only in `joinThread`,
-  and a `date` only in `day`, or either in a module's argument of that kind
+  and a `date` only in `date`, or either in a module's argument of that kind
 - a list is compared with anything but `contains`, `exists` or `missing`, or `atLeast` is given anything but a number
 - it is yours, and has [`joinThread` with no check of the sender above it](#joining-a-thread), an action before its
   first `if`, or an action that is only core's
 - it has two of an action where only the first counts
+- a tag's [`key`](#tags) isn't text written in the rule
 - its `text` isn't a literal, or has `{` or `}` in it, which are kept for [filling in values
   later](MODULES.md#later-patterns-of-your-own)
 - `addMessage` names a type that [sends, that others can see](#adding-a-message), or that core doesn't know.
