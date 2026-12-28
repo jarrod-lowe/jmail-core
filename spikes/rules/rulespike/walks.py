@@ -167,7 +167,7 @@ def new_shop():
     walk = Walk("A second shop, given the Orders label", note)
     walk.mail("Shop confirms", SHOP, "Order 1001", "Thank you.")
     walk.mail("Books, not yet added", "hello@books.example", "Order 1001", "Thank you.")
-    walk.core.contacts.append(
+    walk.core.add_contact(
         {"id": "ct_books", "addresses": ["@books.example"], "labels": ["lb_orders"]}
     )
     walk.mail("Books, once added", "hello@books.example", "Order 1001", "Thank you.")

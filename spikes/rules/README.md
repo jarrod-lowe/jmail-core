@@ -95,7 +95,7 @@ all of them, and core carries them out:
   whole. Without `untilDone`, as for a note, a rule adds one to a thread, ever. [test_messages.py](tests/test_messages.py)
   makes up a type, which works with no change to core.
 - **Done says who and when:** you or a rule, by its ID. Opening it again clears both, and keeps the thread from being
-  archived whole.
+  archived whole. Then only you can finish it, and until you do, its rule adds no other.
 - **A private message isn't mail.** It is never unread, no email can refer to it, and a note of yours in a thread doesn't
   count as having written to anybody.
 - **There is room for sending, and none is built.** A type of message has a flag that says it sends, and `addMessage`
@@ -169,7 +169,7 @@ conversation. If a crash looked like "new", it would split the conversation. The
 - **`message.from` only for a verified sender.** It removed every special case about forgery from the handler.
 - **References only from what a module was given.** Every hostile module was stopped.
 - **Core's guarantees,** with the rules, their steps and their groups shuffled, 40 times.
-- **Labels on people.** They come from the same list as those on threads. [A new shop](rulespike/walks.py) needs no change to any rule. The handler needed one more
+- **Labels on people.** They come from the same list as those on threads: only your own, up to 9. [A new shop](rulespike/walks.py) needs no change to any rule. The handler needed one more
   check, that a list `contains` a value.
 - **A contact's ID as who issued an order.** `run order issuer=contacts.id` is one argument, and covers a shop that writes
   from two domains.
@@ -298,9 +298,9 @@ more than this. **These are known gaps, left out as the spike needn't prove them
   a thread in spam. Here nothing joins one.
 - Thread keys. `findThread` follows only the IDs a message refers to.
 - `tagThread`: the limit of 50 tags on a thread.
-- `labelThread`: a label you took off by hand can come back, and nothing stops a tenth.
+- `labelThread`: a label you took off by hand can come back, nothing stops a tenth, and a rule can't use `flagged`.
 - `addMessage`: the 20 rules a thread remembers. Here it looks at every message.
-- `finishMessages`: open messages you wrote or changed by hand, and leaving alone one that you reopened.
+- `finishMessages`: open messages you wrote or changed by hand.
 - `moveThread`: the account's time zone, threads coming back on their day, saying you still want one, and
   [moves that cross a message](../../docs/design/architecture/ORGANISING.md#moving-a-thread-that-has-just-changed).
 - `summariseThread`: only the choice for each message is kept. No summary is made, and nothing works out the thread's.
@@ -326,6 +326,6 @@ Lines of code, without blank lines, comments and docstrings:
 
 | Handler | Modules | Exchange | Core | Check on saving | Notation |
 | --- | --- | --- | --- | --- | --- |
-| **63** | 176 | 74 | 392 | 149 | 112 |
+| **63** | 176 | 74 | 403 | 152 | 112 |
 
 **Core is the big part,** not the modules. Over a third of it decides what the actions come to, with every guarantee in it.

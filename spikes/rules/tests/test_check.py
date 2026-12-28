@@ -88,7 +88,11 @@ def test_the_shipped_rules_can_be_saved_and_each_says_why_it_is_there(name):
             "  run findThread\n  run currentThread\n  if currentThread.place is findThread.thread",
             "can't be compared",
         ),
-        ("  run contacts\n  if contacts.labels contains inbox", "no label called inbox"),
+        *(
+            (f"  run contacts\n  if contacts.labels contains lb_x, {label}", f"{label} can't go on")
+            for label in ("inbox", "flagged", "unread")
+        ),
+        ("  run contacts\n  if contacts.labels contains lb_none", "no label called lb_none"),
         ('  run contacts\n  if contacts.labels contains "lb_family"', "can't be compared"),
         # A check of who sent it has to be about who sent it.
         (

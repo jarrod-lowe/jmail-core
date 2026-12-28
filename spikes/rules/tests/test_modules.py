@@ -288,7 +288,7 @@ rule two "Two"
 def test_a_changed_address_book_is_noticed_at_commit():
     walk = Walk("", contacts=[])
     draft = walk.draft(SHOP, "Order 1001", "Thank you.")
-    walk.core.contacts.append(
+    walk.core.add_contact(
         {"id": "ct_shop", "addresses": ["@shop.example"], "labels": ["lb_orders"]}
     )
     row = walk.commit("", draft)

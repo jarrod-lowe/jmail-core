@@ -2,7 +2,7 @@
 
 import re
 
-from rulespike.core import FIELDS, is_your_key, summary_of
+from rulespike.core import BUILT_IN_LABELS, FIELDS, PLACES, is_your_key, summary_of
 from rulespike.exchange import IDS
 from rulespike.notation import parse, show
 from rulespike.types import can_add
@@ -92,6 +92,9 @@ def problems(rule, manifests, ids, yours=True):
                 found.append(f"{ref} is a {left}, and can't be compared with one of these")
             if left == "labels" and op not in ("contains", "exists", "missing"):
                 found.append("a list needs contains, exists or missing")
+            for value in values[0] if left == "labels" and values else []:
+                if isinstance(value, dict) and value.get("id") in (*PLACES, *BUILT_IN_LABELS):
+                    found.append(f"{value['id']} can't go on a person: it isn't your own label")
             if op == "atLeast" and {left, *kinds} != {"number"}:
                 found.append("atLeast needs a number")
             if op == "is" and real_name(ref) in ("message.from", "message.domain"):

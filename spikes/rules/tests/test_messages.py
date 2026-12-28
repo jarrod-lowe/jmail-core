@@ -94,6 +94,37 @@ def test_done_says_who_and_when_and_undoing_it_clears_both():
     assert walk.mail("", SHOP, "clear")["place"] == "inbox"
 
 
+def test_no_rule_finishes_what_you_reopened_or_adds_another_beside_it():
+    walk = walk_with("next-step")
+    walk.mail("", SHOP, "add")
+    walk.mail("", SHOP, "finish")
+    walk.core.you_reopen(("m1", "adds"))
+    for subject in ("finish", "finish and add", "add", "finish"):
+        row = walk.mail("", SHOP, subject)
+        assert (row["todo"], row["done"]) == (["Look at it"], 0)
+        assert "Finishes" not in row["rules"]
+    # Once you finish it, the rule starts afresh.
+    walk.core.you_finish(("m1", "adds"))
+    row = walk.mail("", SHOP, "add")
+    assert (row["todo"], row["done"]) == (["Look at it"], 1)
+    row = walk.mail("", SHOP, "finish")
+    assert (row["todo"], row["done"]) == ([], 2)
+
+
+def test_what_you_reopened_takes_no_room_from_what_a_rule_may_finish():
+    adds = "".join(f'\nrule a{n} "A"\n addMessage type=next-step text="{n}"' for n in range(4))
+    walk = Walk("", yours=parse(adds))
+    walk.mail("", SHOP, "Hello")
+    walk.mail("", SHOP, "Hello", references=["m1"])
+    for message in (("m1", "a0"), ("m1", "a1")):
+        walk.core.you_finish(message)
+        walk.core.you_reopen(message)
+    walk.core.groups[1]["rules"] = parse(
+        'rule f "F"\n' + "\n".join(f" finishMessages rule=a{n}" for n in range(4))
+    )
+    assert walk.mail("", SHOP, "Hello", references=["m1"])["todo"] == ["0", "1"]
+
+
 def test_what_has_no_until_done_cant_be_finished_by_hand():
     walk = walk_with("note")
     walk.mail("", SHOP, "add")

@@ -156,8 +156,31 @@ rule off "Off"
     assert walk.core.contacts == people == CONTACTS
 
 
-@pytest.mark.parametrize("label", ["inbox", "lb_deleted"])
-def test_a_person_has_only_labels_that_there_are_and_a_place_isnt_one(label):
-    person = {"id": "ct", "addresses": [SHOP], "labels": [label, "lb_x"]}
-    walk = Walk("", contacts=[person])
+def person(*labels):
+    return {"id": "ct", "addresses": [SHOP], "labels": list(labels)}
+
+
+@pytest.mark.parametrize("label", ["inbox", "flagged", "unread", "lb_unheard_of"])
+def test_only_a_label_of_your_own_goes_on_a_person(label):
+    with pytest.raises(ValueError, match=f"{label} can't go on a person"):
+        Walk("", contacts=[person("lb_x", label)])
+    walk = Walk("", contacts=[])
+    with pytest.raises(ValueError, match=f"{label} can't go on a person"):
+        walk.core.add_contact(person(label))
+    assert walk.core.contacts == []
+
+
+def test_a_person_has_up_to_9_labels():
+    walk = Walk("", contacts=[])
+    names = [f"lb_{n}" for n in range(10)]
+    walk.core.labels |= set(names)
+    with pytest.raises(ValueError, match="at most 9"):
+        walk.core.add_contact(person(*names))
+    walk.core.add_contact(person(*names[:9]))
+    assert len(walk.core.contact(SHOP)["labels"]) == 9
+
+
+def test_a_label_that_has_been_deleted_is_no_longer_on_anybody():
+    walk = Walk("", contacts=[person("lb_x", "lb_y")])
+    walk.core.labels.remove("lb_y")
     assert walk.core.contact(SHOP)["labels"] == [{"id": "lb_x"}]

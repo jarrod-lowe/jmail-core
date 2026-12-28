@@ -28,6 +28,8 @@ FIELDS = {
 # The summarisers built in are these and `text`, your own. "none" keeps the text from all others.
 STANDARD, NONE = {"summariser": "standard"}, {"summariser": "none"}
 SUMMARISERS = ("standard", "none", "text")
+# Labels that core makes. They are about mail, so none goes on a person.
+BUILT_IN_LABELS = ("flagged", "unread", "sent", "drafts", "all")
 FURTHEST = 400  # days ahead, whatever a module says
 MOST = 2  # messages added because of one that arrives, and finished
 
@@ -44,7 +46,9 @@ class Core:
         ]
         # Run on its own once those are done, so that no `stop` skips it.
         self.after = {"name": "after", "rules": after, "stopEndsEverything": True}
-        self.contacts, self.labels = list(contacts), set(labels)
+        self.contacts, self.labels = [], set(labels)  # the labels of the user's own
+        for contact in contacts:
+            self.add_contact(contact)
         self.threads, self.messages, self.tags = {}, {}, {}
         self.runs, self.log = [], []
         self.hours = 0  # the clock, for delays
@@ -58,6 +62,14 @@ class Core:
         if module["plugin"] and set(module["manifest"]["reads"]) - set(READS):
             raise ValueError(f"{name}: it reads what can't be read")
         self.modules[name] = module
+
+    def add_contact(self, contact):
+        for label in contact["labels"]:
+            if label not in self.labels:
+                raise ValueError(f"{label} can't go on a person: it isn't a label of your own")
+        if len(contact["labels"]) > 9:
+            raise ValueError("a person has at most 9 labels")
+        self.contacts.append(contact)
 
     # --- a message arrives ---
 
@@ -237,7 +249,9 @@ class Core:
             finishes.setdefault(picked(action, "rule"), action["rule"])
         held = {m: self.messages[m] for m in thread["messages"]} if thread else {}
         still_open = [m for m in held if is_open(held[m])]
-        finish = [m for m in still_open if held[m]["by"] in finishes][:MOST]
+        # What the user reopened is only for them to finish.
+        for_rules = [m for m in still_open if not held[m].get("reopened")]
+        finish = [m for m in for_rules if held[m]["by"] in finishes][:MOST]
         plan["finish"] = {m: finishes[held[m]["by"]] for m in finish}
         still_open = [held[m] for m in still_open if m not in plan["finish"]]
         plan["add"] = {}  # one from a rule at most, which with the message makes its ID
@@ -443,7 +457,7 @@ class Core:
     def you_reopen(self, message_id):
         message = self.messages[message_id]
         if message.get("done"):
-            message["done"] = None
+            message |= {"done": None, "reopened": True}
             self.threads[message["thread"]]["kept"] = True
 
     def hours_pass(self, hours):
