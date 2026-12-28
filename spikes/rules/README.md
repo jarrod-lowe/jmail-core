@@ -25,6 +25,7 @@ The design it led to is in [RULES.md](../../docs/design/architecture/RULES.md) a
 | [tests/test_send.py](tests/test_send.py) | Rules that hold a message before you send it |
 | [tests/test_saved.py](tests/test_saved.py) | Which thread what you write goes to, and what rules do with it |
 | [tests/test_delete.py](tests/test_delete.py) | Rules that delete the message they ran for |
+| [tests/test_time.py](tests/test_time.py) | Days, delays and emptying the trash |
 | [modules.py](rulespike/modules.py) | The modules, built in and plugins |
 | [core.py](rulespike/core.py) | Answers questions, notices changes, and carries out the actions |
 | [types.py](rulespike/types.py) | The types of message and their flags, and the triggers |
@@ -106,7 +107,7 @@ all of them, and core carries them out:
 | `setMessage` | Sets a field of the message: `read=true`, `senderKind="person"` | Each field has its own way |
 | `notify phone=` | `true` or `false` | The first |
 | `holdMessage text= allowSendAnyway=` | Only [before sending](#before-you-send): keeps the message from going, and says why. `allowSendAnyway` tells the client whether to offer "Send anyway" | All |
-| `deleteForGood` | [Deletes the message](#deleting-the-message) that the rule ran for, never its thread | Any |
+| `deleteForGood` | [Deletes the message](#deleting-the-message) that the rule ran for, or [the thread](#when-a-time-comes) if it ran for that | Any |
 
 - **`setMessage` is a small table in core.** Each row is a field, with its allowed values and how several rules combine.
   A new field is one more row. The verbs for labels and places don't use it: what they do depends on the thread as it is,
@@ -152,7 +153,7 @@ that is waiting. If it is above "Answers", it does so for an out-of-office reply
 
 #### Which rules need a `stop`
 
-**Only the three that send mail to `spam`.** Without it, "Join" would put blocked mail or spam in a real thread, where it
+**Only the three that send mail to `spam`, and ["Emptying"](#when-a-time-comes).** Without it on those three, "Join" would put blocked mail or spam in a real thread, where it
 would stay, as only a new thread starts in `spam`. For "Suspect mail", core refuses the join, and the `stop` is so that no
 plugin reads it.
 
@@ -195,6 +196,9 @@ and with the whole list shuffled and some of it missing, 120 times.
 | "Where you wrote it" | Each thing they send or save starts a thread of its own, in `now`. Nothing is lost, and an answer finds that thread |
 | "Out of Spam" | An answer they write in a thread in `spam` stays there |
 | "New thread of yours", or "Summarise what you write" | What they start is in `inbox`, or what they write isn't in the summary |
+| "Emptying" | Nothing in `trash` or `spam` is deleted |
+| "Its time" | A thread waiting for a day or a delay stays where it is, and isn't tried again |
+| **Put "Its time" above "Emptying"** | **A thread that a delay moves to `trash` is deleted at once** |
 | Put a rule above "Suspect mail" that moves to `now` | Suspect mail in `now`. It still can't join or tag |
 | Put one that joins above "Spam check" or "Blocked senders" | Spam in a real thread, where it stays. They see it |
 | Put "Join" above their own rules | An order in pieces, as "Orders" is no longer the first choice of thread |
@@ -343,8 +347,9 @@ a copy that arrives.
 
 ### Deleting the message
 
-**`deleteForGood` works in all three lists, like any other action** (the owner, 2026-12-29). Nothing checks who sent the
-message. A `stop` above it prevents it.
+**`deleteForGood` works in every list, like any other action** (the owner, 2026-12-29). In the three for a message, it deletes
+that message. [When a time comes](#when-a-time-comes), it deletes the thread. Nothing checks who sent a message. A `stop` above
+it prevents it. **It doesn't stop by itself, so a rule that deletes usually ends with `stop`.**
 
 - **What else was asked for still counts in a thread that is there already.** So "Build passed" can finish the open step, archive the
   thread and delete itself. The message isn't in the thread or summarised, and there is no notification. If it would have
@@ -359,6 +364,51 @@ message. A `stop` above it prevents it.
   that arrives with it can't delete what you sent.
 - **An answer to a deleted message** joins the thread of the newest message it names that is still there. If there is none, it
   starts a thread.
+
+### When a time comes
+
+**The fourth trigger, `time.comes`, is for a thread, and is the only one that time sets off** (the owner, 2026-12-29). A thread has
+at most one time, kept with its place, and a move clears it:
+
+| Set by | It is due | `currentThread.next` |
+| --- | --- | --- |
+| `place=day`, by you or a rule | As that day starts | `now` |
+| `moveThreadLater` | After those hours | Its place |
+| Being in a place with a number of days: 30 for `trash` and `spam`, and any other may have one | That long after it got there, whoever moved it | Missing |
+
+```text
+when time.comes
+
+rule emptying "Emptying"
+  run currentThread
+  if currentThread.place is trash, spam
+  deleteForGood
+  stop
+
+rule its-time "Its time"
+  run currentThread
+  if currentThread.next exists
+  moveThread place=currentThread.next
+
+rule back "Notify when it's back"
+  run currentThread
+  if currentThread.place is now
+  notify phone=true
+```
+
+- **Core sorts the threads by when they are due, reads that list up to now, and runs the rules once for each.** After an
+  outage of three days, all that was due ran once, in order.
+- **The time is then over, even if nothing moved.** So with "Emptying" off nothing is deleted, and it doesn't come again.
+- **If a rule broke or a module failed, nothing is deleted.** What else was asked for counts. If the thread didn't move, its time
+  stays, to be tried again, with no notification until it works. A rule that names a deleted label isn't broken.
+- **`currentThread` shows the thread as the rules above left it.** A move or a new delay clears `next`. **So "Emptying" must be above "Its time".**
+  Below it, a thread that a delay has just moved to `trash` is deleted at once, and not after 30 days. Core doesn't prevent that.
+- **"Notify when it's back" also speaks up if you give `now` a number of days.**
+- **A changed number of days counts for what is there already,** from when it got there, even if its time had come and gone.
+- **A rule of yours above "Emptying" can keep a label out of it:** `if currentThread.labels contains lb_family`, then `stop`.
+- **These rules can use neither `message`, `email` nor `findThread`,** and can only label, move, notify and delete. A plugin that reads
+  the message fails, as there is none.
+- **Only `currentThread.next` can put a thread you can see in `trash`,** as that was allowed when it was set.
 
 ## What core and a module say to each other
 
@@ -531,8 +581,7 @@ more than this. **These are known gaps, left out as the spike needn't prove them
 
 **Rules and events**
 
-- Only mail arriving, pressing Send, and what you send or save. None of the other triggers: a day that comes, and `daily`,
-  where `deleteForGood` deletes the thread. A delay is moved by core's code, not by a rule.
+- The hour that a day starts, and time zones. Here a day starts at midnight.
 - The rules for what you save run at once here, and not in the background after a first commit. `message.suspect` and `automatic` are just given.
 - Previews, making a rule from a message, rules over old mail, and undoing any of it.
 - The limits of 200 rules for an account, and of 4 tags and 10 modules for a message. No commit is counted.
@@ -578,6 +627,6 @@ Lines of code, without blank lines, comments and docstrings:
 
 | Handler | Modules | Exchange | Core | Check on saving | Notation |
 | --- | --- | --- | --- | --- | --- |
-| **66** | 169 | 75 | 498 | 189 | 130 |
+| **66** | 169 | 75 | 555 | 201 | 130 |
 
 **Core is the big part,** not the modules. Over a third of it decides what the actions come to, with every guarantee in it.

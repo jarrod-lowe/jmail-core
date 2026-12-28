@@ -12,7 +12,7 @@ from rulespike.core import (
 )
 from rulespike.exchange import IDS
 from rulespike.notation import parse, show
-from rulespike.types import ARRIVES, PRE_SEND, SAVED, TRIGGERS, can_add
+from rulespike.types import ARRIVES, PRE_SEND, SAVED, TIME, TRIGGERS, can_add
 
 # Each action's arguments, and which of them it needs.
 ACTIONS = {
@@ -34,7 +34,16 @@ ACTIONS = {
 # asks for no thread.
 SENDER = {"from", "domain", "claimedFrom", "claimedDomain", "suspect", "automatic"}
 OF_A_DRAFT = {"sendAnyway", "held"}
-HAS_NOT = {ARRIVES: OF_A_DRAFT | {"wantedThread"}, PRE_SEND: SENDER, SAVED: SENDER | OF_A_DRAFT}
+HAS_NOT = {
+    ARRIVES: OF_A_DRAFT | {"wantedThread"},
+    PRE_SEND: SENDER,
+    SAVED: SENDER | OF_A_DRAFT,
+    TIME: set(),
+}
+# All that a rule can do when a time comes, as that is about a thread.
+TO_A_THREAD = ("labelThread", "unlabelThread", "moveThread", "moveThreadLater", "notify")
+TO_A_THREAD += ("deleteForGood",)
+READ_A_MESSAGE = ("message", "findThread", "email")
 ONLY_THE_FIRST = ("joinThread", "moveThread", "moveThreadLater", "summariseThread", "notify")
 LISTS = {"labels": "label", "addresses": "text"}  # what each list holds
 LITERALS = {str: "text", bool: "yesNo", int: "number", float: "number"}
@@ -102,7 +111,9 @@ def problems(rule, manifests, ids):
                 found.append(f"there is no module {step['run']}, or its name can't be used")
                 continue
             check_args(args, manifests[step["run"]]["args"])
-            if when != ARRIVES and step["run"] == "findThread":
+            if when == TIME and step["run"] in READ_A_MESSAGE:
+                found.append(f"{step['run']} has no message when {when}")
+            elif when != ARRIVES and step["run"] == "findThread":
                 found.append(f"findThread has nothing to find when {when}")
             names[name] = step["run"]
             asked = args.get("email")
@@ -139,7 +150,9 @@ def problems(rule, manifests, ids):
             found.append(f"there is no action {step['do']}")
         elif "do" in step:
             verb, (wanted, needed) = step["do"], ACTIONS[step["do"]]
-            if verb == "holdMessage" and when != PRE_SEND:
+            if (verb == "holdMessage" and when != PRE_SEND) or (
+                when == TIME and verb not in TO_A_THREAD
+            ):
                 found.append(f"there is no {verb} when {when}")
             check_args(args, wanted)
             found += [f"{verb} needs {name}" for name in needed if name not in args]

@@ -123,3 +123,26 @@ rule summarise-yours "Summarise what you write"
   run message
   if message.canSummarise is true
   summariseThread summariser=standard
+
+when time.comes
+
+rule emptying "Emptying"
+  | How many days a thread stays in Trash or Spam is a setting. This must be above "Its time", or a
+  | thread that has only just got to Trash is deleted at once. The stop is because nothing below it
+  | matters to a thread that is gone.
+  run currentThread
+  if currentThread.place is trash, spam
+  deleteForGood
+  stop
+
+rule its-time "Its time"
+  | The day that you or a rule chose has come, or a rule's delay is over.
+  run currentThread
+  if currentThread.next exists
+  moveThread place=currentThread.next
+
+rule back "Notify when it's back"
+  | Below "Its time", to see where that moved it.
+  run currentThread
+  if currentThread.place is now
+  notify phone=true

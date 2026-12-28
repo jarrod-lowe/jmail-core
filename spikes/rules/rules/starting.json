@@ -91,5 +91,21 @@
     {"run": "message"},
     {"if": ["message.canSummarise", "is", [true]]},
     {"do": "summariseThread", "args": {"summariser": {"id": "standard"}}}
+  ]},
+  {"id": "emptying", "when": "time.comes", "name": "Emptying", "description": "How many days a thread stays in Trash or Spam is a setting. This must be above \"Its time\", or a\nthread that has only just got to Trash is deleted at once. The stop is because nothing below it\nmatters to a thread that is gone.", "steps": [
+    {"run": "currentThread"},
+    {"if": ["currentThread.place", "is", [{"id": "trash"}, {"id": "spam"}]]},
+    {"do": "deleteForGood"},
+    {"stop": true}
+  ]},
+  {"id": "its-time", "when": "time.comes", "name": "Its time", "description": "The day that you or a rule chose has come, or a rule's delay is over.", "steps": [
+    {"run": "currentThread"},
+    {"if": ["currentThread.next", "exists"]},
+    {"do": "moveThread", "args": {"place": {"ref": "currentThread.next"}}}
+  ]},
+  {"id": "back", "when": "time.comes", "name": "Notify when it's back", "description": "Below \"Its time\", to see where that moved it.", "steps": [
+    {"run": "currentThread"},
+    {"if": ["currentThread.place", "is", [{"id": "now"}]]},
+    {"do": "notify", "args": {"phone": true}}
   ]}
 ]

@@ -1,14 +1,13 @@
 """The walk-throughs. `make demo` prints them, and the tests check their rows."""
 
-from datetime import date, timedelta
+from datetime import timedelta
 
 from rulespike import modules, notation
-from rulespike.core import is_open
+from rulespike.core import DAY, START, is_open
 from rulespike.setup import CONTACTS, TWO_LABELS, load, new_core, two_plugins
 
 EMAIL, NOTE = {"id": "email"}, {"id": "note"}
 BLOCKED = {"id": "ct_pest", "addresses": ["@pest.example"], "labels": ["lb_blocked"]}
-START = date(2027, 3, 1)
 SHOP, COURIER = "orders@shop.example", "track@courier.example"
 CI, NAS = "builds@ci.example", "backup@nas.example"
 POWER, SISTER = "bills@power.example", "sister@family.example"
@@ -39,14 +38,26 @@ class Walk:
         return self.commit(what, self.draft(sender, subject, text, **extra))
 
     def commit(self, what, draft):
-        plan = self.core.commit(draft)
+        return self.show(what, self.core.commit(draft), draft["message"]["id"])
+
+    def hours(self, what, hours):
+        for plan in self.core.hours_pass(hours):
+            self.show(what, plan, None)
+
+    def day_of(self, thread):
+        if thread["place"] == "day" and thread["time"]:
+            return (START + timedelta(days=thread["time"]["due"] // DAY)).isoformat()
+
+    def show(self, what, plan, message_id):
         rules = dict.fromkeys(self.name(a["rule"]) for a in plan["used"])
         return self.row(
             what,
             plan["thread"],
-            message=draft["message"]["id"],
+            message=message_id,
             rules=[*rules, *(["Core itself"] if plan["isFallback"] else [])],
-            summary=f'"{plan["summary"]["text"]}"'
+            summary=""
+            if message_id is None
+            else f'"{plan["summary"]["text"]}"'
             if "text" in plan["summary"]
             else plan["summary"]["summariser"],
             notify=plan["notify"],
@@ -90,13 +101,13 @@ class Walk:
         return self.core.messages[message_id]["thread"]
 
     def row(self, what, thread_id, **more):
-        nothing = {"place": "", "day": None, "labels": {}, "messages": []}
+        nothing = {"place": "", "time": None, "labels": {}, "messages": []}
         thread = self.core.threads.get(thread_id, nothing)
         messages = [self.core.messages[m] for m in thread["messages"]]
         logged = sum(len(row["log"]) for row in self.rows)
         state = {
             "place": thread["place"],
-            "day": thread["day"] and thread["day"]["on"],
+            "day": self.day_of(thread),
             "labels": sorted(label.removeprefix("lb_") for label in thread["labels"]),
             "todo": [m["text"] for m in messages if is_open(m)],
             "done": sum(bool(m.get("done")) for m in messages),
@@ -295,8 +306,8 @@ def forged_shop():
 def others():
     walk = Walk("The clinic, a login code, a newsletter, and suspect mail")
     walk.mail("Clinic, not verified", "desk@clinic.example", "Results", "...", verified=False)
-    code = walk.mail("Login code", "login@bank.example", "Your code is 123456")
-    walk.you("An hour later", lambda _: walk.core.hours_pass(1), code["thread"])
+    walk.mail("Login code", "login@bank.example", "Your code is 123456")
+    walk.hours("An hour later", 1)
     walk.mail("Newsletter", "news@garden.example", "Spring", "Seeds.", list="garden")
     walk.mail("Suspect", SISTER, "Hello", "...", suspect=True, verified=False)
     return walk
@@ -446,6 +457,17 @@ def writing():
     return walk
 
 
+def time_comes():
+    note = "A fourth list, for a thread whose time has come: a day, a delay, or 30 days in trash."
+    walk = Walk("A day comes, and then 30 more", note)
+    thread = walk.mail("Your sister", SISTER, "Hello")["thread"]
+    walk.you("You choose 5 March", walk.core.you_move, thread, "day", "2027-03-05")
+    walk.hours("5 March", 4 * DAY)
+    walk.you("You put it in trash", walk.core.you_move, thread, "trash")
+    walk.hours("30 days later", 30 * DAY)
+    return walk
+
+
 def no_rules():
     walk = Walk("Only the starting rules", yours=[])
     first = walk.mail("Shop confirms", SHOP, "Order 1001", "Thank you.")
@@ -463,6 +485,7 @@ def all_walks():
         two_orders,
         same_moment,
         writing,
+        time_comes,
         courier_first,
         two_parcels,
         many_addresses,

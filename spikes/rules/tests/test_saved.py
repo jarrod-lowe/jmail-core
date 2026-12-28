@@ -43,14 +43,14 @@ def finds(walk, *references):
 def test_it_lands_where_you_wrote_it_and_an_answer_finds_it_there(private, place):
     walk = her_thread()
     walk.core.you_move("th_2", place, "2027-03-20")
-    day = walk.core.threads["th_2"]["day"]
+    time = walk.core.threads["th_2"]["time"]
     assert walk.write("th_2", "y1", private, subject="Order 1001") == "th_2"
     thread = walk.core.threads["th_2"]
     assert thread["messages"] == ["m1", "y1"]
     # It moves nothing, but from trash it comes back, and from spam if you sent it.
     back = place == "trash" or (place == "spam" and not private)
     assert thread["place"] == ("inbox" if back else place)
-    assert thread["day"] == day
+    assert thread["time"] == (None if back else time)
     if not private:
         assert finds(walk, "m1", "y1") == "th_2"
         assert walk.mail("", STRANGER, "Re", references=["y1"])["thread"] == "th_2"

@@ -20,7 +20,7 @@ ANSWERS = {
     "thread": {"thread": "thread"},
     "contact": {"labels": "label"},
     "soFar": {"thread": "thread", "wantedThread": "thread"},
-    "decided": {"place": "place"},
+    "decided": {"place": "place", "next": "place", "labels": "label"},
 }
 
 

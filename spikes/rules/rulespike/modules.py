@@ -91,7 +91,9 @@ def taggedThread(message, args, answers):
 
 
 def currentThread(message, args, answers):
-    """The thread as decided so far. For a new one, `place` is missing until a rule has chosen."""
+    """The thread as decided so far. For a new one, `place` is missing until a rule has chosen.
+    `next` is where it goes when its time comes, and a move or a new time
+    clears that."""
     if not answers:
         return {"questions": [ask("decided", "message", message["id"])]}
     return result(**answers[0]["answer"])
@@ -205,7 +207,7 @@ BUILT_IN = [
     module(taggedThread, {"thread": "thread"}, {"key": "key", "value": TEXT}),
     module(
         currentThread,
-        {"isNew": YES_NO, "place": "place"},
+        {"isNew": YES_NO, "place": "place", "next": "place", "labels": "labels"},
     ),
     module(
         dates,

@@ -66,7 +66,7 @@ def test_a_thread_it_joined_is_as_it_was_if_nothing_else_was_asked(place):
     walk = her_thread()
     core = walk.core
     core.you_move("th_2", place)
-    core.threads["th_2"] |= {"kept": False, "later": {"place": "trash", "due": 9}}
+    core.threads["th_2"] |= {"kept": False, "time": {"due": 9, "next": "trash", "by": "r"}}
     core.rules = parse(f'{GONE}rule j "J"\n run findThread\n joinThread thread=findThread.thread')
     before = deepcopy(core.threads["th_2"])
     row = walk.mail("", SISTER, "bye", references=["m1"])
@@ -94,8 +94,8 @@ def test_a_thread_it_joined_can_be_moved_and_isnt_kept_by_it(when, join, move):
     else:
         walk.mail("", SISTER, "bye", references=["m1"])
     thread = core.threads["th_2"]
-    due = {"place": "trash", "due": 5} if "Later" in move else None
-    assert (thread["later"], thread["place"]) == (due, "inbox" if due else "now")
+    due = {"next": "trash", "due": 5, "by": "j"} if "Later" in move else None
+    assert (thread["time"], thread["place"]) == (due, "inbox" if due else "now")
     assert not thread["kept"] and thread["messages"] == ["m1"]
 
 

@@ -1,7 +1,9 @@
 """The types of message a rule can name. Core goes by the flags, and names no type itself. And the
 triggers: what a rule's `when` can be, each with a list of its own."""
 
-ARRIVES, PRE_SEND, SAVED = TRIGGERS = ("message.arrives", "message.preSend", "message.saved")
+ARRIVES, PRE_SEND, SAVED = ("message.arrives", "message.preSend", "message.saved")
+TIME = "time.comes"  # for a thread. The others are for a message
+TRIGGERS = (ARRIVES, PRE_SEND, SAVED, TIME)
 
 TYPES = {
     "email": {"sends": True, "private": False, "untilDone": False},
