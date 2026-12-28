@@ -112,7 +112,7 @@ The schema. [Checks when saving](#checks-when-saving) are on top of it.
       "type": "object", "required": ["if"], "additionalProperties": false,
       "properties": { "if": { "oneOf": [
         { "type": "array", "minItems": 2, "maxItems": 2,
-          "prefixItems": [{ "$ref": "#/$defs/valueName" }, { "const": "exists" }] },
+          "prefixItems": [{ "$ref": "#/$defs/valueName" }, { "enum": ["exists", "missing"] }] },
         { "type": "array", "minItems": 3, "maxItems": 3,
           "prefixItems": [
             { "$ref": "#/$defs/valueName" }, { "enum": ["is", "isNot", "contains", "atLeast"] },
@@ -209,12 +209,13 @@ nests.
 | `contains` | Text has one of these in it, or a list holds one | No |
 | `atLeast` | A number is this or more | No |
 | `exists` | There is a value. Takes no list | No |
+| `missing` | There is no value. Takes no list | **Yes** |
 
 - **Case is ignored. Every other character counts,** so `build-bot@example.com` and `build.bot@example.com` differ.
 - **No regular expressions,** as they are hard to read and a bad one can stall intake.
-- **`isNot` also holds when a module has failed.** So use it only where holding is the safe way round. "`contacts.count`
-  isNot 0" would trust a stranger if the contacts couldn't be read. "atLeast 1" wouldn't. In a rule that only stops
-  for people you know, `isNot 0` is right. A client offers the safe one.
+- **`isNot` and `missing` also hold when a module has failed.** So use them only where holding is the
+  safe way round. "`contacts.count` isNot 0" would trust a stranger if the contacts couldn't be read. "atLeast 1"
+  wouldn't. In a rule that only stops for people you know, `isNot 0` is right. A client offers the safe one.
 
 **`message.from` is there only when the sender is verified.** So a rule that uses it can't be fooled by a forged
 email. `message.claimedFrom` is what the message says, whoever sent it, for rules that are safer done than not, such
@@ -506,18 +507,28 @@ private message; and `unread`, `sent`, `drafts` and `all`, which are worked out.
 
 ### After everything
 
-**One last step always runs, whatever the rules did** (the owner, 2026-12-28):
+**Two last rules always run, whatever the others did** (the owner, 2026-12-28):
 
 ```text
-if nothing joined it to a thread
-joinThread to=thread:new
-if the thread is new, and nothing gave it a place
-moveThread to=place:inbox
+rule no-thread "No thread yet"
+  run thread
+  if thread.id missing
+  joinThread to=thread:new
+
+rule no-place "No place yet"
+  run thread
+  if thread.place missing
+  moveThread to=place:inbox
 ```
 
-It is core's own code and not a stored rule. **`stop` doesn't skip it, and it works even when the handler doesn't.** A
-client shows it as the last line of the list, and it can't be changed. When it, and no rule, chose the thread, the
-message says so, and a client can too.
+- **They are real rules, and this is exactly what runs.** `thread.id` is there once a rule has joined the message to a
+  thread, and `thread.place` once the thread has a place.
+- **Core runs them on their own, after the list.** So no `stop` skips them, and they run even if the rules above broke
+  the handler. A client shows them last, and they can't be changed.
+- There are two because a rule ends at an `if` that doesn't hold, and a message may need only the second.
+- **Below them is a safety net in core's code.** If the handler doesn't work at all, or the actions can't be carried
+  out, core itself stores the message in a new thread, in `inbox`.
+- When "No thread yet" chose the thread, the message says so like for any rule, and a client can too.
 
 ## When something fails
 
@@ -525,7 +536,7 @@ message says so, and a client can too.
 | --- | --- |
 | [A module fails](MODULES.md#when-a-module-fails) or is slow | It gives no values. The rule goes on, and an `if` on one doesn't hold, unless it is `isNot` |
 | A rule breaks, as with a step that isn't one | **It ends there, and the next rule runs.** What it had asked for still counts. Its `stop` doesn't, as it never got there |
-| The actions can't be carried out | None of them count. [After everything](#after-everything) stores the message, with no summary and no notification. An alarm. The same if the handler itself fails |
+| The actions can't be carried out | None of them count. [Core itself](#after-everything) stores the message, in a new thread in `inbox`, with no summary and no notification. An alarm. The same if the handler itself fails |
 | The commit has to start again | The rules run again, as they are by then. [What modules gave is kept](MODULES.md#keeping-results) while it is still true |
 | Something might have said `summariser:none` | **The text is kept from the summary model.** That is when a rule that says it, or has a step that can't be read, either broke or used a module that failed. It holds whichever summariser another rule picked. `summariser:text` is dropped too, as [it would let the text through later](#summaries) |
 | "Suspect mail" or ["Spam check"](#spam-check) breaks | The mail is in `inbox`, where you see it. Suspect mail still [joins nothing](#joining-a-thread) and sets no tag. Spam is then like any other mail, and could join a thread by a reply header |
@@ -543,7 +554,7 @@ The handler relies on none of these to be safe. They catch mistakes. A rule is r
 - a module isn't there, or [isn't turned on](MODULES.md#approving-a-plugin) for this account
 - a `run` or an action has an argument it doesn't take, lacks one it needs, or is given the wrong kind. A `thread`
   goes only in `joinThread`, and a `date` only in `day`, or either in a module's argument of that kind
-- a list is compared with anything but `contains` or `exists`, or `atLeast` is given anything but a number
+- a list is compared with anything but `contains`, `exists` or `missing`, or `atLeast` is given anything but a number
 - it is yours, and has [`joinThread` with no check of the sender above it](#joining-a-thread), an action before its
   first `if`, or an action that is only core's
 - it has two of an action where only the first counts
@@ -607,7 +618,8 @@ order is fixed.
 | | New mail | `run` thread; `if` `thread.isNew` is true; `moveThread` inbox | – |
 | | Summarise | `run` message; `run` thread; `if` `message.canSummarise` is true; `if` `thread.place` isNot spam; `summariseThread` standard | – |
 | | Notify | `run` thread; `if` `thread.place` is inbox or now; `notify` phone=true ([on your phone](CLIENT-NEEDS.md#phone-notifications)) | For each device: nothing, people only, or everything |
-| **Always** | [After everything](#after-everything) | Core's code | – |
+| **Always** | No thread yet | `run` thread; `if` `thread.id` missing; `joinThread` `thread:new` | – |
+| | No place yet | `run` thread; `if` `thread.place` missing; `moveThread` inbox. Both run [after everything](#after-everything) | – |
 
 **The other lists** hold only built-in rules for now:
 
@@ -622,8 +634,8 @@ order is fixed.
 - **What you chose yourself counts as the first choice:** the thread you write in, and the place you gave a new one.
 - **Suspect mail starts a thread of its own,** as it stops before any rule joins it to one. It isn't labelled,
   summarised or notified about, and your rules don't see it.
-- **"New mail" and "after everything" say the same thing twice.** The rule is what people see and what "Notify"
-  follows. The last step is for when the rule doesn't get to run.
+- **"New mail" and "No place yet" do much the same.** "New mail" is above "Notify", which needs to know where the
+  thread will be. "No place yet" is for when a `stop`, or something broken, kept "New mail" from running.
 - **New mail goes to one place, `inbox`,** which a client shows as Sweep. There is no second label for it.
 
 ### Spam check

@@ -77,8 +77,8 @@ def problems(rule, manifests, yours=True):
             seen_if = True
             kinds = [kind(value) for value in (values[0] if values else [])]
             left = kind({"ref": ref})
-            if left == "groups" and op not in ("contains", "exists"):
-                found.append("a list needs contains or exists")
+            if left == "groups" and op not in ("contains", "exists", "missing"):
+                found.append("a list needs contains, exists or missing")
             if op == "atLeast" and {left, *kinds} != {"number"}:
                 found.append("atLeast needs a number")
             if op == "is" and real_name(ref) in ("message.from", "message.domain"):

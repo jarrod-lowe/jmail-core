@@ -42,7 +42,7 @@ class Walk:
             what,
             plan["thread"],
             message=draft["message"]["id"],
-            rules=[*rules, *(["After everything"] if plan["isFallback"] else [])],
+            rules=[*rules, *(["Core itself"] if plan["isFallback"] else [])],
             summary=f'"{plan["summary"]["text"]}"'
             if "text" in plan["summary"]
             else plan["summary"]["summariser"],
@@ -51,7 +51,7 @@ class Walk:
         )
 
     def name(self, rule_id):
-        rules = [r for group in self.core.groups for r in group["rules"]]
+        rules = [r for group in [*self.core.groups, self.core.after] for r in group["rules"]]
         return next(r["name"] for r in rules if r["id"] == rule_id)
 
     def you(self, what, act, thread, *args):

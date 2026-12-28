@@ -315,7 +315,7 @@ def test_mail_is_stored_when_the_handler_itself_raises_an_error(monkeypatch, rul
         ("inbox", [], "none")
     ] * 2
     assert len({row["thread"] for row in rows} | {"th_backups"}) == 3
-    assert all(row["rules"] == ["After everything"] for row in rows)
+    assert all(row["rules"] == ["Core itself"] for row in rows)
     assert set(walk.core.messages) == {"m1", "m2"}
 
 
@@ -323,7 +323,37 @@ def test_a_stop_cant_skip_what_comes_after_everything():
     walk = Walk("")
     walk.core.groups[0]["rules"] = parse('rule s "S"\n stop')
     row = walk.mail("", SHOP, "Order 1001", "Thank you.")
-    assert (row["place"], row["rules"]) == ("inbox", ["After everything"])
+    assert (row["place"], row["rules"]) == ("inbox", ["No thread yet", "No place yet"])
+
+
+def test_after_everything_leaves_alone_what_the_rules_chose():
+    walk = Walk("")
+    first = walk.mail("", SISTER, "Hello")
+    again = walk.mail("", SISTER, "Re: Hello", references=[first["message"]])
+    assert first["place"] == again["place"] == "now"
+    assert first["rules"] == again["rules"] == ["Family", "Join"]
+
+
+def test_each_of_the_two_works_without_the_other():
+    walk = Walk("", yours=parse('rule m "M"\n moveThread to=place:now'))
+    walk.core.groups[2]["rules"] = []
+    row = walk.mail("", SHOP, "Hello")
+    assert (row["place"], row["rules"]) == ("now", ["M", "No thread yet"])
+    walk = Walk("", yours=[])
+    walk.core.groups[2]["rules"] = [r for r in load("last") if r["id"] == "join"]
+    row = walk.mail("", SHOP, "Hello")
+    assert (row["place"], row["rules"]) == ("inbox", ["Join", "No place yet"])
+
+
+def test_after_everything_still_runs_when_the_rules_above_break_the_handler(monkeypatch):
+    def broken(groups, call, on_error):
+        if groups[0]["name"] == "first":
+            raise RuntimeError("broken")
+        return run_groups(groups, call, on_error)
+
+    monkeypatch.setattr(core, "run_groups", broken)
+    row = Walk("").mail("", SHOP, "Hello")
+    assert (row["place"], row["rules"]) == ("inbox", ["No thread yet", "No place yet"])
 
 
 def test_a_message_with_no_text_worth_summarising():
@@ -417,7 +447,7 @@ def test_spam_is_seen_and_your_rules_run_when_the_spam_check_has_broken():
 def test_an_action_that_core_cant_carry_out_doesnt_lose_the_message(steps):
     walk = Walk("", yours=[{"id": "bad", "name": "Bad", "steps": steps}])
     row = walk.mail("", SHOP, "Hello")
-    assert (row["place"], row["rules"], row["summary"]) == ("inbox", ["After everything"], "none")
+    assert (row["place"], row["rules"], row["summary"]) == ("inbox", ["Core itself"], "none")
 
 
 # --- tags ---

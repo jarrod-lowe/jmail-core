@@ -5,7 +5,6 @@ import sys
 import textwrap
 
 from rulespike import notation
-from rulespike.core import AFTER_EVERYTHING
 from rulespike.setup import FILES, RULES, load
 from rulespike.walks import all_walks
 
@@ -52,8 +51,8 @@ def demo():
                     "\n", "\n    "
                 )
             )
-    print("After everything (fixed: core's own code, not a stored rule)")
-    print(textwrap.indent(AFTER_EVERYTHING, "  "))
+    print("After everything (always runs, and nobody can change it)")
+    print(textwrap.indent(notation.show(load("after")), "  "))
     print("\nTHE MAIL")
     for walk in all_walks():
         print(f"\n{walk.title}")

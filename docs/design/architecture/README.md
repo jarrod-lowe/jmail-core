@@ -386,7 +386,7 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | 34. Tags | An action can store a key and a value on a thread, for later mail to find it by (2026-12-28). [How](RULES.md#tags) |
 | 35. Groups in contacts | Rules go by them, and not by lists of addresses (2026-12-28). **Proposed:** [a group is a label on a person](ORGANISING.md#contacts) |
 | 36. Descriptions | Every rule can have one (2026-12-28). [Where](RULES.md#the-stored-form) |
-| 37. After everything | A fixed last step gives every message a thread and a place (2026-12-28). [What](RULES.md#after-everything) |
+| 37. After everything | Two fixed rules run last, and give every message a thread and a place (2026-12-28). [What](RULES.md#after-everything) |
 | 38. How arguments are written | Every one has a name, and there are three ways to write a value (2026-12-28). [Which](RULES.md#the-stored-form) |
 | 39. Fields and summarisers | One action, `setMessage`, sets any field of a message, and a rule names the summariser (2026-12-28). [Fields](RULES.md#setting-a-field-of-the-message). [Summarisers](RULES.md#summaries) |
 | 40. Rules that send | Not now, and the design leaves room (2026-12-28). [What it needs](RULES.md#later-sending) |

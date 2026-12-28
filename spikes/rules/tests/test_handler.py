@@ -41,6 +41,8 @@ def run(text, values=None, ends_everything=False):
         ("a.number is a.nothing", False),
         ("a.zero exists", True),
         ("a.nothing exists", False),
+        ("a.nothing missing", True),
+        ("a.zero missing", False),
         ('a.nothing is "x"', False),
         ("a.nothing atLeast 0", False),
         ('a.nothing contains ""', False),

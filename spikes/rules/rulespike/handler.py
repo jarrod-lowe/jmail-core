@@ -60,9 +60,9 @@ def holds(condition, names):
     ref, op, *rest = condition
     found = fill({"ref": ref}, names)["value"]
     if found is None:
-        return op == "isNot"
-    if op == "exists":
-        return True
+        return op in ("isNot", "missing")
+    if op in ("exists", "missing"):
+        return op == "exists"
     wanted = [fill(value, names)["value"] for value in rest[0]]
     matches = any(compare(op, found, value) for value in wanted if value is not None)
     return not matches if op == "isNot" else matches

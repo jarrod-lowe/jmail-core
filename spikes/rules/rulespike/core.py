@@ -27,19 +27,12 @@ FIELDS = {
 # The summarisers built in are these and `text`, your own. "none" keeps the text from all others.
 STANDARD, NONE = {"summariser": "standard"}, {"summariser": "none"}
 TYPES = {"next-step": {"sends": False}, "email": {"sends": True}}  # what `addMessage` may add
-# What `decide` and `place` do when no rule has. It is code, not a stored rule: no `stop` can skip
-# it, and it works when the handler doesn't. This text is only for showing to people.
-AFTER_EVERYTHING = """\
-if nothing joined it to a thread
-joinThread to=thread:new
-if the thread is new, and nothing gave it a place
-moveThread to=place:inbox"""
 FURTHEST = 400  # days ahead, whatever a module says
 MOST = 2  # next steps added for one message, and finished
 
 
 class Core:
-    def __init__(self, modules, first, yours, last, contacts=()):
+    def __init__(self, modules, first, yours, last, after, contacts=()):
         self.modules = {}
         for module in modules:
             self.register(module)
@@ -48,6 +41,8 @@ class Core:
             {"name": YOURS, "rules": yours, "stopEndsEverything": False},
             {"name": "last", "rules": last, "stopEndsEverything": True},
         ]
+        # Run on its own once those are done, so that no `stop` skips it.
+        self.after = {"name": "after", "rules": after, "stopEndsEverything": True}
         self.contacts = list(contacts)
         self.threads, self.messages, self.tags = {}, {}, {}
         self.runs, self.log = [], []
@@ -86,16 +81,20 @@ class Core:
             draft["broken"].append(rule)
             self.log.append(f"rule {rule['id']}: {type(error).__name__}: {error}")
 
-        try:
-            draft["actions"] = run_groups(
-                self.groups,
-                lambda name, args, actions: self.call(draft, name, args, actions),
-                on_error,
-            )
-        except Exception as error:
-            # Nothing that was asked for counts, and "after everything" does the rest.
-            draft["actions"] = []
-            self.log.append(f"the handler: {type(error).__name__}: {error}")
+        draft["actions"] = []
+        for groups in (self.groups, [self.after]):
+            so_far = list(draft["actions"])
+            try:
+                draft["actions"] += run_groups(
+                    groups,
+                    lambda name, args, actions, so_far=so_far: self.call(
+                        draft, name, args, so_far + actions
+                    ),
+                    on_error,
+                )
+            except Exception as error:
+                # Nothing that these asked for counts.
+                self.log.append(f"the handler: {type(error).__name__}: {error}")
 
     def commit(self, draft):
         """Store the message. If any answer has changed since, run all the rules again first."""
@@ -108,7 +107,7 @@ class Core:
                 self.run_rules(draft)
             plan = self.decide(message, draft["actions"], draft)
         except Exception as error:
-            # An action that makes no sense. As above, "after everything" does the rest.
+            # An action that makes no sense, so none count. `decide` still gives it both.
             self.log.append(f"the actions: {type(error).__name__}: {error}")
             plan = self.decide(message, [])
         self.store(message, plan)
@@ -155,7 +154,7 @@ class Core:
             return any(self.messages[m]["by"] == "you" for m in thread["messages"])
         if find == "decided":
             plan = self.decide(message, actions)
-            return {"isNew": plan["isNew"], "place": {"place": plan["place"]}}
+            return {"isNew": plan["isNew"]} | plan["decided"]
         if by == "message.id":
             found = self.messages[value]["thread"] if value in self.messages else None
         else:
@@ -221,6 +220,10 @@ class Core:
         plan["kept"], can_sweep = kept, not kept and not still_open
         place = self.place(message, thread, every("moveThread"), picked, value, can_sweep)
         plan["place"], plan["day"], mover = place
+        # What the `thread` module says: only what is really decided, not what core falls back on.
+        plan["decided"] = {"id": {"thread": target}} if target else {}
+        if thread or mover:
+            plan["decided"]["place"] = {"place": plan["place"]}
         plan["isFallback"] = joined is None or (thread is None and mover is None)
         chosen = {}  # for each label, the first rule to put it on or take it off
         for action in actions:
@@ -276,10 +279,10 @@ class Core:
 
     def join(self, message, actions, picked):
         """The first `joinThread` that can be done. None leaves the message in a new thread."""
-        if message["suspect"]:
-            return None  # whatever became of the "Suspect mail" rule
         for action in actions:
             target = picked(action, "thread")
+            if message["suspect"] and target != "new":
+                continue  # whatever became of the "Suspect mail" rule
             if action["group"] == YOURS and "from" not in message:
                 continue  # a stranger could forge their way in
             if target and (target == "new" or target.startswith("new:") or self.live(target)):

@@ -85,6 +85,7 @@ def taggedThread(message, args, answers):
 
 
 def thread(message, args, answers):
+    """What is decided so far. `id` and `place` are missing until something has chosen them."""
     if not answers:
         return {"questions": [ask("decided", "message", message["id"])]}
     return result(**answers[0]["answer"])
@@ -190,7 +191,11 @@ BUILT_IN = [
         questions=["thread by message.id", "youWrote by thread"],
     ),
     module(taggedThread, {"thread": "thread"}, {"key": "tag", "value": TEXT}, ["thread by my.*"]),
-    module(thread, {"isNew": YES_NO, "place": "place"}, questions=["decided by message"]),
+    module(
+        thread,
+        {"id": "thread", "isNew": YES_NO, "place": "place"},
+        questions=["decided by message"],
+    ),
     module(
         dates,
         {"day": "date"},

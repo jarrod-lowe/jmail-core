@@ -22,7 +22,8 @@ NAME = re.compile(r"[A-Za-z][\w-]*")
 REF = re.compile(r"[A-Za-z][\w-]*\.[A-Za-z]\w*")
 CONSTANT = re.compile(r"([A-Za-z]+):([\w.-]+)")
 NUMBER = re.compile(r"-?\d+(\.\d+)?")
-OPS = ("is", "isNot", "contains", "atLeast", "exists")
+OPS = ("is", "isNot", "contains", "atLeast", "exists", "missing")
+ALONE = ("exists", "missing")  # these take no values
 
 
 def parse(text):
@@ -70,7 +71,7 @@ def parse_step(words):
         return {"stop": True}
     if verb == "if":
         ref, op, *values = rest
-        if not REF.fullmatch(ref) or op not in OPS or (op == "exists") == bool(values):
+        if not REF.fullmatch(ref) or op not in OPS or (op in ALONE) == bool(values):
             raise ValueError("expected: if name.value operator values")
         if values and (len(values) % 2 == 0 or any(comma != "," for comma in values[1::2])):
             raise ValueError("values need commas between them")

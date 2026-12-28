@@ -22,7 +22,7 @@ spike](../../../spikes/rules/README.md) has run them, in memory only.
 | `message` | – | What every message has: `type`, `subject`, `text`, `hasFile`, `arrived` (a date), [`suspect` and `automatic`](TYPE-CONTRACT.md#variables), and `canSummarise`, which [its type says](TYPE-CONTRACT.md#1-registration). **`from` and `domain` only if the sender is verified.** `claimedFrom` and `claimedDomain` always |
 | `contacts` | `email`, an address of any kind | `id`, `count`, and `labels`, those on the [contact](ORGANISING.md#contacts) it belongs to |
 | `findThread` | – | `thread`, where [the message's keys](TYPE-CONTRACT.md#how-core-finds-the-thread) lead, or a new one. `youWrote`, if that thread holds a message you sent |
-| `thread` | – | The message's thread as decided so far: `isNew`, `place`, `isDue` if the time it was given there has come, and `next`, where a rule said it goes then |
+| `thread` | – | The message's thread as decided so far: `id`, missing until a rule has joined it to one; `isNew`; `place`, missing until a new thread is given one; `isDue` if the time it was given there has come, and `next`, where a rule said it goes then |
 | `dates` | `from`, and `daysBefore`, `daysAfter` or `within` | `day`: the date moved by that many days, if it [can be used](RULES.md#days-and-delays) |
 | `taggedThread`, later | `key`, a [tag of your own](RULES.md#tags), and `value` | `thread` |
 

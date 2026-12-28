@@ -91,11 +91,26 @@ all of them, and core carries them out:
 
 ### After everything
 
-Two things always happen last, and `make demo` shows them below the rules: if nothing joined the message to a thread,
-it gets a new one, and a new thread with no place goes to `inbox`. **This is core's code, not a stored rule,** as no
-`stop` may skip it and it has to work when the handler doesn't. If the handler raises an error, nothing that the rules
-asked for counts. The message is stored in a thread of its own, in `inbox`, with no notification, and no summariser
-sees it.
+Two more rules always run last, in [after.txt](rules/after.txt):
+
+```text
+rule no-thread "No thread yet"
+  run thread
+  if thread.id missing
+  joinThread to=thread:new
+
+rule no-place "No place yet"
+  run thread
+  if thread.place missing
+  moveThread to=place:inbox
+```
+
+**These are real rules, run by the same handler.** Core runs them on their own once the rest are done, so no `stop`
+skips them, and they still run if the rules above broke the handler. They needed one more check, `missing`, the opposite
+of `exists`, and `thread.id`, which is there once something has joined the message to a thread.
+
+**Below them is a safety net in code,** for when the handler doesn't work at all, or the actions can't be carried out.
+Core then stores the message in a thread of its own, in `inbox`, with no notification, and no summariser sees it.
 
 ## What core and a module say to each other
 
@@ -160,7 +175,7 @@ Each has a test, most in [test_breaks.py](tests/test_breaks.py).
 | Own text of "none" was carried out as `none`, but the check on failed modules missed it | One function says what a summary step means, for saving, carrying out and that check |
 | One stored rule that makes no sense stopped every rule, for all mail | A rule that raises an error ends there, keeps what it had collected, and the next one runs. If it could have said `summariser:none`, the text is kept back |
 | A step that isn't one was skipped, so a mistyped `if` would have made a rule match more | It is an error |
-| An action that core couldn't carry out lost the message | None of the actions count, and "after everything" does the rest |
+| An action that core couldn't carry out lost the message | None of the actions count, and core stores it in a thread of its own, in `inbox` |
 | A repeat of a stored message ran every rule again | Core looks for it first, and again at commit |
 | A newer date from the same rule didn't move a thread's day | The day says who set it. Only that rule can change it, and never one you set |
 | A thread taken out of spam was still said to have a tag that had moved on | Only tags that lead to that thread count |
@@ -278,6 +293,6 @@ Lines of code, without blank lines, comments and docstrings:
 
 | Handler | Modules | Exchange | Core | Check on saving | Notation |
 | --- | --- | --- | --- | --- | --- |
-| **63** | 163 | 66 | 343 | 143 | 111 |
+| **63** | 167 | 66 | 346 | 143 | 112 |
 
 **Core is the big part,** not the modules. Over a third of it decides what the actions come to, with every guarantee in it.

@@ -6,7 +6,7 @@ from rulespike import modules, notation
 from rulespike.core import Core
 
 RULES = Path(__file__).parent.parent / "rules"
-FILES = ("first", "yours", "last", "orders-two-plugins")
+FILES = ("first", "yours", "last", "after", "orders-two-plugins")
 ORDER_RULES = ("order-placed", "order-delivered", "orders")
 CONTACTS = [
     {
@@ -52,6 +52,7 @@ def new_core(yours=None, contacts=CONTACTS, replace=()):
         load("first"),
         load("yours") if yours is None else yours,
         load("last"),
+        load("after"),
         contacts,
     )
     core.new_thread("archive", "th_backups")  # the thread the user picked

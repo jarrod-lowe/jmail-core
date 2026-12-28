@@ -22,7 +22,7 @@ def wrong_with(steps, **more):
 @pytest.mark.parametrize("name", FILES)
 def test_the_shipped_rules_can_be_saved_and_each_says_why_it_is_there(name):
     for rule in load(name):
-        assert problems(rule, MANIFESTS, yours=name not in ("first", "last")) == []
+        assert problems(rule, MANIFESTS, yours=name not in ("first", "last", "after")) == []
         assert rule["description"]
 
 
