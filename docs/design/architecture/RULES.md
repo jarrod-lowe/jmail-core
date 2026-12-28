@@ -679,14 +679,13 @@ rule blocked-people "Blocked people"
 
 The second finds the person in To, Cc or Bcc, or by their whole domain.
 
-- **A rule here can do anything a rule for `message.saved` can** (the owner, 2026-12-29), such as label the message's
-  thread, choose the thread, or add a next step. **None of it is done until the message goes.** Core keeps what was
-  asked for with the message. If it is held, or [you cancel it](CLIENT-NEEDS.md#cancelling-a-send), that is dropped,
-  and the next Send runs the list afresh.
-- **Then the [`message.saved` list](#after-you-save-or-send) runs, below it.** The two count as one: the first to
-  choose a place, a thread or a summariser wins across both, `none` wins from either, and [the
-  limits](#checks-when-saving) are for both together. All of it is done in the commit that gives the message its
-  thread. A `stop` ends only its own list.
+- **Each list runs once** (the owner, 2026-12-29). Press Send, and this one runs. If the message is held, it stays a
+  draft. If not, what the rules chose is written on it. When [the time to cancel](CLIENT-NEEDS.md#cancelling-a-send)
+  is over, [`message.saved`](#after-you-save-or-send) runs, and one commit does it all.
+- **What was chosen when you pressed Send stands,** as the first to choose wins, and `none` wins from either list. It
+  isn't checked again. A thread that is gone by then counts as not chosen. If you cancel, it is all dropped.
+- **A rule here can do anything a rule for `message.saved` can,** such as label the thread, choose it, or add a next
+  step. A `stop` ends only its own list.
 - **`holdMessage` works only here.** Its `text` is written in the rule, up to 200
   characters. All holds count, and the answer gives them together, each with its rule.
 - **`message.text` is only what you wrote,** and not what is quoted below it. [`message.to` and
@@ -825,9 +824,10 @@ The handler relies on none of these to be safe. They catch mistakes. A rule is r
   later](MODULES.md#later-patterns-of-your-own)
 - `addMessage` names a type that [sends, that others can see](#adding-a-message), or that core doesn't know.
 
-**Limits:** 200 rules for an account, in all its lists; 20 steps in a rule; 20 values in an `if`; for one message, in
-all the lists that run for it, 10 different modules, 4 tags asked about or set, 2 messages added and 2 finished. The
-last three keep [the commit](DATA-MODEL.md#commits) within its limit.
+**Limits:** 200 rules for an account, in all its lists; 20 steps in a rule; 20 values in an `if`; for one message, 10
+different modules in each list that runs, and in all, 4 tags asked about or set, 2 messages added and 2 finished. Tags
+that were only asked about before sending don't count. The last three keep [the commit](DATA-MODEL.md#commits) within
+its limit.
 
 **Past a limit for one message, the first ones count and the rest are skipped,** and logged. A module that would be
 the eleventh, or would ask about a fifth tag, counts as [failed](MODULES.md#when-a-module-fails). A message that

@@ -88,17 +88,14 @@ class Core:
             message |= {"from": mail["claimedFrom"], "domain": message["claimedDomain"]}
         return self.run_new(message | {"when": ARRIVES})
 
-    def run_new(self, message, before=None):
-        """`to` is everybody it goes to, each once: To, Cc and Bcc. `before` is how the rules went
-        before you sent it. What those asked for comes first, and what modules gave is kept."""
+    def run_new(self, message):
+        """`to` is everybody it goes to, each once: To, Cc and Bcc."""
         to = [
             address.casefold() for name in ("to", "cc", "bcc") for address in message.get(name, ())
         ]
-        message["to"] = list(dict.fromkeys(to))
-        message["toCount"] = len(message["to"])
-        draft = {"message": message, "results": {}, "failed": set(), "reruns": 0, "before": before}
-        if before:
-            draft |= {"results": before["results"], "failed": before["failed"]}
+        to = list(dict.fromkeys(to))
+        message = {"arrived": self.today} | message | {"to": to, "toCount": len(to)}
+        draft = {"message": message, "results": {}, "failed": set(), "reruns": 0}
         self.run(draft)
         return draft
 
@@ -109,7 +106,7 @@ class Core:
             draft["broken"].append(rule)
             self.log.append(f"rule {rule['id']}: {type(error).__name__}: {error}")
 
-        draft["actions"] = list(draft["before"]["actions"]) if draft["before"] else []
+        draft["actions"] = list(draft["message"].get("chosen", ()))  # when you pressed Send
         when = draft["message"]["when"]
         rules = iter(self.rules_on(when))
         for some in (rules, [rule for rule in self.after if rule["when"] == when]):
@@ -437,7 +434,7 @@ class Core:
             says_none(rule)
             for rule in self.rules_on(draft["message"]["when"])
             if rule in silent or uses(rule, draft["failed"])
-        ) or bool(draft["before"] and self.might_be_private(draft["before"]))
+        ) or draft["message"].get("sayNone", False)
 
     # --- writing ---
 
@@ -508,35 +505,38 @@ class Core:
         """Write a draft, or edit it, which clears the mark that says to send it anyway. It asks for
         the thread you wrote it in, or for none."""
         plain = {"subject": "", "text": "", "quoted": "", "hasFile": False, "sendAnyway": False}
-        plain |= {"suspect": False, "automatic": False}
+        plain |= {"id": draft_id, "suspect": False, "automatic": False}
         wants = {"wantedThread": {"id": thread_id}} if thread_id else {}
         self.drafts[draft_id] = plain | fields | wants
 
     def you_send(self, draft_id, anyway=False):
-        """Press Send, or "Send anyway" on what was held. It goes unless a rule holds it, and only
-        then is anything done that the rules asked for."""
+        """Press Send, or "Send anyway" on what was held, and let the time to cancel go by."""
+        if (answer := self.press(draft_id, anyway))["sent"]:
+            self.go(draft_id)
+        return answer
+
+    def press(self, draft_id, anyway=False):
+        """Run the rules before sending. If none holds it, what they chose is written on it."""
         draft = self.drafts[draft_id]
         if not TYPES[draft["type"]["id"]]["sends"]:
             raise ValueError(f"{draft_id} isn't a type that sends")
-        draft["sendAnyway"] |= anyway
-        message = draft | {"id": draft_id, "arrived": self.today}
-        before = self.run_new(message | {"when": PRE_SEND})
-        # One hold is enough to keep it, whatever else a rule says.
-        held = holds(before["actions"])
-        sent = not held and any(a["do"] == "sendMessage" for a in before["actions"])
-        if sent:
-            del self.drafts[draft_id]
-            self.commit(self.run_new(message | {"when": SAVED}, before))
+        draft |= {"sendAnyway": draft["sendAnyway"] or anyway, "chosen": []}
+        ran = self.run_new(draft | {"when": PRE_SEND})
+        held = holds(ran["actions"])
+        if sent := not held and any(a["do"] == "sendMessage" for a in ran["actions"]):
+            draft |= {"chosen": ran["actions"], "sayNone": self.might_be_private(ran)}
         return {"sent": sent, "held": held}
+
+    def go(self, draft_id):
+        """The time to cancel is over. Run the rules for what you save, and commit."""
+        self.commit(self.run_new(self.drafts.pop(draft_id) | {"when": SAVED}))
 
     def you_save(self, thread_id, message_id, **fields):
         """Save what nobody else sees, such as a note."""
-        self.you_draft(thread_id, message_id, **fields)
-        message = self.drafts.pop(message_id)
-        if TYPES[message["type"]["id"]]["sends"]:
+        if TYPES[fields["type"]["id"]]["sends"]:
             raise ValueError(f"{message_id} is a type that sends")
-        more = {"id": message_id, "arrived": self.today, "when": SAVED}
-        self.commit(self.run_new(message | more))
+        self.you_draft(thread_id, message_id, **fields)
+        self.go(message_id)
 
     def you_move(self, thread_id, place, day=None):
         day = {"on": day, "by": "you"} if place == "day" else None

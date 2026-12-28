@@ -326,9 +326,9 @@ rule summarise-yours "Summarise what you write"
   the rules run.
 - **From `trash`, the thread comes back to `inbox`,** by "Not left in Trash". New mail can't join a thread in `spam`, and what
   you write can. Then "Out of Spam" brings the thread back, for mail you send and not for a note.
-- **What rules ask for before sending is kept, and comes first in one list of actions with those of this trigger.** So the
-  first to choose wins across both, `none` wins in either, and the limits are for both together. A `stop` ends only its own
-  list. If the message is held, nothing is done, and the next Send starts again.
+- **Each list runs once.** The rules before sending run when you press Send, and what they chose is written on the message.
+  These run when the time to cancel is over, and that stands, as the first to choose wins. A thread that is gone by then counts
+  as not chosen. If the message was held, nothing is written on it.
 - **What you write keeps a thread from being archived whole, and takes no tag from another thread,** whatever joined it.
 - **Mail you send to yourself arrives too.** It is still one message, in the thread it is in already, so a join does nothing. The
   rest of the rules for new mail act on it.
@@ -557,6 +557,6 @@ Lines of code, without blank lines, comments and docstrings:
 
 | Handler | Modules | Exchange | Core | Check on saving | Notation |
 | --- | --- | --- | --- | --- | --- |
-| **66** | 169 | 75 | 481 | 188 | 130 |
+| **66** | 169 | 75 | 480 | 188 | 130 |
 
 **Core is the big part,** not the modules. Over a third of it decides what the actions come to, with every guarantee in it.

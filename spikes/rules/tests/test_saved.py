@@ -309,11 +309,20 @@ def test_a_broken_rule_loses_its_hold_and_not_what_else_it_did():
     assert walk.core.threads["th_2"]["labels"] == {"lb_x": "r"}
 
 
-def test_a_module_runs_once_for_both_lists():
-    run = 'rule {} "R"\n run order issuer="ct_shop"\n'
-    walk = her_thread(BEFORE + run.format("a") + AFTER + run.format("b"))
-    walk.write("th_2", "y1", text="Order 1001")
-    assert walk.core.runs.count(("y1", "order")) == 1
+@pytest.mark.parametrize("during", ["the tag moves", "the thread is deleted"])
+def test_what_was_chosen_when_you_pressed_send_stands(during):
+    core = her_thread(BEFORE + BY_ORDER).core
+    first, second = core.new_thread("inbox"), core.new_thread("inbox")
+    core.tag(("order.number", "ct_shop/1001"), first, may_move=True)
+    core.you_draft("th_2", "y1", type=EMAIL, text="Order 1001")
+    assert core.press("y1") == {"sent": True, "held": []}
+    if during == "the tag moves":
+        core.tag(("order.number", "ct_shop/1001"), second, may_move=True)
+    else:
+        core.you_delete(first)
+    core.go("y1")
+    # One that is gone counts as not chosen, so "Where you wrote it" has its turn.
+    assert core.messages["y1"]["thread"] == (first if during == "the tag moves" else "th_2")
 
 
 SEES = [
