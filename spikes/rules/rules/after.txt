@@ -1,5 +1,5 @@
-# After everything. These always run, whatever was asked for above, and no `stop` skips them. They are
-# the only two that can't be turned off.
+# After everything. These two are core's own, so they aren't in the account's list. They always run,
+# whatever was asked for above, and no `stop` skips them.
 
 rule no-thread "No thread yet"
   | Nothing above joined the message to a thread, so it starts one.

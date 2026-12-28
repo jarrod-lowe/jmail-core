@@ -4,7 +4,7 @@ import pytest
 
 from rulespike.core import summary_of
 from rulespike.notation import parse, show
-from rulespike.setup import load
+from rulespike.setup import account, load
 from rulespike.walks import CI, COURIER, NAS, POWER, SHOP, SISTER, Walk, crashes, swap
 
 WATCH = "Watch for order"
@@ -196,16 +196,17 @@ def test_the_wrong_order_hides_a_confirmation():
 
 def test_a_bad_date_must_not_end_the_rule():
     """Under the older design a `run` that gave nothing ended the rule, as this `if` does."""
-    text = f"{BILL} Due 2099-01-01."
-    rules = yours(
-        "  moveThread place=day",
-        "  if pay.day exists\n  moveThread place=day",
-        guarded=False,
-    )
-    old = Walk("", yours=rules).mail("", POWER, "Your bill", text, list="power")
-    new = Walk("", yours=yours(guarded=False))
-    assert old["place"] == "archive"
-    assert new.mail("", POWER, "Your bill", text, list="power")["place"] == "inbox"
+    new = """
+rule bill "Bill"
+  run bill
+  run dates as pay from=bill.due daysBefore=3 within=60
+  moveThread place=day date=pay.day
+  addMessage type=next-step text="Pay it"
+"""
+    old = new.replace("  moveThread", "  if pay.day exists\n  moveThread")
+    for text, todo in ((old, []), (new, ["Pay it"])):
+        row = Walk("", yours=parse(text)).mail("", POWER, "Your bill", f"{BILL} Due 2099-01-01.")
+        assert (row["place"], row["todo"]) == ("inbox", todo)
 
 
 # --- found on the way ---
@@ -218,8 +219,13 @@ def test_isnot_also_holds_when_the_module_failed():
         walk = Walk("", yours=rules, replace=[swap("contacts", crashes)])
         return walk.mail("", "new@stranger.example", "Your bill", BILL)["todo"]
 
-    assert stranger(yours()) == []
-    assert stranger(yours("contacts.count atLeast 1", "contacts.count isNot 0")) != []
+    def bills(check):
+        """Without its exception for family and shops, which doesn't hold then either."""
+        rules = yours("  if contacts.labels containsNot lb_family, lb_orders\n")
+        return parse(show(rules).replace("contacts.count atLeast 1", check))
+
+    assert stranger(bills("contacts.count atLeast 1")) == []
+    assert stranger(bills("contacts.count isNot 0")) != []
 
 
 def test_a_step_for_every_order_email_would_come_back_after_delivery():
@@ -328,13 +334,15 @@ def test_a_rule_can_ask_for_a_new_thread_even_for_a_reply():
     walk = Walk("", yours=[])
     first = walk.mail("", POWER, "Hello")
     core = walk.core
-    core.groups[1]["rules"] = parse(
-        f"""
+    core.rules = account(
+        parse(
+            f"""
 rule apart "Apart"
   run message
   if message.from is "{POWER}"
   joinThread thread=new
 """
+        )
     )
     walk.mail("", POWER, "Re: Hello", references=[first["message"]])
     threads = {m["thread"] for m in core.messages.values()}

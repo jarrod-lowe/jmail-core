@@ -7,9 +7,9 @@ import pytest
 
 from rulespike import core, modules
 from rulespike.core import PLACES
-from rulespike.handler import run_groups
+from rulespike.handler import run_rules
 from rulespike.notation import parse
-from rulespike.setup import load
+from rulespike.setup import account, load
 from rulespike.types import TYPES
 from rulespike.walks import CI, COURIER, NAS, POWER, SHOP, SISTER, WINNER, Walk
 
@@ -98,9 +98,11 @@ def test_blocking_goes_by_the_claimed_address_and_never_takes_a_conversation(ver
         ("trash", "archive", "archive"),
         ("inbox", "archive", "inbox"),
         ("now", "archive", "now"),
-        ("inbox", "now", "inbox"),
+        ("inbox", "now", "now"),  # where you see it is always allowed
+        ("now", "inbox", "inbox"),
         ("desk", "archive", "desk"),
-        ("desk", "inbox", "now"),  # not a choice, so "Answers" decides
+        ("desk", "think", "desk"),
+        ("desk", "inbox", "inbox"),
         ("archive", "trash", "archive"),
         ("archive", "nowhere", "inbox"),  # no such place, so "Back again" decides
     ],
@@ -279,8 +281,12 @@ def test_a_new_field_is_one_more_row(monkeypatch):
             "none",
         ),
         (
-            ' summariseThread summariser=text text="Mine"\n summariseThread summariser=none',
+            ' summariseThread summariser=text text="Mine"\n summariseThread summariser=standard',
             '"Mine"',
+        ),
+        (  # `none` is the only one that wins from below
+            ' summariseThread summariser=text text="Mine"\n summariseThread summariser=none',
+            "none",
         ),
         (" summariseThread summariser=clever\n summariseThread summariser=none", "none"),
         (' summariseThread summariser="none"', "standard"),  # text is not a summariser
@@ -307,11 +313,11 @@ def test_a_rule_never_adds_a_message_that_sends(monkeypatch):
 def test_mail_is_stored_when_the_handler_itself_raises_an_error(monkeypatch, rules_ran):
     """Even if every rule had run first, none of what they asked for counts."""
 
-    def broken(groups, call, on_error):
-        actions = run_groups(groups, call, on_error) if rules_ran else []
+    def broken(rules, call, on_error):
+        actions = run_rules(rules, call, on_error) if rules_ran else []
         raise RuntimeError(f"after {len(actions)} actions")
 
-    monkeypatch.setattr(core, "run_groups", broken)
+    monkeypatch.setattr(core, "run_rules", broken)
     walk = Walk("")
     rows = [walk.mail("", SISTER, "Hello"), walk.mail("", NAS, "Backup succeeded")]
     assert [(row["place"], row["labels"], row["summary"]) for row in rows] == [
@@ -324,7 +330,7 @@ def test_mail_is_stored_when_the_handler_itself_raises_an_error(monkeypatch, rul
 
 def test_a_stop_cant_skip_what_comes_after_everything():
     walk = Walk("")
-    walk.core.groups[0]["rules"] = parse('rule s "S"\n stop')
+    walk.core.rules = [*parse('rule s "S"\n stop'), *walk.core.rules]
     row = walk.mail("", SHOP, "Order 1001", "Thank you.")
     assert (row["place"], row["rules"]) == ("inbox", ["No thread yet", "No place yet"])
 
@@ -334,28 +340,29 @@ def test_after_everything_leaves_alone_what_the_rules_chose():
     first = walk.mail("", SISTER, "Hello")
     again = walk.mail("", SISTER, "Re: Hello", references=[first["message"]])
     assert first["place"] == again["place"] == "now"
-    assert first["rules"] == again["rules"] == ["Family", "Join"]
+    assert first["rules"] == again["rules"] == ["Family", "Join", "Summarise", "Notify"]
 
 
 def test_each_of_the_two_works_without_the_other():
-    walk = Walk("", yours=parse('rule m "M"\n moveThread place=now'))
-    walk.core.groups[2]["rules"] = []
+    walk = Walk("")
+    walk.core.rules = parse('rule m "M"\n moveThread place=now')
     row = walk.mail("", SHOP, "Hello")
     assert (row["place"], row["rules"]) == ("now", ["M", "No thread yet"])
-    walk = Walk("", yours=[])
-    walk.core.groups[2]["rules"] = [r for r in load("last") if r["id"] == "join"]
+    walk.core.rules = [r for r in load("starting") if r["id"] == "join"]
     row = walk.mail("", SHOP, "Hello")
     assert (row["place"], row["rules"]) == ("inbox", ["Join", "No place yet"])
 
 
 def test_after_everything_still_runs_when_the_rules_above_break_the_handler(monkeypatch):
-    def broken(groups, call, on_error):
-        if groups[0]["name"] == "first":
-            raise RuntimeError("broken")
-        return run_groups(groups, call, on_error)
+    walk = Walk("")
 
-    monkeypatch.setattr(core, "run_groups", broken)
-    row = Walk("").mail("", SHOP, "Hello")
+    def broken(rules, call, on_error):
+        if rules is not walk.core.after:
+            raise RuntimeError("broken")
+        return run_rules(rules, call, on_error)
+
+    monkeypatch.setattr(core, "run_rules", broken)
+    row = walk.mail("", SHOP, "Hello")
     assert (row["place"], row["rules"]) == ("inbox", ["No thread yet", "No place yet"])
 
 
@@ -396,7 +403,7 @@ BAD_STEPS = [{"if": []}, "not a step", {"run": "nothing-of-that-name"}]
 
 def break_rule(walk, rule_id):
     """Its first step raises an error."""
-    (rule,) = [r for group in walk.core.groups for r in group["rules"] if r["id"] == rule_id]
+    (rule,) = [r for r in walk.core.rules if r["id"] == rule_id]
     rule["steps"] = [{"if": []}, *rule["steps"]]
     return walk
 
@@ -483,10 +490,10 @@ def test_a_rule_cant_write_under_a_modules_name(tag, stored):
     assert walk.core.threads[row["thread"]]["tags"] == stored
 
 
-def test_a_default_rule_cant_tag_for_a_forged_sender_either():
+def test_no_rule_can_tag_for_a_forged_sender():
     walk = Walk("", yours=[])
     text = 'rule t "T"\n run order\n tagThread value=order.tracking'
-    walk.core.groups[2]["rules"] = parse(text)
+    walk.core.rules += parse(text)
     for verified, tags in ((False, set()), (True, {("order.tracking", "TRK-A1")})):
         row = walk.mail("", SHOP, "Hello", "TRK-A1", verified=verified)
         assert walk.core.threads[row["thread"]]["tags"] == tags
@@ -541,7 +548,7 @@ def busy_week(walk, rng):
         before = {k: v["place"] for k, v in walk.core.threads.items()}
         row = walk.mail("", *mail, **extra)
         if not extra["verified"]:
-            assert not walk.core.messages[row["message"]]["chosenByYou"]
+            assert not walk.core.messages[row["message"]]["ruleKnew"]
         assert before.get(row["thread"]) != "spam"
         assert not (extra["suspect"] and row["thread"] in before)
         assert before.get(row["thread"]) is None or row["place"] not in ("spam", "trash")
@@ -550,29 +557,46 @@ def busy_week(walk, rng):
             walk.core.you_move(rng.choice(list(walk.core.threads)), place)
 
 
-@pytest.mark.parametrize("seed", range(40))
-def test_the_guarantees_hold_with_the_rules_and_their_steps_shuffled(seed):
+def check(walk):
+    """Every message is in one thread, and every thread in one place."""
+    held = [m for thread in walk.core.threads.values() for m in thread["messages"]]
+    assert Counter(held) == Counter(list(walk.core.messages))
+    assert all(
+        m in walk.core.threads[k["thread"]]["messages"] for m, k in walk.core.messages.items()
+    )
+    assert all(thread["place"] in PLACES for thread in walk.core.threads.values())
+
+
+@pytest.mark.parametrize("seed", range(120))
+def test_the_guarantees_hold_with_the_whole_list_shuffled_and_any_rules_missing(seed):
     rng = random.Random(seed)
     walk = Walk("")
-    for group in walk.core.groups:
-        rng.shuffle(group["rules"])
-        if seed % 2:
-            for rule in group["rules"]:
-                rng.shuffle(rule["steps"])
-    if seed % 3 == 0:
-        rng.shuffle(walk.core.groups)
+    rules = [rule for rule in account() if rng.random() < rng.choice([1, 0.7])]
+    rng.shuffle(rules)
+    if steps := seed % 3 == 0:
+        for rule in rules:
+            rng.shuffle(rule["steps"])
+    walk.core.rules = rules
     busy_week(walk, rng)
-    held = [m for thread in walk.core.threads.values() for m in thread["messages"]]
-    assert Counter(held) == Counter(list(walk.core.messages)) and len(incoming(walk)) == 25
-    assert all(thread["place"] in PLACES for thread in walk.core.threads.values())
-    assert all(walk.core.threads[m["thread"]] for m in walk.core.messages.values())
+    check(walk)
+    assert len(incoming(walk)) == 25
+    if not steps:
+        assert walk.core.log == []
+        if any(rule["id"] == "clinic" for rule in rules):
+            clinic = [
+                m for m in from_them(walk) if m["message"]["claimedDomain"] == "clinic.example"
+            ]
+            assert all(m["summary"] == {"summariser": "none"} for m in clinic)
+
+
+def from_them(walk):
+    return [m for m in walk.core.messages.values() if m["by"] == "them"]
 
 
 def test_with_no_rules_at_all_mail_is_stored_in_the_inbox():
     walk = Walk("")
-    for group in walk.core.groups:
-        group["rules"] = []
+    walk.core.rules = []
     rows = [walk.mail("", SHOP, "Hello") for _ in range(3)]
     assert len({row["thread"] for row in rows}) == 3
     assert {row["place"] for row in rows} == {"inbox"}
-    assert load("first")  # the files are untouched
+    assert load("starting")  # the files are untouched

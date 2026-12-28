@@ -3,7 +3,7 @@
 **The question:** does the newer design for mail rules hold together when a realistic set of rules is really run? In it
 the rule handler is very simple, and everything hard is in the modules that `run` calls.
 
-**The answer:** yes, with the changes [below](#what-broke-and-what-changed). The handler is 66 lines of code and knows
+**The answer:** yes, with the changes [below](#what-broke-and-what-changed). The handler is 60 lines of code and knows
 nothing about mail. Renaming every action and adding more changed nothing in it. What is hard moved to core's
 carrying out of the actions, not only to the modules.
 
@@ -21,7 +21,7 @@ The design it led to is in [RULES.md](../../docs/design/architecture/RULES.md) a
 | [rules/](rules/) | The rules, as text and as the JSON that would be stored. A test checks that they match |
 | [handler.py](rulespike/handler.py) | The rule handler |
 | [exchange.py](rulespike/exchange.py) | How core talks to a module, and what it refuses |
-| [tests/test_defaults.py](tests/test_defaults.py) | All 256 ways to turn default rules off |
+| [tests/test_starting.py](tests/test_starting.py) | All 512 ways to turn starting rules off, and what a careless user can do |
 | [modules.py](rulespike/modules.py) | The modules, built in and plugins |
 | [core.py](rulespike/core.py) | Answers questions, notices changes, and carries out the actions |
 | [types.py](rulespike/types.py) | The types of message, and their flags |
@@ -40,12 +40,12 @@ rule power-bill "Power bill"
   run message
   run contacts email=message.from
   if contacts.count atLeast 1
+  if contacts.labels containsNot lb_family, lb_orders
   run bill
   if bill.isBill is true
   addMessage type=next-step text="Pay the power bill"
   run dates as pay from=bill.due daysBefore=3 within=60
   moveThread place=day date=pay.day
-  stop
 ```
 
 **Every argument is `name=value`, named for what it holds,** and is kept in `args` in the JSON, for `run` and for every
@@ -74,8 +74,8 @@ no labels, so isn't an exception.
 Nothing is written when it is on. It keeps its place in the order, and gets the same checks when saved. Core leaves it
 out before the handler sees the list, so the handler knows nothing of it. Turned on again, it works from the next message.
 
-**The description** is plain text of up to 500 characters, and the handler never reads it. Those of default rules are
-core's words, so they would be translated. The user's are not.
+**The description** is plain text of up to 500 characters, and the handler never reads it. It belongs to the
+account, like the rest of the rule, so those of the starting rules aren't translated later.
 
 ## The verbs
 
@@ -89,7 +89,7 @@ all of them, and core carries them out:
 | `labelThread label=`, `unlabelThread label=` | Puts a label on, or takes off one that a rule put on. One put on by hand stays | For each label, the first |
 | `moveThread place=` | Gives the thread a place. `place=day` needs `date=`, and `place=archive` may have `wholeThread=true` | The first |
 | `moveThreadLater place= hours=` | Moves it to `archive` or `trash` after a delay | The first |
-| `summariseThread summariser=` | `summariser=standard`, `summariser=none`, or `summariser=text` with `text=` | The first |
+| `summariseThread summariser=` | `summariser=standard`, `summariser=none`, or `summariser=text` with `text=` | `none` if any asks for it, or else the first |
 | `addMessage type= text=` | Adds a private message, such as a next step or a note | All |
 | `finishMessages rule=` | Marks done the open messages that a named rule added, whatever their type | All |
 | `setMessage` | Sets a field of the message: `read=true`, `senderKind="person"` | Each field has its own way |
@@ -112,37 +112,93 @@ all of them, and core carries them out:
 - **There is room for sending, and none is built.** A type of message has a flag that says it sends, and `addMessage`
   refuses those when a rule is saved and again when it is carried out.
 
-### Default rules
+### One list of rules
 
-**The rules in [first.txt](rules/first.txt) and [last.txt](rules/last.txt) are only defaults** (the owner, 2026-12-29). They
-are on in a new account, and the user can turn any of them off, spam and AI summaries included. That is stored [as for any
-rule](#the-notation), and only the change is, so the shipped rule stays as it was. Their steps can't be changed.
+**An account has one list, and a new account's is a copy of [starting.txt](rules/starting.txt)** (the owner, 2026-12-29).
+From then on those are rules like any other: change, move, turn off or delete any. Core can't tell one from a rule you
+made. **`stop` means one thing: nothing below it runs,** but for the two [after everything](#after-everything).
 
-**What core makes sure of depends on none of them.** With each of the 256 choices, every message was in one thread, in one
-place. Suspect mail joined and tagged nothing, `summariser=none` kept text from the model, and with "Summarise" off
-nothing went to it.
+In the walk-throughs, [yours.txt](rules/yours.txt) goes above "Join". Every message there has the same
+thread, place, labels, next steps, summary and notification as when the starting rules were two groups of their own.
 
-| Off | What you would see |
+**A limit goes by what an action does, or where its value came from, and never by whose rule it is:**
+
+| Limit | Was for | Now goes by |
+| --- | --- | --- |
+| `joinThread` needs a check of the sender above it, and a verified sender when it runs | Your rules | Every rule, unless the thread is `findThread.thread` or `new`. Nobody forges their way in with those |
+| An `if` above the first action | Your rules | Every rule. "Join" now has one, `if findThread.thread exists`, which always holds unless `findThread` failed |
+| Moving a thread that is already here | Your rules | Every rule. To `inbox` or `now` always works, as that only shows mail. From `archive` or `trash`, so does anywhere but `spam` and `trash`. Archiving one that you can see needs `wholeThread=true` and its conditions. Nothing else moves it, except that a rule can change a day it set |
+| Moving to `spam` or `trash` | Every rule | The same: only a new thread starts there |
+| Archiving whole, and moving a tag, need every message, or this one, to be put there by your rule | Your rules | Every rule. The message was joined by something other than `findThread` or `new` |
+| Suspect mail joins and tags nothing | Every rule | The same |
+| `summariser=none` | It won if it was first | It wins wherever it is, and [below a `stop`](#what-a-careless-user-can-do) too |
+| Can't be turned off, changed or deleted | Two rules | The same two. They are core's own, so they aren't in the list, and no rule in it can have their IDs |
+
+**Two things a rule of yours can now do, as "Answers" could:** move a thread from `inbox` to `now`, and bring back one
+that is waiting. If it is above "Answers", it does so for an out-of-office reply too.
+
+#### Which rules need a `stop`
+
+**Only the three that send mail to `spam`.** Without it, "Join" would put blocked mail or spam in a real thread, where it
+would stay, as only a new thread starts in `spam`. For "Suspect mail", core refuses the join, and the `stop` is so that no
+plugin reads it.
+
+**Nine of the rules in yours.txt had one, and none does now,** as it would also skip "Join", "Summarise" and "Notify". For
+labels, places and text, the first to choose already wins. Four things needed an exception instead:
+
+| Was kept away by a `stop` | Now |
 | --- | --- |
-| Suspect mail | It is in `inbox` with a notification, in a thread of its own, unless a rule of yours files it. No reply is joined to it by a header |
-| Spam check | The same for spam, which can also join a real thread by a reply header |
-| Replies to you | A rule of yours can take an answer out of the conversation you wrote in. Otherwise "Join" keeps it there |
-| Join | Each reply starts a thread of its own, unless it answers you or a rule of yours joins it |
-| Answers | **An answer to something waiting stays there, with no notification,** unless a rule of yours moves it to `inbox` or `now` |
-| Back again | **New mail in a thread that is in `archive` or `trash` stays there, with no notification** |
-| Summarise | No AI summary, unless a rule of yours asks for one. What none chose for counts as `none`, for good |
-| Notify | Nothing reaches the phone, unless a rule of yours says so |
+| "Newsletters" from mail by a list from the clinic, the bank and the backup server | One `if` in it names the three. The rest were in the contacts, which it leaves alone |
+| "Power bill" from family and shops | `if contacts.labels containsNot lb_family, lb_orders`. So a shop's bill with no order in it is no longer a bill |
+| "Backup fine" from "2 succeeded, 1 failed" | `if message.subject containsNot "failed"` |
+| A later choice of summary for the clinic | Nothing is needed, as `none` always wins |
 
-- **There was a ninth, "New mail",** which put in `inbox` what no rule had placed. "No place yet" does that, but after
-  "Notify" has looked, so turning "New mail" off lost the notification. "Notify" now names the places that get none, and
-  `isNot` also holds for a thread with no place yet. That left "New mail" with nothing to do, so it has gone.
-- **With "Suspect mail" or "Spam check" off, more text goes to the model and to plugins,** as the `stop` kept it from every
-  rule below. A rule of yours that says `summariser=none` still keeps it back from the model. But one that counted on such
-  mail having been stopped will act on it, though it can't join suspect mail to a thread.
+**This is the cost of one list.** There is no way to say "my other rules leave this alone, but do the usual". A wide rule
+has to name its exceptions. More rules run for each message too: `bill` ran 16 times in the walk-throughs, and not 13. So if the clinic is in
+your contacts, `bill` reads its mail. `summariser=none` was only ever about the summary model.
+
+#### Blocked senders
+
+**Blocking is a label and a rule, with nothing in core.** The rule is above "Spam check", which skips
+your contacts, and any rule that trusts them. It passes the same checks as any rule, and `message.claimedFrom` needed no exception: it can choose a place,
+and the check on saving refuses a join that rests on it. A blocked domain covers its subdomains, except for an address
+in a contact of its own, as the most exact match wins. With the rule off or deleted, the label does nothing.
+
+#### What a careless user can do
+
+**What core makes sure of doesn't depend on the list.** Every message was in one thread, in one place, suspect mail joined
+and tagged nothing, and `none` kept text from the model. That was so with each of the 512 ways to turn starting rules off,
+and with the whole list shuffled and some of it missing, 120 times.
+
+| What they do | What they see |
+| --- | --- |
+| Turn off or delete "Suspect mail", "Blocked senders" or "Spam check" | That mail is in `inbox`, with a notification. Plugins and the summary model may read it. Spam can join a real thread by a reply header |
+| The same for "Replies to you" | A rule of theirs can take an answer out of the conversation they wrote in. Otherwise "Join" keeps it there |
+| "Join" | Each reply starts a thread of its own, unless it answers them or another rule joins it |
+| "Answers" | An answer to something waiting stays there, with no notification |
+| "Back again" | **New mail in a thread that is in `archive` or `trash` stays there, with no notification** |
+| "Summarise" | No AI summary, unless another rule asks for one. What none chose for counts as `none`, for good |
+| "Notify" | Nothing reaches the phone, unless another rule says so |
+| Put a rule above "Suspect mail" that moves to `now` | Suspect mail in `now`. It still can't join or tag |
+| Put one that joins above "Spam check" or "Blocked senders" | Spam in a real thread, where it stays. They see it |
+| Put "Join" above their own rules | An order in pieces, as "Orders" is no longer the first choice of thread |
+| Put "Notify" above a rule that archives | A notification for mail that isn't in `inbox` |
+| Put "Summarise" above a rule that says `none` | Nothing changes, as `none` wins |
+| Put a `stop` on top | Everything in `inbox`, each message in a thread of its own, with no notification or summary |
+| **Put a `stop` anywhere above "Back again" and below a join** | **An answer joins a thread in `archive`, `desk` or `trash`, and stays there with no notification** |
+
+**Only two of these need more than a warning:**
+
+- **Losing mail.** New mail that stays in a thread in `trash` goes when the trash is emptied, after a `stop` or with "Back
+  again" gone. **This isn't solved here.** A third rule after everything could move it to `inbox`, if no rule put it there.
+- **Leaking text to the model.** One list made this possible, and core now stops it in two ways. `none` wins wherever its rule
+  is. And if a `stop` meant that a rule which says `none` never ran, the text is kept back, as when such a rule breaks. So a rule with
+  a `stop` above "Clinic" means no summary for what it stops, even one with text of its own.
 
 ### After everything
 
-Two more rules always run last and can't be turned off, in [after.txt](rules/after.txt):
+Two more rules always run last, in [after.txt](rules/after.txt). They are core's own, so they aren't in the list and
+nothing can turn them off:
 
 ```text
 rule no-thread "No thread yet"
@@ -207,7 +263,7 @@ conversation. If a crash looked like "new", it would split the conversation. The
 - **`run` as the only source of values.** Two rules never shared a name, and a check when saving finds a name with no `run`.
 - **`message.from` only for a verified sender.** It removed every special case about forgery from the handler.
 - **References only from what a module was given.** Every hostile module was stopped.
-- **Core's guarantees,** with the rules, their steps and their groups shuffled, 40 times.
+- **Core's guarantees,** with the whole list shuffled, any rules missing, and their steps shuffled too, 120 times.
 - **Labels on people.** They come from the same list as those on threads: only your own, up to 9. [A new
   shop](rulespike/walks.py) needs no change to any rule. The handler needed one more check, that a list `contains` a
   value.
@@ -221,10 +277,10 @@ Each has a test, most in [test_breaks.py](tests/test_breaks.py).
 
 | Broke | Now |
 | --- | --- |
-| **`wholeThread` needed one sender,** so a delivered order was never archived | Every incoming message was put there by one of the user's rules, the user hasn't moved the thread or written in it, and no message in it is open |
+| **`wholeThread` needed one sender,** so a delivered order was never archived | Every incoming message was joined by a rule that knew it belongs there, the user hasn't moved the thread or written in it, and no message in it is open |
 | That check would last for ever, so one move by hand would stop "Backup fine" for good | It counts only since the thread was last in the archive, whether you, a rule or a delay put it there. It is one yes or no on the thread |
-| **A rule that ends early lets a wider one below hide the mail,** as when `bill` crashes and "Newsletters" archives the bill | "Newsletters" leaves people in your contacts alone, with `contacts.count is 0`, which doesn't hold if contacts failed. A rule above it that only stops works too, and guards every rule below |
-| **A bad date ended the bill's rule** before its `stop` | A `run` never ends a rule. The `moveThread` has no day, so it is skipped |
+| **A rule that ends early lets a wider one below hide the mail,** as when `bill` crashes and "Newsletters" archives the bill | "Newsletters" leaves people in your contacts alone, with `contacts.count is 0`, which doesn't hold if contacts failed |
+| **A bad date ended the bill's rule** before the steps below it | A `run` never ends a rule. The `moveThread` has no day, so it is skipped |
 | **`isNot` holds when a module failed.** With the sketch's `contacts.count isNot 0`, a stranger was trusted | `atLeast 1`, and for an exception, `containsNot`. Neither holds then |
 | Two shops both had an order 1001 | The rule passes the contact's ID, and `order` puts it in the value: `ct_shop/1001`. That belongs in the plugin, as only it knows a number isn't unique. With no issuer it gives no number. Tracking numbers stay as they are, so the courier still matches |
 | **An order in two parcels was finished by the first** | Tags are the memory. The rule tags `order.deliveredTracking`. `order` asks for its own tags on the thread, adds the current message's, which aren't stored yet, and gives `order.allDelivered`. Two deliveries at once work too |
@@ -238,7 +294,7 @@ Each has a test, most in [test_breaks.py](tests/test_breaks.py).
 | A thread taken out of spam was still said to have a tag that had moved on | Only tags that lead to that thread count |
 | A plugin was sent the whole message, with its ID | Its manifest says what it reads, and that is all it gets |
 | Two waits of an hour never set off a 2-hour `moveThreadLater` | Core keeps a clock, and the thread its due time |
-| **The courier wrote first,** so its thread kept the tracking tag, and delivery never reached the order | A tag moves when one of the user's rules put the message in its thread. A reply that only quotes an order still doesn't move it |
+| **The courier wrote first,** so its thread kept the tracking tag, and delivery never reached the order | A tag moves when a rule knew which thread the message belongs in. A reply that only quotes an order still doesn't move it |
 | "How did we do?" added "Watch for order" again after delivery | "Order placed" is a rule of its own, for the first email only |
 | Spam filed by the user still held the order's tag | A tag that leads to a thread in spam leads nowhere |
 | A forged email could tag its thread, and catch the real mail later | Core drops tags for a sender who isn't verified, as it does joins |
@@ -246,13 +302,15 @@ Each has a test, most in [test_breaks.py](tests/test_breaks.py).
 
 ### Where the handler knows more than intended
 
-Three things, all general:
+Two things, both general:
 
 1. **Where a value came from.** It passes on `order.number` with the value, or `tagThread` couldn't know the key. It is
    the module's real name, whatever `as` says. Core also uses it to tell what an ID is the ID of, below.
 2. **What was collected so far** goes with each call, so that `currentThread` and `message.thread` can be answered. The
    handler doesn't look inside.
-3. **Which group a rule is in.** Core needs it, as the user's rules may do less.
+
+**It no longer knows which group a rule is in,** as there are none. What a `stop` skipped is what is left of the iterator
+that core gave it, so that needed nothing either.
 
 ### IDs that don't say their kind
 
@@ -300,7 +358,7 @@ to delivered.
 
 | | One plugin, [yours.txt](rules/yours.txt) | Two, [orders-two-plugins.txt](rules/orders-two-plugins.txt) |
 | --- | --- | --- |
-| Rules, steps | 3, 26 | 4, 34 |
+| Rules, steps | 3, 25 | 4, 32 |
 | Labels on people | 1 | 2 |
 | An order in two parcels | Waits for both | The first finishes it, as `courier` can't see the user's tags |
 | Needs a key of the user's own | No | Yes, `key="my.parcel"`, and `taggedThread` to look it up |
@@ -326,7 +384,7 @@ more than this. **These are known gaps, left out as the spike needn't prove them
 
 **Rules and events**
 
-- Only mail arriving. No `when`, and none of the other lists: saving your own message, a day that comes, `daily` and
+- Only mail arriving. No `when`, and none of the other events: saving your own message, a day that comes, `daily` and
   `deleteForGood`. A delay is moved by core's code, not by a rule.
 - Private messages, so nothing keeps your rules from seeing one. `message.suspect` and `automatic` are just given.
 - Previews, making a rule from a message, rules over old mail, and undoing any of it.
@@ -345,6 +403,7 @@ more than this. **These are known gaps, left out as the spike needn't prove them
 - `moveThread`: the account's time zone, threads coming back on their day, saying you still want one, and
   [moves that cross a message](../../docs/design/architecture/ORGANISING.md#moving-a-thread-that-has-just-changed).
 - Emptying the trash. So new mail that stays in a trashed thread can't start its time again.
+- Telling you that the starting rules have changed since they were copied.
 - `summariseThread`: only the choice for each message is kept. No summary is made, and nothing works out the thread's.
 - Which rule decided each thing is kept for labels, days and added messages only.
 
@@ -368,6 +427,6 @@ Lines of code, without blank lines, comments and docstrings:
 
 | Handler | Modules | Exchange | Core | Check on saving | Notation |
 | --- | --- | --- | --- | --- | --- |
-| **66** | 176 | 74 | 421 | 158 | 117 |
+| **60** | 176 | 74 | 402 | 165 | 117 |
 
 **Core is the big part,** not the modules. Over a third of it decides what the actions come to, with every guarantee in it.

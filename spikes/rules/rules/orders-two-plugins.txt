@@ -3,7 +3,7 @@
 
 rule order-placed "Order placed"
   | Only the first email adds the next step, so a later "how did we do?" doesn't add it again.
-  | There is no stop, as "Orders" does the rest.
+  | "Orders" does the rest.
   run message
   run contacts email=message.from
   if contacts.labels contains lb_orders
@@ -12,7 +12,7 @@ rule order-placed "Order placed"
   addMessage type=next-step text="Watch for order"
 
 rule order-delivered "Order delivered"
-  | Above "Orders", as it only says what is special about the last email. No stop, for the same reason.
+  | Above "Orders", as it only says what is special about the last email.
   run message
   run contacts email=message.from
   if contacts.labels contains lb_couriers
@@ -24,7 +24,7 @@ rule order-delivered "Order delivered"
 
 rule orders "Orders"
   | Keeps an order in one thread, whoever writes. Put the Orders label on new shops and couriers in
-  | your contacts, and change nothing here. The stop keeps confirmations sent by a list away from "Newsletters".
+  | your contacts, and change nothing here.
   run message
   run contacts email=message.from
   if contacts.labels contains lb_orders
@@ -34,7 +34,6 @@ rule orders "Orders"
   tagThread value=order.number
   tagThread value=order.tracking key="my.parcel"
   labelThread label=lb_shopping
-  stop
 
 rule parcels "Parcels"
   | The courier knows only the tracking number. my.parcel is what "Orders" stored for it.
@@ -47,4 +46,3 @@ rule parcels "Parcels"
   joinThread thread=parcel.thread
   tagThread value=courier.tracking key="my.parcel"
   labelThread label=lb_shopping
-  stop

@@ -6,24 +6,19 @@ ends there, keeping what it had collected, and `on_error(rule, error)` is told.
 """
 
 
-def run_groups(groups, call, on_error):
-    """Run each group's rules from the top, and return the actions asked for, in order."""
+def run_rules(rules, call, on_error):
+    """Run the rules from the top, until one stops, and return the actions asked for, in order."""
     actions = []
-    for group in groups:
-        for rule in group["rules"]:
-            try:
-                stopped = run_rule(rule, group["name"], call, actions)
-            except Exception as error:
-                on_error(rule, error)
-                continue
-            if stopped:
-                if group["stopEndsEverything"]:
-                    return actions
+    for rule in rules:
+        try:
+            if run_rule(rule, call, actions):
                 break
+        except Exception as error:
+            on_error(rule, error)
     return actions
 
 
-def run_rule(rule, group, call, actions):
+def run_rule(rule, call, actions):
     """Run one rule. True means that it reached a `stop`."""
     names = {}
     for step in rule["steps"]:
@@ -38,8 +33,7 @@ def run_rule(rule, group, call, actions):
         elif "do" in step:
             filled = {k: fill(v, names) for k, v in step.get("args", {}).items()}
             if all(f["value"] is not None for f in filled.values()):
-                action = {"do": step["do"], "args": filled, "rule": rule["id"], "group": group}
-                actions.append(action)
+                actions.append({"do": step["do"], "args": filled, "rule": rule["id"]})
         elif "stop" in step:
             return True
         else:

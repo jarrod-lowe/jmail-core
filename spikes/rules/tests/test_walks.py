@@ -3,7 +3,7 @@
 import pytest
 
 from rulespike import walks
-from rulespike.setup import TWO_LABELS, two_plugins
+from rulespike.setup import TWO_LABELS, load, two_plugins
 
 TWO = {"yours": two_plugins(), "contacts": TWO_LABELS}
 WATCH, FIX, PAY = "Watch for order", "Fix the build", "Pay the power bill"
@@ -112,7 +112,13 @@ def test_a_shop_that_writes_from_everywhere():
 def test_a_broken_rule_stops_no_other():
     walk = walks.broken_rule()
     assert threads(walk) == [1, 1]
-    assert walk.rows[0]["rules"] == ["Order placed", "Orders", "No place yet"]
+    assert walk.rows[0]["rules"] == [
+        "Order placed",
+        "Orders",
+        "Summarise",
+        "Notify",
+        "No place yet",
+    ]
     assert all("rule bad: " in row["log"][0] for row in walk.rows)
 
 
@@ -152,7 +158,7 @@ def test_bills():
     good, *bad, no_bill = walks.bills().rows
     assert (good["place"], good["day"], good["todo"]) == ("day", "2027-03-18", [PAY])
     assert len(bad) == 5
-    for row in bad:  # with a list too: it reached its `stop`, so "Newsletters" never saw it
+    for row in bad:  # with a list too: "Newsletters" leaves people you know alone
         assert (row["place"], row["day"], row["todo"]) == ("inbox", None, [PAY])
     assert (no_bill["place"], no_bill["todo"]) == ("inbox", [])
 
@@ -191,14 +197,14 @@ def test_bad_modules_leave_the_message_where_you_see_it():
     assert bill.rows[0]["place"] == "inbox"
 
 
-def test_with_no_rules_of_yours_everything_is_in_the_inbox():
+def test_with_only_the_starting_rules_everything_is_in_the_inbox():
     walk = walks.no_rules()
     assert column(walk, "place") == ["inbox"] * 3
     assert threads(walk) == [1, 2, 1]
 
 
 def test_a_description_changes_nothing_that_a_rule_does():
-    yours = walks.new_core().groups[1]["rules"]
+    yours = load("yours")
     changed = [r | {"description": "stop\nmoveThread place=trash"} for r in yours]
     without = [{k: v for k, v in r.items() if k != "description"} for r in yours]
     assert changed != yours != without

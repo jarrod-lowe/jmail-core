@@ -2,7 +2,14 @@
 
 import re
 
-from rulespike.core import BUILT_IN_LABELS, FIELDS, PLACES, is_on, is_your_key, summary_of
+from rulespike.core import (
+    BUILT_IN_LABELS,
+    BY_REPLY,
+    FIELDS,
+    PLACES,
+    is_your_key,
+    summary_of,
+)
 from rulespike.exchange import IDS
 from rulespike.notation import parse, show
 from rulespike.types import can_add
@@ -23,18 +30,16 @@ ACTIONS = {
 }
 ONLY_THE_FIRST = ("joinThread", "moveThread", "moveThreadLater", "summariseThread", "notify")
 LITERALS = {str: "text", bool: "yesNo", int: "number", float: "number"}
-ALWAYS_ON = ("no-thread", "no-place")
 ID = re.compile(r"[a-z][a-z0-9_-]{0,39}")
-# A label or a place says that you, core or a rule put it there. The others aren't IDs in the text.
-TAKEN_IDS = ("you", "core", "true", "false")
+# A label or a place says that you, core or a rule put it there. The next two aren't IDs in the
+# text, and the last two are the rules that are core's own.
+TAKEN_IDS = ("you", "core", "true", "false", "no-thread", "no-place")
 
 
-def problems(rule, manifests, ids, yours=True):
+def problems(rule, manifests, ids):
     """Everything wrong with a rule, as text. An empty list means that it can be saved. `ids` has
     the IDs there are of each kind, as an ID in a rule doesn't say what it is the ID of."""
     found = list(outside_the_steps(rule))
-    if not yours and rule["id"] in ALWAYS_ON and not is_on(rule):
-        found.append("it can't be turned off")
     if not fits(rule):
         return [*found, "it doesn't fit the stored form"]
     names, about_sender, sender_checked, seen_if, verbs = {}, set(), False, False, []
@@ -57,6 +62,11 @@ def problems(rule, manifests, ids, yours=True):
         if key not in declared:
             found.append(f"{name} has no run above it, or doesn't exist")
         return declared.get(key)
+
+    def harmless(thread):
+        """Where a reply header leads, or a new thread. Nobody forges their way in with those."""
+        ref = thread.get("ref", "") if isinstance(thread, dict) else ""
+        return thread == {"id": "new"} or real_name(ref) == BY_REPLY
 
     def check_args(args, wanted):
         for name, value in args.items():
@@ -114,9 +124,9 @@ def problems(rule, manifests, ids, yours=True):
             found += not_allowed(verb, args)
             if verb in ONLY_THE_FIRST and verb in verbs:
                 found.append(f"there are two {verb}, and only the first counts")
-            if yours and not seen_if:
+            if not seen_if:
                 found.append("there is an action before its first if")
-            if verb == "joinThread" and yours and not sender_checked:
+            if verb == "joinThread" and not sender_checked and not harmless(args.get("thread")):
                 found.append("joinThread needs a check of who sent it, above it")
             verbs.append(verb)
     return found

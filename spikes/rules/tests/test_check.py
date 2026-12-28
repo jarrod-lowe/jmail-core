@@ -22,7 +22,9 @@ def wrong_with(steps, **more):
 @pytest.mark.parametrize("name", FILES)
 def test_the_shipped_rules_can_be_saved_and_each_says_why_it_is_there(name):
     for rule in load(name):
-        assert problems(rule, MANIFESTS, IDS, yours=name not in ("first", "last", "after")) == []
+        # Core's own two aren't in the list. All that is wrong with them is their IDs.
+        wrong = ["it can't have that ID"] if name == "after" else []
+        assert problems(rule, MANIFESTS, IDS) == wrong
         assert rule["description"]
 
 
@@ -44,6 +46,12 @@ def test_the_shipped_rules_can_be_saved_and_each_says_why_it_is_there(name):
         ("  joinThread thread=th_backups", "check of who sent it"),
         ("  run order colour=1", "no argument colour"),
         ("  explode", "no action explode"),
+        # Whose labels they are is only claimed.
+        (
+            "  run message\n  run contacts email=message.claimedFrom\n"
+            "  if contacts.labels contains lb_orders\n  joinThread thread=th_backups",
+            "check of who sent it",
+        ),
         # The order of the steps, and two of an action.
         (IF + "  stop\n  notify phone=true", "after a stop"),
         ("  run message\n  notify phone=true\n" + IF, "before its first if"),
@@ -151,6 +159,9 @@ def test_what_these_refuse_is_close_to_what_is_allowed():
         "  run message\n  run contacts email=message.from\n"
         "  if contacts.labels containsNot lb_family, lb_orders\n"
         '  if message.subject containsNot "order"\n  notify phone=false',
+        # Anybody can go where a reply header leads, or start a thread.
+        IF + "  run findThread as order\n  joinThread thread=order.thread",
+        IF + "  joinThread thread=new",
         IF + "  run bill\n  moveThread place=day date=bill.due",
         IF + "  moveThread place=archive wholeThread=true\n  labelThread label=lb_x\n"
         "  labelThread label=lb_y\n  moveThreadLater place=trash hours=720\n  stop",
@@ -180,6 +191,8 @@ def test_allowed(steps):
         {"id": "Has Spaces"},
         {"id": "you"},
         {"id": "core"},
+        {"id": "no-thread"},
+        {"id": "no-place"},
         {"id": "true"},
         {"id": "false"},
         {"id": "1st"},

@@ -52,7 +52,7 @@ class Walk:
         )
 
     def name(self, rule_id):
-        rules = [r for group in [*self.core.groups, self.core.after] for r in group["rules"]]
+        rules = [*self.core.rules, *self.core.after]
         return next(r["name"] for r in rules if r["id"] == rule_id)
 
     def you(self, what, act, thread, *args):
@@ -334,7 +334,7 @@ def broken_rule():
 
 
 def no_rules():
-    walk = Walk("Every rule of yours is deleted", yours=[])
+    walk = Walk("Only the starting rules", yours=[])
     first = walk.mail("Shop confirms", SHOP, "Order 1001", "Thank you.")
     walk.mail("Newsletter", "news@garden.example", "Spring", "Seeds.", list="garden")
     walk.mail("A reply", SHOP, "Re: Order 1001", "...", references=[first["message"]])

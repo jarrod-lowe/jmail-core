@@ -5,23 +5,18 @@ import sys
 import textwrap
 
 from rulespike import notation
-from rulespike.setup import FILES, RULES, load
+from rulespike.setup import FILES, RULES, account, load
 from rulespike.walks import all_walks
 
 COLUMNS = (
     ("Mail", 23),
-    ("Rules that acted", 38),
+    ("Rules that acted", 58),
     ("Thread", 10),
     ("Place", 14),
     ("Labels", 14),
     ("To do", 25),
     ("Summary", 18),
     ("Notify", 6),
-)
-GROUPS = (
-    ("first", "Default rules, first (you can turn any off)"),
-    ("yours", "Yours"),
-    ("last", "Default rules, last (you can turn any off)"),
 )
 
 
@@ -46,16 +41,11 @@ def line(values):
 
 def demo():
     print("THE RULES, in order\n")
-    for name, title in GROUPS:
-        print(title)
-        for rule in load(name):
-            about = " ".join(rule["description"].split())
-            print(
-                textwrap.fill(about, 110, initial_indent=f"  {rule['name']}: ").replace(
-                    "\n", "\n    "
-                )
-            )
-    print("After everything (always run, and can't be turned off)")
+    for rule in account():
+        about = " ".join(rule["description"].split())
+        text = textwrap.fill(about, 110, initial_indent=f"  {rule['name']}: ")
+        print(text.replace("\n", "\n    "))
+    print("After everything (core's own)")
     print(textwrap.indent(notation.show(load("after")), "  "))
     print("\nTHE MAIL")
     for walk in all_walks():

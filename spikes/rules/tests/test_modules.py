@@ -253,7 +253,10 @@ rule r "R"
   if message.thread missing
   labelThread label=lb_x"""
     row = Walk("", yours=parse(text)).mail("", SHOP, "Hello")
-    assert (row["labels"], row["rules"]) == (["x"], ["R", "Join", "No place yet"])
+    assert (row["labels"], row["rules"]) == (
+        ["x"],
+        ["R", "Join", "Summarise", "Notify", "No place yet"],
+    )
 
 
 def test_a_plugin_isnt_told_which_thread_a_message_is_in():

@@ -2,25 +2,19 @@
 
 import pytest
 
-from rulespike.handler import run_groups
+from rulespike.handler import run_rules
 from rulespike.notation import parse
 
 
-def run(text, values=None, ends_everything=False):
+def run(text, values=None):
     calls = []
 
     def call(name, args, actions):
         calls.append((name, args, len(actions)))
         return (values or {}).get(name, {})
 
-    rules = parse(text)
-    group = {"name": "g", "rules": rules, "stopEndsEverything": ends_everything}
-    after = {
-        "name": "h",
-        "rules": parse('rule z "Z"\n act it="after"'),
-        "stopEndsEverything": True,
-    }
-    actions = run_groups([group, after], call, lambda rule, error: None)
+    last = parse('rule z "Z"\n act it="last"')
+    actions = run_rules([*parse(text), *last], call, lambda rule, error: None)
     return [a["args"]["it"]["value"] for a in actions], calls, actions
 
 
@@ -76,40 +70,41 @@ def test_conditions(condition, holds):
         "list": [{"id": "one"}],
     }
     done, _, _ = run(f'rule r "R"\n run a\n if {condition}\n act it="yes"', {"a": values})
-    assert done == (["yes"] if holds else []) + ["after"]
+    assert done == (["yes"] if holds else []) + ["last"]
 
 
 def test_a_failed_if_ends_the_rule_but_not_what_came_before_it():
     text = 'rule r "R"\n run a\n act it=1\n if a.x exists\n act it=2\n stop\n'
     text += 'rule s "S"\n act it=3'
-    assert run(text)[0] == [1, 3, "after"]
+    assert run(text)[0] == [1, 3, "last"]
 
 
-def test_a_stop_ends_its_group_or_everything():
+def test_nothing_below_a_stop_runs():
     text = 'rule r "R"\n act it=1\n stop\nrule s "S"\n act it=2'
-    assert run(text)[0] == [1, "after"]
-    assert run(text, ends_everything=True)[0] == [1]
+    assert run(text)[0] == [1]
+    # What is left of an iterator is what it skipped. Core uses that.
+    rules = iter(parse(text))
+    run_rules(rules, None, None)
+    assert [rule["id"] for rule in rules] == ["s"]
 
 
 def test_a_missing_value_skips_the_action_and_drops_the_argument():
     text = 'rule r "R"\n run a\n run b x=a.nothing y=a.n\n'
     text += " act it=a.no\n act it=1 more=a.nothing\n act it=2"
     done, calls, _ = run(text, {"a": {"n": 7}})
-    assert done == [2, "after"]
+    assert done == [2, "last"]
     assert calls[1] == ("b", {"y": {"value": 7, "source": "a.n"}}, 0)
 
 
 def test_a_run_that_says_nothing_does_not_end_the_rule():
-    assert run('rule r "R"\n run a\n act it=1\n stop\nrule s "S"\n act it=2')[0] == [1, "after"]
+    assert run('rule r "R"\n run a\n act it=1\n stop\nrule s "S"\n act it=2')[0] == [1]
 
 
-@pytest.mark.parametrize("ends_everything", [True, False])
-def test_a_rule_that_breaks_ends_there_and_the_next_one_runs(ends_everything):
+def test_a_rule_that_breaks_ends_there_and_the_next_one_runs():
     rules = parse('rule r "R"\n act it=1\n act it=2\n stop\nrule s "S"\n act it=3')
     rules[0]["steps"].insert(1, {"if": []})
-    group = {"name": "g", "rules": rules, "stopEndsEverything": ends_everything}
     broke = []
-    actions = run_groups([group], None, lambda rule, error: broke.append(rule["id"]))
+    actions = run_rules(rules, None, lambda rule, error: broke.append(rule["id"]))
     assert [a["args"]["it"]["value"] for a in actions] == [1, 3]
     assert broke == ["r"]
 
@@ -117,7 +112,7 @@ def test_a_rule_that_breaks_ends_there_and_the_next_one_runs(ends_everything):
 def test_names_belong_to_one_rule():
     text = 'rule r "R"\n run a as b\n act it=b.x\n act it=a.x\n'
     text += 'rule s "S"\n act it=a.x\n act it=b.x'
-    assert run(text, {"a": {"x": 1}})[0] == [1, "after"]
+    assert run(text, {"a": {"x": 1}})[0] == [1, "last"]
 
 
 def test_an_action_says_which_module_its_value_came_from_whatever_the_rule_called_it():
