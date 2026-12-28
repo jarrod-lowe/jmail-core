@@ -3,7 +3,7 @@
 from datetime import date, timedelta
 
 from rulespike import modules
-from rulespike.setup import CONTACTS, TWO_GROUPS, new_core, two_plugins
+from rulespike.setup import CONTACTS, TWO_GROUPS, load, new_core, two_plugins
 
 START = date(2027, 3, 1)
 SHOP, COURIER = "orders@shop.example", "track@courier.example"
@@ -288,10 +288,10 @@ def bad_modules():
     return [*out, walk]
 
 
-def broken_handler():
-    note = "One stored step makes no sense, so the handler raises an error every time."
+def broken_rule():
+    note = "One stored step makes no sense. That rule ends there, and the others run."
     broken = [{"id": "bad", "name": "Bad", "steps": [{"if": []}]}]
-    walk = Walk("The handler itself breaks", note, yours=broken)
+    walk = Walk("A rule that breaks", note, yours=[*broken, *load("yours")])
     first = walk.mail("Shop confirms", SHOP, "Order 1001", "Thank you.")
     walk.mail("A reply", SHOP, "Re: Order 1001", "...", references=[first["message"]])
     return walk
@@ -325,6 +325,6 @@ def all_walks():
         forged_shop,
         others,
         no_rules,
-        broken_handler,
+        broken_rule,
     )
     return [walk() for walk in single] + bad_modules()

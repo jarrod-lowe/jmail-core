@@ -3,8 +3,8 @@
 **The question:** does the newer design for mail rules hold together when a realistic set of rules is really run? In it
 the rule handler is very simple, and everything hard is in the modules that `run` calls.
 
-**The answer:** yes, with the changes [below](#what-broke-and-what-changed). The handler is 56 lines of code and knows
-nothing about mail. It stayed that size when every action was renamed and more were added. What is hard moved to core's
+**The answer:** yes, with the changes [below](#what-broke-and-what-changed). The handler is 63 lines of code and knows
+nothing about mail. Renaming every action and adding more changed nothing in it. What is hard moved to core's
 carrying out of the actions, not only to the modules.
 
 This is evidence for a design, not a product. It is all in memory, with invented mail, and uses no network and no AWS.
@@ -158,6 +158,9 @@ Each has a test, most in [test_breaks.py](tests/test_breaks.py).
 | **An order in two parcels was finished by the first** | Tags are the memory. The rule tags `order.deliveredTracking`. `order` asks for its own tags on the thread, adds the current message's, which aren't stored yet, and gives `order.allDelivered`. Two deliveries at once work too |
 | A shop's marketing was labelled Shopping | `if order.isOrder is true`, as with `bill.isBill`. "Known senders" then leaves it in `inbox` |
 | Own text of "none" was carried out as `none`, but the check on failed modules missed it | One function says what a summary step means, for saving, carrying out and that check |
+| One stored rule that makes no sense stopped every rule, for all mail | A rule that raises an error ends there, keeps what it had collected, and the next one runs. If it could have said `summariser:none`, the text is kept back |
+| A step that isn't one was skipped, so a mistyped `if` would have made a rule match more | It is an error |
+| An action that core couldn't carry out lost the message | None of the actions count, and "after everything" does the rest |
 | Two waits of an hour never set off a 2-hour `moveThreadLater` | Core keeps a clock, and the thread its due time |
 | **The courier wrote first,** so its thread kept the tracking tag, and delivery never reached the order | A tag moves when one of the user's rules put the message in its thread. A reply that only quotes an order still doesn't move it |
 | "How did we do?" added "Watch for order" again after delivery | "Order placed" is a rule of its own, for the first email only |
@@ -184,8 +187,9 @@ Three things, all general:
 - **A parcel delivered before the shop mentions it** is remembered on a thread of its own, so the order's next step stays
   open. A second parcel first heard of after the first is delivered brings the thread back, with no next step.
 - **One shop held as two contacts** has two sets of order numbers. So does one whose contact is deleted and made again.
-- **One stored rule that makes no sense breaks the handler, and so every rule, for all mail,** the spam check included.
-  Nothing is lost, and saving should refuse such a rule. Running each rule on its own would contain it. Not tried.
+- **If "Suspect mail" or "Spam check" itself breaks,** the later rules run and the mail is in `inbox`, where you see it.
+  Core never lets suspect mail join or tag a thread, whatever the rules do. Spam is treated like any other mail, so it
+  could join a thread by a reply header. Each broken rule is logged with its ID.
 - **A new order that arrives as a reply** to an earlier email starts a thread of its own, away from that email.
 - **A pass before its failure** leaves "Fix the build" open for the user.
 - **"Newsletters" doesn't check who sent it,** so forged mail that claims to be from a list is archived.
@@ -229,6 +233,6 @@ Lines of code, without blank lines, comments and docstrings:
 
 | Handler | Modules | Exchange | Core | Check on saving | Notation |
 | --- | --- | --- | --- | --- | --- |
-| **56** | 159 | 62 | 315 | 78 | 111 |
+| **63** | 159 | 62 | 333 | 78 | 111 |
 
 **Core is the big part,** not the modules. Over a third of it decides what the actions come to, with every guarantee in it.

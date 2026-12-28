@@ -75,10 +75,17 @@ class Core:
         return draft
 
     def run_rules(self, draft):
-        draft["asked"] = []
+        draft["asked"], draft["broken"] = [], []
+
+        def on_error(rule, error):
+            draft["broken"].append(rule)
+            self.log.append(f"rule {rule['id']}: {type(error).__name__}: {error}")
+
         try:
             draft["actions"] = run_groups(
-                self.groups, lambda name, args, actions: self.call(draft, name, args, actions)
+                self.groups,
+                lambda name, args, actions: self.call(draft, name, args, actions),
+                on_error,
             )
         except Exception as error:
             # Nothing that was asked for counts, and "after everything" does the rest.
@@ -90,10 +97,15 @@ class Core:
         message = draft["message"]
         if message["id"] in self.messages:
             return None
-        while any(self.answer(message, q, so_far) != a for q, so_far, a in draft["asked"]):
-            draft["reruns"] += 1
-            self.run_rules(draft)
-        plan = self.decide(message, draft["actions"], draft["failed"])
+        try:
+            while any(self.answer(message, q, so_far) != a for q, so_far, a in draft["asked"]):
+                draft["reruns"] += 1
+                self.run_rules(draft)
+            plan = self.decide(message, draft["actions"], draft)
+        except Exception as error:
+            # An action that makes no sense. As above, "after everything" does the rest.
+            self.log.append(f"the actions: {type(error).__name__}: {error}")
+            plan = self.decide(message, [])
         self.store(message, plan)
         return plan | {"reruns": draft["reruns"]}
 
@@ -161,7 +173,7 @@ class Core:
 
     # --- what the actions come to. This only reads ---
 
-    def decide(self, message, actions, failed=()):
+    def decide(self, message, actions, draft=None):
         def every(verb):
             return [a for a in actions if a["do"] == verb]
 
@@ -214,7 +226,9 @@ class Core:
         plan["tags"] = [
             (key, str(value(action, "with")))
             for action in every("tagThread")
-            if (key := tag_key(action["args"])) and (action["group"] != YOURS or "from" in message)
+            if (key := tag_key(action["args"]))
+            and (action["group"] != YOURS or "from" in message)
+            and not message["suspect"]
         ]
         later = next(iter(every("moveThreadLater")), None)
         plan["later"] = None
@@ -242,7 +256,7 @@ class Core:
 
         plan["used"].sort(key=actions.index)
 
-        if plan["summary"] == STANDARD and self.might_be_private(failed):
+        if plan["summary"] == STANDARD and draft and self.might_be_private(draft):
             plan["summary"] = NONE
         if plan["place"] in HIDDEN:
             plan |= {"add": [], "labels": {}, "notify": False}
@@ -252,6 +266,8 @@ class Core:
 
     def join(self, message, actions, picked):
         """The first `joinThread` that can be done. None leaves the message in a new thread."""
+        if message["suspect"]:
+            return None  # whatever became of the "Suspect mail" rule
         for action in actions:
             target = picked(action, "thread")
             if action["group"] == YOURS and "from" not in message:
@@ -283,16 +299,13 @@ class Core:
             return stays
         return (now, thread["day"], None) if thread else ("inbox", None, None)
 
-    def might_be_private(self, failed):
-        """A module failed, and one of your rules that uses it could have said "none"."""
+    def might_be_private(self, draft):
+        """A rule broke, or used a module that failed, and it could have said `summariser:none`."""
+        rules = [rule for group in self.groups for rule in group["rules"]]
         return any(
-            any(step.get("run") in failed for step in rule["steps"])
-            and any(
-                step.get("do") == "summariseThread" and summary_of(step.get("args", {})) == NONE
-                for step in rule["steps"]
-            )
-            for group in self.groups
-            for rule in group["rules"]
+            says_none(rule)
+            for rule in rules
+            if rule in draft["broken"] or uses(rule, draft["failed"])
         )
 
     # --- writing ---
@@ -389,6 +402,19 @@ def summary_of(args):
     if how == {"summariser": "text"}:
         return how | {"text": args["text"]} if "text" in args else None
     return how if how in (STANDARD, NONE) else None
+
+
+def uses(rule, failed):
+    return any(isinstance(step, dict) and step.get("run") in failed for step in rule["steps"])
+
+
+def says_none(rule):
+    """Whether a rule could keep the text back. One with a step that can't be read might."""
+    return any(
+        not isinstance(step, dict)
+        or (step.get("do") == "summariseThread" and summary_of(step.get("args", {})) == NONE)
+        for step in rule["steps"]
+    )
 
 
 def usable_day(message, day):

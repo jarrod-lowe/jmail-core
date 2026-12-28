@@ -249,8 +249,8 @@ def test_a_rule_never_adds_a_message_that_sends(monkeypatch):
 def test_mail_is_stored_when_the_handler_itself_raises_an_error(monkeypatch, rules_ran):
     """Even if every rule had run first, none of what they asked for counts."""
 
-    def broken(groups, call):
-        actions = run_groups(groups, call) if rules_ran else []
+    def broken(groups, call, on_error):
+        actions = run_groups(groups, call, on_error) if rules_ran else []
         raise RuntimeError(f"after {len(actions)} actions")
 
     monkeypatch.setattr(core, "run_groups", broken)
@@ -269,6 +269,70 @@ def test_a_stop_cant_skip_what_comes_after_everything():
     walk.core.groups[0]["rules"] = parse('rule s "S"\n stop')
     row = walk.mail("", SHOP, "Order 1001", "Thank you.")
     assert (row["place"], row["rules"]) == ("inbox", ["After everything"])
+
+
+# --- a rule that breaks ---
+
+BAD_STEPS = [{"if": []}, "not a step", {"run": "nothing-of-that-name"}]
+
+
+def break_rule(walk, rule_id):
+    """Its first step raises an error."""
+    (rule,) = [r for group in walk.core.groups for r in group["rules"] if r["id"] == rule_id]
+    rule["steps"] = [{"if": []}, *rule["steps"]]
+    return walk
+
+
+@pytest.mark.parametrize("bad", BAD_STEPS)
+def test_a_bad_rule_of_yours_stops_no_other(bad):
+    walk = Walk("", yours=[{"id": "bad", "name": "Bad", "steps": [bad]}, *load("yours")])
+    order = walk.mail("", SHOP, "Order 1001", "Thank you.")
+    assert (order["labels"], order["place"]) == (["shopping"], "inbox")
+    assert "rule bad: " in order["log"][0]
+    assert walk.mail("", "x@y.example", "Hello", WINNER)["place"] == "spam"
+
+
+@pytest.mark.parametrize("bad", BAD_STEPS)
+def test_text_is_kept_back_if_the_rule_that_broke_could_have_said_none(bad):
+    def summary(says):
+        (rule,) = parse(f'rule p "P"\n summariseThread with=summariser:{says}')
+        rule["steps"].insert(0, bad)
+        return Walk("", yours=[rule]).mail("", SHOP, "Hello")["summary"]
+
+    assert summary("none") == "none"
+    assert summary("standard") == ("none" if bad == "not a step" else "standard")
+
+
+def test_suspect_mail_never_joins_even_when_its_rule_has_broken():
+    walk = break_rule(Walk(""), "suspect-mail")
+    order = walk.mail("", SHOP, "Order 1001", "Thank you.")
+    walk.core.you_write(order["thread"], "you1")
+    for how in ({"references": ["you1"]}, {}):
+        row = walk.mail("", SHOP, "Order 1001", "TRK-A1", suspect=True, **how)
+        assert (row["thread"] != order["thread"], row["place"]) == (True, "inbox")
+        assert walk.core.threads[row["thread"]]["tags"] == set()
+        assert "rule suspect-mail: " in row["log"][0]
+
+
+def test_spam_is_seen_and_your_rules_run_when_the_spam_check_has_broken():
+    walk = break_rule(Walk(""), "spam-check")
+    assert walk.mail("", "x@y.example", "Hello", WINNER)["place"] == "inbox"
+    forged = walk.mail("", SHOP, "Order 1001", WINNER, verified=False)
+    assert (forged["place"], forged["labels"]) == ("inbox", [])
+    assert walk.mail("", SHOP, "Order 1001", "Thank you.")["labels"] == ["shopping"]
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [
+        [{"do": "labelThread", "args": {"with": {"label": ["a", "list"]}}}],
+        [{"do": "moveThreadLater", "args": {"to": {"place": "archive"}, "hours": "soon"}}],
+    ],
+)
+def test_an_action_that_core_cant_carry_out_doesnt_lose_the_message(steps):
+    walk = Walk("", yours=[{"id": "bad", "name": "Bad", "steps": steps}])
+    row = walk.mail("", SHOP, "Hello")
+    assert (row["place"], row["rules"], row["summary"]) == ("inbox", ["After everything"], "none")
 
 
 # --- tags ---
@@ -336,6 +400,7 @@ def busy_week(walk, rng):
         if not extra["verified"]:
             assert not walk.core.messages[row["message"]]["chosenByYou"]
         assert before.get(row["thread"]) != "spam"
+        assert not (extra["suspect"] and row["thread"] in before)
         assert before.get(row["thread"]) is None or row["place"] not in ("spam", "trash")
         if rng.random() < 0.2:
             place = rng.choice(["now", "desk", "archive", "spam"])

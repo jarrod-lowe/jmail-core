@@ -20,7 +20,7 @@ def run(text, values=None, ends_everything=False):
         "rules": parse('rule z "Z"\n act with="after"'),
         "stopEndsEverything": True,
     }
-    actions = run_groups([group, after], call)
+    actions = run_groups([group, after], call, lambda rule, error: None)
     return [a["args"]["with"]["value"] for a in actions], calls, actions
 
 
@@ -87,6 +87,17 @@ def test_a_missing_value_skips_the_action_and_drops_the_argument():
 
 def test_a_run_that_says_nothing_does_not_end_the_rule():
     assert run('rule r "R"\n run a\n act with=1\n stop\nrule s "S"\n act with=2')[0] == [1, "after"]
+
+
+@pytest.mark.parametrize("ends_everything", [True, False])
+def test_a_rule_that_breaks_ends_there_and_the_next_one_runs(ends_everything):
+    rules = parse('rule r "R"\n act with=1\n act with=2\n stop\nrule s "S"\n act with=3')
+    rules[0]["steps"].insert(1, {"if": []})
+    group = {"name": "g", "rules": rules, "stopEndsEverything": ends_everything}
+    broke = []
+    actions = run_groups([group], None, lambda rule, error: broke.append(rule["id"]))
+    assert [a["args"]["with"]["value"] for a in actions] == [1, 3]
+    assert broke == ["r"]
 
 
 def test_names_belong_to_one_rule():

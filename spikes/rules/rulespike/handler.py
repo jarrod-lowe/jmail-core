@@ -1,16 +1,22 @@
 """The rule handler. It knows four verbs, and nothing about mail.
 
 `call(module, args, actions)` runs a module and returns its values. `actions` is what has been
-collected so far: the handler passes it on without looking inside.
+collected so far: the handler passes it on without looking inside. A rule that raises an error
+ends there, keeping what it had collected, and `on_error(rule, error)` is told.
 """
 
 
-def run_groups(groups, call):
+def run_groups(groups, call, on_error):
     """Run each group's rules from the top, and return the actions asked for, in order."""
     actions = []
     for group in groups:
         for rule in group["rules"]:
-            if run_rule(rule, group["name"], call, actions):
+            try:
+                stopped = run_rule(rule, group["name"], call, actions)
+            except Exception as error:
+                on_error(rule, error)
+                continue
+            if stopped:
                 if group["stopEndsEverything"]:
                     return actions
                 break
@@ -36,6 +42,8 @@ def run_rule(rule, group, call, actions):
                 actions.append(action)
         elif "stop" in step:
             return True
+        else:
+            raise ValueError("not a step")
     return False
 
 

@@ -101,12 +101,11 @@ def test_a_shop_that_writes_from_everywhere():
     assert (walk.rows[-1]["place"], walk.rows[-1]["labels"]) == ("inbox", [])
 
 
-def test_a_broken_handler_still_stores_everything():
-    walk = walks.broken_handler()
-    assert threads(walk) == [1, 2]  # nothing could join the reply to its thread
-    for row in walk.rows:
-        assert (row["place"], row["rules"]) == ("inbox", ["After everything"])
-        assert "the handler: " in row["log"][0]
+def test_a_broken_rule_stops_no_other():
+    walk = walks.broken_rule()
+    assert threads(walk) == [1, 1]
+    assert walk.rows[0]["rules"] == ["Order placed", "Orders", "New mail"]
+    assert all("rule bad: " in row["log"][0] for row in walk.rows)
 
 
 def test_a_new_shop_needs_only_the_address_book():
