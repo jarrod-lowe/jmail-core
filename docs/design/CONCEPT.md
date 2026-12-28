@@ -75,7 +75,7 @@ Later features, not designed for yet but not to be ruled out:
 - Smarter threading, including working out that a new message of one type
   belongs in a thread of another type.
 - Moving messages between threads, merging threads, and splitting them.
-- Merging people by hand. Adding contacts, and putting them in groups for rules to use, has [been
+- Merging people by hand. Adding contacts, and putting labels on them for rules to use, has [been
   designed](architecture/ORGANISING.md#contacts) (2026-12-28).
 - Rules that send something, such as an automatic reply. None can now, and [the design leaves
   room](architecture/RULES.md#later-sending) (2026-12-28).
@@ -150,7 +150,7 @@ Later features, not designed for yet but not to be ruled out:
   search work by person as well as by address, and tells a client which
   channels it can use to reach someone. Each account has its own people. For
   now, a person is created automatically for every address we see, and marked
-  as created automatically. You can add contacts yourself, and group them. Merging comes later.
+  as created automatically. You can add contacts yourself, and put labels on them. Merging comes later.
 - **Search works across types.** One search covers every message type at once,
   and narrowing to particular types is just another filter. Filters on the
   common fields (sender, recipient, date, label, read and flagged state) mean

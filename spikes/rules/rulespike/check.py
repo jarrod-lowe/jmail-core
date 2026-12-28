@@ -2,7 +2,7 @@
 
 import re
 
-from rulespike.core import FIELDS, is_your_key, summary_of
+from rulespike.core import BUILT_IN_LABELS, FIELDS, PLACES, is_your_key, summary_of
 from rulespike.exchange import IDS
 from rulespike.notation import parse, show
 from rulespike.types import can_add
@@ -86,19 +86,22 @@ def problems(rule, manifests, ids, yours=True):
             ref, op, *values = step["if"]
             seen_if = True
             left = kind({"ref": ref})
-            wanted = "group" if left == "groups" else left
+            wanted = "label" if left == "labels" else left
             kinds = [kind(value, wanted) for value in (values[0] if values else [])]
             if any(left and k and k != wanted and {k, wanted} & {*IDS, "ID"} for k in kinds):
                 found.append(f"{ref} is a {left}, and can't be compared with one of these")
-            if left == "groups" and op not in ("contains", "exists", "missing"):
+            if left == "labels" and op not in ("contains", "exists", "missing"):
                 found.append("a list needs contains, exists or missing")
+            for value in values[0] if left == "labels" and values else []:
+                if isinstance(value, dict) and value.get("id") in (*PLACES, *BUILT_IN_LABELS):
+                    found.append(f"{value['id']} can't go on a person: it isn't your own label")
             if op == "atLeast" and {left, *kinds} != {"number"}:
                 found.append("atLeast needs a number")
             if op == "is" and real_name(ref) in ("message.from", "message.domain"):
                 sender_checked = True
-            # Whose groups? Only the sender's say anything about who sent it.
+            # Whose labels? Only the sender's say anything about who sent it.
             name, _, key = ref.partition(".")
-            sender_checked |= (op, key) == ("contains", "groups") and name in about_sender
+            sender_checked |= (op, key) == ("contains", "labels") and name in about_sender
         elif "do" in step and step["do"] not in ACTIONS:
             found.append(f"there is no action {step['do']}")
         elif "do" in step:

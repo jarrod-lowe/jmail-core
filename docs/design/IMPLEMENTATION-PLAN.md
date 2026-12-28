@@ -305,7 +305,7 @@ Bedrock calls cost money, so the first one needs your approval.
 | 6.18 | core | [Rules that join a thread you picked](architecture/RULES.md#joining-a-thread), or give each message its own. New mail only | Its [check](architecture/README.md#checks-to-build-in) passes |
 | 6.19 | core | [Archiving the whole thread](architecture/RULES.md#the-whole-thread), for a rule that asks | It stays if a reply header put mail in it, or you have moved it or written in it |
 | 6.20 | core | [Days and delays](architecture/RULES.md#days-and-delays): the `dates` module, `moveThread` to a day by rule, and `moveThreadLater`. Needs 6.12 | The days and delays [check](architecture/README.md#checks-to-build-in) passes |
-| 6.21 | core | [Contacts](architecture/ORGANISING.md#contacts): adding one, whole domains, and labels on people. The `contacts` module | A new shop added to a group is picked up by a rule that doesn't change |
+| 6.21 | core | [Contacts](architecture/ORGANISING.md#contacts): adding one, whole domains, and labels on people. The `contacts` module | A new shop given a label is picked up by a rule that doesn't change |
 | 6.22 | core | [Tags](architecture/RULES.md#tags): `tagThread`, the `TAG#` rows, and the questions about them, with an invented module that runs inside core's tests | The keeping together [check](architecture/README.md#checks-to-build-in) passes, and the biggest commit fits |
 
 ## Goal 7: summaries

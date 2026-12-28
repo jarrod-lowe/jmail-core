@@ -62,7 +62,7 @@ def email(message, args, answers):
 
 def contacts(message, args, answers):
     if "email" not in args:
-        return result(count=0, groups=[])
+        return result(count=0, labels=[])
     if not answers:
         return {"questions": [ask("contact", "email", args["email"])]}
     return result(**answers[0]["answer"])
@@ -191,7 +191,7 @@ BUILT_IN = [
     module(email, {"list": TEXT}),
     module(
         contacts,
-        {"id": TEXT, "count": "number", "groups": "groups"},
+        {"id": TEXT, "count": "number", "labels": "labels"},
         {"email": TEXT},
         ["contact by email"],
     ),

@@ -6,7 +6,7 @@ rule order-placed "Order placed"
   | There is no stop, as "Orders" does the rest.
   run message
   run contacts email=message.from
-  if contacts.groups contains gr_orders
+  if contacts.labels contains lb_orders
   run order issuer=contacts.id
   if order.status is "placed"
   addMessage type=next-step text="Watch for order"
@@ -15,7 +15,7 @@ rule order-delivered "Order delivered"
   | Above "Orders", as it only says what is special about the last email. No stop, for the same reason.
   run message
   run contacts email=message.from
-  if contacts.groups contains gr_couriers
+  if contacts.labels contains lb_couriers
   run courier
   if courier.status is "delivered"
   finishMessages rule=order-placed
@@ -23,11 +23,11 @@ rule order-delivered "Order delivered"
   summariseThread summariser=text text="Delivered"
 
 rule orders "Orders"
-  | Keeps an order in one thread, whoever writes. Add new shops and couriers to the Orders group in
-  | your contacts, not here. The stop keeps confirmations sent by a list away from "Newsletters".
+  | Keeps an order in one thread, whoever writes. Put the Orders label on new shops and couriers in
+  | your contacts, and change nothing here. The stop keeps confirmations sent by a list away from "Newsletters".
   run message
   run contacts email=message.from
-  if contacts.groups contains gr_orders
+  if contacts.labels contains lb_orders
   run order issuer=contacts.id
   if order.isOrder is true
   joinThread thread=order.thread
@@ -40,7 +40,7 @@ rule parcels "Parcels"
   | The courier knows only the tracking number. my.parcel is what "Orders" stored for it.
   run message
   run contacts email=message.from
-  if contacts.groups contains gr_couriers
+  if contacts.labels contains lb_couriers
   run courier
   if courier.tracking exists
   run taggedThread as parcel key="my.parcel" value=courier.tracking

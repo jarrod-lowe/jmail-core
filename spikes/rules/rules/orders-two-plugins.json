@@ -2,7 +2,7 @@
   {"id": "order-placed", "name": "Order placed", "description": "Only the first email adds the next step, so a later \"how did we do?\" doesn't add it again.\nThere is no stop, as \"Orders\" does the rest.", "steps": [
     {"run": "message"},
     {"run": "contacts", "args": {"email": {"ref": "message.from"}}},
-    {"if": ["contacts.groups", "contains", [{"id": "gr_orders"}]]},
+    {"if": ["contacts.labels", "contains", [{"id": "lb_orders"}]]},
     {"run": "order", "args": {"issuer": {"ref": "contacts.id"}}},
     {"if": ["order.status", "is", ["placed"]]},
     {"do": "addMessage", "args": {"type": {"id": "next-step"}, "text": "Watch for order"}}
@@ -10,17 +10,17 @@
   {"id": "order-delivered", "name": "Order delivered", "description": "Above \"Orders\", as it only says what is special about the last email. No stop, for the same reason.", "steps": [
     {"run": "message"},
     {"run": "contacts", "args": {"email": {"ref": "message.from"}}},
-    {"if": ["contacts.groups", "contains", [{"id": "gr_couriers"}]]},
+    {"if": ["contacts.labels", "contains", [{"id": "lb_couriers"}]]},
     {"run": "courier"},
     {"if": ["courier.status", "is", ["delivered"]]},
     {"do": "finishMessages", "args": {"rule": {"id": "order-placed"}}},
     {"do": "moveThread", "args": {"place": {"id": "archive"}, "wholeThread": true}},
     {"do": "summariseThread", "args": {"summariser": {"id": "text"}, "text": "Delivered"}}
   ]},
-  {"id": "orders", "name": "Orders", "description": "Keeps an order in one thread, whoever writes. Add new shops and couriers to the Orders group in\nyour contacts, not here. The stop keeps confirmations sent by a list away from \"Newsletters\".", "steps": [
+  {"id": "orders", "name": "Orders", "description": "Keeps an order in one thread, whoever writes. Put the Orders label on new shops and couriers in\nyour contacts, and change nothing here. The stop keeps confirmations sent by a list away from \"Newsletters\".", "steps": [
     {"run": "message"},
     {"run": "contacts", "args": {"email": {"ref": "message.from"}}},
-    {"if": ["contacts.groups", "contains", [{"id": "gr_orders"}]]},
+    {"if": ["contacts.labels", "contains", [{"id": "lb_orders"}]]},
     {"run": "order", "args": {"issuer": {"ref": "contacts.id"}}},
     {"if": ["order.isOrder", "is", [true]]},
     {"do": "joinThread", "args": {"thread": {"ref": "order.thread"}}},
@@ -32,7 +32,7 @@
   {"id": "parcels", "name": "Parcels", "description": "The courier knows only the tracking number. my.parcel is what \"Orders\" stored for it.", "steps": [
     {"run": "message"},
     {"run": "contacts", "args": {"email": {"ref": "message.from"}}},
-    {"if": ["contacts.groups", "contains", [{"id": "gr_couriers"}]]},
+    {"if": ["contacts.labels", "contains", [{"id": "lb_couriers"}]]},
     {"run": "courier"},
     {"if": ["courier.tracking", "exists"]},
     {"run": "taggedThread", "as": "parcel", "args": {"key": "my.parcel", "value": {"ref": "courier.tracking"}}},

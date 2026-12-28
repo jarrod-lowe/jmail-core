@@ -28,6 +28,8 @@ FIELDS = {
 # The summarisers built in are these and `text`, your own. "none" keeps the text from all others.
 STANDARD, NONE = {"summariser": "standard"}, {"summariser": "none"}
 SUMMARISERS = ("standard", "none", "text")
+# Labels that core makes. They are about mail, so none goes on a person.
+BUILT_IN_LABELS = ("flagged", "unread", "sent", "drafts", "all")
 FURTHEST = 400  # days ahead, whatever a module says
 MOST = 2  # messages added because of one that arrives, and finished
 
@@ -44,7 +46,9 @@ class Core:
         ]
         # Run on its own once those are done, so that no `stop` skips it.
         self.after = {"name": "after", "rules": after, "stopEndsEverything": True}
-        self.contacts, self.labels = list(contacts), set(labels)
+        self.contacts, self.labels = [], set(labels)  # the labels of the user's own
+        for contact in contacts:
+            self.add_contact(contact)
         self.threads, self.messages, self.tags = {}, {}, {}
         self.runs, self.log = [], []
         self.hours = 0  # the clock, for delays
@@ -58,6 +62,14 @@ class Core:
         if module["plugin"] and set(module["manifest"]["reads"]) - set(READS):
             raise ValueError(f"{name}: it reads what can't be read")
         self.modules[name] = module
+
+    def add_contact(self, contact):
+        for label in contact["labels"]:
+            if label not in self.labels:
+                raise ValueError(f"{label} can't go on a person: it isn't a label of your own")
+        if len(contact["labels"]) > 9:
+            raise ValueError("a person has at most 9 labels")
+        self.contacts.append(contact)
 
     # --- a message arrives ---
 
@@ -201,10 +213,10 @@ class Core:
         for wanted in (address, *(f"@{d}" for d in domains(address))):
             found = [c for c in self.contacts if wanted in c["addresses"]]
             if found:
-                groups = sorted({g for c in found for g in c["groups"]})
+                labels = sorted({n for c in found for n in c["labels"]} & self.labels)
                 who = min(c["id"] for c in found)
-                return {"id": who, "count": len(found), "groups": [{"id": g} for g in groups]}
-        return {"count": 0, "groups": []}
+                return {"id": who, "count": len(found), "labels": [{"id": n} for n in labels]}
+        return {"count": 0, "labels": []}
 
     # --- what the actions come to. This only reads ---
 
@@ -232,10 +244,15 @@ class Core:
             "used": [joined] if joined else [],
         }
 
-        finishes = {picked(a, "rule"): a for a in every("finishMessages")}
+        finishes = {}  # for each rule, the first to finish what it added
+        for action in every("finishMessages"):
+            finishes.setdefault(picked(action, "rule"), action["rule"])
         held = {m: self.messages[m] for m in thread["messages"]} if thread else {}
         still_open = [m for m in held if is_open(held[m])]
-        plan["finish"] = [m for m in still_open if held[m]["by"] in finishes][:MOST]
+        # What the user reopened is only for them to finish.
+        for_rules = [m for m in still_open if not held[m].get("reopened")]
+        finish = [m for m in for_rules if held[m]["by"] in finishes][:MOST]
+        plan["finish"] = {m: finishes[held[m]["by"]] for m in finish}
         still_open = [held[m] for m in still_open if m not in plan["finish"]]
         plan["add"] = {}  # one from a rule at most, which with the message makes its ID
         for action in every("addMessage"):
@@ -248,7 +265,7 @@ class Core:
             if any(m["by"] == rule and m["private"] for m in before):
                 continue
             new = {"type": kind, "text": value(action, "text"), "private": True, "by": rule}
-            plan["add"][rule] = new | ({"done": False} if until_done else {})
+            plan["add"][rule] = new | ({"done": None} if until_done else {})
             plan["used"].append(action)
         still_open += filter(is_open, plan["add"].values())
 
@@ -385,8 +402,8 @@ class Core:
         }
         for tag in plan["tags"]:
             self.tag(tag, thread_id, may_move=plan["chosenByYou"])
-        for finished in plan["finish"]:
-            self.messages[finished]["done"] = True
+        for finished, rule in plan["finish"].items():
+            self.messages[finished]["done"] = {"by": rule, "at": self.hours}
         for rule, added in plan["add"].items():
             # Not text, so no email can arrive with the same ID.
             self.messages[message["id"], rule] = added | {"thread": thread_id}
@@ -433,6 +450,16 @@ class Core:
     def you_label(self, thread_id, label):
         self.threads[thread_id]["labels"][label] = "you"
 
+    def you_finish(self, message_id):
+        if is_open(self.messages[message_id]):
+            self.messages[message_id]["done"] = {"by": "you", "at": self.hours}
+
+    def you_reopen(self, message_id):
+        message = self.messages[message_id]
+        if message.get("done"):
+            message |= {"done": None, "reopened": True}
+            self.threads[message["thread"]]["kept"] = True
+
     def hours_pass(self, hours):
         self.hours += hours
         for thread in self.threads.values():
@@ -453,8 +480,9 @@ def is_your_key(key):
 
 
 def is_open(message):
-    """Whether it has something left to do. Only a type with `untilDone` ever has."""
-    return message.get("done") is False
+    """Whether it has something left to do. Only a type with `untilDone` has `done`, which is None,
+    or who finished it and when."""
+    return "done" in message and message["done"] is None
 
 
 def summary_of(args):

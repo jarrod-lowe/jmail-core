@@ -3,9 +3,9 @@
 import pytest
 
 from rulespike import walks
-from rulespike.setup import TWO_GROUPS, two_plugins
+from rulespike.setup import TWO_LABELS, two_plugins
 
-TWO = {"yours": two_plugins(), "contacts": TWO_GROUPS}
+TWO = {"yours": two_plugins(), "contacts": TWO_LABELS}
 WATCH, FIX, PAY = "Watch for order", "Fix the build", "Pay the power bill"
 
 
@@ -50,7 +50,7 @@ def test_two_orders_from_one_shop_stay_apart():
     assert threads(walk) == [1, 2, 2, 2]
     first, second = walk.core.threads["th_2"], walk.core.threads["th_3"]
     assert (first["place"], second["place"]) == ("inbox", "archive")
-    done = [walk.core.messages[m, "order-placed"]["done"] for m in ("m1", "m2")]
+    done = [bool(walk.core.messages[m, "order-placed"]["done"]) for m in ("m1", "m2")]
     assert done == [False, True]
 
 
@@ -114,7 +114,7 @@ def test_a_new_shop_needs_only_the_address_book():
     walk = walks.new_shop()
     assert threads(walk) == [1, 2, 3, 3, 3]  # both have an order 1001
     assert column(walk, "labels")[1:3] == [[], ["shopping"]]
-    assert walk.core.messages["m1", "order-placed"]["done"] is False
+    assert walk.core.messages["m1", "order-placed"]["done"] is None
 
 
 def test_builds():

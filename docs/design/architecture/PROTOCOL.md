@@ -18,7 +18,7 @@ All under `/v1/accounts/{acct}` except the first four.
 | `GET /threads/{id}?fields=&content=` | The thread and its messages, newest first, 50 at a time with a cursor. `content=auto` includes the bodies of unread messages and the latest, up to 5 |
 | `GET /messages/{id}/content/{version}` | One body. A version never changes, so a client fetches it once |
 | `POST /threads:modify` | Labels to put on (with a day if one needs it) and take off, read, "still wanted", ["later"](CLIENT-NEEDS.md#left-for-later) on up to 100 threads. **Putting on a place is a move,** and says [what the client had seen](ORGANISING.md#moving-a-thread-that-has-just-changed). A result for each |
-| `POST /messages:modify` | Read state of single messages, and [`done`](ORGANISING.md#messages-to-be-done) on one of a type with `untilDone` |
+| `POST /messages:modify` | Read state of single messages, and [`done`](ORGANISING.md#messages-to-be-done) on one of a type with `untilDone`. Core records who and when, and a message comes back with `done` as `by`, which is `you` or a rule's ID, and `at` |
 | `POST /threads:delete` | Delete for good. Needs a [recent login](SECURITY.md#decisions) |
 | `POST /search` | See [below](#search) |
 | `POST /sync` | Takes labels, places included, a start month and the fingerprints held. Returns the list of each month that differs or is new. [How](DATA-MODEL.md#sync) |
@@ -29,7 +29,7 @@ All under `/v1/accounts/{acct}` except the first four.
 | `GET`, `POST`, `PATCH`, `DELETE /rules` | [Rules](RULES.md#the-stored-form), with their steps and descriptions, in one list for each kind of event. Built-in ones are marked, and only their few values can change. The list ends with ["after everything"](RULES.md#after-everything). `POST /rules/{id}:apply` runs [the actions you name](RULES.md#making-one) over mail already here |
 | `GET /modules`, `PATCH /modules/{name}` | What [modules](MODULES.md) there are, with the values and arguments of each. Turns a plugin on or off, and approves what it may see and ask |
 | `POST /rules:preview` | What an unsaved rule matches, what each action would do, its near misses, and later how many plugin runs it needs |
-| `GET /people`, `GET /people/{id}` | People. `starting=` [finds them as you type](CLIENT-NEEDS.md#finding-people-as-you-type), and `label=` lists a group |
+| `GET /people`, `GET /people/{id}` | People. `starting=` [finds them as you type](CLIENT-NEEDS.md#finding-people-as-you-type), and `label=` lists those with a label |
 | `POST /people`, `PATCH /people/{id}` | Adds or changes a [contact](ORGANISING.md#contacts): its name, addresses, whole domains and labels |
 | `PATCH /settings` | The account's own settings: its language, time zone, and [when a day starts](ORGANISING.md#when-a-day-starts) |
 | `GET`, `PUT /types/{type}/settings` | A type's settings |

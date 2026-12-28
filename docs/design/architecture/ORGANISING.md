@@ -53,8 +53,8 @@ A client can then always answer "why is this here?" and "since when?".
 - **`sent`, `drafts`, `unread` and `all`** are built-in labels only core puts on, worked out from the messages and
   the place. `all` is everything but trash and spam.
 - A rule can't add a tenth label. It is skipped, and logged.
-- Deleting a label takes it off every thread, as a [job](DATA-MODEL.md#deleting-for-good), and stops the rules that
-  add it. It never deletes mail, and [can be undone](CLIENT-NEEDS.md#undoing-a-deleted-label) for a day.
+- Deleting a label takes it off every thread and [person](#contacts), as a [job](DATA-MODEL.md#deleting-for-good), and
+  stops the rules that use it. It never deletes mail, and [can be undone](CLIENT-NEEDS.md#undoing-a-deleted-label) for a day.
 
 ### Labels are in the search index
 
@@ -165,7 +165,8 @@ client shows such a message on its thread's card until it is marked done.**
   characters and author of the newest. So a list needs no extra read. The card shows the newest and how many more
   there are.
 - **At most 20 open in a thread.** Another by hand is refused, and by a rule is skipped.
-- **Done** is `POST /messages:modify` with `done`, which records who and when. The message stays in the thread, shown as
+- **Done** is `POST /messages:modify` with `done`. The message's row then holds `done`, with `by`, which is `you` or the
+  ID of the [rule that finished it](RULES.md#finishing-messages), and `at`, when. The message stays in the thread, shown as
   done, and the next open one takes its place on the card. Undoing is the opposite call.
 - **Changing and deleting** are [the same as for a note](CLIENT-NEEDS.md#changing-and-deleting-a-note). A deleted one
   leaves the card, and restoring brings it back.
@@ -182,16 +183,20 @@ adding a note to an old thread doesn't bring it to the top of a list (proposed).
 out of `spam` counts too (proposed). Everybody else who ever sent you mail is a [person](../CONCEPT.md) as well, made
 automatically, and isn't a contact.
 
-**A group is a label on a person** (proposed). The owner asked for rules to go by groups in the contacts and not by
-growing lists of addresses (2026-12-28). A second kind of group would need its own names, renaming, deleting and
-undoing, and labels have all of that. So "Orders" on a shop and "Shopping" on a thread are two labels from one list,
-and may be the same one.
+**A group of contacts is just a label on a person** (the owner, 2026-12-28). Rules go by it, and not by growing lists of
+addresses. A second kind of group would need its own names, renaming, deleting and undoing, and labels have all of
+that. So "Orders" on a shop and "Shopping" on a thread are two labels from one list, and may be the same one.
 
-- **A label on a person puts nothing on their mail.** [A rule](RULES.md) does that: `if contacts.labels contains
+- **Only labels of your own go on a person** (proposed), up to 9, as on a thread. Never a place or another built-in one,
+  such as `unread` or `flagged`, as those are about mail.
+- **A label on a person puts nothing on their threads.** [A rule](RULES.md) does that: `if contacts.labels contains
   lb_orders`.
 - **A new shop is then one change, in your contacts,** and no rule changes.
-- **You choose who is in a group, and a rule trusts all of them alike.** Labels on people are put on only by hand.
-- **Deleting a label takes it off people too,** and stops the rules that look for it.
+- **You choose who has a label, and a rule trusts all of them alike.** Labels on people are put on only by hand.
+- **Renaming a label changes nothing else,** as people and rules hold its ID.
+- **Deleting a label takes it off people too,** and stops the rules that look for it. [Undoing
+  it](CLIENT-NEEDS.md#undoing-a-deleted-label) brings back both. Somebody who was a contact only because of that label
+  stays one (proposed), so their mail isn't suddenly scored as spam.
 
 **A contact's address can be a whole domain,** such as `@shop.example`, as shops write from many.
 
@@ -199,7 +204,7 @@ and may be the same one.
   under it to others: a public suffix such as `co.nz`, or a shared host.
 - **Saving `@` and one of those, or a big mail provider, is refused.** It would let strangers in.
 - **The most exact match wins:** the address, then its domain, then each one above. So one address of a shop can be
-  left out of its group.
+  left without its label.
 - **A contact can have several domains,** and its ID is the same for all. So a shop that writes from two has one set
   of order numbers.
 - **A type supplies [the domains of an address](TYPE-CONTRACT.md#the-envelope),** nearest first, as only it knows what

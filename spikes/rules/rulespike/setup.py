@@ -13,18 +13,29 @@ CONTACTS = [
     {
         "id": "ct_shop",
         "addresses": ["@shop.example", "@shop-mail.example"],
-        "groups": ["gr_orders"],
+        "labels": ["lb_orders"],
     },
     {
         "id": "ct_courier",
         "addresses": ["track@courier.example"],
-        "groups": ["gr_orders", "gr_couriers"],
+        "labels": ["lb_orders", "lb_couriers"],
     },
-    {"id": "ct_sister", "addresses": ["sister@family.example"], "groups": ["gr_family"]},
-    {"id": "ct_power", "addresses": ["bills@power.example"], "groups": []},
-    {"id": "ct_ci", "addresses": ["builds@ci.example"], "groups": []},
+    {"id": "ct_sister", "addresses": ["sister@family.example"], "labels": ["lb_family"]},
+    {"id": "ct_power", "addresses": ["bills@power.example"], "labels": []},
+    {"id": "ct_ci", "addresses": ["builds@ci.example"], "labels": []},
 ]
-LABELS = ("lb_family", "lb_builds", "lb_broken", "lb_shopping", "lb_reading", "lb_x", "lb_y")
+# One list, for threads and for people.
+LABELS = (
+    "lb_orders",
+    "lb_couriers",
+    "lb_family",
+    "lb_builds",
+    "lb_broken",
+    "lb_shopping",
+    "lb_reading",
+    "lb_x",
+    "lb_y",
+)
 
 
 def load(name):
@@ -38,7 +49,6 @@ IDS = {
     "summariser": SUMMARISERS,
     "label": LABELS,
     "thread": ("new", "th_backups"),
-    "group": {group for contact in CONTACTS for group in contact["groups"]},
     "rule": {rule["id"] for name in FILES for rule in load(name)},
 }
 
@@ -51,9 +61,9 @@ def two_plugins():
     return rest[:at] + load("orders-two-plugins") + rest[at:]
 
 
-# There a courier isn't a sender of orders, so it is only in its own group.
-TWO_GROUPS = [
-    c | {"groups": ["gr_couriers"]} if "gr_couriers" in c["groups"] else c for c in CONTACTS
+# There a courier isn't a sender of orders, so it has only its own label.
+TWO_LABELS = [
+    c | {"labels": ["lb_couriers"]} if "lb_couriers" in c["labels"] else c for c in CONTACTS
 ]
 
 

@@ -5,10 +5,10 @@
     {"do": "summariseThread", "args": {"summariser": {"id": "none"}}},
     {"stop": true}
   ]},
-  {"id": "family", "name": "Family", "description": "Family goes straight to Now. Add people to the Family group in your contacts, not here.", "steps": [
+  {"id": "family", "name": "Family", "description": "Family goes straight to Now. Put the Family label on people in your contacts.", "steps": [
     {"run": "message"},
     {"run": "contacts", "args": {"email": {"ref": "message.from"}}},
-    {"if": ["contacts.groups", "contains", [{"id": "gr_family"}]]},
+    {"if": ["contacts.labels", "contains", [{"id": "lb_family"}]]},
     {"do": "labelThread", "args": {"label": {"id": "lb_family"}}},
     {"do": "setMessage", "args": {"senderKind": "person"}},
     {"do": "moveThread", "args": {"place": {"id": "now"}}},
@@ -67,7 +67,7 @@
   {"id": "order-placed", "name": "Order placed", "description": "Only the first email adds the next step, so a later \"how did we do?\" doesn't add it again.\nThere is no stop, as \"Orders\" does the rest.", "steps": [
     {"run": "message"},
     {"run": "contacts", "args": {"email": {"ref": "message.from"}}},
-    {"if": ["contacts.groups", "contains", [{"id": "gr_orders"}]]},
+    {"if": ["contacts.labels", "contains", [{"id": "lb_orders"}]]},
     {"run": "order", "args": {"issuer": {"ref": "contacts.id"}}},
     {"if": ["order.status", "is", ["placed"]]},
     {"do": "addMessage", "args": {"type": {"id": "next-step"}, "text": "Watch for order"}}
@@ -75,7 +75,7 @@
   {"id": "order-delivered", "name": "Order delivered", "description": "Above \"Orders\", as it only says what is special about the last email. No stop, for the same reason.\nAn order in several parcels waits for all of them.", "steps": [
     {"run": "message"},
     {"run": "contacts", "args": {"email": {"ref": "message.from"}}},
-    {"if": ["contacts.groups", "contains", [{"id": "gr_orders"}]]},
+    {"if": ["contacts.labels", "contains", [{"id": "lb_orders"}]]},
     {"run": "order", "args": {"issuer": {"ref": "contacts.id"}}},
     {"if": ["order.status", "is", ["delivered"]]},
     {"if": ["order.allDelivered", "is", [true]]},
@@ -83,10 +83,10 @@
     {"do": "moveThread", "args": {"place": {"id": "archive"}, "wholeThread": true}},
     {"do": "summariseThread", "args": {"summariser": {"id": "text"}, "text": "Delivered"}}
   ]},
-  {"id": "orders", "name": "Orders", "description": "Keeps an order in one thread, whoever writes. Add new shops and couriers to the Orders group in\nyour contacts, not here. The stop keeps confirmations sent by a list away from \"Newsletters\".\nMail with no order in it, such as a sale, isn't for this rule.", "steps": [
+  {"id": "orders", "name": "Orders", "description": "Keeps an order in one thread, whoever writes. Put the Orders label on new shops and couriers in\nyour contacts, and change nothing here. The stop keeps confirmations sent by a list away from \"Newsletters\".\nMail with no order in it, such as a sale, isn't for this rule.", "steps": [
     {"run": "message"},
     {"run": "contacts", "args": {"email": {"ref": "message.from"}}},
-    {"if": ["contacts.groups", "contains", [{"id": "gr_orders"}]]},
+    {"if": ["contacts.labels", "contains", [{"id": "lb_orders"}]]},
     {"run": "order", "args": {"issuer": {"ref": "contacts.id"}}},
     {"if": ["order.isOrder", "is", [true]]},
     {"do": "joinThread", "args": {"thread": {"ref": "order.thread"}}},

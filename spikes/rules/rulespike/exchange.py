@@ -13,10 +13,10 @@ READS = ("type", "from", "domain", "claimedFrom", "claimedDomain", "subject", "t
 READS += ("hasFile", "arrived")
 # What an ID can be the ID of. It is written {"id": "th_1"} whatever it is, so what holds it says
 # which: an argument or a value, by its kind in the manifest, and a part of an answer, by this.
-IDS = ("thread", "label", "place", "type", "group", "rule", "summariser")
+IDS = ("thread", "label", "place", "type", "rule", "summariser")
 ANSWERS = {
     "thread": {"thread": "thread"},
-    "contact": {"groups": "group"},
+    "contact": {"labels": "label"},
     "joined": {"thread": "thread"},
     "decided": {"place": "place"},
 }
@@ -82,9 +82,9 @@ def is_text(value):
 def checked(manifest, result, was_given):
     for name, value in result.items():
         kind = manifest["values"].get(name)
-        if kind == "groups":
+        if kind == "labels":
             fits = is_list(value) and all(
-                is_id(v) and ("group", v["id"]) in was_given for v in value
+                is_id(v) and ("label", v["id"]) in was_given for v in value
             )
         elif kind in IDS:
             fits = is_id(value) and (kind, value["id"]) in was_given

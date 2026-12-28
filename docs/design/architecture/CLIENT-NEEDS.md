@@ -49,7 +49,7 @@ Nothing is built. **Designed** means another page says how. **Proposed** means i
 | Adds a next step or note by rule, or [finishes one](RULES.md#finishing-messages), and says which rule did | [Adding a message](RULES.md#adding-a-message) | Designed. **Not in the mock-up yet** | 11 |
 | Shows the built-in rules above and below yours in one list, with "after everything" last, and changes their few values | [Built-in rules](RULES.md#the-built-in-rules) | Designed. **Not in the mock-up yet** | 6, 9 |
 | Gives a rule a description, and says when no rule chose a message's thread | [The stored form](RULES.md#the-stored-form), [after everything](RULES.md#after-everything) | Designed. **Not in the mock-up yet** | 6 |
-| Keeps contacts, with groups and whole domains | [Contacts](ORGANISING.md#contacts) | Designed. **Not in the mock-up yet** | 6 |
+| Keeps contacts, with labels and whole domains | [Contacts](ORGANISING.md#contacts) | Designed. **Not in the mock-up yet** | 6 |
 | Turns a plugin on, after showing what it sees and may ask | [Approving a plugin](MODULES.md#approving-a-plugin) | Designed. **Not in the mock-up yet** | Later |
 | **Everything** | | | |
 | Finds by words, meaning, place, label, person and date | `POST /search` | Designed | 6 |
@@ -116,9 +116,9 @@ is never changed, and is deleted by the thread.
 
 Deleting a label marks it `deleted` and stops its rules. Clients and search ignore it from then on, but **it still
 counts towards a thread's limit of 9** until it is really gone, so restoring it always fits. **The job that takes
-it off every thread waits a day**, and until then `POST /labels/{id}:restore` puts everything back,
-including its rules, because no thread has changed yet. A new label may take the name meanwhile. The restored one then
-needs another, and the reply says so.
+it off every thread and person waits a day**, and until then `POST /labels/{id}:restore` puts everything back,
+including its rules, because no thread or person has changed yet. A new label may take the name
+meanwhile. The restored one then needs another, and the reply says so.
 
 ### Small pictures
 

@@ -70,7 +70,7 @@ Account IDs are lowercase letters and digits. Times in sort keys are zero-padded
 | --- | --- | --- |
 | `T#<thread>` | `META` | Subject, people shown, preview, summary with [which summariser made it](RULES.md#summaries), its language and which messages it was made from, [labels](ORGANISING.md#labels), its place among them, each with who put it on, when, and any day or delay; `kept`, one yes or no for [whether a rule must leave it](RULES.md#the-whole-thread); its [tags](RULES.md#tags), up to 50; labels taken off by hand; [`open`](ORGANISING.md#messages-to-be-done), and the last message [each rule added](RULES.md#adding-a-message); `senderKind` and `about`, `unread`, `lastAt`, `count`, `types` (how many of each), `purging`, `contentRev`, `rev` |
 | `T#<thread>` | `M#<sortAt>#<msg>` | Membership |
-| `M#<msg>` | `META` | Envelope fields, `variables` among them, [what modules gave](MODULES.md#keeping-results) with the questions and answers (up to 40 KB), the type's `audience` and `untilDone` when committed, read state, thread, file list, content in use, vector count, the last 20 `deliveryId`s, [what the rules decided](RULES.md#actions) and which rule for each, [your rules' choice of place](ORGANISING.md#moving-a-thread-that-has-just-changed) apart from the built-in ones', `done`, the rule that wrote it if one did, for a private message how many times it has been saved, `rev` |
+| `M#<msg>` | `META` | Envelope fields, `variables` among them, [what modules gave](MODULES.md#keeping-results) with the questions and answers (up to 40 KB), the type's `audience` and `untilDone` when committed, read state, thread, file list, content in use, vector count, the last 20 `deliveryId`s, [what the rules decided](RULES.md#actions) and which rule for each, [your rules' choice of place](ORGANISING.md#moving-a-thread-that-has-just-changed) apart from the built-in ones', [`done`](ORGANISING.md#messages-to-be-done) with who (you or a rule's ID) and when, the rule that wrote it if one did, for a private message how many times it has been saved, `rev` |
 | `M#<msg>` | `INDEX` | What has been indexed, and when |
 | `L#<list>` | `<lastAt>#<thread>` | List row, with the thread's `rev`. One for each of the thread's labels. Called a label row below |
 | `K#<type>#<hash>` | `META` | Thread key → thread, and when last used. A weak key holds up to 10 of these, newest first |
@@ -85,7 +85,7 @@ those lists need no scan.
 
 | PK (after `A#<acct>#`) | SK | |
 | --- | --- | --- |
-| `P#<person>` | `META` | Name, addresses and whole domains, labels, and whether made automatically or a [contact](ORGANISING.md#contacts) |
+| `P#<person>` | `META` | Name, addresses and whole domains, [labels of your own](ORGANISING.md#contacts), and whether made automatically or a [contact](ORGANISING.md#contacts) |
 | `PA#<kind>#<value>` | `META` | An address, or a domain as `@shop.example` → person, names seen, and when you last wrote to it or took its mail out of spam. Not `AD#`, which lists messages |
 | `PL#<label>` | `<person>` | The people with that label |
 | `PF` | `<word or address>#<person>` | [Finding people as you type](CLIENT-NEEDS.md#finding-people-as-you-type), and when you last wrote to them |
@@ -356,8 +356,8 @@ the right place. Search needs no change, as vectors don't hold the thread.
   | A private message, such as a note, from you or [a rule](RULES.md#adding-a-message) | After each commit that adds, changes, finishes, deletes or restores it, and before the caller is answered | It says only what was really committed. A rule may decide differently when a commit starts again |
 
   A private message's envelope holds the whole of it as it now is, with its thread, the message that caused it, the
-  rule that wrote it, whether it is done or deleted, and its save number. Each save is a new file, and the highest
-  number wins. If the function dies before writing one, the repeated call writes it, and the daily sweep checks for
+  rule that wrote it, whether it is done, by whom and when, whether it is deleted, and its save number. Each save
+  is a new file, and the highest number wins. If the function dies before writing one, the repeated call writes it, and the daily sweep checks for
   any still missing.
 - **After a restore, and before anyone can log in, a repair job:**
   1. runs every marked purge again, as restored rows would bring that mail back. Each purge's marker (IDs and counts
