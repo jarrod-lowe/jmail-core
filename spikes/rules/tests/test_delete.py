@@ -182,13 +182,40 @@ def test_actions_that_make_no_sense_delete_nothing(monkeypatch):
     assert "m1" in walk.core.messages
 
 
-def test_a_module_that_fails_can_delete_mail():
-    """A danger that the README names."""
-    text = (
-        'rule r "R"\n run contacts email="a@b.example"\n if contacts.labels missing\n deleteForGood'
-    )
-    walk = Walk("", yours=parse(text), replace=[swap("contacts", crashes)])
-    assert walk.mail("", STRANGER, "Hello")["deleted"]
+@pytest.mark.parametrize("when", ["", BEFORE, AFTER])
+@pytest.mark.parametrize("why", ["it failed", "it is off", "the rule broke", None])
+@pytest.mark.parametrize(
+    "check",
+    ["contacts.labels containsNot lb_family", "order.number missing", "order.number isNot 1"],
+)
+def test_a_rule_that_breaks_or_uses_a_module_that_failed_deletes_nothing(when, why, check):
+    """As for a hold. What else the rule asked for still counts."""
+    name = check.partition(".")[0]
+    setup = {"replace": [swap(name, crashes)]} if why == "it failed" else {}
+    setup |= {"plugins_off": ["order", "contacts"]} if why == "it is off" else {}
+    given = "email=message.to" if name == "contacts" else 'issuer="ct_shop"'
+    text = f"""rule r "R"
+  run message
+  joinThread thread=th_2
+  labelThread label=lb_x
+  run {name} {given}
+  if {check}
+  deleteForGood"""
+    walk = Walk("", yours=[], **setup)
+    core = walk.core
+    core.new_thread("inbox", "th_2")
+    core.rules = parse(when + text)
+    if why == "the rule broke":
+        core.rules[0]["steps"].append("not a step")
+    if when:
+        core.you_draft("th_2", "x1", type=EMAIL, to=["aunt@family.example"])
+        assert core.you_send("x1")["sent"]
+    else:
+        walk.mail("", STRANGER, "Hello", id="x1", to=["aunt@family.example"])
+    # `contacts` is built in, so nobody can turn it off.
+    deleted = why is None or (why == "it is off" and name == "contacts")
+    assert in_it(core) == ([] if deleted else ["x1"])
+    assert core.threads["th_2"]["labels"] == {"lb_x": "r"}
 
 
 def test_it_can_be_saved_for_all_three():

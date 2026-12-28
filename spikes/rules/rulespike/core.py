@@ -32,6 +32,7 @@ SUMMARISERS = ("standard", "none", "text")
 # Labels that core makes. They are about mail, so none goes on a person.
 BUILT_IN_LABELS = ("flagged", "unread", "sent", "drafts", "all")
 FURTHEST = 400  # days ahead, whatever a module says
+GUARDED = ("holdMessage", "deleteForGood")
 MOST = 2  # messages added because of one that arrives, and finished
 
 
@@ -124,15 +125,15 @@ class Core:
             except Exception as error:
                 # Nothing that these asked for counts.
                 self.log.append(f"the handler: {type(error).__name__}: {error}")
-            # Nothing that breaks may stop your mail. So a hold doesn't count if its rule broke, or
-            # used a module that failed, as `missing` is true of what that didn't say.
+            # Nothing that breaks may stop your mail, or lose it. So these don't count if their rule
+            # broke, or used a module that failed, as `missing` is true of what that didn't say.
             broken = {
                 rule["id"]
                 for rule in self.rules_on(when)
                 if rule in draft["broken"] or uses(rule, draft["failed"])
             }
             draft["actions"] = [
-                a for a in draft["actions"] if a["do"] != "holdMessage" or a["rule"] not in broken
+                a for a in draft["actions"] if a["do"] not in GUARDED or a["rule"] not in broken
             ]
         draft["skipped"] = list(rules)  # what a `stop` left
 

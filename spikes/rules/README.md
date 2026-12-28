@@ -351,6 +351,8 @@ message. A `stop` above it prevents it.
   started a thread, none is made, and nothing else counts.
 - **If no rule moves the thread, it is as it was.** Core's own rules after everything don't act, or a deleted message would bring
   a thread back out of `trash`.
+- **It doesn't count if its rule broke, or used a module that failed or is off,** as for a hold. Otherwise `if order.number
+  missing` would delete mail while `order` was down. The rule's other actions still count.
 - **What you send still goes,** and then your copy is deleted.
 - **A repeat doesn't bring it back.** Core keeps the ID, and which list it ran.
 - **Of mail to yourself, only the copy that the rule ran for goes.** Whoever you write to learns the message's ID. So a copy
@@ -476,8 +478,6 @@ check, so core now does that work.** [test_ids.py](tests/test_ids.py) tries each
 
 - **An `if` that compares IDs of two kinds holds if they are the same,** such as a place and a label both called `trash`.
   Only the check on saving refuses it. The handler can't tell, and used to by accident.
-- **A module that fails can delete mail.** `isNot` and `missing` hold when a value is missing, so a rule such as `if
-  contacts.labels missing`, then `deleteForGood`, deletes while `contacts` is down. A hold is dropped then, and this isn't.
 - **A security alert is protected only in part.** If just a reply header put it in the thread, the thread stays. That is
   better than the older check. But if it quotes the order number, "Orders" joins it, and delivery archives it, unread.
 - **Anyone with the Orders label is trusted with the others' parcels.** A shop that quotes another's tracking number can finish that
@@ -578,6 +578,6 @@ Lines of code, without blank lines, comments and docstrings:
 
 | Handler | Modules | Exchange | Core | Check on saving | Notation |
 | --- | --- | --- | --- | --- | --- |
-| **66** | 169 | 75 | 497 | 189 | 130 |
+| **66** | 169 | 75 | 498 | 189 | 130 |
 
 **Core is the big part,** not the modules. Over a third of it decides what the actions come to, with every guarantee in it.
