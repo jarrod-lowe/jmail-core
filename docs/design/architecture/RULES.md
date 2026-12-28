@@ -252,7 +252,6 @@ rule harbour "Harbour project"
   the one it was merged into.
 - **If no rule chooses a thread,** ["No thread yet"](#after-everything) starts a new one. A subject alone never joins
   a message to anything.
-
 - **For a message you send, what the rules [before it went](#before-a-message-goes) chose comes first,** as if they were
   above this list.
 

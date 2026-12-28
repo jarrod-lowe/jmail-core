@@ -24,7 +24,6 @@ rule build-failed "Build failed"
   tagThread value=build.branch
   moveThread place=now
   addMessage type=next-step text="Fix the build"
-  stop
 
 rule build-passed "Build passed"
   | The other half of "Build failed": it finds the same thread, and clears it away.
@@ -39,7 +38,6 @@ rule build-passed "Build passed"
   run thread thread=build.thread
   if thread.hasOpen is false
   moveThread place=archive
-  stop
 ```
 
 The grammar is in [RULES.md](RULES.md).

@@ -297,7 +297,9 @@ not yet seen counts only if the two messages share a participant besides the acc
 addresses. And a thread in spam takes a new message only [from the same verified
 sender](DATA-MODEL.md#trash-spam-and-new-mail).
 
-A key that leads to a thread being purged counts as absent. In a weak key, only that thread's entry does.
+A key that leads to a thread being purged counts as absent. So does one that leads to a thread in spam, unless this
+message [may join it](DATA-MODEL.md#trash-spam-and-new-mail), and the next key is tried. In a weak key, only that
+thread's entry does.
 
 If the keys lead to two threads, the first wins and core records a merge candidate, unless
 a rule of the user's chose the thread. Acting on it
