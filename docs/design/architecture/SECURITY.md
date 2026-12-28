@@ -68,8 +68,8 @@ defined in Cognito:
   token already issued works until it expires, **up to 15 minutes**, as API Gateway doesn't check for
   revocation.
 - **Faster:** removing the login's rows in jmail stops it within a minute.
-- **Logging out** goes through Cognito's logout page and wipes local data: the app keeps bodies in storage it
-  controls, not in the browser's HTTP cache.
+- **Logging out** goes through Cognito's logout page. What a client has kept on the device is the client's to wipe,
+  and core can't. Bodies are sent `no-store`, so none is in the browser's HTTP cache.
 
 ### Getting back in after losing a passkey
 

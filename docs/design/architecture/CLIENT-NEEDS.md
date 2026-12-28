@@ -1,67 +1,71 @@
-# What a client needs from core
+# What a client may want from core
 
-Everything the client designed in the [`jmail-web`](https://github.com/jarrod-lowe/jmail-web) mock-up does, and what in
-core makes it work. **Check this list to see whether core is ready for a screen.** When the client's design changes, change
-this first.
+What a UI may want to do, and the core call that supports it. **Any client may do all, some or none of it, in its own
+way** (the owner, 2026-12-29). Nothing here says how something looks, what it is called, or when it is shown. [What core
+says about clients](README.md#invariants) has the rule.
+
+The list began with the [`jmail-web`](https://github.com/jarrod-lowe/jmail-web) mock-up, which is one such UI. **Check
+it to see whether core is ready.** If a UI needs something that isn't here, add it here first.
 
 Nothing is built. **Designed** means another page says how. **Proposed** means it was missing, and is designed
 [below](#what-was-missing). The last column is the goal in the [plan](../IMPLEMENTATION-PLAN.md).
 
 ## The list
 
-| The client | Core gives | State | Goal |
+| A client may want to | Core gives | State | Goal |
 | --- | --- | --- | --- |
-| **Starting up** | | | |
-| Logs in, and stays logged in | [Login](PROTOCOL.md#login) | Designed | 2, 10 |
-| Opens with one call | `GET /v1/startup` | Designed | 1 to 3, 10 |
-| Shows "26" on Sweep, "12" on Now | Totals for each place | [Proposed](#totals-for-each-place) | 10 |
-| Shows its own words, and the types', in one language | `GET /v1/words` | Designed | 3 |
-| Remembers its own settings on every device | [App settings](PROTOCOL.md#settings-for-each-app) | Designed | 10 |
-| Shows a change made on another device, and works offline | `sync`, `threads:get`, live updates | Designed | 10 |
-| Tells you on your phone | Push | [Proposed](#phone-notifications) | 13 |
-| **Sweep** | | | |
-| Lists what is new, with a summary | `GET /threads`, [summaries](README.md#background-work) | Designed | 3, 7 |
-| Says whether it is a person, a shop or a machine, and folds together what belongs together | [`senderKind` and `about`](ORGANISING.md#who-sent-it-and-what-its-about) | Designed | 5 |
-| Moves a thread, or a dozen, at once | `threads:modify` | Designed | 5 |
-| Never hides a reply that came meanwhile | [`seen`](ORGANISING.md#moving-a-thread-that-has-just-changed) | Designed | 5 |
-| Undoes a move | The opposite change | Designed | 5 |
-| Leaves some for later and shows the next few | `leftAt` | [Proposed](#left-for-later) | 10 |
-| **Now and Waiting** | | | |
-| Lists each place, the day a thread comes back, and why it did | [The place's entry](ORGANISING.md#places) on the thread | Designed | 5, 6 |
-| Asks "Still want this?" once | `at` and `keptAt`, on [the place's entry](ORGANISING.md#places) | Designed | 10 |
-| Shows what is to be done, such as a next step, how many more there are, and marks one done | [`open`](ORGANISING.md#messages-to-be-done) on the thread, `messages:modify` | Designed | 11 |
-| Shows what someone is asking you | The preview for now, and `ask` later | [Put off](#what-someone-is-asking) | Later |
-| **A thread** | | | |
-| Shows messages of any type, safely | `GET /threads/{id}`, [manifest](TYPE-CONTRACT.md#1-registration) | Designed | 4 |
-| Shows pictures without downloading the originals | Small copies | [Proposed](#small-pictures) | 10 |
-| Unsubscribes in one tap | An action | [Proposed](#unsubscribing) | 12 |
-| Adds a note | `POST /messages` | Designed | 11 |
-| Corrects or deletes a note, and undoes saving one | `PATCH /messages/{id}`, `messages:delete` | [Proposed](#changing-and-deleting-a-note) | 11 |
+| **Start up** | | | |
+| Log in, and stay logged in | [Login](PROTOCOL.md#login) | Designed | 2, 10 |
+| Open with one call | `GET /v1/startup` | Designed | 1 to 3, 10 |
+| Know how many threads each place has | Totals for each place | [Proposed](#totals-for-each-place) | 10 |
+| Have core's words, and the types', in one language | `GET /v1/words` | Designed | 3 |
+| Keep its own settings on every device | [App settings](PROTOCOL.md#settings-for-each-app) | Designed | 10 |
+| Follow changes made on another device, and work offline | `sync`, `threads:get`, live updates | Designed | 10 |
+| Notify a phone | Push | [Proposed](#phone-notifications) | 13 |
+| **Sort new mail** | | | |
+| List what is new, with a summary | `GET /threads`, [summaries](README.md#background-work) | Designed | 3, 7 |
+| Tell a person from a shop or a machine, and what belongs together | [`senderKind` and `about`](ORGANISING.md#who-sent-it-and-what-its-about) | Designed | 5 |
+| Move a thread, or many, in one call | `threads:modify` | Designed | 5 |
+| Move a thread without hiding a reply that came meanwhile | [`seen`](ORGANISING.md#moving-a-thread-that-has-just-changed) | Designed | 5 |
+| Undo a move | The opposite change | Designed | 5 |
+| Leave some for later | `leftAt` | [Proposed](#left-for-later) | 10 |
+| **Keep track of threads** | | | |
+| List a place, with the day each thread comes back, and why one did | [The place's entry](ORGANISING.md#places) on the thread | Designed | 5, 6 |
+| Ask now and then whether a thread is still wanted | `at` and `keptAt`, on [the place's entry](ORGANISING.md#places) | Designed | 10 |
+| Know what is to be done, such as a next step, and how many more there are, and mark one done | [`open`](ORGANISING.md#messages-to-be-done) on the thread, `messages:modify` | Designed | 11 |
+| Know what someone is asking | The preview for now, and `ask` later | [Put off](#what-someone-is-asking) | Later |
+| **Read a thread** | | | |
+| Show messages of any type | `GET /threads/{id}`, [manifest](TYPE-CONTRACT.md#1-registration) | Designed | 4 |
+| Show pictures without downloading the originals | Small copies | [Proposed](#small-pictures) | 10 |
+| Unsubscribe | An action | [Proposed](#unsubscribing) | 12 |
+| Add a note | `POST /messages` | Designed | 11 |
+| Correct or delete a note, and undo saving one | `PATCH /messages/{id}`, `messages:delete` | [Proposed](#changing-and-deleting-a-note) | 11 |
 | **Labels and rules** | | | |
-| Adds, takes off, makes and renames labels | `/labels`, `threads:modify` | Designed | 5 |
-| Undoes deleting a label | `labels:restore` | [Proposed](#undoing-a-deleted-label) | 10 |
-| Builds a rule from an email, with matches and near misses | [Rules](RULES.md#making-one) | Designed | 6 |
-| Blocks a sender, or a whole domain | The label "Blocked" [on the person](ORGANISING.md#contacts), like any other. [The rule](RULES.md#trash-and-spam) does the rest. No call or button of its own. On taking it off, says that the person is still a contact, and so skips the spam check | Designed. **Not in the mock-up yet** | 6 |
-| Leaves mail out of summaries, or gives it a summary of your own | [Summaries by rule](RULES.md#summaries) | Designed. **Not in the mock-up yet** | 7 |
-| Archives, files or marks mail read by rule, and says which rule did it | [Your rules](RULES.md#when-your-rule-moves-a-thread) | Designed. **Not in the mock-up yet** | 6 |
-| Sends messages like this one to a thread you pick | [Joining a thread](RULES.md#joining-a-thread) | Designed. **Not in the mock-up yet** | 6 |
-| Archives a thread by rule after a delay, or brings it back on a date in the message, and says so on the card | [Days and delays](RULES.md#days-and-delays) | Designed. **Not in the mock-up yet** | 6 |
-| Adds a next step or note by rule, or [finishes one](RULES.md#finishing-messages), and says which rule did | [Adding a message](RULES.md#adding-a-message) | Designed. **Not in the mock-up yet** | 11 |
-| Shows the rules of each trigger in one list, all of which can be edited, moved, turned off and deleted, and apart from it those that always run after everything. Warns where a change could hide mail, lose it, keep it for ever or send it to the summary model. Shows one that jmail stopped, and why | [Order](RULES.md#order-and-stop), [turning a rule off](RULES.md#turning-a-rule-off), [starting rules](RULES.md#the-starting-rules) | Designed. **Not in the mock-up yet** | 6, 9 |
-| Says when the starting rules have changed, shows yours beside the new one, and puts back one you deleted. An `important` one shows above every list of mail | [When starting rules change](RULES.md#when-starting-rules-change) | Designed. **Not in the mock-up yet** | 6 |
-| Gives a rule a description, and says when no rule chose a message's thread | [The stored form](RULES.md#the-stored-form), [after everything](RULES.md#after-everything) | Designed. **Not in the mock-up yet** | 6 |
-| Keeps contacts, with labels and whole domains | [Contacts](ORGANISING.md#contacts) | Designed. **Not in the mock-up yet** | 6 |
-| **Everything** | | | |
-| Finds by words, meaning, place, label, person and date | `POST /search` | Designed | 6 |
-| Scrolls anywhere in a long list | [Month totals](DATA-MODEL.md#any-position-in-a-big-inbox) | Designed | 5 |
+| Put on, take off, make and rename labels | `/labels`, `threads:modify` | Designed | 5 |
+| Undo deleting a label | `labels:restore` | [Proposed](#undoing-a-deleted-label) | 10 |
+| Build a rule from an email, with matches and near misses | [Rules](RULES.md#making-one) | Designed | 6 |
+| Say what a change to a rule would do before it is saved, such as how many threads would be deleted | [`rules:preview`](RULES.md#making-one) | Designed | 6, 9 |
+| Block a sender, or a whole domain | The label "Blocked" [on the person](ORGANISING.md#contacts), like any other. [The rule](RULES.md#trash-and-spam) does the rest | Designed | 6 |
+| Leave mail out of summaries, or give it a summary of the user's own | [Summaries by rule](RULES.md#summaries) | Designed | 7 |
+| Archive, file or mark mail read by rule, and know which rule did it | [Your rules](RULES.md#when-your-rule-moves-a-thread) | Designed | 6 |
+| Send messages like one to a thread the user picks | [Joining a thread](RULES.md#joining-a-thread) | Designed | 6 |
+| Archive a thread by rule after a delay, or bring it back on a date in the message, and know when | [Days and delays](RULES.md#days-and-delays) | Designed | 6 |
+| Add a next step or note by rule, or [finish one](RULES.md#finishing-messages), and know which rule did | [Adding a message](RULES.md#adding-a-message) | Designed | 11 |
+| List, edit, move, turn off and delete the rules of each trigger, and know which always run, and which jmail stopped and why | [Order](RULES.md#order-and-stop), [`enabled` and `problem`](RULES.md#turning-a-rule-off), [after everything](RULES.md#after-everything) | Designed | 6, 9 |
+| Know which starting rules are new or changed, compare old and new, answer each, and put one back. Know which close a security hole | [`rules:starting`](RULES.md#when-starting-rules-change), with `security: true` | Designed | 6 |
+| Give a rule a description, and know when no rule chose a message's thread | [The stored form](RULES.md#the-stored-form), [after everything](RULES.md#after-everything) | Designed | 6 |
+| Keep contacts, with labels and whole domains | [Contacts](ORGANISING.md#contacts) | Designed | 6 |
+| **Find** | | | |
+| Find by words, meaning, place, label, person and date | `POST /search` | Designed | 6 |
+| Go anywhere in a long list | [Month totals](DATA-MODEL.md#any-position-in-a-big-inbox) | Designed | 5 |
 | **Create** | | | |
-| Offers the types you can create | [Startup](PROTOCOL.md#message-types) | Designed | 11, 12 |
-| Chooses which of your addresses it is from | Your addresses | [Proposed](#your-own-addresses) | 10 |
-| Finds people as you type | `GET /people?starting=` | [Proposed](#finding-people-as-you-type) | 12 |
-| Keeps a draft, and throws it away | `/drafts` | Designed, but [deleting is proposed](#drafts) | 12 |
-| Sends, and lets you change your mind | The `send` action | Designed, but [cancelling is proposed](#cancelling-a-send) | 12 |
-| Says why a rule held a message, with "Go back" and, if every hold allows it, "Send anyway" | [When a message is held](#when-a-message-is-held) | Designed. **Not in the mock-up yet** | 12 |
-| Attaches a file | `POST /uploads` | Designed | 12 |
+| Know which types the user can create | [Startup](PROTOCOL.md#message-types) | Designed | 11, 12 |
+| Choose which address it is from | Your addresses | [Proposed](#your-own-addresses) | 10 |
+| Find people as the user types | `GET /people?starting=` | [Proposed](#finding-people-as-you-type) | 12 |
+| Keep a draft, and throw it away | `/drafts` | Designed, but [deleting is proposed](#drafts) | 12 |
+| Send, and cancel within a few seconds | The `send` action | Designed, but [cancelling is proposed](#cancelling-a-send) | 12 |
+| Know why a rule held a message, whether sending it anyway may help, and do that | `held` and [`sendAnyway`](#when-a-message-is-held) | Designed | 12 |
+| Attach a file | `POST /uploads` | Designed | 12 |
 
 ## What was missing
 
@@ -71,27 +75,26 @@ All of this is **proposed**.
 
 Startup gives the total and unread count of each place but archive, trash and spam. They are the sums of that place's
 [month rows](DATA-MODEL.md#sync), read side by side, so there is nothing new to store or keep right. Archive is left out,
-as it covers many years. A client then adjusts them from the changes it sees.
+as it covers many years. Sync gives the changes, from which a client can keep them right.
 
 ### Your own addresses
 
 Startup gives, for each account, the addresses it holds: kind, value, the name to send as, whether it is the default,
 and whether it can send. The row is `OWN`, written in the same transaction as the [directory
-row](DATA-MODEL.md#directory-rows) that decides ownership. A `*@domain` is given as that, and the client may offer any
-address in it. Sending [checks ownership again](EMAIL.md#sending-03).
+row](DATA-MODEL.md#directory-rows) that decides ownership. A `*@domain` is given as that, and any address in it can be
+used. Sending [checks ownership again](EMAIL.md#sending-03).
 
 A reply is from the address the message was sent to, which `deliveredTo` gives, and otherwise the default.
 
 ### Left for later
 
-`threads:modify` can set `leftAt` on the [entry](ORGANISING.md#places) of a thread in `inbox`. The client shows threads without it first, then the rest, oldest
-`leftAt` first. A move or a new incoming message clears it. Every device then agrees on what comes next.
+`threads:modify` can set `leftAt` on the [entry](ORGANISING.md#places) of a thread in `inbox`. A move or a new
+incoming message clears it. It is the same on every device, so they can all agree on what comes next.
 
 ### What someone is asking
 
-**Put off until later** (the owner, 2026-12-27). Until then the client shows the preview. This is the idea to start from.
-
-On a card kept for thinking about, the client shows the question itself, such as "Reply with a day that suits".
+**Put off until later** (the owner, 2026-12-27). Until then there is the preview. The idea to start from is that a
+thread gives the question itself, such as "Reply with a day that suits".
 
 - The summary worker asks for it in the same call: `ask`, one short sentence, or nothing if nothing is asked.
 - It is made only when the latest message is incoming and its `senderKind` is `person`, `organisation` or `unknown`. The
@@ -122,7 +125,7 @@ because no thread or person has changed yet. A new label may take the name
 meanwhile. The restored one then needs another, and the reply says so.
 
 **Its rules run again too, but only those you hadn't [turned off](RULES.md#turning-a-rule-off) yourself.** Deleting the
-label never changed their `enabled`. The client says which rules will stop before you delete one.
+label never changed their `enabled`. The rules that use a label can be found from `GET /rules`.
 
 ### Small pictures
 
@@ -135,8 +138,7 @@ A new Lambda, `pictures`, makes one copy of each JPEG, PNG, GIF and WebP image o
 
 ### Drafts
 
-- **`DELETE /drafts/{id}`** removes it, and its files with it. The client offers undo by holding the call back for
-  a few seconds.
+- **`DELETE /drafts/{id}`** removes it, and its files with it, at once. Core has no undo for this.
 - **`PATCH` carries the `rev` it started from.** Someone may write on a phone and then a computer, and the older copy
   gets `conflict` rather than winning.
 - `GET /threads/{id}` includes a thread's drafts, marked as such. A draft with no thread yet is in the `drafts` list.
@@ -153,21 +155,21 @@ alarm.
 
 ### When a message is held
 
-**[Rules](RULES.md#before-a-message-goes) run when the user presses Send, before the 10 seconds start** (the owner,
+**[Rules](RULES.md#before-a-message-goes) run when `send` is called, before the 10 seconds start** (the owner,
 2026-12-29). If one holds the message, it stays a draft, and core answers `conflict` with `held`: for each hold, the
-rule, its text and `allowSendAnyway`. The client shows the texts with "Go back" and, if all of them allow it, "Send
-anyway". That sends the same draft again, with `sendAnyway`, and the rules run again. If one still holds it, the
-client shows that in the same way. The rest is proposed:
+rule, its text and `allowSendAnyway`. A client may send the same draft again with `sendAnyway`, and the rules run
+again. If one still holds it, the answer is the same kind. The rest is proposed:
 
-- **`send` carries the draft's `rev`.** So what goes is what the user saw and the rules read. An older `rev` gets
+- **`send` carries the draft's `rev`.** So what goes is what the client held and the rules read. An older `rev` gets
   `conflict` without `held`.
 - **Sending twice by mistake:** a repeat with the same `Idempotency-Key` gets the same answer and runs nothing. Two
-  presses with different keys both depend on the draft still being a draft, so one goes. "Send anyway" has a key of
-  its own.
-- **Offline,** the client can't know whether a rule will hold it. So it says "Waiting to send", and the rules run when
-  it is back online. It never sets `sendAnyway` for a draft that the user hasn't seen held.
-- **The draft keeps its holds** until it is edited or sent. So every device shows "Not sent" on it, even if the one that
-  sent it is closed. The client shows that above every list of mail, until the user opens it or goes back.
+  with different keys both depend on the draft still being a draft, so one goes. Sending it anyway needs a new key.
+- **`sendAnyway` counts only for a draft that core is holding, at that `rev`.** On any other, the message is treated
+  as sent for the first time. So a client can't skip a hold that was never given.
+- **The rules run only when the call reaches core.** So a client that was offline may get `held` long after the user
+  pressed Send.
+- **The draft keeps its holds** until it is edited or sent. So every device gets them by sync, even if the one that
+  sent it is closed. Core tells nobody in any other way, and sends no notification.
 - **A client that doesn't know about holds** sees a `conflict` like any other: the message hasn't gone, and is still a
   draft. That is why it is an error, and not a success with a note.
 
@@ -179,8 +181,8 @@ kept for this: `PF`, one for each word of a name and each address.
 
 ### Unsubscribing
 
-An action of `jmail-email`, `unsubscribe`, offered on a message only when the sender supports the one-click standard
-(RFC 8058) and `senderVerified` is `yes`. Otherwise the client shows the link, if there is one.
+An action of `jmail-email`, `unsubscribe`, which a message has only when the sender supports the one-click standard
+(RFC 8058) and `senderVerified` is `yes`. Otherwise core gives only the link, if there is one.
 
 - `jmail-email` makes the request, as a browser can't: other sites don't allow it. **Two functions share the work,** so
   the one that contacts a stranger's site can't read mail. `unsubscribe-start` gets the event, which holds only IDs, reads
@@ -188,7 +190,8 @@ An action of `jmail-email`, `unsubscribe`, offered on a message only when the se
   request and reports the result. It can call nothing else in core.
 - **The address came from a stranger.** So: `https` only, public addresses only, checked after the name is looked up; no
   redirects; 5 seconds; and the reply is thrown away.
-- It tells the sender that the address is real, so it happens only when the user taps.
+- It tells the sender that the address is real. So nothing in core does it unless a client calls the action, and no
+  rule can.
 
 ### Phone notifications
 
@@ -205,12 +208,12 @@ otherwise. The Lambda follows what is stored on the message.
 - The key that signs them is a secret in SSM, and [can be changed](../CONCEPT.md#files-and-attachments) without every device
   signing up again on the same day.
 
-**What it says is the user's choice** (the owner, 2026-12-27): the sender and subject, or only "New message". The app asks
-when notifications are turned on, so there is no default to get wrong. This and the choices above are kept for each
-device, as a shared tablet may need to say less than your own phone.
+**What it says is the user's choice** (the owner, 2026-12-27): the sender and subject, or nothing about the message.
+`PUT /devices/{id}` must say which, and is refused without it, so there is no default to get wrong. This and the
+choices above are kept for each device, as a shared tablet may need to say less than your own phone.
 
 A notification passes through Apple, Google or Mozilla, outside Australia. Its content is encrypted so that only the
-device can read it, but they see when one is sent. The app says so when it asks.
+device can read it, but they see when one is sent. Core doesn't tell the user that.
 
 ## Undecided
 

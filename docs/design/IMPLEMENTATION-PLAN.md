@@ -307,7 +307,7 @@ Bedrock calls cost money, so the first one needs your approval.
 | 6.20 | core | [Days and delays](architecture/RULES.md#days-and-delays): the `dates` module, `moveThread` to a day by rule, and `moveThreadLater`. Needs 6.12 | The days and delays [check](architecture/README.md#checks-to-build-in) passes |
 | 6.21 | core | [Contacts](architecture/ORGANISING.md#contacts): adding one, whole domains, and labels on people. The `contacts` module | A new shop given a label is picked up by a rule that doesn't change. The label "Blocked" and the starting rule "Blocked senders" work |
 | 6.22 | core | [Tags](architecture/RULES.md#tags): `tagThread`, the `TAG#` rows, and the questions about them, with an invented module that runs inside core's tests | The keeping together [check](architecture/README.md#checks-to-build-in) passes, and the biggest commit fits |
-| 6.23 | core | [When starting rules change](architecture/RULES.md#when-starting-rules-change): `rev` and `from`, and the calls to see and answer. Accounts that exist are offered each starting rule that a later PR adds. Needs 6.14 | The starting rules that change [check](architecture/README.md#checks-to-build-in) passes |
+| 6.23 | core | [When starting rules change](architecture/RULES.md#when-starting-rules-change): `rev` and `from`, and the calls to see and answer. Accounts that exist get each starting rule that a later PR adds as new, to answer. Needs 6.14 | The starting rules that change [check](architecture/README.md#checks-to-build-in) passes |
 
 ## Goal 7: summaries
 
@@ -365,7 +365,7 @@ its queue, which needs no new kind. Decide when goal 8 is under way.
 
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
-| 9.1 | core | [Deleting by rule](architecture/RULES.md#deleting-for-good): the `daily` list, and its starting rule "Emptying". Everything already in trash and spam counts as put there that day. Accounts that exist are offered the rule | Trash, restore, trash again: the second date counts. The deleting by rule [check](architecture/README.md#checks-to-build-in) passes |
+| 9.1 | core | [Deleting by rule](architecture/RULES.md#deleting-for-good): the `daily` list, and its starting rule "Emptying". Everything already in trash and spam counts as put there that day. For accounts that exist, the rule is new, to answer | Trash, restore, trash again: the second date counts. The deleting by rule [check](architecture/README.md#checks-to-build-in) passes |
 | 9.2 🔑 | core | `jobs` queue, state machine and the permission, with a purge that only reports what it would delete | A week of reports looks right |
 | 9.3 | core | The real purge | [Nothing left](architecture/README.md#checks-to-build-in) but tombstones, with replies arriving throughout |
 | 9.4 | core | `POST /threads:delete`: recent login, hidden at once, erased after 7 days, operator undo | An old login gets `loginTooOld`. An undo on day 6 works |
@@ -401,7 +401,7 @@ client, live updates (AppSync Events), and a static site kind for `jmail-web`.
 | 11.1 | core | `POST /messages`, with a private version of the `sample` type | [Every rule for private types](architecture/TYPE-CONTRACT.md#private-types) holds, and one written after the restore point [survives a restore](architecture/DATA-MODEL.md#backup-restore-and-export) |
 | 11.2 | core | [Changing, deleting and restoring one](architecture/CLIENT-NEEDS.md#changing-and-deleting-a-note) | Two devices changing the same note: the second is told |
 | 11.3 | core | [`untilDone`](architecture/ORGANISING.md#messages-to-be-done): `open` on the thread, and marking done | The open messages [check](architecture/README.md#checks-to-build-in) passes |
-| 11.4 🔑 | note | New repo: a manifest each for notes and next steps, and their registration | The client offers both with no change to the client |
+| 11.4 🔑 | note | New repo: a manifest each for notes and next steps, and their registration | A client can create both with no change to the client |
 | 11.5 | core | [Rules that add a message](architecture/RULES.md#adding-a-message), on new mail and on mail already here. Needs 6.16 | The [check](architecture/README.md#checks-to-build-in) for one passes. Undoing leaves what you changed or finished |
 | 11.6 | core | [Rules that finish messages](architecture/RULES.md#finishing-messages) | One you wrote, changed or reopened stays open |
 | 11.7 | core | [Rules for what you save](architecture/RULES.md#after-you-save-or-send), run by `jobs`: "New thread of yours" and "Summarise what you write". Straight after 11.1 | The rules for what you save [check](architecture/README.md#checks-to-build-in) passes |

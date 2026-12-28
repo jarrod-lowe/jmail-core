@@ -210,8 +210,9 @@ they are now](#built-in-modules), so one runs again if a rule has changed what i
   here, you can ask for it.
 - They go when the message does, and an export leaves them out.
 
-**For mail already here,** a job runs what is missing, outside the 2 seconds. The client first says [how many runs,
-and the cost](RULES.md#making-one), and starts only when you agree.
+**For mail already here,** a job runs what is missing, outside the 2 seconds. [The preview](RULES.md#making-one) gives
+how many runs, and the cost. The job starts when the call comes, and core doesn't check that anybody has seen the
+cost.
 
 ## Plugins from other repos
 
@@ -242,8 +243,7 @@ merges that (proposed). It isn't in SSM, which [holds only addresses](README.md#
 - **Rules that use it keep their `enabled`,** and the API shows [`moduleOff`](RULES.md#turning-a-rule-off). They can
   be edited, moved, turned on or off and deleted as usual, as core still has the manifest to check them against.
 - **If it is removed altogether,** its rules can still be turned off, moved, deleted, or edited to take out that `run`.
-- **`GET /modules` lists them all,** with their values and arguments, and which are off. The rule editor doesn't offer
-  one that is off for a new `run`.
+- **`GET /modules` lists them all,** with their values and arguments, and which are off.
 
 ## Later: patterns of your own
 
@@ -252,5 +252,5 @@ name starts `my-`, so nothing installed later can take it. Core runs it, with no
 the work.
 
 A value could then fill in text, as in "Fix the build of {my-build.branch}" (the owner's idea, 2026-12-27). **Text
-that is filled in is partly a stranger's.** So it stays plain, is cut to the usual length, and a client makes no links
-from it and shows which parts came from the message.
+that is filled in is partly a stranger's.** So it stays plain, is cut to the usual length, and the API marks which
+parts came from the message.

@@ -30,7 +30,7 @@ What core knows about a label:
 | `indexed` | It is [in the search index](#labels-are-in-the-search-index) | Yes for your own labels |
 | `putOnBy` | Who may put it on: you, your rules, or only core | Only core for Sent |
 | `name` | Yours, and never translated. A built-in label has none, and its [words](PROTOCOL.md#languages) come from core | – |
-| `icon`, `tab`, `order` | How a client shows it. Core never reads these | Desk is under Waiting |
+| `icon`, `tab`, `order` | A suggestion for showing it, which a client may ignore. Core never reads these | Desk is under Waiting |
 
 **The label holds no behaviour.** What happens to a thread because of its labels is in [the rules](RULES.md).
 
@@ -76,7 +76,7 @@ afterwards**. Checking them later could lose the right message before its label 
 
 ## Places
 
-| Place | Shown as | Holds |
+| Place | Name or tab core suggests | Holds |
 | --- | --- | --- |
 | `inbox` | Sweep | New, and not looked at yet |
 | `now` | Now | Kept, to deal with |
@@ -95,16 +95,16 @@ The entry for a thread's place replaces what were separate fields, and all of it
 
 | A client wants | From the place's entry |
 | --- | --- |
-| How long it has been there, to ask "Still want this?" | `at` |
+| How long it has been there | `at` |
 | The day it returns | `day` |
-| Why it came back, which a client always shows | `by`, `at` and `from` |
-| When you last answered "Still want this?" with yes | `keptAt`. A client asks again only long after that, on any device |
-| When it was [left for later](CLIENT-NEEDS.md#left-for-later) in Sweep | `leftAt` |
+| Why it came back | `by`, `at` and `from` |
+| When you last said that you still want it | `keptAt`, the same on every device |
+| When it was [left for later](CLIENT-NEEDS.md#left-for-later) | `leftAt` |
 
 The last two are the user's answers, so nothing else can give them.
 
-**Moving a thread takes effect at once**, on every screen. Testers took a move that waited for a second button
-to be finished already.
+**Moving a thread is one call,** done when it is answered, and other devices get it by sync. There is no second step
+to confirm it.
 
 ### Moving a thread that has just changed
 
@@ -124,28 +124,26 @@ carries `seen`**, the newest message the client held.
 - **A [day or delay](RULES.md#days-and-delays) that a rule set for an unseen message** still counts, from when that
   message arrived. If its time has passed, a day is no choice, and a delayed move happens at the next hourly job.
 - **Marking read marks only what was seen,** so the newer message stays unread.
-- Moving to `spam` or `trash`, or deleting for good, is refused with `conflict` instead, and the user looks again.
+- Moving to `spam` or `trash`, or deleting for good, is refused with `conflict` instead.
 - **Undo works the same way,** as it is an ordinary change carrying `seen`.
 - Other labels don't need it.
-- The reply gives each thread's real new state, and the client shows that.
+- The reply gives each thread's real new state, which may not be the one asked for.
 
 ## Who sent it, and what it's about
 
-The client treats a friend, a shop and a build server differently, and folds together several notifications about
-the same thing. A type gives core two things to make that possible, both in
-[the envelope](TYPE-CONTRACT.md#the-envelope):
+A client may want to treat a friend, a shop and a build server differently, or put together several notifications
+about the same thing. A type gives core two things to make that possible, both in [the
+envelope](TYPE-CONTRACT.md#the-envelope):
 
-- **`senderKind`**: `person`, `organisation`, `bulk`, `notification` or `unknown`. It is a guess, so it may change how
-  a thread looks, and never where it goes or whether it is shown. A client treats `unknown` as a person, so
-  nothing personal is folded away.
+- **`senderKind`**: `person`, `organisation`, `bulk`, `notification` or `unknown`. It is a guess, so core never uses
+  it to decide where a thread goes. `unknown` may well be a person.
 - **`about`**, for a notification: a `key` for the thing, its name, how it stands (`good`, `bad`, `waiting` or
   `none`, with the sender's own words for it), and one link.
 
-The thread row holds both, from its latest incoming message. Threads with the same `about.key` stay separate, and a
-client may fold them together on screen.
+The thread row holds both, from its latest incoming message. Threads with the same `about.key` stay separate threads.
 
-**A stranger can write all of this.** The link must be `https`, a client shows which site it goes to, and nothing
-is fetched from it. The status is what the email said when it was sent, and may be out of date.
+**A stranger can write all of this.** Core takes only an `https` link, and fetches nothing from it. It can't make a
+client show which site the link goes to. The status is what the email said when it was sent, and may be out of date.
 
 ## Messages to be done
 
@@ -155,20 +153,19 @@ search. One in no thread yet starts its own, which [a rule moves to `now`](RULES
 to-do.
 
 **Nothing in core is special to next steps** (the owner, 2026-12-28). They are one type, from the note repo, and any
-private type that saves can say the same in [its manifest](TYPE-CONTRACT.md#types-that-only-save): **`untilDone`. The
-client shows such a message on its thread's card until it is marked done.**
+private type that saves can say the same in [its manifest](TYPE-CONTRACT.md#types-that-only-save): **`untilDone`. Such
+a message is on its thread's row until it is marked done.**
 
 **A message is open if its type has `untilDone` and it isn't done yet.** That is what "open" means everywhere here.
 
 - **The thread row holds `open`:** the ID of each open message, newest first, and the type, first 200
-  characters and author of the newest. So a list needs no extra read. The card shows the newest and how many more
-  there are.
+  characters and author of the newest. So a list needs no extra read.
 - **At most 20 open in a thread.** Another by hand is refused, and by a rule is skipped.
-- **Done** is `POST /messages:modify` with `done`. The message's row then holds `done`, with `by`, which is `you` or the
-  ID of the [rule that finished it](RULES.md#finishing-messages), and `at`, when. The message stays in the thread, shown as
-  done, and the next open one takes its place on the card. Undoing is the opposite call.
+- **Done** is `POST /messages:modify` with `done`. The message's row then holds `done`, with `by`, which is `you` or
+  the ID of the [rule that finished it](RULES.md#finishing-messages), and `at`, when. The message stays in the thread,
+  and the next open one takes its place on the row. Undoing is the opposite call.
 - **Changing and deleting** are [the same as for a note](CLIENT-NEEDS.md#changing-and-deleting-a-note). A deleted one
-  leaves the card, and restoring brings it back.
+  leaves `open`, and restoring brings it back.
 - **None of this moves the thread,** and moving the thread finishes nothing. So a thread that comes back still has its
   open messages.
 - **Adding one while moving a thread is two calls,** and either is fine without the other.
@@ -188,8 +185,8 @@ that. So "Orders" on a shop and "Shopping" on a thread are two labels from one l
 
 - **A new account starts with one label, "Blocked"** (the owner, 2026-12-29). It is an ordinary one, which the
   starting rule ["Blocked senders"](RULES.md#trash-and-spam) looks for. So blocking somebody, or a whole domain, needs
-  no button of its own. **Somebody you unblock stays a contact until you remove them,** so their mail skips the [spam
-  check](RULES.md#spam-check). The client says so when you take the label off.
+  no call of its own. **Somebody you unblock stays a contact until you remove them,** so their mail skips the [spam
+  check](RULES.md#spam-check).
 - **Only labels of your own go on a person** (proposed), up to 9, as on a thread. Never a place or another built-in one,
   such as `unread` or `flagged`, as those are about mail.
 - **A label on a person puts nothing on their threads.** [A rule](RULES.md) does that: `if contacts.labels contains
@@ -220,10 +217,10 @@ They have [a page of their own](RULES.md), and so has [what they know](MODULES.m
 
 ## Days, answers and automatic replies
 
-- **An automatic reply**, such as an out-of-office message, is stored and shown, and the day stands.
+- **An automatic reply**, such as an out-of-office message, is stored like any message, and the day stands.
 - **What you add to a thread yourself, email or note, moves nothing.**
-- **"No answer yet" isn't stored.** A client sees it from the messages: you wrote last, private messages aside. So "wait
-  for a reply" is just `day`, and every wait ends.
+- **"No answer yet" isn't stored.** A client can work it out from the messages: you wrote last, private messages
+  aside. So "wait for a reply" is just `day`, and every wait ends.
 - **Once an hour `jobs` returns the threads whose day [has started](#when-a-day-starts).** Each has a `DUE` row, removed
   in the same commit as any move.
   A [delay](RULES.md#days-and-delays) uses the same kind of row and the same job.
@@ -243,13 +240,12 @@ hour late.
   is then Friday morning where you are now.
 - **A date in a message is used as written.** "Due 15 January" is the 15th in your time zone, wherever it was sent from.
 - **Later, a time for one thread,** such as 5 pm today. It would be an optional `time` on
-  [`moveThread`](RULES.md#days-and-delays), and a time picker in the client.
+  [`moveThread`](RULES.md#days-and-delays), and on `threads:modify`.
 
 ## Undecided
 
 - **Places of your own,** such as "At the shops". Each would be one more label in the `place` set, added to "Answers"
   and "Notify".
-  But a list of fixed places keeps the buttons the same everywhere, and deleting a place needs somewhere for its
-  threads to go.
+  But deleting a place needs somewhere for its threads to go.
 - **More that could go the same way:** `senderKind` and `about` could be [variables](TYPE-CONTRACT.md#variables)
   common to every type, as `suspect` and `automatic` are. Unchanged for now.

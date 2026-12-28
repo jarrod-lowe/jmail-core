@@ -70,7 +70,7 @@ Later features, not designed for yet but not to be ruled out:
 
 - RSS, then other message types (text messages, phone calls, ...).
 - **Notes** (2026-12-27): a message type for what you write yourself, in any thread or a new one. Nobody
-  else ever sees them. A next step is one too, shown on its thread until it is done.
+  else ever sees them. A next step is one too, kept on its thread's row until it is done.
 - Languages other than English. Nothing may rule them out (2026-12-27).
 - Smarter threading, including working out that a new message of one type
   belongs in a thread of another type.
@@ -179,7 +179,7 @@ email.
 
 ### Talking to clients
 
-- One call per screen: operations are designed around what the client shows.
+- One call per screen: operations are designed around what a client is likely to show.
   A query returns the items themselves, with the fields the client asks for,
   not just IDs to fetch afterwards.
 - Bulk operations: one call can act on many items of the same kind (e.g. label
@@ -254,6 +254,9 @@ email.
   doesn't hold up intake or the user.
 
 ### Client experience (from the demo webmail client)
+
+Core has to make these possible. Whether a client does them is [its own choice](architecture/README.md#invariants)
+(2026-12-29).
 
 - Changes show on screen instantly and sync in the background, rolling back if
   the server rejects them.
