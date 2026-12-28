@@ -21,7 +21,7 @@ The design it led to is in [RULES.md](../../docs/design/architecture/RULES.md) a
 | [rules/](rules/) | The rules, as text and as the JSON that would be stored. A test checks that they match |
 | [handler.py](rulespike/handler.py) | The rule handler |
 | [exchange.py](rulespike/exchange.py) | How core talks to a module, and what it refuses |
-| [tests/test_defaults.py](tests/test_defaults.py) | All 512 ways to turn default rules off |
+| [tests/test_defaults.py](tests/test_defaults.py) | All 256 ways to turn default rules off |
 | [modules.py](rulespike/modules.py) | The modules, built in and plugins |
 | [core.py](rulespike/core.py) | Answers questions, notices changes, and carries out the actions |
 | [types.py](rulespike/types.py) | The types of message, and their flags |
@@ -114,7 +114,7 @@ all of them, and core carries them out:
 are on in a new account, and the user can turn any of them off, spam and AI summaries included. One that is off is left
 out of the list, and the rest keep their order. Their steps can't be changed.
 
-**What core makes sure of depends on none of them.** With each of the 512 choices, every message was in one thread, in one
+**What core makes sure of depends on none of them.** With each of the 256 choices, every message was in one thread, in one
 place. Suspect mail joined and tagged nothing, `summariser=none` kept text from the model, and with "Summarise" off
 nothing went to it.
 
@@ -126,13 +126,12 @@ nothing went to it.
 | Join | Each reply starts a thread of its own, unless it answers you or a rule of yours joins it |
 | Answers | **An answer to something waiting stays there, with no notification** |
 | Back again | **New mail in a thread that is in `archive` or `trash` stays there, with no notification** |
-| New mail | It is in `inbox` as usual, **but with no notification.** "No place yet" puts it there after "Notify" has looked |
 | Summarise | No AI summary, unless a rule of yours asks for one. |
 | Notify | Nothing reaches the phone, unless a rule of yours says so |
 
-- **The lost notification** has a one-line fix that keeps the order: "Notify" could say `isNot archive, listen, …` in place
-  of `is inbox, now`, as `isNot` holds when there is no place yet. A test shows it works. "New mail" would then do nothing
-  that "No place yet" doesn't, and could go. The rules here are unchanged, as that is for the owner.
+- **There was a ninth, "New mail",** which put in `inbox` what no rule had placed. "No place yet" does that, but after
+  "Notify" has looked, so turning "New mail" off lost the notification. "Notify" now names the places that get none, and
+  `isNot` also holds for a thread with no place yet. That left "New mail" with nothing to do, so it has gone.
 - **With "Suspect mail" or "Spam check" off, more text goes to the model and to plugins,** as the `stop` kept it from every
   rule below. A rule of yours that says `summariser=none` still keeps it back from the model. But one that counted on such
   mail having been stopped will act on it, though it can't join suspect mail to a thread.

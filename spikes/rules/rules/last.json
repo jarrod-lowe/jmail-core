@@ -15,11 +15,6 @@
     {"if": ["currentThread.place", "is", [{"id": "archive"}, {"id": "trash"}]]},
     {"do": "moveThread", "args": {"place": {"id": "inbox"}}}
   ]},
-  {"id": "new-mail", "name": "New mail", "description": "Anything that no rule placed is yours to look at.", "steps": [
-    {"run": "currentThread"},
-    {"if": ["currentThread.isNew", "is", [true]]},
-    {"do": "moveThread", "args": {"place": {"id": "inbox"}}}
-  ]},
   {"id": "summarise", "name": "Summarise", "description": "The usual summary, unless a rule above chose another.", "steps": [
     {"run": "message"},
     {"run": "currentThread"},
@@ -27,9 +22,9 @@
     {"if": ["currentThread.place", "isNot", [{"id": "spam"}]]},
     {"do": "summariseThread", "args": {"summariser": {"id": "standard"}}}
   ]},
-  {"id": "notify", "name": "Notify", "description": "Reads where the thread will be, so it must come after every rule that moves one.", "steps": [
+  {"id": "notify", "name": "Notify", "description": "Reads where the thread will be, so it must come after every rule that moves one. A thread that\nnobody has placed yet is about to go to the inbox, so it counts: isNot holds for it. If\ncurrentThread has failed it holds too, and an extra notification is better than a lost one.", "steps": [
     {"run": "currentThread"},
-    {"if": ["currentThread.place", "is", [{"id": "inbox"}, {"id": "now"}]]},
+    {"if": ["currentThread.place", "isNot", [{"id": "archive"}, {"id": "listen"}, {"id": "desk"}, {"id": "think"}, {"id": "day"}, {"id": "spam"}, {"id": "trash"}]]},
     {"do": "notify", "args": {"phone": true}}
   ]}
 ]

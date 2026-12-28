@@ -11,7 +11,7 @@ from test_core import busy_week
 from rulespike.core import PLACES, STANDARD
 from rulespike.notation import parse
 from rulespike.setup import load, new_core
-from rulespike.walks import COURIER, NAS, POWER, SHOP, SISTER, WINNER, Walk
+from rulespike.walks import COURIER, NAS, POWER, SHOP, SISTER, WINNER, Walk, crashes, swap
 
 DEFAULTS = [rule["id"] for name in ("first", "last") for rule in load(name)]
 EVERY_CHOICE = list(chain(*(combinations(DEFAULTS, n) for n in range(len(DEFAULTS) + 1))))
@@ -41,8 +41,8 @@ def suspect(walk, *mail, **extra):
     assert all(m == row["message"] or m[0] == row["message"] for m in thread["messages"])
 
 
-def test_there_are_nine_defaults_and_the_two_after_everything_cant_be_off():
-    assert len(DEFAULTS) == 9 and len(EVERY_CHOICE) == 512
+def test_there_are_eight_defaults_and_the_two_after_everything_cant_be_off():
+    assert len(DEFAULTS) == 8 and len(EVERY_CHOICE) == 256
     for name in ("no-thread", "no-place", "orders", "no-such-rule"):
         with pytest.raises(ValueError, match=f"{name} isn't a default rule"):
             new_core(off=[name])
@@ -151,8 +151,6 @@ def off(name, *mail, before=None, **extra):
             ("inbox", True, "standard", True),
             ("trash", False, "standard", True),
         ),
-        # "No place yet" puts it in the inbox, but only after "Notify" has looked.
-        ("new-mail", {}, ("inbox", True, "standard", None), ("inbox", False, "standard", None)),
         ("summarise", {}, ("inbox", True, "standard", None), ("inbox", True, "none", None)),
         ("notify", {}, ("inbox", True, "standard", None), ("inbox", False, "standard", None)),
     ],
@@ -176,16 +174,30 @@ def test_with_replies_to_you_off_your_own_rules_can_take_an_answer_away():
     assert not together(["replies-to-you"])
 
 
-def test_the_notification_would_come_if_notify_named_the_places_that_get_none():
-    """The smallest fix for "New mail" being off. It isn't in the rules, as it is for the owner."""
-    fixed = "isNot archive, listen, desk, think, day, spam, trash"
-    for off in ([], ["new-mail"]):
-        walk = Walk("", off=off)
-        (notify,) = [r for r in walk.core.groups[2]["rules"] if r["id"] == "notify"]
-        (new,) = parse(f'rule n "N"\n run currentThread\n if currentThread.place {fixed}')
-        notify["steps"][:2] = new["steps"]
-        assert walk.mail("", SHOP, "Hello")["notify"]
-        assert not walk.mail("", STRANGER, "Spring", list="garden")["notify"]
+@pytest.mark.parametrize("place", PLACES)
+def test_notify_knows_where_a_thread_will_be(place):
+    """A new thread that nobody placed has no place yet when "Notify" looks."""
+    expected = place in ("inbox", "now")
+    rule = parse(f'rule r "R"\n moveThread place={place}') if place != "day" else []
+    assert Walk("", yours=rule).mail("", SHOP, "Hello")["notify"] == (expected or place == "day")
+    walk = Walk("", yours=[], off=["answers", "back-again"])
+    first = walk.mail("", SHOP, "Hello")
+    walk.core.you_move(first["thread"], place, "2027-03-20")
+    row = walk.mail("", SHOP, "Re", references=[first["message"]])
+    assert row["notify"] == (expected or place == "spam")  # nothing joins a thread in spam
+
+
+def test_notify_still_notifies_when_it_cant_tell():
+    walk = Walk("", yours=[], replace=[swap("currentThread", crashes)])
+    row = walk.mail("", SHOP, "Hello")
+    assert (row["place"], row["notify"]) == ("inbox", True)
+
+
+def test_a_delayed_archive_works_for_a_thread_that_nobody_placed():
+    walk = Walk("", yours=parse('rule l "L"\n moveThreadLater place=archive hours=1'))
+    row = walk.mail("", SHOP, "Hello")
+    walk.core.hours_pass(1)
+    assert (row["place"], walk.core.threads[row["thread"]]["place"]) == ("inbox", "archive")
 
 
 def test_your_rules_act_on_suspect_mail_when_suspect_mail_is_off():

@@ -20,12 +20,6 @@ rule back-again "Back again"
   if currentThread.place is archive, trash
   moveThread place=inbox
 
-rule new-mail "New mail"
-  | Anything that no rule placed is yours to look at.
-  run currentThread
-  if currentThread.isNew is true
-  moveThread place=inbox
-
 rule summarise "Summarise"
   | The usual summary, unless a rule above chose another.
   run message
@@ -35,7 +29,9 @@ rule summarise "Summarise"
   summariseThread summariser=standard
 
 rule notify "Notify"
-  | Reads where the thread will be, so it must come after every rule that moves one.
+  | Reads where the thread will be, so it must come after every rule that moves one. A thread that
+  | nobody has placed yet is about to go to the inbox, so it counts: isNot holds for it. If
+  | currentThread has failed it holds too, and an extra notification is better than a lost one.
   run currentThread
-  if currentThread.place is inbox, now
+  if currentThread.place isNot archive, listen, desk, think, day, spam, trash
   notify phone=true

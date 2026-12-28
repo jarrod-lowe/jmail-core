@@ -112,7 +112,7 @@ def test_a_shop_that_writes_from_everywhere():
 def test_a_broken_rule_stops_no_other():
     walk = walks.broken_rule()
     assert threads(walk) == [1, 1]
-    assert walk.rows[0]["rules"] == ["Order placed", "Orders", "New mail"]
+    assert walk.rows[0]["rules"] == ["Order placed", "Orders", "No place yet"]
     assert all("rule bad: " in row["log"][0] for row in walk.rows)
 
 
