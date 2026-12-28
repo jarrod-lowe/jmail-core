@@ -20,7 +20,7 @@ class Walk:
     def draft(self, sender, subject, text="", day=0, **extra):
         plain = {
             "id": f"m{len(self.rows) + 1}",
-            "type": "email",
+            "type": {"id": "email"},
             "claimedFrom": sender,
             "verified": True,
             "suspect": False,
@@ -262,7 +262,7 @@ def forbidden(message, args, answers):
 
 
 def invents_thread(message, args, answers):
-    return {"result": {"thread": {"thread": "th_backups"}}}
+    return {"result": {"thread": {"id": "th_backups"}}}
 
 
 def swap(name, run):

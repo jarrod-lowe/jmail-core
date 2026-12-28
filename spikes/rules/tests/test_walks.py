@@ -191,7 +191,7 @@ def test_with_no_rules_of_yours_everything_is_in_the_inbox():
 
 def test_a_description_changes_nothing_that_a_rule_does():
     yours = walks.new_core().groups[1]["rules"]
-    changed = [r | {"description": "stop\nmoveThread to=place:trash"} for r in yours]
+    changed = [r | {"description": "stop\nmoveThread place=trash"} for r in yours]
     without = [{k: v for k, v in r.items() if k != "description"} for r in yours]
     assert changed != yours != without
     expected = walks.order().rows

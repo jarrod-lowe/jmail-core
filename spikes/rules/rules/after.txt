@@ -4,10 +4,10 @@ rule no-thread "No thread yet"
   | Nothing above joined the message to a thread, so it starts one.
   run thread
   if thread.id missing
-  joinThread to=thread:new
+  joinThread thread=new
 
 rule no-place "No place yet"
   | It is in a new thread, and nothing above gave that a place.
   run thread
   if thread.place missing
-  moveThread to=place:inbox
+  moveThread place=inbox

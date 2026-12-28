@@ -13,9 +13,9 @@ rule try "Try"
   run message
   if message.domain is "shop.example"
   run evil {args}
-  joinThread to=evil.thread
-  labelThread with=evil.label
-  moveThread to=evil.place
+  joinThread thread=evil.thread
+  labelThread label=evil.label
+  moveThread place=evil.place
 """
 
 
@@ -34,14 +34,14 @@ def evil(result, args=None):
 @pytest.mark.parametrize(
     "result",
     [
-        {"thread": {"thread": "th_backups"}},
-        {"label": {"label": "lb_family"}},
-        {"place": {"place": "trash"}},
+        {"thread": {"id": "th_backups"}},
+        {"label": {"id": "lb_family"}},
+        {"place": {"id": "trash"}},
         {"thread": "th_backups"},
         {"place": "trash"},
-        {"label": {"label": "lb_family", "x": 1}},
+        {"label": {"id": "lb_family", "x": 1}},
         {"surprise": "x"},
-        {"thread": {"place": "trash"}},
+        {"thread": {"id": "trash"}},
     ],
 )
 def test_a_module_cant_hand_back_what_it_wasnt_given(result):
@@ -53,14 +53,14 @@ def test_a_module_cant_hand_back_what_it_wasnt_given(result):
 
 
 def test_it_can_hand_back_what_it_was_given():
-    refs = {"thread": {"thread": "th_backups"}, "label": {"label": "lb_x"}}
-    walk = evil(refs, "thread=thread:th_backups label=label:lb_x")
+    refs = {"thread": {"id": "th_backups"}, "label": {"id": "lb_x"}}
+    walk = evil(refs, "thread=th_backups label=lb_x")
     row = walk.mail("", SHOP, "Hello")
     assert (row["thread"], row["labels"], row["log"]) == ("th_backups", ["x"], [])
 
 
 def test_a_reference_of_one_kind_cant_be_used_as_another():
-    walk = evil({"place": {"label": "lb_x"}}, "label=label:lb_x")
+    walk = evil({"place": {"id": "lb_x"}}, "label=lb_x")
     assert "Refused" in walk.mail("", SHOP, "Hello")["log"][0]
 
 
@@ -84,9 +84,9 @@ def test_text_from_a_message_is_never_a_target_even_if_the_rule_says_so():
     text = """
 rule bad "Bad"
   run message
-  joinThread to=message.subject
-  labelThread with=message.subject
-  moveThread to=message.subject"""
+  joinThread thread=message.subject
+  labelThread label=message.subject
+  moveThread place=message.subject"""
     walk = Walk("", yours=parse(text))
     for subject in ("th_backups", "trash", "spam"):
         row = walk.mail("", SHOP, subject)
@@ -115,9 +115,9 @@ def test_it_cant_ask_for_its_own_tags_on_a_thread_it_wasnt_given():
 
 def test_it_cant_ask_for_anothers_tags_on_a_thread_it_was_given():
     def asks(message, args, answers):
-        return {"questions": [ask("tags", "order.number", args["thread"]["thread"])]}
+        return {"questions": [ask("tags", "order.number", args["thread"]["id"])]}
 
-    row = evil(asks, "thread=thread:th_backups").mail("", SHOP, "Hello")
+    row = evil(asks, "thread=th_backups").mail("", SHOP, "Hello")
     assert "Refused: may not ask for tags by order.number" in row["log"][0]
 
 
@@ -215,8 +215,8 @@ rule two "Two"
   run contacts as nobody
   if contacts.count is 1
   if nobody.count is 0
-  labelThread with=label:lb_both"""
-    assert Walk("", yours=parse(text)).mail("", SHOP, "Hello")["labels"] == ["both"]
+  labelThread label=lb_x"""
+    assert Walk("", yours=parse(text)).mail("", SHOP, "Hello")["labels"] == ["x"]
 
 
 def test_a_changed_address_book_is_noticed_at_commit():
@@ -255,7 +255,7 @@ def test_a_crash_is_not_a_new_thread():
     ],
 )
 def test_when_every_parcel_has_come(text, stored, expected):
-    found = {"thread": {"thread": "th_1"}, "isNew": False}
+    found = {"thread": {"id": "th_1"}, "isNew": False}
     answers = [{**ask("thread", "order.number", "ct/1"), "answer": found}]
     for key, values in zip(("tracking", "deliveredTracking"), stored, strict=True):
         answers.append({**ask("tags", f"order.{key}", "th_1"), "answer": values})

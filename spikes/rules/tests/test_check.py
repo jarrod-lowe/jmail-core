@@ -6,88 +6,103 @@ from rulespike import core
 from rulespike.check import problems
 from rulespike.modules import BUILT_IN, PLUGINS
 from rulespike.notation import parse
-from rulespike.setup import FILES, load
+from rulespike.setup import FILES, IDS, load
 
 MANIFESTS = {m["manifest"]["name"]: m["manifest"] for m in BUILT_IN + PLUGINS}
 SHOP = '  run message\n  if message.domain is "shop.example"\n  run order\n'
 
-IF = '  run message\n  if message.type is "email"\n'
+IF = "  run message\n  if message.type is email\n"
 
 
 def wrong_with(steps, **more):
     (rule,) = parse(f'rule r "R"\n{steps}')
-    return " ".join(problems(rule | more, MANIFESTS))
+    return " ".join(problems(rule | more, MANIFESTS, IDS))
 
 
 @pytest.mark.parametrize("name", FILES)
 def test_the_shipped_rules_can_be_saved_and_each_says_why_it_is_there(name):
     for rule in load(name):
-        assert problems(rule, MANIFESTS, yours=name not in ("first", "last", "after")) == []
+        assert problems(rule, MANIFESTS, IDS, yours=name not in ("first", "last", "after")) == []
         assert rule["description"]
 
 
 @pytest.mark.parametrize(
     ("steps", "why"),
     [
-        ("  joinThread to=order.thread", "no run above it"),
-        ("  run message\n  labelThread with=message.subject", "must be a label"),
-        ("  run message\n  moveThread to=message.subject", "must be a place"),
-        (SHOP + "  joinThread to=order.number", "must be a thread"),
-        (SHOP + "  tagThread with=order.colour", "doesn't exist"),
-        (SHOP + "  tagThread with=order.tracking key=tag:order.number", "starts with my."),
-        (SHOP + '  tagThread with=order.tracking key="my.x"', "must be a tag"),
-        ('  tagThread with="1001"', "must be a module's value"),
+        ("  joinThread thread=order.thread", "no run above it"),
+        ("  run message\n  labelThread label=message.subject", "must be a label"),
+        ("  run message\n  moveThread place=message.subject", "must be a place"),
+        (SHOP + "  joinThread thread=order.number", "must be a thread"),
+        (SHOP + "  tagThread value=order.colour", "doesn't exist"),
+        (SHOP + '  tagThread value=order.tracking key="order.number"', "starts with my."),
+        (SHOP + "  tagThread value=order.tracking key=message.subject", "starts with my."),
+        (SHOP + "  tagThread value=order.tracking key=my", "starts with my."),
+        ('  run taggedThread key="order.number" value="1"', "starts with my."),
+        ('  tagThread value="1001"', "must be a module's value"),
         ("  run message as my", "can't be used"),
-        ("  run order\n  joinThread to=order.thread", "check of who sent it"),
-        ("  joinThread to=thread:th_1", "check of who sent it"),
+        ("  run order\n  joinThread thread=order.thread", "check of who sent it"),
+        ("  joinThread thread=th_backups", "check of who sent it"),
         ("  run order colour=1", "no argument colour"),
         ("  explode", "no action explode"),
         # The order of the steps, and two of an action.
         (IF + "  stop\n  notify phone=true", "after a stop"),
         ("  run message\n  notify phone=true\n" + IF, "before its first if"),
         (IF + "  notify phone=true\n  notify phone=false", "two notify"),
-        (IF + "  moveThread to=place:now\n  moveThread to=place:desk", "two moveThread"),
+        (IF + "  moveThread place=now\n  moveThread place=desk", "two moveThread"),
         # What an action needs.
-        (IF + "  joinThread", "joinThread needs to"),
-        (IF + "  addMessage with=type:next-step", "addMessage needs text"),
+        (IF + "  joinThread", "joinThread needs thread"),
+        (IF + "  addMessage type=next-step", "addMessage needs text"),
         (IF + "  setMessage", "setMessage needs a field"),
-        (IF + "  moveThread to=place:day", "place:day needs a day"),
-        (IF + "  run bill\n  moveThread to=place:now day=bill.due", "no other place takes one"),
-        (IF + "  moveThread to=place:now wholeThread=true", "only for place:archive"),
-        (IF + "  moveThread to=place:garden", "no place garden"),
-        (IF + "  moveThreadLater to=place:now hours=1", "only to archive or trash"),
-        *(
-            (IF + f"  moveThreadLater to=place:trash hours={n}", "whole hours")
-            for n in (0, 1.5, 721)
-        ),
-        (IF + '  tagThread with="x" key=tag:my.x', "must be a module's value"),
+        (IF + "  moveThread place=day", "place=day needs a day"),
+        (IF + "  run bill\n  moveThread place=now day=bill.due", "no other place takes one"),
+        (IF + "  moveThread place=now wholeThread=true", "only for place=archive"),
+        (IF + "  moveThread place=garden", "no place called garden"),
+        (IF + "  moveThreadLater place=now hours=1", "only to archive or trash"),
+        *((IF + f"  moveThreadLater place=trash hours={n}", "whole hours") for n in (0, 1.5, 721)),
+        (IF + '  tagThread value="x" key="my.x"', "must be a module's value"),
         # Text of your own.
-        (IF + "  addMessage with=type:next-step text=message.subject", "text must be written"),
-        (IF + '  addMessage with=type:next-step text="Fix {x}"', "text must be written"),
-        (IF + f'  summariseThread with=summariser:text text="{"x" * 201}"', "at most 200"),
-        (IF + f'  addMessage with=type:next-step text="{"x" * 501}"', "at most 500"),
+        (IF + "  addMessage type=next-step text=message.subject", "text must be written"),
+        (IF + '  addMessage type=next-step text="Fix {x}"', "text must be written"),
+        (IF + f'  summariseThread summariser=text text="{"x" * 201}"', "at most 200"),
+        (IF + f'  addMessage type=next-step text="{"x" * 501}"', "at most 500"),
         # Comparing.
-        ("  run contacts\n  if contacts.groups is group:gr_x", "a list needs contains"),
+        ("  run contacts\n  if contacts.groups is gr_x", "a list needs contains"),
         ('  run message\n  if message.subject atLeast "1"', "atLeast needs a number"),
         ('  run contacts\n  if contacts.count atLeast "1"', "atLeast needs a number"),
         ("  run message\n  if message.subject is order.number", "no run above it"),
-        ("  run contacts email=label:lb_x", "must be a text"),
+        ("  run contacts email=lb_x", "must be a text"),
+        # An ID of the wrong kind.
+        (IF + "  labelThread label=clinic", "no label called clinic"),
+        (IF + "  labelThread label=now", "no label called now"),
+        (IF + "  moveThread place=lb_family", "no place called lb_family"),
+        (IF + "  finishNextSteps rule=lb_family", "no rule called lb_family"),
+        (SHOP + "  joinThread thread=inbox", "no thread called inbox"),
+        (IF + "  run thread\n  labelThread label=thread.place", "must be a label"),
+        (IF + "  run thread\n  tagThread value=thread.place", "must be a text"),
+        ('  run message\n  if message.type is "email"', "can't be compared"),
+        ("  run message\n  if message.type is poem", "no type called poem"),
+        ("  run message\n  if message.subject is hello", "can't be compared"),
+        ("  run thread\n  if thread.place is inbox, desc", "no place called desc"),
+        ('  run thread\n  if thread.place isNot "spam"', "can't be compared"),
+        ("  run thread\n  if thread.place is thread.id", "can't be compared"),
+        ("  run contacts\n  if contacts.groups contains lb_family", "no group called lb_family"),
+        ('  run contacts\n  if contacts.groups contains "gr_family"', "can't be compared"),
         # A check of who sent it has to be about who sent it.
         (
             '  run contacts email="friend@family.example"\n'
-            "  if contacts.groups contains group:gr_x\n  joinThread to=thread:th_1",
+            "  if contacts.groups contains gr_orders\n  joinThread thread=th_backups",
             "check of who sent it",
         ),
         ("  setMessage colour=1", "no argument colour"),
         ("  setMessage read=false", "read can't be"),
         ('  setMessage senderKind="friend"', "senderKind can't be friend"),
-        ("  summariseThread with=summariser:clever", "summariser:text needs text"),
-        ('  summariseThread with="none"', "must be a summariser"),
-        ('  summariseThread with=summariser:none text="x"', "summariser:text needs text"),
-        ("  summariseThread", "summariser:text needs text"),
-        ("  summariseThread with=summariser:text", "summariser:text needs text"),
-        ('  addMessage with=type:email text="Hi"', "or it sends"),
-        ('  addMessage with=type:poem text="Hi"', "is unknown"),
+        ("  summariseThread summariser=clever", "no summariser called clever"),
+        ('  summariseThread summariser="none"', "must be a summariser"),
+        ('  summariseThread summariser=none text="x"', "summariser=text needs text"),
+        ("  summariseThread", "summariser=text needs text"),
+        ("  summariseThread summariser=text", "summariser=text needs text"),
+        ('  addMessage type=email text="Hi"', "or it sends"),
+        ('  addMessage type=poem text="Hi"', "no type called poem"),
     ],
 )
 def test_refused(steps, why):
@@ -97,8 +112,8 @@ def test_refused(steps, why):
 def test_what_these_refuse_is_close_to_what_is_allowed():
     good = (
         SHOP
-        + "  joinThread to=order.thread\n  tagThread with=order.number\n"
-        + "  tagThread with=order.number key=tag:my.x"
+        + "  joinThread thread=order.thread\n  tagThread value=order.number\n"
+        + '  tagThread value=order.number key="my.x"'
     )
     assert wrong_with(good) == ""
 
@@ -106,12 +121,12 @@ def test_what_these_refuse_is_close_to_what_is_allowed():
 @pytest.mark.parametrize(
     "steps",
     [
-        '  run message as m\n  if m.from is "a@b.example"\n  joinThread to=thread:th_1',
+        '  run message as m\n  if m.from is "a@b.example"\n  joinThread thread=th_backups',
         "  run message\n  run contacts as who email=message.from\n"
-        "  if who.groups contains group:gr_x\n  joinThread to=thread:th_1",
-        IF + "  run bill\n  moveThread to=place:day day=bill.due",
-        IF + "  moveThread to=place:archive wholeThread=true\n  labelThread with=label:lb_x\n"
-        "  labelThread with=label:lb_y\n  moveThreadLater to=place:trash hours=720\n  stop",
+        "  if who.groups contains gr_orders\n  joinThread thread=th_backups",
+        IF + "  run bill\n  moveThread place=day day=bill.due",
+        IF + "  moveThread place=archive wholeThread=true\n  labelThread label=lb_x\n"
+        "  labelThread label=lb_y\n  moveThreadLater place=trash hours=720\n  stop",
     ],
 )
 def test_allowed(steps):
@@ -138,19 +153,27 @@ def test_allowed(steps):
         {"id": "Has Spaces"},
         {"id": "you"},
         {"id": "core"},
+        {"id": "true"},
+        {"id": "false"},
+        {"id": "1st"},
+        {"id": "a.b"},
+        *(
+            {"steps": [{"run": "contacts"}, {"if": ["contacts.groups", "contains", [{"id": bad}]]}]}
+            for bad in ("true", "false", "1", "1st", "a.b", "a:b", "", None, ["gr_orders"])
+        ),
     ],
 )
 def test_what_doesnt_fit_the_stored_form_is_refused_and_not_an_error(bad):
     good = {"id": "r", "name": "R", "steps": [{"run": "message"}]}
-    assert problems(good, MANIFESTS) == []
-    assert problems(good | bad, MANIFESTS) != []
+    assert problems(good, MANIFESTS, IDS) == []
+    assert problems(good | bad, MANIFESTS, IDS) != []
 
 
 def test_what_cant_be_sent_goes_by_a_flag_and_not_a_name(monkeypatch):
     monkeypatch.setitem(core.TYPES, "email", {"sends": False})
     monkeypatch.setitem(core.TYPES, "next-step", {"sends": True})
-    assert wrong_with(IF + '  addMessage with=type:email text="Hi"') == ""
-    assert "sends" in wrong_with(IF + '  addMessage with=type:next-step text="Hi"')
+    assert wrong_with(IF + '  addMessage type=email text="Hi"') == ""
+    assert "sends" in wrong_with(IF + '  addMessage type=next-step text="Hi"')
 
 
 def test_a_description_has_a_limit():

@@ -54,7 +54,7 @@ def message(message, args, answers):
 
 
 def email(message, args, answers):
-    return result(list=message.get("list")) if message["type"] == "email" else result()
+    return result(list=message.get("list")) if message["type"] == {"id": "email"} else result()
 
 
 def contacts(message, args, answers):
@@ -71,7 +71,7 @@ def findThread(message, args, answers):
         return {"questions": [ask("thread", "message.id", i) for i in ids]}
     thread = thread_from(answers)
     if answers[-1]["find"] == "thread":
-        return {"questions": [ask("youWrote", "thread", thread["thread"])]}
+        return {"questions": [ask("youWrote", "thread", thread["id"])]}
     return result(thread=thread, youWrote=answers[-1]["answer"])
 
 
@@ -80,7 +80,7 @@ def taggedThread(message, args, answers):
     if "key" not in args or "value" not in args:
         return result()
     if not answers:
-        return {"questions": [ask("thread", args["key"]["tag"], args["value"])]}
+        return {"questions": [ask("thread", args["key"], args["value"])]}
     return result(thread=thread_from(answers))
 
 
@@ -121,7 +121,7 @@ def order(message, args, answers):
     tags = {a["by"]: set(a["answer"]) for a in answers if a["find"] == "tags"}
     if not tags:
         keys = ("order.tracking", "order.deliveredTracking")
-        return {"questions": [ask("tags", key, thread["thread"]) for key in keys]}
+        return {"questions": [ask("tags", key, thread["id"]) for key in keys]}
 
     signs = {"delivered": "has been delivered", "dispatched": "is on its way", "placed": "thank"}
     status = next((s for s, sign in signs.items() if sign in words(message).lower()), None)
@@ -173,8 +173,8 @@ BUILT_IN = [
     module(
         message,
         {
-            **dict.fromkeys(("type", "from", "domain", "claimedFrom", "claimedDomain"), TEXT),
-            **{"subject": TEXT, "text": TEXT, "arrived": "date"},
+            **dict.fromkeys(("from", "domain", "claimedFrom", "claimedDomain"), TEXT),
+            **{"subject": TEXT, "text": TEXT, "arrived": "date", "type": "type"},
             **dict.fromkeys(("hasFile", "automatic", "suspect", "canSummarise"), YES_NO),
         },
     ),
@@ -190,7 +190,7 @@ BUILT_IN = [
         {"thread": "thread", "youWrote": YES_NO},
         questions=["thread by message.id", "youWrote by thread"],
     ),
-    module(taggedThread, {"thread": "thread"}, {"key": "tag", "value": TEXT}, ["thread by my.*"]),
+    module(taggedThread, {"thread": "thread"}, {"key": "key", "value": TEXT}, ["thread by my.*"]),
     module(
         thread,
         {"id": "thread", "isNew": YES_NO, "place": "place"},

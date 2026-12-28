@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from rulespike import modules, notation
-from rulespike.core import Core
+from rulespike.core import PLACES, SUMMARISERS, TYPES, Core
 
 RULES = Path(__file__).parent.parent / "rules"
 FILES = ("first", "yours", "last", "after", "orders-two-plugins")
@@ -23,10 +23,23 @@ CONTACTS = [
     {"id": "ct_power", "addresses": ["bills@power.example"], "groups": []},
     {"id": "ct_ci", "addresses": ["builds@ci.example"], "groups": []},
 ]
+LABELS = ("lb_family", "lb_builds", "lb_broken", "lb_shopping", "lb_reading", "lb_x", "lb_y")
 
 
 def load(name):
     return notation.parse((RULES / f"{name}.txt").read_text())
+
+
+# Every ID that a rule can name, by kind, for checking one when it is saved.
+IDS = {
+    "place": PLACES,
+    "type": TYPES,
+    "summariser": SUMMARISERS,
+    "label": LABELS,
+    "thread": ("new", "th_backups"),
+    "group": {group for contact in CONTACTS for group in contact["groups"]},
+    "rule": {rule["id"] for name in FILES for rule in load(name)},
+}
 
 
 def two_plugins():
@@ -54,6 +67,7 @@ def new_core(yours=None, contacts=CONTACTS, replace=()):
         load("last"),
         load("after"),
         contacts,
+        LABELS,
     )
     core.new_thread("archive", "th_backups")  # the thread the user picked
     return core

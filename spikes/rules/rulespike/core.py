@@ -6,7 +6,7 @@ Everything is in memory. `prepare` runs the rules, and `commit` checks that no a
 import json
 from datetime import date, timedelta
 
-from rulespike.exchange import READS, exchange
+from rulespike.exchange import IDS, READS, exchange, is_id
 from rulespike.handler import run_groups
 from rulespike.senders import domains
 
@@ -26,13 +26,14 @@ FIELDS = {
 }
 # The summarisers built in are these and `text`, your own. "none" keeps the text from all others.
 STANDARD, NONE = {"summariser": "standard"}, {"summariser": "none"}
+SUMMARISERS = ("standard", "none", "text")
 TYPES = {"next-step": {"sends": False}, "email": {"sends": True}}  # what `addMessage` may add
 FURTHEST = 400  # days ahead, whatever a module says
 MOST = 2  # next steps added for one message, and finished
 
 
 class Core:
-    def __init__(self, modules, first, yours, last, after, contacts=()):
+    def __init__(self, modules, first, yours, last, after, contacts=(), labels=()):
         self.modules = {}
         for module in modules:
             self.register(module)
@@ -43,7 +44,7 @@ class Core:
         ]
         # Run on its own once those are done, so that no `stop` skips it.
         self.after = {"name": "after", "rules": after, "stopEndsEverything": True}
-        self.contacts = list(contacts)
+        self.contacts, self.labels = list(contacts), set(labels)
         self.threads, self.messages, self.tags = {}, {}, {}
         self.runs, self.log = [], []
         self.hours = 0  # the clock, for delays
@@ -117,14 +118,19 @@ class Core:
 
     def call(self, draft, name, args, actions):
         """A module's values: kept ones, if every answer they came from is still the same."""
-        message, so_far = draft["message"], list(actions)
+        message, so_far, manifest = draft["message"], list(actions), self.modules[name]["manifest"]
+        if not self.right_kinds(args, manifest["args"]):
+            draft["failed"].add(name)
+            self.log.append(f"{name}: an argument is of the wrong kind")
+            return {}
+        args = {k: v["value"] for k, v in args.items()}
 
         def ask(question):
             answer = self.answer(message, question, so_far)
             asked.append((question, so_far, answer))
             return answer
 
-        key = json.dumps([name, self.modules[name]["manifest"]["version"], args], sort_keys=True)
+        key = json.dumps([name, manifest["version"], args], sort_keys=True)
         values, before = draft["results"].get(key, ({}, None))
         asked = []
         if before is None or any(ask(question) != answer for question, answer in before):
@@ -140,6 +146,24 @@ class Core:
                 draft["results"][key] = (values, [(q, a) for q, _, a in asked])
         draft["asked"] += asked
         return values
+
+    def right_kinds(self, args, kinds):
+        """Whether each argument holds what it should. An ID doesn't say what it is the ID of. If a
+        module gave it, the module's manifest does. If the user picked it, the argument does."""
+
+        def right(found, kind):
+            value, source = found["value"], found["source"]
+            if kind == "key":
+                return source is None and is_your_key(value)  # never text from a message
+            if kind not in IDS:
+                return not isinstance(value, dict | list)
+            return is_id(value) and (source is None or self.kind_of(source) == kind)
+
+        return all(right(found, kinds.get(name)) for name, found in args.items())
+
+    def kind_of(self, source):
+        module, _, key = source.partition(".")
+        return self.modules[module]["manifest"]["values"].get(key)
 
     def answer(self, message, question, actions):
         find, by, value = question["find"], question["by"], question["is"]
@@ -160,7 +184,7 @@ class Core:
         else:
             found = self.live(self.tags.get((by, value)))
         # Always a thread: one that isn't there yet has a name of its own.
-        return {"thread": {"thread": found or f"new:{by}={value}"}, "isNew": found is None}
+        return {"thread": {"id": found or f"new:{by}={value}"}, "isNew": found is None}
 
     def live(self, thread_id):
         """A thread in spam can't be joined, so a tag that leads there leads nowhere."""
@@ -175,12 +199,15 @@ class Core:
             if found:
                 groups = sorted({g for c in found for g in c["groups"]})
                 who = min(c["id"] for c in found)
-                return {"id": who, "count": len(found), "groups": [{"group": g} for g in groups]}
+                return {"id": who, "count": len(found), "groups": [{"id": g} for g in groups]}
         return {"count": 0, "groups": []}
 
     # --- what the actions come to. This only reads ---
 
     def decide(self, message, actions, draft=None):
+        # An argument that takes an ID is named for its kind. With a wrong one, nothing is done.
+        actions = [a for a in actions if self.right_kinds(a["args"], {n: n for n in a["args"]})]
+
         def every(verb):
             return [a for a in actions if a["do"] == verb]
 
@@ -188,9 +215,7 @@ class Core:
             return action["args"].get(name, {"value": default})["value"]
 
         def picked(action, kind):
-            """What the action points at. Text from a message is never a target."""
-            target = value(action, "to") or value(action, "with")
-            return target.get(kind) if isinstance(target, dict) else None
+            return value(action, kind, {}).get("id")
 
         joined = self.join(message, every("joinThread"), picked)
         chosen_by_you = bool(joined) and joined["group"] == YOURS
@@ -221,13 +246,16 @@ class Core:
         place = self.place(message, thread, every("moveThread"), picked, value, can_sweep)
         plan["place"], plan["day"], mover = place
         # What the `thread` module says: only what is really decided, not what core falls back on.
-        plan["decided"] = {"id": {"thread": target}} if target else {}
+        plan["decided"] = {"id": {"id": target}} if target else {}
         if thread or mover:
-            plan["decided"]["place"] = {"place": plan["place"]}
+            plan["decided"]["place"] = {"id": plan["place"]}
         plan["isFallback"] = joined is None or (thread is None and mover is None)
         chosen = {}  # for each label, the first rule to put it on or take it off
         for action in actions:
-            if action["do"] in ("labelThread", "unlabelThread") and picked(action, "label"):
+            if (
+                action["do"] in ("labelThread", "unlabelThread")
+                and picked(action, "label") in self.labels
+            ):
                 chosen.setdefault(picked(action, "label"), action)
         labels = {k: a["rule"] for k, a in chosen.items() if a["do"] == "labelThread"}
         plan["labels"], plan["unlabel"] = labels, set(chosen) - set(labels)
@@ -236,7 +264,7 @@ class Core:
             [mover] if mover else []
         )
         plan["tags"] = [
-            (key, str(value(action, "with")))
+            (key, str(value(action, "value")))
             for action in every("tagThread")
             if (key := tag_key(action["args"])) and "from" in message and not message["suspect"]
         ]
@@ -315,7 +343,7 @@ class Core:
         return (now, thread["day"], None) if thread else ("inbox", None, None)
 
     def might_be_private(self, draft):
-        """A rule broke, or used a module that failed, and it could have said `summariser:none`."""
+        """A rule broke, or used a module that failed, and it could have said `summariser=none`."""
         rules = [rule for group in self.groups for rule in group["rules"]]
         return any(
             says_none(rule)
@@ -394,15 +422,14 @@ class Core:
 
 def tag_key(args):
     """A tag's key comes from the reference, by the module's real name. The only other keys are
-    the user's own, `tag:my.` something."""
-    if "key" not in args:
-        return args["with"]["source"] if "with" in args else None
-    key = args["key"]["value"]
-    return key["tag"] if is_your_key(key) else None
+    the user's own, `my.` something."""
+    if "key" in args:
+        return args["key"]["value"]
+    return args["value"]["source"] if "value" in args else None
 
 
 def is_your_key(key):
-    return isinstance(key, dict) and str(key.get("tag")).startswith("my.")
+    return isinstance(key, str) and key.startswith("my.")
 
 
 def can_add(message_type):
@@ -413,10 +440,10 @@ def can_add(message_type):
 def summary_of(args):
     """What a `summariseThread` asks for: its summariser, and the text if that is `text`. None if
     it makes no sense. Saving a rule, carrying it out and `might_be_private` all read it here."""
-    how = args.get("with")
-    if how == {"summariser": "text"}:
-        return how | {"text": args["text"]} if "text" in args else None
-    return how if how in (STANDARD, NONE) else None
+    how = args.get("summariser")
+    if how == {"id": "text"}:
+        return {"summariser": "text", "text": args["text"]} if "text" in args else None
+    return next((s for s in (STANDARD, NONE) if how == {"id": s["summariser"]}), None)
 
 
 def uses(rule, failed):

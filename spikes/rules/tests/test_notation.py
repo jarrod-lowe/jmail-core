@@ -22,7 +22,8 @@ TEXTS = [
     'say "hi"',
     "back\\slash",
     "# not a comment",
-    "place:now",
+    "now",
+    "true",
     "a.b",
     "| x",
     "Māori",
@@ -35,15 +36,15 @@ VALUES = [
     True,
     False,
     {"ref": "a.b"},
-    {"place": "now"},
-    {"label": "lb_x-1"},
-    {"tag": "my.parcel"},
+    {"id": "now"},
+    {"id": "lb_x-1"},
+    {"id": "B"},
 ]
 
 
 def random_rule(rng):
     def args():
-        names = rng.sample(["with", "to", "text", "day"], rng.randint(0, 3))
+        names = rng.sample(["place", "it", "text", "day"], rng.randint(0, 3))
         return {"args": {n: rng.choice(VALUES) for n in names}} if names else {}
 
     steps = []
@@ -90,13 +91,17 @@ def test_a_description_that_looks_like_a_step_is_not_one():
         'if message.from is "a" "b"',
         "if from is 1",
         "moveThread archive",
+        "moveThread now",
+        "moveThread place=now place=day",
         "moveThread place:now",
-        "moveThread to=archive",
-        "moveThread to=place:now to=place:day",
-        "moveThread to place:now",
+        "moveThread place=place:now",
+        "moveThread place=1st",
+        "moveThread place=-now",
+        "moveThread place=a.b.c",
+        "moveThread to now",
         "tagThread my.parcel=order.tracking",
         'moveThread "unclosed',
-        "moveThread place:now place:day",
+        "moveThread now day",
         "moveThread day=",
         "run",
         "run order as",

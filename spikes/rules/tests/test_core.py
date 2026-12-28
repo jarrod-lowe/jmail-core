@@ -15,9 +15,9 @@ ANYONE_JOINS = """
 rule careless "Careless"
   run message
   run order
-  joinThread to=order.thread
-  tagThread with=order.number
-  tagThread with=order.tracking
+  joinThread thread=order.thread
+  tagThread value=order.number
+  tagThread value=order.tracking
 """
 
 
@@ -62,16 +62,16 @@ def test_a_repeat_of_a_stored_message_runs_no_rules():
 BLOCK = """
 rule all "Everything"
   run message
-  labelThread with=label:lb_x
-  addMessage with=type:next-step text="Read it"
-  tagThread with=message.subject
-  summariseThread with=summariser:text text="Something came"
+  labelThread label=lb_x
+  addMessage type=next-step text="Read it"
+  tagThread value=message.subject
+  summariseThread summariser=text text="Something came"
   notify phone=true
 
 rule block "Block"
   run message
   if message.claimedFrom is "pest@pest.example"
-  moveThread to=place:spam
+  moveThread place=spam
 """
 
 
@@ -104,7 +104,7 @@ def test_blocking_goes_by_the_claimed_address_and_never_takes_a_conversation(ver
     ],
 )
 def test_when_your_rule_moves_a_thread_that_is_already_here(before, to, after):
-    text = f'rule m "M"\n run message\n if message.subject is "move"\n moveThread to=place:{to}'
+    text = f'rule m "M"\n run message\n if message.subject is "move"\n moveThread place={to}'
     walk = Walk("", yours=parse(text))
     first = walk.mail("", SHOP, "Hello")
     walk.core.you_move(first["thread"], before)
@@ -123,7 +123,7 @@ def test_an_out_of_office_reply_leaves_the_thread_waiting():
 
 def test_a_day_no_module_should_have_given_isnt_used():
     """`bill.due` with no `dates` between. Core has a limit of its own."""
-    text = 'rule b "B"\n run bill\n moveThread to=place:day day=bill.due'
+    text = 'rule b "B"\n run bill\n moveThread place=day day=bill.due'
     walk = Walk("", yours=parse(text))
     for due, place in (("2027-03-05", "day"), ("2099-01-01", "inbox"), ("2027-02-01", "inbox")):
         assert walk.mail("", POWER, "Bill", f"Due {due}")["place"] == place
@@ -134,13 +134,13 @@ rule one "One"
   run message
   if message.subject is "one"
   run bill
-  moveThread to=place:day day=bill.due
+  moveThread place=day day=bill.due
 
 rule two "Two"
   run message
   if message.subject is "two"
   run bill
-  moveThread to=place:day day=bill.due
+  moveThread place=day day=bill.due
 """
 
 
@@ -171,12 +171,12 @@ def test_two_weeks_from_now():
 rule later "Later"
   run message
   run dates from=message.arrived daysAfter=14
-  moveThread to=place:day day=dates.day"""
+  moveThread place=day day=dates.day"""
     assert Walk("", yours=parse(text)).mail("", SHOP, "Hello")["day"] == "2027-03-15"
 
 
 def test_a_delay_is_counted_from_when_it_was_set():
-    text = 'rule l "L"\n moveThreadLater to=place:archive hours=2'
+    text = 'rule l "L"\n moveThreadLater place=archive hours=2'
     walk = Walk("", yours=parse(text))
     walk.core.hours_pass(5)
     thread = walk.mail("", SHOP, "Hello")["thread"]
@@ -201,12 +201,12 @@ LABELS = """
 rule on "On"
   run message
   if message.subject contains "on"
-  labelThread with=label:lb_x
+  labelThread label=lb_x
 
 rule off "Off"
   run message
   if message.subject contains "off"
-  unlabelThread with=label:lb_x
+  unlabelThread label=lb_x
 """
 
 
@@ -273,16 +273,15 @@ def test_a_new_field_is_one_more_row(monkeypatch):
     [
         ("", "standard"),
         (
-            " summariseThread with=summariser:none\n summariseThread with=summariser:standard",
+            " summariseThread summariser=none\n summariseThread summariser=standard",
             "none",
         ),
         (
-            ' summariseThread with=summariser:text text="Mine"\n'
-            " summariseThread with=summariser:none",
+            ' summariseThread summariser=text text="Mine"\n summariseThread summariser=none',
             '"Mine"',
         ),
-        (" summariseThread with=summariser:clever\n summariseThread with=summariser:none", "none"),
-        (' summariseThread with="none"', "standard"),  # text is not a summariser
+        (" summariseThread summariser=clever\n summariseThread summariser=none", "none"),
+        (' summariseThread summariser="none"', "standard"),  # text is not a summariser
     ],
 )
 def test_the_first_summary_that_can_be_made_wins(steps, summary):
@@ -291,7 +290,7 @@ def test_the_first_summary_that_can_be_made_wins(steps, summary):
 
 def test_a_rule_never_adds_a_message_that_sends(monkeypatch):
     """`check` refuses these rules. Core doesn't rely on that, and goes by the flag."""
-    steps = ' addMessage with=type:email text="Away"\n addMessage with=type:poem text="Hi"'
+    steps = ' addMessage type=email text="Away"\n addMessage type=poem text="Hi"'
     assert stored(steps)[1]["steps"] == []
     monkeypatch.setitem(core.TYPES, "email", {"sends": False})
     assert stored(steps)[1]["steps"] == ["Away"]
@@ -335,7 +334,7 @@ def test_after_everything_leaves_alone_what_the_rules_chose():
 
 
 def test_each_of_the_two_works_without_the_other():
-    walk = Walk("", yours=parse('rule m "M"\n moveThread to=place:now'))
+    walk = Walk("", yours=parse('rule m "M"\n moveThread place=now'))
     walk.core.groups[2]["rules"] = []
     row = walk.mail("", SHOP, "Hello")
     assert (row["place"], row["rules"]) == ("now", ["M", "No thread yet"])
@@ -357,8 +356,8 @@ def test_after_everything_still_runs_when_the_rules_above_break_the_handler(monk
 
 
 def test_a_message_with_no_text_worth_summarising():
-    standard = parse('rule s "S"\n summariseThread with=summariser:standard')
-    own = parse('rule s "S"\n summariseThread with=summariser:text text="A photo"')
+    standard = parse('rule s "S"\n summariseThread summariser=standard')
+    own = parse('rule s "S"\n summariseThread summariser=text text="A photo"')
     for rules, summary in (([], "none"), (standard, "none"), (own, '"A photo"')):
         assert Walk("", yours=rules).mail("", SHOP, "Hi", canSummarise=False)["summary"] == summary
 
@@ -371,11 +370,11 @@ def test_nothing_is_sent_to_the_phone_for_what_a_rule_marked_read():
 def test_at_most_two_added_and_two_finished_for_one_message():
     adds = "\n".join(
         f'rule a{n} "A{n}"\n run message\n if message.subject is "add"\n'
-        f' addMessage with=type:next-step text="{n}"'
+        f' addMessage type=next-step text="{n}"'
         for n in (1, 2, 3)
     )
     done = 'rule f "F"\n run message\n if message.subject is "done"\n' + "\n".join(
-        f" finishNextSteps with=rule:a{n}" for n in (1, 2, 3)
+        f" finishNextSteps rule=a{n}" for n in (1, 2, 3)
     )
     walk = Walk("", yours=parse(f"{adds}\n{done}"))
     first = walk.mail("", SHOP, "add")
@@ -410,7 +409,7 @@ def test_a_bad_rule_of_yours_stops_no_other(bad):
 @pytest.mark.parametrize("bad", BAD_STEPS)
 def test_text_is_kept_back_if_the_rule_that_broke_could_have_said_none(bad):
     def summary(says):
-        (rule,) = parse(f'rule p "P"\n summariseThread with=summariser:{says}')
+        (rule,) = parse(f'rule p "P"\n summariseThread summariser={says}')
         rule["steps"].insert(0, bad)
         return Walk("", yours=[rule]).mail("", SHOP, "Hello")["summary"]
 
@@ -440,8 +439,7 @@ def test_spam_is_seen_and_your_rules_run_when_the_spam_check_has_broken():
 @pytest.mark.parametrize(
     "steps",
     [
-        [{"do": "labelThread", "args": {"with": {"label": ["a", "list"]}}}],
-        [{"do": "moveThreadLater", "args": {"to": {"place": "archive"}, "hours": "soon"}}],
+        [{"do": "moveThreadLater", "args": {"place": {"id": "archive"}, "hours": "soon"}}],
     ],
 )
 def test_an_action_that_core_cant_carry_out_doesnt_lose_the_message(steps):
@@ -459,8 +457,8 @@ rule tags "Tags"
   run contacts email=message.from
   run order as o issuer=contacts.id
   run courier as order
-  joinThread to=o.thread
-  tagThread with={tag}
+  joinThread thread=o.thread
+  tagThread value={tag}
 """
 
 
@@ -469,9 +467,9 @@ rule tags "Tags"
     [
         ("o.number", {("order.number", "ct_shop/1001")}),
         ("order.tracking", {("courier.tracking", "TRK-A1")}),  # `order` is what the rule calls it
-        ("o.tracking key=tag:my.parcel", {("my.parcel", "TRK-A1")}),
-        ("o.tracking key=tag:order.number", set()),
-        ('"shop.example/7" key=tag:order.number', set()),
+        ('o.tracking key="my.parcel"', {("my.parcel", "TRK-A1")}),
+        ('o.tracking key="order.number"', set()),
+        ('"shop.example/7" key="order.number"', set()),
         ('"7"', set()),
     ],
 )
@@ -483,7 +481,7 @@ def test_a_rule_cant_write_under_a_modules_name(tag, stored):
 
 def test_a_built_in_rule_cant_tag_for_a_forged_sender_either():
     walk = Walk("", yours=[])
-    text = 'rule t "T"\n run order\n tagThread with=order.tracking'
+    text = 'rule t "T"\n run order\n tagThread value=order.tracking'
     walk.core.groups[2]["rules"] = parse(text)
     for verified, tags in ((False, set()), (True, {("order.tracking", "TRK-A1")})):
         row = walk.mail("", SHOP, "Hello", "TRK-A1", verified=verified)

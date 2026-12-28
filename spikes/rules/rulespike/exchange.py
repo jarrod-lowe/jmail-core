@@ -11,7 +11,14 @@ ROUNDS = 2
 # All that a plugin may read of a message, if its manifest says so.
 READS = ("type", "from", "domain", "claimedFrom", "claimedDomain", "subject", "text")
 READS += ("hasFile", "arrived")
-REFERENCES = ("thread", "label", "place", "type", "group")  # {"thread": "th_1"}, and so on
+# What an ID can be the ID of. It is written {"id": "th_1"} whatever it is, so what holds it says
+# which: an argument or a value, by its kind in the manifest, and a part of an answer, by this.
+IDS = ("thread", "label", "place", "type", "group", "rule", "summariser")
+ANSWERS = {
+    "thread": {"thread": "thread"},
+    "contact": {"groups": "group"},
+    "decided": {"id": "thread", "place": "place"},
+}
 
 
 class Refused(Exception):
@@ -26,22 +33,24 @@ def wire(value):
 def exchange(module, message, args, ask):
     """Run one module, and return its values. `ask` answers one question."""
     manifest, answers = module["manifest"], []
+    was_given = given(args, manifest["args"])
     if module["plugin"]:
         message = {name: message[name] for name in manifest["reads"] if name in message}
+    was_given |= given(message, {"type": "type"})
     for round_number in range(ROUNDS + 1):
         reply = wire(module["run"](wire(message), wire(args), wire(answers)))
         if "result" in reply:
-            return checked(manifest, reply["result"], given(args) + given(answers))
+            return checked(manifest, reply["result"], was_given)
         if round_number == ROUNDS:
             raise Refused("too many rounds of questions")
         for question in reply["questions"]:
-            if question["find"] == "tags" and {"thread": question["is"]} not in given(args) + given(
-                answers
-            ):
+            if question["find"] == "tags" and ("thread", question["is"]) not in was_given:
                 raise Refused("may not ask about a thread it wasn't given")
             if not allowed(manifest, question):
                 raise Refused(f"may not ask for {question['find']} by {question['by']}")
             answers.append(question | {"answer": ask(question)})
+        for answer in answers:
+            was_given |= given(answer["answer"], ANSWERS.get(answer["find"], {}))
 
 
 def allowed(manifest, question):
@@ -50,19 +59,19 @@ def allowed(manifest, question):
     return asked in manifest["questions"] or users_own
 
 
-def given(value):
-    """Every reference in what a module was given."""
-    if isinstance(value, list):
-        return [ref for item in value for ref in given(item)]
-    if not isinstance(value, dict):
-        return []
-    if is_reference(value):
-        return [value]
-    return given(list(value.values()))
+def given(values, kinds):
+    """Every ID in what a module was given, each with its kind."""
+    held = [(kind, values[name]) for name, kind in kinds.items() if name in values]
+    each = [(kind, v) for kind, value in held for v in (value if is_list(value) else [value])]
+    return {(kind, value["id"]) for kind, value in each if is_id(value)}
 
 
-def is_reference(value):
-    return len(value) == 1 and next(iter(value)) in REFERENCES and is_text(*value.values())
+def is_id(value):
+    return isinstance(value, dict) and list(value) == ["id"] and is_text(value["id"])
+
+
+def is_list(value):
+    return isinstance(value, list)
 
 
 def is_text(value):
@@ -72,10 +81,12 @@ def is_text(value):
 def checked(manifest, result, was_given):
     for name, value in result.items():
         kind = manifest["values"].get(name)
-        if kind in REFERENCES or kind == "groups":
-            values = value if kind == "groups" else [value]
-            wanted = "group" if kind == "groups" else kind
-            fits = all(list(v) == [wanted] and v in was_given for v in values)
+        if kind == "groups":
+            fits = is_list(value) and all(
+                is_id(v) and ("group", v["id"]) in was_given for v in value
+            )
+        elif kind in IDS:
+            fits = is_id(value) and (kind, value["id"]) in was_given
         else:
             fits = kind in FITS and FITS[kind](value)
         if not fits:

@@ -28,8 +28,8 @@ def run_rule(rule, group, call, actions):
     names = {}
     for step in rule["steps"]:
         if "run" in step:
-            given = {k: fill(v, names)["value"] for k, v in step.get("args", {}).items()}
-            given = {k: v for k, v in given.items() if v is not None}
+            given = {k: fill(v, names) for k, v in step.get("args", {}).items()}
+            given = {k: v for k, v in given.items() if v["value"] is not None}
             values = call(step["run"], given, actions)
             names[step.get("as", step["run"])] = (step["run"], values)
         elif "if" in step:

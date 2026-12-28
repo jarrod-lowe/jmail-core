@@ -5,17 +5,17 @@ rule clinic "Clinic"
   | clinic's email is badly set up. First, so that no other rule can choose the summary.
   run message
   if message.claimedDomain is "clinic.example"
-  summariseThread with=summariser:none
+  summariseThread summariser=none
   stop
 
 rule family "Family"
   | Family goes straight to Now. Add people to the Family group in your contacts, not here.
   run message
   run contacts email=message.from
-  if contacts.groups contains group:gr_family
-  labelThread with=label:lb_family
+  if contacts.groups contains gr_family
+  labelThread label=lb_family
   setMessage senderKind="person"
-  moveThread to=place:now
+  moveThread place=now
   stop
 
 rule backup-failed "Backup failed"
@@ -23,10 +23,10 @@ rule backup-failed "Backup failed"
   run message
   if message.from is "backup@nas.example"
   if message.subject contains "failed"
-  joinThread to=thread:th_backups
-  moveThread to=place:now
-  addMessage with=type:next-step text="Fix the backup"
-  summariseThread with=summariser:text text="A backup failed"
+  joinThread thread=th_backups
+  moveThread place=now
+  addMessage type=next-step text="Fix the backup"
+  summariseThread summariser=text text="A backup failed"
   stop
 
 rule backup-fine "Backup fine"
@@ -35,11 +35,11 @@ rule backup-fine "Backup fine"
   run message
   if message.from is "backup@nas.example"
   if message.subject contains "succeeded"
-  joinThread to=thread:th_backups
-  finishNextSteps with=rule:backup-failed
-  moveThread to=place:archive wholeThread=true
+  joinThread thread=th_backups
+  finishNextSteps rule=backup-failed
+  moveThread place=archive wholeThread=true
   setMessage read=true
-  summariseThread with=summariser:text text="Backups are fine"
+  summariseThread summariser=text text="Backups are fine"
   stop
 
 rule build-failed "Build failed"
@@ -48,13 +48,13 @@ rule build-failed "Build failed"
   if message.from is "builds@ci.example"
   run build
   if build.result is "failed"
-  joinThread to=build.thread
-  tagThread with=build.branch
-  labelThread with=label:lb_builds
-  labelThread with=label:lb_broken
-  moveThread to=place:now
-  addMessage with=type:next-step text="Fix the build"
-  summariseThread with=summariser:text text="Build failed"
+  joinThread thread=build.thread
+  tagThread value=build.branch
+  labelThread label=lb_builds
+  labelThread label=lb_broken
+  moveThread place=now
+  addMessage type=next-step text="Fix the build"
+  summariseThread summariser=text text="Build failed"
   stop
 
 rule build-passed "Build passed"
@@ -63,14 +63,14 @@ rule build-passed "Build passed"
   if message.from is "builds@ci.example"
   run build
   if build.result is "passed"
-  joinThread to=build.thread
-  tagThread with=build.branch
-  labelThread with=label:lb_builds
-  unlabelThread with=label:lb_broken
-  finishNextSteps with=rule:build-failed
-  moveThread to=place:archive wholeThread=true
+  joinThread thread=build.thread
+  tagThread value=build.branch
+  labelThread label=lb_builds
+  unlabelThread label=lb_broken
+  finishNextSteps rule=build-failed
+  moveThread place=archive wholeThread=true
   setMessage read=true
-  summariseThread with=summariser:text text="Build passed"
+  summariseThread summariser=text text="Build passed"
   stop
 
 rule order-placed "Order placed"
@@ -78,23 +78,23 @@ rule order-placed "Order placed"
   | There is no stop, as "Orders" does the rest.
   run message
   run contacts email=message.from
-  if contacts.groups contains group:gr_orders
+  if contacts.groups contains gr_orders
   run order issuer=contacts.id
   if order.status is "placed"
-  addMessage with=type:next-step text="Watch for order"
+  addMessage type=next-step text="Watch for order"
 
 rule order-delivered "Order delivered"
   | Above "Orders", as it only says what is special about the last email. No stop, for the same reason.
   | An order in several parcels waits for all of them.
   run message
   run contacts email=message.from
-  if contacts.groups contains group:gr_orders
+  if contacts.groups contains gr_orders
   run order issuer=contacts.id
   if order.status is "delivered"
   if order.allDelivered is true
-  finishNextSteps with=rule:order-placed
-  moveThread to=place:archive wholeThread=true
-  summariseThread with=summariser:text text="Delivered"
+  finishNextSteps rule=order-placed
+  moveThread place=archive wholeThread=true
+  summariseThread summariser=text text="Delivered"
 
 rule orders "Orders"
   | Keeps an order in one thread, whoever writes. Add new shops and couriers to the Orders group in
@@ -102,14 +102,14 @@ rule orders "Orders"
   | Mail with no order in it, such as a sale, isn't for this rule.
   run message
   run contacts email=message.from
-  if contacts.groups contains group:gr_orders
+  if contacts.groups contains gr_orders
   run order issuer=contacts.id
   if order.isOrder is true
-  joinThread to=order.thread
-  tagThread with=order.number
-  tagThread with=order.tracking
-  tagThread with=order.deliveredTracking
-  labelThread with=label:lb_shopping
+  joinThread thread=order.thread
+  tagThread value=order.number
+  tagThread value=order.tracking
+  tagThread value=order.deliveredTracking
+  labelThread label=lb_shopping
   stop
 
 rule power-bill "Power bill"
@@ -120,9 +120,9 @@ rule power-bill "Power bill"
   if contacts.count atLeast 1
   run bill
   if bill.isBill is true
-  addMessage with=type:next-step text="Pay the power bill"
+  addMessage type=next-step text="Pay the power bill"
   run dates as pay from=bill.due daysBefore=3 within=60
-  moveThread to=place:day day=pay.day
+  moveThread place=day day=pay.day
   stop
 
 rule login-codes "Login codes"
@@ -130,8 +130,8 @@ rule login-codes "Login codes"
   run message
   if message.from is "login@bank.example"
   if message.subject contains "your code"
-  summariseThread with=summariser:none
-  moveThreadLater to=place:archive hours=1
+  summariseThread summariser=none
+  moveThreadLater place=archive hours=1
   stop
 
 rule known-senders "Known senders"
@@ -149,6 +149,6 @@ rule newsletters "Newsletters"
   run email
   if email.list exists
   if message.automatic isNot true
-  labelThread with=label:lb_reading
-  moveThread to=place:archive
+  labelThread label=lb_reading
+  moveThread place=archive
   notify phone=false

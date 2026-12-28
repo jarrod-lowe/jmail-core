@@ -2,31 +2,34 @@
 
 import re
 
-from rulespike.core import FIELDS, PLACES, can_add, is_your_key, summary_of
+from rulespike.core import FIELDS, can_add, is_your_key, summary_of
+from rulespike.exchange import IDS
 from rulespike.notation import parse, show
 
 # Each action's arguments, and which of them it needs.
 ACTIONS = {
-    "joinThread": ({"to": "thread"}, ["to"]),
-    "tagThread": ({"with": "text", "key": "tag"}, ["with"]),
-    "labelThread": ({"with": "label"}, ["with"]),
-    "unlabelThread": ({"with": "label"}, ["with"]),
-    "moveThread": ({"to": "place", "day": "date", "wholeThread": "yesNo"}, ["to"]),
-    "moveThreadLater": ({"to": "place", "hours": "number"}, ["to", "hours"]),
-    "addMessage": ({"with": "type", "text": "text"}, ["with", "text"]),
-    "finishNextSteps": ({"with": "rule"}, ["with"]),
-    "summariseThread": ({"with": "summariser", "text": "text"}, ["with"]),
+    "joinThread": ({"thread": "thread"}, ["thread"]),
+    "tagThread": ({"value": "text", "key": "key"}, ["value"]),
+    "labelThread": ({"label": "label"}, ["label"]),
+    "unlabelThread": ({"label": "label"}, ["label"]),
+    "moveThread": ({"place": "place", "day": "date", "wholeThread": "yesNo"}, ["place"]),
+    "moveThreadLater": ({"place": "place", "hours": "number"}, ["place", "hours"]),
+    "addMessage": ({"type": "type", "text": "text"}, ["type", "text"]),
+    "finishNextSteps": ({"rule": "rule"}, ["rule"]),
+    "summariseThread": ({"summariser": "summariser", "text": "text"}, ["summariser"]),
     "notify": ({"phone": "yesNo"}, ["phone"]),
     "setMessage": ({name: field["kind"] for name, field in FIELDS.items()}, []),
 }
 ONLY_THE_FIRST = ("joinThread", "moveThread", "moveThreadLater", "summariseThread", "notify")
 LITERALS = {str: "text", bool: "yesNo", int: "number", float: "number"}
-ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,39}")
-TAKEN_IDS = ("you", "core")  # a label or a place says one of these, or a rule, put it there
+ID = re.compile(r"[a-z][a-z0-9_-]{0,39}")
+# A label or a place says that you, core or a rule put it there. The others aren't IDs in the text.
+TAKEN_IDS = ("you", "core", "true", "false")
 
 
-def problems(rule, manifests, yours=True):
-    """Everything wrong with a rule, as text. An empty list means that it can be saved."""
+def problems(rule, manifests, ids, yours=True):
+    """Everything wrong with a rule, as text. An empty list means that it can be saved. `ids` has
+    the IDs there are of each kind, as an ID in a rule doesn't say what it is the ID of."""
     found = list(outside_the_steps(rule))
     if not fits(rule):
         return [*found, "it doesn't fit the stored form"]
@@ -36,12 +39,15 @@ def problems(rule, manifests, yours=True):
         name, _, key = ref.partition(".")
         return f"{names.get(name)}.{key}"
 
-    def kind(value):
+    def kind(value, wanted=None):
+        """An ID is of the kind that is wanted, if there is one of that kind."""
         if not isinstance(value, dict):
             return LITERALS[type(value)]
-        ((kind_, name),) = value.items()
-        if kind_ != "ref":
-            return kind_
+        ((form, name),) = value.items()
+        if form == "id":
+            if wanted in IDS and name not in ids[wanted]:
+                found.append(f"there is no {wanted} called {name}")
+            return wanted if wanted in IDS else "ID"
         module, key = real_name(name).split(".")
         declared = manifests[module]["values"] if module in manifests else {}
         if key not in declared:
@@ -53,7 +59,10 @@ def problems(rule, manifests, yours=True):
             needs = wanted.get(name)
             if not needs:
                 found.append(f"there is no argument {name}")
-            elif (got := kind(value)) and got != needs:
+            elif needs == "key":
+                if not is_your_key(value):
+                    found.append("a key is written in the rule, and starts with my.")
+            elif (got := kind(value, needs)) and got != needs:
                 found.append(f"{name} must be a {needs}, and this is a {got}")
 
     for number, step in enumerate(rule["steps"], 1):
@@ -75,8 +84,11 @@ def problems(rule, manifests, yours=True):
         elif "if" in step:
             ref, op, *values = step["if"]
             seen_if = True
-            kinds = [kind(value) for value in (values[0] if values else [])]
             left = kind({"ref": ref})
+            wanted = "group" if left == "groups" else left
+            kinds = [kind(value, wanted) for value in (values[0] if values else [])]
+            if any(left and k and k != wanted and {k, wanted} & {*IDS, "ID"} for k in kinds):
+                found.append(f"{ref} is a {left}, and can't be compared with one of these")
             if left == "groups" and op not in ("contains", "exists", "missing"):
                 found.append("a list needs contains, exists or missing")
             if op == "atLeast" and {left, *kinds} != {"number"}:
@@ -129,29 +141,27 @@ def fits(rule):
 
 def not_allowed(verb, args):
     """What is of the right kind, and still can't be used."""
-    main = args.get("to", args.get("with"))
-    picked = main if isinstance(main, dict) else {}
-    place, text = picked.get("place"), args.get("text", "")
-    if place and place not in PLACES:
-        yield f"there is no place {place}"
+
+    def picked(name):
+        return args[name].get("id") if isinstance(args.get(name), dict) else None
+
+    place, text = picked("place"), args.get("text", "")
     if verb == "moveThread" and ("day" in args) != (place == "day"):
-        yield "place:day needs a day, and no other place takes one"
+        yield "place=day needs a day, and no other place takes one"
     if verb == "moveThread" and "wholeThread" in args and place != "archive":
-        yield "wholeThread is only for place:archive"
+        yield "wholeThread is only for place=archive"
     if verb == "moveThreadLater" and place not in ("archive", "trash"):
         yield "moveThreadLater goes only to archive or trash"
     if verb == "moveThreadLater" and args.get("hours") not in range(1, 721):
         yield "hours must be whole hours, from 1 to 720"
-    if verb == "tagThread" and "ref" not in picked:
+    if verb == "tagThread" and not (isinstance(args.get("value"), dict) and "ref" in args["value"]):
         yield "a tag's value must be a module's value"
-    if verb == "tagThread" and "key" in args and not is_your_key(args["key"]):
-        yield "a key of your own starts with my."
-    if verb == "addMessage" and "type" in picked and not can_add(picked["type"]):
-        yield f"a rule can't add {picked['type']}: it is unknown, or it sends"
+    if verb == "addMessage" and not can_add(picked("type")):
+        yield f"a rule can't add {picked('type')}: it is unknown, or it sends"
     if verb == "summariseThread" and (
-        not summary_of(args) or ("text" in args and picked != {"summariser": "text"})
+        not summary_of(args) or ("text" in args and picked("summariser") != "text")
     ):
-        yield "summariser:text needs text, and no other takes it"
+        yield "summariser=text needs text, and no other takes it"
     if not isinstance(text, str) or set(text) & set("{}"):
         yield "text must be written in the rule, with no { or }"
     elif len(text) > (longest := 200 if verb == "summariseThread" else 500):

@@ -4,12 +4,12 @@
       | Why the rule is here. As many lines as you like, above the steps.
       run dates as pay from=bill.due daysBefore=3
       if message.from is "a@shop.example", "b@shop.example"
-      moveThread to=place:day day=pay.day
+      moveThread place=day day=pay.day
       stop
 
 - A line that starts with `|` is the description. No step can start with one.
 - A reference has a dot: `bill.due`.
-- A constant the user picked has a colon, with its kind first: `place:day`.
+- A bare word is the ID of something the user picked: `day`. What it is beside says of what kind.
 - Text is in quotes. Numbers, `true` and `false` are bare.
 - Every argument is `name=value`, and there are no other ways to write a value.
 """
@@ -20,7 +20,7 @@ import re
 TOKEN = re.compile(r'\s*("(?:[^"\\]|\\.)*"|[,=]|[^\s,="]+)')
 NAME = re.compile(r"[A-Za-z][\w-]*")
 REF = re.compile(r"[A-Za-z][\w-]*\.[A-Za-z]\w*")
-CONSTANT = re.compile(r"([A-Za-z]+):([\w.-]+)")
+ID = re.compile(r"[A-Za-z][A-Za-z0-9_-]*")
 NUMBER = re.compile(r"-?\d+(\.\d+)?")
 OPS = ("is", "isNot", "contains", "atLeast", "exists", "missing")
 ALONE = ("exists", "missing")  # these take no values
@@ -103,8 +103,8 @@ def parse_args(words):
 def parse_value(word):
     if word.startswith('"') or NUMBER.fullmatch(word) or word in ("true", "false"):
         return json.loads(word)
-    if match := CONSTANT.fullmatch(word):
-        return {match[1]: match[2]}
+    if ID.fullmatch(word):
+        return {"id": word}
     if REF.fullmatch(word):
         return {"ref": word}
     raise ValueError(f"{word} is not a value: text needs quotes")
@@ -136,8 +136,8 @@ def show_step(step):
 def show_value(value):
     if not isinstance(value, dict):
         return quote(value)
-    ((kind, name),) = value.items()
-    return name if kind == "ref" else f"{kind}:{name}"
+    ((_, name),) = value.items()  # {"ref": …} or {"id": …}, told apart by the dot
+    return name
 
 
 def quote(value):
