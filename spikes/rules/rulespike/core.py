@@ -43,7 +43,7 @@ class Core:
             if rule_id not in defaults:
                 raise ValueError(f"{rule_id} isn't a default rule, so it can't be turned off")
         first, last = ([r for r in rules if r["id"] not in off] for rules in (first, last))
-        self.modules = {}
+        self.off, self.modules = set(off), {}
         for module in modules:
             self.register(module)
         self.groups = [
@@ -203,7 +203,9 @@ class Core:
             return self.decide(message, actions)["joined"]
         if by == "message.id":
             known = self.messages.get(value, {"private": True})
-            found = None if known["private"] else known["thread"]
+            # Nothing finds suspect mail, wherever it went.
+            unfit = known["private"] or known.get("message", {}).get("suspect")
+            found = None if unfit else known["thread"]
         else:
             found = self.live(self.tags.get((by, value)))
         # Always a thread: one that isn't there yet has a name of its own.
@@ -373,6 +375,8 @@ class Core:
             if to == "archive" and value(action, "wholeThread", False) and can_sweep:
                 return to, day, action
             if now in WAITING and to in ("inbox", "now"):
+                if "answers" in self.off:
+                    return to, day, action
                 continue  # "Answers" decides
             return stays
         return (now, thread["day"], None) if thread else ("inbox", None, None)

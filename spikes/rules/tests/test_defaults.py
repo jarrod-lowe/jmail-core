@@ -39,6 +39,8 @@ def suspect(walk, *mail, **extra):
     thread = walk.core.threads[row["thread"]]
     assert (thread["messages"][0], thread["tags"]) == (row["message"], set())
     assert all(m == row["message"] or m[0] == row["message"] for m in thread["messages"])
+    reply = walk.mail("", STRANGER, "Re", references=[row["message"]])
+    assert reply["thread"] != row["thread"]
 
 
 def test_there_are_eight_defaults_and_the_two_after_everything_cant_be_off():
@@ -69,7 +71,7 @@ def test_what_core_makes_sure_of_holds_whichever_are_off(off):
     clinic = [walk.mail("", CLINIC, "Results", verified=v)["message"] for v in (True, False)]
     clinic.append(walk.mail("", CLINIC, "Re", references=[order["message"]])["message"])
     suspect(walk, CLINIC, "Results", verified=False)
-    clinic.append(walk.rows[-1]["message"])
+    clinic.append(walk.rows[-2]["message"])
     walk.mail("", STRANGER, "Re", WINNER, references=["you1"], verified=False)
     walk.mail("", NAS, "Backup failed")
     walk.mail("", POWER, "Your bill", "Amount due $120. Due 2027-03-21.")
@@ -216,3 +218,60 @@ rule bills "Bills"
     walk.mail("", POWER, "Your bill", suspect=True)
     assert ("m1", "bill") not in walk.core.runs
     assert not sent_to_the_model(walk)
+
+
+def test_a_message_that_no_rule_chose_a_summariser_for_is_none_for_good():
+    """Even when a later message in the thread is summarised."""
+    text = """
+rule sum "Sum"
+  run message
+  if message.subject is "sum"
+  summariseThread summariser=standard"""
+    walk = Walk("", yours=parse(text), off=["summarise"])
+    walk.mail("", SHOP, "Hello")
+    walk.mail("", SHOP, "sum", references=["m1"])
+    assert walk.core.messages["m1"]["thread"] == walk.core.messages["m2"]["thread"]
+    assert sent_to_the_model(walk) == {"m2"}
+
+
+@pytest.mark.parametrize("place", ["listen", "desk", "think", "day"])
+@pytest.mark.parametrize("to", ["inbox", "now"])
+def test_with_answers_off_your_rule_can_bring_a_waiting_thread_back(place, to):
+    def after(off, **extra):
+        rules = parse(
+            f'rule r "R"\n run message\n if message.subject is "Re"\n moveThread place={to}'
+        )
+        walk = Walk("", yours=rules, off=off)
+        first = walk.mail("", SHOP, "Hello")
+        walk.core.you_move(first["thread"], place, "2027-03-20")
+        row = walk.mail("", SHOP, "Re", references=[first["message"]], **extra)
+        return row["place"], row["day"], "R" in row["rules"]
+
+    assert after(["answers"]) == after(["answers"], automatic=True) == (to, None, True)
+    # With it on, yours isn't a choice, and "Answers" leaves an out-of-office reply waiting.
+    assert after([]) == ("now", None, False)
+    assert after([], automatic=True)[0] == place
+
+
+@pytest.mark.parametrize("place", ["archive", "desk"])
+def test_with_answers_off_your_rule_still_cant_hide_a_waiting_thread(place):
+    rules = parse(
+        f'rule r "R"\n run message\n if message.subject is "Re"\n moveThread place={place}'
+    )
+    walk = Walk("", yours=rules, off=["answers"])
+    first = walk.mail("", SHOP, "Hello")
+    walk.core.you_move(first["thread"], "think")
+    assert walk.mail("", SHOP, "Re", references=[first["message"]])["place"] == "think"
+
+
+@pytest.mark.parametrize("off", [[], ["suspect-mail"]])
+def test_no_reply_is_joined_to_suspect_mail_by_its_header(off):
+    walk = Walk("", yours=[], off=off)
+    bad = walk.mail("", SHOP, "Hello", suspect=True)
+    walk.core.you_move(bad["thread"], "inbox")
+    reply = walk.mail("", SHOP, "Re", references=[bad["message"]])
+    assert reply["thread"] != bad["thread"]
+    # An answer to what you wrote there finds your message, not the suspect one.
+    walk.core.you_write(bad["thread"], "you1")
+    answer = walk.mail("", SHOP, "Re", references=[bad["message"], "you1"])
+    assert answer["thread"] == bad["thread"]

@@ -120,13 +120,13 @@ nothing went to it.
 
 | Off | What you would see |
 | --- | --- |
-| Suspect mail | It is in `inbox` with a notification, in a thread of its own, unless a rule of yours files it |
+| Suspect mail | It is in `inbox` with a notification, in a thread of its own, unless a rule of yours files it. No reply is joined to it by a header |
 | Spam check | The same for spam, which can also join a real thread by a reply header |
 | Replies to you | A rule of yours can take an answer out of the conversation you wrote in. Otherwise "Join" keeps it there |
 | Join | Each reply starts a thread of its own, unless it answers you or a rule of yours joins it |
-| Answers | **An answer to something waiting stays there, with no notification** |
+| Answers | **An answer to something waiting stays there, with no notification,** unless a rule of yours moves it to `inbox` or `now` |
 | Back again | **New mail in a thread that is in `archive` or `trash` stays there, with no notification** |
-| Summarise | No AI summary, unless a rule of yours asks for one. |
+| Summarise | No AI summary, unless a rule of yours asks for one. What none chose for counts as `none`, for good |
 | Notify | Nothing reaches the phone, unless a rule of yours says so |
 
 - **There was a ninth, "New mail",** which put in `inbox` what no rule had placed. "No place yet" does that, but after
@@ -339,6 +339,7 @@ more than this. **These are known gaps, left out as the spike needn't prove them
 - `finishMessages`: open messages you wrote or changed by hand.
 - `moveThread`: the account's time zone, threads coming back on their day, saying you still want one, and
   [moves that cross a message](../../docs/design/architecture/ORGANISING.md#moving-a-thread-that-has-just-changed).
+- Emptying the trash. So new mail that stays in a trashed thread can't start its time again.
 - `summariseThread`: only the choice for each message is kept. No summary is made, and nothing works out the thread's.
 - Which rule decided each thing is kept for labels, days and added messages only.
 
@@ -362,6 +363,6 @@ Lines of code, without blank lines, comments and docstrings:
 
 | Handler | Modules | Exchange | Core | Check on saving | Notation |
 | --- | --- | --- | --- | --- | --- |
-| **66** | 176 | 74 | 408 | 152 | 112 |
+| **66** | 176 | 74 | 411 | 152 | 112 |
 
 **Core is the big part,** not the modules. Over a third of it decides what the actions come to, with every guarantee in it.
