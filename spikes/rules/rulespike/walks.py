@@ -63,7 +63,7 @@ class Walk:
         logged = sum(len(row["log"]) for row in self.rows)
         state = {
             "place": thread["place"],
-            "day": thread["day"],
+            "day": thread["day"] and thread["day"]["on"],
             "labels": sorted(label.removeprefix("lb_") for label in thread["labels"]),
             "steps": [s["text"] for s in thread["steps"] if not s["done"]],
             "done": sum(s["done"] for s in thread["steps"]),

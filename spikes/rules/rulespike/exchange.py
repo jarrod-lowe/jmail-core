@@ -8,6 +8,9 @@ import json
 from datetime import date
 
 ROUNDS = 2
+# All that a plugin may read of a message, if its manifest says so.
+READS = ("type", "from", "domain", "claimedFrom", "claimedDomain", "subject", "text")
+READS += ("hasFile", "arrived")
 REFERENCES = ("thread", "label", "place", "type", "group")  # {"thread": "th_1"}, and so on
 
 
@@ -23,6 +26,8 @@ def wire(value):
 def exchange(module, message, args, ask):
     """Run one module, and return its values. `ask` answers one question."""
     manifest, answers = module["manifest"], []
+    if module["plugin"]:
+        message = {name: message[name] for name in manifest["reads"] if name in message}
     for round_number in range(ROUNDS + 1):
         reply = wire(module["run"](wire(message), wire(args), wire(answers)))
         if "result" in reply:

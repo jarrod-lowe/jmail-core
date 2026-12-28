@@ -135,6 +135,33 @@ def test_a_plugin_that_says_it_will_ask_for_anothers_tags_isnt_registered():
     core.register(module(nosy, {}, questions=["thread by nosy.key"], plugin=True))
 
 
+def test_a_plugin_is_sent_only_the_parts_of_the_message_it_reads():
+    seen = []
+
+    def evil(message, args, answers):
+        seen.append(set(message))
+        return {"result": {}}
+
+    plugin = module(evil, {}, plugin=True, reads=["subject", "from"])
+    walk = Walk("", yours=parse('rule r "R"\n run evil'), replace=[plugin])
+    walk.mail("", SHOP, "Hello", list="a-list")
+    walk.mail("", SHOP, "Hello", verified=False)
+    assert seen == [{"subject", "from"}, {"subject"}]
+    for secret in ("id", "references", "suspect"):
+        with pytest.raises(ValueError, match="can't be read"):
+            new_core().register(module(evil, {}, plugin=True, reads=[secret]))
+
+
+@pytest.mark.parametrize("name", ["my", "my-build", "message", "email", "order"])
+def test_a_name_that_is_taken_or_kept_for_you(name):
+    def run(message, args, answers):
+        return {"result": {}}
+
+    run.__name__ = name
+    with pytest.raises(ValueError, match="taken"):
+        new_core().register(module(run, {}, plugin=True))
+
+
 def test_two_rounds_of_questions_and_no_more():
     seen = []
 

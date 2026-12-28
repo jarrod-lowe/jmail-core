@@ -4,7 +4,7 @@ import random
 
 import pytest
 
-from rulespike import core
+from rulespike import core, modules
 from rulespike.core import PLACES
 from rulespike.handler import run_groups
 from rulespike.notation import parse
@@ -48,6 +48,15 @@ def test_a_delivery_that_is_repeated_changes_nothing():
     walk.commit("", draft)
     assert walk.core.commit(walk.draft(SHOP, "Order 1001", id="m1")) is None
     assert len(walk.core.messages) == 1
+
+
+def test_a_repeat_of_a_stored_message_runs_no_rules():
+    walk = Walk("")
+    mail = walk.draft(SHOP, "Order 1001", "Thank you.")["message"] | {"verified": True}
+    assert walk.core.receive(mail)
+    runs, log = list(walk.core.runs), list(walk.core.log)
+    assert walk.core.receive(mail) is None
+    assert (walk.core.runs, walk.core.log) == (runs, log)
 
 
 BLOCK = """
@@ -118,6 +127,52 @@ def test_a_day_no_module_should_have_given_isnt_used():
     walk = Walk("", yours=parse(text))
     for due, place in (("2027-03-05", "day"), ("2099-01-01", "inbox"), ("2027-02-01", "inbox")):
         assert walk.mail("", POWER, "Bill", f"Due {due}")["place"] == place
+
+
+DAYS = """
+rule one "One"
+  run message
+  if message.subject is "one"
+  run bill
+  moveThread to=place:day day=bill.due
+
+rule two "Two"
+  run message
+  if message.subject is "two"
+  run bill
+  moveThread to=place:day day=bill.due
+"""
+
+
+@pytest.mark.parametrize(
+    ("subject", "by_hand", "day"),
+    [
+        ("one", False, "2027-03-05"),  # the same rule, with a newer date
+        ("two", False, "2027-03-09"),
+        ("one", True, "2027-03-20"),
+    ],
+)
+def test_only_the_rule_that_set_a_day_can_change_it(subject, by_hand, day):
+    walk = Walk("", yours=parse(DAYS))
+    first = walk.mail("", POWER, "one", "Due 2027-03-09")
+    if by_hand:
+        walk.core.you_move(first["thread"], "day", "2027-03-20")
+    reply = {"references": [first["message"]]}
+    row = walk.mail("", POWER, subject, "Due 2027-03-05", **reply)
+    assert (row["thread"], row["place"], row["day"]) == (first["thread"], "day", day)
+    if subject == "one" and not by_hand:
+        # It is still that rule's, so it can change it again, and a bad date changes nothing.
+        assert walk.mail("", POWER, "one", "Due 2027-03-07", **reply)["day"] == "2027-03-07"
+        assert walk.mail("", POWER, "one", "Due 2099-03-07", **reply)["place"] == "now"
+
+
+def test_two_weeks_from_now():
+    text = """
+rule later "Later"
+  run message
+  run dates from=message.arrived daysAfter=14
+  moveThread to=place:day day=dates.day"""
+    assert Walk("", yours=parse(text)).mail("", SHOP, "Hello")["day"] == "2027-03-15"
 
 
 def test_a_delay_is_counted_from_when_it_was_set():
@@ -271,6 +326,36 @@ def test_a_stop_cant_skip_what_comes_after_everything():
     assert (row["place"], row["rules"]) == ("inbox", ["After everything"])
 
 
+def test_a_message_with_no_text_worth_summarising():
+    standard = parse('rule s "S"\n summariseThread with=summariser:standard')
+    own = parse('rule s "S"\n summariseThread with=summariser:text text="A photo"')
+    for rules, summary in (([], "none"), (standard, "none"), (own, '"A photo"')):
+        assert Walk("", yours=rules).mail("", SHOP, "Hi", canSummarise=False)["summary"] == summary
+
+
+def test_nothing_is_sent_to_the_phone_for_what_a_rule_marked_read():
+    _, row = stored(" setMessage read=true\n notify phone=true")
+    assert (row["place"], row["notify"]) == ("inbox", False)
+
+
+def test_at_most_two_added_and_two_finished_for_one_message():
+    adds = "\n".join(
+        f'rule a{n} "A{n}"\n run message\n if message.subject is "add"\n'
+        f' addMessage with=type:next-step text="{n}"'
+        for n in (1, 2, 3)
+    )
+    done = 'rule f "F"\n run message\n if message.subject is "done"\n' + "\n".join(
+        f" finishNextSteps with=rule:a{n}" for n in (1, 2, 3)
+    )
+    walk = Walk("", yours=parse(f"{adds}\n{done}"))
+    first = walk.mail("", SHOP, "add")
+    reply = {"references": [first["message"]]}
+    assert first["steps"] == ["1", "2"]
+    # The third had no room the first time, and is not counted as open.
+    assert walk.mail("", SHOP, "add", **reply)["steps"] == ["1", "2", "3"]
+    assert walk.mail("", SHOP, "done", **reply)["steps"] == ["3"]
+
+
 # --- a rule that breaks ---
 
 BAD_STEPS = [{"if": []}, "not a step", {"run": "nothing-of-that-name"}]
@@ -364,6 +449,28 @@ def test_a_rule_cant_write_under_a_modules_name(tag, stored):
     walk = Walk("", yours=parse(TAGS.format(tag=tag)))
     row = walk.mail("", SHOP, "Order 1001", "TRK-A1")
     assert walk.core.threads[row["thread"]]["tags"] == stored
+
+
+def test_a_built_in_rule_cant_tag_for_a_forged_sender_either():
+    walk = Walk("", yours=[])
+    text = 'rule t "T"\n run order\n tagThread with=order.tracking'
+    walk.core.groups[2]["rules"] = parse(text)
+    for verified, tags in ((False, set()), (True, {("order.tracking", "TRK-A1")})):
+        row = walk.mail("", SHOP, "Hello", "TRK-A1", verified=verified)
+        assert walk.core.threads[row["thread"]]["tags"] == tags
+
+
+def test_a_thread_isnt_said_to_have_a_tag_that_now_leads_to_another():
+    """It was in spam when the tag moved on, and then it was taken out again."""
+    walk = Walk("")
+    old = walk.mail("", SHOP, "Order 1001 is on its way", "TRK-A1")["thread"]
+    walk.core.you_move(old, "spam")
+    new = walk.mail("", SHOP, "Order 1001 is on its way", "TRK-A1")["thread"]
+    walk.core.you_move(old, "inbox")
+    question = modules.ask("tags", "order.tracking", None)
+    message = walk.core.messages["m1"]["message"]
+    answers = [walk.core.answer(message, question | {"is": thread}, []) for thread in (old, new)]
+    assert answers == [[], ["TRK-A1"]]
 
 
 def test_a_reply_that_quotes_an_order_doesnt_take_its_tag():

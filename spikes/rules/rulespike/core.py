@@ -6,7 +6,7 @@ Everything is in memory. `prepare` runs the rules, and `commit` checks that no a
 import json
 from datetime import date, timedelta
 
-from rulespike.exchange import exchange
+from rulespike.exchange import READS, exchange
 from rulespike.handler import run_groups
 from rulespike.senders import domains
 
@@ -35,6 +35,7 @@ joinThread to=thread:new
 if the thread is new, and nothing gave it a place
 moveThread to=place:inbox"""
 FURTHEST = 400  # days ahead, whatever a module says
+MOST = 2  # next steps added for one message, and finished
 
 
 class Core:
@@ -55,14 +56,18 @@ class Core:
     def register(self, module):
         name, questions = module["manifest"]["name"], module["manifest"]["questions"]
         own = all(q.startswith((f"thread by {name}.", f"tags by {name}.")) for q in questions)
-        if name == "my" or name in self.modules or (module["plugin"] and not own):
+        kept = name == "my" or name.startswith("my-")
+        if kept or name in self.modules or (module["plugin"] and not own):
             raise ValueError(f"{name}: the name is taken, or it asks about what isn't its own")
+        if module["plugin"] and set(module["manifest"]["reads"]) - set(READS):
+            raise ValueError(f"{name}: it reads what can't be read")
         self.modules[name] = module
 
     # --- a message arrives ---
 
     def receive(self, mail):
-        return self.commit(self.prepare(mail))
+        """A repeated delivery runs nothing. `commit` looks again, as two can come at once."""
+        return None if mail["id"] in self.messages else self.commit(self.prepare(mail))
 
     def prepare(self, mail):
         """Run the rules. Nothing is stored, so two messages can be prepared side by side."""
@@ -141,7 +146,8 @@ class Core:
             return self.contact(value)
         if find == "tags":
             tags = self.threads.get(value, {"tags": ()})["tags"]
-            return sorted(tag_value for key, tag_value in tags if key == by)
+            # A thread taken out of spam may still list a tag that has since moved on.
+            return sorted(v for key, v in tags if key == by and self.tags[key, v] == value)
         if find == "youWrote":
             thread = self.threads.get(value, {"messages": []})
             return any(self.messages[m]["by"] == "you" for m in thread["messages"])
@@ -198,11 +204,12 @@ class Core:
 
         finishes = {picked(a, "rule"): a for a in every("finishNextSteps")}
         steps = [s for s in thread["steps"] if not s["done"]] if thread else []
-        plan["finish"] = [s for s in steps if s["by"] in finishes]
+        plan["finish"] = [s for s in steps if s["by"] in finishes][:MOST]
         still_open = {s["by"] for s in steps if s not in plan["finish"]}
         plan["add"] = []
         for action in every("addMessage"):
-            if can_add(picked(action, "type")) and action["rule"] not in still_open:
+            can = can_add(picked(action, "type")) and len(plan["add"]) < MOST
+            if can and action["rule"] not in still_open:
                 still_open.add(action["rule"])
                 step = {"text": value(action, "text"), "by": action["rule"], "done": False}
                 plan["add"].append(step)
@@ -226,9 +233,7 @@ class Core:
         plan["tags"] = [
             (key, str(value(action, "with")))
             for action in every("tagThread")
-            if (key := tag_key(action["args"]))
-            and (action["group"] != YOURS or "from" in message)
-            and not message["suspect"]
+            if (key := tag_key(action["args"])) and "from" in message and not message["suspect"]
         ]
         later = next(iter(every("moveThreadLater")), None)
         plan["later"] = None
@@ -256,7 +261,10 @@ class Core:
 
         plan["used"].sort(key=actions.index)
 
-        if draft and self.might_be_private(draft):
+        if plan["fields"]["read"]:
+            plan["notify"] = False
+        nothing_to_read = plan["summary"] == STANDARD and not message.get("canSummarise", True)
+        if nothing_to_read or (draft and self.might_be_private(draft)):
             plan["summary"] = NONE
         if plan["place"] in HIDDEN:
             plan |= {"add": [], "labels": {}, "notify": False}
@@ -284,9 +292,11 @@ class Core:
             to, day = picked(action, "place"), value(action, "day")
             if to not in PLACES or (to == "day" and not usable_day(message, day)):
                 continue
-            day = day if to == "day" else None
+            day = {"on": day, "by": action["rule"]} if to == "day" else None
             if now is None:
                 return to, day, action
+            if to == now == "day" and thread["day"]["by"] == action["rule"]:
+                return to, day, action  # its own day, so it can change it
             stays = now, thread["day"], action
             if to in HIDDEN:
                 return stays  # only a new thread starts there
@@ -359,10 +369,10 @@ class Core:
         self.threads[thread_id] |= {"kept": True, "later": None}
         self.messages[message_id] = {"by": "you", "thread": thread_id, "read": True}
 
-    def you_move(self, thread_id, place):
+    def you_move(self, thread_id, place, day=None):
         self.threads[thread_id] |= {
             "place": place,
-            "day": None,
+            "day": {"on": day, "by": "you"} if place == "day" else None,
             "later": None,
             "kept": place != "archive",
         }

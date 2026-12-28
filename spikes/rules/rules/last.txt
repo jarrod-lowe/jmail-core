@@ -28,7 +28,9 @@ rule new-mail "New mail"
 
 rule summarise "Summarise"
   | The usual summary, unless a rule above chose another.
+  run message
   run thread
+  if message.canSummarise is true
   if thread.place isNot place:spam
   summariseThread with=summariser:standard
 

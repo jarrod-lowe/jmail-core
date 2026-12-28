@@ -21,7 +21,9 @@
     {"do": "moveThread", "args": {"to": {"place": "inbox"}}}
   ]},
   {"id": "summarise", "name": "Summarise", "description": "The usual summary, unless a rule above chose another.", "steps": [
+    {"run": "message"},
     {"run": "thread"},
+    {"if": ["message.canSummarise", "is", [true]]},
     {"if": ["thread.place", "isNot", [{"place": "spam"}]]},
     {"do": "summariseThread", "args": {"with": {"summariser": "standard"}}}
   ]},

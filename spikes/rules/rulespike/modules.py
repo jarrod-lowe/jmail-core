@@ -6,14 +6,17 @@ The reading of mail here is as crude as it can be, as the spike isn't about that
 import re
 from datetime import date, timedelta
 
+from rulespike.exchange import READS
 
-def module(run, values, args=(), questions=(), plugin=False, version=1):
+
+def module(run, values, args=(), questions=(), plugin=False, version=1, reads=("subject", "text")):
     manifest = {
         "name": run.__name__,
         "version": version,
         "args": dict(args),
         "values": values,
         "questions": list(questions),
+        "reads": list(reads),  # only for a plugin: core's own modules see it all
     }
     return {"manifest": manifest, "run": run, "plugin": plugin}
 
@@ -46,8 +49,8 @@ def thread_from(answers):
 
 
 def message(message, args, answers):
-    names = ("type", "from", "domain", "claimedFrom", "claimedDomain", "subject", "text")
-    return result(**{name: message.get(name) for name in (*names, "automatic", "suspect")})
+    values = {name: message.get(name) for name in (*READS, "automatic", "suspect")}
+    return result(**values, canSummarise=message.get("canSummarise", True))
 
 
 def email(message, args, answers):
@@ -85,6 +88,17 @@ def thread(message, args, answers):
     if not answers:
         return {"questions": [ask("decided", "message", message["id"])]}
     return result(**answers[0]["answer"])
+
+
+def dates(message, args, answers):
+    """The day to use, or nothing if it is missing, already past or too far away."""
+    if "from" not in args:
+        return result()
+    today = date.fromisoformat(message["arrived"])
+    move = args.get("daysAfter", 0) - args.get("daysBefore", 0)
+    day = date.fromisoformat(args["from"]) + timedelta(days=move)
+    usable = today < day <= today + timedelta(days=args.get("within", 60))
+    return result(day=day.isoformat() if usable else None)
 
 
 # --- plugins ---
@@ -153,23 +167,14 @@ def spam(message, args, answers):
     return result(score=min(99, 46 * sum(sign in words(message).lower() for sign in signs)))
 
 
-def dates(message, args, answers):
-    """The day to use, or nothing if it is missing, already past or too far away."""
-    if "from" not in args:
-        return result()
-    today = date.fromisoformat(message["arrived"])
-    day = date.fromisoformat(args["from"]) - timedelta(days=args.get("daysBefore", 0))
-    usable = today < day <= today + timedelta(days=args.get("within", 60))
-    return result(day=day.isoformat() if usable else None)
-
-
 TEXT, YES_NO = "text", "yesNo"
 BUILT_IN = [
     module(
         message,
         {
             **dict.fromkeys(("type", "from", "domain", "claimedFrom", "claimedDomain"), TEXT),
-            **{"subject": TEXT, "text": TEXT, "automatic": YES_NO, "suspect": YES_NO},
+            **{"subject": TEXT, "text": TEXT, "arrived": "date"},
+            **dict.fromkeys(("hasFile", "automatic", "suspect", "canSummarise"), YES_NO),
         },
     ),
     module(email, {"list": TEXT}),
@@ -186,6 +191,11 @@ BUILT_IN = [
     ),
     module(taggedThread, {"thread": "thread"}, {"key": "tag", "value": TEXT}, ["thread by my.*"]),
     module(thread, {"isNew": YES_NO, "place": "place"}, questions=["decided by message"]),
+    module(
+        dates,
+        {"day": "date"},
+        {"from": "date", **dict.fromkeys(("daysBefore", "daysAfter", "within"), "number")},
+    ),
 ]
 PLUGINS = [
     module(
@@ -207,13 +217,8 @@ PLUGINS = [
         {"result": TEXT, "branch": TEXT, "thread": "thread"},
         questions=["thread by build.branch"],
         plugin=True,
+        reads=["domain", "subject", "text"],
     ),
     module(bill, {"isBill": YES_NO, "due": "date"}, plugin=True),
     module(spam, {"score": "number"}, plugin=True),
-    module(
-        dates,
-        {"day": "date"},
-        {"from": "date", "daysBefore": "number", "within": "number"},
-        plugin=True,
-    ),
 ]

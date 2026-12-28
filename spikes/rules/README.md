@@ -8,8 +8,8 @@ nothing about mail. Renaming every action and adding more changed nothing in it.
 carrying out of the actions, not only to the modules.
 
 This is evidence for a design, not a product. It is all in memory, with invented mail, and uses no network and no AWS.
-It tests a newer proposal than [ORGANISING.md](../../docs/design/architecture/ORGANISING.md#rules) and
-[RULES-EXAMPLE.md](../../docs/design/architecture/RULES-EXAMPLE.md), which don't have it yet.
+The design it led to is in [RULES.md](../../docs/design/architecture/RULES.md) and
+[MODULES.md](../../docs/design/architecture/MODULES.md). Where this does less is [listed below](#not-built).
 
     make test lint   # offline
     make demo        # every rule's description, then every walk-through as a table
@@ -133,7 +133,7 @@ conversation. If a crash looked like "new", it would split the conversation. The
 ## What held
 
 - **Four verbs were enough.** Nothing needed an "else", a loop or a new verb.
-- **`run` as the only source of values.** Two rules never shared a name, and a check when saving finds every mistake.
+- **`run` as the only source of values.** Two rules never shared a name, and a check when saving finds a name with no `run`.
 - **`message.from` only for a verified sender.** It removed every special case about forgery from the handler.
 - **References only from what a module was given.** Every hostile module was stopped.
 - **Core's guarantees,** with the rules, their steps and their groups shuffled, 40 times.
@@ -161,6 +161,10 @@ Each has a test, most in [test_breaks.py](tests/test_breaks.py).
 | One stored rule that makes no sense stopped every rule, for all mail | A rule that raises an error ends there, keeps what it had collected, and the next one runs. If it could have said `summariser:none`, the text is kept back |
 | A step that isn't one was skipped, so a mistyped `if` would have made a rule match more | It is an error |
 | An action that core couldn't carry out lost the message | None of the actions count, and "after everything" does the rest |
+| A repeat of a stored message ran every rule again | Core looks for it first, and again at commit |
+| A newer date from the same rule didn't move a thread's day | The day says who set it. Only that rule can change it, and never one you set |
+| A thread taken out of spam was still said to have a tag that had moved on | Only tags that lead to that thread count |
+| A plugin was sent the whole message, with its ID | Its manifest says what it reads, and that is all it gets |
 | Two waits of an hour never set off a 2-hour `moveThreadLater` | Core keeps a clock, and the thread its due time |
 | **The courier wrote first,** so its thread kept the tracking tag, and delivery never reached the order | A tag moves when one of the user's rules put the message in its thread. A reply that only quotes an order still doesn't move it |
 | "How did we do?" added "Watch for order" again after delivery | "Order placed" is a rule of its own, for the first email only |
@@ -224,8 +228,49 @@ the key comes from the reference, or is one that starts with `my.`.
 - **Speed.** A module that times out is only one that raises an error. Each round of questions is another call.
 - **The commit.** Whether the tags, answers and next steps fit in 100 items, and how often real mail runs rules again.
 - **Cost,** above all of a plugin that runs again.
-- **Not built:** labels taken off by hand, threads coming back on their day, moves that cross a message, previews, and
-  rules over old mail. A preview may now differ from what happened, as `contacts` can change.
+
+## Not built
+
+[RULES.md](../../docs/design/architecture/RULES.md) and [MODULES.md](../../docs/design/architecture/MODULES.md) promise
+more than this. **These are known gaps, left out as the spike needn't prove them:**
+
+**Rules and events**
+
+- Only mail arriving. No `when`, and none of the other lists: saving your own message, a day that comes, `daily` and
+  `deleteForGood`. A delay is moved by core's code, not by a rule.
+- Private messages, so nothing keeps your rules from seeing one. `message.suspect` and `automatic` are just given.
+- Previews, making a rule from a message, rules over old mail, and undoing any of it.
+- The limits of 200 rules for an account, and of 4 tags and 10 modules for a message. No commit is counted.
+
+**Actions**
+
+- `joinThread`: threads that were merged or are being deleted, and the exception that lets the same verified sender join
+  a thread in spam. Here nothing joins one.
+- Thread keys. `findThread` follows only the IDs a message refers to.
+- `tagThread`: the limit of 50 tags on a thread.
+- `labelThread`: a label you took off by hand can come back, and nothing stops a tenth.
+- `addMessage`: types that others can see, once-only types such as a note, and the 20 rules a thread remembers.
+- `finishNextSteps`: steps you wrote, changed, finished or reopened by hand.
+- `moveThread`: the account's time zone, threads coming back on their day, saying you still want one, and
+  [moves that cross a message](../../docs/design/architecture/ORGANISING.md#moving-a-thread-that-has-just-changed).
+- `summariseThread`: only the choice for each message is kept. No summary is made, and nothing works out the thread's.
+- Which rule decided each thing is kept for labels, days and next steps only.
+
+**Modules**
+
+- Plugins as Lambdas: signing, the time and size limits, contract versions, `choice` values, `sendsTo` and `words`.
+- Turning a plugin on for an account, approving a new manifest, alarms, and resting one that keeps failing.
+- Stand-ins such as `r1`. A plugin sees the real ID of a thread here.
+- Keeping results after the commit. Here they last only while the message is being stored.
+- Asking for the tags of only one thread for each message.
+
+**Where the two differ**
+
+- **Contacts have groups here.** The spec proposes labels on people instead, as in
+  `contacts.labels contains label:lb_orders`. The owner hasn't decided.
+- **Every answer is checked again at commit here.** The spec leaves out contacts, and threads that have gone to spam.
+- Some questions have other names: `contact by email` and `thread by message.id` here, `contact by address` and `thread
+  by key` there.
 
 ## Size
 
@@ -233,6 +278,6 @@ Lines of code, without blank lines, comments and docstrings:
 
 | Handler | Modules | Exchange | Core | Check on saving | Notation |
 | --- | --- | --- | --- | --- | --- |
-| **63** | 159 | 62 | 333 | 78 | 111 |
+| **63** | 163 | 66 | 341 | 143 | 111 |
 
 **Core is the big part,** not the modules. Over a third of it decides what the actions come to, with every guarantee in it.
