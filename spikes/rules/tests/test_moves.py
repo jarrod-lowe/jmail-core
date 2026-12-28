@@ -4,25 +4,27 @@ import pytest
 from test_core import check
 from test_saved import STRANGER, her_thread
 
+from rulespike.build import READ, do, pick, ref, rule, run, when
 from rulespike.core import PLACES
-from rulespike.notation import parse
 from rulespike.setup import CONTACTS, load
 from rulespike.walks import CI, EMAIL, SHOP, SISTER, Walk
 
-LOOK = """
-  run findThread message=trigger.message
-  run thread thread=findThread.thread
-  if {}"""
-SALE = """
-rule sale "Sale"
-  run message message=trigger.message
-  if message.subject contains "sale"{}
-  moveThread place={}"""
+
+def files_a_sale(look=None, to="archive"):
+    """`look` is an `if` about the thread it would join."""
+    looks = [
+        run("findThread", message=ref("trigger.message")),
+        run("thread", thread=ref("findThread.thread")),
+        look,
+    ]
+    subject = when("message.subject", "contains", "sale")
+    steps = [READ, subject, *(looks if look else []), do("moveThread", place=pick(to))]
+    return rule("sale", *steps)
 
 
-def sale(look="", to="archive", before="inbox", read=False, **setup):
+def sale(look=None, to="archive", before="inbox", read=False, **setup):
     """Your sister wrote, and then somebody answers with a sale, which a rule files."""
-    walk = Walk("", yours=parse(SALE.format(LOOK.format(look) if look else "", to)), **setup)
+    walk = Walk("", yours=[files_a_sale(look, to)], **setup)
     first = walk.mail("", STRANGER, "Hello")
     walk.core.you_move(first["thread"], before, "2027-03-20")
     walk.core.messages["m1"]["read"] = read
@@ -40,19 +42,27 @@ def test_a_danger_a_careless_rule_hides_mail_you_havent_seen(before, to):
 
 
 def test_a_careful_one_leaves_it():
-    unread = "thread.hasUnread is false"
+    unread = when("thread.hasUnread", "is", False)
     assert sale(unread) == "inbox"
     assert sale(unread, read=True) == "archive"  # it doesn't count the sale itself
-    shown = "thread.place isNot inbox, now, listen, desk, think, day"
+    shown = when(
+        "thread.place",
+        "isNot",
+        pick("inbox"),
+        pick("now"),
+        pick("listen"),
+        pick("desk"),
+        pick("think"),
+        pick("day"),
+    )
     for before in ("inbox", "desk", "day", "archive", "trash"):
         expected = {"archive": "archive", "trash": "archive", "inbox": "inbox"}
         assert sale(shown, before=before) == expected.get(before, "now")
 
 
 def test_what_you_or_a_rule_wrote_is_never_unread():
-    careful = 'rule note "Note"\n addMessage type=note text="1"' + SALE.format(
-        LOOK.format("thread.hasUnread is false"), "archive"
-    )
+    note = rule("note", do("addMessage", type=pick("note"), text="1"))
+    careful = [note, files_a_sale(when("thread.hasUnread", "is", False))]
     walk = her_thread(careful)
     walk.core.messages["m1"]["read"] = True
     walk.write("th_2", "y1")
@@ -61,20 +71,24 @@ def test_what_you_or_a_rule_wrote_is_never_unread():
 
 
 def test_has_open_is_about_the_rest_of_the_thread_and_what_the_rules_above_have_done():
-    text = """
-rule finish "Finish"
-  run message message=trigger.message
-  if message.subject is "done"
-  finishMessages rule=build-failed
-
-rule see "See"
-  run findThread message=trigger.message
-  joinThread thread=findThread.thread
-  run message message=trigger.message
-  run thread thread=message.thread
-  if thread.hasOpen is true
-  labelThread label=lb_x"""
-    walk = Walk("", yours=load("yours") + parse(text))
+    text = [
+        rule(
+            "finish",
+            READ,
+            when("message.subject", "is", "done"),
+            do("finishMessages", rule=pick("build-failed")),
+        ),
+        rule(
+            "see",
+            run("findThread", message=ref("trigger.message")),
+            do("joinThread", thread=ref("findThread.thread")),
+            READ,
+            run("thread", thread=ref("message.thread")),
+            when("thread.hasOpen", "is", True),
+            do("labelThread", label=pick("lb_x")),
+        ),
+    ]
+    walk = Walk("", yours=load("yours") + text)
     walk.mail("", CI, "Build failed on main")
     assert walk.mail("", SHOP, "Hello", references=["m1"])["labels"] == ["broken", "builds", "x"]
     walk.core.you_label("th_2", "lb_y")
@@ -83,16 +97,23 @@ rule see "See"
 
 
 def test_the_first_to_choose_still_wins():
-    text = 'rule a "A"\n moveThread place=desk\nrule b "B"\n moveThread place=trash'
-    assert Walk("", yours=parse(text)).mail("", SHOP, "Hello")["place"] == "desk"
+    text = [
+        rule("a", do("moveThread", place=pick("desk"))),
+        rule("b", do("moveThread", place=pick("trash"))),
+    ]
+    assert Walk("", yours=text).mail("", SHOP, "Hello")["place"] == "desk"
 
 
 @pytest.mark.parametrize("before", PLACES)
 def test_a_delay_is_set_wherever_the_thread_is_and_replaces_its_time(before):
-    text = """rule l "L"
-  run message message=trigger.message
-  if message.subject is "Re"
-  moveThreadLater place=trash hours=5"""
+    text = [
+        rule(
+            "l",
+            READ,
+            when("message.subject", "is", "Re"),
+            do("moveThreadLater", place=pick("trash"), hours=5),
+        )
+    ]
     walk = her_thread(text, off=["answers", "back-again"])
     walk.core.you_move("th_2", before, "2027-03-20")
     row = walk.mail("", STRANGER, "Re", references=["m1"])
@@ -111,7 +132,9 @@ def test_a_delay_is_set_wherever_the_thread_is_and_replaces_its_time(before):
 
 @pytest.mark.parametrize("place", ["trash", "spam"])
 def test_going_into_trash_again_starts_its_days_again(place):
-    core = her_thread(f'rule r "R"\n joinThread thread=th_2\n moveThread place={place}').core
+    core = her_thread(
+        [rule("r", do("joinThread", thread=pick("th_2")), do("moveThread", place=pick(place)))]
+    ).core
     core.you_move("th_2", "trash")
     core.hours_pass(24)
     core.commit(core.prepare(core.messages["m1"]["message"] | {"id": "m2", "verified": True}))
@@ -141,8 +164,8 @@ def test_a_blocked_person_in_a_group_conversation_doesnt_take_it_to_spam():
 
 @pytest.mark.parametrize("verified", [True, False])
 def test_anybody_can_be_joined_to_a_thread_you_picked_but_suspect_mail_and_not_in_spam(verified):
-    rule = parse('rule r "R"\n joinThread thread=th_backups')
-    walk = Walk("", yours=rule, off=["suspect-mail"])
+    rules = [rule("r", do("joinThread", thread=pick("th_backups")))]
+    walk = Walk("", yours=rules, off=["suspect-mail"])
     assert walk.mail("", SHOP, "Hi", verified=verified)["thread"] == "th_backups"
     alone = [walk.mail("", SHOP, "Hi", verified=verified, suspect=True)["thread"]]
     walk.core.you_move("th_backups", "spam")

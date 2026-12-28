@@ -2,182 +2,246 @@
 
 import pytest
 
+from rulespike.build import READ, STOP, do, pick, ref, rule, run, when
 from rulespike.check import problems
 from rulespike.modules import BUILT_IN, PLUGINS
-from rulespike.notation import parse
 from rulespike.setup import FILES, IDS, load
 from rulespike.types import TYPES
 
 MANIFESTS = {m["manifest"]["name"]: m["manifest"] for m in BUILT_IN + PLUGINS}
-SHOP = '  run message message=trigger.message\n  if message.domain is "shop.example"\n'
-SHOP += '  run order message=trigger.message issuer="ct_shop"\n'
+SHOP = [
+    READ,
+    when("message.domain", "is", "shop.example"),
+    run("order", message=ref("trigger.message"), issuer="ct_shop"),
+]
 
-MESSAGE = {"run": "message", "args": {"message": {"ref": "trigger.message"}}}
-IF = "  run message message=trigger.message\n  if message.type is email\n"
+IF = [READ, when("message.type", "is", pick("email"))]
 
 
 def wrong_with(steps, **more):
-    (rule,) = parse(f'rule r "R"\n{steps}')
-    return " ".join(problems(rule | more, MANIFESTS, IDS))
+    return " ".join(problems(rule("r", *steps, **more), MANIFESTS, IDS))
 
 
 @pytest.mark.parametrize("name", FILES)
 def test_the_shipped_rules_can_be_saved_and_each_says_why_it_is_there(name):
-    for rule in load(name):
+    for one in load(name):
         # Core's own aren't in the list. All that is wrong with them is their IDs.
         wrong = ["it can't have that ID"] if name == "after" else []
-        wrong += ["there is no action sendMessage"] if rule["id"] == "send" else []
-        assert problems(rule, MANIFESTS, IDS) == wrong
-        assert rule["description"]
+        wrong += ["there is no action sendMessage"] if one["id"] == "send" else []
+        assert problems(one, MANIFESTS, IDS) == wrong
+        assert one["description"]
 
 
 @pytest.mark.parametrize(
     ("steps", "why"),
     [
-        ("  joinThread thread=order.thread", "no run above it"),
+        ([do("joinThread", thread=ref("order.thread"))], "no run above it"),
         (
-            "  run message message=trigger.message\n  labelThread label=message.subject",
+            [READ, do("labelThread", label=ref("message.subject"))],
             "must be a label",
         ),
         (
-            "  run message message=trigger.message\n  moveThread place=message.subject",
+            [READ, do("moveThread", place=ref("message.subject"))],
             "must be a place",
         ),
-        (SHOP + "  joinThread thread=order.number", "must be a thread"),
-        (SHOP + "  tagThread value=order.colour", "doesn't exist"),
-        (SHOP + '  tagThread value=order.tracking key="order.number"', "starts with my."),
-        (SHOP + "  tagThread value=order.tracking key=message.subject", "starts with my."),
-        (SHOP + "  tagThread value=order.tracking key=my", "starts with my."),
-        ('  run taggedThread key="order.number" value="1"', "starts with my."),
-        ('  tagThread value="1001"', "must be a module's value"),
-        ("  run message as my message=trigger.message", "can't be used"),
-        ("  run order issuer=1", "order needs message"),
-        ("  run contacts", "contacts needs email"),
-        ("  run thread", "thread needs thread"),
-        ("  run thread thread=trigger.message", "must be a thread, and this is a message"),
-        ("  run message message=trigger.today", "must be a message, and this is a date"),
-        ("  run message message=m1", "no message called m1"),
-        ("  run thread thread=trigger.thread", "no trigger.thread when message.arrives"),
-        (IF + "  joinThread thread=trigger.thread", "no trigger.thread when message.arrives"),
-        ("  run message as trigger message=trigger.message", "can't be used"),
-        ("  run trigger", "no module trigger"),
-        ("  run order colour=1", "no argument colour"),
-        ("  explode", "no action explode"),
-        # The order of the steps, and two of an action.
-        (IF + "  stop\n  notify phone=true", "after a stop"),
+        ([*SHOP, do("joinThread", thread=ref("order.number"))], "must be a thread"),
+        ([*SHOP, do("tagThread", value=ref("order.colour"))], "doesn't exist"),
         (
-            "  run message message=trigger.message\n  notify phone=true\n" + IF,
+            [*SHOP, do("tagThread", value=ref("order.tracking"), key="order.number")],
+            "starts with my.",
+        ),
+        (
+            [*SHOP, do("tagThread", value=ref("order.tracking"), key=ref("message.subject"))],
+            "starts with my.",
+        ),
+        ([*SHOP, do("tagThread", value=ref("order.tracking"), key=pick("my"))], "starts with my."),
+        ([run("taggedThread", key="order.number", value="1")], "starts with my."),
+        ([do("tagThread", value="1001")], "must be a module's value"),
+        ([run("message", "my", message=ref("trigger.message"))], "can't be used"),
+        ([run("order", issuer=1)], "order needs message"),
+        ([run("contacts")], "contacts needs email"),
+        ([run("thread")], "thread needs thread"),
+        ([run("thread", thread=ref("trigger.message"))], "must be a thread, and this is a message"),
+        ([run("message", message=ref("trigger.today"))], "must be a message, and this is a date"),
+        ([run("message", message=pick("m1"))], "no message called m1"),
+        ([run("thread", thread=ref("trigger.thread"))], "no trigger.thread when message.arrives"),
+        (
+            [*IF, do("joinThread", thread=ref("trigger.thread"))],
+            "no trigger.thread when message.arrives",
+        ),
+        ([run("message", "trigger", message=ref("trigger.message"))], "can't be used"),
+        ([run("trigger")], "no module trigger"),
+        ([run("order", colour=1)], "no argument colour"),
+        ([do("explode")], "no action explode"),
+        # The order of the steps, and two of an action.
+        ([*IF, STOP, do("notify", phone=True)], "after a stop"),
+        (
+            [READ, do("notify", phone=True), *IF],
             "before its first if",
         ),
-        (IF + "  notify phone=true\n  notify phone=false", "two notify"),
-        (IF + "  moveThread place=now\n  moveThread place=desk", "two moveThread"),
-        # What an action needs.
-        (IF + "  joinThread", "joinThread needs thread"),
-        (IF + "  addMessage type=next-step", "addMessage needs text"),
-        (IF + "  setMessage", "setMessage needs a field"),
-        (IF + "  moveThread place=day", "place=day needs a date"),
+        ([*IF, do("notify", phone=True), do("notify", phone=False)], "two notify"),
         (
-            IF + "  run bill message=trigger.message\n  moveThread place=now date=bill.due",
+            [*IF, do("moveThread", place=pick("now")), do("moveThread", place=pick("desk"))],
+            "two moveThread",
+        ),
+        # What an action needs.
+        ([*IF, do("joinThread")], "joinThread needs thread"),
+        ([*IF, do("addMessage", type=pick("next-step"))], "addMessage needs text"),
+        ([*IF, do("setMessage")], "setMessage needs a field"),
+        ([*IF, do("moveThread", place=pick("day"))], "place=day needs a date"),
+        (
+            [
+                *IF,
+                run("bill", message=ref("trigger.message")),
+                do("moveThread", place=pick("now"), date=ref("bill.due")),
+            ],
             "no other place takes one",
         ),
-        (IF + "  moveThread place=archive wholeThread=true", "no argument wholeThread"),
-        (IF + "  moveThread place=garden", "no place called garden"),
-        (IF + "  moveThreadLater place=now hours=1", "only to archive or trash"),
-        *((IF + f"  moveThreadLater place=trash hours={n}", "whole hours") for n in (0, 1.5, 721)),
-        (IF + '  tagThread value="x" key="my.x"', "must be a module's value"),
-        # Text of your own.
-        (IF + "  addMessage type=next-step text=message.subject", "text must be written"),
-        (IF + '  addMessage type=next-step text="Fix {x}"', "text must be written"),
-        (IF + f'  summariseThread summariser=text text="{"x" * 201}"', "at most 200"),
-        (IF + f'  addMessage type=next-step text="{"x" * 501}"', "at most 500"),
-        # Comparing.
-        ("  run contacts\n  if contacts.labels is lb_orders", "a list needs contains"),
-        ("  run contacts\n  if contacts.labels startsWith lb_orders", "startsWith needs text"),
-        ('  run contacts\n  if contacts.count endsWith "1"', "endsWith needs text"),
         (
-            "  run message message=trigger.message\n  if message.subject endsWith 1",
+            [*IF, do("moveThread", place=pick("archive"), wholeThread=True)],
+            "no argument wholeThread",
+        ),
+        ([*IF, do("moveThread", place=pick("garden"))], "no place called garden"),
+        ([*IF, do("moveThreadLater", place=pick("now"), hours=1)], "only to archive or trash"),
+        *(
+            ([*IF, do("moveThreadLater", place=pick("trash"), hours=n)], "whole hours")
+            for n in (0, 1.5, 721)
+        ),
+        ([*IF, do("tagThread", value="x", key="my.x")], "must be a module's value"),
+        # Text of your own.
+        (
+            [*IF, do("addMessage", type=pick("next-step"), text=ref("message.subject"))],
+            "text must be written",
+        ),
+        ([*IF, do("addMessage", type=pick("next-step"), text="Fix {x}")], "text must be written"),
+        ([*IF, do("summariseThread", summariser=pick("text"), text="x" * 201)], "at most 200"),
+        ([*IF, do("addMessage", type=pick("next-step"), text="x" * 501)], "at most 500"),
+        # Comparing.
+        (
+            [run("contacts"), when("contacts.labels", "is", pick("lb_orders"))],
+            "a list needs contains",
+        ),
+        (
+            [run("contacts"), when("contacts.labels", "startsWith", pick("lb_orders"))],
+            "startsWith needs text",
+        ),
+        ([run("contacts"), when("contacts.count", "endsWith", "1")], "endsWith needs text"),
+        (
+            [READ, when("message.subject", "endsWith", 1)],
             "endsWith needs text",
         ),
         (
-            "  run message message=trigger.message\n  if message.type startsWith email",
+            [READ, when("message.type", "startsWith", pick("email"))],
             "startsWith needs text",
         ),
         (
-            '  run message message=trigger.message\n  if message.subject startsWith "a", " "',
+            [READ, when("message.subject", "startsWith", "a", " ")],
             "is true of everything",
         ),
         (
-            '  run message message=trigger.message\n  if message.to endsWith ""',
+            [READ, when("message.to", "endsWith", "")],
             "is true of everything",
         ),
         (
-            '  run message message=trigger.message\n  if message.subject atLeast "1"',
+            [READ, when("message.subject", "atLeast", "1")],
             "atLeast needs a number",
         ),
-        ('  run contacts\n  if contacts.count atLeast "1"', "atLeast needs a number"),
+        ([run("contacts"), when("contacts.count", "atLeast", "1")], "atLeast needs a number"),
         (
-            "  run message message=trigger.message\n  if message.subject is order.number",
+            [READ, when("message.subject", "is", ref("order.number"))],
             "no run above it",
         ),
-        ("  run contacts email=lb_x", "must be a text"),
+        ([run("contacts", email=pick("lb_x"))], "must be a text"),
         # An ID of the wrong kind.
-        (IF + "  labelThread label=clinic", "no label called clinic"),
-        (IF + "  labelThread label=now", "no label called now"),
-        (IF + "  moveThread place=lb_family", "no place called lb_family"),
-        (IF + "  finishMessages rule=lb_family", "no rule called lb_family"),
-        (SHOP + "  joinThread thread=inbox", "no thread called inbox"),
+        ([*IF, do("labelThread", label=pick("clinic"))], "no label called clinic"),
+        ([*IF, do("labelThread", label=pick("now"))], "no label called now"),
+        ([*IF, do("moveThread", place=pick("lb_family"))], "no place called lb_family"),
+        ([*IF, do("finishMessages", rule=pick("lb_family"))], "no rule called lb_family"),
+        ([*SHOP, do("joinThread", thread=pick("inbox"))], "no thread called inbox"),
         (
-            IF + "  run thread thread=message.thread\n  labelThread label=thread.place",
+            [
+                *IF,
+                run("thread", thread=ref("message.thread")),
+                do("labelThread", label=ref("thread.place")),
+            ],
             "must be a label",
         ),
         (
-            IF + "  run thread thread=message.thread\n  tagThread value=thread.place",
+            [
+                *IF,
+                run("thread", thread=ref("message.thread")),
+                do("tagThread", value=ref("thread.place")),
+            ],
             "must be a text",
         ),
         (
-            '  run message message=trigger.message\n  if message.type is "email"',
+            [READ, when("message.type", "is", "email")],
             "can't be compared",
         ),
-        ("  run message message=trigger.message\n  if message.type is poem", "no type called poem"),
+        ([READ, when("message.type", "is", pick("poem"))], "no type called poem"),
         (
-            "  run message message=trigger.message\n  if message.subject is hello",
+            [READ, when("message.subject", "is", pick("hello"))],
             "can't be compared",
         ),
         (
-            "  run thread thread=th_backups\n  if thread.place is inbox, desc",
+            [
+                run("thread", thread=pick("th_backups")),
+                when("thread.place", "is", pick("inbox"), pick("desc")),
+            ],
             "no place called desc",
         ),
-        ('  run thread thread=th_backups\n  if thread.place isNot "spam"', "can't be compared"),
+        (
+            [run("thread", thread=pick("th_backups")), when("thread.place", "isNot", "spam")],
+            "can't be compared",
+        ),
         (
             (
-                "  run findThread message=trigger.message\n"
-                "  run thread thread=findThread.thread\n  if thread.place is findThread.thread"
+                [
+                    run("findThread", message=ref("trigger.message")),
+                    run("thread", thread=ref("findThread.thread")),
+                    when("thread.place", "is", ref("findThread.thread")),
+                ]
             ),
             "can't be compared",
         ),
         *(
-            (f"  run contacts\n  if contacts.labels contains lb_x, {label}", f"{label} can't go on")
+            (
+                [run("contacts"), when("contacts.labels", "contains", pick("lb_x"), pick(label))],
+                f"{label} can't go on",
+            )
             for label in ("inbox", "flagged", "unread")
         ),
-        ("  run contacts\n  if contacts.labels contains lb_none", "no label called lb_none"),
-        ('  run contacts\n  if contacts.labels contains "lb_family"', "can't be compared"),
-        ("  run contacts\n  if contacts.labels containsNot inbox", "inbox can't go on"),
-        ("  run contacts\n  if contacts.labels containsNot lb_none", "no label called lb_none"),
-        ('  run contacts\n  if contacts.labels containsNot "lb_family"', "can't be compared"),
         (
-            "  run message message=trigger.message\n  if message.subject containsNot hello",
+            [run("contacts"), when("contacts.labels", "contains", pick("lb_none"))],
+            "no label called lb_none",
+        ),
+        ([run("contacts"), when("contacts.labels", "contains", "lb_family")], "can't be compared"),
+        (
+            [run("contacts"), when("contacts.labels", "containsNot", pick("inbox"))],
+            "inbox can't go on",
+        ),
+        (
+            [run("contacts"), when("contacts.labels", "containsNot", pick("lb_none"))],
+            "no label called lb_none",
+        ),
+        (
+            [run("contacts"), when("contacts.labels", "containsNot", "lb_family")],
             "can't be compared",
         ),
-        ("  setMessage colour=1", "no argument colour"),
-        ("  setMessage read=false", "read can't be"),
-        ('  setMessage senderKind="friend"', "senderKind can't be friend"),
-        ("  summariseThread summariser=clever", "no summariser called clever"),
-        ('  summariseThread summariser="none"', "must be a summariser"),
-        ('  summariseThread summariser=none text="x"', "summariser=text needs text"),
-        ("  summariseThread", "summariser=text needs text"),
-        ("  summariseThread summariser=text", "summariser=text needs text"),
-        ('  addMessage type=email text="Hi"', "or it sends"),
-        ('  addMessage type=poem text="Hi"', "no type called poem"),
+        (
+            [READ, when("message.subject", "containsNot", pick("hello"))],
+            "can't be compared",
+        ),
+        ([do("setMessage", colour=1)], "no argument colour"),
+        ([do("setMessage", read=False)], "read can't be"),
+        ([do("setMessage", senderKind="friend")], "senderKind can't be friend"),
+        ([do("summariseThread", summariser=pick("clever"))], "no summariser called clever"),
+        ([do("summariseThread", summariser="none")], "must be a summariser"),
+        ([do("summariseThread", summariser=pick("none"), text="x")], "summariser=text needs text"),
+        ([do("summariseThread")], "summariser=text needs text"),
+        ([do("summariseThread", summariser=pick("text"))], "summariser=text needs text"),
+        ([do("addMessage", type=pick("email"), text="Hi")], "or it sends"),
+        ([do("addMessage", type=pick("poem"), text="Hi")], "no type called poem"),
     ],
 )
 def test_refused(steps, why):
@@ -185,11 +249,12 @@ def test_refused(steps, why):
 
 
 def test_what_these_refuse_is_close_to_what_is_allowed():
-    good = (
-        SHOP
-        + "  joinThread thread=order.thread\n  tagThread value=order.number\n"
-        + '  tagThread value=order.number key="my.x"'
-    )
+    good = [
+        *SHOP,
+        do("joinThread", thread=ref("order.thread")),
+        do("tagThread", value=ref("order.number")),
+        do("tagThread", value=ref("order.number"), key="my.x"),
+    ]
     assert wrong_with(good) == ""
 
 
@@ -197,20 +262,45 @@ def test_what_these_refuse_is_close_to_what_is_allowed():
     "steps",
     [
         (
-            "  run message as m message=trigger.message\n"
-            '  if m.from is "a@b.example"\n  joinThread thread=th_backups'
+            [
+                run("message", "m", message=ref("trigger.message")),
+                when("m.from", "is", "a@b.example"),
+                do("joinThread", thread=pick("th_backups")),
+            ]
         ),
-        "  run message message=trigger.message\n  run contacts as who email=message.from\n"
-        "  if who.labels contains lb_orders\n  joinThread thread=th_backups",
-        "  run message message=trigger.message\n  run contacts email=message.from\n"
-        "  if contacts.labels containsNot lb_family, lb_orders\n"
-        '  if message.subject containsNot "order"\n  notify phone=false',
+        [
+            READ,
+            run("contacts", "who", email=ref("message.from")),
+            when("who.labels", "contains", pick("lb_orders")),
+            do("joinThread", thread=pick("th_backups")),
+        ],
+        [
+            READ,
+            run("contacts", email=ref("message.from")),
+            when("contacts.labels", "containsNot", pick("lb_family"), pick("lb_orders")),
+            when("message.subject", "containsNot", "order"),
+            do("notify", phone=False),
+        ],
         # Anybody can go where a reply header leads, or start a thread.
-        IF + "  run findThread as order message=trigger.message\n  joinThread thread=order.thread",
-        IF + "  joinThread thread=new",
-        IF + "  run bill message=trigger.message\n  moveThread place=day date=bill.due",
-        IF + "  moveThread place=archive\n  labelThread label=lb_x\n"
-        "  labelThread label=lb_y\n  moveThreadLater place=trash hours=720\n  stop",
+        [
+            *IF,
+            run("findThread", "order", message=ref("trigger.message")),
+            do("joinThread", thread=ref("order.thread")),
+        ],
+        [*IF, do("joinThread", thread=pick("new"))],
+        [
+            *IF,
+            run("bill", message=ref("trigger.message")),
+            do("moveThread", place=pick("day"), date=ref("bill.due")),
+        ],
+        [
+            *IF,
+            do("moveThread", place=pick("archive")),
+            do("labelThread", label=pick("lb_x")),
+            do("labelThread", label=pick("lb_y")),
+            do("moveThreadLater", place=pick("trash"), hours=720),
+            STOP,
+        ],
     ],
 )
 def test_allowed(steps):
@@ -221,7 +311,7 @@ def test_allowed(steps):
     "bad",
     [
         {"steps": [{"when": "x"}]},
-        {"steps": ["run message message=trigger.message"]},
+        {"steps": ["run message"]},
         {"steps": [{"if": []}]},
         {"steps": [{"if": ["message.from", "near", ["x"]]}]},
         {"steps": [{"stop": False}]},
@@ -229,8 +319,8 @@ def test_allowed(steps):
         {"steps": [{"do": "notify", "args": {"phone": {"a": 1, "b": 2}}}]},
         {"steps": [{"do": "notify", "args": {"phone": None}}]},
         {"steps": []},
-        {"steps": [MESSAGE] * 21},
-        {"steps": [MESSAGE, {"if": ["message.from", "is", ["x"] * 21]}]},
+        {"steps": [READ] * 21},
+        {"steps": [READ, {"if": ["message.from", "is", ["x"] * 21]}]},
         {"extra": 1},
         {"name": ""},
         {"name": "x" * 81},
@@ -252,7 +342,7 @@ def test_allowed(steps):
     ],
 )
 def test_what_doesnt_fit_the_stored_form_is_refused_and_not_an_error(bad):
-    good = {"id": "r", "when": "message.arrives", "name": "R", "steps": [MESSAGE]}
+    good = {"id": "r", "when": "message.arrives", "name": "R", "steps": [READ]}
     assert problems(good, MANIFESTS, IDS) == []
     assert problems(good | bad, MANIFESTS, IDS) != []
 
@@ -261,22 +351,23 @@ def test_what_cant_be_sent_goes_by_a_flag_and_not_a_name(monkeypatch):
     monkeypatch.setitem(TYPES, "email", {"sends": False, "private": True})
     monkeypatch.setitem(TYPES, "next-step", {"sends": True, "private": True})
     monkeypatch.setitem(TYPES, "note", {"sends": False, "private": False})
-    assert wrong_with(IF + '  addMessage type=email text="Hi"') == ""
+    assert wrong_with([*IF, do("addMessage", type=pick("email"), text="Hi")]) == ""
     for name in ("next-step", "note"):  # one sends, and others can see the other
-        assert "or it sends" in wrong_with(IF + f'  addMessage type={name} text="Hi"')
+        assert "or it sends" in wrong_with([*IF, do("addMessage", type=pick(name), text="Hi")])
 
 
 def test_a_description_has_a_limit():
-    assert wrong_with("  stop", description="x" * 500) == ""
-    assert "500" in wrong_with("  stop", description="x" * 501)
-    assert "is text" in wrong_with("  stop", description=["x"])
+    assert wrong_with([STOP], description="x" * 500) == ""
+    assert "500" in wrong_with([STOP], description="x" * 501)
+    assert "is text" in wrong_with([STOP], description=["x"])
 
 
 @pytest.mark.parametrize("value", ["subject", "to"])
 @pytest.mark.parametrize("op", ["startsWith", "endsWith"])
 def test_how_text_starts_or_ends_can_be_asked_of_text_and_of_a_list_of_it(op, value):
-    asked = (
-        f"  run message message=trigger.message\n"
-        f'  if message.{value} {op} "a", message.text\n  notify phone=true'
-    )
+    asked = [
+        READ,
+        when(f"message.{value}", op, "a", ref("message.text")),
+        do("notify", phone=True),
+    ]
     assert wrong_with(asked) == ""

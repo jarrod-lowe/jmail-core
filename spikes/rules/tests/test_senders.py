@@ -4,7 +4,7 @@ from copy import deepcopy
 
 import pytest
 
-from rulespike.notation import parse
+from rulespike.build import READ, do, pick, ref, rule, run, when
 from rulespike.senders import can_be_a_contact
 from rulespike.setup import CONTACTS
 from rulespike.walks import COURIER, SHOP, SISTER, Walk
@@ -88,11 +88,15 @@ def test_any_address_of_the_shops_contact_finds_the_order(address):
 
 def test_with_no_issuer_there_is_no_number():
     """A number alone would mix two shops, so `order` gives none."""
-    text = (
-        'rule r "R"\n run order message=trigger.message issuer=contacts.id\n'
-        " if order.isOrder missing\n"
-    )
-    walk = Walk("", yours=parse(f"{text} labelThread label=lb_x"))
+    text = [
+        rule(
+            "r",
+            run("order", message=ref("trigger.message"), issuer=ref("contacts.id")),
+            when("order.isOrder", "missing"),
+            do("labelThread", label=pick("lb_x")),
+        )
+    ]
+    walk = Walk("", yours=text)
     row = walk.mail("", SHOP, "Order 1001")
     assert (row["labels"], row["log"]) == (["x"], [])
     assert "order" not in [name for _, name in walk.core.runs]
@@ -138,24 +142,27 @@ def test_a_shops_marketing_isnt_shopping():
 def test_a_label_on_a_person_puts_nothing_on_their_threads():
     walk = Walk("", yours=[])
     assert walk.mail("", SHOP, "Order 1001")["labels"] == []
-    text = 'rule r "R"\n run message message=trigger.message\n run contacts email=message.from\n'
-    walk = Walk(
-        "", yours=parse(text + " if contacts.labels contains lb_orders\n notify phone=true")
-    )
+    text = [
+        rule(
+            "r",
+            READ,
+            run("contacts", email=ref("message.from")),
+            when("contacts.labels", "contains", pick("lb_orders")),
+            do("notify", phone=True),
+        )
+    ]
+    walk = Walk("", yours=text)
     assert walk.mail("", SHOP, "Order 1001")["labels"] == []
 
 
 def test_no_rule_puts_a_label_on_a_person_or_takes_one_off():
     """The same label on the thread is another matter. What the rule does there stays there."""
-    text = """
-rule on "On"
-  labelThread label=lb_orders
-
-rule off "Off"
-  unlabelThread label=lb_family
-"""
+    text = [
+        rule("on", do("labelThread", label=pick("lb_orders"))),
+        rule("off", do("unlabelThread", label=pick("lb_family"))),
+    ]
     people = deepcopy(CONTACTS)
-    walk = Walk("", yours=parse(text), contacts=people)
+    walk = Walk("", yours=text, contacts=people)
     for sender in (SHOP, SISTER, "new@stranger.example"):
         assert walk.mail("", sender, "Hello")["labels"] == ["orders"]
     assert walk.core.contacts == people == CONTACTS

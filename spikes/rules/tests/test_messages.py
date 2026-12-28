@@ -6,36 +6,43 @@ from pathlib import Path
 import pytest
 
 from rulespike import core
-from rulespike.notation import parse
+from rulespike.build import READ, do, pick, rule, run, when
 from rulespike.setup import account
 from rulespike.types import TYPES
 from rulespike.walks import SHOP, Walk
 
 MADE_UP = {"sends": False, "private": True, "untilDone": True}
-RULES = """
-rule adds "Adds"
-  run message message=trigger.message
-  if message.from is "orders@shop.example"
-  joinThread thread=th_backups
-  if message.subject contains "add"
-  addMessage type={type} text="Look at it"
 
-rule finishes "Finishes"
-  run message message=trigger.message
-  if message.subject contains "finish"
-  finishMessages rule=adds
 
-rule clears "Clears"
-  run message message=trigger.message
-  if message.subject contains "clear"
-  run thread thread=th_backups
-  if thread.hasOpen is false
-  moveThread place=archive
-"""
+def rules_with(message_type):
+    return [
+        rule(
+            "adds",
+            READ,
+            when("message.from", "is", "orders@shop.example"),
+            do("joinThread", thread=pick("th_backups")),
+            when("message.subject", "contains", "add"),
+            do("addMessage", type=pick(message_type), text="Look at it"),
+        ),
+        rule(
+            "finishes",
+            READ,
+            when("message.subject", "contains", "finish"),
+            do("finishMessages", rule=pick("adds")),
+        ),
+        rule(
+            "clears",
+            READ,
+            when("message.subject", "contains", "clear"),
+            run("thread", thread=pick("th_backups")),
+            when("thread.hasOpen", "is", False),
+            do("moveThread", place=pick("archive")),
+        ),
+    ]
 
 
 def walk_with(message_type):
-    walk = Walk("", yours=parse(RULES.replace("{type}", message_type)))
+    walk = Walk("", yours=rules_with(message_type))
     walk.core.threads["th_backups"]["place"] = "inbox"
     return walk
 
@@ -114,15 +121,15 @@ def test_no_rule_finishes_what_you_reopened_or_adds_another_beside_it():
 
 
 def test_what_you_reopened_takes_no_room_from_what_a_rule_may_finish():
-    adds = "".join(f'\nrule a{n} "A"\n addMessage type=next-step text="{n}"' for n in range(4))
-    walk = Walk("", yours=parse(adds))
+    adds = [rule(f"a{n}", do("addMessage", type=pick("next-step"), text=f"{n}")) for n in range(4)]
+    walk = Walk("", yours=adds)
     walk.mail("", SHOP, "Hello")
     walk.mail("", SHOP, "Hello", references=["m1"])
     for message in (("m1", "a0"), ("m1", "a1")):
         walk.core.you_finish(message)
         walk.core.you_reopen(message)
     walk.core.rules = account(
-        parse('rule f "F"\n' + "\n".join(f" finishMessages rule=a{n}" for n in range(4)))
+        [rule("f", *(do("finishMessages", rule=pick(f"a{n}")) for n in range(4)))]
     )
     assert walk.mail("", SHOP, "Hello", references=["m1"])["todo"] == ["0", "1"]
 
@@ -137,10 +144,10 @@ def test_what_has_no_until_done_cant_be_finished_by_hand():
 
 
 def test_the_first_rule_to_finish_it_is_the_one_that_did():
-    text = "".join(f'\nrule f{n} "F"\n finishMessages rule=adds' for n in (1, 2))
+    rules = [rule(f"f{n}", do("finishMessages", rule=pick("adds"))) for n in (1, 2)]
     walk = walk_with("next-step")
     walk.mail("", SHOP, "add")
-    walk.core.rules = account(parse(text))
+    walk.core.rules = account(rules)
     walk.mail("", SHOP, "Hello", references=["m1"])
     assert walk.core.messages["m1", "adds"]["done"]["by"] == "f1"
 
@@ -151,8 +158,14 @@ def test_one_added_by_the_same_email_keeps_the_thread_too():
 
 def test_a_rule_adds_one_for_each_email():
     """Its ID comes from the rule and the email, so a second would take the place of the first."""
-    text = 'rule r "R"\n addMessage type=note text="1"\n addMessage type=next-step text="2"'
-    walk = Walk("", yours=parse(text))
+    text = [
+        rule(
+            "r",
+            do("addMessage", type=pick("note"), text="1"),
+            do("addMessage", type=pick("next-step"), text="2"),
+        )
+    ]
+    walk = Walk("", yours=text)
     walk.mail("", SHOP, "Hello")
     assert [m["text"] for m in added(walk)] == ["1"]
 
@@ -169,14 +182,11 @@ def test_one_with_no_until_done_is_added_once_to_a_thread_ever():
 
 def test_each_thread_and_each_rule_has_its_own():
     """Even a rule whose ID is the word core uses for who sent a message."""
-    text = """
-rule them "One"
-  addMessage type=note text="1"
-
-rule two "Two"
-  addMessage type=note text="2"
-"""
-    walk = Walk("", yours=parse(text))
+    text = [
+        rule("them", do("addMessage", type=pick("note"), text="1"), name="One"),
+        rule("two", do("addMessage", type=pick("note"), text="2")),
+    ]
+    walk = Walk("", yours=text)
     first = walk.mail("", SHOP, "Hello")
     walk.mail("", SHOP, "Re", references=[first["message"]])
     walk.core.new_thread("inbox", "th_old")
@@ -188,7 +198,9 @@ rule two "Two"
 def test_a_rule_called_them_can_add_to_a_thread_with_mail_in_it():
     walk = Walk("", yours=[])
     first = walk.mail("", SHOP, "Hello")
-    walk.core.rules = account(parse('rule them "T"\n addMessage type=note text="1"'))
+    walk.core.rules = account(
+        [rule("them", do("addMessage", type=pick("note"), text="1"), name="T")]
+    )
     walk.mail("", SHOP, "Re", references=[first["message"]])
     assert [m["text"] for m in walk.core.messages.values() if m["private"]] == ["1"]
 
@@ -196,11 +208,18 @@ def test_a_rule_called_them_can_add_to_a_thread_with_mail_in_it():
 @pytest.mark.parametrize("private", [False, True])
 def test_a_private_message_isnt_something_you_wrote_to_anybody(private):
     """An answer to you is above the rules that file mail. A note, yours or a rule's, isn't one."""
-    file = 'rule f "File"\n joinThread thread=new\n moveThread place=spam'
+    file = [
+        rule(
+            "f",
+            do("joinThread", thread=pick("new")),
+            do("moveThread", place=pick("spam")),
+            name="File",
+        )
+    ]
     walk = walk_with("next-step")
     walk.mail("", SHOP, "add")
     walk.write("th_backups", "you1", private=private)
-    walk.core.rules = account(parse(file))
+    walk.core.rules = account(file)
     row = walk.mail("", SHOP, "Re", references=["m1"])
     assert (row["thread"] == "th_backups") != private
 

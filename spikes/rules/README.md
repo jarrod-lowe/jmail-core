@@ -13,12 +13,11 @@ The design it led to is in [RULES.md](../../docs/design/architecture/RULES.md) a
 
     make test lint   # offline
     make demo        # every rule's description, then every walk-through as a table
-    make json        # writes rules/*.json again, after a change to rules/*.txt
     make size        # lines of code in each file
 
 | | |
 | --- | --- |
-| [rules/](rules/) | The rules, as text and as the JSON that would be stored. A test checks that they match |
+| [rules/](rules/) | The rules, as the JSON that would be stored. They are written by hand |
 | [handler.py](rulespike/handler.py) | The rule handler |
 | [exchange.py](rulespike/exchange.py) | How core talks to a module, and what it refuses |
 | [tests/test_starting.py](tests/test_starting.py) | All 512 ways to turn starting rules off, and what a careless user can do |
@@ -33,12 +32,17 @@ The design it led to is in [RULES.md](../../docs/design/architecture/RULES.md) a
 | [types.py](rulespike/types.py) | The types of message and their flags, and the triggers |
 | [senders.py](rulespike/senders.py) | Which domains a contact can stand for |
 | [check.py](rulespike/check.py) | What is refused when a rule is saved |
-| [notation.py](rulespike/notation.py) | Text to JSON, and back |
+| [printer.py](rulespike/printer.py) | Prints a rule as text for people. It only prints |
+| [build.py](rulespike/build.py) | Makes the JSON of a rule in Python, for the tests and the walk-throughs |
 | [walks.py](rulespike/walks.py) | The walk-throughs, for the demo and the tests |
 
-## The notation
+## A rule is JSON
 
-A rule has an ID, a name, an optional description and a list of steps. One line is one step.
+**A rule is JSON, and nothing may ever read the text form** (the owner, 2026-12-29). The text below is only printed, for people to
+read, in the demo and in this file. It has no grammar, a program must never take a rule as text, and it can change
+whenever another way is clearer. [yours.json](rules/yours.json) shows the real thing.
+
+A rule has an ID, a name, an optional description and a list of steps. In the text, one line is one step.
 
 ```text
 rule power-bill "Power bill"
@@ -46,7 +50,7 @@ rule power-bill "Power bill"
   run message message=trigger.message
   run contacts email=message.from
   if contacts.count atLeast 1
-  if contacts.labels containsNot lb_family, lb_orders
+  if contacts.labels containsNot ["lb_family", "lb_orders"]
   run bill message=trigger.message
   if bill.isBill is true
   addMessage type=next-step text="Pay the power bill"
@@ -55,9 +59,9 @@ rule power-bill "Power bill"
 ```
 
 **Every argument is `name=value`, named for what it holds,** and is kept in `args` in the JSON, for `run` and for every
-verb. There are three ways to write a value, and no more:
+verb. There are three kinds of value, and no more:
 
-| Looks like | Is | In the JSON |
+| Printed as | Is | The JSON |
 | --- | --- | --- |
 | `bill.due`, with a dot | A reference to a value that a `run` above gave | `{"ref": "bill.due"}` |
 | `day`, a bare word | The ID of something the user picked | `{"id": "day"}` |
@@ -67,8 +71,9 @@ verb. There are three ways to write a value, and no more:
 it with. `label=` takes only a label. An ID starts with a letter, has no dot, and is never `true` or `false`. A message's
 type is an ID too, `if message.type is email`, but a choice that a module makes is text, `order.status is "placed"`.
 
-`"a", "b"` in an `if` means any of these. In the JSON it is always a list, even of one. Lines that start with a bar are
-the description, `"description"` beside `"name"`.
+**An `if` compares with a list, and means any of these.** In the JSON it is always a list, even of one, and several are
+printed as one: `if thread.place is ["trash", "spam"]`. Lines that start with a bar are the description, `"description"`
+beside `"name"`.
 
 **"Except…" is one more `if`, with `containsNot`** (the owner, 2026-12-29): `if contacts.labels containsNot lb_family`. It
 holds when the value is there and has none of these in it. **If the value is missing it doesn't hold,** unlike `isNot`. So
@@ -81,11 +86,10 @@ values is enough, and for a list any one of its items. Case is ignored, and so a
 holds. Empty text is refused on saving, and holds for nothing, as everything starts with it. Write the `@`, as
 `"club.example"` is also the end of `evilclub.example`. Core has no check for that.
 
-**A rule that is turned off says so after its name,** `rule orders "Orders" off`, and has `"enabled": false` in the JSON.
-Nothing is written when it is on. It keeps its place in the order, and gets the same checks when saved. Core leaves it
+**A rule that is turned off has `"enabled": false`,** and nothing when it is on. It is printed as `rule orders "Orders" off`. It keeps its place in the order, and gets the same checks when saved. Core leaves it
 out before the handler sees the list, so the handler knows nothing of it. Turned on again, it works from the next message.
 
-**`when` says what sets a rule off.** It is on every rule in the JSON. In the text it is said once, above a list: `when
+**`when` says what sets a rule off.** It is on every rule. It is printed once, above a list: `when
 message.preSend`. With none above it, a rule is for `message.arrives`.
 
 **The description** is plain text of up to 500 characters, and the handler never reads it. It belongs to the
@@ -93,7 +97,7 @@ account, like the rest of the rule, so those of the starting rules aren't transl
 
 ## The verbs
 
-The handler has four kinds of step: `run`, `if`, `do` and `stop`. In the text, a `do` is written as its verb. These are
+The handler has four kinds of step: `run`, `if`, `do` and `stop`. In the text, a `do` is printed as its verb. These are
 all of them, and core carries them out:
 
 | Verb | Does | If several rules ask |
@@ -129,11 +133,11 @@ all of them, and core carries them out:
 
 ### One list of rules
 
-**An account has one list for each trigger, and a new account's is a copy of [starting.txt](rules/starting.txt)** (the owner, 2026-12-29).
+**An account has one list for each trigger, and a new account's is a copy of [starting.json](rules/starting.json)** (the owner, 2026-12-29).
 From then on those are rules like any other: change, move, turn off or delete any. Core can't tell one from a rule you
 made. **`stop` means one thing: nothing below it runs,** but for those [after everything](#after-everything).
 
-In the walk-throughs, [yours.txt](rules/yours.txt) goes above "Join". Every message there has the same
+In the walk-throughs, [yours.json](rules/yours.json) goes above "Join". Every message there has the same
 thread, place, labels, next steps, summary and notification as when the starting rules were two groups of their own.
 
 **A limit goes by what an action does, or where its value came from, and never by whose rule it is:**
@@ -174,13 +178,13 @@ all of that thread to `spam`. With it, a blocked person who writes in a group co
 where they were: `findThread` passes over what is in `spam`. For "Suspect mail", core refuses the join, and the `stop` is so that no
 plugin reads it.
 
-**Nine of the rules in yours.txt had one, and none does now,** as it would also skip "Join", "Summarise" and "Notify". For
+**Nine of the rules in yours.json had one, and none does now,** as it would also skip "Join", "Summarise" and "Notify". For
 labels, places and text, the first to choose already wins. Four things needed an exception instead:
 
 | Was kept away by a `stop` | Now |
 | --- | --- |
 | "Newsletters" from mail by a list from the clinic, the bank and the backup server | One `if` in it names the three. The rest were in the contacts, which it leaves alone |
-| "Power bill" from family and shops | `if contacts.labels containsNot lb_family, lb_orders`. So a shop's bill with no order in it is no longer a bill |
+| "Power bill" from family and shops | `if contacts.labels containsNot ["lb_family", "lb_orders"]`. So a shop's bill with no order in it is no longer a bill |
 | "Backup fine" from "2 succeeded, 1 failed" | `if message.subject containsNot "failed"` |
 | A later choice of summary for the clinic | Nothing is needed, as `none` always wins |
 
@@ -237,7 +241,7 @@ and with the whole list shuffled and some of it missing, 120 times.
 ### After everything
 
 For new mail, and again for [what you send or save](#what-you-send-or-save), three more rules always run last, in
-[after.txt](rules/after.txt). They are core's own, so they aren't in the list and
+[after.json](rules/after.json). They are core's own, so they aren't in the list and
 nothing can turn them off. As a rule has one trigger, there are two copies, with IDs of their own:
 
 ```text
@@ -275,7 +279,7 @@ Core then stores the message in a thread of its own, in `inbox`, with no notific
 
 **A second trigger, `message.preSend`, runs when you press Send, and a rule can hold the message** (the owner,
 2026-12-29). It has a list of its own. An account starts with this rule in it, and those in
-[pre-send.txt](rules/pre-send.txt) are the user's:
+[pre-send.json](rules/pre-send.json) are the user's:
 
 ```text
 when message.preSend
@@ -398,7 +402,7 @@ when time.comes
 
 rule emptying "Emptying"
   run thread thread=trigger.thread
-  if thread.place is trash, spam
+  if thread.place is ["trash", "spam"]
   deleteForGood
   stop
 
@@ -603,7 +607,7 @@ stands in for the Public Suffix List.
 `order` can read the couriers' mail too, or a separate `courier` plugin can. Both keep an order in one thread, from start
 to delivered.
 
-| | One plugin, [yours.txt](rules/yours.txt) | Two, [orders-two-plugins.txt](rules/orders-two-plugins.txt) |
+| | One plugin, [yours.json](rules/yours.json) | Two, [orders-two-plugins.json](rules/orders-two-plugins.json) |
 | --- | --- | --- |
 | Rules, steps | 3, 25 | 4, 32 |
 | Labels on people | 1 | 2 |
@@ -675,8 +679,8 @@ more than this. **These are known gaps, left out as the spike needn't prove them
 
 Lines of code, without blank lines, comments and docstrings:
 
-| Handler | Modules | Exchange | Core | Check on saving | Notation |
+| Handler | Modules | Exchange | Core | Check on saving | Printer |
 | --- | --- | --- | --- | --- | --- |
-| **66** | 181 | 89 | 547 | 180 | 130 |
+| **66** | 181 | 89 | 547 | 208 | 37 |
 
 **Core is the big part,** not the modules. Over a third of it decides what the actions come to, with every guarantee in it.

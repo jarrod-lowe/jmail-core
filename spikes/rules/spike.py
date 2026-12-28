@@ -1,11 +1,11 @@
-"""python spike.py demo|json|size"""
+"""python spike.py demo|size"""
 
 import ast
 import sys
 import textwrap
 
-from rulespike import notation
-from rulespike.setup import FILES, RULES, account, load
+from rulespike import printer
+from rulespike.setup import RULES, account, load
 from rulespike.walks import all_walks
 
 COLUMNS = (
@@ -46,7 +46,7 @@ def demo():
         text = textwrap.fill(about, 110, initial_indent=f"  {rule['name']}: ")
         print(text.replace("\n", "\n    "))
     print("After everything (core's own)")
-    print(textwrap.indent(notation.show(load("after")), "  "))
+    print(textwrap.indent(printer.show(load("after")), "  "))
     print("\nTHE MAIL")
     for walk in all_walks():
         print(f"\n{walk.title}")
@@ -69,11 +69,6 @@ def demo():
                 print("      ! an answer had changed, so the rules ran again")
 
 
-def write_json():
-    for name in FILES:
-        (RULES / f"{name}.json").write_text(notation.to_json(load(name)))
-
-
 def code_lines(path):
     """Lines that hold code: no blank lines, comments or docstrings."""
     text, skip = path.read_text(), set()
@@ -90,4 +85,4 @@ def size():
 
 
 if __name__ == "__main__":
-    {"demo": demo, "json": write_json, "size": size}[sys.argv[1]]()
+    {"demo": demo, "size": size}[sys.argv[1]]()

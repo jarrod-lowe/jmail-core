@@ -6,28 +6,32 @@ from collections import Counter
 import pytest
 
 from rulespike import core, modules
+from rulespike.build import READ, STOP, do, pick, ref, rule, run, when
 from rulespike.core import PLACES
 from rulespike.handler import run_rules
-from rulespike.notation import parse
 from rulespike.setup import account, load
 from rulespike.types import ARRIVES, TYPES
 from rulespike.walks import CI, COURIER, NAS, POWER, SHOP, SISTER, WINNER, Walk
 
-ANYONE_JOINS = """
-rule careless "Careless"
-  run message message=trigger.message
-  run order message=trigger.message issuer="ct_shop"
-  joinThread thread=order.thread
-  tagThread value=order.number
-  tagThread value=order.tracking
-"""
+ANYONE_JOINS = [
+    rule(
+        "careless",
+        READ,
+        run("order", message=ref("trigger.message"), issuer="ct_shop"),
+        do("joinThread", thread=ref("order.thread")),
+        do("tagThread", value=ref("order.number")),
+        do("tagThread", value=ref("order.tracking")),
+    )
+]
 
 
 def test_a_careless_rule_joins_a_forged_sender_and_a_careful_one_doesnt():
     """Core doesn't check who sent it. But what a stranger sends tags nothing."""
-    careful = ANYONE_JOINS.replace("  joinThread", f'  if message.from is "{SHOP}"\n  joinThread')
-    for rule, joins in ((ANYONE_JOINS, True), (careful, False)):
-        walk = Walk("", yours=parse(rule))
+    careful = [
+        rule("careful", READ, when("message.from", "is", SHOP), *ANYONE_JOINS[0]["steps"][1:])
+    ]
+    for rules, joins in ((ANYONE_JOINS, True), (careful, False)):
+        walk = Walk("", yours=rules)
         real = walk.mail("", SHOP, "Order 1001", "TRK-A1")
         forged = walk.mail("", SHOP, "Hello", "TRK-A1", verified=False)
         assert (forged["thread"] == real["thread"]) == joins
@@ -64,25 +68,29 @@ def test_a_repeat_of_a_stored_message_runs_no_rules():
     assert (walk.core.runs, walk.core.log) == (runs, log)
 
 
-BLOCK = """
-rule all "Everything"
-  run message message=trigger.message
-  labelThread label=lb_x
-  addMessage type=next-step text="Read it"
-  tagThread value=message.subject
-  summariseThread summariser=text text="Something came"
-  notify phone=true
-
-rule block "Block"
-  run message message=trigger.message
-  if message.claimedFrom is "pest@pest.example"
-  moveThread place=spam
-"""
+BLOCK = [
+    rule(
+        "all",
+        READ,
+        do("labelThread", label=pick("lb_x")),
+        do("addMessage", type=pick("next-step"), text="Read it"),
+        do("tagThread", value=ref("message.subject")),
+        do("summariseThread", summariser=pick("text"), text="Something came"),
+        do("notify", phone=True),
+        name="Everything",
+    ),
+    rule(
+        "block",
+        READ,
+        when("message.claimedFrom", "is", "pest@pest.example"),
+        do("moveThread", place=pick("spam")),
+    ),
+]
 
 
 @pytest.mark.parametrize("verified", [True, False])
 def test_blocking_goes_by_the_claimed_address(verified):
-    walk = Walk("", yours=parse(BLOCK))
+    walk = Walk("", yours=BLOCK)
     row = walk.mail("", "pest@pest.example", "Hi", verified=verified)
     assert (row["place"], row["summary"], row["notify"]) == ("spam", "none", False)
     assert (row["labels"], row["todo"]) == ([], [])
@@ -107,11 +115,10 @@ def test_blocking_goes_by_the_claimed_address(verified):
     ],
 )
 def test_your_rule_moves_a_thread_from_any_place_to_any_other(before, to, after):
-    text = (
-        f'rule m "M"\n run message message=trigger.message\n'
-        f' if message.subject is "move"\n moveThread place={to}'
-    )
-    walk = Walk("", yours=parse(text))
+    text = [
+        rule("m", READ, when("message.subject", "is", "move"), do("moveThread", place=pick(to)))
+    ]
+    walk = Walk("", yours=text)
     first = walk.mail("", SHOP, "Hello")
     walk.core.you_move(first["thread"], before)
     row = walk.mail("", SHOP, "move", references=[first["message"]])
@@ -129,25 +136,34 @@ def test_an_out_of_office_reply_leaves_the_thread_waiting():
 
 def test_a_day_no_module_should_have_given_isnt_used():
     """`bill.due` with no `dates` between. Core has a limit of its own."""
-    text = 'rule b "B"\n run bill message=trigger.message\n moveThread place=day date=bill.due'
-    walk = Walk("", yours=parse(text))
+    text = [
+        rule(
+            "b",
+            run("bill", message=ref("trigger.message")),
+            do("moveThread", place=pick("day"), date=ref("bill.due")),
+        )
+    ]
+    walk = Walk("", yours=text)
     for due, place in (("2027-03-05", "day"), ("2099-01-01", "inbox"), ("2027-02-01", "inbox")):
         assert walk.mail("", POWER, "Bill", f"Due {due}")["place"] == place
 
 
-DAYS = """
-rule one "One"
-  run message message=trigger.message
-  if message.subject is "one"
-  run bill message=trigger.message
-  moveThread place=day date=bill.due
-
-rule two "Two"
-  run message message=trigger.message
-  if message.subject is "two"
-  run bill message=trigger.message
-  moveThread place=day date=bill.due
-"""
+DAYS = [
+    rule(
+        "one",
+        READ,
+        when("message.subject", "is", "one"),
+        run("bill", message=ref("trigger.message")),
+        do("moveThread", place=pick("day"), date=ref("bill.due")),
+    ),
+    rule(
+        "two",
+        READ,
+        when("message.subject", "is", "two"),
+        run("bill", message=ref("trigger.message")),
+        do("moveThread", place=pick("day"), date=ref("bill.due")),
+    ),
+]
 
 
 @pytest.mark.parametrize(
@@ -159,7 +175,7 @@ rule two "Two"
     ],
 )
 def test_any_rule_can_change_a_day(subject, by_hand, day):
-    walk = Walk("", yours=parse(DAYS))
+    walk = Walk("", yours=DAYS)
     first = walk.mail("", POWER, "one", "Due 2027-03-09")
     if by_hand:
         walk.core.you_move(first["thread"], "day", "2027-03-20")
@@ -173,17 +189,20 @@ def test_any_rule_can_change_a_day(subject, by_hand, day):
 
 
 def test_two_weeks_from_now():
-    text = """
-rule later "Later"
-  run message message=trigger.message
-  run dates today=trigger.today from=message.arrived daysAfter=14
-  moveThread place=day date=dates.day"""
-    assert Walk("", yours=parse(text)).mail("", SHOP, "Hello")["day"] == "2027-03-15"
+    text = [
+        rule(
+            "later",
+            READ,
+            run("dates", today=ref("trigger.today"), from_=ref("message.arrived"), daysAfter=14),
+            do("moveThread", place=pick("day"), date=ref("dates.day")),
+        )
+    ]
+    assert Walk("", yours=text).mail("", SHOP, "Hello")["day"] == "2027-03-15"
 
 
 def test_a_delay_is_counted_from_when_it_was_set():
-    text = 'rule l "L"\n moveThreadLater place=archive hours=2'
-    walk = Walk("", yours=parse(text))
+    text = [rule("l", do("moveThreadLater", place=pick("archive"), hours=2))]
+    walk = Walk("", yours=text)
     walk.core.hours_pass(5)
     thread = walk.mail("", SHOP, "Hello")["thread"]
     places = []
@@ -203,17 +222,17 @@ def test_moving_it_by_hand_cancels_a_delay():
 
 # --- labels ---
 
-LABELS = """
-rule on "On"
-  run message message=trigger.message
-  if message.subject contains "on"
-  labelThread label=lb_x
-
-rule off "Off"
-  run message message=trigger.message
-  if message.subject contains "off"
-  unlabelThread label=lb_x
-"""
+LABELS = [
+    rule(
+        "on", READ, when("message.subject", "contains", "on"), do("labelThread", label=pick("lb_x"))
+    ),
+    rule(
+        "off",
+        READ,
+        when("message.subject", "contains", "off"),
+        do("unlabelThread", label=pick("lb_x")),
+    ),
+]
 
 
 def label_after(rules, *subjects, by_hand=False):
@@ -227,7 +246,7 @@ def label_after(rules, *subjects, by_hand=False):
 
 
 def test_a_rule_takes_off_a_label_only_if_a_rule_put_it_on():
-    rules = parse(LABELS)
+    rules = LABELS
     assert label_after(rules, "on") == ["x"]
     assert label_after(rules, "on", "off") == []
     assert label_after(rules, "off", by_hand=True) == ["x"]
@@ -235,7 +254,7 @@ def test_a_rule_takes_off_a_label_only_if_a_rule_put_it_on():
 
 
 def test_on_and_off_for_one_message_the_first_rule_decides():
-    rules = parse(LABELS)
+    rules = LABELS
     assert label_after(rules, "on, off") == ["x"]
     assert label_after(rules[::-1], "on", "on, off") == []
 
@@ -244,7 +263,7 @@ def test_on_and_off_for_one_message_the_first_rule_decides():
 
 
 def stored(steps):
-    walk = Walk("", yours=parse(f'rule r "R"\n run message message=trigger.message\n{steps}'))
+    walk = Walk("", yours=[rule("r", READ, *steps)])
     row = walk.mail("", SHOP, "person")
     return walk.core.messages["m1"], row
 
@@ -253,12 +272,20 @@ def stored(steps):
     ("steps", "read", "kind"),
     [
         ("", False, None),
-        (" setMessage read=true", True, None),
-        (" setMessage read=false\n setMessage read=true", True, None),
-        (' setMessage senderKind="bulk"\n setMessage senderKind="person"', False, "bulk"),
-        (' setMessage senderKind="bulk" read=true', True, "bulk"),
-        (' setMessage senderKind="friend"\n setMessage senderKind="person"', False, "person"),
-        (" setMessage colour=1 thread=2", False, None),
+        ([do("setMessage", read=True)], True, None),
+        ([do("setMessage", read=False), do("setMessage", read=True)], True, None),
+        (
+            [do("setMessage", senderKind="bulk"), do("setMessage", senderKind="person")],
+            False,
+            "bulk",
+        ),
+        ([do("setMessage", senderKind="bulk", read=True)], True, "bulk"),
+        (
+            [do("setMessage", senderKind="friend"), do("setMessage", senderKind="person")],
+            False,
+            "person",
+        ),
+        ([do("setMessage", colour=1, thread=2)], False, None),
     ],
 )
 def test_each_field_has_its_values_and_its_way_to_combine(steps, read, kind):
@@ -270,7 +297,9 @@ def test_each_field_has_its_values_and_its_way_to_combine(steps, read, kind):
 def test_a_new_field_is_one_more_row(monkeypatch):
     row = {"kind": "number", "allowed": (1, 2, 3), "combine": lambda v: max(v, default=0)}
     monkeypatch.setitem(core.FIELDS, "weight", row)
-    message, _ = stored(" setMessage weight=1\n setMessage weight=3\n setMessage weight=2")
+    message, _ = stored(
+        [do("setMessage", weight=1), do("setMessage", weight=3), do("setMessage", weight=2)]
+    )
     assert message["weight"] == 3
 
 
@@ -279,19 +308,34 @@ def test_a_new_field_is_one_more_row(monkeypatch):
     [
         ("", "standard"),
         (
-            " summariseThread summariser=none\n summariseThread summariser=standard",
+            [
+                do("summariseThread", summariser=pick("none")),
+                do("summariseThread", summariser=pick("standard")),
+            ],
             "none",
         ),
         (
-            ' summariseThread summariser=text text="Mine"\n summariseThread summariser=standard',
+            [
+                do("summariseThread", summariser=pick("text"), text="Mine"),
+                do("summariseThread", summariser=pick("standard")),
+            ],
             '"Mine"',
         ),
         (  # `none` is the only one that wins from below
-            ' summariseThread summariser=text text="Mine"\n summariseThread summariser=none',
+            [
+                do("summariseThread", summariser=pick("text"), text="Mine"),
+                do("summariseThread", summariser=pick("none")),
+            ],
             "none",
         ),
-        (" summariseThread summariser=clever\n summariseThread summariser=none", "none"),
-        (' summariseThread summariser="none"', "standard"),  # text is not a summariser
+        (
+            [
+                do("summariseThread", summariser=pick("clever")),
+                do("summariseThread", summariser=pick("none")),
+            ],
+            "none",
+        ),
+        ([do("summariseThread", summariser="none")], "standard"),  # text is not a summariser
     ],
 )
 def test_the_first_summary_that_can_be_made_wins(steps, summary):
@@ -300,8 +344,11 @@ def test_the_first_summary_that_can_be_made_wins(steps, summary):
 
 def test_a_rule_never_adds_a_message_that_sends(monkeypatch):
     """`check` refuses these rules. Core doesn't rely on that, and goes by the flag."""
-    steps = ' addMessage type=email text="Away"\n addMessage type=poem text="Hi"'
-    walk = Walk("", yours=parse(f'rule r "R"\n{steps}'))
+    steps = [
+        do("addMessage", type=pick("email"), text="Away"),
+        do("addMessage", type=pick("poem"), text="Hi"),
+    ]
+    walk = Walk("", yours=[rule("r", *steps)])
     walk.mail("", SHOP, "Hello")
     assert list(walk.core.messages) == ["m1"]
     monkeypatch.setitem(TYPES, "email", {"sends": False, "private": True, "untilDone": True})
@@ -332,7 +379,7 @@ def test_mail_is_stored_when_the_handler_itself_raises_an_error(monkeypatch, rul
 
 def test_a_stop_cant_skip_what_comes_after_everything():
     walk = Walk("")
-    walk.core.rules = [*parse('rule s "S"\n stop'), *walk.core.rules]
+    walk.core.rules = [*[rule("s", STOP)], *walk.core.rules]
     row = walk.mail("", SHOP, "Order 1001", "Thank you.")
     assert (row["place"], row["rules"]) == ("inbox", ["No thread yet", "No place yet"])
 
@@ -347,7 +394,7 @@ def test_after_everything_leaves_alone_what_the_rules_chose():
 
 def test_each_of_the_two_works_without_the_other():
     walk = Walk("")
-    walk.core.rules = parse('rule m "M"\n moveThread place=now')
+    walk.core.rules = [rule("m", do("moveThread", place=pick("now")))]
     row = walk.mail("", SHOP, "Hello")
     assert (row["place"], row["rules"]) == ("now", ["M", "No thread yet"])
     walk.core.rules = [r for r in load("starting") if r["id"] == "join"]
@@ -369,28 +416,30 @@ def test_after_everything_still_runs_when_the_rules_above_break_the_handler(monk
 
 
 def test_a_message_with_no_text_worth_summarising():
-    standard = parse('rule s "S"\n summariseThread summariser=standard')
-    own = parse('rule s "S"\n summariseThread summariser=text text="A photo"')
+    standard = [rule("s", do("summariseThread", summariser=pick("standard")))]
+    own = [rule("s", do("summariseThread", summariser=pick("text"), text="A photo"))]
     for rules, summary in (([], "none"), (standard, "none"), (own, '"A photo"')):
         assert Walk("", yours=rules).mail("", SHOP, "Hi", canSummarise=False)["summary"] == summary
 
 
 def test_nothing_is_sent_to_the_phone_for_what_a_rule_marked_read():
-    _, row = stored(" setMessage read=true\n notify phone=true")
+    _, row = stored([do("setMessage", read=True), do("notify", phone=True)])
     assert (row["place"], row["notify"]) == ("inbox", False)
 
 
 def test_at_most_two_added_and_two_finished_for_one_message():
-    adds = "\n".join(
-        f'rule a{n} "A{n}"\n run message message=trigger.message\n if message.subject is "add"\n'
-        f' addMessage type=next-step text="{n}"'
+    adds = [
+        rule(
+            f"a{n}",
+            READ,
+            when("message.subject", "is", "add"),
+            do("addMessage", type=pick("next-step"), text=f"{n}"),
+        )
         for n in (1, 2, 3)
-    )
-    done = (
-        'rule f "F"\n run message message=trigger.message\n if message.subject is "done"\n'
-        + "\n".join(f" finishMessages rule=a{n}" for n in (1, 2, 3))
-    )
-    walk = Walk("", yours=parse(f"{adds}\n{done}"))
+    ]
+    finish = [do("finishMessages", rule=pick(f"a{n}")) for n in (1, 2, 3)]
+    done = rule("f", READ, when("message.subject", "is", "done"), *finish)
+    walk = Walk("", yours=[*adds, done])
     first = walk.mail("", SHOP, "add")
     reply = {"references": [first["message"]]}
     assert first["todo"] == ["1", "2"]
@@ -425,9 +474,8 @@ def test_a_bad_rule_of_yours_stops_no_other(bad):
 @pytest.mark.parametrize("bad", BAD_STEPS)
 def test_text_is_kept_back_if_the_rule_that_broke_could_have_said_none(bad):
     def summary(says):
-        (rule,) = parse(f'rule p "P"\n summariseThread summariser={says}')
-        rule["steps"].insert(0, bad)
-        return Walk("", yours=[rule]).mail("", SHOP, "Hello")["summary"]
+        broken = rule("p", bad, do("summariseThread", summariser=pick(says)))
+        return Walk("", yours=[broken]).mail("", SHOP, "Hello")["summary"]
 
     assert summary("none") == "none"
     assert summary("standard") == ("none" if bad == "not a step" else "standard")
@@ -466,42 +514,48 @@ def test_an_action_that_core_cant_carry_out_doesnt_lose_the_message(steps):
 
 # --- tags ---
 
-TAGS = """
-rule tags "Tags"
-  run message message=trigger.message
-  if message.domain is "shop.example"
-  run contacts email=message.from
-  run order as o message=trigger.message issuer=contacts.id
-  run courier as order message=trigger.message
-  joinThread thread=o.thread
-  tagThread value={tag}
-"""
+
+def tags(**given):
+    return rule(
+        "tags",
+        READ,
+        when("message.domain", "is", "shop.example"),
+        run("contacts", email=ref("message.from")),
+        run("order", "o", message=ref("trigger.message"), issuer=ref("contacts.id")),
+        run("courier", "order", message=ref("trigger.message")),
+        do("joinThread", thread=ref("o.thread")),
+        do("tagThread", **given),
+    )
 
 
 @pytest.mark.parametrize(
     ("tag", "stored"),
     [
-        ("o.number", {("order.number", "ct_shop/1001")}),
-        ("order.tracking", {("courier.tracking", "TRK-A1")}),  # `order` is what the rule calls it
-        ('o.tracking key="my.parcel"', {("my.parcel", "TRK-A1")}),
-        ('o.tracking key="order.number"', set()),
-        ('"shop.example/7" key="order.number"', set()),
-        ('"7"', set()),
+        ({"value": ref("o.number")}, {("order.number", "ct_shop/1001")}),
+        # `order` is what the rule calls it.
+        ({"value": ref("order.tracking")}, {("courier.tracking", "TRK-A1")}),
+        ({"value": ref("o.tracking"), "key": "my.parcel"}, {("my.parcel", "TRK-A1")}),
+        ({"value": ref("o.tracking"), "key": "order.number"}, set()),
+        ({"value": "shop.example/7", "key": "order.number"}, set()),
+        ({"value": "7"}, set()),
     ],
 )
 def test_a_rule_cant_write_under_a_modules_name(tag, stored):
-    walk = Walk("", yours=parse(TAGS.format(tag=tag)))
+    walk = Walk("", yours=[tags(**tag)])
     row = walk.mail("", SHOP, "Order 1001", "TRK-A1")
     assert walk.core.threads[row["thread"]]["tags"] == stored
 
 
 def test_no_rule_can_tag_for_a_forged_sender():
     walk = Walk("", yours=[])
-    text = (
-        'rule t "T"\n run order message=trigger.message issuer="ct_shop"\n'
-        " tagThread value=order.tracking"
-    )
-    walk.core.rules += parse(text)
+    text = [
+        rule(
+            "t",
+            run("order", message=ref("trigger.message"), issuer="ct_shop"),
+            do("tagThread", value=ref("order.tracking")),
+        )
+    ]
+    walk.core.rules += text
     for verified, tags in ((False, set()), (True, {("order.tracking", "TRK-A1")})):
         row = walk.mail("", SHOP, "Hello", "TRK-A1", verified=verified)
         assert walk.core.threads[row["thread"]]["tags"] == tags
@@ -545,17 +599,15 @@ def chosen_place(draft):
     return next((place for place in places if place != "day"), None)
 
 
-BIN = """
-rule bin "Bin"
-  run message message=trigger.message
-  if message.subject contains "bill"
-  moveThread place=trash
-
-rule halt "Halt"
-  run message message=trigger.message
-  if message.subject contains "passed"
-  stop
-"""
+BIN = [
+    rule(
+        "bin",
+        READ,
+        when("message.subject", "contains", "bill"),
+        do("moveThread", place=pick("trash")),
+    ),
+    rule("halt", READ, when("message.subject", "contains", "passed"), STOP),
+]
 
 
 def busy_week(walk, rng):
@@ -600,18 +652,18 @@ def check(walk):
 def test_the_guarantees_hold_with_the_whole_list_shuffled_and_any_rules_missing(seed):
     rng = random.Random(seed)
     walk = Walk("")
-    rules = [rule for rule in [*account(), *parse(BIN)] if rng.random() < rng.choice([1, 0.7])]
+    rules = [one for one in [*account(), *BIN] if rng.random() < rng.choice([1, 0.7])]
     rng.shuffle(rules)
     if steps := seed % 3 == 0:
-        for rule in rules:
-            rng.shuffle(rule["steps"])
+        for one in rules:
+            rng.shuffle(one["steps"])
     walk.core.rules = rules
     busy_week(walk, rng)
     check(walk)
     assert len(incoming(walk)) == 25
     if not steps:
         assert walk.core.log == []
-        if any(rule["id"] == "clinic" for rule in rules):
+        if any(one["id"] == "clinic" for one in rules):
             clinic = [
                 m for m in from_them(walk) if m["message"]["claimedDomain"] == "clinic.example"
             ]

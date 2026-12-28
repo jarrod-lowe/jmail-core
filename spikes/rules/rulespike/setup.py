@@ -1,8 +1,10 @@
 """The rules from rules/, an invented address book, and a core to try them in."""
 
+import json
+from copy import deepcopy
 from pathlib import Path
 
-from rulespike import modules, notation
+from rulespike import modules
 from rulespike.core import PLACES, SUMMARISERS, Core
 from rulespike.types import TYPES
 
@@ -40,7 +42,7 @@ LABELS = (
 
 
 def load(name):
-    return notation.parse((RULES / f"{name}.txt").read_text())
+    return json.loads((RULES / f"{name}.json").read_text())
 
 
 # Every ID that a rule can name, by kind, for checking one when it is saved.
@@ -71,7 +73,7 @@ TWO_LABELS = [
 def account(yours=None, off=()):
     """One account's list: a copy of the starting rules, with more put in above "Join", and those in
     `off` turned off."""
-    rules, more = load("starting"), load("yours") if yours is None else yours
+    rules, more = load("starting"), load("yours") if yours is None else deepcopy(yours)
     at = [rule["id"] for rule in rules].index("join")
     rules[at:at] = more
     return [rule | {"enabled": False} if rule["id"] in off else rule for rule in rules]

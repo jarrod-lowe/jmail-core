@@ -3,6 +3,7 @@
 import pytest
 
 from rulespike import walks
+from rulespike.build import STOP, do, pick
 from rulespike.setup import TWO_LABELS, load, two_plugins
 
 TWO = {"yours": two_plugins(), "contacts": TWO_LABELS}
@@ -205,7 +206,7 @@ def test_with_only_the_starting_rules_everything_is_in_the_inbox():
 
 def test_a_description_changes_nothing_that_a_rule_does():
     yours = load("yours")
-    changed = [r | {"description": "stop\nmoveThread place=trash"} for r in yours]
+    changed = [r | {"description": [STOP, do("moveThread", place=pick("trash"))]} for r in yours]
     without = [{k: v for k, v in r.items() if k != "description"} for r in yours]
     assert changed != yours != without
     expected = walks.order().rows

@@ -2,9 +2,11 @@
 
 from datetime import timedelta
 
-from rulespike import modules, notation
+from rulespike import modules
+from rulespike.build import READ, STOP, do, on, pick, ref, rule, run, when
 from rulespike.core import DAY, START, is_open
 from rulespike.setup import CONTACTS, TWO_LABELS, load, new_core, two_plugins
+from rulespike.types import PRE_SEND
 
 EMAIL, NOTE = {"id": "email"}, {"id": "note"}
 BLOCKED = {"id": "ct_pest", "addresses": ["@pest.example"], "labels": ["lb_blocked"]}
@@ -233,23 +235,26 @@ def builds():
     return walk
 
 
-PASSED = """
-rule passed "Build passed, and deleted"
-  run message message=trigger.message
-  if message.from is "builds@ci.example"
-  run build message=trigger.message
-  if build.result is "passed"
-  joinThread thread=build.thread
-  finishMessages rule=build-failed
-  moveThread place=archive
-  deleteForGood
-  stop
-"""
+PASSED = [
+    rule(
+        "passed",
+        READ,
+        when("message.from", "is", "builds@ci.example"),
+        run("build", message=ref("trigger.message")),
+        when("build.result", "is", "passed"),
+        do("joinThread", thread=ref("build.thread")),
+        do("finishMessages", rule=pick("build-failed")),
+        do("moveThread", place=pick("archive")),
+        do("deleteForGood"),
+        STOP,
+        name="Build passed, and deleted",
+    )
+]
 
 
 def deletes():
     note = "It finishes the step, and archives the thread. With no thread, none is made."
-    walk = Walk("A pass that deletes itself", note, yours=notation.parse(PASSED) + load("yours"))
+    walk = Walk("A pass that deletes itself", note, yours=PASSED + load("yours"))
     walk.mail("Fails", CI, "Build failed on main")
     walk.mail("Passes", CI, "Build passed on main")
     walk.mail("Another passes", CI, "Build passed on docs")
@@ -344,13 +349,13 @@ def swap(name, run):
 
 def bad_modules():
     out = []
-    for run, note in (
+    for bad, note in (
         (crashes, "crashes"),
         (times_out, "times out"),
         (forbidden, "asks about another module's tags"),
         (invents_thread, "makes up a thread's ID"),
     ):
-        walk = Walk(f"`order` {note}", replace=[swap("order", run)])
+        walk = Walk(f"`order` {note}", replace=[swap("order", bad)])
         walk.mail("Shop confirms", SHOP, "Order 1001", "Thank you.", list="shop-mail")
         out.append(walk)
     walk = Walk("`bill` crashes, and the bill came by a list", replace=[swap("bill", crashes)])
@@ -358,24 +363,27 @@ def bad_modules():
     return [*out, walk]
 
 
-EXCEPT = """
-rule quiet "Quiet"
-  | Nothing reaches the phone, except from family.
-  run message message=trigger.message
-  run contacts email=message.from
-  if contacts.labels containsNot lb_family
-  notify phone=false
-
-rule sales "Sales"
-  | A shop's mailing list is archived, except when it is about an order.
-  run message message=trigger.message
-  run contacts email=message.from
-  if contacts.labels contains lb_orders
-  run email message=trigger.message
-  if email.list exists
-  if message.subject containsNot "order", "refund"
-  moveThread place=archive
-"""
+EXCEPT = [
+    rule(
+        "quiet",
+        READ,
+        run("contacts", email=ref("message.from")),
+        when("contacts.labels", "containsNot", pick("lb_family")),
+        do("notify", phone=False),
+        description="Nothing reaches the phone, except from family.",
+    ),
+    rule(
+        "sales",
+        READ,
+        run("contacts", email=ref("message.from")),
+        when("contacts.labels", "contains", pick("lb_orders")),
+        run("email", message=ref("trigger.message")),
+        when("email.list", "exists"),
+        when("message.subject", "containsNot", "order", "refund"),
+        do("moveThread", place=pick("archive")),
+        description="A shop's mailing list is archived, except when it is about an order.",
+    ),
+]
 
 
 def exceptions():
@@ -383,7 +391,7 @@ def exceptions():
     walk = Walk(
         "Quiet except from family, and sales except about an order",
         note,
-        yours=notation.parse(EXCEPT),
+        yours=EXCEPT,
     )
     walk.mail("A stranger", "new@stranger.example", "Hello")
     walk.mail("Your sister", SISTER, "Hello")
@@ -418,22 +426,21 @@ def before_sending():
     friends = {"to": [SISTER, "aunt@family.example"], "bcc": ["pest@post.pest.example"]}
     walk.send("Somebody blocked, in Bcc", "d6", thread, text="Our news", **friends)
     walk.send("Sent to them anyway", "d6", anyway=True)
-    for rule in walk.core.rules:
-        if rule["when"] == "message.preSend":
-            rule["steps"].insert(0, {"if": []})
+    for one in walk.core.rules:
+        if one["when"] == "message.preSend":
+            one["steps"].insert(0, {"if": []})
     walk.send("The rules are broken", "d4")
     return walk
 
 
-BOAT = """
-when message.preSend
-
-rule boat "Boat"
-  run message message=trigger.message
-  if message.subject startsWith "Boat:"
-  joinThread thread=BOAT
-  labelThread label=lb_x
-"""
+def about_the_boat(thread):
+    return rule(
+        "boat",
+        READ,
+        when("message.subject", "startsWith", "Boat:"),
+        do("joinThread", thread=pick(thread)),
+        do("labelThread", label=pick("lb_x")),
+    )
 
 
 def writing():
@@ -447,7 +454,7 @@ def writing():
     walk.written("A note in her thread", "n1")
     walk.send("Something new", "y2", text="Hi all")
     boat = walk.core.new_thread("archive")
-    walk.core.rules += notation.parse(BOAT.replace("BOAT", boat))
+    walk.core.rules += on(PRE_SEND, about_the_boat(boat))
     forgot = {"subject": "Boat: photos", "text": "See attached."}
     walk.send("About the boat, from her thread", "y3", thread, subject="Boat: paint", text="Red?")
     walk.send("Boat, held", "y4", thread, **forgot)

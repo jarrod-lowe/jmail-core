@@ -10,7 +10,6 @@ from rulespike.core import (
     summary_of,
 )
 from rulespike.exchange import IDS
-from rulespike.notation import parse, show
 from rulespike.types import ARRIVES, PRE_SEND, SAVED, TIME, TRIGGERS, can_add
 
 # Each action's arguments, and which of them it needs.
@@ -45,6 +44,12 @@ ONLY_THE_FIRST = ("joinThread", "moveThread", "moveThreadLater", "summariseThrea
 LISTS = {"labels": "label", "addresses": "text"}  # what each list holds
 LITERALS = {str: "text", bool: "yesNo", int: "number", float: "number"}
 ID = re.compile(r"[a-z][a-z0-9_-]{0,39}")
+# The stored form. What an ID in a rule is the ID of is checked later.
+KEYS = {"id", "when", "name", "enabled", "description", "steps"}
+OPS = ("is", "isNot", "contains", "containsNot", "startsWith", "endsWith", "atLeast")
+NAME = re.compile(r"[A-Za-z][\w-]*")
+REF = re.compile(r"[A-Za-z][\w-]*\.[A-Za-z]\w*")
+PICKED = re.compile(r"(?!(true|false)$)[A-Za-z][A-Za-z0-9_-]*")
 # A label or a place says that you, core or a rule put it there. The next two aren't IDs in the
 # text, and the rest are the rules that are core's own.
 TAKEN_IDS = ("you", "core", "true", "false", "send")
@@ -163,17 +168,44 @@ def outside_the_steps(rule):
 
 
 def fits(rule):
-    """The notation says exactly what the JSON says. So whatever isn't the same after going there
-    and back isn't a rule."""
-    try:
-        # Being on is the usual, so the notation doesn't say it.
-        plain = {k: v for k, v in rule.items() if k != "enabled" or v is not True}
-        same = parse(show([rule])) == [plain]
-        return same and all(
-            len(s["if"][-1]) <= 20 for s in rule["steps"] if len(s.get("if", "")) > 2
-        )
-    except Exception:
-        return False
+    """It has the keys of a rule and no others, and so has each step."""
+    texts = [rule["name"], rule.get("description", "")]
+    return (
+        set(rule) <= KEYS
+        and all(isinstance(t, str) for t in texts)
+        and all(map(is_step, rule["steps"]))
+    )
+
+
+def is_step(step):
+    match step:
+        case {"stop": True}:
+            return set(step) == {"stop"}
+        case {"if": [str(ref), "exists" | "missing"]}:
+            return set(step) == {"if"} and bool(REF.fullmatch(ref))
+        case {"if": [str(ref), op, [_, *_] as values]}:
+            known = set(step) == {"if"} and op in OPS and len(values) <= 20
+            return known and bool(REF.fullmatch(ref)) and all(map(is_value, values))
+        case {"run": name}:
+            known = set(step) <= {"run", "as", "args"}
+        case {"do": name}:
+            known = set(step) <= {"do", "args"}
+        case _:
+            return False
+    args = step.get("args", {"none": True})
+    names = [name, step.get("as", name), *args]
+    named = all(isinstance(n, str) and NAME.fullmatch(n) for n in names)
+    return known and bool(args) and named and all(map(is_value, args.values()))
+
+
+def is_value(value):
+    """Text, a number, true or false, a reference, or an ID."""
+    match value:
+        case {"ref": str(name)}:
+            return len(value) == 1 and bool(REF.fullmatch(name))
+        case {"id": str(name)}:
+            return len(value) == 1 and bool(PICKED.fullmatch(name))
+    return isinstance(value, str | int | float)
 
 
 def not_allowed(verb, args):

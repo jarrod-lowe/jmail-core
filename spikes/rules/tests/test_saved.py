@@ -7,23 +7,22 @@ from itertools import chain, combinations
 import pytest
 from test_core import check
 
+from rulespike.build import READ, STOP, do, on, pick, ref, rule, run, when
 from rulespike.exchange import exchange
 from rulespike.modules import module
-from rulespike.notation import parse
 from rulespike.setup import account, load
-from rulespike.types import SAVED
+from rulespike.types import PRE_SEND, SAVED
 from rulespike.walks import EMAIL, NOTE, SHOP, SISTER, Walk, crashes, swap
 
 STRANGER, YOU = "new@stranger.example", "you@home.example"
-BEFORE, AFTER = "when message.preSend\n", "when message.saved\n"
 STARTING = [rule["id"] for rule in load("starting") if rule["when"] == SAVED]
 SOME_OFF = list(chain(*(combinations(STARTING, n) for n in range(len(STARTING) + 1))))
-HOLD = ' holdMessage text="No"\n'
+HOLD = do("holdMessage", text="No")
 
 
-def her_thread(text="", **setup):
-    """Your sister wrote, in `th_2`. `text` is rules of yours, above those you started with."""
-    walk = Walk("", yours=parse(text), **setup)
+def her_thread(rules=(), **setup):
+    """Your sister wrote, in `th_2`. `rules` are yours, above those you started with."""
+    walk = Walk("", yours=rules, **setup)
     assert walk.mail("", SISTER, "Hello", id="m1")["thread"] == "th_2"
     return walk
 
@@ -64,7 +63,7 @@ def test_with_no_thread_to_go_to_it_gets_a_new_one(wants):
             walk.core.you_delete("th_2")
         return {"result": {}}
 
-    slow = f'{BEFORE}rule r "R"\n run evil' if wants and "while" in wants else ""
+    slow = on(PRE_SEND, rule("r", run("evil"))) if wants and "while" in wants else []
     walk = her_thread(slow, replace=[module(evil, {}, plugin=True)])
     if wants == "deleted":
         walk.core.you_delete("th_2")
@@ -82,28 +81,33 @@ def test_a_thread_deleted_while_the_second_list_runs_is_noticed():
         return {"result": {}}
 
     walk = her_thread(replace=[module(evil, {}, plugin=True)])
-    walk.core.rules += parse(f'{AFTER}rule r "R"\n run evil')  # below the one that joins
+    walk.core.rules += on(SAVED, rule("r", run("evil")))  # below the one that joins
     new = walk.write("th_2", "y1")
     assert new == "th_3" and walk.core.threads[new]["place"] == "now"
 
 
-PROJECT = """rule project "Project"
-  run message message=trigger.message
-  if message.subject startsWith "Boat:"
-  joinThread thread=th_backups
+PROJECT = [
+    rule(
+        "project",
+        READ,
+        when("message.subject", "startsWith", "Boat:"),
+        do("joinThread", thread=pick("th_backups")),
+    )
+]
+BY_ORDER = [
+    rule(
+        "by-order",
+        run("order", message=ref("trigger.message"), issuer="ct_shop"),
+        do("joinThread", thread=ref("order.thread")),
+        do("tagThread", value=ref("order.number")),
+        name="By order",
+    )
+]
 
-"""
-BY_ORDER = """rule by-order "By order"
-  run order message=trigger.message issuer="ct_shop"
-  joinThread thread=order.thread
-  tagThread value=order.number
 
-"""
-
-
-@pytest.mark.parametrize("when", [BEFORE, AFTER])
-def test_a_rule_of_yours_chooses_another_on_its_own_condition(when):
-    walk = her_thread(when + PROJECT)
+@pytest.mark.parametrize("trigger", [PRE_SEND, SAVED])
+def test_a_rule_of_yours_chooses_another_on_its_own_condition(trigger):
+    walk = her_thread(on(trigger, *PROJECT))
     assert walk.write("th_2", "y1", subject=" boat: paint") == "th_backups"
     assert walk.write("th_2", "y2", subject="The boat: paint") == "th_2"
     assert finds(walk, "m1", "y1") == "th_backups"  # the newest that it names
@@ -111,9 +115,9 @@ def test_a_rule_of_yours_chooses_another_on_its_own_condition(when):
     assert row["thread"] == "th_backups"
 
 
-@pytest.mark.parametrize("when", [BEFORE, AFTER])
-def test_a_plugin_finds_the_thread_by_its_tag(when):
-    walk = Walk("", yours=load("yours") + parse(when + BY_ORDER))
+@pytest.mark.parametrize("trigger", [PRE_SEND, SAVED])
+def test_a_plugin_finds_the_thread_by_its_tag(trigger):
+    walk = Walk("", yours=load("yours") + on(trigger, *BY_ORDER))
     order = walk.mail("", SHOP, "Order 1001", "Thank you.")["thread"]
     hers = walk.mail("", SISTER, "Hello")["thread"]
     assert walk.write(hers, "y1", text="Where is order 1001?") == order
@@ -139,7 +143,7 @@ def test_a_note_can_be_summarised_or_not():
     walk = her_thread()
     walk.write("th_2", "n1", private=True)
     assert walk.core.messages["n1"]["summary"] == {"summariser": "standard"}
-    walk = her_thread(f'{AFTER}rule r "R"\n summariseThread summariser=none')
+    walk = her_thread(on(SAVED, rule("r", do("summariseThread", summariser=pick("none")))))
     walk.write("th_2", "n1", private=True)
     assert walk.core.messages["n1"]["summary"] == {"summariser": "none"}
 
@@ -153,25 +157,27 @@ def test_a_next_step_of_your_own_is_open_until_it_is_done():
 
 
 @pytest.mark.parametrize("place", ["now", "archive"])
-@pytest.mark.parametrize("when", [None, BEFORE, AFTER])
-def test_what_you_write_takes_no_tag_from_another(when, place):
+@pytest.mark.parametrize("trigger", [None, PRE_SEND, SAVED])
+def test_what_you_write_takes_no_tag_from_another(trigger, place):
     """Even if a rule of yours put it there, and not only the thread it asked for."""
-    walk = Walk("", yours=load("yours") + parse(when + BY_ORDER if when else ""))
+    walk = Walk("", yours=load("yours") + (on(trigger, *BY_ORDER) if trigger else []))
     order = walk.mail("", SHOP, "Order 1001", "Thank you.")["thread"]
     walk.core.you_move(order, place)
     walk.write(order, "y1", text="Where is order 1001?")
-    take = (
-        f'{AFTER}rule t "T"\n run order message=trigger.message issuer="ct_shop"\n'
-        f" joinThread thread=th_backups\n"
+    take = rule(
+        "t",
+        run("order", message=ref("trigger.message"), issuer="ct_shop"),
+        do("joinThread", thread=pick("th_backups")),
+        do("tagThread", value=ref("order.number")),
     )
-    walk.core.rules = parse(take + " tagThread value=order.number")
+    walk.core.rules = on(SAVED, take)
     assert walk.write(None, "y2", text="Order 1001") == "th_backups"
     assert walk.core.tags["order.number", "ct_shop/1001"] == order
 
 
 @pytest.mark.parametrize("place", ["desk", "archive", "now"])
 def test_a_rule_can_file_a_thread_you_write_in_from_spam(place):
-    walk = her_thread(f'{BEFORE}rule r "R"\n moveThread place={place}')
+    walk = her_thread(on(PRE_SEND, rule("r", do("moveThread", place=pick(place)))))
     walk.core.you_move("th_2", "spam")
     walk.write("th_2", "y1")
     assert walk.core.threads["th_2"]["place"] == place
@@ -193,19 +199,25 @@ def test_only_what_sends_is_sent_and_only_what_doesnt_is_saved():
 
 # --- what rules ask for before it goes ---
 
-ACTS = f"""{BEFORE}rule acts "Acts"
-  run message message=trigger.message
-  run order message=trigger.message issuer="ct_shop"
-  labelThread label=lb_x
-  tagThread value=order.number
-  addMessage type=next-step text="Chase it"
-  moveThread place=desk
-
-rule soft "Soft"
-  run message message=trigger.message
-  if message.sendAnyway isNot true
-  if message.text contains "attached"
-{HOLD}"""
+ACTS = on(
+    PRE_SEND,
+    rule(
+        "acts",
+        READ,
+        run("order", message=ref("trigger.message"), issuer="ct_shop"),
+        do("labelThread", label=pick("lb_x")),
+        do("tagThread", value=ref("order.number")),
+        do("addMessage", type=pick("next-step"), text="Chase it"),
+        do("moveThread", place=pick("desk")),
+    ),
+    rule(
+        "soft",
+        READ,
+        when("message.sendAnyway", "isNot", True),
+        when("message.text", "contains", "attached"),
+        HOLD,
+    ),
+)
 
 
 def state(core):
@@ -238,53 +250,70 @@ def test_a_draft_edited_after_a_hold_starts_afresh():
 
 
 def test_the_first_to_choose_wins_across_both_lists():
-    rule = 'rule {0} "R"\n moveThread place={1}\n labelThread label=lb_{2}\n'
-    text = BEFORE + rule.format("a", "desk", "x") + " joinThread thread=new\n"
-    text += AFTER + rule.format("b", "think", "y") + " unlabelThread label=lb_x\n"
-    walk = her_thread(text)
+    def files(name, place, label, *more):
+        return rule(
+            name,
+            do("moveThread", place=pick(place)),
+            do("labelThread", label=pick(label)),
+            *more,
+        )
+
+    first = files("a", "desk", "lb_x", do("joinThread", thread=pick("new")))
+    second = files("b", "think", "lb_y", do("unlabelThread", label=pick("lb_x")))
+    walk = her_thread(on(PRE_SEND, first) + on(SAVED, second))
     thread = walk.core.threads[walk.write("th_2", "y1")]
     assert thread["messages"] == ["y1"]  # it beats "Where you wrote it"
     assert (thread["place"], thread["labels"]) == ("desk", {"lb_x": "a", "lb_y": "b"})
 
 
 def test_the_second_list_sees_what_the_first_chose():
-    see = (
-        'rule b "B"\n run message message=trigger.message\n'
-        " run thread thread=message.thread\n if message.thread is th_backups\n"
+    see = rule(
+        "b",
+        READ,
+        run("thread", thread=ref("message.thread")),
+        when("message.thread", "is", pick("th_backups")),
+        when("thread.isNew", "is", False),
+        when("thread.place", "is", pick("archive")),
+        do("labelThread", label=pick("lb_x")),
     )
-    see += " if thread.isNew is false\n if thread.place is archive\n"
-    text = f'{BEFORE}rule a "A"\n joinThread thread=th_backups\n{AFTER}{see} labelThread label=lb_x'
-    walk = her_thread(text)
+    join = rule("a", do("joinThread", thread=pick("th_backups")))
+    walk = her_thread(on(PRE_SEND, join) + on(SAVED, see))
     walk.write("th_2", "y1")
     assert walk.core.threads["th_backups"]["labels"] == {"lb_x": "b"}
 
 
 def test_a_stop_ends_only_its_own_list():
-    text = f'{BEFORE}rule a "A"\n stop\nrule b "B"\n labelThread label=lb_x'
+    text = on(PRE_SEND, rule("a", STOP), rule("b", do("labelThread", label=pick("lb_x"))))
     walk = her_thread(text)
     assert walk.write("th_2", "y1") == "th_2"  # by a rule in the second
     assert walk.core.threads["th_2"]["labels"] == {}
-    walk = her_thread(f'{AFTER}rule a "A"\n stop')
+    walk = her_thread(on(SAVED, rule("a", STOP)))
     new = walk.write("th_2", "y1")
     assert walk.core.threads[new]["place"] == "inbox"
 
 
-NONE = (
-    'rule n "N"\n run message message=trigger.message\n'
-    ' run order message=trigger.message issuer="ct_shop"\n summariseThread summariser=none\n'
-)
-NONE_IF = NONE.replace(" summariseT", " if order.isOrder is true\n summariseT")
-TEXT = 'rule t "T"\n summariseThread summariser=text text="Mine"\n'
+NONE = [
+    rule(
+        "n",
+        READ,
+        run("order", message=ref("trigger.message"), issuer="ct_shop"),
+        do("summariseThread", summariser=pick("none")),
+    )
+]
+NONE_IF = [
+    rule("n", *NONE[0]["steps"][:-1], when("order.isOrder", "is", True), NONE[0]["steps"][-1])
+]
+TEXT = [rule("t", do("summariseThread", summariser=pick("text"), text="Mine"))]
 
 
 @pytest.mark.parametrize(
     ("text", "summariser"),
     [
-        (BEFORE + TEXT, "text"),
-        (BEFORE + TEXT + AFTER + NONE, "none"),
-        (BEFORE + NONE + AFTER + TEXT, "none"),
-        (f'{BEFORE}rule s "S"\n stop\n{NONE}', "none"),  # it never ran, so nobody knows
-        (BEFORE + NONE_IF, "standard"),
+        (on(PRE_SEND, *TEXT), "text"),
+        ([*on(PRE_SEND, *TEXT), *on(SAVED, *NONE)], "none"),
+        ([*on(PRE_SEND, *NONE), *on(SAVED, *TEXT)], "none"),
+        (on(PRE_SEND, rule("s", STOP), *NONE), "none"),  # it never ran, so nobody knows
+        (on(PRE_SEND, *NONE_IF), "standard"),
     ],
 )
 def test_none_wins_in_either_list(text, summariser):
@@ -294,21 +323,21 @@ def test_none_wins_in_either_list(text, summariser):
 
 
 def test_none_wins_if_it_couldnt_be_said_as_a_module_failed():
-    text = BEFORE + NONE_IF
+    text = on(PRE_SEND, *NONE_IF)
     walk = her_thread(text, replace=[swap("order", crashes)])
     walk.write("th_2", "y1")
     assert walk.core.messages["y1"]["summary"]["summariser"] == "none"
 
 
 def test_a_limit_is_for_both_lists_together():
-    one = 'rule {} "R"\n addMessage type=note text="x"\n'
-    walk = her_thread(BEFORE + one.format("a") + AFTER + one.format("b") + one.format("c"))
+    a, b, c = (rule(name, do("addMessage", type=pick("note"), text="x")) for name in "abc")
+    walk = her_thread(on(PRE_SEND, a) + on(SAVED, b, c))
     walk.write("th_2", "y1")
     assert walk.core.threads["th_2"]["messages"] == ["m1", "y1", ("y1", "a"), ("y1", "b")]
 
 
 def test_a_broken_rule_loses_its_hold_and_not_what_else_it_did():
-    text = f'{BEFORE}rule r "R"\n labelThread label=lb_x\n{HOLD}'
+    text = on(PRE_SEND, rule("r", do("labelThread", label=pick("lb_x")), HOLD))
     walk = her_thread(text)
     walk.core.you_draft("th_2", "y1", type=EMAIL)
     assert not walk.core.you_send("y1")["sent"]
@@ -319,7 +348,7 @@ def test_a_broken_rule_loses_its_hold_and_not_what_else_it_did():
 
 @pytest.mark.parametrize("during", ["the tag moves", "the thread is deleted"])
 def test_what_was_chosen_when_you_pressed_send_stands(during):
-    core = her_thread(BEFORE + BY_ORDER).core
+    core = her_thread(on(PRE_SEND, *BY_ORDER)).core
     first, second = core.new_thread("inbox"), core.new_thread("inbox")
     core.tag(("order.number", "ct_shop/1001"), first, may_move=True)
     core.you_draft("th_2", "y1", type=EMAIL, text="Order 1001")
@@ -334,20 +363,20 @@ def test_what_was_chosen_when_you_pressed_send_stands(during):
 
 
 SEES = [
-    ("thread.isNew isNot false", False, True),
-    ("thread.place missing", False, True),
-    ("thread.place is inbox", True, False),
-    ("message.wantedThread is th_2", True, False),
-    ("message.wantedThread missing", False, True),
-    ("message.thread missing", True, True),  # no rule has joined it yet
+    (when("thread.isNew", "isNot", False), False, True),
+    (when("thread.place", "missing"), False, True),
+    (when("thread.place", "is", pick("inbox")), True, False),
+    (when("message.wantedThread", "is", pick("th_2")), True, False),
+    (when("message.wantedThread", "missing"), False, True),
+    (when("message.thread", "missing"), True, True),  # no rule has joined it yet
 ]
 
 
 @pytest.mark.parametrize(("condition", "in_hers", "in_none"), SEES)
 def test_before_sending_a_rule_sees_the_thread_you_are_writing_in(condition, in_hers, in_none):
-    text = (
-        f'{BEFORE}rule r "R"\n run message message=trigger.message\n'
-        f" run thread thread=message.wantedThread\n if {condition}\n{HOLD}"
+    text = on(
+        PRE_SEND,
+        rule("r", READ, run("thread", thread=ref("message.wantedThread")), condition, HOLD),
     )
     core = her_thread(text).core
     for draft, thread, held in (
@@ -360,10 +389,16 @@ def test_before_sending_a_rule_sees_the_thread_you_are_writing_in(condition, in_
 
 
 def test_and_once_a_rule_has_chosen_another_it_sees_that():
-    text = f'{BEFORE}rule j "J"\n joinThread thread=th_backups\n'
-    text += (
-        f'rule r "R"\n run message message=trigger.message\n'
-        f" run thread thread=message.thread\n if thread.place is archive\n{HOLD}"
+    text = on(
+        PRE_SEND,
+        rule("j", do("joinThread", thread=pick("th_backups"))),
+        rule(
+            "r",
+            READ,
+            run("thread", thread=ref("message.thread")),
+            when("thread.place", "is", pick("archive")),
+            HOLD,
+        ),
     )
     core = her_thread(text).core
     core.you_draft("th_2", "y1", type=EMAIL)
@@ -397,32 +432,46 @@ def test_there_is_one_thread_and_one_place_whichever_are_off(off, broken):
     check(walk)
 
 
-MIXED = f"""{BEFORE}{PROJECT}{BY_ORDER}
-rule soft "Soft"
-  run message message=trigger.message
-  if message.sendAnyway isNot true
-  if message.text contains "attached"
-{HOLD}
-rule files "Files"
-  run message message=trigger.message
-  if message.text contains "delivered"
-  moveThread place=archive
-  stop
-
-{AFTER}rule later "Later"
-  run message message=trigger.message
-  run thread thread=message.thread
-  if thread.isNew is false
-  labelThread label=lb_x
-  addMessage type=next-step text="Chase it"
-  moveThread place=desk
-
-rule elsewhere "Elsewhere"
-  run message message=trigger.message
-  if message.subject endsWith "failed"
-  joinThread thread=new
-  stop
-"""
+MIXED = [
+    *on(
+        PRE_SEND,
+        *PROJECT,
+        *BY_ORDER,
+        rule(
+            "soft",
+            READ,
+            when("message.sendAnyway", "isNot", True),
+            when("message.text", "contains", "attached"),
+            HOLD,
+        ),
+        rule(
+            "files",
+            READ,
+            when("message.text", "contains", "delivered"),
+            do("moveThread", place=pick("archive")),
+            STOP,
+        ),
+    ),
+    *on(
+        SAVED,
+        rule(
+            "later",
+            READ,
+            run("thread", thread=ref("message.thread")),
+            when("thread.isNew", "is", False),
+            do("labelThread", label=pick("lb_x")),
+            do("addMessage", type=pick("next-step"), text="Chase it"),
+            do("moveThread", place=pick("desk")),
+        ),
+        rule(
+            "elsewhere",
+            READ,
+            when("message.subject", "endsWith", "failed"),
+            do("joinThread", thread=pick("new")),
+            STOP,
+        ),
+    ),
+]
 
 
 @pytest.mark.parametrize("seed", range(120))
@@ -431,14 +480,14 @@ def test_and_with_both_lists_shuffled_and_any_rules_missing_or_broken(seed):
     fails = rng.choice([None, None, "message", "thread", "order", "findThread"])
     walk = Walk("", replace=[swap(fails, crashes)] if fails else [])
     core = walk.core
-    rules = account(load("yours") + parse(MIXED))
-    rules = [rule for rule in rules if rng.random() < rng.choice([1, 0.7])]
+    rules = account(load("yours") + MIXED)
+    rules = [one for one in rules if rng.random() < rng.choice([1, 0.7])]
     rng.shuffle(rules)
-    for rule in rules:
+    for one in rules:
         if seed % 3 == 0:
-            rng.shuffle(rule["steps"])
+            rng.shuffle(one["steps"])
         if seed % 5 == 0 and rng.random() < 0.2:
-            rule["steps"].insert(rng.randint(0, len(rule["steps"])), rng.choice(["x", {"if": []}]))
+            one["steps"].insert(rng.randint(0, len(one["steps"])), rng.choice(["x", {"if": []}]))
     core.rules = rules
     texts = ["Order 1001", "It is attached", "Order 1001 has been delivered.", "TRK-A1"]
     wrote = []
@@ -465,7 +514,7 @@ def test_and_with_both_lists_shuffled_and_any_rules_missing_or_broken(seed):
         wrote.append(f"y{n}")
         thread = core.messages[wrote[-1]]["thread"]
         place = core.threads[thread]["place"]
-        assert place != "trash" and (place != "spam" or thread in spam)  # no rule here chooses one
+        assert place != "trash" and (place != "spam" or thread in spam)  # no one here chooses one
         if rng.random() < 0.3:
             thread = rng.choice(list(core.threads))
             core.you_move(thread, rng.choice(["trash", "spam", "archive", "desk"]))
@@ -498,19 +547,23 @@ def mail_like(walk, message_id, **changes):
 def test_a_copy_of_what_you_sent_is_the_same_message_and_runs_no_rules(sender, early):
     """Mail to yourself, or a stranger who sends your own mail back. `early` is when its rules ran
     before you sent it."""
-    everything = """rule r "R"
-  joinThread thread=th_backups
-  labelThread label=lb_x
-  moveThread place=trash
-  setMessage read=true
-  notify phone=true
-  deleteForGood"""
+    everything = [
+        rule(
+            "r",
+            do("joinThread", thread=pick("th_backups")),
+            do("labelThread", label=pick("lb_x")),
+            do("moveThread", place=pick("trash")),
+            do("setMessage", read=True),
+            do("notify", phone=True),
+            do("deleteForGood"),
+        )
+    ]
     walk = her_thread()
     core = walk.core
     copy = {"id": "y1", "references": ["m1"], "to": [YOU], "verified": sender == YOU}
     draft = walk.draft(sender, "Hello", **copy) if early else None
     assert walk.write("th_2", "y1", to=[YOU]) == "th_2"
-    core.rules = parse(everything)
+    core.rules = everything
     before = state(core)
     if draft:
         assert core.commit(draft) is None
@@ -521,7 +574,7 @@ def test_a_copy_of_what_you_sent_is_the_same_message_and_runs_no_rules(sender, e
 
 
 def test_nor_does_one_that_a_rule_deleted_come_back():
-    walk = her_thread(f'{AFTER}rule r "R"\n deleteForGood')
+    walk = her_thread(on(SAVED, rule("r", do("deleteForGood"))))
     walk.core.you_draft("th_2", "y1", type=EMAIL, to=[YOU])
     walk.core.you_send("y1")
     assert walk.core.receive(mail_like(walk, "m1", id="y1")) is None
