@@ -261,3 +261,21 @@ def test_text_stays_private_when_the_module_that_would_say_so_has_failed():
     walk = Walk("", yours=parse(PRIVATE))
     assert walk.mail("", POWER, "Your bill", BILL)["summary"] == "none"
     assert walk.mail("", POWER, "Hello")["summary"] == "standard"
+
+
+def test_a_rule_can_ask_for_a_new_thread_even_for_a_reply():
+    walk = Walk("", yours=[])
+    first = walk.mail("", POWER, "Hello")
+    core = walk.core
+    core.groups[1]["rules"] = parse(
+        f"""
+rule apart "Apart"
+  run message
+  if message.from is "{POWER}"
+  joinThread to=thread:new
+"""
+    )
+    walk.mail("", POWER, "Re: Hello", references=[first["message"]])
+    threads = {m["thread"] for m in core.messages.values()}
+    assert len(threads) == 2
+    assert all(m["thread"] in core.threads for m in core.messages.values())

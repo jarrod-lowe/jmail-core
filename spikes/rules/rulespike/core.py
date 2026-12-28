@@ -31,9 +31,9 @@ TYPES = {"next-step": {"sends": False}, "email": {"sends": True}}  # what `addMe
 # it, and it works when the handler doesn't. This text is only for showing to people.
 AFTER_EVERYTHING = """\
 if nothing joined it to a thread
-joinThread new
+joinThread to=thread:new
 if the thread is new, and nothing gave it a place
-moveThread place:inbox"""
+moveThread to=place:inbox"""
 FURTHEST = 400  # days ahead, whatever a module says
 
 
@@ -272,7 +272,7 @@ class Core:
             target = picked(action, "thread")
             if action["group"] == YOURS and "from" not in message:
                 continue  # a stranger could forge their way in
-            if target and (target.startswith("new:") or self.live(target)):
+            if target and (target == "new" or target.startswith("new:") or self.live(target)):
                 return action
         return None
 
