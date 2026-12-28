@@ -241,7 +241,10 @@ nests.
 
   An exception is one condition. "Except from Moana **and** about invoices" is a rule of its own above, with a `stop`.
 - **`containsNot` doesn't hold for a missing value, unlike `isNot`.** Otherwise "except Family" would act on Family's
-  mail whenever the contacts couldn't be read. `contacts.count is 0` is as safe. An empty list isn't missing.
+  mail whenever the contacts couldn't be read. `contacts.count is 0` is as safe. An empty list isn't missing. It doesn't hold
+  either if what it is compared with is missing, or if the value isn't text or a list.
+- **An exception about the sender needs a verified one.** Mail that only claims to be from your sister counts as from
+  nobody you know, so "except Family" acts on it, and on her real mail if her provider's checks fail.
 - **Case is ignored. Every other character counts,** so `build-bot@example.com` and `build.bot@example.com` differ.
 - **No regular expressions,** as they are hard to read and a bad one can stall intake.
 - **`isNot` and `missing` also hold when a module has failed.** So use them only where holding is the
