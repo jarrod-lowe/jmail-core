@@ -74,11 +74,12 @@ manifest says, so a new type needs no client release. It may add a richer view f
 | `audience` | Who can ever see it: `participants`, or `account` for [private types](#private-types) | Treats it as `account` |
 | `compose` | That a user can create one, and what the form needs. Absent for a type that can't, such as RSS, and for email until 0.3 | – |
 | `compose.finish` | `send`: the type carries out a `send` action. `save`: [core stores it](#types-that-only-save) | Doesn't offer it |
+| `sends` | `true` if saving one leads to something being sent. A [rule can't add one](RULES.md#later-sending). Absent means `true`, unless the type is private and saves | – |
 | `untilDone` | `true` if a message is [shown on its thread's card until it is done](ORGANISING.md#next-steps). Only for a private type that saves | Shows it as an ordinary message |
 
 - **`summarise`** says whether the type's messages have text worth summarising. Core's
-  [built-in rule](ORGANISING.md#the-built-in-rules) reads it, as core names no type, and [the user's
-  rules](ORGANISING.md#summaries) can leave messages out. For a private type it is the only say, as those rules never match
+  [built-in rule](RULES.md#the-built-in-rules) reads it, as core names no type, and [the user's
+  rules](RULES.md#summaries) can leave messages out. For a private type it is the only say, as those rules never match
   its messages.
 - **A type says what it means, never how it looks.** No colours, CSS classes or drawings. The client
   decides that `private` is yellow, so a new look needs no type's deploy, and a client that isn't a web page
@@ -91,12 +92,11 @@ manifest says, so a new type needs no client release. It may add a richer view f
 
 ### Variables
 
-Details of a message that a [rule](ORGANISING.md#what-a-rule-can-match) can match, and a client can show as a choice. Core never reads
-`detail`, so a type hands these over separately. They are what the type's own
-[parser](ORGANISING.md#variables-and-parsers) found.
+Details of a message that a [rule](RULES.md) can match, and a client can show as a choice. Core never reads `detail`,
+so a type hands these over separately. **They make the type a [module](MODULES.md#a-message-types-own) like any
+other,** registered in the same way. The difference is that it has read the message already, so core never calls it.
 
-**A type's own** are read in a rule with [`run`](ORGANISING.md#variables-and-parsers) and the type's name, as in `run`
-email, which gives `email.reason`:
+**A type's own** are read in a rule with `run` and the type's name, as in `run` email, which gives `email.reason`:
 
 - **The manifest lists them:** a `key`, a `kind` (`text`, `choice`, `address`, `yesNo`, `number`
   or `date`, a day such as `2027-02-14`), and for a `choice` the
@@ -104,21 +104,18 @@ email, which gives `email.reason`:
 - **Each message carries its own** in the envelope: `"variables": { "reason": "ci_activity" }`. At most 20, of 500
   characters each. One the manifest doesn't list is dropped, not refused.
 - One added to a manifest later exists only on messages that arrive after that.
-- **`threadKey` lists the values that say what a message is about,** such as an order number. If all of them are there,
-  a rule gets a [thread to join](ORGANISING.md#keeping-messages-together), as `<name>.thread`. Core looks it up, and the
-  type or parser never names a thread. No variable may be called `thread`.
 
 **Two are common to every type,** and read with `run` message, as `message.suspect` and `message.automatic`. Core names
-and words them, so no manifest lists them or uses their names. One that is left out is `no`:
+and words them, so no manifest lists them or uses their names. One that is left out is `false`:
 
-| | `yes` when | [Built-in rule](ORGANISING.md#the-built-in-rules) that uses it |
+| | `true` when | [Built-in rule](RULES.md#the-built-in-rules) that uses it |
 | --- | --- | --- |
 | `suspect` | The type thinks the message is forged or spam | "Suspect mail": it starts a thread of its own, in spam |
 | `automatic` | It is an out-of-office reply or similar | "Answers": it doesn't bring a waiting thread back |
 
-**A stranger can write what most variables are taken from.** So they may make a rule match, and [nothing
-else](ORGANISING.md#variables-and-parsers) but give a [date within a limit](ORGANISING.md#days-and-delays). `suspect`
-is the type's own judgement, never the message's word.
+**A stranger can write what most variables are taken from.** So [little can be done with one](RULES.md#values): it may
+make a rule match, be stored as a tag, or be a date within a limit. `suspect` is the type's own judgement, never the
+message's word.
 
 ### Words and languages
 
@@ -167,7 +164,7 @@ the usual path, with the `Idempotency-Key` as its `dedupeKey`. No type code runs
 and not one with a choice, so that each has its own icon, words and count, and a client needs to know about neither.
 Next steps have `summarise` off, as the card shows them anyway.
 
-**A [rule](ORGANISING.md#adding-a-message) can add a message of such a type too,** if it is private.
+**A [rule](RULES.md#adding-a-message) can add a message of such a type too,** if it is private.
 
 ## 2. Intake calls
 
@@ -196,7 +193,7 @@ opaque. Because it is fixed by the content, file names and rows are the same on 
 - **A `deliveryId` seen before** (the last 20 are kept): a retry. Nothing changes, and the stored result
   is returned.
 - **New `deliveryId`:** a second real delivery, such as mail to yourself. Core adds the delivered
-  address. No [rule](ORGANISING.md#rules) runs, with one exception.
+  address. No [rule](RULES.md) runs, with one exception.
   **If core only had the copy you sent,** this is its first arrival, and counts as new mail.
 - **A copy the type marks `suspect` needs its own `dedupeKey`,** so it is a separate message. Otherwise a
   forged copy could move the real one into spam or, arriving first, take its place there.
@@ -216,7 +213,8 @@ opaque. Because it is fixed by the content, file names and rows are the same on 
   "title": "…",
   "preview": "…",
   "participants": [
-    { "role": "from", "address": { "kind": "email", "value": "a@example.com" }, "name": "A" },
+    { "role": "from", "address": { "kind": "email", "value": "a@example.com" }, "name": "A",
+      "domains": ["example.com"] },
     { "role": "to", "address": { "kind": "email", "value": "me@example.com" } }
   ],
   "deliveredTo": ["me@example.com"],
@@ -227,7 +225,7 @@ opaque. Because it is fixed by the content, file names and rows are the same on 
   },
   "senderKind": "notification",
   "about": { "key": "…", "name": "…", "state": "bad", "says": "Failed", "link": "https://…" },
-  "variables": { "suspect": "no", "automatic": "no", "list": "…" },
+  "variables": { "suspect": false, "automatic": false, "list": "…" },
   "hints": { "lossy": false, "truncated": false, "canary": "…" },
   "files": [{ "id": "raw", "role": "raw" }, { "id": "p1", "role": "attachment", "name": "x.pdf" }],
   "content": { "file": "content", "sha256": "…" }
@@ -235,10 +233,14 @@ opaque. Because it is fixed by the content, file names and rows are the same on 
 ```
 
 - `sortAt` is when the item reached us, not a date the sender wrote.
-- `senderVerified` is `yes`, `no` or `unknown`: whether the type can vouch for the `from` address. **Every
-  client shows anything but `yes`,** and flags a sender who is new to the thread.
-- `variables` holds [what the type's parser found](#variables), `suspect` and `automatic` among it. **A type names no
-  place:** core's [rules](ORGANISING.md#the-built-in-rules) decide where a message goes.
+- `domains`, on the `from` address, is its domain and each one above it that has the same owner, nearest first. It
+  lets a [contact be a whole domain](ORGANISING.md#contacts). `contract` works it out, for kinds of address that have
+  domains.
+- `senderVerified` is `yes`, `no` or `unknown`: whether the type can vouch for the `from` address. Only `yes` lets a
+  rule see [`message.from`](RULES.md#conditions). **Every client shows anything but `yes`,** and flags a sender who is
+  new to the thread.
+- `variables` holds [what the type found](#variables), `suspect` and `automatic` among it. **A type names no
+  place:** core's [rules](RULES.md#the-built-in-rules) decide where a message goes.
 - `senderKind` and the optional `about` say [who sent it and what it's about](ORGANISING.md#who-sent-it-and-what-its-about).
 - Limits: 1 MB an envelope, 1,000 participants (core indexes them all, some in the background),
   12 thread keys, 1,000 files. A type must trim to these and set `truncated`, not have the message
@@ -264,19 +266,19 @@ type.
 
 ### How core finds the thread
 
-This is what [`run` findThread](ORGANISING.md#variables-and-parsers) does, the same for every type. The
-[rules](ORGANISING.md#the-built-in-rules) then decide whether to join what it finds. Keys are opaque, and separate for
+This is what [`run` findThread](MODULES.md#built-in-modules) does, the same for every type. The
+[rules](RULES.md#the-built-in-rules) then decide whether to join what it finds. Keys are opaque, and separate for
 each type.
 
-**A `suspect` message never gets this far,** as a built-in rule [stops](ORGANISING.md#stop) the list first. It starts
-a thread for itself alone, in spam.
+**A `suspect` message never gets this far,** as a built-in rule [stops](RULES.md#order-and-stop) the list first. It
+starts a thread for itself alone, in spam.
 
 1. Look up `own`. **It exists if a reply arrived first** and reserved it.
 2. Look up `joins` in order. The first that exists wins.
 3. If `weak.search` is set, look up its key. **A weak key holds up to 10 threads**, the most recently used,
    as unrelated threads often share a subject. The newest that is recent enough wins, and that shares a
    participant if asked. Every message *registers* its weak key, but only some *search* by it.
-4. Otherwise it is empty, and a rule that joins it starts a new thread.
+4. Otherwise it gives a [reference to a new thread](RULES.md#joining-a-thread), and a rule that joins it starts one.
 
 A reply sent from here needs none of this, as its thread is known.
 

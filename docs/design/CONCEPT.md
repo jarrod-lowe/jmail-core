@@ -75,9 +75,12 @@ Later features, not designed for yet but not to be ruled out:
 - Smarter threading, including working out that a new message of one type
   belongs in a thread of another type.
 - Moving messages between threads, merging threads, and splitting them.
-- Managing people by hand: creating, editing and merging them.
+- Merging people by hand. Adding contacts, and putting them in groups for rules to use, has [been
+  designed](architecture/ORGANISING.md#contacts) (2026-12-28).
+- Rules that send something, such as an automatic reply. None can now, and [the design leaves
+  room](architecture/RULES.md#later-sending) (2026-12-28).
 - Automatic rules that archive or flag messages as they arrive. Rules that label
-  have [been designed](architecture/ORGANISING.md#rules) (2026-12-27).
+  have [been designed](architecture/RULES.md) (2026-12-27).
 - Bulk import of existing history from Gmail. Its summaries are made up front (2026-12-26).
 - Push notifications to phones.
 - Programmatic access for scripts or AI assistants, with scoped tokens.
@@ -129,6 +132,7 @@ Later features, not designed for yet but not to be ruled out:
   what notifies you, leave messages out of AI summaries or set the summary, and
   add a note or next step, put messages in a thread you picked or
   keep those about one thing together, and act after a delay or on a date.
+  What a rule knows comes from modules, and [more can be added](architecture/MODULES.md) (2026-12-28).
 - **Labels belong to threads,** and a flag is one of them. This is the starting assumption;
   leave room to move them to messages if implementation shows that's the
   better choice.
@@ -146,7 +150,7 @@ Later features, not designed for yet but not to be ruled out:
   search work by person as well as by address, and tells a client which
   channels it can use to reach someone. Each account has its own people. For
   now, a person is created automatically for every address we see, and marked
-  as created automatically; managing people by hand comes later.
+  as created automatically. You can add contacts yourself, and group them. Merging comes later.
 - **Search works across types.** One search covers every message type at once,
   and narrowing to particular types is just another filter. Filters on the
   common fields (sender, recipient, date, label, read and flagged state) mean

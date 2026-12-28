@@ -26,9 +26,11 @@ All under `/v1/accounts/{acct}` except the first four.
 | `POST /files:link` | Download links for up to 50 files, or [small copies](CLIENT-NEEDS.md#small-pictures) of pictures |
 | `POST /uploads` | A checked upload link |
 | `GET`, `POST`, `PATCH`, `DELETE /labels` | Your own labels. `POST /labels/{id}:restore` [undoes deleting one](CLIENT-NEEDS.md#undoing-a-deleted-label) |
-| `GET`, `POST`, `PATCH`, `DELETE /rules` | [Rules](ORGANISING.md#rules) and their steps, in one list for each kind of event. Built-in ones are marked, and only their few values can change. `POST /rules/{id}:apply` runs [the actions you name](ORGANISING.md#making-one) over mail already here |
-| `POST /rules:preview` | What an unsaved rule matches, what each action would do, its near misses, and later how many parser runs it needs |
-| `GET /people`, `GET /people/{id}` | People. `starting=` [finds them as you type](CLIENT-NEEDS.md#finding-people-as-you-type) |
+| `GET`, `POST`, `PATCH`, `DELETE /rules` | [Rules](RULES.md#the-stored-form), with their steps and descriptions, in one list for each kind of event. Built-in ones are marked, and only their few values can change. The list ends with ["after everything"](RULES.md#after-everything). `POST /rules/{id}:apply` runs [the actions you name](RULES.md#making-one) over mail already here |
+| `GET /modules`, `PATCH /modules/{name}` | What [modules](MODULES.md) there are, with the values and arguments of each. Turns a plugin on or off, and approves what it may see and ask |
+| `POST /rules:preview` | What an unsaved rule matches, what each action would do, its near misses, and later how many plugin runs it needs |
+| `GET /people`, `GET /people/{id}` | People. `starting=` [finds them as you type](CLIENT-NEEDS.md#finding-people-as-you-type), and `label=` lists a group |
+| `POST /people`, `PATCH /people/{id}` | Adds or changes a [contact](ORGANISING.md#contacts): its name, addresses, whole domains and labels |
 | `PATCH /settings` | The account's own settings: its language and time zone |
 | `GET`, `PUT /types/{type}/settings` | A type's settings |
 | `POST /drafts`, `PATCH`, `DELETE /drafts/{id}` | 0.3: common fields, plus `typeOptions` that core doesn't read. [More](CLIENT-NEEDS.md#drafts) |
@@ -119,7 +121,7 @@ Core keeps the values and never reads them, so an app can add a setting with no 
 **Summaries are written in the account's language,** whatever the thread's (the owner, 2026-12-27).
 
 - Each summary records the language it is in, so a client can mark it for screen readers, and who wrote it: `ai`, or a
-  rule. [Text from your own rule](ORGANISING.md#summaries) has no language recorded, and is never translated.
+  rule. [Text from your own rule](RULES.md#summaries) has no language recorded, and is never translated.
 - After a change of language, a thread keeps its old summary until its next message. Rewriting
   them all would cost about as much as an import.
 - **Only English has been tested.** Nano is listed for English, Spanish, French, German, Japanese and

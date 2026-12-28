@@ -40,14 +40,17 @@ Nothing is built. **Designed** means another page says how. **Proposed** means i
 | **Labels and rules** | | | |
 | Adds, takes off, makes and renames labels | `/labels`, `threads:modify` | Designed | 5 |
 | Undoes deleting a label | `labels:restore` | [Proposed](#undoing-a-deleted-label) | 10 |
-| Builds a rule from an email, with matches and near misses | [Rules](ORGANISING.md#making-one) | Designed | 6 |
-| Blocks a sender | [A rule that moves to spam](ORGANISING.md#trash-and-spam) | Designed. **Not in the mock-up yet** | 6 |
-| Leaves mail out of summaries, or gives it a summary of your own | [Summaries by rule](ORGANISING.md#summaries) | Designed. **Not in the mock-up yet** | 7 |
-| Archives, files or marks mail read by rule, and says which rule did it | [Your rules](ORGANISING.md#when-your-rule-moves-a-thread) | Designed. **Not in the mock-up yet** | 6 |
-| Sends messages like this one to a thread you pick | [Joining a thread](ORGANISING.md#joining-a-thread) | Designed. **Not in the mock-up yet** | 6 |
-| Archives a thread by rule after a delay, or brings it back on a date in the message, and says so on the card | [Days and delays](ORGANISING.md#days-and-delays) | Designed. **Not in the mock-up yet** | 6 |
-| Adds a next step or note by rule, or [finishes one](ORGANISING.md#finishing-next-steps), and says which rule did | [Adding a message](ORGANISING.md#adding-a-message) | Designed. **Not in the mock-up yet** | 11 |
-| Shows the built-in rules above and below yours in one list, and changes their few values | [Built-in rules](ORGANISING.md#the-built-in-rules) | Designed. **Not in the mock-up yet** | 6, 9 |
+| Builds a rule from an email, with matches and near misses | [Rules](RULES.md#making-one) | Designed | 6 |
+| Blocks a sender | [A rule that moves to spam](RULES.md#trash-and-spam) | Designed. **Not in the mock-up yet** | 6 |
+| Leaves mail out of summaries, or gives it a summary of your own | [Summaries by rule](RULES.md#summaries) | Designed. **Not in the mock-up yet** | 7 |
+| Archives, files or marks mail read by rule, and says which rule did it | [Your rules](RULES.md#when-your-rule-moves-a-thread) | Designed. **Not in the mock-up yet** | 6 |
+| Sends messages like this one to a thread you pick | [Joining a thread](RULES.md#joining-a-thread) | Designed. **Not in the mock-up yet** | 6 |
+| Archives a thread by rule after a delay, or brings it back on a date in the message, and says so on the card | [Days and delays](RULES.md#days-and-delays) | Designed. **Not in the mock-up yet** | 6 |
+| Adds a next step or note by rule, or [finishes one](RULES.md#finishing-next-steps), and says which rule did | [Adding a message](RULES.md#adding-a-message) | Designed. **Not in the mock-up yet** | 11 |
+| Shows the built-in rules above and below yours in one list, with "after everything" last, and changes their few values | [Built-in rules](RULES.md#the-built-in-rules) | Designed. **Not in the mock-up yet** | 6, 9 |
+| Gives a rule a description, and says when no rule chose a message's thread | [The stored form](RULES.md#the-stored-form), [after everything](RULES.md#after-everything) | Designed. **Not in the mock-up yet** | 6 |
+| Keeps contacts, with groups and whole domains | [Contacts](ORGANISING.md#contacts) | Designed. **Not in the mock-up yet** | 6 |
+| Turns a plugin on, after showing what it sees and may ask | [Approving a plugin](MODULES.md#approving-a-plugin) | Designed. **Not in the mock-up yet** | Later |
 | **Everything** | | | |
 | Finds by words, meaning, place, label, person and date | `POST /search` | Designed | 6 |
 | Scrolls anywhere in a long list | [Month totals](DATA-MODEL.md#any-position-in-a-big-inbox) | Designed | 5 |
@@ -100,7 +103,7 @@ On a card kept for thinking about, the client shows the question itself, such as
 ### Changing and deleting a note
 
 The same for a next step. Only for messages of a [type that only saves](TYPE-CONTRACT.md#types-that-only-save),
-written by you or [by your rule](ORGANISING.md#adding-a-message). Changing a rule's makes it yours. Mail that arrived
+written by you or [by your rule](RULES.md#adding-a-message). Changing a rule's makes it yours. Mail that arrived
 is never changed, and is deleted by the thread.
 
 - **`PATCH /messages/{id}`** replaces its content, as a new version, and sets `editedAt`. It carries the `rev` it
@@ -163,8 +166,8 @@ An action of `jmail-email`, `unsubscribe`, offered on a message only when the se
 
 ### Phone notifications
 
-A new Lambda, `notify`, listens to the bus and uses Web Push. A [built-in rule](ORGANISING.md#the-built-in-rules) says
-which messages count, and [your own](ORGANISING.md#what-a-rule-can-do) can say otherwise. The Lambda follows what is stored
+A new Lambda, `notify`, listens to the bus and uses Web Push. A [built-in rule](RULES.md#the-built-in-rules) says
+which messages count, and [your own](RULES.md#actions) can say otherwise. The Lambda follows what is stored
 on the message.
 
 - **`PUT` and `DELETE /devices/{id}`** add and remove one. Logging out removes it, and so does a push service that says it
@@ -172,7 +175,7 @@ on the message.
 - The user chooses **nothing, people only, or everything**, and whether threads that come back count. "People only"
   leaves out `bulk` and `notification`, so a wrong guess can cost a notification but never the message.
 - One is sent at most once for each message, and not for spam, for anything already read, or for what [a rule of yours
-  filed](ORGANISING.md#when-your-rule-moves-a-thread) anywhere but `inbox` or `now`, unless a rule says `notify`.
+  filed](RULES.md#when-your-rule-moves-a-thread) anywhere but `inbox` or `now`, unless a rule says `notify`.
 - The key that signs them is a secret in SSM, and [can be changed](../CONCEPT.md#files-and-attachments) without every device
   signing up again on the same day.
 

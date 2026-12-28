@@ -38,7 +38,7 @@ Start with [README.md](README.md) for what this is, its status and the reading o
 
 ## Changes
 
-- **Write tests first.** In `spikes/search/` and `spikes/summary/`, run `make test lint`
+- **Write tests first.** In `spikes/search/`, `spikes/summary/` and `spikes/rules/`, run `make test lint`
   before pushing.
 - **Changes go through a pull request.** Codex reviews it (👀 while it works, 👍 if it has
   nothing to say); if no review starts, comment `@codex review`. Reply to every comment,
