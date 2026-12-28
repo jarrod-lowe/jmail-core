@@ -204,7 +204,7 @@ and the notification, are separate choices anyway.
 
 - **You choose the order. `stop` ends that run of the list** (the owner, 2026-12-29). Nothing below it runs, except
   [after everything](#after-everything). Few rules need one: of the starting rules, only the three that send mail to
-  `spam`.
+  `spam`, and "Emptying".
 - **The handler only collects the actions.** Core works out what they come to and carries them out together at the
   end, in [one commit](DATA-MODEL.md#commits): join, finish messages, add messages, then tags, labels, place and
   delay. So a rule can say where a thread goes before any rule has said which thread it is.
@@ -645,6 +645,7 @@ rule old-newsletters "Old newsletters"
   if currentThread.place is archive
   if currentThread.labels contains lb_newsletters
   deleteForGood
+  stop
 ```
 
 - **`moveThread` clears the time and `next`** (the owner, 2026-12-29), as they belong to the place the thread left. The
@@ -935,7 +936,7 @@ account's language (proposed), and are yours from then on. Core's code knows non
 | | Out of Spam (proposed) | `run` message; `run` currentThread; `if` `message.type` is email; `if` `currentThread.place` is spam; `moveThread place=inbox` |
 | | New thread of yours | `run` currentThread; `if` `currentThread.isNew` is true; `moveThread place=now` |
 | | Summarise what you write | As "Summarise" |
-| `time.comes` | Emptying | `run` currentThread; `if` `currentThread.place` is trash or spam; [`deleteForGood`](#deleting-for-good) |
+| `time.comes` | Emptying | `run` currentThread; `if` `currentThread.place` is trash or spam; [`deleteForGood`](#deleting-for-good); `stop` |
 | | Its time | `run` currentThread; `if` `currentThread.next` exists; `moveThread place=currentThread.next` |
 | | Notify when it's back | `run` currentThread; `if` `currentThread.place` is now; `notify phone=true` |
 
