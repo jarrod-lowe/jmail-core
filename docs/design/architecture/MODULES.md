@@ -239,9 +239,11 @@ merges that (proposed). It isn't in SSM, which [holds only addresses](README.md#
 
 - **It counts as soon as core is deployed,** in minutes, and changes no rule. A `run` of it gives nothing, as when it
   fails.
-- **Rules that use it keep their `enabled`,** and the API shows [`moduleOff`](RULES.md#turning-a-rule-off). No rule
-  that uses it can be saved until it is on again.
-- **`GET /modules` lists those that are on,** with their values and arguments, for the rule editor.
+- **Rules that use it keep their `enabled`,** and the API shows [`moduleOff`](RULES.md#turning-a-rule-off). They can
+  be edited, moved, turned on or off and deleted as usual, as core still has the manifest to check them against.
+- **If it is removed altogether,** its rules can still be turned off, moved, deleted, or edited to take out that `run`.
+- **`GET /modules` lists them all,** with their values and arguments, and which are off. The rule editor doesn't offer
+  one that is off for a new `run`.
 
 ## Later: patterns of your own
 

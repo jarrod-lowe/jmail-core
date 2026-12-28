@@ -248,7 +248,7 @@ gives a `problem` beside it, which is worked out each time and never stored:
 | `problem` | What the rule does meanwhile |
 | --- | --- |
 | `labelDeleted`: it uses a label you deleted | Nothing. It counts as [broken](#when-something-fails) (proposed), so if it says `summariser=none`, text is still kept from the model |
-| `moduleOff`: it runs a plugin that is off | It runs, and the plugin [gives nothing](MODULES.md#turning-a-plugin-off) |
+| `moduleOff`: it runs a plugin that is off, or was removed | It runs, and the plugin [gives nothing](MODULES.md#turning-a-plugin-off) |
 | `threadGone`: it joins a thread that was deleted | It runs, but [doesn't join](#joining-a-thread) |
 
 So restoring a label brings back only the rules you hadn't turned off yourself.
@@ -725,7 +725,7 @@ The handler relies on none of these to be safe. They catch mistakes. A rule is r
 - its ID is `you` or `core`, as [a label](ORGANISING.md#labels) says one of those, or a rule, put it there, or `true`
   or `false`, or that of a rule [after everything](#after-everything)
 - a value has no `run` for it above, in the same rule, or its module doesn't give it
-- a module isn't there, or [is off](MODULES.md#turning-a-plugin-off)
+- a module isn't there. One that [is off](MODULES.md#turning-a-plugin-off) is no reason to refuse
 - a `run` or an action has an argument it doesn't take, lacks one it needs, or is given the wrong kind
 - an ID isn't of the kind that is wanted there, such as a rule's ID in `label`. A `thread` goes only in `joinThread`,
   and a `date` only in `date`, or either in a module's argument of that kind
