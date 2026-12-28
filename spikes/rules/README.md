@@ -272,7 +272,7 @@ rule forgot-file "Forgotten attachment"
   can't run does the message stay a draft, with nothing held and an error in the log.
 - **`message.text` is only what you wrote,** without what you quoted. Rules never see a note, as it isn't sent.
 - **`findThread` and `currentThread` can't be used,** as you chose the draft's thread, and that is refused when the rule is
-  saved. It goes by the questions in their manifests. Any plugin can be used, and reads what you write before you send it.
+  saved. Any plugin can be used, and reads what you write before you send it.
 
 **The handler needed one line,** to compare text in a list as it does elsewhere, whatever its case.
 Core needed one line to pick the list, and one special case: what `message` is told so far is `held` for a draft, and
@@ -281,9 +281,8 @@ Core needed one line to pick the list, and one special case: what `message` is t
 ## What core and a module say to each other
 
 A module has no access to core. Core calls it with the message, its arguments and the answers so far, and it replies with
-questions or a result. This is `order`, reading the shop's second email about an order. Its manifest says it may ask for
-`thread by order.number` and `thread by order.tracking`, and for its own tags on a thread it was given. Some of the
-message is left out here.
+questions or a result. This is `order`, reading the shop's second email about an order. Some of the message
+is left out here.
 
 ```text
 core    {"message": {"from": "orders@shop.example", "domain": "shop.example",
@@ -303,10 +302,15 @@ order   {"result": {"isOrder": true, "number": "ct_shop/1001", "tracking": "TRK-
 
 - **`order` could only hand back one of those two threads,** and only as `thread`, which its manifest says is one. Any
   other ID, or one of another kind, refuses the whole result.
+- **Every plugin may ask the same two questions, with nothing to list or approve** (the owner, 2026-12-29): which thread has
+  one of its own tags, and what those tags are on a thread it was just given. A tag is its own if it has the plugin's name and
+  one of the values in its manifest. Any other question, and nothing it says is used.
+- **The operator can turn a plugin off, for every account.** It isn't called, and gives nothing, just as when it fails. The
+  rules that use it are left as they are, can still be saved, and work again once it is on.
 - **That is both of its two rounds,** so `order` has none left.
 - **At commit core asks again.** If any answer has changed, all the rules run again. A module whose own answers are the
   same isn't run again. In the walk-through with two emails at once, only those that ask about threads ran again.
-- **Built-in modules work the same way.** `currentThread` asks "what is decided so far?" and `message` asks "what has it
+- **Built-in modules work the same way,** and aren't held to those two questions, as they are part of core. `currentThread` asks "what is decided so far?" and `message` asks "what has it
   joined?", so the handler has no special case. Core asks again at each `run`. So a rule below a join sees
   `message.thread`, though one above it ran `message` before there was a thread. No plugin is told it.
 - **That made no rules run again,** in 2,000 random messages, half of them arriving in pairs. `message` itself ran about
@@ -473,7 +477,7 @@ more than this. **These are known gaps, left out as the spike needn't prove them
 **Modules**
 
 - Plugins as Lambdas: signing, the time and size limits, contract versions, `choice` values, `sendsTo` and `words`.
-- Turning a plugin on for an account, approving a new manifest, alarms, and resting one that keeps failing.
+- `moduleOff` on a rule whose plugin is off, alarms, and resting one that keeps failing.
 - Stand-ins such as `r1`. A plugin sees the real ID of a thread here.
 - Keeping results after the commit. Here they last only while the message is being stored.
 - Asking for the tags of only one thread for each message.
@@ -481,8 +485,8 @@ more than this. **These are known gaps, left out as the spike needn't prove them
 **Where the two differ**
 
 - **Every answer is checked again at commit here.** The spec leaves out contacts, and threads that have gone to spam.
-- Some questions have other names: `contact by email`, `soFar by message` and `thread by message.id` here, `contact by address` and `thread
-  by key` there.
+- Some questions have other names: `contact by email`, `soFar by message` and `thread by message.id` here,
+  `contact by address` and `thread by key` there.
 
 ## Size
 
@@ -490,6 +494,6 @@ Lines of code, without blank lines, comments and docstrings:
 
 | Handler | Modules | Exchange | Core | Check on saving | Notation |
 | --- | --- | --- | --- | --- | --- |
-| **60** | 179 | 75 | 434 | 181 | 129 |
+| **60** | 169 | 75 | 435 | 181 | 129 |
 
 **Core is the big part,** not the modules. Over a third of it decides what the actions come to, with every guarantee in it.

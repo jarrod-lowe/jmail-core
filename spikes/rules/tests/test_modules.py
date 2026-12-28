@@ -1,12 +1,15 @@
 """The exchange: what a module may ask, what it may hand back, and what is kept."""
 
+from copy import deepcopy
+
 import pytest
 
 from rulespike import modules, walks
+from rulespike.check import problems
 from rulespike.exchange import READS
 from rulespike.modules import ask, module
 from rulespike.notation import parse
-from rulespike.setup import new_core
+from rulespike.setup import IDS, new_core
 from rulespike.walks import SHOP, Walk, swap
 
 TRY_IT = """
@@ -28,7 +31,7 @@ def evil(result, args=None):
 
     kinds = {"thread": "thread", "label": "label", "place": "place"}
     wanted = dict.fromkeys(kinds, "text") if args is None else kinds
-    plugin = module(evil, kinds, wanted, ["thread by evil.key", "tags by evil.key"], plugin=True)
+    plugin = module(evil, kinds | {"key": "text"}, wanted, plugin=True)
     return Walk("", yours=parse(TRY_IT.format(args=args or "")), replace=[plugin])
 
 
@@ -102,11 +105,20 @@ rule bad "Bad"
         ask("thread", "my.parcel", "TRK-A1"),
         ask("thread", "message.id", "m1"),
         ask("contact", "email", SHOP),
+        ask("thread", "order.key", "x"),
+        ask("thread", "evil.unlisted", "x"),
+        ask("thread", "evil", "x"),
+        ask("tags", "order.number", "x"),
+        ask("contact", "evil.key", SHOP),
+        ask("soFar", "message", "m1"),
+        ask("decided", "message", "m1"),
+        ask("youWrote", "thread", "th_backups"),
     ],
 )
-def test_a_plugin_asks_only_about_its_own_tags(question):
+def test_a_plugin_asks_only_the_shared_questions_about_its_own_tags(question):
     row = evil(lambda *_: {"questions": [question]}).mail("", SHOP, "Hello")
     assert "Refused: may not ask" in row["log"][0]
+    assert row["rules"][-1] == "No place yet"  # and the message is stored
 
 
 def test_it_cant_ask_for_its_own_tags_on_a_thread_it_wasnt_given():
@@ -122,18 +134,70 @@ def test_it_cant_ask_for_anothers_tags_on_a_thread_it_was_given():
     assert "Refused: may not ask for tags by order.number" in row["log"][0]
 
 
-def test_a_plugin_that_says_it_will_ask_for_anothers_tags_isnt_registered():
-    core = new_core()
-
+def test_every_plugin_may_ask_the_same_two_and_its_manifest_says_nothing_of_it():
     def nosy(message, args, answers):
-        return {"result": {}}
+        if not answers:
+            return {"questions": [ask("thread", "nosy.key", "x")]}
+        if len(answers) == 1:
+            found = answers[0]["answer"]["thread"]["id"]
+            return {"questions": [ask("tags", "nosy.key", found)]}
+        return {"result": {"key": "x", "thread": answers[0]["answer"]["thread"]}}
 
-    for question in ("thread by order.number", "tags by order.number", "thread by my.*"):
-        with pytest.raises(ValueError, match="its own"):
-            core.register(module(nosy, {}, questions=[question], plugin=True))
+    plugin = module(nosy, {"key": "text", "thread": "thread"}, plugin=True)
+    assert "questions" not in plugin["manifest"]
+    rules = """
+rule r "R"
+  run nosy
+  if nosy.key exists
+  joinThread thread=nosy.thread
+  tagThread value=nosy.key"""
+    walk = Walk("", yours=parse(rules), replace=[plugin])
+    first, second = (walk.mail("", sender, "Hello") for sender in (SHOP, "a@b.example"))
+    assert first["thread"] == second["thread"] and first["log"] == second["log"] == []
+
+
+def test_a_plugin_cant_take_the_name_of_another():
     with pytest.raises(ValueError, match="taken"):
-        core.register(module(modules.order, {}, plugin=True))
-    core.register(module(nosy, {}, questions=["thread by nosy.key"], plugin=True))
+        new_core().register(module(modules.order, {}, plugin=True))
+
+
+# --- a plugin that the operator turned off ---
+
+
+def test_a_plugin_that_is_off_gives_what_a_failed_one_does_and_isnt_called():
+    def story(**setup):
+        walk = Walk("", **setup)
+        rows = [walk.mail("", SHOP, f"Order {n}", "Thank you.") for n in (1001, 1001, 1002)]
+        parts = [{k: v for k, v in row.items() if k != "log"} for row in rows]
+        return walk.core, parts, rows
+
+    off, parts, rows = story(plugins_off=["order"])
+    _, failed, _ = story(replace=[swap("order", walks.crashes)])
+    _, on, _ = story()
+    assert parts == failed != on
+    assert "order" not in [name for _, name in off.runs]
+    assert "order: Refused: it is turned off" in rows[0]["log"]
+
+
+def test_turning_a_plugin_off_and_on_again_leaves_the_rules_as_they_are():
+    core = new_core(plugins_off=["order"])
+    before = deepcopy(core.rules)
+    assert before == new_core().rules
+    manifests = {name: m["manifest"] for name, m in core.modules.items()}
+    for rule in core.rules:  # core still has the manifest, so each can be edited and saved
+        assert problems(rule, manifests, IDS) == []
+    walk = Walk("")
+    walk.core.off.add("order")
+    assert walk.mail("", SHOP, "Order 1001", "Thank you.")["log"]
+    walk.core.off.clear()
+    again = walk.mail("", SHOP, "Order 1001", "Thank you.")
+    assert again["log"] == [] and "order" in [name for _, name in walk.core.runs]
+    assert walk.core.rules == before
+
+
+def test_only_a_plugin_can_be_off():
+    """Core needs its own modules, to store a message at all."""
+    assert Walk("", plugins_off=["message", "findThread"]).mail("", SHOP, "Hello")["log"] == []
 
 
 def test_a_plugin_is_sent_only_the_parts_of_the_message_it_reads():
@@ -272,8 +336,6 @@ def test_a_plugin_isnt_told_which_thread_a_message_is_in():
     assert seen and "th_backups" not in str(seen)
     with pytest.raises(ValueError, match="can't be read"):
         new_core().register(module(evil, {}, plugin=True, reads=["thread"]))
-    with pytest.raises(ValueError, match="its own"):
-        new_core().register(module(evil, {}, questions=["soFar by message"], plugin=True))
 
 
 def test_different_arguments_are_a_different_result():

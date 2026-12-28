@@ -9,13 +9,12 @@ from datetime import date, timedelta
 from rulespike.exchange import READS
 
 
-def module(run, values, args=(), questions=(), plugin=False, version=1, reads=("subject", "text")):
+def module(run, values, args=(), plugin=False, version=1, reads=("subject", "text")):
     manifest = {
         "name": run.__name__,
         "version": version,
         "args": dict(args),
         "values": values,
-        "questions": list(questions),
         "reads": list(reads),  # only for a plugin: core's own modules see it all
     }
     return {"manifest": manifest, "run": run, "plugin": plugin}
@@ -190,25 +189,21 @@ BUILT_IN = [
             **dict.fromkeys(("sendAnyway", "held"), YES_NO),
             **{"to": "addresses", "toCount": "number"},
         },
-        questions=["soFar by message"],
     ),
     module(email, {"list": TEXT}),
     module(
         contacts,
         {"id": TEXT, "count": "number", "labels": "labels"},
         {"email": "addresses"},
-        ["contact by email"],
     ),
     module(
         findThread,
         {"thread": "thread", "youWrote": YES_NO},
-        questions=["thread by message.id", "youWrote by thread"],
     ),
-    module(taggedThread, {"thread": "thread"}, {"key": "key", "value": TEXT}, ["thread by my.*"]),
+    module(taggedThread, {"thread": "thread"}, {"key": "key", "value": TEXT}),
     module(
         currentThread,
         {"isNew": YES_NO, "place": "place"},
-        questions=["decided by message"],
     ),
     module(
         dates,
@@ -224,17 +219,12 @@ PLUGINS = [
             **{"deliveredTracking": TEXT, "allDelivered": YES_NO, "thread": "thread"},
         },
         {"issuer": TEXT},
-        [
-            *("thread by order.number", "thread by order.tracking"),
-            *("tags by order.tracking", "tags by order.deliveredTracking"),
-        ],
         plugin=True,
     ),
     module(courier, {"tracking": TEXT, "status": TEXT}, plugin=True),
     module(
         build,
         {"result": TEXT, "branch": TEXT, "thread": "thread"},
-        questions=["thread by build.branch"],
         plugin=True,
         reads=["domain", "subject", "text"],
     ),

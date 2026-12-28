@@ -34,7 +34,7 @@ ACTIONS = {
 DO = {ARRIVES: set(ACTIONS) - {"holdMessage"}, PRE_SEND: {"holdMessage"}}
 ONLY_A_DRAFT = {"sendAnyway", "held"}
 A_DRAFT_HAS = {"type", "subject", "text", "hasFile", "to", "toCount"} | ONLY_A_DRAFT
-NOT_OF_A_DRAFT = {"thread by message.id", "decided by message"}
+NOT_OF_A_DRAFT = ("findThread", "currentThread")
 ONLY_THE_FIRST = ("joinThread", "moveThread", "moveThreadLater", "summariseThread", "notify")
 LISTS = {"labels": "label", "addresses": "text"}  # what each list holds
 LITERALS = {str: "text", bool: "yesNo", int: "number", float: "number"}
@@ -101,8 +101,8 @@ def problems(rule, manifests, ids):
                 found.append(f"there is no module {step['run']}, or its name can't be used")
                 continue
             check_args(args, manifests[step["run"]]["args"])
-            if when == PRE_SEND and set(manifests[step["run"]]["questions"]) & NOT_OF_A_DRAFT:
-                found.append(f"{step['run']} asks which thread, and you chose that when {when}")
+            if when == PRE_SEND and step["run"] in NOT_OF_A_DRAFT:
+                found.append(f"{step['run']} finds a thread, and you chose that when {when}")
             names[name] = step["run"]
             asked = args.get("email")
             by_sender = (

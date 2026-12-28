@@ -217,7 +217,7 @@ def test_a_draft_can_use_a_plugin_that_asks_about_threads():
         'rule r "R"\n run order issuer="x"\n if order.isOrder is true\n holdMessage text="No"',
     )
     assert held(core.you_send("d1")) == {"r": True}
-    assert "asks" not in wrong(" run order\n if order.isOrder is true\n" + HOLD)
+    assert "finds" not in wrong(" run order\n if order.isOrder is true\n" + HOLD)
 
 
 def test_a_rule_can_see_that_one_above_it_has_held_the_message():
@@ -368,8 +368,8 @@ HOLD = ' holdMessage text="No"'
         (" sendMessage", "no action sendMessage"),
         (" if message.thread missing\n" + HOLD, "no message.thread when"),
         (' run message as m\n if m.from is "a@b.example"\n' + HOLD, "no message.from when"),
-        (" run currentThread\n if currentThread.isNew is true\n" + HOLD, "currentThread asks"),
-        (" run findThread\n if findThread.youWrote is true\n" + HOLD, "findThread asks"),
+        (" run currentThread\n if currentThread.isNew is true\n" + HOLD, "currentThread finds"),
+        (" run findThread\n if findThread.youWrote is true\n" + HOLD, "findThread finds"),
         (" holdMessage", "holdMessage needs text"),
         (' if message.to is "a@b.example"\n' + HOLD, "a list needs contains"),
         (" if message.to contains now\n" + HOLD, "can't be compared"),

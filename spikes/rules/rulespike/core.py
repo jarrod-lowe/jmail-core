@@ -7,7 +7,7 @@ has changed. For a draft, `you_send` does it all.
 import json
 from datetime import date, timedelta
 
-from rulespike.exchange import IDS, READS, exchange, is_id
+from rulespike.exchange import IDS, READS, Refused, exchange, is_id
 from rulespike.handler import run_rules
 from rulespike.senders import domains
 from rulespike.types import ARRIVES, PRE_SEND, TYPES, can_add
@@ -36,7 +36,7 @@ MOST = 2  # messages added because of one that arrives, and finished
 
 
 class Core:
-    def __init__(self, modules, rules, after, contacts=(), labels=()):
+    def __init__(self, modules, rules, after, contacts=(), labels=(), off=()):
         """`rules` has the account's rules in their order. Those with the same `when` are one list.
         `after` has core's own, which run once those are done, so that no `stop` skips them."""
         self.rules, self.after, self.modules = rules, after, {}
@@ -47,14 +47,13 @@ class Core:
             self.add_contact(contact)
         self.threads, self.messages, self.tags, self.drafts = {}, {}, {}, {}
         self.runs, self.log = [], []
+        self.off = set(off)  # plugins the operator turned off, for every account
         self.hours = 0  # the clock, for delays
 
     def register(self, module):
-        name, questions = module["manifest"]["name"], module["manifest"]["questions"]
-        own = all(q.startswith((f"thread by {name}.", f"tags by {name}.")) for q in questions)
-        kept = name == "my" or name.startswith("my-")
-        if kept or name in self.modules or (module["plugin"] and not own):
-            raise ValueError(f"{name}: the name is taken, or it asks about what isn't its own")
+        name = module["manifest"]["name"]
+        if name == "my" or name.startswith("my-") or name in self.modules:
+            raise ValueError(f"{name}: the name is taken")
         if module["plugin"] and set(module["manifest"]["reads"]) - set(READS):
             raise ValueError(f"{name}: it reads what can't be read")
         self.modules[name] = module
@@ -159,8 +158,10 @@ class Core:
         asked = []
         if before is None or any(ask(question) != answer for question, answer in before):
             asked, values = [], {}
-            self.runs.append((message["id"], name))
             try:
+                if self.modules[name]["plugin"] and name in self.off:
+                    raise Refused("it is turned off")
+                self.runs.append((message["id"], name))
                 values = exchange(self.modules[name], message, args, ask)
             except Exception as error:
                 draft["failed"].add(name)

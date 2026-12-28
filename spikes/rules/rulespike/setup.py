@@ -77,10 +77,10 @@ def account(yours=None, off=()):
     return [rule | {"enabled": False} if rule["id"] in off else rule for rule in rules]
 
 
-def new_core(yours=None, contacts=CONTACTS, replace=(), off=()):
+def new_core(yours=None, contacts=CONTACTS, replace=(), off=(), plugins_off=()):
     """`replace` swaps modules for others of the same name, such as one that crashes."""
     chosen = {m["manifest"]["name"]: m for m in modules.BUILT_IN + modules.PLUGINS}
     chosen |= {m["manifest"]["name"]: m for m in replace}
-    core = Core(chosen.values(), account(yours, off), load("after"), contacts, LABELS)
+    core = Core(chosen.values(), account(yours, off), load("after"), contacts, LABELS, plugins_off)
     core.new_thread("archive", "th_backups")  # the thread the user picked
     return core
