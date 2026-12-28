@@ -10,11 +10,12 @@ from datetime import date
 ROUNDS = 2
 # What every plugin may ask, about a tag named after itself and one of its values. None is approved.
 QUESTIONS = ("thread", "tags")
-# All that a plugin may read of a message and a thread, if its manifest says so.
+# All that a plugin may read, if its manifest says so: parts of a message and a thread, and `today`.
 OF_MESSAGE = ("type", "from", "domain", "claimedFrom", "claimedDomain", "subject", "text")
 OF_MESSAGE += ("hasFile", "arrived", "to", "toCount")
 OF_THREAD = ("isNew", "place", "next", "labels")
 READS = (*(f"message.{name}" for name in OF_MESSAGE), *(f"thread.{name}" for name in OF_THREAD))
+READS += ("today",)
 # What an ID can be the ID of. It is written {"id": "th_1"} whatever it is, so what holds it says
 # which: an argument or a value, by its kind in the manifest, and a part of an answer, by this.
 IDS = ("thread", "label", "place", "type", "rule", "summariser")
@@ -37,7 +38,8 @@ def wire(value):
 
 def exchange(module, message, args, ask):
     """Run one module, and return its values. `ask` answers one question, and says what the thread
-    is now. It is sent only what it reads, and one that reads nothing gets only its arguments."""
+    is now, and the date. It is sent only what it reads, and one that reads nothing gets only its
+    arguments."""
     manifest, answers = module["manifest"], []
     was_given = given(args, manifest["args"])
     message = {k: v for k, v in message.items() if f"message.{k}" in manifest["reads"]}
@@ -46,6 +48,8 @@ def exchange(module, message, args, ask):
     if names:
         more = {"thread": ask({"find": "decided", "by": "thread", "is": names})}
         was_given |= given(more["thread"], ANSWERS["decided"])
+    if "today" in manifest["reads"]:
+        more["today"] = ask({"find": "today", "by": "account", "is": "now"})
     for round_number in range(ROUNDS + 1):
         reply = wire(module["run"](wire(message), wire(args), wire(answers), **wire(more)))
         if "result" in reply:

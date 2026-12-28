@@ -10,10 +10,16 @@ from rulespike.modules import BUILT_IN, module
 from rulespike.notation import parse
 from rulespike.setup import IDS, new_core
 from rulespike.types import ARRIVES, TIME, TRIGGERS
-from rulespike.walks import SISTER
+from rulespike.walks import SHOP, SISTER, Walk
 
 GENERIC, MESSAGE, THREAD = [], ["message.subject"], ["thread.place", "thread.labels"]
-KINDS = {"generic": GENERIC, "message": MESSAGE, "thread": THREAD, "both": MESSAGE + THREAD}
+KINDS = {
+    "generic": GENERIC,
+    "today": ["today"],
+    "message": MESSAGE,
+    "thread": THREAD,
+    "both": MESSAGE + THREAD,
+}
 SEEN = {"message": {"subject": "Hello"}, "thread": {"place": {"id": "now"}, "labels": []}}
 
 
@@ -76,6 +82,7 @@ def test_each_kind_can_be_saved_and_run_where_there_is_what_it_reads(kind, when)
     part = {"message": {}, "args": {"with": "x"}, "answers": []}
     part |= {"message": SEEN["message"]} if kind in ("message", "both") else {}
     part |= {"thread": SEEN["thread"]} if kind in ("thread", "both") else {}
+    part |= {"today": walk.core.today} if kind == "today" else {}
     assert sent == [part]
     assert walk.core.threads["th_2"]["labels"] == {"lb_x": "r"}
 
@@ -142,6 +149,62 @@ def test_and_at_the_commit(reads, times):
     assert len(sent) == times
 
 
+@pytest.mark.parametrize(("reads", "times"), [(["today"], 2), (GENERIC, 1), (MESSAGE, 1)])
+def test_a_result_from_an_earlier_day_isnt_used_again_if_it_read_today(reads, times):
+    sent, plugin = spy(reads)
+    walk = core_with(JOIN + MINE, plugin, ARRIVES)
+    walk.core.hours_pass(23)
+    draft = walk.draft(SISTER, "Hello", id="x1")
+    walk.core.hours_pass(1)
+    assert walk.core.commit(draft)["reruns"] == times - 1
+    assert [one["today"] for one in sent if "today" in one] == ["2027-03-01", "2027-03-02"][
+        : 2 * (times - 1)
+    ]
+    assert len(sent) == times
+
+
+# --- days are counted from today ---
+
+
+DUE = """
+rule bill "Bill"
+  run bill
+  run dates from=bill.due daysBefore=3
+  moveThread place=day date=dates.day"""
+
+
+@pytest.mark.parametrize("rule", [DUE, DUE.replace("dates.day", "bill.due")])
+def test_a_rule_run_on_an_old_message_uses_no_day_that_has_gone_by(rule):
+    """`bill.due` with no `dates` is core's own check. When the mail arrived makes no difference."""
+    for due, place in (("2027-04-20", "inbox"), ("2027-05-20", "day")):
+        walk = Walk("", yours=parse(rule))
+        walk.core.hours_pass(60 * 24)  # 30 April
+        row = walk.mail("", SHOP, "Bill", f"Amount due. Due {due}")
+        assert walk.core.messages["m1"]["message"]["arrived"] == "2027-03-01"
+        assert row["place"] == place
+
+
+def test_dates_can_be_used_when_a_time_comes_and_to_wait_for_another_day():
+    text = """when time.comes
+rule wait "Wait"
+  run currentThread
+  if currentThread.place is archive
+  run dates
+  run dates as later from=dates.today daysAfter=7
+  moveThread place=day date=later.day"""
+    walk = her_thread(text)
+    core = walk.core
+    manifests = {k: m["manifest"] for k, m in core.modules.items()}
+    assert problems(parse(text)[0], manifests, IDS) == []
+    core.set_days("archive", 1)
+    core.you_move("th_2", "archive")
+    core.hours_pass(24)
+    thread = core.threads["th_2"]
+    assert (thread["place"], thread["time"]["due"]) == ("day", 8 * 24)
+    core.hours_pass(7 * 24)
+    assert thread["place"] == "now"
+
+
 # --- the names ---
 
 
@@ -159,5 +222,14 @@ def test_the_built_in_modules_say_what_they_read():
     reads = {m["manifest"]["name"]: set(m["manifest"]["reads"]) for m in BUILT_IN}
     assert {k for k, names in reads.items() if not names} == {"contacts", "taggedThread"}
     assert reads["currentThread"] == {name for name in READS if name.startswith("thread.")}
-    for name in ("message", "email", "findThread", "dates"):
+    assert reads["dates"] == {"today"}
+    for name in ("message", "email", "findThread"):
         assert reads[name] and all(one.startswith("message.") for one in reads[name])
+
+
+def test_a_date_that_isnt_one_is_skipped_and_what_else_the_rule_asked_for_counts():
+    walk = Walk(
+        "", yours=parse('rule r "R"\n moveThread place=day date=3\n labelThread label=lb_x')
+    )
+    row = walk.mail("", SHOP, "Hello")
+    assert (row["place"], row["labels"]) == ("inbox", ["x"])

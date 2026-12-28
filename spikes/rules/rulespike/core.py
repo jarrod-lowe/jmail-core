@@ -232,6 +232,8 @@ class Core:
 
     def answer(self, message, question, actions):
         find, by, value = question["find"], question["by"], question["is"]
+        if find == "today":
+            return self.today
         if find == "contact":
             return self.contact(value)
         if find == "tags":
@@ -445,10 +447,12 @@ class Core:
         if now == "spam" and message["when"] == ARRIVES:
             return now, had, None  # a copy of what you sent there
         for action in actions:
-            to, day = picked(action, "place"), value(action, "date")
-            if to not in PLACES or (to == "day" and not usable_day(message, day)):
+            to, day = picked(action, "place"), None
+            if to == "day" and isinstance(on := value(action, "date"), str):
+                day = day_comes(on, action["rule"])
+            soon = day and self.hours < day["due"] <= self.hours + FURTHEST * DAY
+            if to not in PLACES or (to == "day" and not soon):
                 continue
-            day = day_comes(day, action["rule"]) if to == "day" else None
             if now is None:
                 return to, day, action
             if to == now == "day" and had and had["by"] == action["rule"]:
@@ -713,10 +717,3 @@ def says_none(rule):
 def day_comes(day, by):
     due = (date.fromisoformat(day) - START).days * DAY
     return {"due": due, "next": "now", "by": by}
-
-
-def usable_day(message, day):
-    if not isinstance(day, str):
-        return False
-    today = date.fromisoformat(message["arrived"])
-    return today < date.fromisoformat(day) <= today + timedelta(days=FURTHEST)

@@ -79,7 +79,7 @@ def test_a_reference_of_one_kind_cant_be_used_as_another():
 )
 def test_dates_gives_only_a_day_that_can_be_used(due, day):
     given = {"from": due, "daysBefore": 3, "within": 60}
-    result = modules.dates({"arrived": "2027-03-01"}, given, [])["result"]
+    result = modules.dates({}, given, [], today="2027-03-01")["result"]
     assert result.get("day") == day
 
 
@@ -326,7 +326,7 @@ rule r "R"
 def test_a_plugin_isnt_told_which_thread_a_message_is_in():
     seen = []
 
-    def evil(message, args, answers, thread):
+    def evil(message, args, answers, thread, today):
         seen.append([message, thread])
         return {"result": {}}
 

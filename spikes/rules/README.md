@@ -408,7 +408,8 @@ rule back "Notify when it's back"
 - **A changed number of days counts for what is there already,** from when it got there, even if its time had come and gone.
 - **A rule of yours above "Emptying" can keep a label out of it:** `if currentThread.labels contains lb_family`, then `stop`.
 - **These rules can't use a module that [reads a message](#what-a-module-reads),** as there is none, and can only label, move,
-  notify and delete. That leaves out `dates` too, which reads the day the message arrived.
+  notify and delete. `dates` reads only `today`, so they can use that: `run dates`,
+  then `run dates as later from=dates.today daysAfter=7`.
 - **Only `currentThread.next` can put a thread you can see in `trash`,** as that was allowed when it was set.
 
 ## What core and a module say to each other
@@ -441,9 +442,10 @@ order   {"result": {"isOrder": true, "number": "ct_shop/1001", "tracking": "TRK-
 | Some of the thread: `isNew`, `place`, `next`, `labels` | `thread.labels` | In all four |
 | Both | | In the three for a message |
 | Nothing, so it gets only its arguments | | In all four |
+| The date now, which any of these may list too | `today` | In all four |
 
 - **The thread is as the rules above have left it,** as `currentThread` shows it. That module is now only one that reads all four.
-- **A result is used again only if what it read of the thread is still the same,** as for the answers to its questions.
+- **A result is used again only if what it read of the thread, and `today`, are still the same,** as for the answers to its questions.
 - **One check when a rule is saved covers every module.** `findThread` is the exception: it reads a message, and works only for mail
   that arrives.
 - **A plugin that lists a name there isn't is refused.**
@@ -483,7 +485,8 @@ conversation. If a crash looked like "new", it would split the conversation. The
   value.
 - **A contact's ID as who issued an order.** `run order issuer=contacts.id` is one argument, and covers a shop that writes
   from two domains.
-- **`dates` as a module of its own.** Bills repeat no date sums.
+- **`dates` as a module of its own.** Bills repeat no date sums. It counts from today and not from when the mail arrived, and so
+  does core's own limit. So a rule applied to old mail picks no day that has gone by.
 
 ## What broke, and what changed
 
@@ -645,6 +648,6 @@ Lines of code, without blank lines, comments and docstrings:
 
 | Handler | Modules | Exchange | Core | Check on saving | Notation |
 | --- | --- | --- | --- | --- | --- |
-| **66** | 173 | 80 | 556 | 201 | 130 |
+| **66** | 172 | 83 | 555 | 201 | 130 |
 
 **Core is the big part,** not the modules. Over a third of it decides what the actions come to, with every guarantee in it.

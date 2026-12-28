@@ -607,7 +607,8 @@ moveThread place=day date=pay.day
 ```
 
 - **A date may be a stranger's, so it is limited.** `dates` gives nothing for a day that isn't after today, or is more
-  than `within` days ahead: 60 unless the rule says otherwise. Core refuses more than 400, whatever a module says.
+  than `within` days ahead: 60 unless the rule says otherwise. Today is the date now, not when the message arrived, so
+  a rule applied to old mail picks no day that has gone by. Core refuses more than 400, whatever a module says.
 - **A bad or missing date isn't a choice of place,** so the message stays where you will see it. A module leaves out a
   date it isn't sure of, such as 3/4.
 - **"In two weeks"** is `from=message.arrived daysAfter=14`.

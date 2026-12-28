@@ -23,7 +23,7 @@ spike](../../../spikes/rules/README.md) has run them, in memory only.
 | `contacts` | `email`, an address of any kind, or a list of them | `id`, `count`, and `labels`, those on the [contact](ORGANISING.md#contacts) it belongs to. [With a list](#who-a-message-is-to), for all of them together |
 | `findThread` | – | The best thread for the message: `thread`, where [the message's keys](TYPE-CONTRACT.md#how-core-finds-the-thread) lead, or a new one. `youWrote`, if that thread holds a message you sent |
 | `currentThread` | – | The thread the message is in, or the event is about, as things stand now: `isNew`; `place`, missing until a new thread is given one, and there as soon as a rule chooses it, even before the message has a thread; `labels`, those on it; and `next`, where it goes [when its time comes](RULES.md#when-its-time-comes), missing once a rule has moved it. [Before a message goes](RULES.md#before-a-message-goes), the thread the draft asks for, unless a rule has chosen another |
-| `dates` | `from`, and `daysBefore`, `daysAfter` or `within` | `day`: the date moved by that many days, if it [can be used](RULES.md#days-and-delays) |
+| `dates` | `from`, and `daysBefore`, `daysAfter` or `within` | `day`: the date moved by that many days, if it [can be used](RULES.md#days-and-delays). `today`, to count from. It reads only `today`, so it works in every list |
 | `taggedThread`, later | `key`, a [tag of your own](RULES.md#tags), and `value` | `thread` |
 
 - **They work as a plugin does,** with the same manifest, `reads` included, and checks. But they are core's own code,
@@ -77,7 +77,7 @@ hash, so that it fits (proposed).
 | --- | --- |
 | `module` | Its name, which goes in front of its values. **Modules and types share one list of names,** and one already taken is refused. So are `my`, and any that starts `my-` |
 | `version` | Goes up when its answers might change |
-| `reads` | What it needs besides its arguments, which core then sends: any `message.` value that [`message`](#built-in-modules) gives, and any `thread.` value that `currentThread` gives, as in `thread.labels`. It may list both. Empty is a generic plugin, which gets only its arguments (the owner, 2026-12-29). A file is too big for a call. [Why not only arguments](#a-call-and-its-reply) |
+| `reads` | What it needs besides its arguments, which core then sends: any `message.` value that [`message`](#built-in-modules) gives, and any `thread.` value that `currentThread` gives, as in `thread.labels`. `today`, the date now in the account's time zone, can be used in every list, and a result that read it isn't kept past that day. It may list them all. Empty is a generic plugin, which gets only its arguments (the owner, 2026-12-29). A file is too big for a call. [Why not only arguments](#a-call-and-its-reply) |
 | `args` | What a `run` may pass it. A date, say, or a contact's ID. A rule may pass any value that is of the right kind. One with `"needed": true` must be in the rule, or it can't be saved. Its value may still be missing when the rule runs, and the module must cope |
 | `variables` | What it gives, at most 20. The same entries as [a type's](TYPE-CONTRACT.md#variables). Kinds are in [RULES.md](RULES.md#values) |
 | `call` | How core reaches it. Not for a type |

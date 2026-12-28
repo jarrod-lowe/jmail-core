@@ -99,15 +99,15 @@ def currentThread(message, args, answers, thread):
     return result(**thread)
 
 
-def dates(message, args, answers):
-    """The day to use, or nothing if it is missing, already past or too far away."""
+def dates(message, args, answers, today):
+    """The day to use, or nothing if it is missing, already past or too far away. And `today`, for
+    a rule to count from."""
     if "from" not in args:
-        return result()
-    today = date.fromisoformat(message["arrived"])
-    move = args.get("daysAfter", 0) - args.get("daysBefore", 0)
+        return result(today=today)
+    now, move = date.fromisoformat(today), args.get("daysAfter", 0) - args.get("daysBefore", 0)
     day = date.fromisoformat(args["from"]) + timedelta(days=move)
-    usable = today < day <= today + timedelta(days=args.get("within", 60))
-    return result(day=day.isoformat() if usable else None)
+    usable = now < day <= now + timedelta(days=args.get("within", 60))
+    return result(today=today, day=day.isoformat() if usable else None)
 
 
 # --- plugins ---
@@ -213,9 +213,9 @@ BUILT_IN = [
     ),
     module(
         dates,
-        {"day": "date"},
+        {"day": "date", "today": "date"},
         {"from": "date", **dict.fromkeys(("daysBefore", "daysAfter", "within"), "number")},
-        reads=["message.arrived"],
+        reads=["today"],
     ),
 ]
 PLUGINS = [
