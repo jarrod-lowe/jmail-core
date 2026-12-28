@@ -40,4 +40,4 @@ rule build-passed "Build passed"
   moveThread place=archive
 ```
 
-The grammar is in [RULES.md](RULES.md).
+This text is [only for reading](RULES.md#how-rules-are-shown-here). A rule is JSON.

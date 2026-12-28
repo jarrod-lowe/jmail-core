@@ -413,6 +413,7 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | 53. Deleting by rule | `deleteForGood` works in every list, like any other action (2026-12-29). [How](RULES.md#deleting-for-good). **Proposed:** it deletes the message or the thread, whichever the rule ran for, which is erased 7 days later |
 | 54. One trigger for time | `time.comes` runs for a thread when its day has come, its delay is over, or it has been in its place for a number of days. Going into spam sets that time (2026-12-29). [How](RULES.md#when-its-time-comes). **Proposed:** the number is an account setting for each place, 30 for trash and spam from the start |
 | 55. Moving and joining | `moveThread` moves a thread from any place to any other, and `joinThread` needs no check of the sender. A careful rule looks first (2026-12-29). [Moving](RULES.md#when-your-rule-moves-a-thread). [Joining](RULES.md#joining-a-thread). [What can go wrong](RULES.md#what-core-doesnt-stop) |
+| 56. A rule is JSON | The text that documents use is only for showing one to a person. Nothing reads it, and it has no grammar (2026-12-29). [How](RULES.md#how-rules-are-shown-here) |
 
 | Storage | [Invariant 2](#invariants) |
 

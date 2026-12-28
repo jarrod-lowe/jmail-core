@@ -25,8 +25,8 @@ are four kinds of step:
 
 ## The stored form
 
-JSON is what is stored and what the [API](PROTOCOL.md#calls) takes. [The notation](#the-notation) is only for people to
-read, one line for each step.
+**A rule is JSON. That is all core stores, and all the [API](PROTOCOL.md#calls) takes and gives** (the owner,
+2026-12-29). The text that these documents use is [only for showing one to a person](#how-rules-are-shown-here).
 
 ```json
 {
@@ -59,28 +59,29 @@ that runs rules reads it.
 **Every argument is named for what it holds, and there are exactly three ways to write a value** (the owner,
 2026-12-28):
 
-| | In JSON | In the notation |
+| | In JSON | As shown here |
 | --- | --- | --- |
-| **A reference** to a value from a `run` above, or from [the trigger](#order-and-stop) | `{ "ref": "order.number" }` | `order.number`, with a dot |
-| **A constant**, the ID of something you picked | `{ "id": "lb_shopping" }` | `lb_shopping`, a bare word |
-| **A literal**: text, a number, true or false | `"text"`, `3`, `true` | The same, with text in quotes |
+| **A reference** to a value from a `run` above, or from [the trigger](#order-and-stop) | `{ "ref": "order.number" }` | `order.number` |
+| **A constant**, the ID of something you picked | `{ "id": "lb_shopping" }` | `lb_shopping` |
+| **A literal**: text, a choice that a module gives, a number, true or false | `"text"`, `"dispatched"`, `3`, `true` | The same |
 
 A constant is written straight into the step and needs no `run`. As it is an ID, renaming the label changes no rule.
 The thread `new` is a new thread.
 
 **A constant doesn't say what kind of thing it is, as what it is written beside does:** the action's argument, or the
-value that an `if` compares it with, whose kind is in [the module's manifest](MODULES.md#the-manifest). So `label=`
-takes only a label, and `thread.place is` only places. This is checked when the rule is saved.
+value that an `if` compares it with, whose kind is in [the module's manifest](MODULES.md#the-manifest). So `label`
+takes only a label, and `thread.place` is compared only with places. This is checked when the rule is saved.
 
 **Two things of different kinds could share an ID,** such as a label and a place. So these are checked when the rule
 runs, too:
 
-- **An action's ID must exist as the kind its argument takes.** `label=` looks only among labels. If there is none, the
+- **An action's ID must exist as the kind its argument takes.** `label` looks only among labels. If there is none, the
   action is skipped.
 - **Each ID in a module's result** must be of the kind its manifest declares, and [one it was
   given](MODULES.md#references).
 
-An `if` that compares IDs of different kinds is refused only when saving. The handler just compares the two IDs.
+An `if` that compares IDs of different kinds is refused only when saving. The handler just compares the two IDs. What it
+compares with is always a list, even of one, and any one in it is enough.
 
 The schema. [Checks when saving](#checks-when-saving) are on top of it.
 
@@ -163,9 +164,10 @@ The schema. [Checks when saving](#checks-when-saving) are on top of it.
 }
 ```
 
-### The notation
+### How rules are shown here
 
-It says exactly what the JSON says, in both directions. This is the rule above:
+**Nothing reads this text, and nothing may be built to.** It has no grammar, and an example may be worded in any way
+that makes it clear. This is the rule above:
 
 ```text
 rule orders "Orders"
@@ -180,14 +182,9 @@ rule orders "Orders"
   stop
 ```
 
-- **Each argument is `name=value`,** and the name says what the value is: `thread`, `label`, `place`, `summariser`.
-- **A dot means a reference, quotes mean text, and a bare word is an ID.** An ID starts with a letter, has no dot, and
-  is never `true` or `false`, so it can't be taken for anything else. A choice that a module gives, such as
-  `"dispatched"`, is text.
-- `run dates as pay today=trigger.today from=bill.due` gives this run another name: `"as": "pay"`.
-- In an `if`, `"a", "b"` means any of these. In JSON it is always a list, even of one.
-- A rule that is off says so at the end of its first line: `rule orders "Orders" off`. One that is on says nothing.
-- Lines that start with a bar are the description. `when` is given once, above each list.
+One line is one step. A line that starts with a bar is the description, and `as` is another name for a `run`, `"as"`
+in JSON. Several values are shown as the list that they are, as in `if thread.place is ["trash", "spam"]`, though a
+place is an ID, so `{ "id": "trash" }` in JSON.
 
 ## Order and stop
 
@@ -306,7 +303,7 @@ So restoring a label brings back only the rules you hadn't turned off yourself.
 - **Each value has a kind,** which the [module's manifest](MODULES.md#the-manifest) gives: `text`, `choice`,
   `address`, `yesNo` (`true` or `false`), `number`, `date` (a day with no time), `type` (a message type), a `message`,
   a reference to a `thread` or `place`, `labels`, a list of them, or `addresses`, a list too. **A `type` is an ID that
-  core gives,** so it is written bare, as in `message.type is email`.
+  core gives,** so it is compared with a constant, `{ "id": "email" }`.
 - **A value may be missing,** as when a message has no order number, or the module failed. An action with a missing
   value for any argument is skipped, and the rule goes on.
 
@@ -335,7 +332,7 @@ nests.
 
   | Except… | |
   | --- | --- |
-  | from Moana or Hana | `if message.from isNot "moana@post.example", "hana@post.example"` |
+  | from Moana or Hana | `if message.from isNot ["moana@post.example", "hana@post.example"]` |
   | from somebody in your contacts | `if contacts.id missing` |
   | from somebody labelled Family | `if contacts.labels containsNot lb_family` |
   | to anybody labelled Family, with `run contacts email=message.to` | `if contacts.labels containsNot lb_family` |
@@ -567,7 +564,7 @@ rule newsletters "Newsletters"
   if message.domain is "news.example"
   run findThread message=trigger.message
   run thread thread=findThread.thread
-  if thread.place isNot inbox, now, listen, desk, think, day
+  if thread.place isNot ["inbox", "now", "listen", "desk", "think", "day"]
   moveThread place=archive
 ```
 
@@ -685,7 +682,7 @@ when message.preSend
 rule forgot-file "Forgotten attachment"
   run message message=trigger.message
   if message.sendAnyway isNot true
-  if message.text contains "see attached", "is attached"
+  if message.text contains ["see attached", "is attached"]
   if message.hasFile is false
   holdMessage text="You mention an attachment, but there isn't one." allowSendAnyway=true
 
@@ -899,7 +896,7 @@ then on each is a rule like any other, to edit, move, turn off or delete. Names 
 account's language (proposed), and are yours from then on. Core's code knows none of them by name.
 
 **When a message arrives,** in this order. The call that adds a rule says where it goes. `run` message always has
-`message=trigger.message`, which these tables leave out:
+`message=trigger.message`, which these tables leave out. They too are [only for reading](#how-rules-are-shown-here):
 
 | Rule | Steps |
 | --- | --- |
@@ -908,10 +905,10 @@ account's language (proposed), and are yours from then on. Core's code knows non
 | [Spam check](#spam-check), later | `run` message; `if` `message.type` is email; `run` contacts, `email=message.from`; `if` `contacts.id` missing; `run` spam, `message=trigger.message`; `if` `spam.score` atLeast 90; `moveThread place=spam`; `stop` |
 | Replies to you | `run` findThread, `message=trigger.message`; `if` `findThread.youWrote` is true; `joinThread thread=findThread.thread` |
 | Join | `run` findThread, `message=trigger.message`; `if` `findThread.thread` exists; `joinThread thread=findThread.thread` |
-| Answers | `run` message; `run` thread, `thread=message.thread`; `if` `thread.place` is listen, desk, think or day; `if` `message.automatic` isNot true; `moveThread place=now` |
-| Back again | `run` message; `run` thread, `thread=message.thread`; `if` `thread.place` is archive or trash; `moveThread place=inbox` |
+| Answers | `run` message; `run` thread, `thread=message.thread`; `if` `thread.place` is `["listen", "desk", "think", "day"]`; `if` `message.automatic` isNot true; `moveThread place=now` |
+| Back again | `run` message; `run` thread, `thread=message.thread`; `if` `thread.place` is `["archive", "trash"]`; `moveThread place=inbox` |
 | Summarise | `run` message; `run` thread, `thread=message.thread`; `if` `message.canSummarise` is true; `if` `thread.place` isNot spam; `summariseThread summariser=standard` |
-| Notify | `run` message; `run` thread, `thread=message.thread`; `if` `thread.place` isNot archive, listen, desk, think, day, spam, trash; `notify phone=true` |
+| Notify | `run` message; `run` thread, `thread=message.thread`; `if` `thread.place` isNot `["archive", "listen", "desk", "think", "day", "spam", "trash"]`; `notify phone=true` |
 
 **The other lists:**
 
@@ -923,7 +920,7 @@ account's language (proposed), and are yours from then on. Core's code knows non
 | | Out of Spam (proposed) | `run` message; `run` thread, `thread=message.thread`; `if` `message.type` is email; `if` `thread.place` is spam; `moveThread place=inbox` |
 | | New thread of yours | `run` message; `run` thread, `thread=message.thread`; `if` `thread.isNew` isNot false; `moveThread place=now` |
 | | Summarise what you write | As "Summarise" |
-| `time.comes` | Emptying | `run` thread, `thread=trigger.thread`; `if` `thread.place` is trash or spam; [`deleteForGood`](#deleting-for-good); `stop` |
+| `time.comes` | Emptying | `run` thread, `thread=trigger.thread`; `if` `thread.place` is `["trash", "spam"]`; [`deleteForGood`](#deleting-for-good); `stop` |
 | | Its time | `run` thread, `thread=trigger.thread`; `if` `thread.next` exists; `moveThread place=thread.next` |
 | | Notify when it's back | `run` thread, `thread=trigger.thread`; `if` `thread.place` is now; `notify phone=true` |
 
