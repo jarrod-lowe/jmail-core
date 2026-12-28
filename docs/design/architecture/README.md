@@ -12,9 +12,9 @@ This says what the system is, not the order to build it in. Nothing is built.
 | This page | Anything. It holds the shape, the invariants and the decisions |
 | [TYPE-CONTRACT.md](TYPE-CONTRACT.md) | Anything that crosses between core and a type |
 | [DATA-MODEL.md](DATA-MODEL.md) | Storage, commits, sync, import, purge |
-| [CLIENT-NEEDS.md](CLIENT-NEEDS.md) | A client, or whether core is ready for one. Everything it does, and what makes it work |
+| [CLIENT-NEEDS.md](CLIENT-NEEDS.md) | A client, or whether core is ready for one. What a client may want, and the call that supports it |
 | [ORGANISING.md](ORGANISING.md) | Labels (places are labels too), messages to be done, contacts, and threads that come back |
-| [RULES.md](RULES.md) | Rules: how they are stored, what they can do, and the built-in ones |
+| [RULES.md](RULES.md) | Rules: how they are stored, what they can do, and the ones you start with |
 | [MODULES.md](MODULES.md) | What rules know, and plugins that add to it |
 | [RULES-EXAMPLE.md](RULES-EXAMPLE.md) | Where a realistic set of rules is, and really runs |
 | [PROTOCOL.md](PROTOCOL.md) | The client API, login, files, search calls, live updates |
@@ -89,9 +89,10 @@ Every plan must keep these. Each has a test.
    through an entry point its owner provides, so nobody depends on how it is kept. A short-lived link
    handed out by the owner's endpoint is fine. This covers `ses-mail` too. What `jmail-email` may use
    of core is [the contract](TYPE-CONTRACT.md) and nothing else.
-3. **No type code runs while a user waits.** Clients talk only to core. Type work that a user
-   starts, such as sending, is recorded by core, done in the background and reported through
-   sync.
+3. **No type code runs while a user waits.** Clients talk only to core. Type work that a user starts, such as sending,
+   is recorded by core, done in the background and reported through sync. **Proposed:** a
+   [plugin](MODULES.md#plugins-from-other-repos) that a rule runs may take up to 2 seconds when the user presses Send,
+   and at no other time.
 4. **One commit path.** Every change a client can see goes through core's commit helper, which
    checks that nothing it relied on has changed.
 5. **Nothing is acknowledged before it is committed.** A source keeps its item until core says
@@ -102,6 +103,13 @@ Every plan must keep these. Each has a test.
 8. **Mail content stays out of logs, events, queues and metrics.** They carry IDs and counts.
 9. **Derived data can be rebuilt** from S3 and DynamoDB without the type's code: search vectors,
    summaries and counts.
+
+**Core serves any client, and designs none** (the owner, 2026-12-29). Anybody may write a client that works quite
+differently. So core's documents say what it stores, what each call takes and gives, what it guarantees, and what a
+client can know or do. They ask of a client only what makes the protocol right, such as sending a `rev` or handling
+`conflict`. Wording, layout, and when to show, ask or warn are each client's own. **A guarantee never rests on a
+client's warning:** core holds it, or [says plainly that it doesn't](RULES.md#what-core-doesnt-stop). [What a client
+may want](CLIENT-NEEDS.md) is a list to check core against, and nothing in it is required.
 
 ## What goes where
 
@@ -167,7 +175,7 @@ All Go on `provided.al2023`, arm64, no VPC.
 | core | `api` | HTTP API `/v1/*`, JWT | The only one a user waits for |
 | core | `ingest` | HTTP API `/sys/v1/*`, IAM | Apart from `api` so a bad `api` release can't stop mail |
 | core | `enrich` | SQS `index`, SQS `summarise` | Embeds, writes vectors, writes summaries |
-| core | `jobs` | SQS `jobs`, Scheduler, Step Functions | Purge, export, account setup, daily sweep. Alone holds the Object Lock bypass |
+| core | `jobs` | SQS `jobs`, Scheduler, Step Functions | Purge, export, account setup, [rules for what you save](RULES.md#after-you-save-or-send), daily sweep. Alone holds the Object Lock bypass |
 | email | `receive` | SQS `receive` | Parses, uploads, calls `ingest` |
 
 Five, as in the candidate. **0.3 adds `send` and `outcomes` to `jmail-email`.** RSS would bring one
@@ -216,9 +224,9 @@ for each consumer. The commit itself feeds the stream, so an event can't be forg
 system could forget `account.created`. Streams allow only two readers, so **types subscribe to the
 bus, never to the stream**.
 
-A stream keeps records for 24 hours. The Pipe has a dead-letter queue and an alarm, and a daily sweep
-walks the last three days of the commit log and re-sends any message not indexed, thread not
-summarised or purge not finished.
+A stream keeps records for 24 hours. The Pipe has a dead-letter queue and an alarm, and a daily sweep walks the last
+three days of the commit log and re-sends any message not indexed or with rules still to run, thread not summarised or
+purge not finished.
 
 Delivery is at least once and unordered. Consumers re-read current state and are repeatable, so
 neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-events-from-core).
@@ -255,7 +263,7 @@ neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-even
   They share core's one table but not its `A#<acct>#` keys, so per-account credentials can't read
   them. Only the directory package uses the base role. The key condition must also require that a key
   is present, as AWS treats a missing one as a match.
-- **Untrusted HTML** is sanitised by the type, then shown in a sandboxed frame. Files come from
+- **Untrusted HTML** is sanitised by the type, which [mustn't rely on the client](EMAIL.md). Files come from
   the S3 host, never the app's own origin.
 
 ## Environments and releases
@@ -350,7 +358,7 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 
 | | Decided |
 | --- | --- |
-| 1. How far back a broad search by meaning goes | The newest 3,000 vectors (about 1,400 emails), the most tested. **Matching words are still found across the whole period**, since that half is never split. The reply says how far back it went, and the client offers "search further back" |
+| 1. How far back a broad search by meaning goes | The newest 3,000 vectors (about 1,400 emails), the most tested. **Matching words are still found across the whole period**, since that half is never split. The reply says how far back it went, and a client can ask to go further |
 | 2. Cold start | Measure it first, before building the rest. It is B's main risk, and the pass mark is startup under 1 second cold |
 | 3. Imported history | Summarise it up front, at about $37 an account. **Importing itself waits for a later version** |
 | 4. Summaries | One for each conversation, not each email |
@@ -365,35 +373,46 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | 13. App settings | A separate store for each app, known from its login (2026-12-27). [How](PROTOCOL.md#settings-for-each-app) |
 | 14. Phone notifications | What they say is each user's choice, for each device (2026-12-27). [How](CLIENT-NEEDS.md#phone-notifications) |
 | 15. Places are labels | One concept in core. A place is a label that a thread has exactly one of, which core enforces (2026-12-27). [How](ORGANISING.md) |
-| 16. Built-in rules | What places, trash and spam do is in rules that can't be deleted, not in special code. The safeguards stay in core (2026-12-27). [Which](RULES.md#the-built-in-rules) |
-| 17. What your own rules may do | Add labels, archive, and move to any other place, [trash and spam](RULES.md#trash-and-spam) included, but not delete for good (2026-12-27). [How](RULES.md#when-your-rule-moves-a-thread) |
+| 16. Default rules | What places, trash and spam do is in rules, not in special code. The safeguards stay in core (2026-12-27). [Which](RULES.md#the-starting-rules). **That they are special, and can't be removed, is superseded by 43** |
+| 17. What your own rules may do | Add labels, archive, and move to any other place, [trash and spam](RULES.md#trash-and-spam) included (2026-12-27). [How](RULES.md#when-your-rule-moves-a-thread). That they can't delete for good is **superseded by 43 and 45**, as a `daily` rule can |
 | 18. Summaries by rule | A rule can leave messages out of the AI summary, or set a summary of your own (2026-12-27). [How](RULES.md#summaries) |
 | 19. More for rules to do | Mark read, notify or not, and correct the kind of sender (2026-12-27). [All the actions](RULES.md#actions). Extended by 29 to 31, and by 39 |
 | 20. Rules and search | No rule keeps a message out of search by meaning (2026-12-27) |
 | 21. Next steps | A private message, like a note, and not a field of the thread (2026-12-27). Nothing in core is special to it: it is one type with `untilDone`, and the action is `finishMessages` (2026-12-28). [How](ORGANISING.md#messages-to-be-done) |
 | 22. Rules that add a message | A rule can add a note or next step to the thread (2026-12-27). Never anything that is sent. [How](RULES.md#adding-a-message) |
 | 23. Parsers | They give variables that rules use. A type's own come first, and others, perhaps for spam, later (2026-12-27). **Extended by 33:** they are modules, and may ask core questions |
-| 24. Rules are steps | A list read from top to bottom, of three kinds: `run`, `if` and an action (2026-12-27). [Steps](RULES.md). **Proposed:** the [order of the list](RULES.md#order-and-stop), and that [`stop`](RULES.md#order-and-stop) in your rule skips only yours |
+| 24. Rules are steps | A list read from top to bottom, of three kinds: `run`, `if` and an action (2026-12-27). [Steps](RULES.md). That `stop` in your rule skips only yours is **superseded by 45** |
 | 25. What a parser found | Stored on the message, so it runs once (2026-12-27). [How](MODULES.md#keeping-results), as proposed |
-| 26. Sweep and Inbox | **Proposed:** one place, `inbox`, which a client shows as Sweep |
+| 26. Sweep and Inbox | **Proposed:** one place, `inbox`. Core suggests the name Sweep |
 | 27. No magic names | `run` is the only way a rule gets a value, and its name goes in front (2026-12-27). [How](RULES.md#values). That your rules can't read the thread is **superseded by 33** |
 | 28. A thread you picked | A rule can put messages in one (2026-12-27). [How](RULES.md#joining-a-thread), as proposed: only from a verified sender, and an answer to you stays with its conversation |
 | 29. Keeping messages together | Joining a thread that isn't there yet starts it (2026-12-28). How the thread is found is **superseded by 34** |
 | 30. Clearing up by rule | A rule can finish open messages a rule added, and archive a whole thread (2026-12-28). [Finishing](RULES.md#finishing-messages). [The whole thread](RULES.md#the-whole-thread), **proposed** as something each rule must ask for |
 | 31. Time in rules | A date from the message may set the day a thread comes back, and archiving can be delayed (2026-12-28). [How](RULES.md#days-and-delays). **Proposed:** at most 60 days ahead unless the rule says otherwise |
 | 32. Spam check | Skips verified senders you have written to (2026-12-28). [How](RULES.md#spam-check), as [contacts](ORGANISING.md#contacts). **Proposed:** and those whose mail you took out of spam |
-| 33. Modules | What `run` calls are plugins that can be added, and they may ask core questions. The handler stays very simple (2026-12-28). [How](MODULES.md), as proposed: exact questions listed in a manifest that you approve, and only threads core gave can be handed back |
+| 33. Modules | What `run` calls are plugins that can be added, and they may ask core questions. The handler stays very simple (2026-12-28). [How](MODULES.md), as proposed: exact questions listed in a manifest that you approve, and only threads core gave can be handed back. The approval, and questions that differ for each, are **superseded by 49** |
 | 34. Tags | An action can store a key and a value on a thread, for later mail to find it by (2026-12-28). [How](RULES.md#tags) |
 | 35. Labels on people | A group of contacts is just a label on a person. Rules go by it, and not by lists of addresses (2026-12-28). [How](ORGANISING.md#contacts) |
 | 36. Descriptions | Every rule can have one (2026-12-28). [Where](RULES.md#the-stored-form) |
-| 37. After everything | Two fixed rules run last, and give every message a thread and a place (2026-12-28). [What](RULES.md#after-everything) |
+| 37. After everything | Two rules always run last, and give every message a thread and a place (2026-12-28). [What](RULES.md#after-everything). **Proposed:** a third, so that new mail isn't left in trash unless a rule chose that |
 | 38. How arguments are written | Every one is named for what it holds, as in `label=lb_shopping`, and there are three ways to write a value (2026-12-28). [Which](RULES.md#the-stored-form) |
 | 39. Fields and summarisers | One action, `setMessage`, sets any field of a message, and a rule names the summariser (2026-12-28). [Fields](RULES.md#setting-a-field-of-the-message). [Summarisers](RULES.md#summaries) |
 | 40. Rules that send | Not now, and the design leaves room (2026-12-28). [What it needs](RULES.md#later-sending) |
 | 41. When a day starts | A thread comes back at 7 am in the account's time zone, and the hour is an account setting (2026-12-28). [How](ORGANISING.md#when-a-day-starts) |
+| 42. Exceptions in rules | Each is one more `if`, and `containsNot` is added for text and lists (2026-12-28). [How](RULES.md#conditions) |
+| 43. Starting rules | Defaults are just the rules you start with. After that each is ordinary, to edit, move, turn off or delete. Only what must happen to keep the system from breaking is fixed: after everything (2026-12-29). [Which](RULES.md#the-starting-rules). **Proposed:** limits go by [what an action does](RULES.md#actions), and never by whose rule it is, and a rule may [delete only what has been in trash or spam for 7 days](RULES.md#deleting-for-good) |
+| 44. On or off | A setting on every rule, `enabled` (2026-12-29). A rule that jmail stopped, as when its label is deleted, keeps the setting. [How](RULES.md#turning-a-rule-off) |
+| 45. One list for each trigger | Each rule has exactly one trigger, and `stop` ends that run of the list (2026-12-29). Hardly any rule would act on more than one, and those that would, summary and notification, are separate choices anyway. What you see in a list is exactly what runs. [How](RULES.md#order-and-stop) |
+| 46. When starting rules change | Core says what is new or changed, and takes an answer for each. Nothing changes by itself (2026-12-29). [How](RULES.md#when-starting-rules-change), as proposed |
+| 47. Blocking a sender | A label on a person, "Blocked", and a starting rule that looks for it (2026-12-29). [How](RULES.md#trash-and-spam) |
+| 48. Before a message goes | Rules can hold a message when you press Send, and each checks `message.sendAnyway` if it lets you send it anyway. `allowSendAnyway` on a hold only tells the client whether that may help. Sending itself is a fixed rule of core's (2026-12-29). [How](RULES.md#before-a-message-goes). **Proposed:** [what the client and core say to each other](CLIENT-NEEDS.md#when-a-message-is-held) |
+| 49. Plugins | They receive data from a rule, any data, ask core the same few questions, with no approval, and reply with data. On or off is for the whole of jmail, and not a user's setting (2026-12-29). [How](MODULES.md#plugins-from-other-repos). **Proposed:** [which two questions](MODULES.md#questions), and [how one is turned off](MODULES.md#turning-a-plugin-off) |
+| 50. Clients | Core supports what a client may want, and never says how it does it (2026-12-29). [How](#invariants) |
 | Storage | [Invariant 2](#invariants) |
 
 ## Checks to build in
+
+Each check has [the starting rules](RULES.md#the-starting-rules) unchanged, unless it says otherwise.
 
 | Check | Passes when |
 | --- | --- |
@@ -410,6 +429,7 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | Direct delete | Survives the event, the daily job and retries for 7 days, and an undo brings it back. The same for closing an account, with mail that came meanwhile |
 | Reply before original | One thread, whichever arrives first |
 | Trash, restore, trash again | Purged on the second date only |
+| New mail in trash | With "Back again" off, or a `stop` above it, new mail in a thread in trash brings it to `inbox`, with no notification. If a rule chose trash for that mail, the thread stays, and its days start again. The same if the mail and the deletion race, or the mail starts a thread of its own |
 | Handover from `ses-mail` | Every "done when" in [SES-MAIL-CHANGES.md](SES-MAIL-CHANGES.md) |
 | Security | A type role is refused every call it doesn't need. A person whose login row is removed is refused within a minute. A reset login reaches the same mail, and the old one doesn't. A second kind of login works with no code change. A quarantined email reusing a real email's `Message-ID`, or an exact copy of it, leaves the real one where it was, whichever arrives first. An ID token is refused. A crafted email past every parsing limit is still stored, and holds up no other |
 | Restore | To a moment in the middle of a burst of commits. Mail accepted after the restore point is back, purged mail isn't, labels, places and rules set before it are kept, and an old client ends up right. An account created since then can log in, a closed one stays closed, a moved address stays moved, and an invite claimed twice at once still has one owner. Private messages written since then are back as last changed, finished or deleted, those a rule added included, even if that rule was made or edited after the restore point. None appears that was never committed. An open message you edited, then mail whose rule would finish it, both after the restore point: your words are kept, and it is still open |
@@ -419,14 +439,19 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | One place | After random moves, arrivals, rules and returns racing each other, every thread is in exactly one place |
 | Core names no ordinary place | CI passes with a data file that has an extra waiting place, and fails if core's code names one other than `inbox`, `trash` or `spam` |
 | A rule that archives | A message it matches, in a thread with other mail in `inbox`, moves nothing. A reply it doesn't match brings an archived thread back. The same when an offline move crosses either |
-| A rule that trashes | A message it matches, in a thread that is archived, waiting or in the inbox, moves nothing. A forged copy of a blocked sender still goes to spam |
+| A rule that trashes | A message it matches, in a thread that is archived, waiting or in the inbox, moves nothing. Mail that only claims to be from somebody with the label "Blocked" still goes to spam |
 | Rules that disagree | Two of your rules with different moves give the first one's place, and both their labels, whatever the timing. Changing the order while mail arrives gives one or the other, never a mixture |
-| Stop | A rule of yours that only labels and stops, for a reply in an archived thread: the thread is back in `inbox`. No order of your rules lets suspect mail join a thread or leaves a thread with no place. A rule changed while its message is being committed gives the old result or the new one, never a mixture |
-| Names in rules | A rule with a value and no `run` for it above is refused, and so are a type and a plugin with the same name. The built-in rules pass the same check as anyone's, less what only yours may not do |
+| Stop | Nothing below it runs but after everything. With the lists shuffled and some of them missing, suspect mail joins nothing, every thread has a place, and no text goes to the model that a rule below a `stop` said to keep out. A rule changed while its message is being committed gives the old result or the new one, never a mixture |
+| Names in rules | A rule with a value and no `run` for it above is refused, and so are a type and a plugin with the same name. The starting rules pass the same check as any other |
 | Joining a thread you picked | Reports from a verified sender join it. One from a forged sender, an answer to mail you sent, and `suspect` mail don't. A rule that checks the sender only below its `joinThread` can't be saved. With the thread deleted, being deleted, in spam or merged while the message is being committed, it is in exactly one thread, and visible |
 | Keeping messages together | A shop, then a courier who knows only the tracking number: one thread, whichever comes first, and the same if both arrive at once. No number: not joined, and stored. The known thread deleted or in spam: a new one. A sender who isn't a contact with the label, or isn't verified, never gets in and sets no tag |
 | The worked example | The [spike's](RULES-EXAMPLE.md) rules and walk-throughs run on the real code, with the same results |
-| A bad module | One that crashes, is slow, names a thread it wasn't given, asks what it may not, or gives something that isn't in its manifest: none of its values are used, and the message is stored and visible. One with a new manifest that asks more isn't sent more until you agree |
+| A bad module | One that crashes, is slow, names a thread it wasn't given, asks what it may not, or gives something that isn't in its manifest: none of its values are used, and the message is stored and visible. One turned off gives nothing from the next deploy, its rules show `moduleOff` with their `enabled` as it was, and can be edited and saved. With it removed, they can still be turned off, moved, deleted, and saved without that `run` |
+| A rule turned off | One that is off: it does nothing, keeps its place, and saving it with a mistake is refused. A delay it had set still happens. With its label deleted and restored, a rule that was on runs again and one that was off stays off. Those that run after everything aren't in the list, and can't be changed |
+| Starting rules gone | Each one off or deleted alone, every pair, and all of them. Every message is stored, in one thread and one place, and suspect mail joins nothing. Without "Join", a new message still notifies. Without "Summarise", no request goes to a summary model, not from the sweep, and not for a note. Without "Spam check", its plugin isn't called |
+| Deleting by rule | A `daily` rule that deletes whatever it is run for removes nothing outside trash and spam, and nothing that went in under 7 days ago. Without any such rule nothing goes, and your own deletions go on time |
+| Starting rules that change | A new `rev` changes no account's rules. Renaming, moving or turning off a copy doesn't mark it edited, and changing a step does. After `leave`, it isn't given as changed again for that `rev`. With two new ones, answering one leaves the other new. A new account has none to answer, and a deleted rule isn't new. One with `security: true` is in startup until it is answered |
+| Rules for what you save | With a plugin that takes 2 seconds, saving a note is answered as fast as with no rules. A new thread starts in `inbox` and goes to `now`. Killed at any step, or run twice, it ends the same. Moved by hand before the rules run, it stays where you put it. With the rules made to fail every time, it stays in `inbox`, with an alarm |
 | After everything | With the handler made to fail on every message, or no rules at all, each is in a thread and a place |
 | Contacts | `@shop.example` covers `mail.shop.example`, and not `evil-shop.example`. `@co.nz` and a shared host are refused |
 | Clearing up by rule | A build fails, then passes: its next step is done and the thread archived. An order from two senders: the same. With the thread moved by hand, a note in it, mail that a reply header put there or another open message: it stays |
@@ -439,11 +464,13 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | Your own summary | It shows at once with no model call, and a later message that doesn't match replaces it |
 | A type with `summarise` off | A next step, then an email, in one thread: the text sent to the summary model holds the email only, and so does the daily sweep's |
 | Marked read by rule | A friend's unread email, then one a rule marks read, in one thread: the thread is unread. A thread where a rule marked everything read can still be marked unread, and stays so |
-| Open messages | Two in a thread: the card shows the newer and a count, then the older once it is done, from the thread row alone. The thread's place, date and read state don't change |
+| Open messages | Two in a thread: the thread row alone gives the newer and a count, then the older once it is done. The thread's place, date and read state don't change |
 | A rule that adds a message | One failing email delivered five times, killed at each step, adds one next step. Ten more failing emails add none until it is done. A deleted one doesn't return. A rule can't be saved with a type that sends or that others can see. A commit with every row at its limit fits: 4 tags, 2 messages added and 2 finished |
 | By hand wins | A label taken off by hand stays off, whatever arrives and whichever rules run |
 | Search in a label | A search in a label of 50 among 100,000 messages finds what the same search finds when only those 50 exist |
 | Cancel a send | Cancelled at the very moment it is due: it is either sent or a draft again, never both |
+| Who a message is to | A rule can hold a message by an address in Bcc, by how many it goes to, or because one of 100 people has the label "Blocked", in under 2 seconds. A plugin whose `reads` lists `to` gets every address, and one run for a note gets its text. What a recipient is sent never shows Bcc |
+| A message that a rule holds | It stays a draft, on every device, and nothing goes to the type. With two holds, one of which has `allowSendAnyway=false`, the answer gives both. Sent again with `sendAnyway`, a rule that checks the mark lets it go, and one that doesn't holds it again, whatever its `allowSendAnyway` says. Editing the draft clears the mark. `sendAnyway` works the same on a first send. The list runs once for each press. With every rule or plugin broken, it goes. The same send repeated, or two at once, never sends twice. A client that knows nothing of holds gets an error |
 | Unsubscribe | A link to a private address, one that redirects there, or a name that changes between the check and the call, reaches nothing |
 | Private messages | A draft that replies to, quotes, forwards or takes a file from one is refused, and so is a manifest that would let one be sent |
 | Words | Registration refuses a manifest with an incomplete `en`, or a translation whose placeholders differ |

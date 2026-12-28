@@ -26,9 +26,10 @@ All under `/v1/accounts/{acct}` except the first four.
 | `POST /files:link` | Download links for up to 50 files, or [small copies](CLIENT-NEEDS.md#small-pictures) of pictures |
 | `POST /uploads` | A checked upload link |
 | `GET`, `POST`, `PATCH`, `DELETE /labels` | Your own labels. `POST /labels/{id}:restore` [undoes deleting one](CLIENT-NEEDS.md#undoing-a-deleted-label) |
-| `GET`, `POST`, `PATCH`, `DELETE /rules` | [Rules](RULES.md#the-stored-form), with their steps and descriptions, in one list for each kind of event. Built-in ones are marked, and only their few values can change. The list ends with ["after everything"](RULES.md#after-everything). `POST /rules/{id}:apply` runs [the actions you name](RULES.md#making-one) over mail already here |
-| `GET /modules`, `PATCH /modules/{name}` | What [modules](MODULES.md) there are, with the values and arguments of each. Turns a plugin on or off, and approves what it may see and ask |
-| `POST /rules:preview` | What an unsaved rule matches, what each action would do, its near misses, and later how many plugin runs it needs |
+| `GET`, `POST`, `PATCH`, `DELETE /rules` | [Rules](RULES.md#the-stored-form), with their steps and descriptions, in one list for [each trigger](RULES.md#order-and-stop). Each gives [`enabled`](RULES.md#turning-a-rule-off), a `problem` if something it needs has gone, and how many threads it put in `trash` or `spam` that are still there. With them, but not in a list, come [those that run after everything](RULES.md#after-everything). `POST /rules/{id}:apply` runs [the actions you name](RULES.md#making-one) over mail already here |
+| `GET`, `POST /rules:starting` | [The starting rules](RULES.md#when-starting-rules-change), and which of them have changed or are new for this account, whether you edited yours, and what changed. `POST` answers one ID with `take` or `leave`. Startup says if any wait for an answer, and if one has `security: true` |
+| `GET /modules` | The [modules](MODULES.md) there are, with the values and arguments of each, and [which are off](MODULES.md#turning-a-plugin-off), for making rules |
+| `POST /rules:preview` | [What a new or changed rule would do](RULES.md#making-one): what it matches, its near misses, how many threads would be deleted or summarised, and later how many plugin runs it needs |
 | `GET /people`, `GET /people/{id}` | People. `starting=` [finds them as you type](CLIENT-NEEDS.md#finding-people-as-you-type), and `label=` lists those with a label |
 | `POST /people`, `PATCH /people/{id}` | Adds or changes a [contact](ORGANISING.md#contacts): its name, addresses, whole domains and labels |
 | `PATCH /settings` | The account's own settings: its language, time zone, and [when a day starts](ORGANISING.md#when-a-day-starts) |
@@ -36,7 +37,7 @@ All under `/v1/accounts/{acct}` except the first four.
 | `POST /drafts`, `PATCH`, `DELETE /drafts/{id}` | 0.3: common fields, plus `typeOptions` that core doesn't read. [More](CLIENT-NEEDS.md#drafts) |
 | `POST /messages` | Saves a message of a type that [only saves](TYPE-CONTRACT.md#types-that-only-save), such as a note or a [next step](ORGANISING.md#messages-to-be-done), in a thread or a new one. Comes with the first such type |
 | `PATCH /messages/{id}`, `POST /messages:delete`, `POST /messages:restore` | [Changes or deletes](CLIENT-NEEDS.md#changing-and-deleting-a-note) a message of such a type |
-| `POST /messages/{id}/actions/{name}` | 0.3: send, [cancel a send](CLIENT-NEEDS.md#cancelling-a-send), [unsubscribe](CLIENT-NEEDS.md#unsubscribing) |
+| `POST /messages/{id}/actions/{name}` | 0.3: send, [cancel a send](CLIENT-NEEDS.md#cancelling-a-send), [unsubscribe](CLIENT-NEEDS.md#unsubscribing). Send carries the draft's `rev`, and `sendAnyway` if the client asks for that. If a rule holds the message, the answer is `conflict` with [`held`](CLIENT-NEEDS.md#when-a-message-is-held) |
 | `PUT`, `DELETE /devices/{id}` | [Phone notifications](CLIENT-NEEDS.md#phone-notifications) |
 | `POST /exports`, `GET /exports/{id}` | Start an export, and get its link when ready. Both need a [recent login](SECURITY.md#decisions) |
 | `POST /account:close` | Close the account. Needs a [recent login](SECURITY.md#decisions) |
@@ -45,11 +46,11 @@ All under `/v1/accounts/{acct}` except the first four.
 - **Repeats:** any `POST` that changes something takes an `Idempotency-Key`, remembered 24 hours.
 - **Undo** is the client sending the opposite change. Results include the previous labels and state
   to make that possible.
-- **A client learns the places from startup,** with the words, icon, tab and order of each. One that meets a label it
-  doesn't know shows it by those, and an unknown `tab` goes under Everything. So a new place needs no client release.
+- **Startup gives the places,** with the words, icon, tab and order of each. So a client can handle one it has never
+  heard of, and a new place needs no client release.
 - **After a change,** the reply gives each thread's new state and `rev`, so the client needn't sync to
   see its own edit.
-- **A generic client can show any type** from the common fields and `display`. A client that knows
+- **A generic client can handle any type** from the common fields and `display`. A client that knows
   the type also uses `detail`.
 
 ## Message types
@@ -66,7 +67,7 @@ what it can do with them:
   its `addressKinds`. `why` is a code.
 - A thread gives how many messages of each type it holds, as `types`, so a list can say "Email" or
   "Note" without fetching messages.
-- A message whose type isn't in the list is shown from its common fields, and treated as private.
+- A message whose type isn't in the list still has its common fields, and counts as private.
 
 ## Settings for each app
 
@@ -107,13 +108,12 @@ Core keeps the values and never reads them, so an app can add a setting with no 
 ```
 
 - **Core's other replies hold codes and data, never sentences.** The client looks up a code in the words it
-  holds. A code with no phrase gets the client's own general wording.
+  holds. A client must expect a code that has no phrase.
 - **Startup gives the `version` of the words and the languages there are.** A client asks again only if
   the version or the language has changed, and keeps the last set, so it works offline.
-- **Dates are UTC timestamps and counts are numbers.** The client formats them for the language and
-  time zone.
-- **An account has a `language`,** chosen by its owner, and set at first to the one the client was using. A
-  client uses it unless the person picks another on that device.
+- **Dates are UTC timestamps and counts are numbers.** Formatting them is the client's work.
+- **An account has a `language`,** chosen by its owner, and set at first to the one the client was using. A client may
+  ask for words in another.
 - **Mail stays in its own language and direction,** whatever the language of the screen.
 
 ### The language of summaries

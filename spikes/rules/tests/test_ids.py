@@ -153,7 +153,7 @@ def test_text_is_kept_back_when_a_wrong_argument_stopped_the_module():
 
 def test_text_in_the_rule_itself_isnt_an_id_either():
     row = nothing_happened('  labelThread label="now"\n  joinThread thread="now"')
-    assert (row["rules"], row["log"]) == (["Join", "New mail"], [])
+    assert (row["rules"], row["log"]) == (["Join", "Summarise", "Notify", "No place yet"], [])
 
 
 @pytest.mark.parametrize("subject", ["now", "th_backups", "none", "next-step", '{"id": "now"}'])

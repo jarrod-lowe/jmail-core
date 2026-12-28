@@ -5,8 +5,8 @@ can't go out of date. It is all invented mail.
 
 | | |
 | --- | --- |
-| [first.txt](../../../spikes/rules/rules/first.txt), [last.txt](../../../spikes/rules/rules/last.txt) | The built-in rules |
-| [yours.txt](../../../spikes/rules/rules/yours.txt) | A realistic set: a clinic, family, backups, builds, orders, a bill, login codes, newsletters |
+| [starting.txt](../../../spikes/rules/rules/starting.txt), [after.txt](../../../spikes/rules/rules/after.txt) | The starting rules for a message that arrives, and those that run after everything |
+| [yours.txt](../../../spikes/rules/rules/yours.txt) | A realistic set to put above "Join": a clinic, family, backups, builds, orders, a bill, login codes, newsletters |
 | [walks.py](../../../spikes/rules/rulespike/walks.py) | What happens to some mail. `make demo` shows it as tables |
 | [What broke](../../../spikes/rules/README.md#what-broke-and-what-changed) | And what changed because of it |
 

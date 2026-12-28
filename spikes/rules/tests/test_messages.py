@@ -7,6 +7,7 @@ import pytest
 
 from rulespike import core
 from rulespike.notation import parse
+from rulespike.setup import account
 from rulespike.types import TYPES
 from rulespike.walks import SHOP, Walk
 
@@ -119,8 +120,8 @@ def test_what_you_reopened_takes_no_room_from_what_a_rule_may_finish():
     for message in (("m1", "a0"), ("m1", "a1")):
         walk.core.you_finish(message)
         walk.core.you_reopen(message)
-    walk.core.groups[1]["rules"] = parse(
-        'rule f "F"\n' + "\n".join(f" finishMessages rule=a{n}" for n in range(4))
+    walk.core.rules = account(
+        parse('rule f "F"\n' + "\n".join(f" finishMessages rule=a{n}" for n in range(4)))
     )
     assert walk.mail("", SHOP, "Hello", references=["m1"])["todo"] == ["0", "1"]
 
@@ -138,7 +139,7 @@ def test_the_first_rule_to_finish_it_is_the_one_that_did():
     text = "".join(f'\nrule f{n} "F"\n finishMessages rule=adds' for n in (1, 2))
     walk = walk_with("next-step")
     walk.mail("", SHOP, "add")
-    walk.core.groups[1]["rules"] = parse(text)
+    walk.core.rules = account(parse(text))
     walk.mail("", SHOP, "Hello", references=["m1"])
     assert walk.core.messages["m1", "adds"]["done"]["by"] == "f1"
 
@@ -186,7 +187,7 @@ rule two "Two"
 def test_a_rule_called_them_can_add_to_a_thread_with_mail_in_it():
     walk = Walk("", yours=[])
     first = walk.mail("", SHOP, "Hello")
-    walk.core.groups[1]["rules"] = parse('rule them "T"\n addMessage type=note text="1"')
+    walk.core.rules = account(parse('rule them "T"\n addMessage type=note text="1"'))
     walk.mail("", SHOP, "Re", references=[first["message"]])
     assert [m["text"] for m in walk.core.messages.values() if m["private"]] == ["1"]
 
@@ -198,7 +199,7 @@ def test_a_private_message_isnt_something_you_wrote_to_anybody(private, place):
     walk = walk_with("next-step")
     walk.mail("", SHOP, "add")
     walk.core.you_write("th_backups", "you1", private=private)
-    walk.core.groups[1]["rules"] = parse(file)
+    walk.core.rules = account(parse(file))
     row = walk.mail("", SHOP, "Re", references=["m1"])
     assert (row["thread"] == "th_backups", row["place"]) == (not private, place)
 

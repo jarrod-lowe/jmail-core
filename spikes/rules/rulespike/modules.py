@@ -9,13 +9,12 @@ from datetime import date, timedelta
 from rulespike.exchange import READS
 
 
-def module(run, values, args=(), questions=(), plugin=False, version=1, reads=("subject", "text")):
+def module(run, values, args=(), plugin=False, version=1, reads=("subject", "text")):
     manifest = {
         "name": run.__name__,
         "version": version,
         "args": dict(args),
         "values": values,
-        "questions": list(questions),
         "reads": list(reads),  # only for a plugin: core's own modules see it all
     }
     return {"manifest": manifest, "run": run, "plugin": plugin}
@@ -49,10 +48,12 @@ def thread_from(answers):
 
 
 def message(message, args, answers):
-    """What it is, and `thread`, which is missing until a rule has joined it to one."""
+    """What it is, and what the rules have done so far: `thread`, once one has joined it, or `held`,
+    once one has held a draft."""
     if not answers:
-        return {"questions": [ask("joined", "message", message["id"])]}
-    values = {name: message.get(name) for name in (*READS, "automatic", "suspect")}
+        return {"questions": [ask("soFar", "message", message["id"])]}
+    names = (*READS, "automatic", "suspect", "sendAnyway")
+    values = {name: message.get(name) for name in names}
     return result(**values, canSummarise=message.get("canSummarise", True), **answers[0]["answer"])
 
 
@@ -185,26 +186,24 @@ BUILT_IN = [
                 "thread": "thread",
             },
             **dict.fromkeys(("hasFile", "automatic", "suspect", "canSummarise"), YES_NO),
+            **dict.fromkeys(("sendAnyway", "held"), YES_NO),
+            **{"to": "addresses", "toCount": "number"},
         },
-        questions=["joined by message"],
     ),
     module(email, {"list": TEXT}),
     module(
         contacts,
         {"id": TEXT, "count": "number", "labels": "labels"},
-        {"email": TEXT},
-        ["contact by email"],
+        {"email": "addresses"},
     ),
     module(
         findThread,
         {"thread": "thread", "youWrote": YES_NO},
-        questions=["thread by message.id", "youWrote by thread"],
     ),
-    module(taggedThread, {"thread": "thread"}, {"key": "key", "value": TEXT}, ["thread by my.*"]),
+    module(taggedThread, {"thread": "thread"}, {"key": "key", "value": TEXT}),
     module(
         currentThread,
         {"isNew": YES_NO, "place": "place"},
-        questions=["decided by message"],
     ),
     module(
         dates,
@@ -220,17 +219,12 @@ PLUGINS = [
             **{"deliveredTracking": TEXT, "allDelivered": YES_NO, "thread": "thread"},
         },
         {"issuer": TEXT},
-        [
-            *("thread by order.number", "thread by order.tracking"),
-            *("tags by order.tracking", "tags by order.deliveredTracking"),
-        ],
         plugin=True,
     ),
     module(courier, {"tracking": TEXT, "status": TEXT}, plugin=True),
     module(
         build,
         {"result": TEXT, "branch": TEXT, "thread": "thread"},
-        questions=["thread by build.branch"],
         plugin=True,
         reads=["domain", "subject", "text"],
     ),

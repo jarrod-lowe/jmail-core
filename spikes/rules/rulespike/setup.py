@@ -7,7 +7,7 @@ from rulespike.core import PLACES, SUMMARISERS, Core
 from rulespike.types import TYPES
 
 RULES = Path(__file__).parent.parent / "rules"
-FILES = ("first", "yours", "last", "after", "orders-two-plugins")
+FILES = ("starting", "yours", "after", "orders-two-plugins", "pre-send")
 ORDER_RULES = ("order-placed", "order-delivered", "orders")
 CONTACTS = [
     {
@@ -26,6 +26,7 @@ CONTACTS = [
 ]
 # One list, for threads and for people.
 LABELS = (
+    "lb_blocked",  # a new account starts with this one, and it is like any other
     "lb_orders",
     "lb_couriers",
     "lb_family",
@@ -67,18 +68,19 @@ TWO_LABELS = [
 ]
 
 
-def new_core(yours=None, contacts=CONTACTS, replace=()):
+def account(yours=None, off=()):
+    """One account's list: a copy of the starting rules, with more put in above "Join", and those in
+    `off` turned off."""
+    rules, more = load("starting"), load("yours") if yours is None else yours
+    at = [rule["id"] for rule in rules].index("join")
+    rules[at:at] = more
+    return [rule | {"enabled": False} if rule["id"] in off else rule for rule in rules]
+
+
+def new_core(yours=None, contacts=CONTACTS, replace=(), off=(), plugins_off=()):
     """`replace` swaps modules for others of the same name, such as one that crashes."""
     chosen = {m["manifest"]["name"]: m for m in modules.BUILT_IN + modules.PLUGINS}
     chosen |= {m["manifest"]["name"]: m for m in replace}
-    core = Core(
-        chosen.values(),
-        load("first"),
-        load("yours") if yours is None else yours,
-        load("last"),
-        load("after"),
-        contacts,
-        LABELS,
-    )
+    core = Core(chosen.values(), account(yours, off), load("after"), contacts, LABELS, plugins_off)
     core.new_thread("archive", "th_backups")  # the thread the user picked
     return core

@@ -49,7 +49,7 @@ def random_rule(rng):
 
     steps = []
     for _ in range(rng.randint(0, 6)):
-        op = rng.choice(["is", "isNot", "contains", "atLeast"])
+        op = rng.choice(["is", "isNot", "contains", "containsNot", "atLeast"])
         name = {"as": "it"} if rng.random() < 0.5 else {}
         steps.append(
             rng.choice(
@@ -64,7 +64,8 @@ def random_rule(rng):
         )
     about = "\n".join(rng.choices([*TEXTS, "stop", "  indented ", "run x"], k=rng.randint(1, 4)))
     more = {"description": about} if rng.random() < 0.7 else {}
-    return {"id": "r-1", "name": rng.choice(TEXTS), **more, "steps": steps}
+    when = rng.choice(["message.arrives", "message.preSend"])
+    return {"id": "r-1", "when": when, "name": rng.choice(TEXTS), **more, "steps": steps}
 
 
 def test_any_rule_goes_both_ways():
@@ -73,6 +74,15 @@ def test_any_rule_goes_both_ways():
         rules = [random_rule(rng) for _ in range(rng.randint(1, 3))]
         assert parse(show(rules)) == rules
         assert json.loads(to_json(rules)) == rules
+
+
+def test_except_is_one_more_if():
+    line = "  if contacts.labels containsNot lb_family, lb_x"
+    rules = parse(f'rule r "R"\n{line}')
+    assert rules[0]["steps"] == [
+        {"if": ["contacts.labels", "containsNot", [{"id": "lb_family"}, {"id": "lb_x"}]]}
+    ]
+    assert show(rules) == f'rule r "R"\n{line}'
 
 
 def test_a_description_that_looks_like_a_step_is_not_one():
@@ -88,6 +98,7 @@ def test_a_description_that_looks_like_a_step_is_not_one():
         "if message.from is",
         "if message.from equals 1",
         "if message.from exists 1",
+        "if message.from containsNot",
         'if message.from is "a" "b"',
         "if from is 1",
         "moveThread archive",

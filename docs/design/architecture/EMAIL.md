@@ -57,9 +57,10 @@ long for `content.json`, and `content.json` itself.
 - **HTML for display:** an allowlist sanitiser removes scripts, forms, frames and event handlers.
   Remote images are disarmed, so the client can load them on request, which stops tracking. Inline
   images point to file IDs. The original stays in `raw`.
-- **Links** may be `http`, `https` or `mailto` only, unsubscribe links included. SVG is never shown inline.
-- **Showing it:** a frame whose sandbox allows neither scripts nor same-origin, with a policy that blocks
-  remote loads even if the sanitiser misses one, such as a CSS `url()`.
+- **Links** may be `http`, `https` or `mailto` only, unsubscribe links included. SVG is never inline.
+- **The sanitiser must be safe on its own,** as core can't make a client do more. A careful client adds a second
+  defence: a frame whose sandbox allows neither scripts nor same-origin, with a policy that blocks remote loads the
+  sanitiser missed, such as a CSS `url()`.
 - **Text for search and summaries:** two versions, with and without quoted replies and signatures.
   Text a person can't see is removed from both. The rules are in `spikes/summary/`, which is a
   record to learn from, not code to import.

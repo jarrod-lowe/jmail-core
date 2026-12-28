@@ -49,19 +49,19 @@ Account IDs are lowercase letters and digits. Times in sort keys are zero-padded
 
 | PK (after `A#<acct>#`) | SK | |
 | --- | --- | --- |
-| `STATE` | `META`, `USAGE`, `SET#<type>`, `MOD#<module>` | Settings (the account's language among them), bytes stored, type settings, and [what you approved for each plugin](MODULES.md#approving-a-plugin) |
+| `STATE` | `META`, `USAGE`, `SET#<type>` | Settings (the account's language among them), bytes stored, and type settings |
 | `LOG` | `<time-ordered ID>` | One row a commit: changed IDs, events, who, correlation. Feeds the event bus. Kept 30 days |
 | `LABELS` | `<label>` | A label you made: name, colour, and when [deleted](CLIENT-NEEDS.md#undoing-a-deleted-label). [Built-in ones](ORGANISING.md#labels) are in core's release, not here |
 | `OWN` | `<kind>#<value>` | An address the account holds, the name to send as, whether it is the default |
 | `DEV` | `<device>` | Where to send [phone notifications](CLIENT-NEEDS.md#phone-notifications), which ones, and how much they say |
-| `RULES` | `META`, `<rule>` | Your [rules](RULES.md), each with its steps. `META` holds their order, the values you changed in the built-in ones, and a `rev` that changes with any rule and when a label is deleted or restored |
+| `RULES` | `META`, `<rule>` | Your [rules](RULES.md), each with its steps, `enabled`, and [`from`](RULES.md#when-starting-rules-change) if it is a copy of a starting rule. `META` holds the order of each list, the IDs of the starting rules this account has been given or has answered, and a `rev` that changes with any rule and when a label is deleted or restored |
 | `DUE#<yyyy-mm-dd>` | `day#<thread>`, `<hour>#<thread>` | A thread that [comes back that day](ORGANISING.md#when-a-day-starts), as a date in the account's time zone and no hour, so that changing either setting needs no rows rewritten. Or one that [moves after a delay](RULES.md#days-and-delays), with its date and hour in UTC |
 | `MONTH#<list>` | `<yyyy-mm>` | Threads in the list that month: total, unread, fingerprint. A list is any label, places and core's own included |
 | `VEC` | `<yyyy-mm-dd>` | Vectors by day, for search windows |
 | `ACTION` | `<id>` | State of a requested action |
 | `IDEM` | `<key>` | A client's repeated request and its result, 24 hours |
 | `PREP` | `<msg>` | Uploads promised for a message. One row however many tries, removed by the commit. After 21 days, past the longest queue wait, a sweep deletes the files **only if the message row doesn't exist** |
-| `PURGE` | `<due>#<thread>` | Trash waiting to be deleted, and purges. State `trash`, `waiting` or `erasing`. The thread row holds `<due>`. Spam has one too |
+| `PURGE` | `<due>#<thread>` | A thread in trash or spam, under the first day [a rule may delete it](RULES.md#deleting-for-good), and purges. State `trash`, `waiting` or `erasing`. The thread row holds `<due>` |
 | `AI` | `<yyyy-mm>` | Tokens and cost, for the alarm |
 
 ### Account rows: threads and messages
@@ -70,7 +70,7 @@ Account IDs are lowercase letters and digits. Times in sort keys are zero-padded
 | --- | --- | --- |
 | `T#<thread>` | `META` | Subject, people shown, preview, summary with [which summariser made it](RULES.md#summaries), its language and which messages it was made from, [labels](ORGANISING.md#labels), its place among them, each with who put it on, when, and any day or delay; `kept`, one yes or no for [whether a rule must leave it](RULES.md#the-whole-thread); its [tags](RULES.md#tags), up to 50; labels taken off by hand; [`open`](ORGANISING.md#messages-to-be-done), and the last message [each rule added](RULES.md#adding-a-message); `senderKind` and `about`, `unread`, `lastAt`, `count`, `types` (how many of each), `purging`, `contentRev`, `rev` |
 | `T#<thread>` | `M#<sortAt>#<msg>` | Membership |
-| `M#<msg>` | `META` | Envelope fields, `variables` among them, [what modules gave](MODULES.md#keeping-results) with the questions and answers (up to 40 KB), the type's `audience` and `untilDone` when committed, read state, thread, file list, content in use, vector count, the last 20 `deliveryId`s, [what the rules decided](RULES.md#actions) and which rule for each, [your rules' choice of place](ORGANISING.md#moving-a-thread-that-has-just-changed) apart from the built-in ones', [`done`](ORGANISING.md#messages-to-be-done) with who (you or a rule's ID) and when, the rule that wrote it if one did, for a private message how many times it has been saved, `rev` |
+| `M#<msg>` | `META` | Envelope fields, `variables` among them, [what modules gave](MODULES.md#keeping-results) with the questions and answers (up to 40 KB), the type's `audience` and `untilDone` when committed, whether [its rules are still to run](RULES.md#after-you-save-or-send), read state, thread, file list, content in use, vector count, the last 20 `deliveryId`s, [what the rules decided](RULES.md#actions) and which rule for each, [`done`](ORGANISING.md#messages-to-be-done) with who (you or a rule's ID) and when, the rule that wrote it if one did, for a private message how many times it has been saved, `rev` |
 | `M#<msg>` | `INDEX` | What has been indexed, and when |
 | `L#<list>` | `<lastAt>#<thread>` | List row, with the thread's `rev`. One for each of the thread's labels. Called a label row below |
 | `K#<type>#<hash>` | `META` | Thread key → thread, and when last used. A weak key holds up to 10 of these, newest first |
@@ -134,7 +134,7 @@ worst:
 | Label rows and month rows: the place, 9 labels (the limit), `flagged`, `sent`, `drafts`, `all` and `unread`, 4 each | 60 |
 | Thread keys, at most 12 | 12 |
 | Vector count, usage, and `PREP` removed | 3 |
-| A due row removed and another added, each a `PURGE` or a `DUE`, as a thread has one at a time | 2 |
+| A due row removed and another added, each a `PURGE` or a `DUE`, as a thread has one at a time. A new date for one in trash, when a rule chose that, counts as this | 2 |
 | [Tags](RULES.md#tags) asked about or set, at most 4: each row written, or checked | 4 |
 | Checks on threads it asked about and didn't join: the one [`findThread`](MODULES.md#built-in-modules) found, and the one whose tags were read | 2 |
 | **Always in the commit** | **89** |
@@ -175,10 +175,11 @@ would queue another one, forever.
 
 **A summary records which messages it was made from,** the version of each, and which summariser made it. A change to
 a rule queues nothing, so a new choice counts from the next message. The worker works out what it would read now:
-every message but those with `summariser=none`, and those whose type has [`summarise`](TYPE-CONTRACT.md#1-registration) off,
-such as next steps. If that is the same, and so is [the summariser](RULES.md#summaries), or nothing is left, or the thread
-is in spam, or its newest incoming message has the user's own text, it calls no model. The daily sweep uses the same
-test, so it never summarises what a rule or a type kept out, and doesn't try again for ever.
+every message but those with `summariser=none`, those [no rule chose one for](RULES.md#summaries), and those whose
+type has [`summarise`](TYPE-CONTRACT.md#1-registration) off, such as next steps. If that is the same, and so is [the
+summariser](RULES.md#summaries), or nothing is left, or the thread is in spam, or its newest incoming message has the
+user's own text, it calls no model. The daily sweep uses the same test, so it never summarises what a rule or a type
+kept out, and doesn't try again for ever.
 
 ## Read state
 
@@ -255,19 +256,21 @@ Not part of 0.1 to 0.3 (the owner, 2026-12-26), so nothing here is to be planned
 already gives it: repeatable message IDs, `sortAt` for original dates, and a commit path that
 doesn't care how old a message is. **Imported messages must use that path**: an earlier idea of a
 separate fast one let imported and live copies of an email overwrite each other. When it comes, old
-mail is summarised up front, at about $37 an account.
+mail is summarised up front, at about $37 an account, if a rule asks for summaries.
 
 ## Trash, spam and new mail
 
-These are [places](ORGANISING.md#places), and a thread is in one place only. Trash and spam also take it out of
-`all`. A new message brings a thread back from archive or trash ([decision 8](README.md#decisions-for-the-owner)), by a
-[built-in rule](RULES.md#the-built-in-rules) or one of your own.
+These are [places](ORGANISING.md#places), and a thread is in one place only. Trash and spam also take it out of `all`.
+A new message brings a thread back from archive or trash ([decision 8](README.md#decisions-for-the-owner)), by the
+[starting rule](RULES.md#the-starting-rules) "Back again". Without that rule, new mail stays in the archive, but ["Not
+left in Trash"](RULES.md#after-everything) still brings it out of trash.
 
-**Spam is dealt with at the top of [the list](RULES.md#the-built-in-rules), before any rule can join a thread:**
+**Spam is dealt with at the top of [the list](RULES.md#the-starting-rules), unless you change the order. These hold
+whatever the rules say:**
 
 | A new message | Then |
 | --- | --- |
-| Is [`suspect`](TYPE-CONTRACT.md#variables) | "Suspect mail": it starts a thread of its own there, and [no keys point to it](TYPE-CONTRACT.md#how-core-finds-the-thread) |
+| Is [`suspect`](TYPE-CONTRACT.md#variables) | It starts a thread of its own, and [no keys point to it](TYPE-CONTRACT.md#how-core-finds-the-thread). "Suspect mail" puts that thread in spam |
 | Would join a thread in spam | Core decides, whichever rule asked. If **every** incoming message in the thread is verified and from one address, and this one is too, it stays in spam, unread. Otherwise [that isn't a choice of thread](RULES.md#joining-a-thread), and unless another rule has one the message starts its own, so nobody can hide real mail by getting a thread marked as spam first |
 
 **Any way out of trash or spam removes the `PURGE` row in the same commit**, including moving it by hand.
@@ -279,18 +282,20 @@ deliveries never move a thread or send a notification.** Repeats run no rules at
 
 ## Deleting for good
 
-Going into trash or spam writes a `PURGE` row with its due date, from the [rule](RULES.md#the-built-in-rules), and a
-daily job works through those due. "Delete for good" doesn't wait for the job: the user's own request makes the commit
-in step 1, so a reply arriving a moment later starts a new thread. (DynamoDB's own expiry can run days late.)
+**Going into trash or spam writes a `PURGE` row, due 7 days later** (proposed). Each day a job runs [the `daily`
+rules](RULES.md#deleting-for-good) for every thread whose row is due, and one of them, such as "Emptying", may delete
+it. If none does, the row stays, and the thread is looked at again the next day. So the number of days is only in the
+rule, and changing it rewrites no rows. With no such rule, trash and spam stay until you delete them. They then take
+up storage and the search index for ever. Rows marked `waiting` or `erasing` are your own deletions, or ones already
+begun, and need no rule. "Delete for good" doesn't wait for the job: the user's own request makes the commit in step
+1, so a reply arriving a moment later starts a new thread. (DynamoDB's own expiry can run days late.)
 
-1. **One commit** checks the thread is still in trash or spam with this same due date, or that the user is asking
-   now, then marks the
-   thread row `purging`, removes its label rows and updates their months, and logs it. The user sees
-   it at once, and no new download links are given.
-   **If the user asked for it directly, erasing waits 7 days** (the owner, 2026-12-26), in case someone else
-   did the deleting. The `PURGE` row is re-dated and marked `waiting`. Mail that aged out of the trash goes
-   straight to `erasing`, as it has waited already. **`jobs` never starts step 3 before the row's due date,
-   whatever asked it to:** the event, the daily job or a retry.
+1. **One commit** checks the thread is still in trash or spam with this same due date, or that the user is asking now,
+   then marks the thread row `purging`, removes its label rows and updates their months, and logs it. The user sees it
+   at once, and no new download links are given. **If the user asked for it directly, erasing waits 7 days** (the
+   owner, 2026-12-26), in case someone else did the deleting. The `PURGE` row is re-dated and marked `waiting`. Mail
+   that aged out of the trash goes straight to `erasing`, as it has waited already. **`jobs` never starts step 3
+   before the row's due date, whatever asked it to:** the event, the daily job or a retry.
 2. **From then on nothing can join the thread.** Intake treats a key that leads to a purging or missing
    thread as absent, and points it at the new thread. A repeat of one of its messages counts as purged.
 3. **`jobs` first saves a marker in S3:** the thread's message IDs and vector counts. Every pass and
@@ -308,7 +313,7 @@ in step 1, so a reply arriving a moment later starts a new thread. (DynamoDB's o
    one left unfinished.
 
 **Undoing it** within the 7 days is an operator command. It clears `purging`, rebuilds the label and month
-rows, and puts the thread back in the trash with a new due date. Replies that came meanwhile stay in their own
+rows, and puts the thread back in the trash, as if it had just gone in. Replies that came meanwhile stay in their own
 thread. Until then lists, search and sync all treat a `purging` thread as gone. A restore from backup may
 bring a waiting thread back into the trash, like any other recent change.
 
@@ -373,9 +378,10 @@ the right place. Search needs no change, as vectors don't hold the thread.
 - **So a rule made, changed or deleted since the restore point makes no difference to what it had already added.** Its
   words, your changes to them, and whether it is done or deleted all come back.
 - Clients need nothing special: comparing puts them right. Changes to labels, places, rules and read state made since
-  the restore point are lost, so mail that a lost rule put in a thread you picked is back in the thread its keys lead
-  to. **So the runbook pauses summaries first,** until the user has checked for a lost rule that kept something from
-  the model.
+  the restore point are lost. **So the rules come back as they were at that moment:** their steps, order, `enabled`,
+  and what you had answered about starting rules. One you deleted since is back, and mail that a lost rule put in a
+  thread you picked is back in the thread its keys lead to. **The runbook pauses summaries first,** until the user has
+  checked the rules.
 - **Nor may it undo a change of who owns what.** Every change to [directory rows](#directory-rows),
   removals included, adds a numbered `DIRLOG` row in the same transaction, so **only changes that
   happened are recorded, in their real order**. The row is copied to S3, under a prefix only the base
@@ -391,9 +397,9 @@ the right place. Search needs no change, as vectors don't hold the thread.
   due date, and `purging`. Only what comes from messages is worked out again (`count`, `unread`, `lastAt`, people,
   preview, `open`, the last message each rule added), then the label, month and `DUE` rows are rebuilt from the thread
   rows. If a thread row is missing, its place and labels come from any label rows left. Otherwise it goes in `spam` if
-  "Suspect mail" matches its stored envelope, and in `inbox` if not, without running your rules, so that nothing is
+  the message that started it is `suspect`, and in `inbox` if not, without running your rules, so that nothing is
   hidden. It writes the tombstones of every marked purge.
-- **No thread is purged by date for 30 days after a restore**, as one taken out of the trash since the
+- **No rule deletes anything for 30 days after a restore**, as one taken out of the trash since the
   restore point is back in it.
 - **Labels on people and contacts** made since the restore point are lost too, so a new shop has to be added again.
 - Export is a Step Functions job: raw originals with their media types, and JSON Lines for threads with their tags,

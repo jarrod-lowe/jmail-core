@@ -1,12 +1,12 @@
-# The user's own rules. A `stop` here skips the rest of these.
+# Rules that a user made, for the walk-throughs. They go above "Join". None needs a `stop`: that would
+# also skip "Join", "Summarise" and "Notify".
 
 rule clinic "Clinic"
   | Keeps health mail out of AI summaries. It goes by the claimed address, so it still works if the
-  | clinic's email is badly set up. First, so that no other rule can choose the summary.
+  | clinic's email is badly set up. It can be anywhere, as `none` always wins.
   run message
   if message.claimedDomain is "clinic.example"
   summariseThread summariser=none
-  stop
 
 rule family "Family"
   | Family goes straight to Now. Put the Family label on people in your contacts.
@@ -16,7 +16,6 @@ rule family "Family"
   labelThread label=lb_family
   setMessage senderKind="person"
   moveThread place=now
-  stop
 
 rule backup-failed "Backup failed"
   | All backup reports share one thread, so a failure sits beside the reports around it.
@@ -27,20 +26,20 @@ rule backup-failed "Backup failed"
   moveThread place=now
   addMessage type=next-step text="Fix the backup"
   summariseThread summariser=text text="A backup failed"
-  stop
 
 rule backup-fine "Backup fine"
   | Clears up after a failure once a backup works again. It asks for the word "succeeded", so any
-  | other email from the server, such as a failing disk, is left where you will see it.
+  | other email from the server, such as a failing disk, is left where you will see it. "2 succeeded,
+  | 1 failed" is for the rule above.
   run message
   if message.from is "backup@nas.example"
   if message.subject contains "succeeded"
+  if message.subject containsNot "failed"
   joinThread thread=th_backups
   finishMessages rule=backup-failed
   moveThread place=archive wholeThread=true
   setMessage read=true
   summariseThread summariser=text text="Backups are fine"
-  stop
 
 rule build-failed "Build failed"
   | One thread for each branch, with one next step however often it fails.
@@ -55,7 +54,6 @@ rule build-failed "Build failed"
   moveThread place=now
   addMessage type=next-step text="Fix the build"
   summariseThread summariser=text text="Build failed"
-  stop
 
 rule build-passed "Build passed"
   | The other half of "Build failed": it finds the same thread, and clears it away.
@@ -71,11 +69,10 @@ rule build-passed "Build passed"
   moveThread place=archive wholeThread=true
   setMessage read=true
   summariseThread summariser=text text="Build passed"
-  stop
 
 rule order-placed "Order placed"
   | Only the first email adds the next step, so a later "how did we do?" doesn't add it again.
-  | There is no stop, as "Orders" does the rest.
+  | "Orders" does the rest.
   run message
   run contacts email=message.from
   if contacts.labels contains lb_orders
@@ -84,7 +81,7 @@ rule order-placed "Order placed"
   addMessage type=next-step text="Watch for order"
 
 rule order-delivered "Order delivered"
-  | Above "Orders", as it only says what is special about the last email. No stop, for the same reason.
+  | Above "Orders", as it only says what is special about the last email.
   | An order in several parcels waits for all of them.
   run message
   run contacts email=message.from
@@ -98,7 +95,7 @@ rule order-delivered "Order delivered"
 
 rule orders "Orders"
   | Keeps an order in one thread, whoever writes. Put the Orders label on new shops and couriers in
-  | your contacts, and change nothing here. The stop keeps confirmations sent by a list away from "Newsletters".
+  | your contacts, and change nothing here.
   | Mail with no order in it, such as a sale, isn't for this rule.
   run message
   run contacts email=message.from
@@ -110,20 +107,19 @@ rule orders "Orders"
   tagThread value=order.tracking
   tagThread value=order.deliveredTracking
   labelThread label=lb_shopping
-  stop
 
 rule power-bill "Power bill"
-  | Any bill from somebody in your contacts. It comes back 3 days before it is due. A bill with a
-  | bad date still reaches the stop, and waits in Sweep.
+  | Any bill from somebody in your contacts, except family and shops, whose rules are above. It comes
+  | back 3 days before it is due. One with a bad date isn't moved, so it waits in Sweep.
   run message
   run contacts email=message.from
   if contacts.count atLeast 1
+  if contacts.labels containsNot lb_family, lb_orders
   run bill
   if bill.isBill is true
   addMessage type=next-step text="Pay the power bill"
   run dates as pay from=bill.due daysBefore=3 within=60
   moveThread place=day date=pay.day
-  stop
 
 rule login-codes "Login codes"
   | Useless after an hour, and nobody else's business, so there is no AI summary.
@@ -132,20 +128,15 @@ rule login-codes "Login codes"
   if message.subject contains "your code"
   summariseThread summariser=none
   moveThreadLater place=archive hours=1
-  stop
-
-rule known-senders "Known senders"
-  | Keeps your contacts' mail away from the wide rule below, even when a rule above should have
-  | caught it and didn't. "isNot 0" also holds when contacts has failed, which is the safe way round
-  | here. In "Power bill" it would be the wrong one.
-  run message
-  run contacts email=message.from
-  if contacts.count isNot 0
-  stop
 
 rule newsletters "Newsletters"
-  | Last, as it is the widest: anything sent by a mailing list.
+  | Last, as it is the widest: anything sent by a mailing list. It leaves people you know alone, even
+  | when a rule above should have caught their mail and didn't, or when contacts has failed. The three
+  | it names have rules above, and aren't in your contacts.
   run message
+  if message.claimedDomain containsNot "clinic.example", "nas.example", "bank.example"
+  run contacts email=message.from
+  if contacts.count is 0
   run email
   if email.list exists
   if message.automatic isNot true

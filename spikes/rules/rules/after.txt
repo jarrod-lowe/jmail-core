@@ -1,4 +1,5 @@
-# After everything. These always run, whatever was asked for above, and no `stop` skips them.
+# After everything. These are core's own, so they aren't in the account's list. They always run,
+# whatever was asked for above, and no `stop` skips them.
 
 rule no-thread "No thread yet"
   | Nothing above joined the message to a thread, so it starts one.
@@ -11,3 +12,18 @@ rule no-place "No place yet"
   run currentThread
   if currentThread.place missing
   moveThread place=inbox
+
+rule not-left-in-trash "Not left in Trash"
+  | New mail joined a thread in trash, and nothing above chose a place for it. Left there, it would be
+  | deleted unseen. A rule that chose trash for this message has already won.
+  run currentThread
+  if currentThread.place is trash
+  moveThread place=inbox
+
+when message.preSend
+
+rule send "Send it"
+  | You pressed Send, and nothing above held it.
+  run message
+  if message.held missing
+  sendMessage

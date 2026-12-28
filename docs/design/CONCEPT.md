@@ -70,7 +70,7 @@ Later features, not designed for yet but not to be ruled out:
 
 - RSS, then other message types (text messages, phone calls, ...).
 - **Notes** (2026-12-27): a message type for what you write yourself, in any thread or a new one. Nobody
-  else ever sees them. A next step is one too, shown on its thread until it is done.
+  else ever sees them. A next step is one too, kept on its thread's row until it is done.
 - Languages other than English. Nothing may rule them out (2026-12-27).
 - Smarter threading, including working out that a new message of one type
   belongs in a thread of another type.
@@ -127,17 +127,20 @@ Later features, not designed for yet but not to be ruled out:
   Inside core a place is a label too, one that a thread has exactly one of.
   [How](architecture/ORGANISING.md).
 - **Rules** (2026-12-27) are lists of steps, run when something happens: check this,
-  then do that. Built-in ones, which can't be deleted, do what places need, such as
-  bringing a thread back. Your own can label, archive and move, mark read, choose
+  then do that. Every account starts with some, which do such things as bringing a
+  thread back, checking for spam and asking for an AI summary. You can edit, move,
+  turn off or delete any of them (2026-12-29). Rules can label, archive and move, mark read, choose
   what notifies you, leave messages out of AI summaries or set the summary, and
   add a note or next step, put messages in a thread you picked or
-  keep those about one thing together, and act after a delay or on a date.
+  keep those about one thing together, act after a delay or on a date, and hold a
+  message you are about to send (2026-12-29).
   What a rule knows comes from modules, and [more can be added](architecture/MODULES.md) (2026-12-28).
 - **Labels belong to threads,** and a flag is one of them. This is the starting assumption;
   leave room to move them to messages if implementation shows that's the
   better choice.
 - **Archive, trash, spam and deletion.** Archiving removes a thread from the
-  Inbox, whether you do it or a rule does. Trash keeps things for a set period, then deletes them for good.
+  Inbox, whether you do it or a rule does. Trash keeps things for a set period, then deletes them for good,
+  unless you turn that off.
   Threads that get past ses-mail's checks can be marked as spam, or as not
   spam. Deleting for good really removes everything: the messages, their
   files, and anything derived from them, such as search entries and summaries.
@@ -176,7 +179,7 @@ email.
 
 ### Talking to clients
 
-- One call per screen: operations are designed around what the client shows.
+- One call per screen: operations are designed around what a client is likely to show.
   A query returns the items themselves, with the fields the client asks for,
   not just IDs to fetch afterwards.
 - Bulk operations: one call can act on many items of the same kind (e.g. label
@@ -251,6 +254,9 @@ email.
   doesn't hold up intake or the user.
 
 ### Client experience (from the demo webmail client)
+
+Core has to make these possible. Whether a client does them is [its own choice](architecture/README.md#invariants)
+(2026-12-29).
 
 - Changes show on screen instantly and sync in the background, rolling back if
   the server rejects them.

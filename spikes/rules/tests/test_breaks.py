@@ -4,16 +4,22 @@ import pytest
 
 from rulespike.core import summary_of
 from rulespike.notation import parse, show
-from rulespike.setup import load
-from rulespike.walks import CI, COURIER, NAS, POWER, SHOP, Walk, crashes, swap
+from rulespike.setup import account, load
+from rulespike.walks import CI, COURIER, NAS, POWER, SHOP, SISTER, Walk, crashes, swap
 
 WATCH = "Watch for order"
 BILL = "Amount due $120."
 
 
-def yours(old="", new="", without=()):
-    """Your rules, with some text replaced or some rules taken out."""
-    text = show([r for r in load("yours") if r["id"] not in without])
+NOT_PEOPLE_YOU_KNOW = "  run contacts email=message.from\n  if contacts.count is 0\n"
+
+
+def yours(old="", new="", guarded=True):
+    """Your rules, with some text replaced, or with "Newsletters" not leaving contacts alone."""
+    text = show(load("yours"))
+    if not guarded:
+        assert text.count(NOT_PEOPLE_YOU_KNOW) == 1
+        text = text.replace(NOT_PEOPLE_YOU_KNOW, "")
     assert old in text
     return parse(text.replace(old, new, 1))
 
@@ -112,23 +118,77 @@ def a_bill_when_the_plugin_has_crashed(rules, *more):
 
 
 def test_a_rule_that_ends_early_lets_a_wide_one_below_hide_the_mail():
-    assert a_bill_when_the_plugin_has_crashed(yours(without=["known-senders"])) == "archive"
+    assert a_bill_when_the_plugin_has_crashed(yours(guarded=False)) == "archive"
     assert a_bill_when_the_plugin_has_crashed(yours()) == "inbox"
     # Even when the address book is what failed.
     assert a_bill_when_the_plugin_has_crashed(yours(), swap("contacts", crashes)) == "inbox"
 
 
-def test_the_other_way_is_a_check_in_each_wide_rule():
-    """This works too, but every wide rule would need it."""
-    check = "  run contacts email=message.from\n  if contacts.count is 0\n"
-    rules = yours("  if email.list exists\n", check + "  if email.list exists\n", ["known-senders"])
+def test_the_other_way_is_a_rule_above_that_only_stops():
+    """This works too, and guards every rule below it."""
+    text = """
+rule known-senders "Known senders"
+  run message
+  run contacts email=message.from
+  if contacts.count isNot 0
+  stop
+"""
+    rules = yours(guarded=False)
+    rules = [*rules[:-1], *parse(text), rules[-1]]
     assert a_bill_when_the_plugin_has_crashed(rules) == "inbox"
+    assert a_bill_when_the_plugin_has_crashed(rules, swap("contacts", crashes)) == "inbox"
+
+
+@pytest.mark.parametrize(
+    ("sender", "verified", "contacts_work", "place"),
+    [
+        ("news@garden.example", True, True, "archive"),
+        ("news@garden.example", False, True, "archive"),
+        (SHOP, True, True, "inbox"),
+        (SHOP, False, True, "archive"),  # nobody knows who it is really from
+        (SHOP, True, False, "inbox"),
+        ("news@garden.example", True, False, "inbox"),
+    ],
+)
+def test_what_newsletters_archives(sender, verified, contacts_work, place):
+    broken = [] if contacts_work else [swap("contacts", crashes)]
+    row = Walk("", replace=broken).mail("", sender, "Spring", list="a-list", verified=verified)
+    assert row["place"] == place
+
+
+# --- "except…" ---
+
+
+@pytest.mark.parametrize(
+    "exception", ["contacts.labels containsNot lb_family", 'contacts.id containsNot "sister"']
+)
+def test_an_exception_still_protects_when_the_module_has_failed(exception):
+    """`isNot` and `missing` would hold, and so archive your family's mail."""
+    text = f"""
+rule tidy "Tidy"
+  run message
+  run contacts email=message.from
+  if {exception}
+  moveThread place=archive"""
+    walk = Walk("", yours=parse(text))
+    assert walk.mail("", SHOP, "Hello")["place"] == "archive"
+    assert walk.mail("", SISTER, "Hello")["place"] == "inbox"
+    failed = Walk("", yours=parse(text), replace=[swap("contacts", crashes)])
+    assert failed.mail("", SISTER, "Hello")["place"] == "inbox"
+    # Somebody unknown has no labels, so an email that only claims to be from your sister isn't
+    # an exception. With no ID at all, the text isn't there to compare.
+    forged = walk.mail("", SISTER, "Hello", verified=False)["place"]
+    assert forged == ("archive" if "labels" in exception else "inbox")
 
 
 def test_the_wrong_order_hides_a_confirmation():
-    rules = load("yours")
+    rules = yours(guarded=False)
     walk = Walk("", yours=[rules[-1], *rules[:-1]])
     assert walk.mail("", SHOP, "Order 1001", "Thank you.", list="shop")["place"] == "archive"
+    # A wide rule that leaves people you know alone is safe anywhere.
+    rules = yours()
+    walk = Walk("", yours=[rules[-1], *rules[:-1]])
+    assert walk.mail("", SHOP, "Order 1001", "Thank you.", list="shop")["place"] == "inbox"
 
 
 # --- 3. A bad date ---
@@ -136,16 +196,17 @@ def test_the_wrong_order_hides_a_confirmation():
 
 def test_a_bad_date_must_not_end_the_rule():
     """Under the older design a `run` that gave nothing ended the rule, as this `if` does."""
-    text = f"{BILL} Due 2099-01-01."
-    rules = yours(
-        "  moveThread place=day",
-        "  if pay.day exists\n  moveThread place=day",
-        ["known-senders"],
-    )
-    old = Walk("", yours=rules).mail("", POWER, "Your bill", text, list="power")
-    new = Walk("", yours=yours(without=["known-senders"]))
-    assert old["place"] == "archive"
-    assert new.mail("", POWER, "Your bill", text, list="power")["place"] == "inbox"
+    new = """
+rule bill "Bill"
+  run bill
+  run dates as pay from=bill.due daysBefore=3 within=60
+  moveThread place=day date=pay.day
+  addMessage type=next-step text="Pay it"
+"""
+    old = new.replace("  moveThread", "  if pay.day exists\n  moveThread")
+    for text, todo in ((old, []), (new, ["Pay it"])):
+        row = Walk("", yours=parse(text)).mail("", POWER, "Your bill", f"{BILL} Due 2099-01-01.")
+        assert (row["place"], row["todo"]) == ("inbox", todo)
 
 
 # --- found on the way ---
@@ -158,8 +219,13 @@ def test_isnot_also_holds_when_the_module_failed():
         walk = Walk("", yours=rules, replace=[swap("contacts", crashes)])
         return walk.mail("", "new@stranger.example", "Your bill", BILL)["todo"]
 
-    assert stranger(yours()) == []
-    assert stranger(yours("contacts.count atLeast 1", "contacts.count isNot 0")) != []
+    def bills(check):
+        """Without its exception for family and shops, which doesn't hold then either."""
+        rules = yours("  if contacts.labels containsNot lb_family, lb_orders\n")
+        return parse(show(rules).replace("contacts.count atLeast 1", check))
+
+    assert stranger(bills("contacts.count atLeast 1")) == []
+    assert stranger(bills("contacts.count isNot 0")) != []
 
 
 def test_a_step_for_every_order_email_would_come_back_after_delivery():
@@ -268,13 +334,15 @@ def test_a_rule_can_ask_for_a_new_thread_even_for_a_reply():
     walk = Walk("", yours=[])
     first = walk.mail("", POWER, "Hello")
     core = walk.core
-    core.groups[1]["rules"] = parse(
-        f"""
+    core.rules = account(
+        parse(
+            f"""
 rule apart "Apart"
   run message
   if message.from is "{POWER}"
   joinThread thread=new
 """
+        )
     )
     walk.mail("", POWER, "Re: Hello", references=[first["message"]])
     threads = {m["thread"] for m in core.messages.values()}

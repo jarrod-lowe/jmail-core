@@ -8,16 +8,18 @@ import json
 from datetime import date
 
 ROUNDS = 2
+# What every plugin may ask, about a tag named after itself and one of its values. None is approved.
+QUESTIONS = ("thread", "tags")
 # All that a plugin may read of a message, if its manifest says so.
 READS = ("type", "from", "domain", "claimedFrom", "claimedDomain", "subject", "text")
-READS += ("hasFile", "arrived")
+READS += ("hasFile", "arrived", "to", "toCount")
 # What an ID can be the ID of. It is written {"id": "th_1"} whatever it is, so what holds it says
 # which: an argument or a value, by its kind in the manifest, and a part of an answer, by this.
 IDS = ("thread", "label", "place", "type", "rule", "summariser")
 ANSWERS = {
     "thread": {"thread": "thread"},
     "contact": {"labels": "label"},
-    "joined": {"thread": "thread"},
+    "soFar": {"thread": "thread"},
     "decided": {"place": "place"},
 }
 
@@ -47,7 +49,7 @@ def exchange(module, message, args, ask):
         for question in reply["questions"]:
             if question["find"] == "tags" and ("thread", question["is"]) not in was_given:
                 raise Refused("may not ask about a thread it wasn't given")
-            if not allowed(manifest, question):
+            if module["plugin"] and not allowed(manifest, question):
                 raise Refused(f"may not ask for {question['find']} by {question['by']}")
             answers.append(question | {"answer": ask(question)})
         for answer in answers:
@@ -55,9 +57,8 @@ def exchange(module, message, args, ask):
 
 
 def allowed(manifest, question):
-    asked = f"{question['find']} by {question['by']}"
-    users_own = question["by"].startswith("my.") and "thread by my.*" in manifest["questions"]
-    return asked in manifest["questions"] or users_own
+    name, _, key = question["by"].partition(".")
+    return question["find"] in QUESTIONS and name == manifest["name"] and key in manifest["values"]
 
 
 def given(values, kinds):
@@ -104,6 +105,7 @@ def is_date(value):
 
 FITS = {
     "text": is_text,
+    "addresses": lambda value: is_list(value) and all(map(is_text, value)),
     "yesNo": lambda value: isinstance(value, bool),
     "number": lambda value: isinstance(value, int | float) and not isinstance(value, bool),
     "date": is_date,

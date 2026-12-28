@@ -258,7 +258,7 @@ feature](architecture/DATA-MODEL.md#import-a-later-version), which stays out.
 | --- | --- | --- | --- |
 | 5.1 | core | `POST /threads:modify` for read and unread, with `Idempotency-Key` | Sent twice, it changes things once. The reply gives the new state |
 | 5.2 | core | [Labels](architecture/ORGANISING.md#labels) as data: the built-in ones, the `place` set, and an entry on the thread for each. Moving by hand | Each move can be reversed. After random moves at once, every thread is in exactly one place |
-| 5.3 | core | The [rule handler](architecture/RULES.md), small, with [the built-in modules](architecture/MODULES.md#built-in-modules) `message`, `findThread` and `currentThread`, their questions and answers, and [after everything](architecture/RULES.md#after-everything). With only the [built-in rules](architecture/RULES.md#the-built-in-rules) for a message that arrives or is saved, less "Summarise" and "Notify". "Suspect mail", "Replies to you" and "Join" take over deciding which thread, and 4.4's code becomes `findThread` | Each rule has a test. The engine's code names no ordinary place |
+| 5.3 | core | The [rule handler](architecture/RULES.md), small, with [the built-in modules](architecture/MODULES.md#built-in-modules) `message`, `findThread` and `currentThread`, their questions and answers, and [after everything](architecture/RULES.md#after-everything). With only the [starting rules](architecture/RULES.md#the-starting-rules) for a message that arrives, copied to each account, less "Blocked senders", "Spam check", and those that summarise and notify. "Suspect mail", "Replies to you" and "Join" take over deciding which thread, and 4.4's code becomes `findThread` | Each rule has a test. The engine's code names no ordinary place |
 | 5.4 | core | [`seen`](architecture/ORGANISING.md#moving-a-thread-that-has-just-changed), and [what may join a thread in spam](architecture/DATA-MODEL.md#trash-spam-and-new-mail) | Real mail can't be hidden by a thread marked as spam, or by a move that crosses a reply |
 | 5.5 | core | Your own labels: create, rename, delete, put on, take off. `flagged` | Up to 100 threads in a call, with a result for each |
 | 5.6 | core | `POST /messages:modify`, for the read state of one message | Marking one email unread leaves the others alone |
@@ -296,17 +296,18 @@ Bedrock calls cost money, so the first one needs your approval.
 | 6.9 | core | `GET /people`, and everything from one person | People made from your mail come back, with their messages |
 | 6.10 | core | A limit on searches for each person, answered with `rateLimited`. Before reranking, which is what makes a search cost money | Past the limit, that person is refused and nobody else is. A normal day's use never reaches it |
 | 6.11 🔑 | core | Reranking in Oregon, with its 1-second limit | With it blocked, search still answers, and says so |
-| 6.12 | core | The [rule](architecture/RULES.md#the-built-in-rules) for a day that comes, run hourly. [When a day starts](architecture/ORGANISING.md#when-a-day-starts), with its two account settings | One due today is back in `now`, once, and says why. Moving it first cancels that |
+| 6.12 | core | The [rule](architecture/RULES.md#the-starting-rules) for a day that comes, run hourly. [When a day starts](architecture/ORGANISING.md#when-a-day-starts), with its two account settings | One due today is back in `now`, once, and says why. Moving it first cancels that |
 | 6.13 | core, email | A type's own [variables](architecture/TYPE-CONTRACT.md#variables) in its manifest and the envelope, read in a rule as [a module](architecture/MODULES.md#a-message-types-own). One PR in each | A pipeline email from GitHub says so |
-| 6.14 | core | [Your own rules](architecture/RULES.md#the-stored-form), stored as JSON, with a description and the [checks when saving](architecture/RULES.md#checks-when-saving). Only `labelThread` and `unlabelThread`, with the [preview](architecture/RULES.md#making-one) | A rule for GitHub's pipeline emails labels those and no others from GitHub |
+| 6.14 | core | [Your own rules](architecture/RULES.md#the-stored-form), stored as JSON, with a description, `enabled`, a [list for each trigger](architecture/RULES.md#order-and-stop) and the [checks when saving](architecture/RULES.md#checks-when-saving). The starting ones can be edited, moved, turned off and deleted. In others, only `labelThread` and `unlabelThread`, with the [preview](architecture/RULES.md#making-one) | A rule for GitHub's pipeline emails labels those and no others from GitHub. The starting rules gone [check](architecture/README.md#checks-to-build-in) passes for those there are |
 | 6.15 | core | [Your rules may move threads](architecture/RULES.md#when-your-rule-moves-a-thread), in the order you choose | The [checks](architecture/README.md#checks-to-build-in) for a rule that archives, one that trashes, and rules that disagree |
 | 6.16 | core | Applying a rule to old mail, to label, move or both, and undoing it | It moves only what is still in the inbox and matches in full. Undoing leaves alone what you have moved since |
 | 6.17 | core | [`setMessage`](architecture/RULES.md#setting-a-field-of-the-message), for `read` and `senderKind` | A message that a rule marks read never hides an unread one |
 | 6.18 | core | [Rules that join a thread you picked](architecture/RULES.md#joining-a-thread), or give each message its own. New mail only | Its [check](architecture/README.md#checks-to-build-in) passes |
 | 6.19 | core | [Archiving the whole thread](architecture/RULES.md#the-whole-thread), for a rule that asks | It stays if a reply header put mail in it, or you have moved it or written in it |
 | 6.20 | core | [Days and delays](architecture/RULES.md#days-and-delays): the `dates` module, `moveThread` to a day by rule, and `moveThreadLater`. Needs 6.12 | The days and delays [check](architecture/README.md#checks-to-build-in) passes |
-| 6.21 | core | [Contacts](architecture/ORGANISING.md#contacts): adding one, whole domains, and labels on people. The `contacts` module | A new shop given a label is picked up by a rule that doesn't change |
+| 6.21 | core | [Contacts](architecture/ORGANISING.md#contacts): adding one, whole domains, and labels on people. The `contacts` module | A new shop given a label is picked up by a rule that doesn't change. The label "Blocked" and the starting rule "Blocked senders" work |
 | 6.22 | core | [Tags](architecture/RULES.md#tags): `tagThread`, the `TAG#` rows, and the questions about them, with an invented module that runs inside core's tests | The keeping together [check](architecture/README.md#checks-to-build-in) passes, and the biggest commit fits |
+| 6.23 | core | [When starting rules change](architecture/RULES.md#when-starting-rules-change): `rev` and `from`, and the calls to see and answer. Accounts that exist get each starting rule that a later PR adds as new, to answer. Needs 6.14 | The starting rules that change [check](architecture/README.md#checks-to-build-in) passes |
 
 ## Goal 7: summaries
 
@@ -364,7 +365,7 @@ its queue, which needs no new kind. Decide when goal 8 is under way.
 
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
-| 9.1 | core | The [rule](architecture/RULES.md#the-built-in-rules) that empties trash and spam ("Emptying"): trash and spam get a due date. Everything already there gets one 30 days from now | Trash, restore, trash again: the second date counts. Changing the number of days, up or down, moves no date already given |
+| 9.1 | core | [Deleting by rule](architecture/RULES.md#deleting-for-good): the `daily` list, and its starting rule "Emptying". Everything already in trash and spam counts as put there that day. For accounts that exist, the rule is new, to answer | Trash, restore, trash again: the second date counts. The deleting by rule [check](architecture/README.md#checks-to-build-in) passes |
 | 9.2 🔑 | core | `jobs` queue, state machine and the permission, with a purge that only reports what it would delete | A week of reports looks right |
 | 9.3 | core | The real purge | [Nothing left](architecture/README.md#checks-to-build-in) but tombstones, with replies arriving throughout |
 | 9.4 | core | `POST /threads:delete`: recent login, hidden at once, erased after 7 days, operator undo | An old login gets `loginTooOld`. An undo on day 6 works |
@@ -400,9 +401,10 @@ client, live updates (AppSync Events), and a static site kind for `jmail-web`.
 | 11.1 | core | `POST /messages`, with a private version of the `sample` type | [Every rule for private types](architecture/TYPE-CONTRACT.md#private-types) holds, and one written after the restore point [survives a restore](architecture/DATA-MODEL.md#backup-restore-and-export) |
 | 11.2 | core | [Changing, deleting and restoring one](architecture/CLIENT-NEEDS.md#changing-and-deleting-a-note) | Two devices changing the same note: the second is told |
 | 11.3 | core | [`untilDone`](architecture/ORGANISING.md#messages-to-be-done): `open` on the thread, and marking done | The open messages [check](architecture/README.md#checks-to-build-in) passes |
-| 11.4 🔑 | note | New repo: a manifest each for notes and next steps, and their registration | The client offers both with no change to the client |
+| 11.4 🔑 | note | New repo: a manifest each for notes and next steps, and their registration | A client can create both with no change to the client |
 | 11.5 | core | [Rules that add a message](architecture/RULES.md#adding-a-message), on new mail and on mail already here. Needs 6.16 | The [check](architecture/README.md#checks-to-build-in) for one passes. Undoing leaves what you changed or finished |
 | 11.6 | core | [Rules that finish messages](architecture/RULES.md#finishing-messages) | One you wrote, changed or reopened stays open |
+| 11.7 | core | [Rules for what you save](architecture/RULES.md#after-you-save-or-send), run by `jobs`: "New thread of yours" and "Summarise what you write". Straight after 11.1 | The rules for what you save [check](architecture/README.md#checks-to-build-in) passes |
 
 ### Goal 12: sending
 
@@ -418,6 +420,7 @@ client, live updates (AppSync Events), and a static site kind for `jmail-web`.
 | 12.5 🔑 | email | [`send`](architecture/EMAIL.md#sending-03) | A reply arrives, and its answer joins the thread |
 | 12.6 🔑 | email, `ses-mail` | Bounces and complaints | A bounce shows on the message sent |
 | 12.7 🔑 | email | [Unsubscribing](architecture/CLIENT-NEEDS.md#unsubscribing) | The Unsubscribe [check](architecture/README.md#checks-to-build-in) passes |
+| 12.8 | core | [Rules before a message goes](architecture/RULES.md#before-a-message-goes), with `sample`: the `message.preSend` list, `holdMessage`, "Send it" and "Forgotten attachment". Needs 12.4, and comes before 12.5, so that no client learns to send without it | The held message [check](architecture/README.md#checks-to-build-in) passes |
 
 ### Goal 13: phone notifications
 
@@ -437,7 +440,7 @@ Not planned in detail. Each gets its own goals and pull requests when its turn c
 | --- | --- | --- |
 | **A UI** | [`jmail-web`](https://github.com/jarrod-lowe/jmail-web), on CloudFront. It starts from the OpenAPI document | Goal 10, and you, on what it should be. That is worked out in its own repo |
 | **What someone is asking** | [Picking out the question](architecture/CLIENT-NEEDS.md#what-someone-is-asking) in a thread | A small paid test, and your approval of it |
-| **Plugins from other repos** | [Registering, calling and approving one](architecture/MODULES.md#plugins-from-other-repos), then the first: orders, builds or bills | 6.22, and a way in rdk to let one stack's function call another's. For any that calls AI or another service, your decision |
+| **Plugins from other repos** | [Registering, calling and turning off one](architecture/MODULES.md#plugins-from-other-repos), then the first: orders, builds or bills | 6.22, and a way in rdk to let one stack's function call another's. For any that calls AI or another service, your decision |
 | **Spam check** | [The rule](architecture/RULES.md#spam-check) and its plugin | Plugins, and 12.2, which knows who you have written to |
 | **Rules that send** | [An automatic reply](architecture/RULES.md#later-sending) | Goal 12, and your decision |
 | **More for rules** | [Patterns of your own](architecture/MODULES.md#later-patterns-of-your-own), [tags of your own](architecture/RULES.md#tags), and [more summarisers](architecture/RULES.md#summaries) | A real need for each. Your decision on any summariser |

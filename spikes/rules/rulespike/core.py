@@ -1,20 +1,21 @@
 """Core: what is stored, the answers to questions, and carrying out what the rules asked for.
 
-Everything is in memory. `prepare` runs the rules, and `commit` checks that no answer has changed.
+Everything is in memory. For new mail, `prepare` runs the rules, and `commit` checks that no answer
+has changed. For a draft, `you_send` does it all.
 """
 
 import json
 from datetime import date, timedelta
 
-from rulespike.exchange import IDS, READS, exchange, is_id
-from rulespike.handler import run_groups
+from rulespike.exchange import IDS, READS, Refused, exchange, is_id
+from rulespike.handler import run_rules
 from rulespike.senders import domains
-from rulespike.types import TYPES, can_add
+from rulespike.types import ARRIVES, PRE_SEND, TYPES, can_add
 
-YOURS = "yours"
-WAITING = ("listen", "desk", "think", "day")
+BY_REPLY = "findThread.thread"  # where a reply header leads, whoever sent it
+SEEN = ("inbox", "now")
 HIDDEN = ("spam", "trash")
-PLACES = ("inbox", "now", "archive", *WAITING, *HIDDEN)
+PLACES = (*SEEN, "archive", "listen", "desk", "think", "day", *HIDDEN)
 # A field of a message that `setMessage` can set: what it may be, and what counts if several rules
 # set it. A new field is one more row.
 FIELDS = {
@@ -35,30 +36,24 @@ MOST = 2  # messages added because of one that arrives, and finished
 
 
 class Core:
-    def __init__(self, modules, first, yours, last, after, contacts=(), labels=()):
-        self.modules = {}
+    def __init__(self, modules, rules, after, contacts=(), labels=(), off=()):
+        """`rules` has the account's rules in their order. Those with the same `when` are one list.
+        `after` has core's own, which run once those are done, so that no `stop` skips them."""
+        self.rules, self.after, self.modules = rules, after, {}
         for module in modules:
             self.register(module)
-        self.groups = [
-            {"name": "first", "rules": first, "stopEndsEverything": True},
-            {"name": YOURS, "rules": yours, "stopEndsEverything": False},
-            {"name": "last", "rules": last, "stopEndsEverything": True},
-        ]
-        # Run on its own once those are done, so that no `stop` skips it.
-        self.after = {"name": "after", "rules": after, "stopEndsEverything": True}
         self.contacts, self.labels = [], set(labels)  # the labels of the user's own
         for contact in contacts:
             self.add_contact(contact)
-        self.threads, self.messages, self.tags = {}, {}, {}
+        self.threads, self.messages, self.tags, self.drafts = {}, {}, {}, {}
         self.runs, self.log = [], []
+        self.off = set(off)  # plugins the operator turned off, for every account
         self.hours = 0  # the clock, for delays
 
     def register(self, module):
-        name, questions = module["manifest"]["name"], module["manifest"]["questions"]
-        own = all(q.startswith((f"thread by {name}.", f"tags by {name}.")) for q in questions)
-        kept = name == "my" or name.startswith("my-")
-        if kept or name in self.modules or (module["plugin"] and not own):
-            raise ValueError(f"{name}: the name is taken, or it asks about what isn't its own")
+        name = module["manifest"]["name"]
+        if name == "my" or name.startswith("my-") or name in self.modules:
+            raise ValueError(f"{name}: the name is taken")
         if module["plugin"] and set(module["manifest"]["reads"]) - set(READS):
             raise ValueError(f"{name}: it reads what can't be read")
         self.modules[name] = module
@@ -83,11 +78,20 @@ class Core:
         message["claimedDomain"] = mail["claimedFrom"].rpartition("@")[2]
         if mail["verified"]:
             message |= {"from": mail["claimedFrom"], "domain": message["claimedDomain"]}
+        return self.run_new(message | {"when": ARRIVES})
+
+    def run_new(self, message):
+        """`to` is everybody it goes to, each once: To, Cc and Bcc."""
+        to = [
+            address.casefold() for name in ("to", "cc", "bcc") for address in message.get(name, ())
+        ]
+        message["to"] = list(dict.fromkeys(to))
+        message["toCount"] = len(message["to"])
         draft = {"message": message, "results": {}, "failed": set(), "reruns": 0}
-        self.run_rules(draft)
+        self.run(draft)
         return draft
 
-    def run_rules(self, draft):
+    def run(self, draft):
         draft["asked"], draft["broken"] = [], []
 
         def on_error(rule, error):
@@ -95,11 +99,13 @@ class Core:
             self.log.append(f"rule {rule['id']}: {type(error).__name__}: {error}")
 
         draft["actions"] = []
-        for groups in (self.groups, [self.after]):
+        when = draft["message"]["when"]
+        rules = iter(self.rules_on(when))
+        for some in (rules, [rule for rule in self.after if rule["when"] == when]):
             so_far = list(draft["actions"])
             try:
-                draft["actions"] += run_groups(
-                    groups,
+                draft["actions"] += run_rules(
+                    some,
                     lambda name, args, actions, so_far=so_far: self.call(
                         draft, name, args, so_far + actions
                     ),
@@ -108,6 +114,21 @@ class Core:
             except Exception as error:
                 # Nothing that these asked for counts.
                 self.log.append(f"the handler: {type(error).__name__}: {error}")
+            # Nothing that breaks may stop your mail. So a hold doesn't count if its rule broke, or
+            # used a module that failed, as `missing` is true of what that didn't say.
+            broken = {
+                rule["id"]
+                for rule in self.rules_on(when)
+                if rule in draft["broken"] or uses(rule, draft["failed"])
+            }
+            draft["actions"] = [
+                a for a in draft["actions"] if a["do"] != "holdMessage" or a["rule"] not in broken
+            ]
+        draft["skipped"] = list(rules)  # what a `stop` left
+
+    def rules_on(self, when):
+        """The list for one trigger, without those that are off."""
+        return [rule for rule in self.rules if rule.get("when") == when and is_on(rule)]
 
     def commit(self, draft):
         """Store the message. If any answer has changed since, run all the rules again first."""
@@ -117,7 +138,7 @@ class Core:
         try:
             while any(self.answer(message, q, so_far) != a for q, so_far, a in draft["asked"]):
                 draft["reruns"] += 1
-                self.run_rules(draft)
+                self.run(draft)
             plan = self.decide(message, draft["actions"], draft)
         except Exception as error:
             # An action that makes no sense, so none count. `decide` still gives it both.
@@ -147,8 +168,10 @@ class Core:
         asked = []
         if before is None or any(ask(question) != answer for question, answer in before):
             asked, values = [], {}
-            self.runs.append((message["id"], name))
             try:
+                if self.modules[name]["plugin"] and name in self.off:
+                    raise Refused("it is turned off")
+                self.runs.append((message["id"], name))
                 values = exchange(self.modules[name], message, args, ask)
             except Exception as error:
                 draft["failed"].add(name)
@@ -167,6 +190,8 @@ class Core:
             value, source = found["value"], found["source"]
             if kind == "key":
                 return source is None and is_your_key(value)  # never text from a message
+            if kind == "addresses" and isinstance(value, list):
+                return all(isinstance(address, str) for address in value)
             if kind not in IDS:
                 return not isinstance(value, dict | list)
             return is_id(value) and (source is None or self.kind_of(source) == kind)
@@ -192,11 +217,15 @@ class Core:
         if find == "decided":
             plan = self.decide(message, actions)
             return {"isNew": plan["isNew"]} | plan["decided"]
-        if find == "joined":
+        if find == "soFar" and message["when"] == PRE_SEND:
+            return {"held": True} if holds(actions) else {}
+        if find == "soFar":
             return self.decide(message, actions)["joined"]
         if by == "message.id":
             known = self.messages.get(value, {"private": True})
-            found = None if known["private"] else known["thread"]
+            # Nothing finds suspect mail, wherever it went.
+            unfit = known["private"] or known.get("message", {}).get("suspect")
+            found = None if unfit else known["thread"]
         else:
             found = self.live(self.tags.get((by, value)))
         # Always a thread: one that isn't there yet has a name of its own.
@@ -207,16 +236,20 @@ class Core:
         thread = self.threads.get(thread_id)
         return thread_id if thread and thread["place"] != "spam" else None
 
-    def contact(self, address):
+    def contact(self, addresses):
+        """Who one address belongs to, or everybody that a list of them does."""
+        each = [addresses] if isinstance(addresses, str) else addresses
+        found = {c["id"]: c for address in each for c in self.people_at(address.casefold())}
+        labels = sorted({n for c in found.values() for n in c["labels"]} & self.labels)
+        only = {"id": next(iter(found))} if len(found) == 1 else {}
+        return only | {"count": len(found), "labels": [{"id": n} for n in labels]}
+
+    def people_at(self, address):
         """The most exact match wins: the address, then its domain, then each domain above."""
-        address = address.casefold()
         for wanted in (address, *(f"@{d}" for d in domains(address))):
-            found = [c for c in self.contacts if wanted in c["addresses"]]
-            if found:
-                labels = sorted({n for c in found for n in c["labels"]} & self.labels)
-                who = min(c["id"] for c in found)
-                return {"id": who, "count": len(found), "labels": [{"id": n} for n in labels]}
-        return {"count": 0, "labels": []}
+            if found := [c for c in self.contacts if wanted in c["addresses"]]:
+                return found
+        return []
 
     # --- what the actions come to. This only reads ---
 
@@ -234,13 +267,14 @@ class Core:
             return value(action, kind, {}).get("id")
 
         joined = self.join(message, every("joinThread"), picked)
-        chosen_by_you = bool(joined) and joined["group"] == YOURS
         target = picked(joined, "thread") if joined else None
+        # A rule knew that it belongs there. A reply header, or starting a new thread, isn't that.
+        rule_knew = bool(joined) and target != "new" and not by_reply(joined)
         thread = self.threads.get(target)
         plan = {
             "thread": target if thread else None,
             "isNew": thread is None,
-            "chosenByYou": chosen_by_you,
+            "ruleKnew": rule_knew,
             "used": [joined] if joined else [],
         }
 
@@ -269,7 +303,7 @@ class Core:
             plan["used"].append(action)
         still_open += filter(is_open, plan["add"].values())
 
-        kept = not chosen_by_you or bool(thread and thread["kept"])
+        kept = not rule_knew or bool(thread and thread["kept"])
         plan["kept"], can_sweep = kept, not kept and not still_open
         place = self.place(message, thread, every("moveThread"), picked, value, can_sweep)
         plan["place"], plan["day"], mover = place
@@ -299,7 +333,7 @@ class Core:
         later = next(iter(every("moveThreadLater")), None)
         plan["later"] = None
         allowed = later and picked(later, "place") in ("archive", "trash")
-        if allowed and plan["place"] in ("inbox", "now") and (thread is None or can_sweep):
+        if allowed and plan["place"] in SEEN and (thread is None or can_sweep):
             plan["later"] = {
                 "place": picked(later, "place"),
                 "due": self.hours + value(later, "hours", 0),
@@ -310,15 +344,14 @@ class Core:
             for name, field in FIELDS.items()
         }
         asked = [
-            summary_of({k: v["value"] for k, v in a["args"].items()})
+            (summary, a)
             for a in every("summariseThread")
+            if (summary := summary_of({k: v["value"] for k, v in a["args"].items()}))
         ]
-        plan["summary"] = next(filter(None, asked), NONE)
+        # `none` wins wherever its rule is, and otherwise the first does.
+        plan["summary"], by = min(asked, key=lambda s: s[0] != NONE, default=(NONE, None))
         plan["notify"] = next((value(a, "phone") for a in every("notify")), False)
-        firsts = [
-            a for verb in ("summariseThread", "notify", "moveThreadLater") for a in every(verb)[:1]
-        ]
-        plan["used"] += [a for a in firsts if a["group"] == YOURS]
+        plan["used"] += [a for a in (by, *every("notify")[:1], later) if a]
 
         plan["used"].sort(key=actions.index)
 
@@ -339,7 +372,7 @@ class Core:
             target = picked(action, "thread")
             if message["suspect"] and target != "new":
                 continue  # whatever became of the "Suspect mail" rule
-            if action["group"] == YOURS and "from" not in message:
+            if "from" not in message and target != "new" and not by_reply(action):
                 continue  # a stranger could forge their way in
             if target and (target == "new" or target.startswith("new:") or self.live(target)):
                 return action
@@ -361,22 +394,21 @@ class Core:
             stays = now, thread["day"], action
             if to in HIDDEN:
                 return stays  # only a new thread starts there
-            if action["group"] != YOURS or now in ("archive", "trash"):
+            if to in SEEN or now in ("archive", "trash"):
                 return to, day, action
             if to == "archive" and value(action, "wholeThread", False) and can_sweep:
                 return to, day, action
-            if now in WAITING and to in ("inbox", "now"):
-                continue  # "Answers" decides
             return stays
         return (now, thread["day"], None) if thread else ("inbox", None, None)
 
     def might_be_private(self, draft):
-        """A rule broke, or used a module that failed, and it could have said `summariser=none`."""
-        rules = [rule for group in self.groups for rule in group["rules"]]
+        """A rule could have said `summariser=none`, but it broke, used a module that failed, or was
+        below a `stop`."""
+        silent = draft["broken"] + draft["skipped"]
         return any(
             says_none(rule)
-            for rule in rules
-            if rule in draft["broken"] or uses(rule, draft["failed"])
+            for rule in self.rules_on(ARRIVES)
+            if rule in silent or uses(rule, draft["failed"])
         )
 
     # --- writing ---
@@ -398,10 +430,10 @@ class Core:
             **plan["fields"],
             "summary": plan["summary"],
             "message": message,
-            "chosenByYou": plan["chosenByYou"],
+            "ruleKnew": plan["ruleKnew"],
         }
         for tag in plan["tags"]:
-            self.tag(tag, thread_id, may_move=plan["chosenByYou"])
+            self.tag(tag, thread_id, may_move=plan["ruleKnew"])
         for finished, rule in plan["finish"].items():
             self.messages[finished]["done"] = {"by": rule, "at": self.hours}
         for rule, added in plan["add"].items():
@@ -422,7 +454,7 @@ class Core:
         thread["kept"] = kept and place != "archive"
 
     def tag(self, tag, thread_id, may_move):
-        """A tag leads to one thread. It moves only for a message that your rule put there."""
+        """A tag leads to one thread. It moves only if a rule knew where the message belongs."""
         old = self.live(self.tags.get(tag))
         if old and old != thread_id and not may_move:
             return
@@ -442,6 +474,25 @@ class Core:
             "thread": thread_id,
             "read": True,
         }
+
+    def you_draft(self, thread_id, draft_id, **fields):
+        """Write a draft, or edit it, which clears the mark that says to send it anyway."""
+        plain = {"subject": "", "text": "", "quoted": "", "hasFile": False, "sendAnyway": False}
+        self.drafts[draft_id] = plain | fields | {"thread": thread_id}
+
+    def you_send(self, draft_id, anyway=False):
+        """Press Send, or "Send anyway" on what was held. It goes unless a rule holds it."""
+        draft = self.drafts[draft_id]
+        if not TYPES[draft["type"]["id"]]["sends"]:
+            raise ValueError(f"{draft_id} isn't a type that sends")
+        draft["sendAnyway"] |= anyway
+        actions = self.run_new(draft | {"id": draft_id, "when": PRE_SEND})["actions"]
+        # One hold is enough to keep it, whatever else a rule says.
+        held = holds(actions)
+        sent = not held and any(a["do"] == "sendMessage" for a in actions)
+        if sent:
+            self.you_write(self.drafts.pop(draft_id)["thread"], draft_id)
+        return {"sent": sent, "held": held}
 
     def you_move(self, thread_id, place, day=None):
         day = {"on": day, "by": "you"} if place == "day" else None
@@ -465,6 +516,21 @@ class Core:
         for thread in self.threads.values():
             if thread["later"] and thread["later"]["due"] <= self.hours:
                 self.put(thread, thread["later"]["place"], thread["kept"])
+
+
+def holds(actions):
+    """Every hold. `allowSendAnyway` is only passed on, for the client to offer that or not."""
+    asked = [a for a in actions if a["do"] == "holdMessage"]
+    found = [{"rule": a["rule"]} | {k: v["value"] for k, v in a["args"].items()} for a in asked]
+    return [{"allowSendAnyway": True} | hold for hold in found if isinstance(hold.get("text"), str)]
+
+
+def by_reply(join):
+    return join["args"]["thread"]["source"] == BY_REPLY
+
+
+def is_on(rule):
+    return rule.get("enabled", True) is not False
 
 
 def tag_key(args):

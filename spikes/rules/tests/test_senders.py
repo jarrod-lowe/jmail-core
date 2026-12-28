@@ -122,7 +122,7 @@ def test_harm_a_member_can_draw_a_parcels_mail_to_its_own_order():
 
 
 def test_a_shops_marketing_isnt_shopping():
-    """ "Known senders" leaves it in the inbox, as the shop is in your contacts."""
+    """ "Newsletters" leaves it in the inbox, as the shop is in your contacts."""
     row = Walk("").mail("", "news@shop.example", "Sale!", list="shop-news")
     assert (row["place"], row["labels"]) == ("inbox", [])
 
