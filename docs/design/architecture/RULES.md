@@ -656,7 +656,10 @@ at once and [erased 7 days later](DATA-MODEL.md#deleting-for-good), as when you 
 - **Other rules still act on its thread,** so "Back again" may bring an archived one back. Put `stop` after
   `deleteForGood` if nothing below should run.
 - **Something you send still goes.** Your copy is deleted once its type reports that it went, and stays if it didn't.
-- **Mail to yourself is one message,** so a rule that deletes your sent copy deletes it altogether.
+- **No email that arrives can delete another message.** Whoever you write to can send you an exact copy, which counts
+  as [the message you sent](TYPE-CONTRACT.md#message-id-and-duplicates). So for a copy of mail you sent,
+  `deleteForGood` in `message.arrives` does nothing. A rule that deletes what you send deletes mail to yourself
+  altogether, as it is one message.
 - **How long to keep a thread is a number in a `daily` rule:** `if currentThread.daysInPlace atLeast 30`. Changing it
   counts for what is already there, that night.
 - **Core skips the threads that a rule's own check on `currentThread.place` rules out.** So "Emptying" reads only trash
@@ -708,7 +711,7 @@ The second finds the person in To, Cc or Bcc, or by their whole domain.
 - **The sent message keeps that it was sent anyway.**
 - **A rule or module that breaks holds nothing,** as a mistake mustn't stop your mail. So a hold doesn't count if its
   rule broke, even afterwards, or used a module that failed or is off. Otherwise `if order.number missing` would hold
-  every message while `order` was down.
+  every message while `order` was down. **The same goes for `deleteForGood`, in every list** (proposed).
 - **It runs only for types that send,** so never for a private message, such as a note. Rules for those go in
   `message.saved`. Any plugin can be used here. So can `currentThread`, which here gives the thread that the draft
   [asks for](#after-you-save-or-send), until a rule chooses another. If there is neither, `isNew` is true and `place`
@@ -796,7 +799,7 @@ rule not-left-in-trash "Not left in Trash"
 | | What happens |
 | --- | --- |
 | [A module fails](MODULES.md#when-a-module-fails) or is slow | It gives no values. The rule goes on, and an `if` on one doesn't hold, unless it is `isNot` or `missing` |
-| A rule breaks, as with a step that isn't one | **It ends there, and the next rule runs.** What it had asked for still counts, except [a hold](#before-a-message-goes). Its `stop` doesn't, as it never got there |
+| A rule breaks, as with a step that isn't one | **It ends there, and the next rule runs.** What it had asked for still counts, except [a hold or a delete](#before-a-message-goes). Its `stop` doesn't, as it never got there |
 | The actions can't be carried out | None of them count. [Core itself](#after-everything) stores the message, in a new thread in `inbox`, with no summary and no notification. An alarm. The same if the handler itself fails |
 | The commit has to start again | The rules run again, as they are by then. [What modules gave is kept](MODULES.md#keeping-results) while it is still true |
 | Something might have said `summariser=none` | **The text is kept from the summary model.** That is when a rule that says it, or has a step that can't be read, broke, used a module that failed or was below a `stop`. One you [turned off](#turning-a-rule-off) doesn't count. It holds whichever summariser another rule picked. `summariser=text` is dropped too, as [it would let the text through later](#summaries) |
