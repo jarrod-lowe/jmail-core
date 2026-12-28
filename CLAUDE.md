@@ -33,6 +33,8 @@ Start with [README.md](README.md) for what this is, its status and the reading o
   prefix for each kind of row, even when the table holds only one kind so far.
 - **AWS names are the ones rdk makes:** `<repo>-<env>-<name>`, such as `jmail-core-<env>-api`. The environment
   is in every name, as test and prod share an account until go-live.
+- **Core supports any client, and designs none.** State what core stores, takes, gives and guarantees, never how a UI
+  looks, words or times things.
 - **Cognito does the login.** Don't write login code, and don't assume a login was defined in Cognito, as
   federation comes later.
 
