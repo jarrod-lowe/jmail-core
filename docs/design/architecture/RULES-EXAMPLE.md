@@ -10,9 +10,6 @@ can't go out of date. It is all invented mail.
 | [walks.py](../../../spikes/rules/rulespike/walks.py) | What happens to some mail. `make demo` shows it as tables |
 | [What broke](../../../spikes/rules/README.md#what-broke-and-what-changed) | And what changed because of it |
 
-**One difference:** the spike keeps groups apart, as `contacts.groups contains gr_orders`. The design makes [a
-group a label](ORGANISING.md#contacts), as `contacts.labels contains lb_orders`.
-
 One pair of rules, less their labels and summaries, to show the style. They share a thread because both use `build`,
 and the second clears up after the first:
 

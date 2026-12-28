@@ -722,8 +722,8 @@ A mistake would reach strangers in your name, so it needs all of this first:
 
 From [the spike](../../../spikes/rules/README.md), which has more on each:
 
-- **Anyone in a group is trusted with the others' parcels.** A shop that quotes another's tracking number can draw the
-  courier's later mail to its own thread. The mail stays unread and in every search.
+- **Anyone with the label a rule goes by is trusted with the others' parcels.** A shop that quotes another's
+  tracking number can draw the courier's later mail to its own thread. The mail stays unread and in every search.
 - **A security alert** that a rule of yours joined [can be archived with the rest](#the-whole-thread).
 - **A new order that arrives as a reply** to an earlier email starts a thread of its own, away from that email.
 - **A rule that doesn't check the sender can be fooled,** as "Newsletters" can, into archiving forged mail.
