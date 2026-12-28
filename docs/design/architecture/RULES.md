@@ -649,9 +649,10 @@ to Friday, that you deal with and archive on Wednesday, would pop back on Friday
 - **Unless the same run of the list sets one.** Then the thread has that one, whichever step came first. By hand, the
   same goes for a timer in the same request as the move.
 - **Moving a thread to the place it is already in changes nothing,** so its timer stays.
-- **Nothing else cancels it:** not a new message, nor reading the thread, writing in it, labelling it or saying that you
-  still want it. "Answers" and "Back again" cancel it when they move the thread. By hand, you can also clear it, or set
-  another.
+- **A new message doesn't cancel it,** unless a rule such as "Answers" or "Back again" moves the thread. So a login
+  code's thread in `now` is archived after its hour, whatever has arrived since.
+- **Nor does anything else:** reading the thread, writing in it, labelling it or saying that you still want it. By
+  hand, you can also clear it, or set another.
 - **[`thread.moved`](#after-a-thread-moves) runs after this,** so a rule there finds no timer, or the one that came with
   the move.
 
@@ -725,7 +726,7 @@ rule old-newsletters "Old newsletters"
 Mail in `trash` and `spam` is deleted unseen by ["Emptying"](#the-starting-rules) when its [timer](#timers) comes.
 ["Keep for 30 days"](#after-a-thread-moves) sets that.
 
-- **"Emptying" deletes a thread there whatever its timer was for,** even one that has a `next`.
+- **"Emptying" leaves alone a thread that has a `next`,** and "Its time" moves it there.
 - **Blocking a sender is putting the label "Blocked" on them** in [your contacts](ORGANISING.md#contacts), or on a whole
   domain (the owner, 2026-12-29). A new account starts with that label, an ordinary one, and with the rule "Blocked
   senders". It goes by `message.claimedFrom`, as forging a blocked address shouldn't get through.
@@ -848,8 +849,8 @@ stops these:
 - **A rule for `thread.moved` that deletes.** If another moves whole threads for an email, that email deletes a thread.
 - **A rule that joins mail to a thread without [checking who sent it](#joining-a-thread).** Anybody who writes what it
   looks for is then in that thread, beside the real mail, and whatever else the rule says is done to it.
-- **A rule that deletes by place, below "Its time".** It would delete what was just moved there, so "Emptying" goes
-  first (the owner, 2026-12-29).
+- **A rule that deletes by place, below "Its time".** It would delete what was just moved to `trash`, as `next` is
+  gone by then. So "Emptying" goes first (the owner, 2026-12-29).
 - **Turning off, deleting or moving a rule that others need,** as with ["Blocked senders"](#the-starting-rules).
 - **A rule that trusts `message.claimedFrom`** for something that matters.
 - **A new starting rule that closes a hole, and that nobody has taken.** [Core only says that it is
@@ -1014,7 +1015,7 @@ reading](#how-rules-are-shown-here):
 | | Out of Spam (proposed) | `run` message; `run` thread, `thread=message.thread`; `if` `message.type` is email; `if` `thread.place` is spam; `moveThread thread=message.thread place=inbox` |
 | | New thread of yours | `run` message; `run` thread, `thread=message.thread`; `if` `thread.isNew` is true; `moveThread thread=message.thread place=now` |
 | | Summarise what you write | As "Summarise" |
-| `time.comes` | Emptying | `run` thread, `thread=trigger.thread`; `if` `thread.place` is `["trash", "spam"]`; [`deleteForGood thread=trigger.thread`](#deleting-for-good); `stop` |
+| `time.comes` | Emptying | `run` thread, `thread=trigger.thread`; `if` `thread.place` is `["trash", "spam"]`; `if` `thread.next` missing; [`deleteForGood thread=trigger.thread`](#deleting-for-good); `stop` |
 | | Its time | `run` thread, `thread=trigger.thread`; `if` `thread.next` exists; `moveThread thread=trigger.thread place=thread.next` |
 | | Notify when it's back | `run` thread, `thread=trigger.thread`; `if` `thread.place` is now; `notify thread=trigger.thread phone=true` |
 | `thread.moved` | Keep for 30 days | [Above](#after-a-thread-moves) |
