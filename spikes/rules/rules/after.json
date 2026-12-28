@@ -18,5 +18,20 @@
     {"run": "message"},
     {"if": ["message.held", "missing"]},
     {"do": "sendMessage"}
+  ]},
+  {"id": "saved-no-thread", "when": "message.saved", "name": "No thread yet", "description": "As for new mail.", "steps": [
+    {"run": "message"},
+    {"if": ["message.thread", "missing"]},
+    {"do": "joinThread", "args": {"thread": {"id": "new"}}}
+  ]},
+  {"id": "saved-no-place", "when": "message.saved", "name": "No place yet", "description": "As for new mail.", "steps": [
+    {"run": "currentThread"},
+    {"if": ["currentThread.place", "missing"]},
+    {"do": "moveThread", "args": {"place": {"id": "inbox"}}}
+  ]},
+  {"id": "saved-not-left-in-trash", "when": "message.saved", "name": "Not left in Trash", "description": "As for new mail.", "steps": [
+    {"run": "currentThread"},
+    {"if": ["currentThread.place", "is", [{"id": "trash"}]]},
+    {"do": "moveThread", "args": {"place": {"id": "inbox"}}}
   ]}
 ]

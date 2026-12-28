@@ -6,7 +6,7 @@ from rulespike import modules, notation
 from rulespike.core import is_open
 from rulespike.setup import CONTACTS, TWO_LABELS, load, new_core, two_plugins
 
-EMAIL = {"id": "email"}
+EMAIL, NOTE = {"id": "email"}, {"id": "note"}
 BLOCKED = {"id": "ct_pest", "addresses": ["@pest.example"], "labels": ["lb_blocked"]}
 START = date(2027, 3, 1)
 SHOP, COURIER = "orders@shop.example", "track@courier.example"
@@ -63,14 +63,30 @@ class Walk:
 
     def send(self, what, draft_id, thread=None, anyway=False, **fields):
         """Press Send, after writing or editing the draft if there are `fields`."""
+        before = self.core.drafts.get(draft_id, {}).get("wantedThread", {}).get("id")
         if fields:
-            self.core.you_draft(
-                thread or self.core.drafts[draft_id]["thread"], draft_id, type=EMAIL, **fields
-            )
-        thread = self.core.drafts[draft_id]["thread"]
+            self.core.you_draft(thread or before, draft_id, type=EMAIL, **fields)
         answer = self.core.you_send(draft_id, anyway)
+        if answer["sent"]:
+            return self.written(what, draft_id, **answer)
         rules = [self.name(hold["rule"]) for hold in answer["held"]]
-        return self.row(what, thread, rules=rules, summary="", notify=False, **answer)
+        return self.row(what, thread or before, rules=rules, summary="", notify=False, **answer)
+
+    def written(self, what, message_id, **more):
+        """What became of something you sent or saved."""
+        kept = self.core.messages[message_id]
+        rules = [self.name(rule) for rule in kept["rules"]]
+        how = kept["summary"]["summariser"]
+        return self.row(what, kept["thread"], rules=rules, summary=how, notify=False, **more)
+
+    def write(self, thread, message_id, private=False, **fields):
+        """Write a note, or an email and send it. The answer is the thread it is in."""
+        if private:
+            self.core.you_save(thread, message_id, type=NOTE, **fields)
+        else:
+            self.core.you_draft(thread, message_id, type=EMAIL, **fields)
+            assert self.core.you_send(message_id)["sent"]
+        return self.core.messages[message_id]["thread"]
 
     def row(self, what, thread_id, **more):
         thread = self.core.threads[thread_id]
@@ -116,7 +132,7 @@ def order_by_list():
 def question():
     walk = Walk("You ask the shop a question midway", "You wrote in it, so it isn't archived.")
     first = walk.mail("Shop confirms", SHOP, "Order 1001", "Thank you for your order.")
-    walk.you("You ask: when?", walk.core.you_write, first["thread"], "you1")
+    walk.you("You ask: when?", walk.write, first["thread"], "you1")
     answer = "Order 1001 should leave on Tuesday."
     walk.mail("Shop answers", SHOP, "Re: Order 1001", answer, references=["you1"])
     walk.mail("Shop sends it", SHOP, "Order 1001 is on its way", "TRK-A1")
@@ -370,6 +386,41 @@ def before_sending():
     return walk
 
 
+BOAT = """
+when message.preSend
+
+rule boat "Boat"
+  run message
+  if message.subject startsWith "Boat:"
+  joinThread thread=BOAT
+  labelThread label=lb_x
+"""
+
+
+def writing():
+    note = "A third list, for what you send or save. A rule puts it in its thread."
+    walk = Walk("What you write", note, yours=[])
+    first = walk.mail("Your sister", SISTER, "Hello")
+    thread = first["thread"]
+    walk.send("You answer", "y1", thread, text="Hi")
+    walk.mail("She answers", SISTER, "Re: Hello", references=[first["message"], "y1"])
+    walk.write(thread, "n1", private=True, text="Her birthday is soon")
+    walk.written("A note in her thread", "n1")
+    walk.send("Something new", "y2", text="Hi all")
+    boat = walk.core.new_thread("archive")
+    walk.core.rules += notation.parse(BOAT.replace("BOAT", boat))
+    forgot = {"subject": "Boat: photos", "text": "See attached."}
+    walk.send("About the boat, from her thread", "y3", thread, subject="Boat: paint", text="Red?")
+    walk.send("Boat, held", "y4", thread, **forgot)
+    walk.send("Boat, sent anyway", "y4", anyway=True)
+    walk.core.you_move(thread, "trash")
+    walk.send("In trash", "y5", thread, text="One more thing")
+    walk.core.you_draft(thread, "y6", type=EMAIL, text="And another")
+    walk.core.you_delete(thread)
+    walk.send("Its thread was deleted", "y6")
+    return walk
+
+
 def no_rules():
     walk = Walk("Only the starting rules", yours=[])
     first = walk.mail("Shop confirms", SHOP, "Order 1001", "Thank you.")
@@ -386,6 +437,7 @@ def all_walks():
         question,
         two_orders,
         same_moment,
+        writing,
         courier_first,
         two_parcels,
         many_addresses,

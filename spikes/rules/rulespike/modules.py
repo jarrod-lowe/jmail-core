@@ -48,8 +48,9 @@ def thread_from(answers):
 
 
 def message(message, args, answers):
-    """What it is, and what the rules have done so far: `thread`, once one has joined it, or `held`,
-    once one has held a draft."""
+    """What it is, and what the rules have done so far: `thread`, once one has joined it,
+    and `held`, once one has held a draft. `wantedThread` is the one you wrote it in, if it is still
+    there."""
     if not answers:
         return {"questions": [ask("soFar", "message", message["id"])]}
     names = (*READS, "automatic", "suspect", "sendAnyway")
@@ -70,8 +71,9 @@ def contacts(message, args, answers):
 
 
 def findThread(message, args, answers):
+    """Where the newest message that it answers is. An older one can be in another thread."""
     if not answers:
-        ids = [*message["references"], message["id"]]
+        ids = [*reversed(message["references"]), message["id"]]
         return {"questions": [ask("thread", "message.id", i) for i in ids]}
     thread = thread_from(answers)
     if answers[-1]["find"] == "thread":
@@ -183,7 +185,7 @@ BUILT_IN = [
                 "text": TEXT,
                 "arrived": "date",
                 "type": "type",
-                "thread": "thread",
+                **dict.fromkeys(("thread", "wantedThread"), "thread"),
             },
             **dict.fromkeys(("hasFile", "automatic", "suspect", "canSummarise"), YES_NO),
             **dict.fromkeys(("sendAnyway", "held"), YES_NO),

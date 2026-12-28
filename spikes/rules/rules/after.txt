@@ -27,3 +27,23 @@ rule send "Send it"
   run message
   if message.held missing
   sendMessage
+
+when message.saved
+
+rule saved-no-thread "No thread yet"
+  | As for new mail.
+  run message
+  if message.thread missing
+  joinThread thread=new
+
+rule saved-no-place "No place yet"
+  | As for new mail.
+  run currentThread
+  if currentThread.place missing
+  moveThread place=inbox
+
+rule saved-not-left-in-trash "Not left in Trash"
+  | As for new mail.
+  run currentThread
+  if currentThread.place is trash
+  moveThread place=inbox

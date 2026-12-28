@@ -49,7 +49,9 @@ def random_rule(rng):
 
     steps = []
     for _ in range(rng.randint(0, 6)):
-        op = rng.choice(["is", "isNot", "contains", "containsNot", "atLeast"])
+        op = rng.choice(
+            ["is", "isNot", "contains", "containsNot", "startsWith", "endsWith", "atLeast"]
+        )
         name = {"as": "it"} if rng.random() < 0.5 else {}
         steps.append(
             rng.choice(
@@ -64,7 +66,7 @@ def random_rule(rng):
         )
     about = "\n".join(rng.choices([*TEXTS, "stop", "  indented ", "run x"], k=rng.randint(1, 4)))
     more = {"description": about} if rng.random() < 0.7 else {}
-    when = rng.choice(["message.arrives", "message.preSend"])
+    when = rng.choice(["message.arrives", "message.preSend", "message.saved"])
     return {"id": "r-1", "when": when, "name": rng.choice(TEXTS), **more, "steps": steps}
 
 
@@ -99,6 +101,7 @@ def test_a_description_that_looks_like_a_step_is_not_one():
         "if message.from equals 1",
         "if message.from exists 1",
         "if message.from containsNot",
+        "if message.from startsWith",
         'if message.from is "a" "b"',
         "if from is 1",
         "moveThread archive",

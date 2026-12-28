@@ -19,10 +19,10 @@ spike](../../../spikes/rules/README.md) has run them, in memory only.
 
 | Module | Takes | Gives |
 | --- | --- | --- |
-| `message` | – | What every message has: `type`, `subject`, `text`, `hasFile`, `arrived` (a date), [`suspect` and `automatic`](TYPE-CONTRACT.md#variables), and `canSummarise`, which [its type says](TYPE-CONTRACT.md#1-registration). **`from` and `domain` only if the sender is verified.** `claimedFrom` and `claimedDomain` always. [`to` and `toCount`](#who-a-message-is-to). `thread`, the ID of the thread it has been joined to, missing until a rule has. `joinThread` changes it. [Before a message goes](RULES.md#before-a-message-goes), it has no sender or thread, `text` is only what you wrote, and there are `sendAnyway` and `held` |
+| `message` | – | What every message has: `type`, `subject`, `text`, `hasFile`, `arrived` (a date), [`suspect` and `automatic`](TYPE-CONTRACT.md#variables), and `canSummarise`, which [its type says](TYPE-CONTRACT.md#1-registration). **`from` and `domain` only if the sender is verified.** `claimedFrom` and `claimedDomain` always. [`to` and `toCount`](#who-a-message-is-to). `thread`, the ID of the thread it has been joined to, missing until a rule has. `joinThread` changes it. For one of yours, `wantedThread`, [the thread it asks for](RULES.md#after-you-save-or-send). [Before a message goes](RULES.md#before-a-message-goes), it has no sender, `text` is only what you wrote, and there are `sendAnyway` and `held` |
 | `contacts` | `email`, an address of any kind, or a list of them | `id`, `count`, and `labels`, those on the [contact](ORGANISING.md#contacts) it belongs to. [With a list](#who-a-message-is-to), for all of them together |
 | `findThread` | – | The best thread for the message: `thread`, where [the message's keys](TYPE-CONTRACT.md#how-core-finds-the-thread) lead, or a new one. `youWrote`, if that thread holds a message you sent |
-| `currentThread` | – | The thread the message is in, or the event is about, as things stand now: `isNew`; `place`, missing until a new thread is given one, and there as soon as a rule chooses it, even before the message has a thread; `daysInPlace`, how many whole days it has been there; and `next`, where a rule said it goes [after a delay](RULES.md#days-and-delays) |
+| `currentThread` | – | The thread the message is in, or the event is about, as things stand now: `isNew`; `place`, missing until a new thread is given one, and there as soon as a rule chooses it, even before the message has a thread; `daysInPlace`, how many whole days it has been there; and `next`, where a rule said it goes [after a delay](RULES.md#days-and-delays). [Before a message goes](RULES.md#before-a-message-goes), the thread the draft asks for, unless a rule has chosen another |
 | `dates` | `from`, and `daysBefore`, `daysAfter` or `within` | `day`: the date moved by that many days, if it [can be used](RULES.md#days-and-delays) |
 | `taggedThread`, later | `key`, a [tag of your own](RULES.md#tags), and `value` | `thread` |
 
@@ -36,7 +36,7 @@ spike](../../../spikes/rules/README.md) has run them, in memory only.
 
 **`message.to` is a list of every address the message goes to, in To, Cc and Bcc, each once. `message.toCount` is how
 many** (proposed). They mean the same for every trigger, as in `if message.to contains "everyone@club.example"` or
-`if message.toCount atLeast 10`. `contains` matches whole addresses.
+`if message.toCount atLeast 10`. `contains` matches whole addresses, and `endsWith "@club.example"` any at that domain.
 
 - **For mail that arrives, they are what its headers say.** A stranger can write anything there. Your own address is
   missing if you got it by Bcc or through a mailing list, so they can't say whether mail was sent to you.

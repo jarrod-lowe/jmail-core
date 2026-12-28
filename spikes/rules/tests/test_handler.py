@@ -60,6 +60,25 @@ def run(text, values=None):
         ('a.texts contains "x", "TWO"', True),  # one of them, whole, in any case
         ('a.texts contains "tw"', False),
         ('a.texts containsNot "two"', False),
+        ('a.text startsWith "x", "HELLO"', True),
+        ('a.text startsWith "there"', False),
+        ('a.text endsWith "x", "THERE"', True),
+        ('a.text endsWith "hello"', False),
+        ('a.spaced startsWith "re:"', True),
+        ('a.spaced endsWith "  you "', True),
+        ('a.text startsWith "hello there you"', False),
+        ('a.texts startsWith "x", "tw"', True),  # one of them does
+        ('a.texts endsWith " NE"', True),
+        ('a.texts endsWith "on"', False),
+        ('a.nothing startsWith "x"', False),
+        ('nobody.ran endsWith "x"', False),
+        ("a.text startsWith a.nothing", False),
+        ('a.text startsWith a.nothing, "hello"', True),
+        ("a.text startsWith a.empty", False),  # or it would hold for everything
+        ("a.number startsWith 5", False),
+        ("a.text endsWith 5", False),
+        ('a.none startsWith "x"', False),
+        ('a.list startsWith "o"', False),
     ],
 )
 def test_conditions(condition, holds):
@@ -68,6 +87,7 @@ def test_conditions(condition, holds):
         "number": 5,
         "zero": 0,
         "empty": "",
+        "spaced": " Re: you ",
         "none": [],
         "place": {"id": "now"},
         "list": [{"id": "one"}],

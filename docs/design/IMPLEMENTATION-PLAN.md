@@ -404,7 +404,7 @@ client, live updates (AppSync Events), and a static site kind for `jmail-web`.
 | 11.4 🔑 | note | New repo: a manifest each for notes and next steps, and their registration | A client can create both with no change to the client |
 | 11.5 | core | [Rules that add a message](architecture/RULES.md#adding-a-message), on new mail and on mail already here. Needs 6.16 | The [check](architecture/README.md#checks-to-build-in) for one passes. Undoing leaves what you changed or finished |
 | 11.6 | core | [Rules that finish messages](architecture/RULES.md#finishing-messages) | One you wrote, changed or reopened stays open |
-| 11.7 | core | [Rules for what you save](architecture/RULES.md#after-you-save-or-send), run by `jobs`: "New thread of yours" and "Summarise what you write". Straight after 11.1 | The rules for what you save [check](architecture/README.md#checks-to-build-in) passes |
+| 11.7 | core | [Rules for what you save](architecture/RULES.md#after-you-save-or-send), run by `jobs`, which give each message its thread: "Where you wrote it", "New thread of yours" and "Summarise what you write". In the same release as 11.1, as without it a message gets no thread | The rules for what you save [check](architecture/README.md#checks-to-build-in) passes |
 
 ### Goal 12: sending
 
@@ -413,14 +413,14 @@ client, live updates (AppSync Events), and a static site kind for `jmail-web`.
 
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
-| 12.1 | core | [Drafts](architecture/CLIENT-NEEDS.md#drafts) | A draft moves between devices, and an older copy never wins |
+| 12.1 | core | [Drafts](architecture/CLIENT-NEEDS.md#drafts), each with [the thread it asks for and the message it answers](architecture/CLIENT-NEEDS.md#which-thread-a-message-of-yours-goes-in) | A draft moves between devices, and an older copy never wins. One that asks for a thread comes with it |
 | 12.2 | core | [Finding people](architecture/CLIENT-NEEDS.md#finding-people-as-you-type) | People you have written to come first |
 | 12.3 | core | `POST /uploads`, with a limit for each person | A 20 MB attachment arrives whole |
-| 12.4 🔑 | core | Actions, and [cancelling a send](architecture/CLIENT-NEEDS.md#cancelling-a-send), with `sample` | Cancelled at the last moment, it is sent or a draft, never both |
+| 12.4 🔑 | core | Actions, and [cancelling a send](architecture/CLIENT-NEEDS.md#cancelling-a-send), with `sample`. It runs the `message.saved` list before a message goes, so that comes here if 11.7 hasn't brought it | Cancelled at the last moment, it is sent or a draft, never both. The thread of a message of yours [check](architecture/README.md#checks-to-build-in) passes, but for the answer |
 | 12.5 🔑 | email | [`send`](architecture/EMAIL.md#sending-03) | A reply arrives, and its answer joins the thread |
 | 12.6 🔑 | email, `ses-mail` | Bounces and complaints | A bounce shows on the message sent |
 | 12.7 🔑 | email | [Unsubscribing](architecture/CLIENT-NEEDS.md#unsubscribing) | The Unsubscribe [check](architecture/README.md#checks-to-build-in) passes |
-| 12.8 | core | [Rules before a message goes](architecture/RULES.md#before-a-message-goes), with `sample`: the `message.preSend` list, `holdMessage`, "Send it" and "Forgotten attachment". Needs 12.4, and comes before 12.5, so that no client learns to send without it | The held message [check](architecture/README.md#checks-to-build-in) passes |
+| 12.8 | core | [Rules before a message goes](architecture/RULES.md#before-a-message-goes), with `sample`: the `message.preSend` list, `holdMessage`, "Send it" and "Forgotten attachment", and keeping what the rules ask for until the message goes. Also "Out of Spam". Needs 12.4, and comes before 12.5, so that no client learns to send without it | The checks for a [held message, and for what rules ask for before it goes](architecture/README.md#checks-to-build-in), pass |
 
 ### Goal 13: phone notifications
 

@@ -160,7 +160,8 @@ a message is on its thread's row until it is marked done.**
 
 - **The thread row holds `open`:** the ID of each open message, newest first, and the type, first 200
   characters and author of the newest. So a list needs no extra read.
-- **At most 20 open in a thread.** Another by hand is refused, and by a rule is skipped.
+- **At most 20 open in a thread.** Another by hand is refused if the thread it asks for is full, and by a rule is
+  skipped. If the thread fills up before [its rules run](RULES.md#after-you-save-or-send), it can't join.
 - **Done** is `POST /messages:modify` with `done`. The message's row then holds `done`, with `by`, which is `you` or
   the ID of the [rule that finished it](RULES.md#finishing-messages), and `at`, when. The message stays in the thread,
   and the next open one takes its place on the row. Undoing is the opposite call.
@@ -218,7 +219,8 @@ They have [a page of their own](RULES.md), and so has [what they know](MODULES.m
 ## Days, answers and automatic replies
 
 - **An automatic reply**, such as an out-of-office message, is stored like any message, and the day stands.
-- **What you add to a thread yourself, email or note, moves nothing.**
+- **What you add to a thread yourself, email or note, moves nothing,** unless the thread is in `trash`, or you send
+  mail in one that is in `spam`. [Rules](RULES.md#the-starting-rules) do both (proposed).
 - **"No answer yet" isn't stored.** A client can work it out from the messages: you wrote last, private messages
   aside. So "wait for a reply" is just `day`, and every wait ends.
 - **Once an hour `jobs` returns the threads whose day [has started](#when-a-day-starts).** Each has a `DUE` row, removed

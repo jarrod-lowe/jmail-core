@@ -433,7 +433,7 @@ def test_text_is_kept_back_if_the_rule_that_broke_could_have_said_none(bad):
 def test_suspect_mail_never_joins_even_when_its_rule_has_broken():
     walk = break_rule(Walk(""), "suspect-mail")
     order = walk.mail("", SHOP, "Order 1001", "Thank you.")
-    walk.core.you_write(order["thread"], "you1")
+    walk.write(order["thread"], "you1")
     for how in ({"references": ["you1"]}, {}):
         row = walk.mail("", SHOP, "Order 1001", "TRK-A1", suspect=True, **how)
         assert (row["thread"] != order["thread"], row["place"]) == (True, "inbox")
@@ -518,7 +518,7 @@ def test_a_reply_that_quotes_an_order_doesnt_take_its_tag():
     walk = Walk("")
     order = walk.mail("", SHOP, "Order 1001", "Thank you.")
     other = walk.mail("", SHOP, "Hello")
-    walk.core.you_write(other["thread"], "you1")
+    walk.write(other["thread"], "you1")
     answer = walk.mail("", SHOP, "About order 1001", references=["you1"])
     assert answer["thread"] == other["thread"]
     assert walk.mail("", SHOP, "Order 1001 is on its way")["thread"] == order["thread"]

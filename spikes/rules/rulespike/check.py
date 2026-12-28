@@ -12,7 +12,7 @@ from rulespike.core import (
 )
 from rulespike.exchange import IDS
 from rulespike.notation import parse, show
-from rulespike.types import ARRIVES, PRE_SEND, TRIGGERS, can_add
+from rulespike.types import ARRIVES, PRE_SEND, SAVED, TRIGGERS, can_add
 
 # Each action's arguments, and which of them it needs.
 ACTIONS = {
@@ -29,19 +29,20 @@ ACTIONS = {
     "setMessage": ({name: field["kind"] for name, field in FIELDS.items()}, []),
     "holdMessage": ({"text": "text", "allowSendAnyway": "yesNo"}, ["text"]),
 }
-# What makes sense for each trigger. You chose a draft's thread, so no module looks for it, and
-# `sendMessage` is only core's, so it isn't an action here at all.
-DO = {ARRIVES: set(ACTIONS) - {"holdMessage"}, PRE_SEND: {"holdMessage"}}
-ONLY_A_DRAFT = {"sendAnyway", "held"}
-A_DRAFT_HAS = {"type", "subject", "text", "hasFile", "to", "toCount"} | ONLY_A_DRAFT
-NOT_OF_A_DRAFT = ("findThread", "currentThread")
+# What a trigger's rules can't ask of `message`. What you write has no sender, and mail that arrives
+# asks for no thread.
+SENDER = {"from", "domain", "claimedFrom", "claimedDomain", "suspect", "automatic"}
+OF_A_DRAFT = {"sendAnyway", "held"}
+HAS_NOT = {ARRIVES: OF_A_DRAFT | {"wantedThread"}, PRE_SEND: SENDER, SAVED: SENDER | OF_A_DRAFT}
 ONLY_THE_FIRST = ("joinThread", "moveThread", "moveThreadLater", "summariseThread", "notify")
 LISTS = {"labels": "label", "addresses": "text"}  # what each list holds
 LITERALS = {str: "text", bool: "yesNo", int: "number", float: "number"}
 ID = re.compile(r"[a-z][a-z0-9_-]{0,39}")
 # A label or a place says that you, core or a rule put it there. The next two aren't IDs in the
-# text, and the last four are the rules that are core's own.
-TAKEN_IDS = ("you", "core", "true", "false", "no-thread", "no-place", "not-left-in-trash", "send")
+# text, and the rest are the rules that are core's own.
+TAKEN_IDS = ("you", "core", "true", "false", "send")
+TAKEN_IDS += ("no-thread", "no-place", "not-left-in-trash")
+TAKEN_IDS += ("saved-no-thread", "saved-no-place", "saved-not-left-in-trash")
 
 
 def problems(rule, manifests, ids):
@@ -70,8 +71,7 @@ def problems(rule, manifests, ids):
         declared = manifests[module]["values"] if module in manifests else {}
         if key not in declared:
             found.append(f"{name} has no run above it, or doesn't exist")
-        there = key in A_DRAFT_HAS if when == PRE_SEND else key not in ONLY_A_DRAFT
-        if module == "message" and key in declared and not there:
+        if module == "message" and key in HAS_NOT[when]:
             found.append(f"there is no message.{key} when {when}")
         return declared.get(key)
 
@@ -101,8 +101,8 @@ def problems(rule, manifests, ids):
                 found.append(f"there is no module {step['run']}, or its name can't be used")
                 continue
             check_args(args, manifests[step["run"]]["args"])
-            if when == PRE_SEND and step["run"] in NOT_OF_A_DRAFT:
-                found.append(f"{step['run']} finds a thread, and you chose that when {when}")
+            if when != ARRIVES and step["run"] == "findThread":
+                found.append(f"findThread has nothing to find when {when}")
             names[name] = step["run"]
             asked = args.get("email")
             by_sender = (
@@ -117,7 +117,12 @@ def problems(rule, manifests, ids):
             kinds = [kind(value, wanted) for value in (values[0] if values else [])]
             if any(left and k and k != wanted and {k, wanted} & {*IDS, "ID"} for k in kinds):
                 found.append(f"{ref} is a {left}, and can't be compared with one of these")
-            if left in LISTS and op not in ("contains", "containsNot", "exists", "missing"):
+            if op in ("startsWith", "endsWith"):
+                if {wanted, *kinds} != {"text"}:
+                    found.append(f"{op} needs text")
+                if any(isinstance(value, str) and not value.strip() for value in values[0]):
+                    found.append(f"{op} with empty text is true of everything")
+            elif left in LISTS and op not in ("contains", "containsNot", "exists", "missing"):
                 found.append("a list needs contains, containsNot, exists or missing")
             for value in values[0] if left == "labels" and values else []:
                 if isinstance(value, dict) and value.get("id") in (*PLACES, *BUILT_IN_LABELS):
@@ -133,7 +138,7 @@ def problems(rule, manifests, ids):
             found.append(f"there is no action {step['do']}")
         elif "do" in step:
             verb, (wanted, needed) = step["do"], ACTIONS[step["do"]]
-            if verb not in DO[when]:
+            if verb == "holdMessage" and when != PRE_SEND:
                 found.append(f"there is no {verb} when {when}")
             check_args(args, wanted)
             found += [f"{verb} needs {name}" for name in needed if name not in args]
@@ -142,6 +147,8 @@ def problems(rule, manifests, ids):
                 found.append(f"there are two {verb}, and only the first counts")
             if not seen_if:
                 found.append("there is an action before its first if")
+            if when != ARRIVES:
+                sender_checked = True  # it is you
             if verb == "joinThread" and not sender_checked and not harmless(args.get("thread")):
                 found.append("joinThread needs a check of who sent it, above it")
             verbs.append(verb)

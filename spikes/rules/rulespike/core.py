@@ -1,7 +1,7 @@
 """Core: what is stored, the answers to questions, and carrying out what the rules asked for.
 
-Everything is in memory. For new mail, `prepare` runs the rules, and `commit` checks that no answer
-has changed. For a draft, `you_send` does it all.
+Everything is in memory. `prepare` runs the rules for new mail, and `commit` checks that no answer
+has changed. For what you write, `you_send` and `you_save` do it all.
 """
 
 import json
@@ -10,7 +10,7 @@ from datetime import date, timedelta
 from rulespike.exchange import IDS, READS, Refused, exchange, is_id
 from rulespike.handler import run_rules
 from rulespike.senders import domains
-from rulespike.types import ARRIVES, PRE_SEND, TYPES, can_add
+from rulespike.types import ARRIVES, PRE_SEND, SAVED, TYPES, can_add
 
 BY_REPLY = "findThread.thread"  # where a reply header leads, whoever sent it
 SEEN = ("inbox", "now")
@@ -47,6 +47,8 @@ class Core:
             self.add_contact(contact)
         self.threads, self.messages, self.tags, self.drafts = {}, {}, {}, {}
         self.runs, self.log = [], []
+        self.made = 0  # threads so far, as an ID is never used again
+        self.today = "2027-03-01"  # for what you write
         self.off = set(off)  # plugins the operator turned off, for every account
         self.hours = 0  # the clock, for delays
 
@@ -70,7 +72,13 @@ class Core:
 
     def receive(self, mail):
         """A repeated delivery runs nothing. `commit` looks again, as two can come at once."""
-        return None if mail["id"] in self.messages else self.commit(self.prepare(mail))
+        return None if self.is_here(mail["id"], ARRIVES) else self.commit(self.prepare(mail))
+
+    def is_here(self, message_id, when):
+        """What you send to yourself arrives too. It is still one message, so that is once more."""
+        known = self.messages.get(message_id)
+        sent = known and known["by"] == "you" and not known["private"] and not known["came"]
+        return bool(known) and not (sent and when == ARRIVES)
 
     def prepare(self, mail):
         """Run the rules. Nothing is stored, so two messages can be prepared side by side."""
@@ -85,8 +93,8 @@ class Core:
         to = [
             address.casefold() for name in ("to", "cc", "bcc") for address in message.get(name, ())
         ]
-        message["to"] = list(dict.fromkeys(to))
-        message["toCount"] = len(message["to"])
+        to = list(dict.fromkeys(to))
+        message = {"arrived": self.today} | message | {"to": to, "toCount": len(to)}
         draft = {"message": message, "results": {}, "failed": set(), "reruns": 0}
         self.run(draft)
         return draft
@@ -98,7 +106,7 @@ class Core:
             draft["broken"].append(rule)
             self.log.append(f"rule {rule['id']}: {type(error).__name__}: {error}")
 
-        draft["actions"] = []
+        draft["actions"] = list(draft["message"].get("chosen", ()))  # when you pressed Send
         when = draft["message"]["when"]
         rules = iter(self.rules_on(when))
         for some in (rules, [rule for rule in self.after if rule["when"] == when]):
@@ -133,7 +141,7 @@ class Core:
     def commit(self, draft):
         """Store the message. If any answer has changed since, run all the rules again first."""
         message = draft["message"]
-        if message["id"] in self.messages:
+        if self.is_here(message["id"], message["when"]):
             return None
         try:
             while any(self.answer(message, q, so_far) != a for q, so_far, a in draft["asked"]):
@@ -214,17 +222,23 @@ class Core:
             thread = self.threads.get(value, {"messages": []})
             wrote = (self.messages[m] for m in thread["messages"])
             return any(m["by"] == "you" and not m["private"] for m in wrote)
+        wanted = message.get("wantedThread")  # what you write asks for a thread
+        wanted = wanted if wanted and wanted["id"] in self.threads else None
         if find == "decided":
+            if message["when"] == PRE_SEND and wanted:
+                # No rule has joined it there yet, but that is where you are writing.
+                ask = {"thread": {"value": wanted, "source": None}}
+                actions = [*actions, {"do": "joinThread", "args": ask, "rule": None}]
             plan = self.decide(message, actions)
             return {"isNew": plan["isNew"]} | plan["decided"]
-        if find == "soFar" and message["when"] == PRE_SEND:
-            return {"held": True} if holds(actions) else {}
         if find == "soFar":
-            return self.decide(message, actions)["joined"]
+            held = {"held": True} if holds(actions) else {}
+            asks = {"wantedThread": wanted} if wanted else {}
+            return self.decide(message, actions)["joined"] | asks | held
         if by == "message.id":
             known = self.messages.get(value, {"private": True})
             # Nothing finds suspect mail, wherever it went.
-            unfit = known["private"] or known.get("message", {}).get("suspect")
+            unfit = known["private"] or known["message"]["suspect"]
             found = None if unfit else known["thread"]
         else:
             found = self.live(self.tags.get((by, value)))
@@ -266,10 +280,14 @@ class Core:
         def picked(action, kind):
             return value(action, kind, {}).get("id")
 
-        joined = self.join(message, every("joinThread"), picked)
-        target = picked(joined, "thread") if joined else None
+        # What you sent yourself is in a thread already when it arrives.
+        already = self.messages.get(message["id"], {}).get("thread")
+        joined = None if already else self.join(message, every("joinThread"), picked)
+        target = picked(joined, "thread") if joined else already
         # A rule knew that it belongs there. A reply header, or starting a new thread, isn't that.
-        rule_knew = bool(joined) and target != "new" and not by_reply(joined)
+        # Nor is anything that you wrote: it keeps the thread, and takes no tag from another.
+        yours = message["when"] != ARRIVES
+        rule_knew = bool(joined) and target != "new" and not by_reply(joined) and not yours
         thread = self.threads.get(target)
         plan = {
             "thread": target if thread else None,
@@ -311,7 +329,7 @@ class Core:
         # core falls back on.
         plan["joined"] = {"thread": {"id": target}} if target else {}
         plan["decided"] = {"place": {"id": plan["place"]}} if thread or mover else {}
-        plan["isFallback"] = joined is None or (thread is None and mover is None)
+        plan["isFallback"] = target is None or (thread is None and mover is None)
         chosen = {}  # for each label, the first rule to put it on or take it off
         for action in actions:
             if (
@@ -328,7 +346,9 @@ class Core:
         plan["tags"] = [
             (key, str(value(action, "value")))
             for action in every("tagThread")
-            if (key := tag_key(action["args"])) and "from" in message and not message["suspect"]
+            if (key := tag_key(action["args"]))
+            and (yours or "from" in message)
+            and not message["suspect"]
         ]
         later = next(iter(every("moveThreadLater")), None)
         plan["later"] = None
@@ -368,11 +388,14 @@ class Core:
 
     def join(self, message, actions, picked):
         """The first `joinThread` that can be done. None leaves the message in a new thread."""
+        yours = message["when"] != ARRIVES
         for action in actions:
             target = picked(action, "thread")
+            if yours and target in self.threads:
+                return action  # in spam too, as only somebody else's message can't join there
             if message["suspect"] and target != "new":
                 continue  # whatever became of the "Suspect mail" rule
-            if "from" not in message and target != "new" and not by_reply(action):
+            if not yours and "from" not in message and target != "new" and not by_reply(action):
                 continue  # a stranger could forge their way in
             if target and (target == "new" or target.startswith("new:") or self.live(target)):
                 return action
@@ -382,6 +405,8 @@ class Core:
         """Where the thread goes, its day, and the action that chose. See ORGANISING.md,
         "When your rule moves a thread"."""
         now = thread["place"] if thread else None
+        if now == "spam" and message["when"] == ARRIVES:
+            return now, thread["day"], None  # a copy of what you sent there
         for action in actions:
             to, day = picked(action, "place"), value(action, "date")
             if to not in PLACES or (to == "day" and not usable_day(message, day)):
@@ -394,7 +419,7 @@ class Core:
             stays = now, thread["day"], action
             if to in HIDDEN:
                 return stays  # only a new thread starts there
-            if to in SEEN or now in ("archive", "trash"):
+            if to in SEEN or now in ("archive", *HIDDEN):
                 return to, day, action
             if to == "archive" and value(action, "wholeThread", False) and can_sweep:
                 return to, day, action
@@ -407,14 +432,15 @@ class Core:
         silent = draft["broken"] + draft["skipped"]
         return any(
             says_none(rule)
-            for rule in self.rules_on(ARRIVES)
+            for rule in self.rules_on(draft["message"]["when"])
             if rule in silent or uses(rule, draft["failed"])
-        )
+        ) or draft["message"].get("sayNone", False)
 
     # --- writing ---
 
     def new_thread(self, place, thread_id=None):
-        thread_id = thread_id or f"th_{len(self.threads) + 1}"
+        self.made += 1
+        thread_id = thread_id or f"th_{self.made}"
         empty = {"messages": [], "labels": {}, "tags": set(), "kept": False}
         self.threads[thread_id] = empty | {"place": place, "day": None, "later": None}
         return thread_id
@@ -422,16 +448,25 @@ class Core:
     def store(self, message, plan):
         thread_id = plan["thread"] = plan["thread"] or self.new_thread(plan["place"])
         thread = self.threads[thread_id]
-        thread["messages"].append(message["id"])
-        self.messages[message["id"]] = {
-            "by": "them",
-            "private": False,
-            "thread": thread_id,
-            **plan["fields"],
-            "summary": plan["summary"],
-            "message": message,
-            "ruleKnew": plan["ruleKnew"],
-        }
+        yours = message["when"] == SAVED
+        if known := self.messages.get(message["id"]):  # you sent it to yourself
+            none = NONE in (known["summary"], plan["summary"])
+            known |= {"came": True, **plan["fields"], "summary": NONE if none else plan["summary"]}
+        else:
+            thread["messages"].append(message["id"])
+            kind = TYPES[message["type"]["id"]] if yours else {"private": False, "untilDone": False}
+            self.messages[message["id"]] = {
+                "by": "you" if yours else "them",
+                "private": kind["private"],
+                "thread": thread_id,
+                **plan["fields"],
+                "summary": plan["summary"],
+                "message": message,
+                "ruleKnew": plan["ruleKnew"],
+                "rules": list(dict.fromkeys(a["rule"] for a in plan["used"])),
+                **({"came": False, "read": True, "text": message["text"]} if yours else {}),
+                **({"done": None} if kind["untilDone"] else {}),
+            }
         for tag in plan["tags"]:
             self.tag(tag, thread_id, may_move=plan["ruleKnew"])
         for finished, rule in plan["finish"].items():
@@ -446,6 +481,7 @@ class Core:
         }
         thread["labels"] = plan["labels"] | kept
         self.put(thread, plan["place"], plan["kept"], plan["day"], plan["later"])
+        thread["kept"] |= yours  # even in archive
 
     def put(self, thread, place, kept, day=None, later=None):
         """The only way that a thread changes place. Whatever kept it has been dealt with once it
@@ -465,38 +501,51 @@ class Core:
 
     # --- what the user does, and time passing ---
 
-    def you_write(self, thread_id, message_id, private=False):
-        self.threads[thread_id]["messages"].append(message_id)
-        self.threads[thread_id] |= {"kept": True, "later": None}
-        self.messages[message_id] = {
-            "by": "you",
-            "private": private,
-            "thread": thread_id,
-            "read": True,
-        }
-
     def you_draft(self, thread_id, draft_id, **fields):
-        """Write a draft, or edit it, which clears the mark that says to send it anyway."""
+        """Write a draft, or edit it, which clears the mark that says to send it anyway. It asks for
+        the thread you wrote it in, or for none."""
         plain = {"subject": "", "text": "", "quoted": "", "hasFile": False, "sendAnyway": False}
-        self.drafts[draft_id] = plain | fields | {"thread": thread_id}
+        plain |= {"id": draft_id, "suspect": False, "automatic": False}
+        wants = {"wantedThread": {"id": thread_id}} if thread_id else {}
+        self.drafts[draft_id] = plain | fields | wants
 
     def you_send(self, draft_id, anyway=False):
-        """Press Send, or "Send anyway" on what was held. It goes unless a rule holds it."""
+        """Press Send, or "Send anyway" on what was held, and let the time to cancel go by."""
+        if (answer := self.press(draft_id, anyway))["sent"]:
+            self.go(draft_id)
+        return answer
+
+    def press(self, draft_id, anyway=False):
+        """Run the rules before sending. If none holds it, what they chose is written on it."""
         draft = self.drafts[draft_id]
         if not TYPES[draft["type"]["id"]]["sends"]:
             raise ValueError(f"{draft_id} isn't a type that sends")
-        draft["sendAnyway"] |= anyway
-        actions = self.run_new(draft | {"id": draft_id, "when": PRE_SEND})["actions"]
-        # One hold is enough to keep it, whatever else a rule says.
-        held = holds(actions)
-        sent = not held and any(a["do"] == "sendMessage" for a in actions)
-        if sent:
-            self.you_write(self.drafts.pop(draft_id)["thread"], draft_id)
+        draft |= {"sendAnyway": draft["sendAnyway"] or anyway, "chosen": []}
+        ran = self.run_new(draft | {"when": PRE_SEND})
+        held = holds(ran["actions"])
+        if sent := not held and any(a["do"] == "sendMessage" for a in ran["actions"]):
+            draft |= {"chosen": ran["actions"], "sayNone": self.might_be_private(ran)}
         return {"sent": sent, "held": held}
+
+    def go(self, draft_id):
+        """The time to cancel is over. Run the rules for what you save, and commit."""
+        self.commit(self.run_new(self.drafts.pop(draft_id) | {"when": SAVED}))
+
+    def you_save(self, thread_id, message_id, **fields):
+        """Save what nobody else sees, such as a note."""
+        if TYPES[fields["type"]["id"]]["sends"]:
+            raise ValueError(f"{message_id} is a type that sends")
+        self.you_draft(thread_id, message_id, **fields)
+        self.go(message_id)
 
     def you_move(self, thread_id, place, day=None):
         day = {"on": day, "by": "you"} if place == "day" else None
         self.put(self.threads[thread_id], place, kept=True, day=day)
+
+    def you_delete(self, thread_id):
+        """For good, with its messages. A draft that was written in it stays."""
+        for message_id in self.threads.pop(thread_id)["messages"]:
+            del self.messages[message_id]
 
     def you_label(self, thread_id, label):
         self.threads[thread_id]["labels"][label] = "you"

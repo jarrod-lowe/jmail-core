@@ -62,6 +62,7 @@ Nothing is built. **Designed** means another page says how. **Proposed** means i
 | Know which types the user can create | [Startup](PROTOCOL.md#message-types) | Designed | 11, 12 |
 | Choose which address it is from | Your addresses | [Proposed](#your-own-addresses) | 10 |
 | Find people as the user types | `GET /people?starting=` | [Proposed](#finding-people-as-you-type) | 12 |
+| Answer a message, and ask for it to go in a thread | `wantedThread` and `answers` on [the draft](#which-thread-a-message-of-yours-goes-in) | Designed, but part is proposed | 12 |
 | Keep a draft, and throw it away | `/drafts` | Designed, but [deleting is proposed](#drafts) | 12 |
 | Send, and cancel within a few seconds | The `send` action | Designed, but [cancelling is proposed](#cancelling-a-send) | 12 |
 | Know why a rule held a message, whether sending it anyway may help, and do that | `held` and [`sendAnyway`](#when-a-message-is-held) | Designed | 12 |
@@ -114,7 +115,8 @@ is never changed, and is deleted by the thread.
   started from, so two devices can't overwrite each other: the second gets `conflict`.
 - **`POST /messages:delete`** hides it at once, and `jobs` erases it after 30 days, as for trash. `POST /messages:restore`
   brings it back before then. Undoing a save is a delete.
-- Deleting the only message in a thread puts the thread in `trash` instead.
+- Deleting the only message in a thread puts the thread in `trash` instead. One whose [rules haven't run
+  yet](RULES.md#after-you-save-or-send) is just hidden.
 
 ### Undoing a deleted label
 
@@ -141,17 +143,42 @@ A new Lambda, `pictures`, makes one copy of each JPEG, PNG, GIF and WebP image o
 - **`DELETE /drafts/{id}`** removes it, and its files with it, at once. Core has no undo for this.
 - **`PATCH` carries the `rev` it started from.** Someone may write on a phone and then a computer, and the older copy
   gets `conflict` rather than winning.
-- `GET /threads/{id}` includes a thread's drafts, marked as such. A draft with no thread yet is in the `drafts` list.
+- **A draft is in no thread yet, and may ask for one.** `GET /threads/{id}` includes the drafts that ask for it,
+  marked as such. `GET /drafts` lists them all.
+
+### Which thread a message of yours goes in
+
+**The call asks for a thread, and [the rules](RULES.md#after-you-save-or-send) decide** (the owner, 2026-12-29). The
+rest is proposed:
+
+- **`POST /drafts` and `POST /messages` take `wantedThread`,** which may be left out. A draft keeps it, and `PATCH` can
+  change it.
+- **A draft can also have `answers`,** the message it answers. [The type](EMAIL.md#sending-03) makes the headers that
+  tell the recipient's program so, and they are the same whatever thread the message ends up in. If that message is
+  deleted for good first, there are none.
+- **The answer to `POST /messages`, or to `send`, doesn't say which thread it will be in.** The message can be read
+  by its ID, with `wantedThread`, and `GET /threads/{id}` gives it with the drafts. Sync brings the thread. A client may
+  do as it likes meanwhile.
+- **So a second message for the same new thread has to wait** until sync has brought the thread, as there is no ID
+  to ask for before that.
+- **An answer to it finds its thread,** wherever a rule put it. The type reports the Message-ID it was sent with, and
+  core points that [key](TYPE-CONTRACT.md#how-core-finds-the-thread) at the thread, where `findThread` looks.
 
 ### Cancelling a send
 
 Once [no rule holds it](#when-a-message-is-held), `send` is first committed as `leaving`. Its event goes through a
-queue with a **10-second delay**, and `jobs` then commits `requested`, which is what the type acts on.
+queue with a **10-second delay**. Then `jobs` runs [the `message.saved` rules](RULES.md#after-you-save-or-send), and
+one commit puts the message in its thread and makes the send `requested`, which is what the type acts on (proposed).
 `POST /messages/{id}/actions/send:cancel` commits `cancelled` if it is still `leaving`, and the message is a draft
 again. Otherwise it gets `conflict`: it has gone.
 
 Both commits depend on the state being `leaving`, so exactly one wins. One that stays so for over 5 minutes raises an
 alarm.
+
+- **A crash before that commit** leaves it `leaving`, and `jobs` tries again. **After it,** the commit's own event
+  reaches the type, and can't be [forgotten](README.md#background-work). The type [never sends
+  twice](TYPE-CONTRACT.md#4-actions-and-reports).
+- **If the type can't send it,** the message is in its thread, with the state `failed`, or `unknown` if nobody can tell.
 
 ### When a message is held
 

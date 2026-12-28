@@ -62,7 +62,12 @@ def test_each_trigger_runs_only_its_own_list(monkeypatch):
     arrives = seen.copy()
     assert not {SOFT, FIRM, "send"} & {name for ids in arrives for name in ids}
     assert core.you_send("d1")["sent"]
-    assert seen[len(arrives) :] == [[FIRM, SOFT, "blocked-people"], ["send"]]
+    assert seen[len(arrives) :] == [
+        [FIRM, SOFT, "blocked-people"],
+        ["send"],
+        ["keep-place", "out-of-spam", "new-thread-of-yours", "summarise-yours"],
+        ["saved-no-thread", "saved-no-place", "saved-not-left-in-trash"],
+    ]
 
 
 # --- holding, and sending anyway ---
@@ -105,7 +110,7 @@ def test_editing_clears_the_mark():
     core.you_send("d1", anyway=True)
     assert core.drafts["d1"]["sendAnyway"]
     assert held(core.you_send("d1")) == {FIRM: False}  # it stays, until you edit the draft
-    core.you_draft(core.drafts["d1"]["thread"], "d1", type=EMAIL, text=FORGOT)
+    core.you_draft(core.drafts["d1"]["wantedThread"]["id"], "d1", type=EMAIL, text=FORGOT)
     assert not core.drafts["d1"]["sendAnyway"]
     assert held(core.you_send("d1")) == {SOFT: True}
 
@@ -149,7 +154,8 @@ def test_the_list_runs_once_for_each_press(monkeypatch):
     for anyway in (False, True):
         ran.clear()
         core.you_send("d1", anyway=anyway)
-        assert len(ran) == 2  # your list, and then core's own
+        # Your list and then core's own. Once it goes, the two for what you save as well.
+        assert len(ran) == (4 if anyway else 2)
 
 
 # --- who it goes to ---
@@ -217,7 +223,7 @@ def test_a_draft_can_use_a_plugin_that_asks_about_threads():
         'rule r "R"\n run order issuer="x"\n if order.isOrder is true\n holdMessage text="No"',
     )
     assert held(core.you_send("d1")) == {"r": True}
-    assert "finds" not in wrong(" run order\n if order.isOrder is true\n" + HOLD)
+    assert "find" not in wrong(" run order\n if order.isOrder is true\n" + HOLD)
 
 
 def test_a_rule_can_see_that_one_above_it_has_held_the_message():
@@ -390,13 +396,10 @@ HOLD = ' holdMessage text="No"'
 @pytest.mark.parametrize(
     ("steps", "why"),
     [
-        (" moveThread place=now", "no moveThread when message.preSend"),
-        (" notify phone=true", "no notify when"),
         (" sendMessage", "no action sendMessage"),
-        (" if message.thread missing\n" + HOLD, "no message.thread when"),
         (' run message as m\n if m.from is "a@b.example"\n' + HOLD, "no message.from when"),
-        (" run currentThread\n if currentThread.isNew is true\n" + HOLD, "currentThread finds"),
-        (" run findThread\n if findThread.youWrote is true\n" + HOLD, "findThread finds"),
+        (" run findThread\n if findThread.youWrote is true\n" + HOLD, "nothing to find"),
+        (" if message.suspect is true\n" + HOLD, "no message.suspect when"),
         (" holdMessage", "holdMessage needs text"),
         (' if message.to is "a@b.example"\n' + HOLD, "a list needs contains"),
         (" if message.to contains now\n" + HOLD, "can't be compared"),
@@ -416,10 +419,30 @@ def test_what_makes_no_sense_before_sending(steps, why):
         (" sendMessage", "no action sendMessage"),
         (" if message.sendAnyway is true\n notify phone=true", "no message.sendAnyway when"),
         (" if message.held exists\n notify phone=true", "no message.held when"),
+        (" if message.wantedThread exists\n notify phone=true", "no message.wantedThread when"),
     ],
 )
 def test_or_for_new_mail(steps, why):
     assert why in wrong(steps, "message.arrives")
+
+
+@pytest.mark.parametrize("when", ["message.preSend", "message.saved"])
+def test_what_you_write_can_be_joined_with_no_check_of_the_sender(when):
+    """And it can do all that a rule for new mail can."""
+    steps = " run order\n joinThread thread=order.thread\n tagThread value=order.number"
+    steps += "\n labelThread label=lb_x\n moveThread place=archive\n notify phone=false"
+    steps += '\n addMessage type=note text="x"\n summariseThread summariser=none'
+    assert wrong(steps, when) == ""
+    assert wrong(" run currentThread\n if currentThread.place is now\n setMessage read=true") == ""
+    for value in ("wantedThread", "thread"):
+        steps = f" if message.{value} exists\n joinThread thread=message.{value}"
+        assert wrong(steps, when) == ""
+
+
+@pytest.mark.parametrize("steps", [" sendMessage", ' holdMessage text="No"'])
+def test_nothing_is_held_once_it_is_saved(steps):
+    assert "there is no" in wrong(steps, "message.saved")
+    assert "no message.sendAnyway" in wrong(" if message.sendAnyway is true", "message.saved")
 
 
 def test_what_can_be_saved():

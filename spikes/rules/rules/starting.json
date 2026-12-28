@@ -69,5 +69,27 @@
     {"run": "contacts", "args": {"email": {"ref": "message.to"}}},
     {"if": ["contacts.labels", "contains", [{"id": "lb_blocked"}]]},
     {"do": "holdMessage", "args": {"text": "This goes to someone you blocked."}}
+  ]},
+  {"id": "keep-place", "when": "message.saved", "name": "Where you wrote it", "description": "What you send or save asks for the thread you wrote it in. Put a rule of yours above this one to\nchoose another.", "steps": [
+    {"run": "message"},
+    {"if": ["message.wantedThread", "exists"]},
+    {"do": "joinThread", "args": {"thread": {"ref": "message.wantedThread"}}}
+  ]},
+  {"id": "out-of-spam", "when": "message.saved", "name": "Out of Spam", "description": "You answered something in spam, so you want the thread. Left there, it would be deleted with your\nanswer in it. A note moves nothing.", "steps": [
+    {"run": "message"},
+    {"run": "currentThread"},
+    {"if": ["message.type", "is", [{"id": "email"}]]},
+    {"if": ["currentThread.place", "is", [{"id": "spam"}]]},
+    {"do": "moveThread", "args": {"place": {"id": "inbox"}}}
+  ]},
+  {"id": "new-thread-of-yours", "when": "message.saved", "name": "New thread of yours", "description": "Nothing has put it in a thread that was here already.", "steps": [
+    {"run": "currentThread"},
+    {"if": ["currentThread.isNew", "is", [true]]},
+    {"do": "moveThread", "args": {"place": {"id": "now"}}}
+  ]},
+  {"id": "summarise-yours", "when": "message.saved", "name": "Summarise what you write", "description": "The usual summary, unless a rule above chose another, or any rule said none.", "steps": [
+    {"run": "message"},
+    {"if": ["message.canSummarise", "is", [true]]},
+    {"do": "summariseThread", "args": {"summariser": {"id": "standard"}}}
   ]}
 ]
