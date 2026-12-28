@@ -279,9 +279,8 @@ whatever the rules say:**
 **Writing in a thread in trash brings it back,** by ["Not left in Trash"](RULES.md#after-everything) too. Out of spam,
 a [starting rule](RULES.md#the-starting-rules) does it, and only for mail you send (proposed).
 
-A message "arrives" only when it is live, incoming and stored for the first time, which includes the first delivery
-to you of something you sent yourself. **Imported messages and repeat
-deliveries never move a thread or send a notification.** Repeats run no rules at all.
+A message "arrives" only when it is live, incoming and stored for the first time, so not when you sent it yourself.
+**Imported messages and repeat deliveries never move a thread or send a notification.** Repeats run no rules at all.
 
 ## Deleting for good
 

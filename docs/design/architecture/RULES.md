@@ -212,7 +212,8 @@ wherever a rule has a thread to give it.
 - **The handler only collects the actions.** Core works out what they come to and carries them out together at the
   end, in [one commit](DATA-MODEL.md#commits): join, finish messages, add messages, then tags, labels, place and
   delay. So a rule can say where a thread goes before any rule has said which thread it is.
-- **A rule can't set off another,** even by adding a message, and a repeated delivery runs nothing.
+- **A rule can't set off another,** even by adding a message, and a [repeated
+  delivery](TYPE-CONTRACT.md#message-id-and-duplicates) runs nothing.
 - **What you did by hand [stands](#actions),** but a rule for a later message or time may move a thread that you moved.
   The thread you write in is only [what the message asks for](#after-you-save-or-send), and the rules decide.
 - **An action acts only on the trigger's message and the thread that is in, or on `trigger.thread`,** and never on
@@ -433,8 +434,6 @@ The first `joinThread` that can be done wins. **One that can't isn't a choice.**
 - **The thread is in `spam`,** unless [everything in it is from this same verified
   sender](DATA-MODEL.md#trash-spam-and-new-mail).
 - **The message is `suspect`,** whatever became of "Suspect mail". It can only start a thread of its own.
-- **The message is in a thread already,** as when [something you sent also comes to
-  you](TYPE-CONTRACT.md#message-id-and-duplicates). `joinThread` never moves a message, for anybody.
 - **The thread has [20 open messages](ORGANISING.md#messages-to-be-done),** and this would be another.
 
 **For a message of yours, those about `spam` and `suspect` don't apply,** as they are there to keep strangers out.
@@ -675,10 +674,6 @@ at once and [erased 7 days later](DATA-MODEL.md#deleting-for-good), as when you 
 - **Other rules still act on its thread,** so "Back again" may bring an archived one back. Put `stop` after
   `deleteForGood` if nothing below should run.
 - **Something you send still goes.** Your copy is deleted once its type reports that it went, and stays if it didn't.
-- **No email that arrives can delete another message.** Whoever you write to can send you an exact copy, which counts
-  as [the message you sent](TYPE-CONTRACT.md#message-id-and-duplicates). So for a copy of mail you sent,
-  `deleteForGood` in `message.arrives` does nothing. A rule that deletes what you send deletes mail to yourself
-  altogether, as it is one message.
 
 ### Before a message goes
 
@@ -910,8 +905,8 @@ account's language (proposed), and are yours from then on. Core's code knows non
 | Rule | Steps |
 | --- | --- |
 | Suspect mail | `run` message; `if` `message.suspect` is true; `moveThread place=spam`; `stop` |
-| Blocked senders | `run` message; `if` `message.thread` missing; `run` contacts, `email=message.claimedFrom`; `if` `contacts.labels` contains Blocked; `moveThread place=spam`; `stop` |
-| [Spam check](#spam-check), later | `run` message; `if` `message.thread` missing; `if` `message.type` is email; `run` contacts, `email=message.from`; `if` `contacts.id` missing; `run` spam, `message=trigger.message`; `if` `spam.score` atLeast 90; `moveThread place=spam`; `stop` |
+| Blocked senders | `run` message; `run` contacts, `email=message.claimedFrom`; `if` `contacts.labels` contains Blocked; `moveThread place=spam`; `stop` |
+| [Spam check](#spam-check), later | `run` message; `if` `message.type` is email; `run` contacts, `email=message.from`; `if` `contacts.id` missing; `run` spam, `message=trigger.message`; `if` `spam.score` atLeast 90; `moveThread place=spam`; `stop` |
 | Replies to you | `run` findThread, `message=trigger.message`; `if` `findThread.youWrote` is true; `joinThread thread=findThread.thread` |
 | Join | `run` findThread, `message=trigger.message`; `if` `findThread.thread` exists; `joinThread thread=findThread.thread` |
 | Answers | `run` message; `run` thread, `thread=message.thread`; `if` `thread.place` is listen, desk, think or day; `if` `message.automatic` isNot true; `moveThread place=now` |
@@ -933,9 +928,6 @@ account's language (proposed), and are yours from then on. Core's code knows non
 | | Its time | `run` thread, `thread=trigger.thread`; `if` `thread.next` exists; `moveThread place=thread.next` |
 | | Notify when it's back | `run` thread, `thread=trigger.thread`; `if` `thread.place` is now; `notify phone=true` |
 
-- **"Blocked senders" and "Spam check" act only on a message in no thread yet,** and then `stop`, so it starts its own.
-  A copy of mail you sent is [in your thread already](TYPE-CONTRACT.md#message-id-and-duplicates), and would take that
-  to `spam`.
 - **`isNot` also holds when no rule has joined a thread yet,** so there is none to look at. So "New thread of yours"
   moves a note that has no thread. "Notify" names the places that are quiet, and tells you about one with no place
   yet, as it is about to go to `inbox`. A client's choices [for each device](CLIENT-NEEDS.md#phone-notifications) come
@@ -955,7 +947,7 @@ account's language (proposed), and are yours from then on. Core's code knows non
 - **"Out of Spam":** when you answer something in `spam`, the thread stays there, and is deleted with your answer in it.
 
 **The order matters too,** and core refuses none of these: a rule that joins above "Blocked senders" or "Spam check",
-as spam is then in a real thread, and those two don't act on it; a `stop` above "Back again", as an answer can then
+as spam can then take a real thread to `spam` with it; a `stop` above "Back again", as an answer can then
 stay unannounced in `archive` or a waiting place; a rule that moves, below "Notify"; a `stop` above a rule that says
 `summariser=none`, as nothing it stops is summarised; and one above "Where you wrote it", unless its rule chooses a
 thread.

@@ -191,10 +191,9 @@ opaque. Because it is fixed by the content, file names and rows are the same on 
 
 - **A `deliveryId` seen before** (the last 20 are kept): a retry. Nothing changes, and the stored result
   is returned.
-- **New `deliveryId`:** a second real delivery, such as mail to yourself. Core adds the delivered address. No
-  [rule](RULES.md) runs, with one exception. **If core only had the copy you sent,** this is its first arrival, and
-  counts as new mail. It stays in the thread it is in, as [`joinThread` never moves a
-  message](RULES.md#joining-a-thread).
+- **New `deliveryId`:** a second real delivery. Core adds the delivered address. **No [rule](RULES.md) runs, whether
+  the first one arrived or you sent it** (proposed). So mail to yourself stays in the thread that your own rules chose,
+  and nobody can do anything to your mail by sending you a copy of it.
 - **A copy the type marks `suspect` needs its own `dedupeKey`,** so it is a separate message. Otherwise a
   forged copy could move the real one into spam or, arriving first, take its place there.
 - **Purged, or being purged:** refused for 90 days by a tombstone, so a replayed queue can't bring back
