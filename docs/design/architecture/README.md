@@ -391,6 +391,7 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | 39. Fields and summarisers | One action, `setMessage`, sets any field of a message, and a rule names the summariser (2026-12-28). [Fields](RULES.md#setting-a-field-of-the-message). [Summarisers](RULES.md#summaries) |
 | 40. Rules that send | Not now, and the design leaves room (2026-12-28). [What it needs](RULES.md#later-sending) |
 | 41. When a day starts | A thread comes back at 7 am in the account's time zone, and the hour is an account setting (2026-12-28). [How](ORGANISING.md#when-a-day-starts) |
+| 42. Exceptions in rules | Each is one more `if`, and `containsNot` is added for text and lists (2026-12-28). [How](RULES.md#conditions) |
 | Storage | [Invariant 2](#invariants) |
 
 ## Checks to build in

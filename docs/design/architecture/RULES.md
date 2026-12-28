@@ -130,7 +130,7 @@ The schema. [Checks when saving](#checks-when-saving) are on top of it.
           "prefixItems": [{ "$ref": "#/$defs/valueName" }, { "enum": ["exists", "missing"] }] },
         { "type": "array", "minItems": 3, "maxItems": 3,
           "prefixItems": [
-            { "$ref": "#/$defs/valueName" }, { "enum": ["is", "isNot", "contains", "atLeast"] },
+            { "$ref": "#/$defs/valueName" }, { "enum": ["is", "isNot", "contains", "containsNot", "atLeast"] },
             { "type": "array", "minItems": 1, "maxItems": 20, "items": { "$ref": "#/$defs/value" } }
           ] }
       ] } }
@@ -225,10 +225,23 @@ nests.
 | `is` | It equals one of these | No |
 | `isNot` | It equals none of these | **Yes** |
 | `contains` | Text has one of these in it, or a list holds one | No |
+| `containsNot` | Text has none of these in it, or a list holds none of them | **No** |
 | `atLeast` | A number is this or more | No |
 | `exists` | There is a value. Takes no list | No |
 | `missing` | There is no value. Takes no list | **Yes** |
 
+- **"Except" is one more `if`** (the owner, 2026-12-28). A client may show these as exceptions:
+
+  | Except… | |
+  | --- | --- |
+  | from Moana or Hana | `if message.from isNot "moana@post.example", "hana@post.example"` |
+  | from somebody in your contacts | `if contacts.count is 0` |
+  | from somebody labelled Family | `if contacts.labels containsNot lb_family` |
+  | with "invoice" in the subject | `if message.subject containsNot "invoice"` |
+
+  An exception is one condition. "Except from Moana **and** about invoices" is a rule of its own above, with a `stop`.
+- **`containsNot` doesn't hold for a missing value, unlike `isNot`.** Otherwise "except Family" would act on Family's
+  mail whenever the contacts couldn't be read. `contacts.count is 0` is as safe. An empty list isn't missing.
 - **Case is ignored. Every other character counts,** so `build-bot@example.com` and `build.bot@example.com` differ.
 - **No regular expressions,** as they are hard to read and a bad one can stall intake.
 - **`isNot` and `missing` also hold when a module has failed.** So use them only where holding is the
@@ -312,7 +325,7 @@ The first `joinThread` that can be done wins. **One that can't isn't a choice.**
 **A rule of yours with a `joinThread` must check who sent the message,** in an `if` **above** it: `message.from` or
 `message.domain` with `is`, or `contacts.labels` with `contains`, **where `contacts` was given `message.from`.** With a
 fixed address it would say nothing about the sender. Otherwise the rule can't be saved. Below would be too
-late, as [actions above an `if` still count](#rules). `isNot` isn't such a check.
+late, as [actions above an `if` still count](#rules). `isNot` and `containsNot` aren't such checks.
 
 For a thread you picked:
 
@@ -558,7 +571,7 @@ rule no-place "No place yet"
 
 | | What happens |
 | --- | --- |
-| [A module fails](MODULES.md#when-a-module-fails) or is slow | It gives no values. The rule goes on, and an `if` on one doesn't hold, unless it is `isNot` |
+| [A module fails](MODULES.md#when-a-module-fails) or is slow | It gives no values. The rule goes on, and an `if` on one doesn't hold, unless it is `isNot` or `missing` |
 | A rule breaks, as with a step that isn't one | **It ends there, and the next rule runs.** What it had asked for still counts. Its `stop` doesn't, as it never got there |
 | The actions can't be carried out | None of them count. [Core itself](#after-everything) stores the message, in a new thread in `inbox`, with no summary and no notification. An alarm. The same if the handler itself fails |
 | The commit has to start again | The rules run again, as they are by then. [What modules gave is kept](MODULES.md#keeping-results) while it is still true |
@@ -580,7 +593,7 @@ The handler relies on none of these to be safe. They catch mistakes. A rule is r
 - a `run` or an action has an argument it doesn't take, lacks one it needs, or is given the wrong kind
 - an ID isn't of the kind that is wanted there, such as a rule's ID in `label`. A `thread` goes only in `joinThread`,
   and a `date` only in `date`, or either in a module's argument of that kind
-- a list is compared with anything but `contains`, `exists` or `missing`, or `atLeast` is given anything but a number
+- a list is compared with anything but `contains`, `containsNot`, `exists` or `missing`, or `atLeast` is given anything but a number
 - it is yours, and has [`joinThread` with no check of the sender above it](#joining-a-thread), an action before its
   first `if`, or an action that is only core's
 - it has two of an action where only the first counts
