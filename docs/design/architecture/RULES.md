@@ -64,8 +64,8 @@ The thread `new` is a new thread.
 
 **A constant doesn't say what kind of thing it is, as what it is written beside does:** the action's argument, or the
 value that an `if` compares it with, whose kind is in [the module's manifest](MODULES.md#the-manifest). So `label=`
-takes only a label, and `thread.place is` only places. This is checked when the rule is saved. If an ID of the wrong
-kind got through, it would find nothing when the rule runs, and so do nothing.
+takes only a label, and `currentThread.place is` only places. This is checked when the rule is saved. If an ID of
+the wrong kind got through, it would find nothing when the rule runs, and so do nothing.
 
 The schema. [Checks when saving](#checks-when-saving) are on top of it.
 
@@ -520,18 +520,19 @@ private message; and `unread`, `sent`, `drafts` and `all`, which are worked out.
 
 ```text
 rule no-thread "No thread yet"
-  run thread
-  if thread.id missing
+  run message
+  if message.thread missing
   joinThread thread=new
 
 rule no-place "No place yet"
-  run thread
-  if thread.place missing
+  run currentThread
+  if currentThread.place missing
   moveThread place=inbox
 ```
 
-- **They are real rules, and this is exactly what runs.** `thread.id` is there once a rule has joined the message to a
-  thread, and `thread.place` once the thread has a place.
+- **They are real rules, and this is exactly what runs.** `message.thread` is there once a rule has joined the
+  message to a thread, and `currentThread.place` once the thread has a place. Both [say how things are
+  now](MODULES.md#built-in-modules), whatever an earlier rule was given.
 - **Core runs them on their own, after the list.** So no `stop` skips them, and they run even if the rules above broke
   the handler. A client shows them last, and they can't be changed.
 - There are two because a rule ends at an `if` that doesn't hold, and a message may need only the second.
@@ -624,23 +625,23 @@ order is fixed.
 | | Replies to you | `run` findThread; `if` `findThread.youWrote` is true; `joinThread thread=findThread.thread` | – |
 | **Yours** | Your own rules | In the order you choose | Everything |
 | **Last** | Join | `run` findThread; `joinThread thread=findThread.thread` | – |
-| | Answers | `run` message; `run` thread; `if` `thread.place` is listen, desk, think or day; `if` `message.automatic` isNot true; `moveThread place=now` | Which of these places |
-| | Back again | `run` thread; `if` `thread.place` is archive or trash; `moveThread place=inbox` | – |
-| | New mail | `run` thread; `if` `thread.isNew` is true; `moveThread place=inbox` | – |
-| | Summarise | `run` message; `run` thread; `if` `message.canSummarise` is true; `if` `thread.place` isNot spam; `summariseThread summariser=standard` | – |
-| | Notify | `run` thread; `if` `thread.place` is inbox or now; `notify phone=true` ([on your phone](CLIENT-NEEDS.md#phone-notifications)) | For each device: nothing, people only, or everything |
-| **Always** | No thread yet | `run` thread; `if` `thread.id` missing; `joinThread thread=new` | – |
-| | No place yet | `run` thread; `if` `thread.place` missing; `moveThread place=inbox`. Both run [after everything](#after-everything) | – |
+| | Answers | `run` message; `run` currentThread; `if` `currentThread.place` is listen, desk, think or day; `if` `message.automatic` isNot true; `moveThread place=now` | Which of these places |
+| | Back again | `run` currentThread; `if` `currentThread.place` is archive or trash; `moveThread place=inbox` | – |
+| | New mail | `run` currentThread; `if` `currentThread.isNew` is true; `moveThread place=inbox` | – |
+| | Summarise | `run` message; `run` currentThread; `if` `message.canSummarise` is true; `if` `currentThread.place` isNot spam; `summariseThread summariser=standard` | – |
+| | Notify | `run` currentThread; `if` `currentThread.place` is inbox or now; `notify phone=true` ([on your phone](CLIENT-NEEDS.md#phone-notifications)) | For each device: nothing, people only, or everything |
+| **Always** | No thread yet | `run` message; `if` `message.thread` missing; `joinThread thread=new` | – |
+| | No place yet | `run` currentThread; `if` `currentThread.place` missing; `moveThread place=inbox`. Both run [after everything](#after-everything) | – |
 
 **The other lists** hold only built-in rules for now:
 
 | When | Rule | Steps | You can change |
 | --- | --- | --- | --- |
-| `message.saved`, or sent, by you | New thread of yours | `run` thread; `if` `thread.isNew` is true; `moveThread place=now` | – |
+| `message.saved`, or sent, by you | New thread of yours | `run` currentThread; `if` `currentThread.isNew` is true; `moveThread place=now` | – |
 | | Summarise | As above | – |
-| `day.comes` | Its day | `run` thread; `if` `thread.place` is day; `if` `thread.isDue` is true; `moveThread place=now` | – |
-| `delay.over` | Its delay | `run` thread; `if` `thread.isDue` is true; `moveThread place=thread.next`, the place [your rule chose](#days-and-delays) | – |
-| `daily`, for threads that are due | Emptying | `run` thread; `if` `thread.place` is trash or spam; `if` `thread.isDue` is true; `deleteForGood` | How many days a thread is given, 30 unless you choose, from 7 to 90 |
+| `day.comes` | Its day | `run` currentThread; `if` `currentThread.place` is day; `if` `currentThread.isDue` is true; `moveThread place=now` | – |
+| `delay.over` | Its delay | `run` currentThread; `if` `currentThread.isDue` is true; `moveThread place=currentThread.next`, the place [your rule chose](#days-and-delays) | – |
+| `daily`, for threads that are due | Emptying | `run` currentThread; `if` `currentThread.place` is trash or spam; `if` `currentThread.isDue` is true; `deleteForGood` | How many days a thread is given, 30 unless you choose, from 7 to 90 |
 
 - **What you chose yourself counts as the first choice:** the thread you write in, and the place you gave a new one.
 - **Suspect mail starts a thread of its own,** as it stops before any rule joins it to one. It isn't labelled,

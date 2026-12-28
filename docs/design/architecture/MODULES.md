@@ -9,7 +9,7 @@ spike](../../../spikes/rules/README.md) has run them, in memory only.
 
 | | Whose | Runs in | Examples |
 | --- | --- | --- | --- |
-| **Built in** | Core's | Core | `message`, `contacts`, `findThread` |
+| **Built in** | Core's | Core | `message`, `contacts`, `findThread`, `currentThread` |
 | **A type's own** | The type's repo | The type, before it calls core. [Its values come with the message](#a-message-types-own) | `email` |
 | **A plugin** | Its own repo, later | Its own Lambda, called by core | `order`, `build`, `bill`, `spam` |
 
@@ -19,16 +19,19 @@ spike](../../../spikes/rules/README.md) has run them, in memory only.
 
 | Module | Takes | Gives |
 | --- | --- | --- |
-| `message` | – | What every message has: `type`, `subject`, `text`, `hasFile`, `arrived` (a date), [`suspect` and `automatic`](TYPE-CONTRACT.md#variables), and `canSummarise`, which [its type says](TYPE-CONTRACT.md#1-registration). **`from` and `domain` only if the sender is verified.** `claimedFrom` and `claimedDomain` always |
+| `message` | – | What every message has: `type`, `subject`, `text`, `hasFile`, `arrived` (a date), [`suspect` and `automatic`](TYPE-CONTRACT.md#variables), and `canSummarise`, which [its type says](TYPE-CONTRACT.md#1-registration). **`from` and `domain` only if the sender is verified.** `claimedFrom` and `claimedDomain` always. `thread`, the ID of the thread it has been joined to, missing until a rule has. `joinThread` changes it |
 | `contacts` | `email`, an address of any kind | `id`, `count`, and `labels`, those on the [contact](ORGANISING.md#contacts) it belongs to |
-| `findThread` | – | `thread`, where [the message's keys](TYPE-CONTRACT.md#how-core-finds-the-thread) lead, or a new one. `youWrote`, if that thread holds a message you sent |
-| `thread` | – | The message's thread as decided so far: `id`, missing until a rule has joined it to one; `isNew`; `place`, missing until a new thread is given one; `isDue` if the time it was given there has come, and `next`, where a rule said it goes then |
+| `findThread` | – | The best thread for the message: `thread`, where [the message's keys](TYPE-CONTRACT.md#how-core-finds-the-thread) lead, or a new one. `youWrote`, if that thread holds a message you sent |
+| `currentThread` | – | The thread the message is in, or the event is about, as things stand now: `isNew`; `place`, missing until a new thread is given one; `isDue` if the time it was given there has come, and `next`, where a rule said it goes then |
 | `dates` | `from`, and `daysBefore`, `daysAfter` or `within` | `day`: the date moved by that many days, if it [can be used](RULES.md#days-and-delays) |
 | `taggedThread`, later | `key`, a [tag of your own](RULES.md#tags), and `value` | `thread` |
 
 - **They work as a plugin does,** with the same manifest, questions and checks. Only the call is different.
-- **`thread` shows what earlier rules decided,** as "Notify" needs to know where the thread will be. That can't pass a
-  thread around, as only the first rule to choose counts.
+- **`message` and `currentThread` always give things as they are now,** with what earlier rules decided. "No thread yet"
+  needs to know whether a rule has joined the message, and "Notify" where the thread will be. So their results aren't
+  kept past a rule that changes them. [Everything else a module gives is kept](#keeping-results). `findThread` doesn't
+  look again once a rule has chosen a thread.
+- **That can't pass a thread around,** as only the first rule to choose counts.
 
 ## The manifest
 
@@ -56,7 +59,7 @@ spike](../../../spikes/rules/README.md) has run them, in memory only.
 | --- | --- |
 | `module` | Its name, which goes in front of its values. **Modules and types share one list of names,** and one already taken is refused. So are `my`, and any that starts `my-` |
 | `version` | Goes up when its answers might change |
-| `reads` | **The only parts of the message it is sent.** From `type`, `from`, `domain`, `claimedFrom`, `claimedDomain`, `subject`, `text`, `hasFile` and `arrived`. Never files, and nothing about you |
+| `reads` | **The only parts of the message it is sent.** From `type`, `from`, `domain`, `claimedFrom`, `claimedDomain`, `subject`, `text`, `hasFile` and `arrived`. Never files, never `message.thread`, and nothing about you |
 | `args` | What a `run` may pass it. A date, say, or a contact's ID. One with `"needed": true` must be in the rule, or it can't be saved. Its value may still be missing when the rule runs, and the module must cope |
 | `variables` | What it gives, at most 20. The same entries as [a type's](TYPE-CONTRACT.md#variables). Kinds are in [RULES.md](RULES.md#values) |
 | `questions` | Every kind of question it may ask |
@@ -133,7 +136,7 @@ module counts as failed. There is no search and no list, so a module can't look 
 | `contact by address` | `id`, `count`, `labels` | `contacts` |
 | `thread by key` | As the first, by [a thread key](TYPE-CONTRACT.md#how-core-finds-the-thread) | `findThread` |
 | `youWrote by thread` | Yes or no | `findThread` |
-| `decided by message` | What the rules so far come to | `thread` |
+| `decided by message` | What the rules so far come to | `message`, for its thread, and `currentThread` |
 | `thread by my.*` | As the first, for tags of your own | `taggedThread`, later |
 
 **Tags can then be a module's memory.** Rules tag the thread with each tracking number, and with each one delivered.
@@ -176,7 +179,8 @@ off: all are the same. **It gives no values, the rule goes on, and the message i
 ## Keeping results
 
 **A module runs once for a message, and what it gave is kept** (the owner, 2026-12-27). A later `run` with the same
-arguments, in any rule, uses that.
+arguments, in any rule, uses that. **`message` and `currentThread` are the exceptions.** They [always give things as they
+are now](#built-in-modules), so one runs again if a rule has changed what it gave.
 
 - **What it was asked and told is kept with the result.** If the rules run again, as when a commit has to start over,
   core works out the answers again. **If they are all the same, the result stands. If not, the module runs again.** So
