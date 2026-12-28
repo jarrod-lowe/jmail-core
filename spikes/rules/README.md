@@ -3,7 +3,7 @@
 **The question:** does the newer design for mail rules hold together when a realistic set of rules is really run? In it
 the rule handler is very simple, and everything hard is in the modules that `run` calls.
 
-**The answer:** yes, with the changes [below](#what-broke-and-what-changed). The handler is 60 lines of code and knows
+**The answer:** yes, with the changes [below](#what-broke-and-what-changed). The handler is 66 lines of code and knows
 nothing about mail. Renaming every action and adding more changed nothing in it. What is hard moved to core's
 carrying out of the actions, not only to the modules.
 
@@ -22,7 +22,8 @@ The design it led to is in [RULES.md](../../docs/design/architecture/RULES.md) a
 | [handler.py](rulespike/handler.py) | The rule handler |
 | [exchange.py](rulespike/exchange.py) | How core talks to a module, and what it refuses |
 | [tests/test_starting.py](tests/test_starting.py) | All 512 ways to turn starting rules off, and what a careless user can do |
-| [tests/test_send.py](tests/test_send.py) | Rules that run before you send |
+| [tests/test_send.py](tests/test_send.py) | Rules that hold a message before you send it |
+| [tests/test_saved.py](tests/test_saved.py) | Which thread what you write goes to, and what rules do with it |
 | [modules.py](rulespike/modules.py) | The modules, built in and plugins |
 | [core.py](rulespike/core.py) | Answers questions, notices changes, and carries out the actions |
 | [types.py](rulespike/types.py) | The types of message and their flags, and the triggers |
@@ -70,6 +71,11 @@ holds when the value is there and has none of these in it. **If the value is mis
 if the contacts can't be read, a rule that archives everything except family's mail archives nothing. The same goes if a
 value it is compared with is missing. It isn't a check of who sent the message: somebody forging your sister's address has
 no labels, so isn't an exception.
+
+**`startsWith` and `endsWith` are for text** (the owner, 2026-12-29): `if message.to endsWith "@club.example"`. Any one of the
+values is enough, and for a list any one of its items. Case is ignored, and so are spaces at either end. A missing value never
+holds. Empty text is refused on saving, and holds for nothing, as everything starts with it. Write the `@`, as
+`"club.example"` is also the end of `evilclub.example`. So neither counts as the check of a sender that `joinThread` needs.
 
 **A rule that is turned off says so after its name,** `rule orders "Orders" off`, and has `"enabled": false` in the JSON.
 Nothing is written when it is on. It keeps its place in the order, and gets the same checks when saved. Core leaves it
@@ -121,7 +127,7 @@ all of them, and core carries them out:
 
 **An account has one list for each trigger, and a new account's is a copy of [starting.txt](rules/starting.txt)** (the owner, 2026-12-29).
 From then on those are rules like any other: change, move, turn off or delete any. Core can't tell one from a rule you
-made. **`stop` means one thing: nothing below it runs,** but for the three [after everything](#after-everything).
+made. **`stop` means one thing: nothing below it runs,** but for those [after everything](#after-everything).
 
 In the walk-throughs, [yours.txt](rules/yours.txt) goes above "Join". Every message there has the same
 thread, place, labels, next steps, summary and notification as when the starting rules were two groups of their own.
@@ -137,7 +143,7 @@ thread, place, labels, next steps, summary and notification as when the starting
 | Archiving whole, and moving a tag, need every message, or this one, to be put there by your rule | Your rules | Every rule. The message was joined by something other than `findThread` or `new` |
 | Suspect mail joins and tags nothing | Every rule | The same |
 | `summariser=none` | It won if it was first | It wins wherever it is, and [below a `stop`](#what-a-careless-user-can-do) too |
-| Can't be turned off, changed or deleted | Two rules | [Three](#after-everything), and [one before sending](#before-you-send). They are core's own, so they aren't in the list, and no rule in it can have their IDs |
+| Can't be turned off, changed or deleted | Two rules | [Three for new mail, and three for what you write](#after-everything), and [one before sending](#before-you-send). They are core's own, so they aren't in the list, and no rule in it can have their IDs |
 
 **Two things a rule of yours can now do, as "Answers" could:** move a thread from `inbox` to `now`, and bring back one
 that is waiting. If it is above "Answers", it does so for an out-of-office reply too.
@@ -184,6 +190,9 @@ and with the whole list shuffled and some of it missing, 120 times.
 | "Back again" | **New mail in a thread that is in `archive` stays there, with no notification.** From `trash` it comes back to `inbox`, but with none either |
 | "Summarise" | No AI summary, unless another rule asks for one. What none chose for counts as `none`, for good |
 | "Notify" | Nothing reaches the phone, unless another rule says so |
+| "Where you wrote it" | Each thing they send or save starts a thread of its own, in `now`. Nothing is lost, and an answer finds that thread |
+| "Out of Spam" | An answer they write in a thread in `spam` stays there |
+| "New thread of yours", or "Summarise what you write" | What they start is in `inbox`, or what they write isn't in the summary |
 | Put a rule above "Suspect mail" that moves to `now` | Suspect mail in `now`. It still can't join or tag |
 | Put one that joins above "Spam check" or "Blocked senders" | Spam in a real thread, where it stays. They see it |
 | Put "Join" above their own rules | An order in pieces, as "Orders" is no longer the first choice of thread |
@@ -203,8 +212,9 @@ and with the whole list shuffled and some of it missing, 120 times.
 
 ### After everything
 
-For new mail, three more rules always run last, in [after.txt](rules/after.txt). They are core's own, so they aren't in the list and
-nothing can turn them off:
+For new mail, and again for [what you send or save](#what-you-send-or-save), three more rules always run last, in
+[after.txt](rules/after.txt). They are core's own, so they aren't in the list and
+nothing can turn them off. As a rule has one trigger, there are two copies, with IDs of their own:
 
 ```text
 rule no-thread "No thread yet"
@@ -268,15 +278,66 @@ rule forgot-file "Forgotten attachment"
   somebody you blocked in Bcc, among others. A rule may give the list to a plugin too.
 - **After everything there is one more rule,** `rule send "Send it"`: if `message.held` is missing, `sendMessage`. Only core's rule can
   say that, as no rule that does can be saved.
-- **What breaks holds nothing, and the message goes.** A hold doesn't count if its rule broke, or used a module that failed or is off. That goes for a firm rule too, so none is a guarantee. Only if "Send it" itself
-  can't run does the message stay a draft, with nothing held and an error in the log.
-- **`message.text` is only what you wrote,** without what you quoted. Rules never see a note, as it isn't sent.
-- **`findThread` and `currentThread` can't be used,** as you chose the draft's thread, and that is refused when the rule is
-  saved. Any plugin can be used, and reads what you write before you send it.
+- **What breaks holds nothing, and the message goes.** A hold doesn't count if its rule broke, or used a module that failed or
+  is off. What else that rule asked for still counts. That goes for a firm rule too, so none is a guarantee. Only if "Send it"
+  itself can't run does the message stay a draft, with nothing held and an error in the log.
+- **`message.text` is only what you wrote,** without what you quoted. No rule here sees a note, as it isn't sent.
+- **A rule here may do all that one for new mail can** (the owner, 2026-12-29), and [nothing is done until the message
+  goes](#what-you-send-or-save).
+- **`currentThread` is the thread you are writing in,** until a rule chooses another. With none, `isNew` is true and `place` is
+  missing. `findThread` is refused, as there is nothing to find. Any plugin can be used, and reads what you write before you
+  send it.
 
-**The handler needed one line,** to compare text in a list as it does elsewhere, whatever its case.
-Core needed one line to pick the list, and one special case: what `message` is told so far is `held` for a draft, and
-`thread` for new mail.
+### What you send or save
+
+**The third trigger, `message.saved`, runs for all that you send or save, notes too, and a rule puts it in its thread** (the
+owner, 2026-12-29). What you write asks for the thread you wrote it in, `message.wantedThread`, and the first of these accepts:
+
+```text
+when message.saved
+
+rule keep-place "Where you wrote it"
+  run message
+  if message.wantedThread exists
+  joinThread thread=message.wantedThread
+
+rule out-of-spam "Out of Spam"
+  run message
+  run currentThread
+  if message.type is email
+  if currentThread.place is spam
+  moveThread place=inbox
+
+rule new-thread-of-yours "New thread of yours"
+  run currentThread
+  if currentThread.isNew is true
+  moveThread place=now
+
+rule summarise-yours "Summarise what you write"
+  run message
+  if message.canSummarise is true
+  summariseThread summariser=standard
+```
+
+- **So a rule of yours above it, or one before sending, can choose another.** The tests use a subject that `startsWith` a
+  project's name, and a plugin that knows the order's thread by its tag. An answer then finds the thread that the rule chose.
+- **No check of the sender is needed for `joinThread`,** as it is you.
+- **If the thread was deleted, `wantedThread` is missing,** and the message gets a new thread. That also works if it goes while
+  the rules run.
+- **From `trash`, the thread comes back to `inbox`,** by "Not left in Trash". New mail can't join a thread in `spam`, and what
+  you write can. Then "Out of Spam" brings the thread back, for mail you send and not for a note.
+- **What rules ask for before sending is kept, and comes first in one list of actions with those of this trigger.** So the
+  first to choose wins across both, `none` wins in either, and the limits are for both together. A `stop` ends only its own
+  list. If the message is held, nothing is done, and the next Send starts again.
+- **What you write keeps a thread from being archived whole, and takes no tag from another thread,** whatever joined it.
+- **Mail you send to yourself arrives too.** It is still one message, in the thread it is in already, so a join does nothing. The
+  rest of the rules for new mail act on it.
+- **With any of the four off, both lists shuffled, rules missing or broken, or a module that fails,** everything written was in
+  one thread and one place, 120 times, and never left in `trash`.
+
+**The handler needed nothing for this trigger.** Comparing text in a list, and how it starts or ends, took a few lines. Core has
+these special cases for what you write: what `currentThread` says before sending, the sender check, spam, `wantedThread`, and
+a copy that arrives.
 
 ## What core and a module say to each other
 
@@ -361,6 +422,7 @@ Each has a test, most in [test_breaks.py](tests/test_breaks.py).
 | **The courier wrote first,** so its thread kept the tracking tag, and delivery never reached the order | A tag moves when a rule knew which thread the message belongs in. A reply that only quotes an order still doesn't move it |
 | "How did we do?" added "Watch for order" again after delivery | "Order placed" is a rule of its own, for the first email only |
 | Spam filed by the user still held the order's tag | A tag that leads to a thread in spam leads nowhere |
+| An answer names every message before it, and `findThread` took the oldest, which a rule may have put in another thread | It starts from the newest |
 | A forged email could tag its thread, and catch the real mail later | Core drops tags for a sender who isn't verified, as it does joins |
 | A rule that says `summariser=none` after a module that crashed let the text reach the AI | Core keeps the text back if a module failed that such a rule uses, even if a later rule gave text of the user's own |
 
@@ -448,18 +510,19 @@ more than this. **These are known gaps, left out as the spike needn't prove them
 
 **Rules and events**
 
-- Only mail arriving, and pressing Send. None of the other triggers: saving your own message, a day that comes, `daily` and
+- Only mail arriving, pressing Send, and what you send or save. None of the other triggers: a day that comes, `daily` and
   `deleteForGood`. A delay is moved by core's code, not by a rule.
-- Private messages, so nothing keeps your rules from seeing one. `message.suspect` and `automatic` are just given.
+- The rules for what you save run at once here, and not in the background after a first commit. `message.suspect` and `automatic` are just given.
 - Previews, making a rule from a message, rules over old mail, and undoing any of it.
 - The limits of 200 rules for an account, and of 4 tags and 10 modules for a message. No commit is counted.
 
+- Which message a draft answers, the headers that say so, and the time to cancel a send.
 - Really sending. A sent draft is only stored as yours. Nor is there a check that the draft is the one you saw, or a
   way to tell what you wrote from what you quoted: the draft just says.
 
 **Actions**
 
-- `joinThread`: threads that were merged or are being deleted, and the exception that lets the same verified sender join
+- `joinThread`: the limit of 20 open messages in a thread, threads that were merged, and the exception that lets the same verified sender join
   a thread in spam. Here nothing joins one.
 - Thread keys. `findThread` follows only the IDs a message refers to.
 - `tagThread`: the limit of 50 tags on a thread.
@@ -494,6 +557,6 @@ Lines of code, without blank lines, comments and docstrings:
 
 | Handler | Modules | Exchange | Core | Check on saving | Notation |
 | --- | --- | --- | --- | --- | --- |
-| **60** | 169 | 75 | 435 | 181 | 129 |
+| **66** | 169 | 75 | 481 | 188 | 130 |
 
 **Core is the big part,** not the modules. Over a third of it decides what the actions come to, with every guarantee in it.

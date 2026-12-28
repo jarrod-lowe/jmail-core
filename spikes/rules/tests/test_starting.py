@@ -20,7 +20,11 @@ STRANGER = "new@stranger.example"
 
 
 def sent_to_the_model(walk):
-    return {m for m, kept in walk.core.messages.items() if kept.get("summary") == STANDARD}
+    return {
+        m
+        for m, kept in walk.core.messages.items()
+        if kept["by"] == "them" and kept["summary"] == STANDARD
+    }
 
 
 def suspect(walk, *mail, **extra):
@@ -57,7 +61,7 @@ def test_what_core_makes_sure_of_holds_whichever_are_off(off):
     walk = Walk("", off=off)
     core = walk.core
     order = walk.mail("", SHOP, "Order 1001", "Thank you.")
-    core.you_write(order["thread"], "you1")
+    walk.write(order["thread"], "you1")
     suspect(walk, SHOP, "Order 1001", "TRK-A1", references=["you1"])
     suspect(walk, STRANGER, "Re", WINNER, references=[order["message"]], verified=False)
     clinic = [walk.mail("", CLINIC, "Results", verified=v)["message"] for v in (True, False)]
@@ -162,7 +166,7 @@ def test_with_replies_to_you_off_your_own_rules_can_take_an_answer_away():
     def together(off):
         walk = Walk("", off=off)
         first = walk.mail("", SHOP, "Hello")
-        walk.core.you_write(first["thread"], "you1")
+        walk.write(first["thread"], "you1")
         answer = walk.mail("", SHOP, "Order 1001", "Thank you.", references=["you1"])
         return answer["thread"] == first["thread"]
 
@@ -265,7 +269,7 @@ def test_no_reply_is_joined_to_suspect_mail_by_its_header(off):
     reply = walk.mail("", SHOP, "Re", references=[bad["message"]])
     assert reply["thread"] != bad["thread"]
     # An answer to what you wrote there finds your message, not the suspect one.
-    walk.core.you_write(bad["thread"], "you1")
+    walk.write(bad["thread"], "you1")
     answer = walk.mail("", SHOP, "Re", references=[bad["message"], "you1"])
     assert answer["thread"] == bad["thread"]
 
@@ -314,7 +318,7 @@ def test_somebody_blocked_cant_answer_into_a_conversation():
     contact = {"id": "ct_pest", "addresses": [PEST], "labels": ["lb_blocked"]}
     walk = Walk("", contacts=[contact])
     first = walk.mail("", SHOP, "Hello")
-    walk.core.you_write(first["thread"], "you1")
+    walk.write(first["thread"], "you1")
     row = walk.mail("", PEST, "Re", references=["you1"])
     assert (row["thread"] != first["thread"], row["place"]) == (True, "spam")
 
@@ -386,7 +390,7 @@ def test_a_stop_on_top_leaves_everything_in_the_inbox_and_silent():
 def test_a_stop_below_a_join_hides_an_answer_in_a_thread_out_of_sight(place):
     walk = with_rule('rule s "S"\n stop', "clinic")
     first = walk.mail("", SHOP, "Hello")
-    walk.core.you_write(first["thread"], "you1")
+    walk.write(first["thread"], "you1")
     walk.core.you_move(first["thread"], place)
     row = walk.mail("", SHOP, "Re", references=["you1"])
     assert (row["thread"], row["place"], row["notify"]) == (first["thread"], place, False)

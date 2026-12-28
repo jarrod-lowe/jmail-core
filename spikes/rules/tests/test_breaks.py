@@ -66,7 +66,7 @@ def test_what_you_did_by_hand_keeps_the_thread(kept_by):
     if kept_by == "a move":
         walk.core.you_move(thread, "desk")
     else:
-        walk.core.you_write(thread, "note", private=True)
+        walk.write(thread, "note", private=True)
     # From desk, the shop's next email brings it to now, as any answer does.
     assert delivered(walk)["place"] == ("now" if kept_by == "a move" else "inbox")
 

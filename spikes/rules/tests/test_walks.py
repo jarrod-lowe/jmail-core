@@ -215,20 +215,40 @@ def test_a_description_changes_nothing_that_a_rule_does():
 
 def test_what_happens_when_you_press_send():
     walk = walks.before_sending()
+    usual = ["Where you wrote it", "Summarise what you write"]
     forgot, club, pest = "Forgotten attachment", "Everyone at the club", "Blocked people"
     assert [
         (r["sent"], r["rules"], [h["allowSendAnyway"] for h in r["held"]]) for r in walk.rows[1:]
     ] == [
         (False, [forgot], [True]),
-        (True, [], []),
+        (True, usual, []),
         (False, [forgot], [True]),
-        (True, [], []),
-        (True, [], []),
+        (True, usual, []),
+        (True, usual, []),
         (False, [club], [False]),
         (False, [club], [False]),
         (False, [club, forgot], [False, True]),
         (False, [pest], [True]),
-        (True, [], []),
-        (True, [], []),
+        (True, usual, []),
+        (True, usual, []),
     ]
     assert len(walk.rows[-1]["log"]) == 3
+
+
+def test_what_happens_to_what_you_write():
+    keep, new, usual = "Where you wrote it", "New thread of yours", "Summarise what you write"
+    bin_, none = "Not left in Trash", "No thread yet"
+    assert [
+        (r["what"], r["thread"], r["place"], r["labels"], r["rules"]) for r in walks.writing().rows
+    ] == [
+        ("Your sister", "th_2", "inbox", [], ["Join", "Summarise", "Notify", "No place yet"]),
+        ("You answer", "th_2", "inbox", [], [keep, usual]),
+        ("She answers", "th_2", "inbox", [], ["Replies to you", "Summarise", "Notify"]),
+        ("A note in her thread", "th_2", "inbox", [], [keep, usual]),
+        ("Something new", "th_3", "now", [], [new, usual, none]),
+        ("About the boat, from her thread", "th_4", "archive", ["x"], ["Boat", usual]),
+        ("Boat, held", "th_2", "inbox", [], ["Forgotten attachment"]),
+        ("Boat, sent anyway", "th_4", "archive", ["x"], ["Boat", usual]),
+        ("In trash", "th_2", "inbox", [], [keep, usual, bin_]),
+        ("Its thread was deleted", "th_5", "now", [], [new, usual, none]),
+    ]

@@ -198,7 +198,7 @@ def test_a_private_message_isnt_something_you_wrote_to_anybody(private, place):
     file = 'rule f "File"\n joinThread thread=new\n moveThread place=spam'
     walk = walk_with("next-step")
     walk.mail("", SHOP, "add")
-    walk.core.you_write("th_backups", "you1", private=private)
+    walk.write("th_backups", "you1", private=private)
     walk.core.rules = account(parse(file))
     row = walk.mail("", SHOP, "Re", references=["m1"])
     assert (row["thread"] == "th_backups", row["place"]) == (not private, place)
@@ -209,7 +209,7 @@ def test_nor_is_it_mail_that_came():
     archived, though no rule of yours joined it to one."""
     walk = walk_with("note")
     walk.mail("", SHOP, "add")
-    walk.core.you_write("th_backups", "note1", private=True)
+    walk.write("th_backups", "note1", private=True)
     walk.core.threads["th_backups"]["kept"] = False
     unread = [m for m, message in walk.core.messages.items() if message.get("read") is False]
     assert unread == ["m1"]

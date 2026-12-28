@@ -22,7 +22,7 @@ def wrong_with(steps, **more):
 @pytest.mark.parametrize("name", FILES)
 def test_the_shipped_rules_can_be_saved_and_each_says_why_it_is_there(name):
     for rule in load(name):
-        # Core's own two aren't in the list. All that is wrong with them is their IDs.
+        # Core's own aren't in the list. All that is wrong with them is their IDs.
         wrong = ["it can't have that ID"] if name == "after" else []
         wrong += ["there is no action sendMessage"] if rule["id"] == "send" else []
         assert problems(rule, MANIFESTS, IDS) == wrong
@@ -76,6 +76,12 @@ def test_the_shipped_rules_can_be_saved_and_each_says_why_it_is_there(name):
         (IF + f'  addMessage type=next-step text="{"x" * 501}"', "at most 500"),
         # Comparing.
         ("  run contacts\n  if contacts.labels is lb_orders", "a list needs contains"),
+        ("  run contacts\n  if contacts.labels startsWith lb_orders", "startsWith needs text"),
+        ('  run contacts\n  if contacts.count endsWith "1"', "endsWith needs text"),
+        ("  run message\n  if message.subject endsWith 1", "endsWith needs text"),
+        ("  run message\n  if message.type startsWith email", "startsWith needs text"),
+        ('  run message\n  if message.subject startsWith "a", " "', "is true of everything"),
+        ('  run message\n  if message.to endsWith ""', "is true of everything"),
         ('  run message\n  if message.subject atLeast "1"', "atLeast needs a number"),
         ('  run contacts\n  if contacts.count atLeast "1"', "atLeast needs a number"),
         ("  run message\n  if message.subject is order.number", "no run above it"),
@@ -195,6 +201,7 @@ def test_allowed(steps):
         {"id": "no-thread"},
         {"id": "no-place"},
         {"id": "not-left-in-trash"},
+        {"id": "saved-no-thread"},
         {"id": "true"},
         {"id": "false"},
         {"id": "1st"},
@@ -224,3 +231,16 @@ def test_a_description_has_a_limit():
     assert wrong_with("  stop", description="x" * 500) == ""
     assert "500" in wrong_with("  stop", description="x" * 501)
     assert "is text" in wrong_with("  stop", description=["x"])
+
+
+@pytest.mark.parametrize("value", ["subject", "to"])
+@pytest.mark.parametrize("op", ["startsWith", "endsWith"])
+def test_how_text_starts_or_ends_can_be_asked_of_text_and_of_a_list_of_it(op, value):
+    asked = f'  run message\n  if message.{value} {op} "a", message.text\n  notify phone=true'
+    assert wrong_with(asked) == ""
+
+
+def test_how_an_address_ends_isnt_a_check_of_who_sent_it():
+    """`endsWith "shop.example"` is true of notshop.example too."""
+    steps = '  run message\n  if message.from endsWith "shop.example"\n  run order\n'
+    assert "check of who sent it" in wrong_with(f"{steps}  joinThread thread=order.thread")

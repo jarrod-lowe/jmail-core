@@ -68,11 +68,18 @@ def holds(condition, names):
 
 def compare(op, found, wanted):
     if isinstance(found, list):
-        return op == "contains" and any(compare("is", one, wanted) for one in found)
+        # `contains` is about a whole item, and the other two about how one starts or ends.
+        each = {"contains": "is", "startsWith": op, "endsWith": op}.get(op)
+        return bool(each) and any(compare(each, one, wanted) for one in found)
     if isinstance(found, str) and isinstance(wanted, str):
         found, wanted = found.casefold(), wanted.casefold()
     if op == "contains":
         return isinstance(found, str) and isinstance(wanted, str) and wanted in found
+    if op in ("startsWith", "endsWith"):
+        if not (isinstance(found, str) and isinstance(wanted, str) and wanted.strip()):
+            return False
+        found, wanted = found.strip(), wanted.strip()
+        return found.startswith(wanted) if op == "startsWith" else found.endswith(wanted)
     if op == "atLeast":
         return (
             isinstance(found, int | float) and isinstance(wanted, int | float) and found >= wanted

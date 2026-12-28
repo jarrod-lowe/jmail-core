@@ -93,3 +93,33 @@ rule blocked-people "Blocked people"
   run contacts email=message.to
   if contacts.labels contains lb_blocked
   holdMessage text="This goes to someone you blocked."
+
+when message.saved
+
+rule keep-place "Where you wrote it"
+  | What you send or save asks for the thread you wrote it in. Put a rule of yours above this one to
+  | choose another.
+  run message
+  if message.wantedThread exists
+  joinThread thread=message.wantedThread
+
+rule out-of-spam "Out of Spam"
+  | You answered something in spam, so you want the thread. Left there, it would be deleted with your
+  | answer in it. A note moves nothing.
+  run message
+  run currentThread
+  if message.type is email
+  if currentThread.place is spam
+  moveThread place=inbox
+
+rule new-thread-of-yours "New thread of yours"
+  | Nothing has put it in a thread that was here already.
+  run currentThread
+  if currentThread.isNew is true
+  moveThread place=now
+
+rule summarise-yours "Summarise what you write"
+  | The usual summary, unless a rule above chose another, or any rule said none.
+  run message
+  if message.canSummarise is true
+  summariseThread summariser=standard

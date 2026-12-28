@@ -19,7 +19,7 @@ IDS = ("thread", "label", "place", "type", "rule", "summariser")
 ANSWERS = {
     "thread": {"thread": "thread"},
     "contact": {"labels": "label"},
-    "soFar": {"thread": "thread"},
+    "soFar": {"thread": "thread", "wantedThread": "thread"},
     "decided": {"place": "place"},
 }
 
