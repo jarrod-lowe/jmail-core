@@ -31,7 +31,7 @@ All under `/v1/accounts/{acct}` except the first four.
 | `POST /rules:preview` | What an unsaved rule matches, what each action would do, its near misses, and later how many plugin runs it needs |
 | `GET /people`, `GET /people/{id}` | People. `starting=` [finds them as you type](CLIENT-NEEDS.md#finding-people-as-you-type), and `label=` lists a group |
 | `POST /people`, `PATCH /people/{id}` | Adds or changes a [contact](ORGANISING.md#contacts): its name, addresses, whole domains and labels |
-| `PATCH /settings` | The account's own settings: its language and time zone |
+| `PATCH /settings` | The account's own settings: its language, time zone, and [when a day starts](ORGANISING.md#when-a-day-starts) |
 | `GET`, `PUT /types/{type}/settings` | A type's settings |
 | `POST /drafts`, `PATCH`, `DELETE /drafts/{id}` | 0.3: common fields, plus `typeOptions` that core doesn't read. [More](CLIENT-NEEDS.md#drafts) |
 | `POST /messages` | Saves a message of a type that [only saves](TYPE-CONTRACT.md#types-that-only-save), such as a note or a [next step](ORGANISING.md#next-steps), in a thread or a new one. Comes with the first such type |
@@ -74,7 +74,7 @@ Settings live in one of three places:
 
 | What it affects | Kept | Example |
 | --- | --- | --- |
-| What core does | On the account, with `PATCH /settings` | Language, time zone |
+| What core does | On the account, with `PATCH /settings` | Language, time zone, when a day starts |
 | How one app looks and works, on all your devices | Here | Shortcuts, tips dismissed |
 | One device | On the device, never sent | Text size, dark or light |
 

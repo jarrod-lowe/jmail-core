@@ -214,12 +214,27 @@ They have [a page of their own](RULES.md), and so has [what they know](MODULES.m
 - **What you add to a thread yourself, email or note, moves nothing.**
 - **"No answer yet" isn't stored.** A client sees it from the messages: you wrote last, private messages aside. So "wait
   for a reply" is just `day`, and every wait ends.
-- **Days are in the account's `timeZone`,** an account setting. Once an hour `jobs` returns the threads whose day
-  has begun there. Each has a `DUE` row, removed in the same commit as any move.
+- **Once an hour `jobs` returns the threads whose day [has started](#when-a-day-starts).** Each has a `DUE` row, removed
+  in the same commit as any move.
   A [delay](RULES.md#days-and-delays) uses the same kind of row and the same job.
 - **A thread is given its due date as it goes into trash or spam,** and only that date decides when "Emptying" deletes it.
   So a changed number of days counts for what goes in from then on. Nothing is suddenly due, and nothing waits longer
   than it was going to.
+
+### When a day starts
+
+**A thread comes back at 7 am, not at midnight,** as it may notify your phone. The hour is an account setting,
+`dayStartsAt`, and is 7 unless you change it (the owner, 2026-12-28). It is a whole hour, and a thread can be up to an
+hour late.
+
+- **It is one setting for every thread that comes back on a day,** whether you or a rule picked the day. So a rule gives
+  only a date.
+- **The time zone is the account's,** another setting. It isn't the device's or the sender's.
+- **Core stores the day, and not a moment.** So if you change either setting, threads that are waiting follow it. Friday
+  is then Friday morning where you are now.
+- **A date in a message is used as written.** "Due 15 January" is the 15th in your time zone, wherever it was sent from.
+- **Later, a time for one thread,** such as 5 pm today. It would be an optional `time` on
+  [`moveThread`](RULES.md#days-and-delays), and a time picker in the client.
 
 ## Undecided
 

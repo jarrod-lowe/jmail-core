@@ -390,6 +390,7 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | 38. How arguments are written | Every one is named for what it holds, as in `label=lb_shopping`, and there are three ways to write a value (2026-12-28). [Which](RULES.md#the-stored-form) |
 | 39. Fields and summarisers | One action, `setMessage`, sets any field of a message, and a rule names the summariser (2026-12-28). [Fields](RULES.md#setting-a-field-of-the-message). [Summarisers](RULES.md#summaries) |
 | 40. Rules that send | Not now, and the design leaves room (2026-12-28). [What it needs](RULES.md#later-sending) |
+| 41. When a day starts | A thread comes back at 7 am in the account's time zone, and the hour is an account setting (2026-12-28). [How](ORGANISING.md#when-a-day-starts) |
 | Storage | [Invariant 2](#invariants) |
 
 ## Checks to build in
@@ -430,6 +431,7 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | Contacts | `@shop.example` covers `mail.shop.example`, and not `evil-shop.example`. `@co.nz` and a shared host are refused |
 | Clearing up by rule | A build fails, then passes: its next step is done and the thread archived. An order from two senders: the same. With the thread moved by hand, a note in it, mail that a reply header put there or another open next step: it stays |
 | Days and delays | A bill due in 2099, last year, on no date, or tomorrow with 3 days `before`: it is in `inbox`. A delayed archive that crosses a move by hand or a new message does nothing. However they race, a thread has one due row |
+| When a day starts | A thread due today is still waiting at 6:59 and back in `now` by 8:00, in the account's time zone, on the days the clocks change too. After a change of time zone or hour, waiting threads follow the new one, and none comes back twice |
 | Spam check | Mail from a contact skips it. Mail forged in a contact's name doesn't |
 | A module runs once | Three rules that run it, a commit that starts again with the same answers, and a delivery killed just before the commit: one call. If an answer changed: one more. A restore makes none |
 | A broken rule | One of your rules made to fail: the others still run, and the message is stored. One action made to fail: it is in `inbox`, in a thread of its own, with no summary. With "Suspect mail" broken, suspect mail still joins nothing. If the rule said `summariser=none`, its text still isn't sent to the model |

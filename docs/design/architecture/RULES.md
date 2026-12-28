@@ -477,7 +477,8 @@ moveThread place=day date=pay.day
 - **A bad or missing date isn't a choice of place,** so the message stays where you will see it. A module leaves out a
   date it isn't sure of, such as 3/4.
 - **"In two weeks"** is `from=message.arrived daysAfter=14`.
-- **Days are in the account's time zone.** If the same rule put the thread in `day` already, a newer date replaces the
+- **A date is all it needs.** The thread comes back [when that day starts](ORGANISING.md#when-a-day-starts), at 7 am in
+  the account's time zone unless you change it. If the same rule put the thread in `day` already, a newer date replaces the
   old one.
 
 **`moveThreadLater` moves a thread after a delay,** such as archiving a login code after an hour. The thread first goes
