@@ -89,9 +89,10 @@ Every plan must keep these. Each has a test.
    through an entry point its owner provides, so nobody depends on how it is kept. A short-lived link
    handed out by the owner's endpoint is fine. This covers `ses-mail` too. What `jmail-email` may use
    of core is [the contract](TYPE-CONTRACT.md) and nothing else.
-3. **No type code runs while a user waits.** Clients talk only to core. Type work that a user
-   starts, such as sending, is recorded by core, done in the background and reported through
-   sync.
+3. **No type code runs while a user waits.** Clients talk only to core. Type work that a user starts, such as sending,
+   is recorded by core, done in the background and reported through sync. **Proposed:** a
+   [plugin](MODULES.md#plugins-from-other-repos) that a rule runs may take up to 2 seconds when the user sends or
+   saves.
 4. **One commit path.** Every change a client can see goes through core's commit helper, which
    checks that nothing it relied on has changed.
 5. **Nothing is acknowledged before it is committed.** A source keeps its item until core says
@@ -382,7 +383,7 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | 30. Clearing up by rule | A rule can finish open messages a rule added, and archive a whole thread (2026-12-28). [Finishing](RULES.md#finishing-messages). [The whole thread](RULES.md#the-whole-thread), **proposed** as something each rule must ask for |
 | 31. Time in rules | A date from the message may set the day a thread comes back, and archiving can be delayed (2026-12-28). [How](RULES.md#days-and-delays). **Proposed:** at most 60 days ahead unless the rule says otherwise |
 | 32. Spam check | Skips verified senders you have written to (2026-12-28). [How](RULES.md#spam-check), as [contacts](ORGANISING.md#contacts). **Proposed:** and those whose mail you took out of spam |
-| 33. Modules | What `run` calls are plugins that can be added, and they may ask core questions. The handler stays very simple (2026-12-28). [How](MODULES.md), as proposed: exact questions listed in a manifest that you approve, and only threads core gave can be handed back |
+| 33. Modules | What `run` calls are plugins that can be added, and they may ask core questions. The handler stays very simple (2026-12-28). [How](MODULES.md), as proposed: exact questions listed in a manifest that you approve, and only threads core gave can be handed back. A plugin is the owner's own code, or chosen by them, so a rule may send it anything (2026-12-29) |
 | 34. Tags | An action can store a key and a value on a thread, for later mail to find it by (2026-12-28). [How](RULES.md#tags) |
 | 35. Labels on people | A group of contacts is just a label on a person. Rules go by it, and not by lists of addresses (2026-12-28). [How](ORGANISING.md#contacts) |
 | 36. Descriptions | Every rule can have one (2026-12-28). [Where](RULES.md#the-stored-form) |
@@ -458,7 +459,7 @@ Each check has [the starting rules](RULES.md#the-starting-rules) unchanged, unle
 | By hand wins | A label taken off by hand stays off, whatever arrives and whichever rules run |
 | Search in a label | A search in a label of 50 among 100,000 messages finds what the same search finds when only those 50 exist |
 | Cancel a send | Cancelled at the very moment it is due: it is either sent or a draft again, never both |
-| Who a message is to | A rule can hold a message by an address in Bcc, or by how many it goes to. No Bcc address is in any call to a plugin, kept result or log, and a rule that gives `message.to` to a module can't be saved |
+| Who a message is to | A rule can hold a message by an address in Bcc, by how many it goes to, or because one of 100 people has the label "Blocked", in under 2 seconds. A plugin whose `reads` lists `to` gets every address, and one run for a note gets its text. What a recipient is sent never shows Bcc |
 | A message that a rule holds | It stays a draft, on every device, and nothing goes to the type. With two holds, one of which has `allowSendAnyway=false`, both show and "Send anyway" isn't offered. After "Send anyway", a rule that checks the mark lets it go, and one that doesn't holds it again, whatever its `allowSendAnyway` says. Editing the draft clears the mark. The list runs once for each press. With every rule or plugin broken, it goes. The same send repeated, or two at once, never sends twice. A client that knows nothing of holds says it wasn't sent |
 | Unsubscribe | A link to a private address, one that redirects there, or a name that changes between the check and the call, reaches nothing |
 | Private messages | A draft that replies to, quotes, forwards or takes a file from one is refused, and so is a manifest that would let one be sent |

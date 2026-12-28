@@ -211,7 +211,6 @@ and the notification, are separate choices anyway.
   delay. So a rule can say where a thread goes before any rule has said which thread it is.
 - **A rule can't set off another,** even by adding a message, and a repeated delivery runs nothing.
 - **What you chose yourself comes first:** the thread you write in, and the place you gave a new one.
-- **Plugins never see a private message,** such as a note (proposed). In a rule for what you save, one gives nothing.
 - **The last three have no message** (proposed). So their rules can't use `message` or `findThread`, and can only label,
   move, notify and, in `daily`, delete for good.
 
@@ -279,6 +278,7 @@ nests.
   | from Moana or Hana | `if message.from isNot "moana@post.example", "hana@post.example"` |
   | from somebody in your contacts | `if contacts.count is 0` |
   | from somebody labelled Family | `if contacts.labels containsNot lb_family` |
+  | to anybody labelled Family, with `run contacts email=message.to` | `if contacts.labels containsNot lb_family` |
   | with "invoice" in the subject | `if message.subject containsNot "invoice"` |
 
   An exception is one condition. "Except from Moana **and** about invoices" is a rule of its own above, with a `stop`.
@@ -598,6 +598,17 @@ rule forgot-file "Forgotten attachment"
   holdMessage text="You mention an attachment, but there isn't one." allowSendAnyway=true
 ```
 
+Another, which you might add. It finds the person in To, Cc or Bcc, or by their whole domain:
+
+```text
+rule blocked-people "Blocked people"
+  run message
+  if message.sendAnyway isNot true
+  run contacts email=message.to
+  if contacts.labels contains lb_blocked
+  holdMessage text="This goes to someone you blocked."
+```
+
 - **`holdMessage` is the only action here, and works nowhere else.** Its `text` is written in the rule, up to 200
   characters. All holds count, and you see them together, each with its rule.
 - **`message.text` is only what you wrote,** and not what is quoted below it. [`message.to` and
@@ -610,8 +621,8 @@ rule forgot-file "Forgotten attachment"
   steps. A rule that says `true` and doesn't check just holds the message again, which does no harm.
 - **The sent message keeps that it was sent anyway.**
 - **A rule or module that breaks holds nothing,** as a mistake in a rule mustn't stop your mail.
-- **It runs only for types that send,** so never for a private message. No plugin that asks core questions can be used
-  here, nor `findThread` or `currentThread` (proposed).
+- **It runs only for types that send,** so never for a private message. Any plugin can be used here. `findThread` and
+  `currentThread` can't, as you have already chosen the draft's thread (proposed).
 
 After everything, core runs one fixed rule. It isn't in your list, as deleting it would mean mail that silently never
 goes:
@@ -699,7 +710,6 @@ The handler relies on none of these to be safe. They catch mistakes. A rule is r
 - its ID is `you` or `core`, as [a label](ORGANISING.md#labels) says one of those, or a rule, put it there, or `true`
   or `false`, or that of a rule [after everything](#after-everything)
 - a value has no `run` for it above, in the same rule, or its module doesn't give it
-- [`message.to` or `message.toCount`](MODULES.md#who-a-message-is-to) is given to a module
 - a module isn't there, or [isn't turned on](MODULES.md#approving-a-plugin) for this account
 - a `run` or an action has an argument it doesn't take, lacks one it needs, or is given the wrong kind
 - an ID isn't of the kind that is wanted there, such as a rule's ID in `label`. A `thread` goes only in `joinThread`,
@@ -856,7 +866,6 @@ A mistake would reach strangers in your name, so it needs all of this first:
 | **Counting,** such as "the third failure this week" | A rule would need a memory of other mail. Two deliveries at once, a restore or a run over old mail would each count differently. Which parcels of an order have come [can be known from tags](MODULES.md#questions) |
 | **Quiet hours** | They are about a device, not a message. They belong with [its notification settings](CLIENT-NEEDS.md#phone-notifications) |
 | **Nested rules, "or" between conditions, and "else"** | A list in an `if` covers several values, and two rules cover the rest. The spike's rules needed none |
-| **Looking up the people you write to,** with `run contacts email=message.to` | Later, perhaps. `contacts` takes one address, and would have to say which of many it means. It must also keep no Bcc address |
 | **A special "no thread" thread** | [After everything](#after-everything) does it more simply |
 | **"When to ask 'Still want this?'"** as a rule | It would need a timer and a commit for each thread. The client works it out from the place's `at` and `keptAt`, and how long to wait is [its own setting](PROTOCOL.md#settings-for-each-app) |
 

@@ -20,7 +20,7 @@ spike](../../../spikes/rules/README.md) has run them, in memory only.
 | Module | Takes | Gives |
 | --- | --- | --- |
 | `message` | – | What every message has: `type`, `subject`, `text`, `hasFile`, `arrived` (a date), [`suspect` and `automatic`](TYPE-CONTRACT.md#variables), and `canSummarise`, which [its type says](TYPE-CONTRACT.md#1-registration). **`from` and `domain` only if the sender is verified.** `claimedFrom` and `claimedDomain` always. [`to` and `toCount`](#who-a-message-is-to). `thread`, the ID of the thread it has been joined to, missing until a rule has. `joinThread` changes it. [Before a message goes](RULES.md#before-a-message-goes), it has no sender or thread, `text` is only what you wrote, and there are `sendAnyway` and `held` |
-| `contacts` | `email`, an address of any kind | `id`, `count`, and `labels`, those on the [contact](ORGANISING.md#contacts) it belongs to |
+| `contacts` | `email`, an address of any kind, or a list of them | `id`, `count`, and `labels`, those on the [contact](ORGANISING.md#contacts) it belongs to. [With a list](#who-a-message-is-to), for all of them together |
 | `findThread` | – | The best thread for the message: `thread`, where [the message's keys](TYPE-CONTRACT.md#how-core-finds-the-thread) lead, or a new one. `youWrote`, if that thread holds a message you sent |
 | `currentThread` | – | The thread the message is in, or the event is about, as things stand now: `isNew`; `place`, missing until a new thread is given one, and there as soon as a rule chooses it, even before the message has a thread; `daysInPlace`, how many whole days it has been there; and `next`, where a rule said it goes [after a delay](RULES.md#days-and-delays) |
 | `dates` | `from`, and `daysBefore`, `daysAfter` or `within` | `day`: the date moved by that many days, if it [can be used](RULES.md#days-and-delays) |
@@ -42,10 +42,21 @@ many** (proposed). They mean the same for every trigger, as in `if message.to co
 
 - **For mail that arrives, they are what its headers say.** A stranger can write anything there. Your own address is
   missing if you got it by Bcc or through a mailing list, so they can't say whether mail was sent to you.
-- **A rule never passes on a Bcc address.** `to` and `toCount` can't be listed in a plugin's `reads`, or given to any
-  module as an argument. That is refused when a rule is saved, and again when it runs. A type may not put one in its
-  variables either.
-- **Nor is it in a kept result or a log,** as what `message` gives is [never kept](#keeping-results).
+- **`run contacts email=message.to` looks them all up,** as `email` takes one address or a list. So a rule can find
+  that you are about to [write to somebody you blocked](RULES.md#before-a-message-goes).
+
+**With several addresses, `contacts` answers for all of them together:**
+
+| | Gives |
+| --- | --- |
+| `count` | How many people were found. `contacts.count is 0` means none of them is known |
+| `labels` | Every label that any of them has. So `contains lb_family` means at least one is Family, and `containsNot lb_family` that none is |
+| `id` | There only when exactly one person was found |
+
+**For 100 people** that is 100 small reads for the addresses, 100 for the people, and one for each of their domains
+and those above. DynamoDB does 100 in one call, so it is a few calls, and far less than a cent. Not timed yet. The
+limit is the envelope's own [1,000 addresses](TYPE-CONTRACT.md#the-envelope). In the kept result a list is only a
+hash, so that it fits (proposed).
 
 ## The manifest
 
@@ -73,8 +84,8 @@ many** (proposed). They mean the same for every trigger, as in `if message.to co
 | --- | --- |
 | `module` | Its name, which goes in front of its values. **Modules and types share one list of names,** and one already taken is refused. So are `my`, and any that starts `my-` |
 | `version` | Goes up when its answers might change |
-| `reads` | **The only parts of the message it is sent.** From `type`, `from`, `domain`, `claimedFrom`, `claimedDomain`, `subject`, `text`, `hasFile` and `arrived`. Never files, never `message.thread`, never [who it is to](#who-a-message-is-to), and nothing about you |
-| `args` | What a `run` may pass it. A date, say, or a contact's ID. One with `"needed": true` must be in the rule, or it can't be saved. Its value may still be missing when the rule runs, and the module must cope |
+| `reads` | The parts of the message it needs, which core then sends. Any value that [`message`](#built-in-modules) gives, `to` and `toCount` included. A file is too big for a call |
+| `args` | What a `run` may pass it. A date, say, or a contact's ID. A rule may pass any value that is of the right kind. One with `"needed": true` must be in the rule, or it can't be saved. Its value may still be missing when the rule runs, and the module must cope |
 | `variables` | What it gives, at most 20. The same entries as [a type's](TYPE-CONTRACT.md#variables). Kinds are in [RULES.md](RULES.md#values) |
 | `questions` | Every kind of question it may ask |
 | `call` | How core reaches it. Not for a type |
@@ -147,7 +158,7 @@ module counts as failed. There is no search and no list, so a module can't look 
 | --- | --- | --- |
 | `thread by <module>.<value>` | The thread with that [tag](RULES.md#tags) and whether it is new. **There always is one:** if none has the tag, a reference to a new one | A plugin, only under its own name |
 | `tags by <module>.<value>` | The values a thread has for that key. Only of a thread it was just given, and only one thread for each message. **Being tried** | The same |
-| `contact by address` | `id`, `count`, `labels` | `contacts` |
+| `contact by address`, or by a list | `id`, `count`, `labels` | `contacts` |
 | `thread by key` | As the first, by [a thread key](TYPE-CONTRACT.md#how-core-finds-the-thread) | `findThread` |
 | `youWrote by thread` | Yes or no | `findThread` |
 | `decided by message` | What the rules so far come to | `message`, for its thread, and `currentThread` |
@@ -156,8 +167,7 @@ module counts as failed. There is no search and no list, so a module can't look 
 **Tags can then be a module's memory.** Rules tag the thread with each tracking number, and with each one delivered.
 By asking for both, `order` can tell that the last of two parcels has come, and nothing has to count.
 
-**A plugin can't ask about people.** The rule can pass it what `contacts` gave, so you can see in the rule what it is
-told.
+**A plugin doesn't ask about people.** The rule passes it what `contacts` gave.
 
 ### References
 
@@ -195,8 +205,7 @@ off: all are the same. **It gives no values, the rule goes on, and the message i
 
 **A module runs once for a message, and what it gave is kept** (the owner, 2026-12-27). A later `run` with the same
 arguments, in any rule, uses that. **`message` and `currentThread` are the exceptions.** They [always give things as
-they are now](#built-in-modules), so one runs again if a rule has changed what it gave, and nothing they give is
-stored.
+they are now](#built-in-modules), so one runs again if a rule has changed what it gave.
 
 - **What it was asked and told is kept with the result.** If the rules run again, as when a commit has to start over,
   core works out the answers again. **If they are all the same, the result stands. If not, the module runs again.** So
@@ -223,12 +232,15 @@ and the cost](RULES.md#making-one), and starts only when you agree.
 **Later. The handler and the built-in modules come first.**
 
 - **Core calls the plugin's Lambda by the address in its manifest,** IAM-signed. The plugin's stack allows core's
-  `ingest` and `jobs` to call that one function, and nothing else in it. **The plugin has no permission in core at
-  all.** Only its deploy has one, to register. Everything it learns is in the call, which keeps [the storage
+  `ingest`, `jobs` and `api` to call that one function, and nothing else in it. **The plugin has no permission in core
+  at all.** Only its deploy has one, to register. Everything it learns is in the call, which keeps [the storage
   rule](README.md#invariants).
 - **Core may call only functions named `<repo>-<env>-module`.** So a manifest can't point core at anything else.
-- **This runs while mail comes in, not while a user waits,** so [invariant 3](README.md#invariants) holds.
-- **It isn't told** which account the message belongs to, or the message's ID.
+- **A plugin is the owner's own code, or chosen by them, so a rule may send it anything** (the owner, 2026-12-29), of
+  any message, private ones included. What it can do is limited, and not what it is told.
+- **Most run while mail comes in.** When you press Send or save something, you wait for them, 2 seconds at most. That
+  is an exception to [invariant 3](README.md#invariants) (proposed).
+- **It isn't sent** the account's ID or the message's, as it has nothing to use them for.
 - It must not log or keep any of the message. `typekit` has the helper, the fake core and the tests, as for a type.
 
 ### Approving a plugin

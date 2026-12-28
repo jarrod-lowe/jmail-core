@@ -16,7 +16,7 @@ owns which address, the deploy roles, and not losing anything.
 | A logged-in user after another account | Membership on every request, then credentials limited to one account |
 | Someone with a stolen token or device | [Sessions](#sessions), and [decision A](#decisions) |
 | A compromised type Lambda | [A role for each function](#a-role-for-each-function) |
-| A plugin that rules use, compromised or badly made | It [has no permission in core](MODULES.md#plugins-from-other-repos), sees only the parts of a message you approved, may ask only the questions in its manifest, and can only hand back a thread it was given. It could still keep or leak what it is sent, so the operator chooses each one |
+| A plugin that rules use, compromised or badly made | It [has no permission in core](MODULES.md#plugins-from-other-repos), may ask only the questions in its manifest, and can only hand back a thread it was given. **A plugin is the owner's own code, or chosen by them, and a rule can send it anything,** private messages and Bcc addresses included. So a bad one could keep or leak what it is sent |
 | A compromised core Lambda | **Little.** See [accepted risks](#accepted-risks) |
 | A bad dependency or pull request | [Delivery](#delivery) |
 
@@ -110,7 +110,7 @@ Every Lambda has its own role, allowed only the calls it makes, by method and pa
 | `ses-mail`'s canary | `messages:lookup` |
 
 So `receive`, which parses whatever strangers send, can add mail but can't read or rewrite any. In core,
-only `jobs` may bypass Object Lock, and only `ingest` and `jobs` may call a plugin, by functions named
+only `jobs` may bypass Object Lock, and only `ingest`, `jobs` and `api` may call a plugin, by functions named
 `<repo>-<env>-module`.
 
 ## Delivery
