@@ -352,7 +352,8 @@ the right place. Search needs no change, as vectors don't hold the thread.
      only) stays in S3 for 90 days
   2. commits every arrived message stored since 15 days before the restore point, as one may have waited 14 days in a
      queue. Those already present change nothing. New ones go through the rules as they were at the restore point,
-     **except that `addMessage` does nothing** and no parser runs
+     **except that `addMessage` and `finish` do nothing** and no parser runs. What private messages say, and
+     whether they are done, comes only from step 3
   3. commits each private message whose save number is higher than the restored row's, exactly as its envelope says.
      It goes in its thread, or if that is gone, the one that now holds the message that caused it, or else a thread of
      its own.
