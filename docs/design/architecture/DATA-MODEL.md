@@ -55,7 +55,7 @@ Account IDs are lowercase letters and digits. Times in sort keys are zero-padded
 | `OWN` | `<kind>#<value>` | An address the account holds, the name to send as, whether it is the default |
 | `DEV` | `<device>` | Where to send [phone notifications](CLIENT-NEEDS.md#phone-notifications), which ones, and how much they say |
 | `RULES` | `META`, `<rule>` | Your [rules](RULES.md), each with its steps, `enabled`, and [`from`](RULES.md#when-starting-rules-change) if it is a copy of a starting rule. `META` holds the order of each list, the IDs of the starting rules this account has been given or has answered, and a `rev` that changes with any rule and when a label is deleted or restored |
-| `DUE` | `day#<yyyy-mm-dd>#<thread>`, `hour#<yyyy-mm-ddThh>#<thread>` | A thread's [time](RULES.md#when-its-time-comes), until it has come. A day, or a place's number of days, is a date in the account's time zone and no hour, so that changing [either setting](ORGANISING.md#when-a-day-starts) needs no rows rewritten. A delay has its date and hour in UTC. Two queries, each from the oldest up to now, find all that is due |
+| `DUE` | `day#<yyyy-mm-dd>#<thread>`, `hour#<yyyy-mm-ddThh>#<thread>` | A thread's [timer](RULES.md#timers), one row at most, removed once it has come. **[A move cancels it](RULES.md#moving-a-thread-cancels-its-timer)**, unless one is set with the move. A date is in the account's time zone and has no hour, so that changing [either setting](ORGANISING.md#when-a-day-starts) needs no rows rewritten. A moment has its date and hour in UTC. Two queries, each from the oldest up to now, find all that is due |
 | `MONTH#<list>` | `<yyyy-mm>` | Threads in the list that month: total, unread, fingerprint. A list is any label, places and core's own included |
 | `VEC` | `<yyyy-mm-dd>` | Vectors by day, for search windows |
 | `WAITING` | `<msg>` | A message in no thread yet: a draft, or one of yours whose [rules are still to run](RULES.md#after-you-save-or-send), with the thread it asks for and its `rev`. Few, so one query finds a thread's, and sync compares them all. Removed by the commit that gives it a thread |
@@ -69,7 +69,7 @@ Account IDs are lowercase letters and digits. Times in sort keys are zero-padded
 
 | PK (after `A#<acct>#`) | SK | |
 | --- | --- | --- |
-| `T#<thread>` | `META` | Subject, people shown, preview, summary with [which summariser made it](RULES.md#summaries), its language and which messages it was made from, [labels](ORGANISING.md#labels), its place among them, each with who put it on, when, and any day or delay;  its [tags](RULES.md#tags), up to 50; labels taken off by hand; [`open`](ORGANISING.md#messages-to-be-done), and the last message [each rule added](RULES.md#adding-a-message); `senderKind` and `about`, `unread`, `lastAt`, `count`, `types` (how many of each), `purging`, `contentRev`, `rev` |
+| `T#<thread>` | `META` | Subject, people shown, preview, summary with [which summariser made it](RULES.md#summaries), its language and which messages it was made from, [labels](ORGANISING.md#labels), its place among them, each with who put it on and when; its [timer](RULES.md#timers), with `at`, `next` and who set it; its [tags](RULES.md#tags), up to 50; labels taken off by hand; [`open`](ORGANISING.md#messages-to-be-done), and the last message [each rule added](RULES.md#adding-a-message); `senderKind` and `about`, `unread`, `lastAt`, `count`, `types` (how many of each), `purging`, `contentRev`, `rev` |
 | `T#<thread>` | `M#<sortAt>#<msg>` | Membership |
 | `M#<msg>` | `META` | Envelope fields, `variables` among them, [what modules gave](MODULES.md#keeping-results) with the questions and answers (up to 40 KB), the type's `audience` and `untilDone` when committed, whether [its rules are still to run](RULES.md#after-you-save-or-send), read state, thread, for one of yours [`wantedThread` and `answers`](CLIENT-NEEDS.md#which-thread-a-message-of-yours-goes-in), and while it is leaving [what the rules chose when you pressed Send](RULES.md#before-a-message-goes), file list, content in use, vector count, the last 20 `deliveryId`s, [what the rules decided](RULES.md#actions) and which rule for each, [`done`](ORGANISING.md#messages-to-be-done) with who (you or a rule's ID) and when, the rule that wrote it if one did, for a private message how many times it has been saved, `rev` |
 | `M#<msg>` | `INDEX` | What has been indexed, and when |
@@ -135,7 +135,7 @@ worst:
 | Label rows and month rows: the place, 9 labels (the limit), `flagged`, `sent`, `drafts`, `all` and `unread`, 4 each | 60 |
 | Thread keys, at most 12 | 12 |
 | Vector count, usage, and `PREP` removed, or `WAITING` for one of yours | 3 |
-| A `DUE` row removed and another added, as a thread has one at a time | 2 |
+| A `DUE` row removed and another added, as a thread has [one timer](RULES.md#timers) | 2 |
 | [Tags](RULES.md#tags) asked about or set, at most 4: each row written, or checked | 4 |
 | Checks on [threads it looked at](MODULES.md#looking-at-a-thread) and didn't join | 2 |
 | **Always in the commit** | **89** |
@@ -144,10 +144,12 @@ worst:
 | **With those** | **99** |
 | People and address rows | what fits, and the rest by `enrich` at once afterwards |
 
-**It fits, with one to spare.** For a message that a rule deletes, a `PURGE` row takes the place of its membership.
-For a message you send, the row of its `ACTION` takes the one to spare. Tags needed 3 more than the single key they
-replace, so a message may now lead to 2 added messages and not 3. Anything new in this commit must take the place of
-something else.
+**It fits, with one to spare.** What the [`thread.moved`](RULES.md#after-a-thread-moves) rules do adds nothing to it.
+They share the message's limits, and only where things end up is saved: the same label and `DUE` rows. If one deletes
+the thread, a `PURGE` row is added, but its 15 lists need 2 rows each and not 4. For a message that a rule deletes, a
+`PURGE` row takes the place of its membership. For a message you send, the row of its `ACTION` takes the one to spare.
+Tags needed 3 more than the single key they replace, so a message may now lead to 2 added messages and not 3. Anything
+new in this commit must take the place of something else.
 
 **The answers modules were given are among the conditions,** as they are what the rules relied on. [Two kinds
 aren't](MODULES.md#keeping-results): contacts, and whether a thread that wasn't chosen has gone to spam. A moment out
@@ -161,9 +163,12 @@ now lead elsewhere.
 counts. `ingest` writes its `content.json` first, with a `PREP` row like any upload, so a file left by a commit that
 came to nothing is cleared away. The log row lists both messages, so it is indexed like any other.
 
-A typical message is about 20 items. A bulk edit is split into transactions of about 15 threads, each
-complete in itself. A client's `Idempotency-Key` becomes a row holding the result of each piece as it
-is saved, in the same transaction. A repeat resumes until the row says complete.
+**Moving one thread by hand, or by its timer, is at most 72:** log, thread, `RULES` `META` and the repeated request 4,
+its lists 60, `DUE` 2, tags asked about 4, threads looked at 2. Its `thread.moved` rules are in that.
+
+A typical message is about 20 items. A bulk edit is split into transactions of about 15 threads, or fewer if their
+timers need more rows, each complete in itself. A client's `Idempotency-Key` becomes a row holding the result of each
+piece as it is saved, in the same transaction. A repeat resumes until the row says complete.
 
 **Long lists stay in S3.** A row holds the first 100 participants and files. The rest are read from the [stored
 envelope](#backup-restore-and-export), which is kept in S3 under the message's own prefix, so a purge removes it too.
@@ -287,10 +292,10 @@ A message "arrives" only when it is live, incoming and stored for the first time
 **There is one way, whether you or [a rule](RULES.md#deleting-for-good) asked** (for rules, proposed). Until something
 does, trash and spam stay, and take up storage and the search index.
 
-1. **One commit** marks the thread row `purging`, removes its label rows and updates their months, adds a `PURGE` row
-   for 7 days later, and logs who or which rule did it. It is hidden at once, and no new download links are given.
-   **The 7 days** (the owner, 2026-12-26) are in case somebody else did the deleting. **`jobs` never starts step 3
-   before then, whatever asked it to:** the event, the daily job or a retry.
+1. **One commit** marks the thread row `purging`, removes its label rows and timer and updates their months, adds a
+   `PURGE` row for 7 days later, and logs who or which rule did it. It is hidden at once, and no new download links
+   are given. **The 7 days** (the owner, 2026-12-26) are in case somebody else did the deleting. **`jobs` never starts
+   step 3 before then, whatever asked it to:** the event, the daily job or a retry.
 2. **From then on nothing can join the thread.** Intake treats a key that leads to a purging or missing
    thread as absent, and points it at the new thread. A repeat of one of its messages counts as purged.
 3. **`jobs` first saves a marker in S3:** the thread's message IDs and vector counts. Every pass and
@@ -310,10 +315,10 @@ does, trash and spam stay, and take up storage and the search index.
    one left unfinished.
 
 **Undoing it** within the 7 days is an operator command. It clears `purging`, rebuilds the label and month rows, and
-puts the thread back in the trash, as if it had just gone in. A message goes back in its thread, or in one of its own
-in the trash. Replies that came meanwhile stay in their own thread. Until then lists, search and sync all treat a
-`purging` thread as gone. A restore from backup may bring a waiting thread back into the trash, like any other recent
-change.
+moves the thread to the trash, so [the rules for that](RULES.md#after-a-thread-moves) run. A message goes back in its
+thread, or in one of its own in the trash. Replies that came meanwhile stay in their own thread. Until then lists,
+search and sync all treat a `purging` thread as gone. A restore from backup may bring a waiting thread back into the
+trash, like any other recent change.
 
 Backups hold the deleted rows for up to 7 days, the accepted limit. So what is deleted is gone from everywhere in
 jmail within about 14 days. Vector counts are written before vectors and removed after them: a count that is too high
@@ -379,8 +384,8 @@ the right place. Search needs no change, as vectors don't hold the thread.
 - Clients need nothing special: comparing puts them right. Changes to labels, places, rules and read state made since
   the restore point are lost. **So the rules come back as they were at that moment:** their steps, order, `enabled`,
   and what you had answered about starting rules. One you deleted since is back, and mail that a lost rule put in a
-  thread you picked is back in the thread its keys lead to. **The runbook pauses summaries first,** until the user has
-  checked the rules.
+  thread you picked is back in the thread its keys lead to. **The runbook pauses summaries and timers first,** until
+  the user has checked the rules.
 - **Nor may it undo a change of who owns what.** Every change to [directory rows](#directory-rows),
   removals included, adds a numbered `DIRLOG` row in the same transaction, so **only changes that
   happened are recorded, in their real order**. The row is copied to S3, under a prefix only the base
@@ -392,14 +397,14 @@ the right place. Search needs no change, as vectors don't hold the thread.
   manifests aren't recorded, as each type can register again.
 - **One table returns to one moment**, logins and mail together. AWS doesn't say whether a commit in progress at that
   moment can come back in part, so before replaying, the same job commits again any message that is incomplete, and
-  repairs the rest. **The thread row's own state is kept as restored:** its labels and place with all they record, and
-  `purging`. Only what comes from messages is worked out again (`count`, `unread`, `lastAt`, people, preview, `open`,
-  the last message each rule added), then the label, month and `DUE` rows are rebuilt from the thread rows. If a
-  thread row is missing, its place and labels come from any label rows left. Otherwise it goes in `spam` if the
-  message that started it is `suspect`, and in `inbox` if not, without running your rules, so that nothing is hidden.
-  It writes the tombstones of every marked purge.
-- **A place's number of days counts again from the day of the restore**, as a thread taken out of the trash since the
-  restore point is back in it.
+  repairs the rest. **The thread row's own state is kept as restored:** its labels and place with all they record, its
+  timer, and `purging`. Only what comes from messages is worked out again (`count`, `unread`, `lastAt`, people,
+  preview, `open`, the last message each rule added), then the label, month and `DUE` rows are rebuilt from the thread
+  rows. If a thread row is missing, its place and labels come from any label rows left. Otherwise it goes in `spam` if
+  the message that started it is `suspect`, and in `inbox` if not, without running your rules, so that nothing is
+  hidden. It writes the tombstones of every marked purge.
+- **Timers are as they were too.** A thread taken out of the trash since the restore point is back in it, with its old
+  timer. That is why timers are paused until the user has looked (proposed).
 - **Labels on people and contacts** made since the restore point are lost too, so a new shop has to be added again.
 - Export is a Step Functions job: raw originals with their media types, and JSON Lines for threads with their tags,
   labels, people with theirs, summaries and rules, and for messages with no original, such as notes,

@@ -20,11 +20,11 @@ spike](../../../spikes/rules/README.md) has run them, in memory only.
 
 | Module | Takes | Gives |
 | --- | --- | --- |
-| `message` | `message` | What every message has: `type`, `subject`, `text`, `hasFile`, `arrived` (a date), [`suspect` and `automatic`](TYPE-CONTRACT.md#variables), and `canSummarise`, which [its type says](TYPE-CONTRACT.md#1-registration). **`from` and `domain` only if the sender is verified.** `claimedFrom` and `claimedDomain` always. [`to` and `toCount`](#who-a-message-is-to). `thread`, the ID of the thread it is in, missing until a rule has joined it to one. `joinThread` changes it. For one of yours, `wantedThread`, [the thread it asks for](RULES.md#after-you-save-or-send). [Before a message goes](RULES.md#before-a-message-goes), it has no sender, `text` is only what you wrote, and there are `sendAnyway` and `held` |
+| `message` | `message` | What every message has: `type`, `subject`, `text`, `hasFile`, `arrived` (a date), [`suspect` and `automatic`](TYPE-CONTRACT.md#variables), and `canSummarise`, which [its type says](TYPE-CONTRACT.md#1-registration). **`from` and `domain` only if the sender is verified.** `claimedFrom` and `claimedDomain` always. [`to` and `toCount`](#who-a-message-is-to). `thread`, the ID of the thread it is in, missing until a rule has joined it to one. [`joinThread`](RULES.md#joining-a-thread) changes it. For one of yours, `wantedThread`, [the thread it asks for](RULES.md#after-you-save-or-send). [Before a message goes](RULES.md#before-a-message-goes), it has no sender, `text` is only what you wrote, and there are `sendAnyway` and `held` |
 | `contacts` | `email`, an address of any kind, or a list of them | `id`, `count`, and `labels`, those on the [contact](ORGANISING.md#contacts) it belongs to. [With a list](#who-a-message-is-to), for all of them together |
 | `findThread` | `message` | The best thread for the message: `thread`, where [the message's keys](TYPE-CONTRACT.md#how-core-finds-the-thread) lead, or a new one. `youWrote`, if that thread holds a message you sent |
-| `thread` | `thread` | [That thread](#looking-at-a-thread) as things stand now: `isNew`; `place`, missing until a new one is given one; `labels`, those on it; `hasUnread`, whether anything in it is [unread](DATA-MODEL.md#read-state), and `hasOpen`, whether anything is still [to be done](ORGANISING.md#messages-to-be-done), this message aside; and `next`, where it goes [when its time comes](RULES.md#when-its-time-comes), missing once a rule has moved it |
-| `dates` | `today`, `from`, and `daysBefore`, `daysAfter` or `within` | `day`: the date moved by that many days, if it [can be used](RULES.md#days-and-delays) |
+| `thread` | `thread` | [That thread](#looking-at-a-thread) as things stand now: `isNew`; `place`, missing until a new one is given one; `labels`, those on it; `hasUnread`, whether anything in it is [unread](DATA-MODEL.md#read-state), and `hasOpen`, whether anything is still [to be done](ORGANISING.md#messages-to-be-done), this message aside; `timer`, when [its timer](RULES.md#timers) comes; and `next`, where it goes then. Both are missing if there is no timer, and [once a rule has moved it](RULES.md#moving-a-thread-cancels-its-timer) |
+| `dates` | `from`, a date or a moment, and `plusDays`, `plusHours` or `daysBefore`. To limit a date, `now`, and perhaps `within` | `day`, the date that comes to, in the account's time zone. `time`, the moment, if `from` is one. With `now`, [neither unless it is ahead and not too far](RULES.md#timers) |
 | `taggedThread`, later | `key`, a [tag of your own](RULES.md#tags), and `value` | `thread` |
 
 - **They work as a plugin does,** with the same manifest and checks. But they are core's own code, and may ask it more.
@@ -45,8 +45,7 @@ run thread thread=order.thread
 if thread.place is archive
 ```
 
-- **It is the thread as the rules above have left it,** if it is the one they acted on. A place chosen before the
-  message has a thread shows once it has joined one.
+- **It is the thread as the rules above have left it,** if it is the one they acted on.
 - **A message can look at 2 threads besides its own,** as [the commit](DATA-MODEL.md#commits) checks that each is still
   as it was. The ones that `findThread` found and whose tags a module read count. A third [fails](#when-a-module-fails).
 - **A stranger can choose which thread `findThread.thread` is,** with a forged reply header, if they know the ID of a
@@ -97,7 +96,7 @@ hash, so that it fits (proposed).
 
 | Field | Says |
 | --- | --- |
-| `module` | Its name, which goes in front of its values. **Modules and types share one list of names,** and one already taken is refused. So are `my`, `trigger`, and any that starts `my-` |
+| `module` | Its name, which goes in front of its values. **Modules and types share one list of names,** and one already taken is refused. So are `my`, `trigger`, `joinThread`, and any that starts `my-` |
 | `version` | Goes up when its answers might change |
 | `args` | All that it gets. A rule may pass any value of the right kind. **A `message` or a `thread` lists in `reads` the parts it wants,** of what [`message` or `thread`](#built-in-modules) gives, and core sends only those. A file is too big for a call. One with `"needed": true` must be in the rule, or it can't be saved. **If its value is missing when the rule runs, the module isn't called and gives nothing,** which isn't a failure. Any other is then left out |
 | `variables` | What it gives, at most 20. The same entries as [a type's](TYPE-CONTRACT.md#variables). Kinds are in [RULES.md](RULES.md#values) |
@@ -212,8 +211,8 @@ shown.** [RULES.md](RULES.md#when-something-fails) says what the rules make of t
 ## Keeping results
 
 **A module runs once for a message, and what it gave is kept** (the owner, 2026-12-27). A later `run` with the same
-arguments, in any rule, uses that. A message or thread is the same if the parts it sends are. In `time.comes`, what it
-gave is kept only for that run of the list.
+arguments, in any rule, uses that. A message or thread is the same if the parts it sends are. In `time.comes` and
+`thread.moved`, what it gave is kept only for that run of the list.
 
 - **What it was asked and told is kept with the result.** If the rules run again, as when a commit has to start over,
   core works out the answers again. **If they are all the same, the result stands. If not, the module runs again.** So

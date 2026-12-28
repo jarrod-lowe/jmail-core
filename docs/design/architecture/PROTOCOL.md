@@ -17,7 +17,7 @@ All under `/v1/accounts/{acct}` except the first four.
 | `GET /threads?list=&before=&at=&fields=` | A page of any [label](ORGANISING.md#labels), places included, newest first. `at` is a date or a position |
 | `GET /threads/{id}?fields=&content=` | The thread and its messages, newest first, 50 at a time with a cursor. `content=auto` includes the bodies of unread messages and the latest, up to 5 |
 | `GET /messages/{id}/content/{version}` | One body. A version never changes, so a client fetches it once |
-| `POST /threads:modify` | Labels to put on (with a day if one needs it) and take off, read, "still wanted", ["later"](CLIENT-NEEDS.md#left-for-later) on up to 100 threads. **Putting on a place is a move,** and says [what the client had seen](ORGANISING.md#moving-a-thread-that-has-just-changed). A result for each |
+| `POST /threads:modify` | Labels to put on and take off, [`timer`](RULES.md#timers) with `at` and perhaps `next`, or none to clear it, read, "still wanted", ["later"](CLIENT-NEEDS.md#left-for-later) on up to 100 threads. **Putting on a place is a move,** and says [what the client had seen](ORGANISING.md#moving-a-thread-that-has-just-changed). **[It cancels the thread's timer](RULES.md#moving-a-thread-cancels-its-timer), unless the same call sets one.** So an undo sends back both the place and the timer. A result for each |
 | `POST /messages:modify` | Read state of single messages, and [`done`](ORGANISING.md#messages-to-be-done) on one of a type with `untilDone`. Core records who and when, and a message comes back with `done` as `by`, which is `you` or a rule's ID, and `at` |
 | `POST /threads:delete` | [Delete for good](DATA-MODEL.md#deleting-for-good) |
 | `POST /search` | See [below](#search) |
@@ -32,7 +32,7 @@ All under `/v1/accounts/{acct}` except the first four.
 | `POST /rules:preview` | [What a new or changed rule would do](RULES.md#making-one): what it matches, its near misses, how many threads would be deleted or summarised, and later how many plugin runs it needs |
 | `GET /people`, `GET /people/{id}` | People. `starting=` [finds them as you type](CLIENT-NEEDS.md#finding-people-as-you-type), and `label=` lists those with a label |
 | `POST /people`, `PATCH /people/{id}` | Adds or changes a [contact](ORGANISING.md#contacts): its name, addresses, whole domains and labels |
-| `PATCH /settings` | The account's own settings: its language, time zone, [when a day starts](ORGANISING.md#when-a-day-starts), and [the number of days for a place](RULES.md#when-its-time-comes) |
+| `PATCH /settings` | The account's own settings: its language, time zone, and [when a day starts](ORGANISING.md#when-a-day-starts) |
 | `GET`, `PUT /types/{type}/settings` | A type's settings |
 | `GET`, `POST /drafts`, `PATCH`, `DELETE /drafts/{id}` | 0.3: common fields, with [`wantedThread`](CLIENT-NEEDS.md#which-thread-a-message-of-yours-goes-in), the thread it asks for, and `answers`, the message it answers. Also `typeOptions` that core doesn't read. [More](CLIENT-NEEDS.md#drafts) |
 | `POST /messages` | Saves a message of a type that [only saves](TYPE-CONTRACT.md#types-that-only-save), such as a note or a [next step](ORGANISING.md#messages-to-be-done). It may ask for a thread, [`wantedThread`](CLIENT-NEEDS.md#which-thread-a-message-of-yours-goes-in), and the answer has its ID. Comes with the first such type |
@@ -75,7 +75,7 @@ Settings live in one of three places:
 
 | What it affects | Kept | Example |
 | --- | --- | --- |
-| What core does | On the account, with `PATCH /settings` | Language, time zone, when a day starts, the number of days for a place |
+| What core does | On the account, with `PATCH /settings` | Language, time zone, when a day starts |
 | How one app looks and works, on all your devices | Here | Shortcuts, tips dismissed |
 | One device | On the device, never sent | Text size, dark or light |
 
