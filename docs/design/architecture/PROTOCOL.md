@@ -28,7 +28,7 @@ All under `/v1/accounts/{acct}` except the first four.
 | `GET`, `POST`, `PATCH`, `DELETE /labels` | Your own labels. `POST /labels/{id}:restore` [undoes deleting one](CLIENT-NEEDS.md#undoing-a-deleted-label) |
 | `GET`, `POST`, `PATCH`, `DELETE /rules` | [Rules](RULES.md#the-stored-form), with their steps and descriptions, in one list for [each trigger](RULES.md#order-and-stop). Each gives [`enabled`](RULES.md#turning-a-rule-off), and a `problem` if something it needs has gone. With them, but not in a list, come [those that run after everything](RULES.md#after-everything). `POST /rules/{id}:apply` runs [the actions you name](RULES.md#making-one) over mail already here |
 | `GET`, `POST /rules:starting` | [The starting rules](RULES.md#when-starting-rules-change), and which of them have changed or are new for this account, whether you edited yours, and what changed. `POST` answers one of them: use the new one, keep mine, add, or no thanks. Startup says if there are any to answer, and if one is `important` |
-| `GET /modules`, `PATCH /modules/{name}` | What [modules](MODULES.md) there are, with the values and arguments of each. Turns a plugin on or off, and approves what it may see and ask |
+| `GET /modules` | The [modules](MODULES.md) that are on, with the values and arguments of each, for making rules |
 | `POST /rules:preview` | What an unsaved rule matches, what each action would do, its near misses, and later how many plugin runs it needs |
 | `GET /people`, `GET /people/{id}` | People. `starting=` [finds them as you type](CLIENT-NEEDS.md#finding-people-as-you-type), and `label=` lists those with a label |
 | `POST /people`, `PATCH /people/{id}` | Adds or changes a [contact](ORGANISING.md#contacts): its name, addresses, whole domains and labels |

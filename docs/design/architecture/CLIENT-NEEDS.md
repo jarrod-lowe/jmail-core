@@ -51,7 +51,6 @@ Nothing is built. **Designed** means another page says how. **Proposed** means i
 | Says when the starting rules have changed, shows yours beside the new one, and puts back one you deleted. An `important` one shows above every list of mail | [When starting rules change](RULES.md#when-starting-rules-change) | Designed. **Not in the mock-up yet** | 6 |
 | Gives a rule a description, and says when no rule chose a message's thread | [The stored form](RULES.md#the-stored-form), [after everything](RULES.md#after-everything) | Designed. **Not in the mock-up yet** | 6 |
 | Keeps contacts, with labels and whole domains | [Contacts](ORGANISING.md#contacts) | Designed. **Not in the mock-up yet** | 6 |
-| Turns a plugin on, after showing what it sees and may ask | [Approving a plugin](MODULES.md#approving-a-plugin) | Designed. **Not in the mock-up yet** | Later |
 | **Everything** | | | |
 | Finds by words, meaning, place, label, person and date | `POST /search` | Designed | 6 |
 | Scrolls anywhere in a long list | [Month totals](DATA-MODEL.md#any-position-in-a-big-inbox) | Designed | 5 |

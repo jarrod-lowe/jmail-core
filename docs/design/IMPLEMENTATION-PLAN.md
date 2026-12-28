@@ -440,7 +440,7 @@ Not planned in detail. Each gets its own goals and pull requests when its turn c
 | --- | --- | --- |
 | **A UI** | [`jmail-web`](https://github.com/jarrod-lowe/jmail-web), on CloudFront. It starts from the OpenAPI document | Goal 10, and you, on what it should be. That is worked out in its own repo |
 | **What someone is asking** | [Picking out the question](architecture/CLIENT-NEEDS.md#what-someone-is-asking) in a thread | A small paid test, and your approval of it |
-| **Plugins from other repos** | [Registering, calling and approving one](architecture/MODULES.md#plugins-from-other-repos), then the first: orders, builds or bills | 6.22, and a way in rdk to let one stack's function call another's. For any that calls AI or another service, your decision |
+| **Plugins from other repos** | [Registering, calling and turning off one](architecture/MODULES.md#plugins-from-other-repos), then the first: orders, builds or bills | 6.22, and a way in rdk to let one stack's function call another's. For any that calls AI or another service, your decision |
 | **Spam check** | [The rule](architecture/RULES.md#spam-check) and its plugin | Plugins, and 12.2, which knows who you have written to |
 | **Rules that send** | [An automatic reply](architecture/RULES.md#later-sending) | Goal 12, and your decision |
 | **More for rules** | [Patterns of your own](architecture/MODULES.md#later-patterns-of-your-own), [tags of your own](architecture/RULES.md#tags), and [more summarisers](architecture/RULES.md#summaries) | A real need for each. Your decision on any summariser |

@@ -49,7 +49,7 @@ Account IDs are lowercase letters and digits. Times in sort keys are zero-padded
 
 | PK (after `A#<acct>#`) | SK | |
 | --- | --- | --- |
-| `STATE` | `META`, `USAGE`, `SET#<type>`, `MOD#<module>` | Settings (the account's language among them), bytes stored, type settings, and [what you approved for each plugin](MODULES.md#approving-a-plugin) |
+| `STATE` | `META`, `USAGE`, `SET#<type>` | Settings (the account's language among them), bytes stored, and type settings |
 | `LOG` | `<time-ordered ID>` | One row a commit: changed IDs, events, who, correlation. Feeds the event bus. Kept 30 days |
 | `LABELS` | `<label>` | A label you made: name, colour, and when [deleted](CLIENT-NEEDS.md#undoing-a-deleted-label). [Built-in ones](ORGANISING.md#labels) are in core's release, not here |
 | `OWN` | `<kind>#<value>` | An address the account holds, the name to send as, whether it is the default |
