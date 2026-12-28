@@ -305,7 +305,9 @@ The first `joinThread` that can be done wins. **One that can't isn't a choice,**
 - **The thread is in `spam`,** unless [everything in it is from this same verified
   sender](DATA-MODEL.md#trash-spam-and-new-mail).
 - **For a thread you picked, `message.senderVerified` isn't `yes`.** Otherwise a stranger could forge their way in. Such
-  a rule must also check who sent it, with `message.from` `is` or `endsWith`, or it can't be saved.
+  a rule must also check who sent it, with `message.from` `is` or `endsWith` and no `not`, **in an `if` above the
+  `joinThread`**. Otherwise it can't be saved. Below would be too late, as [actions above an `if` that fails still
+  count](#steps).
 
 For a thread you picked:
 

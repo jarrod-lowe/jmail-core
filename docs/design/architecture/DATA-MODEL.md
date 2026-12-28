@@ -158,9 +158,10 @@ summary is queued by, and checked against, `contentRev`. If it used `rev`, writi
 would queue another one, forever.
 
 **A summary records which messages it was made from,** and the version of each. The worker works out what it would read
-now: every message but those with `none`. If that is the same, or nothing is left, or the thread is in spam, or its newest
+now: every message but those with `none`, and those whose type has [`summarise`](TYPE-CONTRACT.md#1-registration) off,
+such as next steps. If that is the same, or nothing is left, or the thread is in spam, or its newest
 incoming message has the user's own text, it calls no model. The daily sweep uses the same test, so it never summarises
-what a rule kept out, and doesn't try again for ever.
+what a rule or a type kept out, and doesn't try again for ever.
 
 ## Read state
 
