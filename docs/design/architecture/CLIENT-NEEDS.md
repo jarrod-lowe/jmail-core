@@ -164,8 +164,8 @@ again. If one still holds it, the answer is the same kind. The rest is proposed:
   `conflict` without `held`.
 - **Sending twice by mistake:** a repeat with the same `Idempotency-Key` gets the same answer and runs nothing. Two
   with different keys both depend on the draft still being a draft, so one goes. Sending it anyway needs a new key.
-- **`sendAnyway` counts only for a draft that core is holding, at that `rev`.** On any other, the message is treated
-  as sent for the first time. So a client can't skip a hold that was never given.
+- **`sendAnyway` may come with any send, the first one too.** It is for the draft at that `rev`. Core doesn't ask
+  whether anybody has seen a hold, as that is the client's affair.
 - **The rules run only when the call reaches core.** So a client that was offline may get `held` long after the user
   pressed Send.
 - **The draft keeps its holds** until it is edited or sent. So every device gets them by sync, even if the one that

@@ -625,10 +625,9 @@ The second finds the person in To, Cc or Bcc, or by their whole domain.
   characters. All holds count, and the answer gives them together, each with its rule.
 - **`message.text` is only what you wrote,** and not what is quoted below it. [`message.to` and
   `message.toCount`](MODULES.md#who-a-message-is-to) say who it goes to, Bcc included.
-- **The rule decides whether you can send it anyway** (the owner, 2026-12-29). `message.sendAnyway` is true when a
-  held draft is sent again with `sendAnyway`, and editing the draft clears it. Core takes that only for a draft it is
-  holding, unchanged since, so nobody can skip a hold that was never given (proposed). A rule that gives way checks it
-  above its hold, as here. A firm one doesn't. Core never skips a hold.
+- **The rule decides whether you can send it anyway** (the owner, 2026-12-29). `message.sendAnyway` is true when the
+  draft is sent with `sendAnyway`, and editing the draft clears it. A rule that gives way checks it above its hold, as
+  here. A firm one doesn't. Core never skips a hold.
 - **`allowSendAnyway` only tells the client whether sending it anyway may help,** and is `true` if left out. It may if
   every hold says `true`. So a firm rule says `false`. Core passes it on, and never compares it with the steps. A rule
   that says `true` and doesn't check just holds the message again, which does no harm.
