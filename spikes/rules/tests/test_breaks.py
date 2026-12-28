@@ -279,3 +279,30 @@ rule apart "Apart"
     threads = {m["thread"] for m in core.messages.values()}
     assert len(threads) == 2
     assert all(m["thread"] in core.threads for m in core.messages.values())
+
+
+def test_a_module_that_failed_isnt_tried_again_for_that_message():
+    """Not even when an answer it was given has changed: it may be a paid call."""
+
+    def fails_late(message, args, answers):
+        if not answers:
+            return {"questions": [{"find": "thread", "by": "order.number", "is": "1"}]}
+        raise RuntimeError("broken")
+
+    walk = Walk("", yours=parse(ORDER_ONLY), replace=[swap("order", fails_late)])
+    draft = walk.draft(SHOP, "Order 1")
+    thread = walk.core.new_thread("inbox")
+    walk.core.tag(("order.number", "1"), thread, may_move=True)
+    plan = walk.commit("", draft)
+    assert plan["reruns"] == 1
+    assert [name for _, name in walk.core.runs].count("order") == 1
+    assert plan["thread"] != thread
+
+
+ORDER_ONLY = """
+rule order "Order"
+  run message
+  if message.from is "%s"
+  run order
+  joinThread to=order.thread
+""".replace("%s", SHOP)

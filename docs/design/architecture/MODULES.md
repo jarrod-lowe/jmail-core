@@ -162,7 +162,8 @@ A crash, a time-out, a result that doesn't fit, a question it may not ask, a plu
 off: all are the same. **It gives no values, the rule goes on, and the message is stored and shown.**
 [RULES.md](RULES.md#when-something-fails) says what the rules make of that.
 
-- **It isn't tried again for that message.** The failure is kept with the results.
+- **It isn't tried again for that message,** even if an answer it was given has changed since. The failure is kept with
+  the results.
 - **An alarm goes off for a plugin that keeps failing,** and core stops calling it for 10 minutes, so that it doesn't
   cost every message 2 seconds.
 
@@ -173,7 +174,8 @@ arguments, in any rule, uses that.
 
 - **What it was asked and told is kept with the result.** If the rules run again, as when a commit has to start over,
   core works out the answers again. **If they are all the same, the result stands. If not, the module runs again.** So
-  with two emails at once, only the modules whose answers changed run twice.
+  with two emails at once, only the modules whose answers changed run twice. [A failure](#when-a-module-fails) stands
+  either way.
 - **The commit checks the answers that matter:** each tag asked about, the thread joined, the one `findThread` found
   and the one whose tags were read. [How](DATA-MODEL.md#commits).
 - **Two kinds aren't checked,** as an answer a moment out of date does no harm: a contact, and whether a thread that

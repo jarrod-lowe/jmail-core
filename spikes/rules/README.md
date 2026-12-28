@@ -278,6 +278,6 @@ Lines of code, without blank lines, comments and docstrings:
 
 | Handler | Modules | Exchange | Core | Check on saving | Notation |
 | --- | --- | --- | --- | --- | --- |
-| **63** | 163 | 66 | 341 | 143 | 111 |
+| **63** | 163 | 66 | 343 | 143 | 111 |
 
 **Core is the big part,** not the modules. Over a third of it decides what the actions come to, with every guarantee in it.

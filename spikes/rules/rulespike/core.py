@@ -136,7 +136,9 @@ class Core:
             except Exception as error:
                 draft["failed"].add(name)
                 self.log.append(f"{name}: {type(error).__name__}: {error}")
-            draft["results"][key] = (values, [(q, a) for q, _, a in asked])
+                draft["results"][key] = ({}, [])  # no answers to compare, so it stays failed
+            else:
+                draft["results"][key] = (values, [(q, a) for q, _, a in asked])
         draft["asked"] += asked
         return values
 

@@ -292,7 +292,8 @@ The first `joinThread` that can be done wins. **One that can't isn't a choice.**
 
 **A rule of yours with a `joinThread` must check who sent the message,** in an `if` **above** it: `message.from` or
 `message.domain` with `is`, or `contacts.labels` with `contains`, **where `contacts` was given `message.from`.** With a
-fixed address it would say nothing about the sender. Otherwise the rule can't be saved. Below would be too late, as [actions above an `if` still count](#rules). `isNot` isn't such a check.
+fixed address it would say nothing about the sender. Otherwise the rule can't be saved. Below would be too
+late, as [actions above an `if` still count](#rules). `isNot` isn't such a check.
 
 For a thread you picked:
 
