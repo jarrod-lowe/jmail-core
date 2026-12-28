@@ -364,11 +364,11 @@ pipeline", when one fails.
 - **It is quiet.** It isn't incoming or unread. It runs no rules, moves nothing and notifies nobody, and sits just
   after the message that caused it. If the rule also archives, it is archived too.
 - **Marked as written by that rule,** on the message and on the card. Deleting the rule leaves it there.
-- **Once for each message and rule, however often delivered.** Its ID comes from those two.
+- **Once for each message and rule, however often delivered.** Its ID comes from those two. So a rule that says
+  `addMessage` twice adds only the first.
 - **A chatty sender can't fill a thread.** A rule adds nothing while its last one in the thread is still
-  [open](ORGANISING.md#messages-to-be-done). For a
-  type without `untilDone`, such as a note, it adds one to a thread, ever. The thread row remembers the last one from
-  each rule, for up to 20 rules, and any more are skipped.
+  [open](ORGANISING.md#messages-to-be-done). For a type without `untilDone`, such as a note, it adds one to a thread,
+  ever. The thread row remembers the last one from each rule, for up to 20 rules, and any more are skipped.
 - **Nothing is added to a thread in `spam` or `trash`,** or one that is about to start there.
 - **It is saved in the same commit as the message that caused it,** which [has room](DATA-MODEL.md#commits). So no
   client sees one without the other, and nothing can be lost between them.
