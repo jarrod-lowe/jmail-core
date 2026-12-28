@@ -83,7 +83,7 @@ afterwards**. Checking them later could lose the right message before its label 
 | `listen`, `desk`, `think` | Waiting | Needs headphones, a desk, or some thought |
 | `day` | Waiting | Comes back on a day, or sooner if something arrives |
 | `archive` | – | Done with, and kept |
-| `trash`, `spam` | – | [Deleted after 30 days](RULES.md#the-default-rules), unless you turn that off |
+| `trash`, `spam` | – | Deleted after 30 days, or as long as [your rule says](RULES.md#deleting-for-good) |
 
 **Core's code names only `inbox`, `trash` and `spam`:** the place to fall back on, and the two with
 [protections of their own](RULES.md#what-core-makes-sure-of). The rest are only in the data files of labels and rules.
@@ -114,15 +114,11 @@ carries `seen`**, the newest message the client held.
 
 - **If newer incoming messages have arrived, the result is as though they came just after the move.** Archiving then
   leaves the thread in `inbox`, and moving it to `desk` leaves it in `now`. Core takes the unseen messages in order,
-  and for each:
-  1. If one of your rules chose a place for it when it arrived, that choice stands, and [is applied to the thread as
-     it now is](RULES.md#when-your-rule-moves-a-thread). Your rules aren't run again. So one that your rule archived
-     doesn't undo your move.
-  2. If none did, core runs the [default rules below yours](RULES.md#the-default-rules) again for its place alone,
-     those that are on, with the thread where you moved it. What they said on arrival doesn't count, as the thread was
-     somewhere else then.
-- **With "Back again" or "Answers" off,** the thread stays where you moved it, as for any later message, and the new one
-  is unread.
+  and for each runs [your rules](RULES.md#order-and-stop) again for its place alone (proposed), with the thread where
+  you moved it. What they said on arrival doesn't count, as the thread was somewhere else then. No plugin is called
+  again, as [what it gave is kept](MODULES.md#keeping-results).
+- **So mail that a rule archives doesn't undo your move,** as [that rule can't move a thread out of a waiting
+  place](RULES.md#when-your-rule-moves-a-thread).
 - **So an automatic reply** leaves a thread you moved to `desk` there, and brings one you archived back to `inbox`,
   just as if it had come later.
 - **A [day or delay](RULES.md#days-and-delays) that a rule set for an unseen message** still counts, from when that
@@ -189,6 +185,9 @@ automatically, and isn't a contact.
 addresses. A second kind of group would need its own names, renaming, deleting and undoing, and labels have all of
 that. So "Orders" on a shop and "Shopping" on a thread are two labels from one list, and may be the same one.
 
+- **A new account starts with one label, "Blocked"** (the owner, 2026-12-29). It is an ordinary one, which the
+  starting rule ["Blocked senders"](RULES.md#trash-and-spam) looks for. So blocking somebody, or a whole domain, needs
+  no button of its own.
 - **Only labels of your own go on a person** (proposed), up to 9, as on a thread. Never a place or another built-in one,
   such as `unread` or `flagged`, as those are about mail.
 - **A label on a person puts nothing on their threads.** [A rule](RULES.md) does that: `if contacts.labels contains
@@ -226,12 +225,8 @@ They have [a page of their own](RULES.md), and so has [what they know](MODULES.m
 - **Once an hour `jobs` returns the threads whose day [has started](#when-a-day-starts).** Each has a `DUE` row, removed
   in the same commit as any move.
   A [delay](RULES.md#days-and-delays) uses the same kind of row and the same job.
-- **A thread is given its due date as it goes into trash or spam,** and only that date decides when "Emptying" deletes
-  it, [if that is on](RULES.md#turning-a-default-off).
-  So a changed number of days counts for what goes in from then on. Nothing is suddenly due, and nothing waits longer
-  than it was going to, but for the next point.
-- **New mail that stays in a thread in `trash` starts its days again** (proposed), so that mail has them in full. [Not
-  in `spam`](DATA-MODEL.md#trash-spam-and-new-mail).
+- **How long trash and spam are kept is a number in a rule,** "Emptying", and changing it [counts for what is already
+  there](RULES.md#deleting-for-good).
 
 ### When a day starts
 

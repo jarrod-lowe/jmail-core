@@ -41,13 +41,14 @@ Nothing is built. **Designed** means another page says how. **Proposed** means i
 | Adds, takes off, makes and renames labels | `/labels`, `threads:modify` | Designed | 5 |
 | Undoes deleting a label | `labels:restore` | [Proposed](#undoing-a-deleted-label) | 10 |
 | Builds a rule from an email, with matches and near misses | [Rules](RULES.md#making-one) | Designed | 6 |
-| Blocks a sender | [A rule that moves to spam](RULES.md#trash-and-spam) | Designed. **Not in the mock-up yet** | 6 |
+| Blocks a sender, or a whole domain | The label "Blocked" [on the person](ORGANISING.md#contacts), like any other. [The rule](RULES.md#trash-and-spam) does the rest. No call or button of its own | Designed. **Not in the mock-up yet** | 6 |
 | Leaves mail out of summaries, or gives it a summary of your own | [Summaries by rule](RULES.md#summaries) | Designed. **Not in the mock-up yet** | 7 |
 | Archives, files or marks mail read by rule, and says which rule did it | [Your rules](RULES.md#when-your-rule-moves-a-thread) | Designed. **Not in the mock-up yet** | 6 |
 | Sends messages like this one to a thread you pick | [Joining a thread](RULES.md#joining-a-thread) | Designed. **Not in the mock-up yet** | 6 |
 | Archives a thread by rule after a delay, or brings it back on a date in the message, and says so on the card | [Days and delays](RULES.md#days-and-delays) | Designed. **Not in the mock-up yet** | 6 |
 | Adds a next step or note by rule, or [finishes one](RULES.md#finishing-messages), and says which rule did | [Adding a message](RULES.md#adding-a-message) | Designed. **Not in the mock-up yet** | 11 |
-| Shows the default rules above and below yours in one list, with the two that always run last. Turns any other rule off and on, yours or a default, with a warning where mail could be hidden, lost, kept for ever or sent to the summary model. Shows apart one that jmail stopped, and why. Changes the few values of a default | [Turning a rule off](RULES.md#turning-a-rule-off), [default rules](RULES.md#the-default-rules) | Designed. **Not in the mock-up yet** | 6, 9 |
+| Shows the rules of each trigger in one list, all of which can be edited, moved, turned off and deleted, and apart from it those that always run after everything. Warns where a change could hide mail, lose it, keep it for ever or send it to the summary model. Shows one that jmail stopped, and why | [Order](RULES.md#order-and-stop), [turning a rule off](RULES.md#turning-a-rule-off), [starting rules](RULES.md#the-starting-rules) | Designed. **Not in the mock-up yet** | 6, 9 |
+| Says when the starting rules have changed, shows yours beside the new one, and puts back one you deleted. An `important` one shows above every list of mail | [When starting rules change](RULES.md#when-starting-rules-change) | Designed. **Not in the mock-up yet** | 6 |
 | Gives a rule a description, and says when no rule chose a message's thread | [The stored form](RULES.md#the-stored-form), [after everything](RULES.md#after-everything) | Designed. **Not in the mock-up yet** | 6 |
 | Keeps contacts, with labels and whole domains | [Contacts](ORGANISING.md#contacts) | Designed. **Not in the mock-up yet** | 6 |
 | Turns a plugin on, after showing what it sees and may ask | [Approving a plugin](MODULES.md#approving-a-plugin) | Designed. **Not in the mock-up yet** | Later |
@@ -169,9 +170,9 @@ An action of `jmail-email`, `unsubscribe`, offered on a message only when the se
 
 ### Phone notifications
 
-A new Lambda, `notify`, listens to the bus and uses Web Push. The [default rule](RULES.md#the-default-rules) "Notify"
-says which messages count, and [your own](RULES.md#actions) can say otherwise. The Lambda follows what is stored on
-the message.
+A new Lambda, `notify`, listens to the bus and uses Web Push. The [starting rules](RULES.md#the-starting-rules)
+"Notify" and "Notify when it's back" say which messages and threads count, and [others](RULES.md#actions) can say
+otherwise. The Lambda follows what is stored on the message.
 
 - **`PUT` and `DELETE /devices/{id}`** add and remove one. Logging out removes it, and so does a push service that says it
   has gone.
