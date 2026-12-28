@@ -146,18 +146,21 @@ All by the owner, on 2026-12-26.
 
 | | Decided |
 | --- | --- |
-| A. Deleting everything from an unlocked device | Deleting for good, exporting and closing an account need a login within the last 10 minutes. Mail deleted that way is hidden at once, and [erased 7 days later](DATA-MODEL.md#deleting-for-good) |
+| A. Deleting everything from an unlocked device | Exporting and closing an account need a login within the last 10 minutes. What is deleted for good is hidden at once, and [erased 7 days later](DATA-MODEL.md#deleting-for-good). That deleting needed the same login is superseded, [below](#recent-login) |
 | B. Losing a passkey | [Someone with AWS access resets it](#getting-back-in-after-losing-a-passkey). Cognito does everything it can, and federation must stay possible |
 | C. Test and prod in one AWS account | Together for now, kept apart by [names](README.md#environments-and-releases). **Separated before really going live** |
 | D. DMARC failure when the sender's policy is `quarantine` | [Spam](EMAIL.md#what-email-supplies) |
 | E. When the AI spending alarm goes off | The operator can [pause summaries by hand](README.md#background-work). Nothing pauses by itself |
 
-**The recent login (A)** uses the token's `auth_time`. The app sends the user to Cognito with `prompt=login`, which
-Cognito also passes to a provider. Refreshing a token doesn't change `auth_time`. To check for each provider when
-federation comes: it may log someone in again without asking. The 7 days protect the mail either way.
+### Recent login
 
-**Saving a [rule that deletes](RULES.md#deleting-for-good) needs no recent login in core** (the owner, 2026-12-29). A
-client may ask for one first. In core, the 7 days are the protection.
+**For exporting and closing an account,** core uses the token's `auth_time`. The app sends the user to Cognito with
+`prompt=login`, which Cognito also passes to a provider. Refreshing a token doesn't change `auth_time`. To check for
+each provider when federation comes: it may log someone in again without asking. Nothing else protects an export, while
+closing an account also waits 7 days.
+
+**Deleting for good needs none in core, by hand or by [a rule](RULES.md#deleting-for-good)** (the owner, 2026-12-29).
+Whether to ask for one first is up to the client. In core, the 7 days are the protection.
 
 ## Accepted risks
 

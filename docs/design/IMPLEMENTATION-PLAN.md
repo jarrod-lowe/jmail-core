@@ -368,8 +368,8 @@ its queue, which needs no new kind. Decide when goal 8 is under way.
 | 9.1 | core | [Deleting by rule](architecture/RULES.md#deleting-for-good): `deleteForGood` in every list, the `daily` list, and its starting rule "Emptying". Everything already in trash and spam counts as put there that day. For accounts that exist, the rule is new, to answer | Trash, restore, trash again: the days count from the second time. The deleting by rule [check](architecture/README.md#checks-to-build-in) passes |
 | 9.2 🔑 | core | `jobs` queue, state machine and the permission, with a purge that only reports what it would delete | A week of reports looks right |
 | 9.3 | core | The real purge | [Nothing left](architecture/README.md#checks-to-build-in) but tombstones, with replies arriving throughout |
-| 9.4 | core | `POST /threads:delete`: recent login, hidden at once, erased after 7 days, operator undo | An old login gets `loginTooOld`. An undo on day 6 works |
-| 9.5 🔑 | core | `exports` bucket, and `POST /exports`, with a limit on exports for each person from the start | The export opens in another mail program. Past the limit, another is refused with `rateLimited` |
+| 9.4 | core | `POST /threads:delete`: hidden at once, erased after 7 days, operator undo | Nothing is erased before day 7. An undo on day 6 works |
+| 9.5 🔑 | core | `exports` bucket, and `POST /exports`, with a limit on exports for each person from the start | The export opens in another mail program. An old login gets `loginTooOld`. Past the limit, another is refused with `rateLimited` |
 
 ## Goals 10 to 13: ready for a client
 
