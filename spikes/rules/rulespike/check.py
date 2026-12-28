@@ -38,7 +38,6 @@ HAS_NOT = {
     ARRIVES: OF_A_DRAFT | {"wantedThread"},
     PRE_SEND: SENDER,
     SAVED: SENDER | OF_A_DRAFT,
-    TIME: set(),
 }
 # All that a rule can do when a time comes, as that is about a thread.
 TO_A_THREAD = ("labelThread", "unlabelThread", "moveThread", "moveThreadLater", "notify")
@@ -61,7 +60,9 @@ def problems(rule, manifests, ids):
     if rule.get("when") not in TRIGGERS or not fits(rule):
         return [*found, "it doesn't fit the stored form"]
     when = rule["when"]
-    names, about_sender, sender_checked, seen_if, verbs = {}, set(), False, False, []
+    names, about_sender = {"trigger": "trigger"}, set()
+    sender_checked, seen_if, verbs = False, False, []
+    manifests = manifests | {"trigger": {"values": TRIGGERS[when]}}
 
     def real_name(ref):
         name, _, key = ref.partition(".")
@@ -73,14 +74,16 @@ def problems(rule, manifests, ids):
             return LITERALS[type(value)]
         ((form, name),) = value.items()
         if form == "id":
-            if wanted in IDS and name not in ids[wanted]:
+            if wanted in IDS and name not in ids.get(wanted, ()):
                 found.append(f"there is no {wanted} called {name}")
             return wanted if wanted in IDS else "ID"
         module, key = real_name(name).split(".")
         declared = manifests[module]["values"] if module in manifests else {}
-        if key not in declared:
+        if key not in declared and module == "trigger":
+            found.append(f"there is no {name} when {when}")
+        elif key not in declared:
             found.append(f"{name} has no run above it, or doesn't exist")
-        if module == "message" and key in HAS_NOT[when]:
+        if module == "message" and key in HAS_NOT.get(when, ()):
             found.append(f"there is no message.{key} when {when}")
         return declared.get(key)
 
@@ -106,15 +109,13 @@ def problems(rule, manifests, ids):
             found.append("there is a step after a stop")
         elif "run" in step:
             name = step.get("as", step["run"])
-            if step["run"] not in manifests or name == "my":
+            if step["run"] not in manifests or {step["run"], name} & {"my", "trigger"}:
                 found.append(f"there is no module {step['run']}, or its name can't be used")
                 continue
-            manifest = manifests[step["run"]]
-            check_args(args, manifest["args"])
-            if when == TIME and any(name.startswith("message.") for name in manifest["reads"]):
-                found.append(f"{step['run']} has no message when {when}")
-            elif when != ARRIVES and step["run"] == "findThread":
-                found.append(f"findThread has nothing to find when {when}")
+            wanted = manifests[step["run"]]["args"]
+            check_args(args, {k: arg["kind"] for k, arg in wanted.items()})
+            missing = [k for k, arg in wanted.items() if arg.get("needed") and k not in args]
+            found += [f"{step['run']} needs {k}" for k in missing]
             names[name] = step["run"]
             asked = args.get("email")
             by_sender = (

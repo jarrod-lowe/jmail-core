@@ -5,6 +5,6 @@ when message.preSend
 
 rule everyone "Everyone at the club"
   | A firm one. It doesn't ask about sendAnyway, so it always holds, and says that you can't send it anyway.
-  run message
+  run message message=trigger.message
   if message.to contains "everyone@club.example"
   holdMessage text="Only the secretary writes to the whole club." allowSendAnyway=false

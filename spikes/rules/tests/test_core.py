@@ -15,8 +15,8 @@ from rulespike.walks import CI, COURIER, NAS, POWER, SHOP, SISTER, WINNER, Walk
 
 ANYONE_JOINS = """
 rule careless "Careless"
-  run message
-  run order
+  run message message=trigger.message
+  run order message=trigger.message issuer="ct_shop"
   joinThread thread=order.thread
   tagThread value=order.number
   tagThread value=order.tracking
@@ -63,7 +63,7 @@ def test_a_repeat_of_a_stored_message_runs_no_rules():
 
 BLOCK = """
 rule all "Everything"
-  run message
+  run message message=trigger.message
   labelThread label=lb_x
   addMessage type=next-step text="Read it"
   tagThread value=message.subject
@@ -71,7 +71,7 @@ rule all "Everything"
   notify phone=true
 
 rule block "Block"
-  run message
+  run message message=trigger.message
   if message.claimedFrom is "pest@pest.example"
   moveThread place=spam
 """
@@ -108,7 +108,10 @@ def test_blocking_goes_by_the_claimed_address_and_never_takes_a_conversation(ver
     ],
 )
 def test_when_your_rule_moves_a_thread_that_is_already_here(before, to, after):
-    text = f'rule m "M"\n run message\n if message.subject is "move"\n moveThread place={to}'
+    text = (
+        f'rule m "M"\n run message message=trigger.message\n'
+        f' if message.subject is "move"\n moveThread place={to}'
+    )
     walk = Walk("", yours=parse(text))
     first = walk.mail("", SHOP, "Hello")
     walk.core.you_move(first["thread"], before)
@@ -127,7 +130,7 @@ def test_an_out_of_office_reply_leaves_the_thread_waiting():
 
 def test_a_day_no_module_should_have_given_isnt_used():
     """`bill.due` with no `dates` between. Core has a limit of its own."""
-    text = 'rule b "B"\n run bill\n moveThread place=day date=bill.due'
+    text = 'rule b "B"\n run bill message=trigger.message\n moveThread place=day date=bill.due'
     walk = Walk("", yours=parse(text))
     for due, place in (("2027-03-05", "day"), ("2099-01-01", "inbox"), ("2027-02-01", "inbox")):
         assert walk.mail("", POWER, "Bill", f"Due {due}")["place"] == place
@@ -135,15 +138,15 @@ def test_a_day_no_module_should_have_given_isnt_used():
 
 DAYS = """
 rule one "One"
-  run message
+  run message message=trigger.message
   if message.subject is "one"
-  run bill
+  run bill message=trigger.message
   moveThread place=day date=bill.due
 
 rule two "Two"
-  run message
+  run message message=trigger.message
   if message.subject is "two"
-  run bill
+  run bill message=trigger.message
   moveThread place=day date=bill.due
 """
 
@@ -173,8 +176,8 @@ def test_only_the_rule_that_set_a_day_can_change_it(subject, by_hand, day):
 def test_two_weeks_from_now():
     text = """
 rule later "Later"
-  run message
-  run dates from=message.arrived daysAfter=14
+  run message message=trigger.message
+  run dates today=trigger.today from=message.arrived daysAfter=14
   moveThread place=day date=dates.day"""
     assert Walk("", yours=parse(text)).mail("", SHOP, "Hello")["day"] == "2027-03-15"
 
@@ -203,12 +206,12 @@ def test_moving_it_by_hand_cancels_a_delay():
 
 LABELS = """
 rule on "On"
-  run message
+  run message message=trigger.message
   if message.subject contains "on"
   labelThread label=lb_x
 
 rule off "Off"
-  run message
+  run message message=trigger.message
   if message.subject contains "off"
   unlabelThread label=lb_x
 """
@@ -242,7 +245,7 @@ def test_on_and_off_for_one_message_the_first_rule_decides():
 
 
 def stored(steps):
-    walk = Walk("", yours=parse(f'rule r "R"\n run message\n{steps}'))
+    walk = Walk("", yours=parse(f'rule r "R"\n run message message=trigger.message\n{steps}'))
     row = walk.mail("", SHOP, "person")
     return walk.core.messages["m1"], row
 
@@ -313,8 +316,8 @@ def test_a_rule_never_adds_a_message_that_sends(monkeypatch):
 def test_mail_is_stored_when_the_handler_itself_raises_an_error(monkeypatch, rules_ran):
     """Even if every rule had run first, none of what they asked for counts."""
 
-    def broken(rules, call, on_error):
-        actions = run_rules(rules, call, on_error) if rules_ran else []
+    def broken(rules, *rest):
+        actions = run_rules(rules, *rest) if rules_ran else []
         raise RuntimeError(f"after {len(actions)} actions")
 
     monkeypatch.setattr(core, "run_rules", broken)
@@ -356,10 +359,10 @@ def test_each_of_the_two_works_without_the_other():
 def test_after_everything_still_runs_when_the_rules_above_break_the_handler(monkeypatch):
     walk = Walk("")
 
-    def broken(rules, call, on_error):
+    def broken(rules, *rest):
         if not isinstance(rules, list):  # only core's own come as one
             raise RuntimeError("broken")
-        return run_rules(rules, call, on_error)
+        return run_rules(rules, *rest)
 
     monkeypatch.setattr(core, "run_rules", broken)
     row = walk.mail("", SHOP, "Hello")
@@ -380,12 +383,13 @@ def test_nothing_is_sent_to_the_phone_for_what_a_rule_marked_read():
 
 def test_at_most_two_added_and_two_finished_for_one_message():
     adds = "\n".join(
-        f'rule a{n} "A{n}"\n run message\n if message.subject is "add"\n'
+        f'rule a{n} "A{n}"\n run message message=trigger.message\n if message.subject is "add"\n'
         f' addMessage type=next-step text="{n}"'
         for n in (1, 2, 3)
     )
-    done = 'rule f "F"\n run message\n if message.subject is "done"\n' + "\n".join(
-        f" finishMessages rule=a{n}" for n in (1, 2, 3)
+    done = (
+        'rule f "F"\n run message message=trigger.message\n if message.subject is "done"\n'
+        + "\n".join(f" finishMessages rule=a{n}" for n in (1, 2, 3))
     )
     walk = Walk("", yours=parse(f"{adds}\n{done}"))
     first = walk.mail("", SHOP, "add")
@@ -465,11 +469,11 @@ def test_an_action_that_core_cant_carry_out_doesnt_lose_the_message(steps):
 
 TAGS = """
 rule tags "Tags"
-  run message
+  run message message=trigger.message
   if message.domain is "shop.example"
   run contacts email=message.from
-  run order as o issuer=contacts.id
-  run courier as order
+  run order as o message=trigger.message issuer=contacts.id
+  run courier as order message=trigger.message
   joinThread thread=o.thread
   tagThread value={tag}
 """
@@ -494,7 +498,10 @@ def test_a_rule_cant_write_under_a_modules_name(tag, stored):
 
 def test_no_rule_can_tag_for_a_forged_sender():
     walk = Walk("", yours=[])
-    text = 'rule t "T"\n run order\n tagThread value=order.tracking'
+    text = (
+        'rule t "T"\n run order message=trigger.message issuer="ct_shop"\n'
+        " tagThread value=order.tracking"
+    )
     walk.core.rules += parse(text)
     for verified, tags in ((False, set()), (True, {("order.tracking", "TRK-A1")})):
         row = walk.mail("", SHOP, "Hello", "TRK-A1", verified=verified)
@@ -541,12 +548,12 @@ def chosen_place(draft):
 
 BIN = """
 rule bin "Bin"
-  run message
+  run message message=trigger.message
   if message.subject contains "bill"
   moveThread place=trash
 
 rule halt "Halt"
-  run message
+  run message message=trigger.message
   if message.subject contains "passed"
   stop
 """

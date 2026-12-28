@@ -9,6 +9,7 @@ from test_saved import her_thread
 
 from rulespike.check import problems
 from rulespike.core import DAY, START
+from rulespike.modules import module, needed
 from rulespike.notation import parse
 from rulespike.setup import IDS
 from rulespike.types import TIME as COMES
@@ -36,7 +37,12 @@ def test_a_day_that_you_or_a_rule_chose():
     assert core.hours_pass(3 * DAY - 1) == [] and place(core) == "day"
     (plan,) = core.hours_pass(1)
     assert (place(core), time(core), plan["notify"]) == ("now", None, True)
-    walk = Walk("", yours=parse('rule b "B"\n run bill\n moveThread place=day date=bill.due'))
+    walk = Walk(
+        "",
+        yours=parse(
+            'rule b "B"\n run bill message=trigger.message\n moveThread place=day date=bill.due'
+        ),
+    )
     walk.mail("", POWER, "Bill", "Due 2027-03-03")
     walk.core.hours_pass(2 * DAY)
     assert place(walk.core) == "now"
@@ -73,12 +79,12 @@ def test_with_emptying_below_its_time_a_delay_to_trash_deletes_at_once():
 def test_a_move_or_a_new_time_clears_next_for_the_rules_below(move):
     move += " place=archive hours=5" if "Later" in move else ""
     text = f"""{TIME}rule a "A"
-  run dates from="2027-03-02" daysAfter=3
+  run dates today=trigger.today from="2027-03-02" daysAfter=3
   {move}
 
 rule b "B"
-  run currentThread
-  if currentThread.next exists
+  run thread thread=trigger.thread
+  if thread.next exists
   labelThread label=lb_x"""
     core = her_thread(text).core
     core.threads["th_2"]["time"] = {"due": DAY, "next": "archive", "by": "r"}
@@ -201,7 +207,10 @@ def test_with_the_rule_off_nothing_moves_and_it_doesnt_come_again(off):
 
 
 def test_a_day_that_came_and_moved_nothing_breaks_no_rule_that_sets_one():
-    text = 'rule b "B"\n run bill\n moveThread place=day date=bill.due\n labelThread label=lb_x'
+    text = (
+        'rule b "B"\n run bill message=trigger.message\n'
+        " moveThread place=day date=bill.due\n labelThread label=lb_x"
+    )
     walk = Walk("", yours=parse(text), off=["its-time"])
     first = walk.mail("", POWER, "Bill", "Due 2027-03-03")
     walk.core.hours_pass(2 * DAY)
@@ -220,21 +229,28 @@ def test_a_time_that_comes_is_nothing_you_did_so_the_thread_can_still_be_archive
 # --- something breaks ---
 
 
-BAD = 'rule bad "Bad"\n run order issuer="ct_shop"\n if order.number missing\n'
+BAD = 'rule bad "Bad"\n run holiday today=trigger.today\n if holiday.name missing\n'
 BAD += " labelThread label=lb_x\n"
+
+
+def holiday(args, answers):
+    return {"result": {}}
+
+
+HOLIDAY = module(holiday, {"name": "text"}, {"today": needed("date")}, plugin=True)
 
 
 @pytest.mark.parametrize("how", ["module", "off", "rule"])
 @pytest.mark.parametrize("where", ["trash", "day"])
 def test_if_anything_failed_nothing_is_deleted_and_it_is_tried_again(how, where):
     """A rule that would have kept the thread may be the one that failed."""
-    core = her_thread(TIME + BAD if how != "rule" else "").core
+    core = her_thread(TIME + BAD if how != "rule" else "", replace=[dict(HOLIDAY)]).core
     if how == "rule":
         core.rules.insert(0, {"id": "r", "when": COMES, "name": "R", "steps": ["x"]})
     if how == "module":
-        core.modules["order"] = swap("order", crashes)
+        core.modules["holiday"] |= {"run": crashes}
     if how == "off":
-        core.off = {"order"}
+        core.off = {"holiday"}
     core.you_move("th_2", where, "2027-03-31")
     due = time(core)
     (plan,) = core.hours_pass(30 * DAY)
@@ -250,8 +266,8 @@ def test_if_anything_failed_nothing_is_deleted_and_it_is_tried_again(how, where)
 
 
 def test_while_it_is_tried_again_the_phone_is_quiet():
-    core = her_thread(f'{TIME}{BAD}rule n "N"\n notify phone=true').core
-    core.modules["order"] = swap("order", crashes)
+    core = her_thread(f'{TIME}{BAD}rule n "N"\n notify phone=true', replace=[dict(HOLIDAY)]).core
+    core.modules["holiday"] |= {"run": crashes}
     core.set_days("now", 1)
     core.you_move("th_2", "now")
     assert [plan["notify"] for plan in core.hours_pass(DAY)] == [False]
@@ -261,7 +277,8 @@ def test_while_it_is_tried_again_the_phone_is_quiet():
 
 def test_a_rule_that_names_a_deleted_label_is_no_reason_to_try_again():
     text = (
-        f'{TIME}rule g "G"\n run currentThread\n if currentThread.labels contains lb_gone\n stop\n'
+        f'{TIME}rule g "G"\n run thread thread=trigger.thread\n'
+        f" if thread.labels contains lb_gone\n stop\n"
     )
     core = her_thread(f'{text}rule p "P"\n labelThread label=lb_gone', off=["emptying"]).core
     core.you_move("th_2", "trash")
@@ -317,8 +334,8 @@ def test_a_changed_number_of_days_leaves_a_delay():
 
 
 KEEP = f"""{TIME}rule keep "Keep"
-  run currentThread
-  if currentThread.labels contains lb_family
+  run thread thread=trigger.thread
+  if thread.labels contains lb_family
   stop
 """
 
@@ -335,9 +352,9 @@ def test_a_rule_of_yours_keeps_one_label_out_of_emptying():
 
 def test_a_rule_can_give_it_another_time():
     text = f"""{TIME}rule a "A"
-  run currentThread
-  if currentThread.next missing
-  if currentThread.place is inbox
+  run thread thread=trigger.thread
+  if thread.next missing
+  if thread.place is inbox
   moveThreadLater place=archive hours=5"""
     core = her_thread(text).core
     core.set_days("inbox", 1)
@@ -358,7 +375,7 @@ def test_only_next_can_hide_what_you_can_see():
     assert (place(core), time(core)) == ("now", None)
     # And not because of a message that arrives.
     core.threads["th_2"]["time"] = {"due": 99, "next": "archive", "by": "r"}
-    text = 'rule a "A"\n run currentThread\n moveThread place=currentThread.next'
+    text = 'rule a "A"\n run thread thread=trigger.thread\n moveThread place=thread.next'
     core.rules = parse(f'rule j "J"\n joinThread thread=th_2\n{text}')
     draft = her_thread().draft(SHOP, "Hello", id="m9")["message"]
     core.receive(draft | {"verified": True})
@@ -371,9 +388,9 @@ def test_a_rule_sees_the_labels_that_rules_above_it_put_on_or_took_off():
   unlabelThread label=lb_y
 
 rule b "B"
-  run currentThread
-  if currentThread.labels contains lb_x
-  if currentThread.labels containsNot lb_y
+  run thread thread=trigger.thread
+  if thread.labels contains lb_x
+  if thread.labels containsNot lb_y
   moveThread place=inbox"""
     core = her_thread(text).core
     core.threads["th_2"]["labels"]["lb_y"] = "r"
@@ -400,7 +417,7 @@ def test_with_emptying_first_only_what_was_30_days_in_trash_or_spam_is_deleted(s
     core.rules = [rule for rule in core.rules + parse(KEEP) if rng.random() < 0.9]
     rng.shuffle(core.rules)
     core.rules.sort(key=lambda rule: rule["id"] != "emptying")
-    if fails := rng.choice([None, None, "currentThread", "contacts"]):
+    if fails := rng.choice([None, None, "thread", "contacts"]):
         core.modules[fails] = swap(fails, crashes)
     for _ in range(40):
         if rng.random() < 0.4:
@@ -415,7 +432,7 @@ def test_with_emptying_first_only_what_was_30_days_in_trash_or_spam_is_deleted(s
         for gone in set(before) - set(core.threads):
             where, since = before[gone]
             assert where in ("trash", "spam") and core.hours - since >= 30 * DAY
-            assert fails != "currentThread"
+            assert fails != "thread"
         for thread in core.threads.values():
             assert fails or not thread["time"] or thread["time"]["due"] > core.hours
         check(walk)
@@ -428,10 +445,12 @@ def test_what_its_rules_can_use():
         (rule,) = parse(f'{TIME}rule r "R"\n{steps}')
         return " ".join(problems(rule, manifests, IDS))
 
-    assert wrong(" run currentThread\n if currentThread.labels contains lb_x\n stop") == ""
+    assert wrong(" run thread thread=trigger.thread\n if thread.labels contains lb_x\n stop") == ""
     for name in ("message", "findThread", "email", "bill", "order"):
-        assert f"{name} has no message when" in wrong(f" run {name}\n stop")
-    start = " run currentThread\n if currentThread.place is now\n "
+        assert f"{name} needs message" in wrong(f" run {name}\n stop")
+        run = f" run {name} message=trigger.message\n stop"
+        assert "no trigger.message when time.comes" in wrong(run)
+    start = " run thread thread=trigger.thread\n if thread.place is now\n "
     good = ("labelThread label=lb_x", "unlabelThread label=lb_x", "moveThread place=desk")
     good += ("moveThreadLater place=trash hours=1", "notify phone=true", "deleteForGood")
     assert [wrong(start + action) for action in good] == [""] * len(good)

@@ -91,12 +91,12 @@ def test_archiving_by_hand_once_doesnt_stop_the_rule_for_ever():
 def test_nor_does_mail_that_a_rule_archived_long_ago():
     text = """
 rule file "File"
-  run message
+  run message message=trigger.message
   if message.subject is "old news"
   moveThread place=archive
 
 rule keep "Keep together"
-  run message
+  run message message=trigger.message
   if message.domain is "nas.example"
   joinThread thread=th_backups"""
     walk = Walk("", yours=[*parse(text), *load("yours")])
@@ -128,7 +128,7 @@ def test_the_other_way_is_a_rule_above_that_only_stops():
     """This works too, and guards every rule below it."""
     text = """
 rule known-senders "Known senders"
-  run message
+  run message message=trigger.message
   run contacts email=message.from
   if contacts.count isNot 0
   stop
@@ -143,9 +143,9 @@ rule known-senders "Known senders"
     ("sender", "verified", "contacts_work", "place"),
     [
         ("news@garden.example", True, True, "archive"),
-        ("news@garden.example", False, True, "archive"),
+        ("news@garden.example", False, True, "inbox"),  # nobody knows who it is really from
         (SHOP, True, True, "inbox"),
-        (SHOP, False, True, "archive"),  # nobody knows who it is really from
+        (SHOP, False, True, "inbox"),
         (SHOP, True, False, "inbox"),
         ("news@garden.example", True, False, "inbox"),
     ],
@@ -166,7 +166,7 @@ def test_an_exception_still_protects_when_the_module_has_failed(exception):
     """`isNot` and `missing` would hold, and so archive your family's mail."""
     text = f"""
 rule tidy "Tidy"
-  run message
+  run message message=trigger.message
   run contacts email=message.from
   if {exception}
   moveThread place=archive"""
@@ -175,10 +175,8 @@ rule tidy "Tidy"
     assert walk.mail("", SISTER, "Hello")["place"] == "inbox"
     failed = Walk("", yours=parse(text), replace=[swap("contacts", crashes)])
     assert failed.mail("", SISTER, "Hello")["place"] == "inbox"
-    # Somebody unknown has no labels, so an email that only claims to be from your sister isn't
-    # an exception. With no ID at all, the text isn't there to compare.
-    forged = walk.mail("", SISTER, "Hello", verified=False)["place"]
-    assert forged == ("archive" if "labels" in exception else "inbox")
+    # Nor does it do anything to an email that only claims to be from your sister.
+    assert walk.mail("", SISTER, "Hello", verified=False)["place"] == "inbox"
 
 
 def test_the_wrong_order_hides_a_confirmation():
@@ -198,8 +196,8 @@ def test_a_bad_date_must_not_end_the_rule():
     """Under the older design a `run` that gave nothing ended the rule, as this `if` does."""
     new = """
 rule bill "Bill"
-  run bill
-  run dates as pay from=bill.due daysBefore=3 within=60
+  run bill message=trigger.message
+  run dates as pay today=trigger.today from=bill.due daysBefore=3 within=60
   moveThread place=day date=pay.day
   addMessage type=next-step text="Pay it"
 """
@@ -280,7 +278,7 @@ def test_a_shop_that_says_delivered_with_no_tracking_number_means_all_of_it():
 
 PRIVATE = """
 rule private "Private"
-  run bill
+  run bill message=trigger.message
   if bill.isBill is true
   summariseThread summariser=none
 """
@@ -310,7 +308,7 @@ def test_text_stays_private_even_if_a_later_rule_gives_text_of_your_own():
     """Your own text would leave the message open to a later AI summary of the thread."""
     later = """
 rule later "Later"
-  run message
+  run message message=trigger.message
   if message.type is email
   summariseThread summariser=text text="A bill"
 """
@@ -338,7 +336,7 @@ def test_a_rule_can_ask_for_a_new_thread_even_for_a_reply():
         parse(
             f"""
 rule apart "Apart"
-  run message
+  run message message=trigger.message
   if message.from is "{POWER}"
   joinThread thread=new
 """
@@ -353,7 +351,7 @@ rule apart "Apart"
 def test_a_module_that_failed_isnt_tried_again_for_that_message():
     """Not even when an answer it was given has changed: it may be a paid call."""
 
-    def fails_late(message, args, answers):
+    def fails_late(args, answers):
         if not answers:
             return {"questions": [{"find": "thread", "by": "order.number", "is": "1"}]}
         raise RuntimeError("broken")
@@ -370,9 +368,9 @@ def test_a_module_that_failed_isnt_tried_again_for_that_message():
 
 ORDER_ONLY = """
 rule order "Order"
-  run message
+  run message message=trigger.message
   if message.from is "%s"
-  run order
+  run order message=trigger.message issuer="ct_shop"
   joinThread thread=order.thread
 """.replace("%s", SHOP)
 
@@ -382,18 +380,18 @@ def test_a_delay_that_archives_a_thread_is_the_end_of_what_kept_it(delay_to, aft
     """As when you archive it, or a rule does. A thread in trash isn't finished with that way."""
     text = f"""
 rule later "Later"
-  run message
+  run message message=trigger.message
   if message.subject is "code"
   moveThreadLater place={delay_to} hours=1
 
 rule again "Again"
-  run message
+  run message message=trigger.message
   if message.subject is "again"
   joinThread thread=th_2
   moveThread place=now
 
 rule clear "Clear"
-  run message
+  run message message=trigger.message
   if message.subject is "clear"
   joinThread thread=th_2
   moveThread place=archive wholeThread=true

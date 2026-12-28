@@ -7,13 +7,12 @@ has changed. For what you write, `you_send` and `you_save` do it all.
 import json
 from datetime import date, timedelta
 
-from rulespike.exchange import IDS, READS, Refused, exchange, is_id
+from rulespike.exchange import IDS, PARTS, Refused, exchange, is_id
 from rulespike.handler import run_rules
 from rulespike.senders import domains
 from rulespike.types import ARRIVES, PRE_SEND, SAVED, TIME, TYPES, can_add
 
 BY_REPLY = "findThread.thread"  # where a reply header leads, whoever sent it
-NEXT = "currentThread.next"
 SEEN = ("inbox", "now")
 HIDDEN = ("spam", "trash")
 PLACES = (*SEEN, "archive", "listen", "desk", "think", "day", *HIDDEN)
@@ -36,7 +35,12 @@ START, DAY = date(2027, 3, 1), 24  # when the clock starts, and the hours in a d
 DAYS = {"trash": 30, "spam": 30}  # how long a thread is in a place before its time comes
 FURTHEST = 400  # days ahead, whatever a module says
 GUARDED = ("holdMessage", "deleteForGood")
+LOOKS = 2  # threads that a message's rules can look at, besides its own
 MOST = 2  # messages added because of one that arrives, and finished
+
+
+class TooMany(Refused):
+    """One thread more than the rules can look at."""
 
 
 class Core:
@@ -59,10 +63,11 @@ class Core:
 
     def register(self, module):
         name = module["manifest"]["name"]
-        if name == "my" or name.startswith("my-") or name in self.modules:
+        if name in ("my", "trigger") or name.startswith("my-") or name in self.modules:
             raise ValueError(f"{name}: the name is taken")
-        if module["plugin"] and set(module["manifest"]["reads"]) - set(READS):
-            raise ValueError(f"{name}: it reads what can't be read")
+        for arg in module["manifest"]["args"].values() if module["plugin"] else ():
+            if set(arg.get("reads", ())) - set(PARTS.get(arg["kind"], ())):
+                raise ValueError(f"{name}: it reads what can't be read")
         self.modules[name] = module
 
     def add_contact(self, contact):
@@ -110,7 +115,10 @@ class Core:
         return draft
 
     def run(self, draft):
-        draft["asked"], draft["broken"] = [], []
+        draft["asked"], draft["broken"], draft["looked"] = [], [], set()
+        about = draft["message"].get("about")
+        own = {"thread": about} if about else {"message": draft["message"]["id"]}
+        draft["trigger"] = {k: {"id": v} for k, v in own.items()} | {"today": self.today}
 
         def on_error(rule, error):
             draft["broken"].append(rule)
@@ -128,6 +136,7 @@ class Core:
                         draft, name, args, so_far + actions
                     ),
                     on_error,
+                    draft["trigger"],
                 )
             except Exception as error:
                 # Nothing that these asked for counts.
@@ -158,7 +167,9 @@ class Core:
         if about and self.threads.get(about, {}).get("time") != message["time"]:
             return None  # it has moved since
         try:
-            while any(self.answer(message, q, so_far) != a for q, so_far, a in draft["asked"]):
+            while draft["trigger"]["today"] != self.today or any(
+                self.answer(message, q, so_far) != a for q, so_far, a in draft["asked"]
+            ):
                 draft["reruns"] += 1
                 self.run(draft)
             if again := bool(about and (draft["broken"] or draft["failed"])):
@@ -180,13 +191,17 @@ class Core:
     def call(self, draft, name, args, actions):
         """A module's values: kept ones, if every answer they came from is still the same."""
         message, so_far, manifest = draft["message"], list(actions), self.modules[name]["manifest"]
-        if not self.right_kinds(args, manifest["args"]):
+        wants = manifest["args"]
+        if not self.right_kinds(args, {k: arg["kind"] for k, arg in wants.items()}):
             draft["failed"].add(name)
             self.log.append(f"{name}: an argument is of the wrong kind")
             return {}
+        if any(arg.get("needed") and k not in args for k, arg in wants.items()):
+            return {}  # its value is missing. That isn't a failure
         args = {k: v["value"] for k, v in args.items()}
 
         def ask(question):
+            self.look(draft, question, so_far)
             answer = self.answer(message, question, so_far)
             asked.append((question, so_far, answer))
             return answer
@@ -194,21 +209,37 @@ class Core:
         key = json.dumps([name, manifest["version"], args], sort_keys=True)
         values, before = draft["results"].get(key, ({}, None))
         asked = []
-        if before is None or any(ask(question) != answer for question, answer in before):
-            asked, values = [], {}
-            try:
+        try:
+            if before is None or any(ask(question) != answer for question, answer in before):
+                asked, values = [], {}
                 if self.modules[name]["plugin"] and name in self.off:
                     raise Refused("it is turned off")
                 self.runs.append((message["id"], name))
-                values = exchange(self.modules[name], message, args, ask)
-            except Exception as error:
-                draft["failed"].add(name)
-                self.log.append(f"{name}: {type(error).__name__}: {error}")
-                draft["results"][key] = ({}, [])  # no answers to compare, so it stays failed
-            else:
+                values = exchange(self.modules[name], args, ask)
                 draft["results"][key] = (values, [(q, a) for q, _, a in asked])
+        except Exception as error:
+            draft["failed"].add(name)
+            self.log.append(f"{name}: {type(error).__name__}: {error}")
+            values = {}
+            if not isinstance(error, TooMany):  # as it can look once the message is in the thread
+                draft["results"][key] = ({}, [])  # no answers to compare, so it stays failed
         draft["asked"] += asked
         return values
+
+    def look(self, draft, question, actions):
+        """The commit checks each thread that was looked at, so there can't be many."""
+        thread_id = question["is"]
+        about_one = question["by"] == "thread" or question["find"] == "tags"
+        if not about_one or thread_id not in self.threads:
+            return
+        looked = draft["looked"] | {thread_id}
+        if len(looked) > LOOKS:
+            own = self.decide(draft["message"], actions)["joined"].get("thread", {}).get("id")
+            if len(looked - {own}) > LOOKS:
+                raise TooMany(
+                    f"it would look at more than {LOOKS} threads besides the message's own"
+                )
+        draft["looked"] = looked
 
     def right_kinds(self, args, kinds):
         """Whether each argument holds what it should. An ID doesn't say what it is the ID of. If a
@@ -228,12 +259,17 @@ class Core:
 
     def kind_of(self, source):
         module, _, key = source.partition(".")
+        if module == "trigger":
+            return key  # each is named for its kind, and `today` isn't an ID
         return self.modules[module]["manifest"]["values"].get(key)
 
     def answer(self, message, question, actions):
         find, by, value = question["find"], question["by"], question["is"]
-        if find == "today":
-            return self.today
+        if find == "parts":
+            everything = self.thread_now(message, value, actions) if by == "thread" else message
+            if by == "message" and value != message["id"]:
+                raise Refused("that isn't the message that these rules are for")
+            return {k: v for k, v in everything.items() if k in question["reads"]}
         if find == "contact":
             return self.contact(value)
         if find == "tags":
@@ -246,27 +282,29 @@ class Core:
             return any(m["by"] == "you" and not m["private"] for m in wrote)
         wanted = message.get("wantedThread")  # what you write asks for a thread
         wanted = wanted if wanted and wanted["id"] in self.threads else None
-        if find == "decided":
-            if message["when"] == PRE_SEND and wanted:
-                # No rule has joined it there yet, but that is where you are writing.
-                ask = {"thread": {"value": wanted, "source": None}}
-                actions = [*actions, {"do": "joinThread", "args": ask, "rule": None}]
-            plan = self.decide(message, actions)
-            now = {"isNew": plan["isNew"]} | plan["decided"]
-            return {k: v for k, v in now.items() if k in value}
         if find == "soFar":
             held = {"held": True} if holds(actions) else {}
             asks = {"wantedThread": wanted} if wanted else {}
             return self.decide(message, actions)["joined"] | asks | held
         if by == "message.id":
             known = self.messages.get(value, {"private": True})
-            # Nothing finds suspect mail, wherever it went.
-            unfit = known["private"] or known["message"]["suspect"]
+            # Nothing finds suspect mail, wherever it went. And yours has the thread it asks for.
+            unfit = known["private"] or known["message"]["suspect"] or message["when"] != ARRIVES
             found = None if unfit else known["thread"]
         else:
             found = self.live(self.tags.get((by, value)))
         # Always a thread: one that isn't there yet has a name of its own.
         return {"thread": {"id": found or f"new:{by}={value}"}, "isNew": found is None}
+
+    def thread_now(self, message, thread_id, actions):
+        """A thread, as the rules above have left it if it is the one that the message is in."""
+        plan = self.decide(message, actions)
+        if plan["joined"] != {"thread": {"id": thread_id}}:
+            if thread_id not in self.threads:
+                new = thread_id == "new" or thread_id.startswith("new:")
+                return {"id": thread_id, "isNew": True, "labels": []} if new else {}
+            plan = self.decide(self.about(thread_id), [])
+        return {"id": thread_id, "isNew": plan["isNew"]} | plan["decided"]
 
     def live(self, thread_id):
         """A thread in spam can't be joined, so a tag that leads there leads nowhere."""
@@ -354,7 +392,7 @@ class Core:
         plan["kept"], can_sweep = kept, not kept and not still_open
         place = self.place(message, thread, every("moveThread"), picked, value, can_sweep)
         plan["place"], plan["time"], mover = place
-        # What the modules `message` and `currentThread` say: only what is really decided, not what
+        # What the modules `message` and `thread` say: only what is really decided, not what
         # core falls back on.
         plan["joined"] = {"thread": {"id": target}} if target else {}
         plan["decided"] = {"place": {"id": plan["place"]}} if thread or mover else {}
@@ -457,7 +495,7 @@ class Core:
                 return to, day, action
             if to == now == "day" and had and had["by"] == action["rule"]:
                 return to, day, action  # its own day, so it can change it
-            if message["when"] == TIME and action["args"]["place"]["source"] == NEXT:
+            if message["when"] == TIME and (thread["time"] or {}).get("next") == to:
                 return to, day, action  # it was allowed when that was set
             stays = now, had, action
             if to in HIDDEN:
@@ -654,9 +692,12 @@ class Core:
         return [self.commit(self.prepare_time(thread_id)) for thread_id, _ in due]
 
     def prepare_time(self, thread_id):
-        time = self.threads[thread_id]["time"]
-        about = {"about": thread_id, "time": time, "suspect": False}
-        return self.run_new({"id": (TIME, thread_id), "when": TIME} | about)
+        return self.run_new(self.about(thread_id))
+
+    def about(self, thread_id):
+        """What stands for the message when a thread's time comes."""
+        what = {"id": (TIME, thread_id), "when": TIME, "about": thread_id, "suspect": False}
+        return what | {"time": self.threads[thread_id]["time"]}
 
 
 def holds(actions):

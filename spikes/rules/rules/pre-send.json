@@ -1,6 +1,6 @@
 [
   {"id": "everyone", "when": "message.preSend", "name": "Everyone at the club", "description": "A firm one. It doesn't ask about sendAnyway, so it always holds, and says that you can't send it anyway.", "steps": [
-    {"run": "message"},
+    {"run": "message", "args": {"message": {"ref": "trigger.message"}}},
     {"if": ["message.to", "contains", ["everyone@club.example"]]},
     {"do": "holdMessage", "args": {"text": "Only the secretary writes to the whole club.", "allowSendAnyway": false}}
   ]}

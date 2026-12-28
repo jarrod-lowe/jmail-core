@@ -4,7 +4,6 @@ from copy import deepcopy
 
 import pytest
 
-from rulespike import modules
 from rulespike.notation import parse
 from rulespike.senders import can_be_a_contact
 from rulespike.setup import CONTACTS
@@ -89,8 +88,14 @@ def test_any_address_of_the_shops_contact_finds_the_order(address):
 
 def test_with_no_issuer_there_is_no_number():
     """A number alone would mix two shops, so `order` gives none."""
-    given = {"subject": "Order 1001", "text": ""}
-    assert modules.order(given, {}, []) == {"result": {"isOrder": False}}
+    text = (
+        'rule r "R"\n run order message=trigger.message issuer=contacts.id\n'
+        " if order.isOrder missing\n"
+    )
+    walk = Walk("", yours=parse(f"{text} labelThread label=lb_x"))
+    row = walk.mail("", SHOP, "Order 1001")
+    assert (row["labels"], row["log"]) == (["x"], [])
+    assert "order" not in [name for _, name in walk.core.runs]
 
 
 def test_a_member_cant_join_anothers_order_by_its_number():
@@ -133,7 +138,7 @@ def test_a_shops_marketing_isnt_shopping():
 def test_a_label_on_a_person_puts_nothing_on_their_threads():
     walk = Walk("", yours=[])
     assert walk.mail("", SHOP, "Order 1001")["labels"] == []
-    text = 'rule r "R"\n run message\n run contacts email=message.from\n'
+    text = 'rule r "R"\n run message message=trigger.message\n run contacts email=message.from\n'
     walk = Walk(
         "", yours=parse(text + " if contacts.labels contains lb_orders\n notify phone=true")
     )

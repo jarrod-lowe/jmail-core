@@ -232,9 +232,9 @@ def builds():
 
 PASSED = """
 rule passed "Build passed, and deleted"
-  run message
+  run message message=trigger.message
   if message.from is "builds@ci.example"
-  run build
+  run build message=trigger.message
   if build.result is "passed"
   joinThread thread=build.thread
   finishMessages rule=build-failed
@@ -316,19 +316,19 @@ def others():
 # --- modules that misbehave ---
 
 
-def crashes(*_, **__):
+def crashes(*_):
     raise RuntimeError("broken")
 
 
-def times_out(message, args, answers):
+def times_out(args, answers):
     raise TimeoutError("took more than 2 seconds")
 
 
-def forbidden(message, args, answers):
+def forbidden(args, answers):
     return {"questions": [modules.ask("thread", "build.branch", "ci.example/main")]}
 
 
-def invents_thread(message, args, answers):
+def invents_thread(args, answers):
     return {"result": {"thread": {"id": "th_backups"}}}
 
 
@@ -358,17 +358,17 @@ def bad_modules():
 EXCEPT = """
 rule quiet "Quiet"
   | Nothing reaches the phone, except from family.
-  run message
+  run message message=trigger.message
   run contacts email=message.from
   if contacts.labels containsNot lb_family
   notify phone=false
 
 rule sales "Sales"
   | A shop's mailing list is archived, except when it is about an order.
-  run message
+  run message message=trigger.message
   run contacts email=message.from
   if contacts.labels contains lb_orders
-  run email
+  run email message=trigger.message
   if email.list exists
   if message.subject containsNot "order", "refund"
   moveThread place=archive
@@ -426,7 +426,7 @@ BOAT = """
 when message.preSend
 
 rule boat "Boat"
-  run message
+  run message message=trigger.message
   if message.subject startsWith "Boat:"
   joinThread thread=BOAT
   labelThread label=lb_x

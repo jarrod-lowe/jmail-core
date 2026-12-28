@@ -10,20 +10,26 @@ from datetime import date
 ROUNDS = 2
 # What every plugin may ask, about a tag named after itself and one of its values. None is approved.
 QUESTIONS = ("thread", "tags")
-# All that a plugin may read, if its manifest says so: parts of a message and a thread, and `today`.
-OF_MESSAGE = ("type", "from", "domain", "claimedFrom", "claimedDomain", "subject", "text")
-OF_MESSAGE += ("hasFile", "arrived", "to", "toCount")
-OF_THREAD = ("isNew", "place", "next", "labels")
-READS = (*(f"message.{name}" for name in OF_MESSAGE), *(f"thread.{name}" for name in OF_THREAD))
-READS += ("today",)
+# The parts that a plugin may want of a message or a thread that a rule gives it.
+PARTS = {
+    "message": (
+        *("type", "from", "domain", "claimedFrom", "claimedDomain", "subject", "text"),
+        *("hasFile", "arrived", "to", "toCount"),
+    ),
+    "thread": ("id", "isNew", "place", "next", "labels"),
+}
 # What an ID can be the ID of. It is written {"id": "th_1"} whatever it is, so what holds it says
 # which: an argument or a value, by its kind in the manifest, and a part of an answer, by this.
-IDS = ("thread", "label", "place", "type", "rule", "summariser")
+IDS = ("message", "thread", "label", "place", "type", "rule", "summariser")
 ANSWERS = {
     "thread": {"thread": "thread"},
     "contact": {"labels": "label"},
     "soFar": {"thread": "thread", "wantedThread": "thread"},
-    "decided": {"place": "place", "next": "place", "labels": "label"},
+}
+# And the same for the parts of a message or a thread.
+KINDS = {
+    "message": {"type": "type"},
+    "thread": {"place": "place", "next": "place", "labels": "label"},
 }
 
 
@@ -36,22 +42,22 @@ def wire(value):
     return json.loads(json.dumps(value))
 
 
-def exchange(module, message, args, ask):
-    """Run one module, and return its values. `ask` answers one question, and says what the thread
-    is now, and the date. It is sent only what it reads, and one that reads nothing gets only its
-    arguments."""
+def exchange(module, args, ask):
+    """Run one module, and return its values. It is sent its arguments, and nothing else. Of a
+    message or a thread, those are the parts it wants. `ask` answers one question."""
     manifest, answers = module["manifest"], []
-    was_given = given(args, manifest["args"])
-    message = {k: v for k, v in message.items() if f"message.{k}" in manifest["reads"]}
-    was_given |= given(message, {"type": "type"})
-    more, names = {}, [k for k in OF_THREAD if f"thread.{k}" in manifest["reads"]]
-    if names:
-        more = {"thread": ask({"find": "decided", "by": "thread", "is": names})}
-        was_given |= given(more["thread"], ANSWERS["decided"])
-    if "today" in manifest["reads"]:
-        more["today"] = ask({"find": "today", "by": "account", "is": "now"})
+    kinds = {name: arg["kind"] for name, arg in manifest["args"].items()}
+    was_given = given(args, {name: kind for name, kind in kinds.items() if kind not in PARTS})
+    args = dict(args)
+    for name, value in args.items():
+        if (kind := kinds[name]) in PARTS:
+            wants = manifest["args"][name]["reads"]
+            parts = ask({"find": "parts", "by": kind, "is": value["id"], "reads": wants})
+            was_given |= given(parts, KINDS[kind])
+            was_given |= {(kind, value["id"])} if "id" in wants else set()
+            args[name] = parts
     for round_number in range(ROUNDS + 1):
-        reply = wire(module["run"](wire(message), wire(args), wire(answers), **wire(more)))
+        reply = wire(module["run"](wire(args), wire(answers)))
         if "result" in reply:
             return checked(manifest, reply["result"], was_given)
         if round_number == ROUNDS:

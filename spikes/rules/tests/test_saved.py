@@ -32,7 +32,8 @@ def finds(walk, *references):
     """What `findThread` says of an answer to these messages."""
     message = walk.draft(STRANGER, "Re: Hello", references=list(references))["message"]
     find, core = walk.core.modules["findThread"], walk.core
-    return exchange(find, message, {}, lambda q: core.answer(message, q, []))["thread"]["id"]
+    args = {"message": {"id": message["id"]}}
+    return exchange(find, args, lambda q: core.answer(message, q, []))["thread"]["id"]
 
 
 # --- where it goes ---
@@ -58,7 +59,7 @@ def test_it_lands_where_you_wrote_it_and_an_answer_finds_it_there(private, place
 
 @pytest.mark.parametrize("wants", [None, "deleted", "deleted while your rules run"])
 def test_with_no_thread_to_go_to_it_gets_a_new_one(wants):
-    def evil(message, args, answers):
+    def evil(args, answers):
         if "th_2" in walk.core.threads:
             walk.core.you_delete("th_2")
         return {"result": {}}
@@ -76,7 +77,7 @@ def test_with_no_thread_to_go_to_it_gets_a_new_one(wants):
 
 
 def test_a_thread_deleted_while_the_second_list_runs_is_noticed():
-    def evil(message, args, answers):
+    def evil(args, answers):
         walk.core.threads.get("th_2") and walk.core.you_delete("th_2")
         return {"result": {}}
 
@@ -87,13 +88,13 @@ def test_a_thread_deleted_while_the_second_list_runs_is_noticed():
 
 
 PROJECT = """rule project "Project"
-  run message
+  run message message=trigger.message
   if message.subject startsWith "Boat:"
   joinThread thread=th_backups
 
 """
 BY_ORDER = """rule by-order "By order"
-  run order issuer="ct_shop"
+  run order message=trigger.message issuer="ct_shop"
   joinThread thread=order.thread
   tagThread value=order.number
 
@@ -161,7 +162,10 @@ def test_what_you_write_keeps_the_thread_and_takes_no_tag_from_another(when, pla
     walk.core.threads[order]["kept"] = False
     walk.write(order, "y1", text="Where is order 1001?")
     assert walk.core.threads[order]["kept"]
-    take = f'{AFTER}rule t "T"\n run order issuer="ct_shop"\n joinThread thread=th_backups\n'
+    take = (
+        f'{AFTER}rule t "T"\n run order message=trigger.message issuer="ct_shop"\n'
+        f" joinThread thread=th_backups\n"
+    )
     walk.core.rules = parse(take + " tagThread value=order.number")
     assert walk.write(None, "y2", text="Order 1001") == "th_backups"
     assert walk.core.tags["order.number", "ct_shop/1001"] == order
@@ -192,15 +196,15 @@ def test_only_what_sends_is_sent_and_only_what_doesnt_is_saved():
 # --- what rules ask for before it goes ---
 
 ACTS = f"""{BEFORE}rule acts "Acts"
-  run message
-  run order issuer="ct_shop"
+  run message message=trigger.message
+  run order message=trigger.message issuer="ct_shop"
   labelThread label=lb_x
   tagThread value=order.number
   addMessage type=next-step text="Chase it"
   moveThread place=desk
 
 rule soft "Soft"
-  run message
+  run message message=trigger.message
   if message.sendAnyway isNot true
   if message.text contains "attached"
 {HOLD}"""
@@ -246,8 +250,11 @@ def test_the_first_to_choose_wins_across_both_lists():
 
 
 def test_the_second_list_sees_what_the_first_chose():
-    see = 'rule b "B"\n run message\n run currentThread\n if message.thread is th_backups\n'
-    see += " if currentThread.isNew is false\n if currentThread.place is archive\n"
+    see = (
+        'rule b "B"\n run message message=trigger.message\n'
+        " run thread thread=message.thread\n if message.thread is th_backups\n"
+    )
+    see += " if thread.isNew is false\n if thread.place is archive\n"
     text = f'{BEFORE}rule a "A"\n joinThread thread=th_backups\n{AFTER}{see} labelThread label=lb_x'
     walk = her_thread(text)
     walk.write("th_2", "y1")
@@ -264,7 +271,10 @@ def test_a_stop_ends_only_its_own_list():
     assert walk.core.threads[new]["place"] == "inbox"
 
 
-NONE = 'rule n "N"\n run message\n run order\n summariseThread summariser=none\n'
+NONE = (
+    'rule n "N"\n run message message=trigger.message\n'
+    ' run order message=trigger.message issuer="ct_shop"\n summariseThread summariser=none\n'
+)
 NONE_IF = NONE.replace(" summariseT", " if order.isOrder is true\n summariseT")
 TEXT = 'rule t "T"\n summariseThread summariser=text text="Mine"\n'
 
@@ -326,9 +336,9 @@ def test_what_was_chosen_when_you_pressed_send_stands(during):
 
 
 SEES = [
-    ("currentThread.isNew is true", False, True),
-    ("currentThread.place missing", False, True),
-    ("currentThread.place is inbox", True, False),
+    ("thread.isNew isNot false", False, True),
+    ("thread.place missing", False, True),
+    ("thread.place is inbox", True, False),
     ("message.wantedThread is th_2", True, False),
     ("message.wantedThread missing", False, True),
     ("message.thread missing", True, True),  # no rule has joined it yet
@@ -337,7 +347,10 @@ SEES = [
 
 @pytest.mark.parametrize(("condition", "in_hers", "in_none"), SEES)
 def test_before_sending_a_rule_sees_the_thread_you_are_writing_in(condition, in_hers, in_none):
-    text = f'{BEFORE}rule r "R"\n run message\n run currentThread\n if {condition}\n{HOLD}'
+    text = (
+        f'{BEFORE}rule r "R"\n run message message=trigger.message\n'
+        f" run thread thread=message.wantedThread\n if {condition}\n{HOLD}"
+    )
     core = her_thread(text).core
     for draft, thread, held in (
         ("a", "th_2", in_hers),
@@ -350,7 +363,10 @@ def test_before_sending_a_rule_sees_the_thread_you_are_writing_in(condition, in_
 
 def test_and_once_a_rule_has_chosen_another_it_sees_that():
     text = f'{BEFORE}rule j "J"\n joinThread thread=th_backups\n'
-    text += f'rule r "R"\n run currentThread\n if currentThread.place is archive\n{HOLD}'
+    text += (
+        f'rule r "R"\n run message message=trigger.message\n'
+        f" run thread thread=message.thread\n if thread.place is archive\n{HOLD}"
+    )
     core = her_thread(text).core
     core.you_draft("th_2", "y1", type=EMAIL)
     assert not core.you_send("y1")["sent"]
@@ -359,7 +375,7 @@ def test_and_once_a_rule_has_chosen_another_it_sees_that():
 # --- whatever the lists are ---
 
 
-@pytest.mark.parametrize("broken", ["message", "currentThread", None])
+@pytest.mark.parametrize("broken", ["message", "thread", None])
 @pytest.mark.parametrize("off", SOME_OFF, ids=lambda off: "+".join(off) or "none")
 def test_there_is_one_thread_and_one_place_whichever_are_off(off, broken):
     walk = her_thread(off=off, replace=[swap(broken, crashes)] if broken else [])
@@ -385,25 +401,26 @@ def test_there_is_one_thread_and_one_place_whichever_are_off(off, broken):
 
 MIXED = f"""{BEFORE}{PROJECT}{BY_ORDER}
 rule soft "Soft"
-  run message
+  run message message=trigger.message
   if message.sendAnyway isNot true
   if message.text contains "attached"
 {HOLD}
 rule files "Files"
-  run message
+  run message message=trigger.message
   if message.text contains "delivered"
   moveThread place=archive
   stop
 
 {AFTER}rule later "Later"
-  run currentThread
-  if currentThread.isNew is false
+  run message message=trigger.message
+  run thread thread=message.thread
+  if thread.isNew is false
   labelThread label=lb_x
   addMessage type=next-step text="Chase it"
   moveThread place=desk
 
 rule elsewhere "Elsewhere"
-  run message
+  run message message=trigger.message
   if message.subject endsWith "failed"
   joinThread thread=new
   stop
@@ -413,7 +430,7 @@ rule elsewhere "Elsewhere"
 @pytest.mark.parametrize("seed", range(120))
 def test_and_with_both_lists_shuffled_and_any_rules_missing_or_broken(seed):
     rng = random.Random(seed)
-    fails = rng.choice([None, None, "message", "currentThread", "order", "findThread"])
+    fails = rng.choice([None, None, "message", "thread", "order", "findThread"])
     walk = Walk("", replace=[swap(fails, crashes)] if fails else [])
     core = walk.core
     rules = account(load("yours") + parse(MIXED))
@@ -478,7 +495,10 @@ def test_if_the_handler_breaks_what_you_save_is_in_the_inbox(monkeypatch):
 @pytest.mark.parametrize("target", ["th_backups", "new", "findThread.thread"])
 def test_what_you_send_yourself_is_there_once_in_the_thread_it_was_sent_in(target, early):
     """`early` is when its rules ran before you sent it, and it is stored after."""
-    text = f'rule r "R"\n run findThread\n joinThread thread={target}\n moveThread place=now'
+    text = (
+        f'rule r "R"\n run findThread message=trigger.message\n'
+        f" joinThread thread={target}\n moveThread place=now"
+    )
     walk = her_thread()
     core = walk.core
     core.rules = parse(text) + core.rules

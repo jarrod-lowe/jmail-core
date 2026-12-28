@@ -3,7 +3,10 @@ triggers: what a rule's `when` can be, each with a list of its own."""
 
 ARRIVES, PRE_SEND, SAVED = ("message.arrives", "message.preSend", "message.saved")
 TIME = "time.comes"  # for a thread. The others are for a message
-TRIGGERS = (ARRIVES, PRE_SEND, SAVED, TIME)
+# What each gives its rules to start from, with its kind. All else comes from a `run`.
+MESSAGE = {"message": "message", "today": "date"}
+TRIGGERS = {ARRIVES: MESSAGE, PRE_SEND: MESSAGE, SAVED: MESSAGE}
+TRIGGERS |= {TIME: {"thread": "thread", "today": "date"}}
 
 TYPES = {
     "email": {"sends": True, "private": False, "untilDone": False},

@@ -14,19 +14,19 @@ from rulespike.walks import SHOP, Walk
 MADE_UP = {"sends": False, "private": True, "untilDone": True}
 RULES = """
 rule adds "Adds"
-  run message
+  run message message=trigger.message
   if message.from is "orders@shop.example"
   joinThread thread=th_backups
   if message.subject contains "add"
   addMessage type={type} text="Look at it"
 
 rule finishes "Finishes"
-  run message
+  run message message=trigger.message
   if message.subject contains "finish"
   finishMessages rule=adds
 
 rule clears "Clears"
-  run message
+  run message message=trigger.message
   if message.subject contains "clear"
   moveThread place=archive wholeThread=true
 """

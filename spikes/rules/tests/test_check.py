@@ -9,9 +9,11 @@ from rulespike.setup import FILES, IDS, load
 from rulespike.types import TYPES
 
 MANIFESTS = {m["manifest"]["name"]: m["manifest"] for m in BUILT_IN + PLUGINS}
-SHOP = '  run message\n  if message.domain is "shop.example"\n  run order\n'
+SHOP = '  run message message=trigger.message\n  if message.domain is "shop.example"\n'
+SHOP += '  run order message=trigger.message issuer="ct_shop"\n'
 
-IF = "  run message\n  if message.type is email\n"
+MESSAGE = {"run": "message", "args": {"message": {"ref": "trigger.message"}}}
+IF = "  run message message=trigger.message\n  if message.type is email\n"
 
 
 def wrong_with(steps, **more):
@@ -33,8 +35,14 @@ def test_the_shipped_rules_can_be_saved_and_each_says_why_it_is_there(name):
     ("steps", "why"),
     [
         ("  joinThread thread=order.thread", "no run above it"),
-        ("  run message\n  labelThread label=message.subject", "must be a label"),
-        ("  run message\n  moveThread place=message.subject", "must be a place"),
+        (
+            "  run message message=trigger.message\n  labelThread label=message.subject",
+            "must be a label",
+        ),
+        (
+            "  run message message=trigger.message\n  moveThread place=message.subject",
+            "must be a place",
+        ),
         (SHOP + "  joinThread thread=order.number", "must be a thread"),
         (SHOP + "  tagThread value=order.colour", "doesn't exist"),
         (SHOP + '  tagThread value=order.tracking key="order.number"', "starts with my."),
@@ -42,20 +50,36 @@ def test_the_shipped_rules_can_be_saved_and_each_says_why_it_is_there(name):
         (SHOP + "  tagThread value=order.tracking key=my", "starts with my."),
         ('  run taggedThread key="order.number" value="1"', "starts with my."),
         ('  tagThread value="1001"', "must be a module's value"),
-        ("  run message as my", "can't be used"),
-        ("  run order\n  joinThread thread=order.thread", "check of who sent it"),
+        ("  run message as my message=trigger.message", "can't be used"),
+        (
+            "  run order message=trigger.message\n  joinThread thread=order.thread",
+            "check of who sent it",
+        ),
         ("  joinThread thread=th_backups", "check of who sent it"),
+        ("  run order issuer=1", "order needs message"),
+        ("  run contacts", "contacts needs email"),
+        ("  run thread", "thread needs thread"),
+        ("  run thread thread=trigger.message", "must be a thread, and this is a message"),
+        ("  run message message=trigger.today", "must be a message, and this is a date"),
+        ("  run message message=m1", "no message called m1"),
+        ("  run thread thread=trigger.thread", "no trigger.thread when message.arrives"),
+        (IF + "  joinThread thread=trigger.thread", "no trigger.thread when message.arrives"),
+        ("  run message as trigger message=trigger.message", "can't be used"),
+        ("  run trigger", "no module trigger"),
         ("  run order colour=1", "no argument colour"),
         ("  explode", "no action explode"),
         # Whose labels they are is only claimed.
         (
-            "  run message\n  run contacts email=message.claimedFrom\n"
+            "  run message message=trigger.message\n  run contacts email=message.claimedFrom\n"
             "  if contacts.labels contains lb_orders\n  joinThread thread=th_backups",
             "check of who sent it",
         ),
         # The order of the steps, and two of an action.
         (IF + "  stop\n  notify phone=true", "after a stop"),
-        ("  run message\n  notify phone=true\n" + IF, "before its first if"),
+        (
+            "  run message message=trigger.message\n  notify phone=true\n" + IF,
+            "before its first if",
+        ),
         (IF + "  notify phone=true\n  notify phone=false", "two notify"),
         (IF + "  moveThread place=now\n  moveThread place=desk", "two moveThread"),
         # What an action needs.
@@ -63,7 +87,10 @@ def test_the_shipped_rules_can_be_saved_and_each_says_why_it_is_there(name):
         (IF + "  addMessage type=next-step", "addMessage needs text"),
         (IF + "  setMessage", "setMessage needs a field"),
         (IF + "  moveThread place=day", "place=day needs a date"),
-        (IF + "  run bill\n  moveThread place=now date=bill.due", "no other place takes one"),
+        (
+            IF + "  run bill message=trigger.message\n  moveThread place=now date=bill.due",
+            "no other place takes one",
+        ),
         (IF + "  moveThread place=now wholeThread=true", "only for place=archive"),
         (IF + "  moveThread place=garden", "no place called garden"),
         (IF + "  moveThreadLater place=now hours=1", "only to archive or trash"),
@@ -78,13 +105,31 @@ def test_the_shipped_rules_can_be_saved_and_each_says_why_it_is_there(name):
         ("  run contacts\n  if contacts.labels is lb_orders", "a list needs contains"),
         ("  run contacts\n  if contacts.labels startsWith lb_orders", "startsWith needs text"),
         ('  run contacts\n  if contacts.count endsWith "1"', "endsWith needs text"),
-        ("  run message\n  if message.subject endsWith 1", "endsWith needs text"),
-        ("  run message\n  if message.type startsWith email", "startsWith needs text"),
-        ('  run message\n  if message.subject startsWith "a", " "', "is true of everything"),
-        ('  run message\n  if message.to endsWith ""', "is true of everything"),
-        ('  run message\n  if message.subject atLeast "1"', "atLeast needs a number"),
+        (
+            "  run message message=trigger.message\n  if message.subject endsWith 1",
+            "endsWith needs text",
+        ),
+        (
+            "  run message message=trigger.message\n  if message.type startsWith email",
+            "startsWith needs text",
+        ),
+        (
+            '  run message message=trigger.message\n  if message.subject startsWith "a", " "',
+            "is true of everything",
+        ),
+        (
+            '  run message message=trigger.message\n  if message.to endsWith ""',
+            "is true of everything",
+        ),
+        (
+            '  run message message=trigger.message\n  if message.subject atLeast "1"',
+            "atLeast needs a number",
+        ),
         ('  run contacts\n  if contacts.count atLeast "1"', "atLeast needs a number"),
-        ("  run message\n  if message.subject is order.number", "no run above it"),
+        (
+            "  run message message=trigger.message\n  if message.subject is order.number",
+            "no run above it",
+        ),
         ("  run contacts email=lb_x", "must be a text"),
         # An ID of the wrong kind.
         (IF + "  labelThread label=clinic", "no label called clinic"),
@@ -92,15 +137,33 @@ def test_the_shipped_rules_can_be_saved_and_each_says_why_it_is_there(name):
         (IF + "  moveThread place=lb_family", "no place called lb_family"),
         (IF + "  finishMessages rule=lb_family", "no rule called lb_family"),
         (SHOP + "  joinThread thread=inbox", "no thread called inbox"),
-        (IF + "  run currentThread\n  labelThread label=currentThread.place", "must be a label"),
-        (IF + "  run currentThread\n  tagThread value=currentThread.place", "must be a text"),
-        ('  run message\n  if message.type is "email"', "can't be compared"),
-        ("  run message\n  if message.type is poem", "no type called poem"),
-        ("  run message\n  if message.subject is hello", "can't be compared"),
-        ("  run currentThread\n  if currentThread.place is inbox, desc", "no place called desc"),
-        ('  run currentThread\n  if currentThread.place isNot "spam"', "can't be compared"),
         (
-            "  run findThread\n  run currentThread\n  if currentThread.place is findThread.thread",
+            IF + "  run thread thread=message.thread\n  labelThread label=thread.place",
+            "must be a label",
+        ),
+        (
+            IF + "  run thread thread=message.thread\n  tagThread value=thread.place",
+            "must be a text",
+        ),
+        (
+            '  run message message=trigger.message\n  if message.type is "email"',
+            "can't be compared",
+        ),
+        ("  run message message=trigger.message\n  if message.type is poem", "no type called poem"),
+        (
+            "  run message message=trigger.message\n  if message.subject is hello",
+            "can't be compared",
+        ),
+        (
+            "  run thread thread=th_backups\n  if thread.place is inbox, desc",
+            "no place called desc",
+        ),
+        ('  run thread thread=th_backups\n  if thread.place isNot "spam"', "can't be compared"),
+        (
+            (
+                "  run findThread message=trigger.message\n"
+                "  run thread thread=findThread.thread\n  if thread.place is findThread.thread"
+            ),
             "can't be compared",
         ),
         *(
@@ -112,11 +175,16 @@ def test_the_shipped_rules_can_be_saved_and_each_says_why_it_is_there(name):
         ("  run contacts\n  if contacts.labels containsNot inbox", "inbox can't go on"),
         ("  run contacts\n  if contacts.labels containsNot lb_none", "no label called lb_none"),
         ('  run contacts\n  if contacts.labels containsNot "lb_family"', "can't be compared"),
-        ("  run message\n  if message.subject containsNot hello", "can't be compared"),
+        (
+            "  run message message=trigger.message\n  if message.subject containsNot hello",
+            "can't be compared",
+        ),
         # Not being somebody says nothing about who sent it.
         *(
             (
-                f"  run message\n  run contacts email=message.from\n  if {check}\n"
+                f"  run message message=trigger.message\n"
+                f"  run contacts email=message.from\n"
+                f"  if {check}\n"
                 "  joinThread thread=th_backups",
                 "check of who sent it",
             )
@@ -160,16 +228,19 @@ def test_what_these_refuse_is_close_to_what_is_allowed():
 @pytest.mark.parametrize(
     "steps",
     [
-        '  run message as m\n  if m.from is "a@b.example"\n  joinThread thread=th_backups',
-        "  run message\n  run contacts as who email=message.from\n"
+        (
+            "  run message as m message=trigger.message\n"
+            '  if m.from is "a@b.example"\n  joinThread thread=th_backups'
+        ),
+        "  run message message=trigger.message\n  run contacts as who email=message.from\n"
         "  if who.labels contains lb_orders\n  joinThread thread=th_backups",
-        "  run message\n  run contacts email=message.from\n"
+        "  run message message=trigger.message\n  run contacts email=message.from\n"
         "  if contacts.labels containsNot lb_family, lb_orders\n"
         '  if message.subject containsNot "order"\n  notify phone=false',
         # Anybody can go where a reply header leads, or start a thread.
-        IF + "  run findThread as order\n  joinThread thread=order.thread",
+        IF + "  run findThread as order message=trigger.message\n  joinThread thread=order.thread",
         IF + "  joinThread thread=new",
-        IF + "  run bill\n  moveThread place=day date=bill.due",
+        IF + "  run bill message=trigger.message\n  moveThread place=day date=bill.due",
         IF + "  moveThread place=archive wholeThread=true\n  labelThread label=lb_x\n"
         "  labelThread label=lb_y\n  moveThreadLater place=trash hours=720\n  stop",
     ],
@@ -182,7 +253,7 @@ def test_allowed(steps):
     "bad",
     [
         {"steps": [{"when": "x"}]},
-        {"steps": ["run message"]},
+        {"steps": ["run message message=trigger.message"]},
         {"steps": [{"if": []}]},
         {"steps": [{"if": ["message.from", "near", ["x"]]}]},
         {"steps": [{"stop": False}]},
@@ -190,8 +261,8 @@ def test_allowed(steps):
         {"steps": [{"do": "notify", "args": {"phone": {"a": 1, "b": 2}}}]},
         {"steps": [{"do": "notify", "args": {"phone": None}}]},
         {"steps": []},
-        {"steps": [{"run": "message"}] * 21},
-        {"steps": [{"run": "message"}, {"if": ["message.from", "is", ["x"] * 21]}]},
+        {"steps": [MESSAGE] * 21},
+        {"steps": [MESSAGE, {"if": ["message.from", "is", ["x"] * 21]}]},
         {"extra": 1},
         {"name": ""},
         {"name": "x" * 81},
@@ -213,7 +284,7 @@ def test_allowed(steps):
     ],
 )
 def test_what_doesnt_fit_the_stored_form_is_refused_and_not_an_error(bad):
-    good = {"id": "r", "when": "message.arrives", "name": "R", "steps": [{"run": "message"}]}
+    good = {"id": "r", "when": "message.arrives", "name": "R", "steps": [MESSAGE]}
     assert problems(good, MANIFESTS, IDS) == []
     assert problems(good | bad, MANIFESTS, IDS) != []
 
@@ -236,11 +307,15 @@ def test_a_description_has_a_limit():
 @pytest.mark.parametrize("value", ["subject", "to"])
 @pytest.mark.parametrize("op", ["startsWith", "endsWith"])
 def test_how_text_starts_or_ends_can_be_asked_of_text_and_of_a_list_of_it(op, value):
-    asked = f'  run message\n  if message.{value} {op} "a", message.text\n  notify phone=true'
+    asked = (
+        f"  run message message=trigger.message\n"
+        f'  if message.{value} {op} "a", message.text\n  notify phone=true'
+    )
     assert wrong_with(asked) == ""
 
 
 def test_how_an_address_ends_isnt_a_check_of_who_sent_it():
     """`endsWith "shop.example"` is true of notshop.example too."""
-    steps = '  run message\n  if message.from endsWith "shop.example"\n  run order\n'
+    steps = '  run message message=trigger.message\n  if message.from endsWith "shop.example"\n'
+    steps += '  run order message=trigger.message issuer="x"\n'
     assert "check of who sent it" in wrong_with(f"{steps}  joinThread thread=order.thread")

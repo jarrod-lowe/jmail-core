@@ -188,7 +188,7 @@ def test_notify_knows_where_a_thread_will_be(place):
 
 
 def test_notify_still_notifies_when_it_cant_tell():
-    walk = Walk("", yours=[], replace=[swap("currentThread", crashes)])
+    walk = Walk("", yours=[], replace=[swap("thread", crashes)])
     row = walk.mail("", SHOP, "Hello")
     assert (row["place"], row["notify"]) == ("inbox", True)
 
@@ -204,8 +204,8 @@ def test_your_rules_act_on_suspect_mail_when_suspect_mail_is_off():
     """But they still can't join it to anything. Its text goes to plugins and the model."""
     text = """
 rule bills "Bills"
-  run message
-  run bill
+  run message message=trigger.message
+  run bill message=trigger.message
   labelThread label=lb_x
   joinThread thread=th_backups"""
     walk = Walk("", yours=parse(text), off=["suspect-mail"])
@@ -222,7 +222,7 @@ def test_a_message_that_no_rule_chose_a_summariser_for_is_none_for_good():
     """Even when a later message in the thread is summarised."""
     text = """
 rule sum "Sum"
-  run message
+  run message message=trigger.message
   if message.subject is "sum"
   summariseThread summariser=standard"""
     walk = Walk("", yours=parse(text), off=["summarise"])
@@ -237,7 +237,8 @@ rule sum "Sum"
 def test_any_rule_can_bring_a_waiting_thread_back(place, to):
     def after(off, **extra):
         rules = parse(
-            f'rule r "R"\n run message\n if message.subject is "Re"\n moveThread place={to}'
+            f'rule r "R"\n run message message=trigger.message\n'
+            f' if message.subject is "Re"\n moveThread place={to}'
         )
         walk = Walk("", yours=rules, off=off)
         first = walk.mail("", SHOP, "Hello")
@@ -253,7 +254,8 @@ def test_any_rule_can_bring_a_waiting_thread_back(place, to):
 @pytest.mark.parametrize("place", ["archive", "desk"])
 def test_no_rule_can_hide_a_waiting_thread(place):
     rules = parse(
-        f'rule r "R"\n run message\n if message.subject is "Re"\n moveThread place={place}'
+        f'rule r "R"\n run message message=trigger.message\n'
+        f' if message.subject is "Re"\n moveThread place={place}'
     )
     walk = Walk("", yours=rules, off=["answers"])
     first = walk.mail("", SHOP, "Hello")
@@ -360,8 +362,8 @@ def test_join_above_your_rules_keeps_an_order_in_pieces():
 def test_a_rule_above_suspect_mail_can_show_it_but_not_join_or_tag_it():
     text = """
 rule mine "Mine"
-  run message
-  run order
+  run message message=trigger.message
+  run order message=trigger.message issuer="ct_shop"
   joinThread thread=order.thread
   tagThread value=order.tracking
   moveThread place=now"""
@@ -398,7 +400,7 @@ def test_a_stop_below_a_join_hides_an_answer_in_a_thread_out_of_sight(place):
 
 JOINS = """
 rule joins "Joins"
-  run message
+  run message message=trigger.message
   if message.from is "orders@shop.example"
   joinThread thread=th_backups"""
 
@@ -409,7 +411,10 @@ def test_new_mail_is_never_left_in_trash_unless_a_rule_chose_that(how, by):
     def place(more=""):
         stop = "\n  stop" if how == "stop" else ""
         rules = parse((JOINS if by == "a rule" else "") + more) + (
-            parse(f'rule h "H"\n run findThread\n joinThread thread=findThread.thread{stop}')
+            parse(
+                f'rule h "H"\n run findThread message=trigger.message\n'
+                f" joinThread thread=findThread.thread{stop}"
+            )
         )
         walk = Walk("", yours=rules, off=["back-again"] if how == "off" else [])
         if how == "deleted":
@@ -433,7 +438,7 @@ def test_new_mail_is_never_left_in_trash_unless_a_rule_chose_that(how, by):
 
 def test_nor_if_current_thread_itself_breaks():
     """`missing` holds then, so "No place yet" brings it out."""
-    walk = Walk("", replace=[swap("currentThread", crashes)])
+    walk = Walk("", replace=[swap("thread", crashes)])
     first = walk.mail("", SHOP, "Hello")
     walk.core.you_move(first["thread"], "trash")
     row = walk.mail("", SHOP, "Re", references=["m1"])
@@ -464,7 +469,7 @@ def test_none_wins_even_below_a_stop():
 def test_a_reply_header_and_a_new_thread_show_nothing_about_where_it_belongs():
     """So neither lets a thread be archived whole, or moves a tag, in any rule."""
     for text in (
-        "  run findThread\n  joinThread thread=findThread.thread",
+        "  run findThread message=trigger.message\n  joinThread thread=findThread.thread",
         "  joinThread thread=new",
     ):
         walk = Walk("", yours=parse(f'rule r "R"\n{text}\n  tagThread value=order.tracking'))
@@ -474,7 +479,9 @@ def test_a_reply_header_and_a_new_thread_show_nothing_about_where_it_belongs():
 
 
 def test_any_rule_can_join_by_a_reply_header_or_not_at_all_for_an_unverified_sender():
-    text = 'rule r "R"\n run findThread\n joinThread thread=findThread.thread'
+    text = (
+        'rule r "R"\n run findThread message=trigger.message\n joinThread thread=findThread.thread'
+    )
     walk = Walk("", yours=parse(text), off=["join"])
     first = walk.mail("", SHOP, "Hello")
     row = walk.mail("", SISTER, "Re", references=["m1"], verified=False)

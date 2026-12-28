@@ -4,19 +4,19 @@
 rule order-placed "Order placed"
   | Only the first email adds the next step, so a later "how did we do?" doesn't add it again.
   | "Orders" does the rest.
-  run message
+  run message message=trigger.message
   run contacts email=message.from
   if contacts.labels contains lb_orders
-  run order issuer=contacts.id
+  run order message=trigger.message issuer=contacts.id
   if order.status is "placed"
   addMessage type=next-step text="Watch for order"
 
 rule order-delivered "Order delivered"
   | Above "Orders", as it only says what is special about the last email.
-  run message
+  run message message=trigger.message
   run contacts email=message.from
   if contacts.labels contains lb_couriers
-  run courier
+  run courier message=trigger.message
   if courier.status is "delivered"
   finishMessages rule=order-placed
   moveThread place=archive wholeThread=true
@@ -25,10 +25,10 @@ rule order-delivered "Order delivered"
 rule orders "Orders"
   | Keeps an order in one thread, whoever writes. Put the Orders label on new shops and couriers in
   | your contacts, and change nothing here.
-  run message
+  run message message=trigger.message
   run contacts email=message.from
   if contacts.labels contains lb_orders
-  run order issuer=contacts.id
+  run order message=trigger.message issuer=contacts.id
   if order.isOrder is true
   joinThread thread=order.thread
   tagThread value=order.number
@@ -37,10 +37,10 @@ rule orders "Orders"
 
 rule parcels "Parcels"
   | The courier knows only the tracking number. my.parcel is what "Orders" stored for it.
-  run message
+  run message message=trigger.message
   run contacts email=message.from
   if contacts.labels contains lb_couriers
-  run courier
+  run courier message=trigger.message
   if courier.tracking exists
   run taggedThread as parcel key="my.parcel" value=courier.tracking
   joinThread thread=parcel.thread

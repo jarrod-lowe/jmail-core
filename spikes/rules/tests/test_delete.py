@@ -13,9 +13,12 @@ from rulespike.setup import IDS, account, load
 from rulespike.types import ARRIVES, SAVED
 from rulespike.walks import CI, EMAIL, SHOP, SISTER, Walk, crashes, deletes, swap
 
-GONE = 'rule gone "Gone"\n run message\n if message.subject contains "bye"\n deleteForGood\n'
+GONE = (
+    'rule gone "Gone"\n run message message=trigger.message\n'
+    ' if message.subject contains "bye"\n deleteForGood\n'
+)
 ALL = """rule all "All"
-  run message
+  run message message=trigger.message
   joinThread thread=th_2
   tagThread value=message.subject key="my.about"
   labelThread label=lb_x
@@ -67,7 +70,10 @@ def test_a_thread_it_joined_is_as_it_was_if_nothing_else_was_asked(place):
     core = walk.core
     core.you_move("th_2", place)
     core.threads["th_2"] |= {"kept": False, "time": {"due": 9, "next": "trash", "by": "r"}}
-    core.rules = parse(f'{GONE}rule j "J"\n run findThread\n joinThread thread=findThread.thread')
+    core.rules = parse(
+        f'{GONE}rule j "J"\n run findThread message=trigger.message\n'
+        f" joinThread thread=findThread.thread"
+    )
     before = deepcopy(core.threads["th_2"])
     row = walk.mail("", SISTER, "bye", references=["m1"])
     assert (row["thread"], core.threads["th_2"]) == ("th_2", before)
@@ -86,7 +92,10 @@ def test_a_thread_it_joined_can_be_moved_and_isnt_kept_by_it(when, join, move):
     core = walk.core
     core.threads["th_2"]["kept"] = False
     run = "message" if when else "findThread"
-    text = f'{when}{GONE}rule j "J"\n run {run}\n joinThread thread={join}\n {move}'
+    text = (
+        f'{when}{GONE}rule j "J"\n run {run} message=trigger.message\n'
+        f" joinThread thread={join}\n {move}"
+    )
     core.rules = parse(text)
     if when:
         core.you_draft("th_2", "y1", type=EMAIL, subject="bye")
@@ -193,9 +202,9 @@ def test_a_rule_that_breaks_or_uses_a_module_that_failed_deletes_nothing(when, w
     name = check.partition(".")[0]
     setup = {"replace": [swap(name, crashes)]} if why == "it failed" else {}
     setup |= {"plugins_off": ["order", "contacts"]} if why == "it is off" else {}
-    given = "email=message.to" if name == "contacts" else 'issuer="ct_shop"'
+    given = "email=message.to" if name == "contacts" else 'message=trigger.message issuer="x"'
     text = f"""rule r "R"
-  run message
+  run message message=trigger.message
   joinThread thread=th_2
   labelThread label=lb_x
   run {name} {given}
@@ -225,13 +234,14 @@ def test_it_can_be_saved_for_all_three():
 
 
 SOME = f"""rule a "A"
-  run message
+  run message message=trigger.message
   if message.subject contains "1001", "bye"
   deleteForGood
 
 rule b "B"
-  run currentThread
-  if currentThread.isNew is false
+  run message message=trigger.message
+  run thread thread=message.thread
+  if thread.isNew is false
   deleteForGood
   labelThread label=lb_x
   stop

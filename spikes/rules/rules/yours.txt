@@ -4,13 +4,13 @@
 rule clinic "Clinic"
   | Keeps health mail out of AI summaries. It goes by the claimed address, so it still works if the
   | clinic's email is badly set up. It can be anywhere, as `none` always wins.
-  run message
+  run message message=trigger.message
   if message.claimedDomain is "clinic.example"
   summariseThread summariser=none
 
 rule family "Family"
   | Family goes straight to Now. Put the Family label on people in your contacts.
-  run message
+  run message message=trigger.message
   run contacts email=message.from
   if contacts.labels contains lb_family
   labelThread label=lb_family
@@ -19,7 +19,7 @@ rule family "Family"
 
 rule backup-failed "Backup failed"
   | All backup reports share one thread, so a failure sits beside the reports around it.
-  run message
+  run message message=trigger.message
   if message.from is "backup@nas.example"
   if message.subject contains "failed"
   joinThread thread=th_backups
@@ -31,7 +31,7 @@ rule backup-fine "Backup fine"
   | Clears up after a failure once a backup works again. It asks for the word "succeeded", so any
   | other email from the server, such as a failing disk, is left where you will see it. "2 succeeded,
   | 1 failed" is for the rule above.
-  run message
+  run message message=trigger.message
   if message.from is "backup@nas.example"
   if message.subject contains "succeeded"
   if message.subject containsNot "failed"
@@ -43,9 +43,9 @@ rule backup-fine "Backup fine"
 
 rule build-failed "Build failed"
   | One thread for each branch, with one next step however often it fails.
-  run message
+  run message message=trigger.message
   if message.from is "builds@ci.example"
-  run build
+  run build message=trigger.message
   if build.result is "failed"
   joinThread thread=build.thread
   tagThread value=build.branch
@@ -57,9 +57,9 @@ rule build-failed "Build failed"
 
 rule build-passed "Build passed"
   | The other half of "Build failed": it finds the same thread, and clears it away.
-  run message
+  run message message=trigger.message
   if message.from is "builds@ci.example"
-  run build
+  run build message=trigger.message
   if build.result is "passed"
   joinThread thread=build.thread
   tagThread value=build.branch
@@ -73,20 +73,20 @@ rule build-passed "Build passed"
 rule order-placed "Order placed"
   | Only the first email adds the next step, so a later "how did we do?" doesn't add it again.
   | "Orders" does the rest.
-  run message
+  run message message=trigger.message
   run contacts email=message.from
   if contacts.labels contains lb_orders
-  run order issuer=contacts.id
+  run order message=trigger.message issuer=contacts.id
   if order.status is "placed"
   addMessage type=next-step text="Watch for order"
 
 rule order-delivered "Order delivered"
   | Above "Orders", as it only says what is special about the last email.
   | An order in several parcels waits for all of them.
-  run message
+  run message message=trigger.message
   run contacts email=message.from
   if contacts.labels contains lb_orders
-  run order issuer=contacts.id
+  run order message=trigger.message issuer=contacts.id
   if order.status is "delivered"
   if order.allDelivered is true
   finishMessages rule=order-placed
@@ -97,10 +97,10 @@ rule orders "Orders"
   | Keeps an order in one thread, whoever writes. Put the Orders label on new shops and couriers in
   | your contacts, and change nothing here.
   | Mail with no order in it, such as a sale, isn't for this rule.
-  run message
+  run message message=trigger.message
   run contacts email=message.from
   if contacts.labels contains lb_orders
-  run order issuer=contacts.id
+  run order message=trigger.message issuer=contacts.id
   if order.isOrder is true
   joinThread thread=order.thread
   tagThread value=order.number
@@ -111,19 +111,19 @@ rule orders "Orders"
 rule power-bill "Power bill"
   | Any bill from somebody in your contacts, except family and shops, whose rules are above. It comes
   | back 3 days before it is due. One with a bad date isn't moved, so it waits in Sweep.
-  run message
+  run message message=trigger.message
   run contacts email=message.from
   if contacts.count atLeast 1
   if contacts.labels containsNot lb_family, lb_orders
-  run bill
+  run bill message=trigger.message
   if bill.isBill is true
   addMessage type=next-step text="Pay the power bill"
-  run dates as pay from=bill.due daysBefore=3 within=60
+  run dates as pay today=trigger.today from=bill.due daysBefore=3 within=60
   moveThread place=day date=pay.day
 
 rule login-codes "Login codes"
   | Useless after an hour, and nobody else's business, so there is no AI summary.
-  run message
+  run message message=trigger.message
   if message.from is "login@bank.example"
   if message.subject contains "your code"
   summariseThread summariser=none
@@ -133,11 +133,11 @@ rule newsletters "Newsletters"
   | Last, as it is the widest: anything sent by a mailing list. It leaves people you know alone, even
   | when a rule above should have caught their mail and didn't, or when contacts has failed. The three
   | it names have rules above, and aren't in your contacts.
-  run message
+  run message message=trigger.message
   if message.claimedDomain containsNot "clinic.example", "nas.example", "bank.example"
   run contacts email=message.from
   if contacts.count is 0
-  run email
+  run email message=trigger.message
   if email.list exists
   if message.automatic isNot true
   labelThread label=lb_reading

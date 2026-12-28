@@ -88,9 +88,9 @@ def test_except_is_one_more_if():
 
 
 def test_a_description_that_looks_like_a_step_is_not_one():
-    (rule,) = parse('rule r "R"\n  | Two lines.\n  | stop\n  run message')
+    (rule,) = parse('rule r "R"\n  | Two lines.\n  | stop\n  run message message=trigger.message')
     assert rule["description"] == "Two lines.\nstop"
-    assert rule["steps"] == [{"run": "message"}]
+    assert rule["steps"] == [{"run": "message", "args": {"message": {"ref": "trigger.message"}}}]
 
 
 @pytest.mark.parametrize(

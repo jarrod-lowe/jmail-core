@@ -6,7 +6,7 @@ from test_check import MANIFESTS
 from rulespike import core as core_module
 from rulespike.check import problems
 from rulespike.handler import run_rules
-from rulespike.modules import module
+from rulespike.modules import module, parts
 from rulespike.notation import parse, show, to_json
 from rulespike.setup import CONTACTS, IDS, load
 from rulespike.walks import BLOCKED, EMAIL, SHOP, SISTER, Walk, crashes, swap
@@ -33,8 +33,11 @@ def held(answer):
 
 
 def test_when_is_on_every_rule_and_said_once_in_the_notation():
-    text = 'rule a "A"\n  run message\n\nwhen message.preSend\n\n'
-    text += 'rule b "B"\n  run message\n\nrule c "C"\n  run message'
+    text = 'rule a "A"\n  run message message=trigger.message\n\nwhen message.preSend\n\n'
+    text += (
+        'rule b "B"\n  run message message=trigger.message\n'
+        '\nrule c "C"\n  run message message=trigger.message'
+    )
     rules = parse(text)
     assert [r["when"] for r in rules] == ["message.arrives", "message.preSend", "message.preSend"]
     assert show(rules) == text
@@ -115,7 +118,7 @@ def test_editing_clears_the_mark():
     assert held(core.you_send("d1")) == {SOFT: True}
 
 
-HOLDS = 'rule {} "R"\n run message\n holdMessage text="No"{}\n'
+HOLDS = 'rule {} "R"\n run message message=trigger.message\n holdMessage text="No"{}\n'
 
 
 def test_core_never_compares_the_two_and_never_skips_a_hold():
@@ -136,7 +139,8 @@ def test_core_never_compares_the_two_and_never_skips_a_hold():
 
 def test_saying_yes_without_checking_can_be_saved():
     (rule,) = parse(
-        f'when message.preSend\nrule r "R"\n run message\n if message.hasFile is false\n{HOLD}'
+        f'when message.preSend\nrule r "R"\n run message message=trigger.message\n'
+        f" if message.hasFile is false\n{HOLD}"
     )
     rule["steps"][-1]["args"]["allowSendAnyway"] = True
     assert problems(rule, MANIFESTS, IDS) == []
@@ -160,7 +164,10 @@ def test_the_list_runs_once_for_each_press(monkeypatch):
 
 # --- who it goes to ---
 
-MANY = 'rule many "Many"\n run message\n if message.toCount atLeast 10\n holdMessage text="Many"'
+MANY = (
+    'rule many "Many"\n run message message=trigger.message\n'
+    ' if message.toCount atLeast 10\n holdMessage text="Many"'
+)
 
 
 @pytest.mark.parametrize(("cc", "goes"), [(5, True), (6, False)])
@@ -181,7 +188,8 @@ def test_an_address_counts_wherever_it_is_and_only_whole(field):
 
 def test_the_same_for_mail_that_arrives():
     text = (
-        'rule r "R"\n run message\n if message.toCount is 2\n if message.to contains "a@x.example"'
+        'rule r "R"\n run message message=trigger.message\n'
+        ' if message.toCount is 2\n if message.to contains "a@x.example"'
     )
     walk = Walk("", yours=parse(f"{text}\n labelThread label=lb_x"))
     for to, labels in ((["A@x.example"], ["x"]), (["b@x.example"], []), ([], [])):
@@ -189,27 +197,35 @@ def test_the_same_for_mail_that_arrives():
 
 
 def test_a_rule_can_give_the_list_to_a_plugin_or_the_plugin_can_read_it():
-    def club(message, args, answers):
-        both = [message["to"], args["who"]]
+    def club(args, answers):
+        both = [args["message"]["to"], args["who"]]
         return {"result": {"all": len(both[0]) if both[0] == both[1] else 0, "who": args["who"]}}
 
     plugin = module(
         club,
         {"all": "number", "who": "addresses"},
-        {"who": "addresses"},
+        {"who": "addresses", "message": parts("message", "to")},
         plugin=True,
-        reads=["message.to"],
     )
-    text = 'rule r "R"\n run message\n run club who=message.to\n if club.all is 2\n'
+    text = (
+        'rule r "R"\n run message message=trigger.message\n'
+        " run club message=trigger.message who=message.to\n if club.all is 2\n"
+    )
     text += ' if club.who contains "b@x.example"\n holdMessage text="No"'
     core = write(rules=text, to=["a@x.example"], bcc=["b@x.example"], replace=[plugin])
     assert held(core.you_send("d1")) == {"r": True}
     # A list goes only where one is wanted, and what a module says is one has to be.
-    text = 'rule r "R"\n run message\n run order issuer=message.to\n if order.isOrder missing\n'
+    text = (
+        'rule r "R"\n run message message=trigger.message\n'
+        " run order message=trigger.message issuer=message.to\n if order.isOrder missing\n"
+    )
     text += ' holdMessage text="No"'
     core = write("Order 1001", text, to=["a@x.example"])
     assert core.you_send("d1")["sent"] and "wrong kind" in core.log[-1]
-    text = 'rule r "R"\n run contacts email="pest@pest.example"\n run club who=contacts.labels\n'
+    text = (
+        'rule r "R"\n run contacts email="pest@pest.example"\n'
+        " run club message=trigger.message who=contacts.labels\n"
+    )
     core = write(rules=text, contacts=[BLOCKED], replace=[plugin])
     core.you_send("d1")
     assert "wrong kind" in core.log[-1]
@@ -224,16 +240,21 @@ def test_a_rule_can_give_the_list_to_a_plugin_or_the_plugin_can_read_it():
 def test_a_draft_can_use_a_plugin_that_asks_about_threads():
     core = write(
         "Order 1001",
-        'rule r "R"\n run order issuer="x"\n if order.isOrder is true\n holdMessage text="No"',
+        (
+            'rule r "R"\n run order message=trigger.message issuer="x"\n'
+            ' if order.isOrder is true\n holdMessage text="No"'
+        ),
     )
     assert held(core.you_send("d1")) == {"r": True}
-    assert "find" not in wrong(" run order\n if order.isOrder is true\n" + HOLD)
+    assert "find" not in wrong(
+        ' run order message=trigger.message issuer="x"\n if order.isOrder is true\n' + HOLD
+    )
 
 
 def test_a_rule_can_see_that_one_above_it_has_held_the_message():
-    text = (
-        HOLDS.format("a", "")
-        + 'rule b "B"\n run message\n if message.held {}\n holdMessage text="b"'
+    text = HOLDS.format("a", "") + (
+        'rule b "B"\n run message message=trigger.message\n'
+        ' if message.held {}\n holdMessage text="b"'
     )
     assert held(write(rules=text.format("exists")).you_send("d1")) == {"a": True, "b": True}
     assert held(write(rules=text.format("missing")).you_send("d1")) == {"a": True}
@@ -308,9 +329,15 @@ FAILS = {"replace": [swap("order", crashes)]}, {"plugins_off": ["order"]}
 @pytest.mark.parametrize("condition", ["missing", 'isNot "1234"'])
 def test_a_rule_that_only_holds_as_its_plugin_failed_doesnt(condition, how):
     """`missing` and `isNot` are true of what a failed module didn't say."""
-    text = 'rule o "O"\n run message\n run order\n'
+    text = (
+        'rule o "O"\n run message message=trigger.message\n'
+        ' run order message=trigger.message issuer="ct_shop"\n'
+    )
     text += f' if order.number {condition}\n holdMessage text="No order" allowSendAnyway=false\n'
-    other = 'rule h "H"\n run message\n if message.text contains "hi"\n holdMessage text="Hi?"'
+    other = (
+        'rule h "H"\n run message message=trigger.message\n'
+        ' if message.text contains "hi"\n holdMessage text="Hi?"'
+    )
     assert held(write("Hello", text + other).you_send("d1")) == {"o": False}
     assert write("Hello", text + other, **how).you_send("d1") == {"sent": True, "held": []}
     assert held(write("Oh hi", text + other, **how).you_send("d1")) == {"h": True}
@@ -342,7 +369,10 @@ def test_a_rule_that_holds_and_then_breaks_holds_nothing(bad):
 
 
 def test_a_hold_that_makes_no_sense_isnt_one():
-    text = 'rule r "R"\n run message\n holdMessage\n holdMessage text=5\n holdMessage text=now'
+    text = (
+        'rule r "R"\n run message message=trigger.message\n'
+        " holdMessage\n holdMessage text=5\n holdMessage text=now"
+    )
     assert write("Hello", text).you_send("d1")["sent"]
 
 
@@ -366,8 +396,8 @@ def test_if_the_handler_breaks_your_rules_dont_count_and_it_goes(monkeypatch):
 
 
 def test_no_order_and_no_send_of_your_own_beats_a_hold():
-    send = 'rule s "S"\n run message\n sendMessage\n'
-    hold = 'rule h "H"\n run message\n holdMessage text="No"\n'
+    send = 'rule s "S"\n run message message=trigger.message\n sendMessage\n'
+    hold = 'rule h "H"\n run message message=trigger.message\n holdMessage text="No"\n'
     for text in (send + hold, hold + send):
         answer = write("Hello", text).you_send("d1")
         assert (held(answer), answer["sent"]) == ({"h": True}, False)
@@ -379,7 +409,9 @@ def test_no_order_and_no_send_of_your_own_beats_a_hold():
 def test_a_rule_that_is_off_or_for_new_mail_holds_nothing():
     core = write(**CLUB, off=[FIRM])
     assert core.you_send("d1")["sent"]
-    walk = Walk("", yours=parse('rule h "H"\n run message\n holdMessage text="No"'))
+    walk = Walk(
+        "", yours=parse('rule h "H"\n run message message=trigger.message\n holdMessage text="No"')
+    )
     first = walk.mail("", SHOP, "Hello")
     assert first["place"] == "inbox"
     walk.core.you_draft(first["thread"], "d1", type=EMAIL, text="Hi")
@@ -390,7 +422,10 @@ def test_a_rule_that_is_off_or_for_new_mail_holds_nothing():
 
 
 def wrong(steps, when="message.preSend"):
-    (rule,) = parse(f'when {when}\nrule r "R"\n run message\n if message.type is email\n{steps}')
+    (rule,) = parse(
+        f'when {when}\nrule r "R"\n run message message=trigger.message\n'
+        f" if message.type is email\n{steps}"
+    )
     return " ".join(problems(rule, MANIFESTS, IDS))
 
 
@@ -401,8 +436,10 @@ HOLD = ' holdMessage text="No"'
     ("steps", "why"),
     [
         (" sendMessage", "no action sendMessage"),
-        (' run message as m\n if m.from is "a@b.example"\n' + HOLD, "no message.from when"),
-        (" run findThread\n if findThread.youWrote is true\n" + HOLD, "nothing to find"),
+        (
+            ' run message as m message=trigger.message\n if m.from is "a@b.example"\n' + HOLD,
+            "no message.from when",
+        ),
         (" if message.suspect is true\n" + HOLD, "no message.suspect when"),
         (" holdMessage", "holdMessage needs text"),
         (' if message.to is "a@b.example"\n' + HOLD, "a list needs contains"),
@@ -433,11 +470,18 @@ def test_or_for_new_mail(steps, why):
 @pytest.mark.parametrize("when", ["message.preSend", "message.saved"])
 def test_what_you_write_can_be_joined_with_no_check_of_the_sender(when):
     """And it can do all that a rule for new mail can."""
-    steps = " run order\n joinThread thread=order.thread\n tagThread value=order.number"
+    steps = ' run order message=trigger.message issuer="ct_shop"\n joinThread thread=order.thread\n'
+    steps += " tagThread value=order.number"
     steps += "\n labelThread label=lb_x\n moveThread place=archive\n notify phone=false"
     steps += '\n addMessage type=note text="x"\n summariseThread summariser=none'
     assert wrong(steps, when) == ""
-    assert wrong(" run currentThread\n if currentThread.place is now\n setMessage read=true") == ""
+    assert (
+        wrong(
+            " run message message=trigger.message\n run thread thread=message.thread\n"
+            " if thread.place is now\n setMessage read=true"
+        )
+        == ""
+    )
     for value in ("wantedThread", "thread"):
         steps = f" if message.{value} exists\n joinThread thread=message.{value}"
         assert wrong(steps, when) == ""
@@ -452,9 +496,14 @@ def test_nothing_is_held_once_it_is_saved(steps):
 def test_what_can_be_saved():
     for rule in load("pre-send") + load("starting"):
         assert problems(rule, MANIFESTS, IDS) == []
-    steps = ' run contacts email="a@b.example"\n if contacts.count is 0\n run bill\n'
+    steps = (
+        ' run contacts email="a@b.example"\n'
+        " if contacts.count is 0\n run bill message=trigger.message\n"
+    )
     assert wrong(f"{steps} if bill.isBill is true\n{HOLD}\n{HOLD}") == ""
     assert "no trigger" in wrong(HOLD, "message.eaten")
-    (rule,) = parse(f'rule r "R"\n run message\n if message.type is email\n{HOLD}')
+    (rule,) = parse(
+        f'rule r "R"\n run message message=trigger.message\n if message.type is email\n{HOLD}'
+    )
     del rule["when"]
     assert "no trigger" in " ".join(problems(rule, MANIFESTS, IDS))

@@ -13,7 +13,7 @@ from rulespike.walks import POWER, SHOP, Walk, crashes, swap
 LABEL = """
 rule a "A" off
   | Not now.
-  run message
+  run message message=trigger.message
   if message.type is email
   labelThread label=lb_x
 """
@@ -61,7 +61,8 @@ def test_those_after_everything_cant_be_off():
 
 def test_a_rule_that_is_off_gets_the_usual_checks():
     text = (
-        'rule r "R" off\n  run message\n  joinThread thread=th_backups\n  labelThread label=lb_none'
+        'rule r "R" off\n  run message message=trigger.message\n'
+        "  joinThread thread=th_backups\n  labelThread label=lb_none"
     )
     found = problems_of(*parse(text))
     for why in ("no label called lb_none", "check of who sent it", "before its first if"):
@@ -101,7 +102,10 @@ def test_what_it_added_can_still_be_finished():
     walk = Walk("", yours=parse(adds))
     walk.mail("", SHOP, "Hello")
     walk.core.rules = account(parse(adds.replace('"Adds"', '"Adds" off')))
-    finish = parse('rule f "F"\n run message\n if message.type is email\n finishMessages rule=adds')
+    finish = parse(
+        'rule f "F"\n run message message=trigger.message\n'
+        " if message.type is email\n finishMessages rule=adds"
+    )
     assert problems_of(finish[0] | {}) == "there is no rule called adds"  # no such rule, on or off
     assert problems(finish[0], MANIFESTS, IDS | {"rule": {"adds"}}) == []
     walk.core.rules += finish
@@ -111,12 +115,12 @@ def test_what_it_added_can_still_be_finished():
 
 PRIVATE = """
 rule private "Private"
-  run bill
+  run bill message=trigger.message
   if bill.isBill is true
   summariseThread summariser=none
 
 rule other "Other"
-  run bill
+  run bill message=trigger.message
   if bill.isBill is true
   labelThread label=lb_x
 """
