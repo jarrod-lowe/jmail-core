@@ -399,10 +399,10 @@ client, live updates (AppSync Events), and a static site kind for `jmail-web`.
 | --- | --- | --- | --- |
 | 11.1 | core | `POST /messages`, with a private version of the `sample` type | [Every rule for private types](architecture/TYPE-CONTRACT.md#private-types) holds, and one written after the restore point [survives a restore](architecture/DATA-MODEL.md#backup-restore-and-export) |
 | 11.2 | core | [Changing, deleting and restoring one](architecture/CLIENT-NEEDS.md#changing-and-deleting-a-note) | Two devices changing the same note: the second is told |
-| 11.3 | core | [`untilDone`](architecture/ORGANISING.md#next-steps): `open` on the thread, and marking done | The next steps [check](architecture/README.md#checks-to-build-in) passes |
+| 11.3 | core | [`untilDone`](architecture/ORGANISING.md#messages-to-be-done): `open` on the thread, and marking done | The open messages [check](architecture/README.md#checks-to-build-in) passes |
 | 11.4 🔑 | note | New repo: a manifest each for notes and next steps, and their registration | The client offers both with no change to the client |
 | 11.5 | core | [Rules that add a message](architecture/RULES.md#adding-a-message), on new mail and on mail already here. Needs 6.16 | The [check](architecture/README.md#checks-to-build-in) for one passes. Undoing leaves what you changed or finished |
-| 11.6 | core | [Rules that finish next steps](architecture/RULES.md#finishing-next-steps) | One you wrote, changed or reopened stays open |
+| 11.6 | core | [Rules that finish messages](architecture/RULES.md#finishing-messages) | One you wrote, changed or reopened stays open |
 
 ### Goal 12: sending
 

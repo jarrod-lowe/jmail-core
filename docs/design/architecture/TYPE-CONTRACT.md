@@ -75,7 +75,7 @@ manifest says, so a new type needs no client release. It may add a richer view f
 | `compose` | That a user can create one, and what the form needs. Absent for a type that can't, such as RSS, and for email until 0.3 | – |
 | `compose.finish` | `send`: the type carries out a `send` action. `save`: [core stores it](#types-that-only-save) | Doesn't offer it |
 | `sends` | `true` if saving one leads to something being sent. A [rule can't add one](RULES.md#later-sending). Absent means `true`, unless the type is private and saves | – |
-| `untilDone` | `true` if a message is [shown on its thread's card until it is done](ORGANISING.md#next-steps). Only for a private type that saves | Shows it as an ordinary message |
+| `untilDone` | `true` if a message is [shown on its thread's card until it is done](ORGANISING.md#messages-to-be-done). Only for a private type that saves | Shows it as an ordinary message |
 
 - **`summarise`** says whether the type's messages have text worth summarising. Core's
   [built-in rule](RULES.md#the-built-in-rules) reads it, as core names no type, and [the user's
@@ -160,7 +160,7 @@ the usual path, with the `Idempotency-Key` as its `dedupeKey`. No type code runs
 [invariant 3](README.md#invariants).
 
 **So a note's repo is little more than its manifest.** It still has one, as core names no type. The same repo,
-`jmail-note`, registers a second type for [next steps](ORGANISING.md#next-steps), with `untilDone`. They are two types
+`jmail-note`, registers a second type for [next steps](ORGANISING.md#messages-to-be-done), with `untilDone`. They are two types
 and not one with a choice, so that each has its own icon, words and count, and a client needs to know about neither.
 Next steps have `summarise` off, as the card shows them anyway.
 

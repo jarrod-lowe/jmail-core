@@ -4,7 +4,7 @@ How a thread is kept track of. This came from trying the [`jmail-web`](https://g
 mock-up on real people (2026-12-27).
 
 **Core has two ideas here: labels and rules.** A label says something about a thread. A rule is a short list of steps
-that runs **when** something happens, such as a message arriving. This page has what labels, places, next steps and
+that runs **when** something happens, such as a message arriving. This page has what labels, places, open messages and
 contacts mean, and [RULES.md](RULES.md) has rules. A place, such as Desk or Archive, is a label that a thread has
 exactly one of.
 
@@ -103,8 +103,6 @@ The entry for a thread's place replaces what were separate fields, and all of it
 
 The last two are the user's answers, so nothing else can give them.
 
-**What to do next isn't part of the thread's own data.** It is [a message](#next-steps), like a note.
-
 **Moving a thread takes effect at once**, on every screen. Testers took a move that waited for a second button
 to be finished already.
 
@@ -151,25 +149,29 @@ client may fold them together on screen.
 **A stranger can write all of this.** The link must be `https`, a client shows which site it goes to, and nothing
 is fetched from it. The status is what the email said when it was sent, and may be out of date.
 
-## Next steps
+## Messages to be done
 
-**A next step is a private message that core saves, like a note** (the owner, 2026-12-27). So it has a place in the
-thread, an author and a time, and is found by search. One in no thread yet starts its own, in `now`: a plain to-do.
+**What to do next isn't part of the thread's own data. It is a message** (the owner, 2026-12-27), such as a next step:
+a private message that core saves, like a note. So it has a place in the thread, an author and a time, and is found by
+search. One in no thread yet starts its own, in `now`: a plain to-do.
 
-One thing sets it apart, and [its type's manifest](TYPE-CONTRACT.md#types-that-only-save) says it, so core and clients
-name no type: **`untilDone`. The client shows the message on its thread's card until it is marked done.**
+**Nothing in core is special to next steps** (the owner, 2026-12-28). They are one type, from the note repo, and any
+private type that saves can say the same in [its manifest](TYPE-CONTRACT.md#types-that-only-save): **`untilDone`. The
+client shows such a message on its thread's card until it is marked done.**
 
-- **The thread row holds `open`:** the ID of each message not yet done, newest first, and the type, first 200
+**A message is open if its type has `untilDone` and it isn't done yet.** That is what "open" means everywhere here.
+
+- **The thread row holds `open`:** the ID of each open message, newest first, and the type, first 200
   characters and author of the newest. So a list needs no extra read. The card shows the newest and how many more
   there are.
 - **At most 20 open in a thread.** Another by hand is refused, and by a rule is skipped.
 - **Done** is `POST /messages:modify` with `done`, which records who and when. The message stays in the thread, shown as
-  done, and the next one takes its place on the card. Undoing is the opposite call.
+  done, and the next open one takes its place on the card. Undoing is the opposite call.
 - **Changing and deleting** are [the same as for a note](CLIENT-NEEDS.md#changing-and-deleting-a-note). A deleted one
   leaves the card, and restoring brings it back.
 - **None of this moves the thread,** and moving the thread finishes nothing. So a thread that comes back still has its
-  next step.
-- **Setting one while moving a thread is two calls,** and either is fine without the other.
+  open messages.
+- **Adding one while moving a thread is two calls,** and either is fine without the other.
 
 **Private messages never change a thread's date, preview or read state,** unless the thread holds nothing else. So
 adding a note to an old thread doesn't bring it to the top of a list (proposed).

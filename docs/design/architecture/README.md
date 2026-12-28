@@ -13,7 +13,7 @@ This says what the system is, not the order to build it in. Nothing is built.
 | [TYPE-CONTRACT.md](TYPE-CONTRACT.md) | Anything that crosses between core and a type |
 | [DATA-MODEL.md](DATA-MODEL.md) | Storage, commits, sync, import, purge |
 | [CLIENT-NEEDS.md](CLIENT-NEEDS.md) | A client, or whether core is ready for one. Everything it does, and what makes it work |
-| [ORGANISING.md](ORGANISING.md) | Labels (places are labels too), next steps, contacts, and threads that come back |
+| [ORGANISING.md](ORGANISING.md) | Labels (places are labels too), messages to be done, contacts, and threads that come back |
 | [RULES.md](RULES.md) | Rules: how they are stored, what they can do, and the built-in ones |
 | [MODULES.md](MODULES.md) | What rules know, and plugins that add to it |
 | [RULES-EXAMPLE.md](RULES-EXAMPLE.md) | Where a realistic set of rules is, and really runs |
@@ -370,7 +370,7 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | 18. Summaries by rule | A rule can leave messages out of the AI summary, or set a summary of your own (2026-12-27). [How](RULES.md#summaries) |
 | 19. More for rules to do | Mark read, notify or not, and correct the kind of sender (2026-12-27). [All the actions](RULES.md#actions). Extended by 29 to 31, and by 39 |
 | 20. Rules and search | No rule keeps a message out of search by meaning (2026-12-27) |
-| 21. Next steps | A private message, like a note, and not a field of the thread (2026-12-27). [How](ORGANISING.md#next-steps) |
+| 21. Next steps | A private message, like a note, and not a field of the thread (2026-12-27). Nothing in core is special to it: it is one type with `untilDone`, and the action is `finishMessages` (2026-12-28). [How](ORGANISING.md#messages-to-be-done) |
 | 22. Rules that add a message | A rule can add a note or next step to the thread (2026-12-27). Never anything that is sent. [How](RULES.md#adding-a-message) |
 | 23. Parsers | They give variables that rules use. A type's own come first, and others, perhaps for spam, later (2026-12-27). **Extended by 33:** they are modules, and may ask core questions |
 | 24. Rules are steps | A list read from top to bottom, of three kinds: `run`, `if` and an action (2026-12-27). [Steps](RULES.md). **Proposed:** the [order of the list](RULES.md#order-and-stop), and that [`stop`](RULES.md#order-and-stop) in your rule skips only yours |
@@ -379,7 +379,7 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | 27. No magic names | `run` is the only way a rule gets a value, and its name goes in front (2026-12-27). [How](RULES.md#values). That your rules can't read the thread is **superseded by 33** |
 | 28. A thread you picked | A rule can put messages in one (2026-12-27). [How](RULES.md#joining-a-thread), as proposed: only from a verified sender, and an answer to you stays with its conversation |
 | 29. Keeping messages together | Joining a thread that isn't there yet starts it (2026-12-28). How the thread is found is **superseded by 34** |
-| 30. Clearing up by rule | A rule can finish next steps a rule added, and archive a whole thread (2026-12-28). [Finishing](RULES.md#finishing-next-steps). [The whole thread](RULES.md#the-whole-thread), **proposed** as something each rule must ask for |
+| 30. Clearing up by rule | A rule can finish open messages a rule added, and archive a whole thread (2026-12-28). [Finishing](RULES.md#finishing-messages). [The whole thread](RULES.md#the-whole-thread), **proposed** as something each rule must ask for |
 | 31. Time in rules | A date from the message may set the day a thread comes back, and archiving can be delayed (2026-12-28). [How](RULES.md#days-and-delays). **Proposed:** at most 60 days ahead unless the rule says otherwise |
 | 32. Spam check | Skips verified senders you have written to (2026-12-28). [How](RULES.md#spam-check), as [contacts](ORGANISING.md#contacts). **Proposed:** and those whose mail you took out of spam |
 | 33. Modules | What `run` calls are plugins that can be added, and they may ask core questions. The handler stays very simple (2026-12-28). [How](MODULES.md), as proposed: exact questions listed in a manifest that you approve, and only threads core gave can be handed back |
@@ -412,7 +412,7 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | Trash, restore, trash again | Purged on the second date only |
 | Handover from `ses-mail` | Every "done when" in [SES-MAIL-CHANGES.md](SES-MAIL-CHANGES.md) |
 | Security | A type role is refused every call it doesn't need. A person whose login row is removed is refused within a minute. A reset login reaches the same mail, and the old one doesn't. A second kind of login works with no code change. A quarantined email reusing a real email's `Message-ID`, or an exact copy of it, leaves the real one where it was, whichever arrives first. An ID token is refused. A crafted email past every parsing limit is still stored, and holds up no other |
-| Restore | To a moment in the middle of a burst of commits. Mail accepted after the restore point is back, purged mail isn't, labels, places and rules set before it are kept, and an old client ends up right. An account created since then can log in, a closed one stays closed, a moved address stays moved, and an invite claimed twice at once still has one owner. Notes and next steps written since then are back as last changed, finished or deleted, those a rule added included, even if that rule was made or edited after the restore point. None appears that was never committed. A next step you edited, then mail whose rule would finish it, both after the restore point: your words are kept, and it is still open |
+| Restore | To a moment in the middle of a burst of commits. Mail accepted after the restore point is back, purged mail isn't, labels, places and rules set before it are kept, and an old client ends up right. An account created since then can log in, a closed one stays closed, a moved address stays moved, and an invite claimed twice at once still has one owner. Private messages written since then are back as last changed, finished or deleted, those a rule added included, even if that rule was made or edited after the restore point. None appears that was never committed. An open message you edited, then mail whose rule would finish it, both after the restore point: your words are kept, and it is still open |
 | Core names no type | CI passes with only `sample` installed, and fails if core imports a type |
 | A move that crosses a reply | Archive a thread from a client that hasn't seen its newest message: the thread is in `inbox`, unread. The same when the reply came while the thread was in `inbox`. An automatic reply leaves a thread moved to `desk` there, and brings an archived one back. Several unseen messages, one of them archived by a rule, one with a day and one with a delay, end as they would have if they had come after the move. Moving to trash or spam is refused |
 | Settings for each app | Two apps with the same login use the same setting name, and neither sees the other's |
@@ -429,7 +429,7 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | A bad module | One that crashes, is slow, names a thread it wasn't given, asks what it may not, or gives something that isn't in its manifest: none of its values are used, and the message is stored and visible. One with a new manifest that asks more isn't sent more until you agree |
 | After everything | With the handler made to fail on every message, or no rules at all, each is in a thread and a place |
 | Contacts | `@shop.example` covers `mail.shop.example`, and not `evil-shop.example`. `@co.nz` and a shared host are refused |
-| Clearing up by rule | A build fails, then passes: its next step is done and the thread archived. An order from two senders: the same. With the thread moved by hand, a note in it, mail that a reply header put there or another open next step: it stays |
+| Clearing up by rule | A build fails, then passes: its next step is done and the thread archived. An order from two senders: the same. With the thread moved by hand, a note in it, mail that a reply header put there or another open message: it stays |
 | Days and delays | A bill due in 2099, last year, on no date, or tomorrow with 3 days `before`: it is in `inbox`. A delayed archive that crosses a move by hand or a new message does nothing. However they race, a thread has one due row |
 | When a day starts | A thread due today is still waiting at 6:59 and back in `now` by 8:00, in the account's time zone, on the days the clocks change too. After a change of time zone or hour, waiting threads follow the new one, and none comes back twice |
 | Spam check | Mail from a contact skips it. Mail forged in a contact's name doesn't |
@@ -439,7 +439,7 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | Your own summary | It shows at once with no model call, and a later message that doesn't match replaces it |
 | A type with `summarise` off | A next step, then an email, in one thread: the text sent to the summary model holds the email only, and so does the daily sweep's |
 | Marked read by rule | A friend's unread email, then one a rule marks read, in one thread: the thread is unread. A thread where a rule marked everything read can still be marked unread, and stays so |
-| Next steps | Two open in a thread: the card shows the newer and a count, then the older once it is done, from the thread row alone. The thread's place, date and read state don't change |
+| Open messages | Two in a thread: the card shows the newer and a count, then the older once it is done, from the thread row alone. The thread's place, date and read state don't change |
 | A rule that adds a message | One failing email delivered five times, killed at each step, adds one next step. Ten more failing emails add none until it is done. A deleted one doesn't return. A rule can't be saved with a type that sends or that others can see. A commit with every row at its limit fits: 4 tags, 2 messages added and 2 finished |
 | By hand wins | A label taken off by hand stays off, whatever arrives and whichever rules run |
 | Search in a label | A search in a label of 50 among 100,000 messages finds what the same search finds when only those 50 exist |

@@ -2,7 +2,7 @@
 
 Everything about rules is here: how one is stored and written, what it can do, and what core makes sure of.
 [MODULES.md](MODULES.md) has the other half, which is where a rule's information comes from.
-[ORGANISING.md](ORGANISING.md) says what labels, places and next steps mean.
+[ORGANISING.md](ORGANISING.md) says what labels, places and open messages mean.
 
 **The handler that runs rules is very simple. What is hard is in modules, and in core's carrying out of the actions**
 (the owner, 2026-12-28). [A spike](../../../spikes/rules/README.md) has run this design on invented mail. What it
@@ -139,7 +139,7 @@ The schema. [Checks when saving](#checks-when-saving) are on top of it.
       "type": "object", "required": ["do"], "additionalProperties": false,
       "properties": {
         "do": { "enum": ["joinThread", "tagThread", "labelThread", "unlabelThread", "moveThread", "moveThreadLater",
-                         "summariseThread", "addMessage", "finishNextSteps", "setMessage", "notify", "deleteForGood"] },
+                         "summariseThread", "addMessage", "finishMessages", "setMessage", "notify", "deleteForGood"] },
         "args": { "$ref": "#/$defs/args" }
       }
     },
@@ -185,7 +185,7 @@ ones that go **last**.
 - **`stop` in a built-in rule ends the list. In one of yours it skips the rest of yours,** and the last group still
   runs. Otherwise a rule that only labels and stops would leave a reply unseen in the archive.
 - **The handler only collects the actions.** Core works out what they come to and carries them out together at the
-  end, in [one commit](DATA-MODEL.md#commits): join, finish next steps, add messages, then tags, labels, place and
+  end, in [one commit](DATA-MODEL.md#commits): join, finish messages, add messages, then tags, labels, place and
   delay. So a rule can say where a thread goes before any rule has said which thread it is.
 - **An account stores only its own rules and their order,** and the few values it changed in built-in ones. So a release
   can add a built-in rule to either group, and no account's order needs changing.
@@ -252,7 +252,7 @@ such a rule does anything else.
 | [`moveThreadLater`](#days-and-delays) | `place`: `archive` or `trash`. `hours` | The first decides | Moving, keeping or writing in the thread cancels it | No |
 | [`summariseThread`](#summaries) | `summariser`. With `summariser=text`, `text` | The first decides | – | Yes |
 | [`addMessage`](#adding-a-message) | `type`, `text` | Each adds its own, up to 2 | One you deleted or finished stays so | Yes, one a thread |
-| [`finishNextSteps`](#finishing-next-steps) | `rule`: this one or another | All are finished, up to 2 | One you wrote, changed or reopened stays open | No |
+| [`finishMessages`](#finishing-messages) | `rule`: this one or another | All its [open](ORGANISING.md#messages-to-be-done) ones are finished, up to 2 | One you wrote, changed or reopened stays open | No |
 | [`setMessage`](#setting-a-field-of-the-message) | One or more fields | It depends on the field | It depends on the field | Yes |
 | `notify` | `phone`: `true` or `false` | The first decides | Reading it first means none is sent | No |
 | `deleteForGood`, only core's rules | – | – | – | – |
@@ -365,7 +365,8 @@ pipeline", when one fails.
   after the message that caused it. If the rule also archives, it is archived too.
 - **Marked as written by that rule,** on the message and on the card. Deleting the rule leaves it there.
 - **Once for each message and rule, however often delivered.** Its ID comes from those two.
-- **A chatty sender can't fill a thread.** A rule adds nothing while its last one in the thread is still open. For a
+- **A chatty sender can't fill a thread.** A rule adds nothing while its last one in the thread is still
+  [open](ORGANISING.md#messages-to-be-done). For a
   type without `untilDone`, such as a note, it adds one to a thread, ever. The thread row remembers the last one from
   each rule, for up to 20 rules, and any more are skipped.
 - **Nothing is added to a thread in `spam` or `trash`,** or one that is about to start there.
@@ -375,17 +376,18 @@ pipeline", when one fails.
 - **For mail already here,** it adds one to each thread, for the newest message that matches, and none where the rule
   has added one before. Undoing removes those you haven't changed or finished.
 
-### Finishing next steps
+### Finishing messages
 
-**`finishNextSteps` marks next steps done that a rule added** (the owner, 2026-12-28): this rule's own, or those of
-the rule it names. So "Build passed" can clear up after "Build failed".
+**`finishMessages` marks done the [open messages](ORGANISING.md#messages-to-be-done) that a rule added** (the owner,
+2026-12-28), whatever their type: this rule's own, or those of the rule it names. So "Build passed" can clear up after
+"Build failed", with `finishMessages rule=build-failed`.
 
 - **Only in this message's thread,** so the two must be [kept together](#tags).
 - **Never yours.** One you wrote, changed or reopened stays open.
 - **It comes before `addMessage`.** So a rule can finish its last one and add a fresh one.
 - **It is recorded as done by the rule,** and you can reopen it.
 - **If the named rule has been deleted,** what it left can still be finished, as each message says which rule wrote it.
-- If the pass arrives before the failure, the next step stays open, and you finish it.
+- If the pass arrives before the failure, the message stays open, and you finish it.
 
 ### Summaries
 
@@ -454,7 +456,8 @@ the thread was last in the archive:**
 - **every incoming message was put there by one of your rules,** and not by a reply header. Several senders are fine,
   as an order has a shop and a courier
 - **you haven't moved the thread or written in it,** or changed or reopened something a rule added, and
-- **no next step in it is open,** after `finishNextSteps`. So a rule that forgets to clear up hides nothing.
+- **no message in it is [open](ORGANISING.md#messages-to-be-done),** after `finishMessages`. So a rule that
+  forgets to clear up hides nothing.
 
 The thread row holds the first two as [one yes or no](DATA-MODEL.md#account-rows-threads-and-messages), so a long thread
 costs no more to check.
@@ -591,7 +594,7 @@ The handler relies on none of these to be safe. They catch mistakes. A rule is r
 within its limit.
 
 **Past a limit for one message, the first ones count and the rest are skipped,** and logged. A module that would be
-the eleventh, or would ask about a fifth tag, counts as [failed](MODULES.md#when-a-module-fails). A next step that
+the eleventh, or would ask about a fifth tag, counts as [failed](MODULES.md#when-a-module-fails). A message that
 isn't finished stays open, and so keeps its thread from being [archived whole](#the-whole-thread).
 
 ## Making one

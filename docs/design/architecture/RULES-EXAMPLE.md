@@ -37,7 +37,7 @@ rule build-passed "Build passed"
   if build.result is "passed"
   joinThread thread=build.thread
   tagThread value=build.branch
-  finishNextSteps rule=build-failed
+  finishMessages rule=build-failed
   moveThread place=archive wholeThread=true
   setMessage read=true
   stop

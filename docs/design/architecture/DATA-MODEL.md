@@ -68,7 +68,7 @@ Account IDs are lowercase letters and digits. Times in sort keys are zero-padded
 
 | PK (after `A#<acct>#`) | SK | |
 | --- | --- | --- |
-| `T#<thread>` | `META` | Subject, people shown, preview, summary with [which summariser made it](RULES.md#summaries), its language and which messages it was made from, [labels](ORGANISING.md#labels), its place among them, each with who put it on, when, and any day or delay; `kept`, one yes or no for [whether a rule must leave it](RULES.md#the-whole-thread); its [tags](RULES.md#tags), up to 50; labels taken off by hand; [`open`](ORGANISING.md#next-steps), and the last message [each rule added](RULES.md#adding-a-message); `senderKind` and `about`, `unread`, `lastAt`, `count`, `types` (how many of each), `purging`, `contentRev`, `rev` |
+| `T#<thread>` | `META` | Subject, people shown, preview, summary with [which summariser made it](RULES.md#summaries), its language and which messages it was made from, [labels](ORGANISING.md#labels), its place among them, each with who put it on, when, and any day or delay; `kept`, one yes or no for [whether a rule must leave it](RULES.md#the-whole-thread); its [tags](RULES.md#tags), up to 50; labels taken off by hand; [`open`](ORGANISING.md#messages-to-be-done), and the last message [each rule added](RULES.md#adding-a-message); `senderKind` and `about`, `unread`, `lastAt`, `count`, `types` (how many of each), `purging`, `contentRev`, `rev` |
 | `T#<thread>` | `M#<sortAt>#<msg>` | Membership |
 | `M#<msg>` | `META` | Envelope fields, `variables` among them, [what modules gave](MODULES.md#keeping-results) with the questions and answers (up to 40 KB), the type's `audience` and `untilDone` when committed, read state, thread, file list, content in use, vector count, the last 20 `deliveryId`s, [what the rules decided](RULES.md#actions) and which rule for each, [your rules' choice of place](ORGANISING.md#moving-a-thread-that-has-just-changed) apart from the built-in ones', `done`, the rule that wrote it if one did, for a private message how many times it has been saved, `rev` |
 | `M#<msg>` | `INDEX` | What has been indexed, and when |
@@ -139,7 +139,7 @@ worst:
 | Checks on threads it asked about and didn't join: the one [`findThread`](MODULES.md#built-in-modules) found, and the one whose tags were read | 2 |
 | **Always in the commit** | **89** |
 | Messages [added by rules](RULES.md#adding-a-message), at most 2: the message, its membership, a tombstone check and its `PREP` row removed, 4 each | 8 |
-| Next steps [finished by rules](RULES.md#finishing-next-steps), at most 2 | 2 |
+| Open messages [finished by rules](RULES.md#finishing-messages), at most 2 | 2 |
 | **With those** | **99** |
 | People and address rows | what fits, and the rest by `enrich` at once afterwards |
 
@@ -353,7 +353,7 @@ the right place. Search needs no change, as vectors don't hold the thread.
   | | Stored | So that |
   | --- | --- | --- |
   | A message that arrives | By `ingest`, before the commit, with [what plugins gave](MODULES.md#keeping-results) | Nothing is accepted and then lost |
-  | A private message: a note or next step, from you or [a rule](RULES.md#adding-a-message) | After each commit that adds, changes, finishes, deletes or restores it, and before the caller is answered | It says only what was really committed. A rule may decide differently when a commit starts again |
+  | A private message, such as a note, from you or [a rule](RULES.md#adding-a-message) | After each commit that adds, changes, finishes, deletes or restores it, and before the caller is answered | It says only what was really committed. A rule may decide differently when a commit starts again |
 
   A private message's envelope holds the whole of it as it now is, with its thread, the message that caused it, the
   rule that wrote it, whether it is done or deleted, and its save number. Each save is a new file, and the highest
@@ -364,7 +364,7 @@ the right place. Search needs no change, as vectors don't hold the thread.
      only) stays in S3 for 90 days
   2. commits every arrived message stored since 15 days before the restore point, as one may have waited 14 days in a
      queue. Those already present change nothing. New ones go through the rules as they were at the restore point,
-     **except that `addMessage` and `finishNextSteps` do nothing** and [no plugin is
+     **except that `addMessage` and `finishMessages` do nothing** and [no plugin is
      called](#modules-and-tags-after-a-restore). What private messages say, and whether they are done, comes only from
      step 3
   3. commits each private message whose save number is higher than the restored row's, exactly as its envelope says.
@@ -397,8 +397,8 @@ the right place. Search needs no change, as vectors don't hold the thread.
   restore point is back in it.
 - **Labels on people and contacts** made since the restore point are lost too, so a new shop has to be added again.
 - Export is a Step Functions job: raw originals with their media types, and JSON Lines for threads with their tags,
-  labels, people with theirs, summaries and rules, and for messages with no original, such as notes and next steps,
-  with which are done and which a rule wrote. A rule for a thread that is gone comes out as it is, and says so. Raw
+  labels, people with theirs, summaries and rules, and for messages with no original, such as notes,
+  with which are open or done and which a rule wrote. A rule for a thread that is gone comes out as it is, and says so. Raw
   email comes out as EML without core knowing what EML is.
 
 ### Modules and tags after a restore

@@ -18,7 +18,7 @@ All under `/v1/accounts/{acct}` except the first four.
 | `GET /threads/{id}?fields=&content=` | The thread and its messages, newest first, 50 at a time with a cursor. `content=auto` includes the bodies of unread messages and the latest, up to 5 |
 | `GET /messages/{id}/content/{version}` | One body. A version never changes, so a client fetches it once |
 | `POST /threads:modify` | Labels to put on (with a day if one needs it) and take off, read, "still wanted", ["later"](CLIENT-NEEDS.md#left-for-later) on up to 100 threads. **Putting on a place is a move,** and says [what the client had seen](ORGANISING.md#moving-a-thread-that-has-just-changed). A result for each |
-| `POST /messages:modify` | Read state of single messages, and [`done`](ORGANISING.md#next-steps) on one of a type with `untilDone` |
+| `POST /messages:modify` | Read state of single messages, and [`done`](ORGANISING.md#messages-to-be-done) on one of a type with `untilDone` |
 | `POST /threads:delete` | Delete for good. Needs a [recent login](SECURITY.md#decisions) |
 | `POST /search` | See [below](#search) |
 | `POST /sync` | Takes labels, places included, a start month and the fingerprints held. Returns the list of each month that differs or is new. [How](DATA-MODEL.md#sync) |
@@ -34,7 +34,7 @@ All under `/v1/accounts/{acct}` except the first four.
 | `PATCH /settings` | The account's own settings: its language, time zone, and [when a day starts](ORGANISING.md#when-a-day-starts) |
 | `GET`, `PUT /types/{type}/settings` | A type's settings |
 | `POST /drafts`, `PATCH`, `DELETE /drafts/{id}` | 0.3: common fields, plus `typeOptions` that core doesn't read. [More](CLIENT-NEEDS.md#drafts) |
-| `POST /messages` | Saves a message of a type that [only saves](TYPE-CONTRACT.md#types-that-only-save), such as a note or a [next step](ORGANISING.md#next-steps), in a thread or a new one. Comes with the first such type |
+| `POST /messages` | Saves a message of a type that [only saves](TYPE-CONTRACT.md#types-that-only-save), such as a note or a [next step](ORGANISING.md#messages-to-be-done), in a thread or a new one. Comes with the first such type |
 | `PATCH /messages/{id}`, `POST /messages:delete`, `POST /messages:restore` | [Changes or deletes](CLIENT-NEEDS.md#changing-and-deleting-a-note) a message of such a type |
 | `POST /messages/{id}/actions/{name}` | 0.3: send, [cancel a send](CLIENT-NEEDS.md#cancelling-a-send), [unsubscribe](CLIENT-NEEDS.md#unsubscribing) |
 | `PUT`, `DELETE /devices/{id}` | [Phone notifications](CLIENT-NEEDS.md#phone-notifications) |

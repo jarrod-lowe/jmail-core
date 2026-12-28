@@ -29,7 +29,7 @@ Nothing is built. **Designed** means another page says how. **Proposed** means i
 | **Now and Waiting** | | | |
 | Lists each place, the day a thread comes back, and why it did | [The place's entry](ORGANISING.md#places) on the thread | Designed | 5, 6 |
 | Asks "Still want this?" once | `at` and `keptAt`, on [the place's entry](ORGANISING.md#places) | Designed | 10 |
-| Shows your next step, how many more there are, and marks one done | [`open`](ORGANISING.md#next-steps) on the thread, `messages:modify` | Designed | 11 |
+| Shows what is to be done, such as a next step, how many more there are, and marks one done | [`open`](ORGANISING.md#messages-to-be-done) on the thread, `messages:modify` | Designed | 11 |
 | Shows what someone is asking you | The preview for now, and `ask` later | [Put off](#what-someone-is-asking) | Later |
 | **A thread** | | | |
 | Shows messages of any type, safely | `GET /threads/{id}`, [manifest](TYPE-CONTRACT.md#1-registration) | Designed | 4 |
@@ -46,7 +46,7 @@ Nothing is built. **Designed** means another page says how. **Proposed** means i
 | Archives, files or marks mail read by rule, and says which rule did it | [Your rules](RULES.md#when-your-rule-moves-a-thread) | Designed. **Not in the mock-up yet** | 6 |
 | Sends messages like this one to a thread you pick | [Joining a thread](RULES.md#joining-a-thread) | Designed. **Not in the mock-up yet** | 6 |
 | Archives a thread by rule after a delay, or brings it back on a date in the message, and says so on the card | [Days and delays](RULES.md#days-and-delays) | Designed. **Not in the mock-up yet** | 6 |
-| Adds a next step or note by rule, or [finishes one](RULES.md#finishing-next-steps), and says which rule did | [Adding a message](RULES.md#adding-a-message) | Designed. **Not in the mock-up yet** | 11 |
+| Adds a next step or note by rule, or [finishes one](RULES.md#finishing-messages), and says which rule did | [Adding a message](RULES.md#adding-a-message) | Designed. **Not in the mock-up yet** | 11 |
 | Shows the built-in rules above and below yours in one list, with "after everything" last, and changes their few values | [Built-in rules](RULES.md#the-built-in-rules) | Designed. **Not in the mock-up yet** | 6, 9 |
 | Gives a rule a description, and says when no rule chose a message's thread | [The stored form](RULES.md#the-stored-form), [after everything](RULES.md#after-everything) | Designed. **Not in the mock-up yet** | 6 |
 | Keeps contacts, with groups and whole domains | [Contacts](ORGANISING.md#contacts) | Designed. **Not in the mock-up yet** | 6 |
@@ -102,8 +102,8 @@ On a card kept for thinking about, the client shows the question itself, such as
 
 ### Changing and deleting a note
 
-The same for a next step. Only for messages of a [type that only saves](TYPE-CONTRACT.md#types-that-only-save),
-written by you or [by your rule](RULES.md#adding-a-message). Changing a rule's makes it yours. Mail that arrived
+The same for any private message, such as a next step. Only for messages of a [type that only
+saves](TYPE-CONTRACT.md#types-that-only-save), written by you or [by your rule](RULES.md#adding-a-message). Changing a rule's makes it yours. Mail that arrived
 is never changed, and is deleted by the thread.
 
 - **`PATCH /messages/{id}`** replaces its content, as a new version, and sets `editedAt`. It carries the `rev` it
