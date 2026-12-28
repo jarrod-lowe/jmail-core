@@ -47,7 +47,7 @@ Nothing is built. **Designed** means another page says how. **Proposed** means i
 | Sends messages like this one to a thread you pick | [Joining a thread](RULES.md#joining-a-thread) | Designed. **Not in the mock-up yet** | 6 |
 | Archives a thread by rule after a delay, or brings it back on a date in the message, and says so on the card | [Days and delays](RULES.md#days-and-delays) | Designed. **Not in the mock-up yet** | 6 |
 | Adds a next step or note by rule, or [finishes one](RULES.md#finishing-messages), and says which rule did | [Adding a message](RULES.md#adding-a-message) | Designed. **Not in the mock-up yet** | 11 |
-| Shows the built-in rules above and below yours in one list, with "after everything" last, and changes their few values | [Built-in rules](RULES.md#the-built-in-rules) | Designed. **Not in the mock-up yet** | 6, 9 |
+| Shows the default rules above and below yours in one list, with the two that always run last. Turns a default off and on, with a warning where mail could be hidden, lost or kept for ever, and changes their few values | [Default rules](RULES.md#the-default-rules), [turning one off](RULES.md#turning-one-off) | Designed. **Not in the mock-up yet** | 6, 9 |
 | Gives a rule a description, and says when no rule chose a message's thread | [The stored form](RULES.md#the-stored-form), [after everything](RULES.md#after-everything) | Designed. **Not in the mock-up yet** | 6 |
 | Keeps contacts, with labels and whole domains | [Contacts](ORGANISING.md#contacts) | Designed. **Not in the mock-up yet** | 6 |
 | Turns a plugin on, after showing what it sees and may ask | [Approving a plugin](MODULES.md#approving-a-plugin) | Designed. **Not in the mock-up yet** | Later |
@@ -166,9 +166,9 @@ An action of `jmail-email`, `unsubscribe`, offered on a message only when the se
 
 ### Phone notifications
 
-A new Lambda, `notify`, listens to the bus and uses Web Push. A [built-in rule](RULES.md#the-built-in-rules) says
-which messages count, and [your own](RULES.md#actions) can say otherwise. The Lambda follows what is stored
-on the message.
+A new Lambda, `notify`, listens to the bus and uses Web Push. The [default rule](RULES.md#the-default-rules) "Notify"
+says which messages count, and [your own](RULES.md#actions) can say otherwise. The Lambda follows what is stored on
+the message.
 
 - **`PUT` and `DELETE /devices/{id}`** add and remove one. Logging out removes it, and so does a push service that says it
   has gone.

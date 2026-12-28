@@ -83,7 +83,7 @@ afterwards**. Checking them later could lose the right message before its label 
 | `listen`, `desk`, `think` | Waiting | Needs headphones, a desk, or some thought |
 | `day` | Waiting | Comes back on a day, or sooner if something arrives |
 | `archive` | – | Done with, and kept |
-| `trash`, `spam` | – | [Deleted after 30 days](RULES.md#the-built-in-rules) |
+| `trash`, `spam` | – | [Deleted after 30 days](RULES.md#the-default-rules), unless you turn that off |
 
 **Core's code names only `inbox`, `trash` and `spam`:** the place to fall back on, and the two with
 [protections of their own](RULES.md#what-core-makes-sure-of). The rest are only in the data files of labels and rules.
@@ -118,9 +118,11 @@ carries `seen`**, the newest message the client held.
   1. If one of your rules chose a place for it when it arrived, that choice stands, and [is applied to the thread as
      it now is](RULES.md#when-your-rule-moves-a-thread). Your rules aren't run again. So one that your rule archived
      doesn't undo your move.
-  2. If none did, core runs the [last group of built-in rules](RULES.md#the-built-in-rules) again for its place alone,
-     with the thread where you moved it. What that group said on arrival doesn't count, as the thread was somewhere
-     else then.
+  2. If none did, core runs the [default rules below yours](RULES.md#the-default-rules) again for its place alone,
+     those that are on, with the thread where you moved it. What they said on arrival doesn't count, as the thread was
+     somewhere else then.
+- **With "Back again" or "Answers" off,** the thread stays where you moved it, as for any later message, and the new one
+  is unread.
 - **So an automatic reply** leaves a thread you moved to `desk` there, and brings one you archived back to `inbox`,
   just as if it had come later.
 - **A [day or delay](RULES.md#days-and-delays) that a rule set for an unseen message** still counts, from when that
@@ -224,7 +226,8 @@ They have [a page of their own](RULES.md), and so has [what they know](MODULES.m
 - **Once an hour `jobs` returns the threads whose day [has started](#when-a-day-starts).** Each has a `DUE` row, removed
   in the same commit as any move.
   A [delay](RULES.md#days-and-delays) uses the same kind of row and the same job.
-- **A thread is given its due date as it goes into trash or spam,** and only that date decides when "Emptying" deletes it.
+- **A thread is given its due date as it goes into trash or spam,** and only that date decides when "Emptying" deletes
+  it, [if that is on](RULES.md#turning-one-off).
   So a changed number of days counts for what goes in from then on. Nothing is suddenly due, and nothing waits longer
   than it was going to.
 
@@ -245,7 +248,8 @@ hour late.
 
 ## Undecided
 
-- **Places of your own,** such as "At the shops". Each would be one more label in the `place` set, added to "Answers".
+- **Places of your own,** such as "At the shops". Each would be one more label in the `place` set, added to "Answers"
+  and "Notify".
   But a list of fixed places keeps the buttons the same everywhere, and deleting a place needs somewhere for its
   threads to go.
 - **More that could go the same way:** `senderKind` and `about` could be [variables](TYPE-CONTRACT.md#variables)

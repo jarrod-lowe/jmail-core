@@ -78,9 +78,9 @@ manifest says, so a new type needs no client release. It may add a richer view f
 | `untilDone` | `true` if a message is [shown on its thread's card until it is done](ORGANISING.md#messages-to-be-done). Only for a private type that saves | Shows it as an ordinary message |
 
 - **`summarise`** says whether the type's messages have text worth summarising. Core's
-  [built-in rule](RULES.md#the-built-in-rules) reads it, as core names no type, and [the user's
-  rules](RULES.md#summaries) can leave messages out. For a private type it is the only say, as those rules never match
-  its messages.
+  [default rule "Summarise"](RULES.md#the-default-rules) reads it, as core names no type, and [the user's
+  rules](RULES.md#summaries) can leave messages out. For a private type it is the only say while
+  "Summarise" is on, as those rules never match its messages. With it off, nothing private is summarised.
 - **A type says what it means, never how it looks.** No colours, CSS classes or drawings. The client
   decides that `private` is yellow, so a new look needs no type's deploy, and a client that isn't a web page
   can use the same manifest.
@@ -108,7 +108,7 @@ other,** registered in the same way. The difference is that it has read the mess
 **Two are common to every type,** and read with `run` message, as `message.suspect` and `message.automatic`. Core names
 and words them, so no manifest lists them or uses their names. One that is left out is `false`:
 
-| | `true` when | [Built-in rule](RULES.md#the-built-in-rules) that uses it |
+| | `true` when | [Default rule](RULES.md#the-default-rules) that uses it |
 | --- | --- | --- |
 | `suspect` | The type thinks the message is forged or spam | "Suspect mail": it starts a thread of its own, in spam |
 | `automatic` | It is an out-of-office reply or similar | "Answers": it doesn't bring a waiting thread back |
@@ -240,7 +240,7 @@ opaque. Because it is fixed by the content, file names and rows are the same on 
   rule see [`message.from`](RULES.md#conditions). **Every client shows anything but `yes`,** and flags a sender who is
   new to the thread.
 - `variables` holds [what the type found](#variables), `suspect` and `automatic` among it. **A type names no
-  place:** core's [rules](RULES.md#the-built-in-rules) decide where a message goes.
+  place:** core's [rules](RULES.md#the-default-rules) decide where a message goes.
 - `senderKind` and the optional `about` say [who sent it and what it's about](ORGANISING.md#who-sent-it-and-what-its-about).
 - Limits: 1 MB an envelope, 1,000 participants (core indexes them all, some in the background),
   12 thread keys, 1,000 files. A type must trim to these and set `truncated`, not have the message
@@ -267,11 +267,11 @@ type.
 ### How core finds the thread
 
 This is what [`run` findThread](MODULES.md#built-in-modules) does, the same for every type. The
-[rules](RULES.md#the-built-in-rules) then decide whether to join what it finds. Keys are opaque, and separate for
+[rules](RULES.md#the-default-rules) then decide whether to join what it finds. Keys are opaque, and separate for
 each type.
 
-**A `suspect` message never gets this far,** as a built-in rule [stops](RULES.md#order-and-stop) the list first. It
-starts a thread for itself alone, in spam.
+**A `suspect` message joins nothing this finds.** "Suspect mail" [stops](RULES.md#order-and-stop) the list first, and
+puts it in a thread for itself alone, in spam. With that rule off, core still refuses the join, and it starts its own.
 
 1. Look up `own`. **It exists if a reply arrived first** and reserved it.
 2. Look up `joins` in order. The first that exists wins.
@@ -287,9 +287,9 @@ A reply sent from here needs none of this, as its thread is known.
 thread is left alone, unless that thread is in spam, when the key moves to this one. The weak key instead **adds**
 this thread to its list, or moves it to the front.
 
-**A message that starts a thread in `spam` points no keys at it.** So it can't catch a real message that arrives
-later, by reusing its ID. If the user moves it out of spam, core then registers those of its keys that nothing else
-uses.
+**A message that starts a thread in `spam`, or is `suspect` wherever it goes, points no keys at it.** So it can't
+catch a real message that arrives later, by reusing its ID. If the user moves the thread by hand to a place that isn't
+spam or trash, core then registers those of its keys that nothing else uses.
 
 **A stranger can write any key**, so two rules limit what that does. A key reserved for a message
 not yet seen counts only if the two messages share a participant besides the account's own

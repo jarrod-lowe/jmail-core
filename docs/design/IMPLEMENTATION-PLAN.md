@@ -258,7 +258,7 @@ feature](architecture/DATA-MODEL.md#import-a-later-version), which stays out.
 | --- | --- | --- | --- |
 | 5.1 | core | `POST /threads:modify` for read and unread, with `Idempotency-Key` | Sent twice, it changes things once. The reply gives the new state |
 | 5.2 | core | [Labels](architecture/ORGANISING.md#labels) as data: the built-in ones, the `place` set, and an entry on the thread for each. Moving by hand | Each move can be reversed. After random moves at once, every thread is in exactly one place |
-| 5.3 | core | The [rule handler](architecture/RULES.md), small, with [the built-in modules](architecture/MODULES.md#built-in-modules) `message`, `findThread` and `currentThread`, their questions and answers, and [after everything](architecture/RULES.md#after-everything). With only the [built-in rules](architecture/RULES.md#the-built-in-rules) for a message that arrives or is saved, less "Summarise" and "Notify". "Suspect mail", "Replies to you" and "Join" take over deciding which thread, and 4.4's code becomes `findThread` | Each rule has a test. The engine's code names no ordinary place |
+| 5.3 | core | The [rule handler](architecture/RULES.md), small, with [the built-in modules](architecture/MODULES.md#built-in-modules) `message`, `findThread` and `currentThread`, their questions and answers, and [after everything](architecture/RULES.md#after-everything). With only the [default rules](architecture/RULES.md#the-default-rules) for a message that arrives or is saved, less "Summarise" and "Notify". "Suspect mail", "Replies to you" and "Join" take over deciding which thread, and 4.4's code becomes `findThread` | Each rule has a test. The engine's code names no ordinary place |
 | 5.4 | core | [`seen`](architecture/ORGANISING.md#moving-a-thread-that-has-just-changed), and [what may join a thread in spam](architecture/DATA-MODEL.md#trash-spam-and-new-mail) | Real mail can't be hidden by a thread marked as spam, or by a move that crosses a reply |
 | 5.5 | core | Your own labels: create, rename, delete, put on, take off. `flagged` | Up to 100 threads in a call, with a result for each |
 | 5.6 | core | `POST /messages:modify`, for the read state of one message | Marking one email unread leaves the others alone |
@@ -296,7 +296,7 @@ Bedrock calls cost money, so the first one needs your approval.
 | 6.9 | core | `GET /people`, and everything from one person | People made from your mail come back, with their messages |
 | 6.10 | core | A limit on searches for each person, answered with `rateLimited`. Before reranking, which is what makes a search cost money | Past the limit, that person is refused and nobody else is. A normal day's use never reaches it |
 | 6.11 🔑 | core | Reranking in Oregon, with its 1-second limit | With it blocked, search still answers, and says so |
-| 6.12 | core | The [rule](architecture/RULES.md#the-built-in-rules) for a day that comes, run hourly. [When a day starts](architecture/ORGANISING.md#when-a-day-starts), with its two account settings | One due today is back in `now`, once, and says why. Moving it first cancels that |
+| 6.12 | core | The [rule](architecture/RULES.md#the-default-rules) for a day that comes, run hourly. [When a day starts](architecture/ORGANISING.md#when-a-day-starts), with its two account settings | One due today is back in `now`, once, and says why. Moving it first cancels that |
 | 6.13 | core, email | A type's own [variables](architecture/TYPE-CONTRACT.md#variables) in its manifest and the envelope, read in a rule as [a module](architecture/MODULES.md#a-message-types-own). One PR in each | A pipeline email from GitHub says so |
 | 6.14 | core | [Your own rules](architecture/RULES.md#the-stored-form), stored as JSON, with a description and the [checks when saving](architecture/RULES.md#checks-when-saving). Only `labelThread` and `unlabelThread`, with the [preview](architecture/RULES.md#making-one) | A rule for GitHub's pipeline emails labels those and no others from GitHub |
 | 6.15 | core | [Your rules may move threads](architecture/RULES.md#when-your-rule-moves-a-thread), in the order you choose | The [checks](architecture/README.md#checks-to-build-in) for a rule that archives, one that trashes, and rules that disagree |
@@ -307,6 +307,7 @@ Bedrock calls cost money, so the first one needs your approval.
 | 6.20 | core | [Days and delays](architecture/RULES.md#days-and-delays): the `dates` module, `moveThread` to a day by rule, and `moveThreadLater`. Needs 6.12 | The days and delays [check](architecture/README.md#checks-to-build-in) passes |
 | 6.21 | core | [Contacts](architecture/ORGANISING.md#contacts): adding one, whole domains, and labels on people. The `contacts` module | A new shop given a label is picked up by a rule that doesn't change |
 | 6.22 | core | [Tags](architecture/RULES.md#tags): `tagThread`, the `TAG#` rows, and the questions about them, with an invented module that runs inside core's tests | The keeping together [check](architecture/README.md#checks-to-build-in) passes, and the biggest commit fits |
+| 6.23 | core | [Turning a default rule off](architecture/RULES.md#turning-one-off), and on again. Needs 6.12 and 6.14. "Summarise", "Emptying" and "Notify" get the same switch when they are built | The default rules off [check](architecture/README.md#checks-to-build-in) passes for those there are |
 
 ## Goal 7: summaries
 
@@ -364,7 +365,7 @@ its queue, which needs no new kind. Decide when goal 8 is under way.
 
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
-| 9.1 | core | The [rule](architecture/RULES.md#the-built-in-rules) that empties trash and spam ("Emptying"): trash and spam get a due date. Everything already there gets one 30 days from now | Trash, restore, trash again: the second date counts. Changing the number of days, up or down, moves no date already given |
+| 9.1 | core | The [rule](architecture/RULES.md#the-default-rules) that empties trash and spam ("Emptying"): trash and spam get a due date. Everything already there gets one 30 days from now | Trash, restore, trash again: the second date counts. Changing the number of days, up or down, moves no date already given. [Off, and on again](architecture/RULES.md#turning-one-off), nothing is deleted too soon |
 | 9.2 🔑 | core | `jobs` queue, state machine and the permission, with a purge that only reports what it would delete | A week of reports looks right |
 | 9.3 | core | The real purge | [Nothing left](architecture/README.md#checks-to-build-in) but tombstones, with replies arriving throughout |
 | 9.4 | core | `POST /threads:delete`: recent login, hidden at once, erased after 7 days, operator undo | An old login gets `loginTooOld`. An undo on day 6 works |

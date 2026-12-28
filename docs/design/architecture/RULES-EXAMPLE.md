@@ -5,7 +5,7 @@ can't go out of date. It is all invented mail.
 
 | | |
 | --- | --- |
-| [first.txt](../../../spikes/rules/rules/first.txt), [last.txt](../../../spikes/rules/rules/last.txt) | The built-in rules |
+| [first.txt](../../../spikes/rules/rules/first.txt), [last.txt](../../../spikes/rules/rules/last.txt) | The default rules |
 | [yours.txt](../../../spikes/rules/rules/yours.txt) | A realistic set: a clinic, family, backups, builds, orders, a bill, login codes, newsletters |
 | [walks.py](../../../spikes/rules/rulespike/walks.py) | What happens to some mail. `make demo` shows it as tables |
 | [What broke](../../../spikes/rules/README.md#what-broke-and-what-changed) | And what changed because of it |

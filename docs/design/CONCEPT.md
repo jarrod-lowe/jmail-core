@@ -127,8 +127,9 @@ Later features, not designed for yet but not to be ruled out:
   Inside core a place is a label too, one that a thread has exactly one of.
   [How](architecture/ORGANISING.md).
 - **Rules** (2026-12-27) are lists of steps, run when something happens: check this,
-  then do that. Built-in ones, which can't be deleted, do what places need, such as
-  bringing a thread back. Your own can label, archive and move, mark read, choose
+  then do that. Default ones come with every account, and do such things as bringing a
+  thread back, checking for spam and asking for an AI summary. You can turn any of them
+  off (2026-12-29). Your own can label, archive and move, mark read, choose
   what notifies you, leave messages out of AI summaries or set the summary, and
   add a note or next step, put messages in a thread you picked or
   keep those about one thing together, and act after a delay or on a date.
@@ -137,7 +138,8 @@ Later features, not designed for yet but not to be ruled out:
   leave room to move them to messages if implementation shows that's the
   better choice.
 - **Archive, trash, spam and deletion.** Archiving removes a thread from the
-  Inbox, whether you do it or a rule does. Trash keeps things for a set period, then deletes them for good.
+  Inbox, whether you do it or a rule does. Trash keeps things for a set period, then deletes them for good,
+  unless you turn that off.
   Threads that get past ses-mail's checks can be marked as spam, or as not
   spam. Deleting for good really removes everything: the messages, their
   files, and anything derived from them, such as search entries and summaries.
