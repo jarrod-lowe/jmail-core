@@ -304,6 +304,18 @@ def test_a_rule_that_breaks_holds_nothing_and_stops_no_other(bad):
     assert held(core.you_send("d1")) == {FIRM: False}
 
 
+@pytest.mark.parametrize("bad", [{"if": []}, "not a step", {"run": "nothing-of-that-name"}])
+def test_a_rule_that_holds_and_then_breaks_holds_nothing(bad):
+    core = write(**CLUB)
+    (rule,) = [r for r in core.rules if r["id"] == FIRM]
+    rule["steps"].append(bad)
+    assert core.you_send("d1") == {"sent": True, "held": []}
+    core = write(FORGOT, **CLUB)
+    (rule,) = [r for r in core.rules if r["id"] == FIRM]
+    rule["steps"].append(bad)
+    assert held(core.you_send("d1")) == {SOFT: True}
+
+
 def test_a_hold_that_makes_no_sense_isnt_one():
     text = 'rule r "R"\n run message\n holdMessage\n holdMessage text=5\n holdMessage text=now'
     assert write("Hello", text).you_send("d1")["sent"]

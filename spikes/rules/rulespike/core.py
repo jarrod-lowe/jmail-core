@@ -114,6 +114,11 @@ class Core:
             except Exception as error:
                 # Nothing that these asked for counts.
                 self.log.append(f"the handler: {type(error).__name__}: {error}")
+            # What a broken rule had asked for still counts, but a hold mustn't stop your mail.
+            broken = {rule["id"] for rule in draft["broken"]}
+            draft["actions"] = [
+                a for a in draft["actions"] if a["do"] != "holdMessage" or a["rule"] not in broken
+            ]
         draft["skipped"] = list(rules)  # what a `stop` left
 
     def rules_on(self, when):

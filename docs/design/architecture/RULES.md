@@ -633,7 +633,8 @@ The second finds the person in To, Cc or Bcc, or by their whole domain.
   shows if every hold says `true`. So a firm rule says `false`. Core passes it on, and never compares it with the
   steps. A rule that says `true` and doesn't check just holds the message again, which does no harm.
 - **The sent message keeps that it was sent anyway.**
-- **A rule or module that breaks holds nothing,** as a mistake in a rule mustn't stop your mail.
+- **A rule or module that breaks holds nothing,** even if the rule had asked for a hold before it broke, as a
+  mistake in a rule mustn't stop your mail.
 - **It runs only for types that send,** so never for a private message. Any plugin can be used here. `findThread` and
   `currentThread` can't, as you have already chosen the draft's thread (proposed).
 
@@ -705,7 +706,7 @@ rule not-left-in-trash "Not left in Trash"
 | | What happens |
 | --- | --- |
 | [A module fails](MODULES.md#when-a-module-fails) or is slow | It gives no values. The rule goes on, and an `if` on one doesn't hold, unless it is `isNot` or `missing` |
-| A rule breaks, as with a step that isn't one | **It ends there, and the next rule runs.** What it had asked for still counts. Its `stop` doesn't, as it never got there |
+| A rule breaks, as with a step that isn't one | **It ends there, and the next rule runs.** What it had asked for still counts, except [a hold](#before-a-message-goes). Its `stop` doesn't, as it never got there |
 | The actions can't be carried out | None of them count. [Core itself](#after-everything) stores the message, in a new thread in `inbox`, with no summary and no notification. An alarm. The same if the handler itself fails |
 | The commit has to start again | The rules run again, as they are by then. [What modules gave is kept](MODULES.md#keeping-results) while it is still true |
 | Something might have said `summariser=none` | **The text is kept from the summary model.** That is when a rule that says it, or has a step that can't be read, broke, used a module that failed or was below a `stop`. One you [turned off](#turning-a-rule-off) doesn't count. It holds whichever summariser another rule picked. `summariser=text` is dropped too, as [it would let the text through later](#summaries) |
