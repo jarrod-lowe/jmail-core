@@ -31,6 +31,7 @@ spike](../../../spikes/rules/README.md) has run them, in memory only.
   needs to know whether a rule has joined the message, and "Notify" where the thread will be. So their results aren't
   kept past a rule that changes them. [Everything else a module gives is kept](#keeping-results). `findThread` doesn't
   look again once a rule has chosen a thread.
+  In one rule, a value stays as its `run` found it. To see what a step below changed, `run` it again.
 - **That can't pass a thread around,** as only the first rule to choose counts.
 
 ## The manifest
