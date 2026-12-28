@@ -98,11 +98,15 @@ Details of a message that a [rule](ORGANISING.md#what-a-rule-can-match) can matc
 **A type's own** are read in a rule with [`run`](ORGANISING.md#variables-and-parsers) and the type's name, as in `run`
 email, which gives `email.reason`:
 
-- **The manifest lists them:** a `key`, a `kind` (`text`, `choice`, `address` or `yesNo`), and for a `choice` the
+- **The manifest lists them:** a `key`, a `kind` (`text`, `choice`, `address`, `yesNo`, `number`
+  or `date`, a day such as `2027-02-14`), and for a `choice` the
   values that have a name. Its `words` name each one. A value without a name is shown as it is.
 - **Each message carries its own** in the envelope: `"variables": { "reason": "ci_activity" }`. At most 20, of 500
   characters each. One the manifest doesn't list is dropped, not refused.
 - One added to a manifest later exists only on messages that arrive after that.
+- **`threadKey` lists the values that say what a message is about,** such as an order number. If all of them are there,
+  a rule gets a [thread to join](ORGANISING.md#keeping-messages-together), as `<name>.thread`. Core looks it up, and the
+  type or parser never names a thread. No variable may be called `thread`.
 
 **Two are common to every type,** and read with `run` message, as `message.suspect` and `message.automatic`. Core names
 and words them, so no manifest lists them or uses their names. One that is left out is `no`:
@@ -112,8 +116,9 @@ and words them, so no manifest lists them or uses their names. One that is left 
 | `suspect` | The type thinks the message is forged or spam | "Suspect mail": it starts a thread of its own, in spam |
 | `automatic` | It is an out-of-office reply or similar | "Answers": it doesn't bring a waiting thread back |
 
-**A stranger can write what most variables are taken from.** So they may make a rule match, and
-[nothing else](ORGANISING.md#variables-and-parsers). `suspect` is the type's own judgement, never the message's word.
+**A stranger can write what most variables are taken from.** So they may make a rule match, and [nothing
+else](ORGANISING.md#variables-and-parsers) but give a [date within a limit](ORGANISING.md#days-and-delays). `suspect`
+is the type's own judgement, never the message's word.
 
 ### Words and languages
 
@@ -271,7 +276,7 @@ a thread for itself alone, in spam.
 3. If `weak.search` is set, look up its key. **A weak key holds up to 10 threads**, the most recently used,
    as unrelated threads often share a subject. The newest that is recent enough wins, and that shares a
    participant if asked. Every message *registers* its weak key, but only some *search* by it.
-4. Otherwise it finds nothing.
+4. Otherwise it is empty, and a rule that joins it starts a new thread.
 
 A reply sent from here needs none of this, as its thread is known.
 

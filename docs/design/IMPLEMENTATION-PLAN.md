@@ -303,6 +303,8 @@ Bedrock calls cost money, so the first one needs your approval.
 | 6.16 | core | Applying a rule to old mail, to label, move or both, and undoing it | It moves only what is still in the inbox and matches in full. Undoing leaves alone what you have moved since |
 | 6.17 | core | [Rules that mark read](architecture/ORGANISING.md#what-a-rule-can-do) or correct `senderKind` | A message that a rule marks read never hides an unread one |
 | 6.18 | core | [Rules that join a thread you picked](architecture/ORGANISING.md#joining-a-thread), or give each message its own. New mail only | Its [check](architecture/README.md#checks-to-build-in) passes |
+| 6.19 | core | [Archiving the whole thread](architecture/ORGANISING.md#the-whole-thread), for a rule that asks | It stays if anyone else is in it, or you have moved it or written in it |
+| 6.20 | core | [Days and delays](architecture/ORGANISING.md#days-and-delays): `moveTo` day by rule, the `date` kind, and `moveLater`. Needs 6.12 | The days and delays [check](architecture/README.md#checks-to-build-in) passes |
 
 ## Goal 7: summaries
 
@@ -398,6 +400,7 @@ client, live updates (AppSync Events), and a static site kind for `jmail-web`.
 | 11.3 | core | [`untilDone`](architecture/ORGANISING.md#next-steps): `open` on the thread, and marking done | The next steps [check](architecture/README.md#checks-to-build-in) passes |
 | 11.4 🔑 | note | New repo: a manifest each for notes and next steps, and their registration | The client offers both with no change to the client |
 | 11.5 | core | [Rules that add a message](architecture/ORGANISING.md#adding-a-message), on new mail and on mail already here. Needs 6.16 | The [check](architecture/README.md#checks-to-build-in) for one passes. Undoing leaves what you changed or finished |
+| 11.6 | core | [Rules that finish next steps](architecture/ORGANISING.md#finishing-next-steps) | One you wrote, changed or reopened stays open |
 
 ### Goal 12: sending
 
@@ -432,8 +435,8 @@ Not planned in detail. Each gets its own goals and pull requests when its turn c
 | --- | --- | --- |
 | **A UI** | [`jmail-web`](https://github.com/jarrod-lowe/jmail-web), on CloudFront. It starts from the OpenAPI document | Goal 10, and you, on what it should be. That is worked out in its own repo |
 | **What someone is asking** | [Picking out the question](architecture/CLIENT-NEEDS.md#what-someone-is-asking) in a thread | A small paid test, and your approval of it |
-| **Rules that keep messages about the same thing together** | [`joinSame`](architecture/ORGANISING.md#later-keeping-messages-together-or-apart) | Splitting and merging threads |
-| **More parsers** | [Patterns of your own, and spam checking](architecture/ORGANISING.md#later-more-parsers) | 6.13 and 6.14. For any that calls AI or another service, your decision |
+| **Rules that keep messages about the same thing together** | [A parser's thread](architecture/ORGANISING.md#keeping-messages-together) | 6.18, and the first parser that marks a key |
+| **More parsers** | [Patterns of your own, and spam checking](architecture/ORGANISING.md#later-more-parsers) | 6.13 and 6.14. For any that calls AI or another service, your decision. Spam checking also needs goal 12, as it [skips people you have written to](architecture/ORGANISING.md#spam-as-the-example) |
 | **Other people** | Invites, storage quotas, closing an account, a second kind of login | Someone else wanting an account |
 
 `ETag`, `Client-Version`, a separately written client, settings for each type and `announce-accounts` wait

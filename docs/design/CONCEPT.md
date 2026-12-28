@@ -127,7 +127,8 @@ Later features, not designed for yet but not to be ruled out:
   then do that. Built-in ones, which can't be deleted, do what places need, such as
   bringing a thread back. Your own can label, archive and move, mark read, choose
   what notifies you, leave messages out of AI summaries or set the summary, and
-  add a note or next step, and put messages in a thread you picked.
+  add a note or next step, put messages in a thread you picked or
+  keep those about one thing together, and act after a delay or on a date.
 - **Labels belong to threads,** and a flag is one of them. This is the starting assumption;
   leave room to move them to messages if implementation shows that's the
   better choice.

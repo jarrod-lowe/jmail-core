@@ -55,7 +55,7 @@ Account IDs are lowercase letters and digits. Times in sort keys are zero-padded
 | `OWN` | `<kind>#<value>` | An address the account holds, the name to send as, whether it is the default |
 | `DEV` | `<device>` | Where to send [phone notifications](CLIENT-NEEDS.md#phone-notifications), which ones, and how much they say |
 | `RULES` | `META`, `<rule>` | Your [rules](ORGANISING.md#rules), each with its steps. `META` holds their order, the values you changed in the built-in ones, and a `rev` that changes with any rule and when a label is deleted or restored |
-| `BACK#<yyyy-mm-dd>` | `<thread>` | A thread whose label's day that is |
+| `DUE#<yyyy-mm-dd>` | `<hour>#<thread>` | A thread that comes back that day, at hour 00, or [moves after a delay](ORGANISING.md#days-and-delays). In the account's time zone |
 | `MONTH#<list>` | `<yyyy-mm>` | Threads in the list that month: total, unread, fingerprint. A list is any label, places and core's own included |
 | `VEC` | `<yyyy-mm-dd>` | Vectors by day, for search windows |
 | `ACTION` | `<id>` | State of a requested action |
@@ -68,12 +68,12 @@ Account IDs are lowercase letters and digits. Times in sort keys are zero-padded
 
 | PK (after `A#<acct>#`) | SK | |
 | --- | --- | --- |
-| `T#<thread>` | `META` | Subject, people shown, preview, summary with who wrote it, its language and which messages it was made from, [labels](ORGANISING.md#labels), its place among them, each with who put it on, when and any day; labels taken off by hand; [`open`](ORGANISING.md#next-steps), and the last message [each rule added](ORGANISING.md#adding-a-message); `senderKind` and `about`, `unread`, `lastAt`, `count`, `types` (how many of each), `purging`, `contentRev`, `rev` |
+| `T#<thread>` | `META` | Subject, people shown, preview, summary with who wrote it, its language and which messages it was made from, [labels](ORGANISING.md#labels), its place among them, each with who put it on, when, and any day or delay; the one verified address [all its mail is from](ORGANISING.md#the-whole-thread), if so, and whether you have moved it or written in it; labels taken off by hand; [`open`](ORGANISING.md#next-steps), and the last message [each rule added](ORGANISING.md#adding-a-message); `senderKind` and `about`, `unread`, `lastAt`, `count`, `types` (how many of each), `purging`, `contentRev`, `rev` |
 | `T#<thread>` | `M#<sortAt>#<msg>` | Membership |
-| `M#<msg>` | `META` | Envelope fields, `variables` among them, later [what other parsers found](ORGANISING.md#what-a-parser-found-is-kept) (up to 40 KB), the type's `audience` and `untilDone` when committed, read state, thread, file list, content in use, vector count, the last 20 `deliveryId`s, [what the rules decided](ORGANISING.md#what-a-rule-can-do) and which rule for each, `done`, the rule that wrote it if one did, for a private message how many times it has been saved, `rev` |
+| `M#<msg>` | `META` | Envelope fields, `variables` among them, later [what other parsers found](ORGANISING.md#what-a-parser-found-is-kept) (up to 40 KB), the type's `audience` and `untilDone` when committed, read state, thread, file list, content in use, vector count, the last 20 `deliveryId`s, [what the rules decided](ORGANISING.md#what-a-rule-can-do) and which rule for each, [your rules' choice of place](ORGANISING.md#moving-a-thread-that-has-just-changed) apart from the built-in ones', any parser's key remembered for it, `done`, the rule that wrote it if one did, for a private message how many times it has been saved, `rev` |
 | `M#<msg>` | `INDEX` | What has been indexed, and when |
 | `L#<list>` | `<lastAt>#<thread>` | List row, with the thread's `rev`. One for each of the thread's labels. Called a label row below |
-| `K#<type>#<hash>` | `META` | Thread key → thread, and when last used. A weak key holds up to 10 of these, newest first |
+| `K#<type>#<hash>` | `META` | Thread key → thread, and when last used. For [a parser's key](ORGANISING.md#keeping-messages-together), the parser's name is in place of the type. A weak key holds up to 10 of these, newest first |
 | `AD#<kind>#<value>` | `<sortAt>#<msg>` | Messages to or from an address, with role and vector count |
 | `GONE#<msg>` | `META` | Tombstone of a purged message, 90 days |
 
@@ -85,7 +85,7 @@ those lists need no scan.
 | PK (after `A#<acct>#`) | SK | |
 | --- | --- | --- |
 | `P#<person>` | `META` | Name, addresses, whether made automatically |
-| `PA#<kind>#<value>` | `META` | → person, names seen. Not `AD#`, which lists messages |
+| `PA#<kind>#<value>` | `META` | → person, names seen, and whether it is [known](ORGANISING.md#spam-as-the-example): when you last wrote to it, or took its mail out of spam. Not `AD#`, which lists messages |
 | `PF` | `<word or address>#<person>` | [Finding people as you type](CLIENT-NEEDS.md#finding-people-as-you-type), and when you last wrote to them |
 
 ### `files` object names
@@ -131,11 +131,13 @@ worst:
 | Check that the [rules](ORGANISING.md#how-rules-run) it used haven't changed (`RULES` `META`) | 1 |
 | Label rows and month rows: the place, 9 labels (the limit), `flagged`, `sent`, `drafts`, `all` and `unread`, 4 each | 60 |
 | Thread keys, at most 12 | 12 |
-| Vector count, usage, and two rows removed: `PREP`, and `PURGE` or `BACK` (a thread never has both) | 4 |
+| Vector count, usage, and `PREP` removed | 3 |
+| A due row removed and another added, each a `PURGE` or a `DUE`, as a thread has one at a time | 2 |
+| A [parser's key](ORGANISING.md#keeping-messages-together) | 1 |
 | Check on the thread its keys led to, if a rule joined it to [another](ORGANISING.md#joining-a-thread) | 1 |
-| **Always in the commit** | **83** |
-| Messages [added by rules](ORGANISING.md#adding-a-message), at most 3: the message, its membership, a tombstone check and its `PREP` row removed, 4 each | 12 |
-| **With those** | **95** |
+| **Always in the commit** | **85** |
+| Messages [added by rules](ORGANISING.md#adding-a-message), at most 3: the message, its membership, a tombstone check and its `PREP` row removed, 4 each. One [finished](ORGANISING.md#finishing-next-steps) counts towards the 3, and takes 1 | 12 |
+| **With those** | **97** |
 | People and address rows | what fits, and the rest by `enrich` at once afterwards |
 
 **An added message needs no commit of its own.** It shares the log row, the thread's rows, and the vector and usage
@@ -148,6 +150,9 @@ is saved, in the same transaction. A repeat resumes until the row says complete.
 
 **Long lists stay in S3.** A row holds the first 100 participants and files. The rest are read from the [stored
 envelope](#backup-restore-and-export), which is kept in S3 under the message's own prefix, so a purge removes it too.
+
+**One read needs no condition:** whether a sender is [known](ORGANISING.md#spam-as-the-example). An answer a moment out
+of date does no harm.
 
 **Outside the helper:** vectors, overflow address rows, index marks and tokens used. No client syncs
 them.
@@ -370,10 +375,10 @@ the right place. Search needs no change, as vectors don't hold the thread.
   moment can come back in part, so before replaying, the same job commits again any message that is incomplete, and
   repairs the rest. **The thread row's own state is kept as restored:** its labels and place with all they record, its
   due date, and `purging`. Only what comes from messages is worked out again (`count`, `unread`, `lastAt`, people,
-  preview, `open`, the last message each rule added), then the label, month and `BACK` rows are rebuilt from the thread rows. If a thread row is
-  missing, its place and labels come from any label rows left. Otherwise it goes in `spam` if "Suspect mail" matches
-  its stored envelope, and in `inbox` if not, without running your rules, so that nothing is hidden. It writes the
-  tombstones of every marked purge.
+  preview, `open`, the last message each rule added), then the label, month and `DUE` rows are rebuilt from the thread
+  rows. If a thread row is missing, its place and labels come from any label rows left. Otherwise it goes in `spam` if
+  "Suspect mail" matches its stored envelope, and in `inbox` if not, without running your rules, so that nothing is
+  hidden. It writes the tombstones of every marked purge.
 - **No thread is purged by date for 30 days after a restore**, as one taken out of the trash since the
   restore point is back in it.
 - Export is a Step Functions job: raw originals with their media types, and JSON Lines for threads, labels, people,
