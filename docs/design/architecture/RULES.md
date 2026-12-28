@@ -653,7 +653,10 @@ at once and [erased 7 days later](DATA-MODEL.md#deleting-for-good), as when you 
 - **A message deleted as it arrives** still joins its thread for the other actions, so "Build passed" can finish the
   next step and then delete itself. But it is never shown, indexed, summarised or notified about. If it joined no thread
   that was there already, none is made, and there is nothing else to do.
+- **Other rules still act on its thread,** so "Back again" may bring an archived one back. Put `stop` after
+  `deleteForGood` if nothing below should run.
 - **Something you send still goes.** Your copy is deleted once its type reports that it went, and stays if it didn't.
+- **Mail to yourself is one message,** so a rule that deletes your sent copy deletes it altogether.
 - **How long to keep a thread is a number in a `daily` rule:** `if currentThread.daysInPlace atLeast 30`. Changing it
   counts for what is already there, that night.
 - **Core skips the threads that a rule's own check on `currentThread.place` rules out.** So "Emptying" reads only trash
