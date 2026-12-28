@@ -291,8 +291,8 @@ The first `joinThread` that can be done wins. **One that can't isn't a choice.**
 - **It is your rule, and the sender isn't verified.** Otherwise a stranger could forge their way in.
 
 **A rule of yours with a `joinThread` must check who sent the message,** in an `if` **above** it: `message.from` or
-`message.domain` with `is`, or `contacts.labels` with `contains`. Otherwise it can't be saved. Below would be too
-late, as [actions above an `if` still count](#rules). `isNot` isn't such a check.
+`message.domain` with `is`, or `contacts.labels` with `contains`, **where `contacts` was given `message.from`.** With a
+fixed address it would say nothing about the sender. Otherwise the rule can't be saved. Below would be too late, as [actions above an `if` still count](#rules). `isNot` isn't such a check.
 
 For a thread you picked:
 
@@ -537,10 +537,11 @@ failing.
 The handler relies on none of these to be safe. They catch mistakes. A rule is refused if:
 
 - it doesn't fit [the schema](#the-stored-form), or has anything after a `stop`
+- its ID is `you` or `core`, as [a label](ORGANISING.md#labels) says one of those, or a rule, put it there
 - a value has no `run` for it above, in the same rule, or its module doesn't give it
 - a module isn't there, or [isn't turned on](MODULES.md#approving-a-plugin) for this account
 - a `run` or an action has an argument it doesn't take, lacks one it needs, or is given the wrong kind. A `thread`
-  goes only in `joinThread`, and a `date` only in `day` or a module's argument
+  goes only in `joinThread`, and a `date` only in `day`, or either in a module's argument of that kind
 - a list is compared with anything but `contains` or `exists`, or `atLeast` is given anything but a number
 - it is yours, and has [`joinThread` with no check of the sender above it](#joining-a-thread), an action before its
   first `if`, or an action that is only core's
@@ -552,6 +553,10 @@ The handler relies on none of these to be safe. They catch mistakes. A rule is r
 **Limits:** 200 rules for an account; 20 steps in a rule; 20 values in an `if`; for one message, 10 different modules,
 4 tags asked about or set, 2 messages added and 2 finished. The last three keep [the commit](DATA-MODEL.md#commits)
 within its limit.
+
+**Past a limit for one message, the first ones count and the rest are skipped,** and logged. A module that would be
+the eleventh, or would ask about a fifth tag, counts as [failed](MODULES.md#when-a-module-fails). A next step that
+isn't finished stays open, and so keeps its thread from being [archived whole](#the-whole-thread).
 
 ## Making one
 

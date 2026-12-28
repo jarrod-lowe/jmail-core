@@ -57,7 +57,7 @@ spike](../../../spikes/rules/README.md) has run them, in memory only.
 | `module` | Its name, which goes in front of its values. **Modules and types share one list of names,** and one already taken is refused. So are `my`, and any that starts `my-` |
 | `version` | Goes up when its answers might change |
 | `reads` | **The only parts of the message it is sent.** From `type`, `from`, `domain`, `claimedFrom`, `claimedDomain`, `subject`, `text`, `hasFile` and `arrived`. Never files, and nothing about you |
-| `args` | What a `run` may pass it. A date, say, or a contact's ID |
+| `args` | What a `run` may pass it. A date, say, or a contact's ID. One with `"needed": true` must be in the rule, or it can't be saved. Its value may still be missing when the rule runs, and the module must cope |
 | `variables` | What it gives, at most 20. The same entries as [a type's](TYPE-CONTRACT.md#variables). Kinds are in [RULES.md](RULES.md#values) |
 | `questions` | Every kind of question it may ask |
 | `call` | How core reaches it. Not for a type |
