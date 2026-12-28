@@ -3,7 +3,7 @@
 rule join "Join"
   | Ordinary replies. Below your rules, so theirs is the first choice of thread.
   run findThread
-  joinThread findThread.thread
+  joinThread to=findThread.thread
 
 rule answers "Answers"
   | Somebody wrote back, so whatever you were waiting for may be here. An out-of-office reply
@@ -12,28 +12,28 @@ rule answers "Answers"
   run thread
   if thread.place is place:listen, place:desk, place:think, place:day
   if message.automatic isNot true
-  moveTo place:now
+  moveThread to=place:now
 
 rule back-again "Back again"
   | New mail in a thread you had finished with is shown to you again.
   run thread
   if thread.place is place:archive, place:trash
-  moveTo place:inbox
+  moveThread to=place:inbox
 
 rule new-mail "New mail"
   | Anything that no rule placed is yours to look at.
   run thread
   if thread.isNew is true
-  moveTo place:inbox
+  moveThread to=place:inbox
 
 rule summarise "Summarise"
   | The usual summary, unless a rule above chose another.
   run thread
   if thread.place isNot place:spam
-  summary "ai"
+  summariseThread with=summariser:standard
 
 rule notify "Notify"
   | Reads where the thread will be, so it must come after every rule that moves one.
   run thread
   if thread.place is place:inbox, place:now
-  notify true
+  notify phone=true

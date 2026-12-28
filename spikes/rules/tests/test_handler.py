@@ -15,9 +15,13 @@ def run(text, values=None, ends_everything=False):
 
     rules = parse(text)
     group = {"name": "g", "rules": rules, "stopEndsEverything": ends_everything}
-    after = {"name": "h", "rules": parse('rule z "Z"\n act "after"'), "stopEndsEverything": True}
+    after = {
+        "name": "h",
+        "rules": parse('rule z "Z"\n act with="after"'),
+        "stopEndsEverything": True,
+    }
     actions = run_groups([group, after], call)
-    return [a["with"]["value"]["value"] for a in actions], calls, actions
+    return [a["args"]["with"]["value"] for a in actions], calls, actions
 
 
 @pytest.mark.parametrize(
@@ -57,43 +61,46 @@ def test_conditions(condition, holds):
         "place": {"place": "now"},
         "list": [{"group": "one"}],
     }
-    done, _, _ = run(f'rule r "R"\n run a\n if {condition}\n act "yes"', {"a": values})
+    done, _, _ = run(f'rule r "R"\n run a\n if {condition}\n act with="yes"', {"a": values})
     assert done == (["yes"] if holds else []) + ["after"]
 
 
 def test_a_failed_if_ends_the_rule_but_not_what_came_before_it():
-    text = 'rule r "R"\n run a\n act 1\n if a.x exists\n act 2\n stop\nrule s "S"\n act 3'
+    text = 'rule r "R"\n run a\n act with=1\n if a.x exists\n act with=2\n stop\n'
+    text += 'rule s "S"\n act with=3'
     assert run(text)[0] == [1, 3, "after"]
 
 
 def test_a_stop_ends_its_group_or_everything():
-    text = 'rule r "R"\n act 1\n stop\nrule s "S"\n act 2'
+    text = 'rule r "R"\n act with=1\n stop\nrule s "S"\n act with=2'
     assert run(text)[0] == [1, "after"]
     assert run(text, ends_everything=True)[0] == [1]
 
 
 def test_a_missing_value_skips_the_action_and_drops_the_argument():
-    text = 'rule r "R"\n run a\n run b x=a.nothing y=a.n\n act a.no\n act 1 more=a.nothing\n act 2'
+    text = 'rule r "R"\n run a\n run b x=a.nothing y=a.n\n'
+    text += " act with=a.no\n act with=1 more=a.nothing\n act with=2"
     done, calls, _ = run(text, {"a": {"n": 7}})
     assert done == [2, "after"]
     assert calls[1] == ("b", {"y": 7}, 0)
 
 
 def test_a_run_that_says_nothing_does_not_end_the_rule():
-    assert run('rule r "R"\n run a\n act 1\n stop\nrule s "S"\n act 2')[0] == [1, "after"]
+    assert run('rule r "R"\n run a\n act with=1\n stop\nrule s "S"\n act with=2')[0] == [1, "after"]
 
 
 def test_names_belong_to_one_rule():
-    text = 'rule r "R"\n run a as b\n act b.x\n act a.x\nrule s "S"\n act a.x\n act b.x'
+    text = 'rule r "R"\n run a as b\n act with=b.x\n act with=a.x\n'
+    text += 'rule s "S"\n act with=a.x\n act with=b.x'
     assert run(text, {"a": {"x": 1}})[0] == [1, "after"]
 
 
 def test_an_action_says_which_module_its_value_came_from_whatever_the_rule_called_it():
-    _, _, actions = run('rule r "R"\n run a as b\n act b.x other=5', {"a": {"x": 1}})
-    assert actions[0]["with"]["value"] == {"value": 1, "source": "a.x"}
-    assert actions[0]["with"]["other"] == {"value": 5, "source": None}
+    _, _, actions = run('rule r "R"\n run a as b\n act with=b.x other=5', {"a": {"x": 1}})
+    assert actions[0]["args"]["with"] == {"value": 1, "source": "a.x"}
+    assert actions[0]["args"]["other"] == {"value": 5, "source": None}
 
 
 def test_a_module_is_shown_what_was_collected_so_far():
-    _, calls, _ = run('rule r "R"\n run a\n act 1\n run a')
+    _, calls, _ = run('rule r "R"\n run a\n act with=1\n run a')
     assert [so_far for _, _, so_far in calls] == [0, 1]

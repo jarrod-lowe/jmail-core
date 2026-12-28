@@ -2,6 +2,7 @@
 
 import pytest
 
+from rulespike import core
 from rulespike.check import problems
 from rulespike.modules import BUILT_IN, PLUGINS
 from rulespike.notation import parse
@@ -26,19 +27,29 @@ def test_the_shipped_rules_can_be_saved_and_each_says_why_it_is_there(name):
 @pytest.mark.parametrize(
     ("steps", "why"),
     [
-        ("  joinThread order.thread", "no run above it"),
-        ("  run message\n  addLabel message.subject", "must be a label"),
-        ("  run message\n  moveTo message.subject", "must be a place"),
-        (SHOP + "  joinThread order.number", "must be a thread"),
-        (SHOP + "  tagThread order.colour", "doesn't exist"),
-        (SHOP + "  tagThread order.number=order.tracking", "no argument order.number"),
-        (SHOP + '  tagThread order.number="shop.example/1"', "no argument order.number"),
-        ('  tagThread "1001"', "must be a module's value"),
+        ("  joinThread to=order.thread", "no run above it"),
+        ("  run message\n  labelThread with=message.subject", "must be a label"),
+        ("  run message\n  moveThread to=message.subject", "must be a place"),
+        (SHOP + "  joinThread to=order.number", "must be a thread"),
+        (SHOP + "  tagThread with=order.colour", "doesn't exist"),
+        (SHOP + "  tagThread with=order.tracking key=tag:order.number", "starts with my."),
+        (SHOP + '  tagThread with=order.tracking key="my.x"', "must be a tag"),
+        ('  tagThread with="1001"', "must be a module's value"),
         ("  run message as my", "can't be used"),
-        ("  run order\n  joinThread order.thread", "check of who sent it"),
-        ("  joinThread thread:th_1", "check of who sent it"),
+        ("  run order\n  joinThread to=order.thread", "check of who sent it"),
+        ("  joinThread to=thread:th_1", "check of who sent it"),
         ("  run order colour=1", "no argument colour"),
         ("  explode", "no action explode"),
+        ("  setMessage colour=1", "no argument colour"),
+        ("  setMessage read=false", "read can't be"),
+        ('  setMessage senderKind="friend"', "senderKind can't be friend"),
+        ("  summariseThread with=summariser:clever", "summariser:text needs text"),
+        ('  summariseThread with="none"', "must be a summariser"),
+        ('  summariseThread with=summariser:none text="x"', "summariser:text needs text"),
+        ("  summariseThread", "summariser:text needs text"),
+        ("  summariseThread with=summariser:text", "summariser:text needs text"),
+        ('  addMessage with=type:email text="Hi"', "or it sends"),
+        ('  addMessage with=type:poem text="Hi"', "is unknown"),
     ],
 )
 def test_refused(steps, why):
@@ -47,9 +58,18 @@ def test_refused(steps, why):
 
 def test_what_these_refuse_is_close_to_what_is_allowed():
     good = (
-        SHOP + "  joinThread order.thread\n  tagThread order.number\n  tagThread my.x=order.number"
+        SHOP
+        + "  joinThread to=order.thread\n  tagThread with=order.number\n"
+        + "  tagThread with=order.number key=tag:my.x"
     )
     assert wrong_with(good) == ""
+
+
+def test_what_cant_be_sent_goes_by_a_flag_and_not_a_name(monkeypatch):
+    monkeypatch.setitem(core.TYPES, "email", {"sends": False})
+    monkeypatch.setitem(core.TYPES, "next-step", {"sends": True})
+    assert wrong_with('  addMessage with=type:email text="Hi"') == ""
+    assert "sends" in wrong_with('  addMessage with=type:next-step text="Hi"')
 
 
 def test_a_description_has_a_limit():

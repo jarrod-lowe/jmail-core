@@ -9,11 +9,19 @@ RULES = Path(__file__).parent.parent / "rules"
 FILES = ("first", "yours", "last", "orders-two-plugins")
 ORDER_RULES = ("order-placed", "order-delivered", "orders")
 CONTACTS = [
-    {"addresses": ["@shop.example"], "groups": ["gr_orders"]},
-    {"addresses": ["track@courier.example"], "groups": ["gr_orders", "gr_couriers"]},
-    {"addresses": ["sister@family.example"], "groups": ["gr_family"]},
-    {"addresses": ["bills@power.example"], "groups": []},
-    {"addresses": ["builds@ci.example"], "groups": []},
+    {
+        "id": "ct_shop",
+        "addresses": ["@shop.example", "@shop-mail.example"],
+        "groups": ["gr_orders"],
+    },
+    {
+        "id": "ct_courier",
+        "addresses": ["track@courier.example"],
+        "groups": ["gr_orders", "gr_couriers"],
+    },
+    {"id": "ct_sister", "addresses": ["sister@family.example"], "groups": ["gr_family"]},
+    {"id": "ct_power", "addresses": ["bills@power.example"], "groups": []},
+    {"id": "ct_ci", "addresses": ["builds@ci.example"], "groups": []},
 ]
 
 

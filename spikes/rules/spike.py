@@ -5,6 +5,7 @@ import sys
 import textwrap
 
 from rulespike import notation
+from rulespike.core import AFTER_EVERYTHING
 from rulespike.setup import FILES, RULES, load
 from rulespike.walks import all_walks
 
@@ -13,9 +14,9 @@ COLUMNS = (
     ("Rules that acted", 38),
     ("Thread", 10),
     ("Place", 14),
-    ("Labels", 8),
+    ("Labels", 14),
     ("Next steps", 25),
-    ("Summary", 16),
+    ("Summary", 18),
     ("Notify", 6),
 )
 GROUPS = (("first", "Built in, first"), ("yours", "Yours"), ("last", "Built in, last"))
@@ -51,6 +52,8 @@ def demo():
                     "\n", "\n    "
                 )
             )
+    print("After everything (fixed: core's own code, not a stored rule)")
+    print(textwrap.indent(AFTER_EVERYTHING, "  "))
     print("\nTHE MAIL")
     for walk in all_walks():
         print(f"\n{walk.title}")

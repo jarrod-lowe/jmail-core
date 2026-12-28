@@ -8,11 +8,32 @@ from datetime import date, timedelta
 
 from rulespike.exchange import exchange
 from rulespike.handler import run_groups
+from rulespike.senders import domains
 
 YOURS = "yours"
 WAITING = ("listen", "desk", "think", "day")
 HIDDEN = ("spam", "trash")
 PLACES = ("inbox", "now", "archive", *WAITING, *HIDDEN)
+# A field of a message that `setMessage` can set: what it may be, and what counts if several rules
+# set it. A new field is one more row.
+FIELDS = {
+    "read": {"kind": "yesNo", "allowed": (True,), "combine": any},
+    "senderKind": {
+        "kind": "text",
+        "allowed": ("person", "organisation", "bulk", "notification", "unknown"),
+        "combine": lambda values: next(iter(values), None),
+    },
+}
+# The summarisers built in are these and `text`, your own. "none" keeps the text from all others.
+STANDARD, NONE = {"summariser": "standard"}, {"summariser": "none"}
+TYPES = {"next-step": {"sends": False}, "email": {"sends": True}}  # what `addMessage` may add
+# What `decide` and `place` do when no rule has. It is code, not a stored rule: no `stop` can skip
+# it, and it works when the handler doesn't. This text is only for showing to people.
+AFTER_EVERYTHING = """\
+if nothing joined it to a thread
+joinThread new
+if the thread is new, and nothing gave it a place
+moveThread place:inbox"""
 FURTHEST = 400  # days ahead, whatever a module says
 
 
@@ -29,10 +50,11 @@ class Core:
         self.contacts = list(contacts)
         self.threads, self.messages, self.tags = {}, {}, {}
         self.runs, self.log = [], []
+        self.hours = 0  # the clock, for delays
 
     def register(self, module):
         name, questions = module["manifest"]["name"], module["manifest"]["questions"]
-        own = all(q.startswith(f"thread by {name}.") for q in questions)
+        own = all(q.startswith((f"thread by {name}.", f"tags by {name}.")) for q in questions)
         if name == "my" or name in self.modules or (module["plugin"] and not own):
             raise ValueError(f"{name}: the name is taken, or it asks about what isn't its own")
         self.modules[name] = module
@@ -54,9 +76,14 @@ class Core:
 
     def run_rules(self, draft):
         draft["asked"] = []
-        draft["actions"] = run_groups(
-            self.groups, lambda name, args, actions: self.call(draft, name, args, actions)
-        )
+        try:
+            draft["actions"] = run_groups(
+                self.groups, lambda name, args, actions: self.call(draft, name, args, actions)
+            )
+        except Exception as error:
+            # Nothing that was asked for counts, and "after everything" does the rest.
+            draft["actions"] = []
+            self.log.append(f"the handler: {type(error).__name__}: {error}")
 
     def commit(self, draft):
         """Store the message. If any answer has changed since, run all the rules again first."""
@@ -100,6 +127,9 @@ class Core:
         find, by, value = question["find"], question["by"], question["is"]
         if find == "contact":
             return self.contact(value)
+        if find == "tags":
+            tags = self.threads.get(value, {"tags": ()})["tags"]
+            return sorted(tag_value for key, tag_value in tags if key == by)
         if find == "youWrote":
             thread = self.threads.get(value, {"messages": []})
             return any(self.messages[m]["by"] == "you" for m in thread["messages"])
@@ -119,13 +149,14 @@ class Core:
         return thread_id if thread and thread["place"] != "spam" else None
 
     def contact(self, address):
-        """An exact address beats a whole domain, which doesn't include its subdomains."""
+        """The most exact match wins: the address, then its domain, then each domain above."""
         address = address.casefold()
-        for wanted in (address, "@" + address.rpartition("@")[2]):
+        for wanted in (address, *(f"@{d}" for d in domains(address))):
             found = [c for c in self.contacts if wanted in c["addresses"]]
             if found:
                 groups = sorted({g for c in found for g in c["groups"]})
-                return {"count": len(found), "groups": [{"group": g} for g in groups]}
+                who = min(c["id"] for c in found)
+                return {"id": who, "count": len(found), "groups": [{"group": g} for g in groups]}
         return {"count": 0, "groups": []}
 
     # --- what the actions come to. This only reads ---
@@ -134,12 +165,12 @@ class Core:
         def every(verb):
             return [a for a in actions if a["do"] == verb]
 
-        def value(action, name="value", default=None):
-            return action["with"].get(name, {"value": default})["value"]
+        def value(action, name, default=None):
+            return action["args"].get(name, {"value": default})["value"]
 
         def picked(action, kind):
             """What the action points at. Text from a message is never a target."""
-            target = value(action)
+            target = value(action, "to") or value(action, "with")
             return target.get(kind) if isinstance(target, dict) else None
 
         joined = self.join(message, every("joinThread"), picked)
@@ -153,13 +184,13 @@ class Core:
             "used": [joined] if joined else [],
         }
 
-        finishes = {picked(a, "rule"): a for a in every("finish")}
+        finishes = {picked(a, "rule"): a for a in every("finishNextSteps")}
         steps = [s for s in thread["steps"] if not s["done"]] if thread else []
         plan["finish"] = [s for s in steps if s["by"] in finishes]
         still_open = {s["by"] for s in steps if s not in plan["finish"]}
         plan["add"] = []
         for action in every("addMessage"):
-            if picked(action, "type") == "next-step" and action["rule"] not in still_open:
+            if can_add(picked(action, "type")) and action["rule"] not in still_open:
                 still_open.add(action["rule"])
                 step = {"text": value(action, "text"), "by": action["rule"], "done": False}
                 plan["add"].append(step)
@@ -167,38 +198,56 @@ class Core:
 
         kept = not chosen_by_you or bool(thread and thread["kept"])
         plan["kept"], can_sweep = kept, not kept and not still_open
-        place = self.place(message, thread, every("moveTo"), picked, value, can_sweep)
+        place = self.place(message, thread, every("moveThread"), picked, value, can_sweep)
         plan["place"], plan["day"], mover = place
-        plan["labels"] = {picked(a, "label") for a in every("addLabel")} - {None}
-        plan["used"] += [a for a in every("addLabel") if picked(a, "label")]
-        plan["used"] += [a for a in every("finish") if plan["finish"]] + ([mover] if mover else [])
+        plan["isFallback"] = joined is None or (thread is None and mover is None)
+        chosen = {}  # for each label, the first rule to put it on or take it off
+        for action in actions:
+            if action["do"] in ("labelThread", "unlabelThread") and picked(action, "label"):
+                chosen.setdefault(picked(action, "label"), action)
+        labels = {k: a["rule"] for k, a in chosen.items() if a["do"] == "labelThread"}
+        plan["labels"], plan["unlabel"] = labels, set(chosen) - set(labels)
+        plan["used"] += list(chosen.values())
+        plan["used"] += [a for a in every("finishNextSteps") if plan["finish"]] + (
+            [mover] if mover else []
+        )
         plan["tags"] = [
-            (key, str(arg["value"]))
+            (key, str(value(action, "with")))
             for action in every("tagThread")
-            for name, arg in action["with"].items()
-            if (key := tag_key(name, arg)) and (action["group"] != YOURS or "from" in message)
+            if (key := tag_key(action["args"])) and (action["group"] != YOURS or "from" in message)
         ]
-        later = next(iter(every("moveLater")), None)
+        later = next(iter(every("moveThreadLater")), None)
         plan["later"] = None
         allowed = later and picked(later, "place") in ("archive", "trash")
         if allowed and plan["place"] in ("inbox", "now") and (thread is None or can_sweep):
-            plan["later"] = {"place": picked(later, "place"), "hours": value(later, "hours")}
-        plan["read"] = bool(every("markRead"))
-        plan["senderKind"] = next((value(a) for a in every("senderKind")), None)
-        summary = next(iter(every("summary")), None)
-        plan["summary"] = (value(summary) or value(summary, "text")) if summary else "none"
-        plan["notify"] = next((value(a) for a in every("notify")), False)
-        chosen = [a for verb in ("summary", "notify", "moveLater") for a in every(verb)[:1]]
-        plan["used"] += [a for a in chosen if a["group"] == YOURS]
+            plan["later"] = {
+                "place": picked(later, "place"),
+                "due": self.hours + value(later, "hours", 0),
+            }
+        sets = [(k, v["value"]) for a in every("setMessage") for k, v in a["args"].items()]
+        plan["fields"] = {
+            name: field["combine"]([v for k, v in sets if k == name and v in field["allowed"]])
+            for name, field in FIELDS.items()
+        }
+        asked = [
+            summary_of({k: v["value"] for k, v in a["args"].items()})
+            for a in every("summariseThread")
+        ]
+        plan["summary"] = next(filter(None, asked), NONE)
+        plan["notify"] = next((value(a, "phone") for a in every("notify")), False)
+        firsts = [
+            a for verb in ("summariseThread", "notify", "moveThreadLater") for a in every(verb)[:1]
+        ]
+        plan["used"] += [a for a in firsts if a["group"] == YOURS]
 
         plan["used"].sort(key=actions.index)
 
-        if plan["summary"] == "ai" and self.might_be_private(failed):
-            plan["summary"] = "none"
+        if plan["summary"] == STANDARD and self.might_be_private(failed):
+            plan["summary"] = NONE
         if plan["place"] in HIDDEN:
-            plan |= {"add": [], "labels": set(), "notify": False}
+            plan |= {"add": [], "labels": {}, "notify": False}
         if plan["place"] == "spam":
-            plan |= {"tags": [], "summary": "none"}
+            plan |= {"tags": [], "summary": NONE}
         return plan
 
     def join(self, message, actions, picked):
@@ -238,7 +287,10 @@ class Core:
         """A module failed, and one of your rules that uses it could have said "none"."""
         return any(
             any(step.get("run") in failed for step in rule["steps"])
-            and {"do": "summary", "with": {"value": "none"}} in rule["steps"]
+            and any(
+                step.get("do") == "summariseThread" and summary_of(step.get("args", {})) == NONE
+                for step in rule["steps"]
+            )
             for group in self.groups
             for rule in group["rules"]
         )
@@ -247,7 +299,7 @@ class Core:
 
     def new_thread(self, place, thread_id=None):
         thread_id = thread_id or f"th_{len(self.threads) + 1}"
-        empty = {"messages": [], "labels": set(), "steps": [], "tags": set(), "kept": False}
+        empty = {"messages": [], "labels": {}, "steps": [], "tags": set(), "kept": False}
         self.threads[thread_id] = empty | {"place": place, "day": None, "later": None}
         return thread_id
 
@@ -258,7 +310,8 @@ class Core:
         self.messages[message["id"]] = {
             "by": "them",
             "thread": thread_id,
-            "read": plan["read"],
+            **plan["fields"],
+            "summary": plan["summary"],
             "message": message,
             "chosenByYou": plan["chosenByYou"],
         }
@@ -267,7 +320,11 @@ class Core:
         for step in plan["finish"]:
             step["done"] = True
         thread["steps"] += plan["add"]
-        thread["labels"] |= plan["labels"]
+        # A label says who put it on. A rule never takes off yours, or makes it its own.
+        kept = {
+            k: by for k, by in thread["labels"].items() if k not in plan["unlabel"] or by == "you"
+        }
+        thread["labels"] = plan["labels"] | kept
         thread |= {"place": plan["place"], "day": plan["day"], "later": plan["later"]}
         # Whatever was kept has been dealt with once the thread is archived.
         thread["kept"] = plan["kept"] and plan["place"] != "archive"
@@ -297,16 +354,41 @@ class Core:
             "kept": place != "archive",
         }
 
+    def you_label(self, thread_id, label):
+        self.threads[thread_id]["labels"][label] = "you"
+
     def hours_pass(self, hours):
+        self.hours += hours
         for thread in self.threads.values():
-            if thread["later"] and thread["later"]["hours"] <= hours:
+            if thread["later"] and thread["later"]["due"] <= self.hours:
                 thread |= {"place": thread["later"]["place"], "later": None}
 
 
-def tag_key(name, arg):
-    """`tagThread order.number` takes its key from the reference, by the module's real name. The
-    only other keys are the user's own, `my.` something."""
-    return arg["source"] if name == "value" else name if name.startswith("my.") else None
+def tag_key(args):
+    """A tag's key comes from the reference, by the module's real name. The only other keys are
+    the user's own, `tag:my.` something."""
+    if "key" not in args:
+        return args["with"]["source"] if "with" in args else None
+    key = args["key"]["value"]
+    return key["tag"] if is_your_key(key) else None
+
+
+def is_your_key(key):
+    return isinstance(key, dict) and str(key.get("tag")).startswith("my.")
+
+
+def can_add(message_type):
+    """A rule never sends anything. That goes by the type's own flag, and an unknown one is no."""
+    return message_type in TYPES and not TYPES[message_type]["sends"]
+
+
+def summary_of(args):
+    """What a `summariseThread` asks for: its summariser, and the text if that is `text`. None if
+    it makes no sense. Saving a rule, carrying it out and `might_be_private` all read it here."""
+    how = args.get("with")
+    if how == {"summariser": "text"}:
+        return how | {"text": args["text"]} if "text" in args else None
+    return how if how in (STANDARD, NONE) else None
 
 
 def usable_day(message, day):

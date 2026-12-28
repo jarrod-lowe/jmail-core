@@ -4,7 +4,8 @@
 the rule handler is very simple, and everything hard is in the modules that `run` calls.
 
 **The answer:** yes, with the changes [below](#what-broke-and-what-changed). The handler is 56 lines of code and knows
-nothing about mail. What is hard moved to core's carrying out of the actions, not only to the modules.
+nothing about mail. It stayed that size when every action was renamed and more were added. What is hard moved to core's
+carrying out of the actions, not only to the modules.
 
 This is evidence for a design, not a product. It is all in memory, with invented mail, and uses no network and no AWS.
 It tests a newer proposal than [ORGANISING.md](../../docs/design/architecture/ORGANISING.md#rules) and
@@ -22,6 +23,7 @@ It tests a newer proposal than [ORGANISING.md](../../docs/design/architecture/OR
 | [exchange.py](rulespike/exchange.py) | How core talks to a module, and what it refuses |
 | [modules.py](rulespike/modules.py) | The modules, built in and plugins |
 | [core.py](rulespike/core.py) | Answers questions, notices changes, and carries out the actions |
+| [senders.py](rulespike/senders.py) | Which domains a contact can stand for |
 | [check.py](rulespike/check.py) | What is refused when a rule is saved |
 | [notation.py](rulespike/notation.py) | Text to JSON, and back |
 | [walks.py](rulespike/walks.py) | The walk-throughs, for the demo and the tests |
@@ -38,45 +40,88 @@ rule power-bill "Power bill"
   if contacts.count atLeast 1
   run bill
   if bill.isBill is true
-  addMessage type:next-step text="Pay the power bill"
+  addMessage with=type:next-step text="Pay the power bill"
   run dates as pay from=bill.due daysBefore=3 within=60
-  moveTo place:day day=pay.day
+  moveThread to=place:day day=pay.day
   stop
 ```
+
+**Every argument is `name=value`,** and is kept in `args` in the JSON, for `run` and for every verb. The main one is `to`
+where something goes somewhere, and `with` for most others. There are three ways to write a value, and no more:
 
 | Looks like | Is | In the JSON |
 | --- | --- | --- |
 | `bill.due`, with a dot | A reference to a value that a `run` above gave | `{"ref": "bill.due"}` |
 | `place:day`, with a colon | A constant the user picked, by kind and ID | `{"place": "day"}` |
 | `"text"`, `3`, `true` | Itself | The same |
-| `"a", "b"` in an `if` | Any of these | `["a", "b"]`. It is always a list, even of one |
-| `moveTo place:day` | The argument with no name | `{"do": "moveTo", "with": {"value": …}}` |
-| `tagThread my.parcel=order.tracking` | A tag with a key of the user's own | `"with": {"my.parcel": …}` |
-| Lines that start with a bar | The description | `"description"`, beside `"name"` |
+
+`"a", "b"` in an `if` means any of these. In the JSON it is always a list, even of one. Lines that start with a bar are
+the description, `"description"` beside `"name"`.
 
 **The description** is plain text of up to 500 characters, and the handler never reads it. Those of built-in rules are
 core's words, so they would be translated. The user's are not.
+
+## The verbs
+
+The handler has four kinds of step: `run`, `if`, `do` and `stop`. In the text, a `do` is written as its verb. These are
+all of them, and core carries them out:
+
+| Verb | Does | If several rules ask |
+| --- | --- | --- |
+| `joinThread to=` | Puts the message in a thread | The first that can be done |
+| `tagThread with=` | Stores a key and a value on the thread, for a module to find | All |
+| `labelThread with=`, `unlabelThread with=` | Puts a label on, or takes off one that a rule put on. One put on by hand stays | For each label, the first |
+| `moveThread to=` | Gives the thread a place. `place:day` needs `day=`, and `place:archive` may have `wholeThread=true` | The first |
+| `moveThreadLater to= hours=` | Moves it to `archive` or `trash` after a delay | The first |
+| `summariseThread with=` | `summariser:standard`, `summariser:none`, or `summariser:text` with `text=` | The first |
+| `addMessage with= text=` | Adds a private message, such as a next step | All |
+| `finishNextSteps with=` | Marks done the next steps that a named rule added | All |
+| `setMessage` | Sets a field of the message: `read=true`, `senderKind="person"` | Each field has its own way |
+| `notify phone=` | `true` or `false` | The first |
+
+`setMessage` and `notify` have neither `to` nor `with`, as the argument's own name says more.
+
+- **`setMessage` is a small table in core.** Each row is a field, with its allowed values and how several rules combine.
+  A new field is one more row. The verbs for labels and places don't use it: what they do depends on the thread as it is,
+  and who changed it last, so sharing the table looked longer, not shorter.
+- **There can be more summarisers later,** each one more constant. Only `summariser:none` keeps the text from them. Own
+  text that is just the word "none" is only text.
+- **There is room for sending, and none is built.** A type of message has a flag that says it sends, and `addMessage`
+  refuses those when a rule is saved and again when it is carried out.
+
+### After everything
+
+Two things always happen last, and `make demo` shows them below the rules: if nothing joined the message to a thread,
+it gets a new one, and a new thread with no place goes to `inbox`. **This is core's code, not a stored rule,** as no
+`stop` may skip it and it has to work when the handler doesn't. If the handler raises an error, nothing that the rules
+asked for counts. The message is stored in a thread of its own, in `inbox`, with no notification, and no summariser
+sees it.
 
 ## What core and a module say to each other
 
 A module has no access to core. Core calls it with the message, its arguments and the answers so far, and it replies with
 questions or a result. This is `order`, reading the shop's second email about an order. Its manifest says it may ask for
-`thread by order.number` and `thread by order.tracking`. Some of the message is left out here.
+`thread by order.number` and `thread by order.tracking`, and for its own tags on a thread it was given. Some of the
+message is left out here.
 
 ```text
 core    {"message": {"from": "orders@shop.example", "domain": "shop.example",
                      "subject": "Order 1001 is on its way", "text": "Tracking TRK-A1."},
-         "args": {}, "answers": []}
-order   {"questions": [{"find": "thread", "by": "order.number", "is": "shop.example/1001"},
+         "args": {"issuer": "ct_shop"}, "answers": []}
+order   {"questions": [{"find": "thread", "by": "order.number", "is": "ct_shop/1001"},
                        {"find": "thread", "by": "order.tracking", "is": "TRK-A1"}]}
 core    the same again, with "answers": [
            {…, "answer": {"thread": {"thread": "th_2"}, "isNew": false}},
            {…, "answer": {"thread": {"thread": "new:order.tracking=TRK-A1"}, "isNew": true}}]
-order   {"result": {"number": "shop.example/1001", "tracking": "TRK-A1", "status": "dispatched",
-                    "thread": {"thread": "th_2"}}}
+order   {"questions": [{"find": "tags", "by": "order.tracking", "is": "th_2"},
+                       {"find": "tags", "by": "order.deliveredTracking", "is": "th_2"}]}
+core    the same again, with two more answers, both []
+order   {"result": {"isOrder": true, "number": "ct_shop/1001", "tracking": "TRK-A1",
+                    "status": "dispatched", "allDelivered": false, "thread": {"thread": "th_2"}}}
 ```
 
 - **`order` could only hand back one of those two threads.** Any other refuses the whole result.
+- **That is both of its two rounds,** so `order` has none left.
 - **At commit core asks again.** If any answer has changed, all the rules run again. A module whose own answers are the
   same isn't run again. In the walk-through with two emails at once, only `order` and `thread` ran twice.
 - **Built-in modules work the same way.** `thread` asks "what is decided so far?", so the handler has no special case.
@@ -94,6 +139,8 @@ conversation. If a crash looked like "new", it would split the conversation. The
 - **Core's guarantees,** with the rules, their steps and their groups shuffled, 40 times.
 - **Groups in the contacts.** [A new shop](rulespike/walks.py) needs no change to any rule. The handler needed one more
   check, that a list `contains` a value.
+- **A contact's ID as who issued an order.** `run order issuer=contacts.id` is one argument, and covers a shop that writes
+  from two domains.
 - **`dates` as a module of its own.** Bills repeat no date sums.
 
 ## What broke, and what changed
@@ -105,14 +152,18 @@ Each has a test, most in [test_breaks.py](tests/test_breaks.py).
 | **`wholeThread` needed one sender,** so a delivered order was never archived | Every incoming message was put there by one of the user's rules, the user hasn't moved the thread or written in it, and no next step is open |
 | That check would last for ever, so one move by hand would stop "Backup fine" for good | It counts only since the thread was last in the archive. It is one yes or no on the thread |
 | **A rule that ends early lets a wider one below hide the mail,** as when `bill` crashes and "Newsletters" archives the bill | A rule above it, "Known senders", that only stops. A check inside each wide rule works too, but each would need it |
-| **A bad date ended the bill's rule** before its `stop` | A `run` never ends a rule. The `moveTo` has no day, so it is skipped |
+| **A bad date ended the bill's rule** before its `stop` | A `run` never ends a rule. The `moveThread` has no day, so it is skipped |
 | **`isNot` holds when a module failed.** With the sketch's `contacts.count isNot 0`, a stranger was trusted | `atLeast 1`. In "Known senders", `isNot 0` is right, as holding is the safe way round |
-| Two shops both had an order 1001 | The `order` plugin puts who issued it in the value: `shop.example/1001`. It belongs there, as only the plugin knows a number isn't unique. Tracking numbers stay as they are, so the courier still matches |
+| Two shops both had an order 1001 | The rule passes the contact's ID, and `order` puts it in the value: `ct_shop/1001`. That belongs in the plugin, as only it knows a number isn't unique. With no issuer it gives no number. Tracking numbers stay as they are, so the courier still matches |
+| **An order in two parcels was finished by the first** | Tags are the memory. The rule tags `order.deliveredTracking`. `order` asks for its own tags on the thread, adds the current message's, which aren't stored yet, and gives `order.allDelivered`. Two deliveries at once work too |
+| A shop's marketing was labelled Shopping | `if order.isOrder is true`, as with `bill.isBill`. "Known senders" then leaves it in `inbox` |
+| Own text of "none" was carried out as `none`, but the check on failed modules missed it | One function says what a summary step means, for saving, carrying out and that check |
+| Two waits of an hour never set off a 2-hour `moveThreadLater` | Core keeps a clock, and the thread its due time |
 | **The courier wrote first,** so its thread kept the tracking tag, and delivery never reached the order | A tag moves when one of the user's rules put the message in its thread. A reply that only quotes an order still doesn't move it |
 | "How did we do?" added "Watch for order" again after delivery | "Order placed" is a rule of its own, for the first email only |
 | Spam filed by the user still held the order's tag | A tag that leads to a thread in spam leads nowhere |
 | A forged email could tag its thread, and catch the real mail later | Core drops tags for a sender who isn't verified, as it does joins |
-| A rule that says `summary "none"` after a module that crashed let the text reach the AI | Core keeps the text back if a module failed that such a rule uses |
+| A rule that says `summariser:none` after a module that crashed let the text reach the AI | Core keeps the text back if a module failed that such a rule uses |
 
 ### Where the handler knows more than intended
 
@@ -130,35 +181,38 @@ Three things, all general:
 - **Anyone in a group is trusted with the others' parcels.** A shop that quotes another's tracking number can finish that
   order, or draw the courier's later mail to its own thread. An order number can't be used this way. The mail is never
   lost, stays unread and is in every search. "You chose who is in the group" seems enough.
-- **An order in two parcels** shares one thread, but the first delivery finishes it. The second parcel's mail still brings
-  the thread back. Counting parcels would need a rule to remember other mail.
-- **A whole domain in the Orders group** catches the shop's marketing too. It is labelled Shopping and left in `inbox`. So
-  it shows too much, not too little.
-- **One shop that writes from two domains** has two sets of order numbers. The contact's ID, passed as an argument, could
-  say who issued it instead. Not tried.
+- **A parcel delivered before the shop mentions it** is remembered on a thread of its own, so the order's next step stays
+  open. A second parcel first heard of after the first is delivered brings the thread back, with no next step.
+- **One shop held as two contacts** has two sets of order numbers. So does one whose contact is deleted and made again.
+- **One stored rule that makes no sense breaks the handler, and so every rule, for all mail,** the spam check included.
+  Nothing is lost, and saving should refuse such a rule. Running each rule on its own would contain it. Not tried.
 - **A new order that arrives as a reply** to an earlier email starts a thread of its own, away from that email.
 - **A pass before its failure** leaves "Fix the build" open for the user.
 - **"Newsletters" doesn't check who sent it,** so forged mail that claims to be from a list is archived.
 
-**A contact's `@shop.example` doesn't cover `mail.shop.example`.** Some hosts give subdomains to their customers, so each
-is added on its own. An exact address beats its domain.
+**A contact's `@shop.example` covers its subdomains,** as whoever owns a domain controls those. The most exact match wins:
+the address, then its domain, then each one above. **The exception is a domain that gives names to others,** such as a
+mail host. `@freemail.example` can't be a contact, and a host's name never covers a customer's. A made-up list of four
+stands in for the Public Suffix List.
 
 ## One plugin for orders, or two?
 
-`order` can read the couriers' mail too, or a separate `courier` plugin can. Both versions pass the same walk-throughs.
+`order` can read the couriers' mail too, or a separate `courier` plugin can. Both keep an order in one thread, from start
+to delivered.
 
 | | One plugin, [yours.txt](rules/yours.txt) | Two, [orders-two-plugins.txt](rules/orders-two-plugins.txt) |
 | --- | --- | --- |
-| Rules, steps | 3, 23 | 4, 32 |
+| Rules, steps | 3, 26 | 4, 34 |
 | Groups | 1 | 2 |
-| Needs a key of the user's own | No | Yes, `my.parcel`, and `taggedThread` to look it up |
+| An order in two parcels | Waits for both | The first finishes it, as `courier` can't see the user's tags |
+| Needs a key of the user's own | No | Yes, `tag:my.parcel`, and `taggedThread` to look it up |
 
-**One plugin is simpler,** and is the version to ship. **Both kinds of key still earn their place.** A module's own key
+**One plugin is simpler and does more,** and is the version to ship. **Both kinds of key still earn their place.** A module's own key
 does nearly everything. The user's own is the only way to connect two plugins that don't know of each other. It costs a
-small module and one form of `tagThread`, so it can wait until there are two such plugins.
+small module and one argument, `tagThread with=order.tracking key=tag:my.parcel`, so it can wait until there are two such plugins.
 
 A tag is a key and a value, and a thread can hold several values for one key. A rule can't write under a module's name:
-the key comes from the reference, or starts with `my.`.
+the key comes from the reference, or is one that starts with `my.`.
 
 ## Not proven here
 
@@ -175,6 +229,6 @@ Lines of code, without blank lines, comments and docstrings:
 
 | Handler | Modules | Exchange | Core | Check on saving | Notation |
 | --- | --- | --- | --- | --- | --- |
-| **56** | 131 | 58 | 250 | 60 | 118 |
+| **56** | 159 | 62 | 315 | 78 | 111 |
 
 **Core is the big part,** not the modules. Over a third of it decides what the actions come to, with every guarantee in it.

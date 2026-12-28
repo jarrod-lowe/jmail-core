@@ -27,7 +27,7 @@ def test_an_order_across_two_senders(make):
     assert column(walk, "steps") == [[WATCH], [WATCH], [WATCH], []]
     assert walk.rows[-1]["done"] == 1
     assert column(walk, "notify") == [True, True, True, False]
-    assert walk.rows[-1]["summary"] == "Delivered"
+    assert walk.rows[-1]["summary"] == '"Delivered"'
     assert walk.rows[-1]["labels"] == ["shopping"]
 
 
@@ -71,15 +71,42 @@ def test_the_courier_may_write_before_the_shop(setup):
     assert (walk.rows[-1]["place"], walk.rows[-1]["steps"]) == ("archive", [])
 
 
-@pytest.mark.parametrize(("setup", "key"), [({}, "order.tracking"), (TWO, "my.parcel")])
-def test_two_parcels_share_a_thread_with_two_values_for_one_key(setup, key):
-    walk = walks.two_parcels(**setup)
+def test_an_order_in_two_parcels_waits_for_both():
+    walk = walks.two_parcels()
+    assert threads(walk) == [1] * 6
+    assert walk.core.threads["th_2"]["tags"] == {
+        ("order.number", "ct_shop/1001"),
+        *(
+            (f"order.{key}", f"TRK-A{n}")
+            for key in ("tracking", "deliveredTracking")
+            for n in (1, 2)
+        ),
+    }
+    assert column(walk, "steps") == [[WATCH]] * 5 + [[]]
+    assert column(walk, "place") == ["inbox"] * 5 + ["archive"]
+
+
+def test_with_two_plugins_the_first_parcel_finishes_the_order():
+    """`courier` can't see the user's own tags, so it can't know of a second parcel."""
+    walk = walks.two_parcels(**TWO)
     assert threads(walk) == [1] * 6
     tags = walk.core.threads["th_2"]["tags"]
-    assert {(key, "TRK-A1"), (key, "TRK-A2"), ("order.number", "shop.example/1001")} <= tags
-    # Not solved: the first delivery finishes the order.
-    assert [bool(steps) for steps in column(walk, "steps")] == [True] * 3 + [False] * 3
+    assert {("my.parcel", "TRK-A1"), ("my.parcel", "TRK-A2")} <= tags
     assert column(walk, "place")[3:] == ["archive", "inbox", "archive"]
+
+
+def test_a_shop_that_writes_from_everywhere():
+    walk = walks.many_addresses()
+    assert threads(walk) == [1, 1, 1, 2]
+    assert (walk.rows[-1]["place"], walk.rows[-1]["labels"]) == ("inbox", [])
+
+
+def test_a_broken_handler_still_stores_everything():
+    walk = walks.broken_handler()
+    assert threads(walk) == [1, 2]  # nothing could join the reply to its thread
+    for row in walk.rows:
+        assert (row["place"], row["rules"]) == ("inbox", ["After everything"])
+        assert "the handler: " in row["log"][0]
 
 
 def test_a_new_shop_needs_only_the_address_book():
@@ -94,6 +121,8 @@ def test_builds():
     assert threads(walk) == [1] * 4
     assert column(walk, "place") == ["now", "now", "archive", "now"]
     assert column(walk, "steps") == [[FIX], [FIX], [], [FIX]]
+    broken = ["broken", "builds"]
+    assert column(walk, "labels") == [broken, broken, ["builds"], broken]
     assert walk.rows[-1]["done"] == 1
     assert walk.core.messages["m3"]["read"] and not walk.core.messages["m2"]["read"]
 
@@ -150,7 +179,7 @@ def test_bad_modules_leave_the_message_where_you_see_it():
     *orders, bill = walks.bad_modules()
     for walk in orders:
         (row,) = walk.rows
-        assert (row["place"], row["labels"], len(row["log"])) == ("inbox", ["shopping"], 1)
+        assert (row["place"], row["labels"], len(row["log"])) == ("inbox", [], 1)
         assert row["thread"] != "th_backups"
     assert bill.rows[0]["place"] == "inbox"
 
@@ -163,7 +192,7 @@ def test_with_no_rules_of_yours_everything_is_in_the_inbox():
 
 def test_a_description_changes_nothing_that_a_rule_does():
     yours = walks.new_core().groups[1]["rules"]
-    changed = [r | {"description": 'stop\nmoveTo place:trash\nsummary "none"'} for r in yours]
+    changed = [r | {"description": "stop\nmoveThread to=place:trash"} for r in yours]
     without = [{k: v for k, v in r.items() if k != "description"} for r in yours]
     assert changed != yours != without
     expected = walks.order().rows

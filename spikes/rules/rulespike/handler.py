@@ -22,7 +22,7 @@ def run_rule(rule, group, call, actions):
     names = {}
     for step in rule["steps"]:
         if "run" in step:
-            given = {k: fill(v, names)["value"] for k, v in step.get("with", {}).items()}
+            given = {k: fill(v, names)["value"] for k, v in step.get("args", {}).items()}
             given = {k: v for k, v in given.items() if v is not None}
             values = call(step["run"], given, actions)
             names[step.get("as", step["run"])] = (step["run"], values)
@@ -30,9 +30,9 @@ def run_rule(rule, group, call, actions):
             if not holds(step["if"], names):
                 return False
         elif "do" in step:
-            filled = {k: fill(v, names) for k, v in step.get("with", {}).items()}
+            filled = {k: fill(v, names) for k, v in step.get("args", {}).items()}
             if all(f["value"] is not None for f in filled.values()):
-                action = {"do": step["do"], "with": filled, "rule": rule["id"], "group": group}
+                action = {"do": step["do"], "args": filled, "rule": rule["id"], "group": group}
                 actions.append(action)
         elif "stop" in step:
             return True

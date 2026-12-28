@@ -73,11 +73,11 @@ def findThread(message, args, answers):
 
 
 def taggedThread(message, args, answers):
-    """The thread that a rule tagged with this, such as my.parcel=TRK-1. The user's tags only."""
-    if not args:
+    """The thread that a rule tagged with this key and value. Only the user's own keys."""
+    if "key" not in args or "value" not in args:
         return result()
     if not answers:
-        return {"questions": [ask("thread", key, value) for key, value in args.items()]}
+        return {"questions": [ask("thread", args["key"]["tag"], args["value"])]}
     return result(thread=thread_from(answers))
 
 
@@ -91,18 +91,40 @@ def thread(message, args, answers):
 
 
 def order(message, args, answers):
-    """Reads shops' and couriers' mail. A number is only unique for whoever issued it, so the
-    sender's domain is part of the value. Tracking numbers are the same for everybody."""
+    """Reads shops' and couriers' mail. A number is only unique for whoever issued it, so that is
+    part of the value. Tracking numbers are the same for everybody."""
     number, tracking = find(r"\border (\d+)", message), find(r"\b(TRK-\w+)", message)
-    issuer = message.get("domain")
+    issuer = args.get("issuer")
     number = f"{issuer}/{number}" if number and issuer else None
-    asks = [("order.number", number), ("order.tracking", tracking)]
-    asks = [ask("thread", key, value) for key, value in asks if value]
-    if asks and not answers:
-        return {"questions": asks}
+    if not number and not tracking:
+        return result(isOrder=False)
+
+    if not answers:
+        asks = [("order.number", number), ("order.tracking", tracking)]
+        return {"questions": [ask("thread", key, value) for key, value in asks if value]}
+    thread = thread_from(answers)
+    tags = {a["by"]: set(a["answer"]) for a in answers if a["find"] == "tags"}
+    if not tags:
+        keys = ("order.tracking", "order.deliveredTracking")
+        return {"questions": [ask("tags", key, thread["thread"]) for key in keys]}
+
     signs = {"delivered": "has been delivered", "dispatched": "is on its way", "placed": "thank"}
     status = next((s for s, sign in signs.items() if sign in words(message).lower()), None)
-    return result(number=number, tracking=tracking, status=status, thread=thread_from(answers))
+    # This message's own tags aren't stored yet, so they are added here.
+    ours = {tracking} if tracking else set()
+    parcels = tags["order.tracking"] | ours
+    delivered = tags["order.deliveredTracking"] | (ours if status == "delivered" else set())
+    # With no tracking number, "delivered" is about the whole order.
+    everything = status == "delivered" and not tracking
+    return result(
+        isOrder=True,
+        number=number,
+        tracking=tracking,
+        deliveredTracking=tracking if status == "delivered" else None,
+        allDelivered=everything or (bool(parcels) and parcels <= delivered),
+        status=status,
+        thread=thread,
+    )
 
 
 def courier(message, args, answers):
@@ -152,21 +174,31 @@ BUILT_IN = [
     ),
     module(email, {"list": TEXT}),
     module(
-        contacts, {"count": "number", "groups": "groups"}, {"email": TEXT}, ["contact by email"]
+        contacts,
+        {"id": TEXT, "count": "number", "groups": "groups"},
+        {"email": TEXT},
+        ["contact by email"],
     ),
     module(
         findThread,
         {"thread": "thread", "youWrote": YES_NO},
         questions=["thread by message.id", "youWrote by thread"],
     ),
-    module(taggedThread, {"thread": "thread"}, {"my.*": TEXT}, ["thread by my.*"]),
+    module(taggedThread, {"thread": "thread"}, {"key": "tag", "value": TEXT}, ["thread by my.*"]),
     module(thread, {"isNew": YES_NO, "place": "place"}, questions=["decided by message"]),
 ]
 PLUGINS = [
     module(
         order,
-        {"number": TEXT, "tracking": TEXT, "status": TEXT, "thread": "thread"},
-        questions=["thread by order.number", "thread by order.tracking"],
+        {
+            **{"isOrder": YES_NO, "number": TEXT, "tracking": TEXT, "status": TEXT},
+            **{"deliveredTracking": TEXT, "allDelivered": YES_NO, "thread": "thread"},
+        },
+        {"issuer": TEXT},
+        [
+            *("thread by order.number", "thread by order.tracking"),
+            *("tags by order.tracking", "tags by order.deliveredTracking"),
+        ],
         plugin=True,
     ),
     module(courier, {"tracking": TEXT, "status": TEXT}, plugin=True),

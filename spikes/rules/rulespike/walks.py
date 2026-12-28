@@ -42,8 +42,10 @@ class Walk:
             what,
             plan["thread"],
             message=draft["message"]["id"],
-            rules=list(rules),
-            summary=plan["summary"],
+            rules=[*rules, *(["After everything"] if plan["isFallback"] else [])],
+            summary=f'"{plan["summary"]["text"]}"'
+            if "text" in plan["summary"]
+            else plan["summary"]["summariser"],
             notify=plan["notify"],
             reruns=plan["reruns"],
         )
@@ -137,7 +139,7 @@ def courier_first(**setup):
 
 
 def two_parcels(**setup):
-    note = "Not solved: the first delivery finishes the order. The second parcel still shows."
+    note = "The order is done only when every parcel that was tagged has been delivered."
     walk = Walk("One order in two parcels", note, **setup)
     walk.mail("Shop confirms", SHOP, "Order 1001", "Thank you.")
     walk.mail("Shop sends one", SHOP, "Order 1001 is on its way", "TRK-A1")
@@ -148,12 +150,24 @@ def two_parcels(**setup):
     return walk
 
 
+def many_addresses():
+    note = "One contact holds both of the shop's domains, and so every subdomain."
+    walk = Walk("A shop that writes from everywhere, and sells", note)
+    walk.mail("Shop confirms", SHOP, "Order 1001", "Thank you.")
+    walk.mail("From a subdomain", "post@email.shop.example", "Order 1001 is on its way", "TRK-A1")
+    walk.mail("From another domain", "care@shop-mail.example", "About order 1001", "Any trouble?")
+    walk.mail("A sale, by a list", "news@email.shop.example", "Sale!", "Half price.", list="sale")
+    return walk
+
+
 def new_shop():
     note = "Only the address book changes. Both shops have an order 1001."
     walk = Walk("A second shop, added to the group", note)
     walk.mail("Shop confirms", SHOP, "Order 1001", "Thank you.")
     walk.mail("Books, not yet added", "hello@books.example", "Order 1001", "Thank you.")
-    walk.core.contacts.append({"addresses": ["@books.example"], "groups": ["gr_orders"]})
+    walk.core.contacts.append(
+        {"id": "ct_books", "addresses": ["@books.example"], "groups": ["gr_orders"]}
+    )
     walk.mail("Books, once added", "hello@books.example", "Order 1001", "Thank you.")
     walk.mail("Books, other address", "post@books.example", "Order 1001 is on its way", "TRK-K1")
     walk.mail("Courier: K1 delivered", COURIER, "Parcel TRK-K1", "It has been delivered.")
@@ -274,6 +288,15 @@ def bad_modules():
     return [*out, walk]
 
 
+def broken_handler():
+    note = "One stored step makes no sense, so the handler raises an error every time."
+    broken = [{"id": "bad", "name": "Bad", "steps": [{"if": []}]}]
+    walk = Walk("The handler itself breaks", note, yours=broken)
+    first = walk.mail("Shop confirms", SHOP, "Order 1001", "Thank you.")
+    walk.mail("A reply", SHOP, "Re: Order 1001", "...", references=[first["message"]])
+    return walk
+
+
 def no_rules():
     walk = Walk("Every rule of yours is deleted", yours=[])
     first = walk.mail("Shop confirms", SHOP, "Order 1001", "Thank you.")
@@ -292,6 +315,7 @@ def all_walks():
         same_moment,
         courier_first,
         two_parcels,
+        many_addresses,
         new_shop,
         builds,
         pass_first,
@@ -301,5 +325,6 @@ def all_walks():
         forged_shop,
         others,
         no_rules,
+        broken_handler,
     )
     return [walk() for walk in single] + bad_modules()

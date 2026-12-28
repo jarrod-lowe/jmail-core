@@ -30,6 +30,10 @@ def exchange(module, message, args, ask):
         if round_number == ROUNDS:
             raise Refused("too many rounds of questions")
         for question in reply["questions"]:
+            if question["find"] == "tags" and {"thread": question["is"]} not in given(args) + given(
+                answers
+            ):
+                raise Refused("may not ask about a thread it wasn't given")
             if not allowed(manifest, question):
                 raise Refused(f"may not ask for {question['find']} by {question['by']}")
             answers.append(question | {"answer": ask(question)})

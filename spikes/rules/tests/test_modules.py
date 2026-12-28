@@ -13,9 +13,9 @@ rule try "Try"
   run message
   if message.domain is "shop.example"
   run evil {args}
-  joinThread evil.thread
-  addLabel evil.label
-  moveTo evil.place
+  joinThread to=evil.thread
+  labelThread with=evil.label
+  moveThread to=evil.place
 """
 
 
@@ -27,7 +27,7 @@ def evil(result, args=None):
 
     kinds = {"thread": "thread", "label": "label", "place": "place"}
     wanted = dict.fromkeys(kinds, "text") if args is None else kinds
-    plugin = module(evil, kinds, wanted, ["thread by evil.key"], plugin=True)
+    plugin = module(evil, kinds, wanted, ["thread by evil.key", "tags by evil.key"], plugin=True)
     return Walk("", yours=parse(TRY_IT.format(args=args or "")), replace=[plugin])
 
 
@@ -84,9 +84,9 @@ def test_text_from_a_message_is_never_a_target_even_if_the_rule_says_so():
     text = """
 rule bad "Bad"
   run message
-  joinThread message.subject
-  addLabel message.subject
-  moveTo message.subject"""
+  joinThread to=message.subject
+  labelThread with=message.subject
+  moveThread to=message.subject"""
     walk = Walk("", yours=parse(text))
     for subject in ("th_backups", "trash", "spam"):
         row = walk.mail("", SHOP, subject)
@@ -108,13 +108,26 @@ def test_a_plugin_asks_only_about_its_own_tags(question):
     assert "Refused: may not ask" in row["log"][0]
 
 
+def test_it_cant_ask_for_its_own_tags_on_a_thread_it_wasnt_given():
+    walk = evil(lambda *_: {"questions": [ask("tags", "evil.key", "th_backups")]})
+    assert "a thread it wasn't given" in walk.mail("", SHOP, "Hello")["log"][0]
+
+
+def test_it_cant_ask_for_anothers_tags_on_a_thread_it_was_given():
+    def asks(message, args, answers):
+        return {"questions": [ask("tags", "order.number", args["thread"]["thread"])]}
+
+    row = evil(asks, "thread=thread:th_backups").mail("", SHOP, "Hello")
+    assert "Refused: may not ask for tags by order.number" in row["log"][0]
+
+
 def test_a_plugin_that_says_it_will_ask_for_anothers_tags_isnt_registered():
     core = new_core()
 
     def nosy(message, args, answers):
         return {"result": {}}
 
-    for question in ("thread by order.number", "thread by my.*", "contact by email"):
+    for question in ("thread by order.number", "tags by order.number", "thread by my.*"):
         with pytest.raises(ValueError, match="its own"):
             core.register(module(nosy, {}, questions=[question], plugin=True))
     with pytest.raises(ValueError, match="taken"):
@@ -175,14 +188,16 @@ rule two "Two"
   run contacts as nobody
   if contacts.count is 1
   if nobody.count is 0
-  addLabel label:lb_both"""
+  labelThread with=label:lb_both"""
     assert Walk("", yours=parse(text)).mail("", SHOP, "Hello")["labels"] == ["both"]
 
 
 def test_a_changed_address_book_is_noticed_at_commit():
     walk = Walk("", contacts=[])
     draft = walk.draft(SHOP, "Order 1001", "Thank you.")
-    walk.core.contacts.append({"addresses": ["@shop.example"], "groups": ["gr_orders"]})
+    walk.core.contacts.append(
+        {"id": "ct_shop", "addresses": ["@shop.example"], "groups": ["gr_orders"]}
+    )
     row = walk.commit("", draft)
     assert (row["labels"], row["reruns"]) == (["shopping"], 1)
 
@@ -199,3 +214,23 @@ def test_a_crash_is_not_a_new_thread():
 
     assert not second_email()
     assert second_email(replace=[swap("order", walks.crashes)])
+
+
+@pytest.mark.parametrize(
+    ("text", "stored", "expected"),
+    [
+        ("Order 1. Thank you.", ([], []), False),  # no parcel yet, so nothing has come
+        ("Order 1 TRK-A1 has been delivered.", ([], []), True),  # its own tags aren't stored yet
+        ("Order 1 TRK-A1 has been delivered.", (["TRK-A1", "TRK-A2"], []), False),
+        ("Order 1 TRK-A2 is on its way.", (["TRK-A1"], ["TRK-A1"]), False),
+        ("Order 1: how did we do?", (["TRK-A1"], ["TRK-A1"]), True),
+        ("Order 1 has been delivered.", (["TRK-A1"], []), True),
+    ],
+)
+def test_when_every_parcel_has_come(text, stored, expected):
+    found = {"thread": {"thread": "th_1"}, "isNew": False}
+    answers = [{**ask("thread", "order.number", "ct/1"), "answer": found}]
+    for key, values in zip(("tracking", "deliveredTracking"), stored, strict=True):
+        answers.append({**ask("tags", f"order.{key}", "th_1"), "answer": values})
+    reply = modules.order({"subject": "", "text": text}, {"issuer": "ct"}, answers)
+    assert reply["result"]["allDelivered"] == expected

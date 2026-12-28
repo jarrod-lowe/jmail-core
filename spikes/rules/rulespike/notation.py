@@ -4,14 +4,14 @@
       | Why the rule is here. As many lines as you like, above the steps.
       run dates as pay from=bill.due daysBefore=3
       if message.from is "a@shop.example", "b@shop.example"
-      moveTo place:day day=pay.day
+      moveThread to=place:day day=pay.day
       stop
 
 - A line that starts with `|` is the description. No step can start with one.
 - A reference has a dot: `bill.due`.
 - A constant the user picked has a colon, with its kind first: `place:day`.
 - Text is in quotes. Numbers, `true` and `false` are bare.
-- An argument with no name is called `value` in the JSON.
+- Every argument is `name=value`, and there are no other ways to write a value.
 """
 
 import json
@@ -20,7 +20,7 @@ import re
 TOKEN = re.compile(r'\s*("(?:[^"\\]|\\.)*"|[,=]|[^\s,="]+)')
 NAME = re.compile(r"[A-Za-z][\w-]*")
 REF = re.compile(r"[A-Za-z][\w-]*\.[A-Za-z]\w*")
-CONSTANT = re.compile(r"([A-Za-z]+):([\w-]+)")
+CONSTANT = re.compile(r"([A-Za-z]+):([\w.-]+)")
 NUMBER = re.compile(r"-?\d+(\.\d+)?")
 OPS = ("is", "isNot", "contains", "atLeast", "exists")
 
@@ -87,22 +87,16 @@ def parse_step(words):
         if not all(NAME.fullmatch(name) for name in step.values()):
             raise ValueError("not a name")
     args = parse_args(rest)
-    return step | ({"with": args} if args else {})
+    return step | ({"args": args} if args else {})
 
 
 def parse_args(words):
-    args = {}
-    while words:
-        name = "value"
-        if words[1:2] == ["="]:
-            name, words = words[0], words[2:]
-            if name == "value":
-                raise ValueError("value is the argument with no name")
-        if name in args or not words:
-            raise ValueError(f"{name} is given twice, or has no value")
-        args[name] = parse_value(words[0])
-        words = words[1:]
-    return args
+    names, equals, values = words[::3], words[1::3], words[2::3]
+    if len(names) != len(values) or set(equals) - {"="} or not all(map(NAME.fullmatch, names)):
+        raise ValueError("expected: name=value")
+    if len(set(names)) != len(names):
+        raise ValueError("an argument is given twice")
+    return dict(zip(names, map(parse_value, values), strict=True))
 
 
 def parse_value(word):
@@ -134,9 +128,7 @@ def show_step(step):
     else:
         words = ["run", step["run"]] if "run" in step else [step["do"]]
         words += ["as", step["as"]] if "as" in step else []
-        # The unnamed argument goes first.
-        args = sorted(step.get("with", {}).items(), key=lambda item: item[0] != "value")
-        words += [("" if k == "value" else f"{k}=") + show_value(v) for k, v in args]
+        words += [f"{name}={show_value(value)}" for name, value in step.get("args", {}).items()]
     return "  " + " ".join(words)
 
 

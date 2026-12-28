@@ -7,9 +7,9 @@ rule order-placed "Order placed"
   run message
   run contacts email=message.from
   if contacts.groups contains group:gr_orders
-  run order
+  run order issuer=contacts.id
   if order.status is "placed"
-  addMessage type:next-step text="Watch for order"
+  addMessage with=type:next-step text="Watch for order"
 
 rule order-delivered "Order delivered"
   | Above "Orders", as it only says what is special about the last email. No stop, for the same reason.
@@ -18,9 +18,9 @@ rule order-delivered "Order delivered"
   if contacts.groups contains group:gr_couriers
   run courier
   if courier.status is "delivered"
-  finish rule:order-placed
-  moveTo place:archive wholeThread=true
-  summary text="Delivered"
+  finishNextSteps with=rule:order-placed
+  moveThread to=place:archive wholeThread=true
+  summariseThread with=summariser:text text="Delivered"
 
 rule orders "Orders"
   | Keeps an order in one thread, whoever writes. Add new shops and couriers to the Orders group in
@@ -28,11 +28,12 @@ rule orders "Orders"
   run message
   run contacts email=message.from
   if contacts.groups contains group:gr_orders
-  run order
-  joinThread order.thread
-  tagThread order.number
-  tagThread my.parcel=order.tracking
-  addLabel label:lb_shopping
+  run order issuer=contacts.id
+  if order.isOrder is true
+  joinThread to=order.thread
+  tagThread with=order.number
+  tagThread with=order.tracking key=tag:my.parcel
+  labelThread with=label:lb_shopping
   stop
 
 rule parcels "Parcels"
@@ -41,8 +42,9 @@ rule parcels "Parcels"
   run contacts email=message.from
   if contacts.groups contains group:gr_couriers
   run courier
-  run taggedThread as parcel my.parcel=courier.tracking
-  joinThread parcel.thread
-  tagThread my.parcel=courier.tracking
-  addLabel label:lb_shopping
+  if courier.tracking exists
+  run taggedThread as parcel key=tag:my.parcel value=courier.tracking
+  joinThread to=parcel.thread
+  tagThread with=courier.tracking key=tag:my.parcel
+  labelThread with=label:lb_shopping
   stop

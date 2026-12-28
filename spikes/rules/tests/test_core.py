@@ -4,7 +4,9 @@ import random
 
 import pytest
 
+from rulespike import core
 from rulespike.core import PLACES
+from rulespike.handler import run_groups
 from rulespike.notation import parse
 from rulespike.setup import load
 from rulespike.walks import CI, COURIER, NAS, POWER, SHOP, SISTER, WINNER, Walk
@@ -13,9 +15,9 @@ ANYONE_JOINS = """
 rule careless "Careless"
   run message
   run order
-  joinThread order.thread
-  tagThread order.number
-  tagThread order.tracking
+  joinThread to=order.thread
+  tagThread with=order.number
+  tagThread with=order.tracking
 """
 
 
@@ -51,16 +53,16 @@ def test_a_delivery_that_is_repeated_changes_nothing():
 BLOCK = """
 rule all "Everything"
   run message
-  addLabel label:lb_x
-  addMessage type:next-step text="Read it"
-  tagThread message.subject
-  summary text="Something came"
-  notify true
+  labelThread with=label:lb_x
+  addMessage with=type:next-step text="Read it"
+  tagThread with=message.subject
+  summariseThread with=summariser:text text="Something came"
+  notify phone=true
 
 rule block "Block"
   run message
   if message.claimedFrom is "pest@pest.example"
-  moveTo place:spam
+  moveThread to=place:spam
 """
 
 
@@ -93,7 +95,7 @@ def test_blocking_goes_by_the_claimed_address_and_never_takes_a_conversation(ver
     ],
 )
 def test_when_your_rule_moves_a_thread_that_is_already_here(before, to, after):
-    text = f'rule m "M"\n run message\n if message.subject is "move"\n moveTo place:{to}'
+    text = f'rule m "M"\n run message\n if message.subject is "move"\n moveThread to=place:{to}'
     walk = Walk("", yours=parse(text))
     first = walk.mail("", SHOP, "Hello")
     walk.core.you_move(first["thread"], before)
@@ -112,10 +114,22 @@ def test_an_out_of_office_reply_leaves_the_thread_waiting():
 
 def test_a_day_no_module_should_have_given_isnt_used():
     """`bill.due` with no `dates` between. Core has a limit of its own."""
-    text = 'rule b "B"\n run bill\n moveTo place:day day=bill.due'
+    text = 'rule b "B"\n run bill\n moveThread to=place:day day=bill.due'
     walk = Walk("", yours=parse(text))
     for due, place in (("2027-03-05", "day"), ("2099-01-01", "inbox"), ("2027-02-01", "inbox")):
         assert walk.mail("", POWER, "Bill", f"Due {due}")["place"] == place
+
+
+def test_a_delay_is_counted_from_when_it_was_set():
+    text = 'rule l "L"\n moveThreadLater to=place:archive hours=2'
+    walk = Walk("", yours=parse(text))
+    walk.core.hours_pass(5)
+    thread = walk.mail("", SHOP, "Hello")["thread"]
+    places = []
+    for _ in range(2):
+        walk.core.hours_pass(1)
+        places.append(walk.core.threads[thread]["place"])
+    assert places == ["inbox", "archive"]
 
 
 def test_moving_it_by_hand_cancels_a_delay():
@@ -126,27 +140,159 @@ def test_moving_it_by_hand_cancels_a_delay():
     assert walk.core.threads[code["thread"]]["place"] == "now"
 
 
+# --- labels ---
+
+LABELS = """
+rule on "On"
+  run message
+  if message.subject contains "on"
+  labelThread with=label:lb_x
+
+rule off "Off"
+  run message
+  if message.subject contains "off"
+  unlabelThread with=label:lb_x
+"""
+
+
+def label_after(rules, *subjects, by_hand=False):
+    walk = Walk("", yours=rules)
+    first = walk.mail("", SHOP, "Hello")
+    if by_hand:
+        walk.core.you_label(first["thread"], "lb_x")
+    for subject in subjects:
+        walk.mail("", SHOP, subject, references=[first["message"]])
+    return walk.rows[-1]["labels"]
+
+
+def test_a_rule_takes_off_a_label_only_if_a_rule_put_it_on():
+    rules = parse(LABELS)
+    assert label_after(rules, "on") == ["x"]
+    assert label_after(rules, "on", "off") == []
+    assert label_after(rules, "off", by_hand=True) == ["x"]
+    assert label_after(rules, "on", "off", by_hand=True) == ["x"]
+
+
+def test_on_and_off_for_one_message_the_first_rule_decides():
+    rules = parse(LABELS)
+    assert label_after(rules, "on, off") == ["x"]
+    assert label_after(rules[::-1], "on", "on, off") == []
+
+
+# --- fields of a message, summaries, and adding messages ---
+
+
+def stored(steps):
+    walk = Walk("", yours=parse(f'rule r "R"\n run message\n{steps}'))
+    row = walk.mail("", SHOP, "person")
+    return walk.core.messages["m1"], row
+
+
+@pytest.mark.parametrize(
+    ("steps", "read", "kind"),
+    [
+        ("", False, None),
+        (" setMessage read=true", True, None),
+        (" setMessage read=false\n setMessage read=true", True, None),
+        (' setMessage senderKind="bulk"\n setMessage senderKind="person"', False, "bulk"),
+        (' setMessage senderKind="bulk" read=true', True, "bulk"),
+        (' setMessage senderKind="friend"\n setMessage senderKind="person"', False, "person"),
+        (" setMessage colour=1 thread=2", False, None),
+    ],
+)
+def test_each_field_has_its_values_and_its_way_to_combine(steps, read, kind):
+    message, _ = stored(steps)
+    assert (message["read"], message["senderKind"]) == (read, kind)
+    assert "colour" not in message and message["thread"] == "th_2"
+
+
+def test_a_new_field_is_one_more_row(monkeypatch):
+    row = {"kind": "number", "allowed": (1, 2, 3), "combine": lambda v: max(v, default=0)}
+    monkeypatch.setitem(core.FIELDS, "weight", row)
+    message, _ = stored(" setMessage weight=1\n setMessage weight=3\n setMessage weight=2")
+    assert message["weight"] == 3
+
+
+@pytest.mark.parametrize(
+    ("steps", "summary"),
+    [
+        ("", "standard"),
+        (
+            " summariseThread with=summariser:none\n summariseThread with=summariser:standard",
+            "none",
+        ),
+        (
+            ' summariseThread with=summariser:text text="Mine"\n'
+            " summariseThread with=summariser:none",
+            '"Mine"',
+        ),
+        (" summariseThread with=summariser:clever\n summariseThread with=summariser:none", "none"),
+        (' summariseThread with="none"', "standard"),  # text is not a summariser
+    ],
+)
+def test_the_first_summary_that_can_be_made_wins(steps, summary):
+    assert stored(steps)[1]["summary"] == summary
+
+
+def test_a_rule_never_adds_a_message_that_sends(monkeypatch):
+    """`check` refuses these rules. Core doesn't rely on that, and goes by the flag."""
+    steps = ' addMessage with=type:email text="Away"\n addMessage with=type:poem text="Hi"'
+    assert stored(steps)[1]["steps"] == []
+    monkeypatch.setitem(core.TYPES, "email", {"sends": False})
+    assert stored(steps)[1]["steps"] == ["Away"]
+
+
+# --- after everything ---
+
+
+@pytest.mark.parametrize("rules_ran", [False, True])
+def test_mail_is_stored_when_the_handler_itself_raises_an_error(monkeypatch, rules_ran):
+    """Even if every rule had run first, none of what they asked for counts."""
+
+    def broken(groups, call):
+        actions = run_groups(groups, call) if rules_ran else []
+        raise RuntimeError(f"after {len(actions)} actions")
+
+    monkeypatch.setattr(core, "run_groups", broken)
+    walk = Walk("")
+    rows = [walk.mail("", SISTER, "Hello"), walk.mail("", NAS, "Backup succeeded")]
+    assert [(row["place"], row["labels"], row["summary"]) for row in rows] == [
+        ("inbox", [], "none")
+    ] * 2
+    assert len({row["thread"] for row in rows} | {"th_backups"}) == 3
+    assert all(row["rules"] == ["After everything"] for row in rows)
+    assert set(walk.core.messages) == {"m1", "m2"}
+
+
+def test_a_stop_cant_skip_what_comes_after_everything():
+    walk = Walk("")
+    walk.core.groups[0]["rules"] = parse('rule s "S"\n stop')
+    row = walk.mail("", SHOP, "Order 1001", "Thank you.")
+    assert (row["place"], row["rules"]) == ("inbox", ["After everything"])
+
+
 # --- tags ---
 
 TAGS = """
 rule tags "Tags"
   run message
   if message.domain is "shop.example"
-  run order as o
+  run contacts email=message.from
+  run order as o issuer=contacts.id
   run courier as order
-  joinThread o.thread
-  tagThread {tag}
+  joinThread to=o.thread
+  tagThread with={tag}
 """
 
 
 @pytest.mark.parametrize(
     ("tag", "stored"),
     [
-        ("o.number", {("order.number", "shop.example/1001")}),
+        ("o.number", {("order.number", "ct_shop/1001")}),
         ("order.tracking", {("courier.tracking", "TRK-A1")}),  # `order` is what the rule calls it
-        ("my.parcel=o.tracking", {("my.parcel", "TRK-A1")}),
-        ("order.number=o.tracking", set()),
-        ('order.number="shop.example/7"', set()),
+        ("o.tracking key=tag:my.parcel", {("my.parcel", "TRK-A1")}),
+        ("o.tracking key=tag:order.number", set()),
+        ('"shop.example/7" key=tag:order.number', set()),
         ('"7"', set()),
     ],
 )

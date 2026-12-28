@@ -2,10 +2,12 @@
 
 import pytest
 
+from rulespike.core import summary_of
 from rulespike.notation import parse, show
 from rulespike.setup import load
 from rulespike.walks import CI, COURIER, NAS, POWER, SHOP, Walk, crashes, swap
 
+WATCH = "Watch for order"
 BILL = "Amount due $120."
 
 
@@ -63,7 +65,7 @@ def test_what_you_did_by_hand_keeps_the_thread(kept_by):
 
 
 def test_a_next_step_of_another_rule_keeps_the_thread():
-    walk = Walk("", yours=yours("  finish rule:order-placed\n"))
+    walk = Walk("", yours=yours("  finishNextSteps with=rule:order-placed\n"))
     walk.mail("", SHOP, "Order 1001", "Thank you.")
     assert delivered(walk)["place"] == "inbox"
 
@@ -84,12 +86,12 @@ def test_nor_does_mail_that_a_rule_archived_long_ago():
 rule file "File"
   run message
   if message.subject is "old news"
-  moveTo place:archive
+  moveThread to=place:archive
 
 rule keep "Keep together"
   run message
   if message.domain is "nas.example"
-  joinThread thread:th_backups"""
+  joinThread to=thread:th_backups"""
     walk = Walk("", yours=[*parse(text), *load("yours")])
     first = walk.mail("", NAS, "Backup failed")
     walk.core.you_move("th_backups", "archive")
@@ -135,7 +137,9 @@ def test_a_bad_date_must_not_end_the_rule():
     """Under the older design a `run` that gave nothing ended the rule, as this `if` does."""
     text = f"{BILL} Due 2099-01-01."
     rules = yours(
-        "  moveTo place:day", "  if pay.day exists\n  moveTo place:day", ["known-senders"]
+        "  moveThread to=place:day",
+        "  if pay.day exists\n  moveThread to=place:day",
+        ["known-senders"],
     )
     old = Walk("", yours=rules).mail("", POWER, "Your bill", text, list="power")
     new = Walk("", yours=yours(without=["known-senders"]))
@@ -167,12 +171,72 @@ def test_a_step_for_every_order_email_would_come_back_after_delivery():
         assert walk.mail("", SHOP, "Order 1001: how did we do?")["steps"] == left
 
 
+def test_two_parcels_delivered_at_the_same_moment():
+    """Each is prepared knowing of one delivery. The second to commit finds the other's tag."""
+    walk = Walk("")
+    walk.mail("", SHOP, "Order 1001", "Thank you.")
+    for parcel in ("TRK-A1", "TRK-A2"):
+        walk.mail("", SHOP, "Order 1001 is on its way", parcel)
+    drafts = [
+        walk.draft(COURIER, f"TRK-A{n}", "It has been delivered.", id=f"d{n}") for n in (1, 2)
+    ]
+    first, second = (walk.commit("", draft) for draft in drafts)
+    assert (first["place"], first["steps"]) == ("inbox", [WATCH])
+    assert (second["place"], second["steps"], second["reruns"]) == ("archive", [], 1)
+
+
+def test_a_second_parcel_heard_of_too_late_brings_the_thread_back():
+    walk = Walk("")
+    walk.mail("", SHOP, "Order 1001", "Thank you.")
+    assert delivered(walk)["place"] == "archive"
+    late = walk.mail("", SHOP, "Order 1001 is on its way", "TRK-A2")
+    assert (late["place"], late["steps"]) == ("inbox", [])  # shown, with no next step
+    assert walk.mail("", COURIER, "TRK-A2", "It has been delivered.")["place"] == "archive"
+
+
+def test_not_solved_a_delivery_before_the_shop_mentions_the_parcel():
+    """The delivery is remembered on a thread of its own, so the order never hears of it."""
+    walk = Walk("")
+    order = walk.mail("", SHOP, "Order 1001", "Thank you.")
+    early = walk.mail("", COURIER, "TRK-A1", "It has been delivered.")
+    assert (early["thread"] != order["thread"], early["place"]) == (True, "archive")
+    row = walk.mail("", SHOP, "Order 1001 is on its way", "TRK-A1")
+    assert (row["thread"], row["place"], row["steps"]) == (order["thread"], "inbox", [WATCH])
+
+
+def test_a_shop_that_says_delivered_with_no_tracking_number_means_all_of_it():
+    walk = Walk("")
+    walk.mail("", SHOP, "Order 1001", "Thank you.")
+    walk.mail("", SHOP, "Order 1001 is on its way", "TRK-A1")
+    assert walk.mail("", SHOP, "Order 1001", "It has been delivered.")["place"] == "archive"
+
+
 PRIVATE = """
 rule private "Private"
   run bill
   if bill.isBill is true
-  summary "none"
+  summariseThread with=summariser:none
 """
+
+
+def test_the_word_none_as_your_own_text_is_only_text():
+    """Only the real `none` keeps the text back. This is the same whether `bill` ran or not."""
+    rules = parse(PRIVATE.replace("summariser:none", 'summariser:text text="none"'))
+    ran = Walk("", yours=rules)
+    ran.mail("", POWER, "Your bill", BILL)
+    assert ran.core.messages["m1"]["summary"] == {"summariser": "text", "text": "none"}
+    crashed = Walk("", yours=rules, replace=[swap("bill", crashes)])
+    crashed.mail("", POWER, "Your bill", BILL)
+    assert crashed.core.messages["m1"]["summary"] == {"summariser": "standard"}
+
+
+def test_one_reader_says_what_a_summary_step_means():
+    """Saving, carrying out and the check on failed modules all use it."""
+    assert summary_of({"with": {"summariser": "none"}}) == {"summariser": "none"}
+    own = {"with": {"summariser": "text"}, "text": "none"}
+    assert summary_of(own) == {"summariser": "text", "text": "none"}
+    for bad in ({}, {"text": "x"}, {"with": "none"}, {"with": {"summariser": "text"}}):
+        assert summary_of(bad) is None
 
 
 def test_text_stays_private_when_the_module_that_would_say_so_has_failed():
@@ -180,4 +244,4 @@ def test_text_stays_private_when_the_module_that_would_say_so_has_failed():
     assert walk.mail("", POWER, "Your bill", BILL)["summary"] == "none"
     walk = Walk("", yours=parse(PRIVATE))
     assert walk.mail("", POWER, "Your bill", BILL)["summary"] == "none"
-    assert walk.mail("", POWER, "Hello")["summary"] == "ai"
+    assert walk.mail("", POWER, "Hello")["summary"] == "standard"

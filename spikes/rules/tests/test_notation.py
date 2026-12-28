@@ -27,13 +27,24 @@ TEXTS = [
     "| x",
     "Māori",
 ]
-VALUES = [*TEXTS, 0, -3, 2.5, True, False, {"ref": "a.b"}, {"place": "now"}, {"label": "lb_x-1"}]
+VALUES = [
+    *TEXTS,
+    0,
+    -3,
+    2.5,
+    True,
+    False,
+    {"ref": "a.b"},
+    {"place": "now"},
+    {"label": "lb_x-1"},
+    {"tag": "my.parcel"},
+]
 
 
 def random_rule(rng):
     def args():
-        names = rng.sample(["value", "text", "my.key", "day"], rng.randint(0, 3))
-        return {"with": {n: rng.choice(VALUES) for n in names}} if names else {}
+        names = rng.sample(["with", "to", "text", "day"], rng.randint(0, 3))
+        return {"args": {n: rng.choice(VALUES) for n in names}} if names else {}
 
     steps = []
     for _ in range(rng.randint(0, 6)):
@@ -45,7 +56,7 @@ def random_rule(rng):
                     {"run": "order"} | name | args(),
                     {"if": ["a.b", op, rng.choices(VALUES, k=rng.randint(1, 3))]},
                     {"if": ["a.b", "exists"]},
-                    {"do": "moveTo"} | args(),
+                    {"do": "moveThread"} | args(),
                     {"stop": True},
                 ]
             )
@@ -78,11 +89,15 @@ def test_a_description_that_looks_like_a_step_is_not_one():
         "if message.from exists 1",
         'if message.from is "a" "b"',
         "if from is 1",
-        "moveTo archive",
-        'moveTo "unclosed',
-        "moveTo place:now place:day",
-        "moveTo day=",
-        "moveTo value=place:now",
+        "moveThread archive",
+        "moveThread place:now",
+        "moveThread to=archive",
+        "moveThread to=place:now to=place:day",
+        "moveThread to place:now",
+        "tagThread my.parcel=order.tracking",
+        'moveThread "unclosed',
+        "moveThread place:now place:day",
+        "moveThread day=",
         "run",
         "run order as",
         "stop\n | a description below a step",
