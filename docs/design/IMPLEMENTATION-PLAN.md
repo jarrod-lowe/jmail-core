@@ -413,10 +413,10 @@ client, live updates (AppSync Events), and a static site kind for `jmail-web`.
 
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
-| 12.1 | core | [Drafts](architecture/CLIENT-NEEDS.md#drafts) | A draft moves between devices, and an older copy never wins |
+| 12.1 | core | [Drafts](architecture/CLIENT-NEEDS.md#drafts), each with [its thread and the message it answers](architecture/CLIENT-NEEDS.md#which-thread-a-message-you-send-is-in) | A draft moves between devices, and an older copy never wins. One written in a thread is in it |
 | 12.2 | core | [Finding people](architecture/CLIENT-NEEDS.md#finding-people-as-you-type) | People you have written to come first |
 | 12.3 | core | `POST /uploads`, with a limit for each person | A 20 MB attachment arrives whole |
-| 12.4 🔑 | core | Actions, and [cancelling a send](architecture/CLIENT-NEEDS.md#cancelling-a-send), with `sample` | Cancelled at the last moment, it is sent or a draft, never both |
+| 12.4 🔑 | core | Actions, and [cancelling a send](architecture/CLIENT-NEEDS.md#cancelling-a-send), with `sample` | Cancelled at the last moment, it is sent or a draft, never both. The thread of a message you send [check](architecture/README.md#checks-to-build-in) passes, but for the answer |
 | 12.5 🔑 | email | [`send`](architecture/EMAIL.md#sending-03) | A reply arrives, and its answer joins the thread |
 | 12.6 🔑 | email, `ses-mail` | Bounces and complaints | A bounce shows on the message sent |
 | 12.7 🔑 | email | [Unsubscribing](architecture/CLIENT-NEEDS.md#unsubscribing) | The Unsubscribe [check](architecture/README.md#checks-to-build-in) passes |

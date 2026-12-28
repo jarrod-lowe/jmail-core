@@ -191,9 +191,9 @@ opaque. Because it is fixed by the content, file names and rows are the same on 
 
 - **A `deliveryId` seen before** (the last 20 are kept): a retry. Nothing changes, and the stored result
   is returned.
-- **New `deliveryId`:** a second real delivery, such as mail to yourself. Core adds the delivered
-  address. No [rule](RULES.md) runs, with one exception.
-  **If core only had the copy you sent,** this is its first arrival, and counts as new mail.
+- **New `deliveryId`:** a second real delivery, such as mail to yourself. Core adds the delivered address. No
+  [rule](RULES.md) runs, with one exception. **If core only had the copy you sent,** this is its first arrival, and
+  counts as new mail. It stays in the thread it is in, whatever a rule says.
 - **A copy the type marks `suspect` needs its own `dedupeKey`,** so it is a separate message. Otherwise a
   forged copy could move the real one into spam or, arriving first, take its place there.
 - **Purged, or being purged:** refused for 90 days by a tombstone, so a replayed queue can't bring back
@@ -279,7 +279,8 @@ puts it in a thread for itself alone, in spam. Without that rule, core still ref
    participant if asked. Every message *registers* its weak key, but only some *search* by it.
 4. Otherwise it gives a [reference to a new thread](RULES.md#joining-a-thread), and a rule that joins it starts one.
 
-A reply sent from here needs none of this, as its thread is known.
+A message sent from here needs none of this, as [its thread is
+known](CLIENT-NEEDS.md#which-thread-a-message-you-send-is-in). It is never looked up by its keys or its subject.
 
 **Once the message is in a thread, whichever rule put it there or if it started one,** core points `own` and every
 `joins` key at that thread, **including keys of messages not yet seen**. One of these already used by another live

@@ -62,6 +62,7 @@ Nothing is built. **Designed** means another page says how. **Proposed** means i
 | Know which types the user can create | [Startup](PROTOCOL.md#message-types) | Designed | 11, 12 |
 | Choose which address it is from | Your addresses | [Proposed](#your-own-addresses) | 10 |
 | Find people as the user types | `GET /people?starting=` | [Proposed](#finding-people-as-you-type) | 12 |
+| Answer a message, in its own thread | `thread` and `answers` on [the draft](#which-thread-a-message-you-send-is-in) | Designed, but part is proposed | 12 |
 | Keep a draft, and throw it away | `/drafts` | Designed, but [deleting is proposed](#drafts) | 12 |
 | Send, and cancel within a few seconds | The `send` action | Designed, but [cancelling is proposed](#cancelling-a-send) | 12 |
 | Know why a rule held a message, whether sending it anyway may help, and do that | `held` and [`sendAnyway`](#when-a-message-is-held) | Designed | 12 |
@@ -141,7 +142,24 @@ A new Lambda, `pictures`, makes one copy of each JPEG, PNG, GIF and WebP image o
 - **`DELETE /drafts/{id}`** removes it, and its files with it, at once. Core has no undo for this.
 - **`PATCH` carries the `rev` it started from.** Someone may write on a phone and then a computer, and the older copy
   gets `conflict` rather than winning.
-- `GET /threads/{id}` includes a thread's drafts, marked as such. A draft with no thread yet is in the `drafts` list.
+- `GET /threads/{id}` includes a thread's drafts, marked as such. A draft with no thread yet is in the `drafts`
+  list.
+
+### Which thread a message you send is in
+
+**A reply is in the thread you wrote it in** (the owner, 2026-12-29). `POST /drafts` takes `thread`, and `answers`, the
+message in it that this one answers. Core keeps both on the draft, so it is in that thread from the start.
+
+- **It isn't a rule's decision.** No rule, tag, header or subject can put it anywhere else.
+- **Sending it keeps it there.** The thread's place doesn't change, unless it is `trash` or `spam`. Then the commit that
+  makes the send `requested` also moves the thread to `inbox`, as if you had done that by hand (proposed).
+- **If the thread was merged into another,** the message is in that one. **If it was deleted for good,** the draft isn't
+  deleted with it. It has no thread and answers nothing from then on, and gets a new thread when it is sent (proposed).
+- **A draft with no thread gets a new one in that same commit.** Its subject never joins it to another.
+- **The headers that tell the recipient's program what it answers** come from the message in `answers`, and [the type
+  writes them](EMAIL.md#sending-03).
+- **An answer to it finds this thread.** The type reports the Message-ID it was sent with, and core points that
+  [key](TYPE-CONTRACT.md#how-core-finds-the-thread) at the thread, where `findThread` looks.
 
 ### Cancelling a send
 

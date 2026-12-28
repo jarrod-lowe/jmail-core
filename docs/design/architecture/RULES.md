@@ -141,7 +141,8 @@ The schema. [Checks when saving](#checks-when-saving) are on top of it.
           "prefixItems": [{ "$ref": "#/$defs/valueName" }, { "enum": ["exists", "missing"] }] },
         { "type": "array", "minItems": 3, "maxItems": 3,
           "prefixItems": [
-            { "$ref": "#/$defs/valueName" }, { "enum": ["is", "isNot", "contains", "containsNot", "atLeast"] },
+            { "$ref": "#/$defs/valueName" }, { "enum": ["is", "isNot", "contains", "containsNot",
+                                                       "startsWith", "endsWith", "atLeast"] },
             { "type": "array", "minItems": 1, "maxItems": 20, "items": { "$ref": "#/$defs/value" } }
           ] }
       ] } }
@@ -210,7 +211,9 @@ and the notification, are separate choices anyway.
   end, in [one commit](DATA-MODEL.md#commits): join, finish messages, add messages, then tags, labels, place and
   delay. So a rule can say where a thread goes before any rule has said which thread it is.
 - **A rule can't set off another,** even by adding a message, and a repeated delivery runs nothing.
-- **What you chose yourself comes first:** the thread you write in, and the place you gave a new one.
+- **What you chose yourself comes first:** the thread you write in, and the place you gave a new one. So `joinThread`
+  and `findThread` are only for `message.arrives`. [Which thread a message you send is
+  in](CLIENT-NEEDS.md#which-thread-a-message-you-send-is-in) is never a rule's decision.
 - **The last three have no message** (proposed). So their rules can't use `message` or `findThread`, and can only label,
   move, notify and, in `daily`, delete for good.
 
@@ -281,6 +284,7 @@ nests.
 | `isNot` | It equals none of these | **Yes** |
 | `contains` | Text has one of these in it, or a list holds one | No |
 | `containsNot` | Text has none of these in it, or a list holds none of them | **No** |
+| `startsWith`, `endsWith` | Text starts, or ends, with one of these. For a list, one of its items does | No |
 | `atLeast` | A number is this or more | No |
 | `exists` | There is a value. Takes no list | No |
 | `missing` | There is no value. Takes no list | **Yes** |
@@ -299,6 +303,9 @@ nests.
 - **`containsNot` doesn't hold for a missing value, unlike `isNot`.** Otherwise "except Family" would act on Family's
   mail whenever the contacts couldn't be read. `contacts.count is 0` is as safe. An empty list isn't missing. It doesn't hold
   either if what it is compared with is missing, or if the value isn't text or a list.
+- **`startsWith` and `endsWith` are for text** (the owner, 2026-12-29): the kinds `text`, `choice` and `address`, and
+  `addresses`, a list. Spaces at either end of the value are ignored. So `message.to endsWith "@club.example"` holds if
+  the message goes to anybody there. Write the `@`, as `"club.example"` alone is also the end of `evilclub.example`.
 - **An exception about the sender needs a verified one.** Mail that only claims to be from your sister counts as from
   nobody you know, so "except Family" acts on it, and on her real mail if her provider's checks fail.
 - **Case is ignored. Every other character counts,** so `build-bot@example.com` and `build.bot@example.com` differ.
@@ -362,7 +369,7 @@ and not a new action.
 
 ### Joining a thread
 
-**`joinThread` puts the message in a thread.** It is given one of:
+**`joinThread` puts a message that arrives in a thread.** It is given one of:
 
 | | For |
 | --- | --- |
@@ -381,13 +388,15 @@ The first `joinThread` that can be done wins. **One that can't isn't a choice.**
 - **The thread is in `spam`,** unless [everything in it is from this same verified
   sender](DATA-MODEL.md#trash-spam-and-new-mail).
 - **The message is `suspect`,** whatever became of "Suspect mail". It can only start a thread of its own.
+- **The message is in a thread already,** as when [something you sent also comes to
+  you](TYPE-CONTRACT.md#message-id-and-duplicates).
 - **The sender isn't verified,** unless the thread is `findThread.thread` or `new`. Otherwise a stranger could forge
   their way in. `findThread` has [safeguards of its own](TYPE-CONTRACT.md#how-core-finds-the-thread).
 
 **A rule that joins any other thread must check who sent the message,** in an `if` **above** the `joinThread`:
 `message.from` or `message.domain` with `is`, or `contacts.labels` with `contains`, **where `contacts` was given
 `message.from`.** With a fixed address it would say nothing about the sender. Otherwise the rule can't be saved. Below
-would be too late, as [actions above an `if` still count](#rules). `isNot` and `containsNot` aren't such checks.
+would be too late, as [actions above an `if` still count](#rules). No other way to compare is such a check.
 
 For a thread you picked:
 
@@ -635,8 +644,9 @@ The second finds the person in To, Cc or Bcc, or by their whole domain.
 - **A rule or module that breaks holds nothing,** as a mistake mustn't stop your mail. So a hold doesn't count if its
   rule broke, even afterwards, or used a module that failed or is off. Otherwise `if order.number missing` would hold
   every message while `order` was down.
-- **It runs only for types that send,** so never for a private message. Any plugin can be used here. `findThread` and
-  `currentThread` can't, as you have already chosen the draft's thread (proposed).
+- **It runs only for types that send,** so never for a private message. Any plugin can be used here. So can
+  `currentThread`, which gives the [draft's thread](CLIENT-NEEDS.md#which-thread-a-message-you-send-is-in). If it has
+  none yet, `isNew` is true and `place` is missing. `findThread` can't, as there is nothing to find.
 
 After everything, core runs one fixed rule. It isn't in your list, as deleting it would mean mail that silently never
 goes:
@@ -742,7 +752,10 @@ The handler relies on none of these to be safe. They catch mistakes. A rule is r
 - a `run` or an action has an argument it doesn't take, lacks one it needs, or is given the wrong kind
 - an ID isn't of the kind that is wanted there, such as a rule's ID in `label`. A `thread` goes only in `joinThread`,
   and a `date` only in `date`, or either in a module's argument of that kind
-- a list is compared with anything but `contains`, `containsNot`, `exists` or `missing`, or `atLeast` is given anything but a number
+- a list is compared with anything but `contains`, `containsNot`, `exists`, `missing`, `startsWith` or `endsWith`, or
+  `atLeast` is given anything but a number
+- `startsWith` or `endsWith` is given a value that isn't text, a choice, an address or a list of addresses, or is
+  compared with anything but text, or with empty text, which every value starts with
 - it has [`joinThread` with no check of the sender above it](#joining-a-thread), unless the thread is
   `findThread.thread` or `new`, or an action before its first `if`
 - its module or action [isn't for its trigger](#order-and-stop)
@@ -911,6 +924,7 @@ A mistake would reach strangers in your name, so it needs all of this first:
 | **Counting,** such as "the third failure this week" | A rule would need a memory of other mail. Two deliveries at once, a restore or a run over old mail would each count differently. Which parcels of an order have come [can be known from tags](MODULES.md#questions) |
 | **Quiet hours** | They are about a device, not a message. They belong with [its notification settings](CLIENT-NEEDS.md#phone-notifications) |
 | **Nested rules, "or" between conditions, and "else"** | A list in an `if` covers several values, and two rules cover the rest. The spike's rules needed none |
+| **"Doesn't start with" and "doesn't end with"** | Nothing has needed them. A rule above with a `stop` does the same |
 | **A special "no thread" thread** | [After everything](#after-everything) does it more simply |
 | **"When to ask 'Still want this?'"** as a rule | It would need a timer and a commit for each thread. A client can work it out from the place's `at` and `keptAt`, and how long to wait is [its own setting](PROTOCOL.md#settings-for-each-app) |
 

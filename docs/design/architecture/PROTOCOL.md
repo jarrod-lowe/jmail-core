@@ -34,7 +34,7 @@ All under `/v1/accounts/{acct}` except the first four.
 | `POST /people`, `PATCH /people/{id}` | Adds or changes a [contact](ORGANISING.md#contacts): its name, addresses, whole domains and labels |
 | `PATCH /settings` | The account's own settings: its language, time zone, and [when a day starts](ORGANISING.md#when-a-day-starts) |
 | `GET`, `PUT /types/{type}/settings` | A type's settings |
-| `POST /drafts`, `PATCH`, `DELETE /drafts/{id}` | 0.3: common fields, plus `typeOptions` that core doesn't read. [More](CLIENT-NEEDS.md#drafts) |
+| `POST /drafts`, `PATCH`, `DELETE /drafts/{id}` | 0.3: common fields, with [`thread`, and `answers`](CLIENT-NEEDS.md#which-thread-a-message-you-send-is-in), the message it answers, if it is written in a thread. Also `typeOptions` that core doesn't read. [More](CLIENT-NEEDS.md#drafts) |
 | `POST /messages` | Saves a message of a type that [only saves](TYPE-CONTRACT.md#types-that-only-save), such as a note or a [next step](ORGANISING.md#messages-to-be-done), in a thread or a new one. Comes with the first such type |
 | `PATCH /messages/{id}`, `POST /messages:delete`, `POST /messages:restore` | [Changes or deletes](CLIENT-NEEDS.md#changing-and-deleting-a-note) a message of such a type |
 | `POST /messages/{id}/actions/{name}` | 0.3: send, [cancel a send](CLIENT-NEEDS.md#cancelling-a-send), [unsubscribe](CLIENT-NEEDS.md#unsubscribing). Send carries the draft's `rev`, and `sendAnyway` if the client asks for that. If a rule holds the message, the answer is `conflict` with [`held`](CLIENT-NEEDS.md#when-a-message-is-held) |

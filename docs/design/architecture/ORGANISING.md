@@ -218,7 +218,8 @@ They have [a page of their own](RULES.md), and so has [what they know](MODULES.m
 ## Days, answers and automatic replies
 
 - **An automatic reply**, such as an out-of-office message, is stored like any message, and the day stands.
-- **What you add to a thread yourself, email or note, moves nothing.**
+- **What you add to a thread yourself, email or note, moves nothing.** The one exception is [sending from a thread in
+  `trash` or `spam`](CLIENT-NEEDS.md#which-thread-a-message-you-send-is-in) (proposed).
 - **"No answer yet" isn't stored.** A client can work it out from the messages: you wrote last, private messages
   aside. So "wait for a reply" is just `day`, and every wait ends.
 - **Once an hour `jobs` returns the threads whose day [has started](#when-a-day-starts).** Each has a `DUE` row, removed
