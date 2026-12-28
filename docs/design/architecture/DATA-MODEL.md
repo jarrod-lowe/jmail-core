@@ -144,8 +144,9 @@ worst:
 | **With those** | **99** |
 | People and address rows | what fits, and the rest by `enrich` at once afterwards |
 
-**It fits, with one to spare.** Tags needed 3 more than the single key they replace, so a message may now lead to 2
-added messages and not 3. Anything new in this commit must take the place of something else.
+**It fits, with one to spare.** For a message you send, the row of its `ACTION` takes the place of the check on what
+`findThread` found, which isn't used. Tags needed 3 more than the single key they replace, so a message may now lead
+to 2 added messages and not 3. Anything new in this commit must take the place of something else.
 
 **The answers modules were given are among the conditions,** as they are what the rules relied on. [Two kinds
 aren't](MODULES.md#keeping-results): contacts, and whether a thread that wasn't chosen has gone to spam. A moment out
@@ -362,7 +363,7 @@ the right place. Search needs no change, as vectors don't hold the thread.
   | | Stored | So that |
   | --- | --- | --- |
   | A message that arrives | By `ingest`, before the commit, with [what plugins gave](MODULES.md#keeping-results) | Nothing is accepted and then lost |
-  | A message you send | After the commit that sends it, and the one that gives it a thread | It says where the rules put it |
+  | A message you send | After the commit that gives it a thread and hands it over to be sent | It says where the rules put it |
   | A private message, such as a note, from you or [a rule](RULES.md#adding-a-message) | After each commit that adds, changes, finishes, deletes or restores it, and before the caller is answered | It says only what was really committed. A rule may decide differently when a commit starts again |
 
   A private message's envelope holds the whole of it as it now is, with its thread, the message that caused it, the

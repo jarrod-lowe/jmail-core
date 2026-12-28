@@ -199,7 +199,7 @@ and the notification, are separate choices anyway.
 | --- | --- |
 | `message.arrives` | Each new message |
 | `message.preSend` | Each draft, [when you press Send](#before-a-message-goes) and before it goes |
-| `message.saved` | Each message you save or send, notes included, [in the background](#after-you-save-or-send) |
+| `message.saved` | Each message that core has for good: a note once you save it, and one you send once the time to cancel is over, just **before** it goes. [In the background](#after-you-save-or-send) |
 | `day.comes` | Each thread in `day` whose [day has started](ORGANISING.md#when-a-day-starts) |
 | `delay.over` | Each thread whose [delay](#days-and-delays) is over |
 | `daily` | Each thread that [may be deleted for good](#deleting-for-good), every day |
@@ -260,14 +260,16 @@ rule harbour "Harbour project"
   `wantedThread` and no thread, and can be read by its ID. `jobs` runs the list, set off by [the
   event](README.md#background-work). A second commit puts the message in its thread, with all else the rules decided,
   and clients get that by sync.
-- **For a message you send, they run once [the time to cancel](CLIENT-NEEDS.md#cancelling-a-send) is over,** and the
-  sending doesn't wait for them. Until then it is a draft, so cancelling has nothing to undo. What the recipient is
-  told it answers doesn't depend on its thread.
+- **For a message you send, they run once [the time to cancel](CLIENT-NEEDS.md#cancelling-a-send) is over, and before it
+  goes.** One commit gives it its thread and hands it to its type to send. So its thread is there before anybody can
+  answer it. Until that commit it is a draft, so cancelling has nothing to undo. What the recipient is told it answers
+  doesn't depend on its thread.
 - **A crash or a retry never makes two, or loses one.** The same `Idempotency-Key` gives the same message. The second
   commit depends on the rules being still to run, so it happens once. The daily sweep finds any message whose rules
   haven't run.
 - **If the rules keep failing,** core does as [after everything](#after-everything) does when the handler fails: a new
-  thread in `inbox`, no summary, and an alarm.
+  thread in `inbox`, no summary, and an alarm. For a message you send, that is after one minute of trying at most, and
+  then it goes. So rules never delay a send by more than about a minute.
 - **If you change the message first,** the rules read it as it is by then. If you delete it, they don't run unless you
   restore it.
 - **If you move the thread after saving the message,** your move stands, and no rule here changes the place.

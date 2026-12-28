@@ -194,8 +194,7 @@ opaque. Because it is fixed by the content, file names and rows are the same on 
 - **New `deliveryId`:** a second real delivery, such as mail to yourself. Core adds the delivered address. No
   [rule](RULES.md) runs, with one exception. **If core only had the copy you sent,** this is its first arrival, and
   counts as new mail. It stays in the thread it is in, as [`joinThread` never moves a
-  message](RULES.md#joining-a-thread). If the rules for the copy you sent haven't run yet, core answers `serverFail`,
-  and the type tries again.
+  message](RULES.md#joining-a-thread).
 - **A copy the type marks `suspect` needs its own `dedupeKey`,** so it is a separate message. Otherwise a
   forged copy could move the real one into spam or, arriving first, take its place there.
 - **Purged, or being purged:** refused for 90 days by a tombstone, so a replayed queue can't bring back
@@ -321,10 +320,10 @@ A rule matches on `detail.events.name`. The consumer then skips entries that are
 | --- | --- |
 | `account.created`, `account.deleted` | A type that keeps account data |
 | `type.settingsChanged` | RSS, to update its schedules |
-| `message.saved` | [The rules for what you save or send](RULES.md#after-you-save-or-send). The message has no thread yet |
+| `message.saved` | [The rules for what you save](RULES.md#after-you-save-or-send). Only for a type that saves. The message has no thread yet |
 | `message.stored`, `message.contentChanged` | Core's indexing. `message.stored` is sent once a message is in a thread |
 | `thread.contentChanged` | Core's summaries. Sent whenever [`contentRev`](DATA-MODEL.md#commits) changes. **Not** sent for labels, read state or a new summary |
-| `action.requested` | The type that owns the action, such as `send` |
+| `action.requested` | The type that owns the action, such as `send`. The message is in its thread by then |
 | `thread.purging` | Core's `jobs` |
 | `message.purged` | A type that keeps data about messages |
 

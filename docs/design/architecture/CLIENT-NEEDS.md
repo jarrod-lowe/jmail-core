@@ -162,20 +162,23 @@ rest is proposed:
 - **So a second message for the same new thread has to wait** until sync has brought the thread, as there is no ID
   to ask for before that.
 - **An answer to it finds its thread,** wherever a rule put it. The type reports the Message-ID it was sent with, and
-  core points that [key](TYPE-CONTRACT.md#how-core-finds-the-thread) at the thread, where `findThread` looks. If the
-  rules haven't run yet, the key waits on the message.
-- **An answer that comes before that,** within seconds, such as an automatic one, may go in the thread of the message
-  that yours answered, or start its own.
+  core points that [key](TYPE-CONTRACT.md#how-core-finds-the-thread) at the thread, where `findThread` looks.
 
 ### Cancelling a send
 
 Once [no rule holds it](#when-a-message-is-held), `send` is first committed as `leaving`. Its event goes through a
-queue with a **10-second delay**, and `jobs` then commits `requested`, which is what the type acts on.
+queue with a **10-second delay**. Then `jobs` runs [the `message.saved` rules](RULES.md#after-you-save-or-send), and
+one commit puts the message in its thread and makes the send `requested`, which is what the type acts on (proposed).
 `POST /messages/{id}/actions/send:cancel` commits `cancelled` if it is still `leaving`, and the message is a draft
 again. Otherwise it gets `conflict`: it has gone.
 
 Both commits depend on the state being `leaving`, so exactly one wins. One that stays so for over 5 minutes raises an
 alarm.
+
+- **A crash before that commit** leaves it `leaving`, and `jobs` tries again. **After it,** the commit's own event
+  reaches the type, and can't be [forgotten](README.md#background-work). The type [never sends
+  twice](TYPE-CONTRACT.md#4-actions-and-reports).
+- **If the type can't send it,** the message is in its thread, with the state `failed`, or `unknown` if nobody can tell.
 
 ### When a message is held
 
