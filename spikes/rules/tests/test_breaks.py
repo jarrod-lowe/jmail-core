@@ -31,7 +31,8 @@ def test_mail_from_two_senders_can_be_archived_and_the_old_check_said_no():
     walk.mail("", SHOP, "Order 1001", "Thank you.")
     row = delivered(walk)
     thread = walk.core.threads[row["thread"]]
-    senders = {walk.core.messages[m]["message"]["from"] for m in thread["messages"]}
+    messages = [walk.core.messages[m] for m in thread["messages"]]
+    senders = {m["message"]["from"] for m in messages if m["by"] == "them"}
     assert senders == {SHOP, COURIER}
     assert row["place"] == "archive"
 
@@ -41,7 +42,7 @@ def test_an_alert_from_the_same_sender_keeps_the_thread_if_only_a_reply_header_p
     first = walk.mail("", CI, "Build failed on main")
     walk.mail("", CI, "New sign-in to your account", references=[first["message"]])
     row = walk.mail("", CI, "Build passed on main")
-    assert (row["thread"], row["steps"], row["place"]) == (first["thread"], [], "now")
+    assert (row["thread"], row["todo"], row["place"]) == (first["thread"], [], "now")
 
 
 def test_still_a_danger_an_alert_that_your_rule_joined_is_archived_with_the_rest():
@@ -59,13 +60,13 @@ def test_what_you_did_by_hand_keeps_the_thread(kept_by):
     if kept_by == "a move":
         walk.core.you_move(thread, "desk")
     else:
-        walk.core.you_write(thread, "note")
+        walk.core.you_write(thread, "note", private=True)
     # From desk, the shop's next email brings it to now, as any answer does.
     assert delivered(walk)["place"] == ("now" if kept_by == "a move" else "inbox")
 
 
 def test_a_next_step_of_another_rule_keeps_the_thread():
-    walk = Walk("", yours=yours("  finishNextSteps rule=order-placed\n"))
+    walk = Walk("", yours=yours("  finishMessages rule=order-placed\n"))
     walk.mail("", SHOP, "Order 1001", "Thank you.")
     assert delivered(walk)["place"] == "inbox"
 
@@ -155,7 +156,7 @@ def test_isnot_also_holds_when_the_module_failed():
 
     def stranger(rules):
         walk = Walk("", yours=rules, replace=[swap("contacts", crashes)])
-        return walk.mail("", "new@stranger.example", "Your bill", BILL)["steps"]
+        return walk.mail("", "new@stranger.example", "Your bill", BILL)["todo"]
 
     assert stranger(yours()) == []
     assert stranger(yours("contacts.count atLeast 1", "contacts.count isNot 0")) != []
@@ -168,7 +169,7 @@ def test_a_step_for_every_order_email_would_come_back_after_delivery():
         walk = Walk("", yours=rules)
         walk.mail("", SHOP, "Order 1001", "Thank you.")
         delivered(walk)
-        assert walk.mail("", SHOP, "Order 1001: how did we do?")["steps"] == left
+        assert walk.mail("", SHOP, "Order 1001: how did we do?")["todo"] == left
 
 
 def test_two_parcels_delivered_at_the_same_moment():
@@ -181,8 +182,8 @@ def test_two_parcels_delivered_at_the_same_moment():
         walk.draft(COURIER, f"TRK-A{n}", "It has been delivered.", id=f"d{n}") for n in (1, 2)
     ]
     first, second = (walk.commit("", draft) for draft in drafts)
-    assert (first["place"], first["steps"]) == ("inbox", [WATCH])
-    assert (second["place"], second["steps"], second["reruns"]) == ("archive", [], 1)
+    assert (first["place"], first["todo"]) == ("inbox", [WATCH])
+    assert (second["place"], second["todo"], second["reruns"]) == ("archive", [], 1)
 
 
 def test_a_second_parcel_heard_of_too_late_brings_the_thread_back():
@@ -190,7 +191,7 @@ def test_a_second_parcel_heard_of_too_late_brings_the_thread_back():
     walk.mail("", SHOP, "Order 1001", "Thank you.")
     assert delivered(walk)["place"] == "archive"
     late = walk.mail("", SHOP, "Order 1001 is on its way", "TRK-A2")
-    assert (late["place"], late["steps"]) == ("inbox", [])  # shown, with no next step
+    assert (late["place"], late["todo"]) == ("inbox", [])  # shown, with no next step
     assert walk.mail("", COURIER, "TRK-A2", "It has been delivered.")["place"] == "archive"
 
 
@@ -201,7 +202,7 @@ def test_not_solved_a_delivery_before_the_shop_mentions_the_parcel():
     early = walk.mail("", COURIER, "TRK-A1", "It has been delivered.")
     assert (early["thread"] != order["thread"], early["place"]) == (True, "archive")
     row = walk.mail("", SHOP, "Order 1001 is on its way", "TRK-A1")
-    assert (row["thread"], row["place"], row["steps"]) == (order["thread"], "inbox", [WATCH])
+    assert (row["thread"], row["place"], row["todo"]) == (order["thread"], "inbox", [WATCH])
 
 
 def test_a_shop_that_says_delivered_with_no_tracking_number_means_all_of_it():

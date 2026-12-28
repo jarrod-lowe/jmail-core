@@ -2,9 +2,10 @@
 
 import re
 
-from rulespike.core import FIELDS, can_add, is_your_key, summary_of
+from rulespike.core import FIELDS, is_your_key, summary_of
 from rulespike.exchange import IDS
 from rulespike.notation import parse, show
+from rulespike.types import can_add
 
 # Each action's arguments, and which of them it needs.
 ACTIONS = {
@@ -15,7 +16,7 @@ ACTIONS = {
     "moveThread": ({"place": "place", "date": "date", "wholeThread": "yesNo"}, ["place"]),
     "moveThreadLater": ({"place": "place", "hours": "number"}, ["place", "hours"]),
     "addMessage": ({"type": "type", "text": "text"}, ["type", "text"]),
-    "finishNextSteps": ({"rule": "rule"}, ["rule"]),
+    "finishMessages": ({"rule": "rule"}, ["rule"]),
     "summariseThread": ({"summariser": "summariser", "text": "text"}, ["summariser"]),
     "notify": ({"phone": "yesNo"}, ["phone"]),
     "setMessage": ({name: field["kind"] for name, field in FIELDS.items()}, []),
@@ -157,7 +158,7 @@ def not_allowed(verb, args):
     if verb == "tagThread" and not (isinstance(args.get("value"), dict) and "ref" in args["value"]):
         yield "a tag's value must be a module's value"
     if verb == "addMessage" and not can_add(picked("type")):
-        yield f"a rule can't add {picked('type')}: it is unknown, or it sends"
+        yield f"a rule can't add {picked('type')}: it is unknown, others can see it, or it sends"
     if verb == "summariseThread" and (
         not summary_of(args) or ("text" in args and picked("summariser") != "text")
     ):

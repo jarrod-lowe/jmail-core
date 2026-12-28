@@ -30,7 +30,7 @@ def run(steps, reply=lambda args: args, subject="Hello", reads=("subject",)):
 def nothing_happened(steps, **more):
     row, tags = run(steps, **more)
     assert row["thread"] not in ("now", "th_backups")
-    assert (row["place"], row["labels"], row["steps"]) == ("inbox", [], [])
+    assert (row["place"], row["labels"], row["todo"]) == ("inbox", [], [])
     assert (row["summary"], tags) == ("standard", set())
     return row
 
@@ -55,7 +55,7 @@ def test_a_place_isnt_a_thread_or_a_label_even_when_one_has_its_id():
         "  addMessage type=next-step text=currentThread.place"
     )
     assert row["thread"] != "now"
-    assert (row["place"], row["labels"], row["steps"], tags) == ("now", [], [], set())
+    assert (row["place"], row["labels"], row["todo"], tags) == ("now", [], [], set())
 
 
 @pytest.mark.parametrize(
@@ -83,7 +83,7 @@ def test_a_modules_id_goes_only_where_its_manifest_says(steps):
         "moveThread place=lb_family",
         "moveThreadLater place=lb_family hours=1",
         'addMessage type=now text="x"',
-        "finishNextSteps rule=now",
+        "finishMessages rule=now",
         "summariseThread summariser=now",
     ],
 )
@@ -166,7 +166,7 @@ def test_text_from_a_message_is_never_an_id(subject):
             "moveThread place",
             "moveThreadLater hours=1 place",
             'addMessage text="x" type',
-            "finishNextSteps rule",
+            "finishMessages rule",
             "summariseThread summariser",
         )
     )

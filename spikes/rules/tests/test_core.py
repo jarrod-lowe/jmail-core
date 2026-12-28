@@ -1,6 +1,7 @@
 """What core guarantees, whatever the rules say."""
 
 import random
+from collections import Counter
 
 import pytest
 
@@ -9,6 +10,7 @@ from rulespike.core import PLACES
 from rulespike.handler import run_groups
 from rulespike.notation import parse
 from rulespike.setup import load
+from rulespike.types import TYPES
 from rulespike.walks import CI, COURIER, NAS, POWER, SHOP, SISTER, WINNER, Walk
 
 ANYONE_JOINS = """
@@ -47,7 +49,7 @@ def test_a_delivery_that_is_repeated_changes_nothing():
     draft = walk.draft(SHOP, "Order 1001", "Thank you.")
     walk.commit("", draft)
     assert walk.core.commit(walk.draft(SHOP, "Order 1001", id="m1")) is None
-    assert len(walk.core.messages) == 1
+    assert incoming(walk) == ["m1"]
 
 
 def test_a_repeat_of_a_stored_message_runs_no_rules():
@@ -80,7 +82,7 @@ def test_blocking_goes_by_the_claimed_address_and_never_takes_a_conversation(ver
     walk = Walk("", yours=parse(BLOCK))
     row = walk.mail("", "pest@pest.example", "Hi", verified=verified)
     assert (row["place"], row["summary"], row["notify"]) == ("spam", "none", False)
-    assert (row["labels"], row["steps"]) == ([], [])
+    assert (row["labels"], row["todo"]) == ([], [])
     assert walk.core.threads[row["thread"]]["tags"] == set()
     old = walk.mail("", SHOP, "Hello")
     reply = {"references": [old["message"]], "verified": verified}
@@ -291,9 +293,11 @@ def test_the_first_summary_that_can_be_made_wins(steps, summary):
 def test_a_rule_never_adds_a_message_that_sends(monkeypatch):
     """`check` refuses these rules. Core doesn't rely on that, and goes by the flag."""
     steps = ' addMessage type=email text="Away"\n addMessage type=poem text="Hi"'
-    assert stored(steps)[1]["steps"] == []
-    monkeypatch.setitem(core.TYPES, "email", {"sends": False})
-    assert stored(steps)[1]["steps"] == ["Away"]
+    walk = Walk("", yours=parse(f'rule r "R"\n{steps}'))
+    walk.mail("", SHOP, "Hello")
+    assert list(walk.core.messages) == ["m1"]
+    monkeypatch.setitem(TYPES, "email", {"sends": False, "private": True, "untilDone": True})
+    assert stored(steps)[1]["todo"] == ["Away"]
 
 
 # --- after everything ---
@@ -374,15 +378,15 @@ def test_at_most_two_added_and_two_finished_for_one_message():
         for n in (1, 2, 3)
     )
     done = 'rule f "F"\n run message\n if message.subject is "done"\n' + "\n".join(
-        f" finishNextSteps rule=a{n}" for n in (1, 2, 3)
+        f" finishMessages rule=a{n}" for n in (1, 2, 3)
     )
     walk = Walk("", yours=parse(f"{adds}\n{done}"))
     first = walk.mail("", SHOP, "add")
     reply = {"references": [first["message"]]}
-    assert first["steps"] == ["1", "2"]
+    assert first["todo"] == ["1", "2"]
     # The third had no room the first time, and is not counted as open.
-    assert walk.mail("", SHOP, "add", **reply)["steps"] == ["1", "2", "3"]
-    assert walk.mail("", SHOP, "done", **reply)["steps"] == ["3"]
+    assert walk.mail("", SHOP, "add", **reply)["todo"] == ["1", "2", "3"]
+    assert walk.mail("", SHOP, "done", **reply)["todo"] == ["3"]
 
 
 # --- a rule that breaks ---
@@ -514,6 +518,10 @@ def test_a_reply_that_quotes_an_order_doesnt_take_its_tag():
 # --- any rules, in any order ---
 
 
+def incoming(walk):
+    return [m for m, message in walk.core.messages.items() if message["by"] == "them"]
+
+
 def busy_week(walk, rng):
     """Mail of every sort, forged and repeated, with the user joining in."""
     senders = [SHOP, COURIER, CI, NAS, POWER, SISTER, "desk@clinic.example", "news@garden.example"]
@@ -526,7 +534,7 @@ def busy_week(walk, rng):
             "verified": rng.random() < 0.7,
             "suspect": rng.random() < 0.1,
             "automatic": rng.random() < 0.2,
-            "references": rng.sample(list(walk.core.messages), min(1, len(walk.core.messages))),
+            "references": rng.sample(came := incoming(walk), min(1, len(came))),
         }
         extra |= {"list": "a-list"} if rng.random() < 0.3 else {}
         mail = (rng.choice(senders), rng.choice(subjects), rng.choice(texts))
@@ -555,7 +563,7 @@ def test_the_guarantees_hold_with_the_rules_and_their_steps_shuffled(seed):
         rng.shuffle(walk.core.groups)
     busy_week(walk, rng)
     held = [m for thread in walk.core.threads.values() for m in thread["messages"]]
-    assert sorted(held) == sorted(walk.core.messages) and len(held) == 25
+    assert Counter(held) == Counter(list(walk.core.messages)) and len(incoming(walk)) == 25
     assert all(thread["place"] in PLACES for thread in walk.core.threads.values())
     assert all(walk.core.threads[m["thread"]] for m in walk.core.messages.values())
 

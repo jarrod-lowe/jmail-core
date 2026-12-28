@@ -71,7 +71,7 @@ def test_a_shared_domain_is_nobodys(contact, sender, allowed, matches):
 
 def test_a_forged_sender_is_in_no_group():
     row = Walk("").mail("", SHOP, "Order 1001", "Thank you.", verified=False)
-    assert (row["labels"], row["steps"]) == ([], [])
+    assert (row["labels"], row["todo"]) == ([], [])
 
 
 @pytest.mark.parametrize(
@@ -105,7 +105,7 @@ def test_harm_a_member_can_finish_anothers_order_by_its_tracking_number():
     order = walk.mail("", SHOP, "Order 1001", "Thank you.")
     walk.mail("", SHOP, "Order 1001 is on its way", "TRK-A1")
     row = walk.mail("", BOOKS, "Hello", "TRK-A1 has been delivered.")
-    assert (row["thread"], row["place"], row["steps"]) == (order["thread"], "archive", [])
+    assert (row["thread"], row["place"], row["todo"]) == (order["thread"], "archive", [])
     assert not walk.core.messages[row["message"]]["read"]
 
 

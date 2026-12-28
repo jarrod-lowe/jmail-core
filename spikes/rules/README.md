@@ -23,6 +23,7 @@ The design it led to is in [RULES.md](../../docs/design/architecture/RULES.md) a
 | [exchange.py](rulespike/exchange.py) | How core talks to a module, and what it refuses |
 | [modules.py](rulespike/modules.py) | The modules, built in and plugins |
 | [core.py](rulespike/core.py) | Answers questions, notices changes, and carries out the actions |
+| [types.py](rulespike/types.py) | The types of message, and their flags |
 | [senders.py](rulespike/senders.py) | Which domains a contact can stand for |
 | [check.py](rulespike/check.py) | What is refused when a rule is saved |
 | [notation.py](rulespike/notation.py) | Text to JSON, and back |
@@ -78,8 +79,8 @@ all of them, and core carries them out:
 | `moveThread place=` | Gives the thread a place. `place=day` needs `date=`, and `place=archive` may have `wholeThread=true` | The first |
 | `moveThreadLater place= hours=` | Moves it to `archive` or `trash` after a delay | The first |
 | `summariseThread summariser=` | `summariser=standard`, `summariser=none`, or `summariser=text` with `text=` | The first |
-| `addMessage type= text=` | Adds a private message, such as a next step | All |
-| `finishNextSteps rule=` | Marks done the next steps that a named rule added | All |
+| `addMessage type= text=` | Adds a private message, such as a next step or a note | All |
+| `finishMessages rule=` | Marks done the open messages that a named rule added, whatever their type | All |
 | `setMessage` | Sets a field of the message: `read=true`, `senderKind="person"` | Each field has its own way |
 | `notify phone=` | `true` or `false` | The first |
 
@@ -88,6 +89,13 @@ all of them, and core carries them out:
   and who changed it last, so sharing the table looked longer, not shorter.
 - **There can be more summarisers later,** each one more constant. Only `summariser=none` keeps the text from them. Own
   text that is just the word "none" is only text.
+- **A next step gets nothing special. It is a message,** in its thread and marked private, with the rule that added it.
+  Core names no type, and goes by three flags: `sends`, `private` and `untilDone`. A message of a type with `untilDone`
+  is open until it is done. A rule adds none while its last is open, and an open one keeps the thread from being archived
+  whole. Without `untilDone`, as for a note, a rule adds one to a thread, ever. [test_messages.py](tests/test_messages.py)
+  makes up a type, which works with no change to core.
+- **A private message isn't mail.** It is never unread, no email can refer to it, and a note of yours in a thread doesn't
+  count as having written to anybody.
 - **There is room for sending, and none is built.** A type of message has a flag that says it sends, and `addMessage`
   refuses those when a rule is saved and again when it is carried out.
 
@@ -171,7 +179,7 @@ Each has a test, most in [test_breaks.py](tests/test_breaks.py).
 
 | Broke | Now |
 | --- | --- |
-| **`wholeThread` needed one sender,** so a delivered order was never archived | Every incoming message was put there by one of the user's rules, the user hasn't moved the thread or written in it, and no next step is open |
+| **`wholeThread` needed one sender,** so a delivered order was never archived | Every incoming message was put there by one of the user's rules, the user hasn't moved the thread or written in it, and no message in it is open |
 | That check would last for ever, so one move by hand would stop "Backup fine" for good | It counts only since the thread was last in the archive. It is one yes or no on the thread |
 | **A rule that ends early lets a wider one below hide the mail,** as when `bill` crashes and "Newsletters" archives the bill | A rule above it, "Known senders", that only stops. A check inside each wide rule works too, but each would need it |
 | **A bad date ended the bill's rule** before its `stop` | A `run` never ends a rule. The `moveThread` has no day, so it is skipped |
@@ -266,7 +274,7 @@ the key comes from the reference, or is one that starts with `my.`.
 
 - **Real parsers.** These look for a few words. A real one will misread things.
 - **Speed.** A module that times out is only one that raises an error. Each round of questions is another call.
-- **The commit.** Whether the tags, answers and next steps fit in 100 items, and how often real mail runs rules again.
+- **The commit.** Whether the tags, answers and added messages fit in 100 items, and how often real mail runs rules again.
 - **Cost,** above all of a plugin that runs again.
 
 ## Not built
@@ -289,12 +297,12 @@ more than this. **These are known gaps, left out as the spike needn't prove them
 - Thread keys. `findThread` follows only the IDs a message refers to.
 - `tagThread`: the limit of 50 tags on a thread.
 - `labelThread`: a label you took off by hand can come back, and nothing stops a tenth.
-- `addMessage`: types that others can see, once-only types such as a note, and the 20 rules a thread remembers.
-- `finishNextSteps`: steps you wrote, changed, finished or reopened by hand.
+- `addMessage`: the 20 rules a thread remembers. Here it looks at every message.
+- `finishMessages`: open messages you wrote, changed, finished or reopened by hand.
 - `moveThread`: the account's time zone, threads coming back on their day, saying you still want one, and
   [moves that cross a message](../../docs/design/architecture/ORGANISING.md#moving-a-thread-that-has-just-changed).
 - `summariseThread`: only the choice for each message is kept. No summary is made, and nothing works out the thread's.
-- Which rule decided each thing is kept for labels, days and next steps only.
+- Which rule decided each thing is kept for labels, days and added messages only.
 
 **Modules**
 
@@ -318,6 +326,6 @@ Lines of code, without blank lines, comments and docstrings:
 
 | Handler | Modules | Exchange | Core | Check on saving | Notation |
 | --- | --- | --- | --- | --- | --- |
-| **63** | 176 | 74 | 367 | 148 | 112 |
+| **63** | 176 | 74 | 383 | 149 | 112 |
 
 **Core is the big part,** not the modules. Over a third of it decides what the actions come to, with every guarantee in it.

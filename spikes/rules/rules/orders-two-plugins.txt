@@ -18,7 +18,7 @@ rule order-delivered "Order delivered"
   if contacts.groups contains gr_couriers
   run courier
   if courier.status is "delivered"
-  finishNextSteps rule=order-placed
+  finishMessages rule=order-placed
   moveThread place=archive wholeThread=true
   summariseThread summariser=text text="Delivered"
 

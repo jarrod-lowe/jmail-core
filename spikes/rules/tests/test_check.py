@@ -2,11 +2,11 @@
 
 import pytest
 
-from rulespike import core
 from rulespike.check import problems
 from rulespike.modules import BUILT_IN, PLUGINS
 from rulespike.notation import parse
 from rulespike.setup import FILES, IDS, load
+from rulespike.types import TYPES
 
 MANIFESTS = {m["manifest"]["name"]: m["manifest"] for m in BUILT_IN + PLUGINS}
 SHOP = '  run message\n  if message.domain is "shop.example"\n  run order\n'
@@ -75,7 +75,7 @@ def test_the_shipped_rules_can_be_saved_and_each_says_why_it_is_there(name):
         (IF + "  labelThread label=clinic", "no label called clinic"),
         (IF + "  labelThread label=now", "no label called now"),
         (IF + "  moveThread place=lb_family", "no place called lb_family"),
-        (IF + "  finishNextSteps rule=lb_family", "no rule called lb_family"),
+        (IF + "  finishMessages rule=lb_family", "no rule called lb_family"),
         (SHOP + "  joinThread thread=inbox", "no thread called inbox"),
         (IF + "  run currentThread\n  labelThread label=currentThread.place", "must be a label"),
         (IF + "  run currentThread\n  tagThread value=currentThread.place", "must be a text"),
@@ -173,10 +173,12 @@ def test_what_doesnt_fit_the_stored_form_is_refused_and_not_an_error(bad):
 
 
 def test_what_cant_be_sent_goes_by_a_flag_and_not_a_name(monkeypatch):
-    monkeypatch.setitem(core.TYPES, "email", {"sends": False})
-    monkeypatch.setitem(core.TYPES, "next-step", {"sends": True})
+    monkeypatch.setitem(TYPES, "email", {"sends": False, "private": True})
+    monkeypatch.setitem(TYPES, "next-step", {"sends": True, "private": True})
+    monkeypatch.setitem(TYPES, "note", {"sends": False, "private": False})
     assert wrong_with(IF + '  addMessage type=email text="Hi"') == ""
-    assert "sends" in wrong_with(IF + '  addMessage type=next-step text="Hi"')
+    for name in ("next-step", "note"):  # one sends, and others can see the other
+        assert "or it sends" in wrong_with(IF + f'  addMessage type={name} text="Hi"')
 
 
 def test_a_description_has_a_limit():

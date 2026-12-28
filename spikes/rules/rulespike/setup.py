@@ -3,7 +3,8 @@
 from pathlib import Path
 
 from rulespike import modules, notation
-from rulespike.core import PLACES, SUMMARISERS, TYPES, Core
+from rulespike.core import PLACES, SUMMARISERS, Core
+from rulespike.types import TYPES
 
 RULES = Path(__file__).parent.parent / "rules"
 FILES = ("first", "yours", "last", "after", "orders-two-plugins")

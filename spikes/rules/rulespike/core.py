@@ -9,6 +9,7 @@ from datetime import date, timedelta
 from rulespike.exchange import IDS, READS, exchange, is_id
 from rulespike.handler import run_groups
 from rulespike.senders import domains
+from rulespike.types import TYPES, can_add
 
 YOURS = "yours"
 WAITING = ("listen", "desk", "think", "day")
@@ -27,9 +28,8 @@ FIELDS = {
 # The summarisers built in are these and `text`, your own. "none" keeps the text from all others.
 STANDARD, NONE = {"summariser": "standard"}, {"summariser": "none"}
 SUMMARISERS = ("standard", "none", "text")
-TYPES = {"next-step": {"sends": False}, "email": {"sends": True}}  # what `addMessage` may add
 FURTHEST = 400  # days ahead, whatever a module says
-MOST = 2  # next steps added for one message, and finished
+MOST = 2  # messages added because of one that arrives, and finished
 
 
 class Core:
@@ -175,14 +175,16 @@ class Core:
             return sorted(v for key, v in tags if key == by and self.tags[key, v] == value)
         if find == "youWrote":
             thread = self.threads.get(value, {"messages": []})
-            return any(self.messages[m]["by"] == "you" for m in thread["messages"])
+            wrote = (self.messages[m] for m in thread["messages"])
+            return any(m["by"] == "you" and not m["private"] for m in wrote)
         if find == "decided":
             plan = self.decide(message, actions)
             return {"isNew": plan["isNew"]} | plan["decided"]
         if find == "joined":
             return self.decide(message, actions)["joined"]
         if by == "message.id":
-            found = self.messages[value]["thread"] if value in self.messages else None
+            known = self.messages.get(value, {"private": True})
+            found = None if known["private"] else known["thread"]
         else:
             found = self.live(self.tags.get((by, value)))
         # Always a thread: one that isn't there yet has a name of its own.
@@ -230,18 +232,25 @@ class Core:
             "used": [joined] if joined else [],
         }
 
-        finishes = {picked(a, "rule"): a for a in every("finishNextSteps")}
-        steps = [s for s in thread["steps"] if not s["done"]] if thread else []
-        plan["finish"] = [s for s in steps if s["by"] in finishes][:MOST]
-        still_open = {s["by"] for s in steps if s not in plan["finish"]}
-        plan["add"] = []
+        finishes = {picked(a, "rule"): a for a in every("finishMessages")}
+        held = {m: self.messages[m] for m in thread["messages"]} if thread else {}
+        still_open = [m for m in held if is_open(held[m])]
+        plan["finish"] = [m for m in still_open if held[m]["by"] in finishes][:MOST]
+        still_open = [held[m] for m in still_open if m not in plan["finish"]]
+        plan["add"] = {}  # one from a rule at most, which with the message makes its ID
         for action in every("addMessage"):
-            can = can_add(picked(action, "type")) and len(plan["add"]) < MOST
-            if can and action["rule"] not in still_open:
-                still_open.add(action["rule"])
-                step = {"text": value(action, "text"), "by": action["rule"], "done": False}
-                plan["add"].append(step)
-                plan["used"].append(action)
+            rule, kind = action["rule"], picked(action, "type")
+            if not can_add(kind) or rule in plan["add"] or len(plan["add"]) == MOST:
+                continue
+            until_done = TYPES[kind]["untilDone"]
+            # It waits for its last one to be done. One that is never done is added once, ever.
+            before = still_open if until_done else held.values()
+            if any(m["by"] == rule and m["private"] for m in before):
+                continue
+            new = {"type": kind, "text": value(action, "text"), "private": True, "by": rule}
+            plan["add"][rule] = new | ({"done": False} if until_done else {})
+            plan["used"].append(action)
+        still_open += filter(is_open, plan["add"].values())
 
         kept = not chosen_by_you or bool(thread and thread["kept"])
         plan["kept"], can_sweep = kept, not kept and not still_open
@@ -262,7 +271,7 @@ class Core:
         labels = {k: a["rule"] for k, a in chosen.items() if a["do"] == "labelThread"}
         plan["labels"], plan["unlabel"] = labels, set(chosen) - set(labels)
         plan["used"] += list(chosen.values())
-        plan["used"] += [a for a in every("finishNextSteps") if plan["finish"]] + (
+        plan["used"] += [a for a in every("finishMessages") if plan["finish"]] + (
             [mover] if mover else []
         )
         plan["tags"] = [
@@ -302,7 +311,7 @@ class Core:
         if nothing_to_read or (draft and self.might_be_private(draft)):
             plan["summary"] = NONE
         if plan["place"] in HIDDEN:
-            plan |= {"add": [], "labels": {}, "notify": False}
+            plan |= {"add": {}, "labels": {}, "notify": False}
         if plan["place"] == "spam":
             plan |= {"tags": [], "summary": NONE}
         return plan
@@ -357,7 +366,7 @@ class Core:
 
     def new_thread(self, place, thread_id=None):
         thread_id = thread_id or f"th_{len(self.threads) + 1}"
-        empty = {"messages": [], "labels": {}, "steps": [], "tags": set(), "kept": False}
+        empty = {"messages": [], "labels": {}, "tags": set(), "kept": False}
         self.threads[thread_id] = empty | {"place": place, "day": None, "later": None}
         return thread_id
 
@@ -367,6 +376,7 @@ class Core:
         thread["messages"].append(message["id"])
         self.messages[message["id"]] = {
             "by": "them",
+            "private": False,
             "thread": thread_id,
             **plan["fields"],
             "summary": plan["summary"],
@@ -375,9 +385,12 @@ class Core:
         }
         for tag in plan["tags"]:
             self.tag(tag, thread_id, may_move=plan["chosenByYou"])
-        for step in plan["finish"]:
-            step["done"] = True
-        thread["steps"] += plan["add"]
+        for finished in plan["finish"]:
+            self.messages[finished]["done"] = True
+        for rule, added in plan["add"].items():
+            # Not text, so no email can arrive with the same ID.
+            self.messages[message["id"], rule] = added | {"thread": thread_id}
+            thread["messages"].append((message["id"], rule))
         # A label says who put it on. A rule never takes off yours, or makes it its own.
         kept = {
             k: by for k, by in thread["labels"].items() if k not in plan["unlabel"] or by == "you"
@@ -399,10 +412,15 @@ class Core:
 
     # --- what the user does, and time passing ---
 
-    def you_write(self, thread_id, message_id):
+    def you_write(self, thread_id, message_id, private=False):
         self.threads[thread_id]["messages"].append(message_id)
         self.threads[thread_id] |= {"kept": True, "later": None}
-        self.messages[message_id] = {"by": "you", "thread": thread_id, "read": True}
+        self.messages[message_id] = {
+            "by": "you",
+            "private": private,
+            "thread": thread_id,
+            "read": True,
+        }
 
     def you_move(self, thread_id, place, day=None):
         self.threads[thread_id] |= {
@@ -434,9 +452,9 @@ def is_your_key(key):
     return isinstance(key, str) and key.startswith("my.")
 
 
-def can_add(message_type):
-    """A rule never sends anything. That goes by the type's own flag, and an unknown one is no."""
-    return message_type in TYPES and not TYPES[message_type]["sends"]
+def is_open(message):
+    """Whether it has something left to do. Only a type with `untilDone` ever has."""
+    return message.get("done") is False
 
 
 def summary_of(args):

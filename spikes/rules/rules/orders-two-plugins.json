@@ -13,7 +13,7 @@
     {"if": ["contacts.groups", "contains", [{"id": "gr_couriers"}]]},
     {"run": "courier"},
     {"if": ["courier.status", "is", ["delivered"]]},
-    {"do": "finishNextSteps", "args": {"rule": {"id": "order-placed"}}},
+    {"do": "finishMessages", "args": {"rule": {"id": "order-placed"}}},
     {"do": "moveThread", "args": {"place": {"id": "archive"}, "wholeThread": true}},
     {"do": "summariseThread", "args": {"summariser": {"id": "text"}, "text": "Delivered"}}
   ]},

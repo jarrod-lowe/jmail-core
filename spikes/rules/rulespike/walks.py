@@ -60,13 +60,14 @@ class Walk:
 
     def row(self, what, thread_id, **more):
         thread = self.core.threads[thread_id]
+        messages = [self.core.messages[m] for m in thread["messages"]]
         logged = sum(len(row["log"]) for row in self.rows)
         state = {
             "place": thread["place"],
             "day": thread["day"] and thread["day"]["on"],
             "labels": sorted(label.removeprefix("lb_") for label in thread["labels"]),
-            "steps": [s["text"] for s in thread["steps"] if not s["done"]],
-            "done": sum(s["done"] for s in thread["steps"]),
+            "todo": [m["text"] for m in messages if m.get("done") is False],
+            "done": sum(m.get("done", False) for m in messages),
             "log": self.core.log[logged:],
         }
         self.rows.append({"what": what, "thread": thread_id, **state, **more})

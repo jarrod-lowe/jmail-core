@@ -36,7 +36,7 @@ rule backup-fine "Backup fine"
   if message.from is "backup@nas.example"
   if message.subject contains "succeeded"
   joinThread thread=th_backups
-  finishNextSteps rule=backup-failed
+  finishMessages rule=backup-failed
   moveThread place=archive wholeThread=true
   setMessage read=true
   summariseThread summariser=text text="Backups are fine"
@@ -67,7 +67,7 @@ rule build-passed "Build passed"
   tagThread value=build.branch
   labelThread label=lb_builds
   unlabelThread label=lb_broken
-  finishNextSteps rule=build-failed
+  finishMessages rule=build-failed
   moveThread place=archive wholeThread=true
   setMessage read=true
   summariseThread summariser=text text="Build passed"
@@ -92,7 +92,7 @@ rule order-delivered "Order delivered"
   run order issuer=contacts.id
   if order.status is "delivered"
   if order.allDelivered is true
-  finishNextSteps rule=order-placed
+  finishMessages rule=order-placed
   moveThread place=archive wholeThread=true
   summariseThread summariser=text text="Delivered"
 

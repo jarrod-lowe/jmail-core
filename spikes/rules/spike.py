@@ -14,7 +14,7 @@ COLUMNS = (
     ("Thread", 10),
     ("Place", 14),
     ("Labels", 14),
-    ("Next steps", 25),
+    ("To do", 25),
     ("Summary", 18),
     ("Notify", 6),
 )
@@ -29,7 +29,7 @@ def cells(row):
         row["thread"],
         f"{row['place']} {(row['day'] or '')[5:]}",
         ", ".join(row["labels"]),
-        " ".join([*row["steps"], done]),
+        " ".join([*row["todo"], done]),
         row["summary"],
         "yes" if row["notify"] else "",
     )

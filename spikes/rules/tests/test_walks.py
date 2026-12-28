@@ -24,7 +24,7 @@ def test_an_order_across_two_senders(make):
     walk = make()
     assert threads(walk) == [1, 1, 1, 1]
     assert column(walk, "place") == ["inbox", "inbox", "inbox", "archive"]
-    assert column(walk, "steps") == [[WATCH], [WATCH], [WATCH], []]
+    assert column(walk, "todo") == [[WATCH], [WATCH], [WATCH], []]
     assert walk.rows[-1]["done"] == 1
     assert column(walk, "notify") == [True, True, True, False]
     assert walk.rows[-1]["summary"] == '"Delivered"'
@@ -42,7 +42,7 @@ def test_a_question_midway_keeps_the_thread_where_you_see_it():
     walk = walks.question()
     assert threads(walk) == [1] * 5
     assert walk.rows[2]["rules"][0] == "Replies to you"
-    assert (walk.rows[-1]["place"], walk.rows[-1]["steps"]) == ("inbox", [])
+    assert (walk.rows[-1]["place"], walk.rows[-1]["todo"]) == ("inbox", [])
 
 
 def test_two_orders_from_one_shop_stay_apart():
@@ -50,14 +50,15 @@ def test_two_orders_from_one_shop_stay_apart():
     assert threads(walk) == [1, 2, 2, 2]
     first, second = walk.core.threads["th_2"], walk.core.threads["th_3"]
     assert (first["place"], second["place"]) == ("inbox", "archive")
-    assert [s["done"] for s in first["steps"] + second["steps"]] == [False, True]
+    done = [walk.core.messages[m, "order-placed"]["done"] for m in ("m1", "m2")]
+    assert done == [False, True]
 
 
 def test_two_at_the_same_moment_share_a_thread():
     walk = walks.same_moment()
     assert threads(walk) == [1, 1]
     assert column(walk, "reruns") == [0, 1]
-    assert walk.rows[-1]["steps"] == [WATCH]
+    assert walk.rows[-1]["todo"] == [WATCH]
     # Only what asked about threads ran twice. Nothing else was paid for again.
     runs = [name for message, name in walk.core.runs if message == "m2"]
     assert runs.count("order") == 2
@@ -69,7 +70,7 @@ def test_two_at_the_same_moment_share_a_thread():
 def test_the_courier_may_write_before_the_shop(setup):
     walk = walks.courier_first(**setup)
     assert threads(walk) == [1, 2, 1, 1]
-    assert (walk.rows[-1]["place"], walk.rows[-1]["steps"]) == ("archive", [])
+    assert (walk.rows[-1]["place"], walk.rows[-1]["todo"]) == ("archive", [])
 
 
 def test_an_order_in_two_parcels_waits_for_both():
@@ -83,7 +84,7 @@ def test_an_order_in_two_parcels_waits_for_both():
             for n in (1, 2)
         ),
     }
-    assert column(walk, "steps") == [[WATCH]] * 5 + [[]]
+    assert column(walk, "todo") == [[WATCH]] * 5 + [[]]
     assert column(walk, "place") == ["inbox"] * 5 + ["archive"]
 
 
@@ -113,14 +114,14 @@ def test_a_new_shop_needs_only_the_address_book():
     walk = walks.new_shop()
     assert threads(walk) == [1, 2, 3, 3, 3]  # both have an order 1001
     assert column(walk, "labels")[1:3] == [[], ["shopping"]]
-    assert walk.core.threads["th_2"]["steps"][0]["done"] is False
+    assert walk.core.messages["m1", "order-placed"]["done"] is False
 
 
 def test_builds():
     walk = walks.builds()
     assert threads(walk) == [1] * 4
     assert column(walk, "place") == ["now", "now", "archive", "now"]
-    assert column(walk, "steps") == [[FIX], [FIX], [], [FIX]]
+    assert column(walk, "todo") == [[FIX], [FIX], [], [FIX]]
     broken = ["broken", "builds"]
     assert column(walk, "labels") == [broken, broken, ["builds"], broken]
     assert walk.rows[-1]["done"] == 1
@@ -130,24 +131,24 @@ def test_builds():
 def test_a_pass_that_comes_first_leaves_the_step_open():
     walk = walks.pass_first()
     assert threads(walk) == [1, 1]
-    assert (walk.rows[-1]["place"], walk.rows[-1]["steps"]) == ("now", [FIX])
+    assert (walk.rows[-1]["place"], walk.rows[-1]["todo"]) == ("now", [FIX])
 
 
 def test_backups_use_the_thread_you_picked():
     walk = walks.backups()
     assert column(walk, "thread")[:3] == ["th_backups"] * 3
     assert column(walk, "place") == ["archive", "now", "archive", "inbox"]
-    assert walk.rows[1]["steps"] == ["Fix the backup"] and walk.rows[2]["steps"] == []
+    assert walk.rows[1]["todo"] == ["Fix the backup"] and walk.rows[2]["todo"] == []
     assert walk.rows[3]["thread"] != "th_backups"  # not verified
 
 
 def test_bills():
     good, *bad, no_bill = walks.bills().rows
-    assert (good["place"], good["day"], good["steps"]) == ("day", "2027-03-18", [PAY])
+    assert (good["place"], good["day"], good["todo"]) == ("day", "2027-03-18", [PAY])
     assert len(bad) == 5
     for row in bad:  # with a list too: it reached its `stop`, so "Newsletters" never saw it
-        assert (row["place"], row["day"], row["steps"]) == ("inbox", None, [PAY])
-    assert (no_bill["place"], no_bill["steps"]) == ("inbox", [])
+        assert (row["place"], row["day"], row["todo"]) == ("inbox", None, [PAY])
+    assert (no_bill["place"], no_bill["todo"]) == ("inbox", [])
 
 
 def test_your_sister():
@@ -164,7 +165,7 @@ def test_a_forged_shop_gets_nowhere():
     forged = walk.rows[1]
     assert (forged["labels"], forged["place"]) == ([], "inbox")
     assert walk.core.threads[forged["thread"]]["tags"] == set()
-    assert walk.rows[-1]["steps"] == [WATCH]
+    assert walk.rows[-1]["todo"] == [WATCH]
 
 
 def test_the_rest():
