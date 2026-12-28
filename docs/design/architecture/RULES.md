@@ -642,16 +642,13 @@ when time.comes
 
 rule old-newsletters "Old newsletters"
   run currentThread
-  if currentThread.next missing
   if currentThread.place is archive
   if currentThread.labels contains lb_newsletters
   deleteForGood
 ```
 
-- **`next` stays as it was when the time came,** whatever an earlier rule moved. If it is missing, the time came from
-  the place itself. So these rules work in any order.
-- **The time is in the entry for the thread's place,** and goes when the thread moves. A delay comes before the
-  place's days, which count again if it is cancelled.
+- **`moveThread` clears the time and `next`** (the owner, 2026-12-29), as they belong to the place the thread left. The
+  new place may set a time of its own. A delay comes before the place's days, which count again if it is cancelled.
 - **`jobs` looks once an hour,** with [a query for what is due](DATA-MODEL.md#account-rows-settings-log-and-jobs) and
   never a scan. What an outage left behind is found too.
 - **The commit that carries out the rules marks the time as come,** even if none moved the thread. After a crash, or if
@@ -784,6 +781,8 @@ preview](#making-one), and what a client does with them is [its own affair](READ
 stops these:
 
 - **A rule that deletes mail nobody has seen,** itself, or by way of `trash` or `spam`.
+- **A rule that deletes by place, below "Its time".** It would delete what was just moved there, so "Emptying" goes
+  first (the owner, 2026-12-29).
 - **Turning off, deleting or moving a rule that others need,** as with ["Blocked senders"](#the-starting-rules).
 - **A rule that trusts `message.claimedFrom`** for something that matters.
 - **A new starting rule that closes a hole, and that nobody has taken.** [Core only says that it is
@@ -912,8 +911,7 @@ as a job that can be undone, since what it changed keeps the job's ID and what w
 then on each is a rule like any other, to edit, move, turn off or delete. Names and descriptions are copied in the
 account's language (proposed), and are yours from then on. Core's code knows none of them by name.
 
-**When a message arrives,** in this order. A new rule goes just above "Join", or last in any other list, unless the
-call says where (proposed):
+**When a message arrives,** in this order. The call that adds a rule says where it goes:
 
 | Rule | Steps |
 | --- | --- |
@@ -937,9 +935,9 @@ call says where (proposed):
 | | Out of Spam (proposed) | `run` message; `run` currentThread; `if` `message.type` is email; `if` `currentThread.place` is spam; `moveThread place=inbox` |
 | | New thread of yours | `run` currentThread; `if` `currentThread.isNew` is true; `moveThread place=now` |
 | | Summarise what you write | As "Summarise" |
-| `time.comes` | Its time | `run` currentThread; `if` `currentThread.next` exists; `moveThread place=currentThread.next` |
-| | Notify when it's back | `run` currentThread; `if` `currentThread.next` is now; `notify phone=true` |
-| | Emptying | `run` currentThread; `if` `currentThread.next` missing; `if` `currentThread.place` is trash or spam; [`deleteForGood`](#deleting-for-good) |
+| `time.comes` | Emptying | `run` currentThread; `if` `currentThread.place` is trash or spam; [`deleteForGood`](#deleting-for-good) |
+| | Its time | `run` currentThread; `if` `currentThread.next` exists; `moveThread place=currentThread.next` |
+| | Notify when it's back | `run` currentThread; `if` `currentThread.place` is now; `notify phone=true` |
 
 - **"Notify" names the places that are quiet.** A thread nobody has placed yet is about to go to `inbox`, so you are
   told about that one. A client's choices [for each device](CLIENT-NEEDS.md#phone-notifications) come after it.
