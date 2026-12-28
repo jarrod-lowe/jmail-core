@@ -70,6 +70,10 @@ if the contacts can't be read, a rule that archives everything except family's m
 value it is compared with is missing. It isn't a check of who sent the message: somebody forging your sister's address has
 no labels, so isn't an exception.
 
+**A rule that is turned off says so after its name,** `rule orders "Orders" off`, and has `"enabled": false` in the JSON.
+Nothing is written when it is on. It keeps its place in the order, and gets the same checks when saved. Core leaves it
+out before the handler sees the list, so the handler knows nothing of it. Turned on again, it works from the next message.
+
 **The description** is plain text of up to 500 characters, and the handler never reads it. Those of default rules are
 core's words, so they would be translated. The user's are not.
 
@@ -111,8 +115,8 @@ all of them, and core carries them out:
 ### Default rules
 
 **The rules in [first.txt](rules/first.txt) and [last.txt](rules/last.txt) are only defaults** (the owner, 2026-12-29). They
-are on in a new account, and the user can turn any of them off, spam and AI summaries included. One that is off is left
-out of the list, and the rest keep their order. Their steps can't be changed.
+are on in a new account, and the user can turn any of them off, spam and AI summaries included. That is stored [as for any
+rule](#the-notation), and only the change is, so the shipped rule stays as it was. Their steps can't be changed.
 
 **What core makes sure of depends on none of them.** With each of the 256 choices, every message was in one thread, in one
 place. Suspect mail joined and tagged nothing, `summariser=none` kept text from the model, and with "Summarise" off
@@ -334,6 +338,7 @@ more than this. **These are known gaps, left out as the spike needn't prove them
   a thread in spam. Here nothing joins one.
 - Thread keys. `findThread` follows only the IDs a message refers to.
 - `tagThread`: the limit of 50 tags on a thread.
+- Deleting a label. So no rule is stopped by one, which counts as broken and not as off.
 - `labelThread`: a label you took off by hand can come back, nothing stops a tenth, and a rule can't use `flagged`.
 - `addMessage`: the 20 rules a thread remembers. Here it looks at every message.
 - `finishMessages`: open messages you wrote or changed by hand.
@@ -363,6 +368,6 @@ Lines of code, without blank lines, comments and docstrings:
 
 | Handler | Modules | Exchange | Core | Check on saving | Notation |
 | --- | --- | --- | --- | --- | --- |
-| **66** | 176 | 74 | 411 | 152 | 112 |
+| **66** | 176 | 74 | 421 | 158 | 117 |
 
 **Core is the big part,** not the modules. Over a third of it decides what the actions come to, with every guarantee in it.

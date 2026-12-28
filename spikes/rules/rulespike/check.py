@@ -2,7 +2,7 @@
 
 import re
 
-from rulespike.core import BUILT_IN_LABELS, FIELDS, PLACES, is_your_key, summary_of
+from rulespike.core import BUILT_IN_LABELS, FIELDS, PLACES, is_on, is_your_key, summary_of
 from rulespike.exchange import IDS
 from rulespike.notation import parse, show
 from rulespike.types import can_add
@@ -23,6 +23,7 @@ ACTIONS = {
 }
 ONLY_THE_FIRST = ("joinThread", "moveThread", "moveThreadLater", "summariseThread", "notify")
 LITERALS = {str: "text", bool: "yesNo", int: "number", float: "number"}
+ALWAYS_ON = ("no-thread", "no-place")
 ID = re.compile(r"[a-z][a-z0-9_-]{0,39}")
 # A label or a place says that you, core or a rule put it there. The others aren't IDs in the text.
 TAKEN_IDS = ("you", "core", "true", "false")
@@ -32,6 +33,8 @@ def problems(rule, manifests, ids, yours=True):
     """Everything wrong with a rule, as text. An empty list means that it can be saved. `ids` has
     the IDs there are of each kind, as an ID in a rule doesn't say what it is the ID of."""
     found = list(outside_the_steps(rule))
+    if not yours and rule["id"] in ALWAYS_ON and not is_on(rule):
+        found.append("it can't be turned off")
     if not fits(rule):
         return [*found, "it doesn't fit the stored form"]
     names, about_sender, sender_checked, seen_if, verbs = {}, set(), False, False, []
@@ -127,6 +130,8 @@ def outside_the_steps(rule):
     about = rule.get("description", "")
     if not isinstance(about, str) or len(about) > 500:
         yield "a description is text, of 500 characters at most"
+    if not isinstance(rule.get("enabled", True), bool):
+        yield "enabled is true or false"
     if not 1 <= len(rule["steps"]) <= 20:
         yield "a rule has 1 to 20 steps"
 
@@ -135,7 +140,9 @@ def fits(rule):
     """The notation says exactly what the JSON says. So whatever isn't the same after going there
     and back isn't a rule."""
     try:
-        same = parse(show([rule])) == [rule]
+        # Being on is the usual, so the notation doesn't say it.
+        plain = {k: v for k, v in rule.items() if k != "enabled" or v is not True}
+        same = parse(show([rule])) == [plain]
         return same and all(
             len(s["if"][-1]) <= 20 for s in rule["steps"] if len(s.get("if", "")) > 2
         )

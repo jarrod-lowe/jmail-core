@@ -37,13 +37,16 @@ MOST = 2  # messages added because of one that arrives, and finished
 class Core:
     def __init__(self, modules, first, yours, last, after, contacts=(), labels=(), off=()):
         """`first` and `last` are the default rules, and `off` has the IDs of those that the user
-        has turned off. The two in `after` always run."""
+        has turned off, as only that is stored. The two in `after` always run."""
         defaults = {rule["id"] for rule in (*first, *last)}
         for rule_id in off:
             if rule_id not in defaults:
                 raise ValueError(f"{rule_id} isn't a default rule, so it can't be turned off")
-        first, last = ([r for r in rules if r["id"] not in off] for rules in (first, last))
-        self.off, self.modules = set(off), {}
+        first, last = (
+            [r | {"enabled": False} if r["id"] in off else r for r in rules]
+            for rules in (first, last)
+        )
+        self.modules = {}
         for module in modules:
             self.register(module)
         self.groups = [
@@ -102,7 +105,7 @@ class Core:
             self.log.append(f"rule {rule['id']}: {type(error).__name__}: {error}")
 
         draft["actions"] = []
-        for groups in (self.groups, [self.after]):
+        for groups in (self.rules_on(), [self.after]):
             so_far = list(draft["actions"])
             try:
                 draft["actions"] += run_groups(
@@ -115,6 +118,14 @@ class Core:
             except Exception as error:
                 # Nothing that these asked for counts.
                 self.log.append(f"the handler: {type(error).__name__}: {error}")
+
+    def rules_on(self):
+        """The groups without the rules that are turned off."""
+        return [group | {"rules": list(filter(is_on, group["rules"]))} for group in self.groups]
+
+    def answers_is_on(self):
+        last = [group["rules"] for group in self.rules_on() if group["name"] == "last"]
+        return any(rule["id"] == "answers" for rules in last for rule in rules)
 
     def commit(self, draft):
         """Store the message. If any answer has changed since, run all the rules again first."""
@@ -375,7 +386,7 @@ class Core:
             if to == "archive" and value(action, "wholeThread", False) and can_sweep:
                 return to, day, action
             if now in WAITING and to in ("inbox", "now"):
-                if "answers" in self.off:
+                if not self.answers_is_on():
                     return to, day, action
                 continue  # "Answers" decides
             return stays
@@ -383,7 +394,7 @@ class Core:
 
     def might_be_private(self, draft):
         """A rule broke, or used a module that failed, and it could have said `summariser=none`."""
-        rules = [rule for group in self.groups for rule in group["rules"]]
+        rules = [rule for group in self.rules_on() for rule in group["rules"]]
         return any(
             says_none(rule)
             for rule in rules
@@ -476,6 +487,10 @@ class Core:
         for thread in self.threads.values():
             if thread["later"] and thread["later"]["due"] <= self.hours:
                 self.put(thread, thread["later"]["place"], thread["kept"])
+
+
+def is_on(rule):
+    return rule.get("enabled", True) is not False
 
 
 def tag_key(args):

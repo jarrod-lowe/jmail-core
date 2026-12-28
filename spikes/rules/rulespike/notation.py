@@ -7,6 +7,7 @@
       moveThread place=day date=pay.day
       stop
 
+- `off` after the name is for a rule that is turned off.
 - A line that starts with `|` is the description. No step can start with one.
 - A reference has a dot: `bill.due`.
 - A bare word is the ID of something the user picked: `day`. What it is beside says of what kind.
@@ -37,8 +38,11 @@ def parse(text):
                 continue
             words = split(line)
             if words[0] == "rule":
-                _, rule_id, name = words
-                rules.append({"id": rule_id, "name": json.loads(name), "steps": []})
+                _, rule_id, name, *off = words
+                if off not in ([], ["off"]):
+                    raise ValueError("only off can follow the name")
+                enabled = {"enabled": False} if off else {}
+                rules.append({"id": rule_id, "name": json.loads(name), **enabled, "steps": []})
             else:
                 rules[-1]["steps"].append(parse_step(words))
         except (ValueError, IndexError) as error:
@@ -116,7 +120,9 @@ def show(rules):
 
 def show_rule(rule):
     about = rule["description"].split("\n") if "description" in rule else []
-    head = f"rule {rule['id']} {quote(rule['name'])}"
+    head = (
+        f"rule {rule['id']} {quote(rule['name'])}{' off' if rule.get('enabled') is False else ''}"
+    )
     return [head, *(f"  | {line}" for line in about), *map(show_step, rule["steps"])]
 
 

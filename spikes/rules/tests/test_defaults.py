@@ -52,7 +52,9 @@ def test_there_are_eight_defaults_and_the_two_after_everything_cant_be_off():
 
 def test_a_default_that_is_off_is_left_out_and_the_rest_keep_their_order():
     on = [
-        r["id"] for group in new_core(off=["spam-check", "answers"]).groups for r in group["rules"]
+        r["id"]
+        for group in new_core(off=["spam-check", "answers"]).rules_on()
+        for r in group["rules"]
     ]
     before = [r["id"] for group in new_core().groups for r in group["rules"]]
     assert on == [r for r in before if r not in ("spam-check", "answers")]
