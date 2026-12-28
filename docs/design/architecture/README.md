@@ -91,8 +91,8 @@ Every plan must keep these. Each has a test.
    of core is [the contract](TYPE-CONTRACT.md) and nothing else.
 3. **No type code runs while a user waits.** Clients talk only to core. Type work that a user starts, such as sending,
    is recorded by core, done in the background and reported through sync. **Proposed:** a
-   [plugin](MODULES.md#plugins-from-other-repos) that a rule runs may take up to 2 seconds when the user sends or
-   saves.
+   [plugin](MODULES.md#plugins-from-other-repos) that a rule runs may take up to 2 seconds when the user presses Send,
+   and at no other time.
 4. **One commit path.** Every change a client can see goes through core's commit helper, which
    checks that nothing it relied on has changed.
 5. **Nothing is acknowledged before it is committed.** A source keeps its item until core says
@@ -168,7 +168,7 @@ All Go on `provided.al2023`, arm64, no VPC.
 | core | `api` | HTTP API `/v1/*`, JWT | The only one a user waits for |
 | core | `ingest` | HTTP API `/sys/v1/*`, IAM | Apart from `api` so a bad `api` release can't stop mail |
 | core | `enrich` | SQS `index`, SQS `summarise` | Embeds, writes vectors, writes summaries |
-| core | `jobs` | SQS `jobs`, Scheduler, Step Functions | Purge, export, account setup, daily sweep. Alone holds the Object Lock bypass |
+| core | `jobs` | SQS `jobs`, Scheduler, Step Functions | Purge, export, account setup, [rules for what you save](RULES.md#after-you-save-or-send), daily sweep. Alone holds the Object Lock bypass |
 | email | `receive` | SQS `receive` | Parses, uploads, calls `ingest` |
 
 Five, as in the candidate. **0.3 adds `send` and `outcomes` to `jmail-email`.** RSS would bring one
@@ -217,9 +217,9 @@ for each consumer. The commit itself feeds the stream, so an event can't be forg
 system could forget `account.created`. Streams allow only two readers, so **types subscribe to the
 bus, never to the stream**.
 
-A stream keeps records for 24 hours. The Pipe has a dead-letter queue and an alarm, and a daily sweep
-walks the last three days of the commit log and re-sends any message not indexed, thread not
-summarised or purge not finished.
+A stream keeps records for 24 hours. The Pipe has a dead-letter queue and an alarm, and a daily sweep walks the last
+three days of the commit log and re-sends any message not indexed or with rules still to run, thread not summarised or
+purge not finished.
 
 Delivery is at least once and unordered. Consumers re-read current state and are repeatable, so
 neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-events-from-core).
@@ -442,6 +442,7 @@ Each check has [the starting rules](RULES.md#the-starting-rules) unchanged, unle
 | Starting rules gone | Each one off or deleted alone, every pair, and all of them. Every message is stored, in one thread and one place, and suspect mail joins nothing. Without "Join", a new message still notifies. Without "Summarise", no request goes to a summary model, not from the sweep, and not for a note. Without "Spam check", its plugin isn't called |
 | Deleting by rule | A `daily` rule that deletes whatever it is run for removes nothing outside trash and spam, and nothing that went in under 7 days ago. Without any such rule nothing goes, and your own deletions go on time |
 | Starting rules that change | A new `rev` changes no account's rules. Renaming, moving or turning off a copy doesn't mark it edited, and changing a step does. "Keep mine" isn't asked again for that `rev`. With two new ones, answering one leaves the other on offer. A new account is offered none, and a deleted rule isn't offered |
+| Rules for what you save | With a plugin that takes 2 seconds, saving a note is answered as fast as with no rules. A new thread starts in `inbox` and goes to `now`. Killed at any step, or run twice, it ends the same. Moved by hand before the rules run, it stays where you put it. With the rules made to fail every time, it stays in `inbox`, with an alarm |
 | After everything | With the handler made to fail on every message, or no rules at all, each is in a thread and a place |
 | Contacts | `@shop.example` covers `mail.shop.example`, and not `evil-shop.example`. `@co.nz` and a shared host are refused |
 | Clearing up by rule | A build fails, then passes: its next step is done and the thread archived. An order from two senders: the same. With the thread moved by hand, a note in it, mail that a reply header put there or another open message: it stays |

@@ -198,7 +198,7 @@ and the notification, are separate choices anyway.
 | --- | --- |
 | `message.arrives` | Each new message |
 | `message.preSend` | Each draft, [when you press Send](#before-a-message-goes) and before it goes |
-| `message.saved` | Each message you save or send, notes included, afterwards |
+| `message.saved` | Each message you save or send, notes included, [in the background](#after-you-save-or-send) |
 | `day.comes` | Each thread in `day` whose [day has started](ORGANISING.md#when-a-day-starts) |
 | `delay.over` | Each thread whose [delay](#days-and-delays) is over |
 | `daily` | Each thread that [may be deleted for good](#deleting-for-good), every day |
@@ -216,6 +216,21 @@ and the notification, are separate choices anyway.
 
 **A rule that ends early lets a wider one below act.** If the module that reads bills fails, "Newsletters" might archive
 the bill. So a wide rule names its exceptions, with [`containsNot`](#conditions), and a client offers that.
+
+### After you save or send
+
+**You never wait for the `message.saved` rules** (proposed). Core commits the message and answers. Then
+`jobs` runs the list, set off by [the event](README.md#background-work), and what it changes is a second commit, which
+clients get by sync:
+
+- **Core gives the message a plain start in the first commit:** the thread you chose, or a new one in `inbox`. "New
+  thread of yours" moves it to `now` a moment later. A client that sees that rule in the list, on and unedited, may
+  show it there at once, and corrects itself from sync.
+- **If you have moved the thread in the meantime,** your move stands.
+- **If the rules don't finish, they are tried again,** and running them twice changes nothing more. The message's row
+  says that they are still to run, and the daily sweep looks for that. If they never finish, there is an alarm, and
+  the message stays where it started. It has no summary, as [nothing chose one](#summaries).
+- **A restore doesn't run them.**
 
 ### Turning a rule off
 
@@ -657,7 +672,7 @@ No step is needed for these. **No list of rules weakens any of them,** whatever 
 
 ### After everything
 
-**Three last rules always run for a message that arrives or that you save, whatever the others did** (the owner,
+**Three last rules always run for a message that arrives, whatever the others did** (the owner,
 2026-12-28; the third is proposed). They are core's own, and the only rules you can't change:
 
 ```text

@@ -238,8 +238,9 @@ and the cost](RULES.md#making-one), and starts only when you agree.
 - **Core may call only functions named `<repo>-<env>-module`.** So a manifest can't point core at anything else.
 - **A plugin is the owner's own code, or chosen by them, so a rule may send it anything** (the owner, 2026-12-29), of
   any message, private ones included. What it can do is limited, and not what it is told.
-- **Most run while mail comes in.** When you press Send or save something, you wait for them, 2 seconds at most. That
-  is an exception to [invariant 3](README.md#invariants) (proposed).
+- **You wait for one only when you press Send,** if a rule [before a message goes](RULES.md#before-a-message-goes)
+  runs it, and for 2 seconds at most. That is the one exception to [invariant 3](README.md#invariants) (proposed). The
+  rest run while mail comes in, or in the background.
 - **It isn't sent** the account's ID or the message's, as it has nothing to use them for.
 - It must not log or keep any of the message. `typekit` has the helper, the fake core and the tests, as for a type.
 

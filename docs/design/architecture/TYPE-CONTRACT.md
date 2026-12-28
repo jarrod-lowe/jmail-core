@@ -318,7 +318,7 @@ A rule matches on `detail.events.name`. The consumer then skips entries that are
 | --- | --- |
 | `account.created`, `account.deleted` | A type that keeps account data |
 | `type.settingsChanged` | RSS, to update its schedules |
-| `message.stored`, `message.contentChanged` | Core's indexing |
+| `message.stored`, `message.contentChanged` | Core's indexing, and [the rules for what you save](RULES.md#after-you-save-or-send) |
 | `thread.contentChanged` | Core's summaries. Sent whenever [`contentRev`](DATA-MODEL.md#commits) changes. **Not** sent for labels, read state or a new summary |
 | `action.requested` | The type that owns the action, such as `send` |
 | `thread.purging` | Core's `jobs` |

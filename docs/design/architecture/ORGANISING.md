@@ -151,7 +151,8 @@ is fetched from it. The status is what the email said when it was sent, and may 
 
 **What to do next isn't part of the thread's own data. It is a message** (the owner, 2026-12-27), such as a next step:
 a private message that core saves, like a note. So it has a place in the thread, an author and a time, and is found by
-search. One in no thread yet starts its own, in `now`: a plain to-do.
+search. One in no thread yet starts its own, which [a rule moves to `now`](RULES.md#after-you-save-or-send): a plain
+to-do.
 
 **Nothing in core is special to next steps** (the owner, 2026-12-28). They are one type, from the note repo, and any
 private type that saves can say the same in [its manifest](TYPE-CONTRACT.md#types-that-only-save): **`untilDone`. The
