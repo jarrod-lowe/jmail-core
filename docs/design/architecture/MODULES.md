@@ -103,13 +103,13 @@ The same call again, now with these `answers`:
 
 ```json
 [ { "find": "thread", "by": "order.number", "is": "ct_shop/1001",
-    "answer": { "thread": { "thread": "r1" }, "isNew": false } },
+    "answer": { "thread": { "id": "r1" }, "isNew": false } },
   { "find": "thread", "by": "order.tracking", "is": "TRK-A1",
-    "answer": { "thread": { "thread": "r2" }, "isNew": true } } ]
+    "answer": { "thread": { "id": "r2" }, "isNew": true } } ]
 ```
 
 ```json
-{ "result": { "isOrder": true, "number": "ct_shop/1001", "status": "dispatched", "thread": { "thread": "r1" } } }
+{ "result": { "isOrder": true, "number": "ct_shop/1001", "status": "dispatched", "thread": { "id": "r1" } } }
 ```
 
 - **A value that isn't there is left out.** It is not empty text.
@@ -145,6 +145,10 @@ told.
 
 **A thread, place or label in a result must be one the module was given,** in its arguments or an answer. Any other
 refuses the whole result. So a module can choose between threads that core found, and can never name one.
+
+All three are written `{ "id": … }`, as [a constant in a rule](RULES.md#the-stored-form) is. The manifest says which kind
+each is, and core checks that it is one. **Text from a message is never an ID:** where a reference belongs, text is
+refused.
 
 In a call to a plugin a reference is only a stand-in, such as `r1`, good for that call. Real thread IDs stay in core.
 

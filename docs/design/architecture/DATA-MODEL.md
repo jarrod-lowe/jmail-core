@@ -175,8 +175,8 @@ would queue another one, forever.
 
 **A summary records which messages it was made from,** the version of each, and which summariser made it. A change to
 a rule queues nothing, so a new choice counts from the next message. The worker works out what it would read now:
-every message but those with `summariser:none`, and those whose type has [`summarise`](TYPE-CONTRACT.md#1-registration) off, such
-as next steps. If that is the same, and so is [the summariser](RULES.md#summaries), or nothing is left, or the thread
+every message but those with `summariser=none`, and those whose type has [`summarise`](TYPE-CONTRACT.md#1-registration) off,
+such as next steps. If that is the same, and so is [the summariser](RULES.md#summaries), or nothing is left, or the thread
 is in spam, or its newest incoming message has the user's own text, it calls no model. The daily sweep uses the same
 test, so it never summarises what a rule or a type kept out, and doesn't try again for ever.
 

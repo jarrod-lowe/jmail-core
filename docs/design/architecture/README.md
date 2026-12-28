@@ -387,7 +387,7 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | 35. Groups in contacts | Rules go by them, and not by lists of addresses (2026-12-28). **Proposed:** [a group is a label on a person](ORGANISING.md#contacts) |
 | 36. Descriptions | Every rule can have one (2026-12-28). [Where](RULES.md#the-stored-form) |
 | 37. After everything | Two fixed rules run last, and give every message a thread and a place (2026-12-28). [What](RULES.md#after-everything) |
-| 38. How arguments are written | Every one has a name, and there are three ways to write a value (2026-12-28). [Which](RULES.md#the-stored-form) |
+| 38. How arguments are written | Every one is named for what it holds, as in `label=lb_shopping`, and there are three ways to write a value (2026-12-28). [Which](RULES.md#the-stored-form) |
 | 39. Fields and summarisers | One action, `setMessage`, sets any field of a message, and a rule names the summariser (2026-12-28). [Fields](RULES.md#setting-a-field-of-the-message). [Summarisers](RULES.md#summaries) |
 | 40. Rules that send | Not now, and the design leaves room (2026-12-28). [What it needs](RULES.md#later-sending) |
 | Storage | [Invariant 2](#invariants) |
@@ -432,7 +432,7 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | Days and delays | A bill due in 2099, last year, on no date, or tomorrow with 3 days `before`: it is in `inbox`. A delayed archive that crosses a move by hand or a new message does nothing. However they race, a thread has one due row |
 | Spam check | Mail from a contact skips it. Mail forged in a contact's name doesn't |
 | A module runs once | Three rules that run it, a commit that starts again with the same answers, and a delivery killed just before the commit: one call. If an answer changed: one more. A restore makes none |
-| A broken rule | One of your rules made to fail: the others still run, and the message is stored. One action made to fail: it is in `inbox`, in a thread of its own, with no summary. With "Suspect mail" broken, suspect mail still joins nothing. If the rule said `summariser:none`, its text still isn't sent to the model |
+| A broken rule | One of your rules made to fail: the others still run, and the message is stored. One action made to fail: it is in `inbox`, in a thread of its own, with no summary. With "Suspect mail" broken, suspect mail still joins nothing. If the rule said `summariser=none`, its text still isn't sent to the model |
 | Kept out of summaries | Marked text in a message that a rule leaves out is in no request to the model: not when a later message arrives, nor from the sweep or a new parse |
 | Your own summary | It shows at once with no model call, and a later message that doesn't match replaces it |
 | A type with `summarise` off | A next step, then an email, in one thread: the text sent to the summary model holds the email only, and so does the daily sweep's |

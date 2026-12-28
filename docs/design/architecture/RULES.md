@@ -36,11 +36,11 @@ read, one line for each step.
   "steps": [
     { "run": "message" },
     { "run": "contacts", "args": { "email": { "ref": "message.from" } } },
-    { "if": ["contacts.labels", "contains", [{ "label": "lb_orders" }]] },
+    { "if": ["contacts.labels", "contains", [{ "id": "lb_orders" }]] },
     { "run": "order", "args": { "issuer": { "ref": "contacts.id" } } },
-    { "do": "joinThread", "args": { "to": { "ref": "order.thread" } } },
-    { "do": "tagThread", "args": { "with": { "ref": "order.number" } } },
-    { "do": "labelThread", "args": { "with": { "label": "lb_shopping" } } },
+    { "do": "joinThread", "args": { "thread": { "ref": "order.thread" } } },
+    { "do": "tagThread", "args": { "value": { "ref": "order.number" } } },
+    { "do": "labelThread", "args": { "label": { "id": "lb_shopping" } } },
     { "stop": true }
   ]
 }
@@ -50,16 +50,22 @@ read, one line for each step.
 up to 500 characters, and nothing acts on it. Those of built-in rules are core's words, and
 [translated](PROTOCOL.md#languages). Yours never are.
 
-**Every argument has a name, and there are exactly three ways to write a value** (the owner, 2026-12-28):
+**Every argument is named for what it holds, and there are exactly three ways to write a value** (the owner,
+2026-12-28):
 
 | | In JSON | In the notation |
 | --- | --- | --- |
 | **A reference** to a value that a `run` above gave | `{ "ref": "order.number" }` | `order.number`, with a dot |
-| **A constant** you picked, by kind and ID | `{ "label": "lb_shopping" }` | `label:lb_shopping`, with a colon |
-| **A literal** | `"text"`, `3`, `true` | The same |
+| **A constant**, the ID of something you picked | `{ "id": "lb_shopping" }` | `lb_shopping`, a bare word |
+| **A literal**: text, a number, true or false | `"text"`, `3`, `true` | The same, with text in quotes |
 
 A constant is written straight into the step and needs no `run`. As it is an ID, renaming the label changes no rule.
-`thread:new` is a new thread.
+The thread `new` is a new thread.
+
+**A constant doesn't say what kind of thing it is, as what it is written beside does:** the action's argument, or the
+value that an `if` compares it with, whose kind is in [the module's manifest](MODULES.md#the-manifest). So `label=`
+takes only a label, and `thread.place is` only places. This is checked when the rule is saved. If an ID of the wrong
+kind got through, it would find nothing when the rule runs, and so do nothing.
 
 The schema. [Checks when saving](#checks-when-saving) are on top of it.
 
@@ -71,7 +77,7 @@ The schema. [Checks when saving](#checks-when-saving) are on top of it.
   "required": ["id", "when", "name", "steps"],
   "additionalProperties": false,
   "properties": {
-    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,39}$" },
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,39}$" },
     "when": { "enum": ["message.arrives", "message.saved", "day.comes", "delay.over", "daily"] },
     "name": { "type": "string", "minLength": 1, "maxLength": 80 },
     "description": { "type": "string", "maxLength": 500 },
@@ -87,9 +93,8 @@ The schema. [Checks when saving](#checks-when-saving) are on top of it.
       "properties": { "ref": { "$ref": "#/$defs/valueName" } }
     },
     "constant": {
-      "type": "object", "minProperties": 1, "maxProperties": 1,
-      "propertyNames": { "enum": ["place", "label", "thread", "type", "rule", "summariser", "tag"] },
-      "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 100 }
+      "type": "object", "required": ["id"], "additionalProperties": false,
+      "properties": { "id": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,99}$" } }
     },
     "value": { "oneOf": [
       { "type": "string", "maxLength": 500 }, { "type": "number" }, { "type": "boolean" },
@@ -144,16 +149,18 @@ rule orders "Orders"
   | Keeps an order in one thread, whoever writes.
   run message
   run contacts email=message.from
-  if contacts.labels contains label:lb_orders
+  if contacts.labels contains lb_orders
   run order issuer=contacts.id
-  joinThread to=order.thread
-  tagThread with=order.number
-  labelThread with=label:lb_shopping
+  joinThread thread=order.thread
+  tagThread value=order.number
+  labelThread label=lb_shopping
   stop
 ```
 
-- **Each argument is `name=value`.** The main one is `to` when a message or thread is being put somewhere, and `with`
-  otherwise.
+- **Each argument is `name=value`,** and the name says what the value is: `thread`, `label`, `place`, `summariser`.
+- **A dot means a reference, quotes mean text, and a bare word is an ID.** An ID starts with a letter, has no dot, and
+  is never `true` or `false`, so it can't be taken for anything else. A choice that a module gives, such as
+  `"dispatched"`, is text.
 - `run dates as pay from=bill.due` gives this run another name: `"as": "pay"`.
 - In an `if`, `"a", "b"` means any of these. In JSON it is always a list, even of one.
 - Lines that start with a bar are the description. `when` is given once, above the list.
@@ -192,10 +199,10 @@ order there is `order.number`. `as` gives a run another name, for running a modu
 - **A value may be missing,** as when a message has no order number, or the module failed. An action with a missing
   value for any argument is skipped, and the rule goes on.
 
-**What an action acts on is a constant you picked, or a reference that core made.** It is never text from the message,
-as a stranger can write most of that. Three things from a message go further, each within limits: a **date** may say
-when a thread [comes back](#days-and-delays), a value may be [stored as a tag](#tags), and any may decide whether an
-`if` holds.
+**What an action acts on is a constant you picked, or a reference that core made.** Text from a message is never an ID,
+even if it looks like one, as a stranger can write most of it. Three things from a message go further, each within
+limits: a **date** may say when a thread [comes back](#days-and-delays), a value may be [stored as a tag](#tags), and
+any may decide whether an `if` holds.
 
 ### Conditions
 
@@ -226,15 +233,15 @@ such a rule does anything else.
 
 | Action | Arguments | If several rules reach one | By hand | Mail already here |
 | --- | --- | --- | --- | --- |
-| [`joinThread`](#joining-a-thread) | `to`: a thread, by reference or picked, or `thread:new` | The first that can be done decides | – | No |
-| [`tagThread`](#tags) | `with`: a module's value | All are added, up to 4 | – | Yes |
-| `labelThread` | `with`: a label | For each label, the first to put it on or take it off decides | One you took off stays off | Yes |
-| `unlabelThread` | `with`: a label | The same | **Takes off only one that a rule put on** | Yes |
-| [`moveThread`](#when-your-rule-moves-a-thread) | `to`: a place. For `place:day`, `day`: a date. For `place:archive`, perhaps `wholeThread=true` | The first that can be done decides | Where you put a thread stands | Yes, if still in `inbox` |
-| [`moveThreadLater`](#days-and-delays) | `to`: `place:archive` or `place:trash`. `hours` | The first decides | Moving, keeping or writing in the thread cancels it | No |
-| [`summariseThread`](#summaries) | `with`: a summariser. For `summariser:text`, `text` | The first decides | – | Yes |
-| [`addMessage`](#adding-a-message) | `with`: a type. `text` | Each adds its own, up to 2 | One you deleted or finished stays so | Yes, one a thread |
-| [`finishNextSteps`](#finishing-next-steps) | `with`: a rule, this one or another | All are finished, up to 2 | One you wrote, changed or reopened stays open | No |
+| [`joinThread`](#joining-a-thread) | `thread`: by reference, or picked, or `new` | The first that can be done decides | – | No |
+| [`tagThread`](#tags) | `value`: one that a module gave. Later, [`key`](#tags) | All are added, up to 4 | – | Yes |
+| `labelThread` | `label` | For each label, the first to put it on or take it off decides | One you took off stays off | Yes |
+| `unlabelThread` | `label` | The same | **Takes off only one that a rule put on** | Yes |
+| [`moveThread`](#when-your-rule-moves-a-thread) | `place`. With `place=day`, `day`: a date. With `place=archive`, perhaps `wholeThread=true` | The first that can be done decides | Where you put a thread stands | Yes, if still in `inbox` |
+| [`moveThreadLater`](#days-and-delays) | `place`: `archive` or `trash`. `hours` | The first decides | Moving, keeping or writing in the thread cancels it | No |
+| [`summariseThread`](#summaries) | `summariser`. With `summariser=text`, `text` | The first decides | – | Yes |
+| [`addMessage`](#adding-a-message) | `type`, `text` | Each adds its own, up to 2 | One you deleted or finished stays so | Yes, one a thread |
+| [`finishNextSteps`](#finishing-next-steps) | `rule`: this one or another | All are finished, up to 2 | One you wrote, changed or reopened stays open | No |
 | [`setMessage`](#setting-a-field-of-the-message) | One or more fields | It depends on the field | It depends on the field | Yes |
 | `notify` | `phone`: `true` or `false` | The first decides | Reading it first means none is sent | No |
 | `deleteForGood`, only core's rules | – | – | – | – |
@@ -275,8 +282,8 @@ and not a new action.
 | | For |
 | --- | --- |
 | A module's thread, such as `findThread.thread` or `order.thread` | A reply finding its conversation, or everything about one order |
-| `thread:th_…`, **a thread you picked** when making the rule (the owner, 2026-12-27) | Every nightly backup report in one thread |
-| `thread:new` | Each of these in a thread of its own |
+| An ID, `th_…`, for **a thread you picked** when making the rule (the owner, 2026-12-27) | Every nightly backup report in one thread |
+| `new` | Each of these in a thread of its own |
 
 **Joining a thread that isn't there yet starts it** (the owner, 2026-12-28). When core finds no thread it still
 answers with [a reference](MODULES.md#references), to a new one. That is a choice like any other. **A missing value
@@ -302,7 +309,7 @@ For a thread you picked:
 - **The message still registers its own [keys](TYPE-CONTRACT.md#how-core-finds-the-thread),** so replies to it land in
   the same thread. A key another thread already uses is left alone, and no merge is suggested.
 - **The place follows the usual rules.** In an archived thread, each report would bring it back to `inbox`. So the
-  same rule usually says `moveThread to=place:archive` as well. The client offers that, and a summary of your own, as
+  same rule usually says `moveThread place=archive` as well. The client offers that, and a summary of your own, as
   otherwise each report is a paid summary of the whole thread.
 - **There is no limit on how long a thread gets.** A commit costs the same however long it is, a client gets [a page of
   messages at a time](PROTOCOL.md#calls), and a summary reads a limited amount.
@@ -316,7 +323,7 @@ For a thread you picked:
 **A tag is a key and a value on a thread, such as `order.number` = `ct_shop/1001`,** so that later mail can find it (the
 owner, 2026-12-28). People see labels, and never need to see tags. A client may show them under a thread's details.
 
-- **`tagThread with=order.number` makes the key from where the value came from:** the module's real name, whatever
+- **`tagThread value=order.number` makes the key from where the value came from:** the module's real name, whatever
   `as` says, and the value's name. So no rule can write under a name that isn't the value's own.
 - **A tag leads to one thread.** A thread can have several values for one key, and up to 50 tags.
 - **When another thread already has that tag, it moves only if one of your rules chose this message's thread.** So a
@@ -328,8 +335,9 @@ owner, 2026-12-28). People see labels, and never need to see tags. A client may 
 - **For mail already here,** a tag that another thread has is left alone.
 - **The two sides are apart.** A module [asks which thread has a tag](MODULES.md#questions), and a rule says what is
   tagged. A module can't set one.
-- **Keys of your own,** as in `tagThread with=order.tracking key=tag:my.parcel`, connect two plugins that know nothing
-  of each other. A small module, `taggedThread`, looks them up. **They can wait** until there are two such plugins.
+- **Keys of your own,** as in `tagThread value=order.tracking key="my.parcel"`, connect two plugins that know nothing
+  of each other. A key is plain text. A small module, `taggedThread`, looks them up. **They can wait** until there are two
+  such plugins.
 
 **Two that arrive at once:** one commit goes through. The other finds that its answer has changed, runs again, and
 joins the first one's thread.
@@ -373,11 +381,11 @@ the rule it names. So "Build passed" can clear up after "Build failed".
 **A rule says how a message counts towards its thread's summary** (the owner, 2026-12-27), by naming a **summariser**
 (the owner, 2026-12-28). Three are built in:
 
-| `with=` | The message's text | The thread shows |
+| `summariser=` | The message's text | The thread shows |
 | --- | --- | --- |
-| `summariser:standard` | Goes to the model | One AI summary of the whole thread, as [designed](README.md#background-work) |
-| `summariser:none` | **Never goes to any summary model,** even when a later message in the thread is summarised | An AI summary of the other messages. If there are none, no summary, and the client shows the preview |
-| `summariser:text`, and `text` | Goes to the model only if a later message leads to an AI summary, as it is part of the conversation. **To keep it out as well, use `summariser:none`** | Your text, for as long as the newest incoming message is one the rule matched |
+| `standard` | Goes to the model | One AI summary of the whole thread, as [designed](README.md#background-work) |
+| `none` | **Never goes to any summary model,** even when a later message in the thread is summarised | An AI summary of the other messages. If there are none, no summary, and the client shows the preview |
+| `text`, with `text="…"` | Goes to the model only if a later message leads to an AI summary, as it is part of the conversation. **To keep it out as well, use `none`** | Your text, for as long as the newest incoming message is one the rule matched |
 
 - **A summariser isn't a module.** It works in the background, minutes after the commit, and nothing waits for it.
 - **A thread has one summary.** The rules choose for each message, and the newest incoming message that isn't `none`
@@ -395,7 +403,7 @@ the rule it names. So "Build passed" can clear up after "Build failed".
   anything is. The client says first how many threads would be summarised, as that costs money.
 - **Your rules never saw mail that was in `spam`.** So if you take a thread out, their `summariseThread` steps run on
   its messages first, before any text goes to the model.
-- `summariser:standard` does nothing for a type that says it has no text worth summarising.
+- `summariser=standard` does nothing for a type that says it has no text worth summarising.
 - **Your rules never match a private message, so none of this changes notes.** Whether they are summarised is for their
   type to say, in its manifest.
 - Nothing may act on a summary, whoever wrote it, and no rule can read one.
@@ -405,7 +413,7 @@ owner's own decision on its cost, model and Region, and is shown with those when
 
 ### When your rule moves a thread
 
-**A rule may archive, or move to any other place** (the owner, 2026-12-27). `place:day` needs [a day](#days-and-delays).
+**A rule may archive, or move to any other place** (the owner, 2026-12-27). `place=day` needs [a day](#days-and-delays).
 [Trash and spam](#trash-and-spam) have limits of their own.
 
 The danger is hiding something the user hasn't seen. So **a rule decides about the message that matched, not about
@@ -445,12 +453,12 @@ archived with the rest. It would still be unread, in every search, and marked as
 
 #### Days and delays
 
-**`moveThread to=place:day` needs a date,** which may come from the message (the owner, 2026-12-28). A built-in module,
+**`moveThread place=day` needs a date,** which may come from the message (the owner, 2026-12-28). A built-in module,
 `dates`, does the sums:
 
 ```text
 run dates as pay from=bill.due daysBefore=3 within=60
-moveThread to=place:day day=pay.day
+moveThread place=day day=pay.day
 ```
 
 - **A date may be a stranger's, so it is limited.** `dates` gives nothing for a day that isn't after today, or is more
@@ -513,12 +521,12 @@ private message; and `unread`, `sent`, `drafts` and `all`, which are worked out.
 rule no-thread "No thread yet"
   run thread
   if thread.id missing
-  joinThread to=thread:new
+  joinThread thread=new
 
 rule no-place "No place yet"
   run thread
   if thread.place missing
-  moveThread to=place:inbox
+  moveThread place=inbox
 ```
 
 - **They are real rules, and this is exactly what runs.** `thread.id` is there once a rule has joined the message to a
@@ -538,7 +546,7 @@ rule no-place "No place yet"
 | A rule breaks, as with a step that isn't one | **It ends there, and the next rule runs.** What it had asked for still counts. Its `stop` doesn't, as it never got there |
 | The actions can't be carried out | None of them count. [Core itself](#after-everything) stores the message, in a new thread in `inbox`, with no summary and no notification. An alarm. The same if the handler itself fails |
 | The commit has to start again | The rules run again, as they are by then. [What modules gave is kept](MODULES.md#keeping-results) while it is still true |
-| Something might have said `summariser:none` | **The text is kept from the summary model.** That is when a rule that says it, or has a step that can't be read, either broke or used a module that failed. It holds whichever summariser another rule picked. `summariser:text` is dropped too, as [it would let the text through later](#summaries) |
+| Something might have said `summariser=none` | **The text is kept from the summary model.** That is when a rule that says it, or has a step that can't be read, either broke or used a module that failed. It holds whichever summariser another rule picked. `summariser=text` is dropped too, as [it would let the text through later](#summaries) |
 | "Suspect mail" or ["Spam check"](#spam-check) breaks | The mail is in `inbox`, where you see it. Suspect mail still [joins nothing](#joining-a-thread) and sets no tag. Spam is then like any other mail, and could join a thread by a reply header |
 
 Each is logged with the rule's ID and the module, and never the message. The rules list shows a rule whose modules keep
@@ -549,11 +557,13 @@ failing.
 The handler relies on none of these to be safe. They catch mistakes. A rule is refused if:
 
 - it doesn't fit [the schema](#the-stored-form), or has anything after a `stop`
-- its ID is `you` or `core`, as [a label](ORGANISING.md#labels) says one of those, or a rule, put it there
+- its ID is `you` or `core`, as [a label](ORGANISING.md#labels) says one of those, or a rule, put it there, or `true`
+  or `false`
 - a value has no `run` for it above, in the same rule, or its module doesn't give it
 - a module isn't there, or [isn't turned on](MODULES.md#approving-a-plugin) for this account
-- a `run` or an action has an argument it doesn't take, lacks one it needs, or is given the wrong kind. A `thread`
-  goes only in `joinThread`, and a `date` only in `day`, or either in a module's argument of that kind
+- a `run` or an action has an argument it doesn't take, lacks one it needs, or is given the wrong kind
+- an ID isn't of the kind that is wanted there, such as a rule's ID in `label`. A `thread` goes only in `joinThread`,
+  and a `date` only in `day`, or either in a module's argument of that kind
 - a list is compared with anything but `contains`, `exists` or `missing`, or `atLeast` is given anything but a number
 - it is yours, and has [`joinThread` with no check of the sender above it](#joining-a-thread), an action before its
   first `if`, or an action that is only core's
@@ -608,27 +618,27 @@ order is fixed.
 
 | | Rule | Steps | You can change |
 | --- | --- | --- | --- |
-| **First** | Suspect mail | `run` message; `if` `message.suspect` is true; `moveThread` spam; `stop` | – |
+| **First** | Suspect mail | `run` message; `if` `message.suspect` is true; `moveThread place=spam`; `stop` | – |
 | | [Spam check](#spam-check), later | [Below](#spam-check) | The level, or off |
-| | Replies to you | `run` findThread; `if` `findThread.youWrote` is true; `joinThread` `findThread.thread` | – |
+| | Replies to you | `run` findThread; `if` `findThread.youWrote` is true; `joinThread thread=findThread.thread` | – |
 | **Yours** | Your own rules | In the order you choose | Everything |
-| **Last** | Join | `run` findThread; `joinThread` `findThread.thread` | – |
-| | Answers | `run` message; `run` thread; `if` `thread.place` is listen, desk, think or day; `if` `message.automatic` isNot true; `moveThread` now | Which of these places |
-| | Back again | `run` thread; `if` `thread.place` is archive or trash; `moveThread` inbox | – |
-| | New mail | `run` thread; `if` `thread.isNew` is true; `moveThread` inbox | – |
-| | Summarise | `run` message; `run` thread; `if` `message.canSummarise` is true; `if` `thread.place` isNot spam; `summariseThread` standard | – |
-| | Notify | `run` thread; `if` `thread.place` is inbox or now; `notify` phone=true ([on your phone](CLIENT-NEEDS.md#phone-notifications)) | For each device: nothing, people only, or everything |
-| **Always** | No thread yet | `run` thread; `if` `thread.id` missing; `joinThread` `thread:new` | – |
-| | No place yet | `run` thread; `if` `thread.place` missing; `moveThread` inbox. Both run [after everything](#after-everything) | – |
+| **Last** | Join | `run` findThread; `joinThread thread=findThread.thread` | – |
+| | Answers | `run` message; `run` thread; `if` `thread.place` is listen, desk, think or day; `if` `message.automatic` isNot true; `moveThread place=now` | Which of these places |
+| | Back again | `run` thread; `if` `thread.place` is archive or trash; `moveThread place=inbox` | – |
+| | New mail | `run` thread; `if` `thread.isNew` is true; `moveThread place=inbox` | – |
+| | Summarise | `run` message; `run` thread; `if` `message.canSummarise` is true; `if` `thread.place` isNot spam; `summariseThread summariser=standard` | – |
+| | Notify | `run` thread; `if` `thread.place` is inbox or now; `notify phone=true` ([on your phone](CLIENT-NEEDS.md#phone-notifications)) | For each device: nothing, people only, or everything |
+| **Always** | No thread yet | `run` thread; `if` `thread.id` missing; `joinThread thread=new` | – |
+| | No place yet | `run` thread; `if` `thread.place` missing; `moveThread place=inbox`. Both run [after everything](#after-everything) | – |
 
 **The other lists** hold only built-in rules for now:
 
 | When | Rule | Steps | You can change |
 | --- | --- | --- | --- |
-| `message.saved`, or sent, by you | New thread of yours | `run` thread; `if` `thread.isNew` is true; `moveThread` now | – |
+| `message.saved`, or sent, by you | New thread of yours | `run` thread; `if` `thread.isNew` is true; `moveThread place=now` | – |
 | | Summarise | As above | – |
-| `day.comes` | Its day | `run` thread; `if` `thread.place` is day; `if` `thread.isDue` is true; `moveThread` now | – |
-| `delay.over` | Its delay | `run` thread; `if` `thread.isDue` is true; `moveThread` `thread.next`, the place [your rule chose](#days-and-delays) | – |
+| `day.comes` | Its day | `run` thread; `if` `thread.place` is day; `if` `thread.isDue` is true; `moveThread place=now` | – |
+| `delay.over` | Its delay | `run` thread; `if` `thread.isDue` is true; `moveThread place=thread.next`, the place [your rule chose](#days-and-delays) | – |
 | `daily`, for threads that are due | Emptying | `run` thread; `if` `thread.place` is trash or spam; `if` `thread.isDue` is true; `deleteForGood` | How many days a thread is given, 30 unless you choose, from 7 to 90 |
 
 - **What you chose yourself counts as the first choice:** the thread you write in, and the place you gave a new one.
@@ -647,7 +657,7 @@ run contacts email=message.from
 if contacts.count is 0
 run spam
 if spam.score atLeast 90
-moveThread to=place:spam
+moveThread place=spam
 stop
 ```
 
@@ -667,7 +677,7 @@ stop
 ## Later: sending
 
 **No rule can send anything now. The design leaves room for it** (the owner, 2026-12-28), such as an automatic reply.
-It would need no new action: `addMessage` with a type that sends, such as `type:email`, which then goes through the
+It would need no new action: `addMessage` with a type that sends, such as `type=email`, which then goes through the
 usual [draft](CLIENT-NEEDS.md#drafts) and [send](CLIENT-NEEDS.md#cancelling-a-send), with the same delay in which to
 undo. Until then such a type is refused, by [its own manifest](TYPE-CONTRACT.md#1-registration).
 

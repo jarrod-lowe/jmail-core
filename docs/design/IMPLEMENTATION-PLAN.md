@@ -320,7 +320,7 @@ Bedrock calls cost money, so the first one needs your approval.
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
 | 7.1 🔑 | core | `summarise` queue with its 2-minute delay, to a stub in `enrich`, with permission for both models | Three quick messages in a thread lead to one job that isn't skipped |
-| 7.2 | core | [`summariseThread`](architecture/RULES.md#summaries), with the summariser stored on each message: standard, none, or your own text. Before any text goes to a model | Your own text shows at once, and a later message that doesn't match clears it. The stub's list of what it would read leaves out a message with `summariser:none` |
+| 7.2 | core | [`summariseThread`](architecture/RULES.md#summaries), with the summariser stored on each message: standard, none, or your own text. Before any text goes to a model | Your own text shows at once, and a later message that doesn't match clears it. The stub's list of what it would read leaves out a message with `summariser=none` |
 | 7.3 | core | Writes a summary with Nemotron Nano 3 30B. The API returns it, marked as written by AI | Saving a summary doesn't queue another one. It is plain text with no links |
 | 7.4 | core | Too long or cut off: ask again, then Nova Lite | Lengths recorded, as counts only |
 | 7.5 | core | Spending alarm. Pausing by hand, with a runbook | Still paused after a deploy. Search indexing carries on |

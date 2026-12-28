@@ -186,7 +186,7 @@ undoing, and labels have all of that. So "Orders" on a shop and "Shopping" on a 
 and may be the same one.
 
 - **A label on a person puts nothing on their mail.** [A rule](RULES.md) does that: `if contacts.labels contains
-  label:lb_orders`.
+  lb_orders`.
 - **A new shop is then one change, in your contacts,** and no rule changes.
 - **You choose who is in a group, and a rule trusts all of them alike.** Labels on people are put on only by hand.
 - **Deleting a label takes it off people too,** and stops the rules that look for it.
