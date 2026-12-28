@@ -281,7 +281,8 @@ puts it in a thread for itself alone, in spam. Without that rule, core still ref
 4. Otherwise it gives a [reference to a new thread](RULES.md#joining-a-thread), and a rule that joins it starts one.
 
 A message of yours needs none of this, as it [asks for a
-thread](CLIENT-NEEDS.md#which-thread-a-message-of-yours-goes-in). It is never looked up by its keys or its subject.
+thread](CLIENT-NEEDS.md#which-thread-a-message-of-yours-goes-in). It is never looked up by its keys or its subject, so
+`findThread` gives it a new thread.
 
 **Once the message is in a thread, whichever rule put it there or if it started one,** core points `own` and every
 `joins` key at that thread, **including keys of messages not yet seen**. One of these already used by another live

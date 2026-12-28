@@ -16,9 +16,9 @@ and the second clears up after the first:
 ```text
 rule build-failed "Build failed"
   | One thread for each branch, with one next step however often it fails.
-  run message
+  run message message=trigger.message
   if message.from is "builds@ci.example"
-  run build
+  run build message=trigger.message
   if build.result is "failed"
   joinThread thread=build.thread
   tagThread value=build.branch
@@ -28,9 +28,9 @@ rule build-failed "Build failed"
 
 rule build-passed "Build passed"
   | The other half of "Build failed": it finds the same thread, and clears it away.
-  run message
+  run message message=trigger.message
   if message.from is "builds@ci.example"
-  run build
+  run build message=trigger.message
   if build.result is "passed"
   joinThread thread=build.thread
   tagThread value=build.branch

@@ -137,7 +137,7 @@ worst:
 | Vector count, usage, and `PREP` removed, or `WAITING` for one of yours | 3 |
 | A `DUE` row removed and another added, as a thread has one at a time | 2 |
 | [Tags](RULES.md#tags) asked about or set, at most 4: each row written, or checked | 4 |
-| Checks on threads it asked about and didn't join: the one [`findThread`](MODULES.md#built-in-modules) found, and the one whose tags were read | 2 |
+| Checks on [threads it looked at](MODULES.md#looking-at-a-thread) and didn't join | 2 |
 | **Always in the commit** | **89** |
 | Messages [added by rules](RULES.md#adding-a-message), at most 2: the message, its membership, a tombstone check and its `PREP` row removed, 4 each | 8 |
 | Open messages [finished by rules](RULES.md#finishing-messages), at most 2 | 2 |
@@ -145,9 +145,9 @@ worst:
 | People and address rows | what fits, and the rest by `enrich` at once afterwards |
 
 **It fits, with one to spare.** For a message that a rule deletes, a `PURGE` row takes the place of its membership.
-For a message you send, the row of its `ACTION` takes the place of the check on what `findThread` found, which isn't
-used. Tags needed 3 more than the single key they replace, so a message may now lead to 2 added messages and not 3.
-Anything new in this commit must take the place of something else.
+For a message you send, the row of its `ACTION` takes the one to spare. Tags needed 3 more than the single key they
+replace, so a message may now lead to 2 added messages and not 3. Anything new in this commit must take the place of
+something else.
 
 **The answers modules were given are among the conditions,** as they are what the rules relied on. [Two kinds
 aren't](MODULES.md#keeping-results): contacts, and whether a thread that wasn't chosen has gone to spam. A moment out
