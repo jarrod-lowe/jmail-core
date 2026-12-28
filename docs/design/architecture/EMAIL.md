@@ -100,7 +100,7 @@ Drafts, replies, the [undo window](CLIENT-NEEDS.md#cancelling-a-send) and thread
    as for incoming mail, gives this account. Matching a `*@domain` it owns isn't enough, as someone else
    may own the exact address.
 2. Build the MIME, with `In-Reply-To` and `References` from [the message it
-   answers](CLIENT-NEEDS.md#which-thread-a-message-you-send-is-in), or neither if there is none, and upload it as
+   answers](CLIENT-NEEDS.md#which-thread-a-message-of-yours-goes-in), or neither if there is none, and upload it as
    `raw`.
 3. Record the attempt in the `jmail-email` table (below), then send through SES with `ses-mail`'s
    configuration set.

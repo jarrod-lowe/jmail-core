@@ -58,6 +58,7 @@ Account IDs are lowercase letters and digits. Times in sort keys are zero-padded
 | `DUE#<yyyy-mm-dd>` | `day#<thread>`, `<hour>#<thread>` | A thread that [comes back that day](ORGANISING.md#when-a-day-starts), as a date in the account's time zone and no hour, so that changing either setting needs no rows rewritten. Or one that [moves after a delay](RULES.md#days-and-delays), with its date and hour in UTC |
 | `MONTH#<list>` | `<yyyy-mm>` | Threads in the list that month: total, unread, fingerprint. A list is any label, places and core's own included |
 | `VEC` | `<yyyy-mm-dd>` | Vectors by day, for search windows |
+| `WAITING` | `<msg>` | A message in no thread yet: a draft, or one of yours whose [rules are still to run](RULES.md#after-you-save-or-send), with the thread it asks for and its `rev`. Few, so one query finds a thread's, and sync compares them all. Removed by the commit that gives it a thread |
 | `ACTION` | `<id>` | State of a requested action |
 | `IDEM` | `<key>` | A client's repeated request and its result, 24 hours |
 | `PREP` | `<msg>` | Uploads promised for a message. One row however many tries, removed by the commit. After 21 days, past the longest queue wait, a sweep deletes the files **only if the message row doesn't exist** |
@@ -70,7 +71,7 @@ Account IDs are lowercase letters and digits. Times in sort keys are zero-padded
 | --- | --- | --- |
 | `T#<thread>` | `META` | Subject, people shown, preview, summary with [which summariser made it](RULES.md#summaries), its language and which messages it was made from, [labels](ORGANISING.md#labels), its place among them, each with who put it on, when, and any day or delay; `kept`, one yes or no for [whether a rule must leave it](RULES.md#the-whole-thread); its [tags](RULES.md#tags), up to 50; labels taken off by hand; [`open`](ORGANISING.md#messages-to-be-done), and the last message [each rule added](RULES.md#adding-a-message); `senderKind` and `about`, `unread`, `lastAt`, `count`, `types` (how many of each), `purging`, `contentRev`, `rev` |
 | `T#<thread>` | `M#<sortAt>#<msg>` | Membership |
-| `M#<msg>` | `META` | Envelope fields, `variables` among them, [what modules gave](MODULES.md#keeping-results) with the questions and answers (up to 40 KB), the type's `audience` and `untilDone` when committed, whether [its rules are still to run](RULES.md#after-you-save-or-send), read state, thread, for a draft or a message you sent [the one it answers](CLIENT-NEEDS.md#which-thread-a-message-you-send-is-in), file list, content in use, vector count, the last 20 `deliveryId`s, [what the rules decided](RULES.md#actions) and which rule for each, [`done`](ORGANISING.md#messages-to-be-done) with who (you or a rule's ID) and when, the rule that wrote it if one did, for a private message how many times it has been saved, `rev` |
+| `M#<msg>` | `META` | Envelope fields, `variables` among them, [what modules gave](MODULES.md#keeping-results) with the questions and answers (up to 40 KB), the type's `audience` and `untilDone` when committed, whether [its rules are still to run](RULES.md#after-you-save-or-send), read state, thread, for one of yours [`wantedThread` and `answers`](CLIENT-NEEDS.md#which-thread-a-message-of-yours-goes-in), and while it is leaving [what the rules before it went asked for](RULES.md#before-a-message-goes), file list, content in use, vector count, the last 20 `deliveryId`s, [what the rules decided](RULES.md#actions) and which rule for each, [`done`](ORGANISING.md#messages-to-be-done) with who (you or a rule's ID) and when, the rule that wrote it if one did, for a private message how many times it has been saved, `rev` |
 | `M#<msg>` | `INDEX` | What has been indexed, and when |
 | `L#<list>` | `<lastAt>#<thread>` | List row, with the thread's `rev`. One for each of the thread's labels. Called a label row below |
 | `K#<type>#<hash>` | `META` | Thread key → thread, and when last used. A weak key holds up to 10 of these, newest first |
@@ -78,8 +79,8 @@ Account IDs are lowercase letters and digits. Times in sort keys are zero-padded
 | `AD#<kind>#<value>` | `<sortAt>#<msg>` | Messages to or from an address, with role and vector count |
 | `GONE#<msg>` | `META` | Tombstone of a purged message, 90 days |
 
-That includes `all` (everything but trash and spam), `unread`, `sent` and `drafts`, which only core puts on, so
-those lists need no scan.
+That includes `all` (everything but trash and spam), `unread`, `sent` and `drafts`, which only core puts on, so those
+lists need no scan. `drafts` is on a thread that a draft asks for.
 
 ### Account rows: people
 
@@ -133,7 +134,7 @@ worst:
 | Check that the [rules](RULES.md#order-and-stop) it used haven't changed (`RULES` `META`) | 1 |
 | Label rows and month rows: the place, 9 labels (the limit), `flagged`, `sent`, `drafts`, `all` and `unread`, 4 each | 60 |
 | Thread keys, at most 12 | 12 |
-| Vector count, usage, and `PREP` removed | 3 |
+| Vector count, usage, and `PREP` removed, or `WAITING` for one of yours | 3 |
 | A due row removed and another added, each a `PURGE` or a `DUE`, as a thread has one at a time. A new date for one in trash, when a rule chose that, counts as this | 2 |
 | [Tags](RULES.md#tags) asked about or set, at most 4: each row written, or checked | 4 |
 | Checks on threads it asked about and didn't join: the one [`findThread`](MODULES.md#built-in-modules) found, and the one whose tags were read | 2 |
@@ -273,8 +274,8 @@ whatever the rules say:**
 | Is [`suspect`](TYPE-CONTRACT.md#variables) | It starts a thread of its own, and [no keys point to it](TYPE-CONTRACT.md#how-core-finds-the-thread). "Suspect mail" puts that thread in spam |
 | Would join a thread in spam | Core decides, whichever rule asked. If **every** incoming message in the thread is verified and from one address, and this one is too, it stays in spam, unread. Otherwise [that isn't a choice of thread](RULES.md#joining-a-thread), and unless another rule has one the message starts its own, so nobody can hide real mail by getting a thread marked as spam first |
 
-**Sending a message from a thread in trash or spam [brings it back to
-`inbox`](CLIENT-NEEDS.md#which-thread-a-message-you-send-is-in)** (proposed).
+**Writing in a thread in trash brings it back,** by ["Not left in Trash"](RULES.md#after-everything) too. Out of spam,
+a [starting rule](RULES.md#the-starting-rules) does it, and only for mail you send (proposed).
 
 **Any way out of trash or spam removes the `PURGE` row in the same commit**, including moving it by hand.
 Otherwise trashing it again later would delete it on the old date.
@@ -303,13 +304,13 @@ begun, and need no rule. "Delete for good" doesn't wait for the job: the user's 
    thread as absent, and points it at the new thread. A repeat of one of its messages counts as purged.
 3. **`jobs` first saves a marker in S3:** the thread's message IDs and vector counts. Every pass and
    restart works from it, as the rows it describes are about to go.
-4. **Drafts not sent yet are kept, and lose their thread** (proposed). **For each other message, `jobs` first writes
-   its tombstone, which stays for 90 days.** Then it removes the message, in an order that can restart anywhere: its
-   vectors; its address rows, and **only the keys and tags that still point to this thread** (a weak key loses just
-   this thread's entry, and its row goes only when no entry is left); every S3 version under its prefix, bypassing the
-   lock, with the stored envelope last; then its row, lowering the vector count in the same transaction so that a
-   repeat can't lower it twice. After the last message go people made automatically who have nothing left, then the
-   thread row, with `message.purged`.
+4. **Drafts that ask for this thread aren't in it, so they stay,** and then ask for none. **For each message, `jobs`
+   first writes its tombstone, which stays for 90 days.** Then it removes the message, in an order that can restart
+   anywhere: its vectors; its address rows, and **only the keys and tags that still point to this thread** (a weak key
+   loses just this thread's entry, and its row goes only when no entry is left); every S3 version under its prefix,
+   bypassing the lock, with the stored envelope last; then its row, lowering the vector count in the same transaction
+   so that a repeat can't lower it twice. After the last message go people made automatically who have nothing left,
+   then the thread row, with `message.purged`.
 5. **A second pass an hour later** removes anything written by work that was already under way,
    such as indexing or an upload link. `enrich` also re-checks the tombstone after it writes. Only
    then does the `PURGE` row go. The daily job starts any `waiting` row that is due, and restarts any `erasing`
@@ -361,6 +362,7 @@ the right place. Search needs no change, as vectors don't hold the thread.
   | | Stored | So that |
   | --- | --- | --- |
   | A message that arrives | By `ingest`, before the commit, with [what plugins gave](MODULES.md#keeping-results) | Nothing is accepted and then lost |
+  | A message you send | After the commit that sends it, and the one that gives it a thread | It says where the rules put it |
   | A private message, such as a note, from you or [a rule](RULES.md#adding-a-message) | After each commit that adds, changes, finishes, deletes or restores it, and before the caller is answered | It says only what was really committed. A rule may decide differently when a commit starts again |
 
   A private message's envelope holds the whole of it as it now is, with its thread, the message that caused it, the
@@ -377,7 +379,8 @@ the right place. Search needs no change, as vectors don't hold the thread.
      step 3
   3. commits each private message whose save number is higher than the restored row's, exactly as its envelope says.
      It goes in its thread, or if that is gone, the one that now holds the message that caused it, or else a thread of
-     its own.
+     its own. A message you sent is put back in the same way, and never sent again. One of yours that had no thread
+     yet has [its rules](RULES.md#after-you-save-or-send) run, with the limits in step 2.
 - **So a rule made, changed or deleted since the restore point makes no difference to what it had already added.** Its
   words, your changes to them, and whether it is done or deleted all come back.
 - Clients need nothing special: comparing puts them right. Changes to labels, places, rules and read state made since

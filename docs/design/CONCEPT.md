@@ -162,9 +162,8 @@ Later features, not designed for yet but not to be ruled out:
   type's own content too: an email's body, an RSS article's text, a call's
   transcript. Results can be shown as messages or as threads. A new type becomes
   searchable when it's added, without changing search for the others.
-- **Replies target a specific message**, usually the latest in its thread, but
-  replying to one part way through is common even with plain email. The reply
-  joins the same thread.
+- **Replies target a specific message**, usually the latest in its thread, but replying to one part way through is
+  common even with plain email. The reply joins the same thread, unless a rule of yours says otherwise (2026-12-29).
 - **Outbound messages belong in threads too.** A message sent through a type's
   channel (via ses-mail for email) appears in its thread like any other.
 - **Showing mixed threads is for client UI design.** How a mixed-type thread is
