@@ -256,7 +256,7 @@ class Core:
 
         plan["used"].sort(key=actions.index)
 
-        if plan["summary"] == STANDARD and draft and self.might_be_private(draft):
+        if draft and self.might_be_private(draft):
             plan["summary"] = NONE
         if plan["place"] in HIDDEN:
             plan |= {"add": [], "labels": {}, "notify": False}

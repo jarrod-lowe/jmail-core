@@ -239,6 +239,22 @@ def test_one_reader_says_what_a_summary_step_means():
         assert summary_of(bad) is None
 
 
+def test_text_stays_private_even_if_a_later_rule_gives_text_of_your_own():
+    """Your own text would leave the message open to a later AI summary of the thread."""
+    later = """
+rule later "Later"
+  run message
+  if message.type is "email"
+  summariseThread with=summariser:text text="A bill"
+"""
+    rules = parse(PRIVATE + later)
+    walk = Walk("", yours=rules, replace=[swap("bill", crashes)])
+    assert walk.mail("", POWER, "Your bill", BILL)["summary"] == "none"
+    walk = Walk("", yours=rules)
+    walk.mail("", POWER, "Hello")
+    assert walk.core.messages["m1"]["summary"] == {"summariser": "text", "text": "A bill"}
+
+
 def test_text_stays_private_when_the_module_that_would_say_so_has_failed():
     walk = Walk("", yours=parse(PRIVATE), replace=[swap("bill", crashes)])
     assert walk.mail("", POWER, "Your bill", BILL)["summary"] == "none"

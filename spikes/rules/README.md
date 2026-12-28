@@ -166,7 +166,7 @@ Each has a test, most in [test_breaks.py](tests/test_breaks.py).
 | "How did we do?" added "Watch for order" again after delivery | "Order placed" is a rule of its own, for the first email only |
 | Spam filed by the user still held the order's tag | A tag that leads to a thread in spam leads nowhere |
 | A forged email could tag its thread, and catch the real mail later | Core drops tags for a sender who isn't verified, as it does joins |
-| A rule that says `summariser:none` after a module that crashed let the text reach the AI | Core keeps the text back if a module failed that such a rule uses |
+| A rule that says `summariser:none` after a module that crashed let the text reach the AI | Core keeps the text back if a module failed that such a rule uses, even if a later rule gave text of the user's own |
 
 ### Where the handler knows more than intended
 
