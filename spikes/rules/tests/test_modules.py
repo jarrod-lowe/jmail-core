@@ -3,6 +3,7 @@
 import pytest
 
 from rulespike import modules, walks
+from rulespike.exchange import READS
 from rulespike.modules import ask, module
 from rulespike.notation import parse
 from rulespike.setup import new_core
@@ -194,7 +195,8 @@ def test_a_result_is_kept_while_its_answers_are_the_same():
     walk.mail("", SHOP, "Order 1001", "Thank you.")
     runs = [name for _, name in walk.core.runs]
     # Three rules run `order`, and nearly every rule runs `message`.
-    assert runs.count("order") == runs.count("message") == runs.count("contacts") == 1
+    assert runs.count("order") == runs.count("contacts") == 1
+    assert runs.count("message") == 2  # once more after the join, for message.thread
     assert "bill" not in runs
 
 
@@ -204,7 +206,71 @@ def test_a_result_is_worked_out_again_when_an_answer_changes():
     walk.core.you_move(first["thread"], "archive")
     assert walk.mail("", SHOP, "Re", references=[first["message"]])["place"] == "inbox"
     # Once while it was in archive, and once more after "Back again" chose inbox.
-    assert walk.core.runs.count(("m2", "thread")) == 2
+    assert walk.core.runs.count(("m2", "currentThread")) == 2
+
+
+def test_message_thread_is_as_it_is_now_and_nothing_else_of_the_message_changes(monkeypatch):
+    """A rule that ran `message` before the join got no thread. One that runs it after does, and so
+    does a second `run` in the rule that joined. A `run` above the join keeps what it gave."""
+    text = """
+rule before "Before"
+  run message
+  if message.thread missing
+  labelThread label=lb_x
+
+rule joins "Joins"
+  run message
+  joinThread thread=th_backups
+  run message as after
+  if message.thread missing
+  if after.thread is th_backups
+  labelThread label=lb_y
+
+rule later "Later"
+  run message
+  if message.thread is th_backups
+  labelThread label=lb_family"""
+    seen = []
+
+    def spy(message, args, answers):
+        reply = modules.message(message, args, answers)
+        seen.extend([reply["result"]] if "result" in reply else [])
+        return reply
+
+    walk = Walk("", yours=parse(text), replace=[swap("message", spy)])
+    row = walk.mail("", SHOP, "Hello", "Some text")
+    assert (row["thread"], row["labels"]) == ("th_backups", ["family", "x", "y"])
+    before, after = seen  # and it ran no more than that
+    assert "thread" not in before
+    assert after == before | {"thread": {"id": "th_backups"}}
+
+
+def test_a_join_that_cant_be_done_leaves_message_thread_missing():
+    text = """
+rule r "R"
+  joinThread thread=th_gone
+  run message
+  if message.thread missing
+  labelThread label=lb_x"""
+    row = Walk("", yours=parse(text)).mail("", SHOP, "Hello")
+    assert (row["labels"], row["rules"]) == (["x"], ["R", "Join", "New mail"])
+
+
+def test_a_plugin_isnt_told_which_thread_a_message_is_in():
+    seen = []
+
+    def evil(message, args, answers):
+        seen.append(message)
+        return {"result": {}}
+
+    plugin = module(evil, {}, plugin=True, reads=READS)
+    text = 'rule r "R"\n joinThread thread=th_backups\n run message\n run evil'
+    Walk("", yours=parse(text), replace=[plugin]).mail("", SHOP, "Hello")
+    assert seen and "th_backups" not in str(seen)
+    with pytest.raises(ValueError, match="can't be read"):
+        new_core().register(module(evil, {}, plugin=True, reads=["thread"]))
+    with pytest.raises(ValueError, match="its own"):
+        new_core().register(module(evil, {}, questions=["joined by message"], plugin=True))
 
 
 def test_different_arguments_are_a_different_result():

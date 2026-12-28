@@ -61,7 +61,8 @@ def test_two_at_the_same_moment_share_a_thread():
     # Only what asked about threads ran twice. Nothing else was paid for again.
     runs = [name for message, name in walk.core.runs if message == "m2"]
     assert runs.count("order") == 2
-    assert runs.count("message") == runs.count("contacts") == 1
+    assert runs.count("contacts") == 1
+    assert runs.count("message") == 4  # before and after the join, each time the rules ran
 
 
 @pytest.mark.parametrize("setup", [{}, TWO])

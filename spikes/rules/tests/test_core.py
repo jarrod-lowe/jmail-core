@@ -123,7 +123,7 @@ def test_an_out_of_office_reply_leaves_the_thread_waiting():
 
 def test_a_day_no_module_should_have_given_isnt_used():
     """`bill.due` with no `dates` between. Core has a limit of its own."""
-    text = 'rule b "B"\n run bill\n moveThread place=day day=bill.due'
+    text = 'rule b "B"\n run bill\n moveThread place=day date=bill.due'
     walk = Walk("", yours=parse(text))
     for due, place in (("2027-03-05", "day"), ("2099-01-01", "inbox"), ("2027-02-01", "inbox")):
         assert walk.mail("", POWER, "Bill", f"Due {due}")["place"] == place
@@ -134,13 +134,13 @@ rule one "One"
   run message
   if message.subject is "one"
   run bill
-  moveThread place=day day=bill.due
+  moveThread place=day date=bill.due
 
 rule two "Two"
   run message
   if message.subject is "two"
   run bill
-  moveThread place=day day=bill.due
+  moveThread place=day date=bill.due
 """
 
 
@@ -171,7 +171,7 @@ def test_two_weeks_from_now():
 rule later "Later"
   run message
   run dates from=message.arrived daysAfter=14
-  moveThread place=day day=dates.day"""
+  moveThread place=day date=dates.day"""
     assert Walk("", yours=parse(text)).mail("", SHOP, "Hello")["day"] == "2027-03-15"
 
 

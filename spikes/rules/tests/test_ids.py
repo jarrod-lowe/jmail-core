@@ -50,9 +50,9 @@ def test_a_label_and_a_place_with_the_same_id_stay_apart():
 
 def test_a_place_isnt_a_thread_or_a_label_even_when_one_has_its_id():
     row, tags = run(
-        "  moveThread place=now\n  run thread\n  joinThread thread=thread.place\n"
-        "  labelThread label=thread.place\n  tagThread value=thread.place\n"
-        "  addMessage type=next-step text=thread.place"
+        "  moveThread place=now\n  run currentThread\n  joinThread thread=currentThread.place\n"
+        "  labelThread label=currentThread.place\n  tagThread value=currentThread.place\n"
+        "  addMessage type=next-step text=currentThread.place"
     )
     assert row["thread"] != "now"
     assert (row["place"], row["labels"], row["steps"], tags) == ("now", [], [], set())
@@ -204,6 +204,6 @@ def test_text_from_a_message_is_never_the_key_of_a_tag():
 
 def test_not_solved_an_if_that_compares_two_kinds_can_hold():
     """The handler sees two equal IDs. `check` refuses the rule, and nothing else would."""
-    steps = "  moveThread place=trash\n  run thread\n  run echo label=trash\n"
-    steps += "  if thread.place is echo.label\n  joinThread thread=now"
+    steps = "  moveThread place=trash\n  run currentThread\n  run echo label=trash\n"
+    steps += "  if currentThread.place is echo.label\n  joinThread thread=now"
     assert run(steps)[0]["thread"] == "now"

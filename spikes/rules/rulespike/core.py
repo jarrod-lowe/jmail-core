@@ -179,6 +179,8 @@ class Core:
         if find == "decided":
             plan = self.decide(message, actions)
             return {"isNew": plan["isNew"]} | plan["decided"]
+        if find == "joined":
+            return self.decide(message, actions)["joined"]
         if by == "message.id":
             found = self.messages[value]["thread"] if value in self.messages else None
         else:
@@ -245,10 +247,10 @@ class Core:
         plan["kept"], can_sweep = kept, not kept and not still_open
         place = self.place(message, thread, every("moveThread"), picked, value, can_sweep)
         plan["place"], plan["day"], mover = place
-        # What the `thread` module says: only what is really decided, not what core falls back on.
-        plan["decided"] = {"id": {"id": target}} if target else {}
-        if thread or mover:
-            plan["decided"]["place"] = {"id": plan["place"]}
+        # What the modules `message` and `currentThread` say: only what is really decided, not what
+        # core falls back on.
+        plan["joined"] = {"thread": {"id": target}} if target else {}
+        plan["decided"] = {"place": {"id": plan["place"]}} if thread or mover else {}
         plan["isFallback"] = joined is None or (thread is None and mover is None)
         chosen = {}  # for each label, the first rule to put it on or take it off
         for action in actions:
@@ -322,7 +324,7 @@ class Core:
         "When your rule moves a thread"."""
         now = thread["place"] if thread else None
         for action in actions:
-            to, day = picked(action, "place"), value(action, "day")
+            to, day = picked(action, "place"), value(action, "date")
             if to not in PLACES or (to == "day" and not usable_day(message, day)):
                 continue
             day = {"on": day, "by": action["rule"]} if to == "day" else None

@@ -122,7 +122,7 @@ rule power-bill "Power bill"
   if bill.isBill is true
   addMessage type=next-step text="Pay the power bill"
   run dates as pay from=bill.due daysBefore=3 within=60
-  moveThread place=day day=pay.day
+  moveThread place=day date=pay.day
   stop
 
 rule login-codes "Login codes"

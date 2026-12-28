@@ -1,12 +1,12 @@
 [
   {"id": "no-thread", "name": "No thread yet", "description": "Nothing above joined the message to a thread, so it starts one.", "steps": [
-    {"run": "thread"},
-    {"if": ["thread.id", "missing"]},
+    {"run": "message"},
+    {"if": ["message.thread", "missing"]},
     {"do": "joinThread", "args": {"thread": {"id": "new"}}}
   ]},
   {"id": "no-place", "name": "No place yet", "description": "It is in a new thread, and nothing above gave that a place.", "steps": [
-    {"run": "thread"},
-    {"if": ["thread.place", "missing"]},
+    {"run": "currentThread"},
+    {"if": ["currentThread.place", "missing"]},
     {"do": "moveThread", "args": {"place": {"id": "inbox"}}}
   ]}
 ]

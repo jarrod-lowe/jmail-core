@@ -42,7 +42,7 @@ rule power-bill "Power bill"
   if bill.isBill is true
   addMessage type=next-step text="Pay the power bill"
   run dates as pay from=bill.due daysBefore=3 within=60
-  moveThread place=day day=pay.day
+  moveThread place=day date=pay.day
   stop
 ```
 
@@ -75,7 +75,7 @@ all of them, and core carries them out:
 | `joinThread thread=` | Puts the message in a thread | The first that can be done |
 | `tagThread value=` | Stores a key and a value on the thread, for a module to find | All |
 | `labelThread label=`, `unlabelThread label=` | Puts a label on, or takes off one that a rule put on. One put on by hand stays | For each label, the first |
-| `moveThread place=` | Gives the thread a place. `place=day` needs `day=`, and `place=archive` may have `wholeThread=true` | The first |
+| `moveThread place=` | Gives the thread a place. `place=day` needs `date=`, and `place=archive` may have `wholeThread=true` | The first |
 | `moveThreadLater place= hours=` | Moves it to `archive` or `trash` after a delay | The first |
 | `summariseThread summariser=` | `summariser=standard`, `summariser=none`, or `summariser=text` with `text=` | The first |
 | `addMessage type= text=` | Adds a private message, such as a next step | All |
@@ -97,19 +97,19 @@ Two more rules always run last, in [after.txt](rules/after.txt):
 
 ```text
 rule no-thread "No thread yet"
-  run thread
-  if thread.id missing
+  run message
+  if message.thread missing
   joinThread thread=new
 
 rule no-place "No place yet"
-  run thread
-  if thread.place missing
+  run currentThread
+  if currentThread.place missing
   moveThread place=inbox
 ```
 
 **These are real rules, run by the same handler.** Core runs them on their own once the rest are done, so no `stop`
 skips them, and they still run if the rules above broke the handler. They needed one more check, `missing`, the opposite
-of `exists`, and `thread.id`, which is there once something has joined the message to a thread.
+of `exists`, and `message.thread`, which is there once a rule has joined the message to a thread.
 
 **Below them is a safety net in code,** for when the handler doesn't work at all, or the actions can't be carried out.
 Core then stores the message in a thread of its own, in `inbox`, with no notification, and no summariser sees it.
@@ -141,8 +141,12 @@ order   {"result": {"isOrder": true, "number": "ct_shop/1001", "tracking": "TRK-
   other ID, or one of another kind, refuses the whole result.
 - **That is both of its two rounds,** so `order` has none left.
 - **At commit core asks again.** If any answer has changed, all the rules run again. A module whose own answers are the
-  same isn't run again. In the walk-through with two emails at once, only `order` and `thread` ran twice.
-- **Built-in modules work the same way.** `thread` asks "what is decided so far?", so the handler has no special case.
+  same isn't run again. In the walk-through with two emails at once, only those that ask about threads ran again.
+- **Built-in modules work the same way.** `currentThread` asks "what is decided so far?" and `message` asks "what has it
+  joined?", so the handler has no special case. Core asks again at each `run`. So a rule below a join sees
+  `message.thread`, though one above it ran `message` before there was a thread. No plugin is told it.
+- **That made no rules run again,** in 2,000 random messages, half of them arriving in pairs. `message` itself ran about
+  twice for each, once before the join and once after. It is built in and does no work, so that costs nothing.
 
 **A new thread is an answer, not an empty value.** The owner wanted "null means a new thread", and joining the reference
 does just that. It earns its place, but only just: when `order` crashes, the next rule can put a reply in its
@@ -196,7 +200,8 @@ Three things, all general:
 
 1. **Where a value came from.** It passes on `order.number` with the value, or `tagThread` couldn't know the key. It is
    the module's real name, whatever `as` says. Core also uses it to tell what an ID is the ID of, below.
-2. **What was collected so far** goes with each call, so that `thread` can be answered. The handler doesn't look inside.
+2. **What was collected so far** goes with each call, so that `currentThread` and `message.thread` can be answered. The
+   handler doesn't look inside.
 3. **Which group a rule is in.** Core needs it, as the user's rules may do less.
 
 ### IDs that don't say their kind
@@ -212,8 +217,7 @@ check, so core now does that work.** [test_ids.py](tests/test_ids.py) tries each
 - **Text from a message is never an ID.** Nor is it the key of a tag, which must be written in the rule. That needs a
   check of its own, as the key is now plain text.
 
-**Two things read worse than before.** `moveThread place=day day=pay.day` says "day" three times. In the JSON,
-`{"id": "day"}` means nothing on its own, and `thread.id` is `{"id": {"id": "th_2"}}`.
+**One thing reads worse than before.** In the JSON, `{"id": "day"}` means nothing on its own.
 
 ## Still a danger, or not solved
 
@@ -314,6 +318,6 @@ Lines of code, without blank lines, comments and docstrings:
 
 | Handler | Modules | Exchange | Core | Check on saving | Notation |
 | --- | --- | --- | --- | --- | --- |
-| **63** | 167 | 73 | 366 | 148 | 112 |
+| **63** | 176 | 74 | 367 | 148 | 112 |
 
 **Core is the big part,** not the modules. Over a third of it decides what the actions come to, with every guarantee in it.

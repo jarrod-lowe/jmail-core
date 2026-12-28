@@ -4,7 +4,7 @@
       | Why the rule is here. As many lines as you like, above the steps.
       run dates as pay from=bill.due daysBefore=3
       if message.from is "a@shop.example", "b@shop.example"
-      moveThread place=day day=pay.day
+      moveThread place=day date=pay.day
       stop
 
 - A line that starts with `|` is the description. No step can start with one.

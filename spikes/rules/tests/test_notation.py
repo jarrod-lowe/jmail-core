@@ -102,7 +102,7 @@ def test_a_description_that_looks_like_a_step_is_not_one():
         "tagThread my.parcel=order.tracking",
         'moveThread "unclosed',
         "moveThread now day",
-        "moveThread day=",
+        "moveThread date=",
         "run",
         "run order as",
         "stop\n | a description below a step",

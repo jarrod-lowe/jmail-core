@@ -49,8 +49,11 @@ def thread_from(answers):
 
 
 def message(message, args, answers):
+    """What it is, and `thread`, which is missing until a rule has joined it to one."""
+    if not answers:
+        return {"questions": [ask("joined", "message", message["id"])]}
     values = {name: message.get(name) for name in (*READS, "automatic", "suspect")}
-    return result(**values, canSummarise=message.get("canSummarise", True))
+    return result(**values, canSummarise=message.get("canSummarise", True), **answers[0]["answer"])
 
 
 def email(message, args, answers):
@@ -84,8 +87,8 @@ def taggedThread(message, args, answers):
     return result(thread=thread_from(answers))
 
 
-def thread(message, args, answers):
-    """What is decided so far. `id` and `place` are missing until something has chosen them."""
+def currentThread(message, args, answers):
+    """The thread as decided so far. For a new one, `place` is missing until a rule has chosen."""
     if not answers:
         return {"questions": [ask("decided", "message", message["id"])]}
     return result(**answers[0]["answer"])
@@ -174,9 +177,16 @@ BUILT_IN = [
         message,
         {
             **dict.fromkeys(("from", "domain", "claimedFrom", "claimedDomain"), TEXT),
-            **{"subject": TEXT, "text": TEXT, "arrived": "date", "type": "type"},
+            **{
+                "subject": TEXT,
+                "text": TEXT,
+                "arrived": "date",
+                "type": "type",
+                "thread": "thread",
+            },
             **dict.fromkeys(("hasFile", "automatic", "suspect", "canSummarise"), YES_NO),
         },
+        questions=["joined by message"],
     ),
     module(email, {"list": TEXT}),
     module(
@@ -192,8 +202,8 @@ BUILT_IN = [
     ),
     module(taggedThread, {"thread": "thread"}, {"key": "key", "value": TEXT}, ["thread by my.*"]),
     module(
-        thread,
-        {"id": "thread", "isNew": YES_NO, "place": "place"},
+        currentThread,
+        {"isNew": YES_NO, "place": "place"},
         questions=["decided by message"],
     ),
     module(

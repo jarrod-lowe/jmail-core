@@ -5,31 +5,31 @@
   ]},
   {"id": "answers", "name": "Answers", "description": "Somebody wrote back, so whatever you were waiting for may be here. An out-of-office reply\ndoesn't count.", "steps": [
     {"run": "message"},
-    {"run": "thread"},
-    {"if": ["thread.place", "is", [{"id": "listen"}, {"id": "desk"}, {"id": "think"}, {"id": "day"}]]},
+    {"run": "currentThread"},
+    {"if": ["currentThread.place", "is", [{"id": "listen"}, {"id": "desk"}, {"id": "think"}, {"id": "day"}]]},
     {"if": ["message.automatic", "isNot", [true]]},
     {"do": "moveThread", "args": {"place": {"id": "now"}}}
   ]},
   {"id": "back-again", "name": "Back again", "description": "New mail in a thread you had finished with is shown to you again.", "steps": [
-    {"run": "thread"},
-    {"if": ["thread.place", "is", [{"id": "archive"}, {"id": "trash"}]]},
+    {"run": "currentThread"},
+    {"if": ["currentThread.place", "is", [{"id": "archive"}, {"id": "trash"}]]},
     {"do": "moveThread", "args": {"place": {"id": "inbox"}}}
   ]},
   {"id": "new-mail", "name": "New mail", "description": "Anything that no rule placed is yours to look at.", "steps": [
-    {"run": "thread"},
-    {"if": ["thread.isNew", "is", [true]]},
+    {"run": "currentThread"},
+    {"if": ["currentThread.isNew", "is", [true]]},
     {"do": "moveThread", "args": {"place": {"id": "inbox"}}}
   ]},
   {"id": "summarise", "name": "Summarise", "description": "The usual summary, unless a rule above chose another.", "steps": [
     {"run": "message"},
-    {"run": "thread"},
+    {"run": "currentThread"},
     {"if": ["message.canSummarise", "is", [true]]},
-    {"if": ["thread.place", "isNot", [{"id": "spam"}]]},
+    {"if": ["currentThread.place", "isNot", [{"id": "spam"}]]},
     {"do": "summariseThread", "args": {"summariser": {"id": "standard"}}}
   ]},
   {"id": "notify", "name": "Notify", "description": "Reads where the thread will be, so it must come after every rule that moves one.", "steps": [
-    {"run": "thread"},
-    {"if": ["thread.place", "is", [{"id": "inbox"}, {"id": "now"}]]},
+    {"run": "currentThread"},
+    {"if": ["currentThread.place", "is", [{"id": "inbox"}, {"id": "now"}]]},
     {"do": "notify", "args": {"phone": true}}
   ]}
 ]

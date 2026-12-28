@@ -9,33 +9,33 @@ rule answers "Answers"
   | Somebody wrote back, so whatever you were waiting for may be here. An out-of-office reply
   | doesn't count.
   run message
-  run thread
-  if thread.place is listen, desk, think, day
+  run currentThread
+  if currentThread.place is listen, desk, think, day
   if message.automatic isNot true
   moveThread place=now
 
 rule back-again "Back again"
   | New mail in a thread you had finished with is shown to you again.
-  run thread
-  if thread.place is archive, trash
+  run currentThread
+  if currentThread.place is archive, trash
   moveThread place=inbox
 
 rule new-mail "New mail"
   | Anything that no rule placed is yours to look at.
-  run thread
-  if thread.isNew is true
+  run currentThread
+  if currentThread.isNew is true
   moveThread place=inbox
 
 rule summarise "Summarise"
   | The usual summary, unless a rule above chose another.
   run message
-  run thread
+  run currentThread
   if message.canSummarise is true
-  if thread.place isNot spam
+  if currentThread.place isNot spam
   summariseThread summariser=standard
 
 rule notify "Notify"
   | Reads where the thread will be, so it must come after every rule that moves one.
-  run thread
-  if thread.place is inbox, now
+  run currentThread
+  if currentThread.place is inbox, now
   notify phone=true

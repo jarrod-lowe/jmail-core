@@ -12,7 +12,7 @@ ACTIONS = {
     "tagThread": ({"value": "text", "key": "key"}, ["value"]),
     "labelThread": ({"label": "label"}, ["label"]),
     "unlabelThread": ({"label": "label"}, ["label"]),
-    "moveThread": ({"place": "place", "day": "date", "wholeThread": "yesNo"}, ["place"]),
+    "moveThread": ({"place": "place", "date": "date", "wholeThread": "yesNo"}, ["place"]),
     "moveThreadLater": ({"place": "place", "hours": "number"}, ["place", "hours"]),
     "addMessage": ({"type": "type", "text": "text"}, ["type", "text"]),
     "finishNextSteps": ({"rule": "rule"}, ["rule"]),
@@ -146,8 +146,8 @@ def not_allowed(verb, args):
         return args[name].get("id") if isinstance(args.get(name), dict) else None
 
     place, text = picked("place"), args.get("text", "")
-    if verb == "moveThread" and ("day" in args) != (place == "day"):
-        yield "place=day needs a day, and no other place takes one"
+    if verb == "moveThread" and ("date" in args) != (place == "day"):
+        yield "place=day needs a date, and no other place takes one"
     if verb == "moveThread" and "wholeThread" in args and place != "archive":
         yield "wholeThread is only for place=archive"
     if verb == "moveThreadLater" and place not in ("archive", "trash"):

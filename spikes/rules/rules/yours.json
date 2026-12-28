@@ -104,7 +104,7 @@
     {"if": ["bill.isBill", "is", [true]]},
     {"do": "addMessage", "args": {"type": {"id": "next-step"}, "text": "Pay the power bill"}},
     {"run": "dates", "as": "pay", "args": {"from": {"ref": "bill.due"}, "daysBefore": 3, "within": 60}},
-    {"do": "moveThread", "args": {"place": {"id": "day"}, "day": {"ref": "pay.day"}}},
+    {"do": "moveThread", "args": {"place": {"id": "day"}, "date": {"ref": "pay.day"}}},
     {"stop": true}
   ]},
   {"id": "login-codes", "name": "Login codes", "description": "Useless after an hour, and nobody else's business, so there is no AI summary.", "steps": [
