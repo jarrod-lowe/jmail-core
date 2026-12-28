@@ -336,24 +336,25 @@ nests.
   | Except… | |
   | --- | --- |
   | from Moana or Hana | `if message.from isNot "moana@post.example", "hana@post.example"` |
-  | from somebody in your contacts | `if contacts.count is 0` |
+  | from somebody in your contacts | `if contacts.id missing` |
   | from somebody labelled Family | `if contacts.labels containsNot lb_family` |
   | to anybody labelled Family, with `run contacts email=message.to` | `if contacts.labels containsNot lb_family` |
   | with "invoice" in the subject | `if message.subject containsNot "invoice"` |
 
   An exception is one condition. "Except from Moana **and** about invoices" is a rule of its own above, with a `stop`.
 - **`containsNot` doesn't hold for a missing value, unlike `isNot`.** Otherwise "except Family" would act on Family's
-  mail whenever the contacts couldn't be read. `contacts.count is 0` is as safe. An empty list isn't missing. It doesn't hold
+  mail whenever the contacts couldn't be read. An empty list isn't missing. It doesn't hold
   either if what it is compared with is missing, or if the value isn't text or a list.
 - **`startsWith` and `endsWith` are for text** (the owner, 2026-12-29): the kinds `text`, `choice` and `address`, and
   `addresses`, a list. Spaces at either end of the value are ignored. So `message.to endsWith "@club.example"` holds if
   the message goes to anybody there. Write the `@`, as `"club.example"` alone is also the end of `evilclub.example`.
-- **An exception about the sender needs a verified one.** Mail that only claims to be from your sister counts as from
-  nobody you know, so "except Family" acts on it, and on her real mail if her provider's checks fail.
+- **An exception about the sender needs a verified one.** Without that, `message.from` is missing and `contacts` isn't
+  called. So `contacts.id missing` and `message.from isNot` hold, even for your sister's real mail if her provider's
+  checks fail. "Except Family" doesn't, and leaves that mail alone.
 - **Case is ignored. Every other character counts,** so `build-bot@example.com` and `build.bot@example.com` differ.
 - **No regular expressions,** as a bad one can stall intake.
 - **`isNot` and `missing` also hold when a module has failed.** So use them only where holding is the
-  safe way round. "`contacts.count` isNot 0" would trust a stranger if the contacts couldn't be read. "atLeast 1"
+  safe way round. "`contacts.count` isNot 0" would trust a sender who isn't verified. "atLeast 1"
   wouldn't. In a rule that only stops for people you know, `isNot 0` is right.
 
 **`message.from` is there only when the sender is verified.** So a rule that uses it can't be fooled by a forged
@@ -926,7 +927,7 @@ account's language (proposed), and are yours from then on. Core's code knows non
 | --- | --- |
 | Suspect mail | `run` message; `if` `message.suspect` is true; `moveThread place=spam`; `stop` |
 | Blocked senders | `run` contacts, `email=message.claimedFrom`; `if` `contacts.labels` contains Blocked; `moveThread place=spam`; `stop` |
-| [Spam check](#spam-check), later | `run` message; `if` `message.type` is email; `run` contacts, `email=message.from`; `if` `contacts.count` is 0; `run` spam, `message=trigger.message`; `if` `spam.score` atLeast 90; `moveThread place=spam`; `stop` |
+| [Spam check](#spam-check), later | `run` message; `if` `message.type` is email; `run` contacts, `email=message.from`; `if` `contacts.id` missing; `run` spam, `message=trigger.message`; `if` `spam.score` atLeast 90; `moveThread place=spam`; `stop` |
 | Replies to you | `run` findThread, `message=trigger.message`; `if` `findThread.youWrote` is true; `joinThread thread=findThread.thread` |
 | Join | `run` findThread, `message=trigger.message`; `if` `findThread.thread` exists; `joinThread thread=findThread.thread` |
 | Answers | `run` message; `run` thread, `thread=message.thread`; `if` `thread.place` is listen, desk, think or day; `if` `message.automatic` isNot true; `moveThread place=now` |
@@ -957,6 +958,8 @@ account's language (proposed), and are yours from then on. Core's code knows non
 
 - **"Back again" or "Answers":** new mail in a thread that is in `archive` or a waiting place stays there, and notifies
   nobody.
+- **"Join":** a thread can't be looked at until the message is in it, so "Notify" also notifies about mail that a rule
+  above only archived.
 - **"Suspect mail":** forged mail is in `inbox`, and is summarised like the rest. It still [joins
   nothing](#joining-a-thread).
 - **"Spam check":** spam may join a real thread by a reply header.
@@ -997,8 +1000,9 @@ changed, and takes an answer** (the owner, 2026-12-29). The rest is proposed:
 
 - **It skips your [contacts](ORGANISING.md#contacts)** (the owner, 2026-12-28), so your sister's mail can't be lost to
   a bad score. Everybody you have written to is one. `message.from` is there only for a verified sender, so mail
-  forged in your sister's name has no contact, and is scored.
-- **If the contacts can't be read, nothing is scored,** as `is 0` doesn't hold. That shows too much, and hides nothing.
+  forged in your sister's name has no `contacts.id`, and is scored.
+- **If the contacts can't be read, everybody is scored.** But that is core's own read of its table, so the commit would
+  most likely fail too, and all of it starts again.
 - **"Suspect mail" comes first and asks nothing about who you know.** So a forgery it catches still goes to spam.
 - **If her account is stolen,** the spam really is from her address, and gets through to where you see it.
 - **It is above every rule that joins,** because spam that joined a real thread would either hide it or be hidden in
