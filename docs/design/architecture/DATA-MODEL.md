@@ -54,7 +54,7 @@ Account IDs are lowercase letters and digits. Times in sort keys are zero-padded
 | `LABELS` | `<label>` | A label you made: name, colour, and when [deleted](CLIENT-NEEDS.md#undoing-a-deleted-label). [Built-in ones](ORGANISING.md#labels) are in core's release, not here |
 | `OWN` | `<kind>#<value>` | An address the account holds, the name to send as, whether it is the default |
 | `DEV` | `<device>` | Where to send [phone notifications](CLIENT-NEEDS.md#phone-notifications), which ones, and how much they say |
-| `RULES` | `META`, `<rule>` | Your [rules](RULES.md), each with its steps, `enabled`, and [`from`](RULES.md#when-starting-rules-change) if it is a copy of a starting rule. `META` holds the order of each list, the `rev` of the set of starting rules you have seen, and a `rev` that changes with any rule and when a label is deleted or restored |
+| `RULES` | `META`, `<rule>` | Your [rules](RULES.md), each with its steps, `enabled`, and [`from`](RULES.md#when-starting-rules-change) if it is a copy of a starting rule. `META` holds the order of each list, the IDs of the starting rules this account has been given or has answered, and a `rev` that changes with any rule and when a label is deleted or restored |
 | `DUE#<yyyy-mm-dd>` | `day#<thread>`, `<hour>#<thread>` | A thread that [comes back that day](ORGANISING.md#when-a-day-starts), as a date in the account's time zone and no hour, so that changing either setting needs no rows rewritten. Or one that [moves after a delay](RULES.md#days-and-delays), with its date and hour in UTC |
 | `MONTH#<list>` | `<yyyy-mm>` | Threads in the list that month: total, unread, fingerprint. A list is any label, places and core's own included |
 | `VEC` | `<yyyy-mm-dd>` | Vectors by day, for search windows |

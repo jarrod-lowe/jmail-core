@@ -187,7 +187,8 @@ that. So "Orders" on a shop and "Shopping" on a thread are two labels from one l
 
 - **A new account starts with one label, "Blocked"** (the owner, 2026-12-29). It is an ordinary one, which the
   starting rule ["Blocked senders"](RULES.md#trash-and-spam) looks for. So blocking somebody, or a whole domain, needs
-  no button of its own.
+  no button of its own. **Somebody you unblock stays a contact until you remove them,** so their mail skips the [spam
+  check](RULES.md#spam-check). The client says so when you take the label off.
 - **Only labels of your own go on a person** (proposed), up to 9, as on a thread. Never a place or another built-in one,
   such as `unread` or `flagged`, as those are about mail.
 - **A label on a person puts nothing on their threads.** [A rule](RULES.md) does that: `if contacts.labels contains

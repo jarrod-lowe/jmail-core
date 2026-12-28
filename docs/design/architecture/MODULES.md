@@ -19,7 +19,7 @@ spike](../../../spikes/rules/README.md) has run them, in memory only.
 
 | Module | Takes | Gives |
 | --- | --- | --- |
-| `message` | – | What every message has: `type`, `subject`, `text`, `hasFile`, `arrived` (a date), [`suspect` and `automatic`](TYPE-CONTRACT.md#variables), and `canSummarise`, which [its type says](TYPE-CONTRACT.md#1-registration). **`from` and `domain` only if the sender is verified.** `claimedFrom` and `claimedDomain` always. `thread`, the ID of the thread it has been joined to, missing until a rule has. `joinThread` changes it. [Before a message goes](RULES.md#before-a-message-goes), it has no sender or thread, `text` is only what you wrote, and there is `held` |
+| `message` | – | What every message has: `type`, `subject`, `text`, `hasFile`, `arrived` (a date), [`suspect` and `automatic`](TYPE-CONTRACT.md#variables), and `canSummarise`, which [its type says](TYPE-CONTRACT.md#1-registration). **`from` and `domain` only if the sender is verified.** `claimedFrom` and `claimedDomain` always. [`to` and `toCount`](#who-a-message-is-to). `thread`, the ID of the thread it has been joined to, missing until a rule has. `joinThread` changes it. [Before a message goes](RULES.md#before-a-message-goes), it has no sender or thread, `text` is only what you wrote, and there are `sendAnyway` and `held` |
 | `contacts` | `email`, an address of any kind | `id`, `count`, and `labels`, those on the [contact](ORGANISING.md#contacts) it belongs to |
 | `findThread` | – | The best thread for the message: `thread`, where [the message's keys](TYPE-CONTRACT.md#how-core-finds-the-thread) lead, or a new one. `youWrote`, if that thread holds a message you sent |
 | `currentThread` | – | The thread the message is in, or the event is about, as things stand now: `isNew`; `place`, missing until a new thread is given one, and there as soon as a rule chooses it, even before the message has a thread; `daysInPlace`, how many whole days it has been there; and `next`, where a rule said it goes [after a delay](RULES.md#days-and-delays) |
@@ -33,6 +33,19 @@ spike](../../../spikes/rules/README.md) has run them, in memory only.
   look again once a rule has chosen a thread.
   In one rule, a value stays as its `run` found it. To see what a step below changed, `run` it again.
 - **That can't pass a thread around,** as only the first rule to choose counts.
+
+### Who a message is to
+
+**`message.to` is a list of every address the message goes to, in To, Cc and Bcc, each once. `message.toCount` is how
+many** (proposed). They mean the same for every trigger, as in `if message.to contains "everyone@club.example"` or
+`if message.toCount atLeast 10`. `contains` matches whole addresses.
+
+- **For mail that arrives, they are what its headers say.** A stranger can write anything there. Your own address is
+  missing if you got it by Bcc or through a mailing list, so they can't say whether mail was sent to you.
+- **A rule never passes on a Bcc address.** `to` and `toCount` can't be listed in a plugin's `reads`, or given to any
+  module as an argument. That is refused when a rule is saved, and again when it runs. A type may not put one in its
+  variables either.
+- **Nor is it in a kept result or a log,** as what `message` gives is [never kept](#keeping-results).
 
 ## The manifest
 
@@ -60,7 +73,7 @@ spike](../../../spikes/rules/README.md) has run them, in memory only.
 | --- | --- |
 | `module` | Its name, which goes in front of its values. **Modules and types share one list of names,** and one already taken is refused. So are `my`, and any that starts `my-` |
 | `version` | Goes up when its answers might change |
-| `reads` | **The only parts of the message it is sent.** From `type`, `from`, `domain`, `claimedFrom`, `claimedDomain`, `subject`, `text`, `hasFile` and `arrived`. Never files, never `message.thread`, and nothing about you |
+| `reads` | **The only parts of the message it is sent.** From `type`, `from`, `domain`, `claimedFrom`, `claimedDomain`, `subject`, `text`, `hasFile` and `arrived`. Never files, never `message.thread`, never [who it is to](#who-a-message-is-to), and nothing about you |
 | `args` | What a `run` may pass it. A date, say, or a contact's ID. One with `"needed": true` must be in the rule, or it can't be saved. Its value may still be missing when the rule runs, and the module must cope |
 | `variables` | What it gives, at most 20. The same entries as [a type's](TYPE-CONTRACT.md#variables). Kinds are in [RULES.md](RULES.md#values) |
 | `questions` | Every kind of question it may ask |
@@ -181,8 +194,9 @@ off: all are the same. **It gives no values, the rule goes on, and the message i
 ## Keeping results
 
 **A module runs once for a message, and what it gave is kept** (the owner, 2026-12-27). A later `run` with the same
-arguments, in any rule, uses that. **`message` and `currentThread` are the exceptions.** They [always give things as they
-are now](#built-in-modules), so one runs again if a rule has changed what it gave.
+arguments, in any rule, uses that. **`message` and `currentThread` are the exceptions.** They [always give things as
+they are now](#built-in-modules), so one runs again if a rule has changed what it gave, and nothing they give is
+stored.
 
 - **What it was asked and told is kept with the result.** If the rules run again, as when a commit has to start over,
   core works out the answers again. **If they are all the same, the result stands. If not, the module runs again.** So

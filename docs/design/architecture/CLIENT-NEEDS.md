@@ -41,7 +41,7 @@ Nothing is built. **Designed** means another page says how. **Proposed** means i
 | Adds, takes off, makes and renames labels | `/labels`, `threads:modify` | Designed | 5 |
 | Undoes deleting a label | `labels:restore` | [Proposed](#undoing-a-deleted-label) | 10 |
 | Builds a rule from an email, with matches and near misses | [Rules](RULES.md#making-one) | Designed | 6 |
-| Blocks a sender, or a whole domain | The label "Blocked" [on the person](ORGANISING.md#contacts), like any other. [The rule](RULES.md#trash-and-spam) does the rest. No call or button of its own | Designed. **Not in the mock-up yet** | 6 |
+| Blocks a sender, or a whole domain | The label "Blocked" [on the person](ORGANISING.md#contacts), like any other. [The rule](RULES.md#trash-and-spam) does the rest. No call or button of its own. On taking it off, says that the person is still a contact, and so skips the spam check | Designed. **Not in the mock-up yet** | 6 |
 | Leaves mail out of summaries, or gives it a summary of your own | [Summaries by rule](RULES.md#summaries) | Designed. **Not in the mock-up yet** | 7 |
 | Archives, files or marks mail read by rule, and says which rule did it | [Your rules](RULES.md#when-your-rule-moves-a-thread) | Designed. **Not in the mock-up yet** | 6 |
 | Sends messages like this one to a thread you pick | [Joining a thread](RULES.md#joining-a-thread) | Designed. **Not in the mock-up yet** | 6 |
@@ -157,7 +157,8 @@ alarm.
 **[Rules](RULES.md#before-a-message-goes) run when the user presses Send, before the 10 seconds start** (the owner,
 2026-12-29). If one holds the message, it stays a draft, and core answers `conflict` with `held`: for each hold, the
 rule, its text and `allowSendAnyway`. The client shows the texts with "Go back" and, if all of them allow it, "Send
-anyway". That sends the same draft again, with the IDs of those rules in `sendAnyway`. The rest is proposed:
+anyway". That sends the same draft again, with `sendAnyway`, and the rules run again. If one still holds it, the
+client shows that in the same way. The rest is proposed:
 
 - **`send` carries the draft's `rev`.** So what goes is what the user saw and the rules read. An older `rev` gets
   `conflict` without `held`.
@@ -165,7 +166,7 @@ anyway". That sends the same draft again, with the IDs of those rules in `sendAn
   presses with different keys both depend on the draft still being a draft, so one goes. "Send anyway" has a key of
   its own.
 - **Offline,** the client can't know whether a rule will hold it. So it says "Waiting to send", and the rules run when
-  it is back online. It never names a rule in `sendAnyway` whose hold the user hasn't seen.
+  it is back online. It never sets `sendAnyway` for a draft that the user hasn't seen held.
 - **The draft keeps its holds** until it is edited or sent. So every device shows "Not sent" on it, even if the one that
   sent it is closed. The client shows that above every list of mail, until the user opens it or goes back.
 - **A client that doesn't know about holds** sees a `conflict` like any other: the message hasn't gone, and is still a

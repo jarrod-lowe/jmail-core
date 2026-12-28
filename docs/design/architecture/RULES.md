@@ -246,9 +246,9 @@ order there is `order.number`. `as` gives a run another name, for running a modu
 
 - **A name belongs to its rule.** So moving or deleting one rule never breaks another.
 - **Each value has a kind,** which the [module's manifest](MODULES.md#the-manifest) gives: `text`, `choice`,
-  `address`, `yesNo` (`true` or `false`), `number`, `date` (a day with no time), `type` (a message type), a
-  reference to a `thread` or `place`, or `labels`, a list of them. **A `type` is an ID that core gives,** so it is
-  written bare, as in `message.type is email`.
+  `address`, `yesNo` (`true` or `false`), `number`, `date` (a day with no time), `type` (a message type), a reference
+  to a `thread` or `place`, `labels`, a list of them, or `addresses`, a list too. **A `type` is an ID that core
+  gives,** so it is written bare, as in `message.type is email`.
 - **A value may be missing,** as when a message has no order number, or the module failed. An action with a missing
   value for any argument is skipped, and the rule goes on.
 
@@ -313,7 +313,7 @@ such a rule does anything else.
 | [`finishMessages`](#finishing-messages) | `rule`: this one or another | All its [open](ORGANISING.md#messages-to-be-done) ones are finished, up to 2 | One you wrote, changed or reopened stays open | No |
 | [`setMessage`](#setting-a-field-of-the-message) | One or more fields | It depends on the field | It depends on the field | Yes |
 | `notify` | `phone`: `true` or `false` | The first decides | Reading it first means none is sent | No |
-| [`holdMessage`](#before-a-message-goes) | `text`, and perhaps `allowSendAnyway=false`. Only in `message.preSend` | All count | You may send it anyway, unless the rule says not | No |
+| [`holdMessage`](#before-a-message-goes) | `text`, and perhaps `allowSendAnyway=false`. Only in `message.preSend` | All count | You may send it anyway, if the rule checks for that | No |
 | [`deleteForGood`](#deleting-for-good) | –. Only in `daily` | – | – | No |
 | `sendMessage`, only for [core's own rule](#before-a-message-goes) | – | – | – | – |
 
@@ -592,6 +592,7 @@ when message.preSend
 
 rule forgot-file "Forgotten attachment"
   run message
+  if message.sendAnyway isNot true
   if message.text contains "see attached", "is attached"
   if message.hasFile is false
   holdMessage text="You mention an attachment, but there isn't one." allowSendAnyway=true
@@ -599,13 +600,15 @@ rule forgot-file "Forgotten attachment"
 
 - **`holdMessage` is the only action here, and works nowhere else.** Its `text` is written in the rule, up to 200
   characters. All holds count, and you see them together, each with its rule.
-- **`message.text` is only what you wrote,** and not what is quoted below it.
-- **`allowSendAnyway` says whether you may send it anyway** (the owner, 2026-12-29), and is `true` if left out. So
-  each hold decides, and core has no opinion. A client offers "Send anyway" only if every hold allows it.
-- **"Send anyway" names the rules whose holds you were shown.** The list runs once more, and a hold from one of those
-  doesn't count if it allows that. One that doesn't allow it, or that you weren't shown, still holds. Editing the
-  draft starts afresh.
-- **The sent message keeps which holds you overrode.**
+- **`message.text` is only what you wrote,** and not what is quoted below it. [`message.to` and
+  `message.toCount`](MODULES.md#who-a-message-is-to) say who it goes to, Bcc included.
+- **The rule decides whether you can send it anyway** (the owner, 2026-12-29). `message.sendAnyway` is true when you
+  push a held draft back with "Send anyway", and editing the draft clears it. A rule that gives way checks it above
+  its hold, as here. A firm one doesn't. Core never skips a hold.
+- **`allowSendAnyway` only tells the client whether to offer "Send anyway",** and is `true` if left out. The button
+  shows if every hold says `true`. So a firm rule says `false`. Core passes it on, and never compares it with the
+  steps. A rule that says `true` and doesn't check just holds the message again, which does no harm.
+- **The sent message keeps that it was sent anyway.**
 - **A rule or module that breaks holds nothing,** as a mistake in a rule mustn't stop your mail.
 - **It runs only for types that send,** so never for a private message. No plugin that asks core questions can be used
   here, nor `findThread` or `currentThread` (proposed).
@@ -669,7 +672,7 @@ rule not-left-in-trash "Not left in Trash"
 - **Core runs them on their own, after the list.** So no `stop` skips them, and they run even if the rules above broke
   the handler. They aren't in your list. A client shows them below it.
 - **"Not left in Trash" is for mail that no rule decided about,** as when "Back again" is off. A rule that chose
-  `trash` for this message still wins, as the first to choose. It sends no notification.
+  `trash` for this message still wins, as the first to choose. Mail brought out this way sends no notification.
 - **Below them is a safety net in core's code.** If the handler itself fails, core stores the message in a new thread,
   in `inbox`.
 
@@ -696,6 +699,7 @@ The handler relies on none of these to be safe. They catch mistakes. A rule is r
 - its ID is `you` or `core`, as [a label](ORGANISING.md#labels) says one of those, or a rule, put it there, or `true`
   or `false`, or that of a rule [after everything](#after-everything)
 - a value has no `run` for it above, in the same rule, or its module doesn't give it
+- [`message.to` or `message.toCount`](MODULES.md#who-a-message-is-to) is given to a module
 - a module isn't there, or [isn't turned on](MODULES.md#approving-a-plugin) for this account
 - a `run` or an action has an argument it doesn't take, lacks one it needs, or is given the wrong kind
 - an ID isn't of the kind that is wanted there, such as a rule's ID in `label`. A `thread` goes only in `joinThread`,
@@ -797,16 +801,16 @@ decide** (the owner, 2026-12-29). The rest is proposed:
 - **Each starting rule has an ID, a `rev`,** and a line in every language on what changed. A copy keeps `from`: that
   ID, the `rev` you have or have answered about, and `edited`, set by a change to its steps, but not to its name,
   description, order or `enabled`.
-- **[`RULES` `META`](DATA-MODEL.md#account-rows-settings-log-and-jobs) holds the `rev` of the whole set that you have
-  seen,** so that core knows which are new.
+- **[`RULES` `META`](DATA-MODEL.md#account-rows-settings-log-and-jobs) holds the IDs of the starting rules this
+  account has been given or has answered.** Any other is new. A new account starts with all of them.
 
 | The API says | You can |
 | --- | --- |
 | Changed. If you have edited yours, both are shown | **Use the new one,** which replaces the steps, name and description, and keeps its place and `enabled`. Or **keep mine,** which only moves `from.rev` on |
-| New | **Add it,** where the file has it, or **no thanks.** All the new ones are answered together, as one number says what you have seen |
+| New | **Add it,** where the file has it, or **no thanks.** Each is answered on its own |
 
-- **One you deleted isn't offered,** but any starting rule can be put back at any time. "Blocked senders" brings its
-  label back too.
+- **One you deleted isn't offered,** as its ID is still there, but any starting rule can be put back at any time.
+  "Blocked senders" brings its label back too.
 - **A change that closes a security hole is still only offered.** The file marks it `important`, and the client
   says what could happen above every list of mail, until you choose. What must be safe for everyone goes in
   [core](#what-core-makes-sure-of), not in a rule.
@@ -852,6 +856,7 @@ A mistake would reach strangers in your name, so it needs all of this first:
 | **Counting,** such as "the third failure this week" | A rule would need a memory of other mail. Two deliveries at once, a restore or a run over old mail would each count differently. Which parcels of an order have come [can be known from tags](MODULES.md#questions) |
 | **Quiet hours** | They are about a device, not a message. They belong with [its notification settings](CLIENT-NEEDS.md#phone-notifications) |
 | **Nested rules, "or" between conditions, and "else"** | A list in an `if` covers several values, and two rules cover the rest. The spike's rules needed none |
+| **Looking up the people you write to,** with `run contacts email=message.to` | Later, perhaps. `contacts` takes one address, and would have to say which of many it means. It must also keep no Bcc address |
 | **A special "no thread" thread** | [After everything](#after-everything) does it more simply |
 | **"When to ask 'Still want this?'"** as a rule | It would need a timer and a commit for each thread. The client works it out from the place's `at` and `keptAt`, and how long to wait is [its own setting](PROTOCOL.md#settings-for-each-app) |
 
