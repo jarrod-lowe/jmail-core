@@ -21,6 +21,7 @@ The design it led to is in [RULES.md](../../docs/design/architecture/RULES.md) a
 | [rules/](rules/) | The rules, as text and as the JSON that would be stored. A test checks that they match |
 | [handler.py](rulespike/handler.py) | The rule handler |
 | [exchange.py](rulespike/exchange.py) | How core talks to a module, and what it refuses |
+| [tests/test_defaults.py](tests/test_defaults.py) | All 512 ways to turn default rules off |
 | [modules.py](rulespike/modules.py) | The modules, built in and plugins |
 | [core.py](rulespike/core.py) | Answers questions, notices changes, and carries out the actions |
 | [types.py](rulespike/types.py) | The types of message, and their flags |
@@ -69,7 +70,7 @@ if the contacts can't be read, a rule that archives everything except family's m
 value it is compared with is missing. It isn't a check of who sent the message: somebody forging your sister's address has
 no labels, so isn't an exception.
 
-**The description** is plain text of up to 500 characters, and the handler never reads it. Those of built-in rules are
+**The description** is plain text of up to 500 characters, and the handler never reads it. Those of default rules are
 core's words, so they would be translated. The user's are not.
 
 ## The verbs
@@ -107,9 +108,38 @@ all of them, and core carries them out:
 - **There is room for sending, and none is built.** A type of message has a flag that says it sends, and `addMessage`
   refuses those when a rule is saved and again when it is carried out.
 
+### Default rules
+
+**The rules in [first.txt](rules/first.txt) and [last.txt](rules/last.txt) are only defaults** (the owner, 2026-12-29). They
+are on in a new account, and the user can turn any of them off, spam and AI summaries included. One that is off is left
+out of the list, and the rest keep their order. Their steps can't be changed.
+
+**What core makes sure of depends on none of them.** With each of the 512 choices, every message was in one thread, in one
+place. Suspect mail joined and tagged nothing, `summariser=none` kept text from the model, and with "Summarise" off
+nothing went to it.
+
+| Off | What you would see |
+| --- | --- |
+| Suspect mail | It is in `inbox` with a notification, in a thread of its own, unless a rule of yours files it |
+| Spam check | The same for spam, which can also join a real thread by a reply header |
+| Replies to you | A rule of yours can take an answer out of the conversation you wrote in. Otherwise "Join" keeps it there |
+| Join | Each reply starts a thread of its own, unless it answers you or a rule of yours joins it |
+| Answers | **An answer to something waiting stays there, with no notification** |
+| Back again | **New mail in a thread that is in `archive` or `trash` stays there, with no notification** |
+| New mail | It is in `inbox` as usual, **but with no notification.** "No place yet" puts it there after "Notify" has looked |
+| Summarise | No AI summary, unless a rule of yours asks for one. |
+| Notify | Nothing reaches the phone, unless a rule of yours says so |
+
+- **The lost notification** has a one-line fix that keeps the order: "Notify" could say `isNot archive, listen, …` in place
+  of `is inbox, now`, as `isNot` holds when there is no place yet. A test shows it works. "New mail" would then do nothing
+  that "No place yet" doesn't, and could go. The rules here are unchanged, as that is for the owner.
+- **With "Suspect mail" or "Spam check" off, more text goes to the model and to plugins,** as the `stop` kept it from every
+  rule below. A rule of yours that says `summariser=none` still keeps it back from the model. But one that counted on such
+  mail having been stopped will act on it, though it can't join suspect mail to a thread.
+
 ### After everything
 
-Two more rules always run last, in [after.txt](rules/after.txt):
+Two more rules always run last and can't be turned off, in [after.txt](rules/after.txt):
 
 ```text
 rule no-thread "No thread yet"
@@ -333,6 +363,6 @@ Lines of code, without blank lines, comments and docstrings:
 
 | Handler | Modules | Exchange | Core | Check on saving | Notation |
 | --- | --- | --- | --- | --- | --- |
-| **66** | 176 | 74 | 403 | 152 | 112 |
+| **66** | 176 | 74 | 408 | 152 | 112 |
 
 **Core is the big part,** not the modules. Over a third of it decides what the actions come to, with every guarantee in it.

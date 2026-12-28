@@ -483,7 +483,7 @@ def test_a_rule_cant_write_under_a_modules_name(tag, stored):
     assert walk.core.threads[row["thread"]]["tags"] == stored
 
 
-def test_a_built_in_rule_cant_tag_for_a_forged_sender_either():
+def test_a_default_rule_cant_tag_for_a_forged_sender_either():
     walk = Walk("", yours=[])
     text = 'rule t "T"\n run order\n tagThread value=order.tracking'
     walk.core.groups[2]["rules"] = parse(text)

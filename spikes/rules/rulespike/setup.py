@@ -67,8 +67,9 @@ TWO_LABELS = [
 ]
 
 
-def new_core(yours=None, contacts=CONTACTS, replace=()):
-    """`replace` swaps modules for others of the same name, such as one that crashes."""
+def new_core(yours=None, contacts=CONTACTS, replace=(), off=()):
+    """`replace` swaps modules for others of the same name, such as one that crashes. `off` turns
+    off default rules."""
     chosen = {m["manifest"]["name"]: m for m in modules.BUILT_IN + modules.PLUGINS}
     chosen |= {m["manifest"]["name"]: m for m in replace}
     core = Core(
@@ -79,6 +80,7 @@ def new_core(yours=None, contacts=CONTACTS, replace=()):
         load("after"),
         contacts,
         LABELS,
+        off,
     )
     core.new_thread("archive", "th_backups")  # the thread the user picked
     return core

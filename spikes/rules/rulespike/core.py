@@ -35,7 +35,14 @@ MOST = 2  # messages added because of one that arrives, and finished
 
 
 class Core:
-    def __init__(self, modules, first, yours, last, after, contacts=(), labels=()):
+    def __init__(self, modules, first, yours, last, after, contacts=(), labels=(), off=()):
+        """`first` and `last` are the default rules, and `off` has the IDs of those that the user
+        has turned off. The two in `after` always run."""
+        defaults = {rule["id"] for rule in (*first, *last)}
+        for rule_id in off:
+            if rule_id not in defaults:
+                raise ValueError(f"{rule_id} isn't a default rule, so it can't be turned off")
+        first, last = ([r for r in rules if r["id"] not in off] for rules in (first, last))
         self.modules = {}
         for module in modules:
             self.register(module)

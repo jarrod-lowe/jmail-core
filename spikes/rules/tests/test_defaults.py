@@ -1,0 +1,206 @@
+"""The default rules, each of which the user can turn off. What core makes sure of mustn't depend on
+any of them."""
+
+from collections import Counter
+from itertools import chain, combinations
+from random import Random
+
+import pytest
+from test_core import busy_week
+
+from rulespike.core import PLACES, STANDARD
+from rulespike.notation import parse
+from rulespike.setup import load, new_core
+from rulespike.walks import COURIER, NAS, POWER, SHOP, SISTER, WINNER, Walk
+
+DEFAULTS = [rule["id"] for name in ("first", "last") for rule in load(name)]
+EVERY_CHOICE = list(chain(*(combinations(DEFAULTS, n) for n in range(len(DEFAULTS) + 1))))
+CLINIC = "desk@clinic.example"
+STRANGER = "new@stranger.example"
+
+
+def sent_to_the_model(walk):
+    return {m for m, kept in walk.core.messages.items() if kept.get("summary") == STANDARD}
+
+
+def check(walk):
+    """Every message is in one thread, and every thread in one place."""
+    held = [m for thread in walk.core.threads.values() for m in thread["messages"]]
+    assert Counter(held) == Counter(list(walk.core.messages))
+    assert all(
+        m in walk.core.threads[k["thread"]]["messages"] for m, k in walk.core.messages.items()
+    )
+    assert all(thread["place"] in PLACES for thread in walk.core.threads.values())
+    assert walk.core.log == []
+
+
+def suspect(walk, *mail, **extra):
+    row = walk.mail("", *mail, suspect=True, **extra)
+    thread = walk.core.threads[row["thread"]]
+    assert (thread["messages"][0], thread["tags"]) == (row["message"], set())
+    assert all(m == row["message"] or m[0] == row["message"] for m in thread["messages"])
+
+
+def test_there_are_nine_defaults_and_the_two_after_everything_cant_be_off():
+    assert len(DEFAULTS) == 9 and len(EVERY_CHOICE) == 512
+    for name in ("no-thread", "no-place", "orders", "no-such-rule"):
+        with pytest.raises(ValueError, match=f"{name} isn't a default rule"):
+            new_core(off=[name])
+
+
+def test_a_default_that_is_off_is_left_out_and_the_rest_keep_their_order():
+    on = [
+        r["id"] for group in new_core(off=["spam-check", "answers"]).groups for r in group["rules"]
+    ]
+    before = [r["id"] for group in new_core().groups for r in group["rules"]]
+    assert on == [r for r in before if r not in ("spam-check", "answers")]
+    mine = parse('rule join "Mine"\n moveThread place=now')
+    assert Walk("", yours=mine, off=["join"]).mail("", SHOP, "Hello")["place"] == "now"
+
+
+@pytest.mark.parametrize("off", EVERY_CHOICE, ids=lambda off: "+".join(off) or "none")
+def test_what_core_makes_sure_of_holds_whichever_are_off(off):
+    walk = Walk("", off=off)
+    core = walk.core
+    order = walk.mail("", SHOP, "Order 1001", "Thank you.")
+    core.you_write(order["thread"], "you1")
+    suspect(walk, SHOP, "Order 1001", "TRK-A1", references=["you1"])
+    suspect(walk, STRANGER, "Re", WINNER, references=[order["message"]], verified=False)
+    clinic = [walk.mail("", CLINIC, "Results", verified=v)["message"] for v in (True, False)]
+    clinic.append(walk.mail("", CLINIC, "Re", references=[order["message"]])["message"])
+    suspect(walk, CLINIC, "Results", verified=False)
+    clinic.append(walk.rows[-1]["message"])
+    walk.mail("", STRANGER, "Re", WINNER, references=["you1"], verified=False)
+    walk.mail("", NAS, "Backup failed")
+    walk.mail("", POWER, "Your bill", "Amount due $120. Due 2027-03-21.")
+    first = walk.mail("", SISTER, "Hello")
+    for place in ("archive", "desk", "trash", "spam"):
+        core.you_move(first["thread"], place)
+        row = walk.mail("", STRANGER, "Re", references=[first["message"]])
+        assert (row["thread"] == first["thread"]) == (place != "spam" and "join" not in off)
+    walk.mail("", COURIER, "TRK-A1", "It has been delivered.", list="a-list")
+    check(walk)
+    sent = sent_to_the_model(walk)
+    assert not sent & set(clinic)
+    assert bool(sent) == ("summarise" not in off)
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_the_same_with_random_mail_and_a_random_choice(seed):
+    rng = Random(seed)
+    off = rng.choice(EVERY_CHOICE)
+    walk = Walk("", off=off)
+    busy_week(walk, rng)
+    check(walk)
+    assert not any(
+        walk.core.messages[m]["message"]["claimedFrom"] == CLINIC for m in sent_to_the_model(walk)
+    )
+    assert "summarise" not in off or not sent_to_the_model(walk)
+
+
+# --- what the user would see, with one of them off ---
+
+
+def off(name, *mail, before=None, **extra):
+    """An email, or a reply to one of your sister's in a thread that you have put in `before`."""
+    walk = Walk("", yours=[], off=[name] if name else [])
+    if before:
+        first = walk.mail("", SISTER, "Hello")
+        walk.core.you_move(first["thread"], before)
+        extra["references"] = [first["message"]]
+    row = walk.mail("", *mail, **extra)
+    return row["place"], row["notify"], row["summary"], before and row["thread"] == first["thread"]
+
+
+@pytest.mark.parametrize(
+    ("name", "mail", "on", "without"),
+    [
+        (
+            "suspect-mail",
+            {"suspect": True},
+            ("spam", False, "none", None),
+            ("inbox", True, "standard", None),
+        ),
+        (
+            "spam-check",
+            {"text": WINNER},
+            ("spam", False, "none", None),
+            ("inbox", True, "standard", None),
+        ),
+        (
+            "join",
+            {"before": "now"},
+            ("now", True, "standard", True),
+            ("inbox", True, "standard", False),
+        ),
+        (
+            "answers",
+            {"before": "desk"},
+            ("now", True, "standard", True),
+            ("desk", False, "standard", True),
+        ),
+        (
+            "back-again",
+            {"before": "archive"},
+            ("inbox", True, "standard", True),
+            ("archive", False, "standard", True),
+        ),
+        (
+            "back-again",
+            {"before": "trash"},
+            ("inbox", True, "standard", True),
+            ("trash", False, "standard", True),
+        ),
+        # "No place yet" puts it in the inbox, but only after "Notify" has looked.
+        ("new-mail", {}, ("inbox", True, "standard", None), ("inbox", False, "standard", None)),
+        ("summarise", {}, ("inbox", True, "standard", None), ("inbox", True, "none", None)),
+        ("notify", {}, ("inbox", True, "standard", None), ("inbox", False, "standard", None)),
+    ],
+)
+def test_what_you_would_see_with_one_off(name, mail, on, without):
+    mail = {"text": "Hello"} | mail
+    text = mail.pop("text")
+    assert off(None, STRANGER, "Hello", text, **mail) == on
+    assert off(name, STRANGER, "Hello", text, **mail) == without
+
+
+def test_with_replies_to_you_off_your_own_rules_can_take_an_answer_away():
+    def together(off):
+        walk = Walk("", off=off)
+        first = walk.mail("", SHOP, "Hello")
+        walk.core.you_write(first["thread"], "you1")
+        answer = walk.mail("", SHOP, "Order 1001", "Thank you.", references=["you1"])
+        return answer["thread"] == first["thread"]
+
+    assert together([])
+    assert not together(["replies-to-you"])
+
+
+def test_the_notification_would_come_if_notify_named_the_places_that_get_none():
+    """The smallest fix for "New mail" being off. It isn't in the rules, as it is for the owner."""
+    fixed = "isNot archive, listen, desk, think, day, spam, trash"
+    for off in ([], ["new-mail"]):
+        walk = Walk("", off=off)
+        (notify,) = [r for r in walk.core.groups[2]["rules"] if r["id"] == "notify"]
+        (new,) = parse(f'rule n "N"\n run currentThread\n if currentThread.place {fixed}')
+        notify["steps"][:2] = new["steps"]
+        assert walk.mail("", SHOP, "Hello")["notify"]
+        assert not walk.mail("", STRANGER, "Spring", list="garden")["notify"]
+
+
+def test_your_rules_act_on_suspect_mail_when_suspect_mail_is_off():
+    """But they still can't join it to anything. Its text goes to plugins and the model."""
+    text = """
+rule bills "Bills"
+  run message
+  run bill
+  labelThread label=lb_x
+  joinThread thread=th_backups"""
+    walk = Walk("", yours=parse(text), off=["suspect-mail"])
+    row = walk.mail("", POWER, "Your bill", suspect=True)
+    assert (row["labels"], row["thread"] == "th_backups") == (["x"], False)
+    assert (row["summary"], ("m1", "bill") in walk.core.runs) == ("standard", True)
+    walk = Walk("", yours=parse(text))
+    walk.mail("", POWER, "Your bill", suspect=True)
+    assert ("m1", "bill") not in walk.core.runs
+    assert not sent_to_the_model(walk)

@@ -1,4 +1,4 @@
-# Built in, and run first. A `stop` here ends everything.
+# Default rules that run first. You can turn any off. A `stop` here ends everything.
 
 rule suspect-mail "Suspect mail"
   | Mail that its own sender's domain says to refuse. It comes first, so that nothing else reads it

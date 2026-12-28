@@ -18,7 +18,11 @@ COLUMNS = (
     ("Summary", 18),
     ("Notify", 6),
 )
-GROUPS = (("first", "Built in, first"), ("yours", "Yours"), ("last", "Built in, last"))
+GROUPS = (
+    ("first", "Default rules, first (you can turn any off)"),
+    ("yours", "Yours"),
+    ("last", "Default rules, last (you can turn any off)"),
+)
 
 
 def cells(row):
@@ -51,7 +55,7 @@ def demo():
                     "\n", "\n    "
                 )
             )
-    print("After everything (always runs, and nobody can change it)")
+    print("After everything (always run, and can't be turned off)")
     print(textwrap.indent(notation.show(load("after")), "  "))
     print("\nTHE MAIL")
     for walk in all_walks():

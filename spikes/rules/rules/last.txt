@@ -1,4 +1,4 @@
-# Built in, and run last, so anything a rule above chose has already won.
+# Default rules that run last. You can turn any off. They are last, so anything a rule above chose has already won.
 
 rule join "Join"
   | Ordinary replies. Below your rules, so theirs is the first choice of thread.
