@@ -15,7 +15,7 @@ All under `/v1/accounts/{acct}` except the first four.
 | `POST /v1/invites:accept` | First login only: takes the invite code |
 | `PATCH`, `DELETE /v1/app-settings` | Changes some of [this app's settings](#settings-for-each-app), or clears them all |
 | `GET /threads?list=&before=&at=&fields=` | A page of any [label](ORGANISING.md#labels), places included, newest first. `at` is a date or a position |
-| `GET /threads/{id}?fields=&content=` | The thread and its messages. `content=auto` includes the bodies of unread messages and the latest, up to 5 |
+| `GET /threads/{id}?fields=&content=` | The thread and its messages, newest first, 50 at a time with a cursor. `content=auto` includes the bodies of unread messages and the latest, up to 5 |
 | `GET /messages/{id}/content/{version}` | One body. A version never changes, so a client fetches it once |
 | `POST /threads:modify` | Labels to put on (with a day if one needs it) and take off, read, "still wanted", ["later"](CLIENT-NEEDS.md#left-for-later) on up to 100 threads. **Putting on a place is a move,** and says [what the client had seen](ORGANISING.md#moving-a-thread-that-has-just-changed). A result for each |
 | `POST /messages:modify` | Read state of single messages, and [`done`](ORGANISING.md#next-steps) on one of a type with `untilDone` |

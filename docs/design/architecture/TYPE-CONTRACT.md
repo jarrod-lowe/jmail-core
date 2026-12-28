@@ -95,7 +95,8 @@ Details of a message that a [rule](ORGANISING.md#what-a-rule-can-match) can matc
 `detail`, so a type hands these over separately. They are what the type's own
 [parser](ORGANISING.md#variables-and-parsers) found.
 
-**A type's own** are named `<type>.<key>` in a rule:
+**A type's own** are read in a rule with [`run`](ORGANISING.md#variables-and-parsers) and the type's name, as in `run`
+email, which gives `email.reason`:
 
 - **The manifest lists them:** a `key`, a `kind` (`text`, `choice`, `address` or `yesNo`), and for a `choice` the
   values that have a name. Its `words` name each one. A value without a name is shown as it is.
@@ -103,12 +104,12 @@ Details of a message that a [rule](ORGANISING.md#what-a-rule-can-match) can matc
   characters each. One the manifest doesn't list is dropped, not refused.
 - One added to a manifest later exists only on messages that arrive after that.
 
-**Two are common to every type.** Core names and words them, so no manifest lists them or uses their names. One that
-is left out is `no`:
+**Two are common to every type,** and read with `run` message, as `message.suspect` and `message.automatic`. Core names
+and words them, so no manifest lists them or uses their names. One that is left out is `no`:
 
 | | `yes` when | [Built-in rule](ORGANISING.md#the-built-in-rules) that uses it |
 | --- | --- | --- |
-| `suspect` | The type thinks the message is forged or spam | "Suspect mail": it joins nothing, and goes in spam |
+| `suspect` | The type thinks the message is forged or spam | "Suspect mail": it starts a thread of its own, in spam |
 | `automatic` | It is an out-of-office reply or similar | "Answers": it doesn't bring a waiting thread back |
 
 **A stranger can write what most variables are taken from.** So they may make a rule match, and
@@ -258,24 +259,30 @@ type.
 
 ### How core finds the thread
 
-Core's rules, the same for every type. Keys are opaque, and separate for each type.
+This is what [`run` findThread](ORGANISING.md#variables-and-parsers) does, the same for every type. The
+[rules](ORGANISING.md#the-built-in-rules) then decide whether to join what it finds. Keys are opaque, and separate for
+each type.
 
-**A message skips all of this if a rule [stops](ORGANISING.md#stop) before "Join",** as the [built-in
-rule](ORGANISING.md#the-built-in-rules) for `suspect` mail does. Core ignores its keys, `own`
-included, starts a thread for it alone, and points no keys at that thread. So it can't pull a real thread into
-spam by reusing a real message's ID, or catch a real message that arrives later. If the user moves it out of
-spam, core then registers those of its keys that nothing else uses.
+**A `suspect` message never gets this far,** as a built-in rule [stops](ORGANISING.md#stop) the list first. It starts
+a thread for itself alone, in spam.
 
-1. If the message is a reply sent from here, its thread is already known.
-2. Look up `own`. **It exists if a reply arrived first** and reserved it.
-3. Look up `joins` in order. The first that exists wins.
-4. If `weak.search` is set, look up its key. **A weak key holds up to 10 threads**, the most recently used,
+1. Look up `own`. **It exists if a reply arrived first** and reserved it.
+2. Look up `joins` in order. The first that exists wins.
+3. If `weak.search` is set, look up its key. **A weak key holds up to 10 threads**, the most recently used,
    as unrelated threads often share a subject. The newest that is recent enough wins, and that shares a
    participant if asked. Every message *registers* its weak key, but only some *search* by it.
-5. Otherwise start a thread.
-6. Point `own` and every `joins` key at that thread, **including keys of messages not yet seen**. One of
-   these already used by another live thread is left alone, unless that thread is in spam, when the key
-   moves to this one. The weak key instead **adds** this thread to its list, or moves it to the front.
+4. Otherwise it finds nothing.
+
+A reply sent from here needs none of this, as its thread is known.
+
+**Once the message is in a thread, whichever rule put it there or if it started one,** core points `own` and every
+`joins` key at that thread, **including keys of messages not yet seen**. One of these already used by another live
+thread is left alone, unless that thread is in spam, when the key moves to this one. The weak key instead **adds**
+this thread to its list, or moves it to the front.
+
+**A message that starts a thread in `spam` points no keys at it.** So it can't catch a real message that arrives
+later, by reusing its ID. If the user moves it out of spam, core then registers those of its keys that nothing else
+uses.
 
 **A stranger can write any key**, so two rules limit what that does. A key reserved for a message
 not yet seen counts only if the two messages share a participant besides the account's own
@@ -284,7 +291,8 @@ sender](DATA-MODEL.md#trash-spam-and-new-mail).
 
 A key that leads to a thread being purged counts as absent. In a weak key, only that thread's entry does.
 
-If the keys lead to two threads, the first wins and core records a merge candidate. Acting on it
+If the keys lead to two threads, the first wins and core records a merge candidate, unless
+a rule of the user's chose the thread. Acting on it
 is the later merge feature.
 
 ## 3. Events from core

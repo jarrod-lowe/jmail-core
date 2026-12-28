@@ -132,9 +132,10 @@ worst:
 | Label rows and month rows: the place, 9 labels (the limit), `flagged`, `sent`, `drafts`, `all` and `unread`, 4 each | 60 |
 | Thread keys, at most 12 | 12 |
 | Vector count, usage, and two rows removed: `PREP`, and `PURGE` or `BACK` (a thread never has both) | 4 |
-| **Always in the commit** | **82** |
+| Check on the thread its keys led to, if a rule joined it to [another](ORGANISING.md#joining-a-thread) | 1 |
+| **Always in the commit** | **83** |
 | Messages [added by rules](ORGANISING.md#adding-a-message), at most 3: the message, its membership, a tombstone check and its `PREP` row removed, 4 each | 12 |
-| **With those** | **94** |
+| **With those** | **95** |
 | People and address rows | what fits, and the rest by `enrich` at once afterwards |
 
 **An added message needs no commit of its own.** It shares the log row, the thread's rows, and the vector and usage
@@ -244,12 +245,12 @@ These are [places](ORGANISING.md#places), and a thread is in one place only. Tra
 `all`. A new message brings a thread back from archive or trash ([decision 8](README.md#decisions-for-the-owner)), by a
 [built-in rule](ORGANISING.md#the-built-in-rules) or one of your own.
 
-**Spam is dealt with at the top of [the list](ORGANISING.md#the-built-in-rules), before any of your rules:**
+**Spam is dealt with at the top of [the list](ORGANISING.md#the-built-in-rules), before any rule can join a thread:**
 
 | A new message | Then |
 | --- | --- |
-| Is [`suspect`](TYPE-CONTRACT.md#variables) | "Suspect mail": it [joins nothing](TYPE-CONTRACT.md#how-core-finds-the-thread), and starts a thread in spam |
-| Would join a thread in spam | "Join" decides. If **every** incoming message in the thread is verified and from one address, and this one is too, it stays in spam, unread. Otherwise it starts a thread of its own, so nobody can hide real mail by getting a thread marked as spam first |
+| Is [`suspect`](TYPE-CONTRACT.md#variables) | "Suspect mail": it starts a thread of its own there, and [no keys point to it](TYPE-CONTRACT.md#how-core-finds-the-thread) |
+| Would join a thread in spam | Core decides, whichever rule asked. If **every** incoming message in the thread is verified and from one address, and this one is too, it stays in spam, unread. Otherwise [that isn't a choice of thread](ORGANISING.md#joining-a-thread), and unless another rule has one the message starts its own, so nobody can hide real mail by getting a thread marked as spam first |
 
 **Any way out of trash or spam removes the `PURGE` row in the same commit**, including moving it by hand.
 Otherwise trashing it again later would delete it on the old date.
@@ -352,8 +353,9 @@ the right place. Search needs no change, as vectors don't hold the thread.
 - **So a rule made, changed or deleted since the restore point makes no difference to what it had already added.** Its
   words, your changes to them, and whether it is done or deleted all come back.
 - Clients need nothing special: comparing puts them right. Changes to labels, places, rules and read state made since
-  the restore point are lost. **So the runbook pauses summaries first,** until the user has checked for a lost rule
-  that kept something from the model.
+  the restore point are lost, so mail that a lost rule put in a thread you picked is back in the thread its keys lead
+  to. **So the runbook pauses summaries first,** until the user has checked for a lost rule that kept something from
+  the model.
 - **Nor may it undo a change of who owns what.** Every change to [directory rows](#directory-rows),
   removals included, adds a numbered `DIRLOG` row in the same transaction, so **only changes that
   happened are recorded, in their real order**. The row is copied to S3, under a prefix only the base
@@ -373,6 +375,7 @@ the right place. Search needs no change, as vectors don't hold the thread.
   tombstones of every marked purge.
 - **No thread is purged by date for 30 days after a restore**, as one taken out of the trash since the
   restore point is back in it.
-- Export is a Step Functions job: raw originals with their media types, and JSON Lines for threads, labels, people and
-  summaries, and for messages with no original, such as notes and next steps, with which are done and which a rule
-  wrote. Raw email comes out as EML without core knowing what EML is.
+- Export is a Step Functions job: raw originals with their media types, and JSON Lines for threads, labels, people,
+  summaries and rules, and for messages with no original, such as notes and next steps, with which are done and which
+  a rule wrote. A rule for a thread that is gone comes out as it is, and says so. Raw email comes out as EML without
+  core knowing what EML is.

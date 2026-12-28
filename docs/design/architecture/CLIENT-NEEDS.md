@@ -44,6 +44,7 @@ Nothing is built. **Designed** means another page says how. **Proposed** means i
 | Blocks a sender | [A rule that moves to spam](ORGANISING.md#trash-and-spam) | Designed. **Not in the mock-up yet** | 6 |
 | Leaves mail out of summaries, or gives it a summary of your own | [Summaries by rule](ORGANISING.md#summaries) | Designed. **Not in the mock-up yet** | 7 |
 | Archives, files or marks mail read by rule, and says which rule did it | [Your rules](ORGANISING.md#when-your-rule-moves-a-thread) | Designed. **Not in the mock-up yet** | 6 |
+| Sends messages like this one to a thread you pick | [Joining a thread](ORGANISING.md#joining-a-thread) | Designed. **Not in the mock-up yet** | 6 |
 | Adds a next step or note by rule, and says which rule wrote it | [Adding a message](ORGANISING.md#adding-a-message) | Designed. **Not in the mock-up yet** | 11 |
 | Shows the built-in rules above and below yours in one list, and changes their few values | [Built-in rules](ORGANISING.md#the-built-in-rules) | Designed. **Not in the mock-up yet** | 6, 9 |
 | **Everything** | | | |

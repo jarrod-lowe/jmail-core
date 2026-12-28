@@ -370,9 +370,11 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | 21. Next steps | A private message, like a note, and not a field of the thread (2026-12-27). [How](ORGANISING.md#next-steps) |
 | 22. Rules that add a message | A rule can add a note or next step to the thread (2026-12-27). Never anything that is sent. [How](ORGANISING.md#adding-a-message) |
 | 23. Parsers | They give variables that rules use. A type's own come first, and others, perhaps for spam, later (2026-12-27). [How](ORGANISING.md#variables-and-parsers) |
-| 24. Rules are steps | A list read from top to bottom: check, run a parser, act, stop (2026-12-27). [Steps](ORGANISING.md#steps). **Proposed:** the [order of the list](ORGANISING.md#the-built-in-rules), and that [`stop`](ORGANISING.md#stop) in your rule skips only yours |
+| 24. Rules are steps | A list read from top to bottom, of three kinds: `run`, `if` and an action (2026-12-27). [Steps](ORGANISING.md#steps). **Proposed:** the [order of the list](ORGANISING.md#lists-and-order), and that [`stop`](ORGANISING.md#stop) in your rule skips only yours |
 | 25. What a parser found | Stored on the message, so it runs once (2026-12-27). [How](ORGANISING.md#what-a-parser-found-is-kept), as proposed |
 | 26. Sweep and Inbox | **Proposed:** one place, `inbox`, which a client shows as Sweep |
+| 27. No magic names | `run` is the only way a rule gets a value, and its name goes in front (2026-12-27). [How](ORGANISING.md#variables-and-parsers). **Proposed:** your rules can't read the thread |
+| 28. A thread you picked | A rule can put messages in one (2026-12-27). [How](ORGANISING.md#joining-a-thread), as proposed: only from a verified sender, and an answer to you stays with its conversation |
 | Storage | [Invariant 2](#invariants) |
 
 ## Checks to build in
@@ -404,6 +406,9 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | A rule that trashes | A message it matches, in a thread that is archived, waiting or in the inbox, moves nothing. A forged copy of a blocked sender still goes to spam |
 | Rules that disagree | Two of your rules with different moves give the first one's place, and both their labels, whatever the timing. Changing the order while mail arrives gives one or the other, never a mixture |
 | Stop | A rule of yours that only labels and stops, for a reply in an archived thread: the thread is back in `inbox`. No order of your rules lets suspect mail join a thread or leaves a thread with no place. A rule changed while its message is being committed gives the old result or the new one, never a mixture |
+| Names in rules | A rule with a value and no `run` for it above is refused, and so are a type and a parser with the same name. The built-in rules pass the same check as anyone's, less what only yours may not do |
+| Joining a thread you picked | Reports from a verified sender join it. One from a forged sender, an answer to mail you sent, and `suspect` mail don't. With the thread deleted, being deleted, in spam or merged while the message is being committed, it is in exactly one thread, and visible |
+| No rule at all | With every rule removed, each message is stored in a thread of its own, in `inbox` |
 | A parser runs once | Three rules that run it, a commit that starts again, and a delivery killed just before the commit: one run. A restore makes none. One that times out ends its rule, and the message is in `inbox` |
 | A broken rule | One of your rules made to fail: the message is still stored, in `inbox`. If the rule said `none`, its text still isn't sent to the model |
 | Kept out of summaries | Marked text in a message that a rule leaves out is in no request to the model: not when a later message arrives, nor from the sweep or a new parse |
@@ -428,7 +433,7 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | Texts, calls | A new repo each. Recordings are files, and transcripts are `text` |
 | Replying on another channel | Core: an action names the target message and the type to send with |
 | Moving, merging and splitting threads | Core: [chunked jobs](DATA-MODEL.md#moving-merging-and-splitting) |
-| Rules that keep messages together or apart | [Your own rules above "Join"](ORGANISING.md#later-keeping-messages-together-or-apart), after splitting and merging exist |
+| Rules that keep messages about the same thing together | [`joinSame`](ORGANISING.md#later-keeping-messages-together-or-apart), after splitting and merging exist |
 | Parsers: rules that fill in details, and spam checking | [More parsers](ORGANISING.md#later-more-parsers), from a pattern, core or another repo |
 | Rules that act on more than an arriving message | [The rules](ORGANISING.md#rules) already have a **when**. They must not read summaries |
 | Phone notifications | A core consumer of the bus. [Proposed](CLIENT-NEEDS.md#phone-notifications) |

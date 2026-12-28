@@ -258,7 +258,7 @@ feature](architecture/DATA-MODEL.md#import-a-later-version), which stays out.
 | --- | --- | --- | --- |
 | 5.1 | core | `POST /threads:modify` for read and unread, with `Idempotency-Key` | Sent twice, it changes things once. The reply gives the new state |
 | 5.2 | core | [Labels](architecture/ORGANISING.md#labels) as data: the built-in ones, the `place` set, and an entry on the thread for each. Moving by hand | Each move can be reversed. After random moves at once, every thread is in exactly one place |
-| 5.3 | core | The rule engine: [steps](architecture/ORGANISING.md#steps) and [`stop`](architecture/ORGANISING.md#stop), with only the [built-in rules](architecture/ORGANISING.md#the-built-in-rules) for a message that arrives or is saved, less "Summarise" and "Notify". "Suspect mail" and "Join" take over what 4.4 did | Each rule has a test. The engine's code names no ordinary place |
+| 5.3 | core | The rule engine: [steps](architecture/ORGANISING.md#steps), [`run`](architecture/ORGANISING.md#variables-and-parsers) for `message`, `findThread` and `thread`, and [what core does whatever the rules say](architecture/ORGANISING.md#whatever-the-rules-say). With only the [built-in rules](architecture/ORGANISING.md#the-built-in-rules) for a message that arrives or is saved, less "Summarise" and "Notify". "Suspect mail", "Replies to you" and "Join" take over deciding which thread, and 4.4's code becomes `findThread` | Each rule has a test. The engine's code names no ordinary place |
 | 5.4 | core | [`seen`](architecture/ORGANISING.md#moving-a-thread-that-has-just-changed), and [what may join a thread in spam](architecture/DATA-MODEL.md#trash-spam-and-new-mail) | Real mail can't be hidden by a thread marked as spam, or by a move that crosses a reply |
 | 5.5 | core | Your own labels: create, rename, delete, put on, take off. `flagged` | Up to 100 threads in a call, with a result for each |
 | 5.6 | core | `POST /messages:modify`, for the read state of one message | Marking one email unread leaves the others alone |
@@ -302,6 +302,7 @@ Bedrock calls cost money, so the first one needs your approval.
 | 6.15 | core | [Your rules may move threads](architecture/ORGANISING.md#when-your-rule-moves-a-thread), in the order you choose | The [checks](architecture/README.md#checks-to-build-in) for a rule that archives, one that trashes, and rules that disagree |
 | 6.16 | core | Applying a rule to old mail, to label, move or both, and undoing it | It moves only what is still in the inbox and matches in full. Undoing leaves alone what you have moved since |
 | 6.17 | core | [Rules that mark read](architecture/ORGANISING.md#what-a-rule-can-do) or correct `senderKind` | A message that a rule marks read never hides an unread one |
+| 6.18 | core | [Rules that join a thread you picked](architecture/ORGANISING.md#joining-a-thread), or give each message its own. New mail only | Its [check](architecture/README.md#checks-to-build-in) passes |
 
 ## Goal 7: summaries
 
@@ -431,8 +432,8 @@ Not planned in detail. Each gets its own goals and pull requests when its turn c
 | --- | --- | --- |
 | **A UI** | [`jmail-web`](https://github.com/jarrod-lowe/jmail-web), on CloudFront. It starts from the OpenAPI document | Goal 10, and you, on what it should be. That is worked out in its own repo |
 | **What someone is asking** | [Picking out the question](architecture/CLIENT-NEEDS.md#what-someone-is-asking) in a thread | A small paid test, and your approval of it |
-| **Rules that keep messages together or apart** | [Your own rules above "Join"](architecture/ORGANISING.md#later-keeping-messages-together-or-apart) | Splitting and merging threads |
-| **More parsers** | The `run` step, [patterns of your own, and spam checking](architecture/ORGANISING.md#later-more-parsers) | 6.13 and 6.14. For any that calls AI or another service, your decision |
+| **Rules that keep messages about the same thing together** | [`joinSame`](architecture/ORGANISING.md#later-keeping-messages-together-or-apart) | Splitting and merging threads |
+| **More parsers** | [Patterns of your own, and spam checking](architecture/ORGANISING.md#later-more-parsers) | 6.13 and 6.14. For any that calls AI or another service, your decision |
 | **Other people** | Invites, storage quotas, closing an account, a second kind of login | Someone else wanting an account |
 
 `ETag`, `Client-Version`, a separately written client, settings for each type and `announce-accounts` wait
