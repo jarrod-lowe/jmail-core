@@ -32,7 +32,7 @@ All under `/v1/accounts/{acct}` except the first four.
 | `POST /rules:preview` | [What a new or changed rule would do](RULES.md#making-one): what it matches, its near misses, how many threads would be deleted or summarised, and later how many plugin runs it needs |
 | `GET /people`, `GET /people/{id}` | People. `starting=` [finds them as you type](CLIENT-NEEDS.md#finding-people-as-you-type), and `label=` lists those with a label |
 | `POST /people`, `PATCH /people/{id}` | Adds or changes a [contact](ORGANISING.md#contacts): its name, addresses, whole domains and labels |
-| `PATCH /settings` | The account's own settings: its language, time zone, and [when a day starts](ORGANISING.md#when-a-day-starts) |
+| `PATCH /settings` | The account's own settings: its language, time zone, [when a day starts](ORGANISING.md#when-a-day-starts), and [the number of days for a place](RULES.md#when-its-time-comes) |
 | `GET`, `PUT /types/{type}/settings` | A type's settings |
 | `GET`, `POST /drafts`, `PATCH`, `DELETE /drafts/{id}` | 0.3: common fields, with [`wantedThread`](CLIENT-NEEDS.md#which-thread-a-message-of-yours-goes-in), the thread it asks for, and `answers`, the message it answers. Also `typeOptions` that core doesn't read. [More](CLIENT-NEEDS.md#drafts) |
 | `POST /messages` | Saves a message of a type that [only saves](TYPE-CONTRACT.md#types-that-only-save), such as a note or a [next step](ORGANISING.md#messages-to-be-done). It may ask for a thread, [`wantedThread`](CLIENT-NEEDS.md#which-thread-a-message-of-yours-goes-in), and the answer has its ID. Comes with the first such type |
@@ -75,7 +75,7 @@ Settings live in one of three places:
 
 | What it affects | Kept | Example |
 | --- | --- | --- |
-| What core does | On the account, with `PATCH /settings` | Language, time zone, when a day starts |
+| What core does | On the account, with `PATCH /settings` | Language, time zone, when a day starts, the number of days for a place |
 | How one app looks and works, on all your devices | Here | Shortcuts, tips dismissed |
 | One device | On the device, never sent | Text size, dark or light |
 

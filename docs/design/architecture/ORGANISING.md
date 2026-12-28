@@ -83,7 +83,7 @@ afterwards**. Checking them later could lose the right message before its label 
 | `listen`, `desk`, `think` | Waiting | Needs headphones, a desk, or some thought |
 | `day` | Waiting | Comes back on a day, or sooner if something arrives |
 | `archive` | – | Done with, and kept |
-| `trash`, `spam` | – | Deleted after 30 days, or as long as [your rule says](RULES.md#deleting-for-good) |
+| `trash`, `spam` | – | Deleted after 30 days, or [as many as you set](RULES.md#when-its-time-comes) |
 
 **Core's code names only `inbox`, `trash` and `spam`:** the place to fall back on, and the two with
 [protections of their own](RULES.md#what-core-makes-sure-of). The rest are only in the data files of labels and rules.
@@ -96,7 +96,7 @@ The entry for a thread's place replaces what were separate fields, and all of it
 | A client wants | From the place's entry |
 | --- | --- |
 | How long it has been there | `at` |
-| The day it returns | `day` |
+| [Its time](RULES.md#when-its-time-comes), whether it has come, and where the thread goes then | `day` or `time`, `came`, `next` |
 | Why it came back | `by`, `at` and `from` |
 | When you last said that you still want it | `keptAt`, the same on every device |
 | When it was [left for later](CLIENT-NEEDS.md#left-for-later) | `leftAt` |
@@ -223,11 +223,8 @@ They have [a page of their own](RULES.md), and so has [what they know](MODULES.m
   mail in one that is in `spam`. [Rules](RULES.md#the-starting-rules) do both (proposed).
 - **"No answer yet" isn't stored.** A client can work it out from the messages: you wrote last, private messages
   aside. So "wait for a reply" is just `day`, and every wait ends.
-- **Once an hour `jobs` returns the threads whose day [has started](#when-a-day-starts).** Each has a `DUE` row, removed
-  in the same commit as any move.
-  A [delay](RULES.md#days-and-delays) uses the same kind of row and the same job.
-- **How long trash and spam are kept is a number in a rule,** "Emptying", and changing it [counts for what is already
-  there](RULES.md#deleting-for-good).
+- **A thread comes back from `day` by a rule,** "Its time", [when its time comes](RULES.md#when-its-time-comes). A
+  delay, and emptying trash and spam, work the same way.
 
 ### When a day starts
 
@@ -235,8 +232,8 @@ They have [a page of their own](RULES.md), and so has [what they know](MODULES.m
 `dayStartsAt`, and is 7 unless you change it (the owner, 2026-12-28). It is a whole hour, and a thread can be up to an
 hour late.
 
-- **It is one setting for every thread that comes back on a day,** whether you or a rule picked the day. So a rule gives
-  only a date.
+- **It is one setting for every day,** whether you, a rule or a place's number of days gave it. So a rule gives only a
+  date.
 - **The time zone is the account's,** another setting. It isn't the device's or the sender's.
 - **Core stores the day, and not a moment.** So if you change either setting, threads that are waiting follow it. Friday
   is then Friday morning where you are now.

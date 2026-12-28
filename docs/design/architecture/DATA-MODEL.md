@@ -55,7 +55,7 @@ Account IDs are lowercase letters and digits. Times in sort keys are zero-padded
 | `OWN` | `<kind>#<value>` | An address the account holds, the name to send as, whether it is the default |
 | `DEV` | `<device>` | Where to send [phone notifications](CLIENT-NEEDS.md#phone-notifications), which ones, and how much they say |
 | `RULES` | `META`, `<rule>` | Your [rules](RULES.md), each with its steps, `enabled`, and [`from`](RULES.md#when-starting-rules-change) if it is a copy of a starting rule. `META` holds the order of each list, the IDs of the starting rules this account has been given or has answered, and a `rev` that changes with any rule and when a label is deleted or restored |
-| `DUE#<yyyy-mm-dd>` | `day#<thread>`, `<hour>#<thread>` | A thread that [comes back that day](ORGANISING.md#when-a-day-starts), as a date in the account's time zone and no hour, so that changing either setting needs no rows rewritten. Or one that [moves after a delay](RULES.md#days-and-delays), with its date and hour in UTC |
+| `DUE` | `day#<yyyy-mm-dd>#<thread>`, `hour#<yyyy-mm-ddThh>#<thread>` | A thread's [time](RULES.md#when-its-time-comes), until it has come. A day, or a place's number of days, is a date in the account's time zone and no hour, so that changing [either setting](ORGANISING.md#when-a-day-starts) needs no rows rewritten. A delay has its date and hour in UTC. Two queries, each from the oldest up to now, find all that is due |
 | `MONTH#<list>` | `<yyyy-mm>` | Threads in the list that month: total, unread, fingerprint. A list is any label, places and core's own included |
 | `VEC` | `<yyyy-mm-dd>` | Vectors by day, for search windows |
 | `WAITING` | `<msg>` | A message in no thread yet: a draft, or one of yours whose [rules are still to run](RULES.md#after-you-save-or-send), with the thread it asks for and its `rev`. Few, so one query finds a thread's, and sync compares them all. Removed by the commit that gives it a thread |
@@ -399,7 +399,7 @@ the right place. Search needs no change, as vectors don't hold the thread.
   thread row is missing, its place and labels come from any label rows left. Otherwise it goes in `spam` if the
   message that started it is `suspect`, and in `inbox` if not, without running your rules, so that nothing is hidden.
   It writes the tombstones of every marked purge.
-- **No `daily` rule deletes anything for 30 days after a restore**, as one taken out of the trash since the
+- **A place's number of days counts again from the day of the restore**, as a thread taken out of the trash since the
   restore point is back in it.
 - **Labels on people and contacts** made since the restore point are lost too, so a new shop has to be added again.
 - Export is a Step Functions job: raw originals with their media types, and JSON Lines for threads with their tags,
