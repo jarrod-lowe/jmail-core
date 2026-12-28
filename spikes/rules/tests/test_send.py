@@ -62,7 +62,7 @@ def test_each_trigger_runs_only_its_own_list(monkeypatch):
     arrives = seen.copy()
     assert not {SOFT, FIRM, "send"} & {name for ids in arrives for name in ids}
     assert core.you_send("d1")["sent"]
-    assert seen[len(arrives) :] == [[FIRM, "blocked-people", SOFT], ["send"]]
+    assert seen[len(arrives) :] == [[FIRM, SOFT, "blocked-people"], ["send"]]
 
 
 # --- holding, and sending anyway ---

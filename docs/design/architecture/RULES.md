@@ -600,7 +600,7 @@ others:
 ### Before a message goes
 
 **A rule can hold a message when you press Send** (the owner, 2026-12-29), such as one that says "see attached" and
-has no file. These rules are in the list for `message.preSend`, and an account starts with this one:
+has no file. These rules are in the list for `message.preSend`, and an account starts with these two:
 
 ```text
 when message.preSend
@@ -611,11 +611,7 @@ rule forgot-file "Forgotten attachment"
   if message.text contains "see attached", "is attached"
   if message.hasFile is false
   holdMessage text="You mention an attachment, but there isn't one." allowSendAnyway=true
-```
 
-Another, which you might add. It finds the person in To, Cc or Bcc, or by their whole domain:
-
-```text
 rule blocked-people "Blocked people"
   run message
   if message.sendAnyway isNot true
@@ -623,6 +619,8 @@ rule blocked-people "Blocked people"
   if contacts.labels contains lb_blocked
   holdMessage text="This goes to someone you blocked."
 ```
+
+The second finds the person in To, Cc or Bcc, or by their whole domain.
 
 - **`holdMessage` is the only action here, and works nowhere else.** Its `text` is written in the rule, up to 200
   characters. All holds count, and you see them together, each with its rule.
@@ -801,6 +799,7 @@ account's language (proposed), and are yours from then on. Core's code knows non
 | When | Rule | Steps | Warning |
 | --- | --- | --- | --- |
 | `message.preSend` | Forgotten attachment | [Above](#before-a-message-goes), with words to look for in the account's language | – |
+| | Blocked people | [Above](#before-a-message-goes) | "You can write to someone you blocked without being asked" |
 | `message.saved` | New thread of yours | `run` currentThread; `if` `currentThread.isNew` is true; `moveThread place=now` | – |
 | | Summarise what you write | As "Summarise" | – |
 | `day.comes` | Its day | `run` currentThread; `if` `currentThread.place` is day; `moveThread place=now` | "Threads you put off won't come back by themselves", and how many are waiting |

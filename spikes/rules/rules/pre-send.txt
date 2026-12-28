@@ -8,11 +8,3 @@ rule everyone "Everyone at the club"
   run message
   if message.to contains "everyone@club.example"
   holdMessage text="Only the secretary writes to the whole club." allowSendAnyway=false
-
-rule blocked-people "Blocked people"
-  | It finds somebody you blocked in To, Cc or Bcc, or by their whole domain.
-  run message
-  if message.sendAnyway isNot true
-  run contacts email=message.to
-  if contacts.labels contains lb_blocked
-  holdMessage text="This goes to someone you blocked."
