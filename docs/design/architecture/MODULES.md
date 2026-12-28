@@ -89,7 +89,8 @@ answers them and calls again, with every answer so far. The module keeps nothing
 
 ```json
 { "contractVersion": 1, "call": "c_81",
-  "message": { "type": "email", "subject": "Order 1001 is on its way", "text": "Tracking TRK-A1." },
+  "message": { "type": { "id": "email" }, "subject": "Order 1001 is on its way",
+               "text": "Tracking TRK-A1." },
   "args": { "issuer": "ct_shop" }, "answers": [] }
 ```
 
@@ -143,14 +144,15 @@ told.
 
 ### References
 
-**A thread, place or label in a result must be one the module was given,** in its arguments or an answer. Any other
-refuses the whole result. So a module can choose between threads that core found, and can never name one.
+**A thread, place, label or message type in a result must be one the module was given,** in the message, its arguments
+or an answer. Any other refuses the whole result. So a module can choose between threads that core found, and can never name one.
 
-All three are written `{ "id": … }`, as [a constant in a rule](RULES.md#the-stored-form) is. The manifest says which kind
-each is, and core checks that it is one. **Text from a message is never an ID:** where a reference belongs, text is
+All are written `{ "id": … }`, as [a constant in a rule](RULES.md#the-stored-form) is. The manifest says which kind each
+is, and core checks that it is one. **Text from a message is never an ID:** where a reference belongs, text is
 refused.
 
-In a call to a plugin a reference is only a stand-in, such as `r1`, good for that call. Real thread IDs stay in core.
+In a call to a plugin a reference is only a stand-in, such as `r1`, good for that call. Real thread IDs stay in core. A
+message type is the exception, sent by its own ID, as that says nothing about you.
 
 ### Limits
 

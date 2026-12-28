@@ -194,8 +194,9 @@ order there is `order.number`. `as` gives a run another name, for running a modu
 
 - **A name belongs to its rule.** So moving or deleting one rule never breaks another.
 - **Each value has a kind,** which the [module's manifest](MODULES.md#the-manifest) gives: `text`, `choice`,
-  `address`, `yesNo` (`true` or `false`), `number`, `date` (a day with no time), a reference to a `thread` or `place`,
-  or `labels`, a list of them.
+  `address`, `yesNo` (`true` or `false`), `number`, `date` (a day with no time), `type` (a message type), a
+  reference to a `thread` or `place`, or `labels`, a list of them. **A `type` is an ID that core gives,** so it is
+  written bare, as in `message.type is email`.
 - **A value may be missing,** as when a message has no order number, or the module failed. An action with a missing
   value for any argument is skipped, and the rule goes on.
 
@@ -652,7 +653,7 @@ order is fixed.
 
 ```text
 run message
-if message.type is "email"
+if message.type is email
 run contacts email=message.from
 if contacts.count is 0
 run spam
