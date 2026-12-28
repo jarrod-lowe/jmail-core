@@ -229,7 +229,9 @@ They have [a page of their own](RULES.md), and so has [what they know](MODULES.m
 - **A thread is given its due date as it goes into trash or spam,** and only that date decides when "Emptying" deletes
   it, [if that is on](RULES.md#turning-one-off).
   So a changed number of days counts for what goes in from then on. Nothing is suddenly due, and nothing waits longer
-  than it was going to.
+  than it was going to, but for the next point.
+- **New mail that stays in a thread in `trash` starts its days again** (proposed), so that mail has them in full. [Not
+  in `spam`](DATA-MODEL.md#trash-spam-and-new-mail).
 
 ### When a day starts
 

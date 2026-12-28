@@ -134,7 +134,7 @@ worst:
 | Label rows and month rows: the place, 9 labels (the limit), `flagged`, `sent`, `drafts`, `all` and `unread`, 4 each | 60 |
 | Thread keys, at most 12 | 12 |
 | Vector count, usage, and `PREP` removed | 3 |
-| A due row removed and another added, each a `PURGE` or a `DUE`, as a thread has one at a time | 2 |
+| A due row removed and another added, each a `PURGE` or a `DUE`, as a thread has one at a time. A new date for one in trash counts as this | 2 |
 | [Tags](RULES.md#tags) asked about or set, at most 4: each row written, or checked | 4 |
 | Checks on threads it asked about and didn't join: the one [`findThread`](MODULES.md#built-in-modules) found, and the one whose tags were read | 2 |
 | **Always in the commit** | **89** |
@@ -262,8 +262,13 @@ mail is summarised up front, at about $37 an account, unless "Summarise" is off.
 
 These are [places](ORGANISING.md#places), and a thread is in one place only. Trash and spam also take it out of `all`.
 A new message brings a thread back from archive or trash ([decision 8](README.md#decisions-for-the-owner)), by the
-[default rule](RULES.md#the-default-rules) "Back again" or one of your own. **With "Back again" off it doesn't, and
-new mail in a thread in trash is deleted with the rest.** The client [must warn of that](RULES.md#turning-one-off).
+[default rule](RULES.md#the-default-rules) "Back again" or one of your own. With "Back again" off it doesn't, and the
+client [must warn of that](RULES.md#turning-one-off).
+
+**New mail that stays in a thread in trash gives the thread a new due date** (proposed), the full number of days after
+that mail came. So nothing is deleted sooner than that, and the rest of the thread waits with it. It is in the same
+commit, which has [room](#commits), as the thread still has one due row. **Not in spam,** where a sender could keep a
+thread alive by writing to it.
 
 **Spam is dealt with at the top of [the list](RULES.md#the-default-rules), before any rule can join a thread:**
 
@@ -290,14 +295,13 @@ own deletions, or ones already begun, and always go ahead. "Delete for good" doe
 request makes the commit in step 1, so a reply arriving a moment later starts a new thread. (DynamoDB's own expiry can
 run days late.)
 
-1. **One commit** checks the thread is still in trash or spam with this same due date, or that the user is asking
-   now, then marks the
-   thread row `purging`, removes its label rows and updates their months, and logs it. The user sees
-   it at once, and no new download links are given.
-   **If the user asked for it directly, erasing waits 7 days** (the owner, 2026-12-26), in case someone else
-   did the deleting. The `PURGE` row is re-dated and marked `waiting`. Mail that aged out of the trash goes
-   straight to `erasing`, as it has waited already. **`jobs` never starts step 3 before the row's due date,
-   whatever asked it to:** the event, the daily job or a retry.
+1. **One commit** checks the thread is still in trash or spam with this same due date (so new mail that moved the date
+   stops it), or that the user is asking now, then marks the thread row `purging`, removes its label rows and updates
+   their months, and logs it. The user sees it at once, and no new download links are given. **If the user asked for
+   it directly, erasing waits 7 days** (the owner, 2026-12-26), in case someone else did the deleting. The `PURGE` row
+   is re-dated and marked `waiting`. Mail that aged out of the trash goes straight to `erasing`, as it has waited
+   already. **`jobs` never starts step 3 before the row's due date, whatever asked it to:** the event, the daily job
+   or a retry.
 2. **From then on nothing can join the thread.** Intake treats a key that leads to a purging or missing
    thread as absent, and points it at the new thread. A repeat of one of its messages counts as purged.
 3. **`jobs` first saves a marker in S3:** the thread's message IDs and vector counts. Every pass and

@@ -545,6 +545,7 @@ No step is needed for these. **No rule that is broken, missing or turned off wea
   joins nothing and sets no tag, even with "Suspect mail" off.
 - A day must be [a date that can be used](#days-and-delays), and only what is in `trash` or `spam` can be deleted.
 - Text goes to a summary model only if [a rule says so](#summaries).
+- Mail that stays in `trash` has [its full number of days](DATA-MODEL.md#trash-spam-and-new-mail) there.
 - In a thread that is in `spam`, only the summary your rules chose counts. Nothing they say moves it, labels it, adds
   to it or notifies you.
 - What you did by hand [stands](#actions).
@@ -677,7 +678,7 @@ again](#turning-one-off).
 | **Yours** | Your own rules | In the order you choose | Everything | – |
 | **Last** | Join | `run` findThread; `joinThread thread=findThread.thread` | – | Each message starts its own thread, unless it answers you or a rule of yours joins it |
 | | Answers | `run` message; `run` currentThread; `if` `currentThread.place` is listen, desk, think or day; `if` `message.automatic` isNot true; `moveThread place=now` | Which of these places | A reply stays in the waiting place, unread, with no notification. A thread in `day` still comes back on its day |
-| | Back again | `run` currentThread; `if` `currentThread.place` is archive or trash; `moveThread place=inbox` | – | New mail stays in `archive`, unread, with no notification. In `trash` too, **where it is deleted with the rest, on the thread's old date** |
+| | Back again | `run` currentThread; `if` `currentThread.place` is archive or trash; `moveThread place=inbox` | – | New mail stays in `archive`, unread, with no notification. In `trash` too, where the thread is deleted [the full number of days after that mail](DATA-MODEL.md#trash-spam-and-new-mail) |
 | | Summarise | `run` message; `run` currentThread; `if` `message.canSummarise` is true; `if` `currentThread.place` isNot spam; `summariseThread summariser=standard` | – | No summary unless a rule of yours asks for one, and no text goes to a summary model |
 | | Notify | `run` currentThread; `if` `currentThread.place` isNot archive, listen, desk, think, day, spam, trash; `notify phone=true` ([on your phone](CLIENT-NEEDS.md#phone-notifications)) | For each device: nothing, people only, or everything | No notification, for new mail or a thread that comes back, unless a rule of yours says `notify` |
 
@@ -725,7 +726,7 @@ thread that is already waiting for its day, its delay or its deletion counts as 
 | Suspect mail, Spam check | "Forged mail and spam will be among your real mail, and AI will summarise it" |
 | Join | "Replies won't be kept with the conversation they answer" |
 | Answers | "If somebody answers in a thread you put aside, it will stay there. You won't be told" |
-| Back again | "New mail in an archived thread will stay in the archive. In a thread in Trash, it will be deleted with the rest. You won't be told" |
+| Back again | "New mail in an archived thread will stay in the archive. In a thread in Trash, it will be deleted after 30 days. You won't be told" |
 | Its day | "Threads you put off won't come back by themselves", and how many are waiting |
 | Its delay | "Your rules that archive or delete later will do nothing", and which |
 | Emptying | "Trash and spam will be kept until you delete them" |
