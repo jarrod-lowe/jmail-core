@@ -429,7 +429,7 @@ def test_what_its_rules_can_use():
         return " ".join(problems(rule, manifests, IDS))
 
     assert wrong(" run currentThread\n if currentThread.labels contains lb_x\n stop") == ""
-    for name in ("message", "findThread", "email"):
+    for name in ("message", "findThread", "email", "bill", "order"):
         assert f"{name} has no message when" in wrong(f" run {name}\n stop")
     start = " run currentThread\n if currentThread.place is now\n "
     good = ("labelThread label=lb_x", "unlabelThread label=lb_x", "moveThread place=desk")

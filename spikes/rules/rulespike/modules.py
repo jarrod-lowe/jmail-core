@@ -15,7 +15,7 @@ def module(run, values, args=(), plugin=False, version=1, reads=("subject", "tex
         "version": version,
         "args": dict(args),
         "values": values,
-        "reads": list(reads),  # only for a plugin: core's own modules see it all
+        "reads": list(reads) if plugin else [],  # core's own modules see it all
     }
     return {"manifest": manifest, "run": run, "plugin": plugin}
 

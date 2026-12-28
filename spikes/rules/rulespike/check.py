@@ -43,7 +43,7 @@ HAS_NOT = {
 # All that a rule can do when a time comes, as that is about a thread.
 TO_A_THREAD = ("labelThread", "unlabelThread", "moveThread", "moveThreadLater", "notify")
 TO_A_THREAD += ("deleteForGood",)
-READ_A_MESSAGE = ("message", "findThread", "email")
+READ_A_MESSAGE = ("message", "findThread", "email")  # and any plugin that reads some of it
 ONLY_THE_FIRST = ("joinThread", "moveThread", "moveThreadLater", "summariseThread", "notify")
 LISTS = {"labels": "label", "addresses": "text"}  # what each list holds
 LITERALS = {str: "text", bool: "yesNo", int: "number", float: "number"}
@@ -111,7 +111,7 @@ def problems(rule, manifests, ids):
                 found.append(f"there is no module {step['run']}, or its name can't be used")
                 continue
             check_args(args, manifests[step["run"]]["args"])
-            if when == TIME and step["run"] in READ_A_MESSAGE:
+            if when == TIME and (step["run"] in READ_A_MESSAGE or manifests[step["run"]]["reads"]):
                 found.append(f"{step['run']} has no message when {when}")
             elif when != ARRIVES and step["run"] == "findThread":
                 found.append(f"findThread has nothing to find when {when}")
