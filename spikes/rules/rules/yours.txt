@@ -1,0 +1,147 @@
+# The user's own rules. A `stop` here skips the rest of these.
+
+rule clinic "Clinic"
+  | Keeps health mail out of AI summaries. It goes by the claimed address, so it still works if the
+  | clinic's email is badly set up. First, so that no other rule can choose the summary.
+  run message
+  if message.claimedDomain is "clinic.example"
+  summary "none"
+  stop
+
+rule family "Family"
+  | Family goes straight to Now. Add people to the Family group in your contacts, not here.
+  run message
+  run contacts email=message.from
+  if contacts.groups contains group:gr_family
+  addLabel label:lb_family
+  senderKind "person"
+  moveTo place:now
+  stop
+
+rule backup-failed "Backup failed"
+  | All backup reports share one thread, so a failure sits beside the reports around it.
+  run message
+  if message.from is "backup@nas.example"
+  if message.subject contains "failed"
+  joinThread thread:th_backups
+  moveTo place:now
+  addMessage type:next-step text="Fix the backup"
+  summary text="A backup failed"
+  stop
+
+rule backup-fine "Backup fine"
+  | Clears up after a failure once a backup works again. It asks for the word "succeeded", so any
+  | other email from the server, such as a failing disk, is left where you will see it.
+  run message
+  if message.from is "backup@nas.example"
+  if message.subject contains "succeeded"
+  joinThread thread:th_backups
+  finish rule:backup-failed
+  moveTo place:archive wholeThread=true
+  markRead
+  summary text="Backups are fine"
+  stop
+
+rule build-failed "Build failed"
+  | One thread for each branch, with one next step however often it fails.
+  run message
+  if message.from is "builds@ci.example"
+  run build
+  if build.result is "failed"
+  joinThread build.thread
+  tagThread build.branch
+  addLabel label:lb_builds
+  moveTo place:now
+  addMessage type:next-step text="Fix the build"
+  summary text="Build failed"
+  stop
+
+rule build-passed "Build passed"
+  | The other half of "Build failed": it finds the same thread, and clears it away.
+  run message
+  if message.from is "builds@ci.example"
+  run build
+  if build.result is "passed"
+  joinThread build.thread
+  tagThread build.branch
+  addLabel label:lb_builds
+  finish rule:build-failed
+  moveTo place:archive wholeThread=true
+  markRead
+  summary text="Build passed"
+  stop
+
+rule order-placed "Order placed"
+  | Only the first email adds the next step, so a later "how did we do?" doesn't add it again.
+  | There is no stop, as "Orders" does the rest.
+  run message
+  run contacts email=message.from
+  if contacts.groups contains group:gr_orders
+  run order
+  if order.status is "placed"
+  addMessage type:next-step text="Watch for order"
+
+rule order-delivered "Order delivered"
+  | Above "Orders", as it only says what is special about the last email. No stop, for the same reason.
+  run message
+  run contacts email=message.from
+  if contacts.groups contains group:gr_orders
+  run order
+  if order.status is "delivered"
+  finish rule:order-placed
+  moveTo place:archive wholeThread=true
+  summary text="Delivered"
+
+rule orders "Orders"
+  | Keeps an order in one thread, whoever writes. Add new shops and couriers to the Orders group in
+  | your contacts, not here. The stop keeps confirmations sent by a list away from "Newsletters".
+  run message
+  run contacts email=message.from
+  if contacts.groups contains group:gr_orders
+  run order
+  joinThread order.thread
+  tagThread order.number
+  tagThread order.tracking
+  addLabel label:lb_shopping
+  stop
+
+rule power-bill "Power bill"
+  | Any bill from somebody in your contacts. It comes back 3 days before it is due. A bill with a
+  | bad date still reaches the stop, and waits in Sweep.
+  run message
+  run contacts email=message.from
+  if contacts.count atLeast 1
+  run bill
+  if bill.isBill is true
+  addMessage type:next-step text="Pay the power bill"
+  run dates as pay from=bill.due daysBefore=3 within=60
+  moveTo place:day day=pay.day
+  stop
+
+rule login-codes "Login codes"
+  | Useless after an hour, and nobody else's business, so there is no AI summary.
+  run message
+  if message.from is "login@bank.example"
+  if message.subject contains "your code"
+  summary "none"
+  moveLater place:archive hours=1
+  stop
+
+rule known-senders "Known senders"
+  | Keeps your contacts' mail away from the wide rule below, even when a rule above should have
+  | caught it and didn't. "isNot 0" also holds when contacts has failed, which is the safe way round
+  | here. In "Power bill" it would be the wrong one.
+  run message
+  run contacts email=message.from
+  if contacts.count isNot 0
+  stop
+
+rule newsletters "Newsletters"
+  | Last, as it is the widest: anything sent by a mailing list.
+  run message
+  run email
+  if email.list exists
+  if message.automatic isNot true
+  addLabel label:lb_reading
+  moveTo place:archive
+  notify false

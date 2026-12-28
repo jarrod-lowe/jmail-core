@@ -1,0 +1,39 @@
+# Built in, and run last, so anything a rule above chose has already won.
+
+rule join "Join"
+  | Ordinary replies. Below your rules, so theirs is the first choice of thread.
+  run findThread
+  joinThread findThread.thread
+
+rule answers "Answers"
+  | Somebody wrote back, so whatever you were waiting for may be here. An out-of-office reply
+  | doesn't count.
+  run message
+  run thread
+  if thread.place is place:listen, place:desk, place:think, place:day
+  if message.automatic isNot true
+  moveTo place:now
+
+rule back-again "Back again"
+  | New mail in a thread you had finished with is shown to you again.
+  run thread
+  if thread.place is place:archive, place:trash
+  moveTo place:inbox
+
+rule new-mail "New mail"
+  | Anything that no rule placed is yours to look at.
+  run thread
+  if thread.isNew is true
+  moveTo place:inbox
+
+rule summarise "Summarise"
+  | The usual summary, unless a rule above chose another.
+  run thread
+  if thread.place isNot place:spam
+  summary "ai"
+
+rule notify "Notify"
+  | Reads where the thread will be, so it must come after every rule that moves one.
+  run thread
+  if thread.place is place:inbox, place:now
+  notify true

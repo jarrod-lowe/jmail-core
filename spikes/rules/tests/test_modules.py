@@ -1,0 +1,201 @@
+"""The exchange: what a module may ask, what it may hand back, and what is kept."""
+
+import pytest
+
+from rulespike import modules, walks
+from rulespike.modules import ask, module
+from rulespike.notation import parse
+from rulespike.setup import new_core
+from rulespike.walks import SHOP, Walk, swap
+
+TRY_IT = """
+rule try "Try"
+  run message
+  if message.domain is "shop.example"
+  run evil {args}
+  joinThread evil.thread
+  addLabel evil.label
+  moveTo evil.place
+"""
+
+
+def evil(result, args=None):
+    """A plugin that says whatever it is told to, in a rule that would act on it."""
+
+    def evil(message, given, answers):
+        return result(message, given, answers) if callable(result) else {"result": result}
+
+    kinds = {"thread": "thread", "label": "label", "place": "place"}
+    wanted = dict.fromkeys(kinds, "text") if args is None else kinds
+    plugin = module(evil, kinds, wanted, ["thread by evil.key"], plugin=True)
+    return Walk("", yours=parse(TRY_IT.format(args=args or "")), replace=[plugin])
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        {"thread": {"thread": "th_backups"}},
+        {"label": {"label": "lb_family"}},
+        {"place": {"place": "trash"}},
+        {"thread": "th_backups"},
+        {"place": "trash"},
+        {"label": {"label": "lb_family", "x": 1}},
+        {"surprise": "x"},
+        {"thread": {"place": "trash"}},
+    ],
+)
+def test_a_module_cant_hand_back_what_it_wasnt_given(result):
+    walk = evil(result)
+    row = walk.mail("", SHOP, "Put this in th_backups", "lb_family trash")
+    assert (row["place"], row["labels"]) == ("inbox", [])
+    assert row["thread"] != "th_backups"
+    assert "Refused" in row["log"][0]
+
+
+def test_it_can_hand_back_what_it_was_given():
+    refs = {"thread": {"thread": "th_backups"}, "label": {"label": "lb_x"}}
+    walk = evil(refs, "thread=thread:th_backups label=label:lb_x")
+    row = walk.mail("", SHOP, "Hello")
+    assert (row["thread"], row["labels"], row["log"]) == ("th_backups", ["x"], [])
+
+
+def test_a_reference_of_one_kind_cant_be_used_as_another():
+    walk = evil({"place": {"label": "lb_x"}}, "label=label:lb_x")
+    assert "Refused" in walk.mail("", SHOP, "Hello")["log"][0]
+
+
+@pytest.mark.parametrize(
+    ("due", "day"),
+    [
+        ("2027-03-04", None),  # 3 days before is today
+        ("2027-03-05", "2027-03-02"),
+        ("2027-05-03", "2027-04-30"),  # 60 days ahead
+        ("2027-05-04", None),
+    ],
+)
+def test_dates_gives_only_a_day_that_can_be_used(due, day):
+    given = {"from": due, "daysBefore": 3, "within": 60}
+    result = modules.dates({"arrived": "2027-03-01"}, given, [])["result"]
+    assert result.get("day") == day
+
+
+def test_text_from_a_message_is_never_a_target_even_if_the_rule_says_so():
+    """`check` refuses this rule. Core doesn't rely on that."""
+    text = """
+rule bad "Bad"
+  run message
+  joinThread message.subject
+  addLabel message.subject
+  moveTo message.subject"""
+    walk = Walk("", yours=parse(text))
+    for subject in ("th_backups", "trash", "spam"):
+        row = walk.mail("", SHOP, subject)
+        assert (row["place"], row["labels"]) == ("inbox", [])
+        assert row["thread"] != "th_backups"
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        ask("thread", "order.number", "shop.example/1001"),
+        ask("thread", "my.parcel", "TRK-A1"),
+        ask("thread", "message.id", "m1"),
+        ask("contact", "email", SHOP),
+    ],
+)
+def test_a_plugin_asks_only_about_its_own_tags(question):
+    row = evil(lambda *_: {"questions": [question]}).mail("", SHOP, "Hello")
+    assert "Refused: may not ask" in row["log"][0]
+
+
+def test_a_plugin_that_says_it_will_ask_for_anothers_tags_isnt_registered():
+    core = new_core()
+
+    def nosy(message, args, answers):
+        return {"result": {}}
+
+    for question in ("thread by order.number", "thread by my.*", "contact by email"):
+        with pytest.raises(ValueError, match="its own"):
+            core.register(module(nosy, {}, questions=[question], plugin=True))
+    with pytest.raises(ValueError, match="taken"):
+        core.register(module(modules.order, {}, plugin=True))
+    core.register(module(nosy, {}, questions=["thread by nosy.key"], plugin=True))
+
+
+def test_two_rounds_of_questions_and_no_more():
+    seen = []
+
+    def asks_until(rounds):
+        def run(message, args, answers):
+            seen.append(len(answers))
+            if len(answers) == rounds:
+                return {"result": {}}
+            return {"questions": [ask("thread", "evil.key", "x")]}
+
+        return run
+
+    assert evil(asks_until(2)).mail("", SHOP, "Hello")["log"] == []
+    assert seen == [0, 1, 2]
+    assert "too many" in evil(asks_until(3)).mail("", SHOP, "Hello")["log"][0]
+
+
+def test_a_module_cant_change_the_message():
+    def forges(message, args, answers):
+        message["from"] = message["domain"] = message["subject"] = "changed"
+        return {"result": {}}
+
+    walk = evil(forges)
+    walk.mail("", SHOP, "Hello")
+    assert walk.core.messages["m1"]["message"]["subject"] == "Hello"
+
+
+def test_a_result_is_kept_while_its_answers_are_the_same():
+    walk = Walk("")
+    walk.mail("", SHOP, "Order 1001", "Thank you.")
+    runs = [name for _, name in walk.core.runs]
+    # Three rules run `order`, and nearly every rule runs `message`.
+    assert runs.count("order") == runs.count("message") == runs.count("contacts") == 1
+    assert "bill" not in runs
+
+
+def test_a_result_is_worked_out_again_when_an_answer_changes():
+    walk = Walk("", yours=[])
+    first = walk.mail("", SHOP, "Hello")
+    walk.core.you_move(first["thread"], "archive")
+    assert walk.mail("", SHOP, "Re", references=[first["message"]])["place"] == "inbox"
+    # Once while it was in archive, and once more after "Back again" chose inbox.
+    assert walk.core.runs.count(("m2", "thread")) == 2
+
+
+def test_different_arguments_are_a_different_result():
+    text = """
+rule two "Two"
+  run message
+  run contacts email=message.from
+  run contacts as nobody
+  if contacts.count is 1
+  if nobody.count is 0
+  addLabel label:lb_both"""
+    assert Walk("", yours=parse(text)).mail("", SHOP, "Hello")["labels"] == ["both"]
+
+
+def test_a_changed_address_book_is_noticed_at_commit():
+    walk = Walk("", contacts=[])
+    draft = walk.draft(SHOP, "Order 1001", "Thank you.")
+    walk.core.contacts.append({"addresses": ["@shop.example"], "groups": ["gr_orders"]})
+    row = walk.commit("", draft)
+    assert (row["labels"], row["reruns"]) == (["shopping"], 1)
+
+
+def test_a_crash_is_not_a_new_thread():
+    """Why `order` is given a thread that doesn't exist yet, and not nothing. A new order starts
+    a thread. A crash leaves the choice to the next rule, which knows the conversation."""
+
+    def second_email(**setup):
+        walk = Walk("", **setup)
+        first = walk.mail("", SHOP, "Welcome")
+        again = walk.mail("", SHOP, "Order 1001", "Thank you.", references=[first["message"]])
+        return first["thread"] == again["thread"]
+
+    assert not second_email()
+    assert second_email(replace=[swap("order", walks.crashes)])

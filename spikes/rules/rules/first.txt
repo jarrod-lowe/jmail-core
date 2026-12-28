@@ -1,0 +1,29 @@
+# Built in, and run first. A `stop` here ends everything.
+
+rule suspect-mail "Suspect mail"
+  | Mail that its own sender's domain says to refuse. It comes first, so that nothing else reads it
+  | or joins it to a real thread.
+  run message
+  if message.suspect is true
+  moveTo place:spam
+  stop
+
+rule spam-check "Spam check"
+  | Above every rule that joins, as spam in a real thread would hide it, or be hidden in it.
+  | People in your contacts are never scored. message.from is there only for a verified sender,
+  | so mail forged in a contact's name still is.
+  run message
+  if message.type is "email"
+  run contacts email=message.from
+  if contacts.count is 0
+  run spam
+  if spam.score atLeast 90
+  moveTo place:spam
+  stop
+
+rule replies-to-you "Replies to you"
+  | An answer to something you wrote stays with that conversation, even if a rule of yours would
+  | have put it in another thread.
+  run findThread
+  if findThread.youWrote is true
+  joinThread findThread.thread

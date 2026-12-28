@@ -1,0 +1,187 @@
+"""The modules, built in and plugins. Each is a function of what it is given, and nothing else.
+
+The reading of mail here is as crude as it can be, as the spike isn't about that.
+"""
+
+import re
+from datetime import date, timedelta
+
+
+def module(run, values, args=(), questions=(), plugin=False, version=1):
+    manifest = {
+        "name": run.__name__,
+        "version": version,
+        "args": dict(args),
+        "values": values,
+        "questions": list(questions),
+    }
+    return {"manifest": manifest, "run": run, "plugin": plugin}
+
+
+def ask(find, by, value):
+    return {"find": find, "by": by, "is": value}
+
+
+def result(**values):
+    """Leave out what isn't there: a missing value is not the same as an empty one."""
+    return {"result": {k: v for k, v in values.items() if v is not None}}
+
+
+def words(message):
+    return f"{message['subject']}\n{message['text']}"
+
+
+def find(pattern, message):
+    match = re.search(pattern, words(message), re.IGNORECASE)
+    return match and match[1]
+
+
+def thread_from(answers):
+    """The first thread that exists. If none does, the new one offered for the first question."""
+    found = [a["answer"] for a in answers if a["find"] == "thread"]
+    return next((a for a in found if not a["isNew"]), found[0])["thread"] if found else None
+
+
+# --- built in ---
+
+
+def message(message, args, answers):
+    names = ("type", "from", "domain", "claimedFrom", "claimedDomain", "subject", "text")
+    return result(**{name: message.get(name) for name in (*names, "automatic", "suspect")})
+
+
+def email(message, args, answers):
+    return result(list=message.get("list")) if message["type"] == "email" else result()
+
+
+def contacts(message, args, answers):
+    if "email" not in args:
+        return result(count=0, groups=[])
+    if not answers:
+        return {"questions": [ask("contact", "email", args["email"])]}
+    return result(**answers[0]["answer"])
+
+
+def findThread(message, args, answers):
+    if not answers:
+        ids = [*message["references"], message["id"]]
+        return {"questions": [ask("thread", "message.id", i) for i in ids]}
+    thread = thread_from(answers)
+    if answers[-1]["find"] == "thread":
+        return {"questions": [ask("youWrote", "thread", thread["thread"])]}
+    return result(thread=thread, youWrote=answers[-1]["answer"])
+
+
+def taggedThread(message, args, answers):
+    """The thread that a rule tagged with this, such as my.parcel=TRK-1. The user's tags only."""
+    if not args:
+        return result()
+    if not answers:
+        return {"questions": [ask("thread", key, value) for key, value in args.items()]}
+    return result(thread=thread_from(answers))
+
+
+def thread(message, args, answers):
+    if not answers:
+        return {"questions": [ask("decided", "message", message["id"])]}
+    return result(**answers[0]["answer"])
+
+
+# --- plugins ---
+
+
+def order(message, args, answers):
+    """Reads shops' and couriers' mail. A number is only unique for whoever issued it, so the
+    sender's domain is part of the value. Tracking numbers are the same for everybody."""
+    number, tracking = find(r"\border (\d+)", message), find(r"\b(TRK-\w+)", message)
+    issuer = message.get("domain")
+    number = f"{issuer}/{number}" if number and issuer else None
+    asks = [("order.number", number), ("order.tracking", tracking)]
+    asks = [ask("thread", key, value) for key, value in asks if value]
+    if asks and not answers:
+        return {"questions": asks}
+    signs = {"delivered": "has been delivered", "dispatched": "is on its way", "placed": "thank"}
+    status = next((s for s, sign in signs.items() if sign in words(message).lower()), None)
+    return result(number=number, tracking=tracking, status=status, thread=thread_from(answers))
+
+
+def courier(message, args, answers):
+    """Knows nothing of orders, or of the `order` plugin."""
+    done = "has been delivered" in words(message).lower()
+    return result(tracking=find(r"\b(TRK-\w+)", message), status="delivered" if done else "moving")
+
+
+def build(message, args, answers):
+    status, branch = find(r"build (passed|failed)", message), find(r" on (\S+)", message)
+    if not status or not branch:
+        return result()
+    branch = f"{message.get('domain')}/{branch}"
+    if not answers:
+        return {"questions": [ask("thread", "build.branch", branch)]}
+    return result(result=status.lower(), branch=branch, thread=thread_from(answers))
+
+
+def bill(message, args, answers):
+    due = find(r"due (\d{4}-\d\d-\d\d)", message)
+    return result(isBill="amount due" in words(message).lower(), due=due)
+
+
+def spam(message, args, answers):
+    signs = ("winner", "act now", "free money")
+    return result(score=min(99, 46 * sum(sign in words(message).lower() for sign in signs)))
+
+
+def dates(message, args, answers):
+    """The day to use, or nothing if it is missing, already past or too far away."""
+    if "from" not in args:
+        return result()
+    today = date.fromisoformat(message["arrived"])
+    day = date.fromisoformat(args["from"]) - timedelta(days=args.get("daysBefore", 0))
+    usable = today < day <= today + timedelta(days=args.get("within", 60))
+    return result(day=day.isoformat() if usable else None)
+
+
+TEXT, YES_NO = "text", "yesNo"
+BUILT_IN = [
+    module(
+        message,
+        {
+            **dict.fromkeys(("type", "from", "domain", "claimedFrom", "claimedDomain"), TEXT),
+            **{"subject": TEXT, "text": TEXT, "automatic": YES_NO, "suspect": YES_NO},
+        },
+    ),
+    module(email, {"list": TEXT}),
+    module(
+        contacts, {"count": "number", "groups": "groups"}, {"email": TEXT}, ["contact by email"]
+    ),
+    module(
+        findThread,
+        {"thread": "thread", "youWrote": YES_NO},
+        questions=["thread by message.id", "youWrote by thread"],
+    ),
+    module(taggedThread, {"thread": "thread"}, {"my.*": TEXT}, ["thread by my.*"]),
+    module(thread, {"isNew": YES_NO, "place": "place"}, questions=["decided by message"]),
+]
+PLUGINS = [
+    module(
+        order,
+        {"number": TEXT, "tracking": TEXT, "status": TEXT, "thread": "thread"},
+        questions=["thread by order.number", "thread by order.tracking"],
+        plugin=True,
+    ),
+    module(courier, {"tracking": TEXT, "status": TEXT}, plugin=True),
+    module(
+        build,
+        {"result": TEXT, "branch": TEXT, "thread": "thread"},
+        questions=["thread by build.branch"],
+        plugin=True,
+    ),
+    module(bill, {"isBill": YES_NO, "due": "date"}, plugin=True),
+    module(spam, {"score": "number"}, plugin=True),
+    module(
+        dates,
+        {"day": "date"},
+        {"from": "date", "daysBefore": "number", "within": "number"},
+        plugin=True,
+    ),
+]

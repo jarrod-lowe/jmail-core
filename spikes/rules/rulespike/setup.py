@@ -1,0 +1,50 @@
+"""The rules from rules/, an invented address book, and a core to try them in."""
+
+from pathlib import Path
+
+from rulespike import modules, notation
+from rulespike.core import Core
+
+RULES = Path(__file__).parent.parent / "rules"
+FILES = ("first", "yours", "last", "orders-two-plugins")
+ORDER_RULES = ("order-placed", "order-delivered", "orders")
+CONTACTS = [
+    {"addresses": ["@shop.example"], "groups": ["gr_orders"]},
+    {"addresses": ["track@courier.example"], "groups": ["gr_orders", "gr_couriers"]},
+    {"addresses": ["sister@family.example"], "groups": ["gr_family"]},
+    {"addresses": ["bills@power.example"], "groups": []},
+    {"addresses": ["builds@ci.example"], "groups": []},
+]
+
+
+def load(name):
+    return notation.parse((RULES / f"{name}.txt").read_text())
+
+
+def two_plugins():
+    """Your rules, with the order rules swapped for the version with `order` and `courier`."""
+    yours = load("yours")
+    at = [r["id"] for r in yours].index(ORDER_RULES[0])
+    rest = [r for r in yours if r["id"] not in ORDER_RULES]
+    return rest[:at] + load("orders-two-plugins") + rest[at:]
+
+
+# There a courier isn't a sender of orders, so it is only in its own group.
+TWO_GROUPS = [
+    c | {"groups": ["gr_couriers"]} if "gr_couriers" in c["groups"] else c for c in CONTACTS
+]
+
+
+def new_core(yours=None, contacts=CONTACTS, replace=()):
+    """`replace` swaps modules for others of the same name, such as one that crashes."""
+    chosen = {m["manifest"]["name"]: m for m in modules.BUILT_IN + modules.PLUGINS}
+    chosen |= {m["manifest"]["name"]: m for m in replace}
+    core = Core(
+        chosen.values(),
+        load("first"),
+        load("yours") if yours is None else yours,
+        load("last"),
+        contacts,
+    )
+    core.new_thread("archive", "th_backups")  # the thread the user picked
+    return core

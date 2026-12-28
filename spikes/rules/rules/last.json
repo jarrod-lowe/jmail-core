@@ -1,0 +1,33 @@
+[
+  {"id": "join", "name": "Join", "description": "Ordinary replies. Below your rules, so theirs is the first choice of thread.", "steps": [
+    {"run": "findThread"},
+    {"do": "joinThread", "with": {"value": {"ref": "findThread.thread"}}}
+  ]},
+  {"id": "answers", "name": "Answers", "description": "Somebody wrote back, so whatever you were waiting for may be here. An out-of-office reply\ndoesn't count.", "steps": [
+    {"run": "message"},
+    {"run": "thread"},
+    {"if": ["thread.place", "is", [{"place": "listen"}, {"place": "desk"}, {"place": "think"}, {"place": "day"}]]},
+    {"if": ["message.automatic", "isNot", [true]]},
+    {"do": "moveTo", "with": {"value": {"place": "now"}}}
+  ]},
+  {"id": "back-again", "name": "Back again", "description": "New mail in a thread you had finished with is shown to you again.", "steps": [
+    {"run": "thread"},
+    {"if": ["thread.place", "is", [{"place": "archive"}, {"place": "trash"}]]},
+    {"do": "moveTo", "with": {"value": {"place": "inbox"}}}
+  ]},
+  {"id": "new-mail", "name": "New mail", "description": "Anything that no rule placed is yours to look at.", "steps": [
+    {"run": "thread"},
+    {"if": ["thread.isNew", "is", [true]]},
+    {"do": "moveTo", "with": {"value": {"place": "inbox"}}}
+  ]},
+  {"id": "summarise", "name": "Summarise", "description": "The usual summary, unless a rule above chose another.", "steps": [
+    {"run": "thread"},
+    {"if": ["thread.place", "isNot", [{"place": "spam"}]]},
+    {"do": "summary", "with": {"value": "ai"}}
+  ]},
+  {"id": "notify", "name": "Notify", "description": "Reads where the thread will be, so it must come after every rule that moves one.", "steps": [
+    {"run": "thread"},
+    {"if": ["thread.place", "is", [{"place": "inbox"}, {"place": "now"}]]},
+    {"do": "notify", "with": {"value": true}}
+  ]}
+]
