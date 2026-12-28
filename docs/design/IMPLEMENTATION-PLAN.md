@@ -419,6 +419,7 @@ client, live updates (AppSync Events), and a static site kind for `jmail-web`.
 | 12.5 🔑 | email | [`send`](architecture/EMAIL.md#sending-03) | A reply arrives, and its answer joins the thread |
 | 12.6 🔑 | email, `ses-mail` | Bounces and complaints | A bounce shows on the message sent |
 | 12.7 🔑 | email | [Unsubscribing](architecture/CLIENT-NEEDS.md#unsubscribing) | The Unsubscribe [check](architecture/README.md#checks-to-build-in) passes |
+| 12.8 | core | [Rules before a message goes](architecture/RULES.md#before-a-message-goes), with `sample`: the `message.preSend` list, `holdMessage`, "Send it" and "Forgotten attachment". Needs 12.4, and comes before 12.5, so that no client learns to send without it | The held message [check](architecture/README.md#checks-to-build-in) passes |
 
 ### Goal 13: phone notifications
 

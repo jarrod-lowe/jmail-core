@@ -397,6 +397,7 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | 45. One list for each trigger | Each rule has exactly one trigger, and `stop` ends that run of the list (2026-12-29). Hardly any rule would act on more than one, and those that would, summary and notification, are separate choices anyway. What you see in a list is exactly what runs. [How](RULES.md#order-and-stop) |
 | 46. When starting rules change | The client says so, and nothing changes by itself (2026-12-29). [How](RULES.md#when-starting-rules-change), as proposed |
 | 47. Blocking a sender | A label on a person, "Blocked", and a starting rule that looks for it (2026-12-29). [How](RULES.md#trash-and-spam) |
+| 48. Before a message goes | Rules can hold a message when you press Send, and `allowSendAnyway` on each hold says whether you can send it anyway. Sending itself is a fixed rule of core's (2026-12-29). [How](RULES.md#before-a-message-goes). **Proposed:** [what the client and core say to each other](CLIENT-NEEDS.md#when-a-message-is-held) |
 | Storage | [Invariant 2](#invariants) |
 
 ## Checks to build in
@@ -457,6 +458,7 @@ Each check has [the starting rules](RULES.md#the-starting-rules) unchanged, unle
 | By hand wins | A label taken off by hand stays off, whatever arrives and whichever rules run |
 | Search in a label | A search in a label of 50 among 100,000 messages finds what the same search finds when only those 50 exist |
 | Cancel a send | Cancelled at the very moment it is due: it is either sent or a draft again, never both |
+| A message that a rule holds | It stays a draft, on every device, and nothing goes to the type. With two holds, one of which has `allowSendAnyway=false`, both show and "Send anyway" isn't offered. After "Send anyway", a hold that the user wasn't shown still holds, and so does one that doesn't allow it. Editing the draft clears what was overridden. With every rule or plugin broken, it goes. The same send repeated, or two at once, never sends twice. A client that knows nothing of holds says it wasn't sent |
 | Unsubscribe | A link to a private address, one that redirects there, or a name that changes between the check and the call, reaches nothing |
 | Private messages | A draft that replies to, quotes, forwards or takes a file from one is refused, and so is a manifest that would let one be sent |
 | Words | Registration refuses a manifest with an incomplete `en`, or a translation whose placeholders differ |

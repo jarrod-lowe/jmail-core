@@ -93,7 +93,7 @@ The schema. [Checks when saving](#checks-when-saving) are on top of it.
   "additionalProperties": false,
   "properties": {
     "id": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,39}$" },
-    "when": { "enum": ["message.arrives", "message.saved", "day.comes", "delay.over", "daily"] },
+    "when": { "enum": ["message.arrives", "message.preSend", "message.saved", "day.comes", "delay.over", "daily"] },
     "name": { "type": "string", "minLength": 1, "maxLength": 80 },
     "description": { "type": "string", "maxLength": 500 },
     "enabled": { "type": "boolean" },
@@ -150,7 +150,8 @@ The schema. [Checks when saving](#checks-when-saving) are on top of it.
       "type": "object", "required": ["do"], "additionalProperties": false,
       "properties": {
         "do": { "enum": ["joinThread", "tagThread", "labelThread", "unlabelThread", "moveThread", "moveThreadLater",
-                         "summariseThread", "addMessage", "finishMessages", "setMessage", "notify", "deleteForGood"] },
+                         "summariseThread", "addMessage", "finishMessages", "setMessage", "holdMessage",
+                         "sendMessage", "notify", "deleteForGood"] },
         "args": { "$ref": "#/$defs/args" }
       }
     },
@@ -185,7 +186,7 @@ rule orders "Orders"
 - `run dates as pay from=bill.due` gives this run another name: `"as": "pay"`.
 - In an `if`, `"a", "b"` means any of these. In JSON it is always a list, even of one.
 - A rule that is off says so at the end of its first line: `rule orders "Orders" off`. One that is on says nothing.
-- Lines that start with a bar are the description. `when` is given once, above the list.
+- Lines that start with a bar are the description. `when` is given once, above each list.
 
 ## Order and stop
 
@@ -196,7 +197,8 @@ and the notification, are separate choices anyway.
 | `when` | Runs once for |
 | --- | --- |
 | `message.arrives` | Each new message |
-| `message.saved` | Each message you save or send, notes included |
+| `message.preSend` | Each draft, [when you press Send](#before-a-message-goes) and before it goes |
+| `message.saved` | Each message you save or send, notes included, afterwards |
 | `day.comes` | Each thread in `day` whose [day has started](ORGANISING.md#when-a-day-starts) |
 | `delay.over` | Each thread whose [delay](#days-and-delays) is over |
 | `daily` | Each thread that [may be deleted for good](#deleting-for-good), every day |
@@ -311,10 +313,12 @@ such a rule does anything else.
 | [`finishMessages`](#finishing-messages) | `rule`: this one or another | All its [open](ORGANISING.md#messages-to-be-done) ones are finished, up to 2 | One you wrote, changed or reopened stays open | No |
 | [`setMessage`](#setting-a-field-of-the-message) | One or more fields | It depends on the field | It depends on the field | Yes |
 | `notify` | `phone`: `true` or `false` | The first decides | Reading it first means none is sent | No |
+| [`holdMessage`](#before-a-message-goes) | `text`, and perhaps `allowSendAnyway=false`. Only in `message.preSend` | All count | You may send it anyway, unless the rule says not | No |
 | [`deleteForGood`](#deleting-for-good) | –. Only in `daily` | – | – | No |
+| `sendMessage`, only for [core's own rule](#before-a-message-goes) | – | – | – | – |
 
-**None of them sends anything now,** and [sending comes later](#later-sending), if at all. **Limits go by what an action
-does, or where a value came from, and never by whose rule it is** (proposed).
+**None that you can use sends anything now,** and [that comes later](#later-sending), if at all. **Limits go by what
+an action does, or where a value came from, and never by whose rule it is** (proposed).
 
 - **"First" is from the top of the list, for each action on its own.** One rule can decide the place and a later one the
   summary. It is decided even if [the thread then stays where it is](#when-your-rule-moves-a-thread).
@@ -578,6 +582,48 @@ others:
   or more goes that night. Turning the rule on after a long time off is the same. So the client first says how many
   threads would go, and asks. 
 
+### Before a message goes
+
+**A rule can hold a message when you press Send** (the owner, 2026-12-29), such as one that says "see attached" and
+has no file. These rules are in the list for `message.preSend`, and an account starts with this one:
+
+```text
+when message.preSend
+
+rule forgot-file "Forgotten attachment"
+  run message
+  if message.text contains "see attached", "is attached"
+  if message.hasFile is false
+  holdMessage text="You mention an attachment, but there isn't one." allowSendAnyway=true
+```
+
+- **`holdMessage` is the only action here, and works nowhere else.** Its `text` is written in the rule, up to 200
+  characters. All holds count, and you see them together, each with its rule.
+- **`message.text` is only what you wrote,** and not what is quoted below it.
+- **`allowSendAnyway` says whether you may send it anyway** (the owner, 2026-12-29), and is `true` if left out. So
+  each hold decides, and core has no opinion. A client offers "Send anyway" only if every hold allows it.
+- **"Send anyway" names the rules whose holds you were shown.** The list runs once more, and a hold from one of those
+  doesn't count if it allows that. One that doesn't allow it, or that you weren't shown, still holds. Editing the
+  draft starts afresh.
+- **The sent message keeps which holds you overrode.**
+- **A rule or module that breaks holds nothing,** as a mistake in a rule mustn't stop your mail.
+- **It runs only for types that send,** so never for a private message. No plugin that asks core questions can be used
+  here, nor `findThread` or `currentThread` (proposed).
+
+After everything, core runs one fixed rule. It isn't in your list, as deleting it would mean mail that silently never
+goes:
+
+```text
+rule send "Send it"
+  run message
+  if message.held missing
+  sendMessage
+```
+
+**`message.held` is there once a rule has held it.** If even "Send it" can't run, the message stays a draft, and the
+client says that it hasn't gone. What happens [between the client and core](CLIENT-NEEDS.md#when-a-message-is-held) is
+on another page.
+
 ## What core makes sure of
 
 No step is needed for these. **No list of rules weakens any of them,** whatever is broken, missing, off or out of order:
@@ -589,6 +635,7 @@ No step is needed for these. **No list of rules weakens any of them,** whatever 
   work](#when-your-rule-moves-a-thread). So `suspect` mail joins nothing and sets no tag.
 - A day must be [a date that can be used](#days-and-delays), and only [what has been in `trash` or `spam` for
   long enough](#deleting-for-good) can be deleted.
+- A message you send goes, unless [a rule holds it](#before-a-message-goes), and you are told which.
 - Text goes to a summary model only if [a rule says so, and none says `none`](#summaries).
 - In a thread that is in `spam`, only the summary your rules chose counts. Nothing they say moves it, labels it, adds
   to it or notifies you.
@@ -596,8 +643,8 @@ No step is needed for these. **No list of rules weakens any of them,** whatever 
 
 ### After everything
 
-**Three last rules always run for a message, whatever the others did** (the owner, 2026-12-28; the third is proposed).
-They are core's own, and the only rules you can't change:
+**Three last rules always run for a message that arrives or that you save, whatever the others did** (the owner,
+2026-12-28; the third is proposed). They are core's own, and the only rules you can't change:
 
 ```text
 rule no-thread "No thread yet"
@@ -724,6 +771,7 @@ account's language (proposed), and are yours from then on. Core's code knows non
 
 | When | Rule | Steps | Warning |
 | --- | --- | --- | --- |
+| `message.preSend` | Forgotten attachment | [Above](#before-a-message-goes), with words to look for in the account's language | – |
 | `message.saved` | New thread of yours | `run` currentThread; `if` `currentThread.isNew` is true; `moveThread place=now` | – |
 | | Summarise what you write | As "Summarise" | – |
 | `day.comes` | Its day | `run` currentThread; `if` `currentThread.place` is day; `moveThread place=now` | "Threads you put off won't come back by themselves", and how many are waiting |
@@ -781,10 +829,10 @@ decide** (the owner, 2026-12-29). The rest is proposed:
 
 ## Later: sending
 
-**No rule can send anything now. The design leaves room for it** (the owner, 2026-12-28), such as an automatic reply.
-It would need no new action: `addMessage` with a type that sends, such as `type=email`, which then goes through the
-usual [draft](CLIENT-NEEDS.md#drafts) and [send](CLIENT-NEEDS.md#cancelling-a-send), with the same delay in which to
-undo. Until then such a type is refused, by [its own manifest](TYPE-CONTRACT.md#1-registration).
+**No rule of yours can send anything now. The design leaves room for it** (the owner, 2026-12-28), such as an
+automatic reply. It would need no new action: `addMessage` with a type that sends, such as `type=email`, which then
+goes through the usual [draft](CLIENT-NEEDS.md#drafts) and [send](CLIENT-NEEDS.md#cancelling-a-send), with the same
+delay in which to undo. Until then such a type is refused, by [its own manifest](TYPE-CONTRACT.md#1-registration).
 
 A mistake would reach strangers in your name, so it needs all of this first:
 
@@ -794,6 +842,7 @@ A mistake would reach strangers in your name, so it needs all of this first:
   stop.
 - **Marked as automatic,** in the way each type has, so that others don't answer it.
 - **Never on a replay, after a restore or for old mail.**
+- **It goes through [the rules before sending](#before-a-message-goes) too,** and stays a draft if one holds it.
 - **A first, safer form that only leaves a draft,** with a next step to look at it. You send it.
 
 ## Considered, and left out

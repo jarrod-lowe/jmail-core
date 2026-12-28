@@ -132,7 +132,8 @@ Later features, not designed for yet but not to be ruled out:
   turn off or delete any of them (2026-12-29). Rules can label, archive and move, mark read, choose
   what notifies you, leave messages out of AI summaries or set the summary, and
   add a note or next step, put messages in a thread you picked or
-  keep those about one thing together, and act after a delay or on a date.
+  keep those about one thing together, act after a delay or on a date, and hold a
+  message you are about to send (2026-12-29).
   What a rule knows comes from modules, and [more can be added](architecture/MODULES.md) (2026-12-28).
 - **Labels belong to threads,** and a flag is one of them. This is the starting assumption;
   leave room to move them to messages if implementation shows that's the

@@ -338,10 +338,10 @@ An action is something a user starts and a type carries out.
    thread keys.
 5. Core commits the outcome, and clients see it through sync.
 
-An action with no report after 15 minutes raises an alarm. **Sending is an action**, held for a
-short undo window first. SES can't recognise a repeated send, so `jmail-email` records an attempt
-before it calls. If it dies in between, it reports `unknown` for the user to judge, rather than
-risk sending twice.
+An action with no report after 15 minutes raises an alarm. **Sending is an action**. It is asked for only once [no
+rule holds the message](RULES.md#before-a-message-goes), and after a short undo window. SES can't recognise a repeated
+send, so `jmail-email` records an attempt before it calls. If it dies in between, it reports `unknown` for the user to
+judge, rather than risk sending twice.
 
 **If a type ever needs an instant answer,** its stack can attach its own Lambda at
 `/v1/accounts/{acct}/x/<type>/…` on core's HTTP API. That breaks invariant 3, so it needs its own

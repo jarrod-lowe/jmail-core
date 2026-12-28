@@ -61,6 +61,7 @@ Nothing is built. **Designed** means another page says how. **Proposed** means i
 | Finds people as you type | `GET /people?starting=` | [Proposed](#finding-people-as-you-type) | 12 |
 | Keeps a draft, and throws it away | `/drafts` | Designed, but [deleting is proposed](#drafts) | 12 |
 | Sends, and lets you change your mind | The `send` action | Designed, but [cancelling is proposed](#cancelling-a-send) | 12 |
+| Says why a rule held a message, with "Go back" and, if every hold allows it, "Send anyway" | [When a message is held](#when-a-message-is-held) | Designed. **Not in the mock-up yet** | 12 |
 | Attaches a file | `POST /uploads` | Designed | 12 |
 
 ## What was missing
@@ -143,11 +144,32 @@ A new Lambda, `pictures`, makes one copy of each JPEG, PNG, GIF and WebP image o
 
 ### Cancelling a send
 
-`send` is first committed as `held`. Its event goes through a queue with a **10-second delay**, and `jobs` then commits
-`requested`, which is what the type acts on. `POST /messages/{id}/actions/send:cancel` commits `cancelled` if it is
-still `held`, and the message is a draft again. Otherwise it gets `conflict`: it has gone.
+Once [no rule holds it](#when-a-message-is-held), `send` is first committed as `leaving`. Its event goes through a
+queue with a **10-second delay**, and `jobs` then commits `requested`, which is what the type acts on.
+`POST /messages/{id}/actions/send:cancel` commits `cancelled` if it is still `leaving`, and the message is a draft
+again. Otherwise it gets `conflict`: it has gone.
 
-Both commits depend on the state being `held`, so exactly one wins. One held for over 5 minutes raises an alarm.
+Both commits depend on the state being `leaving`, so exactly one wins. One that stays so for over 5 minutes raises an
+alarm.
+
+### When a message is held
+
+**[Rules](RULES.md#before-a-message-goes) run when the user presses Send, before the 10 seconds start** (the owner,
+2026-12-29). If one holds the message, it stays a draft, and core answers `conflict` with `held`: for each hold, the
+rule, its text and `allowSendAnyway`. The client shows the texts with "Go back" and, if all of them allow it, "Send
+anyway". That sends the same draft again, with the IDs of those rules in `sendAnyway`. The rest is proposed:
+
+- **`send` carries the draft's `rev`.** So what goes is what the user saw and the rules read. An older `rev` gets
+  `conflict` without `held`.
+- **Sending twice by mistake:** a repeat with the same `Idempotency-Key` gets the same answer and runs nothing. Two
+  presses with different keys both depend on the draft still being a draft, so one goes. "Send anyway" has a key of
+  its own.
+- **Offline,** the client can't know whether a rule will hold it. So it says "Waiting to send", and the rules run when
+  it is back online. It never names a rule in `sendAnyway` whose hold the user hasn't seen.
+- **The draft keeps its holds** until it is edited or sent. So every device shows "Not sent" on it, even if the one that
+  sent it is closed. The client shows that above every list of mail, until the user opens it or goes back.
+- **A client that doesn't know about holds** sees a `conflict` like any other: the message hasn't gone, and is still a
+  draft. That is why it is an error, and not a success with a note.
 
 ### Finding people as you type
 

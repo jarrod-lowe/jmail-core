@@ -37,7 +37,7 @@ All under `/v1/accounts/{acct}` except the first four.
 | `POST /drafts`, `PATCH`, `DELETE /drafts/{id}` | 0.3: common fields, plus `typeOptions` that core doesn't read. [More](CLIENT-NEEDS.md#drafts) |
 | `POST /messages` | Saves a message of a type that [only saves](TYPE-CONTRACT.md#types-that-only-save), such as a note or a [next step](ORGANISING.md#messages-to-be-done), in a thread or a new one. Comes with the first such type |
 | `PATCH /messages/{id}`, `POST /messages:delete`, `POST /messages:restore` | [Changes or deletes](CLIENT-NEEDS.md#changing-and-deleting-a-note) a message of such a type |
-| `POST /messages/{id}/actions/{name}` | 0.3: send, [cancel a send](CLIENT-NEEDS.md#cancelling-a-send), [unsubscribe](CLIENT-NEEDS.md#unsubscribing) |
+| `POST /messages/{id}/actions/{name}` | 0.3: send, [cancel a send](CLIENT-NEEDS.md#cancelling-a-send), [unsubscribe](CLIENT-NEEDS.md#unsubscribing). Send carries the draft's `rev`, and in `sendAnyway` the rules whose holds the user overrides. If a rule holds the message, the answer is `conflict` with [`held`](CLIENT-NEEDS.md#when-a-message-is-held) |
 | `PUT`, `DELETE /devices/{id}` | [Phone notifications](CLIENT-NEEDS.md#phone-notifications) |
 | `POST /exports`, `GET /exports/{id}` | Start an export, and get its link when ready. Both need a [recent login](SECURITY.md#decisions) |
 | `POST /account:close` | Close the account. Needs a [recent login](SECURITY.md#decisions) |
