@@ -53,7 +53,7 @@ def test_it_is_a_message_in_the_thread_just_after_the_one_that_caused_it():
         "private": True,
         "by": "adds",
         "thread": "th_backups",
-        "done": False,
+        "done": None,
     }
     assert "steps" not in walk.core.threads["th_backups"]
 
@@ -69,10 +69,47 @@ def test_any_type_with_until_done_works_the_same(monkeypatch, message_type):
     row = walk.mail("", SHOP, "finish and clear")
     assert (row["todo"], row["done"], row["place"]) == ([], 1, "archive")
     assert walk.mail("", SHOP, "add")["todo"] == ["Look at it"]
-    assert [(m["type"], m["done"]) for m in added(walk)] == [
+    assert [(m["type"], bool(m["done"])) for m in added(walk)] == [
         (message_type, True),
         (message_type, False),
     ]
+
+
+def test_done_says_who_and_when_and_undoing_it_clears_both():
+    walk = walk_with("next-step")
+    walk.mail("", SHOP, "add")
+    walk.core.hours_pass(5)
+    walk.mail("", SHOP, "finish")
+    step = walk.core.messages["m1", "adds"]
+    assert step["done"] == {"by": "finishes", "at": 5}
+    walk.core.you_finish(("m1", "adds"))  # it is done already, so this changes nothing
+    assert step["done"] == {"by": "finishes", "at": 5}
+    walk.core.you_reopen(("m1", "adds"))
+    assert step["done"] is None
+    # It is open again, and you have done something here by hand.
+    assert walk.mail("", SHOP, "clear")["todo"] == ["Look at it"]
+    walk.core.hours_pass(2)
+    walk.core.you_finish(("m1", "adds"))
+    assert step["done"] == {"by": "you", "at": 7}
+    assert walk.mail("", SHOP, "clear")["place"] == "inbox"
+
+
+def test_what_has_no_until_done_cant_be_finished_by_hand():
+    walk = walk_with("note")
+    walk.mail("", SHOP, "add")
+    for message in ("m1", ("m1", "adds")):
+        walk.core.you_finish(message)
+        walk.core.you_reopen(message)
+        assert "done" not in walk.core.messages[message]
+
+
+def test_the_first_rule_to_finish_it_is_the_one_that_did():
+    text = "".join(f'\nrule f{n} "F"\n finishMessages rule=adds' for n in (1, 2))
+    walk = walk_with("next-step")
+    walk.mail("", SHOP, "add")
+    walk.core.groups[1]["rules"] = parse(text)
+    walk.mail("", SHOP, "Hello", references=["m1"])
+    assert walk.core.messages["m1", "adds"]["done"]["by"] == "f1"
 
 
 def test_one_added_by_the_same_email_keeps_the_thread_too():

@@ -3,7 +3,8 @@
 from datetime import date, timedelta
 
 from rulespike import modules
-from rulespike.setup import CONTACTS, TWO_GROUPS, load, new_core, two_plugins
+from rulespike.core import is_open
+from rulespike.setup import CONTACTS, TWO_LABELS, load, new_core, two_plugins
 
 START = date(2027, 3, 1)
 SHOP, COURIER = "orders@shop.example", "track@courier.example"
@@ -66,8 +67,8 @@ class Walk:
             "place": thread["place"],
             "day": thread["day"] and thread["day"]["on"],
             "labels": sorted(label.removeprefix("lb_") for label in thread["labels"]),
-            "todo": [m["text"] for m in messages if m.get("done") is False],
-            "done": sum(m.get("done", False) for m in messages),
+            "todo": [m["text"] for m in messages if is_open(m)],
+            "done": sum(bool(m.get("done")) for m in messages),
             "log": self.core.log[logged:],
         }
         self.rows.append({"what": what, "thread": thread_id, **state, **more})
@@ -88,7 +89,7 @@ def order():
 
 def order_two_plugins():
     note = "`order` and `courier` don't know about each other. my.parcel connects them."
-    setup = {"yours": two_plugins(), "contacts": TWO_GROUPS}
+    setup = {"yours": two_plugins(), "contacts": TWO_LABELS}
     return order_steps(Walk("The same, with two plugins", note, **setup))
 
 
@@ -163,11 +164,11 @@ def many_addresses():
 
 def new_shop():
     note = "Only the address book changes. Both shops have an order 1001."
-    walk = Walk("A second shop, added to the group", note)
+    walk = Walk("A second shop, given the Orders label", note)
     walk.mail("Shop confirms", SHOP, "Order 1001", "Thank you.")
     walk.mail("Books, not yet added", "hello@books.example", "Order 1001", "Thank you.")
     walk.core.contacts.append(
-        {"id": "ct_books", "addresses": ["@books.example"], "groups": ["gr_orders"]}
+        {"id": "ct_books", "addresses": ["@books.example"], "labels": ["lb_orders"]}
     )
     walk.mail("Books, once added", "hello@books.example", "Order 1001", "Thank you.")
     walk.mail("Books, other address", "post@books.example", "Order 1001 is on its way", "TRK-K1")

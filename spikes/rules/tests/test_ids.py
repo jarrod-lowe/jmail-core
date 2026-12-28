@@ -9,7 +9,7 @@ from rulespike.notation import parse
 from rulespike.walks import SHOP, Walk
 
 KINDS = {"thread": "thread", "label": "label", "place": "place", "type": "type", "words": "text"}
-VALUES = KINDS | {"groups": "groups"}
+VALUES = KINDS | {"labels": "labels"}
 
 
 def run(steps, reply=lambda args: args, subject="Hello", reads=("subject",)):
@@ -66,8 +66,8 @@ def test_a_place_isnt_a_thread_or_a_label_even_when_one_has_its_id():
         "  run echo thread=now\n  labelThread label=echo.thread",
         "  run echo label=none\n  summariseThread summariser=echo.label",
         '  run echo label=next-step\n  addMessage type=echo.label text="x"',
-        "  run contacts email=message.from\n  labelThread label=contacts.groups",
-        "  run contacts email=message.from\n  tagThread value=contacts.groups",
+        "  run contacts email=message.from\n  labelThread label=contacts.labels",
+        "  run contacts email=message.from\n  tagThread value=contacts.labels",
     ],
 )
 def test_a_modules_id_goes_only_where_its_manifest_says(steps):
@@ -129,9 +129,9 @@ def test_a_message_type_is_an_id_that_core_gives():
 @pytest.mark.parametrize(
     "result",
     [
-        {"groups": [{"id": "gr_family"}]},  # not a group it was given
-        {"groups": {}},
-        {"groups": "gr_family"},
+        {"labels": [{"id": "lb_family"}]},  # not a label it was given
+        {"labels": {}},
+        {"labels": "lb_family"},
         {"label": {"id": "now", "place": "trash"}},
         {"label": {"id": ["now"]}},
         {"label": {"label": "now"}},
@@ -139,7 +139,7 @@ def test_a_message_type_is_an_id_that_core_gives():
     ],
 )
 def test_what_isnt_quite_an_id_is_refused(result):
-    steps = "  run echo label=now\n  if echo.groups missing\n  labelThread label=echo.label"
+    steps = "  run echo label=now\n  if echo.labels missing\n  labelThread label=echo.label"
     assert "Refused: " in nothing_happened(steps, reply=lambda _: result)["log"][0]
 
 

@@ -1,21 +1,24 @@
-"""The address book, its groups, and what a member of a group can do to the others."""
+"""The address book, the labels on people, and what one of them can do to the others."""
+
+from copy import deepcopy
 
 import pytest
 
 from rulespike import modules
+from rulespike.notation import parse
 from rulespike.senders import can_be_a_contact
 from rulespike.setup import CONTACTS
-from rulespike.walks import COURIER, SHOP, Walk
+from rulespike.walks import COURIER, SHOP, SISTER, Walk
 
 BOOKS = "hello@books.example"
 WITH_BOOKS = [
     *CONTACTS,
-    {"id": "ct_books", "addresses": ["@books.example"], "groups": ["gr_orders"]},
+    {"id": "ct_books", "addresses": ["@books.example"], "labels": ["lb_orders"]},
 ]
 
 
 @pytest.mark.parametrize(
-    ("sender", "in_group"),
+    ("sender", "has_label"),
     [
         ("orders@shop.example", True),
         ("dispatch@shop.example", True),
@@ -29,20 +32,20 @@ WITH_BOOKS = [
         ("shop.example@evil.example", False),
     ],
 )
-def test_a_contact_can_be_a_whole_domain(sender, in_group):
+def test_a_contact_can_be_a_whole_domain(sender, has_label):
     row = Walk("").mail("", sender, "Order 1001", "Thank you.")
-    assert row["labels"] == (["shopping"] if in_group else [])
+    assert row["labels"] == (["shopping"] if has_label else [])
 
 
 def test_an_exact_address_beats_its_domain():
-    exact = {"id": "ct_news", "addresses": ["news@shop.example"], "groups": []}
+    exact = {"id": "ct_news", "addresses": ["news@shop.example"], "labels": []}
     walk = Walk("", contacts=[*CONTACTS, exact])
     assert walk.mail("", "news@shop.example", "Order 1001")["labels"] == []
     assert walk.mail("", "orders@shop.example", "Order 1001")["labels"] == ["shopping"]
 
 
 def test_an_exact_domain_beats_the_one_above_it():
-    exact = {"id": "ct_news", "addresses": ["@news.shop.example"], "groups": []}
+    exact = {"id": "ct_news", "addresses": ["@news.shop.example"], "labels": []}
     walk = Walk("", contacts=[*CONTACTS, exact])
     assert walk.mail("", "a@news.shop.example", "Order 1001")["labels"] == []
     assert walk.mail("", "a@x.news.shop.example", "Order 1001")["labels"] == []
@@ -65,11 +68,11 @@ def test_an_exact_domain_beats_the_one_above_it():
 def test_a_shared_domain_is_nobodys(contact, sender, allowed, matches):
     """Refused when it is saved, and matching nothing if it is there anyway."""
     assert can_be_a_contact(contact) == allowed
-    walk = Walk("", contacts=[{"id": "ct", "addresses": [contact], "groups": ["gr_orders"]}])
+    walk = Walk("", contacts=[{"id": "ct", "addresses": [contact], "labels": ["lb_orders"]}])
     assert walk.mail("", sender, "Order 1001")["labels"] == (["shopping"] if matches else [])
 
 
-def test_a_forged_sender_is_in_no_group():
+def test_a_forged_sender_has_no_labels():
     row = Walk("").mail("", SHOP, "Order 1001", "Thank you.", verified=False)
     assert (row["labels"], row["todo"]) == ([], [])
 
@@ -100,7 +103,7 @@ def test_a_member_cant_join_anothers_order_by_its_number():
 
 
 def test_harm_a_member_can_finish_anothers_order_by_its_tracking_number():
-    """Accepted: you chose who is in the group. The mail is unread, and in every search."""
+    """Accepted: you chose who has the label. The mail is unread, and in every search."""
     walk = Walk("", contacts=WITH_BOOKS)
     order = walk.mail("", SHOP, "Order 1001", "Thank you.")
     walk.mail("", SHOP, "Order 1001 is on its way", "TRK-A1")
@@ -122,3 +125,39 @@ def test_a_shops_marketing_isnt_shopping():
     """ "Known senders" leaves it in the inbox, as the shop is in your contacts."""
     row = Walk("").mail("", "news@shop.example", "Sale!", list="shop-news")
     assert (row["place"], row["labels"]) == ("inbox", [])
+
+
+# --- labels on people ---
+
+
+def test_a_label_on_a_person_puts_nothing_on_their_threads():
+    walk = Walk("", yours=[])
+    assert walk.mail("", SHOP, "Order 1001")["labels"] == []
+    text = 'rule r "R"\n run message\n run contacts email=message.from\n'
+    walk = Walk(
+        "", yours=parse(text + " if contacts.labels contains lb_orders\n notify phone=true")
+    )
+    assert walk.mail("", SHOP, "Order 1001")["labels"] == []
+
+
+def test_no_rule_puts_a_label_on_a_person_or_takes_one_off():
+    """The same label on the thread is another matter. What the rule does there stays there."""
+    text = """
+rule on "On"
+  labelThread label=lb_orders
+
+rule off "Off"
+  unlabelThread label=lb_family
+"""
+    people = deepcopy(CONTACTS)
+    walk = Walk("", yours=parse(text), contacts=people)
+    for sender in (SHOP, SISTER, "new@stranger.example"):
+        assert walk.mail("", sender, "Hello")["labels"] == ["orders"]
+    assert walk.core.contacts == people == CONTACTS
+
+
+@pytest.mark.parametrize("label", ["inbox", "lb_deleted"])
+def test_a_person_has_only_labels_that_there_are_and_a_place_isnt_one(label):
+    person = {"id": "ct", "addresses": [SHOP], "labels": [label, "lb_x"]}
+    walk = Walk("", contacts=[person])
+    assert walk.core.contact(SHOP)["labels"] == [{"id": "lb_x"}]

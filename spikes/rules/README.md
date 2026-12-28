@@ -94,6 +94,8 @@ all of them, and core carries them out:
   is open until it is done. A rule adds none while its last is open, and an open one keeps the thread from being archived
   whole. Without `untilDone`, as for a note, a rule adds one to a thread, ever. [test_messages.py](tests/test_messages.py)
   makes up a type, which works with no change to core.
+- **Done says who and when:** you or a rule, by its ID. Opening it again clears both, and keeps the thread from being
+  archived whole.
 - **A private message isn't mail.** It is never unread, no email can refer to it, and a note of yours in a thread doesn't
   count as having written to anybody.
 - **There is room for sending, and none is built.** A type of message has a flag that says it sends, and `addMessage`
@@ -167,7 +169,7 @@ conversation. If a crash looked like "new", it would split the conversation. The
 - **`message.from` only for a verified sender.** It removed every special case about forgery from the handler.
 - **References only from what a module was given.** Every hostile module was stopped.
 - **Core's guarantees,** with the rules, their steps and their groups shuffled, 40 times.
-- **Groups in the contacts.** [A new shop](rulespike/walks.py) needs no change to any rule. The handler needed one more
+- **Labels on people.** They come from the same list as those on threads. [A new shop](rulespike/walks.py) needs no change to any rule. The handler needed one more
   check, that a list `contains` a value.
 - **A contact's ID as who issued an order.** `run order issuer=contacts.id` is one argument, and covers a shop that writes
   from two domains.
@@ -233,9 +235,9 @@ check, so core now does that work.** [test_ids.py](tests/test_ids.py) tries each
   Only the check on saving refuses it. The handler can't tell, and used to by accident.
 - **A security alert is protected only in part.** If just a reply header put it in the thread, the thread stays. That is
   better than the older check. But if it quotes the order number, "Orders" joins it, and delivery archives it, unread.
-- **Anyone in a group is trusted with the others' parcels.** A shop that quotes another's tracking number can finish that
+- **Anyone with the Orders label is trusted with the others' parcels.** A shop that quotes another's tracking number can finish that
   order, or draw the courier's later mail to its own thread. An order number can't be used this way. The mail is never
-  lost, stays unread and is in every search. "You chose who is in the group" seems enough.
+  lost, stays unread and is in every search. "You chose who has the label" seems enough.
 - **A parcel delivered before the shop mentions it** is remembered on a thread of its own, so the order's next step stays
   open. A second parcel first heard of after the first is delivered brings the thread back, with no next step.
 - **One shop held as two contacts** has two sets of order numbers. So does one whose contact is deleted and made again.
@@ -259,7 +261,7 @@ to delivered.
 | | One plugin, [yours.txt](rules/yours.txt) | Two, [orders-two-plugins.txt](rules/orders-two-plugins.txt) |
 | --- | --- | --- |
 | Rules, steps | 3, 26 | 4, 34 |
-| Groups | 1 | 2 |
+| Labels on people | 1 | 2 |
 | An order in two parcels | Waits for both | The first finishes it, as `courier` can't see the user's tags |
 | Needs a key of the user's own | No | Yes, `key="my.parcel"`, and `taggedThread` to look it up |
 
@@ -298,7 +300,7 @@ more than this. **These are known gaps, left out as the spike needn't prove them
 - `tagThread`: the limit of 50 tags on a thread.
 - `labelThread`: a label you took off by hand can come back, and nothing stops a tenth.
 - `addMessage`: the 20 rules a thread remembers. Here it looks at every message.
-- `finishMessages`: open messages you wrote, changed, finished or reopened by hand.
+- `finishMessages`: open messages you wrote or changed by hand, and leaving alone one that you reopened.
 - `moveThread`: the account's time zone, threads coming back on their day, saying you still want one, and
   [moves that cross a message](../../docs/design/architecture/ORGANISING.md#moving-a-thread-that-has-just-changed).
 - `summariseThread`: only the choice for each message is kept. No summary is made, and nothing works out the thread's.
@@ -314,8 +316,6 @@ more than this. **These are known gaps, left out as the spike needn't prove them
 
 **Where the two differ**
 
-- **Contacts have groups here.** The spec proposes labels on people instead, as in
-  `contacts.labels contains lb_orders`. The owner hasn't decided.
 - **Every answer is checked again at commit here.** The spec leaves out contacts, and threads that have gone to spam.
 - Some questions have other names: `contact by email` and `thread by message.id` here, `contact by address` and `thread
   by key` there.
@@ -326,6 +326,6 @@ Lines of code, without blank lines, comments and docstrings:
 
 | Handler | Modules | Exchange | Core | Check on saving | Notation |
 | --- | --- | --- | --- | --- | --- |
-| **63** | 176 | 74 | 381 | 149 | 112 |
+| **63** | 176 | 74 | 392 | 149 | 112 |
 
 **Core is the big part,** not the modules. Over a third of it decides what the actions come to, with every guarantee in it.

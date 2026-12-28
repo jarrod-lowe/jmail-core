@@ -66,7 +66,7 @@ def test_the_shipped_rules_can_be_saved_and_each_says_why_it_is_there(name):
         (IF + f'  summariseThread summariser=text text="{"x" * 201}"', "at most 200"),
         (IF + f'  addMessage type=next-step text="{"x" * 501}"', "at most 500"),
         # Comparing.
-        ("  run contacts\n  if contacts.groups is gr_x", "a list needs contains"),
+        ("  run contacts\n  if contacts.labels is lb_orders", "a list needs contains"),
         ('  run message\n  if message.subject atLeast "1"', "atLeast needs a number"),
         ('  run contacts\n  if contacts.count atLeast "1"', "atLeast needs a number"),
         ("  run message\n  if message.subject is order.number", "no run above it"),
@@ -88,12 +88,12 @@ def test_the_shipped_rules_can_be_saved_and_each_says_why_it_is_there(name):
             "  run findThread\n  run currentThread\n  if currentThread.place is findThread.thread",
             "can't be compared",
         ),
-        ("  run contacts\n  if contacts.groups contains lb_family", "no group called lb_family"),
-        ('  run contacts\n  if contacts.groups contains "gr_family"', "can't be compared"),
+        ("  run contacts\n  if contacts.labels contains inbox", "no label called inbox"),
+        ('  run contacts\n  if contacts.labels contains "lb_family"', "can't be compared"),
         # A check of who sent it has to be about who sent it.
         (
             '  run contacts email="friend@family.example"\n'
-            "  if contacts.groups contains gr_orders\n  joinThread thread=th_backups",
+            "  if contacts.labels contains lb_orders\n  joinThread thread=th_backups",
             "check of who sent it",
         ),
         ("  setMessage colour=1", "no argument colour"),
@@ -126,7 +126,7 @@ def test_what_these_refuse_is_close_to_what_is_allowed():
     [
         '  run message as m\n  if m.from is "a@b.example"\n  joinThread thread=th_backups',
         "  run message\n  run contacts as who email=message.from\n"
-        "  if who.groups contains gr_orders\n  joinThread thread=th_backups",
+        "  if who.labels contains lb_orders\n  joinThread thread=th_backups",
         IF + "  run bill\n  moveThread place=day date=bill.due",
         IF + "  moveThread place=archive wholeThread=true\n  labelThread label=lb_x\n"
         "  labelThread label=lb_y\n  moveThreadLater place=trash hours=720\n  stop",
@@ -161,8 +161,8 @@ def test_allowed(steps):
         {"id": "1st"},
         {"id": "a.b"},
         *(
-            {"steps": [{"run": "contacts"}, {"if": ["contacts.groups", "contains", [{"id": bad}]]}]}
-            for bad in ("true", "false", "1", "1st", "a.b", "a:b", "", None, ["gr_orders"])
+            {"steps": [{"run": "contacts"}, {"if": ["contacts.labels", "contains", [{"id": bad}]]}]}
+            for bad in ("true", "false", "1", "1st", "a.b", "a:b", "", None, ["lb_orders"])
         ),
     ],
 )

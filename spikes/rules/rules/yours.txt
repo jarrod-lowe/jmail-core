@@ -9,10 +9,10 @@ rule clinic "Clinic"
   stop
 
 rule family "Family"
-  | Family goes straight to Now. Add people to the Family group in your contacts, not here.
+  | Family goes straight to Now. Put the Family label on people in your contacts.
   run message
   run contacts email=message.from
-  if contacts.groups contains gr_family
+  if contacts.labels contains lb_family
   labelThread label=lb_family
   setMessage senderKind="person"
   moveThread place=now
@@ -78,7 +78,7 @@ rule order-placed "Order placed"
   | There is no stop, as "Orders" does the rest.
   run message
   run contacts email=message.from
-  if contacts.groups contains gr_orders
+  if contacts.labels contains lb_orders
   run order issuer=contacts.id
   if order.status is "placed"
   addMessage type=next-step text="Watch for order"
@@ -88,7 +88,7 @@ rule order-delivered "Order delivered"
   | An order in several parcels waits for all of them.
   run message
   run contacts email=message.from
-  if contacts.groups contains gr_orders
+  if contacts.labels contains lb_orders
   run order issuer=contacts.id
   if order.status is "delivered"
   if order.allDelivered is true
@@ -97,12 +97,12 @@ rule order-delivered "Order delivered"
   summariseThread summariser=text text="Delivered"
 
 rule orders "Orders"
-  | Keeps an order in one thread, whoever writes. Add new shops and couriers to the Orders group in
-  | your contacts, not here. The stop keeps confirmations sent by a list away from "Newsletters".
+  | Keeps an order in one thread, whoever writes. Put the Orders label on new shops and couriers in
+  | your contacts, and change nothing here. The stop keeps confirmations sent by a list away from "Newsletters".
   | Mail with no order in it, such as a sale, isn't for this rule.
   run message
   run contacts email=message.from
-  if contacts.groups contains gr_orders
+  if contacts.labels contains lb_orders
   run order issuer=contacts.id
   if order.isOrder is true
   joinThread thread=order.thread
