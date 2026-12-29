@@ -253,8 +253,8 @@ neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-even
 
 - **Per-account credentials.** After checking membership with its base role, a Lambda calls STS
   `GetScopedCredentials` (Sydney's endpoint) for credentials limited to one account's DynamoDB
-  keys, S3 prefix and vector index. They are cached, and renewed while 15 minutes remain. It guards
-  against bugs, not against a compromised Lambda. `AssumeRole` with session tags is the fallback.
+  keys, [S3 prefixes](DATA-MODEL.md#names-in-files) and vector index. They are cached, and renewed
+  while 15 minutes remain. It guards against bugs, not against a compromised Lambda. `AssumeRole` with session tags is the fallback.
 - **A type's identity is its IAM role.** Each of its functions has a role allowed
   only [the calls it makes](SECURITY.md#a-role-for-each-function) under `/sys/v1/types/email/`, so AWS
   stops email from posing as RSS.
