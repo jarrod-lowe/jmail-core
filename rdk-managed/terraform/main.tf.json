@@ -214,6 +214,28 @@
       "sort_key": "SK",
       "source": "./modules/dynamodb-table"
     },
+    "people": {
+      "clients": {
+        "cli": {
+          "log_out_to": [
+            "http://localhost:8765/done"
+          ],
+          "return_to": [
+            "http://localhost:8765/callback"
+          ],
+          "scopes": [
+            "api"
+          ]
+        }
+      },
+      "description": "Everyone who can log in to jmail",
+      "name": "${replace(replace(var.names[\"people\"][\"name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "project": "jmail-core",
+      "scopes": {
+        "api": "Read and change your own messages"
+      },
+      "source": "./modules/user-pool"
+    },
     "smoke": {
       "environment": "${var.environment.name}",
       "policy_statements": [

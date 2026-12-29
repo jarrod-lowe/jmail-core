@@ -140,6 +140,11 @@ nothing is deployed yet, run `rdk apply --allow-renames`.
 - test
   - table: `jmail-core-test-main`
 
+### people
+
+- test
+  - user pool and login address: `jmail-core-test-people`
+
 ### rdk
 
 - test
@@ -607,6 +612,24 @@ has no path or query as sent.
 - Call: `startup, GET /v1/startup, to api`
 - Call: `other, ANY /v1/{path+}, to api`
 - Connected from: `smoke`
+
+## User pools
+
+People log in on Amazon Cognito's own pages, with their email address and a passkey, or a password and
+a code from an authenticator app. Only an administrator can add someone, or let in someone who lost
+their password. An access token is good for 15 minutes. No app has a secret.
+
+**Each app has to log out of the login page as soon as it has its tokens.** The page for adding a
+passkey reuses a login in the browser. Whoever uses that browser next could add a passkey of their
+own, and get in later from anywhere.
+
+### people user pool
+
+- Description: Everyone who can log in to jmail
+- Scope `api`: Read and change your own messages
+- Client `cli`: The jmail command
+- Client `cli` goes back to: `http://localhost:8765/callback`
+- Client `cli` after logging out, goes to: `http://localhost:8765/done`
 
 ## Connections
 
