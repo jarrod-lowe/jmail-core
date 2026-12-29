@@ -10,7 +10,7 @@ that receives and sends the mail, hands over.
 [rdk](https://github.com/jarrod-lowe/rdk) and one environment, `test`. So far there is a table, a
 user pool that people can log in to, and an API with one real call, `GET /v1/startup`. The API doesn't take those logins
 yet. That call reads made-up accounts, each with credentials that reach no other. It can't hold or show any mail.
-The [`jmail` command](#the-jmail-command) logs in and out, but hasn't been tried with the real login pages yet.
+The [`jmail` command](#the-jmail-command) logs in and out, and can't call the API yet.
 A message type can ask which account owns an address, and the operator can claim one for an account.
 It publishes the addresses of the API and the login pages, for the other repositories to find.
 
