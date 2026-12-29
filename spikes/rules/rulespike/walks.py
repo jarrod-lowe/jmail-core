@@ -72,8 +72,10 @@ class Walk:
         return next(r["name"] for r in rules if r["id"] == rule_id)
 
     def you(self, what, act, thread, *args):
-        act(thread, *args)
-        return self.row(what, thread, rules=[], summary="", notify=False)
+        said = act(thread, *args)
+        did = said if isinstance(said, dict) else {"used": [], "notify": False}
+        rules = list(dict.fromkeys(self.name(a["rule"]) for a in did["used"]))
+        return self.row(what, thread, rules=rules, summary="", notify=did["notify"])
 
     def send(self, what, draft_id, thread=None, anyway=False, **fields):
         """Press Send, after writing or editing the draft if there are `fields`."""

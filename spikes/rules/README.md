@@ -495,6 +495,7 @@ rule keep-30 "Keep for 30 days"
 - **It is saved in the same commit as the move.** A move that these rules make doesn't run them again, so nothing can loop.
 - **What `spam` and `trash` refuse goes by where the thread ends up:** no label, added message or notification from either list, and in
   `spam` no tag either. The summary that the rules chose stands. If this list takes the thread out again, it doesn't gain what the first list was refused.
+- **A rule here can also label, notify or delete,** and a move by hand answers with what was done.
 - **If they break, the move stands.** A thread in `trash` then has no timer, and is never deleted.
 - **They don't run for a message that core stored because the other rules failed.**
 - **A changed number is only for threads that move from then on.** Nothing goes over the others.
@@ -747,6 +748,6 @@ Lines of code, without blank lines, comments and docstrings:
 
 | Handler | Modules | Exchange | Core | Check on saving | Printer |
 | --- | --- | --- | --- | --- | --- |
-| **67** | 184 | 95 | 634 | 227 | 37 |
+| **67** | 184 | 95 | 637 | 227 | 37 |
 
 **Core is the big part,** not the modules. Over a third of it decides what the actions come to, with every guarantee in it.

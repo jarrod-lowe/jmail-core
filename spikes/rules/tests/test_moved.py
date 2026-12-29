@@ -5,7 +5,9 @@ from test_core import check
 from test_saved import her_thread
 
 from rulespike.build import READ, STOP, do, later, on, pick, ref, rule, run, when
+from rulespike.check import ACTIONS, problems
 from rulespike.core import DAY
+from rulespike.setup import IDS
 from rulespike.types import MOVED, PRE_SEND, SAVED
 from rulespike.types import TIME as COMES
 from rulespike.walks import EMAIL, SHOP, SISTER, Walk, crashes
@@ -53,12 +55,12 @@ def test_a_move_and_a_timer_by_hand_are_one_request_and_a_later_move_cancels_it(
 def test_you_can_undo_a_move_and_get_its_timer_back():
     core = her_thread().core
     core.you_move("th_2", "day", "2027-03-05", "now")
-    before = core.you_move("th_2", "trash")
+    before = core.you_move("th_2", "trash")["undo"]
     assert state(core) == ("trash", (30 * DAY, None))
     core.you_move("th_2", **before)
     assert state(core) == ("day", (4 * DAY, "now"))
     core.you_set_timer("th_2")
-    core.you_move("th_2", **core.you_move("th_2", "archive"))
+    core.you_move("th_2", **core.you_move("th_2", "archive")["undo"])
     assert state(core) == ("day", None)
 
 
@@ -114,6 +116,36 @@ def test_it_runs_once_for_each_move_and_not_for_anything_else(monkeypatch):
     core.you_set_timer("th_2", "2027-03-02", "now")
     core.hours_pass(DAY)
     assert seen == [("th_3", "inbox"), ("th_2", "desk"), ("th_2", "now")]
+
+
+def test_a_move_by_hand_says_what_the_rules_did():
+    acts = on(
+        MOVED,
+        rule("a", LOOK, says("desk"), do("notify", phone=True)),
+        rule("b", LOOK, says("trash"), do("deleteForGood"), STOP),
+    )
+    core = her_thread(acts).core
+
+    def move(place, **more):
+        done = core.you_move("th_2", place, **more)
+        return done["notify"], done["deleted"], [a["rule"] for a in done["used"]], done["undo"]
+
+    assert move("desk")[:3] == (True, False, ["a"])
+    assert move("desk")[:3] == (False, False, [])  # it was there already
+    *_, undo = move("think")
+    assert move(**undo)[:3] == (True, False, ["a"])  # undoing is a move too
+    assert move("trash")[:3] == (False, True, ["b"])
+
+
+@pytest.mark.parametrize("trigger", [MOVED, COMES])
+def test_a_rule_for_a_thread_can_ask_for_nothing_that_would_be_lost(trigger):
+    """All it can do is what `change` does and what the answer says. The rest can't be saved."""
+    manifests = {k: m["manifest"] for k, m in Walk("").core.modules.items()}
+    can = {"labelThread", "unlabelThread", "moveThread", "setTimer", "notify", "deleteForGood"}
+    for verb in ACTIONS:
+        (one,) = on(trigger, rule("r", LOOK, says("now"), {"do": verb, "args": {"x": 1}}))
+        refused = f"there is no {verb} when {trigger}" in problems(one, manifests, IDS)
+        assert refused == (verb not in can)
 
 
 def test_its_own_moves_dont_run_it_again(monkeypatch):

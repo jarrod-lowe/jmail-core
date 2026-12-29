@@ -688,6 +688,7 @@ rule keep-30 "Keep for 30 days"
   It is a run of its own, so the first to choose here doesn't compete with the first there.
 - **What it does is in [the same commit](DATA-MODEL.md#commits) as the move,** and shares the [limits for one
   message](#checks-when-saving).
+- **A `notify` here is sent whoever made the move,** also for one by hand.
 - **Moves made by its own rules don't fire it again.** So nothing can loop, and a rule here that moves goes above "Keep
   for 30 days".
 - **If the list can't be carried out, the move stands and nothing else happens.** So a thread in `trash` has no timer

@@ -705,7 +705,8 @@ class Core:
     def you_move(self, thread_id, place, at=None, next=None):
         """Move it, with a timer if you want one: `at` is a date or a moment, and `next` a place.
         They come together, so that the rules for a move see both. THE MOVE CANCELS ANY TIMER THERE
-        WAS, but moving it to where it is already changes nothing. The answer is what undoes it."""
+        WAS, but moving it to where it is already changes nothing. The answer has what undoes it,
+        and what the rules for a move did."""
         thread, time = self.threads[thread_id], None
         old = thread["time"] or {}
         before = {"place": thread["place"], "next": old.get("next")}
@@ -714,9 +715,12 @@ class Core:
             time = {"due": hours_at(at), "next": next, "by": "you"}
         moved = place != thread["place"]
         self.move(thread, {"moved": moved, "place": place, "time": time})
+        did = {"used": [], "notify": False, "deleted": False}
         if moved:
-            self.change(thread_id, self.has_moved(thread_id))
-        return before
+            plan = self.has_moved(thread_id)
+            self.change(thread_id, plan)
+            did = {name: plan[name] for name in did}
+        return did | {"undo": before}
 
     def you_set_timer(self, thread_id, at=None, next=None):
         """Set it, in place of any there was, or clear it."""
