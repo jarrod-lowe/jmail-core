@@ -64,7 +64,10 @@ jmail. The [implementation plan](../IMPLEMENTATION-PLAN.md) has the steps.
 - **Why:** so that neither repo builds the other's names.
 - **Scope:** the endpoint's URL, in SSM Parameter Store. An address only, never data. In 0.3, also the
   topics that carry bounces and complaints.
-- **Done when:** `jmail-email` deploys with no `ses-mail` name typed into it.
+- **Where:** `/published/<env>/ses-mail/raw-email/url`, as a plain `String`. That is where rdk's
+  `external-addresses` looks for it. `<env>` is the name of the jmail environment that reads it.
+- **Done when:** `jmail-email` deploys with no name of `ses-mail`'s resources typed into it, only the
+  project `ses-mail` and the address `raw-email`.
 
 ## 5. Retry for 24 hours
 

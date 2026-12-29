@@ -276,7 +276,10 @@ neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-even
   roles, functions and user pools too. **They move to separate accounts before really going live,** so no code
   or Terraform may assume that both are in one.
 - **Finding each other:** an owner publishes the addresses of its own entry points in SSM Parameter
-  Store, such as `/jmail-core/<env>/api-url`. No data goes there. A type registers through core's API.
+  Store, with rdk's kind `published-addresses`. They are at `/published/<env>/<repo>/<address>/<value>`,
+  such as `/published/<env>/jmail-core/api/url`. A reader uses rdk's `external-addresses`, always gets
+  those of the environment with its own name, and picks up a change at its own next deployment. For now,
+  both must be in one account and Region. No data goes there. A type registers through core's API.
 - **Order:** core, then types, then [the `ses-mail` changes](SES-MAIL-CHANGES.md). After that each
   deploys alone.
 - **Contract changes are additive within a version.** Core accepts the current contract version and
