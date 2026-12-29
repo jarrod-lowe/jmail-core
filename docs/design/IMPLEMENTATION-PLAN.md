@@ -177,13 +177,21 @@ hybrid](ARCHITECTURE-CANDIDATES.md#two-hybrids-are-worth-keeping-in-view), befor
 
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
-| 2.1 🔑 | core | User pool, managed login and app client, with [every setting in SECURITY.md](architecture/SECURITY.md#sessions). The app client is for the command line, so it returns to `localhost` | Someone made by hand can add a passkey and log in |
+| 2.1 🔑 | core | User pool, managed login and app client, with [every setting in SECURITY.md](architecture/SECURITY.md#sessions). The app client is for the command line, so it returns to `localhost` | Someone made by hand can add a passkey and log in. **Done (2026-12-30)** |
 | 2.2 🔑 | core | [A way for the tests to log in](RDK-REQUIREMENTS.md#the-test-login) with no person there | The tests after a deploy get a token with our scope. It reaches nothing in prod |
 | 2.3 | core | `/v1/*` needs a login token with jmail's own scope. The tests after each deploy, and `make cold-start`, now log in this way | No token, an ID token and a token without the scope are each refused |
 | 2.4 | core | Rows for users, logins and memberships. The operator command that creates a user and links an issuer and `sub`. `startup` reads them | Startup names the user and account. A valid login with no rows gets `forbidden`, as the test login does in prod |
 | 2.5 | core | The `jmail` command: `jmail login` opens Cognito's page in a browser, using a maintained OAuth library. `jmail call GET /threads` calls anything and prints the reply | You drive the API as yourself. No token is printed or left readable by others |
 | 2.6 | core | The OpenAPI document, starting with `startup` and the errors. Tests check replies against it | A reply that doesn't match fails CI |
 | 2.7 🔑 | core | Publishes its API and login addresses | Another repo can read them, and nothing private is in them |
+
+**2.1 is proved** (2026-12-30). Every setting in [SECURITY.md](architecture/SECURITY.md#sessions) was read back from AWS
+and matches. The owner was added by hand, saved a passkey and logged in again with it. Three things for later steps:
+
+- **The command has to listen on `localhost:8765`,** as Cognito compares whole addresses. 2.5 can change that in
+  [people.yaml](../../rdk/people.yaml).
+- **A login lasts 30 days,** which is rdk's default.
+- **The login address is Cognito's own.** Moving to a domain name of our own means that everyone adds their passkeys again.
 
 One general `jmail call` is enough for the whole plan, so no later goal needs work on the command.
 
