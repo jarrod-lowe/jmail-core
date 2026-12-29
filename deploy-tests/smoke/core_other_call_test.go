@@ -18,7 +18,8 @@ var requests = map[string]smoke.CoreOtherRequest{
 	"POST": {Method: http.MethodPost, Path: "no-such-call", Body: struct{}{}},
 }
 
-// A signed request reaches the function, which answers 501 in core's own error shape.
+// A signed request reaches the function, which answers 501 in core's own error shape. It also shows that
+// the function was given its table's name, as it does not start without one.
 func TestCoreOtherIsNotImplemented(t *testing.T) {
 	for name, request := range requests {
 		t.Run(name, func(t *testing.T) {

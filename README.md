@@ -8,7 +8,7 @@ that receives and sends the mail, hands over.
 
 **Goal 1 of the [implementation plan](docs/design/IMPLEMENTATION-PLAN.md) is being built,** with
 [rdk](https://github.com/jarrod-lowe/rdk) and one environment, `test`. So far there is an API that answers 501 to every
-call. It can't hold or show any mail.
+call, and an empty table. It can't hold or show any mail.
 
 - **Done:** the concept, four candidate architectures, the detailed architecture, and three spikes. The one that
   tested search and the one that chose the summary model have both been torn down. The third runs the design for
