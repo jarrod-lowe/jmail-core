@@ -9,13 +9,16 @@ import (
 
 	"github.com/aws/aws-lambda-go/events"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/jarrod-lowe/jmail-core/internal/apitest"
 	"github.com/jarrod-lowe/jmail-core/internal/dynamotest"
 	calls "github.com/jarrod-lowe/jmail-core/rdk-managed/api/ingest"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/httpapi"
 )
 
+const resolve = "POST /sys/v1/types/{type}/addresses:resolve"
+
 // send makes a request go through the checks against the API's document, as a real one does.
-func send(t *testing.T, answer dynamotest.Answer, body string) (int, string) {
+func send(t *testing.T, route string, answer dynamotest.Answer, body string) apitest.Reply {
 	t.Helper()
 	h := &Handler{table: "main", client: dynamodb.NewFromConfig(dynamotest.New(t, answer).Config())}
 	dispatcher, err := calls.New(h)
@@ -23,7 +26,7 @@ func send(t *testing.T, answer dynamotest.Answer, body string) (int, string) {
 		t.Fatal(err)
 	}
 	request := events.APIGatewayV2HTTPRequest{
-		RouteKey:       "POST /sys/v1/types/{type}/addresses:resolve",
+		RouteKey:       route,
 		PathParameters: map[string]string{"type": "madeup"},
 		Headers:        map[string]string{"content-type": "application/json"},
 		Body:           body,
@@ -39,7 +42,7 @@ func send(t *testing.T, answer dynamotest.Answer, body string) (int, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return reply.StatusCode, reply.Body
+	return apitest.Reply{Status: reply.StatusCode, ContentType: reply.Headers["content-type"], Body: reply.Body}
 }
 
 func TestResolveAddresses(t *testing.T) {
@@ -72,11 +75,21 @@ func TestResolveAddresses(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if status, body := send(t, tc.answer, tc.body); status != tc.status || body != tc.want {
-				t.Errorf("the reply is %d %s", status, body)
+			reply := send(t, resolve, tc.answer, tc.body)
+			if reply.Status != tc.status || reply.Body != tc.want {
+				t.Errorf("the reply is %d %s", reply.Status, reply.Body)
 			}
+			apitest.Check(t, "resolveAddresses", reply)
 		})
 	}
+}
+
+func TestEveryCallsReply(t *testing.T) {
+	owned := func(dynamotest.Request) (int, string) { return http.StatusOK, `{"Item":{"account":{"S":"a1"}}}` }
+	apitest.EveryCall(t, "ingest", map[string]apitest.Reply{
+		"resolveAddresses": send(t, resolve, owned, `{"addresses":[{"kind":"madeup","value":"a"}]}`),
+		"otherTypeCall":    send(t, "ANY /sys/v1/types/{type}/{path+}", owned, `{}`),
+	})
 }
 
 func TestOtherTypeCallIsNotImplemented(t *testing.T) {

@@ -42,6 +42,7 @@ func TestCoreResolveAddressesGivesTheFirstOwner(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			reply := smoke.Core(t).ResolveAddresses(resolve(tc.candidates...))
 			reply.Answered()
+			fits(t, "resolveAddresses", reply)
 			if reply.Status != http.StatusOK {
 				t.Fatalf("the status is %d, not 200", reply.Status)
 			}

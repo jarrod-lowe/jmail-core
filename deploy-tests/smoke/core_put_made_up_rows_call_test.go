@@ -21,6 +21,7 @@ func beMember(t *testing.T) {
 	}
 	reply := smoke.Core(t).PutMadeUpRows(smoke.CorePutMadeUpRowsRequest{})
 	reply.Answered()
+	fits(t, "putMadeUpRows", reply)
 	if reply.Status != http.StatusNoContent {
 		t.Fatalf("the status is %d, not 204", reply.Status)
 	}

@@ -48,7 +48,9 @@ Goals 1 to 9 are all of [the concept's 0.1](CONCEPT.md#versions), plus the API t
 3. **Tests first**, as [CLAUDE.md](../../CLAUDE.md) says.
 4. **Core before types.** Something a type needs is deployed before the PR that uses it.
 5. **The API is written down as it grows.** A PR that adds or changes a call updates the OpenAPI document, and
-   the tests check real replies against it. The UI will be designed from that document.
+   the tests check real replies against it, with
+   [internal/apitest](../../internal/apitest/apitest.go). CI fails if no test checks a call's reply. The UI will be
+   designed from that document.
 6. **Changes to stored data are additive.** Until people rely on jmail, an environment may be wiped instead
    (below).
 7. **A PR marked 🔑 needs you.** It uses a new kind or a new permission, so an administrator must run rdk's
@@ -235,7 +237,7 @@ any of the email work. The email and `ses-mail` PRs can go on beside core's.
 | 3.16 | email | The parser for headers, as a library, with its [limits](architecture/EMAIL.md#limits-on-hostile-email) | Handles the old repo's samples and a fuzz test. Past a limit it still returns the headers |
 | 3.17 🔑 | email | `receive` finds the accounts. An address nobody owns goes to `unrouted`. The rest still fails | **Test's role is refused by prod's API**, checked again in 3.22 |
 | 3.18 | email | `receive` registers the type when it starts, fetches the email, and stores the raw file and headers | **An email to a test address comes back from the API.** One that can't be parsed is stored too |
-| 3.19 | email | Body text and the preview, with charsets | The list shows a preview |
+| 3.19 | email | Body text and the preview, with charsets and the rest of the [limits](architecture/EMAIL.md#limits-on-hostile-email). As a library first, which can come before 3.18 | The library handles the old repo's samples and a fuzz test. **Still to do after 3.18:** `receive` uses it, and the list shows a preview |
 | 3.20 | email | Spam and `senderVerified`, from SES's verdicts | As [EMAIL.md](architecture/EMAIL.md#what-email-supplies) says |
 | 3.21 | core | `make reset`, with a dry run. Refuses prod | Test is empty and still works |
 | 3.22 🔑 | core, email | A `prod` environment. One PR in each, in that order | A merge deploys test, runs its tests, then deploys prod |
@@ -279,6 +281,7 @@ Then, one step at a time: turn jmail on in `ses-mail` prod, run `jmail-email`'s 
 | 4.4 | core | [Joins messages into threads](architecture/TYPE-CONTRACT.md#how-core-finds-the-thread) by the keys they carry | One thread, whichever arrives first. `suspect` mail joins nothing |
 | 4.5 | email | Supplies the thread keys | A real conversation comes back in order, as one thread |
 | 4.6 | `ses-mail` | Change 8, second half: a command that sends the last N days of the events kept by 3.13 to jmail again. Only for email whose rule has `deliver-to-jmail` now | Run twice, it leaves one copy of each. Nothing dropped as spam or a virus is sent |
+| 4.7 | email | The rest of the [text for search and summaries](architecture/EMAIL.md#parsing): a version without quotes and signatures, and leaving out text hidden by a style sheet, its size or its colour, with a library that brings style sheets inline. Before 6.4 and 7.3, which read it | The summary spike's made-up hidden text is gone, and a reply gives only what its sender wrote |
 
 4.6 refills jmail after a wipe, with everything since 3.13. It isn't the [import
 feature](architecture/DATA-MODEL.md#import-a-later-version), which stays out.
