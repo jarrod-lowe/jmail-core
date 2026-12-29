@@ -61,7 +61,8 @@ Core's Lambdas re-read the stored manifests every 5 minutes. `ingest` also reads
   "summarise": true,
   "variables": [
     { "key": "list", "kind": "text" },
-    { "key": "reason", "kind": "choice", "values": ["ci_activity", "review_requested"] }
+    { "key": "reason", "kind": "choice", "values": ["ci_activity", "review_requested"] },
+    { "key": "scan", "kind": "choice", "values": ["clean", "spam", "virus", "unsure", "unchecked"] }
   ],
   "words": {
     "en": {
@@ -74,7 +75,13 @@ Core's Lambdas re-read the stored manifests every 5 minutes. `ingest` also reads
       "variable.list": "Mailing list",
       "variable.reason": "Reason",
       "variable.reason.ci_activity": "Pipeline",
-      "variable.reason.review_requested": "Review asked for"
+      "variable.reason.review_requested": "Review asked for",
+      "variable.scan": "Spam and virus check",
+      "variable.scan.clean": "Clean",
+      "variable.scan.spam": "Spam",
+      "variable.scan.virus": "Virus",
+      "variable.scan.unsure": "Not sure",
+      "variable.scan.unchecked": "Couldn't be checked"
     }
   }
 }

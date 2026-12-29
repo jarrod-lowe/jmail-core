@@ -45,8 +45,11 @@ An email that can't be parsed is still stored: the raw file, whatever headers ca
 | `about` | For services in that table whose emails say it reliably, GitHub first. Left out otherwise |
 | `variables.automatic` | `true` for `Auto-Submitted` with any value but `no`, unless `senderKind` is `bulk` or `notification` |
 | `variables.list`, `variables.reason` | `list` from `List-Id`. `reason` from a small table of services that say why they wrote, starting with GitHub's `X-GitHub-Reason` header. **To check** against real GitHub email |
-| `variables.suspect` | **`true` when DMARC failed and the sender's policy is `quarantine`** (the owner, 2026-12-26). Core then puts it in spam and [ignores its thread keys](TYPE-CONTRACT.md#how-core-finds-the-thread), so it can't pull a real thread into spam |
+| `variables.scan` | What SES's spam and virus checks say together. `virus` or `spam` if either failed, `virus` first. Otherwise `unchecked` if SES couldn't scan it, `unsure` if SES couldn't tell, or `clean`. The starting rule ["Doubtful mail"](RULES.md#doubtful-mail) reads it, and yours can too (the owner, 2026-12-30) |
+| `variables.suspect` | **`true` when DMARC failed and the sender's policy is `quarantine`** (the owner, 2026-12-26), **or for what `ses-mail` [should have dropped](SES-MAIL-CHANGES.md#what-doesnt-change)** (the owner, 2026-12-30): spam, a virus, or a DMARC failure when the policy is `reject`. Whatever the `From` header holds, so a strange one is no way round it. The starting rule "Suspect mail" then puts it in spam, and core [ignores its thread keys](TYPE-CONTRACT.md#how-core-finds-the-thread), so it can't pull a real thread into spam |
 | `detail` (`email/1`) | Selected headers, MIME structure, authentication results, `Reply-To`, mailing list and unsubscribe links, calendar parts |
+
+**If SES's DMARC, spam or virus result is missing from the event,** the email is set aside, and not guessed at.
 
 **Files:** `raw` (the original, `message/rfc822`), each attachment and inline image, any body too
 long for `content.json`, and `content.json` itself.
