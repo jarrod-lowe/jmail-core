@@ -202,7 +202,7 @@ any of the email work. The email and `ses-mail` PRs can go on beside core's.
 | 3.6 | core | `messages:commit`: stores the envelope, then the message, a thread of its own and the log row | The same delivery sent twice, or killed at any step, leaves one message |
 | 3.7 | core | Commits also write the list rows (`inbox`, `all`, `unread`) and each month's totals. `startup` and `GET /threads` read them | Newest first, one page, with the right unread count |
 | 3.8 | core | `typekit`, also a tagged module: the signed client. `make sample` sends a sample message through it | **It comes back from `GET /threads`** |
-| 3.9 | core | [Registration](architecture/TYPE-CONTRACT.md#1-registration): a type sends its manifest at each deploy. `startup` lists the types, and `GET /v1/words` gives their [words and core's](architecture/PROTOCOL.md#languages) | A bad manifest fails the deploy, and the last good one stays. So does an incomplete `en`, or a changed `audience` |
+| 3.9 | core | [Registration](architecture/TYPE-CONTRACT.md#1-registration): core takes a type's manifest, and `typekit` sends it. `startup` lists the types, and `GET /v1/words` gives their [words and core's](architecture/PROTOCOL.md#languages) | A bad manifest is refused, and the last good one stays. So is an incomplete `en`, or a changed `audience`. `contract` finds the first two in CI |
 | 3.10 🔑 | email | New repo: an rdk project with nothing in it, with the same checks as core | An empty apply succeeds |
 | 3.11 🔑 | email | The queue, its dead-letter queue and alarm, and a `receive` that always fails. Publishes the queue's address and `receive`'s role | A hand-made event ends in the dead-letter queue, and the alarm reaches you |
 | 3.12 | `ses-mail` | [Changes 3 and 4](architecture/SES-MAIL-CHANGES.md): the raw-email endpoint and its published address. Off unless an environment names its jmail, as it does for JMAP today | A link opens that one email. Any role but `receive` is refused. **`ses-mail` prod still deploys, with it off** |
@@ -211,7 +211,7 @@ any of the email work. The email and `ses-mail` PRs can go on beside core's.
 | 3.15 | `ses-mail` | [Change 2](architecture/SES-MAIL-CHANGES.md#2-a-rule-to-jmails-queue): the rule to the queue, with the same switch | Exactly the agreed fields reach the queue |
 | 3.16 | email | The parser for headers, as a library, with its [limits](architecture/EMAIL.md#limits-on-hostile-email) | Handles the old repo's samples and a fuzz test. Past a limit it still returns the headers |
 | 3.17 🔑 | email | `receive` finds the accounts. An address nobody owns goes to `unrouted`. The rest still fails | **Test's role is refused by prod's API**, checked again in 3.22 |
-| 3.18 | email | `receive` fetches the email, and stores the raw file and headers | **An email to a test address comes back from the API.** One that can't be parsed is stored too |
+| 3.18 | email | `receive` registers the type when it starts, fetches the email, and stores the raw file and headers | **An email to a test address comes back from the API.** One that can't be parsed is stored too |
 | 3.19 | email | Body text and the preview, with charsets | The list shows a preview |
 | 3.20 | email | Spam and `senderVerified`, from SES's verdicts | As [EMAIL.md](architecture/EMAIL.md#what-email-supplies) says |
 | 3.21 | core | `make reset`, with a dry run. Refuses prod | Test is empty and still works |
@@ -406,7 +406,7 @@ named web addresses (CORS), and a domain name for the API.
 | 11.1 | core | `POST /messages`, with a private version of the `sample` type | [Every rule for private types](architecture/TYPE-CONTRACT.md#private-types) holds, and one written after the restore point [survives a restore](architecture/DATA-MODEL.md#backup-restore-and-export) |
 | 11.2 | core | [Changing, deleting and restoring one](architecture/CLIENT-NEEDS.md#changing-and-deleting-a-note) | Two devices changing the same note: the second is told |
 | 11.3 | core | [`untilDone`](architecture/ORGANISING.md#messages-to-be-done): `open` on the thread, and marking done | The open messages [check](architecture/README.md#checks-to-build-in) passes |
-| 11.4 🔑 | note | New repo: a manifest each for notes and next steps, and their registration | A client can create both with no change to the client |
+| 11.4 🔑 | note | A manifest each for notes and next steps, and a function on a schedule (R23) that registers them | A client can create both with no change to the client |
 | 11.5 | core | [Rules that add a message](architecture/RULES.md#adding-a-message), on new mail and on mail already here. Needs 6.16 | The [check](architecture/README.md#checks-to-build-in) for one passes. Undoing leaves what you changed or finished |
 | 11.6 | core | [Rules that finish messages](architecture/RULES.md#finishing-messages) | One you wrote, changed or reopened stays open |
 | 11.7 | core | [Rules for what you save](architecture/RULES.md#after-you-save-or-send), run by `jobs`, which give each message its thread: "Where you wrote it", "New thread of yours" and "Summarise what you write". In the same release as 11.1, as without it a message gets no thread | The rules for what you save [check](architecture/README.md#checks-to-build-in) passes |

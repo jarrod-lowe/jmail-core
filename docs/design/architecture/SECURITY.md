@@ -105,17 +105,19 @@ Every Lambda has its own role, allowed only the calls it makes, by method and pa
 
 | Role | May call in core |
 | --- | --- |
-| `jmail-email` `receive` | `addresses:resolve`, `messages:prepare`, `messages:commit` |
+| `jmail-email` `receive` | `addresses:resolve`, `messages:prepare`, `messages:commit`, and register its type's manifest |
 | `jmail-email` `send` (0.3) | `addresses:resolve`, read a message or draft, `messages:prepare`, `messages:commit`, report an action |
 | `jmail-email` `outcomes` (0.3) | Report an action |
 | `jmail-email` `unsubscribe-start` | Read a message. It passes one address to `unsubscribe`, by a queue |
 | `jmail-email` `unsubscribe` | Report an action. It [calls addresses that strangers chose](CLIENT-NEEDS.md#unsubscribing), so it can't read mail |
 | Re-parsing, when it exists | Read a message, replace its content |
-| The type's deploy | Register its manifest |
-| A [plugin's](MODULES.md) deploy, later | Register its manifest. The plugin itself may call nothing |
+| The function that registers a type with no function of its own, such as a note | Register that type's manifest |
+| The function that registers a [plugin](MODULES.md), later | Register its manifest. The plugin itself may call nothing |
 | `ses-mail`'s canary | `messages:lookup` |
 
-So `receive`, which parses whatever strangers send, can add mail but can't read or rewrite any. In core,
+So `receive`, which parses whatever strangers send, can add mail but can't read or rewrite any. **It can also replace
+email's manifest,** since a type [registers itself](TYPE-CONTRACT.md#1-registration) (2026-12-30). Someone who took it over
+could change email's words and settings, but never its `audience`, nor another type's manifest. In core,
 only `jobs` may bypass Object Lock, and only `ingest`, `jobs` and `api` may call a plugin, by functions named
 `<repo>-<env>-module`.
 
