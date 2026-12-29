@@ -10,6 +10,7 @@ that receives and sends the mail, hands over.
 [rdk](https://github.com/jarrod-lowe/rdk) and one environment, `test`. So far there is a table, a
 user pool that people can log in to, and an API with one real call, `GET /v1/startup`. The API doesn't take those logins
 yet. That call reads made-up accounts, each with credentials that reach no other. It can't hold or show any mail.
+The [`jmail` command](#the-jmail-command) logs in and out, but hasn't been tried with the real login pages yet.
 A message type can ask which account owns an address, and the operator can claim one for an account.
 It publishes the addresses of the API and the login pages, for the other repositories to find.
 
@@ -61,6 +62,7 @@ that a pull request gets.
 - [rdk/](rdk/): what core has in AWS. Run `rdk apply` after a change.
 - [api/openapi.yaml](api/openapi.yaml): the API's calls.
 - [handlers/](handlers/): the code of each function.
+- [cmd/jmail/](cmd/jmail/): the [`jmail` command](#the-jmail-command).
 - [cmd/operator/](cmd/operator/): what only the operator may do, such as `make claim-address`. It writes to AWS, so ask the
   owner first.
 - [internal/](internal/): what the functions share, such as the keys of rows.
@@ -81,3 +83,25 @@ AWS access: `make test lint` from each folder.
   design](docs/design/architecture/RULES.md) offline, on a realistic set of rules and invented mail.
 - [spikes/summary/](spikes/summary/README.md): the summary model spike, finished. It
   imports a little of the search spike's code.
+
+## The jmail command
+
+It logs you in to jmail from a terminal, on macOS or Linux. Install it from this folder, with Go:
+
+```sh
+go install ./cmd/jmail
+```
+
+Go puts it in `$(go env GOPATH)/bin`, which has to be in your `PATH`. Then it runs from any folder:
+
+```sh
+AWS_PROFILE=<profile> jmail login # opens your browser. It lasts 30 days
+jmail logout                      # ends that login
+```
+
+- **Only the first login needs AWS,** to find the login pages. The command saves where they are in your settings
+  folder. If they move, use `jmail login -refresh-addresses`, with `AWS_PROFILE` again.
+- **The login is kept in the computer's own password store,** which is Keychain on macOS and the Secret Service, such
+  as GNOME Keyring, on Linux. Without one it won't log in, as it never saves a login in a file.
+- **Port 8765 of your computer has to be free** while you log in, as the browser comes back there.
+- `-env <environment>` is for another environment than `test`.
