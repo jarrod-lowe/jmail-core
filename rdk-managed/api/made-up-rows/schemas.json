@@ -11,7 +11,98 @@
     "reply.PutMadeUpRows204": {
       "type": "object"
     },
+    "reply.PutMadeUpRows400": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.PutMadeUpRows403": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.PutMadeUpRows500": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
     "request.PutMadeUpRows": {
+      "type": "object"
+    },
+    "schema.Error": {
+      "properties": {
+        "error": {
+          "properties": {
+            "fields": {
+              "items": {
+                "$ref": "#/$defs/schema.ErrorField"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "enum": [
+                "invalidRequest",
+                "unauthenticated",
+                "loginTooOld",
+                "forbidden",
+                "notFound",
+                "conflict",
+                "overQuota",
+                "rateLimited",
+                "unsupportedVersion",
+                "serverFail"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "type": "object"
+    },
+    "schema.ErrorField": {
+      "properties": {
+        "in": {
+          "enum": [
+            "path",
+            "query",
+            "header",
+            "body"
+          ],
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "in",
+        "name"
+      ],
       "type": "object"
     }
   },

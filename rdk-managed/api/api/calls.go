@@ -15,17 +15,17 @@ import (
 type Calls interface {
 	// CheckLimits answers GET /sys/v1/checks/limits.
 	//
-	// Tries to reach what credentials for one account must not, and says how each try ended
+	// It takes the credentials for the first of the caller's accounts. A caller who has none gets a 403.
 	CheckLimits(ctx context.Context, request CheckLimitsRequest, caller limits.Limits) (CheckLimitsReply, error)
 
 	// Startup answers GET /v1/startup.
 	//
-	// What a client needs to open, in one call
+	// Gives each account that the caller is a member of. A caller who has none gets a 403.
 	Startup(ctx context.Context, request StartupRequest, caller limits.Limits) (StartupReply, error)
 
 	// Other answers ANY /v1/{path+}.
 	//
-	// A call that is not written yet, which answers 501
+	// It takes every method, and every path under /v1 that is not in this document.
 	Other(ctx context.Context, request events.APIGatewayV2HTTPRequest, caller limits.Limits) (events.APIGatewayV2HTTPResponse, error)
 
 	httpapi.Problems
@@ -36,7 +36,7 @@ type CheckLimitsRequest struct {
 	Caller httpapi.Caller `json:"-"`
 }
 
-// CheckLimitsReply is an answer to GET /sys/v1/checks/limits: CheckLimits200 or CheckLimits403.
+// CheckLimitsReply is an answer to GET /sys/v1/checks/limits: CheckLimits200, CheckLimits400, CheckLimits403 or CheckLimits500.
 type CheckLimitsReply interface {
 	replyCheckLimits() httpapi.Reply
 }
@@ -56,9 +56,24 @@ func (r CheckLimits200) replyCheckLimits() httpapi.Reply {
 	}
 }
 
+// CheckLimits400 is the answer 400 to GET /sys/v1/checks/limits.
+//
+// The request is not what this document says. The kind is `invalidRequest`
+type CheckLimits400 struct {
+	Body Error
+}
+
+func (r CheckLimits400) replyCheckLimits() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CheckLimits400",
+		Status:      400,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
 // CheckLimits403 is the answer 403 to GET /sys/v1/checks/limits.
 //
-// The caller has no account
+// The caller may not make this call, or has no account and the call needs one. The kind is `forbidden`
 type CheckLimits403 struct {
 	Body Error
 }
@@ -71,12 +86,27 @@ func (r CheckLimits403) replyCheckLimits() httpapi.Reply {
 	}
 }
 
+// CheckLimits500 is the answer 500 to GET /sys/v1/checks/limits.
+//
+// Core failed. The kind is `serverFail`
+type CheckLimits500 struct {
+	Body Error
+}
+
+func (r CheckLimits500) replyCheckLimits() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CheckLimits500",
+		Status:      500,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
 // StartupRequest is a request to GET /v1/startup, checked against the API's document.
 type StartupRequest struct {
 	Caller httpapi.Caller `json:"-"`
 }
 
-// StartupReply is an answer to GET /v1/startup: Startup200 or Startup403.
+// StartupReply is an answer to GET /v1/startup: Startup200, Startup400, Startup403 or Startup500.
 type StartupReply interface {
 	replyStartup() httpapi.Reply
 }
@@ -96,9 +126,24 @@ func (r Startup200) replyStartup() httpapi.Reply {
 	}
 }
 
+// Startup400 is the answer 400 to GET /v1/startup.
+//
+// The request is not what this document says. The kind is `invalidRequest`
+type Startup400 struct {
+	Body Error
+}
+
+func (r Startup400) replyStartup() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.Startup400",
+		Status:      400,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
 // Startup403 is the answer 403 to GET /v1/startup.
 //
-// The caller has no account
+// The caller may not make this call, or has no account and the call needs one. The kind is `forbidden`
 type Startup403 struct {
 	Body Error
 }
@@ -107,6 +152,21 @@ func (r Startup403) replyStartup() httpapi.Reply {
 	return httpapi.Reply{
 		Schema:      "reply.Startup403",
 		Status:      403,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// Startup500 is the answer 500 to GET /v1/startup.
+//
+// Core failed. The kind is `serverFail`
+type Startup500 struct {
+	Body Error
+}
+
+func (r Startup500) replyStartup() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.Startup500",
+		Status:      500,
 		ContentType: "application/json", Body: r.Body,
 	}
 }

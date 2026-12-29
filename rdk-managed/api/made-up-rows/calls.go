@@ -14,7 +14,7 @@ import (
 type Calls interface {
 	// PutMadeUpRows answers PUT /sys/v1/checks/made-up-rows.
 	//
-	// Writes two made-up accounts with an address each, and makes the caller a member of the first
+	// A repeat changes nothing.
 	PutMadeUpRows(ctx context.Context, request PutMadeUpRowsRequest, caller limits.Limits) (PutMadeUpRowsReply, error)
 
 	httpapi.Problems
@@ -25,7 +25,7 @@ type PutMadeUpRowsRequest struct {
 	Caller httpapi.Caller `json:"-"`
 }
 
-// PutMadeUpRowsReply is an answer to PUT /sys/v1/checks/made-up-rows: PutMadeUpRows204.
+// PutMadeUpRowsReply is an answer to PUT /sys/v1/checks/made-up-rows: PutMadeUpRows204, PutMadeUpRows400, PutMadeUpRows403 or PutMadeUpRows500.
 type PutMadeUpRowsReply interface {
 	replyPutMadeUpRows() httpapi.Reply
 }
@@ -40,5 +40,50 @@ func (r PutMadeUpRows204) replyPutMadeUpRows() httpapi.Reply {
 	return httpapi.Reply{
 		Schema: "reply.PutMadeUpRows204",
 		Status: 204,
+	}
+}
+
+// PutMadeUpRows400 is the answer 400 to PUT /sys/v1/checks/made-up-rows.
+//
+// The request is not what this document says. The kind is `invalidRequest`
+type PutMadeUpRows400 struct {
+	Body Error
+}
+
+func (r PutMadeUpRows400) replyPutMadeUpRows() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.PutMadeUpRows400",
+		Status:      400,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// PutMadeUpRows403 is the answer 403 to PUT /sys/v1/checks/made-up-rows.
+//
+// The caller may not make this call, or has no account and the call needs one. The kind is `forbidden`
+type PutMadeUpRows403 struct {
+	Body Error
+}
+
+func (r PutMadeUpRows403) replyPutMadeUpRows() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.PutMadeUpRows403",
+		Status:      403,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// PutMadeUpRows500 is the answer 500 to PUT /sys/v1/checks/made-up-rows.
+//
+// Core failed. The kind is `serverFail`
+type PutMadeUpRows500 struct {
+	Body Error
+}
+
+func (r PutMadeUpRows500) replyPutMadeUpRows() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.PutMadeUpRows500",
+		Status:      500,
+		ContentType: "application/json", Body: r.Body,
 	}
 }

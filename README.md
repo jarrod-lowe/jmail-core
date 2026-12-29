@@ -65,7 +65,8 @@ that a pull request gets.
 - [cmd/jmail/](cmd/jmail/): the [`jmail` command](#the-jmail-command).
 - [cmd/operator/](cmd/operator/): what only the operator may do, such as `make claim-address`. It writes to AWS, so ask the
   owner first.
-- [internal/](internal/): what the functions share, such as the keys of rows.
+- [internal/](internal/): what the functions share, such as the keys of rows, and the
+  [commit helper](internal/kernel/commit/commit.go).
 - [deploy-tests/](deploy-tests/): tests of the real API, which the pipeline runs after each deployment. Elsewhere they
   are skipped.
 - [tools/cold-start](tools/cold-start): `make cold-start` measures startup on new instances. It changes the deployed

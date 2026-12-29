@@ -14,12 +14,12 @@ import (
 type Calls interface {
 	// ResolveAddresses answers POST /sys/v1/types/{type}/addresses:resolve.
 	//
-	// Finds the account that owns the first of some addresses that anybody owns
+	// Addresses are compared exactly as they are given.
 	ResolveAddresses(ctx context.Context, request ResolveAddressesRequest) (ResolveAddressesReply, error)
 
 	// OtherTypeCall answers ANY /sys/v1/types/{type}/{path+}.
 	//
-	// A call of a message type that is not written yet, which answers 501
+	// It takes every method, and every path under a type that is not in this document.
 	OtherTypeCall(ctx context.Context, request events.APIGatewayV2HTTPRequest) (events.APIGatewayV2HTTPResponse, error)
 
 	httpapi.Problems
@@ -30,10 +30,11 @@ type ResolveAddressesRequest struct {
 	Caller httpapi.Caller `json:"-"`
 	// The caller's type of message
 	Type string
+	// The addresses to look for
 	Body Candidates
 }
 
-// ResolveAddressesReply is an answer to POST /sys/v1/types/{type}/addresses:resolve: ResolveAddresses200.
+// ResolveAddressesReply is an answer to POST /sys/v1/types/{type}/addresses:resolve: ResolveAddresses200, ResolveAddresses400, ResolveAddresses403 or ResolveAddresses500.
 type ResolveAddressesReply interface {
 	replyResolveAddresses() httpapi.Reply
 }
@@ -49,6 +50,51 @@ func (r ResolveAddresses200) replyResolveAddresses() httpapi.Reply {
 	return httpapi.Reply{
 		Schema:      "reply.ResolveAddresses200",
 		Status:      200,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ResolveAddresses400 is the answer 400 to POST /sys/v1/types/{type}/addresses:resolve.
+//
+// The request is not what this document says. The kind is `invalidRequest`
+type ResolveAddresses400 struct {
+	Body Error
+}
+
+func (r ResolveAddresses400) replyResolveAddresses() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ResolveAddresses400",
+		Status:      400,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ResolveAddresses403 is the answer 403 to POST /sys/v1/types/{type}/addresses:resolve.
+//
+// The caller may not make this call, or has no account and the call needs one. The kind is `forbidden`
+type ResolveAddresses403 struct {
+	Body Error
+}
+
+func (r ResolveAddresses403) replyResolveAddresses() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ResolveAddresses403",
+		Status:      403,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ResolveAddresses500 is the answer 500 to POST /sys/v1/types/{type}/addresses:resolve.
+//
+// Core failed. The kind is `serverFail`
+type ResolveAddresses500 struct {
+	Body Error
+}
+
+func (r ResolveAddresses500) replyResolveAddresses() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ResolveAddresses500",
+		Status:      500,
 		ContentType: "application/json", Body: r.Body,
 	}
 }
