@@ -219,7 +219,7 @@ any of the email work. The email and `ses-mail` PRs can go on beside core's.
 | --- | --- | --- | --- |
 | 3.1 | core | `contract`, a Go module of its own: the envelope and `content.json` as types and JSON Schemas. Tagged, as other repos can only use a tagged version | Good and bad samples pass and fail as they should. CI fails if the types and schemas differ, and tests this module too |
 | 3.2 | core | `ingest` Lambda on `/sys/v1/types/<type>/*`, IAM only, answering 501. CI fails if core names a type | A role allowed one type is refused another |
-| 3.3 | core | Address rows, the operator command to claim an address, and `addresses:resolve` | The first candidate that is claimed wins |
+| 3.3 | core | Address rows, the operator command to claim an address, and `addresses:resolve` | The first candidate that is claimed wins. **Done (2026-12-30)** |
 | 3.4 | core | The `files` bucket, versioned, and `messages:prepare` returning upload links | A file with the wrong checksum is refused |
 | 3.5 | core | The [commit helper](architecture/DATA-MODEL.md#commits): one transaction, a condition on everything read, retries | A random test with commits racing each other ends correct |
 | 3.6 | core | `messages:commit`: stores the envelope, then the message, a thread of its own and the log row | The same delivery sent twice, or killed at any step, leaves one message |
@@ -240,13 +240,15 @@ any of the email work. The email and `ses-mail` PRs can go on beside core's.
 | 3.21 | core | `make reset`, with a dry run. Refuses prod | Test is empty and still works |
 | 3.22 🔑 | core, email | A `prod` environment. One PR in each, in that order | A merge deploys test, runs its tests, then deploys prod |
 
-**3.2 is built with 3.3** (2026-12-30), and two things wait:
+**3.2 is built with 3.3** (2026-12-30). The tests after the deployment showed that the first claimed candidate wins, in
+either order, and that unsigned calls are refused. Three things wait:
 
 - **That a role allowed one type is refused another** can be shown once rdk's R16 is released. The type's own repo sets
   that limit on its role, with R16, and AWS holds the role to it. Core doesn't check it as well (the owner, 2026-12-30).
   `{type}` is a path variable of its own in every call, which R16 needs.
 - **Claims are for made-up accounts** until 2.4 can make real ones. `make claim-address` refuses an account that isn't
   there. It can't move an address or take one away yet.
+- **`make claim-address` hasn't run against AWS yet,** only a local DynamoDB for its claims. Its first use is after 2.4.
 
 **3.13 is worth doing first of all.** Only email from that day on can be sent to jmail again later.
 `ses-mail`'s stored files don't record SES's verdicts, or the full list of recipients.
