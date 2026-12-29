@@ -1,0 +1,137 @@
+// The command operator does what only the operator may, with their own AWS login:
+//
+//	make claim-address ENV=test ACCOUNT=<account> KIND=<kind of address> ADDRESS=<address>
+//
+// It never prints the address, or what AWS says when something fails, as the text can have the account and the
+// role in it.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"regexp"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/aws/aws-sdk-go-v2/service/sts"
+	"github.com/aws/smithy-go"
+	"github.com/jarrod-lowe/jmail-core/internal/addresses"
+)
+
+func main() {
+	if err := run(context.Background(), os.Args[1:], os.Stdout, login); err != nil {
+		fmt.Fprintln(os.Stderr, "error:", explain(err))
+		os.Exit(1)
+	}
+}
+
+// explain gives only the name of an error from AWS.
+func explain(err error) string {
+	if e, ok := errors.AsType[smithy.APIError](err); ok {
+		return "AWS answered " + e.ErrorCode()
+	}
+	if _, ok := errors.AsType[*smithy.OperationError](err); ok {
+		return "AWS could not be asked: is AWS_PROFILE set, and its login current?"
+	}
+	return err.Error()
+}
+
+// connector gives a config for the AWS account and the Region of an environment.
+type connector func(ctx context.Context, env string) (aws.Config, error)
+
+func run(ctx context.Context, args []string, out io.Writer, connect connector) error {
+	if len(args) == 0 || args[0] != "claim-address" {
+		return errors.New("the only command is claim-address")
+	}
+	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
+	env := flags.String("env", "", "the environment")
+	account := flags.String("account", "", "the account that gets the address")
+	kind := flags.String("kind", "", "the kind of address")
+	value := flags.String("address", "", "the address, exactly as its type of message gives it to core")
+	if err := flags.Parse(args[1:]); err != nil {
+		return err
+	}
+	claim := addresses.Claim{Address: addresses.Address{Kind: *kind, Value: *value}, Account: *account}
+	if err := check(claim); err != nil {
+		return err
+	}
+	cfg, err := connect(ctx, *env)
+	if err != nil {
+		return err
+	}
+	changed, err := claim.Write(ctx, dynamodb.NewFromConfig(cfg), "jmail-core-"+*env+"-main")
+	if err != nil {
+		return err
+	}
+	if changed {
+		fmt.Fprintf(out, "The account %s now owns the address.\n", *account)
+	} else {
+		fmt.Fprintf(out, "The account %s owned the address already. Nothing changed.\n", *account)
+	}
+	if strings.ContainsFunc(*value, unicode.IsUpper) {
+		fmt.Fprintln(out, "It has capital letters. Core compares addresses exactly, so it only works if its type gives it to core like that.")
+	}
+	return nil
+}
+
+var (
+	accountID = regexp.MustCompile(`^[a-z0-9]+$`)
+	kindName  = regexp.MustCompile(`^[a-z][a-zA-Z0-9]{0,31}$`) // as in api/openapi.yaml
+)
+
+// check finds what is wrong with a claim before AWS is asked anything.
+func check(c addresses.Claim) error {
+	value := c.Address.Value
+	switch {
+	case !accountID.MatchString(c.Account):
+		return errors.New("ACCOUNT must be an account's ID, which has only small letters and digits")
+	case !kindName.MatchString(c.Address.Kind):
+		return errors.New("KIND must be a kind of address: a small letter, then up to 31 letters and digits")
+	case value == "" || !utf8.ValidString(value) || strings.TrimSpace(value) != value:
+		return errors.New("ADDRESS must be there, in UTF-8, with no spaces around it")
+	case utf8.RuneCountInString(value) > 1000 || !c.Address.Fits():
+		return addresses.ErrTooLong
+	}
+	return nil
+}
+
+const deployment = "rdk-managed/deployments/github.com/jarrod-lowe/jmail-core.json"
+
+// login uses the operator's own login, and refuses one that is for another AWS account.
+func login(ctx context.Context, env string) (aws.Config, error) {
+	file, err := os.ReadFile(deployment)
+	if err != nil {
+		return aws.Config{}, err
+	}
+	var deployed struct {
+		Environments map[string]struct{ Account, Region string }
+	}
+	if err := json.Unmarshal(file, &deployed); err != nil {
+		return aws.Config{}, err
+	}
+	want, ok := deployed.Environments[env]
+	if !ok {
+		return aws.Config{}, errors.New("ENV must be an environment that there is, such as test")
+	}
+	cfg, err := config.LoadDefaultConfig(ctx, config.WithRegion(want.Region))
+	if err != nil {
+		return aws.Config{}, errors.New("the AWS settings can't be read: is AWS_PROFILE one that there is?")
+	}
+	caller, err := sts.NewFromConfig(cfg).GetCallerIdentity(ctx, &sts.GetCallerIdentityInput{})
+	if err != nil {
+		return aws.Config{}, err
+	}
+	if aws.ToString(caller.Account) != want.Account {
+		return aws.Config{}, errors.New("the login is for another AWS account than the environment's: set AWS_PROFILE")
+	}
+	return cfg, nil
+}

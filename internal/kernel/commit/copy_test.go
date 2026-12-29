@@ -15,14 +15,14 @@ func TestEditingARowInPlaceChangesNothingElse(t *testing.T) {
 	c := New(dynamodb.NewFromConfig(dynamotest.NewTable(t, dynamotest.Faults{}).Config()), tableName, "a1")
 	full := func() rows.Item {
 		i := item("P", "x")
-		i["list"] = &types.AttributeValueMemberL{Value: []types.AttributeValue{text("was")}}
-		i["map"] = &types.AttributeValueMemberM{Value: rows.Item{"in": text("was")}}
+		i["list"] = &types.AttributeValueMemberL{Value: []types.AttributeValue{rows.Text("was")}}
+		i["map"] = &types.AttributeValueMemberM{Value: rows.Item{"in": rows.Text("was")}}
 		i["set"] = &types.AttributeValueMemberSS{Value: []string{"was"}}
 		return i
 	}
 	edit := func(i rows.Item) {
 		i["list"].(*types.AttributeValueMemberL).Value[0].(*types.AttributeValueMemberS).Value = "edited"
-		i["map"].(*types.AttributeValueMemberM).Value["in"] = text("edited")
+		i["map"].(*types.AttributeValueMemberM).Value["in"] = rows.Text("edited")
 		i["set"].(*types.AttributeValueMemberSS).Value[0] = "edited"
 		if stamp, ok := i[rev].(*types.AttributeValueMemberS); ok {
 			stamp.Value = "edited"
@@ -56,12 +56,12 @@ func TestEditingARowInPlaceChangesNothingElse(t *testing.T) {
 
 func TestCopyKeepsEveryKind(t *testing.T) {
 	i := rows.Item{
-		"s": text("a"), "n": number(1), "b": &types.AttributeValueMemberB{Value: []byte("a")},
+		"s": rows.Text("a"), "n": number(1), "b": &types.AttributeValueMemberB{Value: []byte("a")},
 		"bool": &types.AttributeValueMemberBOOL{Value: true}, "null": &types.AttributeValueMemberNULL{Value: true},
 		"ss": &types.AttributeValueMemberSS{Value: []string{"a"}}, "ns": &types.AttributeValueMemberNS{Value: []string{"1"}},
 		"bs": &types.AttributeValueMemberBS{Value: [][]byte{[]byte("a")}},
-		"l":  &types.AttributeValueMemberL{Value: []types.AttributeValue{text("a")}},
-		"m":  &types.AttributeValueMemberM{Value: rows.Item{"a": text("a")}},
+		"l":  &types.AttributeValueMemberL{Value: []types.AttributeValue{rows.Text("a")}},
+		"m":  &types.AttributeValueMemberM{Value: rows.Item{"a": rows.Text("a")}},
 	}
 	if got := copyItem(i); !reflect.DeepEqual(got, i) {
 		t.Errorf("the copy is %v", got)

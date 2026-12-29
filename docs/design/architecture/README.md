@@ -176,7 +176,7 @@ All Go on `provided.al2023`, arm64, no VPC.
 | core | `ingest` | HTTP API `/sys/v1/*`, IAM | Apart from `api` so a bad `api` release can't stop mail |
 | core | `enrich` | SQS `index`, SQS `summarise` | Embeds, writes vectors, writes summaries |
 | core | `jobs` | SQS `jobs`, Scheduler, Step Functions | Purge, export, account setup, [rules for what you save](RULES.md#after-you-save-or-send), daily sweep. Alone holds the Object Lock bypass |
-| email | `receive` | SQS `receive` | Parses, uploads, calls `ingest` |
+| email | `receive` | SQS `received` | Parses, uploads, calls `ingest` |
 
 Five, as in the candidate. **0.3 adds `send` and `outcomes` to `jmail-email`.** RSS would bring one
 `fetch`. Every queue has a dead-letter queue, five attempts, alarms on depth and age, and a
@@ -266,7 +266,8 @@ neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-even
   Core keeps no caller list. A type may act on any account, as intake must.
 - **Directory rows** (logins, users, memberships, invites, addresses, account list) span accounts.
   They share core's one table but not its `A#<acct>#` keys, so per-account credentials can't read
-  them. So far only rdk's code reads them, for the caller's memberships. The key condition must also require that a key
+  them. So far rdk's code reads them, for the caller's memberships, and `ingest`, whose own
+  credentials can only read who owns an address. The key condition must also require that a key
   is present, as AWS treats a missing one as a match.
 - **Untrusted HTML** is sanitised by the type, which [mustn't rely on the client](EMAIL.md). Files come from
   the S3 host, never the app's own origin.
@@ -277,7 +278,7 @@ neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-even
   permission granted on the endpoint and the queue.
 - **Test and prod share that account for now** (the owner, 2026-12-26). Names are the ones rdk makes,
   `<repo>-<env>-<name>` (the owner, 2026-12-27), so nothing clashes and a policy can match one environment:
-  `jmail-core-<env>-api`, `jmail-email-<env>-receive`, `/jmail-core/<env>/…`. This covers queues, buckets,
+  `jmail-core-<env>-api`, `jmail-email-<env>-received`, `/jmail-core/<env>/…`. This covers queues, buckets,
   roles, functions and user pools too. **They move to separate accounts before really going live,** so no code
   or Terraform may assume that both are in one.
 - **Finding each other:** an owner publishes the addresses of its own entry points in SSM Parameter

@@ -19,7 +19,7 @@ import (
 //
 // It is an interface so that a test of the handler can have its own.
 type Limits interface {
-	// MadeUp is the limit made-up: The caller's own login, and the made-up accounts
+	// MadeUp is the limit made-up: The caller's own login, and the made-up accounts with their addresses
 	MadeUp(ctx context.Context) (aws.Config, error)
 }
 
@@ -31,7 +31,7 @@ type Handler[In, Out any] interface {
 
 var limitMadeUp = lambdalimits.Limit{
 	Name:   "made-up",
-	Policy: `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["dynamodb:BatchGetItem","dynamodb:ConditionCheckItem","dynamodb:GetItem","dynamodb:Query","dynamodb:BatchWriteItem","dynamodb:DeleteItem","dynamodb:PutItem","dynamodb:UpdateItem"],"Resource":"${env:MAIN_TABLE_ARN}","Condition":{"ForAllValues:StringLike":{"dynamodb:LeadingKeys":["A#madeup1#STATE","A#madeup2#STATE","LOGIN#iam#${role}"]},"Null":{"dynamodb:LeadingKeys":"false"}}}]}`,
+	Policy: `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["dynamodb:BatchGetItem","dynamodb:ConditionCheckItem","dynamodb:GetItem","dynamodb:Query","dynamodb:BatchWriteItem","dynamodb:DeleteItem","dynamodb:PutItem","dynamodb:UpdateItem"],"Resource":"${env:MAIN_TABLE_ARN}","Condition":{"ForAllValues:StringLike":{"dynamodb:LeadingKeys":["A#madeup1#OWN","A#madeup1#STATE","A#madeup2#OWN","A#madeup2#STATE","ADDR#madeup#*","LOGIN#iam#${role}"]},"Null":{"dynamodb:LeadingKeys":"false"}}}]}`,
 	Values: []lambdalimits.Value{
 		lambdalimits.IAMRole("role"),
 	},

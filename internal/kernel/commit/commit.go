@@ -164,7 +164,7 @@ func (tx *Tx) Get(ctx context.Context, pk, sk string) (rows.Item, error) {
 	}
 	reply, err := tx.c.client.GetItem(ctx, &dynamodb.GetItemInput{
 		TableName:      &tx.c.table,
-		Key:            rows.Item{rows.PK: text(pk), rows.SK: text(sk)},
+		Key:            rows.Item{rows.PK: rows.Text(pk), rows.SK: rows.Text(sk)},
 		ConsistentRead: aws.Bool(true),
 	})
 	if err != nil {
@@ -231,7 +231,7 @@ func (tx *Tx) replace(item rows.Item, needsRead bool) {
 	}
 	r := tx.set(key{pk.Value, sk.Value}, put, needsRead)
 	r.put = copyItem(item)
-	r.put[rev] = text(tx.rev)
+	r.put[rev] = rows.Text(tx.rev)
 }
 
 func (tx *Tx) set(k key, w write, needsRead bool) *row {
@@ -287,7 +287,7 @@ func (tx *Tx) items() ([]types.TransactWriteItem, error) {
 
 func (tx *Tx) item(k key, r *row) types.TransactWriteItem {
 	table := &tx.c.table
-	where := rows.Item{rows.PK: text(k.pk), rows.SK: text(k.sk)}
+	where := rows.Item{rows.PK: rows.Text(k.pk), rows.SK: rows.Text(k.sk)}
 	condition, values := r.unchanged()
 	switch r.write {
 	case put:
@@ -302,7 +302,7 @@ func (tx *Tx) item(k key, r *row) types.TransactWriteItem {
 		if values == nil {
 			values = rows.Item{}
 		}
-		values[":rev"] = text(tx.rev)
+		values[":rev"] = rows.Text(tx.rev)
 		names := map[string]string{}
 		var adds []string
 		for i, name := range slices.Sorted(maps.Keys(r.add)) {
@@ -334,8 +334,6 @@ func (r *row) unchanged() (condition *string, values rows.Item) {
 		return aws.String("rev = :was"), rows.Item{":was": r.found[rev]}
 	}
 }
-
-func text(s string) types.AttributeValue { return &types.AttributeValueMemberS{Value: s} }
 
 func number(n int64) types.AttributeValue {
 	return &types.AttributeValueMemberN{Value: strconv.FormatInt(n, 10)}

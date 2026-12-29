@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -40,15 +41,30 @@ func TestPutMadeUpRowsWritesThemTogether(t *testing.T) {
 	if len(requests) != 1 || requests[0].Operation != "TransactWriteItems" {
 		t.Fatalf("the requests are %v", requests)
 	}
-	got, err := json.Marshal(requests[0].Body["TransactItems"])
-	if err != nil {
-		t.Fatal(err)
+	writes, _ := requests[0].Body["TransactItems"].([]any)
+	got := make([]string, len(writes))
+	for i, write := range writes {
+		text, err := json.Marshal(write)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got[i] = string(text)
 	}
-	const table = `"TableName":"jmail-core-test-main"`
-	want := `[{"Put":{"Item":{"PK":{"S":"LOGIN#iam#tester"},"SK":{"S":"ACCT#madeup1"}},` + table + `}},` +
-		`{"Put":{"Item":{"PK":{"S":"A#madeup1#STATE"},"SK":{"S":"META"},"language":{"S":"en"}},` + table + `}},` +
-		`{"Put":{"Item":{"PK":{"S":"A#madeup2#STATE"},"SK":{"S":"META"},"language":{"S":"en"}},` + table + `}}]`
-	if string(got) != want {
+	var want []string
+	for _, item := range []string{
+		`{"PK":{"S":"LOGIN#iam#tester"},"SK":{"S":"ACCT#madeup1"}}`,
+		`{"PK":{"S":"A#madeup1#STATE"},"SK":{"S":"META"},"language":{"S":"en"}}`,
+		`{"PK":{"S":"A#madeup2#STATE"},"SK":{"S":"META"},"language":{"S":"en"}}`,
+		`{"PK":{"S":"ADDR#madeup#someone@madeup.example"},"SK":{"S":"META"},"account":{"S":"madeup1"}}`,
+		`{"PK":{"S":"A#madeup1#OWN"},"SK":{"S":"madeup#someone@madeup.example"}}`,
+		`{"PK":{"S":"ADDR#madeup#*@madeup.example"},"SK":{"S":"META"},"account":{"S":"madeup2"}}`,
+		`{"PK":{"S":"A#madeup2#OWN"},"SK":{"S":"madeup#*@madeup.example"}}`,
+	} {
+		want = append(want, `{"Put":{"Item":`+item+`,"TableName":"jmail-core-test-main"}}`)
+	}
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
 		t.Errorf("it wrote\n%s\nnot\n%s", got, want)
 	}
 }

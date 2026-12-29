@@ -45,9 +45,9 @@ func committer(server *dynamotest.Server) (c *Committer, waits *[]int) {
 }
 
 func item(pk, sk string, more ...string) rows.Item {
-	i := rows.Item{rows.PK: text(pk), rows.SK: text(sk)}
+	i := rows.Item{rows.PK: rows.Text(pk), rows.SK: rows.Text(sk)}
 	for n := 0; n < len(more); n += 2 {
-		i[more[n]] = text(more[n+1])
+		i[more[n]] = rows.Text(more[n+1])
 	}
 	return i
 }
@@ -130,7 +130,7 @@ func TestWritesGoThroughTogether(t *testing.T) {
 		tx.PutUnread(item("P", "unread"))
 		tx.Add("P", "month", map[string]int64{"total": 2, "unread": 1})
 		tx.Add("P", "month", map[string]int64{"total": 3})
-		tx.Log(rows.Item{"event": text("tested")})
+		tx.Log(rows.Item{"event": rows.Text("tested")})
 	})
 	if len(mine) != 3 {
 		t.Error("the caller's own item was changed")
@@ -224,7 +224,7 @@ func TestSecondGetGivesTheFirstAnswer(t *testing.T) {
 		tx.Log(nil)
 	})
 	do(t, c, func(tx *Tx) {
-		get(t, tx, "P", "absent")["rev"] = text("spoiled by the caller")
+		get(t, tx, "P", "absent")["rev"] = rows.Text("spoiled by the caller")
 		if str(get(t, tx, "P", "absent"), "rev") == "spoiled by the caller" {
 			t.Error("the caller changed what was read")
 		}
@@ -254,7 +254,7 @@ func TestMistakesSaveNothing(t *testing.T) {
 		"add and put":           func(tx *Tx) { tx.Add("P", "x", map[string]int64{"n": 1}); tx.PutUnread(item("P", "x")); tx.Log(nil) },
 		"delete and add":        func(tx *Tx) { tx.DeleteUnread("P", "x"); tx.Add("P", "x", map[string]int64{"n": 1}); tx.Log(nil) },
 		"add nothing":           func(tx *Tx) { tx.Add("P", "x", nil); tx.Log(nil) },
-		"no key":                func(tx *Tx) { tx.PutUnread(rows.Item{rows.PK: text("P")}); tx.Log(nil) },
+		"no key":                func(tx *Tx) { tx.PutUnread(rows.Item{rows.PK: rows.Text("P")}); tx.Log(nil) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			table := dynamotest.NewTable(t, dynamotest.Faults{})

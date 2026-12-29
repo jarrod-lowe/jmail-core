@@ -118,7 +118,7 @@ func (c *changer) pick() func(context.Context, *Tx) error {
 		if err := decide(ctx, tx); err != nil {
 			return err
 		}
-		tx.Log(rows.Item{"change": text(c.id)})
+		tx.Log(rows.Item{"change": rows.Text(c.id)})
 		time.Sleep(2 * time.Millisecond) // so that others get in between more often
 		return nil
 	}
@@ -144,7 +144,7 @@ func (c *changer) arrive(ctx context.Context, tx *Tx, threadKey string, month in
 	}
 	lastAt := fmt.Sprintf("2026-%02d#%s", month+1, c.id)
 	next := item("A#a1#T#"+thread, "META", "key", threadKey, "place", "inbox", "lastAt", max(lastAt, str(old, "lastAt")))
-	next["messages"] = &types.AttributeValueMemberL{Value: append(messages(old), text("m"+c.id))}
+	next["messages"] = &types.AttributeValueMemberL{Value: append(messages(old), rows.Text("m"+c.id))}
 	tx.PutUnread(item("A#a1#M#m"+c.id, "META", "thread", thread))
 	save(tx, thread, old, next)
 	return nil

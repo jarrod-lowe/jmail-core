@@ -9,8 +9,9 @@ the queue holds the delivery until core has both. Its one table arrives in
 
 ## Receiving
 
-`ses-mail`'s bus → a rule → the `jmail-email-<env>-receive` queue (standard, kept 14 days) →
-`receive`. The queue belongs to `jmail-email`.
+`ses-mail`'s bus → a rule → the `jmail-email-<env>-received` queue (standard, kept 14 days) →
+the function `receive`. The queue belongs to `jmail-email`. Their names differ because rdk doesn't let two things in a
+project share one.
 
 1. **Find the accounts.** For each recipient, ask core for the exact address, then the one with its
    `+tag` removed, then `*@domain`. The first match ends the search, even if that account is closed,

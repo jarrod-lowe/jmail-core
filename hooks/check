@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# hooks/check: this repository's own check. It fails if a definition uses rdk's
-# `kind: terraform`, which jmail doesn't use: see "How rdk is used" in
-# docs/design/IMPLEMENTATION-PLAN.md.
+# hooks/check: this repository's own check. It fails if
+#   - a definition uses rdk's `kind: terraform`, which jmail doesn't use: see "How rdk
+#     is used" in docs/design/IMPLEMENTATION-PLAN.md
+#   - core's code names a type of message, as each type is in a repository of its own:
+#     see docs/design/architecture/TYPE-CONTRACT.md
 #
 # Created once by rdk and ours to edit: rdk never rewrites it. It must stay
 # executable (the pipeline fails the job if it is not).
@@ -58,5 +60,23 @@ elif [ -n "$modules" ]; then
   problem "$generated calls Terraform modules of our own, which only \`kind: terraform\` makes: $modules. $instead"
 fi
 
+# 3. Names of message types. Only a name that is a whole value counts, or a whole part of a path or a key, so that
+# comments may still use the words. Add a type here when it gets a name. Tests use made-up ones.
+types="(email|note|rss|sms)"
+end="[\"'\`/#]"
+dirs=(rdk)
+for dir in api cmd deploy-tests handlers internal tools; do
+  [ ! -d "$dir" ] || dirs+=("$dir")
+done
+status=0
+named=$(LC_ALL=C grep -rnE --include='*.go' --include='*.yaml' -e "$end$types$end" \
+  -e "^[^#]*[:,[-][[:space:]]*${types}[[:space:]]*([],}]|[[:space:]]#.*)?\$" "${dirs[@]}") || status=$?
+case $status in
+  0) problem "core names a type of message, and it must work with any: see docs/design/architecture/TYPE-CONTRACT.md
+$named" ;;
+  1) ;;
+  *) problem "cannot search core's code for the names of message types" ;;
+esac
+
 [ "$failed" -eq 0 ] || exit 1
-echo "no definition uses kind: terraform"
+echo "no definition uses kind: terraform, and core names no type of message"

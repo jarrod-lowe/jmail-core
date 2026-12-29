@@ -34,8 +34,8 @@ Goals 1 to 9 are all of [the concept's 0.1](CONCEPT.md#versions), plus the API t
 
 ## Rules for every pull request
 
-1. **One step, and `main` always works.** Aim for under 300 lines written by hand. Generated files don't
-   count. If "and" is needed to describe it, split it.
+1. **One step, and `main` always works.** Aim for under 300 lines written by hand. That is a guideline and
+   not a limit, and tests and generated files don't count. If "and" is needed to describe it, split it.
 2. **Wire it first, fill it later.** New infrastructure arrives with a stub, and the code follows. What a stub
    does depends on who is waiting:
 
@@ -227,7 +227,7 @@ any of the email work. The email and `ses-mail` PRs can go on beside core's.
 | 3.8 | core | `typekit`, also a tagged module: the signed client. `make sample` sends a sample message through it | **It comes back from `GET /threads`** |
 | 3.9 | core | [Registration](architecture/TYPE-CONTRACT.md#1-registration): core takes a type's manifest, and `typekit` sends it. `startup` lists the types, and `GET /v1/words` gives their [words and core's](architecture/PROTOCOL.md#languages) | A bad manifest is refused, and the last good one stays. So is an incomplete `en`, or a changed `audience`. `contract` finds the first two in CI |
 | 3.10 🔑 | email | New repo: an rdk project with nothing in it, with the same checks as core | An empty apply succeeds |
-| 3.11 🔑 | email | The queue, its dead-letter queue and alarm, and a `receive` that always fails. Publishes the queue's address and `receive`'s role | A hand-made event ends in the dead-letter queue, and the alarm reaches you |
+| 3.11 🔑 | email | The queue `received`, its dead-letter queue and alarm, and a `receive` that always fails. Publishes the queue's address and `receive`'s role. **Built and tried in test (2026-12-30). Still to do: the alarm,** which waits for R15, **and publishing the role,** which rdk can't do. 3.12 needs the role | A hand-made event ends in the dead-letter queue (**it does**), and the alarm reaches you |
 | 3.12 | `ses-mail` | [Changes 3 and 4](architecture/SES-MAIL-CHANGES.md): the raw-email endpoint and its published address. Off unless an environment names its jmail, as it does for JMAP today | A link opens that one email. Any role but `receive` is refused. **`ses-mail` prod still deploys, with it off** |
 | 3.13 | `ses-mail` | [Change 8](architecture/SES-MAIL-CHANGES.md#8-send-stored-events-again), first half: keeps the fields of the jmail event for each email, for 90 days | Kept for every email the router handles from then on |
 | 3.14 | `ses-mail` | [Change 1](architecture/SES-MAIL-CHANGES.md#1-a-deliver-to-jmail-action): the `deliver-to-jmail` action, used by no rule yet | A rule with both actions triggers both |
@@ -240,6 +240,14 @@ any of the email work. The email and `ses-mail` PRs can go on beside core's.
 | 3.21 | core | `make reset`, with a dry run. Refuses prod | Test is empty and still works |
 | 3.22 🔑 | core, email | A `prod` environment. One PR in each, in that order | A merge deploys test, runs its tests, then deploys prod |
 
+**3.2 is built with 3.3** (2026-12-30), and two things wait:
+
+- **That a role allowed one type is refused another** can be shown once rdk's R16 is released. The type's own repo sets
+  that limit on its role, with R16, and AWS holds the role to it. Core doesn't check it as well (the owner, 2026-12-30).
+  `{type}` is a path variable of its own in every call, which R16 needs.
+- **Claims are for made-up accounts** until 2.4 can make real ones. `make claim-address` refuses an account that isn't
+  there. It can't move an address or take one away yet.
+
 **3.13 is worth doing first of all.** Only email from that day on can be sent to jmail again later.
 `ses-mail`'s stored files don't record SES's verdicts, or the full list of recipients.
 
@@ -251,7 +259,7 @@ Then, one step at a time: turn jmail on in `ses-mail` prod, run `jmail-email`'s 
 
 - R2 is live in the account, and an alarm reaches you.
 - No subject, address or body is in any of jmail's logs or metrics.
-- `receive`'s queue, its dead-letter queue and `unrouted` hold [the agreed
+- The queue `received`, its dead-letter queue and `unrouted` hold [the agreed
   fields](architecture/SES-MAIL-CHANGES.md#2-a-rule-to-jmails-queue) and nothing else. Those include the
   recipient addresses, which `receive` needs to find the account.
 
