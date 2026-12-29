@@ -34,8 +34,8 @@ Goals 1 to 9 are all of [the concept's 0.1](CONCEPT.md#versions), plus the API t
 
 ## Rules for every pull request
 
-1. **One step, and `main` always works.** Aim for under 300 lines written by hand. Generated files don't
-   count. If "and" is needed to describe it, split it.
+1. **One step, and `main` always works.** Aim for under 300 lines written by hand. That is a guideline and
+   not a limit, and tests and generated files don't count. If "and" is needed to describe it, split it.
 2. **Wire it first, fill it later.** New infrastructure arrives with a stub, and the code follows. What a stub
    does depends on who is waiting:
 
