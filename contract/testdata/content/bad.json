@@ -1,0 +1,50 @@
+{
+  "missing-version": {
+    "path": "",
+    "rule": "required contractVersion"
+  },
+  "version-2": {
+    "path": "/contractVersion",
+    "rule": "const 1"
+  },
+  "missing-display": {
+    "path": "",
+    "rule": "required display"
+  },
+  "missing-text": {
+    "path": "",
+    "rule": "required text"
+  },
+  "display-no-text": {
+    "path": "/display",
+    "rule": "required text"
+  },
+  "display-html-null": {
+    "path": "/display/html",
+    "rule": "type string"
+  },
+  "text-no-body": {
+    "path": "/text",
+    "rule": "required body"
+  },
+  "text-no-full": {
+    "path": "/text",
+    "rule": "required full"
+  },
+  "detail-list": {
+    "path": "/detail",
+    "rule": "type object"
+  },
+  "detail-no-schema": {
+    "path": "",
+    "rule": "detail requires detailSchema"
+  },
+  "schema-no-detail": {
+    "path": "",
+    "rule": "detailSchema requires detail"
+  },
+  "detail-schema-no-version": {
+    "path": "/detailSchema",
+    "rule": "pattern ^[a-z][a-z0-9-]*/[1-9][0-9]*$"
+  }
+}

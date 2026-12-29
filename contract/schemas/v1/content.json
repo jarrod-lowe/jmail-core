@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/jarrod-lowe/jmail-core/contract/schemas/v1/content.json",
+  "title": "Content",
+  "description": "One version of what a message says: content.json, before it is gzipped. At most 1,000,000 bytes. Unknown fields are ignored.",
+  "type": "object",
+  "required": ["contractVersion", "display", "text"],
+  "properties": {
+    "contractVersion": {
+      "description": "It has its own, as it is stored for as long as the message, and can be replaced without the envelope.",
+      "type": "integer", "const": 1
+    },
+    "display": {
+      "description": "For any client to show.",
+      "type": "object",
+      "required": ["text"],
+      "properties": {
+        "text": { "type": "string" },
+        "html": { "description": "Sanitised by the type. Inline pictures are named by file ID.", "type": "string" }
+      }
+    },
+    "detail": { "description": "For a client that knows the type. Core never interprets it.", "type": "object" },
+    "detailSchema": {
+      "description": "Which version of the type's own schema detail follows, such as sample/1.",
+      "type": "string", "maxLength": 64, "pattern": "^[a-z][a-z0-9-]*/[1-9][0-9]*$"
+    },
+    "text": {
+      "description": "For core's search and summaries. Text that a person can't see is removed from all of it.",
+      "type": "object",
+      "required": ["body", "full"],
+      "properties": {
+        "subject": { "type": "string" },
+        "body": { "description": "Without quotes and signatures.", "type": "string" },
+        "full": { "description": "With them.", "type": "string" }
+      }
+    }
+  },
+  "dependentRequired": { "detail": ["detailSchema"], "detailSchema": ["detail"] }
+}

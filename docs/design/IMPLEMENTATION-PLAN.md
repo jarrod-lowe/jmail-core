@@ -1,7 +1,7 @@
 # Implementation plan
 
 How to build [the detailed architecture](architecture/README.md), as goals made of small pull requests.
-Written 2026-12-27, against rdk at commit `289aa18`. **Nothing here is built yet.**
+Written 2026-12-27, against rdk at commit `289aa18`. **Built so far:** 1.1 and 3.1.
 
 **There is no UI in it** (the owner, 2026-12-27). Goals 1 to 9 end at a working API. [Goals 10 to
 13](#goals-10-to-13-ready-for-a-client) are what core still needs for the client designed since, in outline. The rest is

@@ -4,10 +4,10 @@ A personal messaging service on AWS: a universal inbox that starts with email an
 adds other kinds of message later. It picks up where `ses-mail`, a separate project
 that receives and sends the mail, hands over.
 
-## Status (2026-12-26)
+## Status (2026-12-30)
 
-**Design stage: nothing is deployed.** The repo is set up for [rdk](https://github.com/jarrod-lowe/rdk), with an empty
-`test` environment.
+**Building has started, and nothing is deployed.** The repo is set up for
+[rdk](https://github.com/jarrod-lowe/rdk), with an empty `test` environment.
 
 - **Done:** the concept, four candidate architectures, the detailed architecture, and three spikes. The one that
   tested search and the one that chose the summary model have both been torn down. The third runs the design for
@@ -51,7 +51,10 @@ For more depth:
 
 ## Code
 
-All of it is for spikes, in Python, and none is a base for production. The tests need no
+- [contract/](contract/README.md): what core and a message type agree on, as JSON Schemas and Go types. A Go module of
+  its own, which the type repos use.
+
+The rest is for spikes, in Python, and none is a base for production. The tests need no
 AWS access: `make test lint` from each folder.
 
 - [spikes/search/](spikes/search/): the search spike, kept as the exact record of what was

@@ -1,0 +1,20 @@
+{
+  "contractVersion": 1,
+  "dedupeKey": "sample-1",
+  "deliveryId": "delivery-1",
+  "direction": "in",
+  "sortAt": "2026-12-26T08:20:00Z",
+  "senderVerified": "unknown",
+  "content": {
+    "file": "content",
+    "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "alsoNew": null
+  },
+  "fromALaterRelease": {
+    "any": [
+      "thing",
+      null
+    ]
+  },
+  "DIRECTION": "sideways"
+}

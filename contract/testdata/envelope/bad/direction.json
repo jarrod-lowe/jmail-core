@@ -1,0 +1,91 @@
+{
+  "contractVersion": 1,
+  "dedupeKey": "sample-1",
+  "deliveryId": "delivery-1",
+  "direction": "sideways",
+  "sortAt": "2026-12-26T08:20:00Z",
+  "senderVerified": "yes",
+  "content": {
+    "file": "content",
+    "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  },
+  "title": "Build 12 failed",
+  "preview": "The tests failed on the main branch.",
+  "participants": [
+    {
+      "role": "from",
+      "address": {
+        "kind": "sample",
+        "value": "builds@ci.example.com"
+      },
+      "name": "Builds",
+      "domains": [
+        "ci.example.com",
+        "example.com"
+      ]
+    },
+    {
+      "role": "to",
+      "address": {
+        "kind": "sample",
+        "value": "me@example.org"
+      }
+    }
+  ],
+  "deliveredTo": [
+    "me@example.org"
+  ],
+  "threading": {
+    "own": "id:12",
+    "joins": [
+      "id:11",
+      "id:10"
+    ],
+    "weak": {
+      "key": "title:build failed",
+      "search": false,
+      "withinDays": 30,
+      "sharedParticipant": true
+    }
+  },
+  "senderKind": "notification",
+  "about": {
+    "key": "build-12",
+    "name": "Build 12",
+    "state": "bad",
+    "says": "Failed",
+    "link": "https://ci.example.com/builds/12"
+  },
+  "variables": {
+    "suspect": false,
+    "automatic": false,
+    "list": "builds",
+    "reason": "ci_activity",
+    "attempt": 2,
+    "urgent": true
+  },
+  "hints": {
+    "lossy": false,
+    "truncated": false,
+    "canary": "canary-1"
+  },
+  "files": [
+    {
+      "id": "raw",
+      "role": "raw"
+    },
+    {
+      "id": "p1",
+      "role": "attachment",
+      "name": "log.txt"
+    },
+    {
+      "id": "p2",
+      "role": "inline"
+    },
+    {
+      "id": "p3",
+      "role": "body"
+    }
+  ]
+}
