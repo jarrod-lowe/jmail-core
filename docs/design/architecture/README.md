@@ -261,7 +261,7 @@ neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-even
 - **`ingest` is an exception, until step 3.17** (the owner, 2026-12-30). It has its role's own credentials, which reach
   every account's rows, and can add files for any. The account is in the path of its calls, and rdk can't make a limit
   from that yet ([R33](../RDK-REQUIREMENTS.md#goal-3-a-real-email-comes-back-from-the-api)). So a mistake in its code
-  could reach the wrong account. Only made-up accounts exist until then. It takes the credentials for an account in one
+  could reach the wrong account. No real mail arrives before then. It takes the credentials for an account in one
   place, so that a limit can replace them there.
 - **`GET /sys/v1/checks/limits` proves it after each deploy.** It uses one account's credentials to try another account's
   rows, directory rows and a scan, and AWS has to refuse each. The accounts are made up, and `made-up-rows`, a function
