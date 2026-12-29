@@ -4,7 +4,7 @@ import pytest
 from test_core import check
 from test_saved import her_thread
 
-from rulespike.build import STOP, do, later, on, pick, ref, rule, run, when
+from rulespike.build import READ, STOP, do, later, on, pick, ref, rule, run, when
 from rulespike.core import DAY
 from rulespike.types import MOVED, SAVED
 from rulespike.types import TIME as COMES
@@ -210,6 +210,96 @@ def test_it_doesnt_run_for_a_message_that_core_stored_because_the_rules_failed(m
     draft["actions"].append({"do": "tagThread", "args": None, "rule": "bad"})
     walk.core.commit(draft)
     assert seen == [] and "m1" in walk.core.messages
+
+
+# --- what both lists come to together ---
+
+
+SAYS_ALL = [
+    rule("j", do("joinThread", thread=pick("new"))),
+    rule(
+        "all",
+        READ,
+        run("order", message=ref("trigger.message"), issuer="ct_shop"),
+        do("labelThread", label=pick("lb_x")),
+        do("addMessage", type=pick("next-step"), text="Do it"),
+        do("tagThread", value=ref("order.number")),
+        do("summariseThread", summariser=pick("standard")),
+        do("notify", phone=True),
+    ),
+]
+TAG = ("order.number", "ct_shop/1001")
+
+
+def arrives(*rules):
+    """What mail comes to when a rule says everything there is about its thread."""
+    walk = Walk("", yours=[*SAYS_ALL, *rules])
+    row = walk.mail("", SHOP, "Order 1001", "Thank you.")
+    check(walk)
+    kept = row["place"], row["labels"], row["todo"], row["notify"]
+    return *kept, TAG in walk.core.tags, row["summary"]
+
+
+def sends(place, to, *steps):
+    return on(MOVED, rule("s", LOOK, says(place), *steps, do("moveThread", place=pick(to)), STOP))
+
+
+@pytest.mark.parametrize(
+    ("to", "tagged", "summary"),
+    [("spam", False, "none"), ("trash", True, "standard"), ("desk", True, "standard")],
+)
+def test_what_a_place_refuses_goes_by_where_the_thread_ends_up(to, tagged, summary):
+    """It comes to the same as when a rule in the first list had moved it there."""
+    labels = do("labelThread", label=pick("lb_family"))
+    got = arrives(*sends("inbox", to, labels))
+    if to == "desk":
+        assert got == ("desk", ["family", "x"], ["Do it"], True, tagged, summary)
+        return
+    assert got == (to, [], [], False, tagged, summary)
+    assert got == arrives(rule("m", do("moveThread", place=pick(to))))
+
+
+@pytest.mark.parametrize(("place", "tagged"), [("spam", False), ("trash", True)])
+def test_a_thread_taken_out_gains_nothing_that_was_refused(place, tagged):
+    summary = "standard" if tagged else "none"
+    moves = rule("m", do("moveThread", place=pick(place)))
+    out = sends(place, "inbox", do("labelThread", label=pick("lb_family")))
+    # What the second list says itself still counts.
+    assert arrives(moves, *out) == ("inbox", ["family"], [], False, tagged, summary)
+
+
+def test_a_tag_isnt_taken_from_another_thread_by_mail_that_ends_in_spam():
+    walk = Walk("", yours=[])
+    first = walk.mail("", SHOP, "Hello")["thread"]
+    walk.core.tag(TAG, first, may_move=True)
+    joins = rule("j", do("joinThread", thread=pick("th_backups")))
+    walk.core.rules = [joins, *SAYS_ALL[1:], *sends("now", "spam")]
+    walk.core.rules.insert(1, rule("m", do("moveThread", place=pick("now"))))
+    walk.mail("", SHOP, "Order 1001", "Thank you.")
+    assert state(walk.core, "th_backups")[0] == "spam"
+    assert walk.core.tags[TAG] == first and TAG in walk.core.threads[first]["tags"]
+
+
+def test_the_rules_for_a_move_see_what_the_first_list_did_even_if_it_is_then_refused():
+    sees = on(
+        MOVED,
+        rule(
+            "s",
+            LOOK,
+            when("thread.labels", "contains", pick("lb_x")),
+            when("thread.hasOpen", "is", True),
+            do("moveThread", place=pick("trash")),
+        ),
+    )
+    assert arrives(*sees)[:3] == ("trash", [], [])
+
+
+def test_when_its_time_comes_the_same_goes_for_both_lists():
+    acts = rule("a", do("labelThread", label=pick("lb_x")), do("notify", phone=True))
+    core = her_thread([*on(COMES, acts), *sends("now", "trash")]).core
+    core.you_set_timer("th_2", "2027-03-02", "now")
+    (plan,) = core.hours_pass(DAY)
+    assert (state(core)[0], core.threads["th_2"]["labels"], plan["notify"]) == ("trash", {}, False)
 
 
 # --- what an action acts on ---

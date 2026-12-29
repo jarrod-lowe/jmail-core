@@ -5,6 +5,7 @@ has changed. For what you write, `you_send` and `you_save` do it all.
 """
 
 import json
+from copy import deepcopy
 from datetime import datetime, timedelta
 from math import ceil
 
@@ -193,12 +194,20 @@ class Core:
             # An action that makes no sense, so none count. `decide` still gives it both.
             self.log.append(f"the actions: {type(error).__name__}: {error}")
             plan, sense = self.decide(message, []), False
-        if about:
-            self.time_came(about, plan, not sense or draft["broken"] or draft["failed"])
-        else:
-            self.store(message, plan)
-        if sense and plan["moved"] and plan["thread"] in self.threads:
-            also = self.has_moved(plan["thread"], draft["looked"])
+
+        def save():
+            if about:
+                self.time_came(about, plan, not sense or draft["broken"] or draft["failed"])
+            else:
+                self.store(message, plan)
+
+        # What is refused goes by where the thread ends up, so that is worked out before saving.
+        also = self.try_move(plan, save, draft["looked"]) if sense and plan["moved"] else None
+        if also:
+            refuse(plan, also["place"])
+        save()
+        if also:
+            self.change(plan["thread"], also)
             plan["used"] += also["used"]
             plan["deleted"] = plan["deleted"] or also["deleted"]
             plan["notify"] = not also["deleted"] and (plan["notify"] or also["notify"])
@@ -212,6 +221,20 @@ class Core:
             actions = [a for a in actions if a["do"] != "deleteForGood"]
         return self.decide(draft["message"], actions, draft)
 
+    def try_move(self, plan, save, looked):
+        """What `thread.moved` comes to, on a copy with this plan saved. None if there is no
+        thread left."""
+        names = ("threads", "messages", "tags", "deleted", "made")
+        real, thread = {name: getattr(self, name) for name in names}, plan["thread"]
+        vars(self).update(deepcopy(real))
+        try:
+            save()
+            there = plan["thread"] in self.threads
+            return self.has_moved(plan["thread"], looked) if there else None
+        finally:
+            vars(self).update(real)
+            plan["thread"] = thread
+
     def has_moved(self, thread_id, looked=()):
         """Run `thread.moved` once, in the same commit as the move. A move that these rules make
         doesn't run it again. If they break, the move stands."""
@@ -221,7 +244,6 @@ class Core:
         except Exception as error:
             self.log.append(f"the actions: {type(error).__name__}: {error}")
             plan = self.decide(draft["message"], [])
-        self.change(thread_id, plan)
         return plan
 
     # --- modules, and their questions ---
@@ -506,10 +528,7 @@ class Core:
         nothing_to_read = plan["summary"] == STANDARD and not message.get("canSummarise", True)
         if nothing_to_read or (draft and self.might_be_private(draft)):
             plan["summary"] = NONE
-        if plan["place"] in HIDDEN:
-            plan |= {"add": {}, "labels": {}, "notify": False}
-        if plan["place"] == "spam":
-            plan |= {"tags": [], "summary": NONE}
+        refuse(plan, plan["place"])
         plan["deleted"] = bool(gone)
         if gone:
             plan |= {"isFallback": False, "notify": False, "summary": NONE}
@@ -696,7 +715,7 @@ class Core:
         moved = place != thread["place"]
         self.move(thread, {"moved": moved, "place": place, "time": time})
         if moved:
-            self.has_moved(thread_id)
+            self.change(thread_id, self.has_moved(thread_id))
         return before
 
     def you_set_timer(self, thread_id, at=None, next=None):
@@ -735,6 +754,14 @@ class Core:
         """What stands for the message when the rules are for a thread."""
         what = {"id": (when, thread_id), "when": when, "about": thread_id, "suspect": False}
         return what | {"time": self.threads[thread_id]["time"]}
+
+
+def refuse(plan, place):
+    """Take out of a plan what a thread in this place can't have."""
+    if place in HIDDEN:
+        plan |= {"add": {}, "labels": {}, "notify": False}
+    if place == "spam":
+        plan |= {"tags": [], "summary": NONE}
 
 
 def value(action, name):
