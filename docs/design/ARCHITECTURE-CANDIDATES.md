@@ -1080,7 +1080,7 @@ Tests of our own code and setup, written as each part is built:
 What the detailed design has to settle on search, summaries and the choices
 around them. The first group could change how a user sees search work.
 
-**Broad filters: this needs a decision first**
+#### Broad filters: this needs a decision first
 
 A search by meaning takes one more query for each 100 vectors its filter
 matches, and nothing in the tested design stops that growing. Ordinary filters
@@ -1098,7 +1098,7 @@ mail. Options, **none tested beyond 3,000**:
 The choice also decides how much the candidates
 [differ on search](#what-the-search-result-means-for-each-candidate).
 
-**Search behaviour**
+#### Search behaviour
 
 - **Label, read and flag filters with a search by meaning.** These aren't in
   the index, so they are re-checked after the results come back. If few
@@ -1121,7 +1121,7 @@ The choice also decides how much the candidates
 - **Rechecking sender and paraphrase searches.** Both passed narrowly on 50
   queries each, so measure them again in the first working version.
 
-**Summaries**
+#### Summaries
 
 - **Keeping them short.** The owner is concerned that Nano's may be too long: on 26 test
   threads, 15 went over the 25 words asked for, and 3 were cut off. A retry, then Nova Lite
@@ -1130,7 +1130,7 @@ The choice also decides how much the candidates
 - **Long conversations** are barely tested. Check the summaries of real ones once the
   owner's mail is in the new system.
 
-**How it runs**
+#### How it runs
 
 - **Which changeable metadata to index**, if any: labels, read, flagged, and
   `threadId`, which changes when a message is moved. Each change rewrites every
@@ -1141,7 +1141,7 @@ The choice also decides how much the candidates
 - **Where the vector counts by date live** and how finely they count, in the
   candidate chosen.
 
-**Decisions for the owner**
+#### Decisions for the owner
 
 - **When to run B's half of spike 2.** B's cold start is its main risk, and
   moving to the A+B hybrid depends on that spike's result, yet it is postponed.
