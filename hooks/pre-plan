@@ -51,13 +51,24 @@ inconclusive() {
 #   absent   there is no such key or parameter, so access was not refused
 #   other    anything else
 outcome=
+reason=
 attempt() {
   local err
   # The order matters: the error goes to err, and the output to nowhere.
   if err=$(aws "$@" 2>&1 >/dev/null); then
     outcome=allowed
+    reason="it was allowed"
     return
   fi
+  # A fixed sentence for each wording, never the wording itself, which has names.
+  case $err in
+    *"s3:GetObject"*"explicit deny in an identity-based policy"*) reason="an explicit deny of s3:GetObject in the role's own policy" ;;
+    *"s3:GetObject"*"explicit deny in a resource-based policy"*) reason="an explicit deny of s3:GetObject in the bucket's policy" ;;
+    *"s3:GetObject"*"no identity-based policy allows"*) reason="the role's own policy doesn't allow s3:GetObject" ;;
+    *"s3:ListBucket"*) reason="s3:ListBucket is what was denied, so the file is not there, and getting it was not refused" ;;
+    *"operation: Access Denied"*) reason="none, only that access is denied" ;;
+    *) reason="another wording" ;;
+  esac
   case $err in
     *"(AccessDenied)"*"explicit deny"* | *"(AccessDeniedException)"*"explicit deny"*) outcome=refused ;;
     *"(AccessDenied)"* | *"(AccessDeniedException)"*) outcome=implicit ;;
@@ -133,6 +144,12 @@ for env in prod test; do
       buckets=$((buckets + 1))
       attempt s3api get-object --region "$RDK_REGION" --bucket "$bucket" --key emails/no-such-email-refusal-proof /dev/null
       expect_refusal "a made-up email in the $env bucket"
+      echo "  the reason given: $reason"
+      # SES writes this file itself when a rule is set up. It is not mail, and its name is
+      # AWS's own. It may have expired.
+      attempt s3api get-object --region "$RDK_REGION" --bucket "$bucket" --key emails/AMAZON_SES_SETUP_NOTIFICATION /dev/null
+      expect_refusal "SES's own set-up file in the $env bucket"
+      echo "  the reason given: $reason"
       ;;
     404) echo "there is no $env bucket" ;;
     *) inconclusive "whether there is a $env bucket could not be told" ;;
