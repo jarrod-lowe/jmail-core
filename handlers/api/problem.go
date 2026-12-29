@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"net/http"
 
 	"github.com/jarrod-lowe/jmail-core/internal/problem"
 	api "github.com/jarrod-lowe/jmail-core/rdk-managed/api/api"
@@ -20,5 +19,5 @@ func (h *Handler) Problem(_ context.Context, p httpapi.Problem) httpapi.ProblemR
 
 // forbidden is the body for a caller who has no account.
 func forbidden() api.Error {
-	return api.Error{Error: api.ErrorError{Kind: problem.Kind(http.StatusForbidden)}}
+	return api.Error{Error: api.ErrorError{Kind: api.ErrorErrorKindForbidden}}
 }

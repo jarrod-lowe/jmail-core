@@ -5,6 +5,8 @@ package api
 import ()
 
 // Account is components.schemas.Account in the API's document.
+//
+// An account that the caller is a member of
 type Account struct {
 	Id string `json:"id"`
 	// The language that the account's owner chose
@@ -12,16 +14,65 @@ type Account struct {
 }
 
 // Error is components.schemas.Error in the API's document.
+//
+// Every error that core answers with. It has codes and data, and never sentences
 type Error struct {
 	Error ErrorError `json:"error"`
 }
 
 // ErrorError is components.schemas.Error.properties.error in the API's document.
 type ErrorError struct {
-	Kind string `json:"kind"`
+	// What went wrong. There will be no new kinds in /v1
+	Kind ErrorErrorKind `json:"kind"`
+	// The places that were wrong, if it is known which
+	Fields []ErrorField `json:"fields,omitzero"`
 }
 
+// ErrorErrorKind is components.schemas.Error.properties.error.properties.kind in the API's document.
+//
+// What went wrong. There will be no new kinds in /v1
+type ErrorErrorKind string
+
+// The values of ErrorErrorKind.
+const (
+	ErrorErrorKindInvalidRequest     ErrorErrorKind = "invalidRequest"
+	ErrorErrorKindUnauthenticated    ErrorErrorKind = "unauthenticated"
+	ErrorErrorKindLoginTooOld        ErrorErrorKind = "loginTooOld"
+	ErrorErrorKindForbidden          ErrorErrorKind = "forbidden"
+	ErrorErrorKindNotFound           ErrorErrorKind = "notFound"
+	ErrorErrorKindConflict           ErrorErrorKind = "conflict"
+	ErrorErrorKindOverQuota          ErrorErrorKind = "overQuota"
+	ErrorErrorKindRateLimited        ErrorErrorKind = "rateLimited"
+	ErrorErrorKindUnsupportedVersion ErrorErrorKind = "unsupportedVersion"
+	ErrorErrorKindServerFail         ErrorErrorKind = "serverFail"
+)
+
+// ErrorField is components.schemas.ErrorField in the API's document.
+//
+// The place of a value that was wrong
+type ErrorField struct {
+	// The part of the request that it is in
+	In ErrorFieldIn `json:"in"`
+	// The name of the parameter, or the place in the body, such as /labels/0
+	Name string `json:"name"`
+}
+
+// ErrorFieldIn is components.schemas.ErrorField.properties.in in the API's document.
+//
+// The part of the request that it is in
+type ErrorFieldIn string
+
+// The values of ErrorFieldIn.
+const (
+	ErrorFieldInPath   ErrorFieldIn = "path"
+	ErrorFieldInQuery  ErrorFieldIn = "query"
+	ErrorFieldInHeader ErrorFieldIn = "header"
+	ErrorFieldInBody   ErrorFieldIn = "body"
+)
+
 // LimitChecks is components.schemas.LimitChecks in the API's document.
+//
+// How each try to pass the limits ended. Only ownRows should be allowed
 type LimitChecks struct {
 	OwnRows         Outcome `json:"ownRows"`
 	OtherAccount    Outcome `json:"otherAccount"`
@@ -43,6 +94,8 @@ const (
 )
 
 // Startup is components.schemas.Startup in the API's document.
+//
+// What a client needs to open
 type Startup struct {
 	Accounts []Account `json:"accounts"`
 }

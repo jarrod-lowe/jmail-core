@@ -39,7 +39,7 @@ type CoreCheckLimitsRequest struct {
 
 // CheckLimits sends GET /sys/v1/checks/limits.
 //
-// Tries to reach what credentials for one account must not, and says how each try ended
+// It takes the credentials for the first of the caller's accounts. A caller who has none gets a 403.
 func (c CoreClient) CheckLimits(request CoreCheckLimitsRequest) *deploytest.Reply {
 	return c.client.Send(deploytest.Request{
 		Call:   "checkLimits",
@@ -60,7 +60,7 @@ type CorePutMadeUpRowsRequest struct {
 
 // PutMadeUpRows sends PUT /sys/v1/checks/made-up-rows.
 //
-// Writes two made-up accounts with an address each, and makes the caller a member of the first
+// A repeat changes nothing.
 func (c CoreClient) PutMadeUpRows(request CorePutMadeUpRowsRequest) *deploytest.Reply {
 	return c.client.Send(deploytest.Request{
 		Call:        "putMadeUpRows",
@@ -84,7 +84,7 @@ type CoreResolveAddressesRequest struct {
 
 // ResolveAddresses sends POST /sys/v1/types/{type}/addresses:resolve.
 //
-// Finds the account that owns the first of some addresses that anybody owns
+// Addresses are compared exactly as they are given.
 func (c CoreClient) ResolveAddresses(request CoreResolveAddressesRequest) *deploytest.Reply {
 	return c.client.Send(deploytest.Request{
 		Call:   "resolveAddresses",
@@ -115,7 +115,7 @@ type CoreOtherTypeCallRequest struct {
 
 // OtherTypeCall sends ANY /sys/v1/types/{type}/{path+}.
 //
-// A call of a message type that is not written yet, which answers 501
+// It takes every method, and every path under a type that is not in this document.
 func (c CoreClient) OtherTypeCall(request CoreOtherTypeCallRequest) *deploytest.Reply {
 	if request.Method == "" {
 		request.Method = "GET"
@@ -143,7 +143,7 @@ type CoreStartupRequest struct {
 
 // Startup sends GET /v1/startup.
 //
-// What a client needs to open, in one call
+// Gives each account that the caller is a member of. A caller who has none gets a 403.
 func (c CoreClient) Startup(request CoreStartupRequest) *deploytest.Reply {
 	return c.client.Send(deploytest.Request{
 		Call:   "startup",
@@ -168,7 +168,7 @@ type CoreOtherRequest struct {
 
 // Other sends ANY /v1/{path+}.
 //
-// A call that is not written yet, which answers 501
+// It takes every method, and every path under /v1 that is not in this document.
 func (c CoreClient) Other(request CoreOtherRequest) *deploytest.Reply {
 	if request.Method == "" {
 		request.Method = "GET"

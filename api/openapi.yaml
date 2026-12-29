@@ -1,66 +1,125 @@
 openapi: 3.1.0
+# Accepted: AWS gives each environment's API an address of its own, so there is no server to name here. Core
+# publishes it: see rdk/addresses.yaml.
+x-lint-ignore: oas3-api-servers
 info:
   title: jmail core
   version: "1"
-  description: The API that every client of jmail uses.
+  description: |
+    The API that every client of jmail uses. Paths under `/v1` are for clients, and those under `/sys/v1` are for
+    jmail's own parts.
+
+    AWS answers some requests itself, before they reach core: 403 if the request is unsigned or not allowed, 404 if
+    there is no such route, and 429 if there are too many. Those have another shape, `{"message": "..."}`, so go by
+    the status when there is no `error`.
+  contact:
+    # Accepted: this repository is public, so it has nobody's email address.
+    x-lint-ignore: contact-properties
+    name: jmail
+    url: https://github.com/jarrod-lowe/jmail-core
+  # Accepted: the repository has no licence to name.
+  x-lint-ignore: info-license
 x-rdk-function: api
 security:
   - aws: []
+tags:
+  - { name: check, description: Calls that only the tests after a deployment make }
+  - { name: client, description: Calls that a client makes }
+  - { name: type, description: Calls that a type of message makes }
 paths:
   /v1/startup:
     get:
       operationId: startup
+      tags: [client]
       summary: What a client needs to open, in one call
+      description: Gives each account that the caller is a member of. A caller who has none gets a 403.
       responses:
         "200":
           description: The caller's accounts
           content: { application/json: { schema: { $ref: "#/components/schemas/Startup" } } }
-        "403":
-          description: The caller has no account
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Failed" }
   /sys/v1/checks/limits:
     get:
       operationId: checkLimits
+      tags: [check]
       summary: Tries to reach what credentials for one account must not, and says how each try ended
+      description: It takes the credentials for the first of the caller's accounts. A caller who has none gets a 403.
       responses:
         "200":
           description: How each try ended. It never has anything of what was read
           content: { application/json: { schema: { $ref: "#/components/schemas/LimitChecks" } } }
-        "403":
-          description: The caller has no account
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Failed" }
   /sys/v1/checks/made-up-rows:
     put:
       operationId: putMadeUpRows
       x-rdk-function: made-up-rows
+      tags: [check]
       summary: Writes two made-up accounts with an address each, and makes the caller a member of the first
+      description: A repeat changes nothing.
       responses:
         "204": { description: They are there }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Failed" }
   /v1/{path+}:
     # Every call that has no definition of its own yet. A more exact call wins.
     x-amazon-apigateway-any-method:
       operationId: other
+      tags: [client]
       summary: A call that is not written yet, which answers 501
+      description: It takes every method, and every path under /v1 that is not in this document.
+      responses:
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Failed" }
+        "501":
+          description: No call here is written yet. The kind is `serverFail`
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: { kind: serverFail } }
+  # Accepted: a name such as addresses:resolve is how jmail names an action on a thing.
   /sys/v1/types/{type}/addresses:resolve:
+    x-lint-ignore: paths-kebab-case
     parameters: [{ $ref: "#/components/parameters/Type" }]
     post:
       operationId: resolveAddresses
       x-rdk-function: ingest
+      tags: [type]
       summary: Finds the account that owns the first of some addresses that anybody owns
+      description: Addresses are compared exactly as they are given.
       requestBody:
         required: true
+        description: The addresses to look for
         content: { application/json: { schema: { $ref: "#/components/schemas/Candidates" } } }
       responses:
         "200":
           description: The account, or nothing if nobody owns any of them
           content: { application/json: { schema: { $ref: "#/components/schemas/Owner" } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Failed" }
   /sys/v1/types/{type}/{path+}:
     # Every call of a message type that has no definition of its own yet.
     parameters: [{ $ref: "#/components/parameters/Type" }]
     x-amazon-apigateway-any-method:
       operationId: otherTypeCall
       x-rdk-function: ingest
+      tags: [type]
       summary: A call of a message type that is not written yet, which answers 501
+      description: It takes every method, and every path under a type that is not in this document.
+      responses:
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Failed" }
+        "501":
+          description: No call here is written yet for any type. The kind is `serverFail`
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: { kind: serverFail } }
 components:
   parameters:
     Type:
@@ -70,20 +129,46 @@ components:
       # A variable of its own, so that a caller's own repository can hold its role to one type.
       description: The caller's type of message
       schema: { type: string }
+      example: madeup
+  responses:
+    InvalidRequest:
+      description: The request is not what this document says. The kind is `invalidRequest`
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: { kind: invalidRequest, fields: [{ in: body, name: /addresses/0/kind }] } }
+    Forbidden:
+      description: The caller may not make this call, or has no account and the call needs one. The kind is `forbidden`
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: { kind: forbidden } }
+    Failed:
+      description: Core failed. The kind is `serverFail`
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: { kind: serverFail } }
   schemas:
     Startup:
       type: object
+      description: What a client needs to open
       required: [accounts]
       properties:
-        accounts: { type: array, items: { $ref: "#/components/schemas/Account" } }
+        accounts:
+          type: array
+          items: { $ref: "#/components/schemas/Account" }
+          examples: [[{ id: madeup1, language: en }]]
     Account:
       type: object
+      description: An account that the caller is a member of
       required: [id, language]
       properties:
-        id: { type: string }
-        language: { type: string, description: The language that the account's owner chose }
+        id: { type: string, examples: [madeup1] }
+        language: { type: string, description: The language that the account's owner chose, examples: [en] }
     LimitChecks:
       type: object
+      description: How each try to pass the limits ended. Only ownRows should be allowed
       required: [ownRows, otherAccount, directory, scan, otherMembership]
       properties:
         ownRows: { $ref: "#/components/schemas/Outcome" }
@@ -95,8 +180,10 @@ components:
       type: string
       enum: [allowed, refused, failed]
       description: Failed is an error that is not a refusal, so it proves nothing
+      examples: [refused]
     Candidates:
       type: object
+      description: Addresses that may have an owner
       required: [addresses]
       properties:
         addresses:
@@ -105,28 +192,70 @@ components:
           minItems: 1
           maxItems: 10
           items: { $ref: "#/components/schemas/Address" }
+          examples: [[{ kind: madeup, value: someone@madeup.example }]]
     Address:
       # As in the envelope: contract/schemas/v1/envelope.json
       type: object
+      description: An address of any kind
       required: [kind, value]
       properties:
-        kind: { type: string, pattern: "^[a-z][a-zA-Z0-9]{0,31}$" }
-        value: { type: string, minLength: 1, maxLength: 1000 }
+        kind: { type: string, pattern: "^[a-z][a-zA-Z0-9]{0,31}$", examples: [madeup] }
+        value: { type: string, minLength: 1, maxLength: 1000, examples: [someone@madeup.example] }
     Owner:
       type: object
+      description: The account that owns an address
       properties:
-        account: { type: string, description: Its ID. Left out if nobody owns any of the addresses }
+        account:
+          type: string
+          description: Its ID. Left out if nobody owns any of the addresses
+          examples: [madeup1]
     Error:
       type: object
+      description: Every error that core answers with. It has codes and data, and never sentences
       required: [error]
       properties:
         error:
           type: object
           required: [kind]
           properties:
-            kind: { type: string }
+            kind:
+              type: string
+              description: What went wrong. There will be no new kinds in /v1
+              enum:
+                - invalidRequest
+                - unauthenticated
+                - loginTooOld
+                - forbidden
+                - notFound
+                - conflict
+                - overQuota
+                - rateLimited
+                - unsupportedVersion
+                - serverFail
+              examples: [invalidRequest]
+            fields:
+              type: array
+              description: The places that were wrong, if it is known which
+              items: { $ref: "#/components/schemas/ErrorField" }
+              examples: [[{ in: query, name: limit }]]
+          examples: [{ kind: forbidden }]
+    ErrorField:
+      type: object
+      description: The place of a value that was wrong
+      required: [in, name]
+      properties:
+        in:
+          type: string
+          description: The part of the request that it is in
+          enum: [path, query, header, body]
+          examples: [query]
+        name:
+          type: string
+          description: The name of the parameter, or the place in the body, such as /labels/0
+          examples: [limit]
   securitySchemes:
     aws:
       type: http
       scheme: aws4-hmac-sha256
+      description: A request signed with the credentials of an AWS role
       x-rdk-auth: iam

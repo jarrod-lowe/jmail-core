@@ -19,6 +19,39 @@
       ],
       "type": "object"
     },
+    "reply.ResolveAddresses400": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ResolveAddresses403": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ResolveAddresses500": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
     "request.ResolveAddresses": {
       "properties": {
         "Body": {
@@ -65,6 +98,64 @@
       },
       "required": [
         "addresses"
+      ],
+      "type": "object"
+    },
+    "schema.Error": {
+      "properties": {
+        "error": {
+          "properties": {
+            "fields": {
+              "items": {
+                "$ref": "#/$defs/schema.ErrorField"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "enum": [
+                "invalidRequest",
+                "unauthenticated",
+                "loginTooOld",
+                "forbidden",
+                "notFound",
+                "conflict",
+                "overQuota",
+                "rateLimited",
+                "unsupportedVersion",
+                "serverFail"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "type": "object"
+    },
+    "schema.ErrorField": {
+      "properties": {
+        "in": {
+          "enum": [
+            "path",
+            "query",
+            "header",
+            "body"
+          ],
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "in",
+        "name"
       ],
       "type": "object"
     },
