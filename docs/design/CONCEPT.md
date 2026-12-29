@@ -343,7 +343,8 @@ Core has to make these possible. Whether a client does them is [its own choice](
 ### Responsiveness
 
 - Startup and opening a thread take under about 1 second; most other calls
-  under about 300 ms. An occasional slow first request after idle is acceptable.
+  under about 300 ms. An occasional slow first request after idle is acceptable, up to
+  [3 seconds](COLD-START.md).
 - Search takes under about 2 seconds.
 - A new message appears within about 30 seconds of its source handing it over.
   Summaries and search indexing can lag by minutes.

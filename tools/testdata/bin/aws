@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# A made-up AWS CLI, for the tests of tools/cold-start. $STUB has the state: function (its memory
+# and then its description), clock, and what was called.
+set -euo pipefail
+
+echo "aws $*" >>"$STUB/arguments"
+command="$1 $2"
+if [ "${STUB_FAIL:-}" = "$command" ]; then
+  echo "aws: [ERROR]: An error occurred (ExpiredToken) when calling the X operation: arn:aws:sts::$STUB_ACCOUNT:assumed-role/made-up-role" >&2
+  exit 254
+fi
+shift 2
+
+case $command in
+  "sts get-caller-identity") echo "$STUB_ACCOUNT" ;;
+  "configure export-credentials")
+    echo '{"Version":1,"AccessKeyId":"made-up-secret-1","SecretAccessKey":"made-up-secret-2","SessionToken":"made-up-secret-3"}'
+    ;;
+  "apigatewayv2 get-apis")
+    echo '{"Items":[{"Name":"other","ApiEndpoint":"https://other.test"},{"Name":"jmail-core-test-core","ApiEndpoint":"https://made-up-api.test"}]}'
+    ;;
+  "lambda get-function-configuration")
+    jq -Rn '{MemorySize: (input | tonumber), Description: input, TracingConfig: {Mode: "Active"}, Layers: [{}]}' <"$STUB/function"
+    ;;
+  "lambda wait") ;;
+  "lambda update-function-configuration")
+    [ "$1 $2 $3 $5" = "--function-name jmail-core-test-api --memory-size --description" ] || exit 9
+    [ $# -eq 6 ] || exit 9
+    if [ -n "${STUB_BROKEN_RESTORE:-}" ] && [ "$4" = 512 ]; then exit 254; fi
+    printf '%s\n%s\n' "$4" "$6" >"$STUB/function"
+    printf '%s ' "$4" >>"$STUB/memories"
+    echo $(($(cat "$STUB/clock") + 10)) >"$STUB/clock"
+    echo "arn:aws:lambda::$STUB_ACCOUNT"
+    ;;
+  "logs filter-log-events")
+    log=${2##*/}
+    [ -z "${STUB_NO_LOGS:-}" ] || log=none
+    touch "$STUB/$log.log"
+    # The first time, the lines are late.
+    if [ ! -e "$STUB/$log.read" ]; then
+      touch "$STUB/$log.read"
+      echo '{"events":[]}'
+    else
+      jq -Rn '{events: [inputs | {message: .}]}' <"$STUB/$log.log"
+    fi
+    ;;
+  *) exit 9 ;;
+esac
