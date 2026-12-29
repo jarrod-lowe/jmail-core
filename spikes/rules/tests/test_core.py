@@ -92,7 +92,7 @@ BLOCK = [
 def test_blocking_goes_by_the_claimed_address(verified):
     walk = Walk("", yours=BLOCK)
     row = walk.mail("", "pest@pest.example", "Hi", verified=verified)
-    assert (row["place"], row["summary"], row["notify"]) == ("spam", "none", False)
+    assert (row["place"], row["summary"], row["notify"]) == ("spam", '"Something came"', False)
     assert (row["labels"], row["todo"]) == ([], [])
     assert walk.core.threads[row["thread"]]["tags"] == set()
 

@@ -829,7 +829,8 @@ No step is needed for these. **No list of rules weakens any of them,** whatever 
 - A message you send goes, unless [a rule holds it](#before-a-message-goes), and then the answer says which.
 - Text goes to a summary model only if [a rule says so, and none says `none`](#summaries).
 - For mail whose thread ends up in `spam`, only the summary your rules chose counts. Nothing they say labels it, adds
-  to it or notifies you.
+  to it or notifies you. This goes by where the thread is after [`thread.moved`](#after-a-thread-moves). If that list
+  takes it out again, nothing refused is given back.
 - What you did by hand [stands](#actions).
 
 ### What core doesn't stop

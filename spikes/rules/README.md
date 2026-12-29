@@ -494,7 +494,7 @@ rule keep-30 "Keep for 30 days"
 - **The move is done, and has cancelled the timer.** A timer that came with the move is there to see, so the rule leaves it alone.
 - **It is saved in the same commit as the move.** A move that these rules make doesn't run them again, so nothing can loop.
 - **What `spam` and `trash` refuse goes by where the thread ends up:** no label, added message or notification from either list, and in
-  `spam` no tag or summary too. If this list takes the thread out again, it doesn't gain what the first list was refused.
+  `spam` no tag either. The summary that the rules chose stands. If this list takes the thread out again, it doesn't gain what the first list was refused.
 - **If they break, the move stands.** A thread in `trash` then has no timer, and is never deleted.
 - **They don't run for a message that core stored because the other rules failed.**
 - **A changed number is only for threads that move from then on.** Nothing goes over the others.

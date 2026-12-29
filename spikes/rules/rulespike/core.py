@@ -761,7 +761,7 @@ def refuse(plan, place):
     if place in HIDDEN:
         plan |= {"add": {}, "labels": {}, "notify": False}
     if place == "spam":
-        plan |= {"tags": [], "summary": NONE}
+        plan["tags"] = []
 
 
 def value(action, name):

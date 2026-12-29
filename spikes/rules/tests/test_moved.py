@@ -6,7 +6,7 @@ from test_saved import her_thread
 
 from rulespike.build import READ, STOP, do, later, on, pick, ref, rule, run, when
 from rulespike.core import DAY
-from rulespike.types import MOVED, SAVED
+from rulespike.types import MOVED, PRE_SEND, SAVED
 from rulespike.types import TIME as COMES
 from rulespike.walks import EMAIL, SHOP, SISTER, Walk, crashes
 
@@ -245,27 +245,52 @@ def sends(place, to, *steps):
 
 
 @pytest.mark.parametrize(
-    ("to", "tagged", "summary"),
-    [("spam", False, "none"), ("trash", True, "standard"), ("desk", True, "standard")],
+    ("to", "tagged"),
+    [("spam", False), ("trash", True), ("desk", True)],
 )
-def test_what_a_place_refuses_goes_by_where_the_thread_ends_up(to, tagged, summary):
+def test_what_a_place_refuses_goes_by_where_the_thread_ends_up(to, tagged):
     """It comes to the same as when a rule in the first list had moved it there."""
     labels = do("labelThread", label=pick("lb_family"))
     got = arrives(*sends("inbox", to, labels))
     if to == "desk":
-        assert got == ("desk", ["family", "x"], ["Do it"], True, tagged, summary)
+        assert got == ("desk", ["family", "x"], ["Do it"], True, tagged, "standard")
         return
-    assert got == (to, [], [], False, tagged, summary)
+    assert got == (to, [], [], False, tagged, "standard")
     assert got == arrives(rule("m", do("moveThread", place=pick(to))))
 
 
 @pytest.mark.parametrize(("place", "tagged"), [("spam", False), ("trash", True)])
 def test_a_thread_taken_out_gains_nothing_that_was_refused(place, tagged):
-    summary = "standard" if tagged else "none"
     moves = rule("m", do("moveThread", place=pick(place)))
     out = sends(place, "inbox", do("labelThread", label=pick("lb_family")))
     # What the second list says itself still counts.
-    assert arrives(moves, *out) == ("inbox", ["family"], [], False, tagged, summary)
+    assert arrives(moves, *out) == ("inbox", ["family"], [], False, tagged, "standard")
+
+
+MINE = do("summariseThread", summariser=pick("text"), text="Mine")
+NONE = do("summariseThread", summariser=pick("none"))
+
+
+@pytest.mark.parametrize("moves", [[], sends("now", "spam")])
+@pytest.mark.parametrize(
+    ("says", "summary"), [([MINE], '"Mine"'), ([MINE, NONE], "none"), ([NONE, MINE], "none")]
+)
+def test_in_spam_too_your_own_words_stand_and_none_wins(moves, says, summary):
+    to = pick("now" if moves else "spam")
+    first = rule("m", do("joinThread", thread=pick("new")), do("moveThread", place=to))
+    rules = [rule(f"r{n}", step) for n, step in enumerate(says)]
+    row = Walk("", yours=[first, *rules, *moves]).mail("", SHOP, "Hello")
+    assert (row["place"], row["summary"]) == ("spam", summary)
+
+
+@pytest.mark.parametrize(("before", "after"), [(MINE, NONE), (NONE, MINE)])
+def test_none_wins_from_before_or_after_sending_in_a_thread_that_ends_in_spam(before, after):
+    joins = rule("j", READ, do("joinThread", thread=ref("message.wantedThread")), before)
+    saved = rule("s", READ, do("moveThread", place=pick("now")), after)
+    walk = her_thread([*on(PRE_SEND, joins), *on(SAVED, saved), *sends("now", "spam")])
+    walk.write("th_2", "y1")
+    assert state(walk.core)[0] == "spam"
+    assert walk.core.messages["y1"]["summary"]["summariser"] == "none"
 
 
 def test_a_tag_isnt_taken_from_another_thread_by_mail_that_ends_in_spam():
