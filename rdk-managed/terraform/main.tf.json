@@ -1,0 +1,26 @@
+{
+  "terraform": {
+    "required_version": "\u003e= 1.10",
+    "backend": {
+      "s3": {}
+    },
+    "required_providers": {
+      "aws": {
+        "source": "hashicorp/aws",
+        "version": "6.75.0"
+      }
+    }
+  },
+  "resource": {
+    "terraform_data": {
+      "workspace_guard": {
+        "lifecycle": {
+          "precondition": {
+            "condition": "${terraform.workspace == var.environment.name \u0026\u0026 terraform.workspace != \"default\"}",
+            "error_message": "The Terraform workspace must be named for the environment: select it with `terraform workspace select -or-create \u003cenvironment\u003e` and pass the matching -var-file=environments/\u003cenvironment\u003e.tfvars.json."
+          }
+        }
+      }
+    }
+  }
+}

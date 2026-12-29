@@ -1,0 +1,52 @@
+{
+  "account_stacks": {
+    "jmail": {
+      "ap-southeast-2": {
+        "with_oidc_provider": {
+          "CreateOIDCProvider": "true",
+          "StatePrefix": "rdk-terraform-state"
+        },
+        "without_oidc_provider": {
+          "CreateOIDCProvider": "false",
+          "StatePrefix": "rdk-terraform-state"
+        }
+      }
+    }
+  },
+  "accounts": {
+    "jmail": "609788901778"
+  },
+  "environments": {
+    "test": {
+      "account": "609788901778",
+      "account_name": "jmail",
+      "apply_role_arn": "arn:aws:iam::609788901778:role/jmail-core-test-rdk-apply",
+      "plan_role_arn": "arn:aws:iam::609788901778:role/jmail-core-test-rdk-plan",
+      "region": "ap-southeast-2",
+      "reviewers": [],
+      "stack_parameters": {
+        "ApplyRoleName": "jmail-core-test-rdk-apply",
+        "BoundaryPolicyName": "jmail-core-test-rdk-boundary",
+        "Environment": "test",
+        "ParameterPath": "/jmail-core/test/",
+        "PlanRoleName": "jmail-core-test-rdk-plan",
+        "Project": "jmail-core",
+        "ProjectPublishedPath": "/published/test/jmail-core/",
+        "PublishedPath": "/published/test/",
+        "ReadPolicyName": "jmail-core-test-rdk-read",
+        "RepositoryId": "1504735790",
+        "RepositoryName": "jmail-core",
+        "RepositoryOwner": "jarrod-lowe",
+        "RepositoryOwnerId": "41766555",
+        "RolePath": "/rdk/jmail-core/test/",
+        "StateBucket": "rdk-terraform-state-609788901778-ap-southeast-2-an"
+      },
+      "state_bucket": "rdk-terraform-state-609788901778-ap-southeast-2-an"
+    }
+  },
+  "owner_id": "41766555",
+  "repository": "jarrod-lowe/jmail-core",
+  "repository_id": "1504735790",
+  "state_prefix": "rdk-terraform-state",
+  "state_profile": "standard@1"
+}

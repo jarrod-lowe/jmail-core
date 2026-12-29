@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# hooks/pre-plan: runs in each environment's plan job, after the bootstrap check and before terraform plans.
+#
+# Created once by rdk and yours to edit: rdk never rewrites it. It must stay
+# executable (chmod +x; the pipeline fails the job if it is not). To turn it
+# off, leave it as just `exit 0`, or empty: an empty file is skipped.
+#
+# Job: plan (pull requests).
+# Working directory: the repository root.
+#
+# Environment variables:
+#   RDK_ENVIRONMENT       the environment's name
+#   RDK_ENVIRONMENT_TYPE  dev, stage or prod
+#   RDK_ACCOUNT           the AWS account id
+#   RDK_ACCOUNT_NAME      the account's name, as the environment's definition has it
+#   RDK_REGION            the AWS region
+#
+# AWS credentials: the job's own are active, for the plan role. It is read-only, for the settings of what this project has in
+# this environment. It cannot read what is stored in the account, the project's
+# own data included, nor call a Lambda function.
+#
+# A non-zero exit fails the job.
+#
+# This is trusted code: it runs inside the pipeline's job, with whatever
+# credentials that job holds, so review changes to hooks/ as carefully as
+# changes to the pipeline.
+set -euo pipefail
+
+exit 0

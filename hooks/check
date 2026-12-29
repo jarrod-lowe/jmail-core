@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# hooks/check: runs as one of the code checks, on every pull request and before anything is deployed.
+#
+# Created once by rdk and yours to edit: rdk never rewrites it. It must stay
+# executable (chmod +x; the pipeline fails the job if it is not). To turn it
+# off, leave it as just `exit 0`, or empty: an empty file is skipped.
+#
+# Job: code-checks (hook-check).
+# Working directory: the repository root.
+#
+# Environment: none of the RDK_* environment variables the plan and apply hooks
+# get is set, and the job has no AWS credentials. It has the tools of GitHub's
+# Ubuntu runner.
+#
+# It also runs on laptops, with rdk-managed/pipeline/code-checks.sh, beside the
+# other checks. So keep to what Linux and macOS both have, use no credentials
+# that happen to be there, change no files, and ask no questions. If a tool is
+# missing, say which, and exit with 1: a check that could not run has not passed.
+#
+# A non-zero exit fails the job.
+#
+# This is trusted code: it runs inside the pipeline's job, with whatever
+# credentials that job holds, so review changes to hooks/ as carefully as
+# changes to the pipeline.
+set -euo pipefail
+
+exit 0

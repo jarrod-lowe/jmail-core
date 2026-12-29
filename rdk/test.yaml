@@ -1,0 +1,5 @@
+kind: environment
+name: test
+description: Where every merge is deployed and tried first
+type: dev
+account: jmail

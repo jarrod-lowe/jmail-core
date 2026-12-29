@@ -1,0 +1,11 @@
+# This project's deployment from github.com/jarrod-lowe/jmail-core (the path of this file names the repository).
+# Nothing in it is secret.
+github:
+  repository_id: "1504735790"
+  owner_id: "41766555"
+aws:
+  accounts:
+    jmail: "609788901778"
+environments:
+  test:
+    region: ap-southeast-2
