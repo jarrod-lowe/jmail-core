@@ -331,7 +331,7 @@ data. AI adds about $1 an account each month.
 | Several DynamoDB tables | One for each repo, in single-table design | The owner, 2026-12-26 |
 | `receive` reads ses-mail's bucket | It asks ses-mail for a link | The storage rule |
 | Import designed in | A later version | The owner, 2026-12-26 |
-| CloudFront from the start | Only with the web client, in 0.2 | Nothing in 0.1 needs it |
+| CloudFront in front of the API | Clients call it directly | [Decided 2026-12-30](PROTOCOL.md#the-web-apps-edge-02). `jmail-web` has its own CloudFront, for its files only |
 
 ## Open points now settled
 

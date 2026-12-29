@@ -221,9 +221,9 @@ Targets from the concept, and estimates to check:
 
 ## The web app's edge (0.2)
 
-CloudFront serves the app and passes `/v1/*` to the HTTP API, so there is one origin and no CORS.
-Prod can use the Free plan. It allows three plans an AWS account and only AWS's own cache and
-header policies, so the app sets its content security policy in the page, and AWS's managed
-security-headers policy stops other sites from framing it. Test uses
-pay-as-you-go. The HTTP API stays reachable directly, which is acceptable as it checks the token
-itself.
+**The app calls the HTTP API directly** (the owner, 2026-12-30). So the API allows calls from the addresses of the clients
+we name (CORS), and from no other site's pages, and says how long a browser may remember that. This replaces the earlier
+design, where the app's CloudFront passed `/v1/*` to the API so that both had one origin.
+
+How the app itself is served is
+[`jmail-web`'s](https://github.com/jarrod-lowe/jmail-web/blob/main/docs/ARCHITECTURE.md) to decide.
