@@ -10,6 +10,7 @@ Note: `jmap-service-core/README.md`, `DESIGN.md` and `docs/TODO.md` are stale (t
 ## 1. Previous attempt's AWS architecture
 
 Repos:
+
 - **jmap-service-core** (Go): JMAP protocol, session, dispatcher, blobs, accounts, plugin registry.
 - **jmap-service-email** (Go): plugin providing Email/Mailbox/Thread methods, search indexing, summaries.
 - **jmap-service-libs** (Go module, CI-tagged): tracing, logging, awsinit, jmaperror, dbclient,
@@ -59,6 +60,7 @@ Rough diagram:
 ## 2. What worked and what hurt
 
 ### Worked well (evidence of maturity)
+
 - **Change tracking design** (`jmap-service-email/internal/state/`): per account per type a counter item
   `ACCOUNT#{id} / STATE#{Email|Mailbox|Thread}` and change-log items
   `ACCOUNT#{id} / CHANGE#{type}#{0000000042}` (objectId, created/updated/destroyed, TTL). Writes go in
@@ -67,8 +69,8 @@ Rough diagram:
   change log by SK range after `sinceState`; a gap (older than TTL) returns `cannotCalculateChanges` so the client
   reloads. Default change retention **7 days** (`DefaultRetentionDays`). Simple, cheap, correct.
 - **Streaming, low-memory MIME handling**: Email/import streams the blob, parses MIME, re-encodes parts as
-  separate blobs via multipart presigned PUTs (`2ec430c`, `39602cf`); charset decoding with Latin-1 fallback
-  + `isEncodingProblem`; truncation flag (`isTruncated`); preview by characters.
+  separate blobs via multipart presigned PUTs (`2ec430c`, `39602cf`); charset decoding with Latin-1 fallback and
+  `isEncodingProblem`; truncation flag (`isTruncated`); preview by characters.
 - **Async deletion pattern**: soft delete (`deletedAt`) -> stream/SQS -> real cleanup; DLQs + alarms + runbook.
 - **Blob delivery**: presigned S3 PUT for large uploads, CloudFront signed URLs for downloads, key rotation
   runbook + key-age alarm. Upload quota, pending-blob expiry.
@@ -79,6 +81,7 @@ Rough diagram:
 - Cost-tagged Bedrock inference profile; summary failure alarm.
 
 ### Pain points / problems (evidence)
+
 - **Lambda sprawl and call depth**: ~28 Lambdas, one per JMAP method. A client call goes APIGW -> jmap-api λ ->
   Lambda Invoke -> method λ -> (for blob content) back through APIGW -> core blob λ -> S3. Every hop can cold
   start, and every function carries the ADOT collector layer (known to add cold-start time). Mitigations had to
@@ -113,6 +116,7 @@ Rough diagram:
   attacks"), which conflicts with the new requirement to protect raw messages against accidental deletion.
 
 ### Standing cost notes
+
 - No VPC, no NAT, no OpenSearch, no EC2/ECS anywhere: standing cost is near zero by construction.
 - Fixed-ish costs that do exist: CloudWatch dashboards (~$3/month each; ses-mail ARCHITECTURE.md says its
   ~$3/month total is "primarily dashboard cost"), 19+ alarms (~$0.10 each), 10 log anomaly detectors, Secrets
@@ -130,6 +134,7 @@ with router enrichment Lambda (DynamoDB rules: exact -> normalised -> wildcard d
 **custom EventBridge bus** `ses-mail-email-routing-{env}` -> per-action rules -> handler SQS queues -> Lambdas.
 
 JMAP delivery (`terraform/modules/ses-mail/jmap.tf`, `lambda/jmap_deliverer.py`, commit `c7d732b`):
+
 - Conditional on `var.jmap_deployment` (`prod|test|null`); discovers JMAP API URL from SSM
   `/jmap-service-core/{env}/api-gateway-invoke-url`.
 - EventBridge rule on bus: `source=ses.email.router`, `detail-type="Email Routing Decision"`,
@@ -214,6 +219,7 @@ Actions CI in ses-mail.
   multi-action rules, canary.
 
 ## Architecture-relevant takeaways
+
 1. Avoid per-method Lambdas and Lambda-to-Lambda/API-GW-hairpin calls; they drove cold-start and latency
    mitigations. A few coarse Lambdas (or direct service integrations: API GW/AppSync -> DynamoDB, EventBridge
    Pipes, Step Functions) fit the "limit Lambda" instruction.

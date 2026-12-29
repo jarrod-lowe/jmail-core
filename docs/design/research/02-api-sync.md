@@ -442,19 +442,19 @@ and Cognito M2M tokens for internal callers (use IAM).
 
 ## Sources (fetched 2026-12-21)
 
-- AppSync pricing: https://aws.amazon.com/appsync/pricing/
-- AppSync endpoints and quotas: https://docs.aws.amazon.com/general/latest/gr/appsync.html
-- AppSync JS resolver reference: https://docs.aws.amazon.com/appsync/latest/devguide/resolver-reference-js-version.html
-- AppSync Events overview: https://docs.aws.amazon.com/appsync/latest/eventapi/event-api-welcome.html
-- AppSync Events data sources: https://docs.aws.amazon.com/appsync/latest/eventapi/data-sources-chapter.html
-- AppSync Events data source integrations (2025-04-24): https://aws.amazon.com/about-aws/whats-new/2025/04/aws-appsync-events-data-source-integrations-channel-namespaces
-- EventBridge AppSync target: https://docs.aws.amazon.com/eventbridge/latest/userguide/target-appsync.html
-- API Gateway pricing: https://aws.amazon.com/api-gateway/pricing/
-- HTTP API integration subtypes: https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-develop-integrations-aws-services-reference.html
-- REST API response streaming (2025-11-19): https://aws.amazon.com/about-aws/whats-new/2025/11/api-gateway-response-streaming-rest-apis
-- WebSocket API overview: https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-websocket-api-overview.html
-- Lambda response streaming: https://docs.aws.amazon.com/lambda/latest/dg/configuration-response-streaming.html
-- CloudFront flat-rate plans: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/flat-rate-pricing-plan.html
-- IoT Core protocols: https://docs.aws.amazon.com/iot/latest/developerguide/protocols.html
-- Cognito pricing: https://aws.amazon.com/cognito/pricing/
+- AppSync pricing: <https://aws.amazon.com/appsync/pricing/>
+- AppSync endpoints and quotas: <https://docs.aws.amazon.com/general/latest/gr/appsync.html>
+- AppSync JS resolver reference: <https://docs.aws.amazon.com/appsync/latest/devguide/resolver-reference-js-version.html>
+- AppSync Events overview: <https://docs.aws.amazon.com/appsync/latest/eventapi/event-api-welcome.html>
+- AppSync Events data sources: <https://docs.aws.amazon.com/appsync/latest/eventapi/data-sources-chapter.html>
+- AppSync Events data source integrations (2025-04-24): <https://aws.amazon.com/about-aws/whats-new/2025/04/aws-appsync-events-data-source-integrations-channel-namespaces>
+- EventBridge AppSync target: <https://docs.aws.amazon.com/eventbridge/latest/userguide/target-appsync.html>
+- API Gateway pricing: <https://aws.amazon.com/api-gateway/pricing/>
+- HTTP API integration subtypes: <https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-develop-integrations-aws-services-reference.html>
+- REST API response streaming (2025-11-19): <https://aws.amazon.com/about-aws/whats-new/2025/11/api-gateway-response-streaming-rest-apis>
+- WebSocket API overview: <https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-websocket-api-overview.html>
+- Lambda response streaming: <https://docs.aws.amazon.com/lambda/latest/dg/configuration-response-streaming.html>
+- CloudFront flat-rate plans: <https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/flat-rate-pricing-plan.html>
+- IoT Core protocols: <https://docs.aws.amazon.com/iot/latest/developerguide/protocols.html>
+- Cognito pricing: <https://aws.amazon.com/cognito/pricing/>
 - AWS Price List API, ap-southeast-2 offer files for AmazonApiGateway, AWSAppSync, AmazonCognito, AWSIoT, AmazonCloudFront, AWSLambda, AWSEvents, AmazonDynamoDB

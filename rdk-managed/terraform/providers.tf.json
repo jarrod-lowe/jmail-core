@@ -1,0 +1,27 @@
+{
+  "provider": {
+    "aws": [
+      {
+        "allowed_account_ids": [
+          "${var.deployment.account}"
+        ],
+        "default_tags": [
+          {
+            "tags": {
+              "rdk:environment": "${var.environment.name}",
+              "rdk:project": "jmail-core"
+            }
+          }
+        ],
+        "region": "${var.deployment.region}"
+      },
+      {
+        "alias": "untagged",
+        "allowed_account_ids": [
+          "${var.deployment.account}"
+        ],
+        "region": "${var.deployment.region}"
+      }
+    ]
+  }
+}

@@ -44,7 +44,7 @@ Cost scenario used throughout: **10 accounts, 5M messages of metadata, 500 GB of
 
 ### 1.1 DynamoDB
 
-**Prices (Sydney, Price List API 2026-12-21)**
+#### Prices (Sydney, Price List API 2026-12-21)
 
 | Item | Price |
 |---|---|
@@ -76,7 +76,7 @@ Cost scenario used throughout: **10 accounts, 5M messages of metadata, 500 GB of
   PITR restore (buildwithaws.substack.com write-up, Aug 2026; verify in the developer guide).
   This belongs to the search research, but it matters if DynamoDB is chosen.
 
-**Fit to the domain**
+#### Fit to the domain
 
 | Need | DynamoDB fit |
 |---|---|
@@ -123,7 +123,7 @@ Idle cost is storage plus PITR only (~$5).
 (Sydney/Melbourne as peer or witness) since **2026-12-10** (DSQL release notes). Public
 endpoint `dsql.ap-southeast-2.api.aws` with IAM-token auth, so **no VPC or NAT is needed**.
 
-**Prices (Sydney)**
+#### Prices (Sydney)
 
 | Item | Price |
 |---|---|
@@ -185,7 +185,7 @@ DynamoDB.
 
 ### 1.3 Aurora PostgreSQL Serverless v2, auto-pause to 0 ACU
 
-**Prices (Sydney)**
+#### Prices (Sydney)
 
 | Item | Price |
 |---|---|
@@ -230,7 +230,7 @@ target. The first request after idle takes 15-30 s or more.
 
 ### 1.4 S3 as a store
 
-**Prices (Sydney)**
+#### Prices (Sydney)
 
 | Item | Price |
 |---|---|
@@ -242,7 +242,7 @@ target. The first request after idle takes 15-30 s or more.
 | Lifecycle transition to GIR / IA | $0.02 / $0.01 per 1k objects |
 | S3 Tables storage | $0.0288 / GB-month, plus $0.025 / 1k objects monitored, plus compaction fees |
 
-**System of record for raw MIME and attachments (recommended in all stacks)**
+#### System of record for raw MIME and attachments (recommended in all stacks)
 
 - Write-once, content-addressed or opaque-ID keys. **Conditional writes** (`If-None-Match:
   *`, Aug 2024; `If-Match`, Nov 2024; dates from memory) give idempotent intake without a
@@ -269,7 +269,7 @@ target. The first request after idle takes 15-30 s or more.
   OCC) is technically possible and very cheap. But it gives no secondary indexes, listing
   "Inbox by date" needs our own index files, and delta sync is all custom. Not recommended.
 
-**Cost at scenario (500 GB, ~7M objects)**
+#### Cost at scenario (500 GB, ~7M objects)
 
 | Line | Estimate |
 |---|---|

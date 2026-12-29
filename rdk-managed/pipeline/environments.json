@@ -1,0 +1,28 @@
+{
+  "project": "jmail-core",
+  "environments": [
+    {
+      "name": "test",
+      "type": "dev",
+      "account_name": "jmail",
+      "state_key": "jmail-core/test/terraform.tfstate",
+      "stack": "jmail-core-test-rdk-bootstrap",
+      "roles_template_sha256": "3ba868a318e030ee45bb3b0130d8a3999840c1aecb22983395b7b1ce9694d74a",
+      "roles_version": 11,
+      "plan_role": "jmail-core-test-rdk-plan",
+      "apply_role": "jmail-core-test-rdk-apply",
+      "role_path": "/rdk/jmail-core/test/",
+      "role_boundary": "jmail-core-test-rdk-boundary",
+      "parameter_path": "/jmail-core/test/",
+      "published_path": "/published/test/",
+      "project_published_path": "/published/test/jmail-core/"
+    }
+  ],
+  "all": [
+    "test"
+  ],
+  "first_wave": [
+    "test"
+  ],
+  "production": []
+}

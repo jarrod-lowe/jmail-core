@@ -141,7 +141,7 @@ unchunked stage 1 run used `spike-main`):
 1. **Stage 1: the JMAP corpus (16,685 messages)** for realistic content
    and query targets, plus **about 1,000 needles** for exact-token
    known-item tests: for example "Your order 113-4829301-2217465",
-   "Ref: B-213", "flight NZ0103", "jane.doe+billing@example.co.nz",
+   "Ref: B-213", "flight NZ0103", `"jane.doe+billing@example.co.nz"`,
    "$1,250.00", and short messages in Māori, German, Japanese and French.
 2. **Stage 2, step A: about 100k Enron messages** (whole mailboxes, picked
    at random with a fixed seed, so folders and threads stay intact),
@@ -192,7 +192,7 @@ rule", and "Real-embedding confirmation" in section 3).
 All of this runs in CodeBuild (see "Unattended runner"); nothing passes
 through the laptop except the Enron fallback below.
 
-- **JMAP corpus (read-only).** In the ses-mail account (<ses-mail-account-id>),
+- **JMAP corpus (read-only).** In the ses-mail account (`<ses-mail-account-id>`),
   ap-southeast-2: query DynamoDB table `jmap-service-email-data-test` for
   the account's items whose `sk` begins with `EMAIL#` (projection:
   `blobId`, mailbox and keyword fields, `receivedAt`). Then `GetObject`
@@ -1059,11 +1059,11 @@ indexes with the others, and the inventory checks for them.
 
 ### Where it runs, and the role
 
-It runs in the **ses-mail account (<ses-mail-account-id>)**, where the old JMAP
+It runs in the **ses-mail account (`<ses-mail-account-id>`)**, where the old JMAP
 test environment lives, so reading the corpus needs no cross-account
 access. (If it ran in another account, the old table and bucket would
 need resource policies, or the build would assume a read-only role in
-<ses-mail-account-id>; DynamoDB tables support resource policies, but this adds
+`<ses-mail-account-id>`; DynamoDB tables support resource policies, but this adds
 setup for no benefit.)
 
 The CodeBuild service role, created with path `/jmail-spike/`, allows

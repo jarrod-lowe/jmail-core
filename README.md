@@ -6,7 +6,8 @@ that receives and sends the mail, hands over.
 
 ## Status (2026-12-26)
 
-**Design stage: nothing is built or deployed.**
+**Design stage: nothing is deployed.** The repo is set up for [rdk](https://github.com/jarrod-lowe/rdk), with an empty
+`test` environment.
 
 - **Done:** the concept, four candidate architectures, the detailed architecture, and three spikes. The one that
   tested search and the one that chose the summary model have both been torn down. The third runs the design for

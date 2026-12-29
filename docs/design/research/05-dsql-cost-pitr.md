@@ -66,7 +66,7 @@ were created and no account calls were made.
 
 From the billing page of the user guide:
 
-```
+```text
 Total DPU = ComputeDPU + ReadDPU + WriteDPU (+ MultiRegionWrite, Stream, Audit when used)
 
 ComputeDPU = CPU-seconds of query processing (summed across parallel work; includes planning)

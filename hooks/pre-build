@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# hooks/pre-build: runs before the Lambdas are built (go run ./rdk-managed/build).
+#
+# Created once by rdk and yours to edit: rdk never rewrites it. It must stay
+# executable (chmod +x; the pipeline fails the job if it is not). To turn it
+# off, leave it as just `exit 0`, or empty: an empty file is skipped.
+#
+# Job: build.
+# Working directory: the repository root.
+#
+# Environment: the build runs once for every environment, so none of the
+# RDK_* environment variables the plan and apply hooks get is set, and the
+# job has no AWS credentials.
+#
+# A non-zero exit fails the job.
+#
+# This is trusted code: it runs inside the pipeline's job, with whatever
+# credentials that job holds, so review changes to hooks/ as carefully as
+# changes to the pipeline.
+set -euo pipefail
+
+exit 0

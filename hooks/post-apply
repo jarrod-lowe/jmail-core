@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# hooks/post-apply: runs in each environment's apply job, after terraform has applied successfully.
+#
+# Created once by rdk and yours to edit: rdk never rewrites it. It must stay
+# executable (chmod +x; the pipeline fails the job if it is not). To turn it
+# off, leave it as just `exit 0`, or empty: an empty file is skipped.
+#
+# Job: apply (merges to main).
+# Working directory: the repository root.
+#
+# Environment variables:
+#   RDK_ENVIRONMENT       the environment's name
+#   RDK_ENVIRONMENT_TYPE  dev, stage or prod
+#   RDK_ACCOUNT           the AWS account id
+#   RDK_ACCOUNT_NAME      the account's name, as the environment's definition has it
+#   RDK_REGION            the AWS region
+#
+# AWS credentials: the job's own are active, for the apply role. It is
+# for the Lambda functions, log groups, S3 buckets and DynamoDB tables named and tagged for this
+# project and environment, and the IAM roles in its path that have its tags
+# and permissions boundary. It can read and change nothing else, but for what
+# permissions in a definition allow: a hook that writes, say, an SSM parameter
+# gets AccessDenied. And it is refused what is stored in the account, the
+# project's own data included: files, rows, messages, log events, parameters
+# and secrets. Nor can it call a Lambda function.
+#
+# To test what was deployed, define a kind: deploy-tests in rdk/, and do not
+# do it here: its tests have a role that may call your API, which this one may not,
+# and production waits for them. The README of rdk has an example.
+#
+# A non-zero exit fails the job.
+#
+# This is trusted code: it runs inside the pipeline's job, with whatever
+# credentials that job holds, so review changes to hooks/ as carefully as
+# changes to the pipeline.
+set -euo pipefail
+
+exit 0

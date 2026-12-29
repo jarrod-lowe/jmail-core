@@ -1,0 +1,30 @@
+{
+  "variable": {
+    "deployment": {
+      "description": "Where this deployment runs the environment, from the deployment's JSON (rdk-managed/deployments/). The provider refuses any other account.",
+      "type": "object({account=string,region=string})",
+      "validation": [
+        {
+          "condition": "${can(regex(\"^[0-9]{12}$\", var.deployment.account))}",
+          "error_message": "The deployment's account must be twelve digits: pass the variables file written from the deployment's JSON (see the README)."
+        },
+        {
+          "condition": "${can(regex(\"^[a-z0-9-]+$\", var.deployment.region))}",
+          "error_message": "The deployment's region must be an AWS region name: pass the variables file written from the deployment's JSON (see the README)."
+        }
+      ]
+    },
+    "environment": {
+      "description": "The environment this stack is deployed to, from the file for it in environments/.",
+      "type": "object({name=string,type=string})"
+    },
+    "names": {
+      "description": "Physical names chosen by rdk's naming policy for this environment: resource, module input, then name. Terraform only looks them up, replacing \"{account}\" and \"{region}\" in a name with the deployment's account number and region.",
+      "type": "map(map(string))"
+    },
+    "roles": {
+      "description": "For every IAM role a module creates in this environment: the path the naming policy chose, and the name of the permissions boundary. The apply role can create no other. And the path of the environment's own SSM parameters, which is the only one that the roles can be let read.",
+      "type": "object({path=string,boundary=string,parameter_path=string})"
+    }
+  }
+}

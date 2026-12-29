@@ -1,0 +1,6 @@
+# rdk global configuration.
+# Docs: run 'rdk apply' after editing anything in this directory.
+kind: config
+name: jmail-core # project name: up to 20 lowercase letters, digits and dashes, starting with a letter
+# Where this project runs (the GitHub repository and its ids, AWS account numbers, regions, reviewers) is not here:
+# it is in a deployment file, rdk/deployments/<host>/<owner>/<repo>.yaml, one for each repository that deploys it.

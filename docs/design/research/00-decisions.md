@@ -22,6 +22,7 @@
 - Ruled out (to list with reasons): Aurora Serverless v2, OpenSearch Serverless (classic + NextGen), managed OpenSearch, DynamoDB->OpenSearch zero-ETL, Bedrock Knowledge Bases, API Gateway WebSocket, IoT Core.
 
 ## Decisions on the candidates doc (2026-12-21)
+
 - D2 accepted: 7-day "gone for good" horizon. ses-mail-owned data (its bucket) is out of scope for now.
 - D3: summarise imported history up front for now (no extra code); a lazy summariser can be added later if wanted.
 - D4: S3 Vectors bet decided by the search experiment (E1).

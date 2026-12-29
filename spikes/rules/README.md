@@ -11,9 +11,11 @@ This is evidence for a design, not a product. It is all in memory, with invented
 The design it led to is in [RULES.md](../../docs/design/architecture/RULES.md) and
 [MODULES.md](../../docs/design/architecture/MODULES.md). Where this does less is [listed below](#not-built).
 
-    make test lint   # offline
-    make demo        # every rule's description, then every walk-through as a table
-    make size        # lines of code in each file
+```text
+make test lint   # offline
+make demo        # every rule's description, then every walk-through as a table
+make size        # lines of code in each file
+```
 
 | | |
 | --- | --- |
@@ -520,7 +522,7 @@ order   {"result": {"isOrder": true, "number": "ct_shop/1001", "tracking": "TRK-
                     "status": "dispatched", "allDelivered": false, "thread": {"id": "th_2"}}}
 ```
 
-#### What a module is given
+### What a module is given
 
 **A module gets only its arguments** (the owner, 2026-12-29), built in or not. The first values come from the trigger, and
 all others from a `run`:
@@ -700,7 +702,7 @@ the key comes from the reference, or is one that starts with `my.`.
 [RULES.md](../../docs/design/architecture/RULES.md) and [MODULES.md](../../docs/design/architecture/MODULES.md) promise
 more than this. **These are known gaps, left out as the spike needn't prove them:**
 
-**Rules and events**
+### Rules and events
 
 - Time zones, and choosing the hour that a day starts. Here it is 7 am, on one clock.
 - The rules for what you save run at once here, and not in the background after a first commit. `message.suspect` and `automatic` are just given.
@@ -711,7 +713,7 @@ more than this. **These are known gaps, left out as the spike needn't prove them
 - Really sending. A sent draft is only stored as yours. Nor is there a check that the draft is the one you saw, or a
   way to tell what you wrote from what you quoted: the draft just says.
 
-**Actions**
+### Actions
 
 - `joinThread`: the limit of 20 open messages in a thread, threads that were merged, and the exception that lets the same verified sender join
   a thread in spam. Here nothing joins one.
@@ -728,7 +730,7 @@ more than this. **These are known gaps, left out as the spike needn't prove them
 - `summariseThread`: only the choice for each message is kept. No summary is made, and nothing works out the thread's.
 - Which rule decided each thing is kept for labels, timers and added messages only.
 
-**Modules**
+### Modules
 
 - Plugins as Lambdas: signing, the time and size limits, contract versions, `choice` values, `sendsTo` and `words`.
 - `moduleOff` on a rule whose plugin is off, alarms, and resting one that keeps failing.
@@ -736,7 +738,7 @@ more than this. **These are known gaps, left out as the spike needn't prove them
 - Keeping results after the commit. Here they last only while the message is being stored.
 - Asking for the tags of only one thread for each message.
 
-**Where the two differ**
+### Where the two differ
 
 - **Every answer is checked again at commit here.** The spec leaves out contacts, and threads that have gone to spam.
 - Some questions have other names: `contact by email`, `soFar by message` and `thread by message.id` here,

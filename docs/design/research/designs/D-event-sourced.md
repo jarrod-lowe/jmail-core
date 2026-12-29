@@ -398,7 +398,7 @@ AppSync GraphQL is the front end: Cognito user pools plus IAM on one API.
   - EML and mbox straight from raw S3;
   - the event log as JSONL (decrypted, upcast);
   - projections as JSON.
-  
+
   It returns a presigned URL. The event export is a complete, replayable
   history, the strongest "take it elsewhere" story of the candidates.
 
