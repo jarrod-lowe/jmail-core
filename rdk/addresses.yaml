@@ -1,0 +1,6 @@
+kind: published-addresses
+name: addresses
+description: Where other projects find the API and the login pages
+addresses:
+  api: { target: core }
+  login: { target: people }

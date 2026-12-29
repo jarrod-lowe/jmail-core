@@ -236,6 +236,36 @@
       },
       "source": "./modules/user-pool"
     },
+    "rdk_published_addresses": {
+      "parameters": {
+        "api/arn": {
+          "definition": "addresses",
+          "name": "${var.names[\"addresses\"][\"api/arn\"]}",
+          "value": "${module.core.execution_arn}"
+        },
+        "api/url": {
+          "definition": "addresses",
+          "name": "${var.names[\"addresses\"][\"api/url\"]}",
+          "value": "${module.core.url}"
+        },
+        "login/cli-client-id": {
+          "definition": "addresses",
+          "name": "${var.names[\"addresses\"][\"login/cli-client-id\"]}",
+          "value": "${module.people.client_ids[\"cli\"]}"
+        },
+        "login/issuer": {
+          "definition": "addresses",
+          "name": "${var.names[\"addresses\"][\"login/issuer\"]}",
+          "value": "${module.people.issuer}"
+        },
+        "login/login-url": {
+          "definition": "addresses",
+          "name": "${var.names[\"addresses\"][\"login/login-url\"]}",
+          "value": "${module.people.login_url}"
+        }
+      },
+      "source": "./modules/published-addresses"
+    },
     "smoke": {
       "environment": "${var.environment.name}",
       "policy_statements": [
