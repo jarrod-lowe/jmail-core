@@ -65,7 +65,7 @@ attempt() {
     *"s3:GetObject"*"explicit deny in an identity-based policy"*) reason="an explicit deny of s3:GetObject in the role's own policy" ;;
     *"s3:GetObject"*"explicit deny in a resource-based policy"*) reason="an explicit deny of s3:GetObject in the bucket's policy" ;;
     *"s3:GetObject"*"no identity-based policy allows"*) reason="the role's own policy doesn't allow s3:GetObject" ;;
-    *"s3:ListBucket"*) reason="s3:ListBucket is what was denied, so the file is not there, and getting it was not refused" ;;
+    *"s3:ListBucket"*) reason="s3:ListBucket was denied, which is how S3 may answer for a file that is not there" ;;
     *"operation: Access Denied"*) reason="none, only that access is denied" ;;
     *) reason="another wording" ;;
   esac
@@ -128,6 +128,17 @@ case $outcome in
   absent) ok "the role can ask for a published parameter: a made-up one is not found, rather than denied" ;;
   *) inconclusive "asking for a made-up published parameter did not give \"not found\"" ;;
 esac
+
+echo "== How S3 words a refusal, tried on other jmail projects' Terraform state"
+
+# The same statement of the role's policy that covers emails covers these. A file that is
+# there and one that is not may be answered differently.
+for project in jmail-web jmail-email jmail-note; do
+  attempt s3api get-object --region "$RDK_REGION" --bucket "$state_bucket" --key "$project/test/terraform.tfstate" /dev/null
+  echo "$project's state, which may not be there yet: $outcome: $reason"
+  attempt s3api get-object --region "$RDK_REGION" --bucket "$state_bucket" --key "$project/test/no-such-file" /dev/null
+  echo "$project, a made-up file: $outcome: $reason"
+done
 
 echo "== An email of ses-mail"
 
