@@ -17,6 +17,7 @@ func TestCoreCheckLimitsKeepsAccountsApart(t *testing.T) {
 	beMember(t)
 	reply := smoke.Core(t).CheckLimits(smoke.CoreCheckLimitsRequest{})
 	reply.Answered()
+	fits(t, "checkLimits", reply)
 	if reply.Status != http.StatusOK {
 		t.Fatalf("the status is %d, not 200", reply.Status)
 	}

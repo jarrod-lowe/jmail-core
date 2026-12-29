@@ -32,6 +32,7 @@ func TestColdStart(t *testing.T) {
 		if reply.Status != http.StatusOK {
 			t.Fatalf("the status is %d, not 200", reply.Status)
 		}
+		fits(t, "startup", reply)
 		t.Logf("the first call took %s", took)
 		if took > slowestStart {
 			t.Errorf("the first call took %s, and the most it may take is %s: see docs/design/COLD-START.md", took, slowestStart)

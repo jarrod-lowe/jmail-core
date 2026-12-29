@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/jarrod-lowe/jmail-core/internal/apitest"
 	"github.com/jarrod-lowe/jmail-core/internal/dynamotest"
 	calls "github.com/jarrod-lowe/jmail-core/rdk-managed/api/made-up-rows"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/httpapi"
@@ -67,6 +68,14 @@ func TestPutMadeUpRowsWritesThemTogether(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("it wrote\n%s\nnot\n%s", got, want)
 	}
+}
+
+func TestEveryCallsReply(t *testing.T) {
+	reply, err := put(t, dynamotest.New(t, func(dynamotest.Request) (int, string) { return http.StatusOK, `{}` }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	apitest.EveryCall(t, "made-up-rows", map[string]apitest.Reply{"putMadeUpRows": apitest.Returned(t, reply)})
 }
 
 func TestPutMadeUpRowsFailsIfAWSRefuses(t *testing.T) {

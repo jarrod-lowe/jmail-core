@@ -21,6 +21,7 @@ var typeRequest = smoke.CoreOtherTypeCallRequest{
 func TestCoreOtherTypeCallIsNotImplemented(t *testing.T) {
 	reply := smoke.Core(t).OtherTypeCall(typeRequest)
 	reply.Answered()
+	fits(t, "otherTypeCall", reply)
 	if reply.Status != http.StatusNotImplemented {
 		t.Errorf("the status is %d, not 501", reply.Status)
 	}

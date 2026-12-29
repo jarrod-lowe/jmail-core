@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/jarrod-lowe/jmail-core/internal/apitest"
 	"github.com/jarrod-lowe/jmail-core/internal/dynamotest"
 	calls "github.com/jarrod-lowe/jmail-core/rdk-managed/api/api"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/httpapi"
@@ -96,6 +97,7 @@ func TestStartupRefusesACallerWithNoAccount(t *testing.T) {
 	if got, ok := reply.(calls.Startup403); !ok || got.Body.Error.Kind != "forbidden" {
 		t.Errorf("the reply is %#v", reply)
 	}
+	apitest.Check(t, "startup", apitest.Returned(t, reply))
 }
 
 func TestStartupFailsIfTheRowsCannotBeRead(t *testing.T) {
@@ -134,6 +136,7 @@ func TestCheckLimits(t *testing.T) {
 			if got, ok := reply.(calls.CheckLimits200); !ok || got.Body != tc.want {
 				t.Errorf("the reply is %#v", reply)
 			}
+			apitest.Check(t, "checkLimits", apitest.Returned(t, reply))
 			var asked []string
 			for _, r := range tc.caller.servers[0].Requests() {
 				asked = append(asked, r.Operation+" "+partition(r))
@@ -154,4 +157,5 @@ func TestCheckLimitsRefusesACallerWithNoAccount(t *testing.T) {
 	if got, ok := reply.(calls.CheckLimits403); !ok || got.Body.Error.Kind != "forbidden" {
 		t.Errorf("the reply is %#v", reply)
 	}
+	apitest.Check(t, "checkLimits", apitest.Returned(t, reply))
 }

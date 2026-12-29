@@ -65,6 +65,8 @@ that a pull request gets.
   owner first.
 - [internal/](internal/): what the functions share, such as the keys of rows, and the
   [commit helper](internal/kernel/commit/commit.go).
+- [internal/apitest/](internal/apitest/apitest.go): checks a reply against the API's document, for tests. A new call needs
+  a successful reply in its function's `apitest.EveryCall` test, or CI fails, and `fits` in its deploy test.
 - [deploy-tests/](deploy-tests/): tests of the real API, which the pipeline runs after each deployment. Elsewhere they
   are skipped.
 - [tools/cold-start](tools/cold-start): `make cold-start` measures startup on new instances. It changes the deployed
