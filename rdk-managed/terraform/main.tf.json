@@ -116,6 +116,7 @@
       "description": "The /v1 API that every client uses",
       "functions": {
         "api": "${module.api.function_arn}",
+        "ingest": "${module.ingest.function_arn}",
         "made-up-rows": "${module.made-up-rows.function_arn}"
       },
       "log_group_name": "${replace(replace(var.names[\"core\"][\"log_group_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
@@ -125,6 +126,10 @@
         "aws.untagged": "aws.untagged"
       },
       "routes": {
+        "ANY /sys/v1/types/{type}/{path+}": {
+          "authorization": "AWS_IAM",
+          "function": "ingest"
+        },
         "ANY /v1/{path+}": {
           "authorization": "AWS_IAM",
           "function": "api"
@@ -137,12 +142,63 @@
           "authorization": "AWS_IAM",
           "function": "api"
         },
+        "POST /sys/v1/types/{type}/addresses:resolve": {
+          "authorization": "AWS_IAM",
+          "function": "ingest"
+        },
         "PUT /sys/v1/checks/made-up-rows": {
           "authorization": "AWS_IAM",
           "function": "made-up-rows"
         }
       },
       "source": "./modules/http-api"
+    },
+    "ingest": {
+      "connection_values": {
+        "MAIN_TABLE_ARN": "${module.main.arn}",
+        "MAIN_TABLE_NAME": "${module.main.name}"
+      },
+      "description": "Answers the calls that message types make",
+      "environment": "${var.environment}",
+      "log_group_name": "${replace(replace(var.names[\"ingest\"][\"log_group_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "memory_mb": 256,
+      "name": "${replace(replace(var.names[\"ingest\"][\"name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "policy_statements": [
+        {
+          "actions": [
+            "dynamodb:BatchGetItem",
+            "dynamodb:ConditionCheckItem",
+            "dynamodb:GetItem",
+            "dynamodb:Query"
+          ],
+          "conditions": [
+            {
+              "test": "ForAllValues:StringLike",
+              "values": [
+                "ADDR#*"
+              ],
+              "variable": "dynamodb:LeadingKeys"
+            },
+            {
+              "test": "Null",
+              "values": [
+                "false"
+              ],
+              "variable": "dynamodb:LeadingKeys"
+            }
+          ],
+          "effect": "Allow",
+          "resources": [
+            "${module.main.arn}"
+          ]
+        }
+      ],
+      "role_boundary_name": "${var.roles.boundary}",
+      "role_name": "${replace(replace(var.names[\"ingest\"][\"role_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "role_path": "${var.roles.path}",
+      "source": "./modules/lambda",
+      "timeout_seconds": 10,
+      "zip_path": "${path.module}/../../.rdk/build/ingest.zip"
     },
     "made-up-rows": {
       "connection_values": {
@@ -170,8 +226,11 @@
             {
               "test": "ForAllValues:StringLike",
               "values": [
+                "A#madeup1#OWN",
                 "A#madeup1#STATE",
+                "A#madeup2#OWN",
                 "A#madeup2#STATE",
+                "ADDR#madeup#*",
                 "LOGIN#iam#*"
               ],
               "variable": "dynamodb:LeadingKeys"
@@ -275,16 +334,34 @@
           ],
           "effect": "Allow",
           "resources": [
+            "${module.core.execution_arn}/$default/DELETE/sys/v1/types/*/*",
             "${module.core.execution_arn}/$default/DELETE/v1/*",
             "${module.core.execution_arn}/$default/GET/sys/v1/checks/limits",
+            "${module.core.execution_arn}/$default/GET/sys/v1/types/*/*",
             "${module.core.execution_arn}/$default/GET/v1/startup",
             "${module.core.execution_arn}/$default/GET/v1/*",
+            "${module.core.execution_arn}/$default/HEAD/sys/v1/types/*/*",
             "${module.core.execution_arn}/$default/HEAD/v1/*",
+            "${module.core.execution_arn}/$default/OPTIONS/sys/v1/types/*/*",
             "${module.core.execution_arn}/$default/OPTIONS/v1/*",
+            "${module.core.execution_arn}/$default/PATCH/sys/v1/types/*/*",
             "${module.core.execution_arn}/$default/PATCH/v1/*",
+            "${module.core.execution_arn}/$default/POST/sys/v1/types/*/addresses:resolve",
+            "${module.core.execution_arn}/$default/POST/sys/v1/types/*/*",
             "${module.core.execution_arn}/$default/POST/v1/*",
             "${module.core.execution_arn}/$default/PUT/sys/v1/checks/made-up-rows",
+            "${module.core.execution_arn}/$default/PUT/sys/v1/types/*/*",
             "${module.core.execution_arn}/$default/PUT/v1/*"
+          ]
+        },
+        {
+          "actions": [
+            "execute-api:Invoke"
+          ],
+          "effect": "Deny",
+          "resources": [
+            "${module.core.execution_arn}/$default/*%2F*",
+            "${module.core.execution_arn}/$default/*%2f*"
           ]
         }
       ],

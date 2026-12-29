@@ -1,0 +1,6 @@
+kind: lambda
+name: ingest
+description: Answers the calls that message types make
+memory_mb: 256 # as for api: see docs/design/COLD-START.md
+connections:
+  main: [{ profile: read-only, rows: ["ADDR#*"] }]

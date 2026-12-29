@@ -43,10 +43,17 @@ later, typically within two days, so code that cares checks `ttl` itself.
 | `USER#<user>` | `META`, `ACCT#<acct>`, `LOGIN#<issuer>#<sub>` | The user, each membership with its role, and each login. A login's two rows are always written together, so a user's logins can be found and removed |
 | `USER#<user>` | `APP#<app>#<name>` | One [setting of one app](PROTOCOL.md#settings-for-each-app) |
 | `INVITE#<hash of a one-time code>` | `META` | Quota, and expiry after 7 days, which the claim checks itself |
-| `ADDR#<kind>#<value>` | `META` | → account. `*@domain` allowed |
+| `ADDR#<kind>#<value>` | `META` | → `account`. `*@domain` allowed |
 | `ACCTS` | `<acct>` | For sweeps and announcements |
 | `MODULES` | `<name>` | The [manifest](MODULES.md#the-manifest) each type or plugin registered. One list, so no two have the same name |
-| `DIRLOG` | `META`, `<n, zero-padded>` | The last number used, and one row for each change to the rows above except `MODULES` and `APP#`. Kept 90 days. These changes are rare, so one counter is enough |
+| `DIRLOG` | `META`, `<n, zero-padded>` | The last number used (`seq`), and one row for each change to the rows above except `MODULES` and `APP#`, with `at` and `put`. Kept 90 days. These changes are rare, so one counter is enough |
+
+**`put` in a `DIRLOG` row holds the rows that the change wrote, whole,** an address's `OWN` row among them. So the repair
+job can write them again without knowing what they mean. `at` is in milliseconds. Removing a row, which nothing does yet,
+will need a list of its own.
+
+**`<kind>#<value>` can have at most 1,024 bytes,** which is DynamoDB's limit for the sort key that `OWN` has it in. A
+longer address can't be claimed. The contract counts characters, so it allows some that are longer.
 
 Until there are logins, a caller is an IAM role, and its rows are under `LOGIN#iam#<role>`. Only the tests after a deploy
 have any.

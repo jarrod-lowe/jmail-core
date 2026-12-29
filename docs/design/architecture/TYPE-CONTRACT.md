@@ -188,7 +188,7 @@ All repeatable. A type keeps its source item until `commit` succeeds.
 
 | Call | Does |
 | --- | --- |
-| `POST …/addresses:resolve` | Takes candidate addresses in order (exact, normalised, `*@domain`), returns the first match's account or none |
+| `POST …/addresses:resolve` | Takes 1 to 10 candidate addresses in order (exact, normalised, `*@domain`), returns the first match's account or none. [Its shapes](#looking-up-an-address) |
 | `POST …/accounts/{acct}/messages:prepare` | Takes the dedupe key and a list of files (name, size, SHA-256, media type, role). Returns the message ID, whether it already exists, and a short-lived upload link for each |
 | `POST …/accounts/{acct}/messages:commit` | Takes the envelope. Returns message ID and thread ID |
 | `PUT …/accounts/{acct}/messages/{id}/content` | Replaces `content.json` with a new version, for a better parser or sanitiser |
@@ -198,6 +198,20 @@ All repeatable. A type keeps its source item until `commit` succeeds.
 
 **Errors:** `invalidRequest` (don't retry: set it aside), `notFound`, `conflict` and `serverFail`
 (retry). An account over quota still accepts incoming messages, and raises an alarm.
+
+### Looking up an address
+
+```json
+{ "addresses": [{ "kind": "email", "value": "me+shop@example.com" }, { "kind": "email", "value": "me@example.com" }] }
+```
+
+The answer is `{ "account": "…" }`, or `{}` if nobody owns any of them.
+
+- **The first one that anybody owns decides,** even if others that come later have other owners.
+- **Core compares them exactly,** and knows nothing of tags, domains or capital letters. So an address has to be claimed
+  in the form that its type looks up, such as [in small letters for email](EMAIL.md#what-email-supplies).
+- **An address over [DynamoDB's limit](DATA-MODEL.md#directory-rows) belongs to nobody,** as it can't be claimed. That is
+  not an error.
 
 ### Message ID and duplicates
 

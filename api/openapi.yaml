@@ -33,7 +33,7 @@ paths:
     put:
       operationId: putMadeUpRows
       x-rdk-function: made-up-rows
-      summary: Writes the two made-up accounts, and makes the caller a member of the first
+      summary: Writes two made-up accounts with an address each, and makes the caller a member of the first
       responses:
         "204": { description: They are there }
   /v1/{path+}:
@@ -41,7 +41,35 @@ paths:
     x-amazon-apigateway-any-method:
       operationId: other
       summary: A call that is not written yet, which answers 501
+  /sys/v1/types/{type}/addresses:resolve:
+    parameters: [{ $ref: "#/components/parameters/Type" }]
+    post:
+      operationId: resolveAddresses
+      x-rdk-function: ingest
+      summary: Finds the account that owns the first of some addresses that anybody owns
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/Candidates" } } }
+      responses:
+        "200":
+          description: The account, or nothing if nobody owns any of them
+          content: { application/json: { schema: { $ref: "#/components/schemas/Owner" } } }
+  /sys/v1/types/{type}/{path+}:
+    # Every call of a message type that has no definition of its own yet.
+    parameters: [{ $ref: "#/components/parameters/Type" }]
+    x-amazon-apigateway-any-method:
+      operationId: otherTypeCall
+      x-rdk-function: ingest
+      summary: A call of a message type that is not written yet, which answers 501
 components:
+  parameters:
+    Type:
+      name: type
+      in: path
+      required: true
+      # A variable of its own, so that a caller's own repository can hold its role to one type.
+      description: The caller's type of message
+      schema: { type: string }
   schemas:
     Startup:
       type: object
@@ -67,6 +95,27 @@ components:
       type: string
       enum: [allowed, refused, failed]
       description: Failed is an error that is not a refusal, so it proves nothing
+    Candidates:
+      type: object
+      required: [addresses]
+      properties:
+        addresses:
+          type: array
+          description: In order of preference
+          minItems: 1
+          maxItems: 10
+          items: { $ref: "#/components/schemas/Address" }
+    Address:
+      # As in the envelope: contract/schemas/v1/envelope.json
+      type: object
+      required: [kind, value]
+      properties:
+        kind: { type: string, pattern: "^[a-z][a-zA-Z0-9]{0,31}$" }
+        value: { type: string, minLength: 1, maxLength: 1000 }
+    Owner:
+      type: object
+      properties:
+        account: { type: string, description: Its ID. Left out if nobody owns any of the addresses }
     Error:
       type: object
       required: [error]

@@ -165,6 +165,40 @@ func TestGenerated(t *testing.T) {
 	}
 }
 
+func TestTypesOfMessage(t *testing.T) {
+	for name, tc := range map[string]struct {
+		file, content string
+		refused       bool
+	}{
+		"a string in Go":           {"internal/a/a.go", "if kind == \"email\" {\n", true},
+		"a part of a path":         {"handlers/a/a.go", "get(\"/sys/v1/types/email/manifest\")\n", true},
+		"a part of a key":          {"internal/a/a.go", "key := \"ADDR#email#\" + value\n", true},
+		"a package":                {"cmd/a/a.go", "import \"example/internal/email\"\n", true},
+		"a value in YAML":          {"api/openapi.yaml", "type:\n  const: email\n", true},
+		"one of a list in YAML":    {"api/openapi.yaml", "enum: [madeup, email]\n", true},
+		"a line of a list in YAML": {"api/openapi.yaml", "enum:\n  - email\n", true},
+		"rows in a definition":     {"rdk/a.yaml", "rows: [\"ADDR#email#*\"]\n", true},
+
+		"a comment in Go":    {"internal/a/a.go", "// Such as an email, or a note\n", false},
+		"a longer name":      {"internal/a/a.go", "x := \"emails\"\n", false},
+		"a word in a text":   {"internal/a/a.go", "x := \"send an email to\"\n", false},
+		"a comment in YAML":  {"rdk/a.yaml", "# types: email\nkind: lambda\n", false},
+		"a word in YAML":     {"rdk/a.yaml", "description: Reads email and more\n", false},
+		"not core's code":    {"spikes/a/a.go", "x := \"email\"\n", false},
+		"made-up in a test":  {"internal/a/a_test.go", "x := \"madeup\"\n", false},
+		"a file of its kind": {"internal/a/notes.go", "package note\n", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := repo(t, map[string]string{"rdk/test.yaml": fine, generatedFile: noModules, tc.file: tc.content})
+			if tc.refused {
+				wantFail(t, dir, tc.file, "names a type of message")
+			} else {
+				wantPass(t, dir)
+			}
+		})
+	}
+}
+
 func TestReportsEverything(t *testing.T) {
 	wantFail(t, repo(t, map[string]string{
 		"rdk/config.yaml": "kind: config\n",
