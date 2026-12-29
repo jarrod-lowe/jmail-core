@@ -13,14 +13,18 @@ import (
 // Log with the context that a method gets, as in slog.InfoContext(ctx, ...), so lines carry
 // the request and trace ids. Methods may be called concurrently if the function is
 // configured for concurrency.
-type Handler struct{}
+type Handler struct {
+	table string // the name of core's table
+}
 
-// New runs once per cold start: create SDK clients and read config here.
+// New runs once per cold start: read config here. An AWS client made here has no credentials, as the
+// function has none of its own: each method gets those of one account.
 //
 // It refuses to start without the name of the table, so a function that answers has been given one.
 func New(_ context.Context) (*Handler, error) {
-	if os.Getenv("MAIN_TABLE_NAME") == "" {
+	table := os.Getenv("MAIN_TABLE_NAME")
+	if table == "" {
 		return nil, errors.New("MAIN_TABLE_NAME is not set")
 	}
-	return &Handler{}, nil
+	return &Handler{table: table}, nil
 }

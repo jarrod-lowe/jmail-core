@@ -7,8 +7,9 @@ that receives and sends the mail, hands over.
 ## Status (2026-12-30)
 
 **Goal 1 of the [implementation plan](docs/design/IMPLEMENTATION-PLAN.md) is being built,** with
-[rdk](https://github.com/jarrod-lowe/rdk) and one environment, `test`. So far there is an API that answers 501 to every
-call, and an empty table. It can't hold or show any mail.
+[rdk](https://github.com/jarrod-lowe/rdk) and one environment, `test`. So far there is a table, and
+an API with one real call, `GET /v1/startup`. It reads made-up accounts, each with credentials that reach no other. It
+can't hold or show any mail.
 
 - **Done:** the concept, four candidate architectures, the detailed architecture, and three spikes. The one that
   tested search and the one that chose the summary model have both been torn down. The third runs the design for
@@ -58,6 +59,7 @@ that a pull request gets.
 - [rdk/](rdk/): what core has in AWS. Run `rdk apply` after a change.
 - [api/openapi.yaml](api/openapi.yaml): the API's calls.
 - [handlers/](handlers/): the code of each function.
+- [internal/](internal/): what the functions share, such as the keys of rows.
 - [deploy-tests/](deploy-tests/): tests of the real API, which the pipeline runs after each deployment. Elsewhere they
   are skipped.
 - [contract/](contract/README.md): what core and a message type agree on, as JSON Schemas and Go types. A Go module of

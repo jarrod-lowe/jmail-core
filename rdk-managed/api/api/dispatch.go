@@ -5,23 +5,78 @@ package api
 import (
 	"context"
 	_ "embed"
+	"errors"
+	"fmt"
 
 	"github.com/aws/aws-lambda-go/events"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/httpapi"
+	"github.com/jarrod-lowe/jmail-core/rdk-managed/lambda/api/limits"
+	"github.com/jarrod-lowe/jmail-core/rdk-managed/lambdalimits"
 )
 
 // New makes the dispatcher that answers the function's requests with the methods of calls.
 // An error is a mistake in rdk, as rdk has compiled the same schemas.
-func New(calls Calls) (*httpapi.Dispatcher, error) {
+func New(calls Calls, reader *limits.Reader[events.APIGatewayV2HTTPRequest]) (*httpapi.Dispatcher, error) {
 	return httpapi.New(calls, schemas, map[string]httpapi.Route{
+		"GET /sys/v1/checks/limits": {
+			Name:    "checkLimits",
+			Auth:    httpapi.IAM,
+			Request: "request.CheckLimits",
+			Call: func(ctx context.Context, in *httpapi.Input) (httpapi.Reply, error) {
+				var request CheckLimitsRequest
+				if err := in.Decode(&request); err != nil {
+					return httpapi.Reply{}, err
+				}
+				request.Caller = in.Caller
+				reply, err := calls.CheckLimits(ctx, request, in.Limits.(limits.Limits))
+				if err != nil {
+					return httpapi.Reply{}, err
+				}
+				if reply == nil {
+					return httpapi.Reply{}, errors.New("the method returned neither a reply nor an error")
+				}
+				return reply.replyCheckLimits(), nil
+			},
+		},
+		"GET /v1/startup": {
+			Name:    "startup",
+			Auth:    httpapi.IAM,
+			Request: "request.Startup",
+			Call: func(ctx context.Context, in *httpapi.Input) (httpapi.Reply, error) {
+				var request StartupRequest
+				if err := in.Decode(&request); err != nil {
+					return httpapi.Reply{}, err
+				}
+				request.Caller = in.Caller
+				reply, err := calls.Startup(ctx, request, in.Limits.(limits.Limits))
+				if err != nil {
+					return httpapi.Reply{}, err
+				}
+				if reply == nil {
+					return httpapi.Reply{}, errors.New("the method returned neither a reply nor an error")
+				}
+				return reply.replyStartup(), nil
+			},
+		},
 		"ANY /v1/{path+}": {
 			Name: "other",
 			Auth: httpapi.IAM,
 			Raw: func(ctx context.Context, in *httpapi.Input) (events.APIGatewayV2HTTPResponse, error) {
-				return calls.Other(ctx, in.Event)
+				return calls.Other(ctx, in.Event, in.Limits.(limits.Limits))
 			},
 		},
-	}, nil)
+	}, limiter(reader))
+}
+
+// limiter finds out what the caller of each request may do.
+func limiter(reader *limits.Reader[events.APIGatewayV2HTTPRequest]) httpapi.Limiter {
+	return func(ctx context.Context, request events.APIGatewayV2HTTPRequest) (any, error) {
+		caller, err := reader.Read(ctx, request)
+		if errors.Is(err, lambdalimits.ErrRefused) {
+			return nil, fmt.Errorf("%w: %w", httpapi.ErrRefused, err)
+		}
+		return caller, err
+	}
 }
 
 // schemas are what the requests and replies have to fit.

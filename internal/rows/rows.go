@@ -1,0 +1,70 @@
+// Package rows has the keys of the rows that core reads so far, as "Keys" in DATA-MODEL.md gives them,
+// and reads and writes them. What a caller may reach is up to the client's credentials.
+package rows
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+)
+
+// The table's keys.
+const (
+	PK = "PK"
+	SK = "SK"
+)
+
+// Item is one row, as DynamoDB has it.
+type Item = map[string]types.AttributeValue
+
+// LoginPartition is the partition key of the rows of a caller who signs with an IAM role, which stand in
+// for those of a person's login until there are logins. rdk/api.yaml has the same key.
+func LoginPartition(role string) string { return "LOGIN#iam#" + role }
+
+// Membership makes the caller with that role a member of the account.
+func Membership(role, account string) Item {
+	return Item{PK: text(LoginPartition(role)), SK: text("ACCT#" + account)}
+}
+
+// Settings are an account's own.
+type Settings struct {
+	Language string
+}
+
+func statePartition(account string) string { return "A#" + account + "#STATE" }
+
+const settingsSort = "META"
+
+// SettingsItem is the row with an account's settings.
+func SettingsItem(account string, s Settings) Item {
+	return Item{PK: text(statePartition(account)), SK: text(settingsSort), "language": text(s.Language)}
+}
+
+// ErrNoSettings is the error for an account that has no row with settings.
+var ErrNoSettings = errors.New("the account has no settings")
+
+// ReadSettings reads an account's settings.
+func ReadSettings(ctx context.Context, client *dynamodb.Client, table, account string) (Settings, error) {
+	reply, err := client.GetItem(ctx, &dynamodb.GetItemInput{
+		TableName:      &table,
+		Key:            Item{PK: text(statePartition(account)), SK: text(settingsSort)},
+		ConsistentRead: aws.Bool(true),
+	})
+	if err != nil {
+		return Settings{}, fmt.Errorf("read an account's settings: %w", err)
+	}
+	if len(reply.Item) == 0 {
+		return Settings{}, ErrNoSettings
+	}
+	language, ok := reply.Item["language"].(*types.AttributeValueMemberS)
+	if !ok {
+		return Settings{}, errors.New("an account's settings have no language")
+	}
+	return Settings{Language: language.Value}, nil
+}
+
+func text(s string) types.AttributeValue { return &types.AttributeValueMemberS{Value: s} }

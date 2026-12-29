@@ -1,4 +1,4 @@
-package api
+package problem
 
 import (
 	"encoding/json"
@@ -37,7 +37,7 @@ func TestProblem(t *testing.T) {
 		"unknown": {httpapi.Problem{Status: http.StatusTeapot}, `{"error":{"kind":"serverFail"}}`},
 	} {
 		t.Run(name, func(t *testing.T) {
-			reply := (&Handler{}).Problem(t.Context(), tc.problem)
+			reply := Reply(tc.problem)
 			if reply.ContentType != "application/json" {
 				t.Errorf("the content type is %q", reply.ContentType)
 			}

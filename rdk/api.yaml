@@ -2,4 +2,17 @@ kind: lambda
 name: api
 description: Answers the calls of core's API
 connections:
-  main: [{ profile: read-write }]
+  main:
+    - { profile: read-write, rows: ["A#*"] }
+    - { profile: read-only, rows: ["LOGIN#*"] }
+limits:
+  one-account:
+    description: The rows of one of the caller's accounts, and nothing else
+    values:
+      account:
+        from: rows
+        in: main
+        partition: "LOGIN#iam#${caller.role}"
+        sort: "ACCT#${account}"
+    allow:
+      main: [{ profile: read-write, rows: ["A#${account}#*"] }]

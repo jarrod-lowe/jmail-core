@@ -31,6 +31,67 @@ func (c CoreClient) Unsigned() CoreClient { return CoreClient{c.client.Unsigned(
 // one for a signed request that AWS should refuse.
 func (c CoreClient) WithoutRetry() CoreClient { return CoreClient{c.client.WithoutRetry()} }
 
+// CoreCheckLimitsRequest is a request for checkLimits.
+type CoreCheckLimitsRequest struct {
+	Query  url.Values
+	Header http.Header
+}
+
+// CheckLimits sends GET /sys/v1/checks/limits.
+//
+// Tries to reach what credentials for one account must not, and says how each try ended
+func (c CoreClient) CheckLimits(request CoreCheckLimitsRequest) *deploytest.Reply {
+	return c.client.Send(deploytest.Request{
+		Call:   "checkLimits",
+		Method: "GET",
+		Path:   "/sys/v1/checks/limits",
+		Query:  request.Query,
+		Header: request.Header,
+	})
+}
+
+// CorePutMadeUpRowsRequest is a request for putMadeUpRows.
+type CorePutMadeUpRowsRequest struct {
+	Query  url.Values
+	Header http.Header
+	// Body is sent as it is if it is a []byte, and in JSON if it is anything else but nil.
+	Body any
+}
+
+// PutMadeUpRows sends PUT /sys/v1/checks/made-up-rows.
+//
+// Writes the two made-up accounts, and makes the caller a member of the first
+func (c CoreClient) PutMadeUpRows(request CorePutMadeUpRowsRequest) *deploytest.Reply {
+	return c.client.Send(deploytest.Request{
+		Call:        "putMadeUpRows",
+		Method:      "PUT",
+		Path:        "/sys/v1/checks/made-up-rows",
+		Query:       request.Query,
+		Header:      request.Header,
+		Body:        request.Body,
+		ContentType: "application/json",
+	})
+}
+
+// CoreStartupRequest is a request for startup.
+type CoreStartupRequest struct {
+	Query  url.Values
+	Header http.Header
+}
+
+// Startup sends GET /v1/startup.
+//
+// What a client needs to open, in one call
+func (c CoreClient) Startup(request CoreStartupRequest) *deploytest.Reply {
+	return c.client.Send(deploytest.Request{
+		Call:   "startup",
+		Method: "GET",
+		Path:   "/v1/startup",
+		Query:  request.Query,
+		Header: request.Header,
+	})
+}
+
 // CoreOtherRequest is a request for other.
 type CoreOtherRequest struct {
 	Path   string // {path} in the path
