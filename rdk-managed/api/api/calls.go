@@ -7,15 +7,106 @@ import (
 
 	"github.com/aws/aws-lambda-go/events"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/httpapi"
+	"github.com/jarrod-lowe/jmail-core/rdk-managed/lambda/api/limits"
 )
 
 // Calls is what the Handler of the function api has to have: a method for each call that
 // the API's document sends to it, and Problem.
 type Calls interface {
+	// CheckLimits answers GET /sys/v1/checks/limits.
+	//
+	// Tries to reach what credentials for one account must not, and says how each try ended
+	CheckLimits(ctx context.Context, request CheckLimitsRequest, caller limits.Limits) (CheckLimitsReply, error)
+
+	// Startup answers GET /v1/startup.
+	//
+	// What a client needs to open, in one call
+	Startup(ctx context.Context, request StartupRequest, caller limits.Limits) (StartupReply, error)
+
 	// Other answers ANY /v1/{path+}.
 	//
 	// A call that is not written yet, which answers 501
-	Other(ctx context.Context, request events.APIGatewayV2HTTPRequest) (events.APIGatewayV2HTTPResponse, error)
+	Other(ctx context.Context, request events.APIGatewayV2HTTPRequest, caller limits.Limits) (events.APIGatewayV2HTTPResponse, error)
 
 	httpapi.Problems
+}
+
+// CheckLimitsRequest is a request to GET /sys/v1/checks/limits, checked against the API's document.
+type CheckLimitsRequest struct {
+	Caller httpapi.Caller `json:"-"`
+}
+
+// CheckLimitsReply is an answer to GET /sys/v1/checks/limits: CheckLimits200 or CheckLimits403.
+type CheckLimitsReply interface {
+	replyCheckLimits() httpapi.Reply
+}
+
+// CheckLimits200 is the answer 200 to GET /sys/v1/checks/limits.
+//
+// How each try ended. It never has anything of what was read
+type CheckLimits200 struct {
+	Body LimitChecks
+}
+
+func (r CheckLimits200) replyCheckLimits() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CheckLimits200",
+		Status:      200,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CheckLimits403 is the answer 403 to GET /sys/v1/checks/limits.
+//
+// The caller has no account
+type CheckLimits403 struct {
+	Body Error
+}
+
+func (r CheckLimits403) replyCheckLimits() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CheckLimits403",
+		Status:      403,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// StartupRequest is a request to GET /v1/startup, checked against the API's document.
+type StartupRequest struct {
+	Caller httpapi.Caller `json:"-"`
+}
+
+// StartupReply is an answer to GET /v1/startup: Startup200 or Startup403.
+type StartupReply interface {
+	replyStartup() httpapi.Reply
+}
+
+// Startup200 is the answer 200 to GET /v1/startup.
+//
+// The caller's accounts
+type Startup200 struct {
+	Body Startup
+}
+
+func (r Startup200) replyStartup() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.Startup200",
+		Status:      200,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// Startup403 is the answer 403 to GET /v1/startup.
+//
+// The caller has no account
+type Startup403 struct {
+	Body Error
+}
+
+func (r Startup403) replyStartup() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.Startup403",
+		Status:      403,
+		ContentType: "application/json", Body: r.Body,
+	}
 }

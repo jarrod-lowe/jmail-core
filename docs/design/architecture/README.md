@@ -251,17 +251,22 @@ neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-even
 
 ## Isolation and trust
 
-- **Per-account credentials.** After checking membership with its base role, a Lambda calls STS
-  `GetScopedCredentials` (Sydney's endpoint) for credentials limited to one account's DynamoDB
-  keys, [S3 prefixes](DATA-MODEL.md#names-in-files) and vector index. They are cached, and renewed
-  while 15 minutes remain. It guards against bugs, not against a compromised Lambda. `AssumeRole` with session tags is the fallback.
+- **Per-account credentials.** For each request, rdk's code reads the caller's memberships with the function's role. It
+  then calls STS `GetScopedCredentials` (Sydney's endpoint) for credentials limited to one of those accounts: its DynamoDB
+  keys, and later its [S3 prefixes](DATA-MODEL.md#names-in-files) and vector index. They are cached until a minute before
+  they expire. **Core's own code never has the role's credentials,** so a mistake in it can't reach an account that the
+  caller isn't in. It guards against bugs, not against a compromised Lambda. `limits` in
+  [rdk/api.yaml](../../../rdk/api.yaml) says what each may reach.
+- **`GET /sys/v1/checks/limits` proves it after each deploy.** It uses one account's credentials to try another account's
+  rows, directory rows and a scan, and AWS has to refuse each. The accounts are made up, and `made-up-rows`, a function
+  that can write nothing else, writes them. The tests don't use them in prod.
 - **A type's identity is its IAM role.** Each of its functions has a role allowed
   only [the calls it makes](SECURITY.md#a-role-for-each-function) under `/sys/v1/types/email/`, so AWS
   stops email from posing as RSS.
   Core keeps no caller list. A type may act on any account, as intake must.
 - **Directory rows** (logins, users, memberships, invites, addresses, account list) span accounts.
   They share core's one table but not its `A#<acct>#` keys, so per-account credentials can't read
-  them. Only the directory package uses the base role. The key condition must also require that a key
+  them. So far only rdk's code reads them, for the caller's memberships. The key condition must also require that a key
   is present, as AWS treats a missing one as a match.
 - **Untrusted HTML** is sanitised by the type, which [mustn't rely on the client](EMAIL.md). Files come from
   the S3 host, never the app's own origin.

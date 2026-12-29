@@ -128,6 +128,13 @@ nothing is deployed yet, run `rdk apply --allow-renames`.
   - API: `jmail-core-test-core`
   - log group: `/jmail-core/test/core`
 
+### made-up-rows
+
+- test
+  - function: `jmail-core-test-made-up-rows`
+  - execution role: `jmail-core-test-made-up-rows`
+  - log group: `/jmail-core/test/made-up-rows`
+
 ### main
 
 - test
@@ -595,6 +602,9 @@ has no path or query as sent.
 
 - Description: The /v1 API that every client uses
 - OpenAPI document: `api/openapi.yaml`
+- Call: `checkLimits, GET /sys/v1/checks/limits, to api`
+- Call: `putMadeUpRows, PUT /sys/v1/checks/made-up-rows, to made-up-rows`
+- Call: `startup, GET /v1/startup, to api`
 - Call: `other, ANY /v1/{path+}, to api`
 - Connected from: `smoke`
 
@@ -605,27 +615,56 @@ has no path or query as sent.
 Connects to:
 
 - main (dynamodb-table)
-  - Settings: `profile: read-write`
+  - Settings: `profile: read-write`, `rows: ["A#*"]`
   - Receives: `MAIN_TABLE_ARN`, `MAIN_TABLE_NAME`
+- main (dynamodb-table)
+  - Settings: `profile: read-only`, `rows: ["LOGIN#*"]`
+  - Receives: `MAIN_TABLE_ARN`, `MAIN_TABLE_NAME`
+
+Limits. The function's code gets AWS credentials only by these, for the caller of each
+invocation, and never those of its role, which can do all of the above:
+
+- one-account: The rows of one of the caller's accounts, and nothing else
+  - Allows, on main: `profile: read-write`, `rows: ["A#${account}#*"]`
+  - `${account}` is an id from the caller's own rows of main, which are read for each call: what follows `ACCT#` in the sort key, where the partition key is `LOGIN#iam#${caller.role}`
 
 ### core (http-api)
 
 Connected from:
 
 - smoke (deploy-tests)
-  - Settings: `calls: ["other"]`
+  - Settings: `calls: ["startup","checkLimits","putMadeUpRows","other"]`
+
+### made-up-rows (lambda)
+
+Connects to:
+
+- main (dynamodb-table)
+  - Settings: `profile: read-write`, `rows: ["LOGIN#iam#*","A#madeup1#STATE","A#madeup2#STATE"]`
+  - Receives: `MAIN_TABLE_ARN`, `MAIN_TABLE_NAME`
+
+Limits. The function's code gets AWS credentials only by these, for the caller of each
+invocation, and never those of its role, which can do all of the above:
+
+- made-up: The caller's own login, and the made-up accounts
+  - Allows, on main: `profile: read-write`, `rows: ["LOGIN#iam#${role}","A#madeup1#STATE","A#madeup2#STATE"]`
+  - `${role}` is the name of the AWS role that signed the request
 
 ### main (dynamodb-table)
 
 Connected from:
 
 - api (lambda)
-  - Settings: `profile: read-write`
+  - Settings: `profile: read-write`, `rows: ["A#*"]`
+- api (lambda)
+  - Settings: `profile: read-only`, `rows: ["LOGIN#*"]`
+- made-up-rows (lambda)
+  - Settings: `profile: read-write`, `rows: ["LOGIN#iam#*","A#madeup1#STATE","A#madeup2#STATE"]`
 
 ### smoke (deploy-tests)
 
 Connects to:
 
 - core (http-api)
-  - Settings: `calls: ["other"]`
+  - Settings: `calls: ["startup","checkLimits","putMadeUpRows","other"]`
   - Receives: `RDK_API_CORE_URL`

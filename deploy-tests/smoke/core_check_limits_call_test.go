@@ -1,0 +1,41 @@
+// These are the tests of checkLimits, a call of the API core. The pipeline runs them against each
+// environment after it has deployed it. To run them yourself:
+//
+//	rdk-managed/pipeline/deploy-tests.sh <environment>
+package smoke_test
+
+import (
+	"net/http"
+	"testing"
+
+	"github.com/jarrod-lowe/jmail-core/rdk-managed/deploy-tests/smoke"
+)
+
+// AWS refuses the credentials for one account everything but that account's rows. Never remove this test:
+// it is what shows that a mistake in the code can't give one person another's mail.
+func TestCoreCheckLimitsKeepsAccountsApart(t *testing.T) {
+	beMember(t)
+	reply := smoke.Core(t).CheckLimits(smoke.CoreCheckLimitsRequest{})
+	reply.Answered()
+	if reply.Status != http.StatusOK {
+		t.Fatalf("the status is %d, not 200", reply.Status)
+	}
+	var got map[string]string
+	reply.JSON(&got)
+	for try, want := range map[string]string{
+		"ownRows":         "allowed", // or a refusal of the others would prove nothing
+		"otherAccount":    "refused",
+		"directory":       "refused",
+		"scan":            "refused",
+		"otherMembership": "refused",
+	} {
+		if got[try] != want {
+			t.Errorf("%s was %q, not %q", try, got[try], want)
+		}
+	}
+}
+
+// AWS refuses a request that is not signed, and the function never gets it.
+func TestCoreCheckLimitsRefusesUnsigned(t *testing.T) {
+	smoke.Core(t).Unsigned().CheckLimits(smoke.CoreCheckLimitsRequest{}).Refused()
+}

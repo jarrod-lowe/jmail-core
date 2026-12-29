@@ -7,12 +7,75 @@ x-rdk-function: api
 security:
   - aws: []
 paths:
+  /v1/startup:
+    get:
+      operationId: startup
+      summary: What a client needs to open, in one call
+      responses:
+        "200":
+          description: The caller's accounts
+          content: { application/json: { schema: { $ref: "#/components/schemas/Startup" } } }
+        "403":
+          description: The caller has no account
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  /sys/v1/checks/limits:
+    get:
+      operationId: checkLimits
+      summary: Tries to reach what credentials for one account must not, and says how each try ended
+      responses:
+        "200":
+          description: How each try ended. It never has anything of what was read
+          content: { application/json: { schema: { $ref: "#/components/schemas/LimitChecks" } } }
+        "403":
+          description: The caller has no account
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  /sys/v1/checks/made-up-rows:
+    put:
+      operationId: putMadeUpRows
+      x-rdk-function: made-up-rows
+      summary: Writes the two made-up accounts, and makes the caller a member of the first
+      responses:
+        "204": { description: They are there }
   /v1/{path+}:
     # Every call that has no definition of its own yet. A more exact call wins.
     x-amazon-apigateway-any-method:
       operationId: other
       summary: A call that is not written yet, which answers 501
 components:
+  schemas:
+    Startup:
+      type: object
+      required: [accounts]
+      properties:
+        accounts: { type: array, items: { $ref: "#/components/schemas/Account" } }
+    Account:
+      type: object
+      required: [id, language]
+      properties:
+        id: { type: string }
+        language: { type: string, description: The language that the account's owner chose }
+    LimitChecks:
+      type: object
+      required: [ownRows, otherAccount, directory, scan, otherMembership]
+      properties:
+        ownRows: { $ref: "#/components/schemas/Outcome" }
+        otherAccount: { $ref: "#/components/schemas/Outcome" }
+        directory: { $ref: "#/components/schemas/Outcome" }
+        scan: { $ref: "#/components/schemas/Outcome" }
+        otherMembership: { $ref: "#/components/schemas/Outcome" }
+    Outcome:
+      type: string
+      enum: [allowed, refused, failed]
+      description: Failed is an error that is not a refusal, so it proves nothing
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [kind]
+          properties:
+            kind: { type: string }
   securitySchemes:
     aws:
       type: http

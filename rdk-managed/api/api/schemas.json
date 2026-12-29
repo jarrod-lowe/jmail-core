@@ -7,6 +7,139 @@
     "int64": {
       "maximum": 9223372036854775807,
       "minimum": -9223372036854775808
+    },
+    "reply.CheckLimits200": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.LimitChecks"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.CheckLimits403": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.Startup200": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Startup"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.Startup403": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "request.CheckLimits": {
+      "type": "object"
+    },
+    "request.Startup": {
+      "type": "object"
+    },
+    "schema.Account": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "language": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "language"
+      ],
+      "type": "object"
+    },
+    "schema.Error": {
+      "properties": {
+        "error": {
+          "properties": {
+            "kind": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "type": "object"
+    },
+    "schema.LimitChecks": {
+      "properties": {
+        "directory": {
+          "$ref": "#/$defs/schema.Outcome"
+        },
+        "otherAccount": {
+          "$ref": "#/$defs/schema.Outcome"
+        },
+        "otherMembership": {
+          "$ref": "#/$defs/schema.Outcome"
+        },
+        "ownRows": {
+          "$ref": "#/$defs/schema.Outcome"
+        },
+        "scan": {
+          "$ref": "#/$defs/schema.Outcome"
+        }
+      },
+      "required": [
+        "ownRows",
+        "otherAccount",
+        "directory",
+        "scan",
+        "otherMembership"
+      ],
+      "type": "object"
+    },
+    "schema.Outcome": {
+      "enum": [
+        "allowed",
+        "refused",
+        "failed"
+      ],
+      "type": "string"
+    },
+    "schema.Startup": {
+      "properties": {
+        "accounts": {
+          "items": {
+            "$ref": "#/$defs/schema.Account"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "accounts"
+      ],
+      "type": "object"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema"

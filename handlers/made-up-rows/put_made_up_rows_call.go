@@ -1,0 +1,38 @@
+package madeuprows
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+	"github.com/jarrod-lowe/jmail-core/internal/madeup"
+	"github.com/jarrod-lowe/jmail-core/internal/rows"
+	api "github.com/jarrod-lowe/jmail-core/rdk-managed/api/made-up-rows"
+	"github.com/jarrod-lowe/jmail-core/rdk-managed/lambda/made-up-rows/limits"
+)
+
+// PutMadeUpRows answers PUT /sys/v1/checks/made-up-rows. It writes two made-up accounts, and makes the
+// caller a member of the first. A repeat changes nothing.
+func (h *Handler) PutMadeUpRows(
+	ctx context.Context, request api.PutMadeUpRowsRequest, caller limits.Limits,
+) (api.PutMadeUpRowsReply, error) {
+	config, err := caller.MadeUp(ctx)
+	if err != nil {
+		return nil, err
+	}
+	settings := rows.Settings{Language: madeup.Language}
+	var writes []types.TransactWriteItem
+	for _, item := range []rows.Item{
+		rows.Membership(request.Caller.Role, madeup.Account),
+		rows.SettingsItem(madeup.Account, settings),
+		rows.SettingsItem(madeup.OtherAccount, settings),
+	} {
+		writes = append(writes, types.TransactWriteItem{Put: &types.Put{TableName: &h.table, Item: item}})
+	}
+	_, err = dynamodb.NewFromConfig(config).TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{TransactItems: writes})
+	if err != nil {
+		return nil, fmt.Errorf("write the made-up rows: %w", err)
+	}
+	return api.PutMadeUpRows204{}, nil
+}

@@ -1,0 +1,12 @@
+kind: lambda
+name: made-up-rows
+description: Writes the made-up accounts that the tests after a deployment use, and can write nothing else
+connections:
+  main: [{ rows: ["LOGIN#iam#*", "A#madeup1#STATE", "A#madeup2#STATE"] }]
+limits:
+  made-up:
+    description: The caller's own login, and the made-up accounts
+    values:
+      role: { from: caller.role }
+    allow:
+      main: [{ rows: ["LOGIN#iam#${role}", "A#madeup1#STATE", "A#madeup2#STATE"] }]

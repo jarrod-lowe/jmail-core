@@ -48,6 +48,9 @@ later, typically within two days, so code that cares checks `ttl` itself.
 | `MODULES` | `<name>` | The [manifest](MODULES.md#the-manifest) each type or plugin registered. One list, so no two have the same name |
 | `DIRLOG` | `META`, `<n, zero-padded>` | The last number used, and one row for each change to the rows above except `MODULES` and `APP#`. Kept 90 days. These changes are rare, so one counter is enough |
 
+Until there are logins, a caller is an IAM role, and its rows are under `LOGIN#iam#<role>`. Only the tests after a deploy
+have any.
+
 ### Account rows: settings, log and jobs
 
 | PK (after `A#<acct>#`) | SK | |

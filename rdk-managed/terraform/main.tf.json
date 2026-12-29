@@ -46,9 +46,62 @@
             "dynamodb:PutItem",
             "dynamodb:UpdateItem"
           ],
+          "conditions": [
+            {
+              "test": "ForAllValues:StringLike",
+              "values": [
+                "A#*"
+              ],
+              "variable": "dynamodb:LeadingKeys"
+            },
+            {
+              "test": "Null",
+              "values": [
+                "false"
+              ],
+              "variable": "dynamodb:LeadingKeys"
+            }
+          ],
           "effect": "Allow",
           "resources": [
             "${module.main.arn}"
+          ]
+        },
+        {
+          "actions": [
+            "dynamodb:BatchGetItem",
+            "dynamodb:ConditionCheckItem",
+            "dynamodb:GetItem",
+            "dynamodb:Query"
+          ],
+          "conditions": [
+            {
+              "test": "ForAllValues:StringLike",
+              "values": [
+                "LOGIN#*"
+              ],
+              "variable": "dynamodb:LeadingKeys"
+            },
+            {
+              "test": "Null",
+              "values": [
+                "false"
+              ],
+              "variable": "dynamodb:LeadingKeys"
+            }
+          ],
+          "effect": "Allow",
+          "resources": [
+            "${module.main.arn}"
+          ]
+        },
+        {
+          "actions": [
+            "sts:GetScopedCredentials"
+          ],
+          "effect": "Allow",
+          "resources": [
+            "*"
           ]
         }
       ],
@@ -62,7 +115,8 @@
     "core": {
       "description": "The /v1 API that every client uses",
       "functions": {
-        "api": "${module.api.function_arn}"
+        "api": "${module.api.function_arn}",
+        "made-up-rows": "${module.made-up-rows.function_arn}"
       },
       "log_group_name": "${replace(replace(var.names[\"core\"][\"log_group_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
       "name": "${replace(replace(var.names[\"core\"][\"name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
@@ -74,9 +128,83 @@
         "ANY /v1/{path+}": {
           "authorization": "AWS_IAM",
           "function": "api"
+        },
+        "GET /sys/v1/checks/limits": {
+          "authorization": "AWS_IAM",
+          "function": "api"
+        },
+        "GET /v1/startup": {
+          "authorization": "AWS_IAM",
+          "function": "api"
+        },
+        "PUT /sys/v1/checks/made-up-rows": {
+          "authorization": "AWS_IAM",
+          "function": "made-up-rows"
         }
       },
       "source": "./modules/http-api"
+    },
+    "made-up-rows": {
+      "connection_values": {
+        "MAIN_TABLE_ARN": "${module.main.arn}",
+        "MAIN_TABLE_NAME": "${module.main.name}"
+      },
+      "description": "Writes the made-up accounts that the tests after a deployment use, and can write nothing else",
+      "environment": "${var.environment}",
+      "log_group_name": "${replace(replace(var.names[\"made-up-rows\"][\"log_group_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "memory_mb": 128,
+      "name": "${replace(replace(var.names[\"made-up-rows\"][\"name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "policy_statements": [
+        {
+          "actions": [
+            "dynamodb:BatchGetItem",
+            "dynamodb:ConditionCheckItem",
+            "dynamodb:GetItem",
+            "dynamodb:Query",
+            "dynamodb:BatchWriteItem",
+            "dynamodb:DeleteItem",
+            "dynamodb:PutItem",
+            "dynamodb:UpdateItem"
+          ],
+          "conditions": [
+            {
+              "test": "ForAllValues:StringLike",
+              "values": [
+                "A#madeup1#STATE",
+                "A#madeup2#STATE",
+                "LOGIN#iam#*"
+              ],
+              "variable": "dynamodb:LeadingKeys"
+            },
+            {
+              "test": "Null",
+              "values": [
+                "false"
+              ],
+              "variable": "dynamodb:LeadingKeys"
+            }
+          ],
+          "effect": "Allow",
+          "resources": [
+            "${module.main.arn}"
+          ]
+        },
+        {
+          "actions": [
+            "sts:GetScopedCredentials"
+          ],
+          "effect": "Allow",
+          "resources": [
+            "*"
+          ]
+        }
+      ],
+      "role_boundary_name": "${var.roles.boundary}",
+      "role_name": "${replace(replace(var.names[\"made-up-rows\"][\"role_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "role_path": "${var.roles.path}",
+      "source": "./modules/lambda",
+      "timeout_seconds": 10,
+      "zip_path": "${path.module}/../../.rdk/build/made-up-rows.zip"
     },
     "main": {
       "description": "Everything core stores as rows, in one table",
@@ -96,11 +224,14 @@
           "effect": "Allow",
           "resources": [
             "${module.core.execution_arn}/$default/DELETE/v1/*",
+            "${module.core.execution_arn}/$default/GET/sys/v1/checks/limits",
+            "${module.core.execution_arn}/$default/GET/v1/startup",
             "${module.core.execution_arn}/$default/GET/v1/*",
             "${module.core.execution_arn}/$default/HEAD/v1/*",
             "${module.core.execution_arn}/$default/OPTIONS/v1/*",
             "${module.core.execution_arn}/$default/PATCH/v1/*",
             "${module.core.execution_arn}/$default/POST/v1/*",
+            "${module.core.execution_arn}/$default/PUT/sys/v1/checks/made-up-rows",
             "${module.core.execution_arn}/$default/PUT/v1/*"
           ]
         }
