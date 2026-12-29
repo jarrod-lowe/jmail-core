@@ -60,12 +60,74 @@ type CorePutMadeUpRowsRequest struct {
 
 // PutMadeUpRows sends PUT /sys/v1/checks/made-up-rows.
 //
-// Writes the two made-up accounts, and makes the caller a member of the first
+// Writes two made-up accounts with an address each, and makes the caller a member of the first
 func (c CoreClient) PutMadeUpRows(request CorePutMadeUpRowsRequest) *deploytest.Reply {
 	return c.client.Send(deploytest.Request{
 		Call:        "putMadeUpRows",
 		Method:      "PUT",
 		Path:        "/sys/v1/checks/made-up-rows",
+		Query:       request.Query,
+		Header:      request.Header,
+		Body:        request.Body,
+		ContentType: "application/json",
+	})
+}
+
+// CoreResolveAddressesRequest is a request for resolveAddresses.
+type CoreResolveAddressesRequest struct {
+	Type   string // {type} in the path
+	Query  url.Values
+	Header http.Header
+	// Body is sent as it is if it is a []byte, and in JSON if it is anything else but nil.
+	Body any
+}
+
+// ResolveAddresses sends POST /sys/v1/types/{type}/addresses:resolve.
+//
+// Finds the account that owns the first of some addresses that anybody owns
+func (c CoreClient) ResolveAddresses(request CoreResolveAddressesRequest) *deploytest.Reply {
+	return c.client.Send(deploytest.Request{
+		Call:   "resolveAddresses",
+		Method: "POST",
+		Path:   "/sys/v1/types/{type}/addresses:resolve",
+		Variables: map[string]string{
+			"type": request.Type,
+		},
+		Query:       request.Query,
+		Header:      request.Header,
+		Body:        request.Body,
+		ContentType: "application/json",
+	})
+}
+
+// CoreOtherTypeCallRequest is a request for otherTypeCall.
+type CoreOtherTypeCallRequest struct {
+	Type   string // {type} in the path
+	Path   string // {path} in the path
+	Query  url.Values
+	Header http.Header
+	// Body is sent as it is if it is a []byte, and in JSON if it is anything else but nil.
+	Body any
+	// Method is GET if it is empty. The call takes any method that no other call with its
+	// path does.
+	Method string
+}
+
+// OtherTypeCall sends ANY /sys/v1/types/{type}/{path+}.
+//
+// A call of a message type that is not written yet, which answers 501
+func (c CoreClient) OtherTypeCall(request CoreOtherTypeCallRequest) *deploytest.Reply {
+	if request.Method == "" {
+		request.Method = "GET"
+	}
+	return c.client.Send(deploytest.Request{
+		Call:   "otherTypeCall",
+		Method: request.Method,
+		Path:   "/sys/v1/types/{type}/{path+}",
+		Variables: map[string]string{
+			"type": request.Type,
+			"path": request.Path,
+		},
 		Query:       request.Query,
 		Header:      request.Header,
 		Body:        request.Body,

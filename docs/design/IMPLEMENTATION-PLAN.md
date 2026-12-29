@@ -240,6 +240,14 @@ any of the email work. The email and `ses-mail` PRs can go on beside core's.
 | 3.21 | core | `make reset`, with a dry run. Refuses prod | Test is empty and still works |
 | 3.22 🔑 | core, email | A `prod` environment. One PR in each, in that order | A merge deploys test, runs its tests, then deploys prod |
 
+**3.2 is built with 3.3** (2026-12-30), and two things wait:
+
+- **That a role allowed one type is refused another** can be shown once rdk's R16 is released. The type's own repo sets
+  that limit on its role, with R16, and AWS holds the role to it. Core doesn't check it as well (the owner, 2026-12-30).
+  `{type}` is a path variable of its own in every call, which R16 needs.
+- **Claims are for made-up accounts** until 2.4 can make real ones. `make claim-address` refuses an account that isn't
+  there. It can't move an address or take one away yet.
+
 **3.13 is worth doing first of all.** Only email from that day on can be sent to jmail again later.
 `ses-mail`'s stored files don't record SES's verdicts, or the full list of recipients.
 

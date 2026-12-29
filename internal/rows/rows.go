@@ -27,7 +27,7 @@ func LoginPartition(role string) string { return "LOGIN#iam#" + role }
 
 // Membership makes the caller with that role a member of the account.
 func Membership(role, account string) Item {
-	return Item{PK: text(LoginPartition(role)), SK: text("ACCT#" + account)}
+	return Item{PK: Text(LoginPartition(role)), SK: Text("ACCT#" + account)}
 }
 
 // Settings are an account's own.
@@ -39,9 +39,16 @@ func statePartition(account string) string { return "A#" + account + "#STATE" }
 
 const settingsSort = "META"
 
+// SettingsKey is the key of the row with an account's settings, which every account has.
+func SettingsKey(account string) Item {
+	return Item{PK: Text(statePartition(account)), SK: Text(settingsSort)}
+}
+
 // SettingsItem is the row with an account's settings.
 func SettingsItem(account string, s Settings) Item {
-	return Item{PK: text(statePartition(account)), SK: text(settingsSort), "language": text(s.Language)}
+	item := SettingsKey(account)
+	item["language"] = Text(s.Language)
+	return item
 }
 
 // ErrNoSettings is the error for an account that has no row with settings.
@@ -51,7 +58,7 @@ var ErrNoSettings = errors.New("the account has no settings")
 func ReadSettings(ctx context.Context, client *dynamodb.Client, table, account string) (Settings, error) {
 	reply, err := client.GetItem(ctx, &dynamodb.GetItemInput{
 		TableName:      &table,
-		Key:            Item{PK: text(statePartition(account)), SK: text(settingsSort)},
+		Key:            SettingsKey(account),
 		ConsistentRead: aws.Bool(true),
 	})
 	if err != nil {
@@ -67,4 +74,5 @@ func ReadSettings(ctx context.Context, client *dynamodb.Client, table, account s
 	return Settings{Language: language.Value}, nil
 }
 
-func text(s string) types.AttributeValue { return &types.AttributeValueMemberS{Value: s} }
+// Text is a value that is text.
+func Text(s string) types.AttributeValue { return &types.AttributeValueMemberS{Value: s} }

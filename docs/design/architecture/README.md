@@ -266,7 +266,8 @@ neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-even
   Core keeps no caller list. A type may act on any account, as intake must.
 - **Directory rows** (logins, users, memberships, invites, addresses, account list) span accounts.
   They share core's one table but not its `A#<acct>#` keys, so per-account credentials can't read
-  them. So far only rdk's code reads them, for the caller's memberships. The key condition must also require that a key
+  them. So far rdk's code reads them, for the caller's memberships, and `ingest`, whose own
+  credentials can only read who owns an address. The key condition must also require that a key
   is present, as AWS treats a missing one as a match.
 - **Untrusted HTML** is sanitised by the type, which [mustn't rely on the client](EMAIL.md). Files come from
   the S3 host, never the app's own origin.

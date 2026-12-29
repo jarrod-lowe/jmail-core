@@ -14,7 +14,7 @@ import (
 type Calls interface {
 	// PutMadeUpRows answers PUT /sys/v1/checks/made-up-rows.
 	//
-	// Writes the two made-up accounts, and makes the caller a member of the first
+	// Writes two made-up accounts with an address each, and makes the caller a member of the first
 	PutMadeUpRows(ctx context.Context, request PutMadeUpRowsRequest, caller limits.Limits) (PutMadeUpRowsReply, error)
 
 	httpapi.Problems

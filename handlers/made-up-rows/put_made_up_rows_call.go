@@ -6,14 +6,16 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+	"github.com/jarrod-lowe/jmail-core/internal/addresses"
 	"github.com/jarrod-lowe/jmail-core/internal/madeup"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 	api "github.com/jarrod-lowe/jmail-core/rdk-managed/api/made-up-rows"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/lambda/made-up-rows/limits"
 )
 
-// PutMadeUpRows answers PUT /sys/v1/checks/made-up-rows. It writes two made-up accounts, and makes the
-// caller a member of the first. A repeat changes nothing.
+// PutMadeUpRows answers PUT /sys/v1/checks/made-up-rows. It writes two made-up accounts with an address each, and
+// makes the caller a member of the first. A repeat changes nothing. It leaves the list of changes to the directory
+// alone, as nobody needs these rows back after a restore: the tests write them each time.
 func (h *Handler) PutMadeUpRows(
 	ctx context.Context, request api.PutMadeUpRowsRequest, caller limits.Limits,
 ) (api.PutMadeUpRowsReply, error) {
@@ -23,11 +25,19 @@ func (h *Handler) PutMadeUpRows(
 	}
 	settings := rows.Settings{Language: madeup.Language}
 	var writes []types.TransactWriteItem
-	for _, item := range []rows.Item{
+	items := []rows.Item{
 		rows.Membership(request.Caller.Role, madeup.Account),
 		rows.SettingsItem(madeup.Account, settings),
 		rows.SettingsItem(madeup.OtherAccount, settings),
+	}
+	for account, address := range map[string]string{
+		madeup.Account:      madeup.Address,
+		madeup.OtherAccount: madeup.OtherAddress,
 	} {
+		claim := addresses.Claim{Address: addresses.Address{Kind: madeup.AddressKind, Value: address}, Account: account}
+		items = append(items, claim.Items()...)
+	}
+	for _, item := range items {
 		writes = append(writes, types.TransactWriteItem{Put: &types.Put{TableName: &h.table, Item: item}})
 	}
 	_, err = dynamodb.NewFromConfig(config).TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{TransactItems: writes})
