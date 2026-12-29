@@ -45,6 +45,7 @@ type world struct {
 	browse       func(link string) // what the person does with the link
 	grant        func(code string) (status int, body string)
 	refuseRevoke bool
+	revoking     func() // what happens meanwhile
 	published    map[string]string
 
 	mu        sync.Mutex
@@ -155,6 +156,9 @@ func (w *world) newCognito() *httptest.Server {
 	})
 	mux.HandleFunc("POST /oauth2/revoke", func(rw http.ResponseWriter, r *http.Request) {
 		w.happened("revoke " + r.PostFormValue("token") + " of " + r.PostFormValue("client_id"))
+		if w.revoking != nil {
+			w.revoking()
+		}
 		if w.refuseRevoke {
 			rw.WriteHeader(http.StatusBadRequest)
 			_, _ = io.WriteString(rw, `{"error":"invalid_request","error_description":"`+r.PostFormValue("token")+`"}`)

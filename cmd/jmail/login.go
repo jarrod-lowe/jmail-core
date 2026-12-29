@@ -121,6 +121,10 @@ func (o outside) logout(ctx context.Context, env string, out io.Writer) error {
 	if err := o.cognito(now).revoke(ctx, token); err != nil {
 		return fmt.Errorf("you are still logged in to %s, as the login couldn't be ended: %w", env, err)
 	}
+	// Another window may have logged in while Cognito was asked. That login has to stay, or nobody could end it.
+	if still, err := savedToken(o.passwords, env); err == nil && still != token && still != "" {
+		return fmt.Errorf("the login to %s is ended, but you logged in again meanwhile: run `jmail logout` again to end that one too", env)
+	}
 	if err := o.passwords.Delete(service, env); err != nil {
 		return fmt.Errorf("the login to %s is ended, but the computer's password store still has it: %s", env, printable(err.Error()))
 	}

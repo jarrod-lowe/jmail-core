@@ -301,6 +301,16 @@ func TestTheLoginFromBeforeIsLost(t *testing.T) {
 	failsWith(t, err, "couldn't be saved", "login from before", "30 days")
 }
 
+// A login that is saved while the one from before is ended must stay, or nobody could end it.
+func TestLoggingInDuringLogout(t *testing.T) {
+	w := newWorld(t)
+	w.store.saved["jmail/test"] = oldToken
+	w.revoking = func() { w.store.saved["jmail/test"] = newToken }
+	_, err := w.run(t.Context(), "logout")
+	failsWith(t, err, "logged in again")
+	w.store.only(t, newToken)
+}
+
 func TestLogout(t *testing.T) {
 	w := newWorld(t)
 	w.store.saved["jmail/test"] = oldToken
