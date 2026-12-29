@@ -2,7 +2,7 @@
 SHELL := /bin/bash
 UV := uv run --quiet
 
-.PHONY: test lint fmt demo json size
+.PHONY: test lint fmt demo size
 
 test:
 	$(UV) pytest
@@ -18,10 +18,6 @@ fmt:
 ## Every walk-through, as tables.
 demo:
 	@$(UV) python spike.py demo
-
-## Writes rules/*.json from rules/*.txt. A test checks that they match.
-json:
-	@$(UV) python spike.py json
 
 ## Lines of code in each file, without blank lines, comments and docstrings.
 size:

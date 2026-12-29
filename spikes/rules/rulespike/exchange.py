@@ -5,22 +5,31 @@ again, with all the answers so far. A module keeps nothing between calls.
 """
 
 import json
-from datetime import date
+from datetime import date, datetime
 
 ROUNDS = 2
 # What every plugin may ask, about a tag named after itself and one of its values. None is approved.
 QUESTIONS = ("thread", "tags")
-# All that a plugin may read of a message, if its manifest says so.
-READS = ("type", "from", "domain", "claimedFrom", "claimedDomain", "subject", "text")
-READS += ("hasFile", "arrived", "to", "toCount")
+# The parts that a plugin may want of a message or a thread that a rule gives it.
+PARTS = {
+    "message": (
+        *("type", "from", "domain", "claimedFrom", "claimedDomain", "subject", "text"),
+        *("hasFile", "arrived", "to", "toCount"),
+    ),
+    "thread": ("id", "isNew", "place", "timer", "next", "labels", "hasUnread", "hasOpen"),
+}
 # What an ID can be the ID of. It is written {"id": "th_1"} whatever it is, so what holds it says
 # which: an argument or a value, by its kind in the manifest, and a part of an answer, by this.
-IDS = ("thread", "label", "place", "type", "rule", "summariser")
+IDS = ("message", "thread", "label", "place", "type", "rule", "summariser")
 ANSWERS = {
     "thread": {"thread": "thread"},
     "contact": {"labels": "label"},
     "soFar": {"thread": "thread", "wantedThread": "thread"},
-    "decided": {"place": "place"},
+}
+# And the same for the parts of a message or a thread.
+KINDS = {
+    "message": {"type": "type"},
+    "thread": {"place": "place", "next": "place", "labels": "label"},
 }
 
 
@@ -33,15 +42,22 @@ def wire(value):
     return json.loads(json.dumps(value))
 
 
-def exchange(module, message, args, ask):
-    """Run one module, and return its values. `ask` answers one question."""
+def exchange(module, args, ask):
+    """Run one module, and return its values. It is sent its arguments, and nothing else. Of a
+    message or a thread, those are the parts it wants. `ask` answers one question."""
     manifest, answers = module["manifest"], []
-    was_given = given(args, manifest["args"])
-    if module["plugin"]:
-        message = {name: message[name] for name in manifest["reads"] if name in message}
-    was_given |= given(message, {"type": "type"})
+    kinds = {name: arg["kind"] for name, arg in manifest["args"].items()}
+    was_given = given(args, {name: kind for name, kind in kinds.items() if kind not in PARTS})
+    args = dict(args)
+    for name, value in args.items():
+        if (kind := kinds[name]) in PARTS:
+            wants = manifest["args"][name]["reads"]
+            parts = ask({"find": "parts", "by": kind, "is": value["id"], "reads": wants})
+            was_given |= given(parts, KINDS[kind])
+            was_given |= {(kind, value["id"])} if "id" in wants else set()
+            args[name] = parts
     for round_number in range(ROUNDS + 1):
-        reply = wire(module["run"](wire(message), wire(args), wire(answers)))
+        reply = wire(module["run"](wire(args), wire(answers)))
         if "result" in reply:
             return checked(manifest, reply["result"], was_given)
         if round_number == ROUNDS:
@@ -103,10 +119,18 @@ def is_date(value):
         return False
 
 
+def is_time(value):
+    try:
+        return "T" in value and bool(datetime.fromisoformat(value))
+    except (TypeError, ValueError):
+        return False
+
+
 FITS = {
     "text": is_text,
     "addresses": lambda value: is_list(value) and all(map(is_text, value)),
     "yesNo": lambda value: isinstance(value, bool),
     "number": lambda value: isinstance(value, int | float) and not isinstance(value, bool),
     "date": is_date,
+    "time": is_time,
 }

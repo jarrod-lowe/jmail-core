@@ -191,10 +191,9 @@ opaque. Because it is fixed by the content, file names and rows are the same on 
 
 - **A `deliveryId` seen before** (the last 20 are kept): a retry. Nothing changes, and the stored result
   is returned.
-- **New `deliveryId`:** a second real delivery, such as mail to yourself. Core adds the delivered address. No
-  [rule](RULES.md) runs, with one exception. **If core only had the copy you sent,** this is its first arrival, and
-  counts as new mail. It stays in the thread it is in, as [`joinThread` never moves a
-  message](RULES.md#joining-a-thread).
+- **New `deliveryId`:** a second real delivery. Core adds the delivered address. **No [rule](RULES.md) runs, whether
+  the first one arrived or you sent it** (proposed). So mail to yourself stays in the thread that your own rules chose,
+  and nobody can do anything to your mail by sending you a copy of it.
 - **A copy the type marks `suspect` needs its own `dedupeKey`,** so it is a separate message. Otherwise a
   forged copy could move the real one into spam or, arriving first, take its place there.
 - **Purged, or being purged:** refused for 90 days by a tombstone, so a replayed queue can't bring back
@@ -281,7 +280,8 @@ puts it in a thread for itself alone, in spam. Without that rule, core still ref
 4. Otherwise it gives a [reference to a new thread](RULES.md#joining-a-thread), and a rule that joins it starts one.
 
 A message of yours needs none of this, as it [asks for a
-thread](CLIENT-NEEDS.md#which-thread-a-message-of-yours-goes-in). It is never looked up by its keys or its subject.
+thread](CLIENT-NEEDS.md#which-thread-a-message-of-yours-goes-in). It is never looked up by its keys or its subject, so
+`findThread` gives it a new thread.
 
 **Once the message is in a thread, whichever rule put it there or if it started one,** core points `own` and every
 `joins` key at that thread, **including keys of messages not yet seen**. One of these already used by another live
@@ -297,7 +297,9 @@ not yet seen counts only if the two messages share a participant besides the acc
 addresses. And a thread in spam takes a new message only [from the same verified
 sender](DATA-MODEL.md#trash-spam-and-new-mail).
 
-A key that leads to a thread being purged counts as absent. In a weak key, only that thread's entry does.
+A key that leads to a thread being purged counts as absent. So does one that leads to a thread in spam, unless this
+message [may join it](DATA-MODEL.md#trash-spam-and-new-mail), and the next key is tried. In a weak key, only that
+thread's entry does.
 
 If the keys lead to two threads, the first wins and core records a merge candidate, unless
 a rule of the user's chose the thread. Acting on it

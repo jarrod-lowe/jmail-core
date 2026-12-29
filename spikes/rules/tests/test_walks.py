@@ -3,6 +3,7 @@
 import pytest
 
 from rulespike import walks
+from rulespike.build import STOP, do, pick
 from rulespike.setup import TWO_LABELS, load, two_plugins
 
 TWO = {"yours": two_plugins(), "contacts": TWO_LABELS}
@@ -44,11 +45,11 @@ def test_a_shop_that_uses_a_list_is_not_a_newsletter():
     assert not newsletter["notify"]
 
 
-def test_a_question_midway_keeps_the_thread_where_you_see_it():
+def test_a_question_midway_doesnt_keep_the_thread():
     walk = walks.question()
     assert threads(walk) == [1] * 5
     assert walk.rows[2]["rules"][0] == "Replies to you"
-    assert (walk.rows[-1]["place"], walk.rows[-1]["todo"]) == ("inbox", [])
+    assert (walk.rows[-1]["place"], walk.rows[-1]["todo"]) == ("archive", [])
 
 
 def test_two_orders_from_one_shop_stay_apart():
@@ -205,7 +206,7 @@ def test_with_only_the_starting_rules_everything_is_in_the_inbox():
 
 def test_a_description_changes_nothing_that_a_rule_does():
     yours = load("yours")
-    changed = [r | {"description": "stop\nmoveThread place=trash"} for r in yours]
+    changed = [r | {"description": [STOP, do("moveThread", place=pick("trash"))]} for r in yours]
     without = [{k: v for k, v in r.items() if k != "description"} for r in yours]
     assert changed != yours != without
     expected = walks.order().rows
@@ -237,7 +238,7 @@ def test_what_happens_when_you_press_send():
 
 def test_what_happens_to_what_you_write():
     keep, new, usual = "Where you wrote it", "New thread of yours", "Summarise what you write"
-    bin_, none = "Not left in Trash", "No thread yet"
+    bin_ = "Not left in Trash"
     assert [
         (r["what"], r["thread"], r["place"], r["labels"], r["rules"]) for r in walks.writing().rows
     ] == [
@@ -245,10 +246,10 @@ def test_what_happens_to_what_you_write():
         ("You answer", "th_2", "inbox", [], [keep, usual]),
         ("She answers", "th_2", "inbox", [], ["Replies to you", "Summarise", "Notify"]),
         ("A note in her thread", "th_2", "inbox", [], [keep, usual]),
-        ("Something new", "th_3", "now", [], [new, usual, none]),
+        ("Something new", "th_3", "now", [], ["Join", new, usual]),
         ("About the boat, from her thread", "th_4", "archive", ["x"], ["Boat", usual]),
         ("Boat, held", "th_2", "inbox", [], ["Forgotten attachment"]),
         ("Boat, sent anyway", "th_4", "archive", ["x"], ["Boat", usual]),
         ("In trash", "th_2", "inbox", [], [keep, usual, bin_]),
-        ("Its thread was deleted", "th_5", "now", [], [new, usual, none]),
+        ("Its thread was deleted", "th_5", "now", [], ["Join", new, usual]),
     ]

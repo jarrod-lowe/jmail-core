@@ -27,7 +27,8 @@ Nothing is built. **Designed** means another page says how. **Proposed** means i
 | Tell a person from a shop or a machine, and what belongs together | [`senderKind` and `about`](ORGANISING.md#who-sent-it-and-what-its-about) | Designed | 5 |
 | Move a thread, or many, in one call | `threads:modify` | Designed | 5 |
 | Move a thread without hiding a reply that came meanwhile | [`seen`](ORGANISING.md#moving-a-thread-that-has-just-changed) | Designed | 5 |
-| Undo a move | The opposite change | Designed | 5 |
+| Undo a move | The opposite change, with the timer that the thread had, as [a move cancels it](RULES.md#moving-a-thread-cancels-its-timer) | Designed | 5, 6 |
+| Set, change or clear a thread's timer, alone or with a move | `timer` in `threads:modify`. [**A move without one cancels it**](RULES.md#moving-a-thread-cancels-its-timer) | Designed | 6 |
 | Leave some for later | `leftAt` | [Proposed](#left-for-later) | 10 |
 | **Keep track of threads** | | | |
 | List a place, with the day each thread comes back, and why one did | [The place's entry](ORGANISING.md#places) on the thread | Designed | 5, 6 |
@@ -45,11 +46,12 @@ Nothing is built. **Designed** means another page says how. **Proposed** means i
 | Undo deleting a label | `labels:restore` | [Proposed](#undoing-a-deleted-label) | 10 |
 | Build a rule from an email, with matches and near misses | [Rules](RULES.md#making-one) | Designed | 6 |
 | Say what a change to a rule would do before it is saved, such as how many threads would be deleted | [`rules:preview`](RULES.md#making-one) | Designed | 6, 9 |
+| Change how long mail stays in trash, spam or any other place | A rule, ["Keep for 30 days"](RULES.md#after-a-thread-moves) or one like it | Designed | 9 |
 | Block a sender, or a whole domain | The label "Blocked" [on the person](ORGANISING.md#contacts), like any other. [The rule](RULES.md#trash-and-spam) does the rest | Designed | 6 |
 | Leave mail out of summaries, or give it a summary of the user's own | [Summaries by rule](RULES.md#summaries) | Designed | 7 |
 | Archive, file or mark mail read by rule, and know which rule did it | [Your rules](RULES.md#when-your-rule-moves-a-thread) | Designed | 6 |
 | Send messages like one to a thread the user picks | [Joining a thread](RULES.md#joining-a-thread) | Designed | 6 |
-| Archive a thread by rule after a delay, or bring it back on a date in the message, and know when | [Days and delays](RULES.md#days-and-delays) | Designed | 6 |
+| Archive a thread by rule after an hour, say, or bring it back on a date in the message, and know when | [Timers](RULES.md#timers) | Designed | 6 |
 | Add a next step or note by rule, or [finish one](RULES.md#finishing-messages), and know which rule did | [Adding a message](RULES.md#adding-a-message) | Designed | 11 |
 | List, edit, move, turn off and delete the rules of each trigger, and know which always run, and which jmail stopped and why | [Order](RULES.md#order-and-stop), [`enabled` and `problem`](RULES.md#turning-a-rule-off), [after everything](RULES.md#after-everything) | Designed | 6, 9 |
 | Know which starting rules are new or changed, compare old and new, answer each, and put one back. Know which close a security hole | [`rules:starting`](RULES.md#when-starting-rules-change), with `security: true` | Designed | 6 |
@@ -113,7 +115,7 @@ is never changed, and is deleted by the thread.
 
 - **`PATCH /messages/{id}`** replaces its content, as a new version, and sets `editedAt`. It carries the `rev` it
   started from, so two devices can't overwrite each other: the second gets `conflict`.
-- **`POST /messages:delete`** hides it at once, and `jobs` erases it after 30 days, as for trash. `POST /messages:restore`
+- **`POST /messages:delete`** hides it at once, and `jobs` erases it after 30 days. `POST /messages:restore`
   brings it back before then. Undoing a save is a delete.
 - Deleting the only message in a thread puts the thread in `trash` instead. One whose [rules haven't run
   yet](RULES.md#after-you-save-or-send) is just hidden.

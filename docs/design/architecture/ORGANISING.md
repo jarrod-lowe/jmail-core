@@ -26,7 +26,7 @@ What core knows about a label:
 | | Says | Example |
 | --- | --- | --- |
 | `set` | A thread has exactly one label from this set. **Core enforces it,** so no client can get it wrong. `place` is the only set | `place` for Desk, none for Travel |
-| `needsDay` | It can only be put on with a day | A day |
+| `needsTimer` | By hand, it can only be put on with a [timer](RULES.md#timers) | A day |
 | `indexed` | It is [in the search index](#labels-are-in-the-search-index) | Yes for your own labels |
 | `putOnBy` | Who may put it on: you, your rules, or only core | Only core for Sent |
 | `name` | Yours, and never translated. A built-in label has none, and its [words](PROTOCOL.md#languages) come from core | – |
@@ -83,7 +83,7 @@ afterwards**. Checking them later could lose the right message before its label 
 | `listen`, `desk`, `think` | Waiting | Needs headphones, a desk, or some thought |
 | `day` | Waiting | Comes back on a day, or sooner if something arrives |
 | `archive` | – | Done with, and kept |
-| `trash`, `spam` | – | Deleted after 30 days, or as long as [your rule says](RULES.md#deleting-for-good) |
+| `trash`, `spam` | – | Deleted after 30 days, by [rules you can change](RULES.md#after-a-thread-moves) |
 
 **Core's code names only `inbox`, `trash` and `spam`:** the place to fall back on, and the two with
 [protections of their own](RULES.md#what-core-makes-sure-of). The rest are only in the data files of labels and rules.
@@ -91,12 +91,13 @@ afterwards**. Checking them later could lose the right message before its label 
 **Moving a thread is putting on another place.** Core takes the old one off in the same commit. Taking a place off without
 giving another is refused, and so is giving two.
 
-The entry for a thread's place replaces what were separate fields, and all of it goes when the thread next moves:
+The entry for a thread's place replaces what were separate fields, and all of it goes when the thread next moves. **So
+does its timer, unless one is set with the move.** [Why, and in full](RULES.md#moving-a-thread-cancels-its-timer).
 
 | A client wants | From the place's entry |
 | --- | --- |
 | How long it has been there | `at` |
-| The day it returns | `day` |
+| [Its timer](RULES.md#timers), and where the thread goes then | `timer`, with `at`, `next` and `by` |
 | Why it came back | `by`, `at` and `from` |
 | When you last said that you still want it | `keptAt`, the same on every device |
 | When it was [left for later](CLIENT-NEEDS.md#left-for-later) | `leftAt` |
@@ -104,7 +105,7 @@ The entry for a thread's place replaces what were separate fields, and all of it
 The last two are the user's answers, so nothing else can give them.
 
 **Moving a thread is one call,** done when it is answered, and other devices get it by sync. There is no second step
-to confirm it.
+to confirm it. The [`thread.moved` rules](RULES.md#after-a-thread-moves) have run by then.
 
 ### Moving a thread that has just changed
 
@@ -114,18 +115,20 @@ carries `seen`**, the newest message the client held.
 
 - **If newer incoming messages have arrived, the result is as though they came just after the move.** Archiving then
   leaves the thread in `inbox`, and moving it to `desk` leaves it in `now`. Core takes the unseen messages in order,
-  and for each runs [your rules](RULES.md#order-and-stop) again for its place alone (proposed), with the thread where
-  you moved it. What they said on arrival doesn't count, as the thread was somewhere else then. No plugin is called
-  again, as [what it gave is kept](MODULES.md#keeping-results).
-- **So mail that a rule archives doesn't undo your move,** as [that rule can't move a thread out of a waiting
-  place](RULES.md#when-your-rule-moves-a-thread).
+  and for each runs [your rules](RULES.md#order-and-stop) again for its place and timer alone (proposed), with the
+  thread where you moved it. What they said on arrival doesn't count, as the thread was somewhere else then. No plugin
+  is called again, as [what it gave is kept](MODULES.md#keeping-results).
+- **So a rule that archives such mail can undo your move,** unless it [looks at the thread's place
+  first](RULES.md#when-your-rule-moves-a-thread).
 - **So an automatic reply** leaves a thread you moved to `desk` there, and brings one you archived back to `inbox`,
   just as if it had come later.
-- **A [day or delay](RULES.md#days-and-delays) that a rule set for an unseen message** still counts, from when that
-  message arrived. If its time has passed, a day is no choice, and a delayed move happens at the next hourly job.
+- **A [timer](RULES.md#timers) that a rule sets for an unseen message** counts too, from when that message arrived. If
+  its time has passed, it comes within the hour.
+- **[`thread.moved`](RULES.md#after-a-thread-moves) runs once,** after all of that.
 - **Marking read marks only what was seen,** so the newer message stays unread.
 - Moving to `spam` or `trash`, or deleting for good, is refused with `conflict` instead.
-- **Undo works the same way,** as it is an ordinary change carrying `seen`.
+- **Undo works the same way,** as it is an ordinary change carrying `seen`. It puts back the place and the timer
+  together.
 - Other labels don't need it.
 - The reply gives each thread's real new state, which may not be the one asked for.
 
@@ -223,11 +226,8 @@ They have [a page of their own](RULES.md), and so has [what they know](MODULES.m
   mail in one that is in `spam`. [Rules](RULES.md#the-starting-rules) do both (proposed).
 - **"No answer yet" isn't stored.** A client can work it out from the messages: you wrote last, private messages
   aside. So "wait for a reply" is just `day`, and every wait ends.
-- **Once an hour `jobs` returns the threads whose day [has started](#when-a-day-starts).** Each has a `DUE` row, removed
-  in the same commit as any move.
-  A [delay](RULES.md#days-and-delays) uses the same kind of row and the same job.
-- **How long trash and spam are kept is a number in a rule,** "Emptying", and changing it [counts for what is already
-  there](RULES.md#deleting-for-good).
+- **A thread comes back from `day` by a rule,** "Its time", [when its timer comes](RULES.md#when-its-time-comes).
+  Archiving after an hour, and emptying trash and spam, work the same way.
 
 ### When a day starts
 
@@ -235,14 +235,12 @@ They have [a page of their own](RULES.md), and so has [what they know](MODULES.m
 `dayStartsAt`, and is 7 unless you change it (the owner, 2026-12-28). It is a whole hour, and a thread can be up to an
 hour late.
 
-- **It is one setting for every thread that comes back on a day,** whether you or a rule picked the day. So a rule gives
-  only a date.
+- **It is one setting for every timer that is a date,** whether you or a rule set it.
 - **The time zone is the account's,** another setting. It isn't the device's or the sender's.
-- **Core stores the day, and not a moment.** So if you change either setting, threads that are waiting follow it. Friday
-  is then Friday morning where you are now.
+- **Core stores such a timer as the day, and not a moment.** So if you change either setting, threads that are waiting
+  follow it. Friday is then Friday morning where you are now.
 - **A date in a message is used as written.** "Due 15 January" is the 15th in your time zone, wherever it was sent from.
-- **Later, a time for one thread,** such as 5 pm today. It would be an optional `time` on
-  [`moveThread`](RULES.md#days-and-delays), and on `threads:modify`.
+- **A timer can be a moment instead,** such as 5 pm today, and then this hour doesn't matter.
 
 ## Undecided
 

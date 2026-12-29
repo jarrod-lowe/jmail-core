@@ -2,26 +2,40 @@
 
 import pytest
 
+from rulespike.build import (
+    READ,
+    STOP,
+    changed,
+    do,
+    pick,
+    put_off,
+    ref,
+    rule,
+    run,
+    when,
+    without,
+)
 from rulespike.core import summary_of
-from rulespike.notation import parse, show
 from rulespike.setup import account, load
-from rulespike.walks import CI, COURIER, NAS, POWER, SHOP, SISTER, Walk, crashes, swap
+from rulespike.walks import CI, COURIER, POWER, SHOP, SISTER, Walk, crashes, swap
 
 WATCH = "Watch for order"
 BILL = "Amount due $120."
 
 
-NOT_PEOPLE_YOU_KNOW = "  run contacts email=message.from\n  if contacts.count is 0\n"
+NOT_PEOPLE_YOU_KNOW = [run("contacts", email=ref("message.from")), when("contacts.count", "is", 0)]
 
 
-def yours(old="", new="", guarded=True):
-    """Your rules, with some text replaced, or with "Newsletters" not leaving contacts alone."""
-    text = show(load("yours"))
+FINISH = do("finishMessages", thread=ref("joinThread.thread"), rule=pick("order-placed"))
+
+
+def yours(*dropped, guarded=True):
+    """Your rules, with some steps left out, or with "Newsletters" not leaving contacts alone."""
+    rules = load("yours")
     if not guarded:
-        assert text.count(NOT_PEOPLE_YOU_KNOW) == 1
-        text = text.replace(NOT_PEOPLE_YOU_KNOW, "")
-    assert old in text
-    return parse(text.replace(old, new, 1))
+        rules[-1] = without(rules[-1:], *NOT_PEOPLE_YOU_KNOW)[0]
+    assert all(any(step in rule["steps"] for rule in rules) for step in dropped)
+    return without(rules, *dropped)
 
 
 def delivered(walk, **extra):
@@ -43,12 +57,12 @@ def test_mail_from_two_senders_can_be_archived_and_the_old_check_said_no():
     assert row["place"] == "archive"
 
 
-def test_an_alert_from_the_same_sender_keeps_the_thread_if_only_a_reply_header_put_it_there():
+def test_a_danger_an_alert_that_a_reply_header_put_there_is_archived_with_the_rest():
     walk = Walk("")
     first = walk.mail("", CI, "Build failed on main")
     walk.mail("", CI, "New sign-in to your account", references=[first["message"]])
     row = walk.mail("", CI, "Build passed on main")
-    assert (row["thread"], row["todo"], row["place"]) == (first["thread"], [], "now")
+    assert (row["thread"], row["todo"], row["place"]) == (first["thread"], [], "archive")
 
 
 def test_still_a_danger_an_alert_that_your_rule_joined_is_archived_with_the_rest():
@@ -59,54 +73,10 @@ def test_still_a_danger_an_alert_that_your_rule_joined_is_archived_with_the_rest
     assert not walk.core.messages[alert["message"]]["read"]
 
 
-@pytest.mark.parametrize("kept_by", ["a move", "a note"])
-def test_what_you_did_by_hand_keeps_the_thread(kept_by):
-    walk = Walk("")
-    thread = walk.mail("", SHOP, "Order 1001", "Thank you.")["thread"]
-    if kept_by == "a move":
-        walk.core.you_move(thread, "desk")
-    else:
-        walk.write(thread, "note", private=True)
-    # From desk, the shop's next email brings it to now, as any answer does.
-    assert delivered(walk)["place"] == ("now" if kept_by == "a move" else "inbox")
-
-
 def test_a_next_step_of_another_rule_keeps_the_thread():
-    walk = Walk("", yours=yours("  finishMessages rule=order-placed\n"))
+    walk = Walk("", yours=yours(FINISH))
     walk.mail("", SHOP, "Order 1001", "Thank you.")
     assert delivered(walk)["place"] == "inbox"
-
-
-def test_archiving_by_hand_once_doesnt_stop_the_rule_for_ever():
-    """A thread for backups lives for years. What was done before it was last archived is over."""
-    walk = Walk("")
-    walk.mail("", NAS, "Backup failed")
-    walk.core.you_move("th_backups", "now")
-    assert walk.mail("", NAS, "Backup succeeded")["place"] == "now"
-    walk.core.you_move("th_backups", "archive")
-    walk.mail("", NAS, "Backup failed")
-    assert walk.mail("", NAS, "Backup succeeded")["place"] == "archive"
-
-
-def test_nor_does_mail_that_a_rule_archived_long_ago():
-    text = """
-rule file "File"
-  run message
-  if message.subject is "old news"
-  moveThread place=archive
-
-rule keep "Keep together"
-  run message
-  if message.domain is "nas.example"
-  joinThread thread=th_backups"""
-    walk = Walk("", yours=[*parse(text), *load("yours")])
-    first = walk.mail("", NAS, "Backup failed")
-    walk.core.you_move("th_backups", "archive")
-    # A reply header put this one there, not a rule of yours, and then it was archived.
-    reply = {"references": [first["message"]]}
-    assert walk.mail("", SHOP, "old news", **reply)["thread"] == "th_backups"
-    walk.mail("", NAS, "Backup failed")
-    assert walk.mail("", NAS, "Backup succeeded")["place"] == "archive"
 
 
 # --- 2. A rule that ends before its `stop` ---
@@ -126,15 +96,18 @@ def test_a_rule_that_ends_early_lets_a_wide_one_below_hide_the_mail():
 
 def test_the_other_way_is_a_rule_above_that_only_stops():
     """This works too, and guards every rule below it."""
-    text = """
-rule known-senders "Known senders"
-  run message
-  run contacts email=message.from
-  if contacts.count isNot 0
-  stop
-"""
+    text = [
+        rule(
+            "known-senders",
+            READ,
+            run("contacts", email=ref("message.from")),
+            when("contacts.count", "isNot", 0),
+            STOP,
+            name="Known senders",
+        )
+    ]
     rules = yours(guarded=False)
-    rules = [*rules[:-1], *parse(text), rules[-1]]
+    rules = [*rules[:-1], *text, rules[-1]]
     assert a_bill_when_the_plugin_has_crashed(rules) == "inbox"
     assert a_bill_when_the_plugin_has_crashed(rules, swap("contacts", crashes)) == "inbox"
 
@@ -143,9 +116,9 @@ rule known-senders "Known senders"
     ("sender", "verified", "contacts_work", "place"),
     [
         ("news@garden.example", True, True, "archive"),
-        ("news@garden.example", False, True, "archive"),
+        ("news@garden.example", False, True, "inbox"),  # nobody knows who it is really from
         (SHOP, True, True, "inbox"),
-        (SHOP, False, True, "archive"),  # nobody knows who it is really from
+        (SHOP, False, True, "inbox"),
         (SHOP, True, False, "inbox"),
         ("news@garden.example", True, False, "inbox"),
     ],
@@ -160,25 +133,30 @@ def test_what_newsletters_archives(sender, verified, contacts_work, place):
 
 
 @pytest.mark.parametrize(
-    "exception", ["contacts.labels containsNot lb_family", 'contacts.id containsNot "sister"']
+    "exception",
+    [
+        when("contacts.labels", "containsNot", pick("lb_family")),
+        when("contacts.id", "containsNot", "sister"),
+    ],
 )
 def test_an_exception_still_protects_when_the_module_has_failed(exception):
     """`isNot` and `missing` would hold, and so archive your family's mail."""
-    text = f"""
-rule tidy "Tidy"
-  run message
-  run contacts email=message.from
-  if {exception}
-  moveThread place=archive"""
-    walk = Walk("", yours=parse(text))
+    text = [
+        rule(
+            "tidy",
+            READ,
+            run("contacts", email=ref("message.from")),
+            exception,
+            do("moveThread", place=pick("archive")),
+        )
+    ]
+    walk = Walk("", yours=text)
     assert walk.mail("", SHOP, "Hello")["place"] == "archive"
     assert walk.mail("", SISTER, "Hello")["place"] == "inbox"
-    failed = Walk("", yours=parse(text), replace=[swap("contacts", crashes)])
+    failed = Walk("", yours=text, replace=[swap("contacts", crashes)])
     assert failed.mail("", SISTER, "Hello")["place"] == "inbox"
-    # Somebody unknown has no labels, so an email that only claims to be from your sister isn't
-    # an exception. With no ID at all, the text isn't there to compare.
-    forged = walk.mail("", SISTER, "Hello", verified=False)["place"]
-    assert forged == ("archive" if "labels" in exception else "inbox")
+    # Nor does it do anything to an email that only claims to be from your sister.
+    assert walk.mail("", SISTER, "Hello", verified=False)["place"] == "inbox"
 
 
 def test_the_wrong_order_hides_a_confirmation():
@@ -195,17 +173,30 @@ def test_the_wrong_order_hides_a_confirmation():
 
 
 def test_a_bad_date_must_not_end_the_rule():
-    """Under the older design a `run` that gave nothing ended the rule, as this `if` does."""
-    new = """
-rule bill "Bill"
-  run bill
-  run dates as pay from=bill.due daysBefore=3 within=60
-  moveThread place=day date=pay.day
-  addMessage type=next-step text="Pay it"
-"""
-    old = new.replace("  moveThread", "  if pay.day exists\n  moveThread")
+    """Under the older design a `run` that gave nothing ended the rule. Now an `if` does, and is
+    needed above the move, or it would be in `day` with no timer. So what is to be done whatever the
+    date goes above the `if`."""
+    new = [
+        rule(
+            "bill",
+            run("bill", message=ref("trigger.message")),
+            run(
+                "dates",
+                "pay",
+                now=ref("trigger.now"),
+                from_=ref("bill.due"),
+                daysBefore=3,
+                within=60,
+            ),
+            do("addMessage", type=pick("next-step"), text="Pay it"),
+            when("pay.day", "exists"),
+            *put_off(ref("pay.day")),
+        )
+    ]
+    *above, add, exists, move, timer = new[0]["steps"]
+    old = [rule("bill", *above, exists, add, move, timer)]
     for text, todo in ((old, []), (new, ["Pay it"])):
-        row = Walk("", yours=parse(text)).mail("", POWER, "Your bill", f"{BILL} Due 2099-01-01.")
+        row = Walk("", yours=text).mail("", POWER, "Your bill", f"{BILL} Due 2099-01-01.")
         assert (row["place"], row["todo"]) == ("inbox", todo)
 
 
@@ -221,16 +212,16 @@ def test_isnot_also_holds_when_the_module_failed():
 
     def bills(check):
         """Without its exception for family and shops, which doesn't hold then either."""
-        rules = yours("  if contacts.labels containsNot lb_family, lb_orders\n")
-        return parse(show(rules).replace("contacts.count atLeast 1", check))
+        rules = yours(when("contacts.labels", "containsNot", pick("lb_family"), pick("lb_orders")))
+        return changed(rules, when("contacts.count", "atLeast", 1), check)
 
-    assert stranger(bills("contacts.count atLeast 1")) == []
-    assert stranger(bills("contacts.count isNot 0")) != []
+    assert stranger(bills(when("contacts.count", "atLeast", 1))) == []
+    assert stranger(bills(when("contacts.count", "isNot", 0))) != []
 
 
 def test_a_step_for_every_order_email_would_come_back_after_delivery():
     """Why "Order placed" is a rule of its own."""
-    every = yours('  if order.status is "placed"\n')
+    every = yours(when("order.status", "is", "placed"))
     for rules, left in ((yours(), []), (every, ["Watch for order"])):
         walk = Walk("", yours=rules)
         walk.mail("", SHOP, "Order 1001", "Thank you.")
@@ -278,17 +269,25 @@ def test_a_shop_that_says_delivered_with_no_tracking_number_means_all_of_it():
     assert walk.mail("", SHOP, "Order 1001", "It has been delivered.")["place"] == "archive"
 
 
-PRIVATE = """
-rule private "Private"
-  run bill
-  if bill.isBill is true
-  summariseThread summariser=none
-"""
+PRIVATE = [
+    rule(
+        "private",
+        run("bill", message=ref("trigger.message")),
+        when("bill.isBill", "is", True),
+        do("summariseThread", summariser=pick("none")),
+    )
+]
 
 
 def test_the_word_none_as_your_own_text_is_only_text():
     """Only the real `none` keeps the text back. This is the same whether `bill` ran or not."""
-    rules = parse(PRIVATE.replace("summariser=none", 'summariser=text text="none"'))
+    rules = [
+        rule(
+            "private",
+            *PRIVATE[0]["steps"][:-1],
+            do("summariseThread", summariser=pick("text"), text="none"),
+        )
+    ]
     ran = Walk("", yours=rules)
     ran.mail("", POWER, "Your bill", BILL)
     assert ran.core.messages["m1"]["summary"] == {"summariser": "text", "text": "none"}
@@ -308,13 +307,15 @@ def test_one_reader_says_what_a_summary_step_means():
 
 def test_text_stays_private_even_if_a_later_rule_gives_text_of_your_own():
     """Your own text would leave the message open to a later AI summary of the thread."""
-    later = """
-rule later "Later"
-  run message
-  if message.type is email
-  summariseThread summariser=text text="A bill"
-"""
-    rules = parse(PRIVATE + later)
+    later = [
+        rule(
+            "later",
+            READ,
+            when("message.type", "is", pick("email")),
+            do("summariseThread", summariser=pick("text"), text="A bill"),
+        )
+    ]
+    rules = PRIVATE + later
     walk = Walk("", yours=rules, replace=[swap("bill", crashes)])
     assert walk.mail("", POWER, "Your bill", BILL)["summary"] == "none"
     walk = Walk("", yours=rules)
@@ -323,9 +324,9 @@ rule later "Later"
 
 
 def test_text_stays_private_when_the_module_that_would_say_so_has_failed():
-    walk = Walk("", yours=parse(PRIVATE), replace=[swap("bill", crashes)])
+    walk = Walk("", yours=PRIVATE, replace=[swap("bill", crashes)])
     assert walk.mail("", POWER, "Your bill", BILL)["summary"] == "none"
-    walk = Walk("", yours=parse(PRIVATE))
+    walk = Walk("", yours=PRIVATE)
     assert walk.mail("", POWER, "Your bill", BILL)["summary"] == "none"
     assert walk.mail("", POWER, "Hello")["summary"] == "standard"
 
@@ -335,14 +336,14 @@ def test_a_rule_can_ask_for_a_new_thread_even_for_a_reply():
     first = walk.mail("", POWER, "Hello")
     core = walk.core
     core.rules = account(
-        parse(
-            f"""
-rule apart "Apart"
-  run message
-  if message.from is "{POWER}"
-  joinThread thread=new
-"""
-        )
+        [
+            rule(
+                "apart",
+                READ,
+                when("message.from", "is", POWER),
+                do("joinThread", thread=pick("new")),
+            )
+        ]
     )
     walk.mail("", POWER, "Re: Hello", references=[first["message"]])
     threads = {m["thread"] for m in core.messages.values()}
@@ -353,12 +354,12 @@ rule apart "Apart"
 def test_a_module_that_failed_isnt_tried_again_for_that_message():
     """Not even when an answer it was given has changed: it may be a paid call."""
 
-    def fails_late(message, args, answers):
+    def fails_late(args, answers):
         if not answers:
             return {"questions": [{"find": "thread", "by": "order.number", "is": "1"}]}
         raise RuntimeError("broken")
 
-    walk = Walk("", yours=parse(ORDER_ONLY), replace=[swap("order", fails_late)])
+    walk = Walk("", yours=ORDER_ONLY, replace=[swap("order", fails_late)])
     draft = walk.draft(SHOP, "Order 1")
     thread = walk.core.new_thread("inbox")
     walk.core.tag(("order.number", "1"), thread, may_move=True)
@@ -368,39 +369,12 @@ def test_a_module_that_failed_isnt_tried_again_for_that_message():
     assert plan["thread"] != thread
 
 
-ORDER_ONLY = """
-rule order "Order"
-  run message
-  if message.from is "%s"
-  run order
-  joinThread thread=order.thread
-""".replace("%s", SHOP)
-
-
-@pytest.mark.parametrize(("delay_to", "after"), [("archive", "archive"), ("trash", "now")])
-def test_a_delay_that_archives_a_thread_is_the_end_of_what_kept_it(delay_to, after):
-    """As when you archive it, or a rule does. A thread in trash isn't finished with that way."""
-    text = f"""
-rule later "Later"
-  run message
-  if message.subject is "code"
-  moveThreadLater place={delay_to} hours=1
-
-rule again "Again"
-  run message
-  if message.subject is "again"
-  joinThread thread=th_2
-  moveThread place=now
-
-rule clear "Clear"
-  run message
-  if message.subject is "clear"
-  joinThread thread=th_2
-  moveThread place=archive wholeThread=true
-"""
-    walk = Walk("", yours=parse(text))
-    assert walk.mail("", SHOP, "code")["thread"] == "th_2"  # no rule of yours put it there
-    walk.core.hours_pass(1)
-    assert walk.core.threads["th_2"]["place"] == delay_to
-    assert walk.mail("", SHOP, "again")["place"] == "now"
-    assert walk.mail("", SHOP, "clear")["place"] == after
+ORDER_ONLY = [
+    rule(
+        "order",
+        READ,
+        when("message.from", "is", SHOP),
+        run("order", message=ref("trigger.message"), issuer="ct_shop"),
+        do("joinThread", thread=ref("order.thread")),
+    )
+]

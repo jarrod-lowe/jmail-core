@@ -12,6 +12,7 @@ owns which address, the deploy roles, and not losing anything.
 | Who | What limits them |
 | --- | --- |
 | Someone sending hostile email | [Parsing limits](EMAIL.md#limits-on-hostile-email), the sanitiser and sandboxed frame, SES's sender checks, the [spam rule](DATA-MODEL.md#trash-spam-and-new-mail) |
+| A forged or unverified sender, by way of a careless rule | A rule that goes by the subject, the text or `message.claimedFrom` acts on anybody's mail. So a stranger could [put mail in one of your threads](RULES.md#joining-a-thread), and have that thread archived, trashed or marked as spam unread. **Core doesn't stop it** (the owner, 2026-12-29). They can't join a thread in spam, tag one, or delete anything but their own message. `suspect` mail joins nothing. A thread that is trashed can be taken out for 30 days with the starting rules, and brought back for 7 more. With a rule that [deletes what moves](RULES.md#what-core-doesnt-stop), only the 7 |
 | Someone on the internet with no login | The JWT check, invite-only accounts, throttling |
 | A logged-in user after another account | Membership on every request, then credentials limited to one account |
 | Someone with a stolen token or device | [Sessions](#sessions), and [decision A](#decisions) |
@@ -146,16 +147,21 @@ All by the owner, on 2026-12-26.
 
 | | Decided |
 | --- | --- |
-| A. Deleting everything from an unlocked device | Deleting for good, exporting and closing an account need a login within the last 10 minutes. Mail deleted that way is hidden at once, and [erased 7 days later](DATA-MODEL.md#deleting-for-good) |
+| A. Deleting everything from an unlocked device | Exporting and closing an account need a login within the last 10 minutes. What is deleted for good is hidden at once, and [erased 7 days later](DATA-MODEL.md#deleting-for-good). That deleting needed the same login is superseded, [below](#recent-login) |
 | B. Losing a passkey | [Someone with AWS access resets it](#getting-back-in-after-losing-a-passkey). Cognito does everything it can, and federation must stay possible |
 | C. Test and prod in one AWS account | Together for now, kept apart by [names](README.md#environments-and-releases). **Separated before really going live** |
 | D. DMARC failure when the sender's policy is `quarantine` | [Spam](EMAIL.md#what-email-supplies) |
 | E. When the AI spending alarm goes off | The operator can [pause summaries by hand](README.md#background-work). Nothing pauses by itself |
 
-**The recent login (A)** uses the token's `auth_time`. The app sends the user to Cognito with
-`prompt=login`, which Cognito also passes to a provider. Refreshing a token doesn't change `auth_time`. To
-check for each provider when federation comes: it may log someone in again without asking. The 7 days
-protect the mail either way.
+### Recent login
+
+**For exporting and closing an account,** core uses the token's `auth_time`. The app sends the user to Cognito with
+`prompt=login`, which Cognito also passes to a provider. Refreshing a token doesn't change `auth_time`. To check for
+each provider when federation comes: it may log someone in again without asking. Nothing else protects an export, while
+closing an account also waits 7 days.
+
+**Deleting for good needs none in core, by hand or by [a rule](RULES.md#deleting-for-good)** (the owner, 2026-12-29).
+Whether to ask for one first is up to the client. In core, the 7 days are the protection.
 
 ## Accepted risks
 

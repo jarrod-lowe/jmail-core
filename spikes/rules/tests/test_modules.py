@@ -5,34 +5,33 @@ from copy import deepcopy
 import pytest
 
 from rulespike import modules, walks
+from rulespike.build import READ, do, pick, ref, rule, run, when
 from rulespike.check import problems
-from rulespike.exchange import READS
-from rulespike.modules import ask, module
-from rulespike.notation import parse
+from rulespike.modules import ask, module, parts
 from rulespike.setup import IDS, new_core
 from rulespike.walks import SHOP, Walk, swap
 
-TRY_IT = """
-rule try "Try"
-  run message
-  if message.domain is "shop.example"
-  run evil {args}
-  joinThread thread=evil.thread
-  labelThread label=evil.label
-  moveThread place=evil.place
-"""
 
-
-def evil(result, args=None):
+def evil(result, **args):
     """A plugin that says whatever it is told to, in a rule that would act on it."""
 
-    def evil(message, given, answers):
-        return result(message, given, answers) if callable(result) else {"result": result}
+    def evil(given, answers):
+        return result(given, answers) if callable(result) else {"result": result}
 
     kinds = {"thread": "thread", "label": "label", "place": "place"}
-    wanted = dict.fromkeys(kinds, "text") if args is None else kinds
+    wanted = {"label": "label", "place": "place"}
+    wanted |= {"thread": {"kind": "thread", "reads": ["id"]}}
     plugin = module(evil, kinds | {"key": "text"}, wanted, plugin=True)
-    return Walk("", yours=parse(TRY_IT.format(args=args or "")), replace=[plugin])
+    try_it = rule(
+        "try",
+        READ,
+        when("message.domain", "is", "shop.example"),
+        run("evil", **args),
+        do("joinThread", thread=ref("evil.thread")),
+        do("labelThread", label=ref("evil.label")),
+        do("moveThread", place=ref("evil.place")),
+    )
+    return Walk("", yours=[try_it], replace=[plugin])
 
 
 @pytest.mark.parametrize(
@@ -58,13 +57,13 @@ def test_a_module_cant_hand_back_what_it_wasnt_given(result):
 
 def test_it_can_hand_back_what_it_was_given():
     refs = {"thread": {"id": "th_backups"}, "label": {"id": "lb_x"}}
-    walk = evil(refs, "thread=th_backups label=lb_x")
+    walk = evil(refs, thread=pick("th_backups"), label=pick("lb_x"))
     row = walk.mail("", SHOP, "Hello")
     assert (row["thread"], row["labels"], row["log"]) == ("th_backups", ["x"], [])
 
 
 def test_a_reference_of_one_kind_cant_be_used_as_another():
-    walk = evil({"place": {"id": "lb_x"}}, "label=lb_x")
+    walk = evil({"place": {"id": "lb_x"}}, label=pick("lb_x"))
     assert "Refused" in walk.mail("", SHOP, "Hello")["log"][0]
 
 
@@ -79,19 +78,22 @@ def test_a_reference_of_one_kind_cant_be_used_as_another():
 )
 def test_dates_gives_only_a_day_that_can_be_used(due, day):
     given = {"from": due, "daysBefore": 3, "within": 60}
-    result = modules.dates({"arrived": "2027-03-01"}, given, [])["result"]
+    result = modules.dates(given | {"now": "2027-03-01T07:00"}, [])["result"]
     assert result.get("day") == day
 
 
 def test_text_from_a_message_is_never_a_target_even_if_the_rule_says_so():
     """`check` refuses this rule. Core doesn't rely on that."""
-    text = """
-rule bad "Bad"
-  run message
-  joinThread thread=message.subject
-  labelThread label=message.subject
-  moveThread place=message.subject"""
-    walk = Walk("", yours=parse(text))
+    text = [
+        rule(
+            "bad",
+            READ,
+            do("joinThread", thread=ref("message.subject")),
+            do("labelThread", label=ref("message.subject")),
+            do("moveThread", place=ref("message.subject")),
+        )
+    ]
+    walk = Walk("", yours=text)
     for subject in ("th_backups", "trash", "spam"):
         row = walk.mail("", SHOP, subject)
         assert (row["place"], row["labels"]) == ("inbox", [])
@@ -127,15 +129,15 @@ def test_it_cant_ask_for_its_own_tags_on_a_thread_it_wasnt_given():
 
 
 def test_it_cant_ask_for_anothers_tags_on_a_thread_it_was_given():
-    def asks(message, args, answers):
+    def asks(args, answers):
         return {"questions": [ask("tags", "order.number", args["thread"]["id"])]}
 
-    row = evil(asks, "thread=th_backups").mail("", SHOP, "Hello")
+    row = evil(asks, thread=pick("th_backups")).mail("", SHOP, "Hello")
     assert "Refused: may not ask for tags by order.number" in row["log"][0]
 
 
 def test_every_plugin_may_ask_the_same_two_and_its_manifest_says_nothing_of_it():
-    def nosy(message, args, answers):
+    def nosy(args, answers):
         if not answers:
             return {"questions": [ask("thread", "nosy.key", "x")]}
         if len(answers) == 1:
@@ -145,13 +147,16 @@ def test_every_plugin_may_ask_the_same_two_and_its_manifest_says_nothing_of_it()
 
     plugin = module(nosy, {"key": "text", "thread": "thread"}, plugin=True)
     assert "questions" not in plugin["manifest"]
-    rules = """
-rule r "R"
-  run nosy
-  if nosy.key exists
-  joinThread thread=nosy.thread
-  tagThread value=nosy.key"""
-    walk = Walk("", yours=parse(rules), replace=[plugin])
+    rules = [
+        rule(
+            "r",
+            run("nosy"),
+            when("nosy.key", "exists"),
+            do("joinThread", thread=ref("nosy.thread")),
+            do("tagThread", value=ref("nosy.key")),
+        )
+    ]
+    walk = Walk("", yours=rules, replace=[plugin])
     first, second = (walk.mail("", sender, "Hello") for sender in (SHOP, "a@b.example"))
     assert first["thread"] == second["thread"] and first["log"] == second["log"] == []
 
@@ -184,8 +189,8 @@ def test_turning_a_plugin_off_and_on_again_leaves_the_rules_as_they_are():
     before = deepcopy(core.rules)
     assert before == new_core().rules
     manifests = {name: m["manifest"] for name, m in core.modules.items()}
-    for rule in core.rules:  # core still has the manifest, so each can be edited and saved
-        assert problems(rule, manifests, IDS) == []
+    for one in core.rules:  # core still has the manifest, so each can be edited and saved
+        assert problems(one, manifests, IDS) == []
     walk = Walk("")
     walk.core.off.add("order")
     assert walk.mail("", SHOP, "Order 1001", "Thank you.")["log"]
@@ -203,23 +208,27 @@ def test_only_a_plugin_can_be_off():
 def test_a_plugin_is_sent_only_the_parts_of_the_message_it_reads():
     seen = []
 
-    def evil(message, args, answers):
-        seen.append(set(message))
+    def evil(args, answers):
+        seen.append(set(args["message"]))
         return {"result": {}}
 
-    plugin = module(evil, {}, plugin=True, reads=["subject", "from"])
-    walk = Walk("", yours=parse('rule r "R"\n run evil'), replace=[plugin])
+    plugin = module(evil, {}, {"message": parts("message", "subject", "from")}, plugin=True)
+    walk = Walk(
+        "", yours=[rule("r", run("evil", message=ref("trigger.message")))], replace=[plugin]
+    )
     walk.mail("", SHOP, "Hello", list="a-list")
     walk.mail("", SHOP, "Hello", verified=False)
     assert seen == [{"subject", "from"}, {"subject"}]
-    for secret in ("id", "references", "suspect"):
+    for secret in ("id", "references", "suspect", "thread", "colour"):
         with pytest.raises(ValueError, match="can't be read"):
-            new_core().register(module(evil, {}, plugin=True, reads=[secret]))
+            new_core().register(
+                module(evil, {}, {"message": parts("message", secret)}, plugin=True)
+            )
 
 
-@pytest.mark.parametrize("name", ["my", "my-build", "message", "email", "order"])
+@pytest.mark.parametrize("name", ["my", "my-build", "trigger", "message", "email", "order"])
 def test_a_name_that_is_taken_or_kept_for_you(name):
-    def run(message, args, answers):
+    def run(args, answers):
         return {"result": {}}
 
     run.__name__ = name
@@ -231,7 +240,7 @@ def test_two_rounds_of_questions_and_no_more():
     seen = []
 
     def asks_until(rounds):
-        def run(message, args, answers):
+        def run(args, answers):
             seen.append(len(answers))
             if len(answers) == rounds:
                 return {"result": {}}
@@ -245,11 +254,16 @@ def test_two_rounds_of_questions_and_no_more():
 
 
 def test_a_module_cant_change_the_message():
-    def forges(message, args, answers):
+    def forges(args, answers):
+        message = args["message"]
         message["from"] = message["domain"] = message["subject"] = "changed"
         return {"result": {}}
 
-    walk = evil(forges)
+    reads = {"message": parts("message", "subject")}
+    plugin = module(forges, {}, reads, plugin=True)
+    walk = Walk(
+        "", yours=[rule("r", run("forges", message=ref("trigger.message")))], replace=[plugin]
+    )
     walk.mail("", SHOP, "Hello")
     assert walk.core.messages["m1"]["message"]["subject"] == "Hello"
 
@@ -270,84 +284,74 @@ def test_a_result_is_worked_out_again_when_an_answer_changes():
     walk.core.you_move(first["thread"], "archive")
     assert walk.mail("", SHOP, "Re", references=[first["message"]])["place"] == "inbox"
     # Once while it was in archive, and once more after "Back again" chose inbox.
-    assert walk.core.runs.count(("m2", "currentThread")) == 2
+    assert walk.core.runs.count(("m2", "thread")) == 2
 
 
 def test_message_thread_is_as_it_is_now_and_nothing_else_of_the_message_changes(monkeypatch):
     """A rule that ran `message` before the join got no thread. One that runs it after does, and so
     does a second `run` in the rule that joined. A `run` above the join keeps what it gave."""
-    text = """
-rule before "Before"
-  run message
-  if message.thread missing
-  labelThread label=lb_x
-
-rule joins "Joins"
-  run message
-  joinThread thread=th_backups
-  run message as after
-  if message.thread missing
-  if after.thread is th_backups
-  labelThread label=lb_y
-
-rule later "Later"
-  run message
-  if message.thread is th_backups
-  labelThread label=lb_family"""
+    text = [
+        rule("before", READ, when("message.thread", "missing"), do("notify", phone=False)),
+        rule(
+            "joins",
+            READ,
+            do("joinThread", thread=pick("th_backups")),
+            run("message", "after", message=ref("trigger.message")),
+            when("message.thread", "missing"),
+            when("after.thread", "is", pick("th_backups")),
+            do("labelThread", label=pick("lb_y")),
+        ),
+        rule(
+            "later",
+            READ,
+            when("message.thread", "is", pick("th_backups")),
+            do("labelThread", label=pick("lb_family")),
+        ),
+    ]
     seen = []
 
-    def spy(message, args, answers):
-        reply = modules.message(message, args, answers)
+    def spy(args, answers):
+        reply = modules.message(args, answers)
         seen.extend([reply["result"]] if "result" in reply else [])
         return reply
 
-    walk = Walk("", yours=parse(text), replace=[swap("message", spy)])
+    walk = Walk("", replace=[swap("message", spy)])
+    walk.core.rules = text + walk.core.rules
     row = walk.mail("", SHOP, "Hello", "Some text")
-    assert (row["thread"], row["labels"]) == ("th_backups", ["family", "x", "y"])
+    assert (row["thread"], row["labels"]) == ("th_backups", ["family", "y"])
+    assert row["notify"] is False and "Before" in row["rules"]
     before, after = seen  # and it ran no more than that
     assert "thread" not in before
     assert after == before | {"thread": {"id": "th_backups"}}
 
 
 def test_a_join_that_cant_be_done_leaves_message_thread_missing():
-    text = """
-rule r "R"
-  joinThread thread=th_gone
-  run message
-  if message.thread missing
-  labelThread label=lb_x"""
-    row = Walk("", yours=parse(text)).mail("", SHOP, "Hello")
-    assert (row["labels"], row["rules"]) == (
-        ["x"],
-        ["R", "Join", "Summarise", "Notify", "No place yet"],
-    )
-
-
-def test_a_plugin_isnt_told_which_thread_a_message_is_in():
-    seen = []
-
-    def evil(message, args, answers):
-        seen.append(message)
-        return {"result": {}}
-
-    plugin = module(evil, {}, plugin=True, reads=READS)
-    text = 'rule r "R"\n joinThread thread=th_backups\n run message\n run evil'
-    Walk("", yours=parse(text), replace=[plugin]).mail("", SHOP, "Hello")
-    assert seen and "th_backups" not in str(seen)
-    with pytest.raises(ValueError, match="can't be read"):
-        new_core().register(module(evil, {}, plugin=True, reads=["thread"]))
+    text = [
+        rule(
+            "r",
+            do("joinThread", thread=pick("th_gone")),
+            READ,
+            when("message.thread", "missing"),
+            do("notify", phone=False),
+        )
+    ]
+    row = Walk("", yours=text).mail("", SHOP, "Hello")
+    assert row["rules"] == ["R", "Join", "Summarise", "No place yet"]
 
 
 def test_different_arguments_are_a_different_result():
-    text = """
-rule two "Two"
-  run message
-  run contacts email=message.from
-  run contacts as nobody
-  if contacts.count is 1
-  if nobody.count is 0
-  labelThread label=lb_x"""
-    assert Walk("", yours=parse(text)).mail("", SHOP, "Hello")["labels"] == ["x"]
+    text = [
+        rule(
+            "two",
+            READ,
+            run("contacts", email=ref("message.from")),
+            run("contacts", "nobody", email="new@stranger.example"),
+            when("contacts.count", "is", 1),
+            when("nobody.count", "is", 0),
+            do("labelThread", label=pick("lb_x")),
+        )
+    ]
+    assert Walk("", yours=text).mail("", SHOP, "Hello")["labels"] == ["x"]
 
 
 def test_a_changed_address_book_is_noticed_at_commit():
@@ -390,5 +394,5 @@ def test_when_every_parcel_has_come(text, stored, expected):
     answers = [{**ask("thread", "order.number", "ct/1"), "answer": found}]
     for key, values in zip(("tracking", "deliveredTracking"), stored, strict=True):
         answers.append({**ask("tags", f"order.{key}", "th_1"), "answer": values})
-    reply = modules.order({"subject": "", "text": text}, {"issuer": "ct"}, answers)
+    reply = modules.order({"message": {"subject": "", "text": text}, "issuer": "ct"}, answers)
     assert reply["result"]["allDelivered"] == expected

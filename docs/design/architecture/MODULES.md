@@ -1,6 +1,7 @@
 # Modules
 
-What a [rule's](RULES.md) `run` calls. A module is given what the rule and its manifest say, may ask core two kinds of
+What a [rule's](RULES.md) `run` calls. **A module gets only the arguments that the rule gives it** (the owner,
+2026-12-29), may ask core two kinds of
 question, and gives back named values.
 
 **Modules are plugins that can be added** (the owner, 2026-12-28). Core has some built in, each message type brings
@@ -9,7 +10,7 @@ spike](../../../spikes/rules/README.md) has run them, in memory only.
 
 | | Whose | Runs in | Examples |
 | --- | --- | --- | --- |
-| **Built in** | Core's | Core | `message`, `contacts`, `findThread`, `currentThread` |
+| **Built in** | Core's | Core | `message`, `contacts`, `findThread`, `thread` |
 | **A type's own** | The type's repo | The type, before it calls core. [Its values come with the message](#a-message-types-own) | `email` |
 | **A plugin** | Its own repo, later | Its own Lambda, called by core | `order`, `build`, `bill`, `spam` |
 
@@ -19,18 +20,37 @@ spike](../../../spikes/rules/README.md) has run them, in memory only.
 
 | Module | Takes | Gives |
 | --- | --- | --- |
-| `message` | – | What every message has: `type`, `subject`, `text`, `hasFile`, `arrived` (a date), [`suspect` and `automatic`](TYPE-CONTRACT.md#variables), and `canSummarise`, which [its type says](TYPE-CONTRACT.md#1-registration). **`from` and `domain` only if the sender is verified.** `claimedFrom` and `claimedDomain` always. [`to` and `toCount`](#who-a-message-is-to). `thread`, the ID of the thread it has been joined to, missing until a rule has. `joinThread` changes it. For one of yours, `wantedThread`, [the thread it asks for](RULES.md#after-you-save-or-send). [Before a message goes](RULES.md#before-a-message-goes), it has no sender, `text` is only what you wrote, and there are `sendAnyway` and `held` |
+| `message` | `message` | What every message has: `type`, `subject`, `text`, `hasFile`, `arrived` (a date), [`suspect` and `automatic`](TYPE-CONTRACT.md#variables), and `canSummarise`, which [its type says](TYPE-CONTRACT.md#1-registration). **`from` and `domain` only if the sender is verified.** `claimedFrom` and `claimedDomain` always. [`to` and `toCount`](#who-a-message-is-to). `thread`, the ID of the thread it is in, missing until a rule has joined it to one. [`joinThread`](RULES.md#joining-a-thread) changes it. For one of yours, `wantedThread`, [the thread it asks for](RULES.md#after-you-save-or-send). [Before a message goes](RULES.md#before-a-message-goes), it has no sender, `text` is only what you wrote, and there are `sendAnyway` and `held` |
 | `contacts` | `email`, an address of any kind, or a list of them | `id`, `count`, and `labels`, those on the [contact](ORGANISING.md#contacts) it belongs to. [With a list](#who-a-message-is-to), for all of them together |
-| `findThread` | – | The best thread for the message: `thread`, where [the message's keys](TYPE-CONTRACT.md#how-core-finds-the-thread) lead, or a new one. `youWrote`, if that thread holds a message you sent |
-| `currentThread` | – | The thread the message is in, or the event is about, as things stand now: `isNew`; `place`, missing until a new thread is given one, and there as soon as a rule chooses it, even before the message has a thread; `daysInPlace`, how many whole days it has been there; and `next`, where a rule said it goes [after a delay](RULES.md#days-and-delays). [Before a message goes](RULES.md#before-a-message-goes), the thread the draft asks for, unless a rule has chosen another |
-| `dates` | `from`, and `daysBefore`, `daysAfter` or `within` | `day`: the date moved by that many days, if it [can be used](RULES.md#days-and-delays) |
+| `findThread` | `message` | The best thread for the message: `thread`, where [the message's keys](TYPE-CONTRACT.md#how-core-finds-the-thread) lead, or a new one. `youWrote`, if that thread holds a message you sent |
+| `thread` | `thread` | [That thread](#looking-at-a-thread) as things stand now: `isNew`; `place`, missing until a new one is given one; `labels`, those on it; `hasUnread`, whether anything in it is [unread](DATA-MODEL.md#read-state), and `hasOpen`, whether anything is still [to be done](ORGANISING.md#messages-to-be-done), this message aside; `timer`, when [its timer](RULES.md#timers) comes; and `next`, where it goes then. Both are missing if there is no timer, and [once a rule has moved it](RULES.md#moving-a-thread-cancels-its-timer) |
+| `dates` | `from`, a date or a moment, and `plusDays`, `plusHours` or `daysBefore`. To limit a date, `now`, and perhaps `within` | `day`, the date that comes to, in the account's time zone. `time`, the moment, if `from` is one. With `now`, [neither unless it is ahead and not too far](RULES.md#timers) |
 | `taggedThread`, later | `key`, a [tag of your own](RULES.md#tags), and `value` | `thread` |
 
 - **They work as a plugin does,** with the same manifest and checks. But they are core's own code, and may ask it more.
-- **`message` and `currentThread` always give things as they are now,** with what earlier rules decided. "No thread yet"
-  needs to know whether a rule has joined the message, and "Notify" where the thread will be. So their results aren't
-  kept past a rule that changes them. `findThread` doesn't look again once a rule has chosen a thread. In one rule, a
-  value stays as its `run` found it. To see what a step below changed, `run` it again.
+- **`message` and `thread` give things as they are now,** with what earlier rules decided. "No thread yet" needs to know
+  whether a rule has joined the message, and "Notify" where the thread will be. In one rule, a value stays as its `run`
+  found it. To see what a step below changed, `run` it again.
+- **For a message of yours, `findThread` gives a new thread.** Core doesn't look one up by its keys.
+
+### Looking at a thread
+
+**`run thread` takes any thread the rule has:** `trigger.thread`, `message.thread`, `findThread.thread`,
+`message.wantedThread`, one you picked, or one that a module gave. So a rule can look at a thread before the message
+joins it:
+
+```text
+run order message=trigger.message issuer=contacts.id
+run thread thread=order.thread
+if thread.place is archive
+```
+
+- **It is the thread as the rules above have left it,** if it is the one they acted on.
+- **A message can look at 2 threads besides its own,** as [the commit](DATA-MODEL.md#commits) checks that each is still
+  as it was. The ones that `findThread` found and whose tags a module read count. A third [fails](#when-a-module-fails).
+- **A stranger can choose which thread `findThread.thread` is,** with a forged reply header, if they know the ID of a
+  message in it. So they can decide whether an `if` on it holds for their own message, and a label on the thread is no
+  check of [who sent it](RULES.md#joining-a-thread). Looking changes nothing in that thread, and tells them nothing.
 
 ### Who a message is to
 
@@ -59,8 +79,10 @@ hash, so that it fits (proposed).
   "module": "order",
   "contractVersion": 1,
   "version": 3,
-  "reads": ["type", "subject", "text"],
-  "args": [{ "key": "issuer", "kind": "text" }],
+  "args": [
+    { "key": "message", "kind": "message", "reads": ["type", "subject", "text"], "needed": true },
+    { "key": "issuer", "kind": "text", "needed": true }
+  ],
   "variables": [
     { "key": "isOrder", "kind": "yesNo" },
     { "key": "number", "kind": "text" },
@@ -74,10 +96,9 @@ hash, so that it fits (proposed).
 
 | Field | Says |
 | --- | --- |
-| `module` | Its name, which goes in front of its values. **Modules and types share one list of names,** and one already taken is refused. So are `my`, and any that starts `my-` |
+| `module` | Its name, which goes in front of its values. **Modules and types share one list of names,** and one already taken is refused. So are `my`, `trigger`, `joinThread`, and any that starts `my-` |
 | `version` | Goes up when its answers might change |
-| `reads` | The parts of the message it needs, which core then sends. Any value that [`message`](#built-in-modules) gives, `to` and `toCount` included. A file is too big for a call. [Why not only arguments](#a-call-and-its-reply) |
-| `args` | What a `run` may pass it. A date, say, or a contact's ID. A rule may pass any value that is of the right kind. One with `"needed": true` must be in the rule, or it can't be saved. Its value may still be missing when the rule runs, and the module must cope |
+| `args` | All that it gets. A rule may pass any value of the right kind. **A `message` or a `thread` lists in `reads` the parts it wants,** of what [`message` or `thread`](#built-in-modules) gives, and core sends only those. A file is too big for a call. One with `"needed": true` must be in the rule, or it can't be saved. **If its value is missing when the rule runs, the module isn't called and gives nothing,** which isn't a failure. Any other is then left out |
 | `variables` | What it gives, at most 20. The same entries as [a type's](TYPE-CONTRACT.md#variables). Kinds are in [RULES.md](RULES.md#values) |
 | `call` | How core reaches it. Not for a type |
 | `words` | As for [a type](TYPE-CONTRACT.md#words-and-languages) |
@@ -88,10 +109,10 @@ hash, so that it fits (proposed).
 
 ## A message type's own
 
-**`run` email gives what the type found when it read the message.** Its values come in the
+**`run email message=trigger.message` gives what the type found when it read the message.** Its values come in the
 [envelope](TYPE-CONTRACT.md#the-envelope), so core doesn't call it again:
 
-- **It asks no questions,** and has no `call` or arguments. It gives no `thread`: the keys it supplies are for
+- **It takes only `message`,** asks no questions and has no `call`. It gives no `thread`: the keys it supplies are for
   `findThread`.
 - **On a message of another type it gives nothing.**
 - A rule can [tag](RULES.md#tags) with one, but nothing can look that tag up. So a type that wants more than this adds
@@ -104,9 +125,10 @@ answers them and calls again, with every answer so far. The module keeps nothing
 
 ```json
 { "contractVersion": 1, "call": "c_81",
-  "message": { "type": { "id": "email" }, "subject": "Order 1001 is on its way",
-               "text": "Tracking TRK-A1." },
-  "args": { "issuer": "ct_shop" }, "answers": [] }
+  "args": { "message": { "type": { "id": "email" }, "subject": "Order 1001 is on its way",
+                         "text": "Tracking TRK-A1." },
+            "issuer": "ct_shop" },
+  "answers": [] }
 ```
 
 ```json
@@ -128,9 +150,8 @@ The same call again, now with these `answers`:
 { "result": { "isOrder": true, "number": "ct_shop/1001", "status": "dispatched", "thread": { "id": "r1" } } }
 ```
 
-- **What is sent is the rule's arguments, and what `reads` lists.** Arguments alone would be one thing less, but every
-  rule that runs `order` would then have to pass it `subject` and `text`. Rules that passed different ones would each
-  cost a run, and a new version that needs one more part would break them all.
+- **What is sent is the rule's arguments,** with a message or a thread cut to the parts that the manifest lists. So a
+  new version can want one more part, and no rule changes.
 - **A value that isn't there is left out.** It is not empty text.
 - **Core checks the whole result:** each value is in the manifest and of its kind. If anything is wrong, none of it is
   used.
@@ -165,8 +186,8 @@ name one.
 - **All are written `{ "id": … }`,** as [a constant in a rule](RULES.md#the-stored-form) is. Core checks each against
   the kind its manifest says, as a label and a place could share an ID. Text is refused there, so text from a message
   is never an ID.
-- **A plugin gets only a stand-in,** such as `r1`, good for that call. Real thread IDs stay in core. A message type is
-  sent by its own ID.
+- **A plugin gets only a stand-in,** such as `r1`, good for that call. Real thread IDs stay in core. A message type or a
+  place is sent by its own ID.
 
 ### Limits
 
@@ -190,20 +211,21 @@ shown.** [RULES.md](RULES.md#when-something-fails) says what the rules make of t
 ## Keeping results
 
 **A module runs once for a message, and what it gave is kept** (the owner, 2026-12-27). A later `run` with the same
-arguments, in any rule, uses that. **`message` and `currentThread` are the exceptions.** They [always give things as
-they are now](#built-in-modules), so one runs again if a rule has changed what it gave.
+arguments, in any rule, uses that. A message or thread is the same if the parts it sends are. In `time.comes` and
+`thread.moved`, what it gave is kept only for that run of the list.
 
 - **What it was asked and told is kept with the result.** If the rules run again, as when a commit has to start over,
   core works out the answers again. **If they are all the same, the result stands. If not, the module runs again.** So
   with two emails at once, only the modules whose answers changed run twice. [A failure](#when-a-module-fails) stands
   either way.
-- **The commit checks the answers that matter:** each tag asked about, the thread joined, the one `findThread` found
-  and the one whose tags were read. [How](DATA-MODEL.md#commits).
+- **The commit checks the answers that matter:** each tag asked about, the thread joined, and [each one looked
+  at](#looking-at-a-thread). [How](DATA-MODEL.md#commits).
 - **Contacts aren't checked,** nor whether a thread that wasn't chosen has gone to spam. A moment out of date does no
   harm.
 - **Kept on the message** and in its [stored envelope](DATA-MODEL.md#backup-restore-and-export): module, version,
-  arguments, which version of the message's content, questions and answers, and values. `ingest` saves a plugin's
-  there before the commit. So if it dies, the next delivery finds it, and a paid module is seldom paid for twice.
+  arguments, with only a hash of a message's or thread's parts, questions and answers, and values.
+  `ingest` saves a plugin's there before the commit. So if it dies, the next delivery finds it, and a paid module is
+  seldom paid for twice.
 - **A reference is kept as "the answer to that question",** not as a thread's ID. So it still means the right thing
   after a merge, or when a message is [replayed after a restore](DATA-MODEL.md#backup-restore-and-export).
 - **A new version of a module changes nothing already kept.** New mail uses it. When applying a rule to mail already

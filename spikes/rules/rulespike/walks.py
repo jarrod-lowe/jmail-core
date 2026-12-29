@@ -1,14 +1,15 @@
 """The walk-throughs. `make demo` prints them, and the tests check their rows."""
 
-from datetime import date, timedelta
+from datetime import timedelta
 
-from rulespike import modules, notation
-from rulespike.core import is_open
+from rulespike import modules
+from rulespike.build import READ, STOP, do, on, pick, ref, rule, run, when
+from rulespike.core import DAY, START, is_open
 from rulespike.setup import CONTACTS, TWO_LABELS, load, new_core, two_plugins
+from rulespike.types import PRE_SEND
 
 EMAIL, NOTE = {"id": "email"}, {"id": "note"}
 BLOCKED = {"id": "ct_pest", "addresses": ["@pest.example"], "labels": ["lb_blocked"]}
-START = date(2027, 3, 1)
 SHOP, COURIER = "orders@shop.example", "track@courier.example"
 CI, NAS = "builds@ci.example", "backup@nas.example"
 POWER, SISTER = "bills@power.example", "sister@family.example"
@@ -31,7 +32,7 @@ class Walk:
             "subject": subject,
             "text": text,
             "references": [],
-            "arrived": (START + timedelta(days=day)).isoformat(),
+            "arrived": (START + timedelta(days=day)).date().isoformat(),
         }
         return self.core.prepare(plain | extra)
 
@@ -39,18 +40,31 @@ class Walk:
         return self.commit(what, self.draft(sender, subject, text, **extra))
 
     def commit(self, what, draft):
-        plan = self.core.commit(draft)
+        return self.show(what, self.core.commit(draft), draft["message"]["id"])
+
+    def hours(self, what, hours):
+        for plan in self.core.hours_pass(hours):
+            self.show(what, plan, None)
+
+    def day_of(self, thread):
+        if thread["place"] == "day" and thread["time"]:
+            return (START + timedelta(days=thread["time"]["due"] // DAY)).date().isoformat()
+
+    def show(self, what, plan, message_id):
         rules = dict.fromkeys(self.name(a["rule"]) for a in plan["used"])
         return self.row(
             what,
             plan["thread"],
-            message=draft["message"]["id"],
+            message=message_id,
             rules=[*rules, *(["Core itself"] if plan["isFallback"] else [])],
-            summary=f'"{plan["summary"]["text"]}"'
+            summary=""
+            if message_id is None
+            else f'"{plan["summary"]["text"]}"'
             if "text" in plan["summary"]
             else plan["summary"]["summariser"],
             notify=plan["notify"],
             reruns=plan["reruns"],
+            **({"deleted": True} if plan["deleted"] else {}),
         )
 
     def name(self, rule_id):
@@ -58,8 +72,10 @@ class Walk:
         return next(r["name"] for r in rules if r["id"] == rule_id)
 
     def you(self, what, act, thread, *args):
-        act(thread, *args)
-        return self.row(what, thread, rules=[], summary="", notify=False)
+        said = act(thread, *args)
+        did = said if isinstance(said, dict) else {"used": [], "notify": False}
+        rules = list(dict.fromkeys(self.name(a["rule"]) for a in did["used"]))
+        return self.row(what, thread, rules=rules, summary="", notify=did["notify"])
 
     def send(self, what, draft_id, thread=None, anyway=False, **fields):
         """Press Send, after writing or editing the draft if there are `fields`."""
@@ -89,12 +105,13 @@ class Walk:
         return self.core.messages[message_id]["thread"]
 
     def row(self, what, thread_id, **more):
-        thread = self.core.threads[thread_id]
+        nothing = {"place": "", "time": None, "labels": {}, "messages": []}
+        thread = self.core.threads.get(thread_id, nothing)
         messages = [self.core.messages[m] for m in thread["messages"]]
         logged = sum(len(row["log"]) for row in self.rows)
         state = {
             "place": thread["place"],
-            "day": thread["day"] and thread["day"]["on"],
+            "day": self.day_of(thread),
             "labels": sorted(label.removeprefix("lb_") for label in thread["labels"]),
             "todo": [m["text"] for m in messages if is_open(m)],
             "done": sum(bool(m.get("done")) for m in messages),
@@ -102,6 +119,11 @@ class Walk:
         }
         self.rows.append({"what": what, "thread": thread_id, **state, **more})
         return self.rows[-1]
+
+
+def put(core, thread, place, day="2027-03-20"):
+    """You move it. To put it off, that is `day` with a timer to bring it back."""
+    return core.you_move(thread, place, *((day, "now") if place == "day" else ()))
 
 
 def order_steps(walk):
@@ -130,7 +152,10 @@ def order_by_list():
 
 
 def question():
-    walk = Walk("You ask the shop a question midway", "You wrote in it, so it isn't archived.")
+    walk = Walk(
+        "You ask the shop a question midway",
+        "You wrote in it, and it is archived with the rest. Only what is open keeps it.",
+    )
     first = walk.mail("Shop confirms", SHOP, "Order 1001", "Thank you for your order.")
     walk.you("You ask: when?", walk.write, first["thread"], "you1")
     answer = "Order 1001 should leave on Tuesday."
@@ -217,6 +242,32 @@ def builds():
     return walk
 
 
+PASSED = [
+    rule(
+        "passed",
+        READ,
+        when("message.from", "is", "builds@ci.example"),
+        run("build", message=ref("trigger.message")),
+        when("build.result", "is", "passed"),
+        do("joinThread", thread=ref("build.thread")),
+        do("finishMessages", rule=pick("build-failed")),
+        do("moveThread", place=pick("archive")),
+        do("deleteForGood"),
+        STOP,
+        name="Build passed, and deleted",
+    )
+]
+
+
+def deletes():
+    note = "It finishes the step, and archives the thread. With no thread, none is made."
+    walk = Walk("A pass that deletes itself", note, yours=PASSED + load("yours"))
+    walk.mail("Fails", CI, "Build failed on main")
+    walk.mail("Passes", CI, "Build passed on main")
+    walk.mail("Another passes", CI, "Build passed on docs")
+    return walk
+
+
 def pass_first():
     walk = Walk("The pass arrives before the failure", "The next step is left for you to finish.")
     walk.mail("Passes", CI, "Build passed on main")
@@ -270,8 +321,8 @@ def forged_shop():
 def others():
     walk = Walk("The clinic, a login code, a newsletter, and suspect mail")
     walk.mail("Clinic, not verified", "desk@clinic.example", "Results", "...", verified=False)
-    code = walk.mail("Login code", "login@bank.example", "Your code is 123456")
-    walk.you("An hour later", lambda _: walk.core.hours_pass(1), code["thread"])
+    walk.mail("Login code", "login@bank.example", "Your code is 123456")
+    walk.hours("An hour later", 1)
     walk.mail("Newsletter", "news@garden.example", "Spring", "Seeds.", list="garden")
     walk.mail("Suspect", SISTER, "Hello", "...", suspect=True, verified=False)
     return walk
@@ -280,19 +331,19 @@ def others():
 # --- modules that misbehave ---
 
 
-def crashes(message, args, answers):
+def crashes(*_):
     raise RuntimeError("broken")
 
 
-def times_out(message, args, answers):
+def times_out(args, answers):
     raise TimeoutError("took more than 2 seconds")
 
 
-def forbidden(message, args, answers):
+def forbidden(args, answers):
     return {"questions": [modules.ask("thread", "build.branch", "ci.example/main")]}
 
 
-def invents_thread(message, args, answers):
+def invents_thread(args, answers):
     return {"result": {"thread": {"id": "th_backups"}}}
 
 
@@ -305,13 +356,13 @@ def swap(name, run):
 
 def bad_modules():
     out = []
-    for run, note in (
+    for bad, note in (
         (crashes, "crashes"),
         (times_out, "times out"),
         (forbidden, "asks about another module's tags"),
         (invents_thread, "makes up a thread's ID"),
     ):
-        walk = Walk(f"`order` {note}", replace=[swap("order", run)])
+        walk = Walk(f"`order` {note}", replace=[swap("order", bad)])
         walk.mail("Shop confirms", SHOP, "Order 1001", "Thank you.", list="shop-mail")
         out.append(walk)
     walk = Walk("`bill` crashes, and the bill came by a list", replace=[swap("bill", crashes)])
@@ -319,24 +370,27 @@ def bad_modules():
     return [*out, walk]
 
 
-EXCEPT = """
-rule quiet "Quiet"
-  | Nothing reaches the phone, except from family.
-  run message
-  run contacts email=message.from
-  if contacts.labels containsNot lb_family
-  notify phone=false
-
-rule sales "Sales"
-  | A shop's mailing list is archived, except when it is about an order.
-  run message
-  run contacts email=message.from
-  if contacts.labels contains lb_orders
-  run email
-  if email.list exists
-  if message.subject containsNot "order", "refund"
-  moveThread place=archive
-"""
+EXCEPT = [
+    rule(
+        "quiet",
+        READ,
+        run("contacts", email=ref("message.from")),
+        when("contacts.labels", "containsNot", pick("lb_family")),
+        do("notify", phone=False),
+        description="Nothing reaches the phone, except from family.",
+    ),
+    rule(
+        "sales",
+        READ,
+        run("contacts", email=ref("message.from")),
+        when("contacts.labels", "contains", pick("lb_orders")),
+        run("email", message=ref("trigger.message")),
+        when("email.list", "exists"),
+        when("message.subject", "containsNot", "order", "refund"),
+        do("moveThread", place=pick("archive")),
+        description="A shop's mailing list is archived, except when it is about an order.",
+    ),
+]
 
 
 def exceptions():
@@ -344,7 +398,7 @@ def exceptions():
     walk = Walk(
         "Quiet except from family, and sales except about an order",
         note,
-        yours=notation.parse(EXCEPT),
+        yours=EXCEPT,
     )
     walk.mail("A stranger", "new@stranger.example", "Hello")
     walk.mail("Your sister", SISTER, "Hello")
@@ -379,22 +433,21 @@ def before_sending():
     friends = {"to": [SISTER, "aunt@family.example"], "bcc": ["pest@post.pest.example"]}
     walk.send("Somebody blocked, in Bcc", "d6", thread, text="Our news", **friends)
     walk.send("Sent to them anyway", "d6", anyway=True)
-    for rule in walk.core.rules:
-        if rule["when"] == "message.preSend":
-            rule["steps"].insert(0, {"if": []})
+    for one in walk.core.rules:
+        if one["when"] == "message.preSend":
+            one["steps"].insert(0, {"if": []})
     walk.send("The rules are broken", "d4")
     return walk
 
 
-BOAT = """
-when message.preSend
-
-rule boat "Boat"
-  run message
-  if message.subject startsWith "Boat:"
-  joinThread thread=BOAT
-  labelThread label=lb_x
-"""
+def about_the_boat(thread):
+    return rule(
+        "boat",
+        READ,
+        when("message.subject", "startsWith", "Boat:"),
+        do("joinThread", thread=pick(thread)),
+        do("labelThread", label=pick("lb_x")),
+    )
 
 
 def writing():
@@ -408,7 +461,7 @@ def writing():
     walk.written("A note in her thread", "n1")
     walk.send("Something new", "y2", text="Hi all")
     boat = walk.core.new_thread("archive")
-    walk.core.rules += notation.parse(BOAT.replace("BOAT", boat))
+    walk.core.rules += on(PRE_SEND, about_the_boat(boat))
     forgot = {"subject": "Boat: photos", "text": "See attached."}
     walk.send("About the boat, from her thread", "y3", thread, subject="Boat: paint", text="Red?")
     walk.send("Boat, held", "y4", thread, **forgot)
@@ -418,6 +471,17 @@ def writing():
     walk.core.you_draft(thread, "y6", type=EMAIL, text="And another")
     walk.core.you_delete(thread)
     walk.send("Its thread was deleted", "y6")
+    return walk
+
+
+def time_comes():
+    note = "Two lists for a thread: when its timer comes, and when it has moved. Trash has 30 days."
+    walk = Walk("A day comes, and then 30 more", note)
+    thread = walk.mail("Your sister", SISTER, "Hello")["thread"]
+    walk.you("You choose 5 March", walk.core.you_move, thread, "day", "2027-03-05", "now")
+    walk.hours("5 March", 4 * DAY)
+    walk.you("You put it in trash", walk.core.you_move, thread, "trash")
+    walk.hours("30 days later", 30 * DAY)
     return walk
 
 
@@ -438,11 +502,13 @@ def all_walks():
         two_orders,
         same_moment,
         writing,
+        time_comes,
         courier_first,
         two_parcels,
         many_addresses,
         new_shop,
         builds,
+        deletes,
         pass_first,
         backups,
         bills,

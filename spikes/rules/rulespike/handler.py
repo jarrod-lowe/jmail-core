@@ -1,26 +1,29 @@
 """The rule handler. It knows four verbs, and nothing about mail.
 
+`trigger` has the values that are there without a `run`.
 `call(module, args, actions)` runs a module and returns its values. `actions` is what has been
 collected so far: the handler passes it on without looking inside. A rule that raises an error
-ends there, keeping what it had collected, and `on_error(rule, error)` is told.
+ends there, keeping what it had collected, and `on_error(rule, error)` is told. An action is
+collected even if a value for it is missing, as None. `gives(verb, actions)` is what an action gives
+the steps below it.
 """
 
 
-def run_rules(rules, call, on_error):
+def run_rules(rules, call, on_error, trigger=None, gives=lambda verb, actions: {}):
     """Run the rules from the top, until one stops, and return the actions asked for, in order."""
     actions = []
     for rule in rules:
         try:
-            if run_rule(rule, call, actions):
+            if run_rule(rule, call, actions, trigger or {}, gives):
                 break
         except Exception as error:
             on_error(rule, error)
     return actions
 
 
-def run_rule(rule, call, actions):
+def run_rule(rule, call, actions, trigger, gives):
     """Run one rule. True means that it reached a `stop`."""
-    names = {}
+    names = {"trigger": ("trigger", trigger)}
     for step in rule["steps"]:
         if "run" in step:
             given = {k: fill(v, names) for k, v in step.get("args", {}).items()}
@@ -32,8 +35,9 @@ def run_rule(rule, call, actions):
                 return False
         elif "do" in step:
             filled = {k: fill(v, names) for k, v in step.get("args", {}).items()}
-            if all(f["value"] is not None for f in filled.values()):
-                actions.append({"do": step["do"], "args": filled, "rule": rule["id"]})
+            actions.append({"do": step["do"], "args": filled, "rule": rule["id"]})
+            if values := gives(step["do"], actions):
+                names[step["do"]] = (step["do"], values)
         elif "stop" in step:
             return True
         else:

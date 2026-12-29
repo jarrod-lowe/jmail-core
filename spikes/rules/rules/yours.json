@@ -1,123 +1,136 @@
 [
   {"id": "clinic", "when": "message.arrives", "name": "Clinic", "description": "Keeps health mail out of AI summaries. It goes by the claimed address, so it still works if the\nclinic's email is badly set up. It can be anywhere, as `none` always wins.", "steps": [
-    {"run": "message"},
+    {"run": "message", "args": {"message": {"ref": "trigger.message"}}},
     {"if": ["message.claimedDomain", "is", ["clinic.example"]]},
-    {"do": "summariseThread", "args": {"summariser": {"id": "none"}}}
+    {"do": "summariseThread", "args": {"thread": {"ref": "message.thread"}, "summariser": {"id": "none"}}}
   ]},
   {"id": "family", "when": "message.arrives", "name": "Family", "description": "Family goes straight to Now. Put the Family label on people in your contacts.", "steps": [
-    {"run": "message"},
+    {"run": "message", "args": {"message": {"ref": "trigger.message"}}},
     {"run": "contacts", "args": {"email": {"ref": "message.from"}}},
     {"if": ["contacts.labels", "contains", [{"id": "lb_family"}]]},
-    {"do": "labelThread", "args": {"label": {"id": "lb_family"}}},
-    {"do": "setMessage", "args": {"senderKind": "person"}},
-    {"do": "moveThread", "args": {"place": {"id": "now"}}}
+    {"do": "labelThread", "args": {"thread": {"ref": "message.thread"}, "label": {"id": "lb_family"}}},
+    {"do": "setMessage", "args": {"message": {"ref": "trigger.message"}, "senderKind": "person"}},
+    {"do": "moveThread", "args": {"thread": {"ref": "message.thread"}, "place": {"id": "now"}}}
   ]},
   {"id": "backup-failed", "when": "message.arrives", "name": "Backup failed", "description": "All backup reports share one thread, so a failure sits beside the reports around it.", "steps": [
-    {"run": "message"},
+    {"run": "message", "args": {"message": {"ref": "trigger.message"}}},
     {"if": ["message.from", "is", ["backup@nas.example"]]},
     {"if": ["message.subject", "contains", ["failed"]]},
-    {"do": "joinThread", "args": {"thread": {"id": "th_backups"}}},
-    {"do": "moveThread", "args": {"place": {"id": "now"}}},
-    {"do": "addMessage", "args": {"type": {"id": "next-step"}, "text": "Fix the backup"}},
-    {"do": "summariseThread", "args": {"summariser": {"id": "text"}, "text": "A backup failed"}}
+    {"do": "joinThread", "args": {"message": {"ref": "trigger.message"}, "thread": {"id": "th_backups"}}},
+    {"do": "moveThread", "args": {"thread": {"ref": "joinThread.thread"}, "place": {"id": "now"}}},
+    {"do": "addMessage", "args": {"thread": {"ref": "joinThread.thread"}, "type": {"id": "next-step"}, "text": "Fix the backup"}},
+    {"do": "summariseThread", "args": {"thread": {"ref": "joinThread.thread"}, "summariser": {"id": "text"}, "text": "A backup failed"}}
   ]},
   {"id": "backup-fine", "when": "message.arrives", "name": "Backup fine", "description": "Clears up after a failure once a backup works again. It asks for the word \"succeeded\", so any\nother email from the server, such as a failing disk, is left where you will see it. \"2 succeeded,\n1 failed\" is for the rule above.", "steps": [
-    {"run": "message"},
+    {"run": "message", "args": {"message": {"ref": "trigger.message"}}},
     {"if": ["message.from", "is", ["backup@nas.example"]]},
     {"if": ["message.subject", "contains", ["succeeded"]]},
     {"if": ["message.subject", "containsNot", ["failed"]]},
-    {"do": "joinThread", "args": {"thread": {"id": "th_backups"}}},
-    {"do": "finishMessages", "args": {"rule": {"id": "backup-failed"}}},
-    {"do": "moveThread", "args": {"place": {"id": "archive"}, "wholeThread": true}},
-    {"do": "setMessage", "args": {"read": true}},
-    {"do": "summariseThread", "args": {"summariser": {"id": "text"}, "text": "Backups are fine"}}
+    {"do": "joinThread", "args": {"message": {"ref": "trigger.message"}, "thread": {"id": "th_backups"}}},
+    {"do": "finishMessages", "args": {"thread": {"ref": "joinThread.thread"}, "rule": {"id": "backup-failed"}}},
+    {"do": "setMessage", "args": {"message": {"ref": "trigger.message"}, "read": true}},
+    {"do": "summariseThread", "args": {"thread": {"ref": "joinThread.thread"}, "summariser": {"id": "text"}, "text": "Backups are fine"}},
+    {"run": "thread", "args": {"thread": {"id": "th_backups"}}},
+    {"if": ["thread.hasOpen", "is", [false]]},
+    {"do": "moveThread", "args": {"thread": {"ref": "joinThread.thread"}, "place": {"id": "archive"}}}
   ]},
   {"id": "build-failed", "when": "message.arrives", "name": "Build failed", "description": "One thread for each branch, with one next step however often it fails.", "steps": [
-    {"run": "message"},
+    {"run": "message", "args": {"message": {"ref": "trigger.message"}}},
     {"if": ["message.from", "is", ["builds@ci.example"]]},
-    {"run": "build"},
+    {"run": "build", "args": {"message": {"ref": "trigger.message"}}},
     {"if": ["build.result", "is", ["failed"]]},
-    {"do": "joinThread", "args": {"thread": {"ref": "build.thread"}}},
-    {"do": "tagThread", "args": {"value": {"ref": "build.branch"}}},
-    {"do": "labelThread", "args": {"label": {"id": "lb_builds"}}},
-    {"do": "labelThread", "args": {"label": {"id": "lb_broken"}}},
-    {"do": "moveThread", "args": {"place": {"id": "now"}}},
-    {"do": "addMessage", "args": {"type": {"id": "next-step"}, "text": "Fix the build"}},
-    {"do": "summariseThread", "args": {"summariser": {"id": "text"}, "text": "Build failed"}}
+    {"do": "joinThread", "args": {"message": {"ref": "trigger.message"}, "thread": {"ref": "build.thread"}}},
+    {"do": "tagThread", "args": {"thread": {"ref": "joinThread.thread"}, "value": {"ref": "build.branch"}}},
+    {"do": "labelThread", "args": {"thread": {"ref": "joinThread.thread"}, "label": {"id": "lb_builds"}}},
+    {"do": "labelThread", "args": {"thread": {"ref": "joinThread.thread"}, "label": {"id": "lb_broken"}}},
+    {"do": "moveThread", "args": {"thread": {"ref": "joinThread.thread"}, "place": {"id": "now"}}},
+    {"do": "addMessage", "args": {"thread": {"ref": "joinThread.thread"}, "type": {"id": "next-step"}, "text": "Fix the build"}},
+    {"do": "summariseThread", "args": {"thread": {"ref": "joinThread.thread"}, "summariser": {"id": "text"}, "text": "Build failed"}}
   ]},
   {"id": "build-passed", "when": "message.arrives", "name": "Build passed", "description": "The other half of \"Build failed\": it finds the same thread, and clears it away.", "steps": [
-    {"run": "message"},
+    {"run": "message", "args": {"message": {"ref": "trigger.message"}}},
     {"if": ["message.from", "is", ["builds@ci.example"]]},
-    {"run": "build"},
+    {"run": "build", "args": {"message": {"ref": "trigger.message"}}},
     {"if": ["build.result", "is", ["passed"]]},
-    {"do": "joinThread", "args": {"thread": {"ref": "build.thread"}}},
-    {"do": "tagThread", "args": {"value": {"ref": "build.branch"}}},
-    {"do": "labelThread", "args": {"label": {"id": "lb_builds"}}},
-    {"do": "unlabelThread", "args": {"label": {"id": "lb_broken"}}},
-    {"do": "finishMessages", "args": {"rule": {"id": "build-failed"}}},
-    {"do": "moveThread", "args": {"place": {"id": "archive"}, "wholeThread": true}},
-    {"do": "setMessage", "args": {"read": true}},
-    {"do": "summariseThread", "args": {"summariser": {"id": "text"}, "text": "Build passed"}}
+    {"do": "joinThread", "args": {"message": {"ref": "trigger.message"}, "thread": {"ref": "build.thread"}}},
+    {"do": "tagThread", "args": {"thread": {"ref": "joinThread.thread"}, "value": {"ref": "build.branch"}}},
+    {"do": "labelThread", "args": {"thread": {"ref": "joinThread.thread"}, "label": {"id": "lb_builds"}}},
+    {"do": "unlabelThread", "args": {"thread": {"ref": "joinThread.thread"}, "label": {"id": "lb_broken"}}},
+    {"do": "finishMessages", "args": {"thread": {"ref": "joinThread.thread"}, "rule": {"id": "build-failed"}}},
+    {"do": "setMessage", "args": {"message": {"ref": "trigger.message"}, "read": true}},
+    {"do": "summariseThread", "args": {"thread": {"ref": "joinThread.thread"}, "summariser": {"id": "text"}, "text": "Build passed"}},
+    {"run": "thread", "args": {"thread": {"ref": "build.thread"}}},
+    {"if": ["thread.hasOpen", "is", [false]]},
+    {"do": "moveThread", "args": {"thread": {"ref": "joinThread.thread"}, "place": {"id": "archive"}}}
   ]},
   {"id": "order-placed", "when": "message.arrives", "name": "Order placed", "description": "Only the first email adds the next step, so a later \"how did we do?\" doesn't add it again.\n\"Orders\" does the rest.", "steps": [
-    {"run": "message"},
+    {"run": "message", "args": {"message": {"ref": "trigger.message"}}},
     {"run": "contacts", "args": {"email": {"ref": "message.from"}}},
     {"if": ["contacts.labels", "contains", [{"id": "lb_orders"}]]},
-    {"run": "order", "args": {"issuer": {"ref": "contacts.id"}}},
+    {"run": "order", "args": {"message": {"ref": "trigger.message"}, "issuer": {"ref": "contacts.id"}}},
     {"if": ["order.status", "is", ["placed"]]},
-    {"do": "addMessage", "args": {"type": {"id": "next-step"}, "text": "Watch for order"}}
+    {"do": "joinThread", "args": {"message": {"ref": "trigger.message"}, "thread": {"ref": "order.thread"}}},
+    {"do": "addMessage", "args": {"thread": {"ref": "joinThread.thread"}, "type": {"id": "next-step"}, "text": "Watch for order"}}
   ]},
   {"id": "order-delivered", "when": "message.arrives", "name": "Order delivered", "description": "Above \"Orders\", as it only says what is special about the last email.\nAn order in several parcels waits for all of them.", "steps": [
-    {"run": "message"},
+    {"run": "message", "args": {"message": {"ref": "trigger.message"}}},
     {"run": "contacts", "args": {"email": {"ref": "message.from"}}},
     {"if": ["contacts.labels", "contains", [{"id": "lb_orders"}]]},
-    {"run": "order", "args": {"issuer": {"ref": "contacts.id"}}},
+    {"run": "order", "args": {"message": {"ref": "trigger.message"}, "issuer": {"ref": "contacts.id"}}},
     {"if": ["order.status", "is", ["delivered"]]},
     {"if": ["order.allDelivered", "is", [true]]},
-    {"do": "finishMessages", "args": {"rule": {"id": "order-placed"}}},
-    {"do": "moveThread", "args": {"place": {"id": "archive"}, "wholeThread": true}},
-    {"do": "summariseThread", "args": {"summariser": {"id": "text"}, "text": "Delivered"}}
+    {"do": "joinThread", "args": {"message": {"ref": "trigger.message"}, "thread": {"ref": "order.thread"}}},
+    {"do": "finishMessages", "args": {"thread": {"ref": "joinThread.thread"}, "rule": {"id": "order-placed"}}},
+    {"do": "summariseThread", "args": {"thread": {"ref": "joinThread.thread"}, "summariser": {"id": "text"}, "text": "Delivered"}},
+    {"run": "thread", "args": {"thread": {"ref": "order.thread"}}},
+    {"if": ["thread.hasOpen", "is", [false]]},
+    {"do": "moveThread", "args": {"thread": {"ref": "joinThread.thread"}, "place": {"id": "archive"}}}
   ]},
   {"id": "orders", "when": "message.arrives", "name": "Orders", "description": "Keeps an order in one thread, whoever writes. Put the Orders label on new shops and couriers in\nyour contacts, and change nothing here.\nMail with no order in it, such as a sale, isn't for this rule.", "steps": [
-    {"run": "message"},
+    {"run": "message", "args": {"message": {"ref": "trigger.message"}}},
     {"run": "contacts", "args": {"email": {"ref": "message.from"}}},
     {"if": ["contacts.labels", "contains", [{"id": "lb_orders"}]]},
-    {"run": "order", "args": {"issuer": {"ref": "contacts.id"}}},
+    {"run": "order", "args": {"message": {"ref": "trigger.message"}, "issuer": {"ref": "contacts.id"}}},
     {"if": ["order.isOrder", "is", [true]]},
-    {"do": "joinThread", "args": {"thread": {"ref": "order.thread"}}},
-    {"do": "tagThread", "args": {"value": {"ref": "order.number"}}},
-    {"do": "tagThread", "args": {"value": {"ref": "order.tracking"}}},
-    {"do": "tagThread", "args": {"value": {"ref": "order.deliveredTracking"}}},
-    {"do": "labelThread", "args": {"label": {"id": "lb_shopping"}}}
+    {"do": "joinThread", "args": {"message": {"ref": "trigger.message"}, "thread": {"ref": "order.thread"}}},
+    {"do": "tagThread", "args": {"thread": {"ref": "joinThread.thread"}, "value": {"ref": "order.number"}}},
+    {"do": "tagThread", "args": {"thread": {"ref": "joinThread.thread"}, "value": {"ref": "order.tracking"}}},
+    {"do": "tagThread", "args": {"thread": {"ref": "joinThread.thread"}, "value": {"ref": "order.deliveredTracking"}}},
+    {"do": "labelThread", "args": {"thread": {"ref": "joinThread.thread"}, "label": {"id": "lb_shopping"}}}
   ]},
   {"id": "power-bill", "when": "message.arrives", "name": "Power bill", "description": "Any bill from somebody in your contacts, except family and shops, whose rules are above. It comes\nback 3 days before it is due. One with a bad date isn't moved, so it waits in Sweep.", "steps": [
-    {"run": "message"},
+    {"run": "message", "args": {"message": {"ref": "trigger.message"}}},
     {"run": "contacts", "args": {"email": {"ref": "message.from"}}},
     {"if": ["contacts.count", "atLeast", [1]]},
     {"if": ["contacts.labels", "containsNot", [{"id": "lb_family"}, {"id": "lb_orders"}]]},
-    {"run": "bill"},
+    {"run": "bill", "args": {"message": {"ref": "trigger.message"}}},
     {"if": ["bill.isBill", "is", [true]]},
-    {"do": "addMessage", "args": {"type": {"id": "next-step"}, "text": "Pay the power bill"}},
-    {"run": "dates", "as": "pay", "args": {"from": {"ref": "bill.due"}, "daysBefore": 3, "within": 60}},
-    {"do": "moveThread", "args": {"place": {"id": "day"}, "date": {"ref": "pay.day"}}}
+    {"do": "addMessage", "args": {"thread": {"ref": "message.thread"}, "type": {"id": "next-step"}, "text": "Pay the power bill"}},
+    {"run": "dates", "as": "pay", "args": {"from": {"ref": "bill.due"}, "daysBefore": 3, "now": {"ref": "trigger.now"}, "within": 60}},
+    {"if": ["pay.day", "exists"]},
+    {"do": "moveThread", "args": {"thread": {"ref": "message.thread"}, "place": {"id": "day"}}},
+    {"do": "setTimer", "args": {"thread": {"ref": "message.thread"}, "at": {"ref": "pay.day"}, "next": {"id": "now"}}}
   ]},
   {"id": "login-codes", "when": "message.arrives", "name": "Login codes", "description": "Useless after an hour, and nobody else's business, so there is no AI summary.", "steps": [
-    {"run": "message"},
+    {"run": "message", "args": {"message": {"ref": "trigger.message"}}},
     {"if": ["message.from", "is", ["login@bank.example"]]},
     {"if": ["message.subject", "contains", ["your code"]]},
-    {"do": "summariseThread", "args": {"summariser": {"id": "none"}}},
-    {"do": "moveThreadLater", "args": {"place": {"id": "archive"}, "hours": 1}}
+    {"do": "summariseThread", "args": {"thread": {"ref": "message.thread"}, "summariser": {"id": "none"}}},
+    {"run": "dates", "args": {"from": {"ref": "trigger.now"}, "plusHours": 1}},
+    {"do": "setTimer", "args": {"thread": {"ref": "message.thread"}, "at": {"ref": "dates.time"}, "next": {"id": "archive"}}}
   ]},
   {"id": "newsletters", "when": "message.arrives", "name": "Newsletters", "description": "Last, as it is the widest: anything sent by a mailing list. It leaves people you know alone, even\nwhen a rule above should have caught their mail and didn't, or when contacts has failed. The three\nit names have rules above, and aren't in your contacts.", "steps": [
-    {"run": "message"},
+    {"run": "message", "args": {"message": {"ref": "trigger.message"}}},
     {"if": ["message.claimedDomain", "containsNot", ["clinic.example", "nas.example", "bank.example"]]},
     {"run": "contacts", "args": {"email": {"ref": "message.from"}}},
     {"if": ["contacts.count", "is", [0]]},
-    {"run": "email"},
+    {"run": "email", "args": {"message": {"ref": "trigger.message"}}},
     {"if": ["email.list", "exists"]},
     {"if": ["message.automatic", "isNot", [true]]},
-    {"do": "labelThread", "args": {"label": {"id": "lb_reading"}}},
-    {"do": "moveThread", "args": {"place": {"id": "archive"}}},
-    {"do": "notify", "args": {"phone": false}}
+    {"do": "labelThread", "args": {"thread": {"ref": "message.thread"}, "label": {"id": "lb_reading"}}},
+    {"do": "notify", "args": {"message": {"ref": "trigger.message"}, "phone": false}},
+    {"run": "thread", "args": {"thread": {"ref": "message.thread"}}},
+    {"if": ["thread.place", "isNot", [{"id": "inbox"}, {"id": "now"}, {"id": "listen"}, {"id": "desk"}, {"id": "think"}, {"id": "day"}]]},
+    {"do": "moveThread", "args": {"thread": {"ref": "message.thread"}, "place": {"id": "archive"}}}
   ]}
 ]

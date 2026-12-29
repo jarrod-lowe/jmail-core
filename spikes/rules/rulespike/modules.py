@@ -4,20 +4,26 @@ The reading of mail here is as crude as it can be, as the spike isn't about that
 """
 
 import re
-from datetime import date, timedelta
+from datetime import datetime, timedelta
 
-from rulespike.exchange import READS
+from rulespike.exchange import PARTS
 
 
-def module(run, values, args=(), plugin=False, version=1, reads=("subject", "text")):
-    manifest = {
-        "name": run.__name__,
-        "version": version,
-        "args": dict(args),
-        "values": values,
-        "reads": list(reads),  # only for a plugin: core's own modules see it all
-    }
+def module(run, values, args=(), plugin=False, version=1):
+    """`args` has the kind of each argument, or what `needed` or `parts` says of it."""
+    args = {k: {"kind": v} if isinstance(v, str) else v for k, v in dict(args).items()}
+    manifest = {"name": run.__name__, "version": version, "args": args, "values": values}
     return {"manifest": manifest, "run": run, "plugin": plugin}
+
+
+def needed(kind):
+    """The module isn't called without it."""
+    return {"kind": kind, "needed": True}
+
+
+def parts(kind, *reads):
+    """A message or a thread. Only these parts of it are sent."""
+    return needed(kind) | {"reads": list(reads)}
 
 
 def ask(find, by, value):
@@ -44,36 +50,40 @@ def thread_from(answers):
     return next((a for a in found if not a["isNew"]), found[0])["thread"] if found else None
 
 
+TEXT, YES_NO = "text", "yesNo"
+WORDS = {"message": parts("message", "subject", "text")}
+MORE = ("id", "automatic", "suspect", "sendAnyway", "canSummarise")  # only for core's own
+
 # --- built in ---
 
 
-def message(message, args, answers):
+def message(args, answers):
     """What it is, and what the rules have done so far: `thread`, once one has joined it,
     and `held`, once one has held a draft. `wantedThread` is the one you wrote it in, if it is still
     there."""
+    message = args["message"]
     if not answers:
         return {"questions": [ask("soFar", "message", message["id"])]}
-    names = (*READS, "automatic", "suspect", "sendAnyway")
-    values = {name: message.get(name) for name in names}
-    return result(**values, canSummarise=message.get("canSummarise", True), **answers[0]["answer"])
+    values = {"canSummarise": True} | {k: v for k, v in message.items() if k != "id"}
+    return result(**values, **answers[0]["answer"])
 
 
-def email(message, args, answers):
+def email(args, answers):
+    message = args["message"]
     return result(list=message.get("list")) if message["type"] == {"id": "email"} else result()
 
 
-def contacts(message, args, answers):
-    if "email" not in args:
-        return result(count=0, labels=[])
+def contacts(args, answers):
     if not answers:
         return {"questions": [ask("contact", "email", args["email"])]}
     return result(**answers[0]["answer"])
 
 
-def findThread(message, args, answers):
+def findThread(args, answers):
     """Where the newest message that it answers is. An older one can be in another thread."""
+    message = args["message"]
     if not answers:
-        ids = [*reversed(message["references"]), message["id"]]
+        ids = [*reversed(message.get("references", ())), message["id"]]
         return {"questions": [ask("thread", "message.id", i) for i in ids]}
     thread = thread_from(answers)
     if answers[-1]["find"] == "thread":
@@ -81,42 +91,44 @@ def findThread(message, args, answers):
     return result(thread=thread, youWrote=answers[-1]["answer"])
 
 
-def taggedThread(message, args, answers):
+def taggedThread(args, answers):
     """The thread that a rule tagged with this key and value. Only the user's own keys."""
-    if "key" not in args or "value" not in args:
-        return result()
     if not answers:
         return {"questions": [ask("thread", args["key"], args["value"])]}
     return result(thread=thread_from(answers))
 
 
-def currentThread(message, args, answers):
-    """The thread as decided so far. For a new one, `place` is missing until a rule has chosen."""
-    if not answers:
-        return {"questions": [ask("decided", "message", message["id"])]}
-    return result(**answers[0]["answer"])
+def thread(args, answers):
+    """Any thread. The one that the message is in is as the rules above have left it. For a new one,
+    `place` is missing until a rule has chosen. `timer` is when its time comes, and `next` where it
+    goes then. A MOVE CANCELS BOTH, even one by a rule above, unless a timer is set too.
+    `hasUnread` and `hasOpen` leave out this message."""
+    return result(**args["thread"])
 
 
-def dates(message, args, answers):
-    """The day to use, or nothing if it is missing, already past or too far away."""
-    if "from" not in args:
-        return result()
-    today = date.fromisoformat(message["arrived"])
-    move = args.get("daysAfter", 0) - args.get("daysBefore", 0)
-    day = date.fromisoformat(args["from"]) + timedelta(days=move)
-    usable = today < day <= today + timedelta(days=args.get("within", 60))
-    return result(day=day.isoformat() if usable else None)
+def dates(args, answers):
+    """A time some days or hours from another. From a date, there is only a `day`. Given `now`, it
+    says nothing unless that is ahead, and not too far."""
+    at = datetime.fromisoformat(args["from"])
+    at += timedelta(days=args.get("plusDays", 0) - args.get("daysBefore", 0))
+    at += timedelta(hours=args.get("plusHours", 0))
+    day, has_time = at.date().isoformat(), "T" in args["from"]
+    if "now" in args:
+        now = datetime.fromisoformat(args["now"] if has_time else args["now"][:10])
+        if not now < at <= now + timedelta(days=args.get("within", 60)):
+            return result()
+    return result(day=day, time=at.isoformat(timespec="minutes") if has_time else None)
 
 
 # --- plugins ---
 
 
-def order(message, args, answers):
+def order(args, answers):
     """Reads shops' and couriers' mail. A number is only unique for whoever issued it, so that is
     part of the value. Tracking numbers are the same for everybody."""
+    message = args["message"]
     number, tracking = find(r"\border (\d+)", message), find(r"\b(TRK-\w+)", message)
-    issuer = args.get("issuer")
-    number = f"{issuer}/{number}" if number and issuer else None
+    number = f"{args['issuer']}/{number}" if number else None
     if not number and not tracking:
         return result(isOrder=False)
 
@@ -148,13 +160,15 @@ def order(message, args, answers):
     )
 
 
-def courier(message, args, answers):
+def courier(args, answers):
     """Knows nothing of orders, or of the `order` plugin."""
+    message = args["message"]
     done = "has been delivered" in words(message).lower()
     return result(tracking=find(r"\b(TRK-\w+)", message), status="delivered" if done else "moving")
 
 
-def build(message, args, answers):
+def build(args, answers):
+    message = args["message"]
     status, branch = find(r"build (passed|failed)", message), find(r" on (\S+)", message)
     if not status or not branch:
         return result()
@@ -164,17 +178,18 @@ def build(message, args, answers):
     return result(result=status.lower(), branch=branch, thread=thread_from(answers))
 
 
-def bill(message, args, answers):
+def bill(args, answers):
+    message = args["message"]
     due = find(r"due (\d{4}-\d\d-\d\d)", message)
     return result(isBill="amount due" in words(message).lower(), due=due)
 
 
-def spam(message, args, answers):
+def spam(args, answers):
+    message = args["message"]
     signs = ("winner", "act now", "free money")
     return result(score=min(99, 46 * sum(sign in words(message).lower() for sign in signs)))
 
 
-TEXT, YES_NO = "text", "yesNo"
 BUILT_IN = [
     module(
         message,
@@ -191,26 +206,38 @@ BUILT_IN = [
             **dict.fromkeys(("sendAnyway", "held"), YES_NO),
             **{"to": "addresses", "toCount": "number"},
         },
+        {"message": parts("message", *PARTS["message"], *MORE)},
     ),
-    module(email, {"list": TEXT}),
+    module(email, {"list": TEXT}, {"message": parts("message", "type", "list")}),
     module(
         contacts,
         {"id": TEXT, "count": "number", "labels": "labels"},
-        {"email": "addresses"},
+        {"email": needed("addresses")},
     ),
     module(
         findThread,
         {"thread": "thread", "youWrote": YES_NO},
+        {"message": parts("message", "id", "references")},
     ),
-    module(taggedThread, {"thread": "thread"}, {"key": "key", "value": TEXT}),
+    module(taggedThread, {"thread": "thread"}, {"key": needed("key"), "value": needed(TEXT)}),
     module(
-        currentThread,
-        {"isNew": YES_NO, "place": "place"},
+        thread,
+        {
+            **dict.fromkeys(("isNew", "hasUnread", "hasOpen"), YES_NO),
+            "timer": "time",
+            **dict.fromkeys(("place", "next"), "place"),
+            "labels": "labels",
+        },
+        {"thread": parts("thread", *PARTS["thread"][1:])},
     ),
     module(
         dates,
-        {"day": "date"},
-        {"from": "date", **dict.fromkeys(("daysBefore", "daysAfter", "within"), "number")},
+        {"day": "date", "time": "time"},
+        {
+            "from": needed("time"),
+            "now": "time",
+            **dict.fromkeys(("plusDays", "plusHours", "daysBefore", "within"), "number"),
+        },
     ),
 ]
 PLUGINS = [
@@ -220,16 +247,16 @@ PLUGINS = [
             **{"isOrder": YES_NO, "number": TEXT, "tracking": TEXT, "status": TEXT},
             **{"deliveredTracking": TEXT, "allDelivered": YES_NO, "thread": "thread"},
         },
-        {"issuer": TEXT},
+        WORDS | {"issuer": needed(TEXT)},
         plugin=True,
     ),
-    module(courier, {"tracking": TEXT, "status": TEXT}, plugin=True),
+    module(courier, {"tracking": TEXT, "status": TEXT}, WORDS, plugin=True),
     module(
         build,
         {"result": TEXT, "branch": TEXT, "thread": "thread"},
+        {"message": parts("message", "domain", "subject", "text")},
         plugin=True,
-        reads=["domain", "subject", "text"],
     ),
-    module(bill, {"isBill": YES_NO, "due": "date"}, plugin=True),
-    module(spam, {"score": "number"}, plugin=True),
+    module(bill, {"isBill": YES_NO, "due": "date"}, WORDS, plugin=True),
+    module(spam, {"score": "number"}, WORDS, plugin=True),
 ]
