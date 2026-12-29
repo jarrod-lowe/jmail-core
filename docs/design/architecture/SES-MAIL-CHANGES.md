@@ -36,9 +36,10 @@ jmail. The [implementation plan](../IMPLEMENTATION-PLAN.md) has the steps.
 ## 2. A rule to jmail's queue
 
 - **Why:** this is the handover.
-- **Scope:** an EventBridge rule and target for the `jmail-email-<env>-receive` queue, with permission
-  for `ses-mail`'s EventBridge role to send there. `jmail-email` owns the queue and its policy, and
-  publishes its address.
+- **Scope:** an EventBridge rule and target for the `jmail-email-<env>-received` queue. `jmail-email` owns the
+  queue and its policy, and publishes its address at `/published/<env>/jmail-email/received/arn`.
+- **The rule's name is agreed:** in test, the queue lets in only the rule `ses-mail-route-to-jmail-test` on the bus
+  `ses-mail-email-routing-test`. The rule doesn't have to exist first. Prod's is added with prod, in step 3.22.
 - **The event:** version, SES message ID, recipients, time received, SES's own results for
   SPF, DKIM, DMARC, spam and virus, the DMARC policy, and the canary ID if there is one. jmail can't get
   those results safely from the email itself, as a sender can forge the header.
