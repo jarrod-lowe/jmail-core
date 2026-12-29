@@ -135,9 +135,9 @@ label never changed their `enabled`. The rules that use a label can be found fro
 
 A new Lambda, `pictures`, makes one copy of each JPEG, PNG, GIF and WebP image over 200 KB, at most 1,200 pixels a side.
 
-- It has a role of its own that can only read and write files, as **it opens pictures from strangers.** It refuses any over
-  50 million pixels before decoding, and runs in Go with no outside program.
-- It saves the copy under the message's own prefix, so a purge removes it too.
+- It has a role of its own that can only read and write files under [`mail/`](DATA-MODEL.md#names-in-files), as
+  **it opens pictures from strangers.** It refuses any over 50 million pixels before decoding, and runs in Go with no outside program.
+- It saves the copy under the message's own prefix there, so a purge removes it too.
 - `files:link` takes `small: true`, and gives the original when there is no copy. A failure costs only speed.
 
 ### Drafts
