@@ -146,6 +146,20 @@ committed.
 | 1.6 🔑 | core | `GET /v1/startup` does its real work on made-up rows: membership with its own role, then one account's rows with credentials limited to that account | Rows return. **The limited credentials are refused** on another account's rows and on a scan. This test stays for good |
 | 1.7 | core | `make cold-start`: five calls at once to new instances, with tracing on, as rdk sets it up and as it will really run. Results written down | Numbers recorded, against the 1-second mark |
 
+**1.1 is proved** (2026-12-30), in a pull request made to fail and never merged,
+[#53](https://github.com/jarrod-lowe/jmail-core/pull/53):
+
+- **A bad example of each kind was stopped,** each for its own reason: wrong formatting, a lint mistake, a failing
+  test, a dependency with a known vulnerability, a made-up secret and bad Markdown
+  ([run](https://github.com/jarrod-lowe/jmail-core/actions/runs/52621018704)).
+- **The plan role was refused a real email and a real parameter** of `ses-mail`. AWS said each time that it was an
+  explicit deny, and for the email that it was in the role's own policy
+  ([run](https://github.com/jarrod-lowe/jmail-core/actions/runs/52622464034/job/162840651342)). The email was a test
+  one, in `ses-mail`'s test bucket. The parameter was refused with and without decryption. Only core's plan role was
+  tried for real. For the other repos' plan roles and all the deploy roles, AWS's policy simulator says the same.
+- **To test this again, ask for a file that exists.** For one that doesn't, S3 says only that listing the bucket was
+  denied, whether or not the role may read files.
+
 **Stop here and decide.** Pass: carry on. Fail: SnapStart, or [the A+B
 hybrid](ARCHITECTURE-CANDIDATES.md#two-hybrids-are-worth-keeping-in-view), before anything else is built.
 
