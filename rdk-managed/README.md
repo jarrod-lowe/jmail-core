@@ -115,6 +115,15 @@ The project's name is in all of them, and AWS cannot rename anything. So `rdk ap
 to change it, or an environment's account, region or state prefix, after the first apply. If
 nothing is deployed yet, run `rdk apply --allow-renames`.
 
+### addresses
+
+- test
+  - api/arn: `/published/test/jmail-core/api/arn`
+  - api/url: `/published/test/jmail-core/api/url`
+  - login/cli-client-id: `/published/test/jmail-core/login/cli-client-id`
+  - login/issuer: `/published/test/jmail-core/login/issuer`
+  - login/login-url: `/published/test/jmail-core/login/login-url`
+
 ### api
 
 - test
@@ -613,6 +622,18 @@ has no path or query as sent.
 - Call: `other, ANY /v1/{path+}, to api`
 - Connected from: `smoke`
 
+## Addresses for other projects
+
+Each environment publishes these in SSM Parameter Store, as plain text. Every project of
+rdk's in the same AWS account may read them in its environment with the same name. That lets
+it find them, and not call them.
+
+### addresses addresses
+
+- Description: Where other projects find the API and the login pages
+- Address api: of core
+- Address login: of people
+
 ## User pools
 
 People log in on Amazon Cognito's own pages, with their email address and a passkey, or a password and
@@ -632,6 +653,16 @@ own, and get in later from anywhere.
 - Client `cli` after logging out, goes to: `http://localhost:8765/done`
 
 ## Connections
+
+### addresses (published-addresses)
+
+Publishes for other projects:
+
+- `api/arn`, from core (http-api)
+- `api/url`, from core (http-api)
+- `login/cli-client-id`, from people (user-pool)
+- `login/issuer`, from people (user-pool)
+- `login/login-url`, from people (user-pool)
 
 ### api (lambda)
 
@@ -658,6 +689,11 @@ Connected from:
 - smoke (deploy-tests)
   - Settings: `calls: ["startup","checkLimits","putMadeUpRows","other"]`
 
+Published for other projects:
+
+- `api/arn`, by addresses
+- `api/url`, by addresses
+
 ### made-up-rows (lambda)
 
 Connects to:
@@ -683,6 +719,14 @@ Connected from:
   - Settings: `profile: read-only`, `rows: ["LOGIN#*"]`
 - made-up-rows (lambda)
   - Settings: `profile: read-write`, `rows: ["LOGIN#iam#*","A#madeup1#STATE","A#madeup2#STATE"]`
+
+### people (user-pool)
+
+Published for other projects:
+
+- `login/cli-client-id`, by addresses
+- `login/issuer`, by addresses
+- `login/login-url`, by addresses
 
 ### smoke (deploy-tests)
 
