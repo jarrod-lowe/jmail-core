@@ -53,8 +53,11 @@ long for `content.json`, and `content.json` itself.
 
 ## Parsing
 
-- MIME tree, every charset with a fallback, encoded headers, address lists and dates. The old
-  parser, `charset` and `headers` packages are the starting point.
+- MIME tree, every charset with a fallback, encoded headers, address lists and dates. **Libraries with a good
+  reputation do the parsing** (the owner, 2026-12-30), and our code only sets limits, chooses and tidies. Bodies
+  use [enmime](https://github.com/jhillyerd/enmime), and HTML [goquery](https://github.com/PuerkitoBio/goquery).
+- **Where an email has both HTML and plain text, the text comes from the HTML,** as that is what mail programs
+  show. The plain text is used if the HTML shows none.
 - **HTML for display:** an allowlist sanitiser removes scripts, forms, frames and event handlers.
   Remote images are disarmed, so the client can load them on request, which stops tracking. Inline
   images point to file IDs. The original stays in `raw`.
@@ -74,7 +77,7 @@ long for `content.json`, and `content.json` itself.
 
 - It takes **one email at a time** from the queue, so a bad one can't use up another's attempts.
 - It limits MIME depth, number of parts, header size, decoded size and parsing time. **Past any limit it
-  stops parsing** and stores the raw file with the headers it has, marked `truncated`.
+  stops parsing** and stores the raw file with the headers, and any text, that it has, marked `truncated`.
 - The number running at once is capped, so a flood can't starve `ses-mail` or core in a shared AWS account.
   The rest wait in the queue.
 
