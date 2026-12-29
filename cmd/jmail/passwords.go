@@ -64,6 +64,28 @@ func saveToken(p passwords, env, token string) error {
 	return nil
 }
 
+// replaceToken saves a token in the place of the previous one, or of none. If that fails, it puts the previous one
+// back, as the store may have taken the new one and only failed to give it back.
+func replaceToken(p passwords, env, token, previous string) error {
+	err := saveToken(p, env, token)
+	if err == nil {
+		return nil
+	}
+	if still, failed := savedToken(p, env); failed == nil && still == previous {
+		return err
+	}
+	if previous == "" {
+		if failed := p.Delete(service, env); failed != nil && !errors.Is(failed, keyring.ErrNotFound) {
+			return fmt.Errorf("%w, and may still have it: run `jmail logout`", err)
+		}
+		return err
+	}
+	if put(p, service, env, previous) != nil {
+		return fmt.Errorf("%w, and may have lost the login from before, which ends by itself within 30 days", err)
+	}
+	return err
+}
+
 // put saves a value and reads it back, so that a store that fails without a word is noticed.
 func put(p passwords, service, user, value string) error {
 	if err := p.Set(service, user, value); err != nil {

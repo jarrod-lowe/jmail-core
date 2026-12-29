@@ -273,6 +273,34 @@ func TestTheLoginCannotBeSaved(t *testing.T) {
 	}
 }
 
+// The store took the new login over the one from before, so that one has to come back: logging out needs it.
+func TestTheSavedLoginCannotBeReadBack(t *testing.T) {
+	for _, before := range []string{oldToken, ""} {
+		w := newWorld(t)
+		if before != "" {
+			w.store.saved["jmail/test"] = before
+		}
+		w.store.unread = newToken
+		_, err := w.run(t.Context(), "login")
+		failsWith(t, err, "couldn't be saved", "didn't take it")
+		if strings.Contains(err.Error(), "from before") {
+			t.Errorf("it says that the login from before is lost: %v", err)
+		}
+		if !slices.Contains(w.events(), "revoke "+newToken+" of "+madeUpClient) {
+			t.Errorf("what happened is %q", w.events())
+		}
+		w.store.only(t, before)
+	}
+}
+
+func TestTheLoginFromBeforeIsLost(t *testing.T) {
+	w := newWorld(t)
+	w.store.saved["jmail/test"] = oldToken
+	w.store.unread, w.store.stuck = newToken, errMadeUp
+	_, err := w.run(t.Context(), "login")
+	failsWith(t, err, "couldn't be saved", "login from before", "30 days")
+}
+
 func TestLogout(t *testing.T) {
 	w := newWorld(t)
 	w.store.saved["jmail/test"] = oldToken

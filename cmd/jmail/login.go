@@ -89,7 +89,7 @@ func (o outside) keep(env, token string, now, old addresses) (previous string, e
 		return "", err
 	}
 	if now == old {
-		return previous, saveToken(o.passwords, env, token)
+		return previous, replaceToken(o.passwords, env, token, previous)
 	}
 	file, err := o.addressFile(env)
 	if err != nil {
@@ -98,7 +98,7 @@ func (o outside) keep(env, token string, now, old addresses) (previous string, e
 	if err := writeAddresses(file, now); err != nil {
 		return "", err
 	}
-	if err := saveToken(o.passwords, env, token); err != nil {
+	if err := replaceToken(o.passwords, env, token, previous); err != nil {
 		return "", errors.Join(err, writeAddresses(file, old)) // the login from before is still there
 	}
 	return previous, nil

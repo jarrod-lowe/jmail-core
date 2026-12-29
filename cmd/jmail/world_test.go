@@ -319,8 +319,10 @@ func (w *world) savedAddresses() string {
 type memory struct {
 	world  *world
 	saved  map[string]string
-	broken error // for everything
-	full   error // for saving a login
+	broken error  // for everything
+	full   error  // for saving a login
+	stuck  error  // for changing a login that was just saved
+	unread string // a login that it takes, but can't give back
 }
 
 func (m *memory) Get(service, user string) (string, error) {
@@ -330,6 +332,9 @@ func (m *memory) Get(service, user string) (string, error) {
 	value, ok := m.saved[service+"/"+user]
 	if !ok {
 		return "", keyring.ErrNotFound
+	}
+	if value == m.unread {
+		return "", errMadeUp
 	}
 	return value, nil
 }
@@ -343,6 +348,9 @@ func (m *memory) Set(service, user, value string) error {
 			return m.full
 		}
 		m.world.happened("save " + value)
+		if m.stuck != nil {
+			m.full = m.stuck
+		}
 	}
 	m.saved[service+"/"+user] = value
 	return nil
