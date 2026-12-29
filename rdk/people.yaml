@@ -1,0 +1,10 @@
+kind: user-pool
+name: people
+description: Everyone who can log in to jmail
+scopes:
+  api: Read and change your own messages
+clients:
+  cli:
+    description: The jmail command
+    return_to: [http://localhost:8765/callback]
+    log_out_to: [http://localhost:8765/done]

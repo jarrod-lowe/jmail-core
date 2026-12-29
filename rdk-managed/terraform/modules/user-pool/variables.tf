@@ -1,0 +1,40 @@
+variable "name" {
+  type        = string
+  description = "The pool's name, whole, and the first part of its login address. Another name makes a new login address, and every passkey is useless then."
+}
+
+variable "project" {
+  type        = string
+  description = "The project's name, which is the first part of each scope in a token."
+}
+
+variable "description" {
+  type        = string
+  description = "Who this pool is for."
+}
+
+variable "scopes" {
+  type        = map(string)
+  description = "What a token can be for: the name of each scope, without the project's, and what it allows."
+}
+
+variable "clients" {
+  type = map(object({
+    return_to  = list(string)
+    log_out_to = list(string)
+    scopes     = list(string)
+  }))
+  description = "The apps that people log in to, by name: where the login page may send people back to, where they may go after they log out, and the scopes that the app can ask for."
+}
+
+variable "login_days" {
+  type        = number
+  default     = 30
+  description = "How many days a login lasts. Using the app does not extend it."
+}
+
+variable "deletion_protection" {
+  type        = bool
+  default     = true
+  description = "Whether AWS refuses to delete the pool."
+}

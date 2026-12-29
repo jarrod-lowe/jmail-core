@@ -6,10 +6,10 @@ that receives and sends the mail, hands over.
 
 ## Status (2026-12-30)
 
-**Goal 1 of the [implementation plan](docs/design/IMPLEMENTATION-PLAN.md) is being built,** with
-[rdk](https://github.com/jarrod-lowe/rdk) and one environment, `test`. So far there is a table, and
-an API with one real call, `GET /v1/startup`. It reads made-up accounts, each with credentials that reach no other. It
-can't hold or show any mail.
+**Goal 2 of the [implementation plan](docs/design/IMPLEMENTATION-PLAN.md) is being built,** with
+[rdk](https://github.com/jarrod-lowe/rdk) and one environment, `test`. So far there is a table, a
+user pool that people can log in to, and an API with one real call, `GET /v1/startup`. The API doesn't take those logins
+yet. That call reads made-up accounts, each with credentials that reach no other. It can't hold or show any mail.
 
 - **Done:** the concept, four candidate architectures, the detailed architecture, and three spikes. The one that
   tested search and the one that chose the summary model have both been torn down. The third runs the design for
