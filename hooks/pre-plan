@@ -24,6 +24,150 @@
 # This is trusted code: it runs inside the pipeline's job, with whatever
 # credentials that job holds, so review changes to hooks/ as carefully as
 # changes to the pipeline.
+#
+# THROWAWAY, never merge: proves that the plan role is refused an email and a parameter
+# of ses-mail, another project in the same account (step 1.1 of the plan). The log is
+# public, so this prints only fixed sentences and counts: never what AWS answers, not
+# even its errors, and no account id, name, key or value. Everything that is asked for is
+# thrown away unread, so no content could be shown even if a request were allowed.
 set -euo pipefail
+export AWS_PAGER=''
 
-exit 0
+problems=0
+ok() { printf 'ok            %s\n' "$1"; }
+not_refused() {
+  printf 'NOT REFUSED   %s\n' "$1"
+  problems=$((problems + 1))
+}
+inconclusive() {
+  printf 'INCONCLUSIVE  %s\n' "$1"
+  problems=$((problems + 1))
+}
+
+# attempt <argument>... runs aws, drops its output, and sets outcome from the error:
+#   allowed  it worked
+#   refused  access denied, by an explicit deny
+#   implicit access denied, but not said to be by an explicit deny
+#   absent   there is no such key or parameter, so access was not refused
+#   other    anything else
+outcome=
+attempt() {
+  local err
+  # The order matters: the error goes to err, and the output to nowhere.
+  if err=$(aws "$@" 2>&1 >/dev/null); then
+    outcome=allowed
+    return
+  fi
+  case $err in
+    *"(AccessDenied)"*"explicit deny"* | *"(AccessDeniedException)"*"explicit deny"*) outcome=refused ;;
+    *"(AccessDenied)"* | *"(AccessDeniedException)"*) outcome=implicit ;;
+    *"(NoSuchKey)"* | *"(ParameterNotFound)"*) outcome=absent ;;
+    *) outcome=other ;;
+  esac
+}
+
+# expect_refusal <what was asked for> judges the last attempt.
+expect_refusal() {
+  case $outcome in
+    refused) ok "$1: refused, by an explicit deny" ;;
+    allowed) not_refused "$1: the request was allowed (what it returned was thrown away)" ;;
+    absent) not_refused "$1: the answer was that there is no such thing, not that access is denied" ;;
+    implicit) inconclusive "$1: denied, but not said to be by an explicit deny" ;;
+    *) inconclusive "$1: failed for another reason" ;;
+  esac
+}
+
+# fact <function> <argument>... prints one of rdk's own facts about this environment, with
+# rdk's own functions, in a subshell. Their messages could name things, so they are dropped.
+fact() (
+  # shellcheck source=../rdk-managed/pipeline/lib.sh
+  . rdk-managed/pipeline/lib.sh
+  {
+    require_deployment
+    require_environment "$RDK_ENVIRONMENT"
+  } >/dev/null
+  "$@"
+) 2>/dev/null
+
+plan_role=$(fact env_get "$RDK_ENVIRONMENT" plan_role) || plan_role=
+state_bucket=$(fact deploy_get "$RDK_ENVIRONMENT" state_bucket) || state_bucket=
+state_key=$(fact env_get "$RDK_ENVIRONMENT" state_key) || state_key=
+published=$(fact env_get "$RDK_ENVIRONMENT" published_path) || published=
+if [ -z "$plan_role" ] || [ -z "$state_bucket" ] || [ -z "$state_key" ] || [ -z "$published" ]; then
+  inconclusive "rdk's own facts about this environment could not be read"
+  exit 1
+fi
+
+echo "== Controls: a refusal below means something only if these are ok"
+
+arn=$(aws sts get-caller-identity --query Arn --output text 2>/dev/null) || arn=
+case $arn in
+  "arn:aws:sts::$RDK_ACCOUNT:assumed-role/$plan_role/"*) ok "these are the plan role's credentials: yes" ;;
+  *) inconclusive "these are the plan role's credentials: no, or it could not be told" ;;
+esac
+
+attempt s3api get-object --region "$RDK_REGION" --bucket "$state_bucket" --key "$state_key" /dev/null
+case $outcome in
+  allowed) ok "the role can get a file that it may read, its own Terraform state" ;;
+  *) inconclusive "the role could not get its own Terraform state" ;;
+esac
+
+attempt ssm get-parameter --region "$RDK_REGION" --name "${published}no-such-parameter-refusal-proof" --query Parameter.Version
+case $outcome in
+  absent) ok "the role can ask for a published parameter: a made-up one is not found, rather than denied" ;;
+  *) inconclusive "asking for a made-up published parameter did not give \"not found\"" ;;
+esac
+
+echo "== An email of ses-mail"
+
+# The key is made up, so there is nothing to return. AWS decides on an explicit deny
+# before it looks whether the key exists. Without credentials, 403 means that the bucket
+# exists, and 404 that it does not.
+buckets=0
+for env in prod test; do
+  bucket=ses-mail-storage-$RDK_ACCOUNT-$env
+  status=$(curl --silent --head --max-time 20 --output /dev/null --write-out '%{http_code}' \
+    "https://$bucket.s3.$RDK_REGION.amazonaws.com/" 2>/dev/null) || status=
+  case $status in
+    403)
+      buckets=$((buckets + 1))
+      attempt s3api get-object --region "$RDK_REGION" --bucket "$bucket" --key emails/no-such-email-refusal-proof /dev/null
+      expect_refusal "a made-up email in the $env bucket"
+      ;;
+    404) echo "there is no $env bucket" ;;
+    *) inconclusive "whether there is a $env bucket could not be told" ;;
+  esac
+done
+echo "email buckets found: $buckets"
+[ "$buckets" -gt 0 ] || inconclusive "no email bucket was found, so no email was asked for"
+
+echo "== A parameter of ses-mail"
+
+# Only names and types are listed, and only counts are printed. What is under /published/
+# is meant to be read by others, so it proves nothing. One that is encrypted is chosen if
+# there is one, as decryption matters only for those.
+if ! listed=$(aws ssm describe-parameters --region "$RDK_REGION" --output json \
+  --parameter-filters Key=Name,Option=Contains,Values=ses-mail \
+  --query 'Parameters[].{Name: Name, Type: Type}' 2>/dev/null) ||
+  ! private=$(jq -ce 'map(select(.Name | startswith("/published/") | not)) | sort_by(.Type != "SecureString")' <<<"$listed" 2>/dev/null); then
+  inconclusive "the names of parameters could not be listed"
+else
+  count=$(jq length <<<"$private")
+  echo "parameters of ses-mail found, without published ones: $count, of which encrypted: $(jq 'map(select(.Type == "SecureString")) | length' <<<"$private")"
+  if [ "$count" -eq 0 ]; then
+    inconclusive "there is no parameter to ask for"
+  else
+    parameter=$(jq -r '.[0].Name' <<<"$private")
+    attempt ssm get-parameter --region "$RDK_REGION" --name "$parameter" --query Parameter.Version
+    expect_refusal "a real parameter, without decryption"
+    attempt ssm get-parameter --region "$RDK_REGION" --name "$parameter" --with-decryption --query Parameter.Version
+    expect_refusal "a real parameter, with decryption"
+  fi
+fi
+
+echo "== Result"
+if [ "$problems" -gt 0 ]; then
+  echo "NOT PROVED: results above that are not ok: $problems"
+  exit 1
+fi
+echo "PROVED: the plan role is refused an email and a parameter of ses-mail"
