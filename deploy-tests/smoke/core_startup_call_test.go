@@ -17,6 +17,7 @@ func TestCoreStartupGivesTheCallersAccount(t *testing.T) {
 	beMember(t)
 	reply := smoke.Core(t).Startup(smoke.CoreStartupRequest{})
 	reply.Answered()
+	fits(t, "startup", reply)
 	if reply.Status != http.StatusOK {
 		t.Fatalf("the status is %d, not 200", reply.Status)
 	}

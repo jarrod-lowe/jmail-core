@@ -1,0 +1,143 @@
+package apitest
+
+import (
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+const jsonType = "application/json"
+
+func loaded(t *testing.T) *document {
+	t.Helper()
+	d, err := load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+func TestCheckFindsWhatIsWrong(t *testing.T) {
+	const startup, limits, resolve = "startup", "checkLimits", "resolveAddresses"
+	for name, tc := range map[string]struct {
+		operation string
+		reply     Reply
+		want      string // in what is found, or nothing if the reply is right
+	}{
+		"right":                        {startup, Reply{200, jsonType, `{"accounts":[{"id":"a1","language":"en"}]}`}, ""},
+		"right, with nothing left out": {resolve, Reply{200, jsonType, `{}`}, ""},
+		"right, with no body":          {"putMadeUpRows", Reply{204, "", ""}, ""},
+		"right, with a charset":        {startup, Reply{200, jsonType + "; charset=utf-8", `{"accounts":[]}`}, ""},
+		"a right error":                {startup, Reply{403, jsonType, `{"error":{"kind":"forbidden"}}`}, ""},
+		"a right catch-all":            {"other", Reply{501, jsonType, `{"error":{"kind":"serverFail"}}`}, ""},
+		"a right catch-all of types":   {"otherTypeCall", Reply{501, jsonType, `{"error":{"kind":"serverFail"}}`}, ""},
+
+		"no such call":                 {"noSuchCall", Reply{200, jsonType, `{}`}, "no such call"},
+		"a status it can't give":       {startup, Reply{404, jsonType, `{"error":{"kind":"notFound"}}`}, "404"},
+		"a catch-all's status":         {"other", Reply{200, jsonType, `{}`}, "200"},
+		"the wrong content type":       {startup, Reply{200, "text/plain", `{"accounts":[]}`}, "text/plain"},
+		"the wrong type":               {startup, Reply{200, jsonType, `{"accounts":[{"id":5,"language":"en"}]}`}, "id"},
+		"a missing field":              {startup, Reply{200, jsonType, `{}`}, "accounts"},
+		"a field too many":             {startup, Reply{200, jsonType, `{"accounts":[],"more":1}`}, "more"},
+		"a field too many inside":      {startup, Reply{200, jsonType, `{"accounts":[{"id":"a1","language":"en","more":1}]}`}, "more"},
+		"a field too many in an error": {startup, Reply{403, jsonType, `{"error":{"kind":"forbidden","more":1}}`}, "more"},
+		"an optional field misspelt":   {resolve, Reply{200, jsonType, `{"acount":"a1"}`}, "acount"},
+		"not one of the values":        {limits, Reply{200, jsonType, `{"ownRows":"maybe","otherAccount":"refused","directory":"refused","scan":"refused","otherMembership":"refused"}`}, "ownRows"},
+		"an unknown kind of error":     {"other", Reply{501, jsonType, `{"error":{"kind":"madeUp"}}`}, "kind"},
+		"no body":                      {startup, Reply{200, jsonType, ""}, "missing"},
+		"not JSON":                     {startup, Reply{200, jsonType, `{`}, " "},
+		"a body on a 204":              {"putMadeUpRows", Reply{204, jsonType, `{}`}, "no body"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := strings.Join(loaded(t).problems(tc.operation, tc.reply), "\n")
+			if (got == "") != (tc.want == "") || !strings.Contains(got, tc.want) {
+				t.Errorf("it found %q", got)
+			}
+		})
+	}
+}
+
+// Anyone can read the pipeline's log.
+func TestNoValueIsShown(t *testing.T) {
+	const secret = "s3cret"
+	for name, reply := range map[string]Reply{
+		"the wrong type":         {200, jsonType, `{"accounts":"` + secret + `"}`},
+		"not one of the values":  {403, jsonType, `{"error":{"kind":"` + secret + `"}}`},
+		"a field too many":       {200, jsonType, `{"accounts":[],"more":"` + secret + `"}`},
+		"not JSON":               {200, jsonType, secret},
+		"half JSON":              {200, jsonType, `{"accounts":"` + secret},
+		"a status it can't give": {404, jsonType, `"` + secret + `"`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := strings.Join(loaded(t).problems("startup", reply), "\n")
+			if got == "" || strings.Contains(got, secret) {
+				t.Errorf("it found %q", got)
+			}
+		})
+	}
+}
+
+func TestReturned(t *testing.T) {
+	type Startup200 struct{ Body map[string]int }
+	type Put204 struct{}
+	if got := Returned(t, Startup200{map[string]int{"a": 1}}); got != (Reply{200, jsonType, `{"a":1}`}) {
+		t.Errorf("the reply is %v", got)
+	}
+	if got := Returned(t, Put204{}); got != (Reply{Status: 204}) {
+		t.Errorf("the reply is %v", got)
+	}
+}
+
+func TestEveryCallFindsTheUntested(t *testing.T) {
+	right := func() map[string]Reply {
+		return map[string]Reply{
+			"startup": {Status: http.StatusOK}, "checkLimits": {Status: http.StatusOK}, "other": {Status: http.StatusNotImplemented},
+		}
+	}
+	for name, tc := range map[string]struct {
+		change func(map[string]Reply)
+		want   string
+	}{
+		"none":                   {func(map[string]Reply) {}, ""},
+		"one is missing":         {func(r map[string]Reply) { delete(r, "startup") }, "startup: no test"},
+		"only an error":          {func(r map[string]Reply) { r["startup"] = Reply{Status: 403} }, "startup: the reply should be"},
+		"a catch-all with a 200": {func(r map[string]Reply) { r["other"] = Reply{Status: 200} }, "other: the status should be 501"},
+		"a call with a 501":      {func(r map[string]Reply) { r["startup"] = Reply{Status: 501} }, "startup: the reply should be"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			replies := right()
+			tc.change(replies)
+			got := strings.Join(loaded(t).untested("api", replies), "\n")
+			if (got == "") != (tc.want == "") || !strings.Contains(got, tc.want) {
+				t.Errorf("it found %q", got)
+			}
+		})
+	}
+}
+
+// Without this, nobody would notice that a new function has no test that uses EveryCall.
+func TestEveryFunctionUsesEveryCall(t *testing.T) {
+	functions := map[string]bool{}
+	for _, c := range loaded(t).calls {
+		functions[c.function] = true
+	}
+	for function := range functions {
+		files, err := filepath.Glob(filepath.Join("../../handlers", function, "*_test.go"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		used := false
+		for _, file := range files {
+			text, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			used = used || strings.Contains(string(text), `apitest.EveryCall(t, "`+function+`"`)
+		}
+		if !used {
+			t.Errorf("no test in handlers/%s calls apitest.EveryCall(t, %q, ...)", function, function)
+		}
+	}
+}

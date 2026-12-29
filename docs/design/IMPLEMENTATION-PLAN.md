@@ -48,7 +48,9 @@ Goals 1 to 9 are all of [the concept's 0.1](CONCEPT.md#versions), plus the API t
 3. **Tests first**, as [CLAUDE.md](../../CLAUDE.md) says.
 4. **Core before types.** Something a type needs is deployed before the PR that uses it.
 5. **The API is written down as it grows.** A PR that adds or changes a call updates the OpenAPI document, and
-   the tests check real replies against it. The UI will be designed from that document.
+   the tests check real replies against it, with
+   [internal/apitest](../../internal/apitest/apitest.go). CI fails if no test checks a call's reply. The UI will be
+   designed from that document.
 6. **Changes to stored data are additive.** Until people rely on jmail, an environment may be wiped instead
    (below).
 7. **A PR marked 🔑 needs you.** It uses a new kind or a new permission, so an administrator must run rdk's

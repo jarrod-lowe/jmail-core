@@ -25,6 +25,7 @@ func TestCoreOtherIsNotImplemented(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			reply := smoke.Core(t).Other(request)
 			reply.Answered()
+			fits(t, "other", reply)
 			if reply.Status != http.StatusNotImplemented {
 				t.Errorf("the status is %d, not 501", reply.Status)
 			}
