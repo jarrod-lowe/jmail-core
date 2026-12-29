@@ -1,27 +1,62 @@
 #!/usr/bin/env bash
-# hooks/check: runs as one of the code checks, on every pull request and before anything is deployed.
+# hooks/check: this repository's own check. It fails if a definition uses rdk's
+# `kind: terraform`, which jmail doesn't use: see "How rdk is used" in
+# docs/design/IMPLEMENTATION-PLAN.md.
 #
-# Created once by rdk and yours to edit: rdk never rewrites it. It must stay
-# executable (chmod +x; the pipeline fails the job if it is not). To turn it
-# off, leave it as just `exit 0`, or empty: an empty file is skipped.
+# Created once by rdk and ours to edit: rdk never rewrites it. It must stay
+# executable (the pipeline fails the job if it is not).
 #
-# Job: code-checks (hook-check).
-# Working directory: the repository root.
+# Job: code-checks (hook-check), on every pull request and before anything is
+# deployed. Working directory: the repository root.
 #
 # Environment: none of the RDK_* environment variables the plan and apply hooks
 # get is set, and the job has no AWS credentials. It has the tools of GitHub's
 # Ubuntu runner.
 #
 # It also runs on laptops, with rdk-managed/pipeline/code-checks.sh, beside the
-# other checks. So keep to what Linux and macOS both have, use no credentials
-# that happen to be there, change no files, and ask no questions. If a tool is
-# missing, say which, and exit with 1: a check that could not run has not passed.
-#
-# A non-zero exit fails the job.
+# other checks. So keep to what Linux and macOS both have (bash 3.2, BSD tools),
+# use no credentials that happen to be there, change no files, and ask no
+# questions. If a tool is missing, say which, and exit with 1: a check that could
+# not run has not passed.
 #
 # This is trusted code: it runs inside the pipeline's job, with whatever
 # credentials that job holds, so review changes to hooks/ as carefully as
 # changes to the pipeline.
 set -euo pipefail
 
-exit 0
+failed=0
+problem() {
+  printf 'hooks/check: %s\n' "$1" >&2
+  failed=1
+}
+instead="jmail doesn't use it. If rdk can't do what you need, raise it as an rdk change instead: see \"How rdk is used\" in docs/design/IMPLEMENTATION-PLAN.md"
+
+# 1. The definitions. This names the file, even before rdk apply has run. It knows only
+# the usual ways to write it, at the top level. The second part finds the rest.
+q="[\"']?"
+kind="${q}kind${q}[[:space:]]*:[[:space:]]*${q}terraform${q}[[:space:]]*"
+block="^$kind([[:space:]]#.*)?\$"
+flow="^[{](([^]\"'{}[]|\"[^\"]*\"|'[^']*')*,)?[[:space:]]*${kind}[,}]"
+for file in rdk/*.yaml; do
+  status=0
+  LC_ALL=C grep -Eq -e "$block" -e "$flow" "$file" || status=$?
+  case $status in
+    0) problem "$file uses \`kind: terraform\`. $instead" ;;
+    1) ;;
+    *) problem "cannot read $file to check its kind" ;;
+  esac
+done
+
+# 2. What rdk generated from them. Only `kind: terraform` makes it call a module outside
+# rdk-managed/, however the definition is written.
+generated=rdk-managed/terraform/main.tf.json
+if ! command -v jq >/dev/null; then
+  problem "jq is not installed, and this check needs it"
+elif ! modules=$(jq -nr 'input | [(.module // {}) | to_entries[] | select(.value.source | startswith("../../")) | .key] | join(", ")' "$generated"); then
+  problem "cannot read $generated to find the modules it calls: run rdk apply and commit the result"
+elif [ -n "$modules" ]; then
+  problem "$generated calls Terraform modules of our own, which only \`kind: terraform\` makes: $modules. $instead"
+fi
+
+[ "$failed" -eq 0 ] || exit 1
+echo "no definition uses kind: terraform"
