@@ -1,0 +1,13 @@
+{
+  "contractVersion": 1,
+  "display": {
+    "text": "The tests failed.\n\n> Please run them.",
+    "html": "<p>The tests failed.</p><blockquote>Please run them.</blockquote>"
+  },
+  "detailSchema": "sample/1",
+  "text": {
+    "subject": "Build 12 failed",
+    "body": "The tests failed.",
+    "full": "The tests failed.\n\nPlease run them."
+  }
+}

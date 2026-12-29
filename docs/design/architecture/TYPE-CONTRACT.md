@@ -1,7 +1,10 @@
 # The contract between core and a message type
 
-A type repo and core meet in three places, and nowhere else. Shapes here are the design. The
-`contract` module's JSON Schemas become the source of truth once they exist.
+A type repo and core meet in three places, and nowhere else.
+
+**For the envelope and `content.json`, the source of truth is the JSON Schemas in the [`contract`
+module](../../../contract/README.md).** This page explains them. The other shapes here are still only the design, until
+`contract` has them too.
 
 | | Direction | Through |
 | --- | --- | --- |
@@ -241,9 +244,11 @@ opaque. Because it is fixed by the content, file names and rows are the same on 
 - `variables` holds [what the type found](#variables), `suspect` and `automatic` among it. **A type names no
   place:** [rules](RULES.md#the-starting-rules) decide where a message goes.
 - `senderKind` and the optional `about` say [who sent it and what it's about](ORGANISING.md#who-sent-it-and-what-its-about).
-- Limits: 1 MB an envelope, 1,000 participants (core indexes them all, some in the background),
-  12 thread keys, 1,000 files. A type must trim to these and set `truncated`, not have the message
-  refused.
+- `content.sha256` is of the file as it is stored, so gzipped, in lowercase hex.
+- Limits: 1 MB (1,000,000 bytes) an envelope, 1,000 participants (core indexes them all, some in the background),
+  12 thread keys, 1,000 files. Each text has one too, such as 1,000 characters for `title` and 500 for `preview`, in
+  [the schema](../../../contract/schemas/v1/envelope.json). A type must trim to these and set `truncated`, not have the
+  message refused.
 - `ingest` reads `content.json` before committing, checks its shape and hash, and counts its chunks
   with the same code `enrich` uses. That count is what search windows rely on.
 - An upload refused because the file exists is a success. `typekit` handles that, and any retry.
@@ -251,14 +256,18 @@ opaque. Because it is fixed by the content, file names and rows are the same on 
 ### `content.json`
 
 One stored object for each message version, gzipped. It never changes, so clients may cache it
-forever. At most 1 MB unzipped; longer bodies are cut, `truncated` is set, and the full part
+forever. At most 1 MB (1,000,000 bytes) unzipped; longer bodies are cut, `truncated` is set, and the full part
 stays a file.
 
 | Part | Read by | Holds |
 | --- | --- | --- |
+| `contractVersion` | Core | Its own, as it can be [replaced](#2-intake-calls) without the envelope |
 | `display` | Any client | `text`, and optionally sanitised `html`. Inline images are named by file ID |
-| `detail` | A client that knows the type | Opaque to core, versioned by `detailSchema` |
-| `text` | Core's search and summaries | `subject`; `body` without quotes or signatures; `full` with them; `codesFrom`. All with text a person can't see removed |
+| `detail`, `detailSchema` | A client that knows the type | An object that is opaque to core, and which version of the type's schema it follows, such as `email/1`. Both or neither. It is the version when this was written, which the manifest may have moved on from |
+| `text` | Core's search and summaries | `subject`; `body` without quotes or signatures; `full` with them. All with text a person can't see removed |
+
+**Not settled: `codesFrom`,** which this page used to list without saying what it holds. It isn't in the schema. If
+search needs it, it can be added as an optional field.
 
 **Core never interprets `detail`.** If core needs something from it, that becomes an envelope field for every
 type.

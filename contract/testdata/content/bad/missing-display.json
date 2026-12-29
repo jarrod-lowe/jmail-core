@@ -1,0 +1,17 @@
+{
+  "contractVersion": 1,
+  "detailSchema": "sample/1",
+  "detail": {
+    "build": 12,
+    "steps": [
+      "lint",
+      "test"
+    ],
+    "finished": null
+  },
+  "text": {
+    "subject": "Build 12 failed",
+    "body": "The tests failed.",
+    "full": "The tests failed.\n\nPlease run them."
+  }
+}
