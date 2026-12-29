@@ -417,6 +417,7 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | 57. Actions say what they act on | Every action takes a `message` or a `thread` as an argument, and `joinThread` gives the thread it joined. Nothing is worked out behind the rule's back (2026-12-29). [How](RULES.md#order-and-stop) |
 | 58. One timer | A thread has at most one, with a place to go to then. `setTimer` sets it, and `moveThreadLater` is gone. Moving a thread cancels it, unless the same run sets one: the one surprise, accepted because it prevents a common mistake (2026-12-29). [How](RULES.md#timers). [The surprise](RULES.md#moving-a-thread-cancels-its-timer) |
 | 59. After a thread moves | `thread.moved` runs once, after the move, whoever made it. How long mail stays in trash and spam is a starting rule there, "Keep for 30 days" (2026-12-29). [How](RULES.md#after-a-thread-moves). **Proposed:** [applying such a rule](RULES.md#making-one) to threads already there |
+| 60. How a client finds core | Clients call the API directly, and `GET /v1/clients/{name}` tells each one how to connect, with no login (2026-12-30). [How](PROTOCOL.md#how-a-client-connects) |
 
 | Storage | [Invariant 2](#invariants) |
 

@@ -380,11 +380,13 @@ isn't in [RDK-REQUIREMENTS.md](RDK-REQUIREMENTS.md) yet.
 ### Goal 10: a client can be built
 
 **Done when** the client can show and sort mail, with two devices staying in step. **Needed from rdk:** a second app
-client, live updates (AppSync Events), and a static site kind for `jmail-web`.
+client, live updates (AppSync Events), a static site kind for `jmail-web`, a way to open one route on purpose, calls from
+named web addresses (CORS), and a domain name for the API.
 
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
 | 10.1 🔑 | core | The web app's client in Cognito, and app IDs. [Settings for each app](architecture/PROTOCOL.md#settings-for-each-app) | Two apps can't see each other's |
+| 10.8 🔑 | core | [How a client connects](architecture/PROTOCOL.md#how-a-client-connects), with the API on its own domain name and calls allowed from the app's address. Straight after 10.1, as `jmail-web` can't be deployed without it | With no login, `web` and `cli` each get their own answer, and every other call is refused |
 | 10.2 | core | `POST /sync` and `POST /threads:get`, from the month fingerprints. A nightly recount fills in older months | A random client that misses nudges ends equal to the server |
 | 10.3 🔑 | core | Live updates | A change on one device shows on another within seconds |
 | 10.4 | core | [Your addresses](architecture/CLIENT-NEEDS.md#your-own-addresses) and [totals](architecture/CLIENT-NEEDS.md#totals-for-each-place) in startup | Startup is still under 1 second cold |

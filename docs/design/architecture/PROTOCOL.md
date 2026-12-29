@@ -6,10 +6,11 @@ document in `jmail-core`, tested by a separately written TypeScript client. Inte
 
 ## Calls
 
-All under `/v1/accounts/{acct}` except the first four.
+All under `/v1/accounts/{acct}` except the first five.
 
 | Call | Does |
 | --- | --- |
+| `GET /v1/clients/{name}` | [How that client connects](#how-a-client-connects). **The only call that needs no login** |
 | `GET /v1/startup` | User, accounts and [their addresses](CLIENT-NEEDS.md#your-own-addresses), [totals for each place](CLIENT-NEEDS.md#totals-for-each-place), [this app's settings](#settings-for-each-app), message types, features, limits, [labels](ORGANISING.md#labels) with what each says about itself, first inbox page, this month's list for the inbox, live-update channel, protocol range |
 | `GET /v1/words?lang=` | Every phrase from core and the types, [in one language](#languages) |
 | `POST /v1/invites:accept` | First login only: takes the invite code |
@@ -52,6 +53,31 @@ All under `/v1/accounts/{acct}` except the first four.
   see its own edit.
 - **A generic client can handle any type** from the common fields and `display`. A client that knows
   the type also uses `detail`.
+
+## How a client connects
+
+A client has to know one address: that of core's API in its environment. `GET /v1/clients/{name}` gives the rest (the
+owner, 2026-12-30). So a client needn't be in core's AWS account, or use AWS at all.
+
+```json
+{ "client": "web",
+  "api": "https://…",
+  "login": { "issuer": "https://…", "pages": "https://…", "clientId": "…", "scopes": ["…"] },
+  "files": ["https://…"],
+  "live": "wss://…" }
+```
+
+- **`name` is one Cognito app client,** such as `web` or `cli`, from core's configuration. Each has its own answer, so
+  another client can be added later, even with its login in another pool. An unknown name gets `notFound`.
+- **It isn't the [app ID](#settings-for-each-app).** Several clients can be one app.
+- **`files` is where links to files point,** as a web page must say beforehand which addresses it uses. `live` comes with
+  [live updates](#live-updates).
+- **It needs no login, as it is what a client needs in order to log in.** So it holds only addresses and IDs that a
+  client shows to anyone who looks, and never anything about a person or an account. It reads only core's own configuration.
+- **It has a low limit on requests, of its own,** so a flood of them can't use up the limit for everyone else.
+- **Fields may be added, and none changes its meaning.** When an address changes, the old one keeps working until clients
+  have moved, as one may have saved the answer.
+- **The API's address mustn't change,** so it is a name under our own domain.
 
 ## Message types
 
