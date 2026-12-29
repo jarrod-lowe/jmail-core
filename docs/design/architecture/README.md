@@ -426,6 +426,7 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | 58. One timer | A thread has at most one, with a place to go to then. `setTimer` sets it, and `moveThreadLater` is gone. Moving a thread cancels it, unless the same run sets one: the one surprise, accepted because it prevents a common mistake (2026-12-29). [How](RULES.md#timers). [The surprise](RULES.md#moving-a-thread-cancels-its-timer) |
 | 59. After a thread moves | `thread.moved` runs once, after the move, whoever made it. How long mail stays in trash and spam is a starting rule there, "Keep for 30 days" (2026-12-29). [How](RULES.md#after-a-thread-moves). **Proposed:** [applying such a rule](RULES.md#making-one) to threads already there |
 | 60. How a client finds core | Clients call the API directly, and `GET /v1/clients/{name}` tells each one how to connect, with no login (2026-12-30). [How](PROTOCOL.md#how-a-client-connects) |
+| 61. How a type registers | One of its own functions sends the manifest when it starts, or on a schedule if the type has no other function. It was the last step of the deploy (2026-12-30). [How](TYPE-CONTRACT.md#1-registration) |
 | Storage | [Invariant 2](#invariants) |
 
 ## Checks to build in
@@ -497,6 +498,7 @@ Each check has [the starting rules](RULES.md#the-starting-rules) unchanged, unle
 | A message that a rule holds | It stays a draft, on every device, and nothing goes to the type. With two holds, one of which has `allowSendAnyway=false`, the answer gives both. Sent again with `sendAnyway`, a rule that checks the mark lets it go, and one that doesn't holds it again, whatever its `allowSendAnyway` says. Editing the draft clears the mark. `sendAnyway` works the same on a first send. The list runs once for each press. With every rule or plugin broken, it goes. The same send repeated, or two at once, never sends twice. A client that knows nothing of holds gets an error |
 | Unsubscribe | A link to a private address, one that redirects there, or a name that changes between the check and the call, reaches nothing |
 | Private messages | A draft that replies to, quotes, forwards or takes a file from one is refused, and so is a manifest that would let one be sent |
+| Registration | A refused manifest leaves the last good one in use, sets off an alarm, and mail still arrives. After a wipe, the type registers again with no deploy |
 | Words | Registration refuses a manifest with an incomplete `en`, or a translation whose placeholders differ |
 
 ## Later features

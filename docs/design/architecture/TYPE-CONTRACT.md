@@ -8,7 +8,7 @@ module](../../../contract/README.md).** This page explains them. The other shape
 
 | | Direction | Through |
 | --- | --- | --- |
-| 1. Registration | type → core | HTTPS `/sys/v1/types/<type>/manifest`, IAM-signed, at each deploy |
+| 1. Registration | type → core | HTTPS `/sys/v1/types/<type>/manifest`, IAM-signed, when a function of the type's starts |
 | 2. Calls | type → core | HTTPS `/sys/v1/types/<type>/…`, IAM-signed |
 | 3. Events | core → type | EventBridge bus, to a queue the type owns |
 
@@ -25,9 +25,23 @@ owner can change how it stores things without telling anyone.
 
 ## 1. Registration
 
-The last step of a type's deploy sends its manifest to core, using `typekit`'s command. Core validates
-it, stores it, and refuses a bad one, which fails the deploy and leaves the last good one in use. Core's
-Lambdas re-read the stored manifests every 5 minutes.
+**One of the type's own functions sends its manifest to core, and not its deploy** (the owner, 2026-12-30). rdk's
+pipeline can't call an API that asks for an IAM signature. The manifest is built into the function, and `typekit`
+sends it.
+
+- **A type whose function commits its messages registers when a new copy of that function starts,** before it handles
+  anything. For email that is `receive`. A deploy starts new copies, so core has the new manifest before the first
+  message that needs it. If core answers that it doesn't know the type, as after a wipe, the function registers and tries
+  again.
+- **A type with no such function,** such as a note, has a small one that only registers, on a schedule, each hour.
+- **CI checks the manifest first,** with `contract`, so a pull request with a bad one fails. Core checks it again, as
+  only core can see that `audience` has changed.
+- **If core refuses it, the last good one stays in use.** The function logs that, which sets off an alarm, and carries on.
+  If there has never been a good one, core refuses the type's messages, and they wait in the queue.
+- **Sending the same one again changes nothing.**
+
+Core's Lambdas re-read the stored manifests every 5 minutes. `ingest` also reads the type's again before it drops a
+[variable](#variables) that it doesn't know, as its copy may be older than the message.
 
 ```json
 {

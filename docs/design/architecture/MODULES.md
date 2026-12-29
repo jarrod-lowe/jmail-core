@@ -104,8 +104,8 @@ hash, so that it fits (proposed).
 | `words` | As for [a type](TYPE-CONTRACT.md#words-and-languages) |
 
 **There is one way to register anything.** A type's manifest has these fields and more, and is sent, checked and kept
-[in the same way](DATA-MODEL.md#directory-rows). The last step of a plugin's deploy sends it to
-`/sys/v1/modules/<name>/manifest`, IAM-signed. A bad one fails the deploy and leaves the last good one in use.
+[in the same way](TYPE-CONTRACT.md#1-registration). A plugin has a small function that only registers, on a schedule. It
+sends the manifest to `/sys/v1/modules/<name>/manifest`, IAM-signed. If core refuses it, the last good one stays in use.
 
 ## A message type's own
 
@@ -247,7 +247,7 @@ cost.
   any message, private ones included. Somebody who doesn't want one just doesn't use it in a rule.
 - **Core calls its Lambda by the address in its manifest,** IAM-signed, and only one named `<repo>-<env>-module`. The
   plugin's stack allows core's `ingest`, `jobs` and `api` to call that one function. **It has no permission in core at
-  all.** Only its deploy has one, to register. That keeps [the storage rule](README.md#invariants).
+  all.** Only the function that registers it has one. That keeps [the storage rule](README.md#invariants).
 - **You wait for one only when you press Send,** if a rule [before a message goes](RULES.md#before-a-message-goes)
   runs it, and for 2 seconds at most. That is the one exception to [invariant 3](README.md#invariants) (proposed). The
   rest run while mail comes in, or in the background.
