@@ -10,6 +10,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
+	"strconv"
 	"time"
 )
 
@@ -238,7 +239,7 @@ func parse[T any](data []byte, most int, s *schema, rules func(T) error) (T, err
 		return none, broken("", "at most %d bytes", most)
 	}
 	var tree any
-	if err := json.Unmarshal(data, &tree); err != nil {
+	if err := json.Unmarshal(data, &tree, anySize); err != nil {
 		return none, jsonError(err)
 	}
 	if err := s.check(tree); err != nil {
@@ -254,6 +255,24 @@ func parse[T any](data []byte, most int, s *schema, rules func(T) error) (T, err
 	}
 	return v, nil
 }
+
+// anySize reads a number that is too big for a float64 as infinity, where the JSON library would refuse the
+// whole document. It may be in detail or in an unknown field, which nobody here reads.
+var anySize = json.WithUnmarshalers(json.UnmarshalFromFunc(func(d *jsontext.Decoder, v *any) error {
+	if d.PeekKind() != '0' {
+		return errors.ErrUnsupported
+	}
+	number, err := d.ReadValue()
+	if err != nil {
+		return err
+	}
+	f, err := strconv.ParseFloat(string(number), 64)
+	if err != nil && !errors.Is(err, strconv.ErrRange) {
+		return err
+	}
+	*v = f
+	return nil
+}))
 
 // jsonError gives an Error for one from the JSON library, whose own message may quote the document.
 func jsonError(err error) error {

@@ -3,6 +3,7 @@ package contract
 import (
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -364,4 +365,33 @@ func FuzzParse(f *testing.F) {
 			_ = parse(t, data)
 		}
 	})
+}
+
+// TestNumbersThatNobodyReads has numbers too big for a float64 where core reads nothing, so they are no
+// concern of ours.
+func TestNumbersThatNobodyReads(t *testing.T) {
+	const detail = `{"n":[1e400,-1e400]}`
+	content, err := ParseContent([]byte(`{"contractVersion":1,"new":1e400,"display":{"text":""},"text":{"body":"","full":""},` +
+		`"detailSchema":"sample/1","detail":` + detail + `}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(content.Detail) != detail {
+		t.Errorf("detail is now %s", content.Detail)
+	}
+	if err := content.Validate(); err != nil {
+		t.Error(err)
+	}
+
+	const envelope = `{"contractVersion":1,"dedupeKey":"d","deliveryId":"d","direction":"in","sortAt":"2026-12-26T08:20:00Z",` +
+		`"senderVerified":"yes","content":{"file":"content","sha256":"%s"},%s}`
+	hash := strings.Repeat("0a", 32)
+	if _, err := ParseEnvelope(fmt.Appendf(nil, envelope, hash, `"new":{"n":1e400}`)); err != nil {
+		t.Error(err)
+	}
+	for _, read := range []string{`"variables":{"n":1e400}`, `"threading":{"weak":{"key":"k","withinDays":1e400}}`} {
+		if _, err := ParseEnvelope(fmt.Appendf(nil, envelope, hash, read)); err == nil {
+			t.Errorf("%s was accepted, and it can't be read", read)
+		}
+	}
 }
