@@ -1,8 +1,9 @@
 # The client protocol
 
-JSON over HTTPS at `/v1`, served only by core's `api` Lambda. The contract will be an OpenAPI 3.1
-document in `jmail-core`, tested by a separately written TypeScript client. Internal callers use
-`/sys/v1`, described in [TYPE-CONTRACT.md](TYPE-CONTRACT.md).
+JSON over HTTPS at `/v1`, served only by core's `api` Lambda. The contract is an OpenAPI 3.1
+document, [api/openapi.yaml](../../../api/openapi.yaml), which gains each call as it is built, and will be tested by a
+separately written TypeScript client. Internal callers use `/sys/v1`, described in
+[TYPE-CONTRACT.md](TYPE-CONTRACT.md).
 
 ## Calls
 
