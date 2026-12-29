@@ -154,19 +154,31 @@ for env in prod test; do
     403)
       buckets=$((buckets + 1))
       attempt s3api get-object --region "$RDK_REGION" --bucket "$bucket" --key emails/no-such-email-refusal-proof /dev/null
-      expect_refusal "a made-up email in the $env bucket"
-      echo "  the reason given: $reason"
-      # SES writes this file itself when a rule is set up. It is not mail, and its name is
-      # AWS's own. It may have expired.
-      attempt s3api get-object --region "$RDK_REGION" --bucket "$bucket" --key emails/AMAZON_SES_SETUP_NOTIFICATION /dev/null
-      expect_refusal "SES's own set-up file in the $env bucket"
-      echo "  the reason given: $reason"
+      echo "a made-up email in the $env bucket: $outcome: $reason"
       ;;
     404) echo "there is no $env bucket" ;;
     *) inconclusive "whether there is a $env bucket could not be told" ;;
   esac
 done
 echo "email buckets found: $buckets"
+
+# A made-up email can't prove it: S3 may answer the same whether or not the role may read.
+# So this asks for one that is there, a test email in the test bucket. Its file name is
+# encrypted here with a digest of this project's own Terraform state, which this role can
+# read and the public can't.
+sealed=U2FsdGVkX1/ovbRU3g6PfSQ4VB0zfDTf1apgNEx47UrKrQ77xcfsZJ40+4RO/ogCTP4cFeuQbwPvF9eSiet+TQ==
+email=
+if digest=$(aws s3 cp --region "$RDK_REGION" "s3://$state_bucket/$state_key" - 2>/dev/null | sha256sum | cut -d' ' -f1); then
+  email=$(openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -a -A -pass "pass:$digest" <<<"$sealed" 2>/dev/null) || email=
+fi
+case $email in
+  emails/?*)
+    attempt s3api get-object --region "$RDK_REGION" --bucket "ses-mail-storage-$RDK_ACCOUNT-test" --key "$email" --range bytes=0-0 /dev/null
+    expect_refusal "a real test email in the test bucket"
+    echo "  the reason given: $reason"
+    ;;
+  *) inconclusive "the name of the real test email could not be read" ;;
+esac
 [ "$buckets" -gt 0 ] || inconclusive "no email bucket was found, so no email was asked for"
 
 echo "== A parameter of ses-mail"
