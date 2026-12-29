@@ -15,6 +15,31 @@ import (
 // An error is a mistake in rdk, as rdk has compiled the same schemas.
 func New(calls Calls) (*httpapi.Dispatcher, error) {
 	return httpapi.New(calls, schemas, map[string]httpapi.Route{
+		"POST /sys/v1/types/{type}/accounts/{acct}/messages:prepare": {
+			Name: "prepareMessage",
+			Auth: httpapi.IAM,
+			Parameters: []httpapi.Parameter{
+				{Name: "type", In: "path", Field: "Type"},
+				{Name: "acct", In: "path", Field: "Acct"},
+			},
+			Body:    &httpapi.Body{ContentType: "application/json", MaxBytes: 763358},
+			Request: "request.PrepareMessage",
+			Call: func(ctx context.Context, in *httpapi.Input) (httpapi.Reply, error) {
+				var request PrepareMessageRequest
+				if err := in.Decode(&request); err != nil {
+					return httpapi.Reply{}, err
+				}
+				request.Caller = in.Caller
+				reply, err := calls.PrepareMessage(ctx, request)
+				if err != nil {
+					return httpapi.Reply{}, err
+				}
+				if reply == nil {
+					return httpapi.Reply{}, errors.New("the method returned neither a reply nor an error")
+				}
+				return reply.replyPrepareMessage(), nil
+			},
+		},
 		"POST /sys/v1/types/{type}/addresses:resolve": {
 			Name: "resolveAddresses",
 			Auth: httpapi.IAM,

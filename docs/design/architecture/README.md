@@ -99,7 +99,8 @@ Every plan must keep these. Each has a test.
    the message is stored.
 6. **Intake is repeatable.** The same item delivered twice gives the same message ID, so a retry
    changes nothing.
-7. **One account at a time.** Access to an account's data uses credentials limited to that account.
+7. **One account at a time.** Access to an account's data uses credentials limited to that account. `ingest` is [an
+   exception for now](#isolation-and-trust).
 8. **Mail content stays out of logs, events, queues and metrics.** They carry IDs and counts.
 9. **Derived data can be rebuilt** from S3 and DynamoDB without the type's code: search vectors,
    summaries and counts.
@@ -257,6 +258,11 @@ neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-even
   they expire. **Core's own code never has the role's credentials,** so a mistake in it can't reach an account that the
   caller isn't in. It guards against bugs, not against a compromised Lambda. `limits` in
   [rdk/api.yaml](../../../rdk/api.yaml) says what each may reach.
+- **`ingest` is an exception, until step 3.17** (the owner, 2026-12-30). It has its role's own credentials, which reach
+  every account's rows, and can add files for any. The account is in the path of its calls, and rdk can't make a limit
+  from that yet ([R33](../RDK-REQUIREMENTS.md#goal-3-a-real-email-comes-back-from-the-api)). So a mistake in its code
+  could reach the wrong account. Only made-up accounts exist until then. It takes the credentials for an account in one
+  place, so that a limit can replace them there.
 - **`GET /sys/v1/checks/limits` proves it after each deploy.** It uses one account's credentials to try another account's
   rows, directory rows and a scan, and AWS has to refuse each. The accounts are made up, and `made-up-rows`, a function
   that can write nothing else, writes them. The tests don't use them in prod.
@@ -266,8 +272,8 @@ neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-even
   Core keeps no caller list. A type may act on any account, as intake must.
 - **Directory rows** (logins, users, memberships, invites, addresses, account list) span accounts.
   They share core's one table but not its `A#<acct>#` keys, so per-account credentials can't read
-  them. So far rdk's code reads them, for the caller's memberships, and `ingest`, whose own
-  credentials can only read who owns an address. The key condition must also require that a key
+  them. So far rdk's code reads them, for the caller's memberships, and `ingest`, which
+  can read who owns an address and no others. The key condition must also require that a key
   is present, as AWS treats a missing one as a match.
 - **Untrusted HTML** is sanitised by the type, which [mustn't rely on the client](EMAIL.md). Files come from
   the S3 host, never the app's own origin.

@@ -2,5 +2,11 @@ kind: lambda
 name: ingest
 description: Answers the calls that message types make
 memory_mb: 256 # as for api: see docs/design/COLD-START.md
+# An exception to "one account at a time", for now: with no limits, the code has credentials for every account. The
+# account is in the path of a call, and rdk can't make a limit from that yet. It has to be closed before step 3.17 of
+# docs/design/IMPLEMENTATION-PLAN.md.
 connections:
-  main: [{ profile: read-only, rows: ["ADDR#*"] }]
+  main:
+    - { profile: read-only, rows: ["ADDR#*"] }
+    - { profile: read-write, rows: ["A#*"] }
+  files: [{ profile: add-only, folder: mail }]

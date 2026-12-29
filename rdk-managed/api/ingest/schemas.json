@@ -8,6 +8,61 @@
       "maximum": 9223372036854775807,
       "minimum": -9223372036854775808
     },
+    "reply.PrepareMessage200": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Prepared"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.PrepareMessage400": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.PrepareMessage403": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.PrepareMessage404": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.PrepareMessage500": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
     "reply.ResolveAddresses200": {
       "properties": {
         "Body": {
@@ -48,6 +103,26 @@
         }
       },
       "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "request.PrepareMessage": {
+      "properties": {
+        "Acct": {
+          "pattern": "^[a-z0-9]{1,64}$",
+          "type": "string"
+        },
+        "Body": {
+          "$ref": "#/$defs/schema.Preparation"
+        },
+        "Type": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "Type",
+        "Acct",
         "Body"
       ],
       "type": "object"
@@ -159,12 +234,137 @@
       ],
       "type": "object"
     },
+    "schema.Header": {
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "value"
+      ],
+      "type": "object"
+    },
     "schema.Owner": {
       "properties": {
         "account": {
           "type": "string"
         }
       },
+      "type": "object"
+    },
+    "schema.Preparation": {
+      "properties": {
+        "dedupeKey": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        },
+        "files": {
+          "items": {
+            "$ref": "#/$defs/schema.PreparedFile"
+          },
+          "maxItems": 1001,
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "dedupeKey",
+        "files"
+      ],
+      "type": "object"
+    },
+    "schema.Prepared": {
+      "properties": {
+        "exists": {
+          "type": "boolean"
+        },
+        "expiresAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "messageId": {
+          "type": "string"
+        },
+        "uploads": {
+          "items": {
+            "$ref": "#/$defs/schema.Upload"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "messageId",
+        "exists"
+      ],
+      "type": "object"
+    },
+    "schema.PreparedFile": {
+      "properties": {
+        "id": {
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "type": "string"
+        },
+        "mediaType": {
+          "maxLength": 127,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*$",
+          "type": "string"
+        },
+        "role": {
+          "enum": [
+            "raw",
+            "attachment",
+            "inline",
+            "body",
+            "content"
+          ],
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "size": {
+          "$ref": "#/$defs/int64",
+          "maximum": 5368709120,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "role",
+        "size",
+        "sha256",
+        "mediaType"
+      ],
+      "type": "object"
+    },
+    "schema.Upload": {
+      "properties": {
+        "headers": {
+          "items": {
+            "$ref": "#/$defs/schema.Header"
+          },
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "url",
+        "headers"
+      ],
       "type": "object"
     }
   },

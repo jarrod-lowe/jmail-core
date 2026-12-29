@@ -189,7 +189,7 @@ All repeatable. A type keeps its source item until `commit` succeeds.
 | Call | Does |
 | --- | --- |
 | `POST …/addresses:resolve` | Takes 1 to 10 candidate addresses in order (exact, normalised, `*@domain`), returns the first match's account or none. [Its shapes](#looking-up-an-address) |
-| `POST …/accounts/{acct}/messages:prepare` | Takes the dedupe key and a list of files (name, size, SHA-256, media type, role). Returns the message ID, whether it already exists, and a short-lived upload link for each |
+| `POST …/accounts/{acct}/messages:prepare` | Takes the dedupe key and a list of files. Returns the message ID, whether it already exists, and a short-lived upload link for each. [Its shapes](#preparing-a-message) |
 | `POST …/accounts/{acct}/messages:commit` | Takes the envelope. Returns message ID and thread ID |
 | `PUT …/accounts/{acct}/messages/{id}/content` | Replaces `content.json` with a new version, for a better parser or sanitiser |
 | `GET …/accounts/{acct}/messages/{id}`, `…/settings` | Reads a message or draft of this type (its files as short-lived links), or its settings |
@@ -213,10 +213,37 @@ The answer is `{ "account": "…" }`, or `{}` if nobody owns any of them.
 - **An address over [DynamoDB's limit](DATA-MODEL.md#directory-rows) belongs to nobody,** as it can't be claimed. That is
   not an error.
 
+### Preparing a message
+
+```json
+{ "dedupeKey": "…", "files": [{ "id": "raw", "role": "raw", "size": 5120, "sha256": "…", "mediaType": "message/rfc822" }] }
+```
+
+The answer for a message that core doesn't have yet:
+
+```json
+{ "messageId": "…", "exists": false, "expiresAt": "2026-12-30T00:15:00Z",
+  "uploads": [{ "id": "raw", "url": "https://…", "headers": [{ "name": "If-None-Match", "value": "*" }] }] }
+```
+
+- **List every file,** `content.json` among them, whose role is `content`. The other roles and the IDs are the
+  envelope's. A file's name comes only with the envelope. At most 1,001 files, of up to 5 GB each, which is all that S3
+  takes in one upload.
+- **Core keeps the list** in the [`PREP` row](DATA-MODEL.md#account-rows-settings-log-and-jobs), and `commit` takes each
+  file's size, hash and media type from there. So what core records is what S3 checked.
+- **To upload a file, `PUT` it with every header given.** S3 refuses anything but the size and hash that were promised,
+  and answers 412 if the file is there already, which is a success. It never replaces one.
+- **The links work until `expiresAt`:** 15 minutes, or less if the credentials that signed them end sooner. Call
+  `prepare` again for new ones. It gives the same message ID.
+- **For a message that core has stored,** the answer has only its ID and `"exists": true`. Go straight to `commit`,
+  which records the second delivery.
+- **An account that doesn't exist is `notFound`,** and nothing is saved.
+
 ### Message ID and duplicates
 
-`messageId = base32(SHA-256(account, type, dedupeKey))`, cut to 26 characters. Clients treat it as
-opaque. Because it is fixed by the content, file names and rows are the same on every retry.
+`messageId = base32(SHA-256(account, type, dedupeKey))`, cut to 26 characters, in lowercase. Each
+part is hashed as its length in bytes, a colon, and itself, such as `7:madeup1`, so no two messages are hashed alike.
+Clients treat it as opaque. Because it is fixed by the content, file names and rows are the same on every retry.
 
 `commit` on a message that exists:
 
