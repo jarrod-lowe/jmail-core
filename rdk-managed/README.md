@@ -115,6 +115,19 @@ The project's name is in all of them, and AWS cannot rename anything. So `rdk ap
 to change it, or an environment's account, region or state prefix, after the first apply. If
 nothing is deployed yet, run `rdk apply --allow-renames`.
 
+### api
+
+- test
+  - function: `jmail-core-test-api`
+  - execution role: `jmail-core-test-api`
+  - log group: `/jmail-core/test/api`
+
+### core
+
+- test
+  - API: `jmail-core-test-core`
+  - log group: `/jmail-core/test/core`
+
 ### rdk
 
 - test
@@ -127,6 +140,11 @@ nothing is deployed yet, run `rdk apply --allow-renames`.
   - path of its SSM parameters: `/jmail-core/test/`
   - path of the addresses that projects publish for each other: `/published/test/`
   - path of the addresses that it publishes: `/published/test/jmail-core/`
+
+### smoke
+
+- test
+  - role: `jmail-core-test-smoke`
 
 ## Bootstrap
 
@@ -236,6 +254,43 @@ The run says what went wrong, and in which definition. What was already made sta
 production is not started if an earlier environment failed. Correct it in a new pull
 request, and merge that: the deployment carries on from there.
 
+## Tests of a deployment
+
+After the pipeline has deployed an environment, it runs these tests against it, with
+`go test`. If they fail in development or stage, production is not deployed. In production
+they undo nothing, and the run is marked as failed:
+
+- `deploy-tests/smoke/`, of the definition `smoke`
+
+Their files are yours. `rdk apply` writes one for each call that the definition names,
+`<api>_<call>_call_test.go`, and never changes it again:
+
+- **Another call** gets a file of its own, unless you have tests with the same names already.
+- **A call that you no longer name** leaves its file, which then does not compile. `rdk apply`
+  says which one to delete.
+- **For no tests of a call**, leave only the `package` line in its file. A file that is gone
+  is written again.
+
+The test of a call that can change something is skipped until you say what it sends. To keep
+a test out of production, ask `deploytest.EnvironmentType(t)`. The rest of the time, such as in
+the code checks, they are all skipped, as there is nothing to test.
+
+The tests' role can make the calls that the definition names, and no others. Only a job of
+this repository, on `main`, in the GitHub environment `rdk-tests-<environment>`, can use it.
+GitHub makes that environment by itself. It needs no reviewers: with some, the tests wait for
+them. The job fails if an address is missing, or if a definition has no tests, or, outside
+production, if all of them were skipped. **Re-run failed jobs** on GitHub runs the tests
+again without another deployment, and then goes on to production.
+
+To run them yourself, against what is deployed now:
+
+```sh
+rdk-managed/pipeline/deploy-tests.sh <environment>
+```
+
+This needs Go, `jq` and the AWS CLI, and uses your own AWS login, which must be for the
+environment's account, be able to read Terraform's state, and be allowed the calls.
+
 ## Code checks
 
 The pipeline checks the code on every pull request, and again on `main`, where
@@ -244,8 +299,12 @@ your definitions: `rdk apply` writes the list, `rdk-managed/pipeline/checks.json
 Those of Go also run whenever git tracks a `go.mod` outside `rdk-managed/`, and
 `terraform` whenever there is a `terraform/` directory. The list is:
 
+- `go-lint`: golangci-lint finds no usual mistakes in the Go code, security among them, and gofmt nothing to change. It needs Go. Your settings: `.golangci.yml`. To accept a finding: `//nolint:<linter> // <reason>` at the end of the line.
+- `go-test`: every Go module that git tracks, outside `testdata` and `vendor`, builds, and its tests pass with the race detector. `go mod tidy` has nothing to change, and the downloaded modules are those in `go.sum`. It needs Go and a C compiler.
+- `go-vuln`: the Go code reaches no known vulnerability, in a dependency or in Go itself, says govulncheck. It needs Go. To accept one for now: a line in `.govulncheck-accept`, below.
 - `hook-check`: your own, `hooks/check`. Until you write one it does nothing.
 - `markdown`: rumdl finds no mistakes in the Markdown files, or in the links in them to files and headings here. Your settings: `.rumdl.toml`. To accept a finding: `<!-- rumdl-disable-next-line MD000 -->` on the line before, and the reason in a comment above that.
+- `openapi`: vacuum finds no mistakes in the OpenAPI documents of your APIs. `rdk apply` has checked by then that rdk and AWS can do what they say. Your rules: `.vacuum.yaml`, or Spectral's `.spectral.yaml`. To accept a finding: `x-lint-ignore: <rule>` in the part of the document that it is about, and the reason in a comment above that.
 - `secrets`: betterleaks finds no passwords, tokens or private keys in any commit that led to this one. What was removed later counts, as the history still has it. On your computer it also looks in what is not committed. Your settings: `.betterleaks.toml`. To accept a finding: its fingerprint on a line in `.betterleaksignore`, and the reason on the line before, after a `#`.
 - `shell`: shellcheck finds no mistakes in the shell scripts, and shfmt nothing to format. Your settings: `.shellcheckrc` and `.editorconfig`. To accept a finding: `# shellcheck disable=SC0000 # <reason>` on the line before.
 - `workflows`: actionlint finds no mistakes in the workflows in `.github`, and zizmor no danger. Your settings: `.github/actionlint.yaml` and `.github/zizmor.yml`. To accept what zizmor finds: `# zizmor: ignore[<rule>] <reason>` at the end of the line.
@@ -267,6 +326,19 @@ GitHub and HashiCorp, with `curl`, `tar`, `xz` and `unzip`. A download is used o
 has the hash that is there. On your computer they are kept in `~/.cache/rdk/tools`, which
 you can delete at any time. A tool of yours, of another version, is not used, so that the
 results are the same everywhere.
+
+### Vulnerabilities
+
+`go-vuln` can fail with no change to the code, as vulnerabilities become known every day.
+Raise the version of the dependency, or of Go in `go.mod`, as it says. If that is not
+possible yet, accept it with a line in `.govulncheck-accept`, a file of yours in the root:
+its id, the last day that you accept it, and the reason.
+
+```text
+GO-2026-1234 2026-12-31 there is no release with the fix yet
+```
+
+After that day the check fails again. A line without a date or a reason is an error.
 
 ### The weekly run
 
@@ -505,3 +577,35 @@ When it is done, go back to where you were:
 ```sh
 cd -
 ```
+
+## APIs
+
+Each call goes to one function, and AWS lets in only a request that is signed by a role which may
+make that call. A person's or another project's role needs a policy that says so, with the action
+`execute-api:Invoke`. A function gets its own by a connection. The log says for each request when, which
+call, the answer's status, how long it took, the role and its session, and the address it came from. It
+has no path or query as sent.
+
+### core API
+
+- Description: The /v1 API that every client uses
+- OpenAPI document: `api/openapi.yaml`
+- Call: `other, ANY /v1/{path+}, to api`
+- Connected from: `smoke`
+
+## Connections
+
+### core (http-api)
+
+Connected from:
+
+- smoke (deploy-tests)
+  - Settings: `calls: ["other"]`
+
+### smoke (deploy-tests)
+
+Connects to:
+
+- core (http-api)
+  - Settings: `calls: ["other"]`
+  - Receives: `RDK_API_CORE_URL`

@@ -1,0 +1,13 @@
+{
+  "$defs": {
+    "int32": {
+      "maximum": 2147483647,
+      "minimum": -2147483648
+    },
+    "int64": {
+      "maximum": 9223372036854775807,
+      "minimum": -9223372036854775808
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

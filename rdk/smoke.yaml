@@ -1,0 +1,5 @@
+kind: deploy-tests
+name: smoke
+description: Checks that the API answers a signed call, and refuses an unsigned one
+connections:
+  core: [{ calls: [other] }]

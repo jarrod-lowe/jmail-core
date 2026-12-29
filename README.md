@@ -4,10 +4,11 @@ A personal messaging service on AWS: a universal inbox that starts with email an
 adds other kinds of message later. It picks up where `ses-mail`, a separate project
 that receives and sends the mail, hands over.
 
-## Status (2026-12-26)
+## Status (2026-12-30)
 
-**Design stage: nothing is deployed.** The repo is set up for [rdk](https://github.com/jarrod-lowe/rdk), with an empty
-`test` environment.
+**Goal 1 of the [implementation plan](docs/design/IMPLEMENTATION-PLAN.md) is being built,** with
+[rdk](https://github.com/jarrod-lowe/rdk) and one environment, `test`. So far there is an API that answers 501 to every
+call. It can't hold or show any mail.
 
 - **Done:** the concept, four candidate architectures, the detailed architecture, and three spikes. The one that
   tested search and the one that chose the summary model have both been torn down. The third runs the design for
@@ -19,8 +20,8 @@ that receives and sends the mail, hands over.
   `jmail-email` (not created yet) will hold what is specific to email. The UI, and every decision
   about it, is in [`jmail-web`](https://github.com/jarrod-lowe/jmail-web).
 - **Next, in order:**
-  1. Follow the [implementation plan](docs/design/IMPLEMENTATION-PLAN.md), whose decisions are all made. It
-     starts with what rdk needs, and its first goal measures the cold start.
+  1. Carry on with the [implementation plan](docs/design/IMPLEMENTATION-PLAN.md), whose decisions are all made. Its
+     first goal measures the cold start.
   2. **`ses-mail` changes too.** jmail can't receive mail until it does. The
      [list, with scope and status](docs/design/architecture/SES-MAIL-CHANGES.md), is part of 0.1.
 
@@ -51,7 +52,17 @@ For more depth:
 
 ## Code
 
-All of it is for spikes, in Python, and none is a base for production. The tests need no
+Core itself is in Go. `go test ./...` needs no AWS access, and `rdk-managed/pipeline/code-checks.sh` runs every check
+that a pull request gets.
+
+- [rdk/](rdk/): what core has in AWS. Run `rdk apply` after a change.
+- [api/openapi.yaml](api/openapi.yaml): the API's calls.
+- [handlers/](handlers/): the code of each function.
+- [deploy-tests/](deploy-tests/): tests of the real API, which the pipeline runs after each deployment. Elsewhere they
+  are skipped.
+- [rdk-managed/](rdk-managed/README.md): made by rdk. Never edit it.
+
+The rest is for spikes, in Python, and none of that is a base for production. The tests need no
 AWS access: `make test lint` from each folder.
 
 - [spikes/search/](spikes/search/): the search spike, kept as the exact record of what was

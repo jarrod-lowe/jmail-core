@@ -1,0 +1,20 @@
+openapi: 3.1.0
+info:
+  title: jmail core
+  version: "1"
+  description: The API that every client of jmail uses.
+x-rdk-function: api
+security:
+  - aws: []
+paths:
+  /v1/{path+}:
+    # Every call that has no definition of its own yet. A more exact call wins.
+    x-amazon-apigateway-any-method:
+      operationId: other
+      summary: A call that is not written yet, which answers 501
+components:
+  securitySchemes:
+    aws:
+      type: http
+      scheme: aws4-hmac-sha256
+      x-rdk-auth: iam
