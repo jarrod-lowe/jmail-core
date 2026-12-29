@@ -1,0 +1,147 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/jarrod-lowe/jmail-core/contract/schemas/v1/envelope.json",
+  "title": "Envelope",
+  "description": "What a message type tells core about one message, in messages:commit. At most 1,000,000 bytes. Unknown fields are ignored. Rules that a schema cannot say are in rules.go.",
+  "type": "object",
+  "required": ["contractVersion", "dedupeKey", "deliveryId", "direction", "sortAt", "senderVerified", "content"],
+  "properties": {
+    "contractVersion": { "type": "integer", "const": 1 },
+    "dedupeKey": {
+      "description": "Identifies the item. The same key always gives the same message ID.",
+      "type": "string", "minLength": 1, "maxLength": 512
+    },
+    "deliveryId": {
+      "description": "Identifies this delivery of the item. A retry has the same one.",
+      "type": "string", "minLength": 1, "maxLength": 256
+    },
+    "direction": { "type": "string", "enum": ["in", "out"] },
+    "sortAt": {
+      "description": "When the item reached us, in UTC. Not a date that the sender wrote.",
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?Z$"
+    },
+    "senderVerified": {
+      "description": "Whether the type can vouch for the from address.",
+      "type": "string", "enum": ["yes", "no", "unknown"]
+    },
+    "title": { "type": "string", "maxLength": 1000 },
+    "preview": { "type": "string", "maxLength": 500 },
+    "participants": { "type": "array", "maxItems": 1000, "items": { "$ref": "#/$defs/participant" } },
+    "deliveredTo": {
+      "description": "The addresses of the account that this delivery was for.",
+      "type": "array", "maxItems": 100, "items": { "$ref": "#/$defs/addressValue" }
+    },
+    "threading": {
+      "description": "The keys that core finds the thread by. They are opaque, and separate for each type. At most 12 in all.",
+      "type": "object",
+      "properties": {
+        "own": { "$ref": "#/$defs/threadKey" },
+        "joins": {
+          "description": "In order: the first that leads to a thread wins.",
+          "type": "array", "maxItems": 10, "items": { "$ref": "#/$defs/threadKey" }
+        },
+        "weak": {
+          "description": "A key that unrelated threads may share. Every message registers it, and only one with search looks it up.",
+          "type": "object",
+          "required": ["key", "withinDays"],
+          "properties": {
+            "key": { "$ref": "#/$defs/threadKey" },
+            "search": { "type": "boolean" },
+            "withinDays": { "type": "integer", "minimum": 1, "maximum": 365 },
+            "sharedParticipant": { "type": "boolean" }
+          }
+        }
+      }
+    },
+    "senderKind": {
+      "description": "A guess. Left out means unknown.",
+      "type": "string", "enum": ["person", "organisation", "bulk", "notification", "unknown"]
+    },
+    "about": {
+      "description": "For a notification: the thing it is about, and how that stands. A stranger can write all of it.",
+      "type": "object",
+      "required": ["key", "name", "state"],
+      "properties": {
+        "key": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "state": { "type": "string", "enum": ["good", "bad", "waiting", "none"] },
+        "says": { "description": "The sender's own words for the state.", "type": "string", "maxLength": 200 },
+        "link": { "type": "string", "maxLength": 2048, "pattern": "^https://[!-~]+$" }
+      }
+    },
+    "variables": {
+      "description": "What the type found, for rules to match. The type's own are at most 20, besides suspect and automatic.",
+      "type": "object",
+      "maxProperties": 22,
+      "propertyNames": { "pattern": "^[a-z][a-zA-Z0-9_]{0,63}$" },
+      "properties": {
+        "suspect": { "description": "The type thinks the message is forged or spam.", "type": "boolean" },
+        "automatic": { "description": "It is an out-of-office reply or similar.", "type": "boolean" }
+      },
+      "additionalProperties": { "type": ["string", "boolean", "number"], "maxLength": 500 }
+    },
+    "hints": {
+      "type": "object",
+      "properties": {
+        "lossy": { "description": "The item could not all be read.", "type": "boolean" },
+        "truncated": { "description": "Something was cut to fit a limit.", "type": "boolean" },
+        "canary": { "description": "The ID of a test message, to look it up by.", "type": "string", "maxLength": 200 }
+      }
+    },
+    "files": {
+      "description": "The message's files, but not its content.json, which is in content. No two have the same id.",
+      "type": "array", "maxItems": 1000, "items": { "$ref": "#/$defs/file" }
+    },
+    "content": {
+      "description": "The file that is content.json.",
+      "type": "object",
+      "required": ["file", "sha256"],
+      "properties": {
+        "file": { "$ref": "#/$defs/fileId" },
+        "sha256": {
+          "description": "The hash of the file as it is stored, so gzipped, in lowercase hex.",
+          "type": "string", "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "threadKey": { "type": "string", "minLength": 1, "maxLength": 1000 },
+    "addressValue": { "type": "string", "minLength": 1, "maxLength": 1000 },
+    "fileId": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" },
+    "participant": {
+      "type": "object",
+      "required": ["role", "address"],
+      "properties": {
+        "role": { "type": "string", "enum": ["from", "to", "cc", "bcc"] },
+        "address": {
+          "type": "object",
+          "required": ["kind", "value"],
+          "properties": {
+            "kind": { "type": "string", "pattern": "^[a-z][a-zA-Z0-9]{0,31}$" },
+            "value": { "$ref": "#/$defs/addressValue" }
+          }
+        },
+        "name": { "type": "string", "maxLength": 500 },
+        "domains": {
+          "description": "Only on from: the address's domain and each one above it that has the same owner, nearest first.",
+          "type": "array", "maxItems": 127, "items": { "type": "string", "minLength": 1, "maxLength": 253 }
+        }
+      }
+    },
+    "file": {
+      "type": "object",
+      "required": ["id", "role"],
+      "properties": {
+        "id": { "$ref": "#/$defs/fileId" },
+        "role": {
+          "description": "raw is the original, inline a picture that the HTML shows, and body a part too long for content.json.",
+          "type": "string", "enum": ["raw", "attachment", "inline", "body"]
+        },
+        "name": { "type": "string", "maxLength": 500 }
+      }
+    }
+  }
+}

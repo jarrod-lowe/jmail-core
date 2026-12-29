@@ -1,0 +1,19 @@
+{
+  "contractVersion": 1,
+  "dedupeKey": "sample-1",
+  "deliveryId": "delivery-1",
+  "direction": "out",
+  "sortAt": "2026-12-26T08:20:00.123456789Z",
+  "senderVerified": "unknown",
+  "content": {
+    "file": "content",
+    "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  },
+  "title": "Kia ora 👋 Māori",
+  "participants": [],
+  "files": [],
+  "threading": {},
+  "hints": {},
+  "variables": {},
+  "deliveredTo": []
+}

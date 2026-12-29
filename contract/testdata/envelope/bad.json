@@ -1,0 +1,174 @@
+{
+  "missing-contractversion": {
+    "path": "",
+    "rule": "required contractVersion"
+  },
+  "missing-dedupekey": {
+    "path": "",
+    "rule": "required dedupeKey"
+  },
+  "missing-deliveryid": {
+    "path": "",
+    "rule": "required deliveryId"
+  },
+  "missing-direction": {
+    "path": "",
+    "rule": "required direction"
+  },
+  "missing-sortat": {
+    "path": "",
+    "rule": "required sortAt"
+  },
+  "missing-senderverified": {
+    "path": "",
+    "rule": "required senderVerified"
+  },
+  "missing-content": {
+    "path": "",
+    "rule": "required content"
+  },
+  "version-2": {
+    "path": "/contractVersion",
+    "rule": "const 1"
+  },
+  "version-text": {
+    "path": "/contractVersion",
+    "rule": "type integer"
+  },
+  "empty-dedupe-key": {
+    "path": "/dedupeKey",
+    "rule": "minLength 1"
+  },
+  "empty-delivery-id": {
+    "path": "/deliveryId",
+    "rule": "minLength 1"
+  },
+  "direction": {
+    "path": "/direction",
+    "rule": "enum in, out"
+  },
+  "sender-verified-boolean": {
+    "path": "/senderVerified",
+    "rule": "type string"
+  },
+  "sort-at-other-zone": {
+    "path": "/sortAt",
+    "rule": "pattern ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?Z$"
+  },
+  "sort-at-no-such-day": {
+    "path": "/sortAt",
+    "rule": "format date-time"
+  },
+  "title-null": {
+    "path": "/title",
+    "rule": "type string"
+  },
+  "participants-object": {
+    "path": "/participants",
+    "rule": "type array"
+  },
+  "participant-role": {
+    "path": "/participants/1/role",
+    "rule": "enum from, to, cc, bcc"
+  },
+  "participant-no-address": {
+    "path": "/participants/1",
+    "rule": "required address"
+  },
+  "address-kind": {
+    "path": "/participants/0/address/kind",
+    "rule": "pattern ^[a-z][a-zA-Z0-9]{0,31}$"
+  },
+  "address-empty": {
+    "path": "/participants/0/address/value",
+    "rule": "minLength 1"
+  },
+  "domains-on-to": {
+    "path": "/participants/1/domains",
+    "rule": "only on from",
+    "beyondSchema": true
+  },
+  "delivered-to-number": {
+    "path": "/deliveredTo/0",
+    "rule": "type string"
+  },
+  "thread-key-empty": {
+    "path": "/threading/own",
+    "rule": "minLength 1"
+  },
+  "weak-no-days": {
+    "path": "/threading/weak",
+    "rule": "required withinDays"
+  },
+  "weak-zero-days": {
+    "path": "/threading/weak/withinDays",
+    "rule": "minimum 1"
+  },
+  "weak-part-days": {
+    "path": "/threading/weak/withinDays",
+    "rule": "type integer"
+  },
+  "sender-kind": {
+    "path": "/senderKind",
+    "rule": "enum person, organisation, bulk, notification, unknown"
+  },
+  "about-no-state": {
+    "path": "/about",
+    "rule": "required state"
+  },
+  "about-http-link": {
+    "path": "/about/link",
+    "rule": "pattern ^https://[!-~]+$"
+  },
+  "about-script-link": {
+    "path": "/about/link",
+    "rule": "pattern ^https://[!-~]+$"
+  },
+  "variable-list": {
+    "path": "/variables/list",
+    "rule": "type string, boolean, number"
+  },
+  "variable-suspect-text": {
+    "path": "/variables/suspect",
+    "rule": "type boolean"
+  },
+  "variable-name": {
+    "path": "/variables",
+    "rule": "propertyNames pattern ^[a-z][a-zA-Z0-9_]{0,63}$"
+  },
+  "file-id-path": {
+    "path": "/files/0/id",
+    "rule": "pattern ^[A-Za-z0-9_-]{1,64}$"
+  },
+  "file-role": {
+    "path": "/files/0/role",
+    "rule": "enum raw, attachment, inline, body"
+  },
+  "file-id-twice": {
+    "path": "/files/2/id",
+    "rule": "another file has this id",
+    "beyondSchema": true
+  },
+  "content-is-a-file": {
+    "path": "/content/file",
+    "rule": "files has this id too",
+    "beyondSchema": true
+  },
+  "hash-uppercase": {
+    "path": "/content/sha256",
+    "rule": "pattern ^[0-9a-f]{64}$"
+  },
+  "wrong-case-name": {
+    "path": "",
+    "rule": "required direction"
+  },
+  "not-an-object": {
+    "path": "",
+    "rule": "type object"
+  },
+  "name-twice": {
+    "path": "",
+    "rule": "not JSON: a name is there twice",
+    "beyondSchema": true
+  }
+}

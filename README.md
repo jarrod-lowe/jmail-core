@@ -60,6 +60,8 @@ that a pull request gets.
 - [handlers/](handlers/): the code of each function.
 - [deploy-tests/](deploy-tests/): tests of the real API, which the pipeline runs after each deployment. Elsewhere they
   are skipped.
+- [contract/](contract/README.md): what core and a message type agree on, as JSON Schemas and Go types. A Go module of
+  its own, which the type repos use.
 - [rdk-managed/](rdk-managed/README.md): made by rdk. Never edit it.
 
 The rest is for spikes, in Python, and none of that is a base for production. The tests need no
