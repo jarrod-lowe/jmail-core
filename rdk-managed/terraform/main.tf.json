@@ -32,7 +32,7 @@
       "description": "Answers the calls of core's API",
       "environment": "${var.environment}",
       "log_group_name": "${replace(replace(var.names[\"api\"][\"log_group_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
-      "memory_mb": 128,
+      "memory_mb": 256,
       "name": "${replace(replace(var.names[\"api\"][\"name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
       "policy_statements": [
         {

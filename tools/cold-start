@@ -1,0 +1,227 @@
+#!/usr/bin/env bash
+# tools/cold-start: measures GET /v1/startup when five calls at once all reach new instances of
+# its function. Run it as `make cold-start`. It uses the login of AWS_PROFILE.
+#
+#   ENV     the environment. Only test, which is the default.
+#   MEMORY  the memory sizes to try, in MB, such as "512 1024". The default is what it has now.
+#   ROUNDS  how many times to try each. The default is 4.
+#
+# It changes the deployed function, so ask the owner first: its memory, and its description, as
+# any change makes new instances. It puts both back however it ends, unless it is killed outright.
+# It also makes your role a member of the first made-up account.
+#
+# The table is on stdout, and the rest on stderr. Exit code 0 means that it measured, whether the
+# mark was met or not. It never prints what AWS says when something fails, only the error's name,
+# as the text can have the account and the role in it. bash 3.2, which macOS has, is enough.
+set -euo pipefail
+export LC_ALL=C AWS_PAGER=
+
+calls=5
+log_tries=13 # 10 seconds apart
+
+say() { printf '%s\n' "$*" >&2; }
+stop() {
+  say "error: $*"
+  exit 1
+}
+
+for tool in aws curl jq; do
+  command -v "$tool" >/dev/null || stop "$tool is not installed, and this needs it"
+done
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+env=${ENV:-test}
+[ "$env" = test ] || stop "ENV can only be test, as this changes the deployed function"
+rounds=${ROUNDS:-4}
+[[ $rounds =~ ^[1-9][0-9]?$ ]] || stop "ROUNDS must be a number from 1 to 99"
+sizes=
+read -r -a wanted <<<"${MEMORY:-}" || true
+for size in ${wanted[@]+"${wanted[@]}"}; do
+  if ! [[ $size =~ ^[1-9][0-9]{2,4}$ ]] || [ "$size" -lt 128 ] || [ "$size" -gt 10240 ]; then
+    stop "MEMORY must be sizes from 128 to 10240, with spaces between them"
+  fi
+  case " $sizes " in *" $size "*) ;; *) sizes="$sizes $size" ;; esac
+done
+
+function=jmail-core-$env-api
+deployment=rdk-managed/deployments/github.com/jarrod-lowe/jmail-core.json
+region=$(jq -er --arg env "$env" '.environments[$env].region' "$deployment")
+account=$(jq -er --arg env "$env" '.environments[$env].account' "$deployment")
+export AWS_REGION=$region
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/cold-start-work.XXXXXX")
+changed=no
+
+# aws_error prints the name of the last error that AWS gave, and no more of it.
+aws_error() {
+  local name
+  name=$(sed -nE 's/.*An error occurred \(([A-Za-z0-9.]+)\).*/\1/p' "$work/aws-error" | head -n 1)
+  printf '%s' "${name:-no error name from AWS: is the login current?}"
+}
+
+# ask runs the AWS CLI, and stops if it fails.
+ask() {
+  aws "$@" 2>"$work/aws-error" || stop "aws $1 $2 failed ($(aws_error))"
+}
+
+configure() {
+  aws lambda update-function-configuration --function-name "$function" --memory-size "$1" --description "$2" >/dev/null 2>"$work/aws-error"
+}
+
+settings() {
+  aws lambda get-function-configuration --function-name "$function" --output json 2>"$work/aws-error"
+}
+
+# put_back sets the memory and the description to what they were, and checks that they are.
+put_back() {
+  local try
+  for try in 1 2 3 4 5; do
+    [ "$try" = 1 ] || sleep 5
+    # A change that is still being made would refuse another.
+    aws lambda wait function-updated --function-name "$function" >/dev/null 2>&1 || true
+    configure "$memory" "$description" || continue
+    aws lambda wait function-updated --function-name "$function" >/dev/null 2>&1 || true
+    if settings | jq -e --argjson memory "$memory" --arg description "$description" \
+      '.MemorySize == $memory and .Description == $description' >/dev/null; then
+      changed=no
+      say "The function's memory ($memory MB) and description are put back."
+      return 0
+    fi
+  done
+  say ""
+  say "!!! THE FUNCTION'S SETTINGS ARE NOT PUT BACK ($(aws_error)). Do it by hand:"
+  say "!!!   aws lambda update-function-configuration --region $region --function-name $function --memory-size $memory --description $(printf '%q' "$description")"
+  say ""
+  return 1
+}
+
+finish() {
+  local status=$?
+  trap - EXIT
+  trap '' INT TERM HUP # a second Ctrl-C must not stop this
+  if [ "$changed" = yes ] && ! put_back; then status=1; fi
+  rm -rf -- "$work"
+  exit "$status"
+}
+trap finish EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# sign_in sets credentials to the login's, as settings for curl. Only a shell variable and pipes
+# ever have them, so they are in no file, and in no list of processes.
+sign_in() {
+  credentials=$(ask configure export-credentials --format process | jq -r '
+    "user = \("\(.AccessKeyId):\(.SecretAccessKey)" | @json)",
+    (.SessionToken // empty | "header = \("x-amz-security-token: \(.)" | @json)")')
+}
+
+# send <name> <path> [<curl option>...] makes a signed call. The headers of the reply go to
+# <name>.headers, and its status and curl's times to <name>.times.
+send() {
+  local name=$1 path=$2
+  shift 2
+  printf '%s\nurl = "%s%s"\n' "$credentials" "$address" "$path" |
+    curl -q --silent --config - --aws-sigv4 "aws:amz:$region:execute-api" --max-time 40 --suppress-connect-headers "$@" \
+      -o /dev/null -D "$work/$name.headers" -w '%{http_code} %{time_appconnect} %{time_total}' >"$work/$name.times" 2>/dev/null || true
+}
+
+# status <name> prints the status of a reply, for people.
+status() {
+  local code=000
+  read -r code _ <"$work/$1.times" || true
+  [ "$code" = 000 ] && code="no answer"
+  printf '%s' "$code"
+}
+
+# --- before anything changes ---
+
+[ "$(ask sts get-caller-identity --query Account --output text)" = "$account" ] ||
+  stop "the login is for another account than $env's, or there is none: set AWS_PROFILE"
+now=$(settings) || stop "the function's settings could not be read ($(aws_error))"
+memory=$(jq -er .MemorySize <<<"$now")
+description=$(jq -r '.Description // ""' <<<"$now")
+case $description in
+  "cold-start: "*) stop "an earlier run is still going, or was killed and didn't put $function back. If it was killed, deploy again first" ;;
+esac
+say "$function has $memory MB, tracing $(jq -r '.TracingConfig.Mode // "unknown"' <<<"$now"), $(jq -r '.Layers // [] | length' <<<"$now") layer(s)"
+unset now # it has the function's variables
+sizes=${sizes:-$memory}
+
+address=$(ask apigatewayv2 get-apis --output json |
+  jq -er --arg name "jmail-core-$env-core" '[.Items[] | select(.Name == $name) | .ApiEndpoint] | if length == 1 then .[0] else empty end') ||
+  stop "there isn't exactly one API called jmail-core-$env-core"
+
+sign_in
+: >"$work/empty"
+for try in 1 2 3; do
+  [ "$try" = 1 ] || sleep 2
+  send rows /sys/v1/checks/made-up-rows -T "$work/empty" # which makes it a PUT
+  [ "$(status rows)" != 204 ] || break
+done
+[ "$(status rows)" = 204 ] || stop "PUT /sys/v1/checks/made-up-rows gave $(status rows), not 204"
+
+# --- the rounds ---
+
+# From well before now, in case the clock here is fast.
+since=$((($(date +%s) - 600) * 1000))
+results=$(mktemp "${TMPDIR:-/tmp}/cold-start.XXXXXX")
+round=0
+while [ "$round" -lt "$rounds" ]; do
+  round=$((round + 1))
+  for size in $sizes; do
+    say "round $round of $rounds, $size MB"
+    changed=yes # before it is, as this may be interrupted in between
+    configure "$size" "cold-start: $size MB, round $round, $(date +%s)" || stop "the function could not be changed ($(aws_error))"
+    ask lambda wait function-updated --function-name "$function"
+    sign_in # again, as a login can end during a long run
+    pids=
+    for n in $(seq "$calls"); do
+      send "$n" /v1/startup &
+      pids="$pids $!"
+    done
+    for pid in $pids; do wait "$pid"; done
+    for n in $(seq "$calls"); do
+      [ "$(status "$n")" = 200 ] || stop "GET /v1/startup gave $(status "$n"), not 200, in round $round with $size MB"
+      id=$(tr -d '\r' <"$work/$n.headers" | sed -nE 's/^[Aa][Pp][Ii][Gg][Ww]-[Rr][Ee][Qq][Uu][Ee][Ss][Tt][Ii][Dd]: *//p' | tail -n 1)
+      [ -n "$id" ] || stop "a reply has no apigw-requestid, so its line in the log can't be found"
+      jq -c -R --argjson memory "$size" --argjson round "$round" --arg id "$id" 'split(" ") | map(tonumber) |
+        {kind: "call", memoryMB: $memory, round: $round, requestId: $id, status: .[0], clientMs: (.[2] * 1000 | round), clientConnectedMs: (.[1] * 1000 | round)}' \
+        <"$work/$n.times" >>"$results"
+    done
+  done
+done
+unset credentials
+put_back || exit 1
+
+# --- what AWS logged ---
+
+# summary prints what tools/cold-start.jq makes of the logs so far.
+# shellcheck disable=SC2016 # the filters are CloudWatch's, not the shell's
+summary() {
+  {
+    ask logs filter-log-events --log-group-name "/jmail-core/$env/core" --start-time "$since" \
+      --filter-pattern '{ $.route = "GET /v1/startup" }' --output json
+    ask logs filter-log-events --log-group-name "/jmail-core/$env/api" --start-time "$since" \
+      --filter-pattern '{ $.type = "platform.report" }' --output json
+  } | jq -n --slurpfile calls "$results" -f tools/cold-start.jq
+}
+
+say "waiting for the logs, for up to 2 minutes"
+found=
+try=0
+while [ "$try" -lt "$log_tries" ]; do
+  [ "$try" = 0 ] || sleep 10
+  try=$((try + 1))
+  if latest=$(summary); then
+    found=$latest
+    if jq -e .complete <<<"$found" >/dev/null; then break; fi
+  fi
+done
+[ -n "$found" ] || stop "the logs could not be read. The calls, without what AWS measured, are in $results"
+
+jq -c '.raw[]' <<<"$found" >"$results"
+jq -r .table <<<"$found"
+say ""
+say "Every call and report is in $results"
+jq -e .complete <<<"$found" >/dev/null || stop "some log lines never arrived"

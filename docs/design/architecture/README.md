@@ -367,7 +367,7 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | | Decided |
 | --- | --- |
 | 1. How far back a broad search by meaning goes | The newest 3,000 vectors (about 1,400 emails), the most tested. **Matching words are still found across the whole period**, since that half is never split. The reply says how far back it went, and a client can ask to go further |
-| 2. Cold start | Measure it first, before building the rest. It is B's main risk, and the pass mark is startup under 1 second cold |
+| 2. Cold start | Measure it first, before building the rest. It is B's main risk, and the pass mark was startup under 1 second cold. **[Measured](../COLD-START.md), and now 3 seconds** (2026-12-30) |
 | 3. Imported history | Summarise it up front, at about $37 an account. **Importing itself waits for a later version** |
 | 4. Summaries | One for each conversation, not each email |
 | 5. AI spending | An alarm only. Nothing pauses by itself |
@@ -435,7 +435,7 @@ Each check has [the starting rules](RULES.md#the-starting-rules) unchanged, unle
 
 | Check | Passes when |
 | --- | --- |
-| Cold start | Startup under 1 s cold, five requests at once, from Sydney. If it fails: the [A+B hybrid](../ARCHITECTURE-CANDIDATES.md#two-hybrids-are-worth-keeping-in-view), or SnapStart, which for Go needs a container image and hand-written hooks |
+| Cold start | Startup under [3 s cold](../COLD-START.md), five requests at once, measured in Sydney. If it fails: the [A+B hybrid](../ARCHITECTURE-CANDIDATES.md#two-hybrids-are-worth-keeping-in-view), or SnapStart, which for Go needs a container image and hand-written hooks |
 | No missed changes | A random client, dropping nudges at will, against bursts of intake and edits, ends equal to the server |
 | Fingerprints | Recalculated from the rows after a random run of every kind of edit, and equal |
 | No shared storage | CI fails if a repo's Terraform names another's bucket, table or index |

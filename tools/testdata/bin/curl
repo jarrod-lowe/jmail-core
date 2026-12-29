@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# A made-up curl, and the API and function behind it, for the tests of tools/cold-start.
+set -euo pipefail
+
+echo "curl $*" >>"$STUB/arguments"
+config=$(cat)
+case $config in *'user = "made-up-secret-1:made-up-secret-2"'*'header = "x-amz-security-token: made-up-secret-3"'*) ;; *) exit 9 ;; esac
+headers=
+method=GET
+while [ $# -gt 0 ]; do
+  case $1 in
+    -D) headers=$2 ;;
+    -T) method=PUT ;;
+  esac
+  shift
+done
+case "$method $config" in
+  PUT*'url = "https://made-up-api.test/sys/v1/checks/made-up-rows"'*)
+    echo PUT >>"$STUB/requests"
+    printf '204 0.1 0.2'
+    exit 0
+    ;;
+  GET*'url = "https://made-up-api.test/v1/startup"'*) echo GET >>"$STUB/requests" ;;
+  *) exit 9 ;;
+esac
+if [ -n "${STUB_HANG:-}" ]; then
+  echo yes >"$STUB/hanging"
+  /bin/sleep 3
+fi
+if [ "${STUB_STATUS:-200}" = 000 ]; then
+  printf '000 0 0'
+  exit 6
+fi
+id=made-up-$$
+printf 'HTTP/2 200\r\nApigw-Requestid: %s\r\n\r\n' "$id" >"$headers"
+jq -nc --argjson at "$(cat "$STUB/clock")" --arg id "$id" --argjson memory "$(head -n 1 "$STUB/function")" '
+  {time: ($at | strftime("%d/%b/%Y:%H:%M:%S +0000")), requestId: $id, status: "200", responseLatency: "700", caller: "made-up-role", sourceIp: "192.0.2.1"}' >>"$STUB/core.log"
+jq -nc --argjson at "$(cat "$STUB/clock")" --argjson memory "$(head -n 1 "$STUB/function")" '
+  {time: ($at + 1 | strftime("%Y-%m-%dT%H:%M:%S.123Z")), type: "platform.report", record: {metrics: {initDurationMs: 300, durationMs: 100, memorySizeMB: $memory, maxMemoryUsedMB: 80}, tracing: {value: "Sampled=1"}}}' >>"$STUB/api.log"
+printf '%s 0.3 0.9' "${STUB_STATUS:-200}"
