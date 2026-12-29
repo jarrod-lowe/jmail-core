@@ -160,7 +160,7 @@ func (tx *Tx) Rev() string { return tx.rev }
 func (tx *Tx) Get(ctx context.Context, pk, sk string) (rows.Item, error) {
 	r := tx.row(key{pk, sk})
 	if r.read {
-		return maps.Clone(r.found), nil
+		return copyItem(r.found), nil
 	}
 	reply, err := tx.c.client.GetItem(ctx, &dynamodb.GetItemInput{
 		TableName:      &tx.c.table,
@@ -177,7 +177,7 @@ func (tx *Tx) Get(ctx context.Context, pk, sk string) (rows.Item, error) {
 		r.found = reply.Item
 	}
 	r.read = true
-	return maps.Clone(r.found), nil
+	return copyItem(r.found), nil
 }
 
 // Put writes a whole row that Get has read, or found absent. The last write to a row counts.
@@ -230,7 +230,7 @@ func (tx *Tx) replace(item rows.Item, needsRead bool) {
 		return
 	}
 	r := tx.set(key{pk.Value, sk.Value}, put, needsRead)
-	r.put = maps.Clone(item)
+	r.put = copyItem(item)
 	r.put[rev] = text(tx.rev)
 }
 
