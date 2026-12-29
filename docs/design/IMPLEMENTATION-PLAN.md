@@ -71,10 +71,11 @@ goal 4 improve it. An empty jmail can be filled again from `ses-mail` (PRs 3.13 
 rdk makes the Terraform, permissions and pipeline for `jmail-core` and `jmail-email`. `ses-mail` keeps its own
 Terraform.
 
-**We don't use `kind: terraform`** (the owner, 2026-12-27). It is rdk's escape hatch. Instead, **rdk is
-extended just ahead of the work:** each goal below starts with what it needs from rdk, what that must do for
-jmail, and the PR that can't start without it. Build a goal's rdk work while the goal before it is under way.
-If something isn't ready, do another PR meanwhile, and don't work round it.
+**We don't use `kind: terraform`** (the owner, 2026-12-27). It is rdk's escape hatch, and
+`hooks/check` refuses it. Instead, **rdk is extended just ahead of the work:** each goal below starts with
+what it needs from rdk, what that must do for jmail, and the PR that can't start without it. Build a goal's
+rdk work while the goal before it is under way. If something isn't ready, do another PR meanwhile, and don't
+work round it.
 
 **[RDK-REQUIREMENTS.md](RDK-REQUIREMENTS.md) has the full requirements** for each, in order. The tables below
 are a summary.
