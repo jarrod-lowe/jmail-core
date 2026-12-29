@@ -128,6 +128,11 @@ nothing is deployed yet, run `rdk apply --allow-renames`.
   - API: `jmail-core-test-core`
   - log group: `/jmail-core/test/core`
 
+### main
+
+- test
+  - table: `jmail-core-test-main`
+
 ### rdk
 
 - test
@@ -595,12 +600,27 @@ has no path or query as sent.
 
 ## Connections
 
+### api (lambda)
+
+Connects to:
+
+- main (dynamodb-table)
+  - Settings: `profile: read-write`
+  - Receives: `MAIN_TABLE_ARN`, `MAIN_TABLE_NAME`
+
 ### core (http-api)
 
 Connected from:
 
 - smoke (deploy-tests)
   - Settings: `calls: ["other"]`
+
+### main (dynamodb-table)
+
+Connected from:
+
+- api (lambda)
+  - Settings: `profile: read-write`
 
 ### smoke (deploy-tests)
 

@@ -32,6 +32,9 @@ account at a time.
 
 Account IDs are lowercase letters and digits. Times in sort keys are zero-padded milliseconds.
 
+A row that expires has the time in `ttl`, in seconds since 1970, not milliseconds. DynamoDB removes the row some time
+later, typically within two days, so code that cares checks `ttl` itself.
+
 ### Directory rows
 
 | PK | SK | |

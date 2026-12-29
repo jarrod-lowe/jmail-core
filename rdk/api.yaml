@@ -1,3 +1,5 @@
 kind: lambda
 name: api
 description: Answers the calls of core's API
+connections:
+  main: [{ profile: read-write }]

@@ -11,6 +11,7 @@ import (
 // send gives a request to the dispatcher that rdk generates, as API Gateway would. The account is made up.
 func send(t *testing.T, method, path string, signed bool) events.APIGatewayV2HTTPResponse {
 	t.Helper()
+	t.Setenv("MAIN_TABLE_NAME", "jmail-core-test-main")
 	handler, err := New(t.Context())
 	if err != nil {
 		t.Fatal(err)
