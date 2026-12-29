@@ -15,6 +15,7 @@ Nothing is built. **Designed** means another page says how. **Proposed** means i
 | A client may want to | Core gives | State | Goal |
 | --- | --- | --- | --- |
 | **Start up** | | | |
+| Find core, and how to log in, from one address | [`GET /v1/clients/{name}`](PROTOCOL.md#how-a-client-connects) | Designed | 10 |
 | Log in, and stay logged in | [Login](PROTOCOL.md#login) | Designed | 2, 10 |
 | Open with one call | `GET /v1/startup` | Designed | 1 to 3, 10 |
 | Know how many threads each place has | Totals for each place | [Proposed](#totals-for-each-place) | 10 |

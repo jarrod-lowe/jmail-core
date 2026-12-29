@@ -334,7 +334,7 @@ data. AI adds about $1 an account each month.
 | Several DynamoDB tables | One for each repo, in single-table design | The owner, 2026-12-26 |
 | `receive` reads ses-mail's bucket | It asks ses-mail for a link | The storage rule |
 | Import designed in | A later version | The owner, 2026-12-26 |
-| CloudFront from the start | Only with the web client, in 0.2 | Nothing in 0.1 needs it |
+| CloudFront in front of the API | Clients call it directly | [Decided 2026-12-30](PROTOCOL.md#the-web-apps-edge-02). `jmail-web` has its own CloudFront, for its files only |
 
 ## Open points now settled
 
@@ -420,6 +420,7 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | 57. Actions say what they act on | Every action takes a `message` or a `thread` as an argument, and `joinThread` gives the thread it joined. Nothing is worked out behind the rule's back (2026-12-29). [How](RULES.md#order-and-stop) |
 | 58. One timer | A thread has at most one, with a place to go to then. `setTimer` sets it, and `moveThreadLater` is gone. Moving a thread cancels it, unless the same run sets one: the one surprise, accepted because it prevents a common mistake (2026-12-29). [How](RULES.md#timers). [The surprise](RULES.md#moving-a-thread-cancels-its-timer) |
 | 59. After a thread moves | `thread.moved` runs once, after the move, whoever made it. How long mail stays in trash and spam is a starting rule there, "Keep for 30 days" (2026-12-29). [How](RULES.md#after-a-thread-moves). **Proposed:** [applying such a rule](RULES.md#making-one) to threads already there |
+| 60. How a client finds core | Clients call the API directly, and `GET /v1/clients/{name}` tells each one how to connect, with no login (2026-12-30). [How](PROTOCOL.md#how-a-client-connects) |
 
 | Storage | [Invariant 2](#invariants) |
 
