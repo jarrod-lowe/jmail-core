@@ -8,7 +8,7 @@ Everything here belongs to `jmail-core`. Types reach it only through the
 | Store | Holds | Protection |
 | --- | --- | --- |
 | DynamoDB `jmail-core-<env>-main`, **one table** | Everything below under [Keys](#keys) | Point-in-time recovery, 7 days. One stream |
-| S3 `files` | Raw originals, parts, `content.json` | Versioned, Object Lock (governance): 30 days in prod, 1 in test |
+| S3 `files` | Raw originals, parts, `content.json`, and the other kinds under [Names in `files`](#names-in-files) | Versioned, Object Lock (governance): 30 days in prod, 1 in test |
 | S3 `staging` | Client uploads not yet in a message | No lock, deleted after 7 days |
 | S3 `exports` | Finished exports, under the account's prefix | No lock or versions, deleted after 3 days. Never put in `files`, where the lock would keep deleted mail alive |
 | S3 Vectors | One index for each account | Rebuilt from `content.json` |
@@ -91,12 +91,24 @@ lists need no scan. `drafts` is on a thread that a draft asks for.
 | `PL#<label>` | `<person>` | The people with that label |
 | `PF` | `<word or address>#<person>` | [Finding people as you type](CLIENT-NEEDS.md#finding-people-as-you-type), and when you last wrote to them |
 
-### `files` object names
+### Names in `files`
 
-`<acct>/<msg>/<file>-<hash>`, for example `…/raw-3f2a`, `…/p1-90cc`, `…/content-7be1.json`. The hash
+**Every name starts with the kind of file, then the account if it has one.** rdk gives access, and how long files are
+kept, by the start of the name (its R13), so each kind can have its own:
+
+| Name | Holds | Kept |
+| --- | --- | --- |
+| `mail/<acct>/<msg>/<file>-<hash>` | All the files of one message, of any type, with its [stored envelope](#backup-restore-and-export) and [small pictures](CLIENT-NEEDS.md#small-pictures) | As long as the message |
+| `purges/<acct>/<thread or msg>` | The marker of a [purge](#deleting-for-good). Not under `mail/`, as it must outlast what it lists | 90 days |
+| `directory/<n, zero-padded>` | A copy of a [`DIRLOG` row](#directory-rows). It has no account, so per-account credentials can't reach it | 90 days |
+
+A new kind of file gets a new first word. `staging` and `exports` hold one kind each, so their names start with the
+account.
+
+**In `mail/`,** examples are `…/raw-3f2a`, `…/p1-90cc` and `…/content-7be1.json`. The hash
 means a retry after a parser release writes a new name and isn't refused. The commit records which
 files are in use. **A file belongs to one
-message**, so there is no reference counting, and a purge deletes one prefix. The same attachment
+message**, so there is no reference counting, and a purge deletes one prefix, `mail/<acct>/<msg>/`. The same attachment
 in two emails is stored twice. Attachments also exist inside the raw original, so files take
 roughly twice the size of the mail, at S3 prices.
 
@@ -171,7 +183,8 @@ timers need more rows, each complete in itself. A client's `Idempotency-Key` bec
 piece as it is saved, in the same transaction. A repeat resumes until the row says complete.
 
 **Long lists stay in S3.** A row holds the first 100 participants and files. The rest are read from the [stored
-envelope](#backup-restore-and-export), which is kept in S3 under the message's own prefix, so a purge removes it too.
+envelope](#backup-restore-and-export), which is kept in S3 under the message's own prefix in `mail/`, so a purge
+removes it too.
 
 **Outside the helper:** vectors, overflow address rows, index marks and tokens used. No client syncs
 them.
@@ -298,13 +311,13 @@ does, trash and spam stay, and take up storage and the search index.
    step 3 before then, whatever asked it to:** the event, the daily job or a retry.
 2. **From then on nothing can join the thread.** Intake treats a key that leads to a purging or missing
    thread as absent, and points it at the new thread. A repeat of one of its messages counts as purged.
-3. **`jobs` first saves a marker in S3:** the thread's message IDs and vector counts. Every pass and
+3. **`jobs` first saves a marker in S3, under `purges/`:** the thread's message IDs and vector counts. Every pass and
    restart works from it, as the rows it describes are about to go.
 4. **Drafts that ask for this thread aren't in it, so they stay,** and then ask for none. **For each message, `jobs`
    first writes its tombstone, which stays for 90 days.** Then it removes the message, in an order that can restart
    anywhere: its vectors; its address rows, and **only the keys and tags that still point to this thread** (a weak key
-   loses just this thread's entry, and its row goes only when no entry is left); every S3 version under its prefix,
-   bypassing the lock, with the stored envelope last; then its row, lowering the vector count in the same transaction
+   loses just this thread's entry, and its row goes only when no entry is left); every S3 version under its prefix in
+   `mail/`, bypassing the lock, with the stored envelope last; then its row, lowering the vector count in the same transaction
    so that a repeat can't lower it twice. After the last message go people made automatically who have nothing left,
    then the thread row, with `message.purged`. **For one message that a rule deletes,** the steps are the same with
    the message row in place of the thread's, and the thread keeps its keys and tags. If the thread had counted it, as
@@ -355,7 +368,7 @@ the right place. Search needs no change, as vectors don't hold the thread.
 - Point-in-time recovery on the table, 7 days. A restore makes a new table, so its name is a
   setting. Files are protected by versions and Object Lock.
 - **A restore mustn't lose a message, whether it arrived or you or a rule wrote it.** So each has a **stored
-  envelope** in S3, under its own prefix, kept as long as the message:
+  envelope** in S3, under the message's prefix in `mail/`, kept as long as the message:
 
   | | Stored | So that |
   | --- | --- | --- |
@@ -369,7 +382,7 @@ the right place. Search needs no change, as vectors don't hold the thread.
   any still missing.
 - **After a restore, and before anyone can log in, a repair job:**
   1. runs every marked purge again, as restored rows would bring that mail back. Each purge's marker (IDs and counts
-     only) stays in S3 for 90 days
+     only) stays in `purges/` for 90 days
   2. commits every arrived message stored since 15 days before the restore point, as one may have waited 14 days in a
      queue. Those already present change nothing. New ones go through the rules as they were at the restore point,
      **except that `addMessage` and `finishMessages` do nothing** and [no plugin is
@@ -388,7 +401,7 @@ the right place. Search needs no change, as vectors don't hold the thread.
   the user has checked the rules.
 - **Nor may it undo a change of who owns what.** Every change to [directory rows](#directory-rows),
   removals included, adds a numbered `DIRLOG` row in the same transaction, so **only changes that
-  happened are recorded, in their real order**. The row is copied to S3, under a prefix only the base
+  happened are recorded, in their real order**. The row is copied to S3, under `directory/`, which only the base
   role can read, before the caller is told the change is done. The daily sweep copies any that were
   missed. Copies are kept 90 days.
 - **The repair job applies the `DIRLOG` copies after the restore point first**, before any mail. So a new

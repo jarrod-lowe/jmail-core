@@ -44,6 +44,11 @@ let a stolen one add its own passkey.
 - **Session tracking is on, and the app client's `SSOSession.MaxValidityMinutes` is 0,** so Cognito always asks
   for a real login. Otherwise its browser cookie hands out new tokens for an hour with no login. People stay
   logged in through refresh tokens, so they won't notice.
+- **Every client sends the browser to Cognito's logout page as soon as it has its tokens.** The setting above
+  doesn't cover Cognito's page for adding a passkey. That page reuses the browser's last login, and offered to
+  save a passkey 18 minutes after one (tried on 2026-12-29). So whoever used the browser next could add their
+  own passkey, and get in later from anywhere. After the logout, the page refuses, and the client's refresh
+  token still works (both tried). Core can't make a client do this.
 - **The issuer type is `UPDATED`,** which AWS recommends, chosen before the first login. Changing it later
   changes every token's issuer, which would lock everyone out until their login rows are moved.
 
@@ -177,15 +182,20 @@ Whether to ask for one first is up to the client. In core, the 7 days are the pr
 - **A download link works for anyone who holds it,** for about 10 minutes.
 - **A hostile email can make a summary or a search order misleading.** Nothing acts on either.
 - **Records of address changes outlive a closed account** by 90 days.
-- **Cognito has no backup.** Losing the pool means linking every person again by hand.
+- **Cognito's own backup goes back one day.** On the Essentials plan it can
+  [restore](https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-point-in-time-recovery.html) people,
+  passwords and passkeys in the same pool, at no charge (from its documentation, not tried). It doesn't help
+  if the pool itself is deleted, which means linking every person again by hand. Deletion protection is there
+  against that, and rdk stops a deployment that would delete a protected pool.
 
 ## Before really going live
 
 - Test and prod are in separate AWS accounts.
 - The real code and AWS permissions have had a security review. This one was only on paper.
+- jmail's own clients are shown to log out of Cognito's page [after each login](#sessions). Its page for adding
+  a passkey doesn't ask for a fresh login, as was hoped here (tried on 2026-12-29).
 - These have been tried on AWS, as its documentation doesn't settle them:
   - `auth_time` changes only with a real login, including a federated one.
-  - The page for adding a passkey asks for a fresh login.
   - Deleting a Cognito user stops its refresh tokens and browser session at once.
   - API Gateway's IAM check tells apart every path in the [role table](#a-role-for-each-function), such as
     `{id}:report`.

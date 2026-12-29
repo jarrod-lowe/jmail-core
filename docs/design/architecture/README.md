@@ -253,8 +253,8 @@ neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-even
 
 - **Per-account credentials.** After checking membership with its base role, a Lambda calls STS
   `GetScopedCredentials` (Sydney's endpoint) for credentials limited to one account's DynamoDB
-  keys, S3 prefix and vector index. They are cached, and renewed while 15 minutes remain. It guards
-  against bugs, not against a compromised Lambda. `AssumeRole` with session tags is the fallback.
+  keys, [S3 prefixes](DATA-MODEL.md#names-in-files) and vector index. They are cached, and renewed
+  while 15 minutes remain. It guards against bugs, not against a compromised Lambda. `AssumeRole` with session tags is the fallback.
 - **A type's identity is its IAM role.** Each of its functions has a role allowed
   only [the calls it makes](SECURITY.md#a-role-for-each-function) under `/sys/v1/types/email/`, so AWS
   stops email from posing as RSS.
@@ -276,7 +276,10 @@ neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-even
   roles, functions and user pools too. **They move to separate accounts before really going live,** so no code
   or Terraform may assume that both are in one.
 - **Finding each other:** an owner publishes the addresses of its own entry points in SSM Parameter
-  Store, such as `/jmail-core/<env>/api-url`. No data goes there. A type registers through core's API.
+  Store, with rdk's kind `published-addresses`. They are at `/published/<env>/<repo>/<address>/<value>`,
+  such as `/published/<env>/jmail-core/api/url`. A reader uses rdk's `external-addresses`, always gets
+  those of the environment with its own name, and picks up a change at its own next deployment. For now,
+  both must be in one account and Region. No data goes there. A type registers through core's API.
 - **Order:** core, then types, then [the `ses-mail` changes](SES-MAIL-CHANGES.md). After that each
   deploys alone.
 - **Contract changes are additive within a version.** Core accepts the current contract version and
