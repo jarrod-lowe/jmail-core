@@ -144,7 +144,7 @@ committed.
 | 1.4 🔑 | core | HTTP API sending `/v1/*` to `api`, IAM only for now, throttled. The first test run after each deploy, allowed to call it | A signed call gets the 501. An unsigned one is refused |
 | 1.5 🔑 | core | The table, with `PK`, `SK` and an expiry attribute. `api` may read and write, but not scan | `api` starts with the table's name. Nothing uses it yet |
 | 1.6 🔑 | core | `GET /v1/startup` does its real work on made-up rows: membership with its own role, then one account's rows with credentials limited to that account | Rows return. **The limited credentials are refused** on another account's rows and on a scan. This test stays for good |
-| 1.7 | core | `make cold-start`: five calls at once to new instances, with tracing on, as rdk sets it up and as it will really run. Results written down | Numbers recorded, against the 1-second mark |
+| 1.7 | core | `make cold-start`: five calls at once to new instances, with tracing on, as rdk sets it up and as it will really run. Results written down | Numbers recorded, against the 1-second mark. [Measured](COLD-START.md): missed by 135 ms at best (2026-12-30) |
 
 **Stop here and decide.** Pass: carry on. Fail: SnapStart, or [the A+B
 hybrid](ARCHITECTURE-CANDIDATES.md#two-hybrids-are-worth-keeping-in-view), before anything else is built.

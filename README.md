@@ -22,7 +22,8 @@ can't hold or show any mail.
   about it, is in [`jmail-web`](https://github.com/jarrod-lowe/jmail-web).
 - **Next, in order:**
   1. Carry on with the [implementation plan](docs/design/IMPLEMENTATION-PLAN.md), whose decisions are all made. Its
-     first goal measures the cold start.
+     first goal measured the [cold start](docs/design/COLD-START.md), which missed its mark. The owner decides
+     what follows before more is built.
   2. **`ses-mail` changes too.** jmail can't receive mail until it does. The
      [list, with scope and status](docs/design/architecture/SES-MAIL-CHANGES.md), is part of 0.1.
 
@@ -62,6 +63,8 @@ that a pull request gets.
 - [internal/](internal/): what the functions share, such as the keys of rows.
 - [deploy-tests/](deploy-tests/): tests of the real API, which the pipeline runs after each deployment. Elsewhere they
   are skipped.
+- [tools/cold-start](tools/cold-start): `make cold-start` measures startup on new instances. It changes the deployed
+  function while it runs, so ask the owner first.
 - [contract/](contract/README.md): what core and a message type agree on, as JSON Schemas and Go types. A Go module of
   its own, which the type repos use.
 - [rdk-managed/](rdk-managed/README.md): made by rdk. Never edit it.
