@@ -374,8 +374,9 @@ its queue, which needs no new kind. Decide when goal 8 is under way.
 ## Goals 10 to 13: ready for a client
 
 **Not planned as closely as the goals above,** and their numbers will change. They cover core's side of
-[what a client needs](architecture/CLIENT-NEEDS.md). The client itself is planned in `jmail-web`. What they need from rdk
-isn't in [RDK-REQUIREMENTS.md](RDK-REQUIREMENTS.md) yet.
+[what a client needs](architecture/CLIENT-NEEDS.md). The client itself is planned in `jmail-web`. What a web
+page needs from rdk, core's side included, is in [`jmail-web`'s
+list](https://github.com/jarrod-lowe/jmail-web/blob/main/docs/RDK-REQUIREMENTS.md). Sending isn't in either list yet.
 
 ### Goal 10: a client can be built
 
