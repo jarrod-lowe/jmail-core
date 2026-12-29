@@ -13,7 +13,7 @@ it.
 
 | Goal | When it's done, you can | Repos |
 | --- | --- | --- |
-| [1](#goal-1-the-base-works-and-is-fast-enough) | Know that a cold start is under a second, or change the design | core |
+| [1](#goal-1-the-base-works-and-is-fast-enough) | Know that a cold start is quick enough, or change the design | core |
 | [2](#goal-2-log-in-and-call-the-api) | Log in, and call the API from your command line | core |
 | [3](#goal-3-a-real-email-comes-back-from-the-api) | **Get your own new email back in a list.** Real testing starts | core, email, `ses-mail` |
 | [4](#goal-4-read-an-email) | Read it whole: text, safe HTML, attachments, and its conversation | core, email, `ses-mail` |
@@ -108,7 +108,8 @@ isn't needed ([decision 2](#decisions-for-the-owner)).
 
 ## Goal 1: the base works, and is fast enough
 
-**Done when** the slowest of five requests at once, all cold, starts in under 1 second, measured from Sydney.
+**Done when** the slowest of five requests at once, all cold, starts in under 3 seconds, measured in Sydney. It was
+1 second until [the owner changed it](COLD-START.md) (2026-12-30).
 Nothing here is useful by itself, so it is as short as it can be. It comes first because failing it changes
 the design.
 
@@ -144,7 +145,7 @@ committed.
 | 1.4 🔑 | core | HTTP API sending `/v1/*` to `api`, IAM only for now, throttled. The first test run after each deploy, allowed to call it | A signed call gets the 501. An unsigned one is refused |
 | 1.5 🔑 | core | The table, with `PK`, `SK` and an expiry attribute. `api` may read and write, but not scan | `api` starts with the table's name. Nothing uses it yet |
 | 1.6 🔑 | core | `GET /v1/startup` does its real work on made-up rows: membership with its own role, then one account's rows with credentials limited to that account | Rows return. **The limited credentials are refused** on another account's rows and on a scan. This test stays for good |
-| 1.7 | core | `make cold-start`: five calls at once to new instances, with tracing on, as rdk sets it up and as it will really run. Results written down | Numbers recorded, against the 1-second mark. [Measured](COLD-START.md): missed by 135 ms at best (2026-12-30) |
+| 1.7 | core | `make cold-start`: five calls at once to new instances, with tracing on, as rdk sets it up and as it will really run. Results written down | Numbers recorded. **[Done](COLD-START.md) (2026-12-30)** |
 
 **1.1 is proved** (2026-12-30), in a pull request made to fail and never merged,
 [#53](https://github.com/jarrod-lowe/jmail-core/pull/53):
@@ -160,7 +161,8 @@ committed.
 - **To test this again, ask for a file that exists.** For one that doesn't, S3 says only that listing the bucket was
   denied, whether or not the role may read files.
 
-**Stop here and decide.** Pass: carry on. Fail: SnapStart, or [the A+B
+**Decided 2026-12-30: carry on,** with [a new target](COLD-START.md). The choice was, on a pass, to carry on, and on a
+fail, SnapStart, or [the A+B
 hybrid](ARCHITECTURE-CANDIDATES.md#two-hybrids-are-worth-keeping-in-view), before anything else is built.
 
 ## Goal 2: log in and call the API
@@ -405,7 +407,7 @@ named web addresses (CORS), and a domain name for the API.
 | 10.8 🔑 | core | [How a client connects](architecture/PROTOCOL.md#how-a-client-connects), with the API on its own domain name and calls allowed from the app's address. Straight after 10.1, as `jmail-web` can't be deployed without it | With no login, `web` and `cli` each get their own answer, and every other call is refused |
 | 10.2 | core | `POST /sync` and `POST /threads:get`, from the month fingerprints. A nightly recount fills in older months | A random client that misses nudges ends equal to the server |
 | 10.3 🔑 | core | Live updates | A change on one device shows on another within seconds |
-| 10.4 | core | [Your addresses](architecture/CLIENT-NEEDS.md#your-own-addresses) and [totals](architecture/CLIENT-NEEDS.md#totals-for-each-place) in startup | Startup is still under 1 second cold |
+| 10.4 | core | [Your addresses](architecture/CLIENT-NEEDS.md#your-own-addresses) and [totals](architecture/CLIENT-NEEDS.md#totals-for-each-place) in startup | Startup is still under 3 seconds cold |
 | 10.5 | core | [Left for later](architecture/CLIENT-NEEDS.md#left-for-later), and "still want this" | Both hold on another device |
 | 10.6 | core | [Undoing a deleted label](architecture/CLIENT-NEEDS.md#undoing-a-deleted-label) | Every thread and rule has it back |
 | 10.7 🔑 | core | [Small pictures](architecture/CLIENT-NEEDS.md#small-pictures) | A hostile picture fails alone, and the original still opens |

@@ -1,23 +1,32 @@
-# Cold start: the first measurement
+# Cold start: the target, and the first measurement
 
-**No memory size met the mark (2026-12-30).** The mark is that the slowest of five calls at once, all to new
-instances, takes under 1,000 ms. The best size, 1,769 MB, missed it by 135 ms. What to do about it is the owner's
-decision, and isn't made yet.
+**The target: the slowest of five calls at once, all to new instances, takes under 3 seconds.** It was
+1 second, which no memory size met, and which is stricter than jmail needs. So the owner asked for a target that matches
+what was measured (2026-12-30). Only the first call after a quiet spell is cold, and jmail-web draws its screens from what is on the device.
+
+**`api` has 256 MB.** Its slowest cold call took 2.3 seconds, against 3.8 at 128 MB, for about 4% more a cold call.
+Bigger sizes are faster, but cost more, and cost matters more here than another second.
+
+**So that it can't creep up unnoticed,** a test after each deployment times the first call, and fails above 4 seconds:
+the target, and a second for the network. If that fails, or gets close, run `make cold-start`, then fix the cause, or
+decide on a new target here.
+
+## The first measurement (2026-12-30)
 
 Measured with `make cold-start MEMORY="128 256 512 1024 1769" ROUNDS=4`, in `test`: `GET /v1/startup`, on made-up
 rows, with tracing on as rdk sets it up. Each size had four rounds of five calls. All 100 calls were cold.
 
-| Memory, MB | Median, ms | Slowest, ms | Rounds under 1,000 ms | Median init, ms | Median duration, ms |
+| Memory, MB | Median, ms | Slowest, ms | Median init, ms | Median duration, ms | Cost of a cold call |
 | ---: | ---: | ---: | ---: | ---: | ---: |
-| 128 (deployed) | 3,510 | 3,829 | 0 of 4 | 493 | 2,818 |
-| 256 | 1,963 | 2,254 | 0 of 4 | 475 | 1,273 |
-| 512 | 1,285 | 1,501 | 0 of 4 | 474 | 629 |
-| 1,024 | 1,042 | 1,120 | 0 of 4 | 499 | 356 |
-| 1,769 | 938 | 1,135 | 3 of 4 | 485 | 256 |
+| 128 (then) | 3,510 | 3,829 | 493 | 2,818 | 1 |
+| 256 | 1,963 | 2,254 | 475 | 1,273 | 1.04 |
+| 512 | 1,285 | 1,501 | 474 | 629 | 1.30 |
+| 1,024 | 1,042 | 1,120 | 499 | 356 | 2.01 |
+| 1,769 | 938 | 1,135 | 485 | 256 | 3.10 |
 
 The times are the API's own `responseLatency`, taken in Sydney. They leave out the network between the client and
 the API, so a client waits a little longer. The function never used more than 103 MB: more memory helps
-because it brings more CPU.
+because it brings more CPU. The cost is memory multiplied by the time that AWS bills, against 128 MB.
 
 ## Where the time goes at 1,769 MB
 

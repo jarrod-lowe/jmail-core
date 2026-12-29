@@ -22,8 +22,7 @@ can't hold or show any mail.
   about it, is in [`jmail-web`](https://github.com/jarrod-lowe/jmail-web).
 - **Next, in order:**
   1. Carry on with the [implementation plan](docs/design/IMPLEMENTATION-PLAN.md), whose decisions are all made. Its
-     first goal measured the [cold start](docs/design/COLD-START.md), which missed its mark. The owner decides
-     what follows before more is built.
+     first goal is done: the [cold start](docs/design/COLD-START.md) is quick enough. Goal 2, logging in, is next.
   2. **`ses-mail` changes too.** jmail can't receive mail until it does. The
      [list, with scope and status](docs/design/architecture/SES-MAIL-CHANGES.md), is part of 0.1.
 

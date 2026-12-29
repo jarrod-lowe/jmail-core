@@ -38,7 +38,7 @@ def rounds: "\(.) round\(if . == 1 then "" else "s" end)";
     complete: (all($calls[]; .responseLatencyMs != null) and all($rounds[]; (.reports | length) >= .calls)),
     raw: ([$calls[] | del(.at)] + $reports),
     table: ([
-      "| Memory, MB | Rounds | Cold calls | Median latency, ms | Slowest latency, ms | Median init, ms | Median duration, ms | Max memory used, MB | Slowest under 1,000 ms |",
+      "| Memory, MB | Rounds | Cold calls | Median latency, ms | Slowest latency, ms | Median init, ms | Median duration, ms | Max memory used, MB | Slowest under 3,000 ms |",
       "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
       ($rounds | group_by(.memoryMB)[]
         | .[0].memoryMB as $memory
@@ -50,7 +50,7 @@ def rounds: "\(.) round\(if . == 1 then "" else "s" end)";
           + " | \($latency | map(numbers) | median | shown) | \($latency | max | shown)"
           + " | \([$r[] | .initMs | numbers] | median | shown) | \([$r[].durationMs] | median | shown)"
           + " | \([$r[].maxMemoryUsedMB] | max | shown) | "
-          + (if ($latency | max) != null and ($latency | max) >= 1000 then "fail"
+          + (if ($latency | max) != null and ($latency | max) >= 3000 then "fail"
              elif any($latency[]; . == null) or any(.[]; (.reports | length) < .calls) then "no result: log lines are missing"
              elif $others > 0 then "no result: \($others | rounds) with calls of others"
              elif $warm > 0 then "no result: \($warm | rounds) not all cold"

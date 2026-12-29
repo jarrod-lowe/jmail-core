@@ -1,6 +1,7 @@
 kind: lambda
 name: api
 description: Answers the calls of core's API
+memory_mb: 256 # the least cost for the speed: see docs/design/COLD-START.md
 connections:
   main:
     - { profile: read-write, rows: ["A#*"] }

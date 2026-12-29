@@ -97,17 +97,17 @@ func TestSummary(t *testing.T) {
 	two := call(512, 1, "a") + call(512, 1, "b")
 
 	t.Run("pass", func(t *testing.T) {
-		r := summarise(t, two, access("a", "01", "600"), access("b", "01", "999"), access("other", "01", "5000"),
+		r := summarise(t, two, access("a", "01", "600"), access("b", "01", "2999"), access("other", "01", "5000"),
 			report("02", 512, "200.5", "100"), report("02", 512, "300.5", "120"))
 		if !r.Complete || len(r.Raw) != 4 {
 			t.Errorf("want 2 calls and 2 reports, complete: %+v", r)
 		}
-		wantRow(t, r, "| 512 | 1 | 2 of 2 | 800 | 999 | 251 | 110 | 80 | pass |")
+		wantRow(t, r, "| 512 | 1 | 2 of 2 | 1800 | 2999 | 251 | 110 | 80 | pass |")
 	})
 	t.Run("the mark itself fails", func(t *testing.T) {
-		wantRow(t, summarise(t, two, access("a", "01", "600"), access("b", "01", "1000"),
+		wantRow(t, summarise(t, two, access("a", "01", "600"), access("b", "01", "3000"),
 			report("02", 512, "200", "100"), report("02", 512, "300", "120")),
-			"| 512 | 1 | 2 of 2 | 800 | 1000 | 250 | 110 | 80 | fail |")
+			"| 512 | 1 | 2 of 2 | 1800 | 3000 | 250 | 110 | 80 | fail |")
 	})
 	t.Run("a warm call is no pass", func(t *testing.T) {
 		r := summarise(t, two, access("a", "01", "600"), access("b", "01", "10"),
