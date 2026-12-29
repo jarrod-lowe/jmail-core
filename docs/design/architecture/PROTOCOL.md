@@ -161,6 +161,27 @@ A fixed set: `invalidRequest`, `unauthenticated`, `loginTooOld`, `forbidden`, `n
 an HTTP status, and appears on each item in a bulk reply. An account the caller doesn't belong to
 gives `notFound`.
 
+The body has one shape, as `application/json`. `kind` is always there. Some errors have more beside it, such as
+[`held`](CLIENT-NEEDS.md#when-a-message-is-held), or `fields`, which gives the places that were wrong. It has codes
+and data, and never sentences:
+
+```json
+{ "error": { "kind": "invalidRequest", "fields": [{ "in": "query", "name": "limit" }] } }
+```
+
+`in` is `path`, `query`, `header` or `body`. In a body, `name` is the place, such as `/labels/0`. The statuses so far:
+
+| Status | `kind` |
+| --- | --- |
+| 400 | `invalidRequest` |
+| 403 | `forbidden` |
+| 404 | `notFound` |
+| 500, and 501 for a call that isn't written yet | `serverFail` |
+
+**AWS answers some requests itself,** before they reach core: 403 if the request is unsigned or not allowed, 404 if
+there is no such route, and 429 if there are too many. Those have another shape, `{"message": "..."}`, so a client goes
+by the status when there is no `error`.
+
 ## Versions
 
 `/v1` only gains optional things, never a new error kind. A breaking change is `/v2`, with `/v1`

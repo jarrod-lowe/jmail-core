@@ -24,5 +24,8 @@
   "first_wave": [
     "test"
   ],
-  "production": []
+  "production": [],
+  "deploy_tests": [
+    "smoke"
+  ]
 }
