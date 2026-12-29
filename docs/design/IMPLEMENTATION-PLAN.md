@@ -1,7 +1,7 @@
 # Implementation plan
 
 How to build [the detailed architecture](architecture/README.md), as goals made of small pull requests.
-Written 2026-12-27, against rdk at commit `289aa18`. **Built so far:** 1.1 and 3.1.
+Written 2026-12-27, against rdk at commit `289aa18`. **Goal 1 is being built:** 1.1 to 1.4 are written, and so is 3.1.
 
 **There is no UI in it** (the owner, 2026-12-27). Goals 1 to 9 end at a working API. [Goals 10 to
 13](#goals-10-to-13-ready-for-a-client) are what core still needs for the client designed since, in outline. The rest is
@@ -71,10 +71,11 @@ goal 4 improve it. An empty jmail can be filled again from `ses-mail` (PRs 3.13 
 rdk makes the Terraform, permissions and pipeline for `jmail-core` and `jmail-email`. `ses-mail` keeps its own
 Terraform.
 
-**We don't use `kind: terraform`** (the owner, 2026-12-27). It is rdk's escape hatch. Instead, **rdk is
-extended just ahead of the work:** each goal below starts with what it needs from rdk, what that must do for
-jmail, and the PR that can't start without it. Build a goal's rdk work while the goal before it is under way.
-If something isn't ready, do another PR meanwhile, and don't work round it.
+**We don't use `kind: terraform`** (the owner, 2026-12-27). It is rdk's escape hatch, and
+`hooks/check` refuses it. Instead, **rdk is extended just ahead of the work:** each goal below starts with
+what it needs from rdk, what that must do for jmail, and the PR that can't start without it. Build a goal's
+rdk work while the goal before it is under way. If something isn't ready, do another PR meanwhile, and don't
+work round it.
 
 **[RDK-REQUIREMENTS.md](RDK-REQUIREMENTS.md) has the full requirements** for each, in order. The tables below
 are a summary.

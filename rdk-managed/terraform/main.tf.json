@@ -22,5 +22,75 @@
         }
       }
     }
+  },
+  "module": {
+    "api": {
+      "description": "Answers the calls of core's API",
+      "environment": "${var.environment}",
+      "log_group_name": "${replace(replace(var.names[\"api\"][\"log_group_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "memory_mb": 128,
+      "name": "${replace(replace(var.names[\"api\"][\"name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "role_boundary_name": "${var.roles.boundary}",
+      "role_name": "${replace(replace(var.names[\"api\"][\"role_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "role_path": "${var.roles.path}",
+      "source": "./modules/lambda",
+      "timeout_seconds": 10,
+      "zip_path": "${path.module}/../../.rdk/build/api.zip"
+    },
+    "core": {
+      "description": "The /v1 API that every client uses",
+      "functions": {
+        "api": "${module.api.function_arn}"
+      },
+      "log_group_name": "${replace(replace(var.names[\"core\"][\"log_group_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "name": "${replace(replace(var.names[\"core\"][\"name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "providers": {
+        "aws": "aws",
+        "aws.untagged": "aws.untagged"
+      },
+      "routes": {
+        "ANY /v1/{path+}": {
+          "authorization": "AWS_IAM",
+          "function": "api"
+        }
+      },
+      "source": "./modules/http-api"
+    },
+    "smoke": {
+      "environment": "${var.environment.name}",
+      "policy_statements": [
+        {
+          "actions": [
+            "execute-api:Invoke"
+          ],
+          "effect": "Allow",
+          "resources": [
+            "${module.core.execution_arn}/$default/DELETE/v1/*",
+            "${module.core.execution_arn}/$default/GET/v1/*",
+            "${module.core.execution_arn}/$default/HEAD/v1/*",
+            "${module.core.execution_arn}/$default/OPTIONS/v1/*",
+            "${module.core.execution_arn}/$default/PATCH/v1/*",
+            "${module.core.execution_arn}/$default/POST/v1/*",
+            "${module.core.execution_arn}/$default/PUT/v1/*"
+          ]
+        }
+      ],
+      "repository": "${var.deployment.repository}",
+      "role_boundary_name": "${var.roles.boundary}",
+      "role_name": "${replace(replace(var.names[\"smoke\"][\"role_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "role_path": "${var.roles.path}",
+      "source": "./modules/deploy-tests",
+      "values": {
+        "RDK_API_CORE_URL": "${module.core.url}"
+      }
+    }
+  },
+  "output": {
+    "rdk_deploy_tests": {
+      "description": "For rdk's pipeline, which runs these tests after the deployment: for each definition, the role to use and the environment variables.",
+      "value": {
+        "smoke": "${module.smoke.tests}"
+      }
+    }
   }
 }

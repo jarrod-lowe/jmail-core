@@ -1,0 +1,4 @@
+kind: http-api
+name: core
+description: The /v1 API that every client uses
+openapi: api/openapi.yaml
