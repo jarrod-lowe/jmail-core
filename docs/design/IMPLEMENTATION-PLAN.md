@@ -359,7 +359,7 @@ and a restore has been tried for real.
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
 | 8.1 | `ses-mail` | [Change 5](architecture/SES-MAIL-CHANGES.md#5-retry-for-24-hours): retry for 24 hours, dead-letter queue, alarm | Permission removed and put back, the email still arrives |
-| 8.2 | `ses-mail` | [Change 6](architecture/SES-MAIL-CHANGES.md#6-stop-hiding-errors): stop hiding errors. **Already being worked on** | As that page says |
+| 8.2 | `ses-mail` | [Change 6](architecture/SES-MAIL-CHANGES.md#6-stop-hiding-errors): stop hiding errors. **Done** (2026-12-30) | As that page says |
 | 8.3 | core, email | `messages:lookup`, and the canary ID passed through. One PR in each | A canary email is found, with its labels |
 | 8.4 | `ses-mail` | [Change 7](architecture/SES-MAIL-CHANGES.md#7-the-canary-checks-jmail): the canary checks jmail | Stopping `receive` sets off the canary's alarm |
 | 8.5 🔑 | core, email | The rest of the alarms, a dashboard, and `make redrive`. One PR in each | Each alarm has been made to go off once |

@@ -13,7 +13,7 @@ Checked against `ses-mail`'s `main` branch of 2026-12-22.
 | [3](#3-an-endpoint-for-the-raw-email) | An endpoint for the raw email | Before the first email | Not started |
 | [4](#4-published-addresses) | Published addresses | Before the first email | Not started |
 | [5](#5-retry-for-24-hours) | Retry for 24 hours, with a dead-letter queue and alarm | Before anyone relies on jmail | Not started |
-| [6](#6-stop-hiding-errors) | Stop hiding errors | Before anyone relies on jmail | **Being worked on** (the owner, 2026-12-26) |
+| [6](#6-stop-hiding-errors) | Stop hiding errors | Before anyone relies on jmail | **Live** in test and prod since 2026-12-27 ([ses-mail PR 5](https://github.com/jarrod-lowe/ses-mail/pull/5)), and tried in test on 2026-12-30 |
 | [7](#7-the-canary-checks-jmail) | The canary checks jmail | Before anyone relies on jmail | Not started |
 | [8](#8-send-stored-events-again) | Keep each event for 90 days, and send them again on request | Before the first email, as only email from then on can be sent again | **First half live** in test and prod since 2026-12-30 ([ses-mail PR 7](https://github.com/jarrod-lowe/ses-mail/pull/7)). The command isn't started |
 
@@ -84,10 +84,18 @@ jmail. The [implementation plan](../IMPLEMENTATION-PLAN.md) has the steps.
 
 ## 6. Stop hiding errors
 
-- **Why:** this is the one known gap in "never lose a message". The router reports success even when a
-  record fails or EventBridge refuses an event, so nothing retries and nobody is told. The raw email
-  stays in the bucket, but jmail never hears of it.
-- **Status:** the owner is having this fixed in `ses-mail`.
+- **Why:** this was the one known gap in "never lose a message". The router reported success even when a
+  record failed or EventBridge refused an event, so nothing retried and nobody was told. The raw email
+  stayed in the bucket, but jmail would never have heard of it.
+- **Status:** done. On 2026-12-30 each of the three failures was forced in test with a real email. The router
+  tried each email three times, over about 3 minutes, and then put it in its dead-letter queue. An alarm copied
+  from prod's fired. With the causes fixed, a replay delivered all three to Gmail.
+- **How the refusal was forced:** by taking away the router's permission to send events, which refuses the whole
+  call. EventBridge refusing only some events in a call is covered by `ses-mail`'s unit tests.
+- **Alarms are in prod only.** Test has the dead-letter queue but no alarm on it, as monitoring is off there.
+- **Replaying is by hand**, within 14 days, as `ses-mail`'s
+  [operations page](https://github.com/jarrod-lowe/ses-mail/blob/main/docs/OPERATIONS.md#replaying-the-router-dlq)
+  says.
 - **What jmail needs from it:** a failed record, a refused event and an unknown action each make the
   router fail, so that the message is retried and ends in a dead-letter queue with an alarm. Repeats
   are harmless to jmail.
