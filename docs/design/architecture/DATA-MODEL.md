@@ -138,6 +138,18 @@ Every change a client can see goes through one helper.
 repeat a value after a restore from backup, and a stamp can't. A thread's `rev` changes whenever
 anything about it or its messages changes, and every label row of the thread carries a copy.
 
+**All the rows of one commit get the same stamp,** and each try has a new one. So a label row carries its thread's
+`rev` without more work.
+
+**Some rows are written without being read,** so they have no condition: label rows, which are always as their thread's
+row says, and month rows, which are only added to. The thread's row must be read. DynamoDB's sums don't wrap at 64 bits,
+so whoever reads a [fingerprint](#sync) takes it modulo 2^64.
+
+**The helper refuses** a commit with no `LOG` row or with two, one that writes a row it neither read nor said it hadn't,
+and one that relies on a row with no `rev`. It has no queries, as a condition can't say that a list has no new row.
+**If a reply is lost, it repeats the same transaction with the same token,** which DynamoDB carries out once. If no reply
+ever comes, the caller gets an error, and the change may have been saved.
+
 **There is no account-wide number.** The conditions above are what keep changes correct, and
 [sync](#sync) doesn't need one. Changes to different threads can still conflict on a shared month row,
 which only costs a retry.

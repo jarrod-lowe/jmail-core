@@ -20,6 +20,9 @@ type Request struct {
 	Body      map[string]any
 }
 
+// Lost is the status that breaks the connection instead of answering.
+const Lost = 0
+
 // Answer gives the status and the body of an answer.
 type Answer func(Request) (status int, body string)
 
@@ -49,6 +52,9 @@ func New(t testing.TB, answer Answer) *Server {
 		s.got = append(s.got, request)
 		s.mu.Unlock()
 		status, body := answer(request)
+		if status == Lost {
+			panic(http.ErrAbortHandler)
+		}
 		w.Header().Set("Content-Type", "application/x-amz-json-1.0")
 		w.WriteHeader(status)
 		_, _ = fmt.Fprint(w, body)

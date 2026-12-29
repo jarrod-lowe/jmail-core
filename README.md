@@ -59,7 +59,8 @@ that a pull request gets.
 - [rdk/](rdk/): what core has in AWS. Run `rdk apply` after a change.
 - [api/openapi.yaml](api/openapi.yaml): the API's calls.
 - [handlers/](handlers/): the code of each function.
-- [internal/](internal/): what the functions share, such as the keys of rows.
+- [internal/](internal/): what the functions share, such as the keys of rows, and the
+  [commit helper](internal/kernel/commit/commit.go).
 - [deploy-tests/](deploy-tests/): tests of the real API, which the pipeline runs after each deployment. Elsewhere they
   are skipped.
 - [tools/cold-start](tools/cold-start): `make cold-start` measures startup on new instances. It changes the deployed

@@ -1,0 +1,233 @@
+package dynamotest
+
+import (
+	"encoding/json"
+	"fmt"
+	"math/big"
+	"math/rand/v2"
+	"net/http"
+	"reflect"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+)
+
+// Table is a stand-in for DynamoDB that keeps rows. It has one table, whatever name it is asked for. It knows
+// GetItem, TransactWriteItems and Scan (for tests to look at everything), and only the expressions that
+// internal/kernel/commit sends: the test fails if it gets any other.
+type Table struct {
+	*Server
+	t      testing.TB
+	faults Faults
+	mu     sync.Mutex
+	rows   map[string]row
+	done   map[string]Request // the transactions that went through, by their token
+}
+
+// Faults are how often, from 0 to 1, something goes wrong that can go wrong in AWS.
+type Faults struct {
+	Conflict  float64 // a transaction is refused because another has the same row
+	LostReply float64 // a transaction goes through, and the connection breaks before the reply
+}
+
+type row = map[string]any // as in DynamoDB's JSON
+
+// NewTable starts a stand-in with no rows.
+func NewTable(t testing.TB, faults Faults) *Table {
+	t.Helper()
+	table := &Table{t: t, faults: faults, rows: map[string]row{}, done: map[string]Request{}}
+	table.Server = New(t, table.answer)
+	return table
+}
+
+func (t *Table) answer(r Request) (int, string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	switch r.Operation {
+	case "GetItem":
+		if r.Body["ConsistentRead"] != true {
+			return t.unknown("a read that isn't strongly consistent")
+		}
+		if item, ok := t.rows[keyOf(r.Body["Key"])]; ok {
+			return reply(row{"Item": item})
+		}
+		return reply(row{})
+	case "Scan":
+		items := []row{}
+		for _, item := range t.rows {
+			items = append(items, item)
+		}
+		return reply(row{"Items": items, "Count": len(items), "ScannedCount": len(items)})
+	case "TransactWriteItems":
+		return t.transact(r)
+	}
+	return t.unknown(r.Operation)
+}
+
+func (t *Table) transact(r Request) (int, string) {
+	token, _ := r.Body["ClientRequestToken"].(string)
+	if token == "" {
+		return t.unknown("a transaction with no token")
+	}
+	if before, ok := t.done[token]; ok {
+		if !reflect.DeepEqual(before, r) {
+			return refuse("IdempotentParameterMismatchException", nil)
+		}
+		return reply(row{})
+	}
+	items, _ := r.Body["TransactItems"].([]any)
+	if len(items) == 0 || len(items) > 100 {
+		return refuse("ValidationException", nil)
+	}
+	if rand.Float64() < t.faults.Conflict { //nolint:gosec // faults in a test need no secret
+		reasons := noReasons(len(items))
+		reasons[rand.IntN(len(items))] = "TransactionConflict" //nolint:gosec // faults in a test need no secret
+		return refuse("TransactionCanceledException", reasons)
+	}
+
+	after := map[string]row{} // what each row becomes, where nil is gone
+	reasons := noReasons(len(items))
+	failed := false
+	for i, item := range items {
+		for kind, v := range item.(row) {
+			o := v.(row)
+			where := o["Key"]
+			if kind == "Put" {
+				where = o["Item"]
+			}
+			key := keyOf(where)
+			if _, twice := after[key]; twice {
+				return refuse("ValidationException", nil)
+			}
+			old := t.rows[key]
+			ok, known := condition(o, old)
+			if !known {
+				return t.unknown(fmt.Sprintf("the condition %v", o["ConditionExpression"]))
+			}
+			if !ok {
+				reasons[i], failed = "ConditionalCheckFailed", true
+			}
+			switch kind {
+			case "Put":
+				after[key] = o["Item"].(row)
+			case "Delete":
+				after[key] = nil
+			case "ConditionCheck":
+				after[key] = old
+			case "Update":
+				updated, known := update(o, old)
+				if !known {
+					return t.unknown(fmt.Sprintf("the update %v", o["UpdateExpression"]))
+				}
+				after[key] = updated
+			}
+		}
+	}
+	if failed {
+		return refuse("TransactionCanceledException", reasons)
+	}
+	for key, item := range after {
+		if item == nil {
+			delete(t.rows, key)
+		} else {
+			t.rows[key] = item
+		}
+	}
+	t.done[token] = r
+	if rand.Float64() < t.faults.LostReply { //nolint:gosec // faults in a test need no secret
+		return Lost, ""
+	}
+	return reply(row{})
+}
+
+func condition(o, old row) (ok, known bool) {
+	switch o["ConditionExpression"] {
+	case nil:
+		return true, true
+	case "attribute_not_exists(PK)":
+		return old == nil, true
+	case "rev = :was":
+		return old != nil && reflect.DeepEqual(old["rev"], o["ExpressionAttributeValues"].(row)[":was"]), true
+	}
+	return false, false
+}
+
+var updates = regexp.MustCompile(`^SET rev = :rev ADD (#\w+ :\w+(?:, #\w+ :\w+)*)$`)
+
+func update(o, old row) (updated row, known bool) {
+	expression, _ := o["UpdateExpression"].(string)
+	parts := updates.FindStringSubmatch(expression)
+	if parts == nil {
+		return nil, false
+	}
+	names, _ := o["ExpressionAttributeNames"].(row)
+	values := o["ExpressionAttributeValues"].(row)
+	updated = row{}
+	for _, from := range []row{o["Key"].(row), old} {
+		for name, value := range from {
+			updated[name] = value
+		}
+	}
+	updated["rev"] = values[":rev"]
+	for add := range strings.SplitSeq(parts[1], ", ") {
+		placeholder, value, _ := strings.Cut(add, " ")
+		name := names[placeholder].(string)
+		sum := number(values[value])
+		if had, ok := updated[name]; ok {
+			sum.Add(sum, number(had))
+		}
+		updated[name] = row{"N": sum.String()}
+	}
+	return updated, true
+}
+
+func number(v any) *big.Int {
+	n, ok := new(big.Int).SetString(v.(row)["N"].(string), 10)
+	if !ok {
+		panic("not a whole number")
+	}
+	return n
+}
+
+func keyOf(item any) string {
+	i := item.(row)
+	return i["PK"].(row)["S"].(string) + "\x00" + i["SK"].(row)["S"].(string)
+}
+
+func noReasons(n int) []string {
+	reasons := make([]string, n)
+	for i := range reasons {
+		reasons[i] = "None"
+	}
+	return reasons
+}
+
+// Cancelled is AWS's answer to a transaction that did nothing, with the reason for each of its items.
+func Cancelled(reasons ...string) (int, string) {
+	return refuse("TransactionCanceledException", reasons)
+}
+
+func refuse(kind string, reasons []string) (int, string) {
+	body := row{"__type": "com.amazonaws.dynamodb.v20120810#" + kind, "Message": "refused"}
+	list := []row{}
+	for _, reason := range reasons {
+		list = append(list, row{"Code": reason})
+	}
+	body["CancellationReasons"] = list
+	_, text := reply(body)
+	return http.StatusBadRequest, text
+}
+
+func (t *Table) unknown(what string) (int, string) {
+	t.t.Errorf("the stand-in for DynamoDB doesn't know %s", what)
+	return refuse("ValidationException", nil)
+}
+
+func reply(body row) (int, string) {
+	text, err := json.Marshal(body)
+	if err != nil {
+		panic(err)
+	}
+	return http.StatusOK, string(text)
+}

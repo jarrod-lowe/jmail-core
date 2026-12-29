@@ -18,6 +18,9 @@ const (
 	SK = "SK"
 )
 
+// TTL is when a row expires, in seconds since 1970.
+const TTL = "ttl"
+
 // Item is one row, as DynamoDB has it.
 type Item = map[string]types.AttributeValue
 
@@ -65,6 +68,11 @@ func ReadSettings(ctx context.Context, client *dynamodb.Client, table, account s
 		return Settings{}, errors.New("an account's settings have no language")
 	}
 	return Settings{Language: language.Value}, nil
+}
+
+// LogKey is the key of the row that says what one commit changed. IDs sort by time.
+func LogKey(account, id string) Item {
+	return Item{PK: text("A#" + account + "#LOG"), SK: text(id)}
 }
 
 func text(s string) types.AttributeValue { return &types.AttributeValueMemberS{Value: s} }
