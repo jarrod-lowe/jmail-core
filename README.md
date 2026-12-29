@@ -10,6 +10,7 @@ that receives and sends the mail, hands over.
 [rdk](https://github.com/jarrod-lowe/rdk) and one environment, `test`. So far there is a table, a
 user pool that people can log in to, and an API with one real call, `GET /v1/startup`. The API doesn't take those logins
 yet. That call reads made-up accounts, each with credentials that reach no other. It can't hold or show any mail.
+A message type can ask which account owns an address, and the operator can claim one for an account.
 It publishes the addresses of the API and the login pages, for the other repositories to find.
 
 - **Done:** the concept, four candidate architectures, the detailed architecture, and three spikes. The one that
@@ -60,6 +61,8 @@ that a pull request gets.
 - [rdk/](rdk/): what core has in AWS. Run `rdk apply` after a change.
 - [api/openapi.yaml](api/openapi.yaml): the API's calls.
 - [handlers/](handlers/): the code of each function.
+- [cmd/operator/](cmd/operator/): what only the operator may do, such as `make claim-address`. It writes to AWS, so ask the
+  owner first.
 - [internal/](internal/): what the functions share, such as the keys of rows.
 - [deploy-tests/](deploy-tests/): tests of the real API, which the pipeline runs after each deployment. Elsewhere they
   are skipped.

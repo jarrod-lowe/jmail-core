@@ -137,6 +137,13 @@ nothing is deployed yet, run `rdk apply --allow-renames`.
   - API: `jmail-core-test-core`
   - log group: `/jmail-core/test/core`
 
+### ingest
+
+- test
+  - function: `jmail-core-test-ingest`
+  - execution role: `jmail-core-test-ingest`
+  - log group: `/jmail-core/test/ingest`
+
 ### made-up-rows
 
 - test
@@ -618,6 +625,8 @@ has no path or query as sent.
 - OpenAPI document: `api/openapi.yaml`
 - Call: `checkLimits, GET /sys/v1/checks/limits, to api`
 - Call: `putMadeUpRows, PUT /sys/v1/checks/made-up-rows, to made-up-rows`
+- Call: `resolveAddresses, POST /sys/v1/types/{type}/addresses:resolve, to ingest`
+- Call: `otherTypeCall, ANY /sys/v1/types/{type}/{path+}, to ingest`
 - Call: `startup, GET /v1/startup, to api`
 - Call: `other, ANY /v1/{path+}, to api`
 - Connected from: `smoke`
@@ -687,26 +696,34 @@ invocation, and never those of its role, which can do all of the above:
 Connected from:
 
 - smoke (deploy-tests)
-  - Settings: `calls: ["startup","checkLimits","putMadeUpRows","other"]`
+  - Settings: `calls: ["startup","checkLimits","putMadeUpRows","other","resolveAddresses","otherTypeCall"]`
 
 Published for other projects:
 
 - `api/arn`, by addresses
 - `api/url`, by addresses
 
+### ingest (lambda)
+
+Connects to:
+
+- main (dynamodb-table)
+  - Settings: `profile: read-only`, `rows: ["ADDR#*"]`
+  - Receives: `MAIN_TABLE_ARN`, `MAIN_TABLE_NAME`
+
 ### made-up-rows (lambda)
 
 Connects to:
 
 - main (dynamodb-table)
-  - Settings: `profile: read-write`, `rows: ["LOGIN#iam#*","A#madeup1#STATE","A#madeup2#STATE"]`
+  - Settings: `profile: read-write`, `rows: ["LOGIN#iam#*","A#madeup1#STATE","A#madeup2#STATE","A#madeup1#OWN","A#madeup2#OWN","ADDR#madeup#*"]`
   - Receives: `MAIN_TABLE_ARN`, `MAIN_TABLE_NAME`
 
 Limits. The function's code gets AWS credentials only by these, for the caller of each
 invocation, and never those of its role, which can do all of the above:
 
-- made-up: The caller's own login, and the made-up accounts
-  - Allows, on main: `profile: read-write`, `rows: ["LOGIN#iam#${role}","A#madeup1#STATE","A#madeup2#STATE"]`
+- made-up: The caller's own login, and the made-up accounts with their addresses
+  - Allows, on main: `profile: read-write`, `rows: ["LOGIN#iam#${role}","A#madeup1#STATE","A#madeup2#STATE","A#madeup1#OWN","A#madeup2#OWN","ADDR#madeup#*"]`
   - `${role}` is the name of the AWS role that signed the request
 
 ### main (dynamodb-table)
@@ -717,8 +734,10 @@ Connected from:
   - Settings: `profile: read-write`, `rows: ["A#*"]`
 - api (lambda)
   - Settings: `profile: read-only`, `rows: ["LOGIN#*"]`
+- ingest (lambda)
+  - Settings: `profile: read-only`, `rows: ["ADDR#*"]`
 - made-up-rows (lambda)
-  - Settings: `profile: read-write`, `rows: ["LOGIN#iam#*","A#madeup1#STATE","A#madeup2#STATE"]`
+  - Settings: `profile: read-write`, `rows: ["LOGIN#iam#*","A#madeup1#STATE","A#madeup2#STATE","A#madeup1#OWN","A#madeup2#OWN","ADDR#madeup#*"]`
 
 ### people (user-pool)
 
@@ -733,5 +752,5 @@ Published for other projects:
 Connects to:
 
 - core (http-api)
-  - Settings: `calls: ["startup","checkLimits","putMadeUpRows","other"]`
+  - Settings: `calls: ["startup","checkLimits","putMadeUpRows","other","resolveAddresses","otherTypeCall"]`
   - Receives: `RDK_API_CORE_URL`
