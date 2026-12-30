@@ -35,6 +35,9 @@ Start with [README.md](README.md) for what this is, its status and the reading o
   is in every name, as test and prod share an account until go-live.
 - **Core supports any client, and designs none.** State what core stores, takes, gives and guarantees, never how a UI
   looks, words or times things.
+- **"The rules engine itself must remain very, very simple.** Complexity is in crafting the rules themselves, and
+  individual points of complexity in plugins" (the owner, 2026-12-31). The engine is `internal/kernel/rules/rules.go`. Mail,
+  threads and safety checks stay out of it.
 - **Cognito does the login.** Don't write login code, and don't assume a login was defined in Cognito, as
   federation comes later.
 

@@ -16,6 +16,11 @@ spike](../../../spikes/rules/README.md) has run them, in memory only.
 
 **No module is ever code that a user uploads.**
 
+**So far** (5.3) `message` gives `suspect`, `automatic` and `thread`, `findThread` all that it has below, and `thread` only
+`place`. They are functions in core, and read what they need with the commit, so that it checks what they read. The
+[questions and answers](#a-call-and-its-reply) and [keeping results](#keeping-results) wait for step 6.22, the first that
+needs them (the owner, 2026-12-31).
+
 ## Built-in modules
 
 | Module | Takes | Gives |
