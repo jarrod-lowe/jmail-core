@@ -27,5 +27,8 @@
   "production": [],
   "deploy_tests": [
     "smoke"
+  ],
+  "test_login_pools": [
+    "people"
   ]
 }
