@@ -6,6 +6,8 @@ require (
 	github.com/aws/aws-lambda-go v1.55.1
 	github.com/aws/aws-sdk-go-v2 v1.51.3
 	github.com/aws/aws-sdk-go-v2/config v1.34.4
+	github.com/aws/aws-sdk-go-v2/credentials v1.22.4
+	github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider v1.83.1
 	github.com/aws/aws-sdk-go-v2/service/dynamodb v1.76.4
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.117.1
 	github.com/aws/aws-sdk-go-v2/service/ssm v1.86.4
@@ -29,7 +31,6 @@ require (
 
 require (
 	github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.7.29 // indirect
-	github.com/aws/aws-sdk-go-v2/credentials v1.22.4 // indirect
 	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.18 // indirect
 	github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.21 // indirect
 	github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.21 // indirect

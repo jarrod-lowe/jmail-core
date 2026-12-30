@@ -131,7 +131,7 @@ func TestTheBiggestManifestIsTaken(t *testing.T) {
 	if reply := sendWith(t, putManifest, dynamotest.NewTable(t, dynamotest.Faults{}).Config(), "a1", body); reply.Status != http.StatusNoContent {
 		t.Errorf("the reply is %d %s", reply.Status, reply.Body)
 	}
-	if most := maxBytes(t, "putManifest"); most <= contract.MaxManifestBytes {
+	if most := apitest.MaxBytes(t, "ingest", "putManifest"); most <= contract.MaxManifestBytes {
 		t.Errorf("rdk takes only %d bytes", most)
 	}
 }

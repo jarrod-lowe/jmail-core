@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/deploy-tests/smoke"
+	"github.com/jarrod-lowe/jmail-core/rdk-managed/deploytest"
 )
 
 // The caller gets the account that it is a member of, and not the other one. What startup says of the inbox is tested
@@ -17,7 +18,8 @@ func TestCoreStartupGivesTheCallersAccount(t *testing.T) {
 	startup(t)
 }
 
-// AWS refuses a request that is not signed, and the function never gets it.
-func TestCoreStartupRefusesUnsigned(t *testing.T) {
-	smoke.Core(t).Unsigned().Startup(smoke.CoreStartupRequest{}).Refused()
+func TestCoreStartupNeedsOurLogin(t *testing.T) {
+	needsOurLogin(t, func(client smoke.CoreClient) *deploytest.Reply {
+		return client.Startup(smoke.CoreStartupRequest{})
+	})
 }

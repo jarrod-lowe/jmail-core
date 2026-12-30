@@ -93,6 +93,19 @@
         },
         "description": "The request is not what this document says. The kind is `invalidRequest`"
       },
+      "NoLogin": {
+        "content": {
+          "application/json": {
+            "example": {
+              "message": "Unauthorized"
+            },
+            "schema": {
+              "$ref": "#/components/schemas/AWSRefusal"
+            }
+          }
+        },
+        "description": "There is no login token, or it has expired or isn't ours, so AWS refused the request before it reached core"
+      },
       "NotFound": {
         "content": {
           "application/json": {
@@ -1573,6 +1586,11 @@
         "description": "A request signed with the credentials of an AWS role",
         "scheme": "aws4-hmac-sha256",
         "type": "http"
+      },
+      "login": {
+        "description": "The access token of a login, for this API. An ID token is refused",
+        "scheme": "bearer",
+        "type": "http"
       }
     }
   },
@@ -1631,7 +1649,7 @@
     },
     "/sys/v1/checks/limits": {
       "get": {
-        "description": "It takes the credentials for the first of the caller's accounts. A caller who has none gets a 403.",
+        "description": "It takes the credentials for the first of the caller's accounts. A caller who has none gets a 403. It needs a\nlogin, as the calls of a client do, so that it checks the function that answers those.\n",
         "operationId": "checkLimits",
         "responses": {
           "200": {
@@ -1647,6 +1665,9 @@
           "400": {
             "$ref": "#/components/responses/InvalidRequest"
           },
+          "401": {
+            "$ref": "#/components/responses/NoLogin"
+          },
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
@@ -1657,6 +1678,13 @@
             "$ref": "#/components/responses/Failed"
           }
         },
+        "security": [
+          {
+            "login": [
+              "api"
+            ]
+          }
+        ],
         "summary": "Tries to reach what credentials for one account must not, and says how each try ended",
         "tags": [
           "check"
@@ -1665,7 +1693,7 @@
     },
     "/sys/v1/checks/made-up-rows": {
       "put": {
-        "description": "A repeat changes nothing.",
+        "description": "A repeat changes nothing. Only a login for tests may call it, and a person gets a 403.",
         "operationId": "putMadeUpRows",
         "responses": {
           "204": {
@@ -1673,6 +1701,9 @@
           },
           "400": {
             "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoLogin"
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
@@ -1684,6 +1715,13 @@
             "$ref": "#/components/responses/Failed"
           }
         },
+        "security": [
+          {
+            "login": [
+              "api"
+            ]
+          }
+        ],
         "summary": "Writes two made-up accounts with an address each, and makes the caller a member of the first",
         "tags": [
           "check"
@@ -1957,6 +1995,9 @@
           "400": {
             "$ref": "#/components/responses/InvalidRequest"
           },
+          "401": {
+            "$ref": "#/components/responses/NoLogin"
+          },
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
@@ -1970,6 +2011,13 @@
             "$ref": "#/components/responses/Failed"
           }
         },
+        "security": [
+          {
+            "login": [
+              "api"
+            ]
+          }
+        ],
         "summary": "Lists the newest threads of the inbox, of everything or of what is unread",
         "tags": [
           "client"
@@ -1999,6 +2047,9 @@
           "400": {
             "$ref": "#/components/responses/InvalidRequest"
           },
+          "401": {
+            "$ref": "#/components/responses/NoLogin"
+          },
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
@@ -2009,6 +2060,13 @@
             "$ref": "#/components/responses/Failed"
           }
         },
+        "security": [
+          {
+            "login": [
+              "api"
+            ]
+          }
+        ],
         "summary": "What a client needs to open, in one call",
         "tags": [
           "client"

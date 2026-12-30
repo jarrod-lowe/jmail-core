@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # tools/cold-start: measures GET /v1/startup when five calls at once all reach new instances of
-# its function. Run it as `make cold-start`. It uses the login of AWS_PROFILE.
+# its function. Run it as `make cold-start`. It uses the login of AWS_PROFILE, which has to be allowed
+# to change the function and the secrets of the test login tester. The calls are made as tester.
 #
 #   ENV     the environment. Only test, which is the default.
 #   MEMORY  the memory sizes to try, in MB, such as "512 1024". The default is what it has now.
@@ -8,7 +9,8 @@
 #
 # It changes the deployed function, so ask the owner first: its memory, and its description, as
 # any change makes new instances. It puts both back however it ends, unless it is killed outright.
-# It also makes your role a member of the first made-up account.
+# It also makes tester a member of the first made-up account, and gives it a secret for as long as
+# logging in takes.
 #
 # The table is on stdout, and the rest on stderr. Exit code 0 means that it measured, whether the
 # mark was met or not. It never prints what AWS says when something fails, only the error's name,
@@ -25,7 +27,7 @@ stop() {
   exit 1
 }
 
-for tool in aws curl jq; do
+for tool in aws curl go jq; do
   command -v "$tool" >/dev/null || stop "$tool is not installed, and this needs it"
 done
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -108,21 +110,25 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-# sign_in sets credentials to the login's, as settings for curl. Only a shell variable and pipes
-# ever have them, so they are in no file, and in no list of processes.
-sign_in() {
-  credentials=$(ask configure export-credentials --format process | jq -r '
-    "user = \("\(.AccessKeyId):\(.SecretAccessKey)" | @json)",
-    (.SessionToken // empty | "header = \("x-amz-security-token: \(.)" | @json)")')
+# log_in sets token to one of the test login, unless the one that there is still has 5 minutes. A
+# token works for 15. Only a shell variable and pipes ever have it, so it is in no file, and in no
+# list of processes.
+token=
+log_in() {
+  [ -z "$token" ] || [ $(($(date +%s) - logged_in)) -ge 600 ] || return 0
+  say "logging in as the test login, which can take 2 minutes"
+  logged_in=$(date +%s)
+  token=$(go run ./cmd/operator test-token -env "$env") || stop "there is no login token"
+  [[ $token =~ ^[A-Za-z0-9._-]+$ ]] || stop "what should be a login token is not one"
 }
 
-# send <name> <path> [<curl option>...] makes a signed call. The headers of the reply go to
+# send <name> <path> [<curl option>...] makes a call with the token. The headers of the reply go to
 # <name>.headers, and its status and curl's times to <name>.times.
 send() {
   local name=$1 path=$2
   shift 2
-  printf '%s\nurl = "%s%s"\n' "$credentials" "$address" "$path" |
-    curl -q --silent --config - --aws-sigv4 "aws:amz:$region:execute-api" --max-time 40 --suppress-connect-headers "$@" \
+  printf 'header = "Authorization: Bearer %s"\nurl = "%s%s"\n' "$token" "$address" "$path" |
+    curl -q --silent --config - --max-time 40 --suppress-connect-headers "$@" \
       -o /dev/null -D "$work/$name.headers" -w '%{http_code} %{time_appconnect} %{time_total}' >"$work/$name.times" 2>/dev/null || true
 }
 
@@ -152,7 +158,7 @@ address=$(ask apigatewayv2 get-apis --output json |
   jq -er --arg name "jmail-core-$env-core" '[.Items[] | select(.Name == $name) | .ApiEndpoint] | if length == 1 then .[0] else empty end') ||
   stop "there isn't exactly one API called jmail-core-$env-core"
 
-sign_in
+log_in
 : >"$work/empty"
 for try in 1 2 3; do
   [ "$try" = 1 ] || sleep 2
@@ -171,10 +177,10 @@ while [ "$round" -lt "$rounds" ]; do
   round=$((round + 1))
   for size in $sizes; do
     say "round $round of $rounds, $size MB"
+    log_in      # again, if this is a long run
     changed=yes # before it is, as this may be interrupted in between
     configure "$size" "cold-start: $size MB, round $round, $(date +%s)" || stop "the function could not be changed ($(aws_error))"
     ask lambda wait function-updated --function-name "$function"
-    sign_in # again, as a login can end during a long run
     pids=
     for n in $(seq "$calls"); do
       send "$n" /v1/startup &
@@ -191,7 +197,7 @@ while [ "$round" -lt "$rounds" ]; do
     done
   done
 done
-unset credentials
+unset token
 put_back || exit 1
 
 # --- what AWS logged ---

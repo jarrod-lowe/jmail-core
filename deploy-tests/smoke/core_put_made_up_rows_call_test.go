@@ -12,14 +12,14 @@ import (
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/deploytest"
 )
 
-// beMember makes the role that runs the tests a member of the first made-up account. It skips the test in
+// beMember makes the test login tester a member of the first made-up account. It skips the test in
 // prod, where the tests have no account.
 func beMember(t *testing.T) {
 	t.Helper()
 	if deploytest.EnvironmentType(t) == deploytest.Prod {
 		t.Skip("prod has no made-up accounts")
 	}
-	reply := smoke.Core(t).PutMadeUpRows(smoke.CorePutMadeUpRowsRequest{})
+	reply := loggedIn(t).PutMadeUpRows(smoke.CorePutMadeUpRowsRequest{})
 	reply.Answered()
 	fits(t, "putMadeUpRows", reply)
 	if reply.Status != http.StatusNoContent {
@@ -33,7 +33,8 @@ func TestCorePutMadeUpRowsTwice(t *testing.T) {
 	beMember(t)
 }
 
-// AWS refuses a request that is not signed, and the function never gets it.
-func TestCorePutMadeUpRowsRefusesUnsigned(t *testing.T) {
-	smoke.Core(t).Unsigned().PutMadeUpRows(smoke.CorePutMadeUpRowsRequest{}).Refused()
+func TestCorePutMadeUpRowsNeedsOurLogin(t *testing.T) {
+	needsOurLogin(t, func(client smoke.CoreClient) *deploytest.Reply {
+		return client.PutMadeUpRows(smoke.CorePutMadeUpRowsRequest{})
+	})
 }

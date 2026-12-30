@@ -187,8 +187,9 @@ empty for the whole body. The statuses so far:
 | 409 | `conflict` |
 | 500 | `serverFail` |
 
-**AWS answers some requests itself,** before they reach core: 403 if the request is unsigned or not allowed, 404 if
-there is no such route, and 429 if there are too many. Those have another shape, `{"message": "..."}`, so a client goes
+**AWS answers some requests itself,** before they reach core: 401 if there is no login token or it has expired, 403 if
+the token lacks jmail's scope, 404 if there is no such route, and 429 if there are too many. For the calls that other
+functions sign, it is 403 if the request is unsigned or not allowed. Those have another shape, `{"message": "..."}`, so a client goes
 by the status when there is no `error`. So far core itself never sends a 429.
 
 **A field that core doesn't know is a 400,** so that a mistake in a name shows (the owner, 2026-12-30). `name` is the

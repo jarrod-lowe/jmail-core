@@ -3,6 +3,7 @@ name: people
 description: Everyone who can log in to jmail
 scopes:
   api: Read and change your own messages
+  unused: Nothing, as no call takes it
 clients:
   cli:
     description: The jmail command
@@ -12,3 +13,6 @@ test_logins:
   tester: # not a person, and not made in prod: rdk's default
     description: The tests after a deployment
     scopes: [api]
+  outsider: # shows that a login without the scope api is refused
+    description: The tests after a deployment, with no scope that a call takes
+    scopes: [unused]

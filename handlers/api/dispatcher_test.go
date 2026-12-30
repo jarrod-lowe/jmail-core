@@ -1,0 +1,91 @@
+package api
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/aws/aws-lambda-go/events"
+	"github.com/jarrod-lowe/jmail-core/internal/apitest"
+	"github.com/jarrod-lowe/jmail-core/rdk-managed/httpapi"
+	"github.com/jarrod-lowe/jmail-core/rdk-managed/lambda/api/limits"
+)
+
+const (
+	getStartup     = "GET /v1/startup"
+	getThreads     = "GET /v1/accounts/{acct}/threads"
+	getCheckLimits = "GET /sys/v1/checks/limits"
+)
+
+const (
+	issuer  = "https://issuer.example/pool"
+	subject = "made-up-subject"
+)
+
+// claims are those of a token that API Gateway lets through.
+func claims() map[string]string {
+	return map[string]string{
+		"iss": issuer, "sub": subject, "client_id": "made-up-app", "token_use": "access", "scope": "jmail-core/api",
+	}
+}
+
+// send makes a request go through the checks of the token and against the API's document, as a real one does. The
+// routes are written out again from rdk-managed/api/api/dispatch.go.
+func send(t *testing.T, caller limits.Limits, route string, token map[string]string) apitest.Reply {
+	t.Helper()
+	h := newHandler(t)
+	d := apitest.Dispatcher(t, "api", h, map[string]httpapi.Route{
+		getStartup: apitest.Route(t, "api", "startup", h.Startup),
+		getThreads: apitest.Route(t, "api", "listThreads", h.ListThreads,
+			httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"}, httpapi.Parameter{Name: "list", In: "query", Field: "List"}),
+		getCheckLimits: apitest.Route(t, "api", "checkLimits", h.CheckLimits),
+	}, func(context.Context, events.APIGatewayV2HTTPRequest) (any, error) { return caller, nil })
+	request := events.APIGatewayV2HTTPRequest{RouteKey: route}
+	if route == getThreads {
+		request.PathParameters = map[string]string{"acct": "a1"}
+		request.RawQueryString = "list=inbox"
+		request.QueryStringParameters = map[string]string{"list": "inbox"}
+	}
+	request.RequestContext.HTTP.Method, _, _ = strings.Cut(route, " ")
+	if token != nil {
+		request.RequestContext.Authorizer = &events.APIGatewayV2HTTPRequestContextAuthorizerDescription{
+			JWT: &events.APIGatewayV2HTTPRequestContextAuthorizerJWTDescription{Claims: token},
+		}
+	}
+	reply, err := d.Handle(t.Context(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return apitest.Reply{Status: reply.StatusCode, ContentType: reply.Headers["content-type"], Body: reply.Body}
+}
+
+// API Gateway refuses these before the function gets them. The function has to refuse them too, in case a route loses
+// its check. The tests after a deployment can't try an ID token, as only a person's login gives one.
+func TestOnlyAnAccessTokenWithOurScopeGetsIn(t *testing.T) {
+	for name, token := range map[string]map[string]string{
+		"no token":         nil,
+		"an ID token":      with("token_use", "id"),
+		"no scope":         with("scope", ""),
+		"another scope":    with("scope", "jmail-core/unused openid"),
+		"nobody's":         with("sub", ""),
+		"no issuer's":      with("iss", ""),
+		"of no known kind": with("token_use", ""),
+	} {
+		for _, route := range []string{getStartup, getThreads, getCheckLimits} {
+			t.Run(fmt.Sprintf("%s, %s", name, route), func(t *testing.T) {
+				reply := send(t, &member{t: t, accounts: []string{"a1"}}, route, token)
+				if reply.Status != http.StatusForbidden || reply.Body != `{"error":{"kind":"forbidden"}}` {
+					t.Errorf("the status is %d, not 403, or the body is not core's", reply.Status)
+				}
+			})
+		}
+	}
+}
+
+func with(claim, value string) map[string]string {
+	changed := claims()
+	changed[claim] = value
+	return changed
+}

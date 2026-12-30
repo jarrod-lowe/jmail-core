@@ -19,7 +19,6 @@ import (
 	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/madeup"
 	"github.com/jarrod-lowe/jmail-core/internal/madeup/madeuptype"
-	"github.com/jarrod-lowe/jmail-core/rdk-managed/deploy-tests/smoke"
 	"github.com/jarrod-lowe/jmail-core/typekit"
 )
 
@@ -83,7 +82,7 @@ func TestCoreTypekitStoresAMessage(t *testing.T) {
 		t.Errorf("a repeat gave another answer, or the error %v", err)
 	}
 
-	reply := smoke.Core(t).ListThreads(listOf(madeup.Account, "inbox"))
+	reply := loggedIn(t).ListThreads(listOf(madeup.Account, "inbox"))
 	reply.Answered()
 	fits(t, "listThreads", reply)
 	if reply.Status != http.StatusOK {

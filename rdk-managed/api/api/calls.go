@@ -14,7 +14,8 @@ import (
 type Calls interface {
 	// CheckLimits answers GET /sys/v1/checks/limits.
 	//
-	// It takes the credentials for the first of the caller's accounts. A caller who has none gets a 403.
+	// It takes the credentials for the first of the caller's accounts. A caller who has none gets a 403. It needs a
+	// login, as the calls of a client do, so that it checks the function that answers those.
 	CheckLimits(ctx context.Context, request CheckLimitsRequest, caller limits.Limits) (CheckLimitsReply, error)
 
 	// ListThreads answers GET /v1/accounts/{acct}/threads.
@@ -33,10 +34,10 @@ type Calls interface {
 
 // CheckLimitsRequest is a request to GET /sys/v1/checks/limits, checked against the API's document.
 type CheckLimitsRequest struct {
-	Caller httpapi.Caller `json:"-"`
+	Caller httpapi.Login `json:"-"`
 }
 
-// CheckLimitsReply is an answer to GET /sys/v1/checks/limits: CheckLimits200, CheckLimits400, CheckLimits403, CheckLimits429 or CheckLimits500.
+// CheckLimitsReply is an answer to GET /sys/v1/checks/limits: CheckLimits200, CheckLimits400, CheckLimits401, CheckLimits403, CheckLimits429 or CheckLimits500.
 type CheckLimitsReply interface {
 	replyCheckLimits() httpapi.Reply
 }
@@ -67,6 +68,21 @@ func (r CheckLimits400) replyCheckLimits() httpapi.Reply {
 	return httpapi.Reply{
 		Schema:      "reply.CheckLimits400",
 		Status:      400,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CheckLimits401 is the answer 401 to GET /sys/v1/checks/limits.
+//
+// There is no login token, or it has expired or isn't ours, so AWS refused the request before it reached core
+type CheckLimits401 struct {
+	Body AWSRefusal
+}
+
+func (r CheckLimits401) replyCheckLimits() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CheckLimits401",
+		Status:      401,
 		ContentType: "application/json", Body: r.Body,
 	}
 }
@@ -118,14 +134,14 @@ func (r CheckLimits500) replyCheckLimits() httpapi.Reply {
 
 // ListThreadsRequest is a request to GET /v1/accounts/{acct}/threads, checked against the API's document.
 type ListThreadsRequest struct {
-	Caller httpapi.Caller `json:"-"`
+	Caller httpapi.Login `json:"-"`
 	// The ID of the account that the call is for
 	Acct string
 	// Which list. `all` is everything but trash and spam
 	List ListThreadsList
 }
 
-// ListThreadsReply is an answer to GET /v1/accounts/{acct}/threads: ListThreads200, ListThreads400, ListThreads403, ListThreads404, ListThreads429 or ListThreads500.
+// ListThreadsReply is an answer to GET /v1/accounts/{acct}/threads: ListThreads200, ListThreads400, ListThreads401, ListThreads403, ListThreads404, ListThreads429 or ListThreads500.
 type ListThreadsReply interface {
 	replyListThreads() httpapi.Reply
 }
@@ -156,6 +172,21 @@ func (r ListThreads400) replyListThreads() httpapi.Reply {
 	return httpapi.Reply{
 		Schema:      "reply.ListThreads400",
 		Status:      400,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ListThreads401 is the answer 401 to GET /v1/accounts/{acct}/threads.
+//
+// There is no login token, or it has expired or isn't ours, so AWS refused the request before it reached core
+type ListThreads401 struct {
+	Body AWSRefusal
+}
+
+func (r ListThreads401) replyListThreads() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ListThreads401",
+		Status:      401,
 		ContentType: "application/json", Body: r.Body,
 	}
 }
@@ -222,10 +253,10 @@ func (r ListThreads500) replyListThreads() httpapi.Reply {
 
 // StartupRequest is a request to GET /v1/startup, checked against the API's document.
 type StartupRequest struct {
-	Caller httpapi.Caller `json:"-"`
+	Caller httpapi.Login `json:"-"`
 }
 
-// StartupReply is an answer to GET /v1/startup: Startup200, Startup400, Startup403, Startup429 or Startup500.
+// StartupReply is an answer to GET /v1/startup: Startup200, Startup400, Startup401, Startup403, Startup429 or Startup500.
 type StartupReply interface {
 	replyStartup() httpapi.Reply
 }
@@ -256,6 +287,21 @@ func (r Startup400) replyStartup() httpapi.Reply {
 	return httpapi.Reply{
 		Schema:      "reply.Startup400",
 		Status:      400,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// Startup401 is the answer 401 to GET /v1/startup.
+//
+// There is no login token, or it has expired or isn't ours, so AWS refused the request before it reached core
+type Startup401 struct {
+	Body AWSRefusal
+}
+
+func (r Startup401) replyStartup() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.Startup401",
+		Status:      401,
 		ContentType: "application/json", Body: r.Body,
 	}
 }

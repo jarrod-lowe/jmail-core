@@ -268,6 +268,10 @@ neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-even
   another account's rows, directory rows and a scan. `PUT /sys/v1/checks/accounts/{acct}/limits` has `ingest` try another
   account's rows and files, and directory rows. AWS has to refuse each. The accounts are made up, and `made-up-rows`, a
   function that can write nothing else, writes them. The tests don't use them in prod.
+- **The first of those checks takes a login, as `api`'s other calls do.** rdk gives a function one kind of caller, and it
+  is `api`'s own credentials that it has to try. Anyone logged in may call it, and it says only how each try ended.
+  `made-up-rows` takes a login too, and makes only that login a member. It refuses people: only a
+  [test login](../RDK-REQUIREMENTS.md#the-test-login), which prod has none of, may call it.
 - **A type's identity is its IAM role.** Each of its functions has a role allowed
   only [the calls it makes](SECURITY.md#a-role-for-each-function) under `/sys/v1/types/email/`, so AWS
   stops email from posing as RSS.

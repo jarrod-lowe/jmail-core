@@ -11,6 +11,9 @@ Bigger sizes are faster, but cost more, and cost matters more here than another 
 the target, and a second for the network. If that fails, or gets close, run `make cold-start`, then fix the cause, or
 decide on a new target here.
 
+Both log in as [the test login](RDK-REQUIREMENTS.md#the-test-login), and get its token before anything is timed. The
+measurement below is from before that, when a role signed the calls.
+
 ## The first measurement (2026-12-30)
 
 Measured with `make cold-start MEMORY="128 256 512 1024 1769" ROUNDS=4`, in `test`: `GET /v1/startup`, on made-up
