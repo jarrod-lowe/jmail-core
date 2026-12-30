@@ -18,6 +18,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/intake"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/rules"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
@@ -174,16 +175,20 @@ func TestNewMailBringsAThreadBack(t *testing.T) {
 				if last := w.said(c, in, at.Add(2*time.Minute)); last.ThreadID != next.ThreadID {
 					t.Error("the conversation doesn't carry on in the new thread")
 				}
-			case "inbox":
-				if next.ThreadID != id || lists.Place(thread) != "inbox" {
-					t.Error("a thread left the inbox")
+			case "inbox", "now":
+				if next.ThreadID != id || lists.Place(thread) != place {
+					t.Errorf("%s: a thread left it", place)
 				}
 			default:
 				shown, err := lists.Show(w.account, thread)
 				if err != nil {
 					t.Fatal(err)
 				}
-				if next.ThreadID != id || shown.Place != "inbox" || shown.Labels[0].By != "core" || shown.Labels[0].From != place {
+				to, by := "now", "answers"
+				if place == "archive" || place == "trash" {
+					to, by = "inbox", "back-again"
+				}
+				if next.ThreadID != id || shown.Place != to || shown.Labels[0].By != by || shown.Labels[0].From != place {
 					t.Errorf("%s: the thread's labels are %+v", place, shown.Labels)
 				}
 			}
@@ -280,6 +285,9 @@ func TestOutOfSpamAThreadTakesNoReservedKey(t *testing.T) {
 
 // No key is pointed for a move that isn't made.
 func TestNoKeysForAMoveThatIsNotMade(t *testing.T) {
+	was := rules.Starting
+	rules.Starting = nil // so that a suspect message starts in the inbox, and its thread can leave there with no keys
+	defer func() { rules.Starting = was }()
 	everywhere(t, dynamotest.Faults{}, func(t *testing.T, w *world) {
 		id := w.told(start, true, "a", "z").ThreadID
 		w.one("k1", Change{Thread: id, Place: "archive", Seen: start})

@@ -1,0 +1,362 @@
+package intake
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"testing"
+
+	"github.com/jarrod-lowe/jmail-core/contract"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/rules"
+	"github.com/jarrod-lowe/jmail-core/internal/rows"
+)
+
+// stores uploads and commits the message, and gives its row and where it is.
+func (w *world) stores(m *message) (rows.Item, Committed) {
+	w.Helper()
+	w.upload(m)
+	got := w.commit(m)
+	for _, item := range w.rows("M#" + got.MessageID) {
+		return item, got
+	}
+	w.Fatal("the message isn't there")
+	return nil, got
+}
+
+// movedTo puts a thread in a place, as somebody would. The lists aren't right after it.
+func (w *world) movedTo(thread, place string) {
+	w.Helper()
+	w.put(lists.Move(w.rowOf(thread), place, lists.ByYou, 1))
+}
+
+// isIn checks where a thread is, who put it there, and from where.
+func (w *world) isIn(thread, place, by, from string) {
+	w.Helper()
+	want := rows.Item{"by": rows.Text(by), "at": rows.Number(now.UnixMilli())}
+	if by == lists.ByYou {
+		want["at"] = rows.Number(1)
+	}
+	if from != "" {
+		want["from"] = rows.Text(from)
+	}
+	same(w.T, "the place of the thread", fields(w.rowOf(thread)["labels"]), rows.Item{place: mapValue(want)})
+}
+
+// decided checks which rules chose the message's thread and place.
+func decided(t *testing.T, message rows.Item, thread, place string) {
+	t.Helper()
+	if got := [2]string{text(message[threadBy]), text(message[placeBy])}; got != [2]string{thread, place} {
+		t.Errorf("the thread and the place were chosen by %q, not by %q and %q", got, thread, place)
+	}
+}
+
+// with has these rules in place of core's, until the test ends.
+func with(t *testing.T, list *[]rules.Rule, instead ...rules.Rule) {
+	t.Helper()
+	was := *list
+	*list = instead
+	t.Cleanup(func() { *list = was })
+}
+
+func ref(name string) any { return map[string]any{"ref": name} }
+func id(name string) any  { return map[string]any{"id": name} }
+
+// Every module, action, place and thread that core's rules name is one that there is.
+func TestCoresRulesNameWhatThereIs(t *testing.T) {
+	for _, r := range slices.Concat(rules.Starting, rules.After) {
+		var ids func(value any)
+		ids = func(value any) {
+			switch v := value.(type) {
+			case []any:
+				for _, one := range v {
+					ids(one)
+				}
+			case map[string]any:
+				if name, ok := v["id"].(string); ok && !labels.IsPlace(name) && name != newThread {
+					t.Errorf("%s names %s, which is nothing", r.ID, name)
+				}
+			}
+		}
+		for _, s := range r.Steps {
+			if s.Run != "" && modules[s.Run] == nil || s.Do != "" && actions[s.Do] == nil {
+				t.Errorf("%s has a step %s%s, which there isn't", r.ID, s.Run, s.Do)
+			}
+			ids(s.If)
+			for _, value := range s.Args {
+				ids(value)
+			}
+		}
+	}
+}
+
+func TestTheRuleSuspectMail(t *testing.T) {
+	w := newWorld(t)
+	m := said(t, 0, "ana")
+	m.envelope.Variables[contract.VariableSuspect] = true
+	row, got := w.stores(m)
+	decided(t, row, "suspect-mail", "suspect-mail")
+	w.isIn(got.ThreadID, "spam", "suspect-mail", "")
+	w.checkLists(map[string]month{"spam 2026-12": {1, 1}})
+	if keys := w.rows("K#"); len(keys) != 0 {
+		t.Errorf("it has %d keys", len(keys))
+	}
+}
+
+func TestTheRulesJoinAndRepliesToYou(t *testing.T) {
+	for _, c := range []struct {
+		direction contract.Direction
+		audience  contract.Audience
+		by        string
+	}{
+		{contract.DirectionIn, contract.AudienceParticipants, "join"},
+		{contract.DirectionOut, contract.AudienceParticipants, "replies-to-you"},
+		{contract.DirectionOut, contract.AudienceAccount, "join"}, // a note isn't writing to anybody
+	} {
+		w := newWorld(t)
+		was := madeUpType
+		madeUpType.Audience = c.audience
+		first := said(t, 0, "me")
+		first.envelope.Direction = c.direction
+		firstRow, started := w.stores(first)
+		if c.direction == contract.DirectionOut { // no rule but core's own runs for it
+			decided(t, firstRow, "core", "core")
+		} else {
+			decided(t, firstRow, "join", "core")
+		}
+		row, got := w.stores(said(t, 1, "ben"))
+		madeUpType = was
+		if got.ThreadID != started.ThreadID {
+			t.Error("the answer is in another thread")
+		}
+		decided(t, row, c.by, "") // it is in the inbox already
+	}
+}
+
+// Which rule moves a thread that new mail joins, from each place, and where to.
+func TestTheRulesAnswersAndBackAgain(t *testing.T) {
+	for place, want := range map[string]struct{ to, by, toIfAutomatic, byIfAutomatic string }{
+		"inbox":   {"inbox", "", "inbox", ""},
+		"now":     {"now", "", "now", ""},
+		"listen":  {"now", "answers", "listen", ""},
+		"desk":    {"now", "answers", "desk", ""},
+		"think":   {"now", "answers", "think", ""},
+		"day":     {"now", "answers", "day", ""},
+		"archive": {"inbox", "back-again", "inbox", "back-again"},
+		"trash":   {"inbox", "back-again", "inbox", "back-again"},
+	} {
+		for _, automatic := range []bool{false, true} {
+			t.Run(place, func(t *testing.T) {
+				w := newWorld(t)
+				_, first := w.stores(said(t, 0, "ana"))
+				w.movedTo(first.ThreadID, place)
+				reply := said(t, 1, "ben")
+				reply.envelope.Variables[contract.VariableAutomatic] = automatic
+				row, got := w.stores(reply)
+				if got.ThreadID != first.ThreadID {
+					t.Error("it is in another thread")
+				}
+				to, by := want.to, want.by
+				if automatic {
+					to, by = want.toIfAutomatic, want.byIfAutomatic
+				}
+				decided(t, row, "join", by)
+				if by == "" {
+					from := "inbox"
+					if place == "inbox" {
+						from = ""
+					}
+					w.isInAsBefore(got.ThreadID, to, from)
+				} else {
+					w.isIn(got.ThreadID, to, by, place)
+				}
+			})
+		}
+	}
+}
+
+// isInAsBefore checks that a thread is still where somebody put it.
+func (w *world) isInAsBefore(thread, place, from string) {
+	w.Helper()
+	entry := fields(fields(w.rowOf(thread)["labels"])[place])
+	if text(entry["by"]) != lists.ByYou || text(entry["from"]) != from && from != "" {
+		w.Errorf("the thread isn't in %s as somebody put it", place)
+	}
+}
+
+func TestMailThatWouldJoinAThreadInSpam(t *testing.T) {
+	w := newWorld(t)
+	_, first := w.stores(said(t, 0, "ana"))
+	w.movedTo(first.ThreadID, "spam")
+	row, got := w.stores(said(t, 1, "ana"))
+	if got.ThreadID == first.ThreadID {
+		t.Error("it joined the thread in spam")
+	}
+	decided(t, row, "join", "core")
+	w.isIn(got.ThreadID, "inbox", "core", "")
+}
+
+// Core's own rules run whatever the others did, and each does what its name says.
+func TestCoresOwnRules(t *testing.T) {
+	with(t, &rules.Starting)
+	w := newWorld(t)
+	row, got := w.stores(said(t, 0, "ana"))
+	decided(t, row, "core", "core")
+	w.isIn(got.ThreadID, "inbox", "core", "")
+
+	message := map[string]any{"message": ref("trigger.message")}
+	rules.Starting = []rules.Rule{{ID: "only-join", Steps: []rules.Step{
+		{Run: "findThread", Args: message},
+		{Do: "joinThread", Args: map[string]any{"message": ref("trigger.message"), "thread": ref("findThread.thread")}},
+		{Stop: true},
+	}}}
+	w.movedTo(got.ThreadID, "archive")
+	row, _ = w.stores(said(t, 1, "ben"))
+	decided(t, row, "only-join", "")
+	w.movedTo(got.ThreadID, "trash")
+	row, _ = w.stores(said(t, 2, "ben"))
+	decided(t, row, "only-join", "core")
+	w.isIn(got.ThreadID, "inbox", "core", "trash")
+
+	// A rule that chose the trash wins, even if the thread was there.
+	w.movedTo(got.ThreadID, "trash")
+	rules.Starting[0].Steps[2] = rules.Step{Do: "moveThread", Args: map[string]any{"thread": ref("joinThread.thread"), "place": id("trash")}}
+	row, _ = w.stores(said(t, 3, "ben"))
+	decided(t, row, "only-join", "")
+	w.isInAsBefore(got.ThreadID, "trash", "")
+}
+
+// The safety checks are core's, so these hold whatever a rule says.
+func TestWhatNoRuleCanDo(t *testing.T) {
+	join := func(thread any) rules.Step {
+		return rules.Step{Do: "joinThread", Args: map[string]any{"message": ref("trigger.message"), "thread": thread}}
+	}
+	move := func(thread, place any) rules.Step {
+		return rules.Step{Do: "moveThread", Args: map[string]any{"thread": thread, "place": place}}
+	}
+	for name, c := range map[string]struct {
+		was       string // the place of the thread that is there
+		suspect   bool
+		steps     func(there string) []rules.Step
+		joins     bool
+		thread    string // the rule that chose it
+		place, by string
+	}{
+		"join a thread": {"inbox", false, func(there string) []rules.Step { return []rules.Step{join(id(there))} }, true, "r", "inbox", ""},
+		"suspect mail joins one": {"inbox", true, func(there string) []rules.Step { return []rules.Step{join(id(there))} },
+			false, "core", "inbox", "core"},
+		"join one in spam": {"spam", false, func(there string) []rules.Step { return []rules.Step{join(id(there))} },
+			false, "core", "inbox", "core"},
+		"join one that isn't there": {"inbox", false, func(string) []rules.Step { return []rules.Step{join(id("gone"))} },
+			false, "core", "inbox", "core"},
+		"the first join counts": {"inbox", false, func(there string) []rules.Step {
+			return []rules.Step{join(id("gone")), join(id(there)), join(id("new"))}
+		},
+			true, "r", "inbox", ""},
+		"move another thread": {"inbox", false, func(there string) []rules.Step { return []rules.Step{join(id("new")), move(id(there), id("archive"))} },
+			false, "r", "inbox", "core"},
+		"move before it is in one": {"inbox", false, func(there string) []rules.Step { return []rules.Step{move(id(there), id("archive")), join(id(there))} },
+			true, "r", "inbox", ""},
+		"move to what isn't a place": {"inbox", false, func(there string) []rules.Step {
+			return []rules.Step{join(id(there)), move(ref("joinThread.thread"), id("unread"))}
+		},
+			true, "r", "inbox", ""},
+		"the first move counts": {"inbox", false, func(there string) []rules.Step {
+			return []rules.Step{join(id(there)), move(id(there), id("nowhere")), move(id(there), id("archive")), move(id(there), id("trash"))}
+		}, true, "r", "archive", "r"},
+		"suspect mail is left in the inbox": {"inbox", true, func(string) []rules.Step { return []rules.Step{join(id("new"))} },
+			false, "r", "inbox", "core"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			other := newMessage(t)
+			other.envelope.DedupeKey, other.envelope.Threading.Own = "other", "other"
+			_, there := w.stores(other)
+			w.movedTo(there.ThreadID, c.was)
+			keys := len(w.rows("K#"))
+			with(t, &rules.Starting, rules.Rule{ID: "r", Steps: c.steps(there.ThreadID)})
+			m := said(t, 0, "ana")
+			m.envelope.Variables[contract.VariableSuspect] = c.suspect
+			row, got := w.stores(m)
+			if (got.ThreadID == there.ThreadID) != c.joins {
+				t.Errorf("whether it joined isn't %t", c.joins)
+			}
+			decided(t, row, c.thread, c.by)
+			if place := lists.Place(w.rowOf(got.ThreadID)); place != c.place {
+				t.Errorf("it is in %s, not %s", place, c.place)
+			}
+			if !c.joins && lists.Place(w.rowOf(there.ThreadID)) != c.was {
+				t.Error("the other thread moved")
+			}
+			if had := len(w.rows("K#")) > keys; had == c.suspect {
+				t.Errorf("whether it has keys is %t", had)
+			}
+		})
+	}
+}
+
+// Mail that a rule starts a thread in spam with has no keys either, though its type didn't suspect it.
+func TestSpamByARuleHasNoKeys(t *testing.T) {
+	w := newWorld(t)
+	with(t, &rules.Starting, rules.Rule{ID: "r", Steps: []rules.Step{
+		{Do: "joinThread", Args: map[string]any{"thread": id("new")}},
+		{Do: "moveThread", Args: map[string]any{"thread": ref("joinThread.thread"), "place": id("spam")}},
+	}})
+	_, got := w.stores(said(t, 0, "ana"))
+	w.isIn(got.ThreadID, "spam", "r", "")
+	if keys := w.rows("K#"); len(keys) != 0 {
+		t.Errorf("it has %d keys", len(keys))
+	}
+}
+
+// Whatever is wrong with the rules, the message is stored where it is seen.
+func TestTheRulesCrash(t *testing.T) {
+	modules["crash"] = func(*placing, context.Context, rules.Values) (rules.Values, error) { panic("made up") }
+	defer delete(modules, "crash")
+	crash := rules.Rule{ID: "crash", Steps: []rules.Step{{Run: "crash"}}}
+	joins := rules.Starting[2]
+	broken := rules.Rule{ID: "broken", Steps: []rules.Step{{Run: "nothing"}}}
+	for name, c := range map[string]struct {
+		starting, after []rules.Rule
+		sameThread      bool
+		thread          string
+	}{
+		"below a rule that joined":  {[]rules.Rule{joins, crash}, rules.After, true, "join"},
+		"above it":                  {[]rules.Rule{crash, joins}, rules.After, false, "core"},
+		"core's own":                {[]rules.Rule{joins}, []rules.Rule{crash}, false, "core"},
+		"core's own do nothing":     {nil, nil, false, "core"},
+		"a broken rule is no crash": {[]rules.Rule{broken, joins}, rules.After, true, "join"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			_, first := w.stores(said(t, 0, "ana"))
+			with(t, &rules.Starting, c.starting...)
+			with(t, &rules.After, c.after...)
+			row, got := w.stores(said(t, 1, "ben"))
+			if (got.ThreadID == first.ThreadID) != c.sameThread {
+				t.Errorf("whether it joined isn't %t", c.sameThread)
+			}
+			if text(row[threadBy]) != c.thread || lists.Place(w.rowOf(got.ThreadID)) != "inbox" {
+				t.Error("it isn't in the inbox, or its thread was chosen by something else")
+			}
+		})
+	}
+}
+
+// If a row can't be read, the message isn't stored in the wrong place. The type tries again.
+func TestARuleThatCannotRead(t *testing.T) {
+	failed := errors.New("made up")
+	was := modules["findThread"]
+	modules["findThread"] = func(*placing, context.Context, rules.Values) (rules.Values, error) { return nil, failed }
+	defer func() { modules["findThread"] = was }()
+	w := newWorld(t)
+	m := said(t, 0, "ana")
+	w.upload(m)
+	if _, err := w.intake.Commit(t.Context(), reading(w.aws.Config()), madeUpType, m.envelope); !errors.Is(err, failed) {
+		t.Errorf("the error is %v", err)
+	}
+	if n := len(w.rows("T#")); n != 0 {
+		t.Errorf("there are %d rows of threads", n)
+	}
+}

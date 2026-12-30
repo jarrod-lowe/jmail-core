@@ -3,7 +3,6 @@ package intake
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -15,7 +14,6 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -25,6 +23,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/files"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/threading"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
@@ -57,8 +56,8 @@ type Committed struct {
 	ThreadID  string
 }
 
-// Commit stores a message of the type that registered with this manifest, in the thread that its keys lead to, or a new
-// one. The envelope must have come through contract.ParseEnvelope. A delivery that core has seen changes nothing. Another
+// Commit stores a message of the type that registered with this manifest, in the thread and the place that the rules
+// decide. The envelope must have come through contract.ParseEnvelope. A delivery that core has seen changes nothing. Another
 // delivery of a message that is there adds its addresses.
 //
 // The credentials of reading are for listing and reading the account's files, and are used for nothing else. Those that
@@ -290,38 +289,43 @@ func (d *delivery) decide(ctx context.Context, tx *commit.Tx) (string, error) {
 
 func (d *delivery) addMessage(ctx context.Context, tx *commit.Tx) (string, error) {
 	finder := threading.New(d.dynamo, d.table, d.account, tx, threading.Message{ID: d.message, Type: d.kind, Envelope: d.envelope})
-	thread, other, err := finder.Find(ctx)
+	p, err := d.placed(ctx, tx, finder)
 	if err != nil {
 		return "", err
 	}
-	isNew := thread == ""
-	if isNew {
-		thread = strings.ToLower(rand.Text())
-	}
+	thread := p.thread
 	before, err := get(ctx, tx, rows.ThreadKey(d.account, thread))
 	if err != nil {
 		return "", err
 	}
+	isNew := thread == p.fresh
 	if isNew != (before == nil) {
 		return "", errors.New("a new thread's ID is taken, or an old one's isn't there")
 	}
-	if err := finder.Point(ctx, thread); err != nil {
-		return "", err
+	// No key leads to a message that starts a thread in spam, or it could catch the answers to a real one.
+	if !isNew || p.place != labels.Spam {
+		if err := finder.Point(ctx, thread); err != nil {
+			return "", err
+		}
 	}
 	message, err := d.messageRow(thread)
 	if err != nil {
 		return "", err
 	}
-	if other != "" {
-		message[alsoIn] = rows.Text(other)
+	message[threadBy] = rows.Text(p.threadBy)
+	if p.other != "" && thread == p.found {
+		message[alsoIn] = rows.Text(p.other)
 	}
-	tx.Put(message)
 	after := maps.Clone(before)
 	if isNew {
-		after = d.newThread(thread)
-	} else {
-		after = d.backToInbox(after)
+		after = rows.ThreadKey(d.account, thread)
+		after["unread"] = &types.AttributeValueMemberBOOL{Value: false}
 	}
+	if p.place != lists.Place(before) {
+		after = lists.Move(after, p.place, p.placeBy, d.now().UnixMilli())
+		message[placeBy] = rows.Text(p.placeBy)
+	}
+	tx.Put(message)
 	d.addTo(after, tx.Rev())
 	tx.Put(after)
 	if err := lists.Update(tx, d.account, thread, before, after); err != nil {
