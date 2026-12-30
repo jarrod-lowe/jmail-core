@@ -109,7 +109,7 @@ func (c Claim) Write(ctx context.Context, client *dynamodb.Client, table string)
 			{Put: &types.Put{TableName: &table, Item: items[0], ConditionExpression: aws.String("attribute_not_exists(PK)")}},
 			{Put: &types.Put{TableName: &table, Item: items[1]}},
 		}
-		writes = append(writes, dirlog.Record(table, last, time.Now(), items)...)
+		writes = append(writes, dirlog.Record(table, last, time.Now(), items, nil)...)
 		_, err = client.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{TransactItems: writes})
 		cancelled, ok := errors.AsType[*types.TransactionCanceledException](err)
 		switch {

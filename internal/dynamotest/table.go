@@ -38,11 +38,12 @@ type row = map[string]any // as in DynamoDB's JSON
 func NewTable(t testing.TB, faults Faults) *Table {
 	t.Helper()
 	table := &Table{t: t, faults: faults, rows: map[string]row{}, done: map[string]Request{}}
-	table.Server = New(t, table.answer)
+	table.Server = New(t, table.Answer)
 	return table
 }
 
-func (t *Table) answer(r Request) (int, string) {
+// Answer is the table's own answer to a request, for a test that changes some of them.
+func (t *Table) Answer(r Request) (int, string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	switch r.Operation {

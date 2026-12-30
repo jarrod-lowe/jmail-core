@@ -35,16 +35,21 @@ func TestRecord(t *testing.T) {
 	server := dynamotest.New(t, func(dynamotest.Request) (int, string) { return http.StatusOK, `{}` })
 	client := dynamodb.NewFromConfig(server.Config())
 	for name, tc := range map[string]struct {
-		last            int64
-		condition, next string
+		last                     int64
+		deleted                  []rows.Item
+		condition, removed, next string
 	}{
-		"the first": {0, `"ConditionExpression":"attribute_not_exists(PK)",`, "1"},
+		"the first": {0, nil, `"ConditionExpression":"attribute_not_exists(PK)",`, ``, "1"},
 		"a later one": {
-			41, `"ConditionExpression":"seq = :last","ExpressionAttributeValues":{":last":{"N":"41"}},`, "42",
+			41, nil, `"ConditionExpression":"seq = :last","ExpressionAttributeValues":{":last":{"N":"41"}},`, ``, "42",
+		},
+		"one that removes a row": {
+			0, []rows.Item{{rows.PK: rows.Text("old"), rows.SK: rows.Text("s")}},
+			`"ConditionExpression":"attribute_not_exists(PK)",`, `"delete":{"L":[{"M":{"PK":{"S":"old"},"SK":{"S":"s"}}}]},`, "1",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			writes := Record("main", tc.last, time.UnixMilli(1_800_000_000_123), []rows.Item{{rows.PK: rows.Text("p"), rows.SK: rows.Text("s")}})
+			writes := Record("main", tc.last, time.UnixMilli(1_800_000_000_123), []rows.Item{{rows.PK: rows.Text("p"), rows.SK: rows.Text("s")}}, tc.deleted)
 			if _, err := client.TransactWriteItems(t.Context(), &dynamodb.TransactWriteItemsInput{TransactItems: writes}); err != nil {
 				t.Fatal(err)
 			}
@@ -56,7 +61,7 @@ func TestRecord(t *testing.T) {
 			number := "000000000000"[len(tc.next):] + tc.next
 			want := `[{"Put":{` + tc.condition + `"Item":{"PK":{"S":"DIRLOG"},"SK":{"S":"META"},"seq":{"N":"` + tc.next + `"}},"TableName":"main"}},` +
 				`{"Put":{"ConditionExpression":"attribute_not_exists(PK)","Item":{"PK":{"S":"DIRLOG"},"SK":{"S":"` + number + `"},` +
-				`"at":{"N":"1800000000123"},"put":{"L":[{"M":{"PK":{"S":"p"},"SK":{"S":"s"}}}]},"ttl":{"N":"1807776000"}},"TableName":"main"}}]`
+				`"at":{"N":"1800000000123"},` + tc.removed + `"put":{"L":[{"M":{"PK":{"S":"p"},"SK":{"S":"s"}}}]},"ttl":{"N":"1807776000"}},"TableName":"main"}}]`
 			if string(got) != want {
 				t.Errorf("it writes\n%s\nnot\n%s", got, want)
 			}

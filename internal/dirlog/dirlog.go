@@ -42,8 +42,9 @@ func Last(ctx context.Context, client *dynamodb.Client, table string) (int64, er
 
 // Record gives the writes that record a change. They go in the same transaction as the change itself, which
 // then fails if last is no longer the number of the last one. put has the rows that the change writes, whole,
-// so that whoever applies it again needs to know nothing about them.
-func Record(table string, last int64, at time.Time, put []rows.Item) []types.TransactWriteItem {
+// so that whoever applies it again needs to know nothing about them. deleted has the keys of the rows that it removes. No
+// row may be in both, as DynamoDB takes each row only once in a transaction.
+func Record(table string, last int64, at time.Time, put, deleted []rows.Item) []types.TransactWriteItem {
 	next := number(last + 1)
 	latest := &types.Put{TableName: &table, Item: key(lastSort)}
 	latest.Item["seq"] = next
@@ -53,18 +54,25 @@ func Record(table string, last int64, at time.Time, put []rows.Item) []types.Tra
 		latest.ConditionExpression = aws.String("seq = :last")
 		latest.ExpressionAttributeValues = rows.Item{":last": number(last)}
 	}
-	list := make([]types.AttributeValue, len(put))
-	for i, item := range put {
-		list[i] = &types.AttributeValueMemberM{Value: item}
-	}
 	change := key(fmt.Sprintf("%012d", last+1))
 	change["at"] = number(at.UnixMilli())
-	change["put"] = &types.AttributeValueMemberL{Value: list}
+	change["put"] = list(put)
+	if len(deleted) > 0 {
+		change["delete"] = list(deleted)
+	}
 	change["ttl"] = number(at.Add(kept).Unix())
 	return []types.TransactWriteItem{
 		{Put: latest},
 		{Put: &types.Put{TableName: &table, Item: change, ConditionExpression: aws.String("attribute_not_exists(PK)")}},
 	}
+}
+
+func list(items []rows.Item) types.AttributeValue {
+	values := make([]types.AttributeValue, len(items))
+	for i, item := range items {
+		values[i] = &types.AttributeValueMemberM{Value: item}
+	}
+	return &types.AttributeValueMemberL{Value: values}
 }
 
 func key(sort string) rows.Item {

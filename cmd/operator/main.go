@@ -1,6 +1,7 @@
 // The command operator does what only the operator may, with their own AWS login:
 //
 //	make create-user ENV=test NAME=<name> EMAIL=<the address they log in with>
+//	make replace-login ENV=test DRY_RUN=1 EMAIL=<the address they log in with>
 //	make claim-address ENV=test ACCOUNT=<account> KIND=<kind of address> ADDRESS=<address>
 //	make sample ENV=test
 //	make reset ENV=test DRY_RUN=1
@@ -77,6 +78,8 @@ func run(ctx context.Context, args []string, out io.Writer, o outside) error {
 		switch args[0] {
 		case "create-user":
 			return createUser(ctx, args[1:], out, o.connect)
+		case "replace-login":
+			return replaceLogin(ctx, args[1:], out, o)
 		case "claim-address":
 			return claimAddress(ctx, args[1:], out, o.connect)
 		case "reset":
@@ -87,7 +90,7 @@ func run(ctx context.Context, args []string, out io.Writer, o outside) error {
 			return testToken(ctx, args[1:], out, o)
 		}
 	}
-	return errors.New("the commands are create-user, claim-address, reset, sample and test-token")
+	return errors.New("the commands are create-user, replace-login, claim-address, reset, sample and test-token")
 }
 
 func claimAddress(ctx context.Context, args []string, out io.Writer, connect connector) error {

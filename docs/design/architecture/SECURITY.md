@@ -64,7 +64,7 @@ defined in Cognito:
 - **The invite is the gate, not "no self sign-up".** A federated user appears in Cognito at their first
   login whatever that setting says. Without an invite they reach nothing.
 - **MFA is the provider's job** for a federated login, as Cognito's doesn't apply.
-- **One user may have several logins,** and the command below adds one, so that is how someone moves to a
+- **One user may have several logins.** Federation adds a command that links one more, so that is how someone moves to a
   provider.
 
 ### Ending access
@@ -79,22 +79,47 @@ defined in Cognito:
 
 ### Getting back in after losing a passkey
 
-Someone with AWS access does it, with a written runbook. Cognito has no administrator call to delete a
-passkey, so the login is replaced:
+Someone with AWS access does it. Cognito has no administrator call to delete a passkey, so the login is replaced, with
+one command (step 2.8, 2026-12-30). It works in every environment, prod too:
 
-1. Delete the person's user in Cognito, which also makes the lost passkey useless.
-2. Create a new one, in the console or CLI. Cognito shows its `sub`.
-3. Run the command that links that issuer and `sub` to the existing jmail user and removes the old logins. It is
-   one transaction, which also changes the live-update channel's name. It refuses a login that already
-   belongs to someone.
+1. **Look first.** This changes nothing, and says who the user is and how many logins go:
 
-**That command isn't built yet:** it is step 2.8 of the [plan](../IMPLEMENTATION-PLAN.md), before prod. `make create-user`
-only makes new users, and refuses to change a login that belongs to someone.
+   ```bash
+   AWS_PROFILE=ses-mail make replace-login ENV=prod EMAIL=<the address they log in with> DRY_RUN=1
+   ```
 
-The person then logs in and finds their mail as it was. **There is no code or invite that opens an existing
-mailbox,** so there is none to leak. A federated login works the same way: the person logs in once, gets
-nothing, and the operator links the `sub` that Cognito now shows. Each person should add a second passkey, so
-that this is rare.
+2. **Run it without `DRY_RUN=1`,** and type the environment's name when it asks. It deletes all the user's logins in
+   Cognito, which also makes the lost passkey useless, and makes a new one with that address. Then, in one transaction,
+   it links the new login to the user and removes the old ones.
+3. **Give the person the password that it shows,** by a way that isn't jmail. It works once, within 7 days. Nothing is
+   emailed, as that mail might go to the mailbox they can't open.
+4. **They log in and add a passkey,** and find their mail as it was. They can delete the old passkey from their devices.
+
+**Don't delete the old login by hand first.** Only that leads from the address to the user. If a device
+was stolen, the login can be disabled in Cognito first, and the command still works.
+
+**If it stops halfway,** run the command that it showed, with `USER=<the user's ID>`. That finishes it from anywhere.
+If the login is gone and nobody has the ID, this lists every user's ID and name. It reads the whole table, which costs
+cents for each GB:
+
+```bash
+AWS_PROFILE=ses-mail aws dynamodb scan --table-name jmail-core-prod-main \
+  --filter-expression 'begins_with(PK, :user) AND SK = :meta' --projection-expression 'PK, #name' \
+  --expression-attribute-names '{"#name":"name"}' \
+  --expression-attribute-values '{":user":{"S":"USER#"},":meta":{"S":"META"}}'
+```
+
+The ID is what comes after `USER#`.
+
+- **It refuses an address whose login belongs to another user,** or to nobody unless `USER` says whose it should be.
+- **An access token from the old login** still passes API Gateway for up to 15 minutes, but reaches nothing in jmail.
+- **Live updates:** once they exist, this has to change the channel's name too.
+- **A login that exists already can't be linked yet.** Federation adds that: the person logs in once, gets nothing, and
+  the operator links the `sub` that Cognito now shows. The command removes a federated login from jmail, but can't touch
+  it at its provider.
+
+**There is no code or invite that opens an existing mailbox,** so there is none to leak. Each person should add a second
+passkey, so that this is rare.
 
 ### Limits
 
