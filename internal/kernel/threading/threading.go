@@ -1,8 +1,8 @@
-// Package threads finds the thread that a message belongs in, by the keys that its type gave it, and points those keys
+// Package threading finds the thread that a message belongs in, by the keys that its type gave it, and points those keys
 // at the thread it went in. "How core finds the thread" in TYPE-CONTRACT.md describes it.
 //
 // Its errors never hold a key or an address.
-package threads
+package threading
 
 import (
 	"cmp"

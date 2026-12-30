@@ -234,25 +234,25 @@ there are in all, and `deliveredToCut` is there if addresses were left out. The 
 envelope](#backup-restore-and-export), which is kept in S3 under the message's own prefix in `mail/`, so a purge
 removes it too.
 
-**What a new message writes so far** (4.4): its row, its thread, the membership and the log, its thread keys, a label row
-and a month row for each list, and it removes `PREP`. If it joins a thread, the thread's old label rows go. The commit
-relies on each key and on the thread that it joins, so messages that arrive at once can't start a thread each. It
-doesn't check a thread that it didn't join, nor whether a message that reserved a key has changed, as it never does. Since 3.9 its row has the type's `audience`. Those stored before that have none,
-and all of them are made-up ones in test. **Until rules choose the place (5.3), every new thread goes in `inbox`,**
-suspect mail and messages of yours too, so its lists are `inbox`, `all`, and `unread` if it is (the owner, 2026-12-30).
-The thread's ID is random, and not worked out from the message, so that an ID is never used again after its thread is
-deleted or merged. The price is that a message replayed after a restore gets a thread with a new ID. A repeated delivery
-writes the message, its thread, whose `rev` has to change, the thread's label rows and months, which carry that `rev`,
-and a log row with no events.
+**What a new message writes so far** (4.4): its row, its thread, the membership and the log, its thread keys, a label
+row and a month row for each list, and it removes `PREP`. If it joins a thread, the thread's old label rows go. The
+commit relies on each key and on the thread that it joins, so messages that arrive at once can't start a thread each. It
+doesn't check a thread that it didn't join, nor whether a message that reserved a key has changed, as it never does.
+Since 3.9 its row has the type's `audience`. Those stored before that have none, and all of them are made-up ones in
+test. **Until rules choose the place (5.3), every new thread goes in `inbox`,** suspect mail and messages of yours too,
+so its lists are `inbox`, `all`, and `unread` if it is (the owner, 2026-12-30). The thread's ID is random, and not
+worked out from the message, so that an ID is never used again after its thread is deleted or merged. The price is that
+a message replayed after a restore gets a thread with a new ID. A repeated delivery writes the message, its thread,
+whose `rev` has to change, the thread's label rows and months, which carry that `rev`, and a log row with no events.
 
 **A thread's row has its `labels` as a map,** from each label to its [entry](ORGANISING.md#labels), and its place is one of
 them. `unread` and `all` aren't in it, as they are worked out. A thread stored before 3.7 has no `labels` and is in no
 list. There are only made-up ones, in test.
 
-**What a thread's row shows doesn't depend on which message came first** (the owner, 2026-12-31): the subject of the oldest,
-the preview of the newest, and the last 5 people who wrote to the account, the newest first. If nobody has, they are
-those the account wrote to. For that, `first`, `last` and `lastIn` hold the positions of the oldest message, the newest,
-and the newest that came in, and each person has the `last` of theirs. A position is `<sortAt>#<msg>`, as in the
+**What a thread's row shows doesn't depend on which message came first** (the owner, 2026-12-31): the subject of the
+oldest, the preview of the newest, and the last 5 people who wrote to the account, the newest first. If nobody has, they
+are those the account wrote to. For that, `first`, `last` and `lastIn` hold the positions of the oldest message, the
+newest, and the newest that came in, and each person has the `last` of theirs. A position is `<sortAt>#<msg>`, as in the
 membership. A late message leaves the read state alone, unless it is the newest that came in. A thread stored before 4.4
 has none of these, and no key leads to it.
 

@@ -425,7 +425,8 @@ puts it in a thread for itself alone, in spam. Without that rule, core still ref
 3. If `weak.search` is set, look up its key. **A weak key holds up to 10 threads**, those whose last message with it is
    the newest, as unrelated threads often share a subject. The newest that is recent enough wins, and that shares a
    participant if asked. Both go by that last message: its `sortAt` is at most `withinDays` before or after this one's,
-   whatever the date is now, so mail sent to core again joins as it did (2026-12-31). Every message *registers* its weak key, but only some *search* by it.
+   whatever the date is now, so mail sent to core again joins as it did (2026-12-31). Every message *registers* its
+   weak key, but only some *search* by it.
 4. Otherwise it gives a [reference to a new thread](RULES.md#joining-a-thread), and a rule that joins it starts one.
 
 A message of yours needs none of this, as it [asks for a
@@ -436,30 +437,28 @@ thread](CLIENT-NEEDS.md#which-thread-a-message-of-yours-goes-in). It is never lo
 `joins` key at that thread, **including keys of messages not yet seen**. One of these already used by another live
 thread is left alone, unless that thread is in spam, when the key moves to this one. **But a message takes its `own` key
 from a thread that only reserved it** (the owner, 2026-12-31). So a stranger who names a message before it arrives can't
-keep the replies to it. The weak key instead **adds**
-this thread to its list, or moves it to the front.
+keep the replies to it. The weak key instead **adds** this thread to its list, or moves it to the front.
 
 **A message that starts a thread in `spam`, or is `suspect` wherever it goes, points no keys at it.** So it can't
 catch a real message that arrives later, by reusing its ID. If the user moves the thread by hand to a place that isn't
 spam or trash, core then registers those of its keys that nothing else uses.
 
-**A stranger can write any key**, so two rules limit what that does. A key reserved for a message
-not yet seen counts only if it and the message that reserved it share a participant besides the account's own
-addresses, which are those it holds and those that either was delivered to. The price is that two people who each answer
-only the account, about something core never saw, are in two threads (the owner, 2026-12-31). And a thread in spam takes a new message only [from the same verified
-sender](DATA-MODEL.md#trash-spam-and-new-mail).
+**A stranger can write any key**, so two rules limit what that does. A key reserved for a message not yet seen counts
+only if it and the message that reserved it share a participant besides the account's own addresses, which are those it
+holds and those that either was delivered to. The price is that two people who each answer only the account, about
+something core never saw, are in two threads (the owner, 2026-12-31). And a thread in spam takes a new message only
+[from the same verified sender](DATA-MODEL.md#trash-spam-and-new-mail).
 
 A key that leads to a thread being purged counts as absent. So does one that leads to a thread in spam, unless this
 message [may join it](DATA-MODEL.md#trash-spam-and-new-mail), and the next key is tried. In a weak key, only that
 thread's entry does.
 
-If the keys lead to two threads, the first wins and core records a merge candidate, unless
-a rule of the user's chose the thread. It is `alsoIn`, in the row of the message. Acting on it
-is the later merge feature. **Until then two threads that are both there stay apart** (the owner, 2026-12-31). So if each
-message names only the one before it, three of them can make two threads. If each names all of them, as replies to email
-mostly do, they make one in any order.
+If the keys lead to two threads, the first wins and core records a merge candidate, unless a rule of the user's chose
+the thread. It is `alsoIn`, in the row of the message. Acting on it is the later merge feature. **Until then two threads
+that are both there stay apart** (the owner, 2026-12-31). So if each message names only the one before it, three of them
+can make two threads. If each names all of them, as replies to email mostly do, they make one in any order.
 
-**Built so far** (4.4), in `internal/kernel/threads`: all of this but what is about spam, which waits for places and
+**Built so far** (4.4), in `internal/kernel/threading`: all of this but what is about spam, which waits for places and
 rules (5.2 to 5.4), and `wantedThread`. Until then a `suspect` message has a thread of its own in `inbox`.
 
 ## 3. Events from core

@@ -28,7 +28,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
-	"github.com/jarrod-lowe/jmail-core/internal/kernel/threads"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/threading"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
@@ -323,7 +323,7 @@ func (d *delivery) decide(ctx context.Context, tx *commit.Tx) (string, error) {
 }
 
 func (d *delivery) addMessage(ctx context.Context, tx *commit.Tx) (string, error) {
-	finder := threads.New(d.dynamo, d.table, d.account, tx, threads.Message{ID: d.message, Type: d.kind, Envelope: d.envelope})
+	finder := threading.New(d.dynamo, d.table, d.account, tx, threading.Message{ID: d.message, Type: d.kind, Envelope: d.envelope})
 	thread, other, err := finder.Find(ctx)
 	if err != nil {
 		return "", err
