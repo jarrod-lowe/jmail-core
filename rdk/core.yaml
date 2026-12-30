@@ -2,3 +2,5 @@ kind: http-api
 name: core
 description: The /v1 API that every client uses
 openapi: api/openapi.yaml
+cors_origins:
+  dev: [https://d2y5ee6ylf3meu.cloudfront.net] # the web app, at the address that AWS gave jmail-web's CDN

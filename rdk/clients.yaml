@@ -1,0 +1,5 @@
+kind: lambda
+name: clients
+description: Tells a client how to connect, before anyone has logged in
+connections:
+  people: [{ apps: [web, cli] }] # each one here is a name that the call answers to

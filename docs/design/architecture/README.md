@@ -45,6 +45,7 @@ flowchart LR
   subgraph core[jmail-core]
     ING[λ ingest<br/>/sys/v1]
     API[λ api<br/>/v1]
+    CLI[λ clients<br/>/v1/clients]
     DDB[(DynamoDB)]
     S3[(S3 files)]
     BUS[EventBridge bus<br/>jmail]
@@ -64,6 +65,7 @@ flowchart LR
   API -->|read, commit| DDB
   API --> VEC
   CL -->|HTTPS| API
+  CL -->|HTTPS, no login| CLI
   CL -->|presigned GET| S3
   DDB -->|stream, one Pipe| BUS
   BUS --> ENR --> VEC
@@ -143,7 +145,7 @@ jmail-core/
   internal/
     kernel/     protocol, auth, commit, files, events, type registry
     features/   threads, labels, rules, people, search, summaries, uploads, accounts, actions
-  handlers/     api, ingest, enrich, jobs
+  handlers/     api, clients, ingest, enrich, jobs
   rdk/          rdk's definitions. rdk makes the Terraform and pipeline, in rdk-managed/
 jmail-email/
   internal/     parse, charset, sanitise, clean, threadkeys (later: build, send)
@@ -174,12 +176,13 @@ All Go on `provided.al2023`, arm64, no VPC.
 | Repo | Lambda | Trigger | Notes |
 | --- | --- | --- | --- |
 | core | `api` | HTTP API `/v1/*`, JWT | The only one a user waits for |
+| core | `clients` | HTTP API `/v1/clients/*`, open to anyone | Says [how a client connects](PROTOCOL.md#how-a-client-connects). Apart from `api`, as rdk gives a function one kind of caller. It can reach no table and no file |
 | core | `ingest` | HTTP API `/sys/v1/*`, IAM | Apart from `api` so a bad `api` release can't stop mail |
 | core | `enrich` | SQS `index`, SQS `summarise` | Embeds, writes vectors, writes summaries |
 | core | `jobs` | SQS `jobs`, Scheduler, Step Functions | Purge, export, account setup, [rules for what you save](RULES.md#after-you-save-or-send), daily sweep. Alone holds the Object Lock bypass |
 | email | `receive` | SQS `received` | Parses, uploads, calls `ingest` |
 
-Five, as in the candidate. **0.3 adds `send` and `outcomes` to `jmail-email`.** RSS would bring one
+Six: the five of the candidate, and `clients`. **0.3 adds `send` and `outcomes` to `jmail-email`.** RSS would bring one
 `fetch`. Every queue has a dead-letter queue, five attempts, alarms on depth and age, and a
 `make redrive`.
 
