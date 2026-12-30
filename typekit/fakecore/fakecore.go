@@ -16,6 +16,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base32"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json/v2"
@@ -29,6 +30,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -439,12 +441,13 @@ func (c *Core) upload(r *http.Request, body []byte) answer {
 	return answer{status: http.StatusOK}
 }
 
+// keyOf makes the same ID as core does.
 func keyOf(r *http.Request, dedupeKey string) messageKey {
 	hash := sha256.New()
 	for _, part := range []string{r.PathValue("acct"), r.PathValue("type"), dedupeKey} {
 		_, _ = fmt.Fprintf(hash, "%d:%s", len(part), part)
 	}
-	return messageKey{r.PathValue("acct"), hex.EncodeToString(hash.Sum(nil))[:26]}
+	return messageKey{r.PathValue("acct"), strings.ToLower(base32.StdEncoding.EncodeToString(hash.Sum(nil)))[:26]}
 }
 
 func (c *Core) find(key messageKey) *Message {
@@ -472,7 +475,7 @@ func (c *Core) commit(r *http.Request, body []byte) answer {
 	switch {
 	case m == nil:
 		m = &Message{
-			Type: r.PathValue("type"), Account: key.account, MessageID: key.id, ThreadID: rand.Text(), Envelope: envelope,
+			Type: r.PathValue("type"), Account: key.account, MessageID: key.id, ThreadID: strings.ToLower(rand.Text()), Envelope: envelope,
 		}
 		if wrong := c.takeFiles(key, m); wrong != nil {
 			return *wrong
