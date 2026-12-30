@@ -38,6 +38,30 @@ func New(calls Calls, reader *limits.Reader[events.APIGatewayV2HTTPRequest]) (*h
 				return reply.replyCheckLimits(), nil
 			},
 		},
+		"GET /v1/accounts/{acct}/threads": {
+			Name: "listThreads",
+			Auth: httpapi.IAM,
+			Parameters: []httpapi.Parameter{
+				{Name: "acct", In: "path", Field: "Acct"},
+				{Name: "list", In: "query", Field: "List"},
+			},
+			Request: "request.ListThreads",
+			Call: func(ctx context.Context, in *httpapi.Input) (httpapi.Reply, error) {
+				var request ListThreadsRequest
+				if err := in.Decode(&request); err != nil {
+					return httpapi.Reply{}, err
+				}
+				request.Caller = in.Caller
+				reply, err := calls.ListThreads(ctx, request, in.Limits.(limits.Limits))
+				if err != nil {
+					return httpapi.Reply{}, err
+				}
+				if reply == nil {
+					return httpapi.Reply{}, errors.New("the method returned neither a reply nor an error")
+				}
+				return reply.replyListThreads(), nil
+			},
+		},
 		"GET /v1/startup": {
 			Name:    "startup",
 			Auth:    httpapi.IAM,

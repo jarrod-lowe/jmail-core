@@ -52,6 +52,61 @@
       ],
       "type": "object"
     },
+    "reply.ListThreads200": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.ThreadPage"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ListThreads400": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ListThreads403": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ListThreads404": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ListThreads500": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
     "reply.Startup200": {
       "properties": {
         "Body": {
@@ -99,6 +154,28 @@
     "request.CheckLimits": {
       "type": "object"
     },
+    "request.ListThreads": {
+      "properties": {
+        "Acct": {
+          "maxLength": 64,
+          "pattern": "^[a-z0-9]{1,64}$",
+          "type": "string"
+        },
+        "List": {
+          "enum": [
+            "inbox",
+            "all",
+            "unread"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "Acct",
+        "List"
+      ],
+      "type": "object"
+    },
     "request.Startup": {
       "type": "object"
     },
@@ -107,13 +184,21 @@
         "id": {
           "type": "string"
         },
+        "inbox": {
+          "$ref": "#/$defs/schema.ThreadPage"
+        },
         "language": {
           "type": "string"
+        },
+        "totals": {
+          "$ref": "#/$defs/schema.PlaceTotals"
         }
       },
       "required": [
         "id",
-        "language"
+        "language",
+        "totals",
+        "inbox"
       ],
       "type": "object"
     },
@@ -202,6 +287,63 @@
       ],
       "type": "object"
     },
+    "schema.ListedThread": {
+      "properties": {
+        "count": {
+          "$ref": "#/$defs/int64",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "id": {
+          "type": "string"
+        },
+        "lastAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "people": {
+          "items": {
+            "$ref": "#/$defs/schema.Person"
+          },
+          "maxItems": 5,
+          "type": "array"
+        },
+        "place": {
+          "type": "string"
+        },
+        "preview": {
+          "type": "string"
+        },
+        "rev": {
+          "type": "string"
+        },
+        "subject": {
+          "type": "string"
+        },
+        "types": {
+          "items": {
+            "$ref": "#/$defs/schema.TypeCount"
+          },
+          "type": "array"
+        },
+        "unread": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "rev",
+        "subject",
+        "people",
+        "preview",
+        "unread",
+        "lastAt",
+        "count",
+        "types",
+        "place"
+      ],
+      "type": "object"
+    },
     "schema.Outcome": {
       "enum": [
         "allowed",
@@ -209,6 +351,35 @@
         "failed"
       ],
       "type": "string"
+    },
+    "schema.Person": {
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "value"
+      ],
+      "type": "object"
+    },
+    "schema.PlaceTotals": {
+      "properties": {
+        "inbox": {
+          "$ref": "#/$defs/schema.Totals"
+        }
+      },
+      "required": [
+        "inbox"
+      ],
+      "type": "object"
     },
     "schema.Startup": {
       "properties": {
@@ -221,6 +392,61 @@
       },
       "required": [
         "accounts"
+      ],
+      "type": "object"
+    },
+    "schema.ThreadPage": {
+      "properties": {
+        "more": {
+          "type": "boolean"
+        },
+        "threads": {
+          "items": {
+            "$ref": "#/$defs/schema.ListedThread"
+          },
+          "maxItems": 50,
+          "type": "array"
+        }
+      },
+      "required": [
+        "threads",
+        "more"
+      ],
+      "type": "object"
+    },
+    "schema.Totals": {
+      "properties": {
+        "total": {
+          "$ref": "#/$defs/int64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unread": {
+          "$ref": "#/$defs/int64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "total",
+        "unread"
+      ],
+      "type": "object"
+    },
+    "schema.TypeCount": {
+      "properties": {
+        "count": {
+          "$ref": "#/$defs/int64",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "type": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "count"
       ],
       "type": "object"
     }

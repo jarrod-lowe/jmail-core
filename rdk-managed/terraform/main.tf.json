@@ -142,6 +142,10 @@
           "authorization": "AWS_IAM",
           "function": "api"
         },
+        "GET /v1/accounts/{acct}/threads": {
+          "authorization": "AWS_IAM",
+          "function": "api"
+        },
         "GET /v1/startup": {
           "authorization": "AWS_IAM",
           "function": "api"
@@ -479,6 +483,7 @@
             "${module.core.execution_arn}/$default/DELETE/v1/*",
             "${module.core.execution_arn}/$default/GET/sys/v1/checks/limits",
             "${module.core.execution_arn}/$default/GET/sys/v1/types/*/*",
+            "${module.core.execution_arn}/$default/GET/v1/accounts/*/threads",
             "${module.core.execution_arn}/$default/GET/v1/startup",
             "${module.core.execution_arn}/$default/GET/v1/*",
             "${module.core.execution_arn}/$default/HEAD/sys/v1/types/*/*",

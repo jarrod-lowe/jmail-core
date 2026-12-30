@@ -3,9 +3,12 @@ package api
 import (
 	"context"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/jarrod-lowe/jmail-core/internal/apitest"
@@ -22,7 +25,8 @@ type member struct {
 	accounts []string
 	open     bool // the limit is broken, and lets everything through
 	broken   bool // DynamoDB is down
-	servers  []*dynamotest.Server
+	mu       sync.Mutex
+	servers  map[string]*dynamotest.Server // by account
 }
 
 func (m *member) Accounts() []string { return m.accounts }
@@ -41,9 +45,27 @@ func (m *member) OneAccount(_ context.Context, id string) (aws.Config, error) {
 		if r.Operation == "GetItem" {
 			return http.StatusOK, `{"Item":{"PK":{"S":"x"},"SK":{"S":"META"},"language":{"S":"en"}}}`
 		}
+		if r.Operation == "BatchGetItem" {
+			return http.StatusOK, `{"Responses":{"jmail-core-test-main":[{"PK":{"S":"A#` + id + `#T#t1"},"rev":{"S":"r1"},
+				"subject":{"S":"Made up"},"preview":{"S":"This is"},"unread":{"BOOL":true},"lastAt":{"N":"1798589700123"},"count":{"N":"3"},
+				"types":{"M":{"madeup":{"N":"1"},"a":{"N":"2"}}},"labels":{"M":{"inbox":{"M":{}}}},
+				"people":{"L":[{"M":{"kind":{"S":"madeup"},"value":{"S":"a"},"name":{"S":"A"}}},{"M":{"kind":{"S":"madeup"},"value":{"S":"b"}}}]}
+			}]},"UnprocessedKeys":{}}`
+		}
+		if strings.HasPrefix(partition(r), "A#"+id+"#L#") {
+			return http.StatusOK, `{"Items":[{"PK":{"S":"x"},"SK":{"S":"001798589700123#t1"}}],"Count":1}`
+		}
+		if strings.HasPrefix(partition(r), "A#"+id+"#MONTH#") {
+			return http.StatusOK, `{"Items":[{"total":{"N":"3"},"unread":{"N":"2"}}],"Count":1}`
+		}
 		return http.StatusOK, `{"Items":[],"Count":0}`
 	})
-	m.servers = append(m.servers, server)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.servers == nil {
+		m.servers = map[string]*dynamotest.Server{}
+	}
+	m.servers[id] = server
 	return server.Config(), nil
 }
 
@@ -51,8 +73,16 @@ func (m *member) OneAccount(_ context.Context, id string) (aws.Config, error) {
 func partition(r dynamotest.Request) string {
 	value := r.Body["ExpressionAttributeValues"]
 	name := ":pk"
-	if r.Operation == "GetItem" {
+	switch r.Operation {
+	case "GetItem":
 		value, name = r.Body["Key"], "PK"
+	case "BatchGetItem": // the first row's
+		tables, _ := r.Body["RequestItems"].(map[string]any)
+		ask, _ := tables["jmail-core-test-main"].(map[string]any)
+		keys, _ := ask["Keys"].([]any)
+		if len(keys) > 0 {
+			value, name = keys[0], "PK"
+		}
 	}
 	values, _ := value.(map[string]any)
 	key, _ := values[name].(map[string]any)
@@ -77,17 +107,35 @@ func TestStartupGivesEachAccountWithItsOwnCredentials(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, ok := reply.(calls.Startup200)
-	want := []calls.Account{{Id: "a1", Language: "en"}, {Id: "a2", Language: "en"}}
-	if !ok || !slices.Equal(got.Body.Accounts, want) {
-		t.Errorf("the reply is %#v", reply)
+	if !ok || len(got.Body.Accounts) != 2 {
+		t.Fatalf("the reply is %#v", reply)
 	}
 	for i, id := range caller.accounts {
-		requests := caller.servers[i].Requests()
-		if len(requests) != 1 || partition(requests[0]) != "A#"+id+"#STATE" || requests[0].Body["TableName"] != "jmail-core-test-main" {
-			t.Errorf("the credentials for %s were used for %v", id, requests)
+		account := got.Body.Accounts[i]
+		if account.Id != id || account.Language != "en" || account.Totals.Inbox != (calls.Totals{Total: 3, Unread: 2}) {
+			t.Errorf("the account %s is %+v", id, account)
+		}
+		if !reflect.DeepEqual(account.Inbox, onePage) {
+			t.Errorf("the inbox of %s is %+v", id, account.Inbox)
+		}
+		var asked []string
+		for _, r := range caller.servers[id].Requests() {
+			asked = append(asked, partition(r))
+		}
+		slices.Sort(asked) // some are side by side
+		prefix := "A#" + id + "#"
+		if want := []string{prefix + "L#inbox", prefix + "MONTH#inbox", prefix + "STATE", prefix + "T#t1"}; !slices.Equal(asked, want) {
+			t.Errorf("the credentials for %s were used for %q", id, asked)
 		}
 	}
 }
+
+// onePage is what a client gets of the thread that member has in each account.
+var onePage = calls.ThreadPage{Threads: []calls.ListedThread{{
+	Id: "t1", Rev: "r1", Subject: "Made up", Preview: "This is", Unread: true, Count: 3, Place: "inbox",
+	LastAt: time.Date(2026, 12, 30, 0, 15, 0, 123e6, time.UTC), Types: []calls.TypeCount{{Type: "a", Count: 2}, {Type: "madeup", Count: 1}},
+	People: []calls.Person{{Kind: "madeup", Value: "a", Name: aws.String("A")}, {Kind: "madeup", Value: "b"}},
+}}}
 
 func TestStartupRefusesACallerWithNoAccount(t *testing.T) {
 	reply, err := newHandler(t).Startup(t.Context(), calls.StartupRequest{}, &member{t: t})
@@ -110,26 +158,26 @@ func TestStartupFailsIfTheRowsCannotBeRead(t *testing.T) {
 func TestCheckLimits(t *testing.T) {
 	const allowed, refused, failed = calls.OutcomeAllowed, calls.OutcomeRefused, calls.OutcomeFailed
 	for name, tc := range map[string]struct {
-		caller member
+		caller *member
 		want   calls.LimitChecks
 	}{
 		"the limit holds": {
-			member{accounts: []string{"a1"}},
+			&member{accounts: []string{"a1"}},
 			calls.LimitChecks{OwnRows: allowed, OtherAccount: refused, Directory: refused, Scan: refused, OtherMembership: refused},
 		},
 		"the limit lets everything through": {
-			member{accounts: []string{"a1"}, open: true},
+			&member{accounts: []string{"a1"}, open: true},
 			calls.LimitChecks{OwnRows: allowed, OtherAccount: allowed, Directory: allowed, Scan: allowed, OtherMembership: allowed},
 		},
 		"an error of another kind is not a refusal": {
-			member{accounts: []string{"a1"}, broken: true},
+			&member{accounts: []string{"a1"}, broken: true},
 			calls.LimitChecks{OwnRows: failed, OtherAccount: failed, Directory: failed, Scan: failed, OtherMembership: refused},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			tc.caller.t = t
 			request := calls.CheckLimitsRequest{Caller: httpapi.Caller{Role: "tester"}}
-			reply, err := newHandler(t).CheckLimits(t.Context(), request, &tc.caller)
+			reply, err := newHandler(t).CheckLimits(t.Context(), request, tc.caller)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -138,7 +186,7 @@ func TestCheckLimits(t *testing.T) {
 			}
 			apitest.Check(t, "checkLimits", apitest.Returned(t, reply))
 			var asked []string
-			for _, r := range tc.caller.servers[0].Requests() {
+			for _, r := range tc.caller.servers["a1"].Requests() {
 				asked = append(asked, r.Operation+" "+partition(r))
 			}
 			want := []string{"GetItem A#a1#STATE", "GetItem A#madeup2#STATE", "Query LOGIN#iam#tester", "Scan "}

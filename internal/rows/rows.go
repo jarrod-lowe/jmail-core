@@ -95,29 +95,36 @@ func MessageKey(account, message string) Item {
 // which 15 digits are enough until after the year 9999. The time isn't before 1970.
 func MessageInThread(account, thread, message string, at time.Time) Item {
 	return Item{
-		PK: Text(threadPartition(account, thread)), SK: Text(fmt.Sprintf("M#%015d#%s", at.UnixMilli(), message)),
+		PK: Text(ThreadPartition(account, thread)), SK: Text(fmt.Sprintf("M#%015d#%s", at.UnixMilli(), message)),
 	}
 }
 
-func threadPartition(account, thread string) string { return "A#" + account + "#T#" + thread }
+// ThreadPartition is the partition key of a thread's rows.
+func ThreadPartition(account, thread string) string { return "A#" + account + "#T#" + thread }
 
 // ThreadKey is the key of the row with a thread, which every thread has.
 func ThreadKey(account, thread string) Item {
-	return Item{PK: Text(threadPartition(account, thread)), SK: Text("META")}
+	return Item{PK: Text(ThreadPartition(account, thread)), SK: Text("META")}
 }
 
-// ThreadInList is the key of the row that puts a thread in a list, which is any label. A list's threads sort by the time
-// of their last message.
+// ListPartition is the partition key of the threads in a list, which is any label.
+func ListPartition(account, list string) string { return "A#" + account + "#L#" + list }
+
+// ThreadInList is the key of the row that puts a thread in a list. A list's threads sort by the time of their last
+// message.
 func ThreadInList(account, list, thread string, lastAt time.Time) Item {
 	return Item{
-		PK: Text("A#" + account + "#L#" + list), SK: Text(fmt.Sprintf("%015d#%s", lastAt.UnixMilli(), thread)),
+		PK: Text(ListPartition(account, list)), SK: Text(fmt.Sprintf("%015d#%s", lastAt.UnixMilli(), thread)),
 	}
 }
+
+// MonthPartition is the partition key of the months of a list.
+func MonthPartition(account, list string) string { return "A#" + account + "#MONTH#" + list }
 
 // MonthKey is the key of the row with what one month of a list adds up to. Months are in UTC, whatever the account's
 // time zone, so that a client and core agree on them.
 func MonthKey(account, list string, at time.Time) Item {
-	return Item{PK: Text("A#" + account + "#MONTH#" + list), SK: Text(at.UTC().Format("2006-01"))}
+	return Item{PK: Text(MonthPartition(account, list)), SK: Text(at.UTC().Format("2006-01"))}
 }
 
 // PrepKey is the key of the row that says which files were promised for a message.

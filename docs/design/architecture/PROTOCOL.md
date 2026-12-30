@@ -52,6 +52,12 @@ All under `/v1/accounts/{acct}` except the first five.
   heard of, and a new place needs no client release.
 - **After a change,** the reply gives each thread's new state and `rev`, so the client needn't sync to
   see its own edit.
+- **So far** (3.7), `GET /threads` takes only `list`, which has to be `inbox`, `all` or `unread`, and gives the newest 50
+  and whether there are `more`. Older pages and the other labels come in 5.7, and `fields` when a client needs it (the
+  owner, 2026-12-30). Startup gives each account's language, the total and unread count of its inbox, and the first page
+  of that.
+- **A list gives each thread as it is now.** If one changes while core reads the list, it is in its new position, or
+  left out if it has gone from the list. So a page can have fewer than 50 while there are more.
 - **A generic client can handle any type** from the common fields and `display`. A client that knows
   the type also uses `detail`.
 
@@ -93,7 +99,7 @@ what it can do with them:
 - `create` is true if the type has `compose` and, when it sends, the account holds an address of one of
   its `addressKinds`. `why` is a code.
 - A thread gives how many messages of each type it holds, as `types`, so a list can say "Email" or
-  "Note" without fetching messages.
+  "Note" without fetching messages. It is a list, with a `type` and a `count` in each.
 - A message whose type isn't in the list still has its common fields, and counts as private.
 
 ## Settings for each app

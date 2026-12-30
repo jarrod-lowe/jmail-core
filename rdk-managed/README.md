@@ -684,6 +684,7 @@ of the app, and the address it came from. It has no path or query as sent, and n
 - Call: `prepareMessage, POST /sys/v1/types/{type}/accounts/{acct}/messages:prepare, to ingest`
 - Call: `resolveAddresses, POST /sys/v1/types/{type}/addresses:resolve, to ingest`
 - Call: `otherTypeCall, ANY /sys/v1/types/{type}/{path+}, to ingest`
+- Call: `listThreads, GET /v1/accounts/{acct}/threads, to api`
 - Call: `startup, GET /v1/startup, to api`
 - Call: `other, ANY /v1/{path+}, to api`
 - Connected from: `smoke`
@@ -753,7 +754,7 @@ invocation, and never those of its role, which can do all of the above:
 Connected from:
 
 - smoke (deploy-tests)
-  - Settings: `calls: ["startup","checkLimits","checkAccountLimits","putMadeUpRows","other","resolveAddresses","prepareMessage","commitMessage","otherTypeCall"]`
+  - Settings: `calls: ["startup","listThreads","checkLimits","checkAccountLimits","putMadeUpRows","other","resolveAddresses","prepareMessage","commitMessage","otherTypeCall"]`
 
 Published for other projects:
 
@@ -842,5 +843,5 @@ Published for other projects:
 Connects to:
 
 - core (http-api)
-  - Settings: `calls: ["startup","checkLimits","checkAccountLimits","putMadeUpRows","other","resolveAddresses","prepareMessage","commitMessage","otherTypeCall"]`
+  - Settings: `calls: ["startup","listThreads","checkLimits","checkAccountLimits","putMadeUpRows","other","resolveAddresses","prepareMessage","commitMessage","otherTypeCall"]`
   - Receives: `RDK_API_CORE_URL`

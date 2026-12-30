@@ -228,6 +228,29 @@ func (c CoreClient) OtherTypeCall(request CoreOtherTypeCallRequest) *deploytest.
 	})
 }
 
+// CoreListThreadsRequest is a request for listThreads.
+type CoreListThreadsRequest struct {
+	Acct   string // {acct} in the path
+	Query  url.Values
+	Header http.Header
+}
+
+// ListThreads sends GET /v1/accounts/{acct}/threads.
+//
+// Gives up to 50, the one with the latest message first. An account that isn't the caller's gets a 404.
+func (c CoreClient) ListThreads(request CoreListThreadsRequest) *deploytest.Reply {
+	return c.client.Send(deploytest.Request{
+		Call:   "listThreads",
+		Method: "GET",
+		Path:   "/v1/accounts/{acct}/threads",
+		Variables: map[string]string{
+			"acct": request.Acct,
+		},
+		Query:  request.Query,
+		Header: request.Header,
+	})
+}
+
 // CoreStartupRequest is a request for startup.
 type CoreStartupRequest struct {
 	Query  url.Values
@@ -236,7 +259,8 @@ type CoreStartupRequest struct {
 
 // Startup sends GET /v1/startup.
 //
-// Gives each account that the caller is a member of. A caller who has none gets a 403.
+// Gives each account that the caller is a member of, with the first page of its inbox. A caller who has none gets a
+// 403.
 func (c CoreClient) Startup(request CoreStartupRequest) *deploytest.Reply {
 	return c.client.Send(deploytest.Request{
 		Call:   "startup",
