@@ -242,13 +242,14 @@ there are in all, and `deliveredToCut` is there if addresses were left out. The 
 envelope](#backup-restore-and-export), which is kept in S3 under the message's own prefix in `mail/`, so a purge
 removes it too.
 
-**What a new message writes so far** (4.4): its row, its thread, the membership and the log, its thread keys, a label
+**What a new message writes so far** (5.3): its row, its thread, the membership and the log, its thread keys, a label
 row and a month row for each list, and it removes `PREP`. If it joins a thread, the thread's old label rows go. The
 commit relies on each key and on the thread that it joins, so messages that arrive at once can't start a thread each. It
 doesn't check a thread that it didn't join, nor whether a message that reserved a key has changed, as it never does.
 Since 3.9 its row has the type's `audience`. Those stored before that have none, and all of them are made-up ones in
-test. **Until rules choose the place (5.3), every new thread goes in `inbox`,** suspect mail and messages of yours too,
-so its lists are `inbox`, `all`, and `unread` if it is (the owner, 2026-12-30). The thread's ID is random, and not
+test. **[Rules](RULES.md) choose the thread and the place,** but for a message of yours, which starts a thread in `inbox`
+until step 11.7. The rows of a thread in `inbox` are in the lists `inbox`, `all`, and `unread` if it is. The thread's row has
+`youWrote` once the account has sent a message in it. The thread's ID is random, and not
 worked out from the message, so that an ID is never used again after its thread is deleted or merged. The price is that
 a message replayed after a restore gets a thread with a new ID. A repeated delivery writes the message, its thread,
 whose `rev` has to change, the thread's label rows and months, which carry that `rev`, and a log row with no events.
@@ -386,8 +387,7 @@ whatever the rules say:**
 | Is [`suspect`](TYPE-CONTRACT.md#variables) | It starts a thread of its own, and [no keys point to it](TYPE-CONTRACT.md#how-core-finds-the-thread). "Suspect mail" puts that thread in spam |
 | Would join a thread in spam | Core decides, whichever rule asked. If **every** incoming message in the thread is verified and from one address, and this one is too, it stays in spam, unread. Otherwise [that isn't a choice of thread](RULES.md#joining-a-thread), and unless another rule has one the message starts its own, so nobody can hide real mail by getting a thread marked as spam first |
 
-**So far** (5.2), new mail that joins a thread brings it back to `inbox` from any place, `now` and the waiting ones too, as
-there are no rules yet. That goes in 5.3. A thread in `spam` takes no new message at all, until 5.4. The message starts its
+**So far** (5.3), a thread in `spam` takes no new message at all, until 5.4. The message starts its
 own, and takes over the conversation's keys (the owner, 2026-12-31).
 
 **Writing in a thread in trash brings it back,** by ["Not left in Trash"](RULES.md#after-everything) too. Out of spam,

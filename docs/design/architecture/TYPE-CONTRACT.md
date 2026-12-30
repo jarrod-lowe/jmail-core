@@ -473,9 +473,8 @@ the thread. It is `alsoIn`, in the row of the message. Acting on it is the later
 that are both there stay apart** (the owner, 2026-12-31). So if each message names only the one before it, three of them
 can make two threads. If each names all of them, as replies to email mostly do, they make one in any order.
 
-**Built so far** (4.4), in `internal/kernel/threading`: all of this but `wantedThread`, and which messages may join a
-thread in spam (5.4): until then none may. Until rules choose the place (5.3), a `suspect` message has a thread of its own in
-`inbox`, with no keys.
+**Built so far** (5.3), in `internal/kernel/threading`: all of this but `wantedThread`, and which messages may join a
+thread in spam (5.4): until then none may.
 
 ## 3. Events from core
 

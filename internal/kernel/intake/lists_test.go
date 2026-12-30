@@ -130,7 +130,7 @@ func TestWhatBringsAThreadBack(t *testing.T) {
 		t.Error("the reply is in another thread")
 	}
 	same(t, "its place", fields(w.rowOf(first.ThreadID)["labels"]), rows.Item{"inbox": mapValue(rows.Item{
-		"by": rows.Text("core"), "at": rows.Number(now.UnixMilli()), "from": rows.Text("archive"),
+		"by": rows.Text("back-again"), "at": rows.Number(now.UnixMilli()), "from": rows.Text("archive"),
 	})})
 }
 

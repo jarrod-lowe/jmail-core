@@ -11,8 +11,6 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/jarrod-lowe/jmail-core/contract"
-	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
-	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
@@ -21,7 +19,9 @@ const (
 	threadID    = "thread"
 	deliveryIDs = "deliveryIds"
 	deliveredTo = "deliveredTo"
-	alsoIn      = "alsoIn" // another thread that its keys lead to, for whoever merges threads
+	alsoIn      = "alsoIn"   // another thread that its keys lead to, for whoever merges threads
+	threadBy    = "threadBy" // the rule that chose its thread, or core
+	placeBy     = "placeBy"  // the same for the place that it moved its thread to. If it didn't, there is none
 )
 
 // What a row holds of each long list. The stored envelope has all of it. The bytes are for lists of very long things, and
@@ -134,32 +134,15 @@ func setDeliveredTo(message rows.Item, addresses []types.AttributeValue) {
 	}
 }
 
-// newThread is the row of a thread that has no message yet.
-func (d *delivery) newThread(thread string) rows.Item {
-	row := rows.ThreadKey(d.account, thread)
-	row["unread"] = &types.AttributeValueMemberBOOL{Value: false}
-	// REMOVE IN STEP 5.3 of docs/design/IMPLEMENTATION-PLAN.md, when rules choose the place. Until then every message
-	// goes in the inbox: one that is suspect, so that it isn't hidden, and one of the account's own.
-	place := labels.Inbox
-	row[lists.Labels] = &types.AttributeValueMemberM{Value: rows.Item{place: lists.Entry(lists.ByCore, d.now().UnixMilli())}}
-	return row
-}
-
-// REMOVE IN STEP 5.3, when rules do this. Until then new mail brings the thread that it joins back to the inbox, from
-// wherever it was, so that nobody misses it. It never joins one in spam.
-func (d *delivery) backToInbox(thread rows.Item) rows.Item {
-	if lists.Place(thread) == labels.Inbox {
-		return thread
-	}
-	return lists.Move(thread, labels.Inbox, lists.ByCore, d.now().UnixMilli())
-}
-
 // The names in a thread's row of what puts its messages in order. Each is the position of a message.
 const (
 	first  = "first"
 	last   = "last"
 	lastIn = "lastIn" // of those that came to the account
 )
+
+// youWrote is in the row of a thread in which the account has written to somebody.
+const youWrote = "youWrote"
 
 // addTo changes a thread's row to have this message too. The row comes out the same whichever message came first. It
 // mustn't change what is inside a value, as the row from before has that too.
@@ -185,6 +168,9 @@ func (d *delivery) addTo(thread rows.Item, contentRev string) {
 	thread["people"] = listOf(people)
 	if in && at > text(thread[lastIn]) {
 		thread[lastIn], thread["unread"] = rows.Text(at), &types.AttributeValueMemberBOOL{Value: true}
+	}
+	if !in && d.audience == contract.AudienceParticipants {
+		thread[youWrote] = &types.AttributeValueMemberBOOL{Value: true}
 	}
 	thread["count"] = oneMore(thread["count"])
 	counts := maps.Clone(fields(thread["types"]))

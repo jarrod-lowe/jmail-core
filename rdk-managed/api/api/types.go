@@ -512,8 +512,8 @@ type ThreadChanges struct {
 type ThreadLabel struct {
 	// The label's ID
 	Id string `json:"id"`
-	// Who put it on. `you` is anybody with access to the account, and `core` is this service itself. There may be others,
-	// such as a rule
+	// Who put it on. `you` is anybody with access to the account, and `core` is this service itself. Any other is the ID
+	// of a rule
 	By string `json:"by"`
 	// When it was put on, in UTC
 	At time.Time `json:"at"`

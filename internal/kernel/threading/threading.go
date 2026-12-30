@@ -114,6 +114,9 @@ func (f *Finder) Find(ctx context.Context) (thread, other string, err error) {
 	return thread, "", err
 }
 
+// MayJoin says whether the message may join a thread that has this row. No rule can change that.
+func (f *Finder) MayJoin(thread rows.Item) bool { return !f.message.suspect() && isLive(thread) }
+
 // follow gives the thread that a strong key leads to, which may have gone, or nothing.
 func (f *Finder) follow(ctx context.Context, key string) (string, error) {
 	row, err := f.get(ctx, rows.StrongKey(f.account, f.message.Type, key))

@@ -4,9 +4,26 @@ Everything about rules is here: how one is stored and written, what it can do, a
 [MODULES.md](MODULES.md) has the other half, which is where a rule's information comes from.
 [ORGANISING.md](ORGANISING.md) says what labels, places and open messages mean.
 
+**"The rules engine itself must remain very, very simple. Complexity is in crafting the rules themselves, and individual
+points of complexity in plugins"** (the owner, 2026-12-31). So a feature that needs a cleverer engine is a module, an action
+or a rule instead.
+
 **The handler that runs rules is very simple. What is hard is in modules, and in core's carrying out of the actions**
 (the owner, 2026-12-28). [A spike](../../../spikes/rules/README.md) has run this design on invented mail. What it
 couldn't prove is [at the end](#still-open). It is all proposed, except where it names the owner.
+
+**Built so far** (5.3): the list for a message that arrives, with five of [its starting rules](#the-starting-rules), and
+the rules [after everything](#after-everything). The engine is `internal/kernel/rules/rules.go`, and the rules are in two
+data files beside it. The modules and the actions are in `internal/kernel/intake/place.go`. The owner agreed on 2026-12-31
+that until later steps need more:
+
+- **Every account runs the rules in core's own file.** Nobody can change a rule yet, so copies would all be the same, and a
+  corrected one would reach nobody. Step 6.14 gives each account its copy.
+- **There are only the parts that these rules use:** `is`, `isNot`, `exists` and `missing`, `joinThread` and `moveThread`.
+  Any other ends its rule, and is logged with the rule's ID.
+- **If the rules' code crashes, an error is logged,** and there is no alarm until step 8.5.
+- **The row of a message says which rule chose its thread, `threadBy`, and which its place, `placeBy`.** Each is `core` for a
+  rule after everything. If its thread stayed where it was, there is no `placeBy`.
 
 **A rule is a list of steps, read from top to bottom,** run **when** something happens. An account starts with [some
 rules](#the-starting-rules), and from then on they are like any you make. So "your rules" here means all of them. There

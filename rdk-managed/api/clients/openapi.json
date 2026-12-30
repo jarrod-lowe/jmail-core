@@ -2390,11 +2390,11 @@
             "type": "string"
           },
           "by": {
-            "description": "Who put it on. `you` is anybody with access to the account, and `core` is this service itself. There may be others,\nsuch as a rule\n",
+            "description": "Who put it on. `you` is anybody with access to the account, and `core` is this service itself. Any other is the ID\nof a rule\n",
             "examples": [
               "you"
             ],
-            "pattern": "^[a-z][a-zA-Z0-9]*$",
+            "pattern": "^[a-z][a-zA-Z0-9_-]*$",
             "type": "string"
           },
           "from": {

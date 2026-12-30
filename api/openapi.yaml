@@ -828,9 +828,9 @@ components:
         by:
           type: string
           description: |
-            Who put it on. `you` is anybody with access to the account, and `core` is this service itself. There may be others,
-            such as a rule
-          pattern: "^[a-z][a-zA-Z0-9]*$"
+            Who put it on. `you` is anybody with access to the account, and `core` is this service itself. Any other is the ID
+            of a rule
+          pattern: "^[a-z][a-zA-Z0-9_-]*$"
           examples: [you]
         at: { type: string, format: date-time, description: 'When it was put on, in UTC', examples: ["2026-12-30T00:15:00.123Z"] }
         from:

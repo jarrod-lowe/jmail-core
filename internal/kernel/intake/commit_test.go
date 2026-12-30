@@ -24,6 +24,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/awstest"
 	"github.com/jarrod-lowe/jmail-core/internal/dynamotest"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/files"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
@@ -271,6 +272,7 @@ func TestCommitStoresAMessage(t *testing.T) {
 			"suspect": boolean(false), "list": rows.Text("a"), "size": &types.AttributeValueMemberN{Value: "1.5"},
 		}),
 		"type": rows.Text("madeup"), "audience": rows.Text("account"), "thread": rows.Text(got.ThreadID), "read": boolean(false),
+		"threadBy": rows.Text("join"), "placeBy": rows.Text("core"),
 		"deliveryIds": listOf(texts([]string{"d1"})), "envelope": rows.Text(envelopeName), "fileCount": rows.Number(1),
 		"files": listOf([]types.AttributeValue{mapValue(rows.Item{
 			"id": rows.Text("raw"), "role": rows.Text("raw"), "name": rows.Text("raw.txt"), "size": rows.Number(7),
@@ -774,7 +776,7 @@ func TestTheBiggestMessageFits(t *testing.T) {
 	for n := range 19 {
 		row[deliveryIDs] = listOf(append(list(row[deliveryIDs]), rows.Text(strconv.Itoa(n)+long(255))))
 	}
-	thread := d.newThread("t1")
+	thread := lists.Move(rows.ThreadKey("a1", "t1"), "inbox", lists.ByCore, 1)
 	for n := range maxPeople { // each has written once
 		d.envelope.Participants = []contract.Participant{from}
 		d.envelope.Participants[0].Address.Value = strconv.Itoa(n) + long(999)
