@@ -384,7 +384,7 @@ and a restore has been tried for real.
 
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
-| 8.1 | `ses-mail` | [Change 5](architecture/SES-MAIL-CHANGES.md#5-retry-for-24-hours): retry for 24 hours, dead-letter queue, alarm | Permission removed and put back, the email still arrives |
+| 8.1 | `ses-mail` | [Change 5](architecture/SES-MAIL-CHANGES.md#5-retry-for-24-hours): retry for 24 hours, dead-letter queue, alarm. **Done in test (2026-12-30).** Prod gets it with its rule, in 3.22 | Permission removed and put back, the email still arrives, **once it is resent by hand** |
 | 8.2 | `ses-mail` | [Change 6](architecture/SES-MAIL-CHANGES.md#6-stop-hiding-errors): stop hiding errors. **Done** (2026-12-30) | As that page says |
 | 8.3 | core, email | `messages:lookup`, and the canary ID passed through. One PR in each | A canary email is found, with its labels |
 | 8.4 | `ses-mail` | [Change 7](architecture/SES-MAIL-CHANGES.md#7-the-canary-checks-jmail): the canary checks jmail | Stopping `receive` sets off the canary's alarm |
