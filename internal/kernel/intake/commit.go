@@ -26,6 +26,7 @@ import (
 	"github.com/aws/smithy-go"
 	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
@@ -328,7 +329,11 @@ func (d *delivery) addMessage(ctx context.Context, tx *commit.Tx) (string, error
 		return "", err
 	}
 	tx.Put(message)
-	tx.Put(d.threadRow(key, tx.Rev()))
+	row := d.threadRow(key, tx.Rev())
+	tx.Put(row)
+	if err := lists.Update(tx, d.account, thread, nil, row); err != nil {
+		return "", err
+	}
 	tx.PutUnread(rows.MessageInThread(d.account, thread, d.message, d.envelope.SortAt)) // it is as the message's row says
 	prep := rows.PrepKey(d.account, d.message)
 	tx.Delete(text(prep[rows.PK]), text(prep[rows.SK]))
@@ -355,6 +360,10 @@ func (d *delivery) addDelivery(ctx context.Context, tx *commit.Tx, message rows.
 	setDeliveredTo(message, append(list(message[deliveredTo]), texts(d.envelope.DeliveredTo)...))
 	tx.Put(message)
 	tx.Put(thread)
+	// Its place in each list is the same, but they have its rev.
+	if err := lists.Update(tx, d.account, id, thread, thread); err != nil {
+		return "", err
+	}
 	d.log(tx, id)
 	return id, nil
 }

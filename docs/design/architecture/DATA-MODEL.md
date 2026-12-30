@@ -69,7 +69,7 @@ have any.
 | `DEV` | `<device>` | Where to send [phone notifications](CLIENT-NEEDS.md#phone-notifications), which ones, and how much they say |
 | `RULES` | `META`, `<rule>` | Your [rules](RULES.md), each with its steps, `enabled`, and [`from`](RULES.md#when-starting-rules-change) if it is a copy of a starting rule. `META` holds the order of each list, the IDs of the starting rules this account has been given or has answered, and a `rev` that changes with any rule and when a label is deleted or restored |
 | `DUE` | `day#<yyyy-mm-dd>#<thread>`, `hour#<yyyy-mm-ddThh>#<thread>` | A thread's [timer](RULES.md#timers), one row at most, removed once it has come. **[A move cancels it](RULES.md#moving-a-thread-cancels-its-timer)**, unless one is set with the move. A date is in the account's time zone and has no hour, so that changing [either setting](ORGANISING.md#when-a-day-starts) needs no rows rewritten. A moment has its date and hour in UTC. Two queries, each from the oldest up to now, find all that is due |
-| `MONTH#<list>` | `<yyyy-mm>` | Threads in the list that month: total, unread, fingerprint. A list is any label, places and core's own included |
+| `MONTH#<list>` | `<yyyy-mm>` | Threads in the list whose `lastAt` is in that month, in UTC: `total`, `unread`, `fingerprint`. A list is any label, places and core's own included |
 | `VEC` | `<yyyy-mm-dd>` | Vectors by day, for search windows |
 | `WAITING` | `<msg>` | A message in no thread yet: a draft, or one of yours whose [rules are still to run](RULES.md#after-you-save-or-send), with the thread it asks for and its `rev`. Few, so one query finds a thread's, and sync compares them all. Removed by the commit that gives it a thread |
 | `ACTION` | `<id>` | State of a requested action |
@@ -86,7 +86,7 @@ have any.
 | `T#<thread>` | `M#<sortAt>#<msg>` | Membership. The time has 15 digits here |
 | `M#<msg>` | `META` | Envelope fields, `variables` among them, [what modules gave](MODULES.md#keeping-results) with the questions and answers (up to 40 KB), the type's `audience` and `untilDone` when committed, whether [its rules are still to run](RULES.md#after-you-save-or-send), read state, thread, for one of yours [`wantedThread` and `answers`](CLIENT-NEEDS.md#which-thread-a-message-of-yours-goes-in), and while it is leaving [what the rules chose when you pressed Send](RULES.md#before-a-message-goes), file list, content in use, vector count, the last 20 `deliveryId`s, [what the rules decided](RULES.md#actions) and which rule for each, [`done`](ORGANISING.md#messages-to-be-done) with who (you or a rule's ID) and when, the rule that wrote it if one did, for a private message how many times it has been saved, `rev` |
 | `M#<msg>` | `INDEX` | What has been indexed, and when |
-| `L#<list>` | `<lastAt>#<thread>` | List row, with the thread's `rev`. One for each of the thread's labels. Called a label row below |
+| `L#<list>` | `<lastAt>#<thread>` | List row, with the thread's `rev`. The time has 15 digits here too. One for each of the thread's labels. Called a label row below |
 | `K#<type>#<hash>` | `META` | Thread key → thread, and when last used. A weak key holds up to 10 of these, newest first |
 | `TAG#<key>#<hash of value>` | `META` | A [tag](RULES.md#tags) → its one thread, the value, when, and which rule |
 | `AD#<kind>#<value>` | `<sortAt>#<msg>` | Messages to or from an address, with role and vector count |
@@ -223,10 +223,17 @@ there are in all, and `deliveredToCut` is there if addresses were left out. The 
 envelope](#backup-restore-and-export), which is kept in S3 under the message's own prefix in `mail/`, so a purge
 removes it too.
 
-**What a new message writes so far** (3.6): its row, its thread, the membership and the log, and it removes `PREP`. The
+**What a new message writes so far** (3.7): its row, its thread, the membership and the log, a label row and a month row
+for each list, and it removes `PREP`. **Until rules choose the place (5.3), every new thread goes in `inbox`,** suspect
+mail and messages of yours too, so its lists are `inbox`, `all`, and `unread` if it is (the owner, 2026-12-30). The
 thread's ID is random, and not worked out from the message, so that an ID is never used again after its thread is
 deleted or merged. The price is that a message replayed after a restore gets a thread with a new ID. A repeated delivery
-writes the message, its thread, whose `rev` has to change, and a log row with no events.
+writes the message, its thread, whose `rev` has to change, the thread's label rows and months, which carry that `rev`,
+and a log row with no events.
+
+**A thread's row has its `labels` as a map,** from each label to its [entry](ORGANISING.md#labels), and its place is one of
+them. `unread` and `all` aren't in it, as they are worked out. A thread stored before 3.7 has no `labels` and is in no
+list. There are only made-up ones, in test.
 
 **A log row has IDs only:** `at` in milliseconds, `who` (such as `type#sample`), the `messages` and `threads` that
 changed, and the [`events`](TYPE-CONTRACT.md#3-events-from-core).
@@ -267,6 +274,13 @@ there is no history to keep, expire or replay.
 Each label, places and core's own included, has one row a month (`MONTH#<label>`), holding its thread counts and a **fingerprint**: the
 sum of a 64-bit hash of (thread ID, `rev`) over the threads in that label and month. A commit adjusts it
 with an `ADD` of new minus old. A client works out the same sum from the list it holds.
+
+**The hash** is the first 8 bytes of the SHA-256 of `<thread>#<rev>`, in UTF-8, as a big-endian number. The sum is modulo
+2^64. For thread `t1` with `rev` `r1` it is `7b6036dd0a6e6eaf` in hex. The number that core stores may be negative or
+longer, so it is only right modulo 2^64.
+
+**Months are in UTC,** whatever the account's time zone, so that core and every client agree on them. Early on 1 January
+in New Zealand, new mail still counts in December.
 
 1. The client sends each label with the first month it wants, its fingerprint for each month it
    holds, and for the latest two months one for each day as well.

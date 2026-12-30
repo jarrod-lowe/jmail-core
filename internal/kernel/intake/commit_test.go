@@ -285,6 +285,7 @@ func TestCommitStoresAMessage(t *testing.T) {
 				rows.PK: rows.Text("A#a1#T#" + got.ThreadID), rows.SK: rows.Text("META"), rows.Rev: rows.Text(rev), "contentRev": rows.Text(rev),
 				"subject": rows.Text("A title"), "preview": rows.Text("A preview"), "unread": boolean(true), "count": rows.Number(1),
 				"lastAt": rows.Number(1798589700123), "types": mapOf(rows.Item{"madeup": rows.Number(1)}),
+				"labels": mapOf(rows.Item{"inbox": mapOf(rows.Item{"by": rows.Text("core"), "at": rows.Number(now.UnixMilli())})}),
 				"people": listOf([]types.AttributeValue{mapOf(rows.Item{
 					"kind": rows.Text("madeup"), "value": rows.Text("someone@madeup.example"), "name": rows.Text("Someone"),
 				})}),
@@ -292,6 +293,13 @@ func TestCommitStoresAMessage(t *testing.T) {
 		} else if text(item[rows.SK]) != "M#001798589700123#"+got.MessageID {
 			t.Errorf("the message is in the thread as %s", text(item[rows.SK]))
 		}
+	}
+
+	w.checkLists(map[string]month{"inbox 2026-12": {1, 1}, "all 2026-12": {1, 1}, "unread 2026-12": {1, 1}})
+	for _, item := range w.rows("L#") {
+		same(t, "the row in a list", item, rows.Item{
+			rows.PK: item[rows.PK], rows.SK: rows.Text("001798589700123#" + got.ThreadID), rows.Rev: rows.Text(rev),
+		})
 	}
 
 	log := w.one("LOG")
@@ -362,6 +370,7 @@ func TestAMessageFromTheAccount(t *testing.T) {
 			t.Error("the thread's people aren't those it was sent to")
 		}
 	}
+	w.checkLists(map[string]month{"inbox 2026-12": {1, 0}, "all 2026-12": {1, 0}})
 }
 
 func TestTheSameDeliveryAgain(t *testing.T) {
@@ -411,6 +420,7 @@ func TestAnotherDelivery(t *testing.T) {
 			t.Error("the delivery counts as another message")
 		}
 	}
+	w.checkLists(map[string]month{"inbox 2026-12": {1, 1}, "all 2026-12": {1, 1}, "unread 2026-12": {1, 1}})
 	events := 0
 	logs := w.rows("LOG")
 	for _, log := range logs {
