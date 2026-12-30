@@ -488,6 +488,113 @@
         ],
         "type": "object"
       },
+      "ClientConnection": {
+        "description": "How one client connects",
+        "examples": [
+          {
+            "api": "https://api.madeup.example",
+            "client": "web",
+            "login": {
+              "clientId": "1example23456789",
+              "issuer": "https://issuer.madeup.example/pool",
+              "pages": "https://login.madeup.example",
+              "scopes": [
+                "openid",
+                "jmail-core/api"
+              ]
+            }
+          }
+        ],
+        "properties": {
+          "api": {
+            "description": "The API's address, with nothing after the host. It is the one that this call was made to",
+            "examples": [
+              "https://api.madeup.example"
+            ],
+            "format": "uri",
+            "type": "string"
+          },
+          "client": {
+            "description": "The client's name, as in the path",
+            "examples": [
+              "web"
+            ],
+            "pattern": "^[a-z][a-z0-9-]{0,31}$",
+            "type": "string"
+          },
+          "login": {
+            "description": "How to log somebody in, with OAuth's code flow and PKCE",
+            "examples": [
+              {
+                "clientId": "1example23456789",
+                "issuer": "https://issuer.madeup.example/pool",
+                "pages": "https://login.madeup.example",
+                "scopes": [
+                  "openid",
+                  "jmail-core/api"
+                ]
+              }
+            ],
+            "properties": {
+              "clientId": {
+                "description": "The client's ID at the login pages. It is no secret",
+                "examples": [
+                  "1example23456789"
+                ],
+                "pattern": "^[a-zA-Z0-9]+$",
+                "type": "string"
+              },
+              "issuer": {
+                "description": "Who the tokens are from",
+                "examples": [
+                  "https://issuer.madeup.example/pool"
+                ],
+                "format": "uri",
+                "type": "string"
+              },
+              "pages": {
+                "description": "The address of the login pages, with nothing after the host",
+                "examples": [
+                  "https://login.madeup.example"
+                ],
+                "format": "uri",
+                "type": "string"
+              },
+              "scopes": {
+                "description": "What the client can ask for at a login",
+                "examples": [
+                  [
+                    "openid",
+                    "jmail-core/api"
+                  ]
+                ],
+                "items": {
+                  "examples": [
+                    "jmail-core/api"
+                  ],
+                  "pattern": "^[!-~]+$",
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array"
+              }
+            },
+            "required": [
+              "issuer",
+              "pages",
+              "clientId",
+              "scopes"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "client",
+          "api",
+          "login"
+        ],
+        "type": "object"
+      },
       "ClientPhrase": {
         "description": "Plain text in ICU MessageFormat, with only `{name}` and `{name, plural, …}`. It is never HTML",
         "examples": [
@@ -3317,6 +3424,66 @@
           }
         ],
         "summary": "Moves threads, or marks them read or unread",
+        "tags": [
+          "client"
+        ]
+      }
+    },
+    "/v1/clients/{name}": {
+      "get": {
+        "description": "Gives what a client needs to log somebody in and to make the other calls. It holds only addresses and IDs that a\nclient shows to anyone who looks, and nothing about a person or an account.\n\nIt has a limit on requests of its own. More fields may come, and none changes its meaning.\n",
+        "operationId": "getClient",
+        "parameters": [
+          {
+            "description": "The client's name in core, which isn't its client ID. One that core doesn't have gets a 404",
+            "example": "web",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 32,
+              "pattern": "^[a-z][a-z0-9-]{0,31}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The API's host, which every HTTP client sends by itself. The reply's `api` is made from it",
+            "example": "api.madeup.example",
+            "in": "header",
+            "name": "Host",
+            "schema": {
+              "maxLength": 253,
+              "pattern": "^[A-Za-z0-9.-]{1,253}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientConnection"
+                }
+              }
+            },
+            "description": "How the client connects"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          }
+        },
+        "security": [],
+        "summary": "How a client connects",
         "tags": [
           "client"
         ]

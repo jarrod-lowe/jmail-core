@@ -48,7 +48,7 @@ func PointAgain(
 			if stop = !isThere(row) || !ready(row); stop {
 				return nil
 			}
-			f.lives[thread] = true // as it will be
+			f.lives[thread], f.again = true, true // it will be
 			for _, k := range some {
 				f.message = k.message
 				if k.weak {

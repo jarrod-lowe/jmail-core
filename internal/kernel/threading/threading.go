@@ -65,6 +65,7 @@ type Finder struct {
 	lives          map[string]bool // whether the keys that lead to each thread count
 	own            []string        // the addresses that the account holds, once they were needed
 	ownRead        bool
+	again          bool // the message isn't a new one, and takes no key from another thread
 	pointed        bool // it has written the row of a key
 }
 
@@ -180,14 +181,14 @@ func (f *Finder) Point(ctx context.Context, thread string) error {
 	return nil
 }
 
-// point leaves a key that leads to a live thread. But the message whose key it is takes it from one that reserved it.
+// point leaves a key that leads to a live thread. But a new message takes its own key from one that reserved it.
 func (f *Finder) point(ctx context.Context, key, thread string, reserve bool) error {
 	item := rows.StrongKey(f.account, f.message.Type, key)
 	row, err := f.get(ctx, item)
 	if err != nil {
 		return err
 	}
-	if row != nil && (reserve || !reserved(row)) {
+	if row != nil && (reserve || !reserved(row) || f.again && text(row[threadName]) != thread) {
 		live, err := f.live(ctx, text(row[threadName]))
 		if err != nil || live {
 			return err
@@ -242,8 +243,8 @@ func (f *Finder) choose(ctx context.Context, thread string) (string, error) {
 	return thread, nil
 }
 
-// live says whether a thread that the message doesn't go in is there and not in spam. The change doesn't rely on it, which would cost it
-// a check for each: a thread that goes a moment later leaves keys behind anyway, and they count as absent.
+// live says whether a thread that the message doesn't go in is there and not in spam. The change doesn't rely on it, which
+// would cost it a check for each: a thread that goes a moment later leaves keys behind anyway, and they count as absent.
 func (f *Finder) live(ctx context.Context, thread string) (bool, error) {
 	if live, ok := f.lives[thread]; ok {
 		return live, nil

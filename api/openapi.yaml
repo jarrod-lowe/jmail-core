@@ -25,6 +25,40 @@ tags:
   - { name: client, description: Calls that a client makes }
   - { name: type, description: Calls that a type of message makes }
 paths:
+  /v1/clients/{name}:
+    get:
+      operationId: getClient
+      x-rdk-function: clients
+      security: [{ anyone: [] }]
+      tags: [client]
+      summary: How a client connects
+      description: |
+        Gives what a client needs to log somebody in and to make the other calls. It holds only addresses and IDs that a
+        client shows to anyone who looks, and nothing about a person or an account.
+
+        It has a limit on requests of its own. More fields may come, and none changes its meaning.
+      parameters:
+        - name: name
+          in: path
+          required: true
+          description: The client's name in core, which isn't its client ID. One that core doesn't have gets a 404
+          schema: { type: string, maxLength: 32, pattern: "^[a-z][a-z0-9-]{0,31}$" }
+          example: web
+        # A client does nothing for this. It is here because rdk gives a method only what this document has, and the
+        # reply says which address the API was asked at.
+        - name: Host
+          in: header
+          description: The API's host, which every HTTP client sends by itself. The reply's `api` is made from it
+          schema: { type: string, maxLength: 253, pattern: "^[A-Za-z0-9.-]{1,253}$" }
+          example: api.madeup.example
+      responses:
+        "200":
+          description: How the client connects
+          content: { application/json: { schema: { $ref: "#/components/schemas/ClientConnection" } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
+        "500": { $ref: "#/components/responses/Failed" }
   /v1/startup:
     get:
       operationId: startup
@@ -497,6 +531,53 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
           example: { error: { kind: serverFail } }
   schemas:
+    ClientConnection:
+      type: object
+      description: How one client connects
+      required: [client, api, login]
+      properties:
+        client:
+          type: string
+          description: The client's name, as in the path
+          pattern: "^[a-z][a-z0-9-]{0,31}$"
+          examples: [web]
+        api:
+          type: string
+          format: uri
+          description: The API's address, with nothing after the host. It is the one that this call was made to
+          examples: [https://api.madeup.example]
+        login:
+          type: object
+          description: How to log somebody in, with OAuth's code flow and PKCE
+          required: [issuer, pages, clientId, scopes]
+          properties:
+            issuer:
+              type: string
+              format: uri
+              description: Who the tokens are from
+              examples: [https://issuer.madeup.example/pool]
+            pages:
+              type: string
+              format: uri
+              description: The address of the login pages, with nothing after the host
+              examples: [https://login.madeup.example]
+            clientId:
+              type: string
+              description: The client's ID at the login pages. It is no secret
+              pattern: "^[a-zA-Z0-9]+$"
+              examples: [1example23456789]
+            scopes:
+              type: array
+              description: What the client can ask for at a login
+              minItems: 1
+              items: { type: string, pattern: "^[!-~]+$", examples: [jmail-core/api] }
+              examples: [[openid, jmail-core/api]]
+          examples:
+            - { issuer: "https://issuer.madeup.example/pool", pages: "https://login.madeup.example", clientId: 1example23456789, scopes: [openid, jmail-core/api] }
+      examples:
+        - client: web
+          api: https://api.madeup.example
+          login: { issuer: "https://issuer.madeup.example/pool", pages: "https://login.madeup.example", clientId: 1example23456789, scopes: [openid, jmail-core/api] }
     Startup:
       type: object
       description: What a client needs to open
@@ -1620,6 +1701,13 @@ components:
           description: The name of the parameter, or the place in the body, such as /labels/0. It is empty for the whole body
           examples: [limit]
   securitySchemes:
+    anyone:
+      type: http
+      scheme: none
+      x-rdk-auth: open
+      x-rdk-requests-per-second: 1
+      x-rdk-burst: 10
+      description: A client needs this before anyone can log in, and it tells nothing private
     login:
       type: http
       scheme: bearer

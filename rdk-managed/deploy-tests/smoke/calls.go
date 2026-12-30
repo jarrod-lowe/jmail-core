@@ -30,7 +30,7 @@ func (c CoreClient) LoggedInAs(login deploytest.Login) CoreClient {
 }
 
 // Unsigned is a client whose requests are not signed and have no login token, so AWS has to refuse
-// them.
+// them, unless anyone may make the call.
 func (c CoreClient) Unsigned() CoreClient { return CoreClient{c.client.Unsigned()} }
 
 // WithoutRetry is a client that takes AWS's first answer. The others send a request again for up
@@ -394,6 +394,33 @@ func (c CoreClient) ModifyThreads(request CoreModifyThreadsRequest) *deploytest.
 		Login:       true,
 		Body:        request.Body,
 		ContentType: "application/json",
+	})
+}
+
+// CoreGetClientRequest is a request for getClient.
+type CoreGetClientRequest struct {
+	Name   string // {name} in the path
+	Query  url.Values
+	Header http.Header
+}
+
+// GetClient sends GET /v1/clients/{name}. Anyone may make the call.
+//
+// Gives what a client needs to log somebody in and to make the other calls. It holds only addresses and IDs that a
+// client shows to anyone who looks, and nothing about a person or an account.
+//
+// It has a limit on requests of its own. More fields may come, and none changes its meaning.
+func (c CoreClient) GetClient(request CoreGetClientRequest) *deploytest.Reply {
+	return c.client.Send(deploytest.Request{
+		Call:   "getClient",
+		Method: "GET",
+		Path:   "/v1/clients/{name}",
+		Variables: map[string]string{
+			"name": request.Name,
+		},
+		Query:  request.Query,
+		Header: request.Header,
+		Open:   true,
 	})
 }
 

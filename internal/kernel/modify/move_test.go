@@ -264,6 +264,20 @@ func TestOutOfSpamAThreadTakesNoKeys(t *testing.T) {
 	})
 }
 
+// Not even its own message's key, if an answer in another thread reserved it. A forged message could have any key.
+func TestOutOfSpamAThreadTakesNoReservedKey(t *testing.T) {
+	everywhere(t, dynamotest.Faults{}, func(t *testing.T, w *world) {
+		id := w.told(start, true, "a").ThreadID
+		w.one("k1", Change{Thread: id, Place: "spam", Seen: start})
+		other := w.told(start.Add(time.Minute), false, "b", "a").ThreadID
+		w.one("k2", Change{Thread: id, Place: "inbox", Seen: start})
+		if key := w.keyOfMessage("a"); other == id || text(key["thread"]) != other {
+			t.Error("the key doesn't lead to the thread of the answer")
+		}
+		w.check(2, id, other)
+	})
+}
+
 // No key is pointed for a move that isn't made.
 func TestNoKeysForAMoveThatIsNotMade(t *testing.T) {
 	everywhere(t, dynamotest.Faults{}, func(t *testing.T, w *world) {
