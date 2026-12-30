@@ -446,7 +446,8 @@ spam or trash, core then registers those of its keys that nothing else uses.
 **A stranger can write any key**, so two rules limit what that does. A key reserved for a message not yet seen counts
 only if it and the message that reserved it share a participant besides the account's own addresses, which are those it
 holds and those that either was delivered to. The price is that two people who each answer only the account, about
-something core never saw, are in two threads (the owner, 2026-12-31). And a thread in spam takes a new message only
+something core never saw, are in two threads (the owner, 2026-12-31). Of the stored message, only the participants [in
+its row](DATA-MODEL.md#commits) count: the first 100, its senders first. And a thread in spam takes a new message only
 [from the same verified sender](DATA-MODEL.md#trash-spam-and-new-mail).
 
 A key that leads to a thread being purged counts as absent. So does one that leads to a thread in spam, unless this
