@@ -19,7 +19,7 @@ func (h *Handler) ListThreads(
 ) (api.ListThreadsReply, error) {
 	config, err := caller.OneAccount(ctx, request.Acct)
 	if errors.Is(err, limits.ErrRefused) {
-		return api.ListThreads404{Body: api.Error{Error: api.ErrorError{Kind: api.ErrorErrorKindNotFound}}}, nil
+		return api.ListThreads404{Body: notFound()}, nil
 	}
 	if err != nil {
 		return nil, err
@@ -34,21 +34,22 @@ func (h *Handler) ListThreads(
 func threadPage(page lists.Page) api.ThreadPage {
 	threads := make([]api.ListedThread, len(page.Threads))
 	for i, t := range page.Threads {
-		people := make([]api.Person, len(t.People))
-		for j, p := range t.People {
-			people[j] = api.Person{Kind: p.Kind, Value: p.Value}
-			if p.Name != "" {
-				people[j].Name = &p.Name
-			}
-		}
-		types := make([]api.TypeCount, 0, len(t.Types))
-		for _, name := range slices.Sorted(maps.Keys(t.Types)) {
-			types = append(types, api.TypeCount{Type: name, Count: t.Types[name]})
-		}
-		threads[i] = api.ListedThread{
-			Id: t.ID, Rev: t.Rev, Subject: t.Subject, People: people, Preview: t.Preview, Unread: t.Unread,
-			LastAt: t.LastAt, Count: t.Count, Types: types, Place: t.Place,
-		}
+		threads[i] = listed(t)
 	}
 	return api.ThreadPage{Threads: threads, More: page.More}
+}
+
+func listed(t lists.Thread) api.ListedThread {
+	people := make([]api.Person, len(t.People))
+	for i, p := range t.People {
+		people[i] = api.Person{Kind: p.Kind, Value: p.Value, Name: unlessEmpty(p.Name)}
+	}
+	types := make([]api.TypeCount, 0, len(t.Types))
+	for _, name := range slices.Sorted(maps.Keys(t.Types)) {
+		types = append(types, api.TypeCount{Type: name, Count: t.Types[name]})
+	}
+	return api.ListedThread{
+		Id: t.ID, Rev: t.Rev, Subject: t.Subject, People: people, Preview: t.Preview, Unread: t.Unread,
+		LastAt: t.LastAt, Count: t.Count, Types: types, Place: t.Place,
+	}
 }

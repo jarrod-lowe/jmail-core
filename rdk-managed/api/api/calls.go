@@ -18,10 +18,24 @@ type Calls interface {
 	// login, as the calls of a client do, so that it checks the function that answers those.
 	CheckLimits(ctx context.Context, request CheckLimitsRequest, caller limits.Limits) (CheckLimitsReply, error)
 
+	// GetContent answers GET /v1/accounts/{acct}/messages/{message}/content/{version}.
+	//
+	// A version never changes, so a client needs it only once. Only the version that the message has now is there. Any
+	// other gets a 404, and so does a message that isn't there, or an account that isn't the caller's.
+	GetContent(ctx context.Context, request GetContentRequest, caller limits.Limits) (GetContentReply, error)
+
 	// ListThreads answers GET /v1/accounts/{acct}/threads.
 	//
 	// Gives up to 50, the one with the latest message first. An account that isn't the caller's gets a 404.
 	ListThreads(ctx context.Context, request ListThreadsRequest, caller limits.Limits) (ListThreadsReply, error)
+
+	// GetThread answers GET /v1/accounts/{acct}/threads/{thread}.
+	//
+	// Gives up to 50 messages, the newest first. If they take too much room for one reply, there are fewer, and `more` is
+	// true. A thread that isn't there, and an account that isn't the caller's, get a 404.
+	//
+	// Reading a thread doesn't mark it as read.
+	GetThread(ctx context.Context, request GetThreadRequest, caller limits.Limits) (GetThreadReply, error)
 
 	// Startup answers GET /v1/startup.
 	//
@@ -141,6 +155,132 @@ func (r CheckLimits500) replyCheckLimits() httpapi.Reply {
 	}
 }
 
+// GetContentRequest is a request to GET /v1/accounts/{acct}/messages/{message}/content/{version}, checked against the API's document.
+type GetContentRequest struct {
+	Caller httpapi.Login `json:"-"`
+	// The ID of the account that the call is for
+	Acct string
+	// The ID of the message
+	Message string
+	// Which version of its content, as the message in its thread says
+	Version string
+}
+
+// GetContentReply is an answer to GET /v1/accounts/{acct}/messages/{message}/content/{version}: GetContent200, GetContent400, GetContent401, GetContent403, GetContent404, GetContent429 or GetContent500.
+type GetContentReply interface {
+	replyGetContent() httpapi.Reply
+}
+
+// GetContent200 is the answer 200 to GET /v1/accounts/{acct}/messages/{message}/content/{version}.
+//
+// The message's body
+type GetContent200 struct {
+	// The reply says what is in somebody's mail, so nothing on the way may keep it
+	CacheControl GetContent200CacheControl
+	Body         Body
+}
+
+func (r GetContent200) replyGetContent() httpapi.Reply {
+	return httpapi.Reply{
+		Schema: "reply.GetContent200",
+		Status: 200,
+		Headers: []httpapi.Header{
+			{Name: "Cache-Control", Field: "CacheControl", Value: r.CacheControl},
+		},
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// GetContent400 is the answer 400 to GET /v1/accounts/{acct}/messages/{message}/content/{version}.
+//
+// The request is not what this document says. The kind is `invalidRequest`
+type GetContent400 struct {
+	Body Error
+}
+
+func (r GetContent400) replyGetContent() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.GetContent400",
+		Status:      400,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// GetContent401 is the answer 401 to GET /v1/accounts/{acct}/messages/{message}/content/{version}.
+//
+// There is no login token, or it has expired or isn't ours, so AWS refused the request before it reached core
+type GetContent401 struct {
+	Body AWSRefusal
+}
+
+func (r GetContent401) replyGetContent() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.GetContent401",
+		Status:      401,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// GetContent403 is the answer 403 to GET /v1/accounts/{acct}/messages/{message}/content/{version}.
+//
+// The caller may not make this call, or has no account and the call needs one. The kind is `forbidden`
+type GetContent403 struct {
+	Body Error
+}
+
+func (r GetContent403) replyGetContent() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.GetContent403",
+		Status:      403,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// GetContent404 is the answer 404 to GET /v1/accounts/{acct}/messages/{message}/content/{version}.
+//
+// There is no such thing, or the caller may not know that there is. The kind is `notFound`
+type GetContent404 struct {
+	Body Error
+}
+
+func (r GetContent404) replyGetContent() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.GetContent404",
+		Status:      404,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// GetContent429 is the answer 429 to GET /v1/accounts/{acct}/messages/{message}/content/{version}.
+//
+// There are too many requests, so AWS refused this one before it reached core. Try again later
+type GetContent429 struct {
+	Body AWSRefusal
+}
+
+func (r GetContent429) replyGetContent() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.GetContent429",
+		Status:      429,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// GetContent500 is the answer 500 to GET /v1/accounts/{acct}/messages/{message}/content/{version}.
+//
+// Core failed. The kind is `serverFail`
+type GetContent500 struct {
+	Body Error
+}
+
+func (r GetContent500) replyGetContent() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.GetContent500",
+		Status:      500,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
 // ListThreadsRequest is a request to GET /v1/accounts/{acct}/threads, checked against the API's document.
 type ListThreadsRequest struct {
 	Caller httpapi.Login `json:"-"`
@@ -217,7 +357,7 @@ func (r ListThreads403) replyListThreads() httpapi.Reply {
 
 // ListThreads404 is the answer 404 to GET /v1/accounts/{acct}/threads.
 //
-// There is no such account, or the caller may not know that there is. The kind is `notFound`
+// There is no such thing, or the caller may not know that there is. The kind is `notFound`
 type ListThreads404 struct {
 	Body Error
 }
@@ -255,6 +395,133 @@ type ListThreads500 struct {
 func (r ListThreads500) replyListThreads() httpapi.Reply {
 	return httpapi.Reply{
 		Schema:      "reply.ListThreads500",
+		Status:      500,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// GetThreadRequest is a request to GET /v1/accounts/{acct}/threads/{thread}, checked against the API's document.
+type GetThreadRequest struct {
+	Caller httpapi.Login `json:"-"`
+	// The ID of the account that the call is for
+	Acct string
+	// The ID of the thread
+	Thread string
+	// With `auto`, the latest message and the newest unread ones come with their bodies, up to 5 in all. Without it, no
+	// message does
+	Content *GetThreadContent
+}
+
+// GetThreadReply is an answer to GET /v1/accounts/{acct}/threads/{thread}: GetThread200, GetThread400, GetThread401, GetThread403, GetThread404, GetThread429 or GetThread500.
+type GetThreadReply interface {
+	replyGetThread() httpapi.Reply
+}
+
+// GetThread200 is the answer 200 to GET /v1/accounts/{acct}/threads/{thread}.
+//
+// The thread and its messages
+type GetThread200 struct {
+	// The reply says what is in somebody's mail, so nothing on the way may keep it
+	CacheControl GetThread200CacheControl
+	Body         ReadThread
+}
+
+func (r GetThread200) replyGetThread() httpapi.Reply {
+	return httpapi.Reply{
+		Schema: "reply.GetThread200",
+		Status: 200,
+		Headers: []httpapi.Header{
+			{Name: "Cache-Control", Field: "CacheControl", Value: r.CacheControl},
+		},
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// GetThread400 is the answer 400 to GET /v1/accounts/{acct}/threads/{thread}.
+//
+// The request is not what this document says. The kind is `invalidRequest`
+type GetThread400 struct {
+	Body Error
+}
+
+func (r GetThread400) replyGetThread() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.GetThread400",
+		Status:      400,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// GetThread401 is the answer 401 to GET /v1/accounts/{acct}/threads/{thread}.
+//
+// There is no login token, or it has expired or isn't ours, so AWS refused the request before it reached core
+type GetThread401 struct {
+	Body AWSRefusal
+}
+
+func (r GetThread401) replyGetThread() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.GetThread401",
+		Status:      401,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// GetThread403 is the answer 403 to GET /v1/accounts/{acct}/threads/{thread}.
+//
+// The caller may not make this call, or has no account and the call needs one. The kind is `forbidden`
+type GetThread403 struct {
+	Body Error
+}
+
+func (r GetThread403) replyGetThread() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.GetThread403",
+		Status:      403,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// GetThread404 is the answer 404 to GET /v1/accounts/{acct}/threads/{thread}.
+//
+// There is no such thing, or the caller may not know that there is. The kind is `notFound`
+type GetThread404 struct {
+	Body Error
+}
+
+func (r GetThread404) replyGetThread() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.GetThread404",
+		Status:      404,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// GetThread429 is the answer 429 to GET /v1/accounts/{acct}/threads/{thread}.
+//
+// There are too many requests, so AWS refused this one before it reached core. Try again later
+type GetThread429 struct {
+	Body AWSRefusal
+}
+
+func (r GetThread429) replyGetThread() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.GetThread429",
+		Status:      429,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// GetThread500 is the answer 500 to GET /v1/accounts/{acct}/threads/{thread}.
+//
+// Core failed. The kind is `serverFail`
+type GetThread500 struct {
+	Body Error
+}
+
+func (r GetThread500) replyGetThread() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.GetThread500",
 		Status:      500,
 		ContentType: "application/json", Body: r.Body,
 	}

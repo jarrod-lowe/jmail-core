@@ -1,9 +1,11 @@
 package intake
 
 import (
+	"cmp"
 	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
+	"maps"
 	"slices"
 	"strconv"
 
@@ -18,6 +20,7 @@ const (
 	threadID    = "thread"
 	deliveryIDs = "deliveryIds"
 	deliveredTo = "deliveredTo"
+	alsoIn      = "alsoIn" // another thread that its keys lead to, for whoever merges threads
 )
 
 // What a row holds of each long list. The stored envelope has all of it. The bytes are for lists of very long things, and
@@ -130,35 +133,111 @@ func setDeliveredTo(message rows.Item, addresses []types.AttributeValue) {
 	}
 }
 
-// threadRow is the row of a new thread that has only this message. Its people are those who wrote the message, or those
-// it went to if it is from the account.
-func (d *delivery) threadRow(key rows.Item, contentRev string) rows.Item {
-	e := d.envelope
-	in := e.Direction == contract.DirectionIn
-	people := []types.AttributeValue{}
-	for _, p := range e.Participants {
-		if (p.Role == contract.RoleFrom) != in || len(people) == maxPeople {
-			continue
-		}
-		person := rows.Item{"kind": rows.Text(p.Address.Kind), "value": rows.Text(p.Address.Value)}
-		if p.Name != "" {
-			person["name"] = rows.Text(p.Name)
-		}
-		people = append(people, &types.AttributeValueMemberM{Value: person})
-	}
-	key["subject"] = rows.Text(e.Title)
-	key["people"] = listOf(people)
-	key["preview"] = rows.Text(e.Preview)
-	key["unread"] = &types.AttributeValueMemberBOOL{Value: in}
-	key["lastAt"] = rows.Number(e.SortAt.UnixMilli())
-	key["count"] = rows.Number(1)
-	key["types"] = &types.AttributeValueMemberM{Value: rows.Item{d.kind: rows.Number(1)}}
-	key["contentRev"] = rows.Text(contentRev)
+// newThread is the row of a thread that has no message yet.
+func (d *delivery) newThread(thread string) rows.Item {
+	row := rows.ThreadKey(d.account, thread)
+	row["unread"] = &types.AttributeValueMemberBOOL{Value: false}
 	// REMOVE IN STEP 5.3 of docs/design/IMPLEMENTATION-PLAN.md, when rules choose the place. Until then every message
 	// goes in the inbox: one that is suspect, so that it isn't hidden, and one of the account's own.
 	place := lists.Inbox
-	key[lists.Labels] = &types.AttributeValueMemberM{Value: rows.Item{place: lists.Entry("core", d.now().UnixMilli())}}
-	return key
+	row[lists.Labels] = &types.AttributeValueMemberM{Value: rows.Item{place: lists.Entry("core", d.now().UnixMilli())}}
+	return row
+}
+
+// The names in a thread's row of what puts its messages in order. Each is the position of a message.
+const (
+	first  = "first"
+	last   = "last"
+	lastIn = "lastIn" // of those that came to the account
+)
+
+// addTo changes a thread's row to have this message too. The row comes out the same whichever message came first. It
+// mustn't change what is inside a value, as the row from before has that too.
+func (d *delivery) addTo(thread rows.Item, contentRev string) {
+	e := d.envelope
+	in := e.Direction == contract.DirectionIn
+	at := rows.Position(e.SortAt, d.message)
+	if was := text(thread[first]); was == "" || at < was {
+		thread[first], thread["subject"] = rows.Text(at), rows.Text(e.Title)
+	}
+	if at > text(thread[last]) {
+		thread[last], thread["preview"] = rows.Text(at), rows.Text(e.Preview)
+		thread["lastAt"] = rows.Number(e.SortAt.UnixMilli())
+	}
+	// Its people are those who wrote to the account. Until somebody has, they are those the account wrote to.
+	people := list(thread["people"])
+	if in && thread[lastIn] == nil {
+		people = nil
+	}
+	if in || thread[lastIn] == nil {
+		people = newestPeople(append(d.people(at), people...))
+	}
+	thread["people"] = listOf(people)
+	if in && at > text(thread[lastIn]) {
+		thread[lastIn], thread["unread"] = rows.Text(at), &types.AttributeValueMemberBOOL{Value: true}
+	}
+	thread["count"] = oneMore(thread["count"])
+	counts := maps.Clone(fields(thread["types"]))
+	if counts == nil {
+		counts = rows.Item{}
+	}
+	counts[d.kind] = oneMore(counts[d.kind])
+	thread["types"] = mapValue(counts)
+	thread["contentRev"] = rows.Text(contentRev)
+}
+
+// people are the first few who wrote the message, or whom it went to if it is from the account, with its position.
+func (d *delivery) people(at string) []types.AttributeValue {
+	in := d.envelope.Direction == contract.DirectionIn
+	var people []types.AttributeValue
+	for _, p := range d.envelope.Participants {
+		if (p.Role == contract.RoleFrom) != in {
+			continue
+		}
+		person := rows.Item{"kind": rows.Text(p.Address.Kind), "value": rows.Text(p.Address.Value), last: rows.Text(at)}
+		if p.Name != "" {
+			person["name"] = rows.Text(p.Name)
+		}
+		if people = newestPeople(append(people, mapValue(person))); len(people) == maxPeople {
+			break
+		}
+	}
+	return people
+}
+
+// newestPeople are the few whose last message is the newest, each once, as that message has them. Those of one message
+// stay in order.
+func newestPeople(people []types.AttributeValue) []types.AttributeValue {
+	slices.SortStableFunc(people, func(a, b types.AttributeValue) int {
+		return cmp.Compare(text(fields(b)[last]), text(fields(a)[last]))
+	})
+	had := map[contract.Address]bool{}
+	people = slices.DeleteFunc(people, func(v types.AttributeValue) bool {
+		person := fields(v)
+		address := contract.Address{Kind: text(person["kind"]), Value: text(person["value"])}
+		twice := had[address]
+		had[address] = true
+		return twice
+	})
+	return people[:min(len(people), maxPeople)]
+}
+
+func oneMore(value types.AttributeValue) types.AttributeValue {
+	n, _ := value.(*types.AttributeValueMemberN)
+	if n == nil {
+		return rows.Number(1)
+	}
+	was, _ := strconv.ParseInt(n.Value, 10, 64) // core wrote it
+	return rows.Number(was + 1)
+}
+
+func mapValue(item rows.Item) types.AttributeValue { return &types.AttributeValueMemberM{Value: item} }
+
+func fields(value types.AttributeValue) rows.Item {
+	if v, ok := value.(*types.AttributeValueMemberM); ok {
+		return v.Value
+	}
+	return nil
 }
 
 // start is as much of the start of a list as a row holds.

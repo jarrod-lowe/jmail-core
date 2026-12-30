@@ -17,6 +17,8 @@ const (
 	getStartup     = "GET /v1/startup"
 	getWords       = "GET /v1/words"
 	getThreads     = "GET /v1/accounts/{acct}/threads"
+	getThread      = "GET /v1/accounts/{acct}/threads/{thread}"
+	getContent     = "GET /v1/accounts/{acct}/messages/{message}/content/{version}"
 	getCheckLimits = "GET /sys/v1/checks/limits"
 )
 
@@ -32,15 +34,25 @@ func claims() map[string]string {
 	}
 }
 
-// send makes a request, with a query that is good for its route.
+// send makes a request, with a path and a query that are good for its route.
 func send(t *testing.T, caller limits.Limits, route string, token map[string]string) apitest.Reply {
 	t.Helper()
 	return sendWith(t, caller, route, map[string]string{getThreads: "list=inbox", getWords: "lang=mi"}[route], token)
 }
 
-// sendWith makes a request go through the checks of the token and against the API's document, as a real one does. The
-// routes are written out again from rdk-managed/api/api/dispatch.go.
 func sendWith(t *testing.T, caller limits.Limits, route, query string, token map[string]string) apitest.Reply {
+	t.Helper()
+	return sendTo(t, caller, route, map[string]map[string]string{
+		getThreads: {"acct": "a1"}, getThread: {"acct": "a1", "thread": madeUpThread},
+		getContent: {"acct": "a1", "message": madeUpThread, "version": strings.Repeat("0", 64)},
+	}[route], query, token)
+}
+
+// sendTo makes a request go through the checks of the token and against the API's document, as a real one does. The
+// routes are written out again from rdk-managed/api/api/dispatch.go.
+func sendTo(
+	t *testing.T, caller limits.Limits, route string, path map[string]string, query string, token map[string]string,
+) apitest.Reply {
 	t.Helper()
 	h := newHandler(t)
 	d := apitest.Dispatcher(t, "api", h, map[string]httpapi.Route{
@@ -48,12 +60,13 @@ func sendWith(t *testing.T, caller limits.Limits, route, query string, token map
 		getWords:   apitest.Route(t, "api", "words", h.Words, httpapi.Parameter{Name: "lang", In: "query", Field: "Lang"}),
 		getThreads: apitest.Route(t, "api", "listThreads", h.ListThreads,
 			httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"}, httpapi.Parameter{Name: "list", In: "query", Field: "List"}),
+		getThread: apitest.Route(t, "api", "getThread", h.GetThread, httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"},
+			httpapi.Parameter{Name: "thread", In: "path", Field: "Thread"}, httpapi.Parameter{Name: "content", In: "query", Field: "Content"}),
+		getContent: apitest.Route(t, "api", "getContent", h.GetContent, httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"},
+			httpapi.Parameter{Name: "message", In: "path", Field: "Message"}, httpapi.Parameter{Name: "version", In: "path", Field: "Version"}),
 		getCheckLimits: apitest.Route(t, "api", "checkLimits", h.CheckLimits),
 	}, func(context.Context, events.APIGatewayV2HTTPRequest) (any, error) { return caller, nil })
-	request := events.APIGatewayV2HTTPRequest{RouteKey: route, RawQueryString: query}
-	if route == getThreads {
-		request.PathParameters = map[string]string{"acct": "a1"}
-	}
+	request := events.APIGatewayV2HTTPRequest{RouteKey: route, RawQueryString: query, PathParameters: path}
 	if name, value, ok := strings.Cut(query, "="); ok {
 		request.QueryStringParameters = map[string]string{name: value}
 	}
@@ -67,7 +80,7 @@ func sendWith(t *testing.T, caller limits.Limits, route, query string, token map
 	if err != nil {
 		t.Fatal(err)
 	}
-	return apitest.Reply{Status: reply.StatusCode, ContentType: reply.Headers["content-type"], Body: reply.Body}
+	return apitest.Reply{Status: reply.StatusCode, ContentType: reply.Headers["content-type"], CacheControl: reply.Headers["cache-control"], Body: reply.Body}
 }
 
 // API Gateway refuses these before the function gets them. The function has to refuse them too, in case a route loses
@@ -82,7 +95,7 @@ func TestOnlyAnAccessTokenWithOurScopeGetsIn(t *testing.T) {
 		"no issuer's":      with("iss", ""),
 		"of no known kind": with("token_use", ""),
 	} {
-		for _, route := range []string{getStartup, getWords, getThreads, getCheckLimits} {
+		for _, route := range []string{getStartup, getWords, getThreads, getThread, getContent, getCheckLimits} {
 			t.Run(fmt.Sprintf("%s, %s", name, route), func(t *testing.T) {
 				reply := send(t, &member{t: t, accounts: []string{"a1"}}, route, token)
 				if reply.Status != http.StatusForbidden || reply.Body != `{"error":{"kind":"forbidden"}}` {

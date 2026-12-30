@@ -2,5 +2,5 @@ kind: deploy-tests
 name: smoke
 description: Checks that the API answers those who may call it, refuses the others, and keeps accounts apart
 connections:
-  core: [{ calls: [startup, words, listThreads, checkLimits, checkAccountLimits, putMadeUpRows, resolveAddresses, putManifest, prepareMessage, commitMessage] }]
+  core: [{ calls: [startup, words, listThreads, getThread, getContent, checkLimits, checkAccountLimits, putMadeUpRows, resolveAddresses, putManifest, prepareMessage, commitMessage] }]
   people: [{ test_login: tester }, { test_login: outsider }, { test_login: stranger }]

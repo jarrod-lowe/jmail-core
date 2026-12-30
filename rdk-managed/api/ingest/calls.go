@@ -114,7 +114,7 @@ func (r CheckAccountLimits403) replyCheckAccountLimits() httpapi.Reply {
 
 // CheckAccountLimits404 is the answer 404 to PUT /sys/v1/checks/accounts/{acct}/limits.
 //
-// There is no such account, or the caller may not know that there is. The kind is `notFound`
+// There is no such thing, or the caller may not know that there is. The kind is `notFound`
 type CheckAccountLimits404 struct {
 	Body Error
 }
@@ -220,7 +220,7 @@ func (r CommitMessage403) replyCommitMessage() httpapi.Reply {
 
 // CommitMessage404 is the answer 404 to POST /sys/v1/types/{type}/accounts/{acct}/messages:commit.
 //
-// There is no such account, or the caller may not know that there is. The kind is `notFound`
+// There is no such thing, or the caller may not know that there is. The kind is `notFound`
 type CommitMessage404 struct {
 	Body Error
 }
@@ -341,7 +341,7 @@ func (r PrepareMessage403) replyPrepareMessage() httpapi.Reply {
 
 // PrepareMessage404 is the answer 404 to POST /sys/v1/types/{type}/accounts/{acct}/messages:prepare.
 //
-// There is no such account, or the caller may not know that there is. The kind is `notFound`
+// There is no such thing, or the caller may not know that there is. The kind is `notFound`
 type PrepareMessage404 struct {
 	Body Error
 }

@@ -22,6 +22,9 @@ the median was 1,826. One more call reached a warm instance, so that run gives n
 own: **the slowest of 20 cold calls took 2,383 ms, which meets the target.** The median was 2,142, about 300 more than in the
 run before. One run can't say how much of that is the new read.
 
+**Not measured since:** `api` can also read files (4.1, built 2026-12-31), so its program has the S3 client in it. Startup makes
+no use of that, but a bigger program may start more slowly. Run `make cold-start` once it is deployed.
+
 ## The first measurement (2026-12-30)
 
 Measured with `make cold-start MEMORY="128 256 512 1024 1769" ROUNDS=4`, in `test`: `GET /v1/startup`, on made-up

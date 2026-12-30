@@ -74,6 +74,174 @@
       ],
       "type": "object"
     },
+    "reply.GetContent200": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Body"
+        },
+        "CacheControl": {
+          "enum": [
+            "no-store"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "CacheControl",
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.GetContent400": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.GetContent401": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.GetContent403": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.GetContent404": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.GetContent429": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.GetContent500": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.GetThread200": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.ReadThread"
+        },
+        "CacheControl": {
+          "enum": [
+            "no-store"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "CacheControl",
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.GetThread400": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.GetThread401": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.GetThread403": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.GetThread404": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.GetThread429": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.GetThread500": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
     "reply.ListThreads200": {
       "properties": {
         "Body": {
@@ -286,6 +454,56 @@
     "request.CheckLimits": {
       "type": "object"
     },
+    "request.GetContent": {
+      "properties": {
+        "Acct": {
+          "maxLength": 64,
+          "pattern": "^[a-z0-9]{1,64}$",
+          "type": "string"
+        },
+        "Message": {
+          "maxLength": 26,
+          "pattern": "^[a-z2-7]{26}$",
+          "type": "string"
+        },
+        "Version": {
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "Acct",
+        "Message",
+        "Version"
+      ],
+      "type": "object"
+    },
+    "request.GetThread": {
+      "properties": {
+        "Acct": {
+          "maxLength": 64,
+          "pattern": "^[a-z0-9]{1,64}$",
+          "type": "string"
+        },
+        "Content": {
+          "enum": [
+            "auto"
+          ],
+          "type": "string"
+        },
+        "Thread": {
+          "maxLength": 64,
+          "pattern": "^[a-z2-7]{26,}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "Acct",
+        "Thread"
+      ],
+      "type": "object"
+    },
     "request.ListThreads": {
       "properties": {
         "Acct": {
@@ -366,6 +584,31 @@
       ],
       "type": "object"
     },
+    "schema.Body": {
+      "properties": {
+        "cut": {
+          "type": "boolean"
+        },
+        "detail": {
+          "additionalProperties": {},
+          "type": "object"
+        },
+        "detailSchema": {
+          "pattern": "^[a-z][a-z0-9-]*/[1-9][0-9]*$",
+          "type": "string"
+        },
+        "html": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "type": "object"
+    },
     "schema.ClientPhrase": {
       "minLength": 1,
       "type": "string"
@@ -436,7 +679,16 @@
         "otherAccount": {
           "$ref": "#/$defs/schema.Outcome"
         },
+        "otherFileRead": {
+          "$ref": "#/$defs/schema.Outcome"
+        },
+        "otherFilesListed": {
+          "$ref": "#/$defs/schema.Outcome"
+        },
         "otherMembership": {
+          "$ref": "#/$defs/schema.Outcome"
+        },
+        "ownFilesListed": {
           "$ref": "#/$defs/schema.Outcome"
         },
         "ownRows": {
@@ -448,6 +700,9 @@
       },
       "required": [
         "ownRows",
+        "ownFilesListed",
+        "otherFileRead",
+        "otherFilesListed",
         "otherAccount",
         "directory",
         "scan",
@@ -512,6 +767,192 @@
         "count",
         "types",
         "place"
+      ],
+      "type": "object"
+    },
+    "schema.Message": {
+      "properties": {
+        "content": {
+          "$ref": "#/$defs/schema.MessageContent"
+        },
+        "deliveredTo": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 100,
+          "type": "array"
+        },
+        "direction": {
+          "enum": [
+            "in",
+            "out"
+          ],
+          "type": "string"
+        },
+        "fileCount": {
+          "$ref": "#/$defs/int64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "files": {
+          "items": {
+            "$ref": "#/$defs/schema.MessageFile"
+          },
+          "maxItems": 100,
+          "type": "array"
+        },
+        "id": {
+          "pattern": "^[a-z2-7]{26}$",
+          "type": "string"
+        },
+        "lossy": {
+          "type": "boolean"
+        },
+        "participantCount": {
+          "$ref": "#/$defs/int64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "participants": {
+          "items": {
+            "$ref": "#/$defs/schema.MessageParticipant"
+          },
+          "maxItems": 100,
+          "type": "array"
+        },
+        "read": {
+          "type": "boolean"
+        },
+        "senderVerified": {
+          "enum": [
+            "yes",
+            "no",
+            "unknown"
+          ],
+          "type": "string"
+        },
+        "sortAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "suspect": {
+          "type": "boolean"
+        },
+        "title": {
+          "type": "string"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "type": {
+          "pattern": "^[a-z][a-zA-Z0-9]{0,31}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "direction",
+        "sortAt",
+        "title",
+        "participants",
+        "participantCount",
+        "deliveredTo",
+        "read",
+        "senderVerified",
+        "suspect",
+        "truncated",
+        "lossy",
+        "files",
+        "fileCount",
+        "content"
+      ],
+      "type": "object"
+    },
+    "schema.MessageContent": {
+      "properties": {
+        "body": {
+          "$ref": "#/$defs/schema.Body"
+        },
+        "leftOut": {
+          "type": "boolean"
+        },
+        "version": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "version"
+      ],
+      "type": "object"
+    },
+    "schema.MessageFile": {
+      "properties": {
+        "charset": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.+-]{0,39}$",
+          "type": "string"
+        },
+        "id": {
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "type": "string"
+        },
+        "mediaType": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*$",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "role": {
+          "enum": [
+            "raw",
+            "attachment",
+            "inline",
+            "body"
+          ],
+          "type": "string"
+        },
+        "size": {
+          "$ref": "#/$defs/int64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "role",
+        "mediaType",
+        "size"
+      ],
+      "type": "object"
+    },
+    "schema.MessageParticipant": {
+      "properties": {
+        "kind": {
+          "pattern": "^[a-z][a-zA-Z0-9]{0,31}$",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "role": {
+          "enum": [
+            "from",
+            "to",
+            "cc",
+            "bcc"
+          ],
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "role",
+        "kind",
+        "value"
       ],
       "type": "object"
     },
@@ -584,6 +1025,29 @@
       },
       "required": [
         "inbox"
+      ],
+      "type": "object"
+    },
+    "schema.ReadThread": {
+      "properties": {
+        "messages": {
+          "items": {
+            "$ref": "#/$defs/schema.Message"
+          },
+          "maxItems": 50,
+          "type": "array"
+        },
+        "more": {
+          "type": "boolean"
+        },
+        "thread": {
+          "$ref": "#/$defs/schema.ListedThread"
+        }
+      },
+      "required": [
+        "thread",
+        "messages",
+        "more"
       ],
       "type": "object"
     },
