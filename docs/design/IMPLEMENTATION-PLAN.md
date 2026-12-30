@@ -1,7 +1,8 @@
 # Implementation plan
 
 How to build [the detailed architecture](architecture/README.md), as goals made of small pull requests.
-Written 2026-12-27, against rdk at commit `289aa18`. **Goal 1 is being built:** 1.1 to 1.5 are written, and so is 3.1.
+Written 2026-12-27, against rdk at commit `289aa18`. **Goal 1 is done, and so is goal 2
+but for 2.8.** Goal 3 is being built.
 
 **There is no UI in it** (the owner, 2026-12-27). Goals 1 to 9 end at a working API. [Goals 10 to
 13](#goals-10-to-13-ready-for-a-client) are what core still needs for the client designed since, in outline. The rest is
@@ -169,7 +170,8 @@ hybrid](ARCHITECTURE-CANDIDATES.md#two-hybrids-are-worth-keeping-in-view), befor
 
 ## Goal 2: log in and call the API
 
-**Done when** you log in with a passkey, run one command, and get back your name and an empty inbox.
+**Done when** you log in with a passkey, run one command, and get back your name and an empty inbox. **That works
+(2026-12-30)**, in test. Only 2.8 is left, which prod needs.
 
 | | Needed from rdk | What jmail needs it to do | Before |
 | --- | --- | --- | --- |
@@ -182,8 +184,8 @@ hybrid](ARCHITECTURE-CANDIDATES.md#two-hybrids-are-worth-keeping-in-view), befor
 | 2.1 🔑 | core | User pool, managed login and app client, with [every setting in SECURITY.md](architecture/SECURITY.md#sessions). The app client is for the command line, so it returns to `localhost` | Someone made by hand can add a passkey and log in. **Done (2026-12-30)** |
 | 2.2 🔑 | core | [A way for the tests to log in](RDK-REQUIREMENTS.md#the-test-login) with no person there | The tests after a deploy get a token with our scope. It reaches nothing in prod, as rdk makes no test login there. **Done (2026-12-30)** |
 | 2.3 | core | `/v1/*` needs a login token with jmail's own scope. The tests after each deploy, `make cold-start`, and how `make sample` reads the list, now log in this way. It adds a second test login, with a scope that no call uses, and real calls replace 2.2's check of the token | No token, an ID token and a token without the scope are each refused. **Done (2026-12-30)** |
-| 2.4 | core | Rows for users, logins and memberships. The operator command that creates a user and links an issuer and `sub`. `startup` reads them | Startup names the user and account. A valid login with no rows gets `forbidden`. A test login shows this in test, as prod has none. **Built (2026-12-30),** and still to be tried in AWS |
-| 2.5 | core | The `jmail` command: `jmail login` opens Cognito's page in a browser, using a maintained OAuth library. `jmail call GET '/threads?list=inbox'` calls anything and prints the reply | You drive the API as yourself. No token is printed or left readable by others. **`jmail login` and `jmail logout` are done (2026-12-30):** the owner used both with the real login pages. **`jmail call` is written (2026-12-30),** but not yet tried with a real account |
+| 2.4 | core | Rows for users, logins and memberships. The operator command that creates a user and links an issuer and `sub`. `startup` reads them | Startup names the user and account. A valid login with no rows gets `forbidden`. A test login shows this in test, as prod has none. **Done (2026-12-30)** |
+| 2.5 | core | The `jmail` command: `jmail login` opens Cognito's page in a browser, using a maintained OAuth library. `jmail call GET '/threads?list=inbox'` calls anything and prints the reply | You drive the API as yourself. No token is printed or left readable by others. **Done (2026-12-30):** the owner used `jmail login`, `jmail logout` and `jmail call` in test with a real account |
 | 2.6 | core | The OpenAPI document, starting with `startup` and the errors. Tests check replies against it | A reply that doesn't match fails CI. **Done (2026-12-30)** |
 | 2.7 🔑 | core | Publishes its API and login addresses | Another repo can read them, and nothing private is in them. **Done (2026-12-30):** `jmail-email` reads the API's address |
 | 2.8 | core | The operator command that [replaces a lost login](architecture/SECURITY.md#getting-back-in-after-losing-a-passkey): it links a new login to a user that there is, and removes the old ones. `DIRLOG` learns to record a removed row. **Before 3.22,** so that nobody can be locked out of prod | Somebody with a new login finds their mail as it was. The old login gets `forbidden` |
@@ -200,7 +202,8 @@ and matches. The owner was added by hand, saved a passkey and logged in again wi
 both from AWS. No test login gives an ID token, so the owner tried their own by hand: AWS refused it, and let their access
 token through. `make sample` and `make cold-start` have run with the test login.
 
-**2.4 is built** (2026-12-30), and these were agreed with the owner:
+**2.4 is proved** (2026-12-30). The tests after the deploy show both halves, and startup gave the owner their own name and
+account. These were agreed with the owner:
 
 - **`make create-user ENV=test NAME=… EMAIL=…` finds the login by its email address,** and neither stores nor shows that.
   They have to be in the user pool already. It makes the user and an account of their own in one transaction, and gives the
