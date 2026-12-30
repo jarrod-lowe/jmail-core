@@ -80,7 +80,7 @@ func (w *world) store(kind string, e contract.Envelope) place {
 	w.count++
 	id, n := "m"+strconv.Itoa(w.count), strconv.Itoa(w.count)
 	var got place
-	err := commit.New(w.client, "main", "a1").Do(w.Context(), func(ctx context.Context, tx *commit.Tx) error {
+	err := commit.New(w.client, "main", "a1", commit.Nobody).Do(w.Context(), func(ctx context.Context, tx *commit.Tx) error {
 		finder := New(w.client, "main", "a1", tx, Message{ID: id, Type: kind, Envelope: e})
 		var err error
 		if got.thread, got.other, err = finder.Find(ctx); err != nil {
@@ -292,7 +292,7 @@ func TestAThreadThatIsGone(t *testing.T) {
 		},
 		"purged": func(w *world) {
 			key := rows.ThreadKey("a1", "t1")
-			err := commit.New(w.client, "main", "a1").Do(w.Context(), func(ctx context.Context, tx *commit.Tx) error {
+			err := commit.New(w.client, "main", "a1", commit.Nobody).Do(w.Context(), func(ctx context.Context, tx *commit.Tx) error {
 				tx.DeleteUnread(text(key[rows.PK]), text(key[rows.SK]))
 				tx.Log(rows.Item{})
 				return nil
@@ -330,7 +330,7 @@ func TestErrorsHoldNoKeyOrAddress(t *testing.T) {
 				}
 				return http.StatusOK, row
 			}).Config())
-			err := commit.New(client, "main", "a1").Do(t.Context(), func(ctx context.Context, tx *commit.Tx) error {
+			err := commit.New(client, "main", "a1", commit.Nobody).Do(t.Context(), func(ctx context.Context, tx *commit.Tx) error {
 				_, _, err := New(client, "main", "a1", tx, Message{ID: "m2", Type: "madeup", Envelope: mail(ana, own("secret"))}).Find(ctx)
 				return err
 			})

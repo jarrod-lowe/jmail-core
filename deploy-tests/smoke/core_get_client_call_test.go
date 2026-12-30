@@ -3,7 +3,7 @@
 //
 //	rdk-managed/pipeline/deploy-tests.sh <environment>
 //
-// The call takes 1 request a second, and 10 at one moment. So make few here: a run has 6, or a few more just after a change.
+// The call takes 1 request a second, and 10 at one moment. So make few here: a run has 7, or a few more just after a change.
 package smoke_test
 
 import (
@@ -41,6 +41,7 @@ type connection struct {
 		ClientID string   `json:"clientId"`
 		Scopes   []string `json:"scopes"`
 	} `json:"login"`
+	Live place `json:"live"`
 }
 
 // apiAddress is where the tests find the API. smoke.Core uses the same variable, and skips a test when it isn't set.
@@ -82,6 +83,9 @@ func TestCoreGetClientGivesEachClientItsOwn(t *testing.T) {
 	}
 	if !slices.Contains(cli.Login.Scopes, "jmail-core/api") {
 		t.Error("cli can't ask for jmail-core/api")
+	}
+	if web.Live != cli.Live {
+		t.Error("web and cli don't listen at the same place")
 	}
 	t.Run("the login page opens for web", func(t *testing.T) { loginPageOpens(t, web) })
 }

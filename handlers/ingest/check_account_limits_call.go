@@ -44,7 +44,7 @@ func (h *Handler) CheckAccountLimits(
 	if err != nil {
 		return nil, err
 	}
-	storedFiles, err := caller.StoredFiles(ctx)
+	newFiles, err := caller.NewFiles(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -52,8 +52,8 @@ func (h *Handler) CheckAccountLimits(
 	if err != nil {
 		return nil, err
 	}
-	table, adder := dynamodb.NewFromConfig(oneAccount), s3.NewFromConfig(oneAccount)
-	reader, owners := s3.NewFromConfig(storedFiles), dynamodb.NewFromConfig(directory)
+	table, reader := dynamodb.NewFromConfig(oneAccount), s3.NewFromConfig(oneAccount)
+	adder, owners := s3.NewFromConfig(newFiles), dynamodb.NewFromConfig(directory)
 
 	_, ownRows := rows.ReadSettings(ctx, table, h.table, own)
 	if errors.Is(ownRows, rows.ErrNoSettings) {

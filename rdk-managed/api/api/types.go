@@ -26,6 +26,9 @@ type Account struct {
 	Language string      `json:"language"`
 	Totals   PlaceTotals `json:"totals"`
 	Inbox    ThreadPage  `json:"inbox"`
+	// The whole name of the channel that says which of the account's threads changed. Listen to it at the address that
+	// getClient gives as `live`. Use it as it is, and take it from each new startup, as it can change
+	LiveChannel string `json:"liveChannel"`
 }
 
 // Body is components.schemas.Body in the API's document.

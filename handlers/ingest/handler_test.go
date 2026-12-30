@@ -110,7 +110,7 @@ func TestEveryCallsReply(t *testing.T) {
 }
 
 func TestNewNeedsTheNames(t *testing.T) {
-	names := []string{"MAIN_TABLE_NAME", "FILES_BUCKET_NAME"}
+	names := []string{"MAIN_TABLE_NAME", "FILES_BUCKET_NAME", "LIVE_CHANNELS", "LIVE_HOST"}
 	for _, missing := range names {
 		for _, name := range names {
 			t.Setenv(name, "made-up")
@@ -121,7 +121,7 @@ func TestNewNeedsTheNames(t *testing.T) {
 		}
 		t.Setenv(missing, "made-up")
 	}
-	if _, err := New(t.Context()); err != nil {
-		t.Error(err)
+	if h, err := New(t.Context()); err != nil || h.listeners == nil {
+		t.Errorf("the error is %v, or there are no listeners", err)
 	}
 }
