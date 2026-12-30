@@ -2,7 +2,8 @@
 
 How to build [the detailed architecture](architecture/README.md), as goals made of small pull requests.
 Written 2026-12-27, against rdk at commit `289aa18`. **Goals 1 and 2 are done.** Goal 3 is built in test, and
-its last step, prod, is [put off](#goal-3-a-real-email-comes-back-from-the-api). Goal 4 is being built.
+its last step, prod, is [put off until near the end](#goal-3-a-real-email-comes-back-from-the-api). Goal 5 is being built.
+**[The order from here](#the-order-from-here) follows what the web app needs** (the owner, 2026-12-31).
 
 **There is no UI in it** (the owner, 2026-12-27). [`jmail-web` has the plan](https://github.com/jarrod-lowe/jmail-web/blob/main/docs/PLAN.md) of a
 first, simple one that only reads email. It has moved up, and 10.1 and 10.8 with it: they come as soon as 4.1 is done, beside
@@ -27,7 +28,7 @@ it.
 | [9](#goal-9-delete-for-good-and-export) | Have things really deleted, and take a copy out | core |
 | [10 to 13](#goals-10-to-13-ready-for-a-client) | Build the client on it, write notes and next steps, send, and be told on your phone. In outline only | core, email, note |
 
-Goals 1 to 4 are in order, but goal 4 doesn't wait for 3.22 (prod), which is put off. After that, 5 and 6 can go in either
+Goals 1 to 4 are in order, but nothing waits for 3.22 (prod), which is put off. After that, 5 and 6 can go in either
 order, and so can 7 and 8 once these are done:
 
 - 7 needs PRs 6.1 (events), 6.5 (`jobs` and its daily sweep), and 6.14 and 6.16 (your own rules).
@@ -35,6 +36,25 @@ order, and so can 7 and 8 once these are done:
 - 9 needs 6.1, 6.5 and all of 8.
 
 Goals 1 to 9 are all of [the concept's 0.1](CONCEPT.md#versions), plus the API that 0.2's client will call.
+
+## The order from here
+
+Agreed with the owner on 2026-12-31, so that they can do more in [the web app](https://github.com/jarrod-lowe/jmail-web/blob/main/docs/PLAN.md),
+in test. It moves some of goals 10 and 12 ahead of the rest of 5 and 6.
+
+| | In the web app, you could then | Needs from core and email | Waits for rdk |
+| --- | --- | --- | --- |
+| 1 | Mark read and unread | 5.1, done | |
+| 2 | Move threads between places, undo that, and see each place | 5.2, done | |
+| 3 | See mail older than the newest 50, and how many threads each place has. A reply that comes while you move its thread can't be hidden | 5.4, 5.7 and 10.4 | |
+| 4 | Write drafts, reply and send | 12.1, 12.4, 12.8 and 12.5 | R17 to R20, and permission to send through SES, which isn't in [the list](RDK-REQUIREMENTS.md) yet |
+| 5 | Use your own labels and flags, and change many threads at once | 5.5 | |
+| 6 | Search | 6.1 to 6.6, and 6.8 | R17 to R21, and R23 |
+
+- **If rdk is slow, 5 goes before 4.**
+- **What sending waits for is as it is designed now.** Its questions are settled when it is reached, and one is whether a
+  simpler first version could wait for less.
+- **[Live updates](#goal-10-a-client-can-be-built) (10.3) go on beside these.**
 
 ## Rules for every pull request
 
@@ -263,7 +283,7 @@ any of the email work. The email and `ses-mail` PRs can go on beside core's.
 | 3.19 | email | Body text and the preview, with charsets and the rest of the [limits](architecture/EMAIL.md#limits-on-hostile-email). As a library first. **Done in test (2026-12-30),** as `receive` uses it since 3.18 | The library handles the old repo's samples and a fuzz test, and the list shows a preview (**it does**) |
 | 3.20 | email | Spam and `senderVerified`, from SES's verdicts. As a library first. **Done in test (2026-12-30),** as `receive` uses it since 3.18 for `senderVerified` and `suspect`. Its `scan` waits for 6.13 | The library does as [EMAIL.md](architecture/EMAIL.md#what-email-supplies) says |
 | 3.21 | core | `make reset`, with a dry run. Refuses prod. **Done (2026-12-30)** | Test is empty and still works (**both are so:** only the rows it keeps were left, unchanged, and then `make sample` worked) |
-| 3.22 🔑 | core, email | A `prod` environment. One PR in each, in that order. **Put off until email can be read in a UI** (the owner, 2026-12-31) | A merge deploys test, runs its tests, then deploys prod. Test's `receive` is refused by prod's API |
+| 3.22 🔑 | core, email | A `prod` environment. One PR in each, in that order. **[Put off until near the end](#goal-3-a-real-email-comes-back-from-the-api)** (the owner, 2026-12-31) | A merge deploys test, runs its tests, then deploys prod. Test's `receive` is refused by prod's API |
 
 **3.2 is built with 3.3** (2026-12-30). The tests after the deployment showed that the first claimed candidate wins, in
 either order, and that unsigned calls are refused. Since then:
@@ -310,8 +330,8 @@ checks that AWS holds it to that.
 **3.13 is worth doing first of all.** Only email from that day on can be sent to jmail again later.
 `ses-mail`'s stored files don't record SES's verdicts, or the full list of recipients.
 
-**Prod waits until email can be read in a UI** (the owner, 2026-12-31), as too little has been tried in test. So goal 4 goes on
-without it.
+**Prod waits until near the end, probably until sending works too** (the owner, 2026-12-31), so that far more of the app is
+used in test first. The other goals go on without it. Before, it was to wait only until email could be read in a UI.
 
 After 3.22, one step at a time: turn jmail on in `ses-mail` prod, run `jmail-email`'s deploy again so that it finds
 `ses-mail`'s address, claim your address in jmail, and give its routing rule **both** `forward-to-gmail` and
