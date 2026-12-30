@@ -46,7 +46,8 @@ type Limit struct {
 	// that holds one of those characters is refused. They cannot be a wildcard, a letter, a
 	// digit or another placeholder: with those, one caller could reach what is another's.
 	Policy string
-	// Values are the values of the caller. Each has to be in the policy.
+	// Values are the values of the caller. Each has to be in the policy. With none, the limit is
+	// the same for every caller.
 	Values []Value
 }
 
@@ -124,16 +125,22 @@ func (l Limit) Longest(variables map[string]int) (int, error) {
 	return p.length(maxValue), nil
 }
 
-// Caller is the caller of one invocation, whose values were found good.
+// Caller is the caller of one invocation, whose values were found good. If the call's path does
+// not have a variable that the limit needs, only Config says so.
 type Caller struct {
 	// A function, as every form of print shows only its address, and not the values.
 	config func(context.Context) (aws.Config, error)
 }
 
 // Read reads the caller's values from the input, and checks them. It asks AWS nothing. The
-// error is ErrRefused if the caller has no value that can be used.
+// error is ErrRefused if the caller has no value that can be used. That the call's path has no
+// such variable is no error here, as another call of the function can have it.
 func (l *Limiter[In]) Read(ctx context.Context, in In) (*Caller, error) {
 	key, policy, err := l.limiter.read(ctx, in)
+	if _, ok := errors.AsType[*noVariableError](err); ok {
+		err = fmt.Errorf("limit %q: %w", l.limiter.name, err)
+		return &Caller{func(context.Context) (aws.Config, error) { return aws.Config{}, err }}, nil
+	}
 	if err != nil {
 		return nil, fmt.Errorf("limit %q: %w", l.limiter.name, err)
 	}
@@ -162,11 +169,17 @@ type limiter struct {
 	*cache
 }
 
-// read returns the caller's policy, and the key of its credentials in the cache.
+// read returns the caller's policy, and the key of its credentials in the cache. The error is a
+// noVariableError only if nothing else is wrong.
 func (l *limiter) read(ctx context.Context, in any) (key, policy string, err error) {
 	values := make([]string, len(l.values))
+	var absent error
 	for i, v := range l.values {
 		text, err := v.source.read(ctx, in)
+		if _, ok := errors.AsType[*noVariableError](err); ok {
+			absent = fmt.Errorf("value %q: %w", v.name, err)
+			continue // a caller that is refused is refused all the same
+		}
 		if err == nil {
 			err = l.policy.check(i, text)
 		}
@@ -174,6 +187,9 @@ func (l *limiter) read(ctx context.Context, in any) (key, policy string, err err
 			return "", "", fmt.Errorf("value %q: %w", v.name, err)
 		}
 		values[i] = text
+	}
+	if absent != nil {
+		return "", "", absent
 	}
 	policy, err = l.policy.fill(values)
 	if err != nil {

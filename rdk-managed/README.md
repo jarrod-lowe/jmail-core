@@ -134,12 +134,14 @@ nothing is deployed yet, run `rdk apply --allow-renames`.
   - function: `jmail-core-test-api`
   - execution role: `jmail-core-test-api`
   - log group: `/jmail-core/test/api`
+  - alarm for errors: `jmail-core-test-api-errors`
 
 ### core
 
 - test
   - API: `jmail-core-test-core`
   - log group: `/jmail-core/test/core`
+  - alarm for errors: `jmail-core-test-core-errors`
 
 ### files
 
@@ -152,6 +154,7 @@ nothing is deployed yet, run `rdk apply --allow-renames`.
   - function: `jmail-core-test-ingest`
   - execution role: `jmail-core-test-ingest`
   - log group: `/jmail-core/test/ingest`
+  - alarm for errors: `jmail-core-test-ingest-errors`
 
 ### made-up-rows
 
@@ -159,6 +162,7 @@ nothing is deployed yet, run `rdk apply --allow-renames`.
   - function: `jmail-core-test-made-up-rows`
   - execution role: `jmail-core-test-made-up-rows`
   - log group: `/jmail-core/test/made-up-rows`
+  - alarm for errors: `jmail-core-test-made-up-rows-errors`
 
 ### main
 
@@ -177,6 +181,7 @@ nothing is deployed yet, run `rdk apply --allow-renames`.
   - apply role: `jmail-core-test-rdk-apply`
   - permissions boundary: `jmail-core-test-rdk-boundary`
   - read policy: `jmail-core-test-rdk-read`
+  - deploy policy: `jmail-core-test-rdk-deploy`
   - bootstrap stack: `jmail-core-test-rdk-bootstrap`
   - path of the roles it deploys: `/rdk/jmail-core/test/`
   - path of its SSM parameters: `/jmail-core/test/`
@@ -187,6 +192,45 @@ nothing is deployed yet, run `rdk apply --allow-renames`.
 
 - test
   - role: `jmail-core-test-smoke`
+
+## Alarms
+
+rdk makes these by itself, in every environment:
+
+- A queue with a function has one for messages that were set aside (`alarm.set_aside` is how many), and one
+  for a message that waits too long (`alarm.oldest_minutes`).
+- A function has one for runs that crash, run out of time or return an error to AWS
+  (`alarm.errors` is how many in 5 minutes). An error of your code behind an API or a queue is none of
+  those: the API's alarm, or the queue's, is about that.
+- An API has one for its answers in the 500s (`alarm.errors` is how many in 5 minutes).
+
+An alarm sends one message when it goes off, and one when it is over, and nothing in between. So it
+says nothing new of a second message that is set aside, until that queue is empty again. When an alarm is
+new it also sends one that says OK. The text of an alarm says what is wrong and where to look, and has names and numbers only.
+
+They go to an SNS topic: the `alarm_topic` of the environment in the deployment's JSON. If the deployment
+file names none, that is `rdk-alarms`, which `bootstrap.sh` makes. Every rdk project in the account and
+region has the same one, so subscribe to it once. To get the messages by email:
+
+```sh
+aws sns subscribe --region <region> --topic-arn <topic> --protocol email --notification-endpoint <address>
+```
+
+AWS sends a link to that address. Do not follow it. Copy the text after `Token=` in it, up to the next
+`&`, and confirm with this, so that nobody who is sent one of the messages can end your subscription:
+
+```sh
+aws sns confirm-subscription --region <region> --topic-arn <topic> --token <token> --authenticate-on-unsubscribe true
+```
+
+Whether alarms send messages: true in every environment (rdk's default).
+
+When each goes off:
+
+- `api`: `alarm.errors` is 1 in every environment (rdk's default)
+- `core`: `alarm.errors` is 1 in every environment (rdk's default)
+- `ingest`: `alarm.errors` is 1 in every environment (rdk's default)
+- `made-up-rows`: `alarm.errors` is 1 in every environment (rdk's default)
 
 ## Bootstrap
 
@@ -346,7 +390,7 @@ Those of Go also run whenever git tracks a `go.mod` outside `rdk-managed/`, and
 - `go-vuln`: the Go code reaches no known vulnerability, in a dependency or in Go itself, says govulncheck. It needs Go. To accept one for now: a line in `.govulncheck-accept`, below.
 - `hook-check`: your own, `hooks/check`. Until you write one it does nothing.
 - `markdown`: rumdl finds no mistakes in the Markdown files, or in the links in them to files and headings here. Your settings: `.rumdl.toml`. To accept a finding: `<!-- rumdl-disable-next-line MD000 -->` on the line before, and the reason in a comment above that.
-- `openapi`: vacuum finds no mistakes in the OpenAPI documents of your APIs. `rdk apply` has checked by then that rdk and AWS can do what they say. Your rules: `.vacuum.yaml`, or Spectral's `.spectral.yaml`. To accept a finding: `x-lint-ignore: <rule>` in the part of the document that it is about, and the reason in a comment above that.
+- `openapi`: vacuum finds no mistakes in the OpenAPI documents of your APIs, and nothing missing: what each call does, what each reply has in it, and how large each part of a request can be. `rdk apply` has checked by then that rdk and AWS can do what they say. Your rules: `.vacuum.yaml`, or Spectral's `.spectral.yaml`. To accept a finding: `x-lint-ignore: <rule>` in the part of the document that it is about, and the reason in a comment above that.
 - `secrets`: betterleaks finds no passwords, tokens or private keys in any commit that led to this one. What was removed later counts, as the history still has it. On your computer it also looks in what is not committed. Your settings: `.betterleaks.toml`. To accept a finding: its fingerprint on a line in `.betterleaksignore`, and the reason on the line before, after a `#`.
 - `shell`: shellcheck finds no mistakes in the shell scripts, and shfmt nothing to format. Your settings: `.shellcheckrc` and `.editorconfig`. To accept a finding: `# shellcheck disable=SC0000 # <reason>` on the line before.
 - `workflows`: actionlint finds no mistakes in the workflows in `.github`, and zizmor no danger. Your settings: `.github/actionlint.yaml` and `.github/zizmor.yml`. To accept what zizmor finds: `# zizmor: ignore[<rule>] <reason>` at the end of the line.
@@ -606,7 +650,7 @@ env=<environment>
 
 cd "$(git rev-parse --show-toplevel)/rdk-managed/terraform"
 vars=$(mktemp -d)/deployment.tfvars.json
-jq -e --arg e "$env" '(.repository | split("/")) as $r | {deployment: {account: .environments[$e].account, region: .environments[$e].region, repository: {owner: $r[0], owner_id: .owner_id, name: $r[1], id: .repository_id}}}' "$deployment" >"$vars"
+jq -e --arg e "$env" '(.repository | split("/")) as $r | {deployment: {account: .environments[$e].account, region: .environments[$e].region, alarm_topic: .environments[$e].alarm_topic, repository: {owner: $r[0], owner_id: .owner_id, name: $r[1], id: .repository_id}}}' "$deployment" >"$vars"
 terraform init -lockfile=readonly -reconfigure -backend-config=backend.s3.tfbackend \
   "-backend-config=bucket=$(jq -er --arg e "$env" '.environments[$e].state_bucket' "$deployment")" \
   "-backend-config=region=$(jq -er --arg e "$env" '.environments[$e].region' "$deployment")"
@@ -624,14 +668,16 @@ cd -
 
 Each call goes to one function, and AWS lets in only a request that is signed by a role which may
 make that call. A person's or another project's role needs a policy that says so, with the action
-`execute-api:Invoke`. A function gets its own by a connection. The log says for each request when, which
-call, the answer's status, how long it took, the role and its session, and the address it came from. It
-has no path or query as sent.
+`execute-api:Invoke`. A function gets its own by a connection. A call for a login lets in a person
+instead, with an access token of the user pool that has the scope. The log says for each request when,
+which call, the answer's status, how long it took, the role and its session, or the ID of the person and
+of the app, and the address it came from. It has no path or query as sent, and no token.
 
 ### core API
 
 - Description: The /v1 API that every client uses
 - OpenAPI document: `api/openapi.yaml`
+- Call: `checkAccountLimits, PUT /sys/v1/checks/accounts/{acct}/limits, to ingest`
 - Call: `checkLimits, GET /sys/v1/checks/limits, to api`
 - Call: `putMadeUpRows, PUT /sys/v1/checks/made-up-rows, to made-up-rows`
 - Call: `commitMessage, POST /sys/v1/types/{type}/accounts/{acct}/messages:commit, to ingest`
@@ -707,7 +753,7 @@ invocation, and never those of its role, which can do all of the above:
 Connected from:
 
 - smoke (deploy-tests)
-  - Settings: `calls: ["startup","checkLimits","putMadeUpRows","other","resolveAddresses","prepareMessage","commitMessage","otherTypeCall"]`
+  - Settings: `calls: ["startup","checkLimits","checkAccountLimits","putMadeUpRows","other","resolveAddresses","prepareMessage","commitMessage","otherTypeCall"]`
 
 Published for other projects:
 
@@ -739,6 +785,19 @@ Connects to:
 - main (dynamodb-table)
   - Settings: `profile: read-write`, `rows: ["A#*"]`
   - Receives: `MAIN_TABLE_ARN`, `MAIN_TABLE_NAME`
+
+Limits. The function's code gets AWS credentials only by these, for the caller of each
+invocation, and never those of its role, which can do all of the above:
+
+- directory: Who owns which address, and nothing else. For a call that comes before the account is known
+  - Allows, on main: `profile: read-only`, `rows: ["ADDR#*"]`
+- one-account: The rows of the account that the call names, and adding files to it
+  - Allows, on files: `folder: mail/${account}`, `profile: add-only`
+  - Allows, on main: `profile: read-write`, `rows: ["A#${account}#*"]`
+  - `${account}` is the field `acct` of the function's input, as its caller sends it
+- stored-files: Listing and reading the files of the account that the call names
+  - Allows, on files: `folder: mail/${account}`, `profile: read-only`
+  - `${account}` is the field `acct` of the function's input, as its caller sends it
 
 ### made-up-rows (lambda)
 
@@ -783,5 +842,5 @@ Published for other projects:
 Connects to:
 
 - core (http-api)
-  - Settings: `calls: ["startup","checkLimits","putMadeUpRows","other","resolveAddresses","prepareMessage","commitMessage","otherTypeCall"]`
+  - Settings: `calls: ["startup","checkLimits","checkAccountLimits","putMadeUpRows","other","resolveAddresses","prepareMessage","commitMessage","otherTypeCall"]`
   - Receives: `RDK_API_CORE_URL`

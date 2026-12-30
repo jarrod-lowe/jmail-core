@@ -66,6 +66,9 @@ func (r Rows) key() (*policy, error) {
 		if v.name == "" || v.source == nil {
 			return nil, errors.New("a value of the partition key has no name or no source")
 		}
+		if _, ok := v.source.(pathVariable); ok {
+			return nil, fmt.Errorf("the value %q of the partition key is from the path, which does not say who the caller is", v.name)
+		}
 		index[v.name] = i
 	}
 	if len(index) == 0 || len(index) != len(r.Values) {
@@ -327,11 +330,16 @@ func (l *RowLimiter[In]) Read(ctx context.Context, in In, ids *IDs) (*RowCaller,
 	// what a pointer or a map in it holds.
 	caller := *l.limiter
 	caller.values = slices.Clone(caller.values)
+	var absent error
 	for i, v := range caller.values {
 		if i == l.id {
 			continue
 		}
 		text, err := v.source.read(ctx, in)
+		if _, ok := errors.AsType[*noVariableError](err); ok {
+			absent = fail(fmt.Errorf("value %q: %w", v.name, err))
+			continue
+		}
 		if err == nil {
 			err = caller.policy.check(i, text)
 		}
@@ -342,6 +350,9 @@ func (l *RowLimiter[In]) Read(ctx context.Context, in In, ids *IDs) (*RowCaller,
 	}
 	own := ids.List()
 	return &RowCaller{func(ctx context.Context, id string) (aws.Config, error) {
+		if absent != nil {
+			return aws.Config{}, absent
+		}
 		if !slices.Contains(own, id) {
 			return aws.Config{}, fail(refused("the id is in none of the caller's rows"))
 		}

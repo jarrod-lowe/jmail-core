@@ -5,12 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/aws/aws-lambda-go/events"
 )
 
-// Value is a named value of the caller. JWTClaim, IAMRole and InputField make one.
+// Value is a named value of the caller. JWTClaim, IAMRole, InputField and PathVariable make one.
 type Value struct {
 	name   string
 	source source
@@ -23,7 +24,8 @@ type Value struct {
 type source interface {
 	// check says why the source cannot work with an input of the type.
 	check(in reflect.Type) error
-	// read returns the value. It returns ErrRefused if the caller has none.
+	// read returns the value. It returns ErrRefused if the caller has none, and a
+	// noVariableError if the call is one that does not have it.
 	read(ctx context.Context, in any) (string, error)
 }
 
@@ -42,6 +44,12 @@ func IAMRole(name string) Value { return Value{name, iamRole{}} }
 // can be any struct but an HTTP event, where only an authorizer can say who the caller is.
 // The value is that of the field in Go, so it is what the handler sees, too.
 func InputField(name, field string) Value { return Value{name, inputField(field)} }
+
+// PathVariable is a variable of the path that the API matched, such as acct for {acct}. The input
+// has to be an events.APIGatewayV2HTTPRequest. The caller chooses it, so it says what the call is
+// about, and not who makes it: use it only where each caller may name any value. So a caller that
+// is not a role is refused, and one with a login token too.
+func PathVariable(name, variable string) Value { return Value{name, pathVariable(variable)} }
 
 var httpRequest = reflect.TypeFor[events.APIGatewayV2HTTPRequest]()
 
@@ -98,6 +106,37 @@ func (iamRole) read(_ context.Context, in any) (string, error) {
 		return "", refused("the caller's role is of another account")
 	}
 	return role[1], nil
+}
+
+type pathVariable string
+
+// noVariableError says that the call's path has no such variable.
+type noVariableError struct{ route, variable string }
+
+func (e *noVariableError) Error() string {
+	return fmt.Sprintf("the path of the call %q has no {%s}, so this limit cannot be used for it", e.route, e.variable)
+}
+
+func (v pathVariable) check(in reflect.Type) error {
+	if v == "" {
+		return errors.New("the variable of the path has no name")
+	}
+	return checkHTTP(in)
+}
+
+func (v pathVariable) read(ctx context.Context, in any) (string, error) {
+	if _, err := (iamRole{}).read(ctx, in); err != nil {
+		return "", err
+	}
+	request := in.(events.APIGatewayV2HTTPRequest) // as iamRole has read it
+	if request.RequestContext.Authorizer.JWT != nil {
+		return "", refused("the request has a JWT")
+	}
+	// By the route, as {name+} has the same key among the parameters, and can hold any path.
+	if _, path, _ := strings.Cut(request.RouteKey, " "); !slices.Contains(strings.Split(path, "/"), "{"+string(v)+"}") {
+		return "", &noVariableError{request.RouteKey, string(v)}
+	}
+	return request.PathParameters[string(v)], nil // an empty value is refused later
 }
 
 type inputField string

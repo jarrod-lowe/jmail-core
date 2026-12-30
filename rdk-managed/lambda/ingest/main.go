@@ -4,10 +4,13 @@ package main
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/aws/aws-lambda-go/events"
 	userhandler "github.com/jarrod-lowe/jmail-core/handlers/ingest"
 	caller "github.com/jarrod-lowe/jmail-core/rdk-managed/api/ingest"
+	"github.com/jarrod-lowe/jmail-core/rdk-managed/lambda/ingest/limits"
+	"github.com/jarrod-lowe/jmail-core/rdk-managed/lambdalimits"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/lambdaruntime"
 )
 
@@ -16,11 +19,16 @@ type handler = lambdaruntime.Handler[
 	events.APIGatewayV2HTTPRequest, events.APIGatewayV2HTTPResponse]
 
 func main() {
+	lambdalimits.TakeCredentials()
 	lambdaruntime.Start(func(ctx context.Context) (handler, error) {
+		reader, err := limits.New[events.APIGatewayV2HTTPRequest]()
+		if err != nil {
+			return nil, fmt.Errorf("the function's limits: %w", err)
+		}
 		calls, err := userhandler.New(ctx)
 		if err != nil {
 			return nil, err
 		}
-		return caller.New(calls)
+		return caller.New(calls, reader)
 	})
 }

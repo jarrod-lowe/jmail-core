@@ -31,6 +31,35 @@ func (c CoreClient) Unsigned() CoreClient { return CoreClient{c.client.Unsigned(
 // one for a signed request that AWS should refuse.
 func (c CoreClient) WithoutRetry() CoreClient { return CoreClient{c.client.WithoutRetry()} }
 
+// CoreCheckAccountLimitsRequest is a request for checkAccountLimits.
+type CoreCheckAccountLimitsRequest struct {
+	Acct   string // {acct} in the path
+	Query  url.Values
+	Header http.Header
+	// Body is sent as it is if it is a []byte, and in JSON if it is anything else but nil.
+	Body any
+}
+
+// CheckAccountLimits sends PUT /sys/v1/checks/accounts/{acct}/limits.
+//
+// It is only for the two made-up accounts, and tries to reach the one that the path doesn't name. It adds a small
+// file to the one that it does, the first time, for the check of the other to try to read. So call it for both
+// before you believe a refusal.
+func (c CoreClient) CheckAccountLimits(request CoreCheckAccountLimitsRequest) *deploytest.Reply {
+	return c.client.Send(deploytest.Request{
+		Call:   "checkAccountLimits",
+		Method: "PUT",
+		Path:   "/sys/v1/checks/accounts/{acct}/limits",
+		Variables: map[string]string{
+			"acct": request.Acct,
+		},
+		Query:       request.Query,
+		Header:      request.Header,
+		Body:        request.Body,
+		ContentType: "application/json",
+	})
+}
+
 // CoreCheckLimitsRequest is a request for checkLimits.
 type CoreCheckLimitsRequest struct {
 	Query  url.Values
