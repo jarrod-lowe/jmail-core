@@ -144,18 +144,65 @@
       "timeout_seconds": 10,
       "zip_path": "${path.module}/../../.rdk/build/api.zip"
     },
+    "clients": {
+      "alarm_topic": "${var.deployment.alarm_topic}",
+      "connection_values": {
+        "PEOPLE_CLI_CLIENT_ID": "${module.people.client_ids[\"cli\"]}",
+        "PEOPLE_CLI_SCOPES": "${module.people.client_scopes[\"cli\"]}",
+        "PEOPLE_ISSUER": "${module.people.issuer}",
+        "PEOPLE_LOGIN_URL": "${module.people.login_url}",
+        "PEOPLE_WEB_CLIENT_ID": "${module.people.client_ids[\"web\"]}",
+        "PEOPLE_WEB_SCOPES": "${module.people.client_scopes[\"web\"]}"
+      },
+      "description": "Tells a client how to connect, before anyone has logged in",
+      "environment": "${var.environment}",
+      "errors_alarm_name": "${replace(replace(var.names[\"clients\"][\"errors_alarm_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "log_group_name": "${replace(replace(var.names[\"clients\"][\"log_group_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "memory_mb": 128,
+      "name": "${replace(replace(var.names[\"clients\"][\"name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "role_boundary_name": "${var.roles.boundary}",
+      "role_name": "${replace(replace(var.names[\"clients\"][\"role_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "role_path": "${var.roles.path}",
+      "source": "./modules/lambda",
+      "timeout_seconds": 10,
+      "zip_path": "${path.module}/../../.rdk/build/clients.zip"
+    },
     "core": {
       "alarm_topic": "${var.deployment.alarm_topic}",
+      "cors_methods": [
+        "GET",
+        "POST",
+        "PUT"
+      ],
+      "cors_origins": [
+        "https://d2y5ee6ylf3meu.cloudfront.net"
+      ],
+      "cors_reply_headers": [
+        "cache-control"
+      ],
+      "cors_request_headers": [
+        "authorization",
+        "content-type",
+        "host",
+        "idempotency-key"
+      ],
       "description": "The /v1 API that every client uses",
-      "document_function": "api",
+      "document_function": "clients",
       "errors_alarm_name": "${replace(replace(var.names[\"core\"][\"errors_alarm_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
       "functions": {
         "api": "${module.api.function_arn}",
+        "clients": "${module.clients.function_arn}",
         "ingest": "${module.ingest.function_arn}",
         "made-up-rows": "${module.made-up-rows.function_arn}"
       },
       "log_group_name": "${replace(replace(var.names[\"core\"][\"log_group_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
       "name": "${replace(replace(var.names[\"core\"][\"name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "open_routes": {
+        "GET /v1/clients/{name}": {
+          "burst": 10,
+          "requests_per_second": 1
+        }
+      },
       "pools": {
         "people": {
           "client_ids": "${module.people.client_ids}",
@@ -191,6 +238,10 @@
           "function": "api",
           "pool": "people",
           "scope": "${module.people.scopes[\"api\"]}"
+        },
+        "GET /v1/clients/{name}": {
+          "authorization": "NONE",
+          "function": "clients"
         },
         "GET /v1/startup": {
           "authorization": "JWT",

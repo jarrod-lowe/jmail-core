@@ -101,12 +101,16 @@ owner, 2026-12-30). So a client needn't be in core's AWS account, or use AWS at 
 
 - **`name` is one Cognito app client,** such as `web` or `cli`, from core's configuration. Each has its own answer, so
   another client can be added later, even with its login in another pool. An unknown name gets `notFound`.
+- **`api` is the address that the call was made to,** which core takes from the request's `Host` (the owner, 2026-12-31). So it is
+  right in every environment, and still is when the API gets a name of its own. rdk gives a function no other way to know it.
+  AWS answers only for the API's own names. `Host` is an optional parameter in core's API document for this alone, and a
+  client does nothing for it.
 - **It isn't the [app ID](#settings-for-each-app).** Several clients can be one app.
 - **`files` is where links to files point,** as a web page must say beforehand which addresses it uses. `live` comes with
   [live updates](#live-updates).
 - **It needs no login, as it is what a client needs in order to log in.** So it holds only addresses and IDs that a
   client shows to anyone who looks, and never anything about a person or an account. It reads only core's own configuration.
-- **It has a low limit on requests, of its own,** so a flood of them can't use up the limit for everyone else.
+- **It has a low limit on requests, of its own,** 1 a second and 10 at one moment, so a flood of them can't use up the limit for everyone else.
 - **Fields may be added, and none changes its meaning.** When an address changes, the old one keeps working until clients
   have moved, as one may have saved the answer.
 - **The API's address mustn't change,** so it is to be a name under our own domain. Until 10.10 it is the one that AWS gave,
