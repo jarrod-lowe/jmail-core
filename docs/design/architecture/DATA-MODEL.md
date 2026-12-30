@@ -74,7 +74,7 @@ have any.
 | `WAITING` | `<msg>` | A message in no thread yet: a draft, or one of yours whose [rules are still to run](RULES.md#after-you-save-or-send), with the thread it asks for and its `rev`. Few, so one query finds a thread's, and sync compares them all. Removed by the commit that gives it a thread |
 | `ACTION` | `<id>` | State of a requested action |
 | `IDEM` | `<key>` | A client's repeated request and its result, 24 hours |
-| `PREP` | `<msg>` | Uploads promised for a message: when, and each file's ID, role, size, hash, media type and charset, which the commit reads. One row however many tries, with what the last one promised, removed by the commit. After 21 days, past the longest queue wait, a sweep deletes the files **only if the message row doesn't exist** |
+| `PREP` | `<msg>` | Uploads promised for a message: when, and each file's ID, role, size, hash, media type and charset, which the commit reads. Each try gives it a new `rev`, so a commit notices if the list has changed. One row however many tries, with what the last one promised, removed by the commit. After 21 days, past the longest queue wait, a sweep deletes the files **only if the message row doesn't exist** |
 | `PURGE` | `<due>#<thread or msg>` | A [deletion](#deleting-for-good) under way: `waiting`, or `erasing` |
 | `AI` | `<yyyy-mm>` | Tokens and cost, for the alarm |
 
@@ -83,7 +83,7 @@ have any.
 | PK (after `A#<acct>#`) | SK | |
 | --- | --- | --- |
 | `T#<thread>` | `META` | Subject, people shown, preview, summary with [which summariser made it](RULES.md#summaries), its language and which messages it was made from, [labels](ORGANISING.md#labels), its place among them, each with who put it on and when; its [timer](RULES.md#timers), with `at`, `next` and who set it; its [tags](RULES.md#tags), up to 50; labels taken off by hand; [`open`](ORGANISING.md#messages-to-be-done), and the last message [each rule added](RULES.md#adding-a-message); `senderKind` and `about`, `unread`, `lastAt`, `count`, `types` (how many of each), `purging`, `contentRev`, `rev` |
-| `T#<thread>` | `M#<sortAt>#<msg>` | Membership |
+| `T#<thread>` | `M#<sortAt>#<msg>` | Membership. The time has 15 digits here |
 | `M#<msg>` | `META` | Envelope fields, `variables` among them, [what modules gave](MODULES.md#keeping-results) with the questions and answers (up to 40 KB), the type's `audience` and `untilDone` when committed, whether [its rules are still to run](RULES.md#after-you-save-or-send), read state, thread, for one of yours [`wantedThread` and `answers`](CLIENT-NEEDS.md#which-thread-a-message-of-yours-goes-in), and while it is leaving [what the rules chose when you pressed Send](RULES.md#before-a-message-goes), file list, content in use, vector count, the last 20 `deliveryId`s, [what the rules decided](RULES.md#actions) and which rule for each, [`done`](ORGANISING.md#messages-to-be-done) with who (you or a rule's ID) and when, the rule that wrote it if one did, for a private message how many times it has been saved, `rev` |
 | `M#<msg>` | `INDEX` | What has been indexed, and when |
 | `L#<list>` | `<lastAt>#<thread>` | List row, with the thread's `rev`. One for each of the thread's labels. Called a label row below |
@@ -117,6 +117,11 @@ kept, by the start of the name (its R13), so each kind can have its own:
 
 A new kind of file gets a new first word. `staging` and `exports` hold one kind each, so their names start with the
 account.
+
+**A stored envelope is `mail/<acct>/<msg>/.envelope-<hash>`.** No file of a type's can have such a name, as an ID has no
+dot. It is JSON, with a `version`, the `type`, the `envelope`, and on a message's first delivery each file's size, hash,
+media type and charset, which the envelope doesn't have. So with the files beside it, it is all that is needed to store
+the message again. Each delivery that core hasn't seen has one, so a restore loses no address.
 
 **In `mail/`,** examples are `…/raw-3f2a…`, `…/p1-90cc…` and `…/content-7be1…`. The hash is the file's whole SHA-256 in hex.
 It means a retry after a parser release writes a new name and isn't refused. With only part of it, a sender could make
@@ -208,9 +213,20 @@ A typical message is about 20 items. A bulk edit is split into transactions of a
 timers need more rows, each complete in itself. A client's `Idempotency-Key` becomes a row holding the result of each
 piece as it is saved, in the same transaction. A repeat resumes until the row says complete.
 
-**Long lists stay in S3.** A row holds the first 100 participants and files. The rest are read from the [stored
+**Long lists stay in S3.** A row holds the first 100 participants, whoever it is from before the rest, the first 100
+files, and up to 100 addresses that it was delivered to. It holds fewer if they are very long: at most 140,000, 40,000
+and 32,000 bytes of them. So the largest row has about 330,000 bytes. `participantCount` and `fileCount` say how many
+there are in all, and `deliveredToCut` is there if addresses were left out. The rest are read from the [stored
 envelope](#backup-restore-and-export), which is kept in S3 under the message's own prefix in `mail/`, so a purge
 removes it too.
+
+**What a new message writes so far** (3.6): its row, its thread, the membership and the log, and it removes `PREP`. The
+thread's ID is random, and not worked out from the message, so that an ID is never used again after its thread is
+deleted or merged. The price is that a message replayed after a restore gets a thread with a new ID. A repeated delivery
+writes the message, its thread, whose `rev` has to change, and a log row with no events.
+
+**A log row has IDs only:** `at` in milliseconds, `who` (such as `type#sample`), the `messages` and `threads` that
+changed, and the [`events`](TYPE-CONTRACT.md#3-events-from-core).
 
 **Outside the helper:** vectors, overflow address rows, index marks and tokens used. No client syncs
 them.

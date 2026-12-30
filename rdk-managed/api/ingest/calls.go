@@ -12,6 +12,16 @@ import (
 // Calls is what the Handler of the function ingest has to have: a method for each call that
 // the API's document sends to it, and Problem.
 type Calls interface {
+	// CommitMessage answers POST /sys/v1/types/{type}/accounts/{acct}/messages:commit.
+	//
+	// Prepare the message and upload its files first. A 409 means that a file is missing, or isn't one that was
+	// promised last: start again with messages:prepare. A 400 for `/content` means that content.json isn't as the
+	// contract says.
+	//
+	// A repeat of a delivery changes nothing, and gets the same reply. Another delivery of a message that core has adds
+	// the addresses that it was for.
+	CommitMessage(ctx context.Context, request CommitMessageRequest) (CommitMessageReply, error)
+
 	// PrepareMessage answers POST /sys/v1/types/{type}/accounts/{acct}/messages:prepare.
 	//
 	// A repeat gives the same ID and new links. Files that are already there stay as they are. A message that core
@@ -29,6 +39,112 @@ type Calls interface {
 	OtherTypeCall(ctx context.Context, request events.APIGatewayV2HTTPRequest) (events.APIGatewayV2HTTPResponse, error)
 
 	httpapi.Problems
+}
+
+// CommitMessageRequest is a request to POST /sys/v1/types/{type}/accounts/{acct}/messages:commit, checked against the API's document.
+type CommitMessageRequest struct {
+	Caller httpapi.Caller `json:"-"`
+	// The caller's type of message
+	Type string
+	// The ID of the account that the message is for
+	Acct string
+	// What the type tells core about the message
+	Body Envelope
+}
+
+// CommitMessageReply is an answer to POST /sys/v1/types/{type}/accounts/{acct}/messages:commit: CommitMessage200, CommitMessage400, CommitMessage403, CommitMessage404, CommitMessage409 or CommitMessage500.
+type CommitMessageReply interface {
+	replyCommitMessage() httpapi.Reply
+}
+
+// CommitMessage200 is the answer 200 to POST /sys/v1/types/{type}/accounts/{acct}/messages:commit.
+//
+// Core has the message, and won't lose it
+type CommitMessage200 struct {
+	Body Committed
+}
+
+func (r CommitMessage200) replyCommitMessage() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CommitMessage200",
+		Status:      200,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CommitMessage400 is the answer 400 to POST /sys/v1/types/{type}/accounts/{acct}/messages:commit.
+//
+// The request is not what this document says. The kind is `invalidRequest`
+type CommitMessage400 struct {
+	Body Error
+}
+
+func (r CommitMessage400) replyCommitMessage() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CommitMessage400",
+		Status:      400,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CommitMessage403 is the answer 403 to POST /sys/v1/types/{type}/accounts/{acct}/messages:commit.
+//
+// The caller may not make this call, or has no account and the call needs one. The kind is `forbidden`
+type CommitMessage403 struct {
+	Body Error
+}
+
+func (r CommitMessage403) replyCommitMessage() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CommitMessage403",
+		Status:      403,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CommitMessage404 is the answer 404 to POST /sys/v1/types/{type}/accounts/{acct}/messages:commit.
+//
+// There is no such account. The kind is `notFound`
+type CommitMessage404 struct {
+	Body Error
+}
+
+func (r CommitMessage404) replyCommitMessage() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CommitMessage404",
+		Status:      404,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CommitMessage409 is the answer 409 to POST /sys/v1/types/{type}/accounts/{acct}/messages:commit.
+//
+// Things are not as the request takes them to be. The kind is `conflict`
+type CommitMessage409 struct {
+	Body Error
+}
+
+func (r CommitMessage409) replyCommitMessage() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CommitMessage409",
+		Status:      409,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CommitMessage500 is the answer 500 to POST /sys/v1/types/{type}/accounts/{acct}/messages:commit.
+//
+// Core failed. The kind is `serverFail`
+type CommitMessage500 struct {
+	Body Error
+}
+
+func (r CommitMessage500) replyCommitMessage() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CommitMessage500",
+		Status:      500,
+		ContentType: "application/json", Body: r.Body,
+	}
 }
 
 // PrepareMessageRequest is a request to POST /sys/v1/types/{type}/accounts/{acct}/messages:prepare, checked against the API's document.

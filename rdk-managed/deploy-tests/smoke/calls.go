@@ -73,6 +73,40 @@ func (c CoreClient) PutMadeUpRows(request CorePutMadeUpRowsRequest) *deploytest.
 	})
 }
 
+// CoreCommitMessageRequest is a request for commitMessage.
+type CoreCommitMessageRequest struct {
+	Type   string // {type} in the path
+	Acct   string // {acct} in the path
+	Query  url.Values
+	Header http.Header
+	// Body is sent as it is if it is a []byte, and in JSON if it is anything else but nil.
+	Body any
+}
+
+// CommitMessage sends POST /sys/v1/types/{type}/accounts/{acct}/messages:commit.
+//
+// Prepare the message and upload its files first. A 409 means that a file is missing, or isn't one that was
+// promised last: start again with messages:prepare. A 400 for `/content` means that content.json isn't as the
+// contract says.
+//
+// A repeat of a delivery changes nothing, and gets the same reply. Another delivery of a message that core has adds
+// the addresses that it was for.
+func (c CoreClient) CommitMessage(request CoreCommitMessageRequest) *deploytest.Reply {
+	return c.client.Send(deploytest.Request{
+		Call:   "commitMessage",
+		Method: "POST",
+		Path:   "/sys/v1/types/{type}/accounts/{acct}/messages:commit",
+		Variables: map[string]string{
+			"type": request.Type,
+			"acct": request.Acct,
+		},
+		Query:       request.Query,
+		Header:      request.Header,
+		Body:        request.Body,
+		ContentType: "application/json",
+	})
+}
+
 // CorePrepareMessageRequest is a request for prepareMessage.
 type CorePrepareMessageRequest struct {
 	Type   string // {type} in the path

@@ -634,6 +634,7 @@ has no path or query as sent.
 - OpenAPI document: `api/openapi.yaml`
 - Call: `checkLimits, GET /sys/v1/checks/limits, to api`
 - Call: `putMadeUpRows, PUT /sys/v1/checks/made-up-rows, to made-up-rows`
+- Call: `commitMessage, POST /sys/v1/types/{type}/accounts/{acct}/messages:commit, to ingest`
 - Call: `prepareMessage, POST /sys/v1/types/{type}/accounts/{acct}/messages:prepare, to ingest`
 - Call: `resolveAddresses, POST /sys/v1/types/{type}/addresses:resolve, to ingest`
 - Call: `otherTypeCall, ANY /sys/v1/types/{type}/{path+}, to ingest`
@@ -706,7 +707,7 @@ invocation, and never those of its role, which can do all of the above:
 Connected from:
 
 - smoke (deploy-tests)
-  - Settings: `calls: ["startup","checkLimits","putMadeUpRows","other","resolveAddresses","prepareMessage","otherTypeCall"]`
+  - Settings: `calls: ["startup","checkLimits","putMadeUpRows","other","resolveAddresses","prepareMessage","commitMessage","otherTypeCall"]`
 
 Published for other projects:
 
@@ -719,6 +720,8 @@ Connected from:
 
 - ingest (lambda)
   - Settings: `folder: mail`, `profile: add-only`
+- ingest (lambda)
+  - Settings: `folder: mail`, `profile: read-only`
 
 ### ingest (lambda)
 
@@ -726,6 +729,9 @@ Connects to:
 
 - files (s3-bucket)
   - Settings: `folder: mail`, `profile: add-only`
+  - Receives: `FILES_BUCKET_ARN`, `FILES_BUCKET_NAME`
+- files (s3-bucket)
+  - Settings: `folder: mail`, `profile: read-only`
   - Receives: `FILES_BUCKET_ARN`, `FILES_BUCKET_NAME`
 - main (dynamodb-table)
   - Settings: `profile: read-only`, `rows: ["ADDR#*"]`
@@ -777,5 +783,5 @@ Published for other projects:
 Connects to:
 
 - core (http-api)
-  - Settings: `calls: ["startup","checkLimits","putMadeUpRows","other","resolveAddresses","prepareMessage","otherTypeCall"]`
+  - Settings: `calls: ["startup","checkLimits","putMadeUpRows","other","resolveAddresses","prepareMessage","commitMessage","otherTypeCall"]`
   - Receives: `RDK_API_CORE_URL`

@@ -14,8 +14,8 @@ import (
 )
 
 // Table is a stand-in for DynamoDB that keeps rows. It has one table, whatever name it is asked for. It knows
-// GetItem, TransactWriteItems and Scan (for tests to look at everything), and only the expressions that
-// internal/kernel/commit sends: the test fails if it gets any other.
+// GetItem, BatchGetItem, PutItem, TransactWriteItems and Scan (for tests to look at everything), and only the
+// expressions that core sends: the test fails if it gets any other.
 type Table struct {
 	*Server
 	t      testing.TB
@@ -53,6 +53,15 @@ func (t *Table) answer(r Request) (int, string) {
 			return reply(row{"Item": item})
 		}
 		return reply(row{})
+	case "BatchGetItem":
+		return t.batch(r)
+	case "PutItem":
+		if r.Body["ConditionExpression"] != nil {
+			return t.unknown("a condition on one row")
+		}
+		item := r.Body["Item"].(row)
+		t.rows[keyOf(item)] = item
+		return reply(row{})
 	case "Scan":
 		items := []row{}
 		for _, item := range t.rows {
@@ -63,6 +72,43 @@ func (t *Table) answer(r Request) (int, string) {
 		return t.transact(r)
 	}
 	return t.unknown(r.Operation)
+}
+
+// batch answers a read of rows from one table, in no useful order.
+func (t *Table) batch(r Request) (int, string) {
+	found := row{}
+	for table, v := range r.Body["RequestItems"].(row) {
+		ask := v.(row)
+		if ask["ConsistentRead"] != true {
+			return t.unknown("a read that isn't strongly consistent")
+		}
+		items := []row{}
+		for _, key := range ask["Keys"].([]any) {
+			item, ok := t.rows[keyOf(key)]
+			if !ok {
+				continue
+			}
+			projection, _ := ask["ProjectionExpression"].(string)
+			names, _ := ask["ExpressionAttributeNames"].(row)
+			if projection == "" {
+				items = append(items, item)
+				continue
+			}
+			part := row{}
+			for name := range strings.SplitSeq(projection, ", ") {
+				full, ok := names[name].(string)
+				if !ok {
+					return t.unknown("a name in a read that isn't a placeholder")
+				}
+				if value, ok := item[full]; ok {
+					part[full] = value
+				}
+			}
+			items = append(items, part)
+		}
+		found[table] = items
+	}
+	return reply(row{"Responses": found, "UnprocessedKeys": row{}})
 }
 
 func (t *Table) transact(r Request) (int, string) {

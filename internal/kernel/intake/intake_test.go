@@ -14,6 +14,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/jarrod-lowe/jmail-core/internal/dynamotest"
+	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
 const (
@@ -130,7 +131,12 @@ func TestPrepareReadsAndWritesRows(t *testing.T) {
 			t.Errorf("the read has no %s: %s", want, read)
 		}
 	}
-	written, _ := json.Marshal(requests[1].Body["Item"])
+	item := requests[1].Body["Item"].(map[string]any)
+	if rev, _ := json.Marshal(item[rows.Rev]); len(rev) < 26 {
+		t.Errorf("the row's rev is %s", rev)
+	}
+	delete(item, rows.Rev)
+	written, _ := json.Marshal(item)
 	want := `{"PK":{"S":"A#a1#PREP"},"SK":{"S":"` + id + `"},"at":{"N":"1798588800"},` +
 		`"files":{"L":[{"M":{"hash":{"B":"` + checksum + `"},"id":{"S":"raw"},"mediaType":{"S":"message/rfc822"},"role":{"S":"raw"},"size":{"N":"3"}}}]}}`
 	if string(written) != want {
@@ -221,12 +227,11 @@ func biggest() []File {
 }
 
 func TestTheBiggestRowFits(t *testing.T) {
-	const most = 400 << 10 // what DynamoDB takes
 	item, err := prepRow("a1", MessageID("a1", "madeup", "key"), now, biggest())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if size := size(t, item); size > most {
+	if size := rows.Size(item); size > rows.MaxSize {
 		t.Errorf("the row has %d bytes", size)
 	}
 }

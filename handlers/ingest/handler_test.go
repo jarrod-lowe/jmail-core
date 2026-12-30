@@ -95,6 +95,7 @@ func TestEveryCallsReply(t *testing.T) {
 	apitest.EveryCall(t, "ingest", map[string]apitest.Reply{
 		"resolveAddresses": send(t, resolve, owned, `{"addresses":[{"kind":"madeup","value":"a"}]}`),
 		"prepareMessage":   send(t, prepare, found("A#a1#STATE"), preparation(fileJSON("raw", "text/plain"))),
+		"commitMessage":    committed(t),
 		"otherTypeCall":    send(t, "ANY /sys/v1/types/{type}/{path+}", owned, `{}`),
 	})
 }

@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
@@ -20,6 +22,9 @@ const (
 
 // TTL is when a row expires, in seconds since 1970.
 const TTL = "ttl"
+
+// Rev is a random stamp, which every change of a row replaces. It says whether a row is still as it was read.
+const Rev = "rev"
 
 // Item is one row, as DynamoDB has it.
 type Item = map[string]types.AttributeValue
@@ -86,6 +91,21 @@ func MessageKey(account, message string) Item {
 	return Item{PK: Text(MessagePartition(account, message)), SK: Text("META")}
 }
 
+// MessageInThread is the key of the row that puts a message in a thread. A thread's messages sort by their time, for
+// which 15 digits are enough until after the year 9999. The time isn't before 1970.
+func MessageInThread(account, thread, message string, at time.Time) Item {
+	return Item{
+		PK: Text(threadPartition(account, thread)), SK: Text(fmt.Sprintf("M#%015d#%s", at.UnixMilli(), message)),
+	}
+}
+
+func threadPartition(account, thread string) string { return "A#" + account + "#T#" + thread }
+
+// ThreadKey is the key of the row with a thread, which every thread has.
+func ThreadKey(account, thread string) Item {
+	return Item{PK: Text(threadPartition(account, thread)), SK: Text("META")}
+}
+
 // PrepKey is the key of the row that says which files were promised for a message.
 func PrepKey(account, message string) Item {
 	return Item{PK: Text("A#" + account + "#PREP"), SK: Text(message)}
@@ -94,6 +114,11 @@ func PrepKey(account, message string) Item {
 // LogKey is the key of the row that says what one commit changed. IDs sort by time.
 func LogKey(account, id string) Item {
 	return Item{PK: Text("A#" + account + "#LOG"), SK: Text(id)}
+}
+
+// Number is a value that is a whole number.
+func Number(n int64) types.AttributeValue {
+	return &types.AttributeValueMemberN{Value: strconv.FormatInt(n, 10)}
 }
 
 // Text is a value that is text.

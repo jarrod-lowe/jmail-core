@@ -9,4 +9,6 @@ connections:
   main:
     - { profile: read-only, rows: ["ADDR#*"] }
     - { profile: read-write, rows: ["A#*"] }
-  files: [{ profile: add-only, folder: mail }]
+  files:
+    - { profile: add-only, folder: mail }
+    - { profile: read-only, folder: mail } # to check that a message's files are there, before it is stored
