@@ -2591,7 +2591,7 @@
             "$ref": "#/components/responses/Failed"
           }
         },
-        "summary": "Stores a message whose files are uploaded, in a thread of its own",
+        "summary": "Stores a message whose files are uploaded, and joins it to its thread",
         "tags": [
           "type"
         ]

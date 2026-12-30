@@ -326,7 +326,7 @@ paths:
       operationId: commitMessage
       x-rdk-function: ingest
       tags: [type]
-      summary: Stores a message whose files are uploaded, in a thread of its own
+      summary: Stores a message whose files are uploaded, and joins it to its thread
       description: |
         Prepare the message and upload its files first. A 409 with no `fields` means that a file is missing, or isn't one
         that was promised last: start again with messages:prepare. A 409 that names `type` in the path means that the type
