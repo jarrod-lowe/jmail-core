@@ -46,10 +46,10 @@ branch in the repo can read all the stored email there, and Gmail's login tokens
 
 ### The test login
 
-Needed before 2.2. The tests after a deploy have to call the API as a logged-in user, with no person there.
+Needed before 2.2, and in rdk since v0.5.13 as a user pool's `test_logins`. The tests after a deploy have to call the API as a logged-in user, with no person there.
 
 - They get a token that the API treats like anyone else's.
-- In prod, it reaches nothing.
+- In prod, it reaches nothing. rdk doesn't make it there at all.
 - **Nothing that is left lying around can be used to log in, or to run up a bill.** That includes what a branch
   can read.
 

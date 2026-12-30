@@ -2,7 +2,7 @@
 
 // Package smoke has the calls that the tests in deploy-tests/smoke/ may make: those that the
 // connections of the definition smoke name. The role that the pipeline runs the tests with can
-// make no others.
+// make no others, and a test login only those that take its scopes.
 package smoke
 
 import (
@@ -234,4 +234,11 @@ func (c CoreClient) Startup(request CoreStartupRequest) *deploytest.Reply {
 		Query:  request.Query,
 		Header: request.Header,
 	})
+}
+
+// PeopleTester is the test login tester of the user pool people. It skips the test where test logins are
+// off, which production is unless a policy says otherwise.
+func PeopleTester(t testing.TB) deploytest.Login {
+	t.Helper()
+	return deploytest.NewLogin(t, "RDK_API_PEOPLE_TEST_LOGIN_TESTER", "tester of people")
 }

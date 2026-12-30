@@ -193,6 +193,14 @@ nothing is deployed yet, run `rdk apply --allow-renames`.
 - test
   - role: `jmail-core-test-smoke`
 
+## Settings from policies
+
+A policy in `rdk/` says what a size, or another name that a definition asks for,
+means in each type of environment, and what holds where a definition says nothing. A
+value in a definition comes before a default.
+
+- `people`: `allow_test_logins` is true in every environment (rdk's default)
+
 ## Alarms
 
 rdk makes these by itself, in every environment:
@@ -368,6 +376,15 @@ them. The job fails if an address is missing, or if a definition has no tests, o
 production, if all of them were skipped. **Re-run failed jobs** on GitHub runs the tests
 again without another deployment, and then goes on to production.
 
+Tests of a call that needs a login get a token of a test login. For that they add a secret to
+it, and delete the secret at once. Nothing prints the secret or the token. A token works for up
+to 15 minutes and cannot be cancelled. In an environment where the user pool has no test logins,
+which is production unless a policy says otherwise, the tests that log in are skipped. The ones
+that expect a refusal without a login still run.
+
+A run that starts within about two minutes of another waits until Cognito knows its new secret, so
+it can take two minutes longer.
+
 To run them yourself, against what is deployed now:
 
 ```sh
@@ -376,6 +393,8 @@ rdk-managed/pipeline/deploy-tests.sh <environment>
 
 This needs Go, `jq` and the AWS CLI, and uses your own AWS login, which must be for the
 environment's account, be able to read Terraform's state, and be allowed the calls.
+For tests that log in, it must also be allowed to add, list and delete the secrets of the apps in
+the user pool.
 
 ## Code checks
 
@@ -664,6 +683,14 @@ When it is done, go back to where you were:
 cd -
 ```
 
+Then replace the first secret of each new test login, which is in Terraform's state until you
+do. The pipeline does this after every deployment. It changes nothing if there is none to
+replace, so run it after an apply that failed too:
+
+```sh
+"$(git rev-parse --show-toplevel)/rdk-managed/pipeline/replace-secrets.sh" "$env"
+```
+
 ## APIs
 
 Each call goes to one function, and AWS lets in only a request that is signed by a role which may
@@ -718,7 +745,9 @@ own, and get in later from anywhere.
 - Client `cli`: The jmail command
 - Client `cli` goes back to: `http://localhost:8765/callback`
 - Client `cli` after logging out, goes to: `http://localhost:8765/done`
-- Connected from: nothing
+- Test login `tester`: The tests after a deployment
+- Test login `tester` has the scopes: `api`
+- Connected from: `smoke`
 
 ## Connections
 
@@ -833,6 +862,11 @@ Connected from:
 
 ### people (user-pool)
 
+Connected from:
+
+- smoke (deploy-tests)
+  - Settings: `test_login: tester`
+
 Published for other projects:
 
 - `login/cli-client-id`, by addresses
@@ -846,3 +880,6 @@ Connects to:
 - core (http-api)
   - Settings: `calls: ["startup","listThreads","checkLimits","checkAccountLimits","putMadeUpRows","resolveAddresses","prepareMessage","commitMessage"]`
   - Receives: `RDK_API_CORE_URL`
+- people (user-pool)
+  - Settings: `test_login: tester`
+  - Receives: `RDK_API_PEOPLE_TEST_LOGIN_TESTER`
