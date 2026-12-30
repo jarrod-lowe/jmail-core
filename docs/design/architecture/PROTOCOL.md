@@ -98,7 +98,10 @@ owner, 2026-12-30). So a client needn't be in core's AWS account, or use AWS at 
 - **It has a low limit on requests, of its own,** so a flood of them can't use up the limit for everyone else.
 - **Fields may be added, and none changes its meaning.** When an address changes, the old one keeps working until clients
   have moved, as one may have saved the answer.
-- **The API's address mustn't change,** so it is a name under our own domain.
+- **The API's address mustn't change,** so it is to be a name under our own domain. Until 10.10 it is the one that AWS gave,
+  while the owner is the only user (the owner, 2026-12-31).
+- **At first there is no `files` or `live`.** The first web app doesn't need `files`, as it has to allow pictures from any
+  address.
 
 ## Message types
 
