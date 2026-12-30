@@ -1,6 +1,10 @@
 package contract
 
-import "fmt"
+import (
+	"fmt"
+	"maps"
+	"slices"
+)
 
 // maxOwnVariables is how many variables a message may have, besides suspect and automatic.
 const maxOwnVariables = 20
@@ -30,6 +34,25 @@ func envelopeRules(e Envelope) error {
 	}
 	if ids[e.Content.File] {
 		return broken("/content/file", "files has this id too")
+	}
+	return nil
+}
+
+// manifestRules has the rules that the schema can't say.
+func manifestRules(m Manifest) error {
+	placeholders := Phrases()
+	for _, language := range slices.Sorted(maps.Keys(m.Words)) {
+		path := "/words/" + language
+		tag, err := checkLanguage(path, language)
+		if err != nil {
+			return err
+		}
+		phrases := m.Words[language]
+		for _, name := range slices.Sorted(maps.Keys(phrases)) {
+			if err := checkPhrase(path+"/"+name, tag, phrases[name], placeholders[name]); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }

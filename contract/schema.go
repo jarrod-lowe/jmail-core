@@ -3,6 +3,7 @@ package contract
 import (
 	"bytes"
 	_ "embed"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -21,9 +22,13 @@ var envelopeJSON []byte
 //go:embed schemas/v1/content.json
 var contentJSON []byte
 
+//go:embed schemas/v1/manifest.json
+var manifestJSON []byte
+
 var (
 	envelopeSchema = mustLoad(envelopeJSON)
 	contentSchema  = mustLoad(contentJSON)
+	manifestSchema = mustLoad(manifestJSON)
 )
 
 // EnvelopeSchema gives the JSON Schema of an envelope.
@@ -31,6 +36,9 @@ func EnvelopeSchema() []byte { return bytes.Clone(envelopeJSON) }
 
 // ContentSchema gives the JSON Schema of content.json.
 func ContentSchema() []byte { return bytes.Clone(contentJSON) }
+
+// ManifestSchema gives the JSON Schema of a type's manifest.
+func ManifestSchema() []byte { return bytes.Clone(manifestJSON) }
 
 // schema is a JSON Schema (2020-12) that uses only these keywords. load refuses any other, so a rule can't
 // be written down and then not checked. The module in schematest compares this with a full validator.
@@ -59,13 +67,26 @@ type schema struct {
 
 	Required             []string            `json:"required"`
 	Properties           map[string]*schema  `json:"properties"`
-	AdditionalProperties *schema             `json:"additionalProperties"`
+	AdditionalProperties *additional         `json:"additionalProperties"`
 	PropertyNames        *schema             `json:"propertyNames"`
 	MaxProperties        *int                `json:"maxProperties"`
 	DependentRequired    map[string][]string `json:"dependentRequired"`
 
 	target  *schema // what Ref leads to
 	pattern *regexp.Regexp
+}
+
+// additional is the keyword additionalProperties: a schema for each property that has none of its own, or false if
+// there may be no others.
+type additional struct {
+	schema *schema // nil for false
+}
+
+func (a *additional) UnmarshalJSONFrom(d *jsontext.Decoder) error {
+	if d.PeekKind() == jsontext.KindFalse {
+		return d.SkipValue()
+	}
+	return json.UnmarshalDecode(d, &a.schema)
 }
 
 // types is the keyword type, which is one name or a list of them.
@@ -122,12 +143,15 @@ func (s *schema) prepare(root *schema) error {
 		}
 	}
 	for _, name := range s.Required {
-		if s.Properties[name] == nil {
+		if s.Properties[name] == nil && (s.target == nil || s.target.Properties[name] == nil) {
 			return fmt.Errorf("%q is required, and is not in properties", name)
 		}
 	}
 	inside := slices.Concat(slices.Collect(maps.Values(s.Defs)), slices.Collect(maps.Values(s.Properties)))
-	for _, one := range []*schema{s.Items, s.AdditionalProperties, s.PropertyNames} {
+	if s.AdditionalProperties != nil && s.AdditionalProperties.schema != nil {
+		inside = append(inside, s.AdditionalProperties.schema)
+	}
+	for _, one := range []*schema{s.Items, s.PropertyNames} {
 		if one != nil {
 			inside = append(inside, one)
 		}
@@ -266,10 +290,13 @@ func (s *schema) checkObject(path string, v map[string]any) error {
 	for _, name := range names {
 		property := s.Properties[name]
 		if property == nil {
-			property = s.AdditionalProperties
-		}
-		if property == nil {
-			continue
+			if s.AdditionalProperties == nil {
+				continue
+			}
+			if property = s.AdditionalProperties.schema; property == nil {
+				known := strings.Join(slices.Sorted(maps.Keys(s.Properties)), ", ")
+				return broken(path, "additionalProperties false: only %s", known)
+			}
 		}
 		if err := property.checkAt(path+"/"+name, v[name]); err != nil {
 			return err

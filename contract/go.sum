@@ -1,0 +1,4 @@
+github.com/romshark/cldr v0.6.2 h1:Knc/WmwXUpzba7WB87M15/jDrDItrPxW0O9m11xfbBM=
+github.com/romshark/cldr v0.6.2/go.mod h1:VS4Qz0cBl1XGxyz55GAbDVppUCgPlcO9SpgVDllkSmI=
+github.com/romshark/icumsg v0.8.1 h1:47ZwAAsUSP1epqlKGCJ4KaCMqaJqzRrSRVwnBJDOFVQ=
+github.com/romshark/icumsg v0.8.1/go.mod h1:1VGmzyAh44zNruUmJSWVOQs9/XZAD/tQmY3ifTD9zwg=

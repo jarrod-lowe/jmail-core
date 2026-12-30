@@ -1,0 +1,30 @@
+{
+  "type": "sampleNote",
+  "contractVersion": 1,
+  "icon": "message",
+  "tone": "private",
+  "audience": "account",
+  "addressKinds": [
+    "sample",
+    "otherSample"
+  ],
+  "detailSchema": "sample-note/12",
+  "summarise": true,
+  "words": {
+    "en": {
+      "name": "Someone's note",
+      "count": "{count, plural, =0 {No notes} one {One note} other {{count} notes}}"
+    },
+    "mi": {
+      "name": "Tuhipoka",
+      "count": "{count, plural, =1 {# tuhipoka} other {# tuhipoka}}"
+    },
+    "pt-BR": {
+      "count": "{count, plural, one {# nota} many {# de notas} other {# notas}}"
+    },
+    "zh-Hant-TW": {
+      "name": "筆記"
+    },
+    "es-419": {}
+  }
+}
