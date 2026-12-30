@@ -80,7 +80,7 @@ defined in Cognito:
 ### Getting back in after losing a passkey
 
 Someone with AWS access does it. Cognito has no administrator call to delete a passkey, so the login is replaced, with
-one command (step 2.8, 2026-12-30). It works in every environment, prod too:
+one command (step 2.8, tried in test on 2026-12-31). It works in every environment, prod too:
 
 1. **Look first.** This changes nothing, and says who the user is and how many logins go:
 
@@ -93,7 +93,8 @@ one command (step 2.8, 2026-12-30). It works in every environment, prod too:
    it links the new login to the user and removes the old ones.
 3. **Give the person the password that it shows,** by a way that isn't jmail. It works once, within 7 days. Nothing is
    emailed, as that mail might go to the mailbox they can't open.
-4. **They log in and add a passkey,** and find their mail as it was. They can delete the old passkey from their devices.
+4. **They log in** with that password. Cognito asks for a new one, an authenticator app and a passkey. Then they find
+   their mail as it was. They can delete the old passkey from their devices.
 
 **Don't delete the old login by hand first.** Only that leads from the address to the user. If a device
 was stolen, the login can be disabled in Cognito first, and the command still works.
