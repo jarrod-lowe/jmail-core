@@ -217,6 +217,72 @@
       ],
       "type": "object"
     },
+    "reply.Words200": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Words"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.Words400": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.Words401": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.Words403": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.Words429": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.Words500": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
     "request.CheckLimits": {
       "type": "object"
     },
@@ -243,6 +309,19 @@
       "type": "object"
     },
     "request.Startup": {
+      "type": "object"
+    },
+    "request.Words": {
+      "properties": {
+        "Lang": {
+          "maxLength": 64,
+          "pattern": "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "Lang"
+      ],
       "type": "object"
     },
     "schema.AWSRefusal": {
@@ -280,6 +359,10 @@
         "inbox"
       ],
       "type": "object"
+    },
+    "schema.ClientPhrase": {
+      "minLength": 1,
+      "type": "string"
     },
     "schema.Error": {
       "properties": {
@@ -426,6 +509,40 @@
       ],
       "type": "object"
     },
+    "schema.MessageType": {
+      "properties": {
+        "addressKinds": {
+          "items": {
+            "pattern": "^[a-z][a-zA-Z0-9]{0,31}$",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "audience": {
+          "pattern": "^[a-z][a-zA-Z0-9]*$",
+          "type": "string"
+        },
+        "icon": {
+          "pattern": "^[a-z][a-zA-Z0-9]*$",
+          "type": "string"
+        },
+        "tone": {
+          "pattern": "^[a-z][a-zA-Z0-9]*$",
+          "type": "string"
+        },
+        "type": {
+          "pattern": "^[a-z][a-zA-Z0-9]{0,31}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "icon",
+        "tone",
+        "audience"
+      ],
+      "type": "object"
+    },
     "schema.Outcome": {
       "enum": [
         "allowed",
@@ -471,10 +588,21 @@
             "$ref": "#/$defs/schema.Account"
           },
           "type": "array"
+        },
+        "types": {
+          "items": {
+            "$ref": "#/$defs/schema.MessageType"
+          },
+          "type": "array"
+        },
+        "words": {
+          "$ref": "#/$defs/schema.WordsVersion"
         }
       },
       "required": [
-        "accounts"
+        "accounts",
+        "types",
+        "words"
       ],
       "type": "object"
     },
@@ -531,6 +659,65 @@
       "required": [
         "type",
         "count"
+      ],
+      "type": "object"
+    },
+    "schema.TypeWords": {
+      "additionalProperties": {
+        "$ref": "#/$defs/schema.ClientPhrase"
+      },
+      "type": "object"
+    },
+    "schema.Words": {
+      "properties": {
+        "core": {
+          "additionalProperties": {
+            "$ref": "#/$defs/schema.ClientPhrase"
+          },
+          "type": "object"
+        },
+        "lang": {
+          "pattern": "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$",
+          "type": "string"
+        },
+        "types": {
+          "additionalProperties": {
+            "$ref": "#/$defs/schema.TypeWords"
+          },
+          "type": "object"
+        },
+        "version": {
+          "$ref": "#/$defs/schema.WordsStamp"
+        }
+      },
+      "required": [
+        "lang",
+        "version",
+        "core",
+        "types"
+      ],
+      "type": "object"
+    },
+    "schema.WordsStamp": {
+      "pattern": "^[0-9a-f]{16}$",
+      "type": "string"
+    },
+    "schema.WordsVersion": {
+      "properties": {
+        "languages": {
+          "items": {
+            "pattern": "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "version": {
+          "$ref": "#/$defs/schema.WordsStamp"
+        }
+      },
+      "required": [
+        "version",
+        "languages"
       ],
       "type": "object"
     }

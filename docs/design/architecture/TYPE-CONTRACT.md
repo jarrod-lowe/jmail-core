@@ -39,9 +39,11 @@ sends it.
 - **If core refuses it, the last good one stays in use.** The function logs that, which sets off an alarm, and carries on.
   If there has never been a good one, core refuses the type's messages, and they wait in the queue.
 - **Sending the same one again changes nothing.**
+- **If a stored one can't be read,** clients get the other types without it, and core logs an error with the type's name.
 
 **Core keeps no copy of a manifest in memory.** `ingest` reads the type's from the table for each `prepare` and
-`commit`, and gets the latest (2026-12-30). So a new manifest counts from the next call on. (**This supersedes**
+`commit`, and `api` reads them all for `startup` and `words`. Both get the latest (2026-12-30). So a new manifest counts
+from the next call on. (**This supersedes**
 re-reading them all every 5 minutes, with an extra read before core drops a [variable](#variables) that it doesn't
 know.)
 
@@ -139,7 +141,7 @@ knows.
 - **Core refuses a value it doesn't know,** as a bad manifest. The last column is for an old client
   meeting a newer list.
 - **What an account can do** is separate, as it differs between accounts: one with no email address
-  can't send email. Startup gives that [for each account](PROTOCOL.md#message-types).
+  can't send email. Startup will give that [for each account](PROTOCOL.md#message-types), once there is `compose`.
 - At most 256 KB, nearly all of it for `words`.
 
 ### Variables
@@ -183,7 +185,8 @@ with the service it belongs to, and no two repos have to change together.
 - **`en` is required and must be complete,** or registration fails. Any other language may leave phrases out. A type's
   phrases are `name` and `count` for now. The fields that come later add more.
 - **Core fills the gaps, phrase by phrase:** the language asked for, then the same without its region, then
-  `en`. Services will gain languages at different times, so a screen may be mixed for a while.
+  `en`. So `zh-Hant-TW` falls back to `zh-Hant`, but not to `zh`, which may be another script. Services will gain languages
+  at different times, so a screen may be mixed for a while.
 - **Whole phrases, never pieces.** "Reply by email to {name}" is one phrase. It can't be built from "Reply by" and a
   type's name, as word order, gender and plurals differ between languages.
 - **Placeholders and plurals use ICU MessageFormat,** as libraries exist for every platform we might use.

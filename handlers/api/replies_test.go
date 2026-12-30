@@ -10,9 +10,10 @@ import (
 )
 
 func TestEveryCallsReply(t *testing.T) {
-	caller := &member{t: t, accounts: []string{"a1"}}
+	caller := &member{t: t, accounts: []string{"a1"}, types: twoTypes(t)}
 	apitest.EveryCall(t, "api", map[string]apitest.Reply{
 		"startup":     send(t, caller, getStartup, claims()),
+		"words":       send(t, caller, getWords, claims()),
 		"listThreads": send(t, caller, getThreads, claims()),
 		"checkLimits": send(t, caller, getCheckLimits, claims()),
 	})
@@ -21,7 +22,7 @@ func TestEveryCallsReply(t *testing.T) {
 // rdk asks the handler for the body of each error that no method answered.
 func TestEveryCallsErrors(t *testing.T) {
 	handler := newHandler(t)
-	for _, operation := range []string{"startup", "listThreads", "checkLimits"} {
+	for _, operation := range []string{"startup", "words", "listThreads", "checkLimits"} {
 		for _, status := range []int{http.StatusBadRequest, http.StatusForbidden, http.StatusInternalServerError} {
 			apitest.Check(t, operation, errorReply(t, handler, status))
 		}

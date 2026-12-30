@@ -7,8 +7,9 @@ says about clients](README.md#invariants) has the rule.
 The list began with the [`jmail-web`](https://github.com/jarrod-lowe/jmail-web) mock-up, which is one such UI. **Check
 it to see whether core is ready.** If a UI needs something that isn't here, add it here first.
 
-Nothing is built. **Designed** means another page says how. **Proposed** means it was missing, and is designed
-[below](#what-was-missing). The last column is the goal in the [plan](../IMPLEMENTATION-PLAN.md).
+**Built** means that core has all of it. Some of the others are partly built: the [plan](../IMPLEMENTATION-PLAN.md) says
+what. **Designed** means another page says how. **Proposed** means it was missing, and is designed
+[below](#what-was-missing). The last column is the goal in the plan.
 
 ## The list
 
@@ -19,7 +20,7 @@ Nothing is built. **Designed** means another page says how. **Proposed** means i
 | Log in, and stay logged in | [Login](PROTOCOL.md#login) | Designed | 2, 10 |
 | Open with one call | `GET /v1/startup` | Designed | 1 to 3, 10 |
 | Know how many threads each place has | Totals for each place | [Proposed](#totals-for-each-place) | 10 |
-| Have core's words, and the types', in one language | `GET /v1/words` | Designed | 3 |
+| Have core's words, and the types', in one language | [`GET /v1/words`](PROTOCOL.md#languages) | Built | 3 |
 | Keep its own settings on every device | [App settings](PROTOCOL.md#settings-for-each-app) | Designed | 10 |
 | Follow changes made on another device, and work offline | `sync`, `threads:get`, live updates | Designed | 10 |
 | Notify a phone | Push | [Proposed](#phone-notifications) | 13 |

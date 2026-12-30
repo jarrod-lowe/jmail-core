@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
@@ -73,6 +74,36 @@ func Read(ctx context.Context, client *dynamodb.Client, table, name string) (con
 		return contract.Manifest{}, ErrNotRegistered
 	}
 	return parse(reply.Item)
+}
+
+// ReadAll gives the manifests that all the types registered with last, in the order of the types' names. It leaves out one
+// that can't be read, and logs whose it is, so that one bad row doesn't take away every type.
+func ReadAll(ctx context.Context, client *dynamodb.Client, table string) ([]contract.Manifest, error) {
+	pages := dynamodb.NewQueryPaginator(client, &dynamodb.QueryInput{
+		TableName: &table, ConsistentRead: aws.Bool(true),
+		KeyConditionExpression:    aws.String(rows.PK + " = :pk"),
+		ExpressionAttributeValues: rows.Item{":pk": rows.Text(partition)},
+	})
+	var all []contract.Manifest
+	for pages.HasMorePages() {
+		page, err := pages.NextPage(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("read the manifests: %w", err)
+		}
+		for _, item := range page.Items {
+			var name string
+			if sort, ok := item[rows.SK].(*types.AttributeValueMemberS); ok {
+				name = sort.Value
+			}
+			m, err := parse(item)
+			if err != nil || m.Type != name {
+				slog.ErrorContext(ctx, "a stored manifest can't be read", "type", name)
+				continue
+			}
+			all = append(all, m)
+		}
+	}
+	return all, nil
 }
 
 // parse reads what Write wrote.

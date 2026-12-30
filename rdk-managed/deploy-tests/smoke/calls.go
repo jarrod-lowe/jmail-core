@@ -24,7 +24,7 @@ func Core(t testing.TB) CoreClient {
 }
 
 // LoggedInAs is a client that sends a token of the test login with each call that takes one:
-// CheckLimits PutMadeUpRows ListThreads Startup. It signs any others.
+// CheckLimits PutMadeUpRows ListThreads Startup Words. It signs any others.
 func (c CoreClient) LoggedInAs(login deploytest.Login) CoreClient {
 	return CoreClient{c.client.LoggedInAs(login)}
 }
@@ -270,13 +270,37 @@ type CoreStartupRequest struct {
 
 // Startup sends GET /v1/startup. The call takes a login token of people with the scope api: see LoggedInAs.
 //
-// Gives each account that the caller is a member of, with the first page of its inbox. A caller who has none gets a
-// 403.
+// Gives each account that the caller is a member of, with the first page of its inbox, and the types of message that
+// there are. A caller who has no account gets a 403.
 func (c CoreClient) Startup(request CoreStartupRequest) *deploytest.Reply {
 	return c.client.Send(deploytest.Request{
 		Call:   "startup",
 		Method: "GET",
 		Path:   "/v1/startup",
+		Query:  request.Query,
+		Header: request.Header,
+		Login:  true,
+	})
+}
+
+// CoreWordsRequest is a request for words.
+type CoreWordsRequest struct {
+	Query  url.Values
+	Header http.Header
+}
+
+// Words sends GET /v1/words. The call takes a login token of people with the scope api: see LoggedInAs.
+//
+// A phrase that isn't in the language comes in the same one without its region, or else in English. So a language that
+// there are no words in gives English, and is not an error. Startup says which languages there are, and gives the
+// version, so a client asks again only if that has changed.
+//
+// Any login may ask, also one with no account.
+func (c CoreClient) Words(request CoreWordsRequest) *deploytest.Reply {
+	return c.client.Send(deploytest.Request{
+		Call:   "words",
+		Method: "GET",
+		Path:   "/v1/words",
 		Query:  request.Query,
 		Header: request.Header,
 		Login:  true,

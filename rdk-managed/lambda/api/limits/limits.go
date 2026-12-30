@@ -20,6 +20,9 @@ import (
 //
 // It is an interface so that a test of the handler can have its own.
 type Limits interface {
+	// Manifests is the limit manifests: What each type registered, to read, and nothing else. None of it is an account's
+	// It is the same for every caller.
+	Manifests(ctx context.Context) (aws.Config, error)
 	// OneAccount is the limit one-account: The rows of one of the caller's accounts, and nothing else
 	OneAccount(ctx context.Context, id string) (aws.Config, error)
 	// Accounts are the ids that the caller has for ${account}, sorted, from the caller's own rows of
@@ -35,6 +38,12 @@ var ErrRefused = lambdalimits.ErrRefused
 // output types become In and Out.
 type Handler[In, Out any] interface {
 	Handle(ctx context.Context, in In, caller Limits) (Out, error)
+}
+
+var limitManifests = lambdalimits.Limit{
+	Name:   "manifests",
+	Policy: `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["dynamodb:BatchGetItem","dynamodb:ConditionCheckItem","dynamodb:GetItem","dynamodb:Query"],"Resource":"${env:MAIN_TABLE_ARN}","Condition":{"ForAllValues:StringLike":{"dynamodb:LeadingKeys":"MODULES"},"Null":{"dynamodb:LeadingKeys":"false"}}}]}`,
+	Values: []lambdalimits.Value{},
 }
 
 var limitOneAccount = lambdalimits.Limit{
@@ -62,6 +71,7 @@ var rowsAccounts = lambdalimits.Rows{
 // Reader finds out who the caller is. It is for the generated main, which makes it once.
 type Reader[In any] struct {
 	rowsAccounts    *lambdalimits.RowReader[In]
+	limitManifests  *lambdalimits.Limiter[In]
 	limitOneAccount *lambdalimits.RowLimiter[In]
 }
 
@@ -70,6 +80,9 @@ func New[In any]() (*Reader[In], error) {
 	var r Reader[In]
 	var err error
 	if r.rowsAccounts, err = lambdalimits.NewRowReader[In](rowsAccounts); err != nil {
+		return nil, err
+	}
+	if r.limitManifests, err = lambdalimits.New[In](limitManifests); err != nil {
 		return nil, err
 	}
 	if r.limitOneAccount, err = lambdalimits.NewByRow(limitOneAccount, r.rowsAccounts); err != nil {
@@ -83,6 +96,9 @@ func New[In any]() (*Reader[In], error) {
 func (r *Reader[In]) Read(ctx context.Context, in In) (Limits, error) {
 	var c caller
 	var err error
+	if c.limitManifests, err = r.limitManifests.Read(ctx, in); err != nil {
+		return nil, err
+	}
 	if c.rowsAccounts, err = r.rowsAccounts.Read(ctx, in); err != nil {
 		return nil, err
 	}
@@ -97,6 +113,9 @@ func Check[In any]() error {
 	if err := lambdalimits.CheckRows[In](rowsAccounts); err != nil {
 		return err
 	}
+	if err := lambdalimits.Check[In](limitManifests); err != nil {
+		return err
+	}
 	if err := lambdalimits.Check[In](limitOneAccount); err != nil {
 		return err
 	}
@@ -105,7 +124,12 @@ func Check[In any]() error {
 
 type caller struct {
 	rowsAccounts    *lambdalimits.IDs
+	limitManifests  *lambdalimits.Caller
 	limitOneAccount *lambdalimits.RowCaller
+}
+
+func (c caller) Manifests(ctx context.Context) (aws.Config, error) {
+	return c.limitManifests.Config(ctx)
 }
 
 func (c caller) OneAccount(ctx context.Context, id string) (aws.Config, error) {

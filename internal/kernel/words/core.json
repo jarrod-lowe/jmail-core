@@ -1,0 +1,17 @@
+{
+  "en": {
+    "label.inbox": "Inbox",
+    "label.all": "All",
+    "label.unread": "Unread",
+    "error.invalidRequest": "That request wasn't valid.",
+    "error.unauthenticated": "Please log in.",
+    "error.loginTooOld": "Please log in again to do this.",
+    "error.forbidden": "You aren't allowed to do that.",
+    "error.notFound": "That couldn't be found.",
+    "error.conflict": "Something changed in the meantime. Please try again.",
+    "error.overQuota": "Your account is out of space.",
+    "error.rateLimited": "Too many requests. Please wait a little, then try again.",
+    "error.unsupportedVersion": "This app is out of date. Please update it.",
+    "error.serverFail": "Something went wrong at our end. Please try again later."
+  }
+}
