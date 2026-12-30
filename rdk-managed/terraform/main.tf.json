@@ -412,6 +412,7 @@
       "source": "./modules/dynamodb-table"
     },
     "people": {
+      "allow_test_logins": true,
       "clients": {
         "cli": {
           "log_out_to": [
@@ -431,7 +432,14 @@
       "scopes": {
         "api": "Read and change your own messages"
       },
-      "source": "./modules/user-pool"
+      "source": "./modules/user-pool",
+      "test_logins": {
+        "tester": {
+          "scopes": [
+            "api"
+          ]
+        }
+      }
     },
     "rdk_published_addresses": {
       "parameters": {
@@ -498,6 +506,17 @@
             "${module.core.execution_arn}/$default/*%2F*",
             "${module.core.execution_arn}/$default/*%2f*"
           ]
+        },
+        {
+          "actions": [
+            "cognito-idp:AddUserPoolClientSecret",
+            "cognito-idp:DeleteUserPoolClientSecret",
+            "cognito-idp:ListUserPoolClientSecrets"
+          ],
+          "effect": "Allow",
+          "resources": [
+            "${module.people.test_logins_arn}"
+          ]
         }
       ],
       "repository": "${var.deployment.repository}",
@@ -506,7 +525,8 @@
       "role_path": "${var.roles.path}",
       "source": "./modules/deploy-tests",
       "values": {
-        "RDK_API_CORE_URL": "${module.core.url}"
+        "RDK_API_CORE_URL": "${module.core.url}",
+        "RDK_API_PEOPLE_TEST_LOGIN_TESTER": "${module.people.test_logins[\"tester\"]}"
       }
     }
   },
