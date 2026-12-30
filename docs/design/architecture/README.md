@@ -291,7 +291,7 @@ neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-even
   or Terraform may assume that both are in one.
 - **Finding each other:** an owner publishes the addresses of its own entry points in SSM Parameter
   Store, with rdk's kind `published-addresses`. They are at `/published/<env>/<repo>/<address>/<value>`,
-  such as `/published/<env>/jmail-core/api/url`. A reader uses rdk's `external-addresses`, always gets
+  such as `/published/<env>/jmail-core/api/url`. A reader uses rdk's `external-addresses`, or `external-api` to call an API. It always gets
   those of the environment with its own name, and picks up a change at its own next deployment. For now,
   both must be in one account and Region. No data goes there. A type registers through core's API.
   Core publishes `api` (`url` and `arn`) and `login` (`issuer`, `login-url` and `cli-client-id`), in

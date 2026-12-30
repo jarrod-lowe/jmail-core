@@ -15,8 +15,8 @@ project share one.
 
 1. **Find the accounts.** For each recipient, ask core for the exact address, then the one with its
    `+tag` removed, then `*@domain`. The first match ends the search, even if that account is closed,
-   when the delivery is counted and dropped. Group recipients by account. A recipient nobody owns
-   goes to an `unrouted` queue with an alarm, and doesn't hold up the others.
+   when the delivery is counted and dropped. Group recipients by account. Recipients nobody owns
+   go to the queue [`unrouted`](#addresses-nobody-owns), and don't hold up the others.
 2. **Fetch the raw email.** Ask `ses-mail`'s endpoint for a short-lived link, then download to temporary
    disk. This repo has no permission on `ses-mail`'s bucket. Read headers from the email, not from the
    event, which can cut them short.
@@ -24,6 +24,18 @@ project share one.
 4. **For each account:** `prepare`, upload to the links it returns, `commit`.
 5. Acknowledge only when every account has succeeded. Report failures by `messageId`: the old
    deliverer used `receiptHandle`, which only worked because it took one message at a time.
+
+### Addresses nobody owns
+
+The owner agreed on 2026-12-30 that:
+
+- **`receive` handles `unrouted` too,** and looks the addresses up again on each try. So claiming an address within about 80
+  minutes is enough. After that the message is set aside with an alarm, and AWS's redrive can try it again. A queue that only
+  holds messages would have neither.
+- **If others own some of the recipients, theirs is stored first.** Only then does a copy with the rest go to `unrouted`, so
+  that trying again doesn't send it twice.
+
+### Emails that can't be parsed
 
 An email that can't be parsed is still stored: the raw file, whatever headers can be read, and the
 `lossy` hint. Losing mail is worse than showing it badly.
