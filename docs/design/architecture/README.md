@@ -177,12 +177,13 @@ All Go on `provided.al2023`, arm64, no VPC.
 | --- | --- | --- | --- |
 | core | `api` | HTTP API `/v1/*`, JWT | The only one a user waits for |
 | core | `clients` | HTTP API `/v1/clients/*`, open to anyone | Says [how a client connects](PROTOCOL.md#how-a-client-connects). Apart from `api`, as rdk gives a function one kind of caller. It can reach no table and no file |
+| core | `may-listen` | AppSync Events, when somebody starts to listen | Decides [who hears of an account's changes](PROTOCOL.md#live-updates). It reads who has which account, and nothing else |
 | core | `ingest` | HTTP API `/sys/v1/*`, IAM | Apart from `api` so a bad `api` release can't stop mail |
 | core | `enrich` | SQS `index`, SQS `summarise` | Embeds, writes vectors, writes summaries |
 | core | `jobs` | SQS `jobs`, Scheduler, Step Functions | Purge, export, account setup, [rules for what you save](RULES.md#after-you-save-or-send), daily sweep. Alone holds the Object Lock bypass |
 | email | `receive` | SQS `received` | Parses, uploads, calls `ingest` |
 
-Six: the five of the candidate, and `clients`. **0.3 adds `send` and `outcomes` to `jmail-email`.** RSS would bring one
+Seven: the five of the candidate, `clients` and `may-listen`. **0.3 adds `send` and `outcomes` to `jmail-email`.** RSS would bring one
 `fetch`. Every queue has a dead-letter queue, five attempts, alarms on depth and age, and a
 `make redrive`.
 
@@ -265,11 +266,14 @@ neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-even
   the caller's own login, with which `startup` says who they are. `limits` in
   [rdk/api.yaml](../../../rdk/api.yaml) says what each may reach.
 - **`ingest` gets the same, for the account in the call's path.** Its caller is a type, which may act on any account, so
-  there is no membership to read. Its code has only the credentials for that account, or those for
+  there is no membership to read. Its code has only the credentials for that account (some to change rows and read files, and
+  others to add files, as one policy has no room for both), or those for
   reading who owns which address and what each type registered. Only the call that registers a type has credentials to
   write what types registered, and those reach nothing else. `limits` in [rdk/ingest.yaml](../../../rdk/ingest.yaml)
   says so. (**This supersedes the exception of 2026-12-30**, when its code had its role's own credentials, which reach
   every account's rows and files.)
+- **Sending live updates is the exception.** Every credential of those two functions may send to any account's channel, as
+  rdk can't limit that. A message has only the IDs of threads.
 - **Two checks prove it after each deploy.** `GET /sys/v1/checks/limits` has `api` use one account's credentials to try
   another account's rows and files, directory rows and a scan. `PUT /sys/v1/checks/accounts/{acct}/limits` has `ingest` try another
   account's rows and files, and directory rows. AWS has to refuse each. The second also puts the file there that both try to

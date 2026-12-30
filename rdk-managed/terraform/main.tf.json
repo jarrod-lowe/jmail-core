@@ -25,10 +25,16 @@
   },
   "module": {
     "api": {
+      "access_policies": {
+        "live": "${module.live.policy}"
+      },
       "alarm_topic": "${var.deployment.alarm_topic}",
       "connection_values": {
         "FILES_BUCKET_ARN": "${module.files.arn}",
         "FILES_BUCKET_NAME": "${module.files.name}",
+        "LIVE_CHANNELS": "${module.live.channels}",
+        "LIVE_HOST": "${module.live.host}",
+        "LIVE_URL": "${module.live.url}",
         "MAIN_TABLE_ARN": "${module.main.arn}",
         "MAIN_TABLE_NAME": "${module.main.name}"
       },
@@ -147,6 +153,9 @@
     "clients": {
       "alarm_topic": "${var.deployment.alarm_topic}",
       "connection_values": {
+        "LIVE_CHANNELS": "${module.live.channels}",
+        "LIVE_HOST": "${module.live.host}",
+        "LIVE_URL": "${module.live.url}",
         "PEOPLE_CLI_CLIENT_ID": "${module.people.client_ids[\"cli\"]}",
         "PEOPLE_CLI_SCOPES": "${module.people.client_scopes[\"cli\"]}",
         "PEOPLE_ISSUER": "${module.people.issuer}",
@@ -303,10 +312,16 @@
       "source": "./modules/s3-bucket"
     },
     "ingest": {
+      "access_policies": {
+        "live": "${module.live.policy}"
+      },
       "alarm_topic": "${var.deployment.alarm_topic}",
       "connection_values": {
         "FILES_BUCKET_ARN": "${module.files.arn}",
         "FILES_BUCKET_NAME": "${module.files.name}",
+        "LIVE_CHANNELS": "${module.live.channels}",
+        "LIVE_HOST": "${module.live.host}",
+        "LIVE_URL": "${module.live.url}",
         "MAIN_TABLE_ARN": "${module.main.arn}",
         "MAIN_TABLE_NAME": "${module.main.name}"
       },
@@ -467,6 +482,20 @@
       "timeout_seconds": 10,
       "zip_path": "${path.module}/../../.rdk/build/ingest.zip"
     },
+    "live": {
+      "alarm_topic": "${var.deployment.alarm_topic}",
+      "description": "Tells the clients that are open which threads changed",
+      "errors_alarm_name": "${replace(replace(var.names[\"live\"][\"errors_alarm_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "function_arn": "${module.may-listen.function_arn}",
+      "issuer": "${module.people.issuer}",
+      "name": "${replace(replace(var.names[\"live\"][\"name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "pool_id": "${module.people.pool_id}",
+      "role_boundary_name": "${var.roles.boundary}",
+      "role_name": "${replace(replace(var.names[\"live\"][\"role_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "role_path": "${var.roles.path}",
+      "scope": "${module.people.scopes[\"api\"]}",
+      "source": "./modules/live-updates"
+    },
     "made-up-rows": {
       "alarm_topic": "${var.deployment.alarm_topic}",
       "connection_values": {
@@ -542,6 +571,67 @@
       "partition_key": "PK",
       "sort_key": "SK",
       "source": "./modules/dynamodb-table"
+    },
+    "may-listen": {
+      "alarm_topic": "${var.deployment.alarm_topic}",
+      "callers": {
+        "live": "${module.live.for_function}"
+      },
+      "connection_values": {
+        "MAIN_TABLE_ARN": "${module.main.arn}",
+        "MAIN_TABLE_NAME": "${module.main.name}"
+      },
+      "description": "Decides who may listen to the changes of an account, by the accounts of the caller's own login",
+      "environment": "${var.environment}",
+      "errors_alarm_name": "${replace(replace(var.names[\"may-listen\"][\"errors_alarm_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "log_group_name": "${replace(replace(var.names[\"may-listen\"][\"log_group_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "memory_mb": 128,
+      "name": "${replace(replace(var.names[\"may-listen\"][\"name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "policy_statements": [
+        {
+          "actions": [
+            "dynamodb:BatchGetItem",
+            "dynamodb:ConditionCheckItem",
+            "dynamodb:GetItem",
+            "dynamodb:Query"
+          ],
+          "conditions": [
+            {
+              "test": "ForAllValues:StringLike",
+              "values": [
+                "LOGIN#*"
+              ],
+              "variable": "dynamodb:LeadingKeys"
+            },
+            {
+              "test": "Null",
+              "values": [
+                "false"
+              ],
+              "variable": "dynamodb:LeadingKeys"
+            }
+          ],
+          "effect": "Allow",
+          "resources": [
+            "${module.main.arn}"
+          ]
+        },
+        {
+          "actions": [
+            "sts:GetScopedCredentials"
+          ],
+          "effect": "Allow",
+          "resources": [
+            "*"
+          ]
+        }
+      ],
+      "role_boundary_name": "${var.roles.boundary}",
+      "role_name": "${replace(replace(var.names[\"may-listen\"][\"role_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "role_path": "${var.roles.path}",
+      "source": "./modules/lambda",
+      "timeout_seconds": 10,
+      "zip_path": "${path.module}/../../.rdk/build/may-listen.zip"
     },
     "people": {
       "allow_test_logins": true,

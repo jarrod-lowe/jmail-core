@@ -69,19 +69,21 @@ type Prepared struct {
 // Intake takes in the messages of one account.
 type Intake struct {
 	table, bucket, account string
-	credentials            aws.CredentialsProvider
 	dynamo                 *dynamodb.Client
-	files                  *s3.Client
+	reader                 *s3.Client // the only one that lists and reads files
+	adder                  *s3.Client // the only one that adds them
 	links                  *s3.PresignClient
+	linkers                aws.CredentialsProvider // those that sign the links
 	now                    func() time.Time
 }
 
-// New makes an Intake. The config's credentials are what limit it to the account.
-func New(config aws.Config, table, bucket, account string) *Intake {
-	files := s3.NewFromConfig(config)
+// New makes an Intake. The credentials of the configs are what limit it to the account: those of the first are for its
+// rows, and for listing and reading its files, and those of adding only for adding files.
+func New(config, adding aws.Config, table, bucket, account string) *Intake {
+	adder := s3.NewFromConfig(adding)
 	return &Intake{
-		table: table, bucket: bucket, account: account, credentials: config.Credentials,
-		dynamo: dynamodb.NewFromConfig(config), files: files, links: s3.NewPresignClient(files), now: time.Now,
+		table: table, bucket: bucket, account: account, dynamo: dynamodb.NewFromConfig(config), reader: s3.NewFromConfig(config),
+		adder: adder, links: s3.NewPresignClient(adder), linkers: adding.Credentials, now: time.Now,
 	}
 }
 
@@ -115,7 +117,7 @@ func (i *Intake) Prepare(ctx context.Context, kind, dedupeKey string, promised [
 	if _, err := i.dynamo.PutItem(ctx, &dynamodb.PutItemInput{TableName: &i.table, Item: row}); err != nil {
 		return Prepared{}, fmt.Errorf("write which files were promised: %w", err)
 	}
-	if prepared.ExpiresAt, err = files.LinksEnd(ctx, i.credentials, now, linksLast); err != nil {
+	if prepared.ExpiresAt, err = files.LinksEnd(ctx, i.linkers, now, linksLast); err != nil {
 		return Prepared{}, err
 	}
 	for _, f := range promised {

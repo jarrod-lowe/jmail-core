@@ -57,12 +57,13 @@ type Modifier struct {
 	client         *dynamodb.Client
 	table, account string
 	user           string // the ID of the person who asks
+	listeners      commit.Listeners
 	now            func() time.Time
 }
 
-// New makes a Modifier. The client's credentials are what limit it to the account.
-func New(client *dynamodb.Client, table, account, user string) *Modifier {
-	return &Modifier{client: client, table: table, account: account, user: user, now: time.Now}
+// New makes a Modifier. The client's credentials are what limit it to the account. The listeners hear which threads changed.
+func New(client *dynamodb.Client, table, account, user string, listeners commit.Listeners) *Modifier {
+	return &Modifier{client: client, table: table, account: account, user: user, listeners: listeners, now: time.Now}
 }
 
 // Do makes all the changes, or none, less the moves that are a Conflict. No thread may be in it twice, and at most 10 fit
@@ -81,7 +82,7 @@ func (m *Modifier) Do(ctx context.Context, key string, changes []Change) ([]Resu
 		return nil, err
 	}
 	var results []Result
-	err = commit.New(m.client, m.table, m.account).Do(ctx, func(ctx context.Context, tx *commit.Tx) error {
+	err = commit.New(m.client, m.table, m.account, m.listeners).Do(ctx, func(ctx context.Context, tx *commit.Tx) error {
 		a := attempt{Modifier: m, tx: tx}
 		var err error
 		results, err = a.decide(ctx, key, request, changes)
@@ -155,7 +156,9 @@ func (m *Modifier) beforeMoves(ctx context.Context, key string, request []byte, 
 		if !ready(row) {
 			continue
 		}
-		if err := threading.PointAgain(ctx, m.client, m.table, m.account, c.Thread, ready, func() rows.Item { return m.log(nil, nil) }); err != nil {
+		// It changes only keys, which no client sees, so its log names no thread.
+		err := threading.PointAgain(ctx, m.client, m.table, m.account, c.Thread, ready, func() rows.Item { return m.log(nil, nil) }, m.listeners)
+		if err != nil {
 			return err
 		}
 	}

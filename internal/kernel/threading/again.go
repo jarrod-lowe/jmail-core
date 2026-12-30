@@ -32,6 +32,7 @@ const (
 // doesn't. The log is what the log says of each.
 func PointAgain(
 	ctx context.Context, client *dynamodb.Client, table, account, thread string, ready func(rows.Item) bool, log func() rows.Item,
+	listeners commit.Listeners,
 ) error {
 	keys, err := keysOf(ctx, client, table, account, thread)
 	if err != nil {
@@ -39,7 +40,7 @@ func PointAgain(
 	}
 	for some := range slices.Chunk(keys, keysAtOnce) {
 		stop := false
-		err := commit.New(client, table, account).Do(ctx, func(ctx context.Context, tx *commit.Tx) error {
+		err := commit.New(client, table, account, listeners).Do(ctx, func(ctx context.Context, tx *commit.Tx) error {
 			f := New(client, table, account, tx, Message{})
 			row, err := f.get(ctx, rows.ThreadKey(account, thread))
 			if err != nil {

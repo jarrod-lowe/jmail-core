@@ -22,6 +22,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/dynamotest"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit/committest"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/intake"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
@@ -35,10 +36,11 @@ type world struct {
 	*threadstest.World
 	account string
 	client  *dynamodb.Client
+	heard   *committest.Heard
 }
 
 func newWorld(t *testing.T, account string, dynamo http.Handler) *world {
-	w := &world{T: t, World: threadstest.NewOn(t, account, dynamo), account: account}
+	w := &world{T: t, World: threadstest.NewOn(t, account, dynamo), account: account, heard: &committest.Heard{}}
 	w.client = dynamodb.NewFromConfig(w.Config)
 	return w
 }
@@ -92,7 +94,9 @@ func makeTable(t *testing.T, address string) {
 	}
 }
 
-func (w *world) modifier() *Modifier { return New(w.client, threadstest.Table, w.account, "u1") }
+func (w *world) modifier() *Modifier {
+	return New(w.client, threadstest.Table, w.account, "u1", w.heard)
+}
 
 func (w *world) do(key string, changes ...Change) []Result {
 	w.Helper()

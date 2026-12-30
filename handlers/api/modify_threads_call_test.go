@@ -9,8 +9,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/jarrod-lowe/jmail-core/internal/apitest"
 	"github.com/jarrod-lowe/jmail-core/internal/dynamotest"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit/committest"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/threads/threadstest"
 	calls "github.com/jarrod-lowe/jmail-core/rdk-managed/api/api"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/lambda/api/limits"
@@ -71,6 +74,26 @@ func TestModifyThreads(t *testing.T) {
 	}
 	if again := change(t, newReader(t, w), "a1", "k1", body); again != reply {
 		t.Error("a repeat has another reply, though nothing changed in between")
+	}
+}
+
+// The listeners get the credentials of the account, as no others may send.
+func TestModifyThreadsTellsTheListeners(t *testing.T) {
+	w := threadstest.New(t, "a1")
+	id := w.Store(saying("Hello", ""), nil).ThreadID
+	h, heard, address := newHandler(t), &committest.Heard{}, ""
+	h.listeners = func(config aws.Config) commit.Listeners {
+		address = *config.BaseEndpoint
+		return heard
+	}
+	request := calls.ModifyThreadsRequest{Caller: asSubject().Caller, Acct: "a1", IdempotencyKey: "k1"}
+	request.Body.Threads = []calls.ThreadChange{{Id: id, Read: new(true), Seen: &threadstest.At}, {Id: madeUpThread, Read: new(false)}}
+	if reply, err := h.ModifyThreads(t.Context(), request, newReader(t, w)); err != nil {
+		t.Fatalf("the reply is %#v, with the error %v", reply, err)
+	}
+	heard.Expect(t, "one of two threads is there", "a1/"+id)
+	if address == "" {
+		t.Error("the listeners have no credentials")
 	}
 }
 

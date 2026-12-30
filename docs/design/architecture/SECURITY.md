@@ -73,7 +73,7 @@ defined in Cognito:
   session tracking on it ends browser sessions too. But an access
   token already issued works until it expires, **up to 15 minutes**, as API Gateway doesn't check for
   revocation.
-- **Faster:** removing the login's rows in jmail stops it within a minute.
+- **Faster:** removing the login's rows in jmail stops it within a minute, but for [live updates](PROTOCOL.md#live-updates).
 - **Logging out** goes through Cognito's logout page. What a client has kept on the device is the client's to wipe,
   and core can't. Threads and bodies are sent `no-store`, so none is in the browser's HTTP cache.
 
@@ -114,7 +114,9 @@ The ID is what comes after `USER#`.
 
 - **It refuses an address whose login belongs to another user,** or to nobody unless `USER` says whose it should be.
 - **An access token from the old login** still passes API Gateway for up to 15 minutes, but reaches nothing in jmail.
-- **Live updates:** once they exist, this has to change the channel's name too.
+- **Live updates:** a connection that is open already can hear the IDs of the account's changed threads for up to 24 hours,
+  and nothing else of them. Accepted for now (the owner, 2026-12-31). Before accounts can be shared, this has to
+  [change the channel's name](PROTOCOL.md#live-updates) too.
 - **A login that exists already can't be linked yet.** Federation adds that: the person logs in once, gets nothing, and
   the operator links the `sub` that Cognito now shows. The command removes a federated login from jmail, but can't touch
   it at its provider.
@@ -143,6 +145,10 @@ Every Lambda has its own role, allowed only the calls it makes, by method and pa
 | The function that registers a type with no function of its own, such as a note | Register that type's manifest |
 | The function that registers a [plugin](MODULES.md), later | Register its manifest. The plugin itself may call nothing |
 | `ses-mail`'s canary | `messages:lookup` |
+
+**In core, `may-listen` may only read `LOGIN#` rows,** as it decides who hears the [live updates](PROTOCOL.md#live-updates)
+of an account. Only `api` and `ingest` may send those. No IAM policy can hold a sender to one account's channel, so there
+core's own code alone keeps accounts apart. A mistake in it could show somebody else a thread's ID, and nothing more.
 
 So `receive`, which parses whatever strangers send, can add mail but can't read or rewrite any. **It can also replace
 email's manifest,** since a type [registers itself](TYPE-CONTRACT.md#1-registration) (2026-12-30). Someone who took it over

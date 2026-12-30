@@ -8,8 +8,13 @@
 //     a list. So put a row that every such change writes beside the list, and Get that.
 //   - The reads of one attempt can be from different moments. A decision made from such a mix is never
 //     saved, but an error that decide returns is passed on without checking.
-//   - It doesn't tell clients that something changed. That comes with live updates.
+//   - It doesn't make sure that clients hear of a change. It tells the Listeners once, for a second at most, and a
+//     client that heard nothing finds out when it next looks. So a change never fails because of that.
 //   - It doesn't count or split. DynamoDB refuses more than 100 rows, those only read included, or 4 MB.
+//
+// After a change went through, Do gives the Listeners the IDs of the threads that it changed: those in the field "threads"
+// of what Log got. So every change is sent, with no more work for whoever makes it. Nothing is sent for a change that
+// writes nothing, such as a repeat, that names no thread, that didn't go through, or that may not have.
 package commit
 
 import (
@@ -17,6 +22,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	mathrand "math/rand/v2"
 	"slices"
@@ -37,22 +43,42 @@ const (
 	firstWait = 25 * time.Millisecond // the most before the first restart. It doubles each time
 	longest   = time.Second
 	logKept   = 30 * 24 * time.Hour
+	tellFor   = time.Second // the most that a call waits for the Listeners
+
+	threads = "threads" // in what Log gets, the IDs of the threads that changed
 )
 
 // ErrConflict is the error when other changes got in the way every time. Nothing was saved.
 var ErrConflict = errors.New("other changes kept getting in the way")
 
-// Committer saves changes to one account.
-type Committer struct {
-	client  *dynamodb.Client
-	table   string
-	account string
-	wait    func(ctx context.Context, restart int) error
+// Listeners are the clients that are open and listen to an account.
+type Listeners interface {
+	// Changed tells them which threads of the account changed. It has to stop when the context ends. Its error is logged,
+	// so it may not have the ID of an account or a thread in it. There are never more threads than rows in a transaction,
+	// which is 100, so their IDs are about 3 KB at most.
+	Changed(ctx context.Context, account string, threads []string) error
 }
 
-// New makes a Committer. The client's credentials are what limit it to the account.
-func New(client *dynamodb.Client, table, account string) *Committer {
-	return &Committer{client: client, table: table, account: account, wait: wait}
+// Nobody is for changes that no client needs to hear of, such as those in a test. Anything else gives New real Listeners.
+var Nobody Listeners = nobody{}
+
+type nobody struct{}
+
+func (nobody) Changed(context.Context, string, []string) error { return nil }
+
+// Committer saves changes to one account.
+type Committer struct {
+	client    *dynamodb.Client
+	table     string
+	account   string
+	listeners Listeners
+	wait      func(ctx context.Context, restart int) error
+}
+
+// New makes a Committer. The client's credentials are what limit it to the account. The listeners hear of each change. If
+// they are nil, Do changes nothing and fails, so that nobody forgets them: Nobody says that it is on purpose.
+func New(client *dynamodb.Client, table, account string, listeners Listeners) *Committer {
+	return &Committer{client: client, table: table, account: account, listeners: listeners, wait: wait}
 }
 
 // Do makes one change. It calls decide, which reads and says what to write, and then saves it all or
@@ -60,8 +86,11 @@ func New(client *dynamodb.Client, table, account string) *Committer {
 // start afresh each time. If decide writes nothing, nothing is saved.
 //
 // After an error other than ErrConflict, such as a lost connection, the change may have been saved.
-// Do doesn't try again then, as the change could be made twice.
+// Do doesn't try again then, as the change could be made twice, and tells the listeners nothing.
 func (c *Committer) Do(ctx context.Context, decide func(context.Context, *Tx) error) error {
+	if c.listeners == nil {
+		return errors.New("a Committer has no Listeners: commit.Nobody is for when that is on purpose")
+	}
 	for restart := 0; ; restart++ {
 		tx := &Tx{c: c, rev: rand.Text(), rows: map[key]*row{}}
 		if err := decide(ctx, tx); err != nil {
@@ -75,6 +104,7 @@ func (c *Committer) Do(ctx context.Context, decide func(context.Context, *Tx) er
 		// DynamoDB makes the change once, and still says that it went through.
 		_, err = c.client.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{TransactItems: items})
 		if err == nil {
+			c.tell(ctx, tx.threads)
 			return nil
 		}
 		if !conflict(err) {
@@ -86,6 +116,19 @@ func (c *Committer) Do(ctx context.Context, decide func(context.Context, *Tx) er
 		if err := c.wait(ctx, restart); err != nil {
 			return err
 		}
+	}
+}
+
+// tell tells the listeners of a change that went through. It does so even if whoever asked for the change has gone, as
+// others are listening.
+func (c *Committer) tell(ctx context.Context, changed []string) {
+	if len(changed) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), tellFor)
+	defer cancel()
+	if err := c.listeners.Changed(ctx, c.account, changed); err != nil {
+		slog.WarnContext(ctx, "clients may not have heard of a change", "error", err)
 	}
 }
 
@@ -129,7 +172,9 @@ type Tx struct {
 	rows   map[key]*row
 	order  []key
 	logged bool
-	err    error
+	// threads are the IDs of those that the log says changed, for the listeners.
+	threads []string
+	err     error
 }
 
 type key struct{ pk, sk string }
@@ -209,12 +254,17 @@ func (tx *Tx) Add(pk, sk string, numbers map[string]int64) {
 	}
 }
 
-// Log says what the change did, in the row that feeds the events. Every change that writes needs exactly one.
+// Log says what the change did, in the row that feeds the events. Every change that writes needs exactly one. The field
+// "threads" is the list of the IDs of all threads that a client would now see differently, and the listeners get it.
 func (tx *Tx) Log(fields rows.Item) {
 	if tx.logged {
 		_ = tx.fail(errors.New("a change is logged twice"))
 	}
 	tx.logged = true
+	var err error
+	if tx.threads, err = textsIn(fields[threads]); err != nil {
+		_ = tx.fail(err)
+	}
 	item := rows.Item{}
 	maps.Copy(item, fields)
 	maps.Copy(item, rows.LogKey(tx.c.account, uuid.NewV7().String()))
@@ -337,4 +387,24 @@ func (r *row) unchanged() (condition *string, values rows.Item) {
 
 func number(n int64) types.AttributeValue {
 	return &types.AttributeValueMemberN{Value: strconv.FormatInt(n, 10)}
+}
+
+// textsIn gives the texts of a list, and none if there is no list.
+func textsIn(value types.AttributeValue) ([]string, error) {
+	if value == nil {
+		return nil, nil
+	}
+	list, ok := value.(*types.AttributeValueMemberL)
+	if !ok {
+		return nil, errors.New("the threads in a change's log aren't a list")
+	}
+	texts := make([]string, len(list.Value))
+	for i, v := range list.Value {
+		text, ok := v.(*types.AttributeValueMemberS)
+		if !ok || text.Value == "" {
+			return nil, errors.New("a thread in a change's log isn't an ID")
+		}
+		texts[i] = text.Value
+	}
+	return texts, nil
 }

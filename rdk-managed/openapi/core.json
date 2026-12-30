@@ -312,6 +312,14 @@
             "pattern": "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$",
             "type": "string"
           },
+          "liveChannel": {
+            "description": "The whole name of the channel that says which of the account's threads changed. Listen to it at the address that\ngetClient gives as `live`. Use it as it is, and take it from each new startup, as it can change\n",
+            "examples": [
+              "/madeup-live/changes/madeup1"
+            ],
+            "pattern": "^/[A-Za-z0-9/-]+$",
+            "type": "string"
+          },
           "name": {
             "description": "What the account is called, to tell it from the user's others",
             "examples": [
@@ -330,7 +338,8 @@
           "name",
           "language",
           "totals",
-          "inbox"
+          "inbox",
+          "liveChannel"
         ],
         "type": "object"
       },
@@ -494,6 +503,10 @@
           {
             "api": "https://api.madeup.example",
             "client": "web",
+            "live": {
+              "host": "events.madeup.example",
+              "url": "wss://live.madeup.example/event/realtime"
+            },
             "login": {
               "clientId": "1example23456789",
               "issuer": "https://issuer.madeup.example/pool",
@@ -521,6 +534,39 @@
             ],
             "pattern": "^[a-z][a-z0-9-]{0,31}$",
             "type": "string"
+          },
+          "live": {
+            "description": "Where to hear at once which threads of an account changed. It is AWS's AppSync Events, and\nhttps://docs.aws.amazon.com/appsync/latest/eventapi/event-api-websocket-protocol.html has its messages. Connect\nwith two subprotocols: `aws-appsync-event-ws`, and `header-` with `{\"host\":\"<host>\",\"Authorization\":\"<token>\"}` after\nit, in base64url without padding. The token is an access token with the scope `api`. Give the same two fields\nagain, as `authorization`, for each channel.\n\nListen to each account's `liveChannel`, as startup gives it. Each message is `{\"threads\":[\"<id>\"]}`, with the IDs\nof the threads that changed and nothing else, so fetch those again. More fields may come. A message can be lost,\ncome twice or come out of order. So fetch what you show each time that you have connected and listen, and again\nafter a while without a connection. AWS ends a connection after 24 hours at most. Close it when the person logs out\n",
+            "examples": [
+              {
+                "host": "events.madeup.example",
+                "url": "wss://live.madeup.example/event/realtime"
+              }
+            ],
+            "properties": {
+              "host": {
+                "description": "The `host` that goes with the token",
+                "examples": [
+                  "events.madeup.example"
+                ],
+                "pattern": "^[A-Za-z0-9.-]+$",
+                "type": "string"
+              },
+              "url": {
+                "description": "Where to connect, over a WebSocket. Use all of it as it is",
+                "examples": [
+                  "wss://live.madeup.example/event/realtime"
+                ],
+                "format": "uri",
+                "pattern": "^wss://",
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "host"
+            ],
+            "type": "object"
           },
           "login": {
             "description": "How to log somebody in, with OAuth's code flow and PKCE",
@@ -591,7 +637,8 @@
         "required": [
           "client",
           "api",
-          "login"
+          "login",
+          "live"
         ],
         "type": "object"
       },
@@ -2221,6 +2268,7 @@
                     "threads": []
                   },
                   "language": "en",
+                  "liveChannel": "/madeup-live/changes/madeup1",
                   "name": "Made up",
                   "totals": {
                     "inbox": {

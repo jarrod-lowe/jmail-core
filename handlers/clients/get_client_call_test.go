@@ -11,7 +11,8 @@ import (
 )
 
 func TestGetClient(t *testing.T) {
-	const login = `"login":{"issuer":"https://issuer.madeup.example/pool","pages":"https://login.madeup.example",`
+	const live = `"live":{"url":"wss://live.madeup.example/event/realtime","host":"events.madeup.example"},`
+	const login = live + `"login":{"issuer":"https://issuer.madeup.example/pool","pages":"https://login.madeup.example",`
 	for name, want := range map[string]string{
 		"web":       `{"client":"web","api":"https://api.madeup.example",` + login + `"clientId":"madeupweb","scopes":["openid","madeup/api"]}}`,
 		"cli":       `{"client":"cli","api":"https://api.madeup.example",` + login + `"clientId":"madeupcli","scopes":["openid","madeup/api","madeup/unused"]}}`,

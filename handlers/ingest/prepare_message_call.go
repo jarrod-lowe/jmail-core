@@ -44,7 +44,11 @@ func (h *Handler) PrepareMessage(
 	if err != nil {
 		return nil, err
 	}
-	prepared, err := intake.New(config, h.table, h.bucket, request.Acct).
+	adding, err := caller.NewFiles(ctx)
+	if err != nil {
+		return nil, err
+	}
+	prepared, err := intake.New(config, adding, h.table, h.bucket, request.Acct).
 		Prepare(ctx, request.Type, request.Body.DedupeKey, files)
 	if errors.Is(err, intake.ErrNoAccount) {
 		return api.PrepareMessage404{Body: api.Error{Error: api.ErrorError{Kind: api.ErrorErrorKindNotFound}}}, nil
