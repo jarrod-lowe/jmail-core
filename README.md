@@ -61,7 +61,8 @@ Core itself is in Go. `go test ./...` needs no AWS access, and `rdk-managed/pipe
 that a pull request gets.
 
 - [rdk/](rdk/): what core has in AWS. Run `rdk apply` after a change.
-- [api/openapi.yaml](api/openapi.yaml): the API's calls.
+- [api/openapi.yaml](api/openapi.yaml): the API's calls. The API gives anyone the same document at `GET /openapi.json`,
+  without a login.
 - [handlers/](handlers/): the code of each function.
 - [cmd/jmail/](cmd/jmail/): the [`jmail` command](#the-jmail-command).
 - [cmd/operator/](cmd/operator/): what only the operator may do, such as `make claim-address`. It writes to AWS, so ask the

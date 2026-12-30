@@ -41,6 +41,17 @@
       ],
       "type": "object"
     },
+    "reply.CheckLimits429": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
     "reply.CheckLimits500": {
       "properties": {
         "Body": {
@@ -96,6 +107,17 @@
       ],
       "type": "object"
     },
+    "reply.ListThreads429": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
     "reply.ListThreads500": {
       "properties": {
         "Body": {
@@ -133,6 +155,17 @@
       "properties": {
         "Body": {
           "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.Startup429": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
         }
       },
       "required": [
@@ -179,15 +212,28 @@
     "request.Startup": {
       "type": "object"
     },
+    "schema.AWSRefusal": {
+      "properties": {
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "type": "object"
+    },
     "schema.Account": {
       "properties": {
         "id": {
+          "pattern": "^[a-z0-9]{1,64}$",
           "type": "string"
         },
         "inbox": {
           "$ref": "#/$defs/schema.ThreadPage"
         },
         "language": {
+          "pattern": "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$",
           "type": "string"
         },
         "totals": {
@@ -295,6 +341,7 @@
           "type": "integer"
         },
         "id": {
+          "pattern": "^[a-z2-7]{26,}$",
           "type": "string"
         },
         "lastAt": {
@@ -309,12 +356,14 @@
           "type": "array"
         },
         "place": {
+          "pattern": "^[a-z][a-zA-Z0-9]*$",
           "type": "string"
         },
         "preview": {
           "type": "string"
         },
         "rev": {
+          "pattern": "^[A-Z2-7]{26,}$",
           "type": "string"
         },
         "subject": {
@@ -355,6 +404,7 @@
     "schema.Person": {
       "properties": {
         "kind": {
+          "pattern": "^[a-z][a-zA-Z0-9]{0,31}$",
           "type": "string"
         },
         "name": {
@@ -441,6 +491,7 @@
           "type": "integer"
         },
         "type": {
+          "pattern": "^[a-z][a-zA-Z0-9]{0,31}$",
           "type": "string"
         }
       },

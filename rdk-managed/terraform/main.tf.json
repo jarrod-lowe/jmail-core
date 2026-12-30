@@ -117,6 +117,7 @@
     "core": {
       "alarm_topic": "${var.deployment.alarm_topic}",
       "description": "The /v1 API that every client uses",
+      "document_function": "api",
       "errors_alarm_name": "${replace(replace(var.names[\"core\"][\"errors_alarm_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
       "functions": {
         "api": "${module.api.function_arn}",

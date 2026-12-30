@@ -504,15 +504,20 @@ stack that it left before you try again: that leaves the topic.
     region, only with those tags. AWS gives them no name to hold them to;
   - create API Gateway HTTP APIs, only with those tags, and what is in them. AWS gives
     them no name to hold them to either. The stage of an API is made without tags, as AWS
-    would judge one that has them by those alone, on whichever API it is. A route is made
-    only with AWS's own check of who calls, a role (`AWS_IAM`) or a login
-    token (`JWT`), so none is open by accident. AWS does not show what a token has to have:
-    rdk's own always need a scope of the project's user pool, and other Terraform is yours to check.
-    That does not hold for an API that is made together with a route (`target`, in
-    Terraform): AWS makes that route open, and lets the role make it;
+    would judge one that has them by those alone, on whichever API it is. A route can have
+    AWS's check of a role (`AWS_IAM`) or of a login token (`JWT`), or be open to anyone
+    (`NONE`), as `GET /openapi.json` of each API is. **AWS cannot limit that to a path, so this
+    role can open any route of this environment's APIs.** What keeps the others closed is
+    `rdk apply`, which refuses a document with an open call, and rdk's module, which
+    stops the plan. Other Terraform has neither, so look for `NONE` in its pull requests. A
+    route that a function checks (`CUSTOM`) is refused. AWS does not show what a token has to
+    have: rdk's own always need a scope of the project's user pool, and other Terraform is
+    yours to check;
   - create Cognito user pools, only with those tags, and what is in them: apps, scopes,
     login pages and the address. AWS gives them no name to hold them to either. It
-    cannot add, change or log in a user;
+    cannot add, change or log in a user. It can add, list and delete the secrets of those
+    apps, to replace the first one of a test login. A list never shows a secret, and an app
+    that people use has none and cannot get one;
   - write, tag and delete the plain parameters in which this project publishes addresses for
     other projects, only with those tags, and only in its own path of them, listed above;
   - create CloudWatch alarms, only under this environment's names (AWS does not show it the tags of
@@ -561,7 +566,9 @@ stack that it left before you try again: that leaves the topic.
   send X-Ray traces, ask for credentials that can do less than the role itself
   (only a function with `limits` does), list, read, write and delete objects in
   this environment's buckets, and get, query, write and delete rows in its tables,
-  but never scan one, send, receive and delete messages in its queues, and call HTTP APIs. It cannot use this environment's state bucket. The
+  but never scan one, send, receive and delete messages in its queues, call HTTP APIs, and add, list
+  and delete the secrets of the apps in its user pools, for the tests of a deployment to log
+  in (a list never shows a secret). It cannot use this environment's state bucket. The
   apply role cannot remove the boundary from a role, replace it, or change what
   it allows.
 

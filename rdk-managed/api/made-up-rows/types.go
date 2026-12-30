@@ -4,6 +4,14 @@ package api
 
 import ()
 
+// AWSRefusal is components.schemas.AWSRefusal in the API's document.
+//
+// What AWS says when it refuses a request itself. It isn't core's, so it isn't an Error
+type AWSRefusal struct {
+	// Go by the status and not by this
+	Message string `json:"message"`
+}
+
 // Error is components.schemas.Error in the API's document.
 //
 // Every error that core answers with. It has codes and data, and never sentences
@@ -44,7 +52,7 @@ const (
 type ErrorField struct {
 	// The part of the request that it is in
 	In ErrorFieldIn `json:"in"`
-	// The name of the parameter, or the place in the body, such as /labels/0
+	// The name of the parameter, or the place in the body, such as /labels/0. It is empty for the whole body
 	Name string `json:"name"`
 }
 
