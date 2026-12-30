@@ -188,16 +188,6 @@ const (
 	LinkFiles200CacheControlNoStore LinkFiles200CacheControl = "no-store"
 )
 
-// ListThreadsList is paths["/v1/accounts/{acct}/threads"].get.parameters[0].schema in the API's document.
-type ListThreadsList string
-
-// The values of ListThreadsList.
-const (
-	ListThreadsListInbox  ListThreadsList = "inbox"
-	ListThreadsListAll    ListThreadsList = "all"
-	ListThreadsListUnread ListThreadsList = "unread"
-)
-
 // ListedThread is components.schemas.ListedThread in the API's document.
 //
 // What a list shows of a thread
@@ -441,6 +431,25 @@ type Person struct {
 	Name *string `json:"name,omitzero"`
 }
 
+// Place is components.schemas.Place in the API's document.
+//
+// A place that threads can be in. Its name is in the words, as `label.` and its ID. There may be new ones. `icon`, `tab`
+// and `order` are suggestions for showing it
+type Place struct {
+	// Its ID, as a thread has it
+	Id string `json:"id"`
+	// The name of a picture, such as `inbox` or `calendar`. Each client draws its own. There may be new ones, and then
+	// show none
+	Icon string `json:"icon"`
+	// The tab to show it under, with the others that have the same. The tab's name is in the words, as `tab.` and this. A
+	// place with none has no such field
+	Tab *string `json:"tab,omitzero"`
+	// Where it goes among the others, from 1
+	Order int64 `json:"order"`
+	// Whether a person can move a thread there yet
+	CanMoveTo bool `json:"canMoveTo"`
+}
+
 // PlaceTotals is components.schemas.PlaceTotals in the API's document.
 //
 // How many threads there are in places. More places may be added
@@ -465,6 +474,8 @@ type ReadThread struct {
 type Startup struct {
 	User     User      `json:"user"`
 	Accounts []Account `json:"accounts"`
+	// Every place that a thread can be in, which are the same for each account, in their `order`
+	Places []Place `json:"places"`
 	// Every type of message that there is, in the order of their names
 	Types []MessageType `json:"types"`
 	Words WordsVersion  `json:"words"`
@@ -476,8 +487,8 @@ type Startup struct {
 type ThreadChange struct {
 	// The thread to change
 	Id string `json:"id"`
-	// The ID of the place to move it to: `inbox`, `now`, `listen`, `desk`, `think`, `archive`, `trash` or `spam`. Nothing
-	// can be moved to `day` yet
+	// The ID of the place to move it to: `inbox`, `now`, `listen`, `desk`, `think`, `archive`, `trash` or `spam`. Startup
+	// says which there are, and that nothing can be moved to `day` yet
 	Place *string `json:"place,omitzero"`
 	// Whether to mark it read or unread
 	Read *bool `json:"read,omitzero"`

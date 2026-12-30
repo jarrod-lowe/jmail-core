@@ -708,11 +708,8 @@
           "type": "string"
         },
         "List": {
-          "enum": [
-            "inbox",
-            "all",
-            "unread"
-          ],
+          "maxLength": 32,
+          "pattern": "^[a-z][a-zA-Z0-9]*$",
           "type": "string"
         }
       },
@@ -1326,6 +1323,37 @@
       ],
       "type": "object"
     },
+    "schema.Place": {
+      "properties": {
+        "canMoveTo": {
+          "type": "boolean"
+        },
+        "icon": {
+          "pattern": "^[a-z][a-zA-Z0-9]*$",
+          "type": "string"
+        },
+        "id": {
+          "pattern": "^[a-z][a-zA-Z0-9]*$",
+          "type": "string"
+        },
+        "order": {
+          "$ref": "#/$defs/int64",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "tab": {
+          "pattern": "^[a-z][a-zA-Z0-9]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "icon",
+        "order",
+        "canMoveTo"
+      ],
+      "type": "object"
+    },
     "schema.PlaceTotals": {
       "properties": {
         "inbox": {
@@ -1368,6 +1396,12 @@
           },
           "type": "array"
         },
+        "places": {
+          "items": {
+            "$ref": "#/$defs/schema.Place"
+          },
+          "type": "array"
+        },
         "types": {
           "items": {
             "$ref": "#/$defs/schema.MessageType"
@@ -1384,6 +1418,7 @@
       "required": [
         "user",
         "accounts",
+        "places",
         "types",
         "words"
       ],

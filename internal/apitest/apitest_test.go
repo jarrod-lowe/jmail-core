@@ -21,7 +21,7 @@ func loaded(t *testing.T) *document {
 
 func TestCheckFindsWhatIsWrong(t *testing.T) {
 	const startup, words, limits, resolve = "startup", "words", "checkLimits", "resolveAddresses"
-	const rest = `,"user":{"id":"u1","name":"Sam"},"types":[],"words":{"version":"ba7816bf8f01cfea","languages":["en"]}}` // of startup's reply, after the accounts
+	const rest = `,"user":{"id":"u1","name":"Sam"},"places":[],"types":[],"words":{"version":"ba7816bf8f01cfea","languages":["en"]}}` // of startup's reply, after the accounts
 	for name, tc := range map[string]struct {
 		operation string
 		reply     Reply
@@ -46,9 +46,9 @@ func TestCheckFindsWhatIsWrong(t *testing.T) {
 		"a missing field":              {startup, Reply{Status: 200, ContentType: jsonType, Body: `{}`}, "accounts"},
 		"a field too many":             {startup, Reply{Status: 200, ContentType: jsonType, Body: `{"more":1,"accounts":[]` + rest}, "more"},
 		"a field too many inside":      {startup, Reply{Status: 200, ContentType: jsonType, Body: `{"accounts":[{"id":"a1","name":"Made up","language":"en","much":1,"totals":{"inbox":{"total":0,"unread":0}},"inbox":{"threads":[],"more":false}}]` + rest}, "much"},
-		"no user":                      {startup, Reply{Status: 200, ContentType: jsonType, Body: `{"accounts":[],"types":[],"words":{"version":"ba7816bf8f01cfea","languages":["en"]}}`}, "user"},
+		"no user":                      {startup, Reply{Status: 200, ContentType: jsonType, Body: `{"accounts":[],"places":[],"types":[],"words":{"version":"ba7816bf8f01cfea","languages":["en"]}}`}, "user"},
 		"an account with no name":      {startup, Reply{Status: 200, ContentType: jsonType, Body: `{"accounts":[{"id":"a1","name":"","language":"en","totals":{"inbox":{"total":0,"unread":0}},"inbox":{"threads":[],"more":false}}]` + rest}, "name"},
-		"a field too many in a type":   {startup, Reply{Status: 200, ContentType: jsonType, Body: `{"user":{"id":"u1","name":"Sam"},"accounts":[],"types":[{"type":"a","icon":"b","tone":"c","audience":"d","summarise":true}],"words":{"version":"ba7816bf8f01cfea","languages":[]}}`}, "summarise"},
+		"a field too many in a type":   {startup, Reply{Status: 200, ContentType: jsonType, Body: `{"user":{"id":"u1","name":"Sam"},"accounts":[],"places":[],"types":[{"type":"a","icon":"b","tone":"c","audience":"d","summarise":true}],"words":{"version":"ba7816bf8f01cfea","languages":[]}}`}, "summarise"},
 		"a field too many in an error": {startup, Reply{Status: 403, ContentType: jsonType, Body: `{"error":{"kind":"forbidden","more":1}}`}, "more"},
 		"an optional field misspelt":   {resolve, Reply{Status: 200, ContentType: jsonType, Body: `{"acount":"a1"}`}, "acount"},
 		"not one of the values":        {limits, Reply{Status: 200, ContentType: jsonType, Body: `{"ownRows":"maybe","ownFilesListed":"allowed","otherFileRead":"refused","otherFilesListed":"refused","otherAccount":"refused","directory":"refused","scan":"refused","otherMembership":"refused"}`}, "ownRows"},

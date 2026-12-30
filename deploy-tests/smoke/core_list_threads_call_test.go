@@ -10,6 +10,7 @@ import (
 	"crypto/rand"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -21,16 +22,18 @@ import (
 )
 
 type threadPage struct {
-	Threads []struct {
-		ID      string `json:"id"`
-		Subject string `json:"subject"`
-		Unread  bool   `json:"unread"`
-		Place   string `json:"place"`
-		Types   []struct {
-			Type  string `json:"type"`
-			Count int    `json:"count"`
-		} `json:"types"`
-	} `json:"threads"`
+	Threads []listedThread `json:"threads"`
+}
+
+type listedThread struct {
+	ID      string `json:"id"`
+	Subject string `json:"subject"`
+	Unread  bool   `json:"unread"`
+	Place   string `json:"place"`
+	Types   []struct {
+		Type  string `json:"type"`
+		Count int    `json:"count"`
+	} `json:"types"`
 }
 
 type startupReply struct {
@@ -47,6 +50,13 @@ type startupReply struct {
 		} `json:"totals"`
 		Inbox threadPage `json:"inbox"`
 	} `json:"accounts"`
+	Places []struct {
+		ID        string `json:"id"`
+		Icon      string `json:"icon"`
+		Tab       string `json:"tab"`
+		Order     int    `json:"order"`
+		CanMoveTo bool   `json:"canMoveTo"`
+	} `json:"places"`
 	Types []messageType `json:"types"`
 	Words struct {
 		Version   string   `json:"version"`
@@ -192,6 +202,20 @@ func TestCoreListThreadsHasAConversationAsOne(t *testing.T) {
 	}
 }
 
+// inList says whether a list has a thread among its newest.
+func inList(t *testing.T, list, thread string) bool {
+	t.Helper()
+	reply := loggedIn(t).ListThreads(listOf(madeup.Account, list))
+	reply.Answered()
+	fits(t, "listThreads", reply)
+	if reply.Status != http.StatusOK {
+		t.Fatalf("the status for %s is %d, not 200", list, reply.Status)
+	}
+	var page threadPage
+	reply.JSON(&page)
+	return slices.ContainsFunc(page.Threads, func(one listedThread) bool { return one.ID == thread })
+}
+
 // The other made-up account is there, and the caller isn't a member of it.
 func TestCoreListThreadsOfAnotherAccount(t *testing.T) {
 	beMember(t)
@@ -210,12 +234,10 @@ func TestCoreListThreadsOfAnotherAccount(t *testing.T) {
 
 func TestCoreListThreadsOfAnUnknownList(t *testing.T) {
 	beMember(t)
-	reply := loggedIn(t).ListThreads(listOf(madeup.Account, "no-such-list"))
+	reply := loggedIn(t).ListThreads(listOf(madeup.Account, "nowhere"))
 	reply.Answered()
 	fits(t, "listThreads", reply)
-	if reply.Status != http.StatusBadRequest {
-		t.Errorf("the status is %d, not 400", reply.Status)
-	}
+	wrongAt(t, reply, http.StatusBadRequest, "invalidRequest", "query", "list")
 }
 
 func TestCoreListThreadsNeedsOurLogin(t *testing.T) {

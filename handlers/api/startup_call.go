@@ -58,9 +58,21 @@ func (h *Handler) Startup(
 	}
 	return api.Startup200{Body: api.Startup{
 		User:     api.User{Id: user.ID, Name: user.Name},
-		Accounts: accounts, Types: messageTypes(manifests),
+		Accounts: accounts, Places: places(), Types: messageTypes(manifests),
 		Words: api.WordsVersion{Version: api.WordsStamp(version), Languages: all.Languages()},
 	}}, nil
+}
+
+// places are the same for every account. Which a client may move a thread to changes with core's release.
+func places() []api.Place {
+	found := labels.Places()
+	list := make([]api.Place, len(found))
+	for i, l := range found {
+		list[i] = api.Place{
+			Id: l.ID, Icon: l.Icon, Tab: unlessEmpty(l.Tab), Order: int64(i + 1), CanMoveTo: labels.IsPlaceByHand(l.ID),
+		}
+	}
+	return list
 }
 
 // messageTypes are the parts of the manifests that are for clients.

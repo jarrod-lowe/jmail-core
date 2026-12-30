@@ -1,8 +1,17 @@
 {
   "en": {
     "label.inbox": "Inbox",
+    "label.now": "Now",
+    "label.listen": "Listen",
+    "label.desk": "Desk",
+    "label.think": "Think",
+    "label.day": "Day",
+    "label.archive": "Archive",
+    "label.trash": "Trash",
+    "label.spam": "Spam",
     "label.all": "All",
     "label.unread": "Unread",
+    "tab.waiting": "Waiting",
     "error.invalidRequest": "That request wasn't valid.",
     "error.unauthenticated": "Please log in.",
     "error.loginTooOld": "Please log in again to do this.",

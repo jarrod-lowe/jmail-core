@@ -308,7 +308,8 @@ type CoreListThreadsRequest struct {
 
 // ListThreads sends GET /v1/accounts/{acct}/threads. The call takes a login token of people with the scope api: see LoggedInAs.
 //
-// Gives up to 50, the one with the latest message first. An account that isn't the caller's gets a 404.
+// Gives up to 50, the one with the latest message first. An account that isn't the caller's gets a 404, and a list that
+// there isn't a 400.
 func (c CoreClient) ListThreads(request CoreListThreadsRequest) *deploytest.Reply {
 	return c.client.Send(deploytest.Request{
 		Call:   "listThreads",
@@ -432,8 +433,8 @@ type CoreStartupRequest struct {
 
 // Startup sends GET /v1/startup. The call takes a login token of people with the scope api: see LoggedInAs.
 //
-// Gives who the caller is, each account that they are a member of, with the first page of its inbox, and the types of
-// message that there are. A caller whose login belongs to no user, or who has no account, gets a 403.
+// Gives who the caller is, each account that they are a member of, with the first page of its inbox, and the places and
+// the types of message that there are. A caller whose login belongs to no user, or who has no account, gets a 403.
 func (c CoreClient) Startup(request CoreStartupRequest) *deploytest.Reply {
 	return c.client.Send(deploytest.Request{
 		Call:   "startup",

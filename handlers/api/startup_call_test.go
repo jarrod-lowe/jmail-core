@@ -18,6 +18,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/apitest"
 	"github.com/jarrod-lowe/jmail-core/internal/dynamotest"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 	"github.com/jarrod-lowe/jmail-core/internal/madeup/madeuptype"
 	calls "github.com/jarrod-lowe/jmail-core/rdk-managed/api/api"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/httpapi"
@@ -267,6 +268,47 @@ func TestStartupGivesTheTypes(t *testing.T) {
 	}
 	if !slices.Equal(got.Words.Languages, []string{"en", "mi"}) {
 		t.Errorf("the languages are %q", got.Words.Languages)
+	}
+}
+
+func TestStartupGivesThePlaces(t *testing.T) {
+	reply := send(t, &member{t: t, accounts: []string{"a1", "a2"}}, getStartup, claims())
+	apitest.Check(t, "startup", reply)
+	var got struct{ Places []calls.Place }
+	if err := json.Unmarshal([]byte(reply.Body), &got); err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for i, p := range got.Places {
+		ids = append(ids, p.Id)
+		if p.Order != int64(i+1) || p.Icon == "" || p.CanMoveTo != (p.Id != "day") {
+			t.Errorf("a place is %+v", p)
+		}
+		waits := slices.Contains([]string{"listen", "desk", "think", "day"}, p.Id)
+		if waits != (p.Tab != nil) || waits && *p.Tab != "waiting" {
+			t.Errorf("the tab of %s isn't as it should be", p.Id)
+		}
+	}
+	if want := []string{"inbox", "now", "listen", "desk", "think", "day", "archive", "trash", "spam"}; !slices.Equal(ids, want) {
+		t.Errorf("the places are %q", ids)
+	}
+}
+
+// A new place is only in core's data: a client gets it, and can list it.
+func TestAnotherPlace(t *testing.T) {
+	was := labels.BuiltIn
+	t.Cleanup(func() { labels.BuiltIn = was })
+	labels.BuiltIn = append(slices.Clone(was), labels.Label{ID: "shops", Set: "place", Icon: "cart"})
+	caller := &member{t: t, accounts: []string{"a1"}}
+	started := send(t, caller, getStartup, claims())
+	apitest.Check(t, "startup", started)
+	if !strings.Contains(started.Body, `"shops"`) {
+		t.Error("startup doesn't give it")
+	}
+	listed := sendWith(t, caller, getThreads, "list=shops", claims())
+	apitest.Check(t, "listThreads", listed)
+	if listed.Status != http.StatusOK {
+		t.Errorf("the status of its list is %d", listed.Status)
 	}
 }
 

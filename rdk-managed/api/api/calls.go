@@ -35,7 +35,8 @@ type Calls interface {
 
 	// ListThreads answers GET /v1/accounts/{acct}/threads.
 	//
-	// Gives up to 50, the one with the latest message first. An account that isn't the caller's gets a 404.
+	// Gives up to 50, the one with the latest message first. An account that isn't the caller's gets a 404, and a list that
+	// there isn't a 400.
 	ListThreads(ctx context.Context, request ListThreadsRequest, caller limits.Limits) (ListThreadsReply, error)
 
 	// GetThread answers GET /v1/accounts/{acct}/threads/{thread}.
@@ -70,8 +71,8 @@ type Calls interface {
 
 	// Startup answers GET /v1/startup.
 	//
-	// Gives who the caller is, each account that they are a member of, with the first page of its inbox, and the types of
-	// message that there are. A caller whose login belongs to no user, or who has no account, gets a 403.
+	// Gives who the caller is, each account that they are a member of, with the first page of its inbox, and the places and
+	// the types of message that there are. A caller whose login belongs to no user, or who has no account, gets a 403.
 	Startup(ctx context.Context, request StartupRequest, caller limits.Limits) (StartupReply, error)
 
 	// Words answers GET /v1/words.
@@ -441,8 +442,8 @@ type ListThreadsRequest struct {
 	Caller httpapi.Login `json:"-"`
 	// The ID of the account that the call is for
 	Acct string
-	// Which list. `all` is everything but trash and spam
-	List ListThreadsList
+	// Which list: the ID of a place, as startup gives them, or `all` or `unread`. Those two leave out trash and spam
+	List string
 }
 
 // ListThreadsReply is an answer to GET /v1/accounts/{acct}/threads: ListThreads200, ListThreads400, ListThreads401, ListThreads403, ListThreads404, ListThreads429 or ListThreads500.

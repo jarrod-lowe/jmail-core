@@ -66,8 +66,8 @@ paths:
       tags: [client]
       summary: What a client needs to open, in one call
       description: |
-        Gives who the caller is, each account that they are a member of, with the first page of its inbox, and the types of
-        message that there are. A caller whose login belongs to no user, or who has no account, gets a 403.
+        Gives who the caller is, each account that they are a member of, with the first page of its inbox, and the places and
+        the types of message that there are. A caller whose login belongs to no user, or who has no account, gets a 403.
       responses:
         "200":
           description: The caller, their accounts, and what is the same for everyone
@@ -111,14 +111,17 @@ paths:
       operationId: listThreads
       security: [{ login: [api] }]
       tags: [client]
-      summary: Lists the newest threads of the inbox, of everything or of what is unread
-      description: Gives up to 50, the one with the latest message first. An account that isn't the caller's gets a 404.
+      summary: Lists the newest threads of a place, of everything or of what is unread
+      description: |
+        Gives up to 50, the one with the latest message first. An account that isn't the caller's gets a 404, and a list that
+        there isn't a 400.
       parameters:
         - name: list
           in: query
           required: true
-          description: Which list. `all` is everything but trash and spam
-          schema: { type: string, enum: [inbox, all, unread] }
+          description: |
+            Which list: the ID of a place, as startup gives them, or `all` or `unread`. Those two leave out trash and spam
+          schema: { type: string, maxLength: 32, pattern: "^[a-z][a-zA-Z0-9]*$" }
           example: inbox
       responses:
         "200":
@@ -581,13 +584,18 @@ components:
     Startup:
       type: object
       description: What a client needs to open
-      required: [user, accounts, types, words]
+      required: [user, accounts, places, types, words]
       properties:
         user: { $ref: "#/components/schemas/User" }
         accounts:
           type: array
           items: { $ref: "#/components/schemas/Account" }
           examples: [[{ id: madeup1, name: Made up, language: en, totals: { inbox: { total: 0, unread: 0 } }, inbox: { threads: [], more: false } }]]
+        places:
+          type: array
+          description: Every place that a thread can be in, which are the same for each account, in their `order`
+          items: { $ref: "#/components/schemas/Place" }
+          examples: [[{ id: inbox, icon: inbox, order: 1, canMoveTo: true }, { id: desk, icon: desk, tab: waiting, order: 4, canMoveTo: true }]]
         types:
           type: array
           description: Every type of message that there is, in the order of their names
@@ -608,6 +616,30 @@ components:
           minLength: 1
           maxLength: 100
           examples: [Sam Sample]
+    Place:
+      type: object
+      description: |
+        A place that threads can be in. Its name is in the words, as `label.` and its ID. There may be new ones. `icon`, `tab`
+        and `order` are suggestions for showing it
+      required: [id, icon, order, canMoveTo]
+      properties:
+        id: { type: string, description: 'Its ID, as a thread has it', pattern: "^[a-z][a-zA-Z0-9]*$", examples: [desk] }
+        icon:
+          type: string
+          description: |
+            The name of a picture, such as `inbox` or `calendar`. Each client draws its own. There may be new ones, and then
+            show none
+          pattern: "^[a-z][a-zA-Z0-9]*$"
+          examples: [desk]
+        tab:
+          type: string
+          description: |
+            The tab to show it under, with the others that have the same. The tab's name is in the words, as `tab.` and this. A
+            place with none has no such field
+          pattern: "^[a-z][a-zA-Z0-9]*$"
+          examples: [waiting]
+        order: { type: integer, format: int64, description: 'Where it goes among the others, from 1', minimum: 1, examples: [4] }
+        canMoveTo: { type: boolean, description: Whether a person can move a thread there yet, examples: [true] }
     MessageType:
       type: object
       description: What a client needs to show messages of a type. Its name and other phrases are in the words
@@ -1060,8 +1092,8 @@ components:
         place:
           type: string
           description: |
-            The ID of the place to move it to: `inbox`, `now`, `listen`, `desk`, `think`, `archive`, `trash` or `spam`. Nothing
-            can be moved to `day` yet
+            The ID of the place to move it to: `inbox`, `now`, `listen`, `desk`, `think`, `archive`, `trash` or `spam`. Startup
+            says which there are, and that nothing can be moved to `day` yet
           maxLength: 32
           pattern: "^[a-z][a-zA-Z0-9]*$"
           examples: [archive]

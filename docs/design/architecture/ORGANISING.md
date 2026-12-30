@@ -107,7 +107,16 @@ The last two are the user's answers, so nothing else can give them.
 **So far** (5.2), a person can move a thread to any place but `day`, which is refused until there are timers (6.12). An
 entry has `by`, `at` and `from`, and each thread that core gives a client has them, in `labels`. To undo a move, a client
 moves the thread to `from`. The data file is `internal/kernel/labels/labels.json`. It has only the labels that something
-uses yet, and of each only `set` and `needsTimer`.
+uses yet, and of each only `set`, `needsTimer`, `icon` and `tab`.
+
+**Startup gives the places once,** as they are the same for every account: `id`, `icon`, `tab` if it has one, `order`, and
+`canMoveTo`, which is false for `day` until there are timers. `order` is the place's position in the data file. The
+suggested names are in [the words](PROTOCOL.md#languages): Inbox, Now, Listen, Desk, Think, Day, Archive, Trash and Spam, and
+Waiting for the one tab (the owner, 2026-12-31). So "Sweep" isn't used so far:
+
+```json
+{ "places": [{ "id": "desk", "icon": "desk", "tab": "waiting", "order": 4, "canMoveTo": true }] }
+```
 
 **Moving a thread is one call,** done when it is answered, and other devices get it by sync. There is no second step
 to confirm it. The [`thread.moved` rules](RULES.md#after-a-thread-moves) have run by then.

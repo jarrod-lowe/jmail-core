@@ -58,12 +58,12 @@ All under `/v1/accounts/{acct}` except the first five.
   heard of, and a new place needs no client release.
 - **After a change,** the reply gives each thread's new state and `rev`, so the client needn't sync to
   see its own edit.
-- **So far** (3.7), `GET /threads` takes only `list`, which has to be `inbox`, `all` or `unread`, and gives the newest 50
-  and whether there are `more`. Older pages and the other labels come in 5.7, and `fields` when a client needs it (the
-  owner, 2026-12-30). `GET /threads/{id}` (4.1) takes only `content`, and gives the newest 50 messages and whether there are
+- **So far** (5.2), `GET /threads` takes only `list`, which has to be a place, `all` or `unread`, and gives the newest 50
+  and whether there are `more`. Any other list is a 400. Older pages come in 5.7, labels
+  of your own in 5.5, and `fields` when a client needs it (the owner, 2026-12-30). `GET /threads/{id}` (4.1) takes only `content`, and gives the newest 50 messages and whether there are
   `more`. Older ones come in 5.7 too. Startup gives who the caller is, by ID and name (2.4), and each account's name,
-  language, the total and unread count of its inbox, and the first page of that. It also gives [the types](#message-types),
-  and which [words](#languages) there are (3.9).
+  language, the total and unread count of its inbox, and the first page of that. It also gives [the types](#message-types)
+  and which [words](#languages) there are (3.9), and [the places](ORGANISING.md#places) (5.2).
 - **So far** (5.2), `threads:modify` takes up to 10 threads, each once, with either `place`, to move it, or `read`. A place
   has a field of its own, as a thread that core gives has, so nobody can ask for two or for none (the owner, 2026-12-31).
   Labels to put on and take off get theirs in 5.5. All the changes are saved together, or none is. A thread that isn't
@@ -182,7 +182,8 @@ Core keeps the values and never reads them, so an app can add a setting with no 
   "types": { "email": { "name": "…", "finish": "…" } } }
 ```
 
-So far core's own are `error.` and each [kind of error](#errors), and `label.` and each list that `GET /threads` takes.
+So far core's own are `error.` and each [kind of error](#errors), `label.` and each list that `GET /threads` takes, and
+`tab.` and each tab that startup gives a place.
 
 - **`lang` is any tag of BCP 47,** and has to be there. The reply repeats it as it was written. Capital letters make no
   difference. A language that there are no words in gives English, and isn't an error. What isn't a tag is a 400.
