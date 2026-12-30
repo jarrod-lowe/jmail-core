@@ -191,7 +191,8 @@ neither. Next steps have `summarise` off, as the thread's row has the newest any
 
 ## 2. Intake calls
 
-All repeatable. A type keeps its source item until `commit` succeeds.
+All repeatable. A type keeps its source item until `commit` succeeds. A type in Go makes the first three with
+[`typekit`](../../../typekit/README.md).
 
 | Call | Does |
 | --- | --- |
@@ -332,7 +333,8 @@ Clients treat it as opaque. Because it is fixed by the content, file names and r
   message refused.
 - `ingest` reads `content.json` before committing, and checks its shape. S3 has checked its hash. Later it will also count
   its chunks with the same code `enrich` uses. That count is what search windows rely on.
-- An upload refused because the file exists is a success. `typekit` handles that, and any retry.
+- An upload refused because the file exists is a success. [`typekit`](../../../typekit/README.md) handles that, and any
+  retry.
 
 ### `content.json`
 
@@ -464,9 +466,11 @@ A type with `"settings": true` gets one JSON document for each account, at most 
 
 ## Compatibility
 
-- Within `contractVersion` 1, only optional fields are added. Unknown fields are ignored.
+- Within `contractVersion` 1, only optional fields are added. Unknown fields are ignored, in the envelope and in
+  `content.json`. In every other request they [get a 400](PROTOCOL.md#errors).
 - Core accepts versions N and N−1.
-- `typekit` holds a fake core server that enforces the schemas, so a type's tests run on a laptop.
+- [`typekit`](../../../typekit/README.md#tests) holds a fake core server that enforces the schemas, so a type's tests run
+  on a laptop.
 - CI compares Go signatures **and** the JSON Schemas with the last tag. The old check covered
   signatures only, so changes in a payload passed.
 

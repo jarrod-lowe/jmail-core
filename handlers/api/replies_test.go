@@ -34,7 +34,6 @@ func TestEveryCallsReply(t *testing.T) {
 		"startup":     apitest.Returned(t, startup),
 		"listThreads": apitest.Returned(t, list),
 		"checkLimits": apitest.Returned(t, limits),
-		"other":       errorReply(t, handler, http.StatusNotImplemented),
 	})
 }
 

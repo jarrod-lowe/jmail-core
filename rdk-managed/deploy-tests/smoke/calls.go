@@ -193,41 +193,6 @@ func (c CoreClient) ResolveAddresses(request CoreResolveAddressesRequest) *deplo
 	})
 }
 
-// CoreOtherTypeCallRequest is a request for otherTypeCall.
-type CoreOtherTypeCallRequest struct {
-	Type   string // {type} in the path
-	Path   string // {path} in the path
-	Query  url.Values
-	Header http.Header
-	// Body is sent as it is if it is a []byte, and in JSON if it is anything else but nil.
-	Body any
-	// Method is GET if it is empty. The call takes any method that no other call with its
-	// path does.
-	Method string
-}
-
-// OtherTypeCall sends ANY /sys/v1/types/{type}/{path+}.
-//
-// It takes every method, and every path under a type that is not in this document.
-func (c CoreClient) OtherTypeCall(request CoreOtherTypeCallRequest) *deploytest.Reply {
-	if request.Method == "" {
-		request.Method = "GET"
-	}
-	return c.client.Send(deploytest.Request{
-		Call:   "otherTypeCall",
-		Method: request.Method,
-		Path:   "/sys/v1/types/{type}/{path+}",
-		Variables: map[string]string{
-			"type": request.Type,
-			"path": request.Path,
-		},
-		Query:       request.Query,
-		Header:      request.Header,
-		Body:        request.Body,
-		ContentType: "application/json",
-	})
-}
-
 // CoreListThreadsRequest is a request for listThreads.
 type CoreListThreadsRequest struct {
 	Acct   string // {acct} in the path
@@ -268,38 +233,5 @@ func (c CoreClient) Startup(request CoreStartupRequest) *deploytest.Reply {
 		Path:   "/v1/startup",
 		Query:  request.Query,
 		Header: request.Header,
-	})
-}
-
-// CoreOtherRequest is a request for other.
-type CoreOtherRequest struct {
-	Path   string // {path} in the path
-	Query  url.Values
-	Header http.Header
-	// Body is sent as it is if it is a []byte, and in JSON if it is anything else but nil.
-	Body any
-	// Method is GET if it is empty. The call takes any method that no other call with its
-	// path does.
-	Method string
-}
-
-// Other sends ANY /v1/{path+}.
-//
-// It takes every method, and every path under /v1 that is not in this document.
-func (c CoreClient) Other(request CoreOtherRequest) *deploytest.Reply {
-	if request.Method == "" {
-		request.Method = "GET"
-	}
-	return c.client.Send(deploytest.Request{
-		Call:   "other",
-		Method: request.Method,
-		Path:   "/v1/{path+}",
-		Variables: map[string]string{
-			"path": request.Path,
-		},
-		Query:       request.Query,
-		Header:      request.Header,
-		Body:        request.Body,
-		ContentType: "application/json",
 	})
 }

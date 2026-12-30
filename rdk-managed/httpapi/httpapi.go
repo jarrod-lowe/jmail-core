@@ -71,6 +71,10 @@ type Route struct {
 	// and Scope count beside it, and nothing but the caller is checked.
 	Raw func(context.Context, *Input) (events.APIGatewayV2HTTPResponse, error)
 
+	// Document is the answer to everybody: the API's published document, which is the one
+	// call that nobody is checked for. If it is set, only Name counts beside it.
+	Document []byte
+
 	Request    string // the name of the request's schema
 	Parameters []Parameter
 	Body       *Body // nil if the call takes none
@@ -110,6 +114,13 @@ func (d *Dispatcher) Handle(ctx context.Context, request events.APIGatewayV2HTTP
 	if !ok {
 		slog.WarnContext(ctx, "the API's document has no such call", "route_key", request.RouteKey)
 		return d.problem(ctx, Problem{Status: http.StatusNotFound, Detail: "There is no such call."}), nil
+	}
+	if len(route.Document) > 0 { // before anything of the request is read, and any credentials are asked for
+		return events.APIGatewayV2HTTPResponse{
+			StatusCode: http.StatusOK,
+			Headers:    map[string]string{"content-type": "application/json"},
+			Body:       string(route.Document),
+		}, nil
 	}
 	// A panic must not end the process, or show the caller anything.
 	defer func() {

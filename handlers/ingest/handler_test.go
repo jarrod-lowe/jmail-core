@@ -2,7 +2,6 @@ package ingest
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -12,7 +11,6 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/apitest"
 	"github.com/jarrod-lowe/jmail-core/internal/dynamotest"
 	"github.com/jarrod-lowe/jmail-core/internal/madeup"
-	"github.com/jarrod-lowe/jmail-core/rdk-managed/httpapi"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/lambda/ingest/limits"
 )
 
@@ -77,6 +75,14 @@ func TestResolveAddresses(t *testing.T) {
 			owned, `{"addresses":[]}`,
 			http.StatusBadRequest, `{"error":{"kind":"invalidRequest","fields":[{"in":"body","name":"/addresses"}]}}`,
 		},
+		"a field that there isn't": {
+			owned, `{"addresses":[{"kind":"madeup","value":"b"}],"extra":1}`,
+			http.StatusBadRequest, `{"error":{"kind":"invalidRequest","fields":[{"in":"body","name":""}]}}`,
+		},
+		"a field that an address hasn't": {
+			owned, `{"addresses":[{"kind":"madeup","value":"b","name":"B"}]}`,
+			http.StatusBadRequest, `{"error":{"kind":"invalidRequest","fields":[{"in":"body","name":"/addresses/0"}]}}`,
+		},
 		"the table can't be read": {
 			broken, `{"addresses":[{"kind":"madeup","value":"a"}]}`,
 			http.StatusInternalServerError, `{"error":{"kind":"serverFail"}}`,
@@ -99,14 +105,7 @@ func TestEveryCallsReply(t *testing.T) {
 		"prepareMessage":     send(t, prepare, found("A#a1#STATE"), preparation(fileJSON("raw", "text/plain"))),
 		"commitMessage":      committed(t),
 		"checkAccountLimits": checked(t, madeup.Account, nil),
-		"otherTypeCall":      send(t, otherType, owned, `{}`),
 	})
-}
-
-func TestOtherTypeCallIsNotImplemented(t *testing.T) {
-	if _, err := (&Handler{}).OtherTypeCall(t.Context(), events.APIGatewayV2HTTPRequest{}, nil); !errors.Is(err, httpapi.ErrNotImplemented) {
-		t.Errorf("the error is %v", err)
-	}
 }
 
 func TestNewNeedsTheNames(t *testing.T) {

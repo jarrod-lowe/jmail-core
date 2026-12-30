@@ -14,3 +14,10 @@ claim-address: export CLAIM_KIND = $(value KIND)
 claim-address: export CLAIM_ADDRESS = $(value ADDRESS)
 claim-address:
 	@go run ./cmd/operator claim-address -env "$$CLAIM_ENV" -account "$$CLAIM_ACCOUNT" -kind "$$CLAIM_KIND" -address "$$CLAIM_ADDRESS"
+
+# Sends a made-up message to core as a message type does, and looks for it in the list, with the login of AWS_PROFILE:
+#   make sample ENV=test
+.PHONY: sample
+sample: export SAMPLE_ENV = $(value ENV)
+sample:
+	@go run ./cmd/operator sample -env "$$SAMPLE_ENV"

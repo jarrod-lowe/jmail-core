@@ -28,14 +28,21 @@ variable "routes" {
   description = "The calls, by method and path, such as GET /threads/{id}: the function that answers each, and how AWS checks who makes it. That is AWS_IAM, or JWT with one of the pools and the scope as a token has it."
 }
 
+variable "document_function" {
+  type        = string
+  nullable    = false
+  description = "Which of the functions answers GET /openapi.json, with the document that the API publishes. Anyone can call that, and nothing else."
+}
+
 variable "pools" {
   type = map(object({
-    issuer     = string
-    client_ids = map(string)
+    issuer          = string
+    client_ids      = map(string)
+    test_client_ids = optional(map(string), {})
   }))
   default     = {}
   nullable    = false
-  description = "The user pools whose login tokens calls take, by their names in the definitions: who the tokens are from, and the ID of each client that they can be for."
+  description = "The user pools whose login tokens calls take, by their names in the definitions: who the tokens are from, and the ID of each client that they can be for: the apps that people log in to, and the logins for tests, where the pool has them."
 }
 
 variable "requests_per_second" {

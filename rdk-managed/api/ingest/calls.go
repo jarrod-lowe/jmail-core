@@ -5,7 +5,6 @@ package api
 import (
 	"context"
 
-	"github.com/aws/aws-lambda-go/events"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/httpapi"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/lambda/ingest/limits"
 )
@@ -41,11 +40,6 @@ type Calls interface {
 	// Addresses are compared exactly as they are given.
 	ResolveAddresses(ctx context.Context, request ResolveAddressesRequest, caller limits.Limits) (ResolveAddressesReply, error)
 
-	// OtherTypeCall answers ANY /sys/v1/types/{type}/{path+}.
-	//
-	// It takes every method, and every path under a type that is not in this document.
-	OtherTypeCall(ctx context.Context, request events.APIGatewayV2HTTPRequest, caller limits.Limits) (events.APIGatewayV2HTTPResponse, error)
-
 	httpapi.Problems
 }
 
@@ -56,14 +50,14 @@ type CheckAccountLimitsRequest struct {
 	Acct string
 }
 
-// CheckAccountLimitsReply is an answer to PUT /sys/v1/checks/accounts/{acct}/limits: CheckAccountLimits200, CheckAccountLimits400, CheckAccountLimits403, CheckAccountLimits404 or CheckAccountLimits500.
+// CheckAccountLimitsReply is an answer to PUT /sys/v1/checks/accounts/{acct}/limits: CheckAccountLimits200, CheckAccountLimits400, CheckAccountLimits403, CheckAccountLimits404, CheckAccountLimits429 or CheckAccountLimits500.
 type CheckAccountLimitsReply interface {
 	replyCheckAccountLimits() httpapi.Reply
 }
 
 // CheckAccountLimits200 is the answer 200 to PUT /sys/v1/checks/accounts/{acct}/limits.
 //
-// How each try ended. It never has anything of what was read
+// How each try to reach the other account ended. It never has anything of what was read
 type CheckAccountLimits200 struct {
 	Body AccountLimitChecks
 }
@@ -121,6 +115,21 @@ func (r CheckAccountLimits404) replyCheckAccountLimits() httpapi.Reply {
 	}
 }
 
+// CheckAccountLimits429 is the answer 429 to PUT /sys/v1/checks/accounts/{acct}/limits.
+//
+// There are too many requests, so AWS refused this one before it reached core. Try again later
+type CheckAccountLimits429 struct {
+	Body AWSRefusal
+}
+
+func (r CheckAccountLimits429) replyCheckAccountLimits() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CheckAccountLimits429",
+		Status:      429,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
 // CheckAccountLimits500 is the answer 500 to PUT /sys/v1/checks/accounts/{acct}/limits.
 //
 // Core failed. The kind is `serverFail`
@@ -147,7 +156,7 @@ type CommitMessageRequest struct {
 	Body Envelope
 }
 
-// CommitMessageReply is an answer to POST /sys/v1/types/{type}/accounts/{acct}/messages:commit: CommitMessage200, CommitMessage400, CommitMessage403, CommitMessage404, CommitMessage409 or CommitMessage500.
+// CommitMessageReply is an answer to POST /sys/v1/types/{type}/accounts/{acct}/messages:commit: CommitMessage200, CommitMessage400, CommitMessage403, CommitMessage404, CommitMessage409, CommitMessage429 or CommitMessage500.
 type CommitMessageReply interface {
 	replyCommitMessage() httpapi.Reply
 }
@@ -227,6 +236,21 @@ func (r CommitMessage409) replyCommitMessage() httpapi.Reply {
 	}
 }
 
+// CommitMessage429 is the answer 429 to POST /sys/v1/types/{type}/accounts/{acct}/messages:commit.
+//
+// There are too many requests, so AWS refused this one before it reached core. Try again later
+type CommitMessage429 struct {
+	Body AWSRefusal
+}
+
+func (r CommitMessage429) replyCommitMessage() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CommitMessage429",
+		Status:      429,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
 // CommitMessage500 is the answer 500 to POST /sys/v1/types/{type}/accounts/{acct}/messages:commit.
 //
 // Core failed. The kind is `serverFail`
@@ -253,7 +277,7 @@ type PrepareMessageRequest struct {
 	Body Preparation
 }
 
-// PrepareMessageReply is an answer to POST /sys/v1/types/{type}/accounts/{acct}/messages:prepare: PrepareMessage200, PrepareMessage400, PrepareMessage403, PrepareMessage404 or PrepareMessage500.
+// PrepareMessageReply is an answer to POST /sys/v1/types/{type}/accounts/{acct}/messages:prepare: PrepareMessage200, PrepareMessage400, PrepareMessage403, PrepareMessage404, PrepareMessage429 or PrepareMessage500.
 type PrepareMessageReply interface {
 	replyPrepareMessage() httpapi.Reply
 }
@@ -318,6 +342,21 @@ func (r PrepareMessage404) replyPrepareMessage() httpapi.Reply {
 	}
 }
 
+// PrepareMessage429 is the answer 429 to POST /sys/v1/types/{type}/accounts/{acct}/messages:prepare.
+//
+// There are too many requests, so AWS refused this one before it reached core. Try again later
+type PrepareMessage429 struct {
+	Body AWSRefusal
+}
+
+func (r PrepareMessage429) replyPrepareMessage() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.PrepareMessage429",
+		Status:      429,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
 // PrepareMessage500 is the answer 500 to POST /sys/v1/types/{type}/accounts/{acct}/messages:prepare.
 //
 // Core failed. The kind is `serverFail`
@@ -342,7 +381,7 @@ type ResolveAddressesRequest struct {
 	Body Candidates
 }
 
-// ResolveAddressesReply is an answer to POST /sys/v1/types/{type}/addresses:resolve: ResolveAddresses200, ResolveAddresses400, ResolveAddresses403 or ResolveAddresses500.
+// ResolveAddressesReply is an answer to POST /sys/v1/types/{type}/addresses:resolve: ResolveAddresses200, ResolveAddresses400, ResolveAddresses403, ResolveAddresses429 or ResolveAddresses500.
 type ResolveAddressesReply interface {
 	replyResolveAddresses() httpapi.Reply
 }
@@ -388,6 +427,21 @@ func (r ResolveAddresses403) replyResolveAddresses() httpapi.Reply {
 	return httpapi.Reply{
 		Schema:      "reply.ResolveAddresses403",
 		Status:      403,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ResolveAddresses429 is the answer 429 to POST /sys/v1/types/{type}/addresses:resolve.
+//
+// There are too many requests, so AWS refused this one before it reached core. Try again later
+type ResolveAddresses429 struct {
+	Body AWSRefusal
+}
+
+func (r ResolveAddresses429) replyResolveAddresses() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ResolveAddresses429",
+		Status:      429,
 		ContentType: "application/json", Body: r.Body,
 	}
 }

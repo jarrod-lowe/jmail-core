@@ -49,36 +49,10 @@ done
 need jq go
 [ -z "$in_pipeline" ] || need aws curl
 
-# choose_deployment is require_deployment for a laptop, where nothing says which repository
-# this is: the one deployment that there is, or the one that --deployment names.
-choose_deployment() {
-  local root file found count=0 all=''
-  root=$(cd "$here/../deployments" 2>/dev/null && pwd) || stop "there is no deployment in rdk-managed/deployments: add a deployment file and run rdk apply"
-  while IFS= read -r file; do
-    [ -n "$file" ] || continue
-    file=${file#"$root"/}
-    file=${file%.json}
-    if [ -z "$wanted" ] || [ "$file" = "$wanted" ]; then
-      count=$((count + 1))
-      found=$file
-    fi
-    all="$all${all:+, }$file"
-  done < <(find "$root" -mindepth 3 -maxdepth 3 -type f -name '*.json' | LC_ALL=C sort)
-  case $count in
-    0) stop "there is no deployment${wanted:+ $wanted} in rdk-managed/deployments${all:+: there is $all}" ;;
-    1) ;;
-    *) stop "there is more than one deployment: name one with --deployment. There is $all" ;;
-  esac
-  deployment_json=$root/$found.json
-  # shellcheck disable=SC2034 # lib.sh has it in its messages
-  deployment_name=$found
-  jq -e 'type == "object"' "$deployment_json" >/dev/null 2>&1 || stop "the deployment $found is not a JSON object: run rdk apply"
-}
-
 if [ -n "$in_pipeline" ]; then
   require_deployment
 else
-  choose_deployment
+  choose_deployment "$wanted"
 fi
 require_environment "$name"
 type=$(env_get "$name" type)
@@ -96,13 +70,10 @@ trap 'exit 130' INT
 # state_outputs reads the outputs in the environment's state, and nothing else of it is
 # written to a file.
 state_outputs() {
-  local bucket key have
-  need aws
+  local bucket key
   bucket=$(deploy_get "$name" state_bucket)
   key=$(env_get "$name" state_key)
-  have=$(aws sts get-caller-identity --query Account --output text) ||
-    stop "there is no AWS login that works: log in to the environment's account, and set AWS_PROFILE if your tools need it"
-  [ "$have" = "$account" ] || stop "your AWS login is for another account than the environment $name's: log in to that one, or set AWS_PROFILE"
+  require_own_login "$name"
   aws s3 cp "s3://$bucket/$key" - --region "$region" --only-show-errors | jq '.outputs.rdk_deploy_tests.value // {}' >"$work/outputs.json" ||
     stop "could not read the state of the environment $name, which has the addresses: it has to be deployed, and your login has to be allowed to read s3://$bucket/$key"
   outputs=$work/outputs.json
@@ -113,8 +84,11 @@ state_outputs() {
 [ "$(jq -s length "$outputs" 2>/dev/null)" = 1 ] || stop "what Terraform gave for the tests of $name is not JSON, or not what rdk writes"
 
 # What the addresses are for: each definition has a role of this account's, and variables that
-# all have rdk's own start and a value of one line.
+# all have rdk's own start and a value of one line. That is an address, or says how to log in
+# with a test login: three things and no more, so never a secret; or that there is none.
 checked=$(jq -r --arg account "$account" --arg names "$definitions" '
+  def login: (try fromjson catch null) as $x
+    | ($x | type) == "object" and ($x | keys) == ["client_id", "login_url", "pool_id"] and all($x[]; type == "string" and . != "");
   . as $all
   | [$names | split("\n")[]
      | . as $n
@@ -123,7 +97,7 @@ checked=$(jq -r --arg account "$account" --arg names "$definitions" '
          or ($x.role_arn | type != "string" or (test("^arn:aws[a-z-]*:iam::" + $account + ":role/[A-Za-z0-9+=,.@_/-]+\\z") | not))
          or ($x.values | type != "object" or length == 0
              or any(to_entries[]; (.key | test("^RDK_API_[A-Z0-9_]+\\z") | not)
-                 or (.value | type != "string" or . == "" or test("[\u0000-\u001f\u007f]")))))]
+                 or (.value | type != "string" or test("[\u0000-\u001f\u007f]") or ((test("^https?://") or . == "off" or login) | not)))))]
   | join(", ")' "$outputs") || stop "what Terraform gave for the tests of $name is not JSON, or not what rdk writes"
 [ -z "$checked" ] || stop "Terraform's outputs for $name do not have the role and the addresses for ${checked//$'\n'/, }: the environment has to be deployed with this version of the definitions first"
 
@@ -202,7 +176,7 @@ tests() {
   fi
   # go says in JSON which tests ran. It prints some of what goes wrong as plain text.
   # -count=1 so that it does not take the last result for this one.
-  (cd "$repo_root" && go test -json -count=1 -timeout=10m "./deploy-tests/$definition/..." 2>&1 </dev/null) |
+  (cd "$repo_root" && go test -json -count=1 -timeout=13m "./deploy-tests/$definition/..." 2>&1 </dev/null) |
     tee -- "$work/events" |
     jq -Rrj --unbuffered '. as $line | (try fromjson catch null) as $e | if ($e | type) != "object" then $line + "\n" else $e.Output // empty end' ||
     status=1

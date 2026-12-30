@@ -10,11 +10,9 @@ info:
     jmail's own parts.
 
     AWS answers some requests itself, before they reach core: 403 if the request is unsigned or not allowed, 404 if
-    there is no such route, and 429 if there are too many. Those have another shape, `{"message": "..."}`, so go by
-    the status when there is no `error`.
+    there is no such route, and 429 if there are too many. All three have the body of a 429 below, and no `error`, so
+    then go by the status.
   contact:
-    # Accepted: this repository is public, so it has nobody's email address.
-    x-lint-ignore: contact-properties
     name: jmail
     url: https://github.com/jarrod-lowe/jmail-core
   # Accepted: the repository has no licence to name.
@@ -41,6 +39,7 @@ paths:
           content: { application/json: { schema: { $ref: "#/components/schemas/Startup" } } }
         "400": { $ref: "#/components/responses/InvalidRequest" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooMany" }
         "500": { $ref: "#/components/responses/Failed" }
   /v1/accounts/{acct}/threads:
     parameters: [{ $ref: "#/components/parameters/Account" }]
@@ -63,6 +62,7 @@ paths:
         "400": { $ref: "#/components/responses/InvalidRequest" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
         "500": { $ref: "#/components/responses/Failed" }
   /sys/v1/checks/limits:
     get:
@@ -76,6 +76,7 @@ paths:
           content: { application/json: { schema: { $ref: "#/components/schemas/LimitChecks" } } }
         "400": { $ref: "#/components/responses/InvalidRequest" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooMany" }
         "500": { $ref: "#/components/responses/Failed" }
   /sys/v1/checks/accounts/{acct}/limits:
     parameters: [{ $ref: "#/components/parameters/Account" }]
@@ -90,11 +91,12 @@ paths:
         before you believe a refusal.
       responses:
         "200":
-          description: How each try ended. It never has anything of what was read
+          description: How each try to reach the other account ended. It never has anything of what was read
           content: { application/json: { schema: { $ref: "#/components/schemas/AccountLimitChecks" } } }
         "400": { $ref: "#/components/responses/InvalidRequest" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
         "500": { $ref: "#/components/responses/Failed" }
   /sys/v1/checks/made-up-rows:
     put:
@@ -107,23 +109,8 @@ paths:
         "204": { description: They are there }
         "400": { $ref: "#/components/responses/InvalidRequest" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooMany" }
         "500": { $ref: "#/components/responses/Failed" }
-  /v1/{path+}:
-    # Every call that has no definition of its own yet. A more exact call wins.
-    x-amazon-apigateway-any-method:
-      operationId: other
-      tags: [client]
-      summary: A call that is not written yet, which answers 501
-      description: It takes every method, and every path under /v1 that is not in this document.
-      responses:
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "500": { $ref: "#/components/responses/Failed" }
-        "501":
-          description: No call here is written yet. The kind is `serverFail`
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Error" }
-              example: { error: { kind: serverFail } }
   # Accepted: a name such as addresses:resolve is how jmail names an action on a thing.
   /sys/v1/types/{type}/addresses:resolve:
     x-lint-ignore: paths-kebab-case
@@ -144,6 +131,7 @@ paths:
           content: { application/json: { schema: { $ref: "#/components/schemas/Owner" } } }
         "400": { $ref: "#/components/responses/InvalidRequest" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooMany" }
         "500": { $ref: "#/components/responses/Failed" }
   # Accepted, as for addresses:resolve.
   /sys/v1/types/{type}/accounts/{acct}/messages:prepare:
@@ -170,6 +158,7 @@ paths:
         "400": { $ref: "#/components/responses/InvalidRequest" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
         "500": { $ref: "#/components/responses/Failed" }
   # Accepted, as for addresses:resolve.
   /sys/v1/types/{type}/accounts/{acct}/messages:commit:
@@ -201,25 +190,8 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooMany" }
         "500": { $ref: "#/components/responses/Failed" }
-  /sys/v1/types/{type}/{path+}:
-    # Every call of a message type that has no definition of its own yet.
-    parameters: [{ $ref: "#/components/parameters/Type" }]
-    x-amazon-apigateway-any-method:
-      operationId: otherTypeCall
-      x-rdk-function: ingest
-      tags: [type]
-      summary: A call of a message type that is not written yet, which answers 501
-      description: It takes every method, and every path under a type that is not in this document.
-      responses:
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "500": { $ref: "#/components/responses/Failed" }
-        "501":
-          description: No call here is written yet for any type. The kind is `serverFail`
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Error" }
-              example: { error: { kind: serverFail } }
 components:
   parameters:
     Type:
@@ -263,6 +235,12 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
           example: { error: { kind: conflict } }
+    TooMany:
+      description: There are too many requests, so AWS refused this one before it reached core. Try again later
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/AWSRefusal" }
+          example: { message: Too Many Requests }
     Failed:
       description: Core failed. The kind is `serverFail`
       content:
@@ -284,8 +262,12 @@ components:
       description: An account that the caller is a member of
       required: [id, language, totals, inbox]
       properties:
-        id: { type: string, examples: [madeup1] }
-        language: { type: string, description: The language that the account's owner chose, examples: [en] }
+        id: { type: string, pattern: "^[a-z0-9]{1,64}$", examples: [madeup1] }
+        language:
+          type: string
+          description: The language that the account's owner chose, as a tag of BCP 47
+          pattern: "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$"
+          examples: [en]
         totals: { $ref: "#/components/schemas/PlaceTotals" }
         inbox: { $ref: "#/components/schemas/ThreadPage" }
     PlaceTotals:
@@ -318,19 +300,26 @@ components:
       description: What a list shows of a thread
       required: [id, rev, subject, people, preview, unread, lastAt, count, types, place]
       properties:
-        id: { type: string, description: The thread's ID, examples: [mfrggzdfmztwq2lknnwg23tpob] }
+        id: { type: string, description: The thread's ID, pattern: "^[a-z2-7]{26,}$", examples: [mfrggzdfmztwq2lknnwg23tpob] }
         rev:
           type: string
           description: A stamp that changes whenever anything about the thread or its messages does. Only compare it
+          pattern: "^[A-Z2-7]{26,}$"
           examples: [KRUGS4ZANFZSA3LBMRSSA5LQEE]
-        subject: { type: string, description: It may be empty, examples: [Made up] }
+        # Accepted: a person wrote it.
+        subject: { type: string, description: It may be empty, x-lint-ignore: owasp-string-restricted, examples: [Made up] }
         people:
           type: array
           description: Who wrote its messages, or who they went to if they are from the account. Not always all of them
           maxItems: 5
           items: { $ref: "#/components/schemas/Person" }
           examples: [[{ kind: madeup, value: someone@madeup.example, name: Someone }]]
-        preview: { type: string, description: How a message starts. It may be empty, examples: [This is made up.] }
+        # Accepted: a person wrote it.
+        preview:
+          type: string
+          description: How a message starts. It may be empty
+          x-lint-ignore: owasp-string-restricted
+          examples: [This is made up.]
         unread: { type: boolean, description: Whether the thread is unread, examples: [true] }
         lastAt:
           type: string
@@ -343,22 +332,36 @@ components:
           description: How many messages of each type it has, in the order of the types' names
           items: { $ref: "#/components/schemas/TypeCount" }
           examples: [[{ type: madeup, count: 1 }]]
-        place: { type: string, description: The ID of the place that it is in. There may be new ones, examples: [inbox] }
+        place:
+          type: string
+          description: The ID of the place that it is in. There may be new ones
+          pattern: "^[a-z][a-zA-Z0-9]*$"
+          examples: [inbox]
     TypeCount:
       type: object
       description: How many messages a thread has of one type
       required: [type, count]
       properties:
-        type: { type: string, description: The type's name, examples: [madeup] }
+        type: { type: string, description: The type's name, pattern: "^[a-z][a-zA-Z0-9]{0,31}$", examples: [madeup] }
         count: { type: integer, format: int64, description: How many there are, minimum: 1, examples: [1] }
     Person:
       type: object
       description: Somebody in a thread
       required: [kind, value]
       properties:
-        kind: { type: string, description: The kind of address, examples: [madeup] }
-        value: { type: string, description: The address, examples: [someone@madeup.example] }
-        name: { type: string, description: The name that came with it. Left out if there was none, examples: [Someone] }
+        kind: { type: string, description: The kind of address, pattern: "^[a-z][a-zA-Z0-9]{0,31}$", examples: [madeup] }
+        # Accepted: core takes any kind of address, and each kind has a form of its own.
+        value:
+          type: string
+          description: The address
+          x-lint-ignore: owasp-string-restricted
+          examples: [someone@madeup.example]
+        # Accepted: a person wrote it.
+        name:
+          type: string
+          description: The name that came with it. Left out if there was none
+          x-lint-ignore: owasp-string-restricted
+          examples: [Someone]
     LimitChecks:
       type: object
       description: How each try to pass the limits ended. Only ownRows should be allowed
@@ -393,6 +396,7 @@ components:
     Candidates:
       type: object
       description: Addresses that may have an owner
+      additionalProperties: false
       required: [addresses]
       properties:
         addresses:
@@ -403,13 +407,13 @@ components:
           items: { $ref: "#/components/schemas/Address" }
           examples: [[{ kind: madeup, value: someone@madeup.example }]]
     Address:
-      # As in the envelope: contract/schemas/v1/envelope.json
       type: object
       description: An address of any kind
+      additionalProperties: false
       required: [kind, value]
       properties:
         kind: { type: string, maxLength: 32, pattern: "^[a-z][a-zA-Z0-9]{0,31}$", examples: [madeup] }
-        value: { type: string, minLength: 1, maxLength: 1000, examples: [someone@madeup.example] }
+        value: { $ref: "#/components/schemas/AddressValue" }
     Owner:
       type: object
       description: The account that owns an address
@@ -417,14 +421,18 @@ components:
         account:
           type: string
           description: Its ID. Left out if nobody owns any of the addresses
+          pattern: "^[a-z0-9]{1,64}$"
           examples: [madeup1]
     Preparation:
       type: object
       description: A message that a type is about to store
+      additionalProperties: false
       required: [dedupeKey, files]
       properties:
+        # Accepted: the type makes it up, in any form.
         dedupeKey:
           type: string
+          x-lint-ignore: owasp-string-restricted
           description: Identifies the message, as in its envelope. The same key always gives the same message ID
           minLength: 1
           maxLength: 512
@@ -444,10 +452,16 @@ components:
     PreparedFile:
       type: object
       description: A file that will be uploaded. The upload has to be exactly this
+      additionalProperties: false
       required: [id, role, size, sha256, mediaType]
       properties:
         # The ID and the role are as in the envelope: contract/schemas/v1/envelope.json
-        id: { type: string, description: The type's own name for it, maxLength: 64, pattern: "^[A-Za-z0-9_-]{1,64}$", examples: [content] }
+        id:
+          type: string
+          description: The type's own name for it
+          maxLength: 64
+          pattern: "^[A-Za-z0-9_-]{1,64}$"
+          examples: [content]
         role:
           type: string
           description: What it is to the message. The role `content` is for content.json, and the rest are the envelope's
@@ -483,7 +497,11 @@ components:
       description: Where a message stands, and what to upload
       required: [messageId, exists]
       properties:
-        messageId: { type: string, description: The message's ID, examples: [mfrggzdfmztwq2lknnwg23tpob] }
+        messageId:
+          type: string
+          description: The message's ID
+          pattern: "^[a-z2-7]{26}$"
+          examples: [mfrggzdfmztwq2lknnwg23tpob]
         exists: { type: boolean, description: Whether core has stored the message already. Then there are no links, examples: [false] }
         expiresAt:
           type: string
@@ -503,8 +521,12 @@ components:
       description: How to upload one file. S3 answers 412 if it is there already, which is as good as a success
       required: [id, url, headers]
       properties:
-        id: { type: string, description: The file's ID, examples: [content] }
-        url: { type: string, description: Where to PUT the file. Whoever has it can upload the file, examples: ["https://files.example/content"] }
+        id: { $ref: "#/components/schemas/FileId" }
+        url:
+          type: string
+          format: uri
+          description: Where to PUT the file. Whoever has it can upload the file
+          examples: ["https://files.example/content"]
         headers:
           type: array
           description: The headers to send, all of them and exactly as they are
@@ -515,24 +537,41 @@ components:
       description: Where core has put a message
       required: [messageId, threadId]
       properties:
-        messageId: { type: string, description: The ID of the message that is now stored, examples: [mfrggzdfmztwq2lknnwg23tpob] }
-        threadId: { type: string, description: The ID of the thread that it is in, examples: [k5xw6ytfmf3gs3lqnr2w4zjsob] }
+        messageId:
+          type: string
+          description: The ID of the message that is now stored
+          pattern: "^[a-z2-7]{26}$"
+          examples: [mfrggzdfmztwq2lknnwg23tpob]
+        threadId:
+          type: string
+          description: The ID of the thread that it is in
+          pattern: "^[a-z2-7]{26,}$"
+          examples: [k5xw6ytfmf3gs3lqnr2w4zjsob]
     # The envelope and all that is in it are as in contract/schemas/v1/envelope.json, and a test compares the two. rdk
     # can't check two of the contract's rules, on the names and the values of variables, so core's code does.
+    #
+    # Accepted, for each owasp-no-additionalProperties from here to ContentRef: the contract says that core ignores a field
+    # it doesn't know, so that a type can use a newer contract than core does. So nothing here is shared with other calls'
+    # requests, where such a field is refused.
     Envelope:
       type: object
+      x-lint-ignore: owasp-no-additionalProperties
       description: What a type tells core about one message. At most 1,000,000 bytes. Unknown fields are ignored
       required: [contractVersion, dedupeKey, deliveryId, direction, sortAt, senderVerified, content]
       properties:
         contractVersion: { type: integer, const: 1, description: The version of the contract, examples: [1] }
+        # Accepted: the type makes it up, in any form.
         dedupeKey:
           type: string
+          x-lint-ignore: owasp-string-restricted
           description: Identifies the message, as it did in messages:prepare. The same key always gives the same message ID
           minLength: 1
           maxLength: 512
           examples: [made-up-1]
+        # Accepted: the type makes it up, in any form.
         deliveryId:
           type: string
+          x-lint-ignore: owasp-string-restricted
           description: Identifies this delivery of the message. A retry has the same one
           minLength: 1
           maxLength: 256
@@ -554,8 +593,20 @@ components:
           description: Whether the type can vouch for the from address
           enum: ["yes", "no", unknown]
           examples: ["yes"]
-        title: { type: string, description: Its subject, maxLength: 1000, examples: [Made up] }
-        preview: { type: string, description: How it starts, maxLength: 500, examples: [This is made up.] }
+        # Accepted: a person wrote it.
+        title:
+          type: string
+          description: Its subject
+          x-lint-ignore: owasp-string-restricted
+          maxLength: 1000
+          examples: [Made up]
+        # Accepted: a person wrote it.
+        preview:
+          type: string
+          description: How it starts
+          x-lint-ignore: owasp-string-restricted
+          maxLength: 500
+          examples: [This is made up.]
         participants:
           type: array
           description: Who it is from and to
@@ -582,6 +633,8 @@ components:
             that is 0 or from 1e-130 to 1e125 in size. Each name is a small letter, then up to 63 letters, digits or `_`.
             Every type has `suspect` and `automatic`, which are booleans, and at most 20 of its own.
           maxProperties: 22
+          # Accepted: rdk can't check their values, so core's code does.
+          x-lint-ignore: owasp-no-additionalProperties
           additionalProperties: true
           examples: [{ suspect: false, automatic: false }]
         hints: { $ref: "#/components/schemas/Hints" }
@@ -594,21 +647,45 @@ components:
         content: { $ref: "#/components/schemas/ContentRef" }
     Participant:
       type: object
+      x-lint-ignore: owasp-no-additionalProperties
       description: Somebody that a message is from or to
       required: [role, address]
       properties:
         role: { type: string, description: Their part in it, enum: [from, to, cc, bcc], examples: [from] }
-        address: { $ref: "#/components/schemas/Address" }
-        name: { type: string, description: Their name as the message gives it, maxLength: 500, examples: [Someone] }
+        address: { $ref: "#/components/schemas/ParticipantAddress" }
+        # Accepted: a person wrote it.
+        name:
+          type: string
+          description: Their name as the message gives it
+          x-lint-ignore: owasp-string-restricted
+          maxLength: 500
+          examples: [Someone]
         domains:
           type: array
           description: Only on from. The address's domain and each one above it that has the same owner, nearest first
           maxItems: 127
-          items: { type: string, minLength: 1, maxLength: 253 }
+          # Accepted: the contract has no rule for its form.
+          items: { type: string, x-lint-ignore: owasp-string-restricted, minLength: 1, maxLength: 253 }
           examples: [[madeup.example]]
-    AddressValue: { type: string, description: An address without its kind, minLength: 1, maxLength: 1000, examples: [someone@madeup.example] }
+    ParticipantAddress:
+      type: object
+      x-lint-ignore: owasp-no-additionalProperties
+      description: Somebody's address
+      required: [kind, value]
+      properties:
+        kind: { type: string, maxLength: 32, pattern: "^[a-z][a-zA-Z0-9]{0,31}$", examples: [madeup] }
+        value: { $ref: "#/components/schemas/AddressValue" }
+    # Accepted: core takes any kind of address, and each kind has a form of its own.
+    AddressValue:
+      type: string
+      description: An address without its kind
+      x-lint-ignore: owasp-string-restricted
+      minLength: 1
+      maxLength: 1000
+      examples: [someone@madeup.example]
     Threading:
       type: object
+      x-lint-ignore: owasp-no-additionalProperties
       description: The keys that core finds the thread by. They are opaque, and separate for each type. At most 12 in all
       properties:
         own: { $ref: "#/components/schemas/ThreadKey" }
@@ -619,9 +696,17 @@ components:
           items: { $ref: "#/components/schemas/ThreadKey" }
           examples: [[made-up-0]]
         weak: { $ref: "#/components/schemas/WeakKey" }
-    ThreadKey: { type: string, description: A key that a message's thread is found by, minLength: 1, maxLength: 1000, examples: [made-up-1] }
+    # Accepted: the type makes it up, in any form.
+    ThreadKey:
+      type: string
+      description: A key that a message's thread is found by
+      x-lint-ignore: owasp-string-restricted
+      minLength: 1
+      maxLength: 1000
+      examples: [made-up-1]
     WeakKey:
       type: object
+      x-lint-ignore: owasp-no-additionalProperties
       description: A key that unrelated threads may share. Every message registers it, and only one with search looks it up
       required: [key, withinDays]
       properties:
@@ -631,13 +716,34 @@ components:
         sharedParticipant: { type: boolean, description: Whether the two must share a participant, examples: [true] }
     About:
       type: object
+      x-lint-ignore: owasp-no-additionalProperties
       description: For a notification, the thing it is about and how that stands. A stranger can write all of it
       required: [key, name, state]
       properties:
-        key: { type: string, description: Identifies the thing, minLength: 1, maxLength: 1000, examples: [made-up-thing] }
-        name: { type: string, description: Its name, minLength: 1, maxLength: 500, examples: [A thing] }
+        # Accepted: the type makes it up, in any form.
+        key:
+          type: string
+          description: Identifies the thing
+          x-lint-ignore: owasp-string-restricted
+          minLength: 1
+          maxLength: 1000
+          examples: [made-up-thing]
+        # Accepted: a person wrote it.
+        name:
+          type: string
+          description: Its name
+          x-lint-ignore: owasp-string-restricted
+          minLength: 1
+          maxLength: 500
+          examples: [A thing]
         state: { type: string, description: How it stands, enum: [good, bad, waiting, none], examples: [good] }
-        says: { type: string, description: The sender's own words for the state, maxLength: 200, examples: [Passed] }
+        # Accepted: a person wrote it.
+        says:
+          type: string
+          description: The sender's own words for the state
+          x-lint-ignore: owasp-string-restricted
+          maxLength: 200
+          examples: [Passed]
         link:
           type: string
           description: Where to see it
@@ -646,13 +752,21 @@ components:
           examples: ["https://madeup.example/thing"]
     Hints:
       type: object
+      x-lint-ignore: owasp-no-additionalProperties
       description: What may be wrong with the message as it is stored
       properties:
         lossy: { type: boolean, description: It could not all be read, examples: [false] }
         truncated: { type: boolean, description: Something was cut to fit a limit, examples: [false] }
-        canary: { type: string, description: The ID of a test message to look it up by, maxLength: 200, examples: [made-up-test] }
+        # Accepted: whoever sent the test made it up, in any form.
+        canary:
+          type: string
+          description: The ID of a test message to look it up by
+          x-lint-ignore: owasp-string-restricted
+          maxLength: 200
+          examples: [made-up-test]
     EnvelopeFile:
       type: object
+      x-lint-ignore: owasp-no-additionalProperties
       description: One of a message's files, which was promised in messages:prepare
       required: [id, role]
       properties:
@@ -664,11 +778,23 @@ components:
             long for content.json
           enum: [raw, attachment, inline, body]
           examples: [raw]
-        name: { type: string, description: What the file is called, maxLength: 500, examples: [made-up.txt] }
+        # Accepted: a person wrote it.
+        name:
+          type: string
+          description: What the file is called
+          x-lint-ignore: owasp-string-restricted
+          maxLength: 500
+          examples: [made-up.txt]
     # Its pattern has no length in it, as rdk takes a shorter request the longer the longest pattern is.
-    FileId: { type: string, description: The type's own name for a file, pattern: "^[A-Za-z0-9_-]+$", maxLength: 64, examples: [raw] }
+    FileId:
+      type: string
+      description: The type's own name for a file
+      pattern: "^[A-Za-z0-9_-]+$"
+      maxLength: 64
+      examples: [raw]
     ContentRef:
       type: object
+      x-lint-ignore: owasp-no-additionalProperties
       description: The file that is content.json
       required: [file, sha256]
       properties:
@@ -684,8 +810,9 @@ components:
       description: One header of a request
       required: [name, value]
       properties:
-        name: { type: string, examples: [If-None-Match] }
-        value: { type: string, examples: ["*"] }
+        name: { type: string, pattern: "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$", examples: [If-None-Match] }
+        # Accepted: each header has a form of its own.
+        value: { type: string, x-lint-ignore: owasp-string-restricted, examples: ["*"] }
     Error:
       type: object
       description: Every error that core answers with. It has codes and data, and never sentences
@@ -716,6 +843,17 @@ components:
               items: { $ref: "#/components/schemas/ErrorField" }
               examples: [[{ in: query, name: limit }]]
           examples: [{ kind: forbidden }]
+    AWSRefusal:
+      type: object
+      description: What AWS says when it refuses a request itself. It isn't core's, so it isn't an Error
+      required: [message]
+      properties:
+        # Accepted: they are AWS's own words, which it may change.
+        message:
+          type: string
+          description: Go by the status and not by this
+          x-lint-ignore: owasp-string-restricted
+          examples: [Too Many Requests]
     ErrorField:
       type: object
       description: The place of a value that was wrong
@@ -726,9 +864,11 @@ components:
           description: The part of the request that it is in
           enum: [path, query, header, body]
           examples: [query]
+        # Accepted: a place in the body can have a name in it that the caller wrote.
         name:
           type: string
-          description: The name of the parameter, or the place in the body, such as /labels/0
+          x-lint-ignore: owasp-string-restricted
+          description: The name of the parameter, or the place in the body, such as /labels/0. It is empty for the whole body
           examples: [limit]
   securitySchemes:
     aws:

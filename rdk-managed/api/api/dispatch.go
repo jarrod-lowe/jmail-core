@@ -82,12 +82,10 @@ func New(calls Calls, reader *limits.Reader[events.APIGatewayV2HTTPRequest]) (*h
 				return reply.replyStartup(), nil
 			},
 		},
-		"ANY /v1/{path+}": {
-			Name: "other",
-			Auth: httpapi.IAM,
-			Raw: func(ctx context.Context, in *httpapi.Input) (events.APIGatewayV2HTTPResponse, error) {
-				return calls.Other(ctx, in.Event, in.Limits.(limits.Limits))
-			},
+		// Anyone can read this, before any check and any method.
+		"GET /openapi.json": {
+			Name:     "openapi.json",
+			Document: document,
 		},
 	}, limiter(reader))
 }
@@ -107,3 +105,8 @@ func limiter(reader *limits.Reader[events.APIGatewayV2HTTPRequest]) httpapi.Limi
 //
 //go:embed schemas.json
 var schemas []byte
+
+// document is what the API publishes: its calls, and nothing of how rdk makes them.
+//
+//go:embed openapi.json
+var document []byte

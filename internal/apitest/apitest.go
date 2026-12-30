@@ -1,4 +1,4 @@
-// Package apitest checks replies against api/openapi.yaml, the API's document. It is only for tests.
+// Package apitest checks replies, and requests, against api/openapi.yaml, the API's document. It is only for tests.
 //
 // While core runs, rdk compares a reply with the document too, but it only logs a difference and sends the reply all
 // the same. It doesn't compare the errors that core makes itself.
@@ -39,7 +39,6 @@ type call struct {
 	method   string
 	path     string // with a made-up value for each variable
 	function string // of core, that answers it
-	catchAll bool   // it takes whatever has no call of its own, and answers 501
 	replies  *v3.Responses
 }
 
@@ -57,20 +56,10 @@ var load = sync.OnceValues(func() (*document, error) {
 	return read(raw)
 })
 
-// anyMethod is how AWS writes a call that takes every method, and restOfPath a variable that takes the rest of the
-// path. Neither is in OpenAPI's own standard, so the library can't see them. For it, such a call is a GET with a
-// variable of the usual kind. Its replies are the same whatever the method and the path.
-const (
-	anyMethod  = "x-amazon-apigateway-any-method"
-	restOfPath = "{path+}"
-	usualRest  = "{restOfPath}"
-)
-
 var variable = regexp.MustCompile(`\{\w+\}`)
 
 func read(raw []byte) (*document, error) {
-	text := strings.NewReplacer(anyMethod+":", "get:", restOfPath, usualRest).Replace(string(raw))
-	parsed, err := libopenapi.NewDocument([]byte(text))
+	parsed, err := libopenapi.NewDocument(raw)
 	if err != nil {
 		return nil, fmt.Errorf("the API's document: %w", err)
 	}
@@ -91,12 +80,15 @@ func read(raw []byte) (*document, error) {
 			}
 			d.calls[operation.OperationId] = call{
 				method: strings.ToUpper(method), path: variable.ReplaceAllString(path, "x"), function: function,
-				catchAll: strings.HasSuffix(path, usualRest), replies: operation.Responses,
+				replies: operation.Responses,
 			}
 		}
 	}
 	var errs []error
-	if d.validator, errs = validator.NewValidator(parsed, config.WithStrictMode()); len(errs) > 0 {
+	if d.validator, errs = validator.NewValidator(parsed, config.WithStrictMode(),
+		// A signature's, and an envelope's variables, whose names are the type's own.
+		config.WithStrictIgnoredHeadersExtra("X-Amz-Date", "X-Amz-Security-Token"), config.WithStrictIgnorePaths("$.body.variables.*"),
+	); len(errs) > 0 {
 		return nil, fmt.Errorf("the API's document: %w", errs[0])
 	}
 	return d, nil
@@ -114,6 +106,22 @@ func Check(t testing.TB, operation string, reply Reply) {
 	for _, problem := range d.problems(operation, reply) {
 		t.Errorf("%s: the reply with the status %d is not what api/openapi.yaml says: %s", operation, reply.Status, problem)
 	}
+}
+
+// Request says what the document doesn't allow in a request, a field that it doesn't have among that. As with Check, it
+// never holds a value.
+func Request(t testing.TB, request *http.Request) []string {
+	t.Helper()
+	d, err := load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, failures := d.validator.ValidateHttpRequest(request)
+	var found []string
+	for _, failure := range failures {
+		found = append(found, explain(failure)...)
+	}
+	return found
 }
 
 func (d *document) problems(operation string, reply Reply) []string {
@@ -197,8 +205,7 @@ func Returned(t testing.TB, reply any) Reply {
 }
 
 // EveryCall is the check that no call goes untested. Each function has a test that uses it, with a successful reply to
-// each of the function's calls. A call that takes whatever has no call of its own only ever answers 501, so for it
-// that counts. The test fails if a call of the document is missing, and if a reply doesn't fit.
+// each of the function's calls. The test fails if a call of the document is missing, and if a reply doesn't fit.
 func EveryCall(t *testing.T, function string, replies map[string]Reply) {
 	t.Helper()
 	d, err := load()
@@ -223,9 +230,7 @@ func (d *document) untested(function string, replies map[string]Reply) []string 
 		switch {
 		case !ok:
 			found = append(found, operation+": no test checks a successful reply: give one to apitest.EveryCall")
-		case c.catchAll && reply.Status != http.StatusNotImplemented:
-			found = append(found, operation+": the status should be 501")
-		case !c.catchAll && reply.Status/100 != 2:
+		case reply.Status/100 != 2:
 			found = append(found, operation+": the reply should be a successful one")
 		}
 	}

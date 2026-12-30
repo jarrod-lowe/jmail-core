@@ -30,3 +30,25 @@ output "passkey_addresses" {
   value       = { for name, client in aws_cognito_user_pool_client.this : name => "${local.login}/passkeys/add?client_id=${client.id}&redirect_uri=${urlencode(var.clients[name].return_to[0])}" }
   description = "For each client, the page where someone who has just logged in can add a passkey. It then goes to the first of the client's return_to."
 }
+
+output "test_client_ids" {
+  value       = { for name, client in aws_cognito_user_pool_client.test_login : name => client.id }
+  description = "The ID of the client of each test login, by its name. There is none where test logins are off."
+}
+
+output "test_logins" {
+  value = { for name in keys(var.test_logins) : name => var.allow_test_logins ? jsonencode({
+    pool_id   = aws_cloudcontrolapi_resource.pool.id
+    client_id = aws_cognito_user_pool_client.test_login[name].id
+    login_url = local.login
+  }) : "off" }
+  description = "What the tests need to log in with each test login, by its name, in JSON, or the word off where test logins are off. It has no secret."
+  depends_on  = [aws_cognito_user_pool_domain.this]
+}
+
+# A policy needs some resource, also where there is nothing to allow. No pool can have the
+# second name, as a pool's ID begins with its region.
+output "test_logins_arn" {
+  value       = "arn:${data.aws_partition.current.partition}:cognito-idp:${local.region}:${data.aws_caller_identity.current.account_id}:userpool/${var.allow_test_logins ? aws_cloudcontrolapi_resource.pool.id : "test-logins-are-off"}"
+  description = "The pool's ARN, for the role of the tests, or an ARN that matches nothing where test logins are off."
+}

@@ -61,7 +61,8 @@ Core itself is in Go. `go test ./...` needs no AWS access, and `rdk-managed/pipe
 that a pull request gets.
 
 - [rdk/](rdk/): what core has in AWS. Run `rdk apply` after a change.
-- [api/openapi.yaml](api/openapi.yaml): the API's calls.
+- [api/openapi.yaml](api/openapi.yaml): the API's calls. The API gives anyone the same document at `GET /openapi.json`,
+  without a login.
 - [handlers/](handlers/): the code of each function.
 - [cmd/jmail/](cmd/jmail/): the [`jmail` command](#the-jmail-command).
 - [cmd/operator/](cmd/operator/): what only the operator may do, such as `make claim-address`. It writes to AWS, so ask the
@@ -76,6 +77,8 @@ that a pull request gets.
   function while it runs, so ask the owner first.
 - [contract/](contract/README.md): what core and a message type agree on, as JSON Schemas and Go types. A Go module of
   its own, which the type repos use.
+- [typekit/](typekit/README.md): how a message type calls core. Also a Go module of its own. `make sample ENV=test` sends
+  a made-up message with it, which stays there, so ask the owner first.
 - [rdk-managed/](rdk-managed/README.md): made by rdk. Never edit it.
 
 The rest is for spikes, in Python, and none of that is a base for production. The tests need no
