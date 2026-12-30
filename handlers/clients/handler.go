@@ -24,8 +24,8 @@ const (
 	idSuffix = "_CLIENT_ID"
 )
 
-// New runs once per cold start. It refuses to start if any of a login's details is missing, or the address of live updates, so a client never gets
-// half an answer.
+// New runs once per cold start. It refuses to start if any of a login's details is missing, or the address of the live
+// updates, so a client never gets half an answer.
 func New(context.Context) (*Handler, error) {
 	issuer, err := variable(prefix + "ISSUER")
 	if err != nil {

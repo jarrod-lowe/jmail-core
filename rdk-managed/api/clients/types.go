@@ -20,8 +20,38 @@ type ClientConnection struct {
 	Client string `json:"client"`
 	// The API's address, with nothing after the host. It is the one that this call was made to
 	Api string `json:"api"`
+	// Where to hear at once which threads of an account changed. It is AWS's AppSync Events, and
+	// https://docs.aws.amazon.com/appsync/latest/eventapi/event-api-websocket-protocol.html has its messages. Connect
+	// with two subprotocols: `aws-appsync-event-ws`, and `header-` with `{"host":"<host>","Authorization":"<token>"}` after
+	// it, in base64url without padding. The token is an access token with the scope `api`. Give the same two fields
+	// again, as `authorization`, for each channel.
+	//
+	// Listen to each account's `liveChannel`, as startup gives it. Each message is `{"threads":["<id>"]}`, with the IDs
+	// of the threads that changed and nothing else, so fetch those again. More fields may come. A message can be lost,
+	// come twice or come out of order. So fetch what you show each time that you have connected and listen, and again
+	// after a while without a connection. AWS ends a connection after 24 hours at most. Close it when the person logs out
+	Live ClientConnectionLive `json:"live"`
 	// How to log somebody in, with OAuth's code flow and PKCE
 	Login ClientConnectionLogin `json:"login"`
+}
+
+// ClientConnectionLive is components.schemas.ClientConnection.properties.live in the API's document.
+//
+// Where to hear at once which threads of an account changed. It is AWS's AppSync Events, and
+// https://docs.aws.amazon.com/appsync/latest/eventapi/event-api-websocket-protocol.html has its messages. Connect
+// with two subprotocols: `aws-appsync-event-ws`, and `header-` with `{"host":"<host>","Authorization":"<token>"}` after
+// it, in base64url without padding. The token is an access token with the scope `api`. Give the same two fields
+// again, as `authorization`, for each channel.
+//
+// Listen to each account's `liveChannel`, as startup gives it. Each message is `{"threads":["<id>"]}`, with the IDs
+// of the threads that changed and nothing else, so fetch those again. More fields may come. A message can be lost,
+// come twice or come out of order. So fetch what you show each time that you have connected and listen, and again
+// after a while without a connection. AWS ends a connection after 24 hours at most. Close it when the person logs out
+type ClientConnectionLive struct {
+	// Where to connect, over a WebSocket. Use all of it as it is
+	Url string `json:"url"`
+	// The `host` that goes with the token
+	Host string `json:"host"`
 }
 
 // ClientConnectionLogin is components.schemas.ClientConnection.properties.login in the API's document.

@@ -102,6 +102,24 @@
           "pattern": "^[a-z][a-z0-9-]{0,31}$",
           "type": "string"
         },
+        "live": {
+          "properties": {
+            "host": {
+              "pattern": "^[A-Za-z0-9.-]+$",
+              "type": "string"
+            },
+            "url": {
+              "format": "uri",
+              "pattern": "^wss://",
+              "type": "string"
+            }
+          },
+          "required": [
+            "url",
+            "host"
+          ],
+          "type": "object"
+        },
         "login": {
           "properties": {
             "clientId": {
@@ -137,6 +155,7 @@
       "required": [
         "client",
         "api",
+        "live",
         "login"
       ],
       "type": "object"
