@@ -38,13 +38,14 @@ type Settings struct {
 	Language string
 }
 
-func statePartition(account string) string { return "A#" + account + "#STATE" }
+// StatePartition is the partition key of the rows about an account itself.
+func StatePartition(account string) string { return "A#" + account + "#STATE" }
 
 const settingsSort = "META"
 
 // SettingsKey is the key of the row with an account's settings, which every account has.
 func SettingsKey(account string) Item {
-	return Item{PK: Text(statePartition(account)), SK: Text(settingsSort)}
+	return Item{PK: Text(StatePartition(account)), SK: Text(settingsSort)}
 }
 
 // SettingsItem is the row with an account's settings.
@@ -75,6 +76,19 @@ func ReadSettings(ctx context.Context, client *dynamodb.Client, table, account s
 		return Settings{}, errors.New("an account's settings have no language")
 	}
 	return Settings{Language: language.Value}, nil
+}
+
+// MessagePartition is the partition key of a message's own rows.
+func MessagePartition(account, message string) string { return "A#" + account + "#M#" + message }
+
+// MessageKey is the key of the row with a message, which every message has.
+func MessageKey(account, message string) Item {
+	return Item{PK: Text(MessagePartition(account, message)), SK: Text("META")}
+}
+
+// PrepKey is the key of the row that says which files were promised for a message.
+func PrepKey(account, message string) Item {
+	return Item{PK: Text("A#" + account + "#PREP"), SK: Text(message)}
 }
 
 // LogKey is the key of the row that says what one commit changed. IDs sort by time.

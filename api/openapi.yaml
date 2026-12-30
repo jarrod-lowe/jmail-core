@@ -102,6 +102,32 @@ paths:
         "400": { $ref: "#/components/responses/InvalidRequest" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "500": { $ref: "#/components/responses/Failed" }
+  # Accepted, as for addresses:resolve.
+  /sys/v1/types/{type}/accounts/{acct}/messages:prepare:
+    x-lint-ignore: paths-kebab-case
+    parameters:
+      - { $ref: "#/components/parameters/Type" }
+      - { $ref: "#/components/parameters/Account" }
+    post:
+      operationId: prepareMessage
+      x-rdk-function: ingest
+      tags: [type]
+      summary: Gives a message its ID, and a link to upload each of its files
+      description: |
+        A repeat gives the same ID and new links. Files that are already there stay as they are. A message that core
+        has stored already gets no links, as there is nothing left to upload.
+      requestBody:
+        required: true
+        description: What identifies the message, and its files
+        content: { application/json: { schema: { $ref: "#/components/schemas/Preparation" } } }
+      responses:
+        "200":
+          description: The message's ID, and the links unless core has the message already
+          content: { application/json: { schema: { $ref: "#/components/schemas/Prepared" } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Failed" }
   /sys/v1/types/{type}/{path+}:
     # Every call of a message type that has no definition of its own yet.
     parameters: [{ $ref: "#/components/parameters/Type" }]
@@ -130,6 +156,14 @@ components:
       description: The caller's type of message
       schema: { type: string }
       example: madeup
+    Account:
+      name: acct
+      in: path
+      required: true
+      description: The ID of the account that the message is for
+      # It becomes part of the names of rows and files, so it has none of the characters that set those apart.
+      schema: { type: string, pattern: "^[a-z0-9]{1,64}$" }
+      example: madeup1
   responses:
     InvalidRequest:
       description: The request is not what this document says. The kind is `invalidRequest`
@@ -143,6 +177,12 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
           example: { error: { kind: forbidden } }
+    NotFound:
+      description: There is no such account. The kind is `notFound`
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: { kind: notFound } }
     Failed:
       description: Core failed. The kind is `serverFail`
       content:
@@ -209,6 +249,103 @@ components:
           type: string
           description: Its ID. Left out if nobody owns any of the addresses
           examples: [madeup1]
+    Preparation:
+      type: object
+      description: A message that a type is about to store
+      required: [dedupeKey, files]
+      properties:
+        dedupeKey:
+          type: string
+          description: Identifies the message, as in its envelope. The same key always gives the same message ID
+          minLength: 1
+          maxLength: 512
+          examples: [made-up-1]
+        files:
+          type: array
+          description: Every file of the message, its content.json among them. No two have the same ID
+          minItems: 1
+          maxItems: 1001 # the envelope's 1,000, and content.json
+          items: { $ref: "#/components/schemas/PreparedFile" }
+          examples:
+            - - id: content
+                role: content
+                size: 3
+                sha256: ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+                mediaType: application/json
+    PreparedFile:
+      type: object
+      description: A file that will be uploaded. The upload has to be exactly this
+      required: [id, role, size, sha256, mediaType]
+      properties:
+        # The ID and the role are as in the envelope: contract/schemas/v1/envelope.json
+        id: { type: string, description: The type's own name for it, pattern: "^[A-Za-z0-9_-]{1,64}$", examples: [content] }
+        role:
+          type: string
+          description: What it is to the message. The role `content` is for content.json, and the rest are the envelope's
+          enum: [raw, attachment, inline, body, content]
+          examples: [content]
+        size:
+          type: integer
+          format: int64
+          description: Its bytes, as it is uploaded. The most is 5 GB, which is all that S3 takes in one upload
+          minimum: 0
+          maximum: 5368709120
+          examples: [3]
+        sha256:
+          type: string
+          description: The hash of the file as it is uploaded, in lowercase hex
+          pattern: "^[0-9a-f]{64}$"
+          examples: [ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad]
+        mediaType:
+          type: string
+          description: Without parameters. A charset goes in `charset`
+          maxLength: 127
+          pattern: "^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*$"
+          examples: [application/json]
+        charset:
+          type: string
+          description: The charset of a text, if the type knows it. S3 gives the file with it, so that it can be read
+          pattern: "^[A-Za-z0-9][A-Za-z0-9_.+-]{0,39}$"
+          examples: [utf-8]
+    Prepared:
+      type: object
+      description: Where a message stands, and what to upload
+      required: [messageId, exists]
+      properties:
+        messageId: { type: string, description: The message's ID, examples: [mfrggzdfmztwq2lknnwg23tpob] }
+        exists: { type: boolean, description: Whether core has stored the message already. Then there are no links, examples: [false] }
+        expiresAt:
+          type: string
+          format: date-time
+          description: When the links stop working. Ask again for new ones
+          examples: ["2026-12-30T00:15:00Z"]
+        uploads:
+          type: array
+          description: One for each file, in the order that they were given
+          items: { $ref: "#/components/schemas/Upload" }
+          examples:
+            - - id: content
+                url: "https://files.example/content"
+                headers: [{ name: If-None-Match, value: "*" }]
+    Upload:
+      type: object
+      description: How to upload one file. S3 answers 412 if it is there already, which is as good as a success
+      required: [id, url, headers]
+      properties:
+        id: { type: string, description: The file's ID, examples: [content] }
+        url: { type: string, description: Where to PUT the file. Whoever has it can upload the file, examples: ["https://files.example/content"] }
+        headers:
+          type: array
+          description: The headers to send, all of them and exactly as they are
+          items: { $ref: "#/components/schemas/Header" }
+          examples: [[{ name: If-None-Match, value: "*" }]]
+    Header:
+      type: object
+      description: One header of a request
+      required: [name, value]
+      properties:
+        name: { type: string, examples: [If-None-Match] }
+        value: { type: string, examples: ["*"] }
     Error:
       type: object
       description: Every error that core answers with. It has codes and data, and never sentences

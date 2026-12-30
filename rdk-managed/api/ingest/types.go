@@ -2,7 +2,9 @@
 
 package api
 
-import ()
+import (
+	"time"
+)
 
 // Address is components.schemas.Address in the API's document.
 //
@@ -77,10 +79,86 @@ const (
 	ErrorFieldInBody   ErrorFieldIn = "body"
 )
 
+// Header is components.schemas.Header in the API's document.
+//
+// One header of a request
+type Header struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
 // Owner is components.schemas.Owner in the API's document.
 //
 // The account that owns an address
 type Owner struct {
 	// Its ID. Left out if nobody owns any of the addresses
 	Account *string `json:"account,omitzero"`
+}
+
+// Preparation is components.schemas.Preparation in the API's document.
+//
+// A message that a type is about to store
+type Preparation struct {
+	// Identifies the message, as in its envelope. The same key always gives the same message ID
+	DedupeKey string `json:"dedupeKey"`
+	// Every file of the message, its content.json among them. No two have the same ID
+	Files []PreparedFile `json:"files"`
+}
+
+// Prepared is components.schemas.Prepared in the API's document.
+//
+// Where a message stands, and what to upload
+type Prepared struct {
+	// The message's ID
+	MessageId string `json:"messageId"`
+	// Whether core has stored the message already. Then there are no links
+	Exists bool `json:"exists"`
+	// When the links stop working. Ask again for new ones
+	ExpiresAt *time.Time `json:"expiresAt,omitzero"`
+	// One for each file, in the order that they were given
+	Uploads []Upload `json:"uploads,omitzero"`
+}
+
+// PreparedFile is components.schemas.PreparedFile in the API's document.
+//
+// A file that will be uploaded. The upload has to be exactly this
+type PreparedFile struct {
+	// The type's own name for it
+	Id string `json:"id"`
+	// What it is to the message. The role `content` is for content.json, and the rest are the envelope's
+	Role PreparedFileRole `json:"role"`
+	// Its bytes, as it is uploaded. The most is 5 GB, which is all that S3 takes in one upload
+	Size int64 `json:"size"`
+	// The hash of the file as it is uploaded, in lowercase hex
+	Sha256 string `json:"sha256"`
+	// Without parameters. A charset goes in `charset`
+	MediaType string `json:"mediaType"`
+	// The charset of a text, if the type knows it. S3 gives the file with it, so that it can be read
+	Charset *string `json:"charset,omitzero"`
+}
+
+// PreparedFileRole is components.schemas.PreparedFile.properties.role in the API's document.
+//
+// What it is to the message. The role `content` is for content.json, and the rest are the envelope's
+type PreparedFileRole string
+
+// The values of PreparedFileRole.
+const (
+	PreparedFileRoleRaw        PreparedFileRole = "raw"
+	PreparedFileRoleAttachment PreparedFileRole = "attachment"
+	PreparedFileRoleInline     PreparedFileRole = "inline"
+	PreparedFileRoleBody       PreparedFileRole = "body"
+	PreparedFileRoleContent    PreparedFileRole = "content"
+)
+
+// Upload is components.schemas.Upload in the API's document.
+//
+// How to upload one file. S3 answers 412 if it is there already, which is as good as a success
+type Upload struct {
+	// The file's ID
+	Id string `json:"id"`
+	// Where to PUT the file. Whoever has it can upload the file
+	Url string `json:"url"`
+	// The headers to send, all of them and exactly as they are
+	Headers []Header `json:"headers"`
 }

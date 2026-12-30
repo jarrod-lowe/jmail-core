@@ -142,6 +142,10 @@
           "authorization": "AWS_IAM",
           "function": "api"
         },
+        "POST /sys/v1/types/{type}/accounts/{acct}/messages:prepare": {
+          "authorization": "AWS_IAM",
+          "function": "ingest"
+        },
         "POST /sys/v1/types/{type}/addresses:resolve": {
           "authorization": "AWS_IAM",
           "function": "ingest"
@@ -153,8 +157,16 @@
       },
       "source": "./modules/http-api"
     },
+    "files": {
+      "account_local": true,
+      "description": "The files of messages, which \"Names in files\" in docs/design/architecture/DATA-MODEL.md lists",
+      "name": "${replace(replace(var.names[\"files\"][\"name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "source": "./modules/s3-bucket"
+    },
     "ingest": {
       "connection_values": {
+        "FILES_BUCKET_ARN": "${module.files.arn}",
+        "FILES_BUCKET_NAME": "${module.files.name}",
         "MAIN_TABLE_ARN": "${module.main.arn}",
         "MAIN_TABLE_NAME": "${module.main.name}"
       },
@@ -164,6 +176,51 @@
       "memory_mb": 256,
       "name": "${replace(replace(var.names[\"ingest\"][\"name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
       "policy_statements": [
+        {
+          "actions": [
+            "s3:AbortMultipartUpload"
+          ],
+          "effect": "Allow",
+          "resources": [
+            "${module.files.arn}/mail/*"
+          ]
+        },
+        {
+          "actions": [
+            "s3:PutObject"
+          ],
+          "conditions": [
+            {
+              "test": "Null",
+              "values": [
+                "false"
+              ],
+              "variable": "s3:if-none-match"
+            }
+          ],
+          "effect": "Allow",
+          "resources": [
+            "${module.files.arn}/mail/*"
+          ]
+        },
+        {
+          "actions": [
+            "s3:PutObject"
+          ],
+          "conditions": [
+            {
+              "test": "Bool",
+              "values": [
+                "false"
+              ],
+              "variable": "s3:ObjectCreationOperation"
+            }
+          ],
+          "effect": "Allow",
+          "resources": [
+            "${module.files.arn}/mail/*"
+          ]
+        },
         {
           "actions": [
             "dynamodb:BatchGetItem",
@@ -176,6 +233,38 @@
               "test": "ForAllValues:StringLike",
               "values": [
                 "ADDR#*"
+              ],
+              "variable": "dynamodb:LeadingKeys"
+            },
+            {
+              "test": "Null",
+              "values": [
+                "false"
+              ],
+              "variable": "dynamodb:LeadingKeys"
+            }
+          ],
+          "effect": "Allow",
+          "resources": [
+            "${module.main.arn}"
+          ]
+        },
+        {
+          "actions": [
+            "dynamodb:BatchGetItem",
+            "dynamodb:ConditionCheckItem",
+            "dynamodb:GetItem",
+            "dynamodb:Query",
+            "dynamodb:BatchWriteItem",
+            "dynamodb:DeleteItem",
+            "dynamodb:PutItem",
+            "dynamodb:UpdateItem"
+          ],
+          "conditions": [
+            {
+              "test": "ForAllValues:StringLike",
+              "values": [
+                "A#*"
               ],
               "variable": "dynamodb:LeadingKeys"
             },
@@ -346,6 +435,7 @@
             "${module.core.execution_arn}/$default/OPTIONS/v1/*",
             "${module.core.execution_arn}/$default/PATCH/sys/v1/types/*/*",
             "${module.core.execution_arn}/$default/PATCH/v1/*",
+            "${module.core.execution_arn}/$default/POST/sys/v1/types/*/accounts/*/messages:prepare",
             "${module.core.execution_arn}/$default/POST/sys/v1/types/*/addresses:resolve",
             "${module.core.execution_arn}/$default/POST/sys/v1/types/*/*",
             "${module.core.execution_arn}/$default/POST/v1/*",

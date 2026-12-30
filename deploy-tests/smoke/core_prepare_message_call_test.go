@@ -1,0 +1,128 @@
+// These are the tests of prepareMessage, a call of the API core, and of the links that it gives. The pipeline runs them
+// against each environment after it has deployed it. To run them yourself:
+//
+//	rdk-managed/pipeline/deploy-tests.sh <environment>
+//
+// Each run leaves a file of a few bytes and some rows in a made-up account, as nothing may delete them yet.
+package smoke_test
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jarrod-lowe/jmail-core/internal/madeup"
+	"github.com/jarrod-lowe/jmail-core/rdk-managed/deploy-tests/smoke"
+)
+
+const upload = "made up"
+
+type prepared struct {
+	MessageID string `json:"messageId"`
+	Exists    bool   `json:"exists"`
+	ExpiresAt time.Time
+	Uploads   []struct {
+		ID, URL string
+		Headers []struct{ Name, Value string }
+	}
+}
+
+// prepareRequest is for a message with one file, which has what upload says.
+func prepareRequest(account, dedupeKey string) smoke.CorePrepareMessageRequest {
+	hash := sha256.Sum256([]byte(upload))
+	return smoke.CorePrepareMessageRequest{Type: "madeup", Acct: account, Body: map[string]any{
+		"dedupeKey": dedupeKey,
+		"files": []map[string]any{{
+			"id": "raw", "role": "raw", "size": len(upload), "sha256": hex.EncodeToString(hash[:]), "mediaType": "text/plain", "charset": "utf-8",
+		}},
+	}}
+}
+
+func prepareMessage(t *testing.T, dedupeKey string) prepared {
+	t.Helper()
+	reply := smoke.Core(t).PrepareMessage(prepareRequest(madeup.Account, dedupeKey))
+	reply.Answered()
+	fits(t, "prepareMessage", reply)
+	if reply.Status != http.StatusOK {
+		t.Fatalf("the status is %d, not 200", reply.Status)
+	}
+	var got prepared
+	reply.JSON(&got)
+	if got.MessageID == "" || got.Exists || len(got.Uploads) != 1 || !got.ExpiresAt.After(time.Now()) {
+		t.Fatal("it isn't a new message with one link that still works")
+	}
+	return got
+}
+
+// put uploads this by the message's link, and gives the status. It never shows the link, as anyone can read the
+// pipeline's log, and whoever has the link can use it.
+func put(t *testing.T, to prepared, body string) int {
+	t.Helper()
+	request, err := http.NewRequestWithContext(t.Context(), http.MethodPut, to.Uploads[0].URL, strings.NewReader(body))
+	if err != nil {
+		t.Fatal("the link isn't a link")
+	}
+	for _, h := range to.Uploads[0].Headers {
+		if h.Name != "Content-Length" { // Go sends the length of what there is
+			request.Header.Set(h.Name, h.Value)
+		}
+	}
+	reply, err := (&http.Client{Timeout: 30 * time.Second}).Do(request)
+	if err != nil {
+		t.Fatal("S3 didn't answer")
+	}
+	defer func() { _ = reply.Body.Close() }()
+	_, _ = io.Copy(io.Discard, reply.Body)
+	return reply.StatusCode
+}
+
+// S3 takes exactly the file that was promised, and only once.
+func TestCorePrepareMessageLinksTakeOnlyThatFile(t *testing.T) {
+	beMember(t) // which makes sure that the account is there
+	to := prepareMessage(t, "made-up-"+rand.Text())
+	for _, tc := range []struct {
+		name, body string
+		status     int
+	}{
+		{"as long, but with another checksum", "made UP", http.StatusBadRequest},
+		{"longer", upload + "!", http.StatusForbidden},
+		{"as promised", upload, http.StatusOK},
+		{"as promised, but there already", upload, http.StatusPreconditionFailed},
+	} {
+		if status := put(t, to, tc.body); status != tc.status {
+			t.Errorf("%s: S3's status is %d, not %d", tc.name, status, tc.status)
+		}
+	}
+}
+
+// A type may ask again, such as when its first try was cut off.
+func TestCorePrepareMessageTwice(t *testing.T) {
+	beMember(t)
+	key := "made-up-" + rand.Text()
+	first, second := prepareMessage(t, key), prepareMessage(t, key)
+	if first.MessageID != second.MessageID {
+		t.Error("the same message got two IDs")
+	}
+	if other := prepareMessage(t, key+"-other"); other.MessageID == first.MessageID {
+		t.Error("two messages got one ID")
+	}
+}
+
+func TestCorePrepareMessageForNoAccount(t *testing.T) {
+	reply := smoke.Core(t).PrepareMessage(prepareRequest("madeup0", "made-up"))
+	reply.Answered()
+	fits(t, "prepareMessage", reply)
+	if reply.Status != http.StatusNotFound {
+		t.Errorf("the status is %d, not 404", reply.Status)
+	}
+}
+
+// AWS refuses a request that is not signed, and the function never gets it.
+func TestCorePrepareMessageRefusesUnsigned(t *testing.T) {
+	smoke.Core(t).Unsigned().PrepareMessage(prepareRequest(madeup.Account, "made-up")).Refused()
+}
