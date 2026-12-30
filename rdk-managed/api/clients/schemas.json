@@ -1,0 +1,204 @@
+{
+  "$defs": {
+    "int32": {
+      "maximum": 2147483647,
+      "minimum": -2147483648
+    },
+    "int64": {
+      "maximum": 9223372036854775807,
+      "minimum": -9223372036854775808
+    },
+    "reply.GetClient200": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.ClientConnection"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.GetClient400": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.GetClient404": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.GetClient429": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.GetClient500": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "request.GetClient": {
+      "properties": {
+        "Host": {
+          "maxLength": 253,
+          "pattern": "^[A-Za-z0-9.-]{1,253}$",
+          "type": "string"
+        },
+        "Name": {
+          "maxLength": 32,
+          "pattern": "^[a-z][a-z0-9-]{0,31}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "Name"
+      ],
+      "type": "object"
+    },
+    "schema.AWSRefusal": {
+      "properties": {
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "type": "object"
+    },
+    "schema.ClientConnection": {
+      "properties": {
+        "api": {
+          "format": "uri",
+          "type": "string"
+        },
+        "client": {
+          "pattern": "^[a-z][a-z0-9-]{0,31}$",
+          "type": "string"
+        },
+        "login": {
+          "properties": {
+            "clientId": {
+              "pattern": "^[a-zA-Z0-9]+$",
+              "type": "string"
+            },
+            "issuer": {
+              "format": "uri",
+              "type": "string"
+            },
+            "pages": {
+              "format": "uri",
+              "type": "string"
+            },
+            "scopes": {
+              "items": {
+                "pattern": "^[!-~]+$",
+                "type": "string"
+              },
+              "minItems": 1,
+              "type": "array"
+            }
+          },
+          "required": [
+            "issuer",
+            "pages",
+            "clientId",
+            "scopes"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "client",
+        "api",
+        "login"
+      ],
+      "type": "object"
+    },
+    "schema.Error": {
+      "properties": {
+        "error": {
+          "properties": {
+            "fields": {
+              "items": {
+                "$ref": "#/$defs/schema.ErrorField"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "enum": [
+                "invalidRequest",
+                "unauthenticated",
+                "loginTooOld",
+                "forbidden",
+                "notFound",
+                "conflict",
+                "overQuota",
+                "rateLimited",
+                "unsupportedVersion",
+                "serverFail"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "type": "object"
+    },
+    "schema.ErrorField": {
+      "properties": {
+        "in": {
+          "enum": [
+            "path",
+            "query",
+            "header",
+            "body"
+          ],
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "in",
+        "name"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

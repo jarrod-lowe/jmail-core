@@ -1,0 +1,147 @@
+package api
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/jarrod-lowe/jmail-core/internal/apitest"
+	"github.com/jarrod-lowe/jmail-core/internal/dynamotest"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/threads/threadstest"
+	calls "github.com/jarrod-lowe/jmail-core/rdk-managed/api/api"
+	"github.com/jarrod-lowe/jmail-core/rdk-managed/lambda/api/limits"
+)
+
+const storedAt = "2026-12-30T00:15:00.123Z" // when the first message of a world came
+
+// change asks for changes to threads. There is no key in the request if it is empty.
+func change(t *testing.T, caller limits.Limits, account, key, body string) apitest.Reply {
+	t.Helper()
+	headers := map[string]string{}
+	if key != "" {
+		headers["idempotency-key"] = key // API Gateway gives names in small letters
+	}
+	reply := sendHeaders(t, caller, postChanges, map[string]string{"acct": account}, "", body, claims(), headers)
+	apitest.Check(t, "modifyThreads", reply)
+	return reply
+}
+
+func markRead(thread string) string {
+	return fmt.Sprintf(`{"threads":[{"id":%q,"read":true,"seen":%q}]}`, thread, storedAt)
+}
+
+func markUnread(thread string) string {
+	return fmt.Sprintf(`{"threads":[{"id":%q,"read":false}]}`, thread)
+}
+
+func TestModifyThreads(t *testing.T) {
+	w := threadstest.New(t, "a1")
+	stored := w.Store(saying("Hello", ""), nil)
+	before := threadOf(t, w, stored.ThreadID, "")
+	body := fmt.Sprintf(`{"threads":[{"id":%q,"read":false},{"id":%q,"read":true,"seen":%q}]}`, madeUpThread, stored.ThreadID, storedAt)
+	reply := change(t, newReader(t, w), "a1", "k1", body)
+	if reply.Status != http.StatusOK || reply.CacheControl != "no-store" {
+		t.Fatalf("the status is %d, and nothing may keep the reply: %q", reply.Status, reply.CacheControl)
+	}
+	var got calls.ModifiedThreads
+	if err := json.Unmarshal([]byte(reply.Body), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Threads) != 2 {
+		t.Fatalf("there are %d results", len(got.Threads))
+	}
+	if r := got.Threads[0]; r.Id != madeUpThread || r.Thread != nil || r.Problem == nil || *r.Problem != calls.ModifiedThreadProblemNotFound {
+		t.Errorf("a thread that isn't there: %+v", r)
+	}
+	r := got.Threads[1]
+	if r.Id != stored.ThreadID || r.Problem != nil || r.Thread == nil || r.Thread.Unread || r.Thread.Subject != "Made up" {
+		t.Fatalf("the thread that is there: %+v", r)
+	}
+	after := threadOf(t, w, stored.ThreadID, "")
+	if !before.Thread.Unread || after.Thread.Unread || !after.Messages[0].Read || after.Thread.Rev != r.Thread.Rev {
+		t.Error("the thread isn't as the reply says")
+	}
+	if again := change(t, newReader(t, w), "a1", "k1", body); again != reply {
+		t.Error("a repeat has another reply, though nothing changed in between")
+	}
+}
+
+func TestModifyThreadsRefusesWhatIsWrong(t *testing.T) {
+	caller := newReader(t, threadstest.New(t, "a1"))
+	ids := make([]string, 11)
+	for i := range ids {
+		ids[i] = fmt.Sprintf(`{"id":"%s%c","read":false}`, strings.Repeat("a", 25), 'a'+i)
+	}
+	most := `{"threads":[` + strings.Join(ids[:10], ",") + `]}`
+	if reply := change(t, caller, "a1", "k1", most); reply.Status != http.StatusOK {
+		t.Errorf("ten threads: the status is %d", reply.Status)
+	}
+	good := markUnread(madeUpThread)
+	for name, tc := range map[string]struct{ key, body, place string }{
+		"no key":          {"", good, `{"in":"header","name":"Idempotency-Key"}`},
+		"a key too long":  {strings.Repeat("k", 256), good, `{"in":"header","name":"Idempotency-Key"}`},
+		"a space in it":   {"a b", good, `{"in":"header","name":"Idempotency-Key"}`},
+		"no seen":         {"k", `{"threads":[{"id":"` + madeUpThread + `","read":true}]}`, `{"in":"body","name":"/threads/0/seen"}`},
+		"no read":         {"k", `{"threads":[{"id":"` + madeUpThread + `"}]}`, `/threads/0/read`},
+		"a thread twice":  {"k", `{"threads":[` + ids[0] + `,` + ids[1] + `,` + ids[0] + `]}`, `{"in":"body","name":"/threads/2/id"}`},
+		"no threads":      {"k", `{"threads":[]}`, `/threads`},
+		"eleven threads":  {"k", `{"threads":[` + strings.Join(ids, ",") + `]}`, `/threads`},
+		"seen is no time": {"k", `{"threads":[{"id":"` + madeUpThread + `","read":true,"seen":"today"}]}`, `/threads/0/seen`},
+		"no such field":   {"k", `{"threads":[{"id":"` + madeUpThread + `","read":false,"flagged":true}]}`, `{"in":"body","name":"/threads/0"}`},
+	} {
+		if reply := change(t, caller, "a1", tc.key, tc.body); reply.Status != http.StatusBadRequest || !strings.Contains(reply.Body, tc.place) {
+			t.Errorf("%s: the reply is %d %s", name, reply.Status, reply.Body)
+		}
+	}
+}
+
+func TestModifyThreadsWithAKeyOfAnotherRequest(t *testing.T) {
+	w := threadstest.New(t, "a1")
+	id := w.Store(saying("Hello", ""), nil).ThreadID
+	change(t, newReader(t, w), "a1", "k1", markRead(id))
+	reply := change(t, newReader(t, w), "a1", "k1", markUnread(id))
+	if reply.Status != http.StatusConflict || reply.Body != `{"error":{"fields":[{"in":"header","name":"Idempotency-Key"}],"kind":"conflict"}}` {
+		t.Errorf("the reply is %d %s", reply.Status, reply.Body)
+	}
+	if threadOf(t, w, id, "").Thread.Unread {
+		t.Error("the thread changed")
+	}
+}
+
+// It isn't a failure of core's, so it isn't a 500, which would set off an alarm.
+func TestModifyThreadsThatLosesToOtherChanges(t *testing.T) {
+	table, lose := dynamotest.NewTable(t, dynamotest.Faults{}), false
+	w := threadstest.NewOn(t, "a1", dynamotest.New(t, func(r dynamotest.Request) (int, string) {
+		if lose && r.Operation == "TransactWriteItems" {
+			return dynamotest.Cancelled("TransactionConflict")
+		}
+		return table.Answer(r)
+	}))
+	id := w.Store(saying("Hello", ""), nil).ThreadID
+	lose = true
+	if reply := change(t, newReader(t, w), "a1", "k1", markRead(id)); reply.Status != http.StatusConflict || reply.Body != `{"error":{"kind":"conflict"}}` {
+		t.Errorf("the reply is %d %s", reply.Status, reply.Body)
+	}
+}
+
+func TestModifyThreadsOfAnotherAccount(t *testing.T) {
+	w := threadstest.New(t, "a1")
+	id := w.Store(saying("Hello", ""), nil).ThreadID
+	if reply := change(t, newReader(t, w), "a2", "k1", markRead(id)); reply.Status != http.StatusNotFound || reply.Body != `{"error":{"kind":"notFound"}}` {
+		t.Errorf("the reply is %d %s", reply.Status, reply.Body)
+	}
+}
+
+func TestModifyThreadsOfALoginThatIsNobodys(t *testing.T) {
+	w := threadstest.New(t, "a1")
+	id := w.Store(saying("Hello", ""), nil).ThreadID
+	caller := &reader{&member{t: t, accounts: []string{"a1"}, noUser: true}, w}
+	if reply := change(t, caller, "a1", "k1", markRead(id)); reply.Status != http.StatusForbidden || reply.Body != `{"error":{"kind":"forbidden"}}` {
+		t.Errorf("the reply is %d %s", reply.Status, reply.Body)
+	}
+	if !threadOf(t, w, id, "").Thread.Unread {
+		t.Error("the thread changed")
+	}
+}

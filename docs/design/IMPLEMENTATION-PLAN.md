@@ -353,11 +353,11 @@ feature](architecture/DATA-MODEL.md#import-a-later-version), which stays out.
 
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
-| 5.1 | core | `POST /threads:modify` for read and unread, with `Idempotency-Key` | Sent twice, it changes things once. The reply gives the new state |
+| 5.1 | core | `POST /threads:modify` for read and unread, with `Idempotency-Key`. **Done in test (2026-12-31).** Up to 10 threads in a call. Marking read has [`seen`](architecture/ORGANISING.md#moving-a-thread-that-has-just-changed) already | Sent twice, it changes things once. The reply gives the new state |
 | 5.2 | core | [Labels](architecture/ORGANISING.md#labels) as data: the built-in ones, the `place` set, and an entry on the thread for each. Moving by hand. Moving a thread out of spam [registers its messages' keys](architecture/TYPE-CONTRACT.md#how-core-finds-the-thread) | Each move can be reversed. After random moves at once, every thread is in exactly one place |
 | 5.3 | core | The [rule handler](architecture/RULES.md), small, with [the built-in modules](architecture/MODULES.md#built-in-modules) `message`, `findThread` and `thread`, their questions and answers, and [after everything](architecture/RULES.md#after-everything). With only the [starting rules](architecture/RULES.md#the-starting-rules) for a message that arrives, copied to each account, less "Blocked senders", "Doubtful mail", "Spam check", and those that summarise and notify. "Suspect mail", "Replies to you" and "Join" take over deciding which thread, and 4.4's code becomes `findThread`. A message that starts a thread in spam registers no keys, `suspect` or not | Each rule has a test. The engine's code names no ordinary place |
-| 5.4 | core | [`seen`](architecture/ORGANISING.md#moving-a-thread-that-has-just-changed), and [what may join a thread in spam](architecture/DATA-MODEL.md#trash-spam-and-new-mail) | Real mail can't be hidden by a thread marked as spam, or by a move that crosses a reply |
-| 5.5 | core | Your own labels: create, rename, delete, put on, take off. `flagged` | Up to 100 threads in a call, with a result for each |
+| 5.4 | core | [`seen`](architecture/ORGANISING.md#moving-a-thread-that-has-just-changed) for a move (marking read has it since 5.1), and [what may join a thread in spam](architecture/DATA-MODEL.md#trash-spam-and-new-mail). **First settle a gap that Codex found in 5.1:** `seen` is a time, so a message of the same millisecond as the newest that the client had, stored after it looked, counts as seen. A move could then hide it. An exact position in place of the time would close this | Real mail can't be hidden by a thread marked as spam, or by a move that crosses a reply |
+| 5.5 | core | Your own labels: create, rename, delete, put on, take off. `flagged`. Raises the most threads in a call [from 10 to 100](architecture/DATA-MODEL.md#commits), in several transactions, with a way to carry on after a failure between them | Up to 100 threads in a call, with a result for each |
 | 5.6 | core | `POST /messages:modify`, for the read state of one message | Marking one email unread leaves the others alone |
 | 5.7 | core | `GET /threads` for any label, a page at a time, and `GET /threads/{id}` the same way | A label of 5,000 threads can be read to its end, and so can a thread of 500 messages, with none missed or repeated |
 | 5.8 | core, email | `senderKind` and `about` [in the envelope](architecture/ORGANISING.md#who-sent-it-and-what-its-about). One PR in each | A build email from GitHub says what it is about, and that it failed |
@@ -484,7 +484,7 @@ named web addresses (CORS), and a domain name for the API.
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
 | 10.1 🔑 | core | **Moved up: next after 4.1.** The web app's client `web` in Cognito, which returns to [the address that AWS gave the app](#the-web-apps-login-client). It can ask only for the scope `api` | Cognito's login page opens for the web app, and returns to it. **Done (2026-12-31)** |
-| 10.8 | core | [How a client connects](architecture/PROTOCOL.md#how-a-client-connects), and calls allowed from the app's address. **Moved up: straight after 10.1,** as `jmail-web` can't be deployed without it. The API keeps the address that AWS gave it | With no login, `web` and `cli` each get their own answer, and every other call is refused. A page elsewhere can't read an answer. The tests after a deploy show that Cognito's login page opens for `web` |
+| 10.8 | core | [How a client connects](architecture/PROTOCOL.md#how-a-client-connects), and [calls allowed from the app's address](#calls-from-the-web-app). **Built (2026-12-31),** but not yet tried in test. **Moved up: straight after 10.1,** as `jmail-web` can't be deployed without it. The API keeps the address that AWS gave it | With no login, `web` and `cli` each get their own answer, and every other call is refused. A page elsewhere can't read an answer. The tests after a deploy show that Cognito's login page opens for `web` |
 | 10.9 | core | App IDs, and [settings for each app](architecture/PROTOCOL.md#settings-for-each-app). Was part of 10.1 | Two apps can't see each other's |
 | 10.10 🔑 | core | The API on its own domain name. Was part of 10.8. Before anyone but the owner uses the app | The app works on the new name, and the old address still answers |
 | 10.2 | core | `POST /sync` and `POST /threads:get`, from the month fingerprints. A nightly recount fills in older months | A random client that misses nudges ends equal to the server |
@@ -510,6 +510,20 @@ Agreed with the owner on 2026-12-31, for 10.1. It is `web` in [people.yaml](../.
 **10.1 is proved** (2026-12-31). The owner logged in with a passkey through the web app's client and came back to its site.
 Logging out of Cognito's page went back there too. Cognito refused other return addresses, on that site and elsewhere, and the
 scope `unused`.
+
+#### Calls from the web app
+
+Agreed with the owner on 2026-12-31, for 10.8:
+
+- **Core's answer has the API's own address,** as a link to oneself is the usual thing. How it finds that out is in
+  [PROTOCOL.md](architecture/PROTOCOL.md#how-a-client-connects).
+- **The open call takes 1 request a second, and 10 at one moment.** Only the web app's deploy and our own tests make it.
+- **`cors_origins` in [core.yaml](../../rdk/core.yaml) is written out, for test only.** Prod gets its own when it has a web app.
+  rdk could one day take an address that another project publishes. But the typed one shows in a pull request which
+  pages are let in, and it changes only if the CDN is deleted.
+- **`localhost` isn't in it,** as it isn't in the login client. The `jmail` command still finds core's addresses in SSM.
+- **The tests after a deploy check** both clients' answers, an unknown name, that Cognito's login page opens for `web`, and that
+  a browser lets only the app's page call the API and read an answer. They use the app's address, so prod's goes there too.
 
 ### Goal 11: notes and next steps
 

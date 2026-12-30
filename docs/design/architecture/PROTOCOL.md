@@ -45,7 +45,13 @@ All under `/v1/accounts/{acct}` except the first five.
 | `POST /account:close` | Close the account. Needs a [recent login](SECURITY.md#recent-login) |
 
 - **Fields:** `fields` picks what comes back. Asking for an unknown field is an error.
-- **Repeats:** any `POST` that changes something takes an `Idempotency-Key`, remembered 24 hours.
+- **Repeats:** any `POST` that changes something takes an `Idempotency-Key`, remembered 24 hours. For `threads:modify`, the
+  first with one (5.1), the owner decided on 2026-12-31:
+  - A request with no key is a 400. The key can be up to 255 letters, digits and signs.
+  - A key is for one account, and for all of its calls. With another request it is a 409 that names the header.
+  - **A repeat changes nothing, and gets the threads as they are now,** not the first reply again. So it can't undo what
+    came between, and core keeps no copy of subjects and names.
+  - After an error in the 500s, or no answer, the change may have been made. The client sends it again with the same key.
 - **Undo** is the client sending the opposite change. Results include the previous labels and state
   to make that possible.
 - **Startup gives the places,** with the words, icon, tab and order of each. So a client can handle one it has never
@@ -58,6 +64,10 @@ All under `/v1/accounts/{acct}` except the first five.
   `more`. Older ones come in 5.7 too. Startup gives who the caller is, by ID and name (2.4), and each account's name,
   language, the total and unread count of its inbox, and the first page of that. It also gives [the types](#message-types),
   and which [words](#languages) there are (3.9).
+- **So far** (5.1), `threads:modify` takes only `read`, on up to 10 threads, each once. All of them are saved together, or
+  none is. A thread that isn't there has the `problem` `notFound` in its result. For each of the others the reply has all
+  that a list shows, as it may have changed in other ways since the client looked. If other changes keep getting in the way,
+  it is a 409 with no `fields`, and nothing has changed.
 - **Reading a thread doesn't mark it as read.** Only a client knows whether somebody has looked at it.
 - **A thread that isn't there, and one in an account that isn't yours, get the same `notFound`.** So do messages, and any
   version of a body but the one that the message has now.
@@ -91,12 +101,16 @@ owner, 2026-12-30). So a client needn't be in core's AWS account, or use AWS at 
 
 - **`name` is one Cognito app client,** such as `web` or `cli`, from core's configuration. Each has its own answer, so
   another client can be added later, even with its login in another pool. An unknown name gets `notFound`.
+- **`api` is the address that the call was made to,** which core takes from the request's `Host` (the owner, 2026-12-31). So it is
+  right in every environment, and still is when the API gets a name of its own. rdk gives a function no other way to know it.
+  AWS answers only for the API's own names. `Host` is an optional parameter in core's API document for this alone, and a
+  client does nothing for it.
 - **It isn't the [app ID](#settings-for-each-app).** Several clients can be one app.
 - **`files` is where links to files point,** as a web page must say beforehand which addresses it uses. `live` comes with
   [live updates](#live-updates).
 - **It needs no login, as it is what a client needs in order to log in.** So it holds only addresses and IDs that a
   client shows to anyone who looks, and never anything about a person or an account. It reads only core's own configuration.
-- **It has a low limit on requests, of its own,** so a flood of them can't use up the limit for everyone else.
+- **It has a low limit on requests, of its own,** 1 a second and 10 at one moment, so a flood of them can't use up the limit for everyone else.
 - **Fields may be added, and none changes its meaning.** When an address changes, the old one keeps working until clients
   have moved, as one may have saved the answer.
 - **The API's address mustn't change,** so it is to be a name under our own domain. Until 10.10 it is the one that AWS gave,

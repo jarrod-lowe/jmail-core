@@ -137,6 +137,14 @@ nothing is deployed yet, run `rdk apply --allow-renames`.
   - log group: `/jmail-core/test/api`
   - alarm for errors: `jmail-core-test-api-errors`
 
+### clients
+
+- test
+  - function: `jmail-core-test-clients`
+  - execution role: `jmail-core-test-clients`
+  - log group: `/jmail-core/test/clients`
+  - alarm for errors: `jmail-core-test-clients-errors`
+
 ### core
 
 - test
@@ -238,6 +246,7 @@ Whether alarms send messages: true in every environment (rdk's default).
 When each goes off:
 
 - `api`: `alarm.errors` is 1 in every environment (rdk's default)
+- `clients`: `alarm.errors` is 1 in every environment (rdk's default)
 - `core`: `alarm.errors` is 1 in every environment (rdk's default)
 - `ingest`: `alarm.errors` is 1 in every environment (rdk's default)
 - `made-up-rows`: `alarm.errors` is 1 in every environment (rdk's default)
@@ -722,6 +731,9 @@ query as sent, and no token.
 - Call: `getContent, GET /v1/accounts/{acct}/messages/{message}/content/{version}, to api, for a login to people with the scope api`
 - Call: `listThreads, GET /v1/accounts/{acct}/threads, to api, for a login to people with the scope api`
 - Call: `getThread, GET /v1/accounts/{acct}/threads/{thread}, to api, for a login to people with the scope api`
+- Call: `modifyThreads, POST /v1/accounts/{acct}/threads:modify, to api, for a login to people with the scope api`
+- Call: `getClient, GET /v1/clients/{name}, to clients, open to anyone`
+- Open to anyone: getClient takes requests from anyone, at most 1 a second, and 10 at one moment. Why it is open: A client needs this before anyone can log in, and it tells nothing private
 - Call: `startup, GET /v1/startup, to api, for a login to people with the scope api`
 - Call: `words, GET /v1/words, to api, for a login to people with the scope api`
 - Connected from: `smoke`
@@ -765,7 +777,7 @@ own, and get in later from anywhere.
 - Test login `stranger` has the scopes: `api`
 - Test login `tester`: The tests after a deployment
 - Test login `tester` has the scopes: `api`
-- Connected from: `smoke`
+- Connected from: `clients`, `smoke`
 
 ## Connections
 
@@ -810,12 +822,20 @@ invocation, and never those of its role, which can do all of the above:
   - Allows, on files: `folder: mail/${account}`, `profile: read-only`
   - `${account}` is an id from the caller's own rows of main, which are read for each call: what follows `ACCT#` in the sort key, where the partition key is `LOGIN#${token.iss}#${token.sub}`
 
+### clients (lambda)
+
+Connects to:
+
+- people (user-pool)
+  - Settings: `apps: ["web","cli"]`
+  - Receives: `PEOPLE_CLI_CLIENT_ID`, `PEOPLE_CLI_SCOPES`, `PEOPLE_ISSUER`, `PEOPLE_LOGIN_URL`, `PEOPLE_WEB_CLIENT_ID`, `PEOPLE_WEB_SCOPES`
+
 ### core (http-api)
 
 Connected from:
 
 - smoke (deploy-tests)
-  - Settings: `calls: ["startup","words","listThreads","getThread","getContent","linkFiles","checkLimits","checkAccountLimits","putMadeUpRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
+  - Settings: `calls: ["getClient","startup","words","listThreads","getThread","getContent","linkFiles","modifyThreads","checkLimits","checkAccountLimits","putMadeUpRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
 
 Published for other projects:
 
@@ -901,6 +921,8 @@ Connected from:
 
 Connected from:
 
+- clients (lambda)
+  - Settings: `apps: ["web","cli"]`
 - smoke (deploy-tests)
   - Settings: `test_login: tester`
 - smoke (deploy-tests)
@@ -920,7 +942,7 @@ Published for other projects:
 Connects to:
 
 - core (http-api)
-  - Settings: `calls: ["startup","words","listThreads","getThread","getContent","linkFiles","checkLimits","checkAccountLimits","putMadeUpRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
+  - Settings: `calls: ["getClient","startup","words","listThreads","getThread","getContent","linkFiles","modifyThreads","checkLimits","checkAccountLimits","putMadeUpRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
   - Receives: `RDK_API_CORE_URL`
 - people (user-pool)
   - Settings: `test_login: tester`

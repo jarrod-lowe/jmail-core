@@ -44,8 +44,14 @@ type World struct {
 // New makes one with no messages.
 func New(t testing.TB, account string) *World {
 	t.Helper()
+	return NewOn(t, account, dynamotest.NewTable(t, dynamotest.Faults{}))
+}
+
+// NewOn makes one whose rows are in this DynamoDB, or stand-in for it.
+func NewOn(t testing.TB, account string, dynamo http.Handler) *World {
+	t.Helper()
 	w := &World{t: t, account: account, Files: awstest.NewBucket()}
-	w.Config = awstest.New(t, dynamotest.NewTable(t, dynamotest.Faults{}), w.Files).Config()
+	w.Config = awstest.New(t, dynamo, w.Files).Config()
 	w.put(rows.SettingsItem(account, rows.Settings{Name: "Made up", Language: "en"}))
 	return w
 }

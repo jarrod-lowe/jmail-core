@@ -102,7 +102,7 @@ func TestEveryCallFindsTheUntested(t *testing.T) {
 		return map[string]Reply{
 			"startup": {Status: http.StatusOK}, "words": {Status: http.StatusOK}, "listThreads": {Status: http.StatusOK},
 			"getThread": {Status: http.StatusOK}, "getContent": {Status: http.StatusOK},
-			"linkFiles": {Status: http.StatusOK}, "checkLimits": {Status: http.StatusOK},
+			"linkFiles": {Status: http.StatusOK}, "modifyThreads": {Status: http.StatusOK}, "checkLimits": {Status: http.StatusOK},
 		}
 	}
 	for name, tc := range map[string]struct {

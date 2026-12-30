@@ -141,6 +141,32 @@ func New(calls Calls, reader *limits.Reader[events.APIGatewayV2HTTPRequest]) (*h
 				return reply.replyGetThread(), nil
 			},
 		},
+		"POST /v1/accounts/{acct}/threads:modify": {
+			Name:  "modifyThreads",
+			Auth:  httpapi.Token,
+			Scope: "jmail-core/api",
+			Parameters: []httpapi.Parameter{
+				{Name: "acct", In: "path", Field: "Acct"},
+				{Name: "Idempotency-Key", In: "header", Field: "IdempotencyKey"},
+			},
+			Body:    &httpapi.Body{ContentType: "application/json", MaxBytes: 2222222},
+			Request: "request.ModifyThreads",
+			Call: func(ctx context.Context, in *httpapi.Input) (httpapi.Reply, error) {
+				var request ModifyThreadsRequest
+				if err := in.Decode(&request); err != nil {
+					return httpapi.Reply{}, err
+				}
+				request.Caller = in.Login
+				reply, err := calls.ModifyThreads(ctx, request, in.Limits.(limits.Limits))
+				if err != nil {
+					return httpapi.Reply{}, err
+				}
+				if reply == nil {
+					return httpapi.Reply{}, errors.New("the method returned neither a reply nor an error")
+				}
+				return reply.replyModifyThreads(), nil
+			},
+		},
 		"GET /v1/startup": {
 			Name:    "startup",
 			Auth:    httpapi.Token,
@@ -186,11 +212,6 @@ func New(calls Calls, reader *limits.Reader[events.APIGatewayV2HTTPRequest]) (*h
 				return reply.replyWords(), nil
 			},
 		},
-		// Anyone can read this, before any check and any method.
-		"GET /openapi.json": {
-			Name:     "openapi.json",
-			Document: document,
-		},
 	}, limiter(reader))
 }
 
@@ -209,8 +230,3 @@ func limiter(reader *limits.Reader[events.APIGatewayV2HTTPRequest]) httpapi.Limi
 //
 //go:embed schemas.json
 var schemas []byte
-
-// document is what the API publishes: its calls, and nothing of how rdk makes them.
-//
-//go:embed openapi.json
-var document []byte
