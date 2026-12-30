@@ -4,19 +4,21 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 )
 
 // Call is a step that can fail.
 type Call string
 
-// The steps. CallCheck is before anything is sent.
+// The steps. CallCheck is the check of a message before anything is sent. That of a manifest is a part of CallRegister.
 const (
-	CallCheck   Call = "check"
-	CallResolve Call = "addresses:resolve"
-	CallPrepare Call = "messages:prepare"
-	CallUpload  Call = "upload"
-	CallCommit  Call = "messages:commit"
+	CallCheck    Call = "check"
+	CallRegister Call = "manifest"
+	CallResolve  Call = "addresses:resolve"
+	CallPrepare  Call = "messages:prepare"
+	CallUpload   Call = "upload"
+	CallCommit   Call = "messages:commit"
 )
 
 // Kind is core's name for what went wrong.
@@ -76,7 +78,8 @@ func (e *Error) Error() string {
 	return text.String()
 }
 
-// Unwrap gives a *contract.Error if the message breaks the contract, or the context's error if that ended the call.
+// Unwrap gives a *contract.Error if the message or the manifest breaks the contract, or the context's error if that ended
+// the call.
 func (e *Error) Unwrap() error { return e.cause }
 
 // HTTPStatusCode is for the AWS SDK's retryer.
@@ -86,10 +89,12 @@ func (e *Error) HTTPStatusCode() int { return e.Status }
 func (e *Error) ConnectionError() bool { return e.lost }
 
 // Hopeless says that trying again later can't help, so a type sets the message aside at once: it isn't as the contract
-// says, or there is no such account. Any other error may pass, such as when core is down or a role lacks permission.
+// says, or there is no such account. Any other error may pass, such as when core is down, a role lacks permission, or the
+// type isn't registered. No error of a manifest is hopeless, as there is nothing wrong with the message, and the type's
+// next release can put it right.
 func Hopeless(err error) bool {
 	e, ok := errors.AsType[*Error](err)
-	if !ok {
+	if !ok || e.Call == CallRegister {
 		return false
 	}
 	switch e.Status {
@@ -102,6 +107,12 @@ func Hopeless(err error) bool {
 		return e.Call != CallUpload
 	}
 	return false
+}
+
+// unregistered says whether core refused a message because its type isn't registered.
+func unregistered(err error) bool {
+	e, ok := errors.AsType[*Error](err)
+	return ok && e.Status == http.StatusConflict && slices.Contains(e.Fields, Field{In: "path", Name: "type"})
 }
 
 func invalid(what string, cause error) *Error {

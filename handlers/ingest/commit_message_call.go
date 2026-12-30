@@ -7,6 +7,7 @@ import (
 
 	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/intake"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/registry"
 	api "github.com/jarrod-lowe/jmail-core/rdk-managed/api/ingest"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/lambda/ingest/limits"
 )
@@ -29,6 +30,13 @@ func (h *Handler) CommitMessage(
 	if err != nil {
 		return nil, err
 	}
+	manifest, err := h.manifestOf(ctx, request.Type, caller)
+	if errors.Is(err, registry.ErrNotRegistered) {
+		return api.CommitMessage409{Body: notRegistered()}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
 	config, err := caller.OneAccount(ctx)
 	if err != nil {
 		return nil, err
@@ -38,7 +46,7 @@ func (h *Handler) CommitMessage(
 		return nil, err
 	}
 	committed, err := intake.New(config, h.table, h.bucket, request.Acct).
-		Commit(ctx, stored, request.Type, envelope)
+		Commit(ctx, stored, manifest, envelope)
 	var invalid *intake.InvalidError
 	switch {
 	case errors.As(err, &invalid):

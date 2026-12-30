@@ -11,7 +11,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/ssm v1.86.4
 	github.com/aws/aws-sdk-go-v2/service/sts v1.57.4
 	github.com/aws/smithy-go v1.33.0
-	github.com/jarrod-lowe/jmail-core/contract v0.1.0
+	github.com/jarrod-lowe/jmail-core/contract v0.2.0
 	github.com/jarrod-lowe/jmail-core/typekit v0.1.0
 	github.com/pb33f/libopenapi v0.45.2
 	github.com/pb33f/libopenapi-validator v0.17.1

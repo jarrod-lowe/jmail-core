@@ -133,6 +133,36 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "429": { $ref: "#/components/responses/TooMany" }
         "500": { $ref: "#/components/responses/Failed" }
+  /sys/v1/types/{type}/manifest:
+    parameters: [{ $ref: "#/components/parameters/Type" }]
+    put:
+      operationId: putManifest
+      x-rdk-function: ingest
+      tags: [type]
+      summary: Registers a type, with what it says about itself
+      description: |
+        Core takes no message of a type that isn't registered. A type sends this whenever a function of its own starts, as
+        the same manifest again changes nothing, and a new one takes the place of the last. If core refuses one, the last
+        good one stays.
+
+        A 400 names the place that is wrong. A 409 means that the type is registered with another `audience`, which can
+        never change.
+      requestBody:
+        required: true
+        description: The manifest. Its `type` is the one in the path
+        content: { application/json: { schema: { $ref: "#/components/schemas/Manifest" } } }
+      responses:
+        "204": { description: The type is registered with this manifest }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409":
+          description: The type is registered with another audience. The kind is `conflict`
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: { kind: conflict, fields: [{ in: body, name: /audience }] } }
+        "429": { $ref: "#/components/responses/TooMany" }
+        "500": { $ref: "#/components/responses/Failed" }
   # Accepted, as for addresses:resolve.
   /sys/v1/types/{type}/accounts/{acct}/messages:prepare:
     x-lint-ignore: paths-kebab-case
@@ -147,6 +177,8 @@ paths:
       description: |
         A repeat gives the same ID and new links. Files that are already there stay as they are. A message that core
         has stored already gets no links, as there is nothing left to upload.
+
+        A 409 means that the type isn't registered.
       requestBody:
         required: true
         description: What identifies the message, and its files
@@ -158,6 +190,7 @@ paths:
         "400": { $ref: "#/components/responses/InvalidRequest" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/NotRegistered" }
         "429": { $ref: "#/components/responses/TooMany" }
         "500": { $ref: "#/components/responses/Failed" }
   # Accepted, as for addresses:resolve.
@@ -172,9 +205,9 @@ paths:
       tags: [type]
       summary: Stores a message whose files are uploaded, in a thread of its own
       description: |
-        Prepare the message and upload its files first. A 409 means that a file is missing, or isn't one that was
-        promised last: start again with messages:prepare. A 400 for `/content` means that content.json isn't as the
-        contract says.
+        Prepare the message and upload its files first. A 409 with no `fields` means that a file is missing, or isn't one
+        that was promised last: start again with messages:prepare. A 409 that names `type` in the path means that the type
+        isn't registered. A 400 for `/content` means that content.json isn't as the contract says.
 
         A repeat of a delivery changes nothing, and gets the same reply. Another delivery of a message that core has adds
         the addresses that it was for.
@@ -235,6 +268,12 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
           example: { error: { kind: conflict } }
+    NotRegistered:
+      description: The type isn't registered. The kind is `conflict`
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: { kind: conflict, fields: [{ in: path, name: type }] } }
     TooMany:
       description: There are too many requests, so AWS refused this one before it reached core. Try again later
       content:
@@ -423,6 +462,65 @@ components:
           description: Its ID. Left out if nobody owns any of the addresses
           pattern: "^[a-z0-9]{1,64}$"
           examples: [madeup1]
+    # The manifest and all that is in it are as in contract/schemas/v1/manifest.json, and a test compares the two. rdk can't
+    # check the names in words, nor that en is there and complete, so core's code does.
+    Manifest:
+      type: object
+      description: What a type of message says about itself. At most 256,000 bytes
+      additionalProperties: false
+      required: [type, contractVersion, icon, tone, audience, summarise, words]
+      properties:
+        type: { type: string, description: The name of the type that registers, maxLength: 32, pattern: "^[a-z][a-zA-Z0-9]{0,31}$", examples: [madeup] }
+        contractVersion: { type: integer, const: 1, description: The version of the contract that it follows, examples: [1] }
+        icon:
+          type: string
+          description: The name of a picture. Each client draws its own
+          enum: [envelope, message]
+          examples: [message]
+        tone: { type: string, description: What a message of the type means, enum: [plain, private], examples: [plain] }
+        audience:
+          type: string
+          description: |
+            Who can ever see a message: those in it, or only those with access to the account. It can never change
+          enum: [participants, account]
+          examples: [participants]
+        addressKinds:
+          type: array
+          description: The kinds of address that the type's messages have. Left out for a type with none
+          maxItems: 20
+          items: { type: string, maxLength: 32, pattern: "^[a-z][a-zA-Z0-9]{0,31}$" }
+          examples: [[madeup]]
+        detailSchema:
+          type: string
+          description: Which version of the type's own schema the detail in content.json follows
+          maxLength: 64
+          pattern: "^[a-z][a-z0-9-]*/[1-9][0-9]*$"
+          examples: [madeup/1]
+        summarise: { type: boolean, description: Whether the messages have text worth summarising, examples: [true] }
+        words:
+          type: object
+          description: |
+            What a person reads, by language: a tag of BCP 47 in its canonical form, with a language, and maybe a script and a
+            region. `en` has to be there, with every phrase. Another language may leave some out.
+          additionalProperties: { $ref: "#/components/schemas/Phrases" }
+          examples: [{ en: { name: Made up, count: "{count, plural, one {# made-up message} other {# made-up messages}}" } }]
+    Phrases:
+      type: object
+      description: A type's words in one language
+      additionalProperties: false
+      properties:
+        name: { $ref: "#/components/schemas/Phrase" }
+        count: { $ref: "#/components/schemas/Phrase" }
+    # Accepted: a person wrote it.
+    Phrase:
+      type: string
+      description: |
+        Plain text in ICU MessageFormat. `name` is what the type is called. `count` is how many messages there are, with
+        the plural `count`
+      x-lint-ignore: owasp-string-restricted
+      minLength: 1
+      maxLength: 1000
+      examples: [Made up]
     Preparation:
       type: object
       description: A message that a type is about to store

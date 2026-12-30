@@ -5,8 +5,8 @@
 //	core.Claim("account1", contract.Address{Kind: "sample", Value: "someone@sample.example"})
 //	client, err := typekit.New(core.URL, "sample", core.Config())
 //
-// It refuses what core refuses: a request that isn't signed, one that breaks the contract, and a message whose files
-// aren't there. Core's own tests check that it agrees with the API's document.
+// It refuses what core refuses: a request that isn't signed, one that breaks the contract, a message of a type that isn't
+// registered, and one whose files aren't there. Core's own tests check that it agrees with the API's document.
 package fakecore
 
 import (
@@ -57,15 +57,16 @@ var made = aws.Credentials{AccessKeyID: "made-up", SecretAccessKey: "made-up"}
 type Core struct {
 	URL string
 
-	mu       sync.Mutex
-	accounts map[string]bool
-	owners   map[contract.Address]string
-	promised map[messageKey][]file
-	uploaded map[string][]byte // by message, file ID and hash
-	links    map[string]link
-	messages []*Message
-	faults   map[typekit.Call][]int
-	requests map[typekit.Call]int
+	mu        sync.Mutex
+	manifests map[string]contract.Manifest // by type
+	accounts  map[string]bool
+	owners    map[contract.Address]string
+	promised  map[messageKey][]file
+	uploaded  map[string][]byte // by message, file ID and hash
+	links     map[string]link
+	messages  []*Message
+	faults    map[typekit.Call][]int
+	requests  map[typekit.Call]int
 }
 
 // Message is one that was stored.
@@ -102,16 +103,18 @@ type link struct {
 	headers map[string]string
 }
 
-// New starts one that has no accounts. It ends with the test.
+// New starts one that has no accounts and knows no types. It ends with the test.
 func New(t testing.TB) *Core {
 	t.Helper()
 	c := &Core{
-		accounts: map[string]bool{}, owners: map[contract.Address]string{}, promised: map[messageKey][]file{},
+		manifests: map[string]contract.Manifest{},
+		accounts:  map[string]bool{}, owners: map[contract.Address]string{}, promised: map[messageKey][]file{},
 		uploaded: map[string][]byte{}, links: map[string]link{},
 		faults: map[typekit.Call][]int{}, requests: map[typekit.Call]int{},
 	}
 	mux := http.NewServeMux()
 	const types = "POST /sys/v1/types/{type}"
+	mux.Handle("PUT /sys/v1/types/{type}/manifest", c.call(typekit.CallRegister, c.register))
 	mux.Handle(types+"/addresses:resolve", c.call(typekit.CallResolve, c.resolve))
 	mux.Handle(types+"/accounts/{acct}/messages:prepare", c.call(typekit.CallPrepare, c.prepare))
 	mux.Handle(types+"/accounts/{acct}/messages:commit", c.call(typekit.CallCommit, c.commit))
@@ -169,6 +172,14 @@ func (c *Core) Requests(call typekit.Call) int {
 	return c.requests[call]
 }
 
+// Manifest gives what a type registered with last. It isn't ok if the type isn't registered.
+func (c *Core) Manifest(kind string) (m contract.Manifest, ok bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	m, ok = c.manifests[kind]
+	return m, ok
+}
+
 // Messages gives what is stored, the oldest first.
 func (c *Core) Messages() []Message {
 	c.mu.Lock()
@@ -202,24 +213,19 @@ func asAWS(status int) answer {
 	return answer{status, map[string]string{"message": http.StatusText(status)}}
 }
 
-type field struct {
-	In   string `json:"in"`
-	Name string `json:"name"`
-}
-
-func refuse(status int, kind typekit.Kind, places ...string) answer {
-	body := struct {
-		Kind   typekit.Kind `json:"kind"`
-		Fields []field      `json:"fields,omitempty"`
-	}{Kind: kind}
-	for _, place := range places {
-		body.Fields = append(body.Fields, field{"body", place})
-	}
-	return answer{status, map[string]any{"error": body}}
+func refuse(status int, kind typekit.Kind, places ...typekit.Field) answer {
+	return answer{status, map[string]any{"error": struct {
+		Kind   typekit.Kind    `json:"kind"`
+		Fields []typekit.Field `json:"fields,omitempty"`
+	}{kind, places}}}
 }
 
 func badRequest(place string) answer {
-	return refuse(http.StatusBadRequest, typekit.KindInvalidRequest, place)
+	return refuse(http.StatusBadRequest, typekit.KindInvalidRequest, typekit.Field{In: "body", Name: place})
+}
+
+func notRegistered() answer {
+	return refuse(http.StatusConflict, typekit.KindConflict, typekit.Field{In: "path", Name: "type"})
 }
 
 func failure(call typekit.Call, status int) answer {
@@ -295,6 +301,21 @@ var (
 	fileRoles = []string{"raw", "attachment", "inline", "body", contentRole}
 )
 
+func (c *Core) register(r *http.Request, body []byte) answer {
+	m, err := contract.ParseManifest(body)
+	if broken, ok := errors.AsType[*contract.Error](err); ok {
+		return badRequest(broken.Path)
+	}
+	if m.Type != r.PathValue("type") {
+		return badRequest("/type")
+	}
+	if last, ok := c.manifests[m.Type]; ok && last.Audience != m.Audience {
+		return refuse(http.StatusConflict, typekit.KindConflict, typekit.Field{In: "body", Name: "/audience"})
+	}
+	c.manifests[m.Type] = m
+	return answer{status: http.StatusNoContent}
+}
+
 func (c *Core) resolve(_ *http.Request, body []byte) answer {
 	var request struct {
 		Addresses []contract.Address `json:"addresses"`
@@ -359,6 +380,9 @@ func (c *Core) prepare(r *http.Request, body []byte) answer {
 			return badRequest(fmt.Sprintf("/files/%d/%s", i, cmp.Or(wrong, "id")))
 		}
 		seen[f.ID] = true
+	}
+	if _, ok := c.manifests[r.PathValue("type")]; !ok {
+		return notRegistered()
 	}
 	key := keyOf(r, request.DedupeKey)
 	if !c.accounts[key.account] {
@@ -463,6 +487,9 @@ func (c *Core) commit(r *http.Request, body []byte) answer {
 	envelope, err := contract.ParseEnvelope(body)
 	if broken, ok := errors.AsType[*contract.Error](err); ok {
 		return badRequest(broken.Path)
+	}
+	if _, ok := c.manifests[r.PathValue("type")]; !ok {
+		return notRegistered()
 	}
 	if place := cantBeStored(envelope); place != "" {
 		return badRequest(place)

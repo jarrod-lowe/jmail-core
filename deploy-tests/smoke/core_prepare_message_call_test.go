@@ -37,7 +37,7 @@ type uploadLink struct {
 // prepareRequest is for a message with one file, which has what upload says.
 func prepareRequest(account, dedupeKey string) smoke.CorePrepareMessageRequest {
 	hash := sha256.Sum256([]byte(upload))
-	return smoke.CorePrepareMessageRequest{Type: "madeup", Acct: account, Body: map[string]any{
+	return smoke.CorePrepareMessageRequest{Type: madeUpType, Acct: account, Body: map[string]any{
 		"dedupeKey": dedupeKey,
 		"files": []map[string]any{{
 			"id": "raw", "role": "raw", "size": len(upload), "sha256": hex.EncodeToString(hash[:]), "mediaType": "text/plain", "charset": "utf-8",
@@ -85,7 +85,7 @@ func put(t *testing.T, to uploadLink, body string) int {
 
 // S3 takes exactly the file that was promised, and only once.
 func TestCorePrepareMessageLinksTakeOnlyThatFile(t *testing.T) {
-	beMember(t) // which makes sure that the account is there
+	beType(t) // which makes sure that the type and the account are there
 	to := prepareMessage(t, "made-up-"+rand.Text())
 	for _, tc := range []struct {
 		name, body string
@@ -104,7 +104,7 @@ func TestCorePrepareMessageLinksTakeOnlyThatFile(t *testing.T) {
 
 // A type may ask again, such as when its first try was cut off.
 func TestCorePrepareMessageTwice(t *testing.T) {
-	beMember(t)
+	beType(t)
 	key := "made-up-" + rand.Text()
 	first, second := prepareMessage(t, key), prepareMessage(t, key)
 	if first.MessageID != second.MessageID {
@@ -116,6 +116,7 @@ func TestCorePrepareMessageTwice(t *testing.T) {
 }
 
 func TestCorePrepareMessageForNoAccount(t *testing.T) {
+	beType(t)
 	reply := smoke.Core(t).PrepareMessage(prepareRequest("madeup0", "made-up"))
 	reply.Answered()
 	fits(t, "prepareMessage", reply)

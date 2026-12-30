@@ -45,7 +45,7 @@ later, typically within two days, so code that cares checks `ttl` itself.
 | `INVITE#<hash of a one-time code>` | `META` | Quota, and expiry after 7 days, which the claim checks itself |
 | `ADDR#<kind>#<value>` | `META` | → `account`. `*@domain` allowed |
 | `ACCTS` | `<acct>` | For sweeps and announcements |
-| `MODULES` | `<name>` | The [manifest](MODULES.md#the-manifest) each type or plugin registered. One list, so no two have the same name |
+| `MODULES` | `<name>` | The [manifest](MODULES.md#the-manifest) each type or plugin registered, whole, as JSON in `manifest`. A type's `audience` is beside it, so that a condition on the write can refuse a change. One list, so no two have the same name |
 | `DIRLOG` | `META`, `<n, zero-padded>` | The last number used (`seq`), and one row for each change to the rows above except `MODULES` and `APP#`, with `at` and `put`. Kept 90 days. These changes are rare, so one counter is enough |
 
 **`put` in a `DIRLOG` row holds the rows that the change wrote, whole,** an address's `OWN` row among them. So the repair
@@ -224,9 +224,10 @@ envelope](#backup-restore-and-export), which is kept in S3 under the message's o
 removes it too.
 
 **What a new message writes so far** (3.7): its row, its thread, the membership and the log, a label row and a month row
-for each list, and it removes `PREP`. **Until rules choose the place (5.3), every new thread goes in `inbox`,** suspect
-mail and messages of yours too, so its lists are `inbox`, `all`, and `unread` if it is (the owner, 2026-12-30). The
-thread's ID is random, and not worked out from the message, so that an ID is never used again after its thread is
+for each list, and it removes `PREP`. Since 3.9 its row has the type's `audience`. Those stored before that have none,
+and all of them are made-up ones in test. **Until rules choose the place (5.3), every new thread goes in `inbox`,**
+suspect mail and messages of yours too, so its lists are `inbox`, `all`, and `unread` if it is (the owner, 2026-12-30).
+The thread's ID is random, and not worked out from the message, so that an ID is never used again after its thread is
 deleted or merged. The price is that a message replayed after a restore gets a thread with a new ID. A repeated delivery
 writes the message, its thread, whose `rev` has to change, the thread's label rows and months, which carry that `rev`,
 and a log row with no events.

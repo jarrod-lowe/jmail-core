@@ -18,9 +18,12 @@ import (
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/madeup"
+	"github.com/jarrod-lowe/jmail-core/internal/madeup/madeuptype"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/deploy-tests/smoke"
 	"github.com/jarrod-lowe/jmail-core/typekit"
 )
+
+const sampleType = "sample"
 
 // typekitClient has the credentials that the other tests sign with.
 func typekitClient(t *testing.T) *typekit.Client {
@@ -38,7 +41,7 @@ func typekitClient(t *testing.T) *typekit.Client {
 	if err != nil {
 		t.Fatal("the AWS settings can't be read")
 	}
-	client, err := typekit.New(address, "sample", cfg)
+	client, err := typekit.New(address, sampleType, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,6 +51,9 @@ func typekitClient(t *testing.T) *typekit.Client {
 func TestCoreTypekitStoresAMessage(t *testing.T) {
 	beMember(t) // which skips this if there is nothing to test, and waits for new permissions
 	client := typekitClient(t)
+	if err := client.Register(t.Context(), madeuptype.Manifest(sampleType)); err != nil {
+		t.Fatal(err)
+	}
 	owner, found, err := client.Resolve(t.Context(), []contract.Address{{Kind: madeup.AddressKind, Value: madeup.Address}})
 	if err != nil {
 		t.Fatal(err)

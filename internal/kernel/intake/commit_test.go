@@ -128,6 +128,9 @@ func zipped(t testing.TB, content string) []byte {
 	return b.Bytes()
 }
 
+// madeUpType is what the type of the messages registered with. Prepare needs only its name.
+var madeUpType = contract.Manifest{Type: "madeup", Audience: contract.AudienceAccount}
+
 const goodContent = `{"contractVersion":1,"display":{"text":"Made up"},"text":{"body":"Made up","full":"Made up"}}`
 
 // message is what a type has: the files and the envelope.
@@ -196,7 +199,7 @@ func (w *world) upload(m *message, except ...string) {
 
 func (w *world) commit(m *message) Committed {
 	w.Helper()
-	got, err := w.intake.Commit(w.Context(), reading(w.aws.Config()), "madeup", m.envelope)
+	got, err := w.intake.Commit(w.Context(), reading(w.aws.Config()), madeUpType, m.envelope)
 	w.must(err)
 	if got.MessageID != MessageID("a1", "madeup", m.envelope.DedupeKey) || got.ThreadID == "" {
 		w.Fatalf("the answer is %+v", got)
@@ -266,7 +269,7 @@ func TestCommitStoresAMessage(t *testing.T) {
 		"variables": mapOf(rows.Item{
 			"suspect": boolean(false), "list": rows.Text("a"), "size": &types.AttributeValueMemberN{Value: "1.5"},
 		}),
-		"type": rows.Text("madeup"), "thread": rows.Text(got.ThreadID), "read": boolean(false),
+		"type": rows.Text("madeup"), "audience": rows.Text("account"), "thread": rows.Text(got.ThreadID), "read": boolean(false),
 		"deliveryIds": listOf(texts([]string{"d1"})), "envelope": rows.Text(envelopeName), "fileCount": rows.Number(1),
 		"files": listOf([]types.AttributeValue{mapOf(rows.Item{
 			"id": rows.Text("raw"), "role": rows.Text("raw"), "name": rows.Text("raw.txt"), "size": rows.Number(7),
@@ -484,7 +487,7 @@ func TestTheFilesMustBeAsPromised(t *testing.T) {
 			w := newWorld(t)
 			m := newMessage(t)
 			change(w, m)
-			if _, err := w.intake.Commit(t.Context(), reading(w.aws.Config()), "madeup", m.envelope); !errors.Is(err, ErrPrepareAgain) {
+			if _, err := w.intake.Commit(t.Context(), reading(w.aws.Config()), madeUpType, m.envelope); !errors.Is(err, ErrPrepareAgain) {
 				t.Fatalf("the error is %v", err)
 			}
 			if len(w.rows("M#")) != 0 {
@@ -524,7 +527,7 @@ func TestPreparedAgainMeanwhile(t *testing.T) {
 				}
 				return awstest.None
 			})
-			got, commitErr := w.intake.Commit(t.Context(), reading(w.aws.Config()), "madeup", m.envelope)
+			got, commitErr := w.intake.Commit(t.Context(), reading(w.aws.Config()), madeUpType, m.envelope)
 			w.must(err)
 			if !others {
 				w.must(commitErr)
@@ -556,7 +559,7 @@ func TestContentMustBeGood(t *testing.T) {
 			m.add("raw", contract.FileRaw, []byte("made up"))
 			m.content(data)
 			w.upload(m)
-			_, err := w.intake.Commit(t.Context(), reading(w.aws.Config()), "madeup", m.envelope)
+			_, err := w.intake.Commit(t.Context(), reading(w.aws.Config()), madeUpType, m.envelope)
 			var invalid *InvalidError
 			if !errors.As(err, &invalid) || invalid.Path != "/content" {
 				t.Errorf("the error is %v", err)
@@ -611,7 +614,7 @@ func TestTheEnvelopeIsBeingStored(t *testing.T) {
 				w.bucket.ServeHTTP(reply, r)
 			})
 			config := awstest.New(t, w.table, busy).Config()
-			got, err := intake(config).Commit(t.Context(), reading(config), "madeup", m.envelope)
+			got, err := intake(config).Commit(t.Context(), reading(config), madeUpType, m.envelope)
 			if tc.fails {
 				if err == nil || len(w.rows("M#")) != 0 {
 					t.Errorf("the error is %v, and there are %d messages", err, len(w.rows("M#")))
@@ -627,7 +630,7 @@ func TestTheEnvelopeIsBeingStored(t *testing.T) {
 func TestCommitForNoAccount(t *testing.T) {
 	w := newWorld(t)
 	i := New(w.aws.Config(), "main", "files", "a2")
-	if _, err := i.Commit(t.Context(), reading(w.aws.Config()), "madeup", newMessage(t).envelope); !errors.Is(err, ErrNoAccount) {
+	if _, err := i.Commit(t.Context(), reading(w.aws.Config()), madeUpType, newMessage(t).envelope); !errors.Is(err, ErrNoAccount) {
 		t.Errorf("the error is %v", err)
 	}
 }
@@ -656,7 +659,7 @@ func TestKilledAtEveryStep(t *testing.T) {
 					}
 					return awstest.None
 				})
-				_, err := w.intake.Commit(t.Context(), reading(w.aws.Config()), "madeup", m.envelope)
+				_, err := w.intake.Commit(t.Context(), reading(w.aws.Config()), madeUpType, m.envelope)
 				if errors.Is(err, ErrPrepareAgain) {
 					t.Fatal("a broken connection was taken for a missing file")
 				}
@@ -697,7 +700,7 @@ func TestManyAtOnce(t *testing.T) {
 				group.Go(func() {
 					i := New(w.aws.Config(), "main", "files", "a1")
 					for range 20 { // as the type would, after losing to the others every time
-						if got[n], errs[n] = i.Commit(t.Context(), reading(w.aws.Config()), "madeup", m.envelope); errs[n] == nil || errors.Is(errs[n], ErrPrepareAgain) {
+						if got[n], errs[n] = i.Commit(t.Context(), reading(w.aws.Config()), madeUpType, m.envelope); errs[n] == nil || errors.Is(errs[n], ErrPrepareAgain) {
 							return
 						}
 					}
@@ -761,7 +764,7 @@ func TestTheBiggestMessageFits(t *testing.T) {
 	}
 	m.content([]byte("made up"))
 
-	d := delivery{Intake: New(aws.Config{}, "main", "files", "a1"), kind: strings.Repeat("t", 64), message: strings.Repeat("m", 26), envelope: *e, files: m.files}
+	d := delivery{Intake: New(aws.Config{}, "main", "files", "a1"), kind: strings.Repeat("t", 64), audience: contract.AudienceParticipants, message: strings.Repeat("m", 26), envelope: *e, files: m.files}
 	d.kept = envelopeFile + hash
 	row, err := d.messageRow(strings.Repeat("t", 26))
 	if err != nil {

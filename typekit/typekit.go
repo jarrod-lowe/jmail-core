@@ -1,5 +1,6 @@
-// Package typekit is how a message type calls core. A type finds out who owns an address with Resolve, and gives core a
-// message with Store. "Intake calls" in TYPE-CONTRACT.md describes the calls behind them.
+// Package typekit is how a message type calls core. A type registers with Register, finds out who owns an address with
+// Resolve, and gives core a message with Store. "Registration" and "Intake calls" in TYPE-CONTRACT.md describe the calls
+// behind them.
 //
 // Every call can be repeated safely, so a type keeps its source item until Store succeeds, and starts again after any
 // failure, unless Hopeless says that it won't help.
@@ -11,6 +12,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -19,6 +21,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -45,6 +48,7 @@ type Client struct {
 	region      string
 	credentials aws.CredentialsProvider
 	retryer     aws.Retryer
+	manifest    atomic.Pointer[jsontext.Value] // what Register was given last, or nil
 }
 
 var kindName = regexp.MustCompile(`^[a-z][a-zA-Z0-9]{0,31}$`) // as in api/openapi.yaml
@@ -77,13 +81,38 @@ func New(address, kind string, config aws.Config) (*Client, error) {
 	return c, nil
 }
 
+// Register tells core what the type is. Core takes no messages of the type before that. Call it whenever a function
+// starts, before the function does anything else. The same manifest again changes nothing.
+//
+// If it fails, log the error and carry on. If core refused the manifest, the last good one stays in use. The client
+// remembers this one all the same, and Store sends it again if core turns out not to know the type.
+func (c *Client) Register(ctx context.Context, m contract.Manifest) error {
+	if err := m.Validate(); err != nil {
+		return &Error{Call: CallRegister, what: "the manifest isn't as it should be", cause: err}
+	}
+	if m.Type != c.kind {
+		return &Error{Call: CallRegister, what: "the manifest is another type's than the client"}
+	}
+	data, err := json.Marshal(m)
+	if err != nil {
+		return &Error{Call: CallRegister, what: "the manifest can't be written as JSON"} // the cause could have a value in it
+	}
+	manifest := jsontext.Value(data) // as JSON, so that the caller can't change it
+	c.manifest.Store(&manifest)
+	return c.register(ctx, manifest)
+}
+
+func (c *Client) register(ctx context.Context, manifest jsontext.Value) error {
+	return c.ask(ctx, CallRegister, http.MethodPut, "/manifest", manifest, nil)
+}
+
 // Resolve gives the account that owns the first of these addresses that anybody owns. It isn't found if nobody owns
 // any of them. Core compares them exactly, and takes from 1 to 10.
 func (c *Client) Resolve(ctx context.Context, addresses []contract.Address) (account string, found bool, err error) {
 	var reply struct {
 		Account string `json:"account"`
 	}
-	err = c.post(ctx, CallResolve, "/addresses:resolve", struct {
+	err = c.ask(ctx, CallResolve, http.MethodPost, "/addresses:resolve", struct {
 		Addresses []contract.Address `json:"addresses"`
 	}{addresses}, &reply)
 	return reply.Account, reply.Account != "", err
@@ -118,7 +147,8 @@ type Stored struct {
 // Store gives core a message and its files. Once it returns without an error, core has the message and won't lose it.
 // A repeat with the same DedupeKey and DeliveryID changes nothing, and gives the same answer.
 //
-// It checks the message against the contract before it sends anything.
+// It checks the message against the contract before it sends anything. If core doesn't know the type, it registers it with
+// the manifest that Register was given, and tries again.
 func (c *Client) Store(ctx context.Context, account string, m Message) (Stored, error) {
 	envelope, files, err := assemble(m)
 	if err != nil {
@@ -126,8 +156,17 @@ func (c *Client) Store(ctx context.Context, account string, m Message) (Stored, 
 	}
 	for try := 1; ; try++ {
 		stored, err := c.storeOnce(ctx, account, envelope, files)
-		if err == nil || !startAgain(err) || try == storeTries {
+		if err == nil || try == storeTries {
 			return stored, err
+		}
+		if manifest := c.manifest.Load(); manifest != nil && unregistered(err) {
+			if err := c.register(ctx, *manifest); err != nil {
+				return Stored{}, err
+			}
+			continue // there is nothing to wait for
+		}
+		if !startAgain(err) {
+			return Stored{}, err
 		}
 		if err := c.wait(ctx, CallCommit, try, err); err != nil {
 			return Stored{}, err
@@ -141,7 +180,7 @@ func (c *Client) storeOnce(ctx context.Context, account string, e contract.Envel
 		Exists  bool     `json:"exists"`
 		Uploads []upload `json:"uploads"`
 	}
-	err := c.post(ctx, CallPrepare, messages+"prepare", struct {
+	err := c.ask(ctx, CallPrepare, http.MethodPost, messages+"prepare", struct {
 		DedupeKey string    `json:"dedupeKey"`
 		Files     []promise `json:"files"`
 	}{e.DedupeKey, files}, &prepared)
@@ -154,7 +193,7 @@ func (c *Client) storeOnce(ctx context.Context, account string, e contract.Envel
 		}
 	}
 	var stored Stored
-	err = c.post(ctx, CallCommit, messages+"commit", e, &stored)
+	err = c.ask(ctx, CallCommit, http.MethodPost, messages+"commit", e, &stored)
 	return stored, err
 }
 
@@ -162,7 +201,7 @@ func (c *Client) storeOnce(ctx context.Context, account string, e contract.Envel
 // deliveries at once, or a link no longer works.
 func startAgain(err error) bool {
 	e, ok := errors.AsType[*Error](err)
-	return ok && (e.Call == CallCommit && e.Status == http.StatusConflict ||
+	return ok && (e.Call == CallCommit && e.Status == http.StatusConflict && !unregistered(err) ||
 		e.Call == CallUpload && e.Status == http.StatusForbidden)
 }
 

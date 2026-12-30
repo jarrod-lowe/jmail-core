@@ -115,6 +115,30 @@ func New(calls Calls, reader *limits.Reader[events.APIGatewayV2HTTPRequest]) (*h
 				return reply.replyResolveAddresses(), nil
 			},
 		},
+		"PUT /sys/v1/types/{type}/manifest": {
+			Name: "putManifest",
+			Auth: httpapi.IAM,
+			Parameters: []httpapi.Parameter{
+				{Name: "type", In: "path", Field: "Type"},
+			},
+			Body:    &httpapi.Body{ContentType: "application/json", MaxBytes: 1492537},
+			Request: "request.PutManifest",
+			Call: func(ctx context.Context, in *httpapi.Input) (httpapi.Reply, error) {
+				var request PutManifestRequest
+				if err := in.Decode(&request); err != nil {
+					return httpapi.Reply{}, err
+				}
+				request.Caller = in.Caller
+				reply, err := calls.PutManifest(ctx, request, in.Limits.(limits.Limits))
+				if err != nil {
+					return httpapi.Reply{}, err
+				}
+				if reply == nil {
+					return httpapi.Reply{}, errors.New("the method returned neither a reply nor an error")
+				}
+				return reply.replyPutManifest(), nil
+			},
+		},
 	}, limiter(reader))
 }
 

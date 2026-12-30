@@ -28,6 +28,7 @@ func dispatcher(t *testing.T, caller limits.Limits) *httpapi.Dispatcher {
 	account := httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"}
 	d, err := httpapi.New(h, schemas, map[string]httpapi.Route{
 		resolve:     route(t, "resolveAddresses", h.ResolveAddresses, kind),
+		putManifest: route(t, "putManifest", h.PutManifest, kind),
 		prepare:     route(t, "prepareMessage", h.PrepareMessage, kind, account),
 		commit:      route(t, "commitMessage", h.CommitMessage, kind, account),
 		checkLimits: route(t, "checkAccountLimits", h.CheckAccountLimits, account),
@@ -65,10 +66,11 @@ func route[Request, Reply any](
 func generated(t *testing.T, reply any) httpapi.Reply {
 	t.Helper()
 	returned, value := apitest.Returned(t, reply), reflect.ValueOf(reply)
-	return httpapi.Reply{
-		Schema: "reply." + value.Type().Name(), Status: returned.Status,
-		ContentType: returned.ContentType, Body: value.FieldByName("Body").Interface(),
+	made := httpapi.Reply{Schema: "reply." + value.Type().Name(), Status: returned.Status, ContentType: returned.ContentType}
+	if body := value.FieldByName("Body"); body.IsValid() {
+		made.Body = body.Interface()
 	}
+	return made
 }
 
 // maxBytes is the biggest body that rdk takes for a call, or 0 if the call has none.
