@@ -37,7 +37,7 @@ order, and so can 7 and 8 once these are done:
 
 Goals 1 to 9 are all of [the concept's 0.1](CONCEPT.md#versions), plus the API that 0.2's client will call.
 
-### The order from here
+## The order from here
 
 Agreed with the owner on 2026-12-31, so that they can do more in [the web app](https://github.com/jarrod-lowe/jmail-web/blob/main/docs/PLAN.md),
 in test. It moves some of goals 10 and 12 ahead of the rest of 5 and 6.
