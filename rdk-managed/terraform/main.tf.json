@@ -80,7 +80,8 @@
             {
               "test": "ForAllValues:StringLike",
               "values": [
-                "LOGIN#*"
+                "LOGIN#*",
+                "MODULES"
               ],
               "variable": "dynamodb:LeadingKeys"
             },
@@ -151,6 +152,12 @@
           "scope": "${module.people.scopes[\"api\"]}"
         },
         "GET /v1/startup": {
+          "authorization": "JWT",
+          "function": "api",
+          "pool": "people",
+          "scope": "${module.people.scopes[\"api\"]}"
+        },
+        "GET /v1/words": {
           "authorization": "JWT",
           "function": "api",
           "pool": "people",

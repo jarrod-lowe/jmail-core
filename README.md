@@ -8,8 +8,9 @@ that receives and sends the mail, hands over.
 
 **Goal 2 of the [implementation plan](docs/design/IMPLEMENTATION-PLAN.md) is being built,** with
 [rdk](https://github.com/jarrod-lowe/rdk) and one environment, `test`. So far there is a table, a
-user pool that people can log in to, and an API with one real call, `GET /v1/startup`. The API doesn't take those logins
-yet. That call reads made-up accounts, each with credentials that reach no other. It can't show any mail.
+user pool that people can log in to, and an API whose calls for clients take those logins: `GET /v1/startup`, the list of
+an account's newest threads, and `GET /v1/words`, which has the words of core and of the types in one language. There are
+only made-up accounts, each read with credentials that reach no other, and no real mail.
 The [`jmail` command](#the-jmail-command) logs in and out, and can't call the API yet.
 A message type can register, ask which account owns an address, and store a message with its files. The operator can
 claim an address for an account. It publishes the addresses of the API and the login pages, for the other repositories

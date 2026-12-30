@@ -715,6 +715,7 @@ query as sent, and no token.
 - Call: `putManifest, PUT /sys/v1/types/{type}/manifest, to ingest`
 - Call: `listThreads, GET /v1/accounts/{acct}/threads, to api, for a login to people with the scope api`
 - Call: `startup, GET /v1/startup, to api, for a login to people with the scope api`
+- Call: `words, GET /v1/words, to api, for a login to people with the scope api`
 - Connected from: `smoke`
 
 ## Addresses for other projects
@@ -773,12 +774,14 @@ Connects to:
   - Settings: `profile: read-write`, `rows: ["A#*"]`
   - Receives: `MAIN_TABLE_ARN`, `MAIN_TABLE_NAME`
 - main (dynamodb-table)
-  - Settings: `profile: read-only`, `rows: ["LOGIN#*"]`
+  - Settings: `profile: read-only`, `rows: ["LOGIN#*","MODULES"]`
   - Receives: `MAIN_TABLE_ARN`, `MAIN_TABLE_NAME`
 
 Limits. The function's code gets AWS credentials only by these, for the caller of each
 invocation, and never those of its role, which can do all of the above:
 
+- manifests: What each type registered, to read, and nothing else. None of it is an account's
+  - Allows, on main: `profile: read-only`, `rows: ["MODULES"]`
 - one-account: The rows of one of the caller's accounts, and nothing else
   - Allows, on main: `profile: read-write`, `rows: ["A#${account}#*"]`
   - `${account}` is an id from the caller's own rows of main, which are read for each call: what follows `ACCT#` in the sort key, where the partition key is `LOGIN#${token.iss}#${token.sub}`
@@ -788,7 +791,7 @@ invocation, and never those of its role, which can do all of the above:
 Connected from:
 
 - smoke (deploy-tests)
-  - Settings: `calls: ["startup","listThreads","checkLimits","checkAccountLimits","putMadeUpRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
+  - Settings: `calls: ["startup","words","listThreads","checkLimits","checkAccountLimits","putMadeUpRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
 
 Published for other projects:
 
@@ -860,7 +863,7 @@ Connected from:
 - api (lambda)
   - Settings: `profile: read-write`, `rows: ["A#*"]`
 - api (lambda)
-  - Settings: `profile: read-only`, `rows: ["LOGIN#*"]`
+  - Settings: `profile: read-only`, `rows: ["LOGIN#*","MODULES"]`
 - ingest (lambda)
   - Settings: `profile: read-only`, `rows: ["ADDR#*"]`
 - ingest (lambda)
@@ -888,7 +891,7 @@ Published for other projects:
 Connects to:
 
 - core (http-api)
-  - Settings: `calls: ["startup","listThreads","checkLimits","checkAccountLimits","putMadeUpRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
+  - Settings: `calls: ["startup","words","listThreads","checkLimits","checkAccountLimits","putMadeUpRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
   - Receives: `RDK_API_CORE_URL`
 - people (user-pool)
   - Settings: `test_login: tester`

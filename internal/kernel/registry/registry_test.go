@@ -1,8 +1,11 @@
 package registry
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"log/slog"
+	"net/http"
 	"reflect"
 	"strings"
 	"sync"
@@ -133,6 +136,9 @@ func TestAWSFails(t *testing.T) {
 	if _, err := Read(t.Context(), client, "main", "madeup"); err == nil || errors.Is(err, ErrNotRegistered) {
 		t.Errorf("the error of a read is %v", err)
 	}
+	if _, err := ReadAll(t.Context(), client, "main"); err == nil {
+		t.Error("reading them all gives no error")
+	}
 	if err := Write(t.Context(), client, "main", manifestOf("madeup")); err == nil || errors.Is(err, ErrAudienceChanged) {
 		t.Errorf("the error of a write is %v", err)
 	}
@@ -142,5 +148,88 @@ func TestAWSFails(t *testing.T) {
 func TestTheBiggestManifestFits(t *testing.T) {
 	if contract.MaxManifestBytes > rows.MaxSize*3/4 {
 		t.Errorf("a manifest can have %d bytes, which is too near the %d of a row", contract.MaxManifestBytes, rows.MaxSize)
+	}
+}
+
+func TestReadAll(t *testing.T) {
+	_, client := table(t)
+	if got, err := ReadAll(t.Context(), client, "main"); err != nil || len(got) != 0 {
+		t.Errorf("with no types it gives %v, and the error %v", got, err)
+	}
+	one, two := manifestOf("one"), manifestOf("two")
+	for _, m := range []contract.Manifest{two, one} {
+		if err := Write(t.Context(), client, "main", m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := ReadAll(t.Context(), client, "main")
+	if err != nil || !reflect.DeepEqual(got, []contract.Manifest{one, two}) {
+		t.Errorf("the manifests are %+v, with the error %v", got, err)
+	}
+}
+
+// One bad manifest must not take the others down, and what is in it must not reach the log.
+func TestReadAllLeavesOutWhatCantBeRead(t *testing.T) {
+	log := captureLog(t)
+	_, client := table(t)
+	good := manifestOf("good")
+	if err := Write(t.Context(), client, "main", good); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{"cut": `{"type":"cut","icon":"secret`, "empty": `{}`, "another": `{"type":"good","icon":"secret"}`} {
+		item := key(name)
+		item["manifest"] = rows.Text(text)
+		if _, err := client.PutItem(t.Context(), &dynamodb.PutItemInput{TableName: aws.String("main"), Item: item}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := client.PutItem(t.Context(), &dynamodb.PutItemInput{TableName: aws.String("main"), Item: key("none")}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ReadAll(t.Context(), client, "main")
+	if err != nil || !reflect.DeepEqual(got, []contract.Manifest{good}) {
+		t.Errorf("the manifests are %+v, with the error %v", got, err)
+	}
+	for _, name := range []string{"cut", "empty", "another", "none"} {
+		if !strings.Contains(log.String(), "level=ERROR msg=\"a stored manifest can't be read\" type="+name+"\n") {
+			t.Errorf("the log doesn't name %s", name)
+		}
+	}
+	if strings.Contains(log.String(), "secret") {
+		t.Error("the log has a part of a manifest")
+	}
+}
+
+func captureLog(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var log bytes.Buffer
+	was := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	t.Cleanup(func() { slog.SetDefault(was) })
+	return &log
+}
+
+// A manifest can have 256 KB, and DynamoDB gives up to 1 MB at a time.
+func TestReadAllReadsEveryPage(t *testing.T) {
+	page := func(name, more string) string {
+		data, err := json.Marshal(manifestOf(name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		text, _ := json.Marshal(string(data))
+		return `{"Items":[{"PK":{"S":"MODULES"},"SK":{"S":"` + name + `"},"manifest":{"S":` + string(text) + `}}]` + more + `}`
+	}
+	server := dynamotest.New(t, func(r dynamotest.Request) (int, string) {
+		if r.Operation != "Query" || r.Body["ConsistentRead"] != true {
+			return dynamotest.Denied()
+		}
+		if r.Body["ExclusiveStartKey"] == nil {
+			return http.StatusOK, page("one", `,"LastEvaluatedKey":{"PK":{"S":"MODULES"},"SK":{"S":"one"}}`)
+		}
+		return http.StatusOK, page("two", "")
+	})
+	got, err := ReadAll(t.Context(), dynamodb.NewFromConfig(server.Config()), "main")
+	if err != nil || !reflect.DeepEqual(got, []contract.Manifest{manifestOf("one"), manifestOf("two")}) {
+		t.Errorf("the manifests are %+v, with the error %v", got, err)
 	}
 }

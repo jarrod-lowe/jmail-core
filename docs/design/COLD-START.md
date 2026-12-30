@@ -12,7 +12,8 @@ the target, and a second for the network. If that fails, or gets close, run `mak
 decide on a new target here.
 
 Both log in as [the test login](RDK-REQUIREMENTS.md#the-test-login), and get its token before anything is timed. The
-measurement below is from before that, when a role signed the calls.
+measurement below is from before that, when a role signed the calls. Startup has also gained reads since then: the inbox, and
+what the types registered. They run side by side, and nothing has timed them on their own.
 
 ## The first measurement (2026-12-30)
 

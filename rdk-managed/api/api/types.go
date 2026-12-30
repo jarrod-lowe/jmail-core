@@ -25,6 +25,11 @@ type Account struct {
 	Inbox    ThreadPage  `json:"inbox"`
 }
 
+// ClientPhrase is components.schemas.ClientPhrase in the API's document.
+//
+// Plain text in ICU MessageFormat, with only `{name}` and `{name, plural, …}`. It is never HTML
+type ClientPhrase string
+
 // Error is components.schemas.Error in the API's document.
 //
 // Every error that core answers with. It has codes and data, and never sentences
@@ -129,6 +134,24 @@ type ListedThread struct {
 	Place string `json:"place"`
 }
 
+// MessageType is components.schemas.MessageType in the API's document.
+//
+// What a client needs to show messages of a type. Its name and other phrases are in the words
+type MessageType struct {
+	// Its name, as a message has it
+	Type string `json:"type"`
+	// The name of a picture, such as `envelope` or `message`. Each client draws its own. There may be new ones, and
+	// then show none
+	Icon string `json:"icon"`
+	// What a message of the type means, such as `plain` or `private`. Take a new one as `plain`
+	Tone string `json:"tone"`
+	// Who can ever see a message: `participants` are those in it, and `account` only those with access to the account.
+	// Take a new one as `account`
+	Audience string `json:"audience"`
+	// The kinds of address that its messages have. A type with none has no such field
+	AddressKinds []string `json:"addressKinds,omitzero"`
+}
+
 // Outcome is components.schemas.Outcome in the API's document.
 //
 // Failed is an error that is not a refusal, so it proves nothing
@@ -165,6 +188,9 @@ type PlaceTotals struct {
 // What a client needs to open
 type Startup struct {
 	Accounts []Account `json:"accounts"`
+	// Every type of message that there is, in the order of their names
+	Types []MessageType `json:"types"`
+	Words WordsVersion  `json:"words"`
 }
 
 // ThreadPage is components.schemas.ThreadPage in the API's document.
@@ -195,4 +221,39 @@ type TypeCount struct {
 	Type string `json:"type"`
 	// How many there are
 	Count int64 `json:"count"`
+}
+
+// TypeWords is components.schemas.TypeWords in the API's document.
+//
+// One type's phrases. There may be new ones
+type TypeWords map[string]ClientPhrase
+
+// Words is components.schemas.Words in the API's document.
+//
+// Every phrase that there is, in one language as far as it has them
+type Words struct {
+	// The language that was asked for, as it was written. A phrase may be in English all the same
+	Lang    string     `json:"lang"`
+	Version WordsStamp `json:"version"`
+	// Core's own phrases. The name of each says what it is for: `label.inbox` is the list `inbox`, and `error.notFound`
+	// is the kind of error `notFound`
+	Core map[string]ClientPhrase `json:"core"`
+	// The phrases of each type, by its name. `name` is what the type is called, and `count` is how many messages there
+	// are, with the plural `count`
+	Types map[string]TypeWords `json:"types"`
+}
+
+// WordsStamp is components.schemas.WordsStamp in the API's document.
+//
+// It changes whenever a phrase does, in any language. Only compare it
+type WordsStamp string
+
+// WordsVersion is components.schemas.WordsVersion in the API's document.
+//
+// What a client needs to know of the words before it asks for them
+type WordsVersion struct {
+	Version WordsStamp `json:"version"`
+	// Each language that core or a type has any words in, as a tag of BCP 47. Some may have only a few, and English
+	// fills the gaps
+	Languages []string `json:"languages"`
 }

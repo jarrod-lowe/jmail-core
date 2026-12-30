@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 	api "github.com/jarrod-lowe/jmail-core/rdk-managed/api/api"
@@ -11,8 +12,9 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-// Startup answers GET /v1/startup, with the caller's accounts. rdk has read which those are, and each is
-// read with credentials for that account alone. The reads are side by side, as a client waits for this.
+// Startup answers GET /v1/startup, with the caller's accounts and the types of message. rdk has read which accounts
+// those are, and each is read with credentials for that account alone. The reads are side by side, as a client waits for
+// this.
 func (h *Handler) Startup(
 	ctx context.Context, _ api.StartupRequest, caller limits.Limits,
 ) (api.StartupReply, error) {
@@ -29,10 +31,34 @@ func (h *Handler) Startup(
 			return err
 		})
 	}
+	var manifests []contract.Manifest
+	group.Go(func() (err error) {
+		manifests, err = h.manifests(ctx, caller)
+		return err
+	})
 	if err := group.Wait(); err != nil {
 		return nil, err
 	}
-	return api.Startup200{Body: api.Startup{Accounts: accounts}}, nil
+	all := h.words(manifests)
+	version, err := all.Version()
+	if err != nil {
+		return nil, err
+	}
+	return api.Startup200{Body: api.Startup{
+		Accounts: accounts, Types: messageTypes(manifests),
+		Words: api.WordsVersion{Version: api.WordsStamp(version), Languages: all.Languages()},
+	}}, nil
+}
+
+// messageTypes are the parts of the manifests that are for clients.
+func messageTypes(manifests []contract.Manifest) []api.MessageType {
+	list := make([]api.MessageType, len(manifests))
+	for i, m := range manifests {
+		list[i] = api.MessageType{
+			Type: m.Type, Icon: string(m.Icon), Tone: string(m.Tone), Audience: string(m.Audience), AddressKinds: m.AddressKinds,
+		}
+	}
+	return list
 }
 
 func (h *Handler) account(ctx context.Context, id string, caller limits.Limits) (api.Account, error) {

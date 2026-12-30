@@ -3,7 +3,10 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
+
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/words"
 )
 
 // Handler is the code behind the api function, with a method for each of its calls.
@@ -14,7 +17,8 @@ import (
 // the request and trace ids. Methods may be called concurrently if the function is
 // configured for concurrency.
 type Handler struct {
-	table string // the name of core's table
+	table string        // the name of core's table
+	core  words.Phrases // core's own, in every language
 }
 
 // New runs once per cold start: read config here. An AWS client made here has no credentials, as the
@@ -26,5 +30,9 @@ func New(_ context.Context) (*Handler, error) {
 	if table == "" {
 		return nil, errors.New("MAIN_TABLE_NAME is not set")
 	}
-	return &Handler{table: table}, nil
+	core, err := words.Core()
+	if err != nil {
+		return nil, fmt.Errorf("core's own words: %w", err)
+	}
+	return &Handler{table: table, core: core}, nil
 }

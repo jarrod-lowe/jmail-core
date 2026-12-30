@@ -5,8 +5,13 @@ memory_mb: 256 # the least cost for the speed: see docs/design/COLD-START.md
 connections:
   main:
     - { profile: read-write, rows: ["A#*"] }
-    - { profile: read-only, rows: ["LOGIN#*"] }
+    - { profile: read-only, rows: ["LOGIN#*", "MODULES"] }
 limits:
+  # It has no value of the caller's, as this is the same for everyone: nothing in it is private.
+  manifests:
+    description: What each type registered, to read, and nothing else. None of it is an account's
+    allow:
+      main: [{ profile: read-only, rows: ["MODULES"] }]
   one-account:
     description: The rows of one of the caller's accounts, and nothing else
     values:

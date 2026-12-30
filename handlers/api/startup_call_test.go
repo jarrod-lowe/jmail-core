@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"encoding/json"
+	"maps"
 	"net/http"
 	"reflect"
 	"slices"
@@ -11,8 +13,10 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/apitest"
 	"github.com/jarrod-lowe/jmail-core/internal/dynamotest"
+	"github.com/jarrod-lowe/jmail-core/internal/madeup/madeuptype"
 	calls "github.com/jarrod-lowe/jmail-core/rdk-managed/api/api"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/httpapi"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/lambda/api/limits"
@@ -25,8 +29,10 @@ type member struct {
 	accounts []string
 	open     bool // the limit is broken, and lets everything through
 	broken   bool // DynamoDB is down
-	mu       sync.Mutex
-	servers  map[string]*dynamotest.Server // by account
+	// types has the JSON of each type's manifest, by its name. The credentials for them reach those rows only.
+	types   map[string]string
+	mu      sync.Mutex
+	servers map[string]*dynamotest.Server // by account
 }
 
 func (m *member) Accounts() []string { return m.accounts }
@@ -67,6 +73,25 @@ func (m *member) OneAccount(_ context.Context, id string) (aws.Config, error) {
 	}
 	m.servers[id] = server
 	return server.Config(), nil
+}
+
+func (m *member) Manifests(context.Context) (aws.Config, error) {
+	return dynamotest.New(m.t, func(r dynamotest.Request) (int, string) {
+		if m.broken || r.Operation != "Query" || partition(r) != "MODULES" {
+			return dynamotest.Denied()
+		}
+		items := []any{}
+		for _, name := range slices.Sorted(maps.Keys(m.types)) {
+			items = append(items, map[string]any{
+				"PK": map[string]string{"S": "MODULES"}, "SK": map[string]string{"S": name}, "manifest": map[string]string{"S": m.types[name]},
+			})
+		}
+		body, err := json.Marshal(map[string]any{"Items": items, "Count": len(items)})
+		if err != nil {
+			m.t.Error(err)
+		}
+		return http.StatusOK, string(body)
+	}).Config(), nil
 }
 
 // partition is the partition key that a request is for, or nothing for a scan.
@@ -141,6 +166,47 @@ var onePage = calls.ThreadPage{Threads: []calls.ListedThread{{
 	LastAt: time.Date(2026, 12, 30, 0, 15, 0, 123e6, time.UTC), Types: []calls.TypeCount{{Type: "a", Count: 2}, {Type: "madeup", Count: 1}},
 	People: []calls.Person{{Kind: "madeup", Value: "a", Name: aws.String("A")}, {Kind: "madeup", Value: "b"}},
 }}}
+
+// twoTypes are registered, and the row of a third can't be read.
+func twoTypes(t *testing.T) map[string]string {
+	t.Helper()
+	private := madeuptype.Manifest("private")
+	private.Audience, private.Tone, private.AddressKinds = contract.AudienceAccount, contract.TonePrivate, nil
+	private.Words["mi"] = map[string]string{contract.PhraseName: "He mea hanga"}
+	types := map[string]string{"broken": "{"}
+	for _, m := range []contract.Manifest{private, madeuptype.Manifest("madeup")} {
+		data, err := json.Marshal(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		types[m.Type] = string(data)
+	}
+	return types
+}
+
+// The manifest's other fields are not for clients, so all of what startup gives is compared.
+func TestStartupGivesTheTypes(t *testing.T) {
+	reply := send(t, &member{t: t, accounts: []string{"a1"}, types: twoTypes(t)}, getStartup, claims())
+	apitest.Check(t, "startup", reply)
+	var got struct {
+		Types json.RawMessage
+		Words struct {
+			Version   string
+			Languages []string
+		}
+	}
+	if err := json.Unmarshal([]byte(reply.Body), &got); err != nil {
+		t.Fatal(err)
+	}
+	want := `[{"addressKinds":["madeup"],"audience":"participants","icon":"message","tone":"plain","type":"madeup"},` +
+		`{"audience":"account","icon":"message","tone":"private","type":"private"}]`
+	if string(got.Types) != want {
+		t.Errorf("the types are %s", got.Types)
+	}
+	if !slices.Equal(got.Words.Languages, []string{"en", "mi"}) {
+		t.Errorf("the languages are %q", got.Words.Languages)
+	}
+}
 
 func TestStartupRefusesACallerWithNoAccount(t *testing.T) {
 	reply, err := newHandler(t).Startup(t.Context(), calls.StartupRequest{}, &member{t: t})

@@ -85,6 +85,30 @@ func New(calls Calls, reader *limits.Reader[events.APIGatewayV2HTTPRequest]) (*h
 				return reply.replyStartup(), nil
 			},
 		},
+		"GET /v1/words": {
+			Name:  "words",
+			Auth:  httpapi.Token,
+			Scope: "jmail-core/api",
+			Parameters: []httpapi.Parameter{
+				{Name: "lang", In: "query", Field: "Lang"},
+			},
+			Request: "request.Words",
+			Call: func(ctx context.Context, in *httpapi.Input) (httpapi.Reply, error) {
+				var request WordsRequest
+				if err := in.Decode(&request); err != nil {
+					return httpapi.Reply{}, err
+				}
+				request.Caller = in.Login
+				reply, err := calls.Words(ctx, request, in.Limits.(limits.Limits))
+				if err != nil {
+					return httpapi.Reply{}, err
+				}
+				if reply == nil {
+					return httpapi.Reply{}, errors.New("the method returned neither a reply nor an error")
+				}
+				return reply.replyWords(), nil
+			},
+		},
 		// Anyone can read this, before any check and any method.
 		"GET /openapi.json": {
 			Name:     "openapi.json",

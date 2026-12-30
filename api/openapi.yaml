@@ -32,12 +32,40 @@ paths:
       tags: [client]
       summary: What a client needs to open, in one call
       description: |
-        Gives each account that the caller is a member of, with the first page of its inbox. A caller who has none gets a
-        403.
+        Gives each account that the caller is a member of, with the first page of its inbox, and the types of message that
+        there are. A caller who has no account gets a 403.
       responses:
         "200":
-          description: The caller's accounts
+          description: The caller's accounts, and what is the same for everyone
           content: { application/json: { schema: { $ref: "#/components/schemas/Startup" } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/NoLogin" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooMany" }
+        "500": { $ref: "#/components/responses/Failed" }
+  /v1/words:
+    get:
+      operationId: words
+      security: [{ login: [api] }]
+      tags: [client]
+      summary: Every phrase of core and of the types, in one language
+      description: |
+        A phrase that isn't in the language comes in the same one without its region, or else in English. So a language that
+        there are no words in gives English, and is not an error. Startup says which languages there are, and gives the
+        version, so a client asks again only if that has changed.
+
+        Any login may ask, also one with no account.
+      parameters:
+        - name: lang
+          in: query
+          required: true
+          description: The language, as a tag of BCP 47. Capital letters make no difference
+          schema: { type: string, maxLength: 64, pattern: "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$" }
+          example: mi
+      responses:
+        "200":
+          description: The words
+          content: { application/json: { schema: { $ref: "#/components/schemas/Words" } } }
         "400": { $ref: "#/components/responses/InvalidRequest" }
         "401": { $ref: "#/components/responses/NoLogin" }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -306,12 +334,102 @@ components:
     Startup:
       type: object
       description: What a client needs to open
-      required: [accounts]
+      required: [accounts, types, words]
       properties:
         accounts:
           type: array
           items: { $ref: "#/components/schemas/Account" }
           examples: [[{ id: madeup1, language: en, totals: { inbox: { total: 0, unread: 0 } }, inbox: { threads: [], more: false } }]]
+        types:
+          type: array
+          description: Every type of message that there is, in the order of their names
+          items: { $ref: "#/components/schemas/MessageType" }
+          examples: [[{ type: madeup, icon: message, tone: plain, audience: participants, addressKinds: [madeup] }]]
+        words: { $ref: "#/components/schemas/WordsVersion" }
+    MessageType:
+      type: object
+      description: What a client needs to show messages of a type. Its name and other phrases are in the words
+      required: [type, icon, tone, audience]
+      properties:
+        type: { type: string, description: 'Its name, as a message has it', pattern: "^[a-z][a-zA-Z0-9]{0,31}$", examples: [madeup] }
+        icon:
+          type: string
+          description: |
+            The name of a picture, such as `envelope` or `message`. Each client draws its own. There may be new ones, and
+            then show none
+          pattern: "^[a-z][a-zA-Z0-9]*$"
+          examples: [message]
+        tone:
+          type: string
+          description: What a message of the type means, such as `plain` or `private`. Take a new one as `plain`
+          pattern: "^[a-z][a-zA-Z0-9]*$"
+          examples: [plain]
+        audience:
+          type: string
+          description: |
+            Who can ever see a message: `participants` are those in it, and `account` only those with access to the account.
+            Take a new one as `account`
+          pattern: "^[a-z][a-zA-Z0-9]*$"
+          examples: [participants]
+        addressKinds:
+          type: array
+          description: The kinds of address that its messages have. A type with none has no such field
+          items: { type: string, pattern: "^[a-z][a-zA-Z0-9]{0,31}$" }
+          examples: [[madeup]]
+    WordsVersion:
+      type: object
+      description: What a client needs to know of the words before it asks for them
+      required: [version, languages]
+      properties:
+        version: { $ref: "#/components/schemas/WordsStamp" }
+        languages:
+          type: array
+          description: |
+            Each language that core or a type has any words in, as a tag of BCP 47. Some may have only a few, and English
+            fills the gaps
+          items: { type: string, pattern: "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$" }
+          examples: [[en, mi]]
+    WordsStamp:
+      type: string
+      description: It changes whenever a phrase does, in any language. Only compare it
+      pattern: "^[0-9a-f]{16}$"
+      examples: [ba7816bf8f01cfea]
+    Words:
+      type: object
+      description: Every phrase that there is, in one language as far as it has them
+      required: [lang, version, core, types]
+      properties:
+        lang:
+          type: string
+          description: The language that was asked for, as it was written. A phrase may be in English all the same
+          pattern: "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$"
+          examples: [mi]
+        version: { $ref: "#/components/schemas/WordsStamp" }
+        core:
+          type: object
+          description: |
+            Core's own phrases. The name of each says what it is for: `label.inbox` is the list `inbox`, and `error.notFound`
+            is the kind of error `notFound`
+          additionalProperties: { $ref: "#/components/schemas/ClientPhrase" }
+          examples: [{ label.inbox: Inbox }]
+        types:
+          type: object
+          description: |
+            The phrases of each type, by its name. `name` is what the type is called, and `count` is how many messages there
+            are, with the plural `count`
+          additionalProperties: { $ref: "#/components/schemas/TypeWords" }
+          examples: [{ madeup: { name: Made up, count: "{count, plural, one {# made-up message} other {# made-up messages}}" } }]
+    TypeWords:
+      type: object
+      description: One type's phrases. There may be new ones
+      additionalProperties: { $ref: "#/components/schemas/ClientPhrase" }
+    # Accepted: a person wrote it.
+    ClientPhrase:
+      type: string
+      description: Plain text in ICU MessageFormat, with only `{name}` and `{name, plural, …}`. It is never HTML
+      x-lint-ignore: owasp-string-restricted
+      minLength: 1
+      examples: [Inbox]
     Account:
       type: object
       description: An account that the caller is a member of

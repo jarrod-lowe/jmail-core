@@ -34,6 +34,19 @@ type startupReply struct {
 		} `json:"totals"`
 		Inbox threadPage `json:"inbox"`
 	} `json:"accounts"`
+	Types []messageType `json:"types"`
+	Words struct {
+		Version   string   `json:"version"`
+		Languages []string `json:"languages"`
+	} `json:"words"`
+}
+
+type messageType struct {
+	Type         string   `json:"type"`
+	Icon         string   `json:"icon"`
+	Tone         string   `json:"tone"`
+	Audience     string   `json:"audience"`
+	AddressKinds []string `json:"addressKinds"`
 }
 
 func listOf(account, list string) smoke.CoreListThreadsRequest {

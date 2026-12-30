@@ -25,9 +25,18 @@ type Calls interface {
 
 	// Startup answers GET /v1/startup.
 	//
-	// Gives each account that the caller is a member of, with the first page of its inbox. A caller who has none gets a
-	// 403.
+	// Gives each account that the caller is a member of, with the first page of its inbox, and the types of message that
+	// there are. A caller who has no account gets a 403.
 	Startup(ctx context.Context, request StartupRequest, caller limits.Limits) (StartupReply, error)
+
+	// Words answers GET /v1/words.
+	//
+	// A phrase that isn't in the language comes in the same one without its region, or else in English. So a language that
+	// there are no words in gives English, and is not an error. Startup says which languages there are, and gives the
+	// version, so a client asks again only if that has changed.
+	//
+	// Any login may ask, also one with no account.
+	Words(ctx context.Context, request WordsRequest, caller limits.Limits) (WordsReply, error)
 
 	httpapi.Problems
 }
@@ -263,7 +272,7 @@ type StartupReply interface {
 
 // Startup200 is the answer 200 to GET /v1/startup.
 //
-// The caller's accounts
+// The caller's accounts, and what is the same for everyone
 type Startup200 struct {
 	Body Startup
 }
@@ -346,6 +355,108 @@ type Startup500 struct {
 func (r Startup500) replyStartup() httpapi.Reply {
 	return httpapi.Reply{
 		Schema:      "reply.Startup500",
+		Status:      500,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// WordsRequest is a request to GET /v1/words, checked against the API's document.
+type WordsRequest struct {
+	Caller httpapi.Login `json:"-"`
+	// The language, as a tag of BCP 47. Capital letters make no difference
+	Lang string
+}
+
+// WordsReply is an answer to GET /v1/words: Words200, Words400, Words401, Words403, Words429 or Words500.
+type WordsReply interface {
+	replyWords() httpapi.Reply
+}
+
+// Words200 is the answer 200 to GET /v1/words.
+//
+// The words
+type Words200 struct {
+	Body Words
+}
+
+func (r Words200) replyWords() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.Words200",
+		Status:      200,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// Words400 is the answer 400 to GET /v1/words.
+//
+// The request is not what this document says. The kind is `invalidRequest`
+type Words400 struct {
+	Body Error
+}
+
+func (r Words400) replyWords() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.Words400",
+		Status:      400,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// Words401 is the answer 401 to GET /v1/words.
+//
+// There is no login token, or it has expired or isn't ours, so AWS refused the request before it reached core
+type Words401 struct {
+	Body AWSRefusal
+}
+
+func (r Words401) replyWords() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.Words401",
+		Status:      401,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// Words403 is the answer 403 to GET /v1/words.
+//
+// The caller may not make this call, or has no account and the call needs one. The kind is `forbidden`
+type Words403 struct {
+	Body Error
+}
+
+func (r Words403) replyWords() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.Words403",
+		Status:      403,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// Words429 is the answer 429 to GET /v1/words.
+//
+// There are too many requests, so AWS refused this one before it reached core. Try again later
+type Words429 struct {
+	Body AWSRefusal
+}
+
+func (r Words429) replyWords() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.Words429",
+		Status:      429,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// Words500 is the answer 500 to GET /v1/words.
+//
+// Core failed. The kind is `serverFail`
+type Words500 struct {
+	Body Error
+}
+
+func (r Words500) replyWords() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.Words500",
 		Status:      500,
 		ContentType: "application/json", Body: r.Body,
 	}

@@ -55,7 +55,7 @@ All under `/v1/accounts/{acct}` except the first five.
 - **So far** (3.7), `GET /threads` takes only `list`, which has to be `inbox`, `all` or `unread`, and gives the newest 50
   and whether there are `more`. Older pages and the other labels come in 5.7, and `fields` when a client needs it (the
   owner, 2026-12-30). Startup gives each account's language, the total and unread count of its inbox, and the first page
-  of that.
+  of that. It also gives [the types](#message-types), and which [words](#languages) there are (3.9).
 - **A list gives each thread as it is now.** If one changes while core reads the list, it is in its new position, or
   left out if it has gone from the list. So a page can have fewer than 50 while there are more.
 - **A generic client can handle any type** from the common fields and `display`. A client that knows
@@ -88,14 +88,21 @@ owner, 2026-12-30). So a client needn't be in core's AWS account, or use AWS at 
 
 ## Message types
 
-Startup lists each type's [public manifest](TYPE-CONTRACT.md#1-registration) once, and for each account
-what it can do with them:
+Startup lists the [public parts](TYPE-CONTRACT.md#what-the-fields-say) of each type's manifest once, in the order of
+their names:
 
 ```json
-{ "types": [{ "type": "email", "icon": "envelope", "…": "…" }],
-  "accounts": [{ "id": "…", "types": { "email": { "create": false, "why": "noAddress" } } }] }
+{ "types": [{ "type": "email", "icon": "envelope", "tone": "plain", "audience": "participants", "addressKinds": ["email"] }] }
 ```
 
+**Later, it also says for each account what it can do with them.** That comes with the manifest's
+[`compose`](TYPE-CONTRACT.md#fields-that-come-later), as until then no type can be created:
+
+```json
+{ "accounts": [{ "id": "…", "types": { "email": { "create": false, "why": "noAddress" } } }] }
+```
+
+- `addressKinds` is left out for a type with no addresses.
 - `create` is true if the type has `compose` and, when it sends, the account holds an address of one of
   its `addressKinds`. `why` is a code.
 - A thread gives how many messages of each type it holds, as `types`, so a list can say "Email" or
@@ -140,10 +147,19 @@ Core keeps the values and never reads them, so an app can add a setting with no 
   "types": { "email": { "name": "…", "finish": "…" } } }
 ```
 
+So far core's own are `error.` and each [kind of error](#errors), and `label.` and each list that `GET /threads` takes.
+
+- **`lang` is any tag of BCP 47,** and has to be there. The reply repeats it as it was written. Capital letters make no
+  difference. A language that there are no words in gives English, and isn't an error. What isn't a tag is a 400.
+- **Any login may ask, also one with no account,** as the first screen needs words too. Nothing in them is private.
 - **Core's other replies hold codes and data, never sentences.** The client looks up a code in the words it
   holds. A client must expect a code that has no phrase.
-- **Startup gives the `version` of the words and the languages there are.** A client asks again only if
-  the version or the language has changed, and keeps the last set, so it works offline.
+- **Startup gives the `version` of the words and the languages there are,** as `"words": { "version": "…",
+  "languages": ["en", "mi"] }`. A client asks again only if the version or the language has changed, and keeps the last
+  set, so it works offline.
+- **The version is a hash of every phrase in every language.** So it changes when any of them does or a type is added, and
+  a new icon leaves it as it was. Only compare it.
+- **A language is listed if core or any type has a word in it,** so some may have only a few.
 - **Dates are UTC timestamps and counts are numbers.** Formatting them is the client's work.
 - **An account has a `language`,** chosen by its owner, and set at first to the one the client was using. A client may
   ask for words in another.

@@ -371,6 +371,14 @@
         ],
         "type": "object"
       },
+      "ClientPhrase": {
+        "description": "Plain text in ICU MessageFormat, with only `{name}` and `{name, plural, …}`. It is never HTML",
+        "examples": [
+          "Inbox"
+        ],
+        "minLength": 1,
+        "type": "string"
+      },
       "Committed": {
         "description": "Where core has put a message",
         "properties": {
@@ -1027,6 +1035,63 @@
         ],
         "type": "object"
       },
+      "MessageType": {
+        "description": "What a client needs to show messages of a type. Its name and other phrases are in the words",
+        "properties": {
+          "addressKinds": {
+            "description": "The kinds of address that its messages have. A type with none has no such field",
+            "examples": [
+              [
+                "madeup"
+              ]
+            ],
+            "items": {
+              "pattern": "^[a-z][a-zA-Z0-9]{0,31}$",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "audience": {
+            "description": "Who can ever see a message: `participants` are those in it, and `account` only those with access to the account.\nTake a new one as `account`\n",
+            "examples": [
+              "participants"
+            ],
+            "pattern": "^[a-z][a-zA-Z0-9]*$",
+            "type": "string"
+          },
+          "icon": {
+            "description": "The name of a picture, such as `envelope` or `message`. Each client draws its own. There may be new ones, and\nthen show none\n",
+            "examples": [
+              "message"
+            ],
+            "pattern": "^[a-z][a-zA-Z0-9]*$",
+            "type": "string"
+          },
+          "tone": {
+            "description": "What a message of the type means, such as `plain` or `private`. Take a new one as `plain`",
+            "examples": [
+              "plain"
+            ],
+            "pattern": "^[a-z][a-zA-Z0-9]*$",
+            "type": "string"
+          },
+          "type": {
+            "description": "Its name, as a message has it",
+            "examples": [
+              "madeup"
+            ],
+            "pattern": "^[a-z][a-zA-Z0-9]{0,31}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "icon",
+          "tone",
+          "audience"
+        ],
+        "type": "object"
+      },
       "Outcome": {
         "description": "Failed is an error that is not a refusal, so it proves nothing",
         "enum": [
@@ -1383,10 +1448,35 @@
               "$ref": "#/components/schemas/Account"
             },
             "type": "array"
+          },
+          "types": {
+            "description": "Every type of message that there is, in the order of their names",
+            "examples": [
+              [
+                {
+                  "addressKinds": [
+                    "madeup"
+                  ],
+                  "audience": "participants",
+                  "icon": "message",
+                  "tone": "plain",
+                  "type": "madeup"
+                }
+              ]
+            ],
+            "items": {
+              "$ref": "#/components/schemas/MessageType"
+            },
+            "type": "array"
+          },
+          "words": {
+            "$ref": "#/components/schemas/WordsVersion"
           }
         },
         "required": [
-          "accounts"
+          "accounts",
+          "types",
+          "words"
         ],
         "type": "object"
       },
@@ -1507,6 +1597,13 @@
         ],
         "type": "object"
       },
+      "TypeWords": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/ClientPhrase"
+        },
+        "description": "One type's phrases. There may be new ones",
+        "type": "object"
+      },
       "Upload": {
         "description": "How to upload one file. S3 answers 412 if it is there already, which is as good as a success",
         "properties": {
@@ -1577,6 +1674,91 @@
         "required": [
           "key",
           "withinDays"
+        ],
+        "type": "object"
+      },
+      "Words": {
+        "description": "Every phrase that there is, in one language as far as it has them",
+        "properties": {
+          "core": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ClientPhrase"
+            },
+            "description": "Core's own phrases. The name of each says what it is for: `label.inbox` is the list `inbox`, and `error.notFound`\nis the kind of error `notFound`\n",
+            "examples": [
+              {
+                "label.inbox": "Inbox"
+              }
+            ],
+            "type": "object"
+          },
+          "lang": {
+            "description": "The language that was asked for, as it was written. A phrase may be in English all the same",
+            "examples": [
+              "mi"
+            ],
+            "pattern": "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$",
+            "type": "string"
+          },
+          "types": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TypeWords"
+            },
+            "description": "The phrases of each type, by its name. `name` is what the type is called, and `count` is how many messages there\nare, with the plural `count`\n",
+            "examples": [
+              {
+                "madeup": {
+                  "count": "{count, plural, one {# made-up message} other {# made-up messages}}",
+                  "name": "Made up"
+                }
+              }
+            ],
+            "type": "object"
+          },
+          "version": {
+            "$ref": "#/components/schemas/WordsStamp"
+          }
+        },
+        "required": [
+          "lang",
+          "version",
+          "core",
+          "types"
+        ],
+        "type": "object"
+      },
+      "WordsStamp": {
+        "description": "It changes whenever a phrase does, in any language. Only compare it",
+        "examples": [
+          "ba7816bf8f01cfea"
+        ],
+        "pattern": "^[0-9a-f]{16}$",
+        "type": "string"
+      },
+      "WordsVersion": {
+        "description": "What a client needs to know of the words before it asks for them",
+        "properties": {
+          "languages": {
+            "description": "Each language that core or a type has any words in, as a tag of BCP 47. Some may have only a few, and English\nfills the gaps\n",
+            "examples": [
+              [
+                "en",
+                "mi"
+              ]
+            ],
+            "items": {
+              "pattern": "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "version": {
+            "$ref": "#/components/schemas/WordsStamp"
+          }
+        },
+        "required": [
+          "version",
+          "languages"
         ],
         "type": "object"
       }
@@ -2031,7 +2213,7 @@
     },
     "/v1/startup": {
       "get": {
-        "description": "Gives each account that the caller is a member of, with the first page of its inbox. A caller who has none gets a\n403.\n",
+        "description": "Gives each account that the caller is a member of, with the first page of its inbox, and the types of message that\nthere are. A caller who has no account gets a 403.\n",
         "operationId": "startup",
         "responses": {
           "200": {
@@ -2042,7 +2224,7 @@
                 }
               }
             },
-            "description": "The caller's accounts"
+            "description": "The caller's accounts, and what is the same for everyone"
           },
           "400": {
             "$ref": "#/components/responses/InvalidRequest"
@@ -2068,6 +2250,64 @@
           }
         ],
         "summary": "What a client needs to open, in one call",
+        "tags": [
+          "client"
+        ]
+      }
+    },
+    "/v1/words": {
+      "get": {
+        "description": "A phrase that isn't in the language comes in the same one without its region, or else in English. So a language that\nthere are no words in gives English, and is not an error. Startup says which languages there are, and gives the\nversion, so a client asks again only if that has changed.\n\nAny login may ask, also one with no account.\n",
+        "operationId": "words",
+        "parameters": [
+          {
+            "description": "The language, as a tag of BCP 47. Capital letters make no difference",
+            "example": "mi",
+            "in": "query",
+            "name": "lang",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "pattern": "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Words"
+                }
+              }
+            },
+            "description": "The words"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoLogin"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          }
+        },
+        "security": [
+          {
+            "login": [
+              "api"
+            ]
+          }
+        ],
+        "summary": "Every phrase of core and of the types, in one language",
         "tags": [
           "client"
         ]
