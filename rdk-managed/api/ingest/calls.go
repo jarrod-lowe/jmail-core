@@ -5,7 +5,6 @@ package api
 import (
 	"context"
 
-	"github.com/aws/aws-lambda-go/events"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/httpapi"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/lambda/ingest/limits"
 )
@@ -40,11 +39,6 @@ type Calls interface {
 	//
 	// Addresses are compared exactly as they are given.
 	ResolveAddresses(ctx context.Context, request ResolveAddressesRequest, caller limits.Limits) (ResolveAddressesReply, error)
-
-	// OtherTypeCall answers ANY /sys/v1/types/{type}/{path+}.
-	//
-	// It takes every method, and every path under a type that is not in this document.
-	OtherTypeCall(ctx context.Context, request events.APIGatewayV2HTTPRequest, caller limits.Limits) (events.APIGatewayV2HTTPResponse, error)
 
 	httpapi.Problems
 }

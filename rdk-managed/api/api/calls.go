@@ -5,7 +5,6 @@ package api
 import (
 	"context"
 
-	"github.com/aws/aws-lambda-go/events"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/httpapi"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/lambda/api/limits"
 )
@@ -28,11 +27,6 @@ type Calls interface {
 	// Gives each account that the caller is a member of, with the first page of its inbox. A caller who has none gets a
 	// 403.
 	Startup(ctx context.Context, request StartupRequest, caller limits.Limits) (StartupReply, error)
-
-	// Other answers ANY /v1/{path+}.
-	//
-	// It takes every method, and every path under /v1 that is not in this document.
-	Other(ctx context.Context, request events.APIGatewayV2HTTPRequest, caller limits.Limits) (events.APIGatewayV2HTTPResponse, error)
 
 	httpapi.Problems
 }
