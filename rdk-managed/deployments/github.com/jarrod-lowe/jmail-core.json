@@ -20,7 +20,7 @@
     "test": {
       "account": "609788901778",
       "account_name": "jmail",
-      "alarm_topic": "arn:aws:sns:ap-southeast-2:609788901778:rdk-alarms",
+      "alarm_topic": "arn:aws:sns:ap-southeast-2:453430506965:Pushover",
       "apply_role_arn": "arn:aws:iam::609788901778:role/jmail-core-test-rdk-apply",
       "plan_role_arn": "arn:aws:iam::609788901778:role/jmail-core-test-rdk-plan",
       "region": "ap-southeast-2",
