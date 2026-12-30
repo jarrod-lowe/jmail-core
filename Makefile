@@ -21,6 +21,20 @@ create-user:
 	@go run ./cmd/operator create-user -env "$$CREATE_ENV" -name "$$CREATE_NAME" -login "$$CREATE_EMAIL" \
 		-account-name "$$CREATE_ACCOUNT_NAME" -language "$$CREATE_LANGUAGE"
 
+# Gives somebody who lost their passkey a new login, with a password that they use once, and removes all their old ones.
+# Their accounts and messages stay as they are. It says whose login it is, and asks. With DRY_RUN=1 it only says:
+#   make replace-login ENV=test EMAIL=sam@madeup.example DRY_RUN=1
+# If it stops halfway, it says which command finishes it, which has their ID as USER. For the steps, see "Getting back in
+# after losing a passkey" in docs/design/architecture/SECURITY.md.
+.PHONY: replace-login
+replace-login: export REPLACE_ENV = $(call given,ENV)
+replace-login: export REPLACE_EMAIL = $(call given,EMAIL)
+replace-login: export REPLACE_USER = $(call given,USER)
+replace-login: export REPLACE_DRY_RUN = $(call given,DRY_RUN)
+replace-login:
+	@go run ./cmd/operator replace-login -env "$$REPLACE_ENV" -login "$$REPLACE_EMAIL" -user "$$REPLACE_USER" \
+		-dry-run "$$REPLACE_DRY_RUN"
+
 # Gives an address to an account, with the login of AWS_PROFILE:
 #   make claim-address ENV=test ACCOUNT=madeup1 KIND=madeup ADDRESS=someone@madeup.example
 # It is stored exactly as you write it, so write it as its type of message gives it to core.

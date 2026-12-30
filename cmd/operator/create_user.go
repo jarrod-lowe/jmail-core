@@ -13,19 +13,12 @@ import (
 	"unicode/utf8"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider"
-	"github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider/types"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
-	"github.com/aws/aws-sdk-go-v2/service/ssm"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 	"github.com/jarrod-lowe/jmail-core/internal/users"
 )
 
-var (
-	language = regexp.MustCompile(`^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$`) // as in api/openapi.yaml
-	// anIssuer ends with the ID of the user pool.
-	anIssuer = regexp.MustCompile(`^https://[a-z0-9.-]+/([a-z0-9-]+_[A-Za-z0-9]+)$`)
-)
+var language = regexp.MustCompile(`^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$`) // as in api/openapi.yaml
 
 // createUser makes a user of jmail, with an account, for somebody who can log in already. It finds their login by their
 // email address, which it neither stores nor shows.
@@ -83,40 +76,20 @@ func isEmail(s string) bool {
 
 // loginOf finds who logs in to the environment with this address.
 func loginOf(ctx context.Context, cfg aws.Config, env, email string) (users.Login, error) {
-	parameter := "/published/" + env + "/jmail-core/login/issuer" // where rdk/addresses.yaml publishes it
-	published, err := ssm.NewFromConfig(cfg).GetParameter(ctx, &ssm.GetParameterInput{Name: &parameter})
+	pool, err := poolOf(ctx, cfg, env)
 	if err != nil {
 		return users.Login{}, err
 	}
-	issuer := aws.ToString(published.Parameter.Value) // exactly as tokens have it
-	parts := anIssuer.FindStringSubmatch(issuer)
-	if parts == nil {
-		return users.Login{}, errors.New("AWS doesn't say which user pool core has: " + parameter + " is wrong")
-	}
-	var found []types.UserType
-	pages := cognitoidentityprovider.NewListUsersPaginator(cognitoidentityprovider.NewFromConfig(cfg),
-		&cognitoidentityprovider.ListUsersInput{
-			UserPoolId: &parts[1], Filter: aws.String(`email = "` + email + `"`), AttributesToGet: []string{"sub"},
-		})
-	for pages.HasMorePages() { // a page can be empty when there are more
-		page, err := pages.NextPage(ctx)
-		if err != nil {
-			return users.Login{}, err
-		}
-		found = append(found, page.Users...)
-	}
+	found, err := pool.find(ctx, byEmail, email)
 	switch {
+	case err != nil:
+		return users.Login{}, err
 	case len(found) == 0:
 		return users.Login{}, errors.New("nobody logs in with exactly that address: add them to the user pool first")
 	case len(found) > 1:
-		return users.Login{}, errors.New("more than one login has that address, so this can't tell which is meant")
-	case !found[0].Enabled:
+		return users.Login{}, errSeveral
+	case !found[0].enabled:
 		return users.Login{}, errors.New("that login is disabled")
 	}
-	for _, attribute := range found[0].Attributes {
-		if sub := aws.ToString(attribute.Value); aws.ToString(attribute.Name) == "sub" && sub != "" {
-			return users.Login{Issuer: issuer, Subject: sub}, nil
-		}
-	}
-	return users.Login{}, errors.New("AWS doesn't give that login's sub")
+	return found[0].login, nil
 }

@@ -27,9 +27,11 @@ type Login struct{ Issuer, Subject string }
 
 // Partition is the partition key of the login's rows. rdk/api.yaml and rdk/made-up-rows.yaml have the same key. The
 // user's own row about the login has it as its sort key.
-func (l Login) Partition() string { return "LOGIN#" + l.Issuer + "#" + l.Subject }
+func (l Login) Partition() string { return loginPrefix + l.Issuer + "#" + l.Subject }
 
 const (
+	loginPrefix   = "LOGIN#"
+	userPrefix    = "USER#"
 	metaSort      = "META"
 	accountPrefix = "ACCT#"
 	accountList   = "ACCTS" // the partition with every account
@@ -51,14 +53,22 @@ func GoodName(name string) bool {
 // Items are the rows that make the login the user's, and the user a member of the account. The login's own rows have a
 // copy of the user's name and of the membership, so that one partition says what a request needs to know.
 func Items(l Login, u User, account string) []rows.Item {
-	user := "USER#" + u.ID
-	return []rows.Item{
+	return append(loginItems(l, u, []string{account}),
+		item(userPrefix+u.ID, metaSort, "name", u.Name),
+		item(userPrefix+u.ID, accountPrefix+account, "role", owner),
+	)
+}
+
+// loginItems are the rows that make the login the user's.
+func loginItems(l Login, u User, accounts []string) []rows.Item {
+	items := []rows.Item{
+		item(userPrefix+u.ID, l.Partition()),
 		item(l.Partition(), metaSort, "user", u.ID, "name", u.Name),
-		item(l.Partition(), accountPrefix+account),
-		item(user, metaSort, "name", u.Name),
-		item(user, accountPrefix+account, "role", owner),
-		item(user, l.Partition()),
 	}
+	for _, account := range accounts {
+		items = append(items, item(l.Partition(), accountPrefix+account))
+	}
+	return items
 }
 
 // item is a row with these fields, each a name and its text.
@@ -111,9 +121,7 @@ func Create(
 	ctx context.Context, client *dynamodb.Client, table string, l Login, name string, settings rows.Settings,
 ) (Created, error) {
 	for try := range createTries {
-		if try > 0 { // another change came first, so read again
-			time.Sleep(mathrand.N(time.Duration(try) * 50 * time.Millisecond)) //nolint:gosec // it needn't be hard to guess
-		}
+		wait(try)
 		found, err := find(ctx, client, table, l)
 		if err == nil || !errors.Is(err, ErrNobody) {
 			return found, err
@@ -128,7 +136,7 @@ func Create(
 		for i, row := range items {
 			writes[i].Put = &types.Put{TableName: &table, Item: row, ConditionExpression: aws.String("attribute_not_exists(PK)")}
 		}
-		writes = append(writes, dirlog.Record(table, last, time.Now(), items)...)
+		writes = append(writes, dirlog.Record(table, last, time.Now(), items, nil)...)
 		_, err = client.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{TransactItems: writes})
 		cancelled, ok := errors.AsType[*types.TransactionCanceledException](err)
 		switch {
@@ -139,6 +147,13 @@ func Create(
 		}
 	}
 	return Created{}, errors.New("other changes kept coming first")
+}
+
+// wait lets the change that came first go through, before the next try.
+func wait(try int) {
+	if try > 0 {
+		time.Sleep(mathrand.N(time.Duration(try) * 50 * time.Millisecond)) //nolint:gosec // it needn't be hard to guess
+	}
 }
 
 // find is whose the login is, with its accounts.

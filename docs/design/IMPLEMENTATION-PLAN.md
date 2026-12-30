@@ -171,7 +171,7 @@ hybrid](ARCHITECTURE-CANDIDATES.md#two-hybrids-are-worth-keeping-in-view), befor
 ## Goal 2: log in and call the API
 
 **Done when** you log in with a passkey, run one command, and get back your name and an empty inbox. **That works
-(2026-12-30)**, in test. Only 2.8 is left, which prod needs.
+(2026-12-30)**, in test. Only 2.8 is left, which prod needs. It is built, and still to be tried in test.
 
 | | Needed from rdk | What jmail needs it to do | Before |
 | --- | --- | --- | --- |
@@ -188,7 +188,7 @@ hybrid](ARCHITECTURE-CANDIDATES.md#two-hybrids-are-worth-keeping-in-view), befor
 | 2.5 | core | The `jmail` command: `jmail login` opens Cognito's page in a browser, using a maintained OAuth library. `jmail call GET '/threads?list=inbox'` calls anything and prints the reply | You drive the API as yourself. No token is printed or left readable by others. **Done (2026-12-30):** the owner used `jmail login`, `jmail logout` and `jmail call` in test with a real account |
 | 2.6 | core | The OpenAPI document, starting with `startup` and the errors. Tests check replies against it | A reply that doesn't match fails CI. **Done (2026-12-30)** |
 | 2.7 🔑 | core | Publishes its API and login addresses | Another repo can read them, and nothing private is in them. **Done (2026-12-30):** `jmail-email` reads the API's address |
-| 2.8 | core | The operator command that [replaces a lost login](architecture/SECURITY.md#getting-back-in-after-losing-a-passkey): it links a new login to a user that there is, and removes the old ones. `DIRLOG` learns to record a removed row. **Before 3.22,** so that nobody can be locked out of prod | Somebody with a new login finds their mail as it was. The old login gets `forbidden` |
+| 2.8 | core | The operator command that [replaces a lost login](architecture/SECURITY.md#getting-back-in-after-losing-a-passkey): `make replace-login` makes a new login for a user that there is, and removes the old ones. `DIRLOG` learns to record a removed row. **Before 3.22,** so that nobody can be locked out of prod | Somebody with a new login finds their mail as it was. The old login gets `forbidden`. **Built (2026-12-30),** and still to be tried in AWS |
 
 **2.1 is proved** (2026-12-30). Every setting in [SECURITY.md](architecture/SECURITY.md#sessions) was read back from AWS
 and matches. The owner was added by hand, saved a passkey and logged in again with it. Three things for later steps:

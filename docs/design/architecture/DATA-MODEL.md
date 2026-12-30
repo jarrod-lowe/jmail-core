@@ -46,11 +46,11 @@ later, typically within two days, so code that cares checks `ttl` itself.
 | `ADDR#<kind>#<value>` | `META` | → `account`. `*@domain` allowed |
 | `ACCTS` | `<acct>` | For sweeps and announcements |
 | `MODULES` | `<name>` | The [manifest](MODULES.md#the-manifest) each type or plugin registered, whole, as JSON in `manifest`. A type's `audience` is beside it, so that a condition on the write can refuse a change. One list, so no two have the same name |
-| `DIRLOG` | `META`, `<n, zero-padded>` | The last number used (`seq`), and one row for each change to the rows above except `MODULES` and `APP#`, with `at` and `put`. Kept 90 days. These changes are rare, so one counter is enough |
+| `DIRLOG` | `META`, `<n, zero-padded>` | The last number used (`seq`), and one row for each change to the rows above except `MODULES` and `APP#`, with `at`, `put` and `delete`. Kept 90 days. These changes are rare, so one counter is enough |
 
 **`put` in a `DIRLOG` row holds the rows that the change wrote, whole,** an address's `OWN` row among them. So the repair
-job can write them again without knowing what they mean. `at` is in milliseconds. Removing a row, which nothing does yet,
-will need a list of its own.
+job can write them again without knowing what they mean. **`delete` holds the keys of the rows that it removed,** and is
+left out if there are none. No row is in both. `at` is in milliseconds.
 
 **`<kind>#<value>` can have at most 1,024 bytes,** which is DynamoDB's limit for the sort key that `OWN` has it in. A
 longer address can't be claimed. The contract counts characters, so it allows some that are longer.
@@ -62,6 +62,8 @@ who the caller is with one read. Whatever changes the name has to change every c
 `ACCT#` row has `role`, which is always `owner` so far. The other three have only their keys. **`make create-user`** writes
 them all in one transaction, with the account's `STATE` `META` row. That is also in `put`, so that an account made since a
 restore point comes back whole. IDs of users and accounts are random, and say nothing.
+**`make replace-login`** writes a new login's rows and removes those of all the user's old ones, also in one
+transaction. It adds no new kind of row.
 
 **The made-up rows of the tests** are the same, for the made-up user `madeupuser` and the login that asks for them, but they
 aren't in `ACCTS` or `DIRLOG`. Test's table may still have some rows under `LOGIN#iam#<role>`, from when a caller was an IAM
