@@ -10,8 +10,8 @@ Checked against `ses-mail`'s `main` branch of 2026-12-22.
 | --- | --- | --- | --- |
 | [1](#1-a-deliver-to-jmail-action) | A `deliver-to-jmail` action | Before the first email | **Live** in test and prod since 2026-12-30 ([ses-mail PR 8](https://github.com/jarrod-lowe/ses-mail/pull/8)), turned on in test only |
 | [2](#2-a-rule-to-jmails-queue) | A rule to jmail's queue | Before the first email | **Live** in test since 2026-12-30 ([ses-mail PR 9](https://github.com/jarrod-lowe/ses-mail/pull/9)). Prod gets its rule in step 3.22 |
-| [3](#3-an-endpoint-for-the-raw-email) | An endpoint for the raw email | Before the first email | Not started |
-| [4](#4-published-addresses) | Published addresses | Before the first email | Not started |
+| [3](#3-an-endpoint-for-the-raw-email) | An endpoint for the raw email | Before the first email | **Live** in test since 2026-12-30 ([ses-mail PR 11](https://github.com/jarrod-lowe/ses-mail/pull/11)). Prod gets it in step 3.22 |
+| [4](#4-published-addresses) | Published addresses | Before the first email | **Live** in test since 2026-12-30 ([ses-mail PR 11](https://github.com/jarrod-lowe/ses-mail/pull/11)), and still to be read by `jmail-email`. Prod gets them in step 3.22 |
 | [5](#5-retry-for-24-hours) | Retry for 24 hours, with a dead-letter queue and alarm | Before anyone relies on jmail | **Live** in test since 2026-12-30 ([ses-mail PR 10](https://github.com/jarrod-lowe/ses-mail/pull/10)). Prod gets it with its rule, in step 3.22 |
 | [6](#6-stop-hiding-errors) | Stop hiding errors | Before anyone relies on jmail | **Live** in test and prod since 2026-12-27 ([ses-mail PR 5](https://github.com/jarrod-lowe/ses-mail/pull/5)), and tried in test on 2026-12-30 |
 | [7](#7-the-canary-checks-jmail) | The canary checks jmail | Before anyone relies on jmail | Not started |
@@ -67,7 +67,7 @@ jmail. The [implementation plan](../IMPLEMENTATION-PLAN.md) has the steps.
 
 - **Why:** no repo uses another's storage ([invariant 2](README.md#invariants)). The link can't travel in
   the event, because it would expire while the event waits in a queue.
-- **Scope:** a small Lambda with an IAM-protected URL. It takes an SES message ID and returns a
+- **Scope:** a small Lambda behind an HTTP API that needs a signed request. It takes an SES message ID and returns a
   read-only link to that one email, lasting about 10 minutes. Only `jmail-email`'s `receive` role may
   call it. It answers "not found" separately from "try again", so that a missing email is set aside
   with an alarm and not retried for days.
@@ -75,14 +75,26 @@ jmail. The [implementation plan](../IMPLEMENTATION-PLAN.md) has the steps.
   how far back a replay can go.
 - **Done when:** `receive` can fetch an email with no permission on the bucket, and any other role is
   refused.
+- **Status:** done in test, and tried with real emails, except by `receive` itself, which comes in step 3.18. A temporary
+  role stood in for it. Its link opened that one email and no other. An administrator, an unsigned request and the
+  temporary role after the setting was put back were all refused. Three things were settled with the owner (2026-12-30):
+  - **`ses-mail` works out the role's name,** `jmail-email-<env>-receive`, from its `jmail_deployment` setting. rdk
+    doesn't publish a function's role, on purpose, and needn't. If the function is renamed, `ses-mail` has to change too.
+  - **It is an HTTP API, and not a Lambda's own URL,** because rdk lets a function call only HTTP APIs.
+  - AWS checks the signature and the permission. Then the Lambda checks the role's name, so that even an
+    administrator is refused.
+- **For `receive`:** the call is `GET /v1/emails/{id}/link`, in `ses-mail`'s
+  [OpenAPI document](https://github.com/jarrod-lowe/ses-mail/blob/main/docs/openapi/raw-email.yaml).
+  - Take an email as missing only if the answer's `error.code` is `notFound`. AWS answers 404 by itself for a wrong path.
+  - A link can end early, with the credentials that made it. If one is refused, ask for another.
 
 ## 4. Published addresses
 
 - **Why:** so that neither repo builds the other's names.
-- **Scope:** the endpoint's URL, in SSM Parameter Store. An address only, never data. In 0.3, also the
+- **Scope:** the endpoint's URL and ARN, in SSM Parameter Store. An address only, never data. In 0.3, also the
   topics that carry bounces and complaints.
-- **Where:** `/published/<env>/ses-mail/raw-email/url`, as a plain `String`. That is where rdk's
-  `external-addresses` looks for it. `<env>` is the name of the jmail environment that reads it.
+- **Where:** `/published/<env>/ses-mail/raw-email/url` and `/arn`, as plain `String`s. That is where rdk's
+  `external-api` looks for them, and it needs both. `<env>` is the name of the jmail environment that reads it.
 - **Done when:** `jmail-email` deploys with no name of `ses-mail`'s resources typed into it, only the
   project `ses-mail` and the address `raw-email`.
 
