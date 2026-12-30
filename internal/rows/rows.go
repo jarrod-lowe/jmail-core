@@ -4,6 +4,8 @@ package rows
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strconv"
@@ -88,12 +90,15 @@ func MessageKey(account, message string) Item {
 	return Item{PK: Text(MessagePartition(account, message)), SK: Text("META")}
 }
 
-// MessageInThread is the key of the row that puts a message in a thread. A thread's messages sort by their time, for
-// which 15 digits are enough until after the year 9999. The time isn't before 1970.
+// Position is where a message comes among others: by its time, and then by its ID. Text sorts it, as 15 digits are enough
+// until after the year 9999. The time isn't before 1970.
+func Position(at time.Time, message string) string {
+	return fmt.Sprintf("%015d#%s", at.UnixMilli(), message)
+}
+
+// MessageInThread is the key of the row that puts a message in a thread.
 func MessageInThread(account, thread, message string, at time.Time) Item {
-	return Item{
-		PK: Text(ThreadPartition(account, thread)), SK: Text(fmt.Sprintf("M#%015d#%s", at.UnixMilli(), message)),
-	}
+	return Item{PK: Text(ThreadPartition(account, thread)), SK: Text("M#" + Position(at, message))}
 }
 
 // ThreadPartition is the partition key of a thread's rows.
@@ -103,6 +108,22 @@ func ThreadPartition(account, thread string) string { return "A#" + account + "#
 func ThreadKey(account, thread string) Item {
 	return Item{PK: Text(ThreadPartition(account, thread)), SK: Text("META")}
 }
+
+// StrongKey is the key of the row that says which thread a type's own key leads to. Nothing else has that key, so it
+// leads to one thread. It is hashed, as it can be longer than DynamoDB takes.
+func StrongKey(account, kind, key string) Item { return hashedKey(account, kind, "strong", key) }
+
+// WeakKey is the same for a key that unrelated threads may share, so it leads to several. A strong key is never taken for
+// a weak one, whatever is in them.
+func WeakKey(account, kind, key string) Item { return hashedKey(account, kind, "weak", key) }
+
+func hashedKey(account, kind, strength, key string) Item {
+	hash := sha256.Sum256([]byte(strength + ":" + key))
+	return Item{PK: Text("A#" + account + "#K#" + kind + "#" + hex.EncodeToString(hash[:])), SK: Text("META")}
+}
+
+// OwnPartition is the partition key of the addresses that an account holds. A sort key is the kind, a #, and the address.
+func OwnPartition(account string) string { return "A#" + account + "#OWN" }
 
 // ListPartition is the partition key of the threads in a list, which is any label.
 func ListPartition(account, list string) string { return "A#" + account + "#L#" + list }
