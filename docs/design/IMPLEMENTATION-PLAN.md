@@ -182,10 +182,11 @@ hybrid](ARCHITECTURE-CANDIDATES.md#two-hybrids-are-worth-keeping-in-view), befor
 | 2.1 🔑 | core | User pool, managed login and app client, with [every setting in SECURITY.md](architecture/SECURITY.md#sessions). The app client is for the command line, so it returns to `localhost` | Someone made by hand can add a passkey and log in. **Done (2026-12-30)** |
 | 2.2 🔑 | core | [A way for the tests to log in](RDK-REQUIREMENTS.md#the-test-login) with no person there | The tests after a deploy get a token with our scope. It reaches nothing in prod, as rdk makes no test login there. **Done (2026-12-30)** |
 | 2.3 | core | `/v1/*` needs a login token with jmail's own scope. The tests after each deploy, `make cold-start`, and how `make sample` reads the list, now log in this way. It adds a second test login, with a scope that no call uses, and real calls replace 2.2's check of the token | No token, an ID token and a token without the scope are each refused |
-| 2.4 | core | Rows for users, logins and memberships. The operator command that creates a user and links an issuer and `sub`. `startup` reads them | Startup names the user and account. A valid login with no rows gets `forbidden`. A test login shows this in test, as prod has none |
+| 2.4 | core | Rows for users, logins and memberships. The operator command that creates a user and links an issuer and `sub`. `startup` reads them | Startup names the user and account. A valid login with no rows gets `forbidden`. A test login shows this in test, as prod has none. **Built (2026-12-30),** and still to be tried in AWS |
 | 2.5 | core | The `jmail` command: `jmail login` opens Cognito's page in a browser, using a maintained OAuth library. `jmail call GET /threads` calls anything and prints the reply | You drive the API as yourself. No token is printed or left readable by others. **`jmail login` and `jmail logout` are done (2026-12-30):** the owner used both with the real login pages. `jmail call` waits for 2.3 |
 | 2.6 | core | The OpenAPI document, starting with `startup` and the errors. Tests check replies against it | A reply that doesn't match fails CI. **Done (2026-12-30)** |
 | 2.7 🔑 | core | Publishes its API and login addresses | Another repo can read them, and nothing private is in them. **Done (2026-12-30):** `jmail-email` reads the API's address |
+| 2.8 | core | The operator command that [replaces a lost login](architecture/SECURITY.md#getting-back-in-after-losing-a-passkey): it links a new login to a user that there is, and removes the old ones. `DIRLOG` learns to record a removed row. **Before 3.22,** so that nobody can be locked out of prod | Somebody with a new login finds their mail as it was. The old login gets `forbidden` |
 
 **2.1 is proved** (2026-12-30). Every setting in [SECURITY.md](architecture/SECURITY.md#sessions) was read back from AWS
 and matches. The owner was added by hand, saved a passkey and logged in again with it. Three things for later steps:
@@ -194,6 +195,17 @@ and matches. The owner was added by hand, saved a passkey and logged in again wi
   [people.yaml](../../rdk/people.yaml) and in [`cmd/jmail`](../../cmd/jmail/cognito.go), which have to agree.
 - **A login lasts 30 days,** which is rdk's default.
 - **The login address is Cognito's own.** Moving to a domain name of our own means that everyone adds their passkeys again.
+
+**2.4 is built** (2026-12-30), and these were agreed with the owner:
+
+- **`make create-user ENV=test NAME=… EMAIL=…` finds the login by its email address,** and neither stores nor shows that.
+  They have to be in the user pool already. It makes the user and an account of their own in one transaction, and gives the
+  account's ID, which `make claim-address` needs. Doing it again changes nothing.
+- **An account has a name of its own,** to tell a person's accounts apart. It starts as the user's name, or `ACCOUNT_NAME`.
+- **It starts with a language only,** English unless `LANGUAGE` says otherwise. The step that first uses the time zone, or
+  when a day starts, adds it, also to the accounts that there are by then.
+- **Replacing a login became a step of its own,** 2.8, as it is the first thing that removes a directory row.
+- **A third test login, `stranger`, has no rows,** and shows the `forbidden`. It adds one token to each deployment.
 
 One general `jmail call` is enough for the whole plan, so no later goal needs work on the command.
 
@@ -250,7 +262,7 @@ either order, and that unsigned calls are refused. Since then:
   repo sets that limit on its role, with R16, and AWS holds the role to it. Core doesn't check it as well (the owner,
   2026-12-30). `{type}` is a path variable of its own in every call, which R16 needs.
 - **`make claim-address` works in AWS.** It has claimed `ses-mail`'s test address for a made-up account, which 3.18 can use.
-- **Claims are for made-up accounts** until 2.4 can make real ones. `make claim-address` refuses an account that isn't
+- **An account has to be there first.** 2.4's `make create-user` makes real ones. `make claim-address` refuses an account that isn't
   there. It can't move an address or take one away yet.
 
 **3.17 was tried in test** (2026-12-30), with a made-up event for an address that nobody owned:

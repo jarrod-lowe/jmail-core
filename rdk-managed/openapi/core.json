@@ -253,12 +253,22 @@
             "pattern": "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$",
             "type": "string"
           },
+          "name": {
+            "description": "What the account is called, to tell it from the user's others",
+            "examples": [
+              "Made up"
+            ],
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
           "totals": {
             "$ref": "#/components/schemas/PlaceTotals"
           }
         },
         "required": [
           "id",
+          "name",
           "language",
           "totals",
           "inbox"
@@ -1435,6 +1445,7 @@
                     "threads": []
                   },
                   "language": "en",
+                  "name": "Made up",
                   "totals": {
                     "inbox": {
                       "total": 0,
@@ -1469,11 +1480,15 @@
             },
             "type": "array"
           },
+          "user": {
+            "$ref": "#/components/schemas/User"
+          },
           "words": {
             "$ref": "#/components/schemas/WordsVersion"
           }
         },
         "required": [
+          "user",
           "accounts",
           "types",
           "words"
@@ -1638,6 +1653,32 @@
           "id",
           "url",
           "headers"
+        ],
+        "type": "object"
+      },
+      "User": {
+        "description": "The person that the caller's login belongs to",
+        "properties": {
+          "id": {
+            "examples": [
+              "madeupuser"
+            ],
+            "pattern": "^[a-z0-9]{1,64}$",
+            "type": "string"
+          },
+          "name": {
+            "description": "What the user is called",
+            "examples": [
+              "Sam Sample"
+            ],
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
         ],
         "type": "object"
       },
@@ -2213,7 +2254,7 @@
     },
     "/v1/startup": {
       "get": {
-        "description": "Gives each account that the caller is a member of, with the first page of its inbox, and the types of message that\nthere are. A caller who has no account gets a 403.\n",
+        "description": "Gives who the caller is, each account that they are a member of, with the first page of its inbox, and the types of\nmessage that there are. A caller whose login belongs to no user, or who has no account, gets a 403.\n",
         "operationId": "startup",
         "responses": {
           "200": {
@@ -2224,7 +2265,7 @@
                 }
               }
             },
-            "description": "The caller's accounts, and what is the same for everyone"
+            "description": "The caller, their accounts, and what is the same for everyone"
           },
           "400": {
             "$ref": "#/components/responses/InvalidRequest"

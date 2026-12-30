@@ -21,13 +21,13 @@ func loaded(t *testing.T) *document {
 
 func TestCheckFindsWhatIsWrong(t *testing.T) {
 	const startup, words, limits, resolve = "startup", "words", "checkLimits", "resolveAddresses"
-	const rest = `,"types":[],"words":{"version":"ba7816bf8f01cfea","languages":["en"]}}` // of startup's reply, after the accounts
+	const rest = `,"user":{"id":"u1","name":"Sam"},"types":[],"words":{"version":"ba7816bf8f01cfea","languages":["en"]}}` // of startup's reply, after the accounts
 	for name, tc := range map[string]struct {
 		operation string
 		reply     Reply
 		want      string // in what is found, or nothing if the reply is right
 	}{
-		"right":                        {startup, Reply{200, jsonType, `{"accounts":[{"id":"a1","language":"en","totals":{"inbox":{"total":0,"unread":0}},"inbox":{"threads":[],"more":false}}]` + rest}, ""},
+		"right":                        {startup, Reply{200, jsonType, `{"accounts":[{"id":"a1","name":"Made up","language":"en","totals":{"inbox":{"total":0,"unread":0}},"inbox":{"threads":[],"more":false}}]` + rest}, ""},
 		"right, with nothing left out": {resolve, Reply{200, jsonType, `{}`}, ""},
 		"right, with no body":          {"putMadeUpRows", Reply{204, "", ""}, ""},
 		"right, with a charset":        {startup, Reply{200, jsonType + "; charset=utf-8", `{"accounts":[]` + rest}, ""},
@@ -39,11 +39,13 @@ func TestCheckFindsWhatIsWrong(t *testing.T) {
 		"no such call":                 {"noSuchCall", Reply{200, jsonType, `{}`}, "no such call"},
 		"a status it can't give":       {startup, Reply{404, jsonType, `{"error":{"kind":"notFound"}}`}, "404"},
 		"the wrong content type":       {startup, Reply{200, "text/plain", `{"accounts":[]` + rest}, "text/plain"},
-		"the wrong type":               {startup, Reply{200, jsonType, `{"accounts":[{"id":5,"language":"en","totals":{"inbox":{"total":0,"unread":0}},"inbox":{"threads":[],"more":false}}]` + rest}, "id"},
+		"the wrong type":               {startup, Reply{200, jsonType, `{"accounts":[{"id":5,"name":"Made up","language":"en","totals":{"inbox":{"total":0,"unread":0}},"inbox":{"threads":[],"more":false}}]` + rest}, "id"},
 		"a missing field":              {startup, Reply{200, jsonType, `{}`}, "accounts"},
 		"a field too many":             {startup, Reply{200, jsonType, `{"more":1,"accounts":[]` + rest}, "more"},
-		"a field too many inside":      {startup, Reply{200, jsonType, `{"accounts":[{"id":"a1","language":"en","much":1,"totals":{"inbox":{"total":0,"unread":0}},"inbox":{"threads":[],"more":false}}]` + rest}, "much"},
-		"a field too many in a type":   {startup, Reply{200, jsonType, `{"accounts":[],"types":[{"type":"a","icon":"b","tone":"c","audience":"d","summarise":true}],"words":{"version":"ba7816bf8f01cfea","languages":[]}}`}, "summarise"},
+		"a field too many inside":      {startup, Reply{200, jsonType, `{"accounts":[{"id":"a1","name":"Made up","language":"en","much":1,"totals":{"inbox":{"total":0,"unread":0}},"inbox":{"threads":[],"more":false}}]` + rest}, "much"},
+		"no user":                      {startup, Reply{200, jsonType, `{"accounts":[],"types":[],"words":{"version":"ba7816bf8f01cfea","languages":["en"]}}`}, "user"},
+		"an account with no name":      {startup, Reply{200, jsonType, `{"accounts":[{"id":"a1","name":"","language":"en","totals":{"inbox":{"total":0,"unread":0}},"inbox":{"threads":[],"more":false}}]` + rest}, "name"},
+		"a field too many in a type":   {startup, Reply{200, jsonType, `{"user":{"id":"u1","name":"Sam"},"accounts":[],"types":[{"type":"a","icon":"b","tone":"c","audience":"d","summarise":true}],"words":{"version":"ba7816bf8f01cfea","languages":[]}}`}, "summarise"},
 		"a field too many in an error": {startup, Reply{403, jsonType, `{"error":{"kind":"forbidden","more":1}}`}, "more"},
 		"an optional field misspelt":   {resolve, Reply{200, jsonType, `{"acount":"a1"}`}, "acount"},
 		"not one of the values":        {limits, Reply{200, jsonType, `{"ownRows":"maybe","otherAccount":"refused","directory":"refused","scan":"refused","otherMembership":"refused"}`}, "ownRows"},

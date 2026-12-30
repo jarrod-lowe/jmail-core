@@ -19,6 +19,8 @@ type AWSRefusal struct {
 // An account that the caller is a member of
 type Account struct {
 	Id string `json:"id"`
+	// What the account is called, to tell it from the user's others
+	Name string `json:"name"`
 	// The language that the account's owner chose, as a tag of BCP 47
 	Language string      `json:"language"`
 	Totals   PlaceTotals `json:"totals"`
@@ -187,6 +189,7 @@ type PlaceTotals struct {
 //
 // What a client needs to open
 type Startup struct {
+	User     User      `json:"user"`
 	Accounts []Account `json:"accounts"`
 	// Every type of message that there is, in the order of their names
 	Types []MessageType `json:"types"`
@@ -227,6 +230,15 @@ type TypeCount struct {
 //
 // One type's phrases. There may be new ones
 type TypeWords map[string]ClientPhrase
+
+// User is components.schemas.User in the API's document.
+//
+// The person that the caller's login belongs to
+type User struct {
+	Id string `json:"id"`
+	// What the user is called
+	Name string `json:"name"`
+}
 
 // Words is components.schemas.Words in the API's document.
 //

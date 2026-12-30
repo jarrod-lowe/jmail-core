@@ -9,6 +9,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/madeup"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 	"github.com/jarrod-lowe/jmail-core/internal/tries"
+	"github.com/jarrod-lowe/jmail-core/internal/users"
 	api "github.com/jarrod-lowe/jmail-core/rdk-managed/api/api"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/lambda/api/limits"
 )
@@ -31,11 +32,12 @@ func (h *Handler) CheckLimits(
 
 	_, ownRows := rows.ReadSettings(ctx, client, h.table, ids[0])
 	_, otherAccount := rows.ReadSettings(ctx, client, h.table, madeup.OtherAccount)
+	own := users.Login{Issuer: request.Caller.Issuer, Subject: request.Caller.Subject}
 	_, directory := client.Query(ctx, &dynamodb.QueryInput{
 		TableName:              &h.table,
 		KeyConditionExpression: aws.String(rows.PK + " = :pk"),
 		ExpressionAttributeValues: rows.Item{
-			":pk": &types.AttributeValueMemberS{Value: rows.LoginPartition(request.Caller.Issuer, request.Caller.Subject)},
+			":pk": &types.AttributeValueMemberS{Value: own.Partition()},
 		},
 	})
 	_, scan := client.Scan(ctx, &dynamodb.ScanInput{TableName: &h.table, Limit: aws.Int32(1)})

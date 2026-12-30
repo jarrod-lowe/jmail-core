@@ -348,12 +348,18 @@
           "pattern": "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$",
           "type": "string"
         },
+        "name": {
+          "maxLength": 100,
+          "minLength": 1,
+          "type": "string"
+        },
         "totals": {
           "$ref": "#/$defs/schema.PlaceTotals"
         }
       },
       "required": [
         "id",
+        "name",
         "language",
         "totals",
         "inbox"
@@ -595,11 +601,15 @@
           },
           "type": "array"
         },
+        "user": {
+          "$ref": "#/$defs/schema.User"
+        },
         "words": {
           "$ref": "#/$defs/schema.WordsVersion"
         }
       },
       "required": [
+        "user",
         "accounts",
         "types",
         "words"
@@ -666,6 +676,24 @@
       "additionalProperties": {
         "$ref": "#/$defs/schema.ClientPhrase"
       },
+      "type": "object"
+    },
+    "schema.User": {
+      "properties": {
+        "id": {
+          "pattern": "^[a-z0-9]{1,64}$",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 100,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
       "type": "object"
     },
     "schema.Words": {

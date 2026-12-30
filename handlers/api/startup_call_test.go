@@ -29,6 +29,8 @@ type member struct {
 	accounts []string
 	open     bool // the limit is broken, and lets everything through
 	broken   bool // DynamoDB is down
+	noUser   bool // the login belongs to nobody, though it has accounts
+	noNames  bool // the accounts are from before accounts had names
 	// types has the JSON of each type's manifest, by its name. The credentials for them reach those rows only.
 	types   map[string]string
 	mu      sync.Mutex
@@ -49,7 +51,11 @@ func (m *member) OneAccount(_ context.Context, id string) (aws.Config, error) {
 			return dynamotest.Denied()
 		}
 		if r.Operation == "GetItem" {
-			return http.StatusOK, `{"Item":{"PK":{"S":"x"},"SK":{"S":"META"},"language":{"S":"en"}}}`
+			name := `,"name":{"S":"Account ` + id + `"}`
+			if m.noNames {
+				name = ""
+			}
+			return http.StatusOK, `{"Item":{"PK":{"S":"x"},"SK":{"S":"META"},"language":{"S":"en"}` + name + `}}`
 		}
 		if r.Operation == "BatchGetItem" {
 			return http.StatusOK, `{"Responses":{"jmail-core-test-main":[{"PK":{"S":"A#` + id + `#T#` + madeUpThread + `"},"rev":{"S":"` + madeUpRev + `"},
@@ -94,6 +100,24 @@ func (m *member) Manifests(context.Context) (aws.Config, error) {
 	}).Config(), nil
 }
 
+// OwnLogin is for the login that claims gives, and for nothing else.
+func (m *member) OwnLogin(context.Context) (aws.Config, error) {
+	return dynamotest.New(m.t, func(r dynamotest.Request) (int, string) {
+		if m.broken || r.Operation != "GetItem" || partition(r) != "LOGIN#"+issuer+"#"+subject || r.Body["ConsistentRead"] != true {
+			return dynamotest.Denied()
+		}
+		if m.noUser {
+			return http.StatusOK, `{}`
+		}
+		return http.StatusOK, `{"Item":{"PK":{"S":"x"},"SK":{"S":"META"},"user":{"S":"u1"},"name":{"S":"Sam Sample"}}}`
+	}).Config(), nil
+}
+
+// asSubject is a request of the login that claims gives.
+func asSubject() calls.StartupRequest {
+	return calls.StartupRequest{Caller: httpapi.Login{Issuer: issuer, Subject: subject}}
+}
+
 // partition is the partition key that a request is for, or nothing for a scan.
 func partition(r dynamotest.Request) string {
 	value := r.Body["ExpressionAttributeValues"]
@@ -127,7 +151,7 @@ func newHandler(t *testing.T) *Handler {
 
 func TestStartupGivesEachAccountWithItsOwnCredentials(t *testing.T) {
 	caller := &member{t: t, accounts: []string{"a1", "a2"}}
-	reply, err := newHandler(t).Startup(t.Context(), calls.StartupRequest{}, caller)
+	reply, err := newHandler(t).Startup(t.Context(), asSubject(), caller)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,9 +159,12 @@ func TestStartupGivesEachAccountWithItsOwnCredentials(t *testing.T) {
 	if !ok || len(got.Body.Accounts) != 2 {
 		t.Fatalf("the reply is %#v", reply)
 	}
+	if got.Body.User != (calls.User{Id: "u1", Name: "Sam Sample"}) {
+		t.Errorf("the user is %+v", got.Body.User)
+	}
 	for i, id := range caller.accounts {
 		account := got.Body.Accounts[i]
-		if account.Id != id || account.Language != "en" || account.Totals.Inbox != (calls.Totals{Total: 3, Unread: 2}) {
+		if account.Id != id || account.Name != "Account "+id || account.Language != "en" || account.Totals.Inbox != (calls.Totals{Total: 3, Unread: 2}) {
 			t.Errorf("the account %s is %+v", id, account)
 		}
 		if !reflect.DeepEqual(account.Inbox, onePage) {
@@ -209,7 +236,7 @@ func TestStartupGivesTheTypes(t *testing.T) {
 }
 
 func TestStartupRefusesACallerWithNoAccount(t *testing.T) {
-	reply, err := newHandler(t).Startup(t.Context(), calls.StartupRequest{}, &member{t: t})
+	reply, err := newHandler(t).Startup(t.Context(), asSubject(), &member{t: t})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,9 +246,29 @@ func TestStartupRefusesACallerWithNoAccount(t *testing.T) {
 	apitest.Check(t, "startup", apitest.Returned(t, reply))
 }
 
+// Its membership alone doesn't let a login in.
+func TestStartupRefusesALoginThatIsNobodys(t *testing.T) {
+	reply := send(t, &member{t: t, accounts: []string{"a1"}, noUser: true}, getStartup, claims())
+	if reply.Status != http.StatusForbidden || reply.Body != `{"error":{"kind":"forbidden"}}` {
+		t.Errorf("the status is %d, not 403, or the body is not core's", reply.Status)
+	}
+	apitest.Check(t, "startup", reply)
+}
+
+func TestStartupOfAnAccountWithNoName(t *testing.T) {
+	reply, err := newHandler(t).Startup(t.Context(), asSubject(), &member{t: t, accounts: []string{"a1"}, noNames: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := reply.(calls.Startup200); !ok || got.Body.Accounts[0].Name != "a1" {
+		t.Errorf("the reply is %#v", reply)
+	}
+	apitest.Check(t, "startup", apitest.Returned(t, reply))
+}
+
 func TestStartupFailsIfTheRowsCannotBeRead(t *testing.T) {
 	caller := &member{t: t, accounts: []string{"a1"}, broken: true}
-	if reply, err := newHandler(t).Startup(t.Context(), calls.StartupRequest{}, caller); err == nil {
+	if reply, err := newHandler(t).Startup(t.Context(), asSubject(), caller); err == nil {
 		t.Errorf("the reply is %#v, and no error", reply)
 	}
 }
