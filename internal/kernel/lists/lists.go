@@ -6,31 +6,54 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
+	"maps"
 	"slices"
 	"strconv"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
 // Labels is the name, in a thread's row, of the labels that are on the thread. It is a map, with an Entry for each.
 const Labels = "labels"
 
-// The labels that core's code has to name. Only core puts on All and Unread, which are worked out from the thread's row
-// and aren't among its Labels.
-const (
-	Inbox  = "inbox"
-	Trash  = "trash"
-	Spam   = "spam"
-	All    = "all"
-	Unread = "unread"
-)
-
 // Entry is what a thread's row says of one label: who put it on, and when, in milliseconds.
-func Entry(by string, at int64) types.AttributeValue {
-	return &types.AttributeValueMemberM{Value: rows.Item{"by": rows.Text(by), "at": rows.Number(at)}}
+func Entry(by string, at int64) types.AttributeValue { return entry(by, at, "") }
+
+func entry(by string, at int64, from string) types.AttributeValue {
+	e := rows.Item{"by": rows.Text(by), "at": rows.Number(at)}
+	if from != "" {
+		e["from"] = rows.Text(from)
+	}
+	return &types.AttributeValueMemberM{Value: e}
+}
+
+// Place is the label that is a thread's place. A thread from before threads had labels has none.
+func Place(thread rows.Item) string {
+	for label := range on(thread) {
+		if labels.IsPlace(label) {
+			return label
+		}
+	}
+	return ""
+}
+
+// Move gives a thread's row with another place, and leaves the one that it gets as it was. It says who moved the thread,
+// when, and from where.
+func Move(thread rows.Item, place, by string, at int64) rows.Item {
+	was := Place(thread)
+	now := rows.Item{place: entry(by, at, was)}
+	for label, value := range on(thread) {
+		if label != was && label != place {
+			now[label] = value
+		}
+	}
+	thread = maps.Clone(thread)
+	thread[Labels] = &types.AttributeValueMemberM{Value: now}
+	return thread
 }
 
 // Update makes a thread's rows in lists, and their months, as the change makes the thread. The change must have read
@@ -72,22 +95,27 @@ func add(tx *commit.Tx, account, list string, at time.Time, numbers map[string]i
 
 // of is the lists that a thread is in, in order. A thread from before threads had labels is in none.
 func of(thread rows.Item) []string {
-	labels, _ := thread[Labels].(*types.AttributeValueMemberM)
-	if labels == nil || len(labels.Value) == 0 {
+	on := on(thread)
+	if len(on) == 0 {
 		return nil
 	}
-	var lists []string
-	for label := range labels.Value {
-		lists = append(lists, label)
-	}
-	if labels.Value[Trash] == nil && labels.Value[Spam] == nil {
-		lists = append(lists, All)
-	}
-	if unread(thread) == 1 {
-		lists = append(lists, Unread)
+	lists := slices.Collect(maps.Keys(on))
+	if on[labels.Trash] == nil && on[labels.Spam] == nil {
+		lists = append(lists, labels.All)
+		if unread(thread) == 1 {
+			lists = append(lists, labels.Unread)
+		}
 	}
 	slices.Sort(lists)
 	return lists
+}
+
+// on is the labels that are on a thread, each with its entry.
+func on(thread rows.Item) rows.Item {
+	if v, ok := thread[Labels].(*types.AttributeValueMemberM); ok {
+		return v.Value
+	}
+	return nil
 }
 
 // Fingerprint is a thread's part of the fingerprint of a month. The month's is the sum of them, modulo 2^64, so it

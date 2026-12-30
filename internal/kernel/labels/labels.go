@@ -1,0 +1,54 @@
+// Package labels has the labels that every account has, which are core's own. "Labels" in ORGANISING.md says what core
+// knows about one.
+package labels
+
+import (
+	_ "embed"
+	"encoding/json/v2"
+	"slices"
+)
+
+// The labels that core's code has to name. The others are only in labels.json. Only core puts on All and Unread, which are
+// worked out from a thread's row and aren't among its labels.
+const (
+	Inbox  = "inbox"
+	Trash  = "trash"
+	Spam   = "spam"
+	All    = "all"
+	Unread = "unread"
+)
+
+// place is the set that a thread has exactly one label from.
+const place = "place"
+
+// Label is what core knows about a label.
+type Label struct {
+	ID         string `json:"id"`
+	Set        string `json:"set"`        // a thread has exactly one label from a set. Most labels are in none
+	NeedsTimer bool   `json:"needsTimer"` // by hand, it can only be put on with a timer
+}
+
+//go:embed labels.json
+var file []byte
+
+// BuiltIn are all of them, in the order that a client may show them in. Only a test changes it.
+var BuiltIn = mustRead(file)
+
+func mustRead(data []byte) []Label {
+	var found []Label
+	if err := json.Unmarshal(data, &found, json.RejectUnknownMembers(true)); err != nil {
+		panic("core's own labels can't be read") // the tests read the same file
+	}
+	return found
+}
+
+// IsPlace says whether a label is a place.
+func IsPlace(id string) bool {
+	return slices.ContainsFunc(BuiltIn, func(l Label) bool { return l.ID == id && l.Set == place })
+}
+
+// IsPlaceByHand says whether a person can move a thread there. Nobody can set a timer until step 6.12, so a place that
+// needs one isn't.
+func IsPlaceByHand(id string) bool {
+	return slices.ContainsFunc(BuiltIn, func(l Label) bool { return l.ID == id && l.Set == place && !l.NeedsTimer })
+}

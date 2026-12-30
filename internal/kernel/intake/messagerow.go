@@ -11,6 +11,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/jarrod-lowe/jmail-core/contract"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
@@ -139,7 +140,7 @@ func (d *delivery) newThread(thread string) rows.Item {
 	row["unread"] = &types.AttributeValueMemberBOOL{Value: false}
 	// REMOVE IN STEP 5.3 of docs/design/IMPLEMENTATION-PLAN.md, when rules choose the place. Until then every message
 	// goes in the inbox: one that is suspect, so that it isn't hidden, and one of the account's own.
-	place := lists.Inbox
+	place := labels.Inbox
 	row[lists.Labels] = &types.AttributeValueMemberM{Value: rows.Item{place: lists.Entry("core", d.now().UnixMilli())}}
 	return row
 }
