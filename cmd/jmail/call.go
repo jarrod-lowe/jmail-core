@@ -241,7 +241,7 @@ func (a api) onlyAccount(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("your account couldn't be looked up: %w", err)
 	}
 	var startup struct {
-		Accounts []struct{ ID, Name string } // not every core gives a name
+		Accounts []struct{ ID, Name string }
 	}
 	if json.Unmarshal(answer.body, &startup) != nil {
 		return "", errors.New("your account couldn't be looked up: the API's reply to /v1/startup can't be read")

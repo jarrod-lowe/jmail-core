@@ -66,8 +66,8 @@ that a pull request gets.
   without a login.
 - [handlers/](handlers/): the code of each function.
 - [cmd/jmail/](cmd/jmail/): the [`jmail` command](#the-jmail-command).
-- [cmd/operator/](cmd/operator/): what only the operator may do, such as `make claim-address`. It writes to AWS, so ask the
-  owner first.
+- [cmd/operator/](cmd/operator/): what only the operator may do, such as `make create-user` and
+  `make claim-address`. It writes to AWS, so ask the owner first.
 - [internal/](internal/): what the functions share, such as the keys of rows, and the
   [commit helper](internal/kernel/commit/commit.go).
 - [internal/apitest/](internal/apitest/apitest.go): checks a reply against the API's document, for tests. A new call needs
