@@ -1,5 +1,6 @@
 # shellcheck shell=bash
-# Shared by typescript.sh and the code checks of TypeScript, which source it after checks-lib.sh.
+# Shared by typescript.sh, browser-tests.sh and the code checks of TypeScript, which source it after
+# checks-lib.sh.
 # It is how npm packages are kept in a box (DD-52):
 #
 #   1. The lock file is checked: only packages of the npm registry, each with a hash.
@@ -15,8 +16,22 @@
 node_version=24.24.0
 node_image=docker.io/library/node@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
 
+# The image of the box with a browser: Microsoft's, which has the browser that Playwright needs, so
+# only for the version of Playwright in rdk-managed/browser-tests/package.json (DD-63).
+playwright_version=1.66.1
+# shellcheck disable=SC2034 # browser-tests.sh uses it
+playwright_image=mcr.microsoft.com/playwright@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
+
+# The image that find_box gets and the boxes have, and what else to say to docker run.
+box_image=$node_image
+box_options=()
+
+# The token of the test login that the tests use, if they do: browser-tests.sh sets it.
+login_token=
+
 # shellcheck disable=SC2154 # checks_lib_dir is in checks-lib.sh
 tools_of_rdk=$(cd "$checks_lib_dir/../typescript" 2>/dev/null && pwd) || tools_of_rdk=
+browser_of_rdk=$(cd "$checks_lib_dir/../browser-tests" 2>/dev/null && pwd) || browser_of_rdk=
 
 # read_apps sets apps to the names of the typescript definitions, one on each line.
 read_apps() {
@@ -30,6 +45,18 @@ read_apps() {
     stop "cannot read the list of typescript definitions in rdk-managed/pipeline/checks.json: run rdk apply and commit the result"
   if [ -n "$apps" ] && [ -z "$tools_of_rdk" ]; then
     stop "there is no rdk-managed/typescript, which has the tools' settings: run rdk apply and commit the result"
+  fi
+}
+
+# read_browser_tests sets browser_tests to the names of the browser-tests definitions, one on each
+# line.
+read_browser_tests() {
+  need jq
+  browser_tests=$(jq -er '.browser_tests // [] | if type == "array" and all(.[]; type == "string" and test("^[a-z]([a-z0-9-]*[a-z0-9])?\\z"))
+      then join("\n") else error("not a list of names") end' "$checks_json") ||
+    stop "cannot read the list of browser-tests definitions in rdk-managed/pipeline/checks.json: run rdk apply and commit the result"
+  if [ -n "$browser_tests" ] && { [ -z "$tools_of_rdk" ] || [ -z "$browser_of_rdk" ]; }; then
+    stop "there is no rdk-managed/typescript or no rdk-managed/browser-tests, which have the tools' settings: run rdk apply and commit the result"
   fi
 }
 
@@ -68,17 +95,30 @@ finish_work() {
   trap '' HUP INT TERM
   # One that was interrupted can go on without the command that started it.
   [ -z "$box_tool" ] || "$box_tool" rm -f "$box_name" >/dev/null 2>&1 || true
-  if [ -n "$live" ]; then
-    "$box_tool" rm -f "$box_name-relay" >/dev/null 2>&1 || true
-    "$box_tool" volume rm "$box_name" >/dev/null 2>&1 || true
-    "$box_tool" network rm "$box_name" >/dev/null 2>&1 || true
-  fi
+  close_live
   rm -rf -- "$work" 2>/dev/null || true
   exit "$status"
 }
 
+# open_live makes what two containers share: a volume in memory for a socket, and the network that
+# only the relay is in. close_live removes them, and the relay.
+open_live() {
+  live=yes
+  try "$box_tool" volume create --opt type=tmpfs --opt device=tmpfs --opt o=size=1m,nr_inodes=64,mode=1777,nosuid,nodev,noexec "$box_name" ||
+    stop "$box_tool could not make a volume in memory: see above"
+  try "$box_tool" network create "$box_name" || stop "$box_tool could not make a network for the relay: see above"
+}
+
+close_live() {
+  [ -n "$live" ] || return 0
+  "$box_tool" rm -f "$box_name-relay" >/dev/null 2>&1 || true
+  "$box_tool" volume rm "$box_name" >/dev/null 2>&1 || true
+  "$box_tool" network rm "$box_name" >/dev/null 2>&1 || true
+  live=
+}
+
 # quietly <command>... runs a command whose output can have text of a package's in it. None of
-# it is a command for GitHub, or for a terminal. (The word cannot be guessed, so the output
+# it is a command for GitHub, or for a terminal, and a login's token is not in it. (The word cannot be guessed, so the output
 # cannot end this.)
 quietly() {
   local word='' status=0
@@ -86,10 +126,42 @@ quietly() {
     word=rdk-$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
     printf '::stop-commands::%s\n' "$word"
   fi
-  "$@" 2>&1 </dev/null | LC_ALL=C tr -d '\000-\010\013-\037\177' || status=$?
+  "$@" 2>&1 </dev/null | LC_ALL=C tr -d '\000-\010\013-\037\177' | hide_login || status=$?
   [ -z "$word" ] || printf '\n::%s::\n' "$word"
   return "$status"
 }
+
+# hide_login passes on text without the token of a test login, if login_token has one: a page, a test
+# or an error can print it. Its last part, the signature, is hidden alone too: without that the rest
+# is worth nothing.
+hide_login() {
+  if [ -z "$login_token" ]; then
+    cat
+    return
+  fi
+  RDK_LOGIN_TOKEN=$login_token LC_ALL=C awk '
+    function without(text, secret,   out, at) {
+      while ((at = index(text, secret)) > 0) {
+        out = out substr(text, 1, at - 1) "(the login token)"
+        text = substr(text, at + length(secret))
+      }
+      return out text
+    }
+    BEGIN { token = ENVIRON["RDK_LOGIN_TOKEN"]; n = split(token, part, ".") }
+    { line = without($0, token); if (length(part[n]) >= 16) line = without(line, part[n]); print line; fflush() }'
+}
+
+# hide_login_defs is the same for a text in jq, with the token in the variable RDK_LOGIN_TOKEN.
+# shellcheck disable=SC2016,SC2034 # the $ is of jq, and browser-tests.sh uses it
+hide_login_defs='
+  def without_login:
+    ($ENV.RDK_LOGIN_TOKEN // "") as $token
+    | if $token == "" then . else
+        ($token | split(".") | last) as $end
+        | split($token) | join("(the login token)")
+        | if ($end | length) >= 16 then split($end) | join("(the login token)") else . end
+      end;
+'
 
 # try <command>... is quietly for one whose output matters only when it fails.
 try() {
@@ -136,7 +208,7 @@ pnpm_directory() {
 # box_processor prints the processor of the containers here, as npm names it.
 box_processor() {
   local name=
-  [ -z "$box_tool" ] || name=$("$box_tool" image inspect --format '{{.Architecture}}' "$node_image" 2>/dev/null) || name=
+  [ -z "$box_tool" ] || name=$("$box_tool" image inspect --format '{{.Architecture}}' "$box_image" 2>/dev/null) || name=
   case ${name:-$(uname -m)} in
     arm64 | aarch64) echo arm64 ;;
     *) echo x64 ;;
@@ -271,13 +343,17 @@ find_box() {
   done
   [ -n "$seen" ] || stop "there is no docker or podman here. The code of packages runs only in a container, where it finds nothing of this computer. Install Docker Desktop, Colima with the docker command, or Podman, and start it"
   [ -n "$box_tool" ] || stop "$seen did not answer. The code of packages runs only in a container. Start Docker Desktop, or run colima start or podman machine start, and try again. It says: $(printf '%s' "$said" | tail -n 1)"
-  if "$box_tool" image inspect "$node_image" >/dev/null 2>&1; then return 0; fi
-  echo "getting the image of Node $node_version, once"
+  if "$box_tool" image inspect "$box_image" >/dev/null 2>&1; then return 0; fi
+  if [ "$box_image" = "$node_image" ]; then
+    echo "getting the image of Node $node_version, once"
+  else
+    echo "getting the image with the browser of Playwright $playwright_version, once. It is about 1 GB"
+  fi
   for try in 1 2 3; do
-    if said=$("$box_tool" pull --quiet "$node_image" 2>&1); then return 0; fi
+    if said=$("$box_tool" pull --quiet "$box_image" 2>&1); then return 0; fi
     [ "$try" = 3 ] || sleep 5
   done
-  stop "$box_tool could not get the image $node_image: $(printf '%s' "$said" | tail -n 1)"
+  stop "$box_tool could not get the image $box_image: $(printf '%s' "$said" | tail -n 1)"
 }
 
 # closed_options <name> <network> <memory> <processes> sets options to those of docker run that
@@ -309,14 +385,23 @@ closed_options() {
 # box <staged directory> <empty directory for what it makes> <yes for the service worker>
 # <arguments of node>... runs node in a container of its own.
 box() {
-  local from=$1 to=$2 worker=$3 options relabel status=0
+  local from=$1 to=$2
+  box_options=(--env "RDK_WORKER=$3")
   shift 3
+  closed_box "$from" "$to" "$@"
+}
+
+# closed_box <staged directory> <empty directory for what it makes> <arguments of node>... is box
+# for any image, with box_options.
+closed_box() {
+  local from=$1 to=$2 options relabel status=0
+  shift 2
   [ "$(id -u)" != 0 ] || chmod 777 "$to"
   closed_options "$box_name" none 2g 1024
-  options+=(--env "RDK_WORKER=$worker")
+  options+=(${box_options[@]+"${box_options[@]}"})
   quietly "$box_tool" run "${options[@]}" \
     --mount "type=bind,src=$from,dst=/w,readonly$relabel" --mount "type=bind,src=$to,dst=/out$relabel" \
-    "$node_image" "$@" || status=$?
+    "$box_image" "$@" || status=$?
   if [ "$status" -eq 125 ]; then
     stop "$box_tool could not start the container: see above. If it says that a directory is not there, it has to share $packages_dir with containers, as Colima does with the home directory"
   fi
@@ -332,19 +417,19 @@ max_files=5000
 copy_out() {
   local from=$1 to=$2 odd file name size count=0 all=0 LC_ALL=C
   local names='^([A-Za-z0-9_][A-Za-z0-9_.@+-]*|\.well-known)(/([A-Za-z0-9_][A-Za-z0-9_.@+-]*|\.well-known))*$'
-  [ -d "$from" ] && [ ! -L "$from" ] && [ ! -e "$to" ] || stop "could not copy what was built: $to is there already"
+  [ -d "$from" ] && [ ! -L "$from" ] && [ ! -e "$to" ] || stop "could not copy what the container made: $to is there already"
   odd=$(find "$from" -mindepth 1 ! -type f ! -type d -print | head -n 1)
-  [ -z "$odd" ] || stop "the build made something that is neither a file nor a directory, which it never should. A package may be trying to get at files of this computer: $(printf '%q' "${odd#"$from"/}")"
+  [ -z "$odd" ] || stop "the container made something that is neither a file nor a directory, which it never should. A package may be trying to get at files of this computer: $(printf '%q' "${odd#"$from"/}")"
   while IFS= read -r -d '' file; do
     name=${file#"$from"/}
-    [[ $name =~ $names ]] || stop "the build made a file with a name that rdk does not publish: $(printf '%q' "$name"). Use letters, digits and _ . @ + -, and begin with a letter, a digit or _"
+    [[ $name =~ $names ]] || stop "the container made a file with a name that rdk does not publish: $(printf '%q' "$name"). Use letters, digits and _ . @ + -, and begin with a letter, a digit or _"
     size=$(wc -c <"$file" | tr -d ' ')
     count=$((count + 1))
     all=$((all + size))
-    [ "$size" -le "$max_file" ] || stop "the build made a file of more than 50 MB: $name"
+    [ "$size" -le "$max_file" ] || stop "the container made a file of more than 50 MB: $name"
   done < <(find "$from" -type f -print0)
-  [ "$count" -gt 0 ] || stop "the build made no files"
-  [ "$count" -le "$max_files" ] && [ "$all" -le "$max_all" ] || stop "the build made $count files of $all bytes in all, and at most $max_files files and 200 MB are published"
+  [ "$count" -gt 0 ] || stop "the container made no files"
+  [ "$count" -le "$max_files" ] && [ "$all" -le "$max_all" ] || stop "the container made $count files of $all bytes in all, and at most $max_files files and 200 MB are published"
   mkdir -p -- "$to"
   while IFS= read -r -d '' file; do
     name=${file#"$from"/}
@@ -380,10 +465,7 @@ live_boxes() {
   cp "$tools_of_rdk/relay.mjs" "$work/relay/"
   cp "$tools_of_rdk/dev.mjs" "$dir/"
   chmod -R a+rX "$work/relay" "$dir/dev.mjs"
-  live=yes
-  try "$box_tool" volume create --opt type=tmpfs --opt device=tmpfs --opt o=size=1m,nr_inodes=64,mode=1777,nosuid,nodev,noexec "$box_name" ||
-    stop "$box_tool could not make a volume in memory: see above"
-  try "$box_tool" network create "$box_name" || stop "$box_tool could not make a network for the relay: see above"
+  open_live
   start_relay
   closed_options "$box_name" none 2g 1024
   if changes_are_not_told; then options+=(--env RDK_POLL=yes); fi
@@ -427,4 +509,68 @@ changes_are_not_told() {
     Linux*[Mm]icrosoft* | *"Docker Desktop"*) return 0 ;;
     Linux*) return 1 ;;
   esac
+}
+
+# --- a browser, for the tests of a deployment ---
+
+# stage_browser_tests <directory> makes the directory that the box sees, but for the tests: rdk's
+# part of them, with Playwright. Everything is where it is in the repository, so that an import in a
+# test leads to the same file in an editor.
+stage_browser_tests() {
+  local dir=$1/rdk-managed/browser-tests file
+  pnpm_directory "$dir" "$browser_of_rdk/package.json"
+  cp "$browser_of_rdk/pnpm-lock.yaml" "$dir/"
+  install_packages "$dir"
+  for file in inside.mjs login.mjs playwright.config.mjs rdk.ts reporter.mjs tsconfig.json; do cp "$browser_of_rdk/$file" "$dir/"; done
+  chmod -R a+rX "$1"
+}
+
+# stage_tests_of <definition> <directory> puts the tests of one definition there, in the place of
+# those of another. A file with a dot at the start of its name can have a secret in it, and stays out.
+stage_tests_of() {
+  local from=browser-tests/$1 dir=$2 odd
+  # shellcheck disable=SC2154 # repo_root is in lib.sh
+  [ -d "$repo_root/$from" ] && [ ! -L "$repo_root/$from" ] || stop "there is no directory $from: run rdk apply, and commit the tests that it writes"
+  odd=$(cd "$repo_root" && find "$from" -name '.*' -prune -o -name node_modules -prune -o ! -type f ! -type d -print | head -n 1)
+  [ -z "$odd" ] || stop "$odd is neither a file nor a directory: a link does not work here, as only the tests' own files are in the container"
+  rm -rf -- "$dir/browser-tests"
+  mkdir -p -- "$dir/browser-tests"
+  cp -R "$repo_root/$from" "$dir/browser-tests/"
+  find "$dir/browser-tests" -mindepth 1 \( -name '.*' -o -name node_modules \) -prune -exec rm -rf {} +
+  chmod -R a+rX "$dir/browser-tests"
+}
+
+# start_way_out <host:port,...> starts the relay for the box of a browser: the only container with
+# a network, which passes connections to these and no others (relay.mjs).
+start_way_out() {
+  local options relabel try
+  rm -rf -- "$work/relay"
+  mkdir -- "$work/relay"
+  cp "$browser_of_rdk/relay.mjs" "$work/relay/"
+  chmod -R a+rX "$work/relay"
+  open_live
+  closed_options "$box_name-relay" "$box_name" 256m 64
+  options+=(--env "RDK_ALLOWED=$1" --mount "type=bind,src=$work/relay,dst=/w,readonly$relabel" --mount "type=volume,src=$box_name,dst=/run/rdk")
+  try "$box_tool" run --detach "${options[@]}" "$box_image" relay.mjs || stop "$box_tool could not start the relay: see above"
+  for ((try = 0; try < 100; try++)); do
+    case $("$box_tool" logs "$box_name-relay" 2>&1) in *ready*) return 0 ;; esac
+    sleep 0.2
+  done
+  stop "the relay did not start: $("$box_tool" logs "$box_name-relay" 2>&1 | LC_ALL=C tr -cd '\040-\176' | tail -c 300)"
+}
+
+# not_passed <refused|failed> prints what the relay did not pass, one on each line.
+not_passed() {
+  "$box_tool" logs "$box_name-relay" 2>/dev/null | LC_ALL=C tr -cd '\012\040-\176' | sed -n "s/^$1 //p"
+}
+
+# browser_box <staged directory> <empty directory for results> <definition> <arguments of
+# Playwright>... runs the tests of a definition, in a container with no network. What the tests are
+# told is in box_options.
+browser_box() {
+  local dir=$1 out=$2
+  shift 2
+  box_options+=(--env "RDK_TESTS=$1" --mount "type=volume,src=$box_name,dst=/run/rdk,readonly")
+  shift
+  closed_box "$dir" "$out" rdk-managed/browser-tests/inside.mjs "$@"
 }

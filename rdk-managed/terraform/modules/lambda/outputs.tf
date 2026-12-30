@@ -32,3 +32,26 @@ output "log_group_name" {
   value       = aws_cloudwatch_log_group.this.name
   description = "Name of the function's log group."
 }
+
+locals {
+  shown = {
+    namespace  = "AWS/Lambda"
+    dimensions = { FunctionName = aws_lambda_function.this.function_name }
+    region     = aws_lambda_function.this.region
+  }
+}
+
+# What belongs on the project's dashboard (DD-62): the alarms, and the lines for each of its graphs.
+# The graphs are in the module of the kind dashboard.
+output "dashboard" {
+  value = {
+    alarms = [aws_cloudwatch_metric_alarm.errors.arn]
+    lines = {
+      function_runs     = [merge(local.shown, { metric = "Invocations" })]
+      function_failures = [merge(local.shown, { metric = "Errors" })]
+      function_refused  = [merge(local.shown, { metric = "Throttles" })]
+      function_time     = [merge(local.shown, { metric = "Duration" })]
+    }
+  }
+  description = "What the project's dashboard shows of this function: ARNs of alarms, and lines for graphs."
+}

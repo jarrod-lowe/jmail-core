@@ -51,11 +51,17 @@ func NewLogin(t testing.TB, variable, name string) Login {
 	if v == loginOff {
 		t.Skip("this needs the test login " + name + ", and test logins are off in this environment. A policy/user-pool can turn them on: allow_test_logins")
 	}
-	l := Login{name: name}
-	if err := json.Unmarshal([]byte(v), &l.app); err != nil || l.app.region() == "" || l.app.Client == "" || l.app.URL == "" {
+	l, ok := newLogin(v, name)
+	if !ok {
 		t.Fatalf("%s does not say how to log in as %s: rdk and the deployment may not be of one version", variable, name)
 	}
 	return l
+}
+
+func newLogin(data, name string) (Login, bool) {
+	l := Login{name: name}
+	err := json.Unmarshal([]byte(data), &l.app)
+	return l, err == nil && l.app.region() != "" && l.app.Client != "" && l.app.URL != ""
 }
 
 // region is in the ID of a pool: ap-southeast-2_AbCdEfGhI.

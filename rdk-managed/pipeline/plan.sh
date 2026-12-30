@@ -2,7 +2,7 @@
 # plan.sh <environment>: plans one environment and writes a summary of the
 # changes (never the plan itself, which can hold sensitive values) to
 # $RUNNER_TEMP/rdk-plan-<environment>.md. After that, it fails if a deployment would
-# refuse the plan (check-deletions.sh).
+# refuse the plan (check-records.sh, check-dashboards.sh and check-deletions.sh).
 #
 # Before all that, it gets the settings of the web apps, and checks them (app-settings.sh). So a
 # pull request fails if a deployment could not have them.
@@ -29,7 +29,7 @@ tf="$repo_root/rdk-managed/terraform"
 # The account and region the provider's guard allows come from the deployment's
 # JSON, in a variables file passed after the environment's.
 deployment_vars="$tmp/rdk-deployment-$name.tfvars.json"
-write_deployment_vars "$name" "$deployment_vars"
+write_deployment_vars "$name" "$deployment_vars" read
 # Both hold the whole plan, which can have sensitive values.
 plan="$tmp/rdk-plan-$name.tfplan"
 plan_json="$tmp/rdk-plan-$name.json"
@@ -85,4 +85,9 @@ run_terraform -chdir="$tf" plan -input=false -no-color -lock=false \
   "${var_files[@]}" "-out=$plan"
 terraform -chdir="$tf" show -json "$plan" >"$plan_json"
 "$here/plan-summary.sh" "$name" "$first_plan" "$plan_json" >"$tmp/rdk-plan-$name.md"
-"$here/check-deletions.sh" "$name" "$plan_json"
+# All three, so that one run says all that is wrong.
+stopped=0
+"$here/check-records.sh" "$name" "$plan_json" "$deployment_vars" || stopped=1
+"$here/check-dashboards.sh" "$name" "$plan_json" || stopped=1
+"$here/check-deletions.sh" "$name" "$plan_json" || stopped=1
+[ "$stopped" -eq 0 ] || exit 1

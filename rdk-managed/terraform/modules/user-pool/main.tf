@@ -30,12 +30,21 @@ locals {
   )
 
   region = data.aws_region.current.region
-  login  = "https://${var.name}.auth.${local.region}.amazoncognito.com"
+
+  # The name of our own, if there is one, and none where the environment has no domain.
+  domain = var.domain_name == "" ? [] : [var.domain_name]
+  login  = "https://${var.domain_name == "" ? "${var.name}.auth.${local.region}.amazoncognito.com" : var.domain_name}"
 
   # What each app can ask for, as it sends it. An output tells it to others.
   client_scopes = { for name, client in var.clients : name => concat(["openid"], [for scope in client.scopes : "${aws_cognito_resource_server.this.identifier}/${scope}"]) }
 
   test_logins = var.allow_test_logins ? var.test_logins : {}
+
+  # The projects whose tests may use a login of this pool too. The permissions boundary of their
+  # tests' role looks for its own project in this tag, with a slash on both sides, so that no name
+  # matches a part of another. Where test logins are off there is no tag, and nobody else gets in.
+  for_projects = sort(distinct(flatten([for login in local.test_logins : login.used_by_projects])))
+  project_tag  = length(local.for_projects) == 0 ? {} : { "rdk:test-logins-for" = "/${join("/", local.for_projects)}/" }
 }
 
 # The provider's own resource for a pool cannot say that a passkey counts as MFA, or set the
@@ -44,10 +53,11 @@ locals {
 resource "aws_cloudcontrolapi_resource" "pool" {
   type_name = "AWS::Cognito::UserPool"
 
-  desired_state = jsonencode({
+  # Passkeys belong to one name, and work on no other: our own, if there is one.
+  desired_state = jsonencode(merge({ for name in local.domain : "WebAuthnRelyingPartyID" => name }, {
     UserPoolName       = var.name
     UserPoolTier       = "ESSENTIALS"
-    UserPoolTags       = merge(data.aws_default_tags.this.tags, { Purpose = local.purpose })
+    UserPoolTags       = merge(data.aws_default_tags.this.tags, { Purpose = local.purpose }, local.project_tag)
     DeletionProtection = var.deletion_protection ? "ACTIVE" : "INACTIVE"
 
     # Neither of these two can be changed later.
@@ -73,7 +83,7 @@ resource "aws_cloudcontrolapi_resource" "pool" {
     }
 
     IssuerConfiguration = { Type = "UPDATED" }
-  })
+  }))
 
   lifecycle {
     precondition {
@@ -97,6 +107,49 @@ resource "aws_cognito_user_pool_domain" "this" {
       )
     }
   }
+}
+
+# A name of our own for the login pages (DD-55). The one above stays beside it, so that adding a name
+# deletes nothing. The zone's module makes the records: domain_proof and domain_address say which.
+#
+# CloudFront serves the login pages, so Cognito takes a certificate from us-east-1 only, whatever
+# the project's Region. The new one is there before the old one goes, as AWS deletes none in use.
+resource "aws_acm_certificate" "login" {
+  count = length(local.domain)
+
+  region            = "us-east-1"
+  domain_name       = var.domain_name
+  validation_method = "DNS"
+
+  tags = {
+    Purpose = local.purpose
+  }
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
+# This waits until AWS has seen the record, which takes some minutes.
+resource "aws_acm_certificate_validation" "login" {
+  count = length(local.domain)
+
+  region                  = "us-east-1"
+  certificate_arn         = aws_acm_certificate.login[0].arn
+  validation_record_fqdns = [var.domain_proved]
+
+  timeouts {
+    create = "30m"
+  }
+}
+
+resource "aws_cognito_user_pool_domain" "own" {
+  count = length(local.domain)
+
+  user_pool_id          = aws_cloudcontrolapi_resource.pool.id
+  domain                = var.domain_name
+  certificate_arn       = aws_acm_certificate_validation.login[0].certificate_arn
+  managed_login_version = 2
 }
 
 resource "aws_cognito_resource_server" "this" {
