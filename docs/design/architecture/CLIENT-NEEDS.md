@@ -27,6 +27,7 @@ what. **Designed** means another page says how. **Proposed** means it was missin
 | **Sort new mail** | | | |
 | List what is new, with a summary | `GET /threads`, [summaries](README.md#background-work) | Designed | 3, 7 |
 | Tell a person from a shop or a machine, and what belongs together | [`senderKind` and `about`](ORGANISING.md#who-sent-it-and-what-its-about) | Designed | 5 |
+| Mark a thread read or unread | `read` in `threads:modify`, with [`seen`](ORGANISING.md#moving-a-thread-that-has-just-changed) | Built | 5 |
 | Move a thread, or many, in one call | `threads:modify` | Designed | 5 |
 | Move a thread without hiding a reply that came meanwhile | [`seen`](ORGANISING.md#moving-a-thread-that-has-just-changed) | Designed | 5 |
 | Undo a move | The opposite change, with the timer that the thread had, as [a move cancels it](RULES.md#moving-a-thread-cancels-its-timer) | Designed | 5, 6 |

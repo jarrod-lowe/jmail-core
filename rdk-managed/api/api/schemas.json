@@ -403,6 +403,101 @@
       ],
       "type": "object"
     },
+    "reply.ModifyThreads200": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.ModifiedThreads"
+        },
+        "CacheControl": {
+          "enum": [
+            "no-store"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "CacheControl",
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ModifyThreads400": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ModifyThreads401": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ModifyThreads403": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ModifyThreads404": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ModifyThreads409": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ModifyThreads429": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ModifyThreads500": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
     "reply.Startup200": {
       "properties": {
         "Body": {
@@ -624,6 +719,29 @@
       "required": [
         "Acct",
         "List"
+      ],
+      "type": "object"
+    },
+    "request.ModifyThreads": {
+      "properties": {
+        "Acct": {
+          "maxLength": 64,
+          "pattern": "^[a-z0-9]{1,64}$",
+          "type": "string"
+        },
+        "Body": {
+          "$ref": "#/$defs/schema.ThreadChanges"
+        },
+        "IdempotencyKey": {
+          "maxLength": 255,
+          "pattern": "^[!-~]{1,255}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "Acct",
+        "IdempotencyKey",
+        "Body"
       ],
       "type": "object"
     },
@@ -1137,6 +1255,42 @@
       ],
       "type": "object"
     },
+    "schema.ModifiedThread": {
+      "properties": {
+        "id": {
+          "pattern": "^[a-z2-7]{26,}$",
+          "type": "string"
+        },
+        "problem": {
+          "enum": [
+            "notFound"
+          ],
+          "type": "string"
+        },
+        "thread": {
+          "$ref": "#/$defs/schema.ListedThread"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "schema.ModifiedThreads": {
+      "properties": {
+        "threads": {
+          "items": {
+            "$ref": "#/$defs/schema.ModifiedThread"
+          },
+          "maxItems": 10,
+          "type": "array"
+        }
+      },
+      "required": [
+        "threads"
+      ],
+      "type": "object"
+    },
     "schema.Outcome": {
       "enum": [
         "allowed",
@@ -1224,6 +1378,47 @@
         "accounts",
         "types",
         "words"
+      ],
+      "type": "object"
+    },
+    "schema.ThreadChange": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "maxLength": 64,
+          "pattern": "^[a-z2-7]{26,}$",
+          "type": "string"
+        },
+        "read": {
+          "type": "boolean"
+        },
+        "seen": {
+          "format": "date-time",
+          "maxLength": 30,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?Z$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "read"
+      ],
+      "type": "object"
+    },
+    "schema.ThreadChanges": {
+      "additionalProperties": false,
+      "properties": {
+        "threads": {
+          "items": {
+            "$ref": "#/$defs/schema.ThreadChange"
+          },
+          "maxItems": 10,
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "threads"
       ],
       "type": "object"
     },

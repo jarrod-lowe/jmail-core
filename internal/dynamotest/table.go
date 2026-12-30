@@ -122,19 +122,37 @@ func (t *Table) batch(r Request) (int, string) {
 // query answers a read of one partition, in order, up to the limit if there is one.
 func (t *Table) query(r Request) (int, string) {
 	values, _ := r.Body["ExpressionAttributeValues"].(row)
-	if r.Body["ConsistentRead"] != true || r.Body["KeyConditionExpression"] != "PK = :pk" || len(values) != 1 ||
-		r.Body["FilterExpression"] != nil || r.Body["ExclusiveStartKey"] != nil {
+	from, to, inRange := "", "", false
+	switch r.Body["KeyConditionExpression"] {
+	case "PK = :pk":
+	case "PK = :pk AND SK BETWEEN :from AND :to":
+		from, to, inRange = values[":from"].(row)["S"].(string), values[":to"].(row)["S"].(string), true
+	default:
 		return t.unknown(fmt.Sprintf("the query %v", r.Body))
+	}
+	if r.Body["ConsistentRead"] != true || !inRange && len(values) != 1 || r.Body["FilterExpression"] != nil {
+		return t.unknown(fmt.Sprintf("the query %v", r.Body))
+	}
+	if inRange && from > to {
+		return refuse("ValidationException", nil)
 	}
 	items := []row{}
 	for _, item := range t.rows {
-		if reflect.DeepEqual(item["PK"], values[":pk"]) {
+		sort := item["SK"].(row)["S"].(string)
+		if reflect.DeepEqual(item["PK"], values[":pk"]) && (!inRange || from <= sort && sort <= to) {
 			items = append(items, item)
 		}
 	}
 	slices.SortFunc(items, func(a, b row) int { return strings.Compare(keyOf(a), keyOf(b)) })
 	if r.Body["ScanIndexForward"] == false {
 		slices.Reverse(items)
+	}
+	if start := r.Body["ExclusiveStartKey"]; start != nil {
+		after := slices.IndexFunc(items, func(item row) bool { return keyOf(item) == keyOf(start) })
+		if after < 0 {
+			return t.unknown("a page after a row that isn't there")
+		}
+		items = items[after+1:]
 	}
 	answer := row{}
 	if limit, ok := r.Body["Limit"].(float64); ok && len(items) >= int(limit) {

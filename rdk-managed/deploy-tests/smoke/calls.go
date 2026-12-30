@@ -24,7 +24,7 @@ func Core(t testing.TB) CoreClient {
 }
 
 // LoggedInAs is a client that sends a token of the test login with each call that takes one:
-// CheckLimits PutMadeUpRows LinkFiles GetContent ListThreads GetThread Startup Words. It signs any others.
+// CheckLimits PutMadeUpRows LinkFiles GetContent ListThreads GetThread ModifyThreads Startup Words. It signs any others.
 func (c CoreClient) LoggedInAs(login deploytest.Login) CoreClient {
 	return CoreClient{c.client.LoggedInAs(login)}
 }
@@ -349,6 +349,45 @@ func (c CoreClient) GetThread(request CoreGetThreadRequest) *deploytest.Reply {
 		Query:  request.Query,
 		Header: request.Header,
 		Login:  true,
+	})
+}
+
+// CoreModifyThreadsRequest is a request for modifyThreads.
+type CoreModifyThreadsRequest struct {
+	Acct   string // {acct} in the path
+	Query  url.Values
+	Header http.Header
+	// Body is sent as it is if it is a []byte, and in JSON if it is anything else but nil.
+	Body any
+}
+
+// ModifyThreads sends POST /v1/accounts/{acct}/threads:modify. The call takes a login token of people with the scope api: see LoggedInAs.
+//
+// A thread is unread if the newest message that came in is, so that is the message this marks. Its other messages stay
+// as they are, and so does a thread that no message came to. The reply gives each thread as it is now, which may not be
+// as asked.
+//
+// The changes to all the threads are saved together, or none is. A thread that isn't there has a `problem` in its result,
+// and the others still change. An account that isn't the caller's gets a 404.
+//
+// For 24 hours, a repeat with the same `Idempotency-Key` changes nothing, and gives the threads as they are then. After
+// an error in the 500s, or no answer, the change may have been made: send it again with the same key.
+//
+// A 409 that names `Idempotency-Key` means that the key was used for another request. A 409 with no `fields` means that
+// other changes kept getting in the way, and nothing was changed: try again.
+func (c CoreClient) ModifyThreads(request CoreModifyThreadsRequest) *deploytest.Reply {
+	return c.client.Send(deploytest.Request{
+		Call:   "modifyThreads",
+		Method: "POST",
+		Path:   "/v1/accounts/{acct}/threads:modify",
+		Variables: map[string]string{
+			"acct": request.Acct,
+		},
+		Query:       request.Query,
+		Header:      request.Header,
+		Login:       true,
+		Body:        request.Body,
+		ContentType: "application/json",
 	})
 }
 

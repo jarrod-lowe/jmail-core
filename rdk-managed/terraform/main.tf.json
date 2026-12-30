@@ -222,6 +222,12 @@
           "pool": "people",
           "scope": "${module.people.scopes[\"api\"]}"
         },
+        "POST /v1/accounts/{acct}/threads:modify": {
+          "authorization": "JWT",
+          "function": "api",
+          "pool": "people",
+          "scope": "${module.people.scopes[\"api\"]}"
+        },
         "PUT /sys/v1/checks/accounts/{acct}/limits": {
           "authorization": "AWS_IAM",
           "function": "ingest"

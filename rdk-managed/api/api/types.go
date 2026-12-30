@@ -374,6 +374,43 @@ type MessageType struct {
 	AddressKinds []string `json:"addressKinds,omitzero"`
 }
 
+// ModifiedThread is components.schemas.ModifiedThread in the API's document.
+//
+// A thread after the change, or why there is none. It has either `thread` or `problem`
+type ModifiedThread struct {
+	// The thread, as it was asked for
+	Id     string        `json:"id"`
+	Thread *ListedThread `json:"thread,omitzero"`
+	// There is no such thread
+	Problem *ModifiedThreadProblem `json:"problem,omitzero"`
+}
+
+// ModifiedThreadProblem is components.schemas.ModifiedThread.properties.problem in the API's document.
+//
+// There is no such thread
+type ModifiedThreadProblem string
+
+// The values of ModifiedThreadProblem.
+const (
+	ModifiedThreadProblemNotFound ModifiedThreadProblem = "notFound"
+)
+
+// ModifiedThreads is components.schemas.ModifiedThreads in the API's document.
+//
+// What became of each thread
+type ModifiedThreads struct {
+	// In the order of the request
+	Threads []ModifiedThread `json:"threads"`
+}
+
+// ModifyThreads200CacheControl is components.headers.NoStore.schema in the API's document.
+type ModifyThreads200CacheControl string
+
+// The values of ModifyThreads200CacheControl.
+const (
+	ModifyThreads200CacheControlNoStore ModifyThreads200CacheControl = "no-store"
+)
+
 // Outcome is components.schemas.Outcome in the API's document.
 //
 // Failed is an error that is not a refusal, so it proves nothing
@@ -425,6 +462,28 @@ type Startup struct {
 	// Every type of message that there is, in the order of their names
 	Types []MessageType `json:"types"`
 	Words WordsVersion  `json:"words"`
+}
+
+// ThreadChange is components.schemas.ThreadChange in the API's document.
+//
+// A change to one thread
+type ThreadChange struct {
+	// The thread to change
+	Id string `json:"id"`
+	// Whether to mark it read or unread
+	Read bool `json:"read"`
+	// The `lastAt` of the thread as the client has it. Marking read needs it, and otherwise it counts for nothing. If a
+	// newer message has come in since, that one stays as it is, and so does the thread. The newest one that came in by
+	// then is marked read
+	Seen *time.Time `json:"seen,omitzero"`
+}
+
+// ThreadChanges is components.schemas.ThreadChanges in the API's document.
+//
+// Changes to threads
+type ThreadChanges struct {
+	// Each thread once
+	Threads []ThreadChange `json:"threads"`
 }
 
 // ThreadPage is components.schemas.ThreadPage in the API's document.
