@@ -54,8 +54,9 @@ All under `/v1/accounts/{acct}` except the first five.
   see its own edit.
 - **So far** (3.7), `GET /threads` takes only `list`, which has to be `inbox`, `all` or `unread`, and gives the newest 50
   and whether there are `more`. Older pages and the other labels come in 5.7, and `fields` when a client needs it (the
-  owner, 2026-12-30). Startup gives who the caller is, by ID and name, and each account's name, language,
-  the total and unread count of its inbox, and the first page of that. It also gives [the types](#message-types), and which [words](#languages) there are (3.9).
+  owner, 2026-12-30). Startup gives who the caller is, by ID and name (2.4), and each account's name,
+  language, the total and unread count of its inbox, and the first page of that. It also gives [the types](#message-types),
+  and which [words](#languages) there are (3.9).
 - **A list gives each thread as it is now.** If one changes while core reads the list, it is in its new position, or
   left out if it has gone from the list. So a page can have fewer than 50 while there are more.
 - **A generic client can handle any type** from the common fields and `display`. A client that knows

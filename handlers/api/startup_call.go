@@ -16,8 +16,8 @@ import (
 )
 
 // Startup answers GET /v1/startup, with who the caller is, their accounts and the types of message. rdk has read which
-// accounts those are, and each is read with credentials for that account alone. Whose login it is takes others still. The reads are side by side, as a client waits for
-// this.
+// accounts those are, and each is read with credentials for that account alone. Whose login it is takes others still. The
+// reads are side by side, as a client waits for this.
 func (h *Handler) Startup(
 	ctx context.Context, request api.StartupRequest, caller limits.Limits,
 ) (api.StartupReply, error) {
