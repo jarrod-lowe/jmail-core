@@ -112,7 +112,8 @@ to confirm it. The [`thread.moved` rules](RULES.md#after-a-thread-moves) have ru
 A reply can arrive while a thread is being archived on a phone that hasn't heard of it, above all one that is
 offline. The user would never see it. So **each thread in a `threads:modify` call that moves it or marks it read
 carries `seen`**, the `lastAt` of the thread as the client had it. (It was to be the ID of the newest message, but lists
-don't give that, and this does the same. The owner, 2026-12-31.)
+don't give that. The owner, 2026-12-31.) **The price is that two messages of the same millisecond can't be told apart.** If
+one of them is stored after the client looked, it counts as seen. That is accepted, as it is so unlikely in one thread.
 
 - **If newer incoming messages have arrived, the result is as though they came just after the move.** Archiving then
   leaves the thread in `inbox`, and moving it to `desk` leaves it in `now`. Core takes the unseen messages in order,
