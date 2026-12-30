@@ -52,9 +52,9 @@ days. A bare copy wouldn't do: once core has a message, a better try doesn't rep
 | `deliveryId` | The SES message ID |
 | `sortAt` | When SES received it |
 | `senderVerified` | From SES's own DMARC result in the event: pass is `yes`, fail is `no`, anything else `unknown`. Also `unknown` unless there is exactly one `From` header with one address, as SES and our parser could pick different ones. **Never from an `Authentication-Results` header in the email**, which a sender can forge |
-| `threading.own` | This `Message-ID` |
-| `threading.joins` | `In-Reply-To`, then `References` from last to first. At most 10: the first and the last 9 |
-| `threading.weak` | The subject without `Re:` and similar, on every email. `search` is set only for a reply that has neither header. 30 days, with a shared participant |
+| `threading.own` | `id:` and this `Message-ID`, exactly as written. Left out if there is none |
+| `threading.joins` | The same form: `In-Reply-To`, then `References` from last to first. At most 10: the newest 9, and the oldest |
+| `threading.weak` | `subject:` and the subject in lower case, without tags such as `[club]` at the start or words such as `Re:` and `Fwd:`, on every email that has one. `search` is set only for a reply, not a forward, that has neither header. 30 days, with a shared participant. The words are a short list of our own, as the Go libraries know only English ones. It can grow, and needn't be complete (the owner, 2026-12-31) |
 | `domains`, on `from` | From the part after the `@`, by `contract`'s list of public suffixes and shared hosts |
 | Address value | Lowercased, with an internationalised domain in its ASCII form. The `+tag` is kept |
 | `senderKind` | `notification` for a service in the same table as `variables.reason`. Otherwise `bulk` with `List-Unsubscribe`, `List-Id` or `Precedence: bulk`. Telling a `person` from an `organisation` is a guess from the address and name. **To check** how often it is right, by counts only |
