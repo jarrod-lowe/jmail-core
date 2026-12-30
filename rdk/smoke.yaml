@@ -2,5 +2,5 @@ kind: deploy-tests
 name: smoke
 description: Checks that the API answers signed calls, refuses unsigned ones, and keeps accounts apart
 connections:
-  core: [{ calls: [startup, listThreads, checkLimits, checkAccountLimits, putMadeUpRows, resolveAddresses, prepareMessage, commitMessage] }]
+  core: [{ calls: [startup, listThreads, checkLimits, checkAccountLimits, putMadeUpRows, resolveAddresses, putManifest, prepareMessage, commitMessage] }]
   people: [{ test_login: tester }]

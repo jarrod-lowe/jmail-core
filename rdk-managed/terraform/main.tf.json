@@ -162,6 +162,10 @@
         "PUT /sys/v1/checks/made-up-rows": {
           "authorization": "AWS_IAM",
           "function": "made-up-rows"
+        },
+        "PUT /sys/v1/types/{type}/manifest": {
+          "authorization": "AWS_IAM",
+          "function": "ingest"
         }
       },
       "source": "./modules/http-api"
@@ -302,7 +306,8 @@
             {
               "test": "ForAllValues:StringLike",
               "values": [
-                "A#*"
+                "A#*",
+                "MODULES"
               ],
               "variable": "dynamodb:LeadingKeys"
             },
@@ -487,7 +492,8 @@
             "${module.core.execution_arn}/$default/POST/sys/v1/types/*/accounts/*/messages:prepare",
             "${module.core.execution_arn}/$default/POST/sys/v1/types/*/addresses:resolve",
             "${module.core.execution_arn}/$default/PUT/sys/v1/checks/accounts/*/limits",
-            "${module.core.execution_arn}/$default/PUT/sys/v1/checks/made-up-rows"
+            "${module.core.execution_arn}/$default/PUT/sys/v1/checks/made-up-rows",
+            "${module.core.execution_arn}/$default/PUT/sys/v1/types/*/manifest"
           ]
         },
         {
@@ -503,6 +509,7 @@
             "${module.core.execution_arn}/$default/POST/sys/v1/types/*/accounts/*/*/messages:prepare",
             "${module.core.execution_arn}/$default/POST/sys/v1/types/*/*/addresses:resolve",
             "${module.core.execution_arn}/$default/PUT/sys/v1/checks/accounts/*/*/limits",
+            "${module.core.execution_arn}/$default/PUT/sys/v1/types/*/*/manifest",
             "${module.core.execution_arn}/$default/*%2F*",
             "${module.core.execution_arn}/$default/*%2f*"
           ]

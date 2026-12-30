@@ -19,10 +19,13 @@ const (
 	hash    = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 )
 
-// found answers that these partitions have the rows that were asked for.
+// found answers that these partitions have the rows that were asked for, and that the type is registered.
 func found(partitions ...string) dynamotest.Answer {
 	return func(r dynamotest.Request) (int, string) {
-		if r.Operation != "BatchGetItem" {
+		switch r.Operation {
+		case "GetItem":
+			return http.StatusOK, `{"Item":{"manifest":{"S":"{\"type\":\"madeup\"}"}}}`
+		case "PutItem":
 			return http.StatusOK, `{}`
 		}
 		items := make([]string, 0, len(partitions))
@@ -56,6 +59,10 @@ func TestPrepareMessage(t *testing.T) {
 		"no such account": {found(), "a1", good, http.StatusNotFound, `{"error":{"kind":"notFound"}}`},
 		"not an account's ID": {
 			found(), "a#1", good, http.StatusBadRequest, `{"error":{"kind":"invalidRequest","fields":[{"in":"path","name":"acct"}]}}`,
+		},
+		"not registered": {
+			func(dynamotest.Request) (int, string) { return http.StatusOK, `{}` }, "a1", good,
+			http.StatusConflict, `{"error":{"fields":[{"in":"path","name":"type"}],"kind":"conflict"}}`,
 		},
 		"no files": {
 			found(settings), "a1", preparation(),

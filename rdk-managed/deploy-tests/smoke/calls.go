@@ -114,9 +114,9 @@ type CoreCommitMessageRequest struct {
 
 // CommitMessage sends POST /sys/v1/types/{type}/accounts/{acct}/messages:commit.
 //
-// Prepare the message and upload its files first. A 409 means that a file is missing, or isn't one that was
-// promised last: start again with messages:prepare. A 400 for `/content` means that content.json isn't as the
-// contract says.
+// Prepare the message and upload its files first. A 409 with no `fields` means that a file is missing, or isn't one
+// that was promised last: start again with messages:prepare. A 409 that names `type` in the path means that the type
+// isn't registered. A 400 for `/content` means that content.json isn't as the contract says.
 //
 // A repeat of a delivery changes nothing, and gets the same reply. Another delivery of a message that core has adds
 // the addresses that it was for.
@@ -150,6 +150,8 @@ type CorePrepareMessageRequest struct {
 //
 // A repeat gives the same ID and new links. Files that are already there stay as they are. A message that core
 // has stored already gets no links, as there is nothing left to upload.
+//
+// A 409 means that the type isn't registered.
 func (c CoreClient) PrepareMessage(request CorePrepareMessageRequest) *deploytest.Reply {
 	return c.client.Send(deploytest.Request{
 		Call:   "prepareMessage",
@@ -183,6 +185,38 @@ func (c CoreClient) ResolveAddresses(request CoreResolveAddressesRequest) *deplo
 		Call:   "resolveAddresses",
 		Method: "POST",
 		Path:   "/sys/v1/types/{type}/addresses:resolve",
+		Variables: map[string]string{
+			"type": request.Type,
+		},
+		Query:       request.Query,
+		Header:      request.Header,
+		Body:        request.Body,
+		ContentType: "application/json",
+	})
+}
+
+// CorePutManifestRequest is a request for putManifest.
+type CorePutManifestRequest struct {
+	Type   string // {type} in the path
+	Query  url.Values
+	Header http.Header
+	// Body is sent as it is if it is a []byte, and in JSON if it is anything else but nil.
+	Body any
+}
+
+// PutManifest sends PUT /sys/v1/types/{type}/manifest.
+//
+// Core takes no message of a type that isn't registered. A type sends this whenever a function of its own starts, as
+// the same manifest again changes nothing, and a new one takes the place of the last. If core refuses one, the last
+// good one stays.
+//
+// A 400 names the place that is wrong. A 409 means that the type is registered with another `audience`, which can
+// never change.
+func (c CoreClient) PutManifest(request CorePutManifestRequest) *deploytest.Reply {
+	return c.client.Send(deploytest.Request{
+		Call:   "putManifest",
+		Method: "PUT",
+		Path:   "/sys/v1/types/{type}/manifest",
 		Variables: map[string]string{
 			"type": request.Type,
 		},

@@ -40,8 +40,10 @@ sends it.
   If there has never been a good one, core refuses the type's messages, and they wait in the queue.
 - **Sending the same one again changes nothing.**
 
-Core's Lambdas re-read the stored manifests every 5 minutes. `ingest` also reads the type's again before it drops a
-[variable](#variables) that it doesn't know, as its copy may be older than the message.
+**Core keeps no copy of a manifest in memory.** `ingest` reads the type's from the table for each `prepare` and
+`commit`, and gets the latest (2026-12-30). So a new manifest counts from the next call on. (**This supersedes**
+re-reading them all every 5 minutes, with an extra read before core drops a [variable](#variables) that it doesn't
+know.)
 
 ```json
 {
@@ -65,6 +67,13 @@ Core's Lambdas re-read the stored manifests every 5 minutes. `ingest` also reads
 **That is all that a manifest can have now.** Only `addressKinds` and `detailSchema` may be left out: `addressKinds` for a
 type with no addresses. **Unknown fields are refused, at every level,** and so are unknown phrases, or a misspelt one
 would pass. So core must know a new field before any type sends it.
+
+**The request is the manifest, and the answer is 204 with no body.** If core refuses it, the answer names the place:
+
+| Status, `kind` | When | `fields` |
+| --- | --- | --- |
+| 400 `invalidRequest` | It breaks the contract. Or its `type` isn't the one in the path, so that a type can't register as another | The place in the manifest, such as `/words/en/count` or `/type` |
+| 409 `conflict` | The type is registered with another `audience` | `/audience` in the body |
 
 ### Fields that come later
 
@@ -231,7 +240,10 @@ All repeatable. A type keeps its source item until `commit` succeeds. A type in 
 | `POST …/messages:lookup` | Finds a message by address and canary ID, among the newest at that address, with its labels. For [`ses-mail`'s canary](SES-MAIL-CHANGES.md#7-the-canary-checks-jmail), which needs no knowledge of email's thread keys |
 
 **Errors:** `invalidRequest` (don't retry: set it aside), `notFound`, `conflict` (start again from `prepare`) and
-`serverFail` (retry). An account over quota still accepts incoming messages, and raises an alarm.
+`serverFail` (retry). **For a type that isn't [registered](#1-registration),** `prepare` and `commit` answer `conflict`
+with `"fields": [{ "in": "path", "name": "type" }]`: register, then start again. No other `conflict` of theirs has
+`fields`. `addresses:resolve` answers any type. An account over quota still accepts incoming messages, and raises an
+alarm.
 
 ### Looking up an address
 
@@ -289,8 +301,8 @@ The request is [the envelope](#the-envelope). The answer, once core has the mess
   over 1e125 in size.
 - **An account that doesn't exist is `notFound`.**
 - **It is safe to repeat at any time,** as after a lost answer. A repeat gets the same answer.
-- **For now each message starts a thread,** and core doesn't check that [the type is registered](#1-registration) or that
-  the message was purged. Those come in steps 4.4, 3.9 and 9.3 of the [plan](../IMPLEMENTATION-PLAN.md).
+- **For now each message starts a thread,** and core doesn't check that the message was purged. Those come in steps 4.4
+  and 9.3 of the [plan](../IMPLEMENTATION-PLAN.md).
 
 ### Message ID and duplicates
 

@@ -21,7 +21,17 @@ const account = "account1"
 
 var owned = contract.Address{Kind: "sample", Value: "private@sample.example"}
 
+// start gives a client whose type is registered.
 func start(t *testing.T) (*fakecore.Core, *typekit.Client) {
+	t.Helper()
+	core, client := unregistered(t)
+	if err := client.Register(t.Context(), manifest()); err != nil {
+		t.Fatal(err)
+	}
+	return core, client
+}
+
+func unregistered(t *testing.T) (*fakecore.Core, *typekit.Client) {
 	t.Helper()
 	core := fakecore.New(t)
 	core.Claim(account, owned)
@@ -30,6 +40,16 @@ func start(t *testing.T) (*fakecore.Core, *typekit.Client) {
 		t.Fatal(err)
 	}
 	return core, client
+}
+
+func manifest() contract.Manifest {
+	return contract.Manifest{
+		Type: "sample", ContractVersion: contract.Version, Icon: contract.IconMessage, Tone: contract.TonePlain,
+		Audience: contract.AudienceParticipants,
+		Words: map[string]map[string]string{"en": {
+			contract.PhraseName: "Sample", contract.PhraseCount: "{count, plural, one {# sample} other {# samples}}",
+		}},
+	}
 }
 
 func message() typekit.Message {

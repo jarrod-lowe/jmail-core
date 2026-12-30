@@ -87,6 +87,9 @@ func TestSample(t *testing.T) {
 			t.Errorf("the message is %+v", newest)
 		}
 	}
+	if _, ok := core.Manifest("sample"); !ok {
+		t.Error("the type isn't registered")
+	}
 	if n := len(core.Messages()); n != 2 {
 		t.Errorf("two runs made %d messages", n)
 	}

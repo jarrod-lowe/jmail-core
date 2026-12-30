@@ -195,6 +195,17 @@
       ],
       "type": "object"
     },
+    "reply.PrepareMessage409": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
     "reply.PrepareMessage429": {
       "properties": {
         "Body": {
@@ -207,6 +218,64 @@
       "type": "object"
     },
     "reply.PrepareMessage500": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.PutManifest204": {
+      "type": "object"
+    },
+    "reply.PutManifest400": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.PutManifest403": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.PutManifest409": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.PutManifest429": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.PutManifest500": {
       "properties": {
         "Body": {
           "$ref": "#/$defs/schema.Error"
@@ -327,6 +396,23 @@
       "required": [
         "Type",
         "Acct",
+        "Body"
+      ],
+      "type": "object"
+    },
+    "request.PutManifest": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Manifest"
+        },
+        "Type": {
+          "maxLength": 32,
+          "pattern": "^[a-z][a-zA-Z0-9]{0,31}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "Type",
         "Body"
       ],
       "type": "object"
@@ -745,6 +831,77 @@
       },
       "type": "object"
     },
+    "schema.Manifest": {
+      "additionalProperties": false,
+      "properties": {
+        "addressKinds": {
+          "items": {
+            "maxLength": 32,
+            "pattern": "^[a-z][a-zA-Z0-9]{0,31}$",
+            "type": "string"
+          },
+          "maxItems": 20,
+          "type": "array"
+        },
+        "audience": {
+          "enum": [
+            "participants",
+            "account"
+          ],
+          "type": "string"
+        },
+        "contractVersion": {
+          "$ref": "#/$defs/int64",
+          "enum": [
+            1
+          ],
+          "type": "integer"
+        },
+        "detailSchema": {
+          "maxLength": 64,
+          "pattern": "^[a-z][a-z0-9-]*/[1-9][0-9]*$",
+          "type": "string"
+        },
+        "icon": {
+          "enum": [
+            "envelope",
+            "message"
+          ],
+          "type": "string"
+        },
+        "summarise": {
+          "type": "boolean"
+        },
+        "tone": {
+          "enum": [
+            "plain",
+            "private"
+          ],
+          "type": "string"
+        },
+        "type": {
+          "maxLength": 32,
+          "pattern": "^[a-z][a-zA-Z0-9]{0,31}$",
+          "type": "string"
+        },
+        "words": {
+          "additionalProperties": {
+            "$ref": "#/$defs/schema.Phrases"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "type",
+        "contractVersion",
+        "icon",
+        "tone",
+        "audience",
+        "summarise",
+        "words"
+      ],
+      "type": "object"
+    },
     "schema.Outcome": {
       "enum": [
         "allowed",
@@ -811,6 +968,23 @@
         "kind",
         "value"
       ],
+      "type": "object"
+    },
+    "schema.Phrase": {
+      "maxLength": 1000,
+      "minLength": 1,
+      "type": "string"
+    },
+    "schema.Phrases": {
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "$ref": "#/$defs/schema.Phrase"
+        },
+        "name": {
+          "$ref": "#/$defs/schema.Phrase"
+        }
+      },
       "type": "object"
     },
     "schema.Preparation": {

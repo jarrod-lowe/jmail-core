@@ -5,16 +5,24 @@ memory_mb: 256 # as for api: see docs/design/COLD-START.md
 connections:
   main:
     - { profile: read-only, rows: ["ADDR#*"] }
-    - { profile: read-write, rows: ["A#*"] }
+    - { profile: read-write, rows: ["A#*", "MODULES"] }
   files:
     - { profile: add-only, folder: mail }
     - { profile: read-only, folder: mail } # to check that a message's files are there, before it is stored
 limits:
   directory:
-    description: Who owns which address, and nothing else. For a call that comes before the account is known
+    description: Who owns which address, and what each type registered, and nothing else. Neither is an account's
     allow:
-      main: [{ profile: read-only, rows: ["ADDR#*"] }]
+      main:
+        - { profile: read-only, rows: ["ADDR#*"] }
+        - { profile: read-only, rows: ["MODULES"] }
+  # For the call that registers a type, and no other. All types' rows are in one partition, and AWS can't hold it to less.
+  manifests:
+    description: What each type registered, to read and write, and nothing else
+    allow:
+      main: [{ profile: read-write, rows: ["MODULES"] }]
   # AWS takes 2,048 characters for the policy of one limit, which is too little for all that an account needs.
+  # So one-account has no room for MODULES either.
   one-account:
     description: The rows of the account that the call names, and adding files to it
     values: { account: { from: path.acct } }

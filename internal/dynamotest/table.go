@@ -59,10 +59,14 @@ func (t *Table) answer(r Request) (int, string) {
 	case "Query":
 		return t.query(r)
 	case "PutItem":
-		if r.Body["ConditionExpression"] != nil {
-			return t.unknown("a condition on one row")
-		}
 		item := r.Body["Item"].(row)
+		ok, known := condition(r.Body, t.rows[keyOf(item)])
+		if !known {
+			return t.unknown(fmt.Sprintf("the condition %v", r.Body["ConditionExpression"]))
+		}
+		if !ok {
+			return refuse("ConditionalCheckFailedException", nil)
+		}
 		t.rows[keyOf(item)] = item
 		return reply(row{})
 	case "Scan":
@@ -225,6 +229,9 @@ func condition(o, old row) (ok, known bool) {
 		return old == nil, true
 	case "rev = :was":
 		return old != nil && reflect.DeepEqual(old["rev"], o["ExpressionAttributeValues"].(row)[":was"]), true
+	case "attribute_not_exists(PK) OR #audience = :audience":
+		name, _ := o["ExpressionAttributeNames"].(row)["#audience"].(string)
+		return old == nil || reflect.DeepEqual(old[name], o["ExpressionAttributeValues"].(row)[":audience"]), true
 	}
 	return false, false
 }

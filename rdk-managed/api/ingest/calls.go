@@ -21,9 +21,9 @@ type Calls interface {
 
 	// CommitMessage answers POST /sys/v1/types/{type}/accounts/{acct}/messages:commit.
 	//
-	// Prepare the message and upload its files first. A 409 means that a file is missing, or isn't one that was
-	// promised last: start again with messages:prepare. A 400 for `/content` means that content.json isn't as the
-	// contract says.
+	// Prepare the message and upload its files first. A 409 with no `fields` means that a file is missing, or isn't one
+	// that was promised last: start again with messages:prepare. A 409 that names `type` in the path means that the type
+	// isn't registered. A 400 for `/content` means that content.json isn't as the contract says.
 	//
 	// A repeat of a delivery changes nothing, and gets the same reply. Another delivery of a message that core has adds
 	// the addresses that it was for.
@@ -33,12 +33,24 @@ type Calls interface {
 	//
 	// A repeat gives the same ID and new links. Files that are already there stay as they are. A message that core
 	// has stored already gets no links, as there is nothing left to upload.
+	//
+	// A 409 means that the type isn't registered.
 	PrepareMessage(ctx context.Context, request PrepareMessageRequest, caller limits.Limits) (PrepareMessageReply, error)
 
 	// ResolveAddresses answers POST /sys/v1/types/{type}/addresses:resolve.
 	//
 	// Addresses are compared exactly as they are given.
 	ResolveAddresses(ctx context.Context, request ResolveAddressesRequest, caller limits.Limits) (ResolveAddressesReply, error)
+
+	// PutManifest answers PUT /sys/v1/types/{type}/manifest.
+	//
+	// Core takes no message of a type that isn't registered. A type sends this whenever a function of its own starts, as
+	// the same manifest again changes nothing, and a new one takes the place of the last. If core refuses one, the last
+	// good one stays.
+	//
+	// A 400 names the place that is wrong. A 409 means that the type is registered with another `audience`, which can
+	// never change.
+	PutManifest(ctx context.Context, request PutManifestRequest, caller limits.Limits) (PutManifestReply, error)
 
 	httpapi.Problems
 }
@@ -277,7 +289,7 @@ type PrepareMessageRequest struct {
 	Body Preparation
 }
 
-// PrepareMessageReply is an answer to POST /sys/v1/types/{type}/accounts/{acct}/messages:prepare: PrepareMessage200, PrepareMessage400, PrepareMessage403, PrepareMessage404, PrepareMessage429 or PrepareMessage500.
+// PrepareMessageReply is an answer to POST /sys/v1/types/{type}/accounts/{acct}/messages:prepare: PrepareMessage200, PrepareMessage400, PrepareMessage403, PrepareMessage404, PrepareMessage409, PrepareMessage429 or PrepareMessage500.
 type PrepareMessageReply interface {
 	replyPrepareMessage() httpapi.Reply
 }
@@ -338,6 +350,21 @@ func (r PrepareMessage404) replyPrepareMessage() httpapi.Reply {
 	return httpapi.Reply{
 		Schema:      "reply.PrepareMessage404",
 		Status:      404,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// PrepareMessage409 is the answer 409 to POST /sys/v1/types/{type}/accounts/{acct}/messages:prepare.
+//
+// The type isn't registered. The kind is `conflict`
+type PrepareMessage409 struct {
+	Body Error
+}
+
+func (r PrepareMessage409) replyPrepareMessage() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.PrepareMessage409",
+		Status:      409,
 		ContentType: "application/json", Body: r.Body,
 	}
 }
@@ -456,6 +483,108 @@ type ResolveAddresses500 struct {
 func (r ResolveAddresses500) replyResolveAddresses() httpapi.Reply {
 	return httpapi.Reply{
 		Schema:      "reply.ResolveAddresses500",
+		Status:      500,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// PutManifestRequest is a request to PUT /sys/v1/types/{type}/manifest, checked against the API's document.
+type PutManifestRequest struct {
+	Caller httpapi.Caller `json:"-"`
+	// The caller's type of message
+	Type string
+	// The manifest. Its `type` is the one in the path
+	Body Manifest
+}
+
+// PutManifestReply is an answer to PUT /sys/v1/types/{type}/manifest: PutManifest204, PutManifest400, PutManifest403, PutManifest409, PutManifest429 or PutManifest500.
+type PutManifestReply interface {
+	replyPutManifest() httpapi.Reply
+}
+
+// PutManifest204 is the answer 204 to PUT /sys/v1/types/{type}/manifest.
+//
+// The type is registered with this manifest
+type PutManifest204 struct {
+}
+
+func (r PutManifest204) replyPutManifest() httpapi.Reply {
+	return httpapi.Reply{
+		Schema: "reply.PutManifest204",
+		Status: 204,
+	}
+}
+
+// PutManifest400 is the answer 400 to PUT /sys/v1/types/{type}/manifest.
+//
+// The request is not what this document says. The kind is `invalidRequest`
+type PutManifest400 struct {
+	Body Error
+}
+
+func (r PutManifest400) replyPutManifest() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.PutManifest400",
+		Status:      400,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// PutManifest403 is the answer 403 to PUT /sys/v1/types/{type}/manifest.
+//
+// The caller may not make this call, or has no account and the call needs one. The kind is `forbidden`
+type PutManifest403 struct {
+	Body Error
+}
+
+func (r PutManifest403) replyPutManifest() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.PutManifest403",
+		Status:      403,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// PutManifest409 is the answer 409 to PUT /sys/v1/types/{type}/manifest.
+//
+// The type is registered with another audience. The kind is `conflict`
+type PutManifest409 struct {
+	Body Error
+}
+
+func (r PutManifest409) replyPutManifest() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.PutManifest409",
+		Status:      409,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// PutManifest429 is the answer 429 to PUT /sys/v1/types/{type}/manifest.
+//
+// There are too many requests, so AWS refused this one before it reached core. Try again later
+type PutManifest429 struct {
+	Body AWSRefusal
+}
+
+func (r PutManifest429) replyPutManifest() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.PutManifest429",
+		Status:      429,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// PutManifest500 is the answer 500 to PUT /sys/v1/types/{type}/manifest.
+//
+// Core failed. The kind is `serverFail`
+type PutManifest500 struct {
+	Body Error
+}
+
+func (r PutManifest500) replyPutManifest() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.PutManifest500",
 		Status:      500,
 		ContentType: "application/json", Body: r.Body,
 	}

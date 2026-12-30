@@ -103,9 +103,10 @@ hash, so that it fits (proposed).
 | `call` | How core reaches it. Not for a type |
 | `words` | As for [a type](TYPE-CONTRACT.md#words-and-languages) |
 
-**There is one way to register anything.** A type's manifest has these fields and more, and is sent, checked and kept
-[in the same way](TYPE-CONTRACT.md#1-registration). A plugin has a small function that only registers, on a schedule. It
-sends the manifest to `/sys/v1/modules/<name>/manifest`, IAM-signed. If core refuses it, the last good one stays in use.
+**There is one way to register anything.** (Only types can so far.) A type's manifest has these fields and more, and is
+sent, checked and kept [in the same way](TYPE-CONTRACT.md#1-registration). A plugin has a small function that only
+registers, on a schedule. It sends the manifest to `/sys/v1/modules/<name>/manifest`, IAM-signed. If core refuses it,
+the last good one stays in use.
 
 ## A message type's own
 

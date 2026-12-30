@@ -1,0 +1,18 @@
+// Package madeuptype has the manifests of made-up types of message, for tests and make sample. It isn't in package
+// madeup, so that a function that uses only that one doesn't get all that contract needs to check a manifest.
+package madeuptype
+
+import "github.com/jarrod-lowe/jmail-core/contract"
+
+// Manifest is that of a made-up type with this name. Whoever registers one in AWS has to use this, as its audience can
+// never change there.
+func Manifest(name string) contract.Manifest {
+	return contract.Manifest{
+		Type: name, ContractVersion: contract.Version, Icon: contract.IconMessage, Tone: contract.TonePlain,
+		Audience: contract.AudienceParticipants, AddressKinds: []string{"madeup"}, Summarise: false,
+		Words: map[string]map[string]string{"en": {
+			contract.PhraseName:  "Made up",
+			contract.PhraseCount: "{count, plural, one {# made-up message} other {# made-up messages}}",
+		}},
+	}
+}
