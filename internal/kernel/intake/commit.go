@@ -59,9 +59,11 @@ type Committed struct {
 }
 
 // Commit stores a message of this kind, in a thread of its own. The envelope must have come through
-// contract.ParseEnvelope. The credentials of files are for listing and reading the account's files, and are used for
-// nothing else, as those that New got are never used for that. A delivery that core has seen changes nothing. Another delivery of a message that is there
+// contract.ParseEnvelope. A delivery that core has seen changes nothing. Another delivery of a message that is there
 // adds its addresses.
+//
+// The credentials of files are for listing and reading the account's files, and are used for nothing else. Those that
+// New got are never used for that.
 //
 // Whatever goes wrong, it can be called again. An error other than ErrNoAccount, ErrPrepareAgain and an InvalidError may
 // come after the message was stored.

@@ -259,10 +259,10 @@ neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-even
   caller isn't in. It guards against bugs, not against a compromised Lambda. `limits` in
   [rdk/api.yaml](../../../rdk/api.yaml) says what each may reach.
 - **`ingest` is an exception, until step 3.17** (the owner, 2026-12-30). It has its role's own credentials, which reach
-  every account's rows, and can read and add files for any. The account is in the path of its calls, and rdk can't make a limit
-  from that yet ([R33](../RDK-REQUIREMENTS.md#goal-3-a-real-email-comes-back-from-the-api)). So a mistake in its code
-  could reach the wrong account. No real mail arrives before then. It takes the credentials for an account in one
-  place, so that a limit can replace them there.
+  every account's rows, and can read and add files for any. The account is in the path of its calls, and rdk can't make
+  a limit from that yet ([R33](../RDK-REQUIREMENTS.md#goal-3-a-real-email-comes-back-from-the-api)). So a mistake in its
+  code could reach the wrong account. No real mail arrives before then. It takes the credentials for an account in two
+  functions, one for reading files and one for the rest, so that limits can replace them there.
 - **`GET /sys/v1/checks/limits` proves it after each deploy.** It uses one account's credentials to try another account's
   rows, directory rows and a scan, and AWS has to refuse each. The accounts are made up, and `made-up-rows`, a function
   that can write nothing else, writes them. The tests don't use them in prod.
