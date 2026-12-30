@@ -1,13 +1,13 @@
 [
-  { "id": "inbox", "set": "place" },
-  { "id": "now", "set": "place" },
-  { "id": "listen", "set": "place" },
-  { "id": "desk", "set": "place" },
-  { "id": "think", "set": "place" },
-  { "id": "day", "set": "place", "needsTimer": true },
-  { "id": "archive", "set": "place" },
-  { "id": "trash", "set": "place" },
-  { "id": "spam", "set": "place" },
+  { "id": "inbox", "set": "place", "icon": "inbox" },
+  { "id": "now", "set": "place", "icon": "list" },
+  { "id": "listen", "set": "place", "icon": "headphones", "tab": "waiting" },
+  { "id": "desk", "set": "place", "icon": "desk", "tab": "waiting" },
+  { "id": "think", "set": "place", "icon": "bulb", "tab": "waiting" },
+  { "id": "day", "set": "place", "needsTimer": true, "icon": "calendar", "tab": "waiting" },
+  { "id": "archive", "set": "place", "icon": "archive" },
+  { "id": "trash", "set": "place", "icon": "trash" },
+  { "id": "spam", "set": "place", "icon": "spam" },
   { "id": "all" },
   { "id": "unread" }
 ]

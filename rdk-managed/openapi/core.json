@@ -1944,6 +1944,58 @@
         },
         "type": "object"
       },
+      "Place": {
+        "description": "A place that threads can be in. Its name is in the words, as `label.` and its ID. There may be new ones. `icon`, `tab`\nand `order` are suggestions for showing it\n",
+        "properties": {
+          "canMoveTo": {
+            "description": "Whether a person can move a thread there yet",
+            "examples": [
+              true
+            ],
+            "type": "boolean"
+          },
+          "icon": {
+            "description": "The name of a picture, such as `inbox` or `calendar`. Each client draws its own. There may be new ones, and then\nshow none\n",
+            "examples": [
+              "desk"
+            ],
+            "pattern": "^[a-z][a-zA-Z0-9]*$",
+            "type": "string"
+          },
+          "id": {
+            "description": "Its ID, as a thread has it",
+            "examples": [
+              "desk"
+            ],
+            "pattern": "^[a-z][a-zA-Z0-9]*$",
+            "type": "string"
+          },
+          "order": {
+            "description": "Where it goes among the others, from 1",
+            "examples": [
+              4
+            ],
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "tab": {
+            "description": "The tab to show it under, with the others that have the same. The tab's name is in the words, as `tab.` and this. A\nplace with none has no such field\n",
+            "examples": [
+              "waiting"
+            ],
+            "pattern": "^[a-z][a-zA-Z0-9]*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "icon",
+          "order",
+          "canMoveTo"
+        ],
+        "type": "object"
+      },
       "PlaceTotals": {
         "description": "How many threads there are in places. More places may be added",
         "properties": {
@@ -2184,6 +2236,30 @@
             },
             "type": "array"
           },
+          "places": {
+            "description": "Every place that a thread can be in, which are the same for each account, in their `order`",
+            "examples": [
+              [
+                {
+                  "canMoveTo": true,
+                  "icon": "inbox",
+                  "id": "inbox",
+                  "order": 1
+                },
+                {
+                  "canMoveTo": true,
+                  "icon": "desk",
+                  "id": "desk",
+                  "order": 4,
+                  "tab": "waiting"
+                }
+              ]
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Place"
+            },
+            "type": "array"
+          },
           "types": {
             "description": "Every type of message that there is, in the order of their names",
             "examples": [
@@ -2214,6 +2290,7 @@
         "required": [
           "user",
           "accounts",
+          "places",
           "types",
           "words"
         ],
@@ -2233,7 +2310,7 @@
             "type": "string"
           },
           "place": {
-            "description": "The ID of the place to move it to: `inbox`, `now`, `listen`, `desk`, `think`, `archive`, `trash` or `spam`. Nothing\ncan be moved to `day` yet\n",
+            "description": "The ID of the place to move it to: `inbox`, `now`, `listen`, `desk`, `think`, `archive`, `trash` or `spam`. Startup\nsays which there are, and that nothing can be moved to `day` yet\n",
             "examples": [
               "archive"
             ],
@@ -3212,21 +3289,18 @@
     },
     "/v1/accounts/{acct}/threads": {
       "get": {
-        "description": "Gives up to 50, the one with the latest message first. An account that isn't the caller's gets a 404.",
+        "description": "Gives up to 50, the one with the latest message first. An account that isn't the caller's gets a 404, and a list that\nthere isn't a 400.\n",
         "operationId": "listThreads",
         "parameters": [
           {
-            "description": "Which list. `all` is everything but trash and spam",
+            "description": "Which list: the ID of a place, as startup gives them, or `all` or `unread`. Those two leave out trash and spam\n",
             "example": "inbox",
             "in": "query",
             "name": "list",
             "required": true,
             "schema": {
-              "enum": [
-                "inbox",
-                "all",
-                "unread"
-              ],
+              "maxLength": 32,
+              "pattern": "^[a-z][a-zA-Z0-9]*$",
               "type": "string"
             }
           }
@@ -3268,7 +3342,7 @@
             ]
           }
         ],
-        "summary": "Lists the newest threads of the inbox, of everything or of what is unread",
+        "summary": "Lists the newest threads of a place, of everything or of what is unread",
         "tags": [
           "client"
         ]
@@ -3491,7 +3565,7 @@
     },
     "/v1/startup": {
       "get": {
-        "description": "Gives who the caller is, each account that they are a member of, with the first page of its inbox, and the types of\nmessage that there are. A caller whose login belongs to no user, or who has no account, gets a 403.\n",
+        "description": "Gives who the caller is, each account that they are a member of, with the first page of its inbox, and the places and\nthe types of message that there are. A caller whose login belongs to no user, or who has no account, gets a 403.\n",
         "operationId": "startup",
         "responses": {
           "200": {

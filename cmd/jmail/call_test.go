@@ -418,6 +418,7 @@ func TestStoppedWhileTheAPIIsAsked(t *testing.T) {
 	w.answer = func(_ http.ResponseWriter, r *http.Request) {
 		cancel()
 		<-r.Context().Done()
+		panic(http.ErrAbortHandler) // to send no answer, as one could still arrive while the client closes the connection
 	}
 	_, err := w.run(ctx, "call", "POST", "/v1/x")
 	failsWith(t, err, "stopped", "-idempotency-key "+w.lastCall().header.Get("Idempotency-Key"))

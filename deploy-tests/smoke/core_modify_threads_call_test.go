@@ -158,7 +158,16 @@ func TestCoreModifyThreadsMovesAndPutsBack(t *testing.T) {
 	}
 	for _, place := range []string{"archive", "trash", "spam"} {
 		move(place, seen, "", place, "inbox")
+		// It is the newest thread, so it would be on the first page.
+		for list, want := range map[string]bool{place: true, "inbox": false, "all": place == "archive", "unread": place == "archive"} {
+			if inList(t, list, stored.ThreadID) != want {
+				t.Errorf("in %s: whether the list %s has the thread isn't %t", place, list, want)
+			}
+		}
 		move("inbox", seen, "", "inbox", place)
+		if inList(t, place, stored.ThreadID) || !inList(t, "inbox", stored.ThreadID) {
+			t.Errorf("the thread is still in the list of %s, or isn't back in the inbox's", place)
+		}
 	}
 	// Somebody who hasn't seen its message can't move it.
 	move("archive", "2026-01-01T00:00:00Z", "conflict", "inbox", "spam")

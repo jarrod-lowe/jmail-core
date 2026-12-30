@@ -19,6 +19,23 @@ func TestCoreStartupGivesTheCallersAccount(t *testing.T) {
 	startup(t)
 }
 
+// Each place that startup gives has a name in the words, and a list.
+func TestCoreStartupGivesThePlaces(t *testing.T) {
+	beMember(t)
+	places, words := startup(t).Places, wordsIn(t, "en").Core
+	can := map[string]bool{}
+	for i, p := range places {
+		can[p.ID] = p.CanMoveTo
+		if p.Icon == "" || p.Order != i+1 || words["label."+p.ID] == "" || p.Tab != "" && words["tab."+p.Tab] == "" {
+			t.Errorf("%s has no icon, or no name for it or its tab, or isn't in its order", p.ID)
+		}
+		inList(t, p.ID, noThread)
+	}
+	if !can["inbox"] || !can["trash"] || !can["spam"] || can["day"] || len(can) != len(places) {
+		t.Error("the places aren't those that there are")
+	}
+}
+
 // A login that is ours, and that no user has, gets no further than this. The refusal is core's own. Never let stranger
 // call putMadeUpRows, which would give it a user.
 func TestCoreStartupRefusesALoginThatIsNobodys(t *testing.T) {

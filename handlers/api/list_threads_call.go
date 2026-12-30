@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
 	api "github.com/jarrod-lowe/jmail-core/rdk-managed/api/api"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/lambda/api/limits"
@@ -17,6 +18,11 @@ import (
 func (h *Handler) ListThreads(
 	ctx context.Context, request api.ListThreadsRequest, caller limits.Limits,
 ) (api.ListThreadsReply, error) {
+	if !labels.Is(request.List) {
+		return api.ListThreads400{Body: api.Error{Error: api.ErrorError{
+			Kind: api.ErrorErrorKindInvalidRequest, Fields: []api.ErrorField{{In: api.ErrorFieldInQuery, Name: "list"}},
+		}}}, nil
+	}
 	config, err := caller.OneAccount(ctx, request.Acct)
 	if errors.Is(err, limits.ErrRefused) {
 		return api.ListThreads404{Body: notFound()}, nil
@@ -24,7 +30,7 @@ func (h *Handler) ListThreads(
 	if err != nil {
 		return nil, err
 	}
-	page, err := lists.Newest(ctx, dynamodb.NewFromConfig(config), h.table, request.Acct, string(request.List))
+	page, err := lists.Newest(ctx, dynamodb.NewFromConfig(config), h.table, request.Acct, request.List)
 	if err != nil {
 		return nil, err
 	}
@@ -48,12 +54,12 @@ func listed(t lists.Thread) api.ListedThread {
 	for _, name := range slices.Sorted(maps.Keys(t.Types)) {
 		types = append(types, api.TypeCount{Type: name, Count: t.Types[name]})
 	}
-	labels := make([]api.ThreadLabel, len(t.Labels))
+	on := make([]api.ThreadLabel, len(t.Labels))
 	for i, l := range t.Labels {
-		labels[i] = api.ThreadLabel{Id: l.ID, By: l.By, At: l.At, From: unlessEmpty(l.From)}
+		on[i] = api.ThreadLabel{Id: l.ID, By: l.By, At: l.At, From: unlessEmpty(l.From)}
 	}
 	return api.ListedThread{
 		Id: t.ID, Rev: t.Rev, Subject: t.Subject, People: people, Preview: t.Preview, Unread: t.Unread,
-		LastAt: t.LastAt, Count: t.Count, Types: types, Place: t.Place, Labels: labels,
+		LastAt: t.LastAt, Count: t.Count, Types: types, Place: t.Place, Labels: on,
 	}
 }

@@ -34,6 +34,7 @@ what. **Designed** means another page says how. **Proposed** means it was missin
 | Set, change or clear a thread's timer, alone or with a move | `timer` in `threads:modify`. [**A move without one cancels it**](RULES.md#moving-a-thread-cancels-its-timer) | Designed | 6 |
 | Leave some for later | `leftAt` | [Proposed](#left-for-later) | 10 |
 | **Keep track of threads** | | | |
+| Know which places there are, and how to show them | `places` in startup, with [the words](PROTOCOL.md#languages) | Built | 5 |
 | List a place, with the day each thread comes back, and why one did | [The place's entry](ORGANISING.md#places) on the thread | Designed | 5, 6 |
 | Ask now and then whether a thread is still wanted | `at` and `keptAt`, on [the place's entry](ORGANISING.md#places) | Designed | 10 |
 | Know what is to be done, such as a next step, and how many more there are, and mark one done | [`open`](ORGANISING.md#messages-to-be-done) on the thread, `messages:modify` | Designed | 11 |

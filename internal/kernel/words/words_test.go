@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/jarrod-lowe/jmail-core/contract"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 )
 
 func core(t *testing.T) Phrases {
@@ -36,7 +37,8 @@ func TestCoresOwnPhrases(t *testing.T) {
 	}
 }
 
-// A client looks these up by the codes that the API's document has. rdk makes the file from it.
+// A client looks these up by the codes that the API's document has, which rdk makes the file from, and by those of the
+// labels.
 func TestEveryCodeHasAPhrase(t *testing.T) {
 	raw, err := os.ReadFile("../../../rdk-managed/api/api/schemas.json")
 	if err != nil {
@@ -54,20 +56,25 @@ func TestEveryCodeHasAPhrase(t *testing.T) {
 					}
 				}
 			} `json:"schema.Error"`
-			ListThreads struct {
-				Properties struct{ List codes }
-			} `json:"request.ListThreads"`
 		} `json:"$defs"`
 	}
 	if err := json.Unmarshal(raw, &schemas); err != nil {
 		t.Fatal(err)
 	}
+	var ids, tabs []string
+	for _, l := range labels.BuiltIn {
+		ids = append(ids, l.ID)
+		if l.Tab != "" {
+			tabs = append(tabs, l.Tab)
+		}
+	}
 	for prefix, codes := range map[string][]string{
 		"error.": schemas.Defs.Error.Properties.Error.Properties.Kind.Enum,
-		"label.": schemas.Defs.ListThreads.Properties.List.Enum,
+		"label.": ids,
+		"tab.":   tabs,
 	} {
 		if len(codes) == 0 {
-			t.Errorf("no code for %s was found in the document", prefix)
+			t.Errorf("no code for %s was found", prefix)
 		}
 		for _, code := range codes {
 			if core(t)[english][prefix+code] == "" {

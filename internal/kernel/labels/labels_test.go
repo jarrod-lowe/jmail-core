@@ -20,6 +20,9 @@ func TestThePlaces(t *testing.T) {
 			t.Errorf("there are two of %q", l.ID)
 		}
 		seen[l.ID] = true
+		if !Is(l.ID) {
+			t.Errorf("there is no %q", l.ID)
+		}
 		if IsPlace(l.ID) {
 			all = append(all, l.ID)
 		}
@@ -32,6 +35,19 @@ func TestThePlaces(t *testing.T) {
 	}
 	if want := []string{"inbox", "now", "listen", "desk", "think", "archive", "trash", "spam"}; !slices.Equal(byHand, want) {
 		t.Errorf("the places by hand are %q", byHand)
+	}
+	if places := Places(); !slices.EqualFunc(places, all, func(l Label, id string) bool { return l.ID == id }) {
+		t.Errorf("Places gives %+v", places)
+	}
+	for _, l := range Places() {
+		if l.Icon == "" {
+			t.Errorf("%s has no icon", l.ID)
+		}
+	}
+	for _, id := range []string{"", "nowhere"} {
+		if Is(id) {
+			t.Errorf("%q is a label", id)
+		}
 	}
 	for _, id := range []string{All, Unread, "", "nowhere"} {
 		if IsPlace(id) || IsPlaceByHand(id) {

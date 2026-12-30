@@ -26,6 +26,9 @@ type Label struct {
 	ID         string `json:"id"`
 	Set        string `json:"set"`        // a thread has exactly one label from a set. Most labels are in none
 	NeedsTimer bool   `json:"needsTimer"` // by hand, it can only be put on with a timer
+	// These are suggestions for a client. Core does nothing with them but pass them on.
+	Icon string `json:"icon"`
+	Tab  string `json:"tab"` // the tab to show it under, which it shares with others. Most have none
 }
 
 //go:embed labels.json
@@ -40,6 +43,16 @@ func mustRead(data []byte) []Label {
 		panic("core's own labels can't be read") // the tests read the same file
 	}
 	return found
+}
+
+// Is says whether there is such a label.
+func Is(id string) bool {
+	return slices.ContainsFunc(BuiltIn, func(l Label) bool { return l.ID == id })
+}
+
+// Places are the labels that a thread has exactly one of, in the order that a client may show them in.
+func Places() []Label {
+	return slices.DeleteFunc(slices.Clone(BuiltIn), func(l Label) bool { return l.Set != place })
 }
 
 // IsPlace says whether a label is a place.
