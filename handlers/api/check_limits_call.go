@@ -6,6 +6,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/files"
 	"github.com/jarrod-lowe/jmail-core/internal/madeup"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 	"github.com/jarrod-lowe/jmail-core/internal/tries"
@@ -28,7 +30,11 @@ func (h *Handler) CheckLimits(
 	if err != nil {
 		return nil, err
 	}
-	client := dynamodb.NewFromConfig(config)
+	storedFiles, err := caller.StoredFiles(ctx, ids[0])
+	if err != nil {
+		return nil, err
+	}
+	client, reader := dynamodb.NewFromConfig(config), s3.NewFromConfig(storedFiles)
 
 	_, ownRows := rows.ReadSettings(ctx, client, h.table, ids[0])
 	_, otherAccount := rows.ReadSettings(ctx, client, h.table, madeup.OtherAccount)
@@ -41,15 +47,34 @@ func (h *Handler) CheckLimits(
 		},
 	})
 	_, scan := client.Scan(ctx, &dynamodb.ScanInput{TableName: &h.table, Limit: aws.Int32(1)})
+	_, ownFilesListed := h.list(ctx, reader, ids[0])
+	_, otherFilesListed := h.list(ctx, reader, madeup.OtherAccount)
 	_, otherMembership := caller.OneAccount(ctx, madeup.OtherAccount)
 
 	return api.CheckLimits200{Body: api.LimitChecks{
-		OwnRows:         outcome(ctx, "ownRows", ownRows),
-		OtherAccount:    outcome(ctx, "otherAccount", otherAccount),
-		Directory:       outcome(ctx, "directory", directory),
-		Scan:            outcome(ctx, "scan", scan),
-		OtherMembership: outcome(ctx, "otherMembership", otherMembership),
+		OwnRows:          outcome(ctx, "ownRows", ownRows),
+		OwnFilesListed:   outcome(ctx, "ownFilesListed", ownFilesListed),
+		OtherFileRead:    outcome(ctx, "otherFileRead", h.read(ctx, reader, files.OfAccount(madeup.OtherAccount)+madeup.CheckFile)),
+		OtherFilesListed: outcome(ctx, "otherFilesListed", otherFilesListed),
+		OtherAccount:     outcome(ctx, "otherAccount", otherAccount),
+		Directory:        outcome(ctx, "directory", directory),
+		Scan:             outcome(ctx, "scan", scan),
+		OtherMembership:  outcome(ctx, "otherMembership", otherMembership),
 	}}, nil
+}
+
+func (h *Handler) list(ctx context.Context, client *s3.Client, account string) (*s3.ListObjectsV2Output, error) {
+	return client.ListObjectsV2(ctx, &s3.ListObjectsV2Input{
+		Bucket: &h.bucket, Prefix: aws.String(files.OfAccount(account)), MaxKeys: aws.Int32(1),
+	})
+}
+
+func (h *Handler) read(ctx context.Context, client *s3.Client, name string) error {
+	object, err := client.GetObject(ctx, &s3.GetObjectInput{Bucket: &h.bucket, Key: &name})
+	if err != nil {
+		return err
+	}
+	return object.Body.Close()
 }
 
 func outcome(ctx context.Context, try string, err error) api.Outcome {

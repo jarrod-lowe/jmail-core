@@ -23,6 +23,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/awstest"
 	"github.com/jarrod-lowe/jmail-core/internal/dynamotest"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/files"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
@@ -549,7 +550,7 @@ func TestContentMustBeGood(t *testing.T) {
 		"not JSON":            zipped(t, "{"),
 		"not as the contract": zipped(t, `{"contractVersion":1}`),
 		"too big":             zipped(t, big),
-		"too big, zipped":     bytes.Repeat([]byte("x"), maxZipped+1),
+		"too big, zipped":     bytes.Repeat([]byte("x"), files.MaxZipped+1),
 		"empty":               {},
 	} {
 		t.Run(name, func(t *testing.T) {

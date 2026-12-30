@@ -24,7 +24,7 @@ func Core(t testing.TB) CoreClient {
 }
 
 // LoggedInAs is a client that sends a token of the test login with each call that takes one:
-// CheckLimits PutMadeUpRows ListThreads Startup Words. It signs any others.
+// CheckLimits PutMadeUpRows GetContent ListThreads GetThread Startup Words. It signs any others.
 func (c CoreClient) LoggedInAs(login deploytest.Login) CoreClient {
 	return CoreClient{c.client.LoggedInAs(login)}
 }
@@ -238,6 +238,35 @@ func (c CoreClient) PutManifest(request CorePutManifestRequest) *deploytest.Repl
 	})
 }
 
+// CoreGetContentRequest is a request for getContent.
+type CoreGetContentRequest struct {
+	Acct    string // {acct} in the path
+	Message string // {message} in the path
+	Version string // {version} in the path
+	Query   url.Values
+	Header  http.Header
+}
+
+// GetContent sends GET /v1/accounts/{acct}/messages/{message}/content/{version}. The call takes a login token of people with the scope api: see LoggedInAs.
+//
+// A version never changes, so a client needs it only once. Only the version that the message has now is there. Any
+// other gets a 404, and so does a message that isn't there, or an account that isn't the caller's.
+func (c CoreClient) GetContent(request CoreGetContentRequest) *deploytest.Reply {
+	return c.client.Send(deploytest.Request{
+		Call:   "getContent",
+		Method: "GET",
+		Path:   "/v1/accounts/{acct}/messages/{message}/content/{version}",
+		Variables: map[string]string{
+			"acct":    request.Acct,
+			"message": request.Message,
+			"version": request.Version,
+		},
+		Query:  request.Query,
+		Header: request.Header,
+		Login:  true,
+	})
+}
+
 // CoreListThreadsRequest is a request for listThreads.
 type CoreListThreadsRequest struct {
 	Acct   string // {acct} in the path
@@ -255,6 +284,35 @@ func (c CoreClient) ListThreads(request CoreListThreadsRequest) *deploytest.Repl
 		Path:   "/v1/accounts/{acct}/threads",
 		Variables: map[string]string{
 			"acct": request.Acct,
+		},
+		Query:  request.Query,
+		Header: request.Header,
+		Login:  true,
+	})
+}
+
+// CoreGetThreadRequest is a request for getThread.
+type CoreGetThreadRequest struct {
+	Acct   string // {acct} in the path
+	Thread string // {thread} in the path
+	Query  url.Values
+	Header http.Header
+}
+
+// GetThread sends GET /v1/accounts/{acct}/threads/{thread}. The call takes a login token of people with the scope api: see LoggedInAs.
+//
+// Gives up to 50 messages, the newest first. If they take too much room for one reply, there are fewer, and `more` is
+// true. A thread that isn't there, and an account that isn't the caller's, get a 404.
+//
+// Reading a thread doesn't mark it as read.
+func (c CoreClient) GetThread(request CoreGetThreadRequest) *deploytest.Reply {
+	return c.client.Send(deploytest.Request{
+		Call:   "getThread",
+		Method: "GET",
+		Path:   "/v1/accounts/{acct}/threads/{thread}",
+		Variables: map[string]string{
+			"acct":   request.Acct,
+			"thread": request.Thread,
 		},
 		Query:  request.Query,
 		Header: request.Header,

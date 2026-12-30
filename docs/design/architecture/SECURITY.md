@@ -75,7 +75,7 @@ defined in Cognito:
   revocation.
 - **Faster:** removing the login's rows in jmail stops it within a minute.
 - **Logging out** goes through Cognito's logout page. What a client has kept on the device is the client's to wipe,
-  and core can't. Bodies are sent `no-store`, so none is in the browser's HTTP cache.
+  and core can't. Threads and bodies are sent `no-store`, so none is in the browser's HTTP cache.
 
 ### Getting back in after losing a passkey
 

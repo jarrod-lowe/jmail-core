@@ -6,15 +6,22 @@ import (
 	"testing"
 
 	"github.com/jarrod-lowe/jmail-core/internal/apitest"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/threads/threadstest"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/httpapi"
 )
 
 func TestEveryCallsReply(t *testing.T) {
 	caller := &member{t: t, accounts: []string{"a1"}, types: twoTypes(t)}
+	w := threadstest.New(t, "a1")
+	stored := w.Store(saying("Hello", "<p>Hello</p>"), nil)
+	version := threadOf(t, w, stored.ThreadID, "").Messages[0].Content.Version
 	apitest.EveryCall(t, "api", map[string]apitest.Reply{
 		"startup":     send(t, caller, getStartup, claims()),
 		"words":       send(t, caller, getWords, claims()),
 		"listThreads": send(t, caller, getThreads, claims()),
+		"getThread":   sendTo(t, newReader(t, w), getThread, map[string]string{"acct": "a1", "thread": stored.ThreadID}, "content=auto", claims()),
+		"getContent": sendTo(t, newReader(t, w), getContent,
+			map[string]string{"acct": "a1", "message": stored.MessageID, "version": version}, "", claims()),
 		"checkLimits": send(t, caller, getCheckLimits, claims()),
 	})
 }
@@ -22,7 +29,7 @@ func TestEveryCallsReply(t *testing.T) {
 // rdk asks the handler for the body of each error that no method answered.
 func TestEveryCallsErrors(t *testing.T) {
 	handler := newHandler(t)
-	for _, operation := range []string{"startup", "words", "listThreads", "checkLimits"} {
+	for _, operation := range []string{"startup", "words", "listThreads", "getThread", "getContent", "checkLimits"} {
 		for _, status := range []int{http.StatusBadRequest, http.StatusForbidden, http.StatusInternalServerError} {
 			apitest.Check(t, operation, errorReply(t, handler, status))
 		}
