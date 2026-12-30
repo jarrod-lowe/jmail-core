@@ -38,7 +38,7 @@ type Claim struct {
 func (c Claim) Items() []rows.Item {
 	owner := ownerKey(c.Address)
 	owner["account"] = rows.Text(c.Account)
-	return []rows.Item{owner, {rows.PK: rows.Text("A#" + c.Account + "#OWN"), rows.SK: rows.Text(c.Address.text())}}
+	return []rows.Item{owner, {rows.PK: rows.Text(rows.OwnPartition(c.Account)), rows.SK: rows.Text(c.Address.text())}}
 }
 
 func ownerKey(a Address) rows.Item {

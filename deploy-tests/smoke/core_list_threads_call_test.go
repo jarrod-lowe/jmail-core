@@ -7,9 +7,13 @@
 package smoke_test
 
 import (
+	"crypto/rand"
 	"net/http"
 	"net/url"
+	"strconv"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/jarrod-lowe/jmail-core/internal/madeup"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/deploy-tests/smoke"
@@ -22,6 +26,10 @@ type threadPage struct {
 		Subject string `json:"subject"`
 		Unread  bool   `json:"unread"`
 		Place   string `json:"place"`
+		Types   []struct {
+			Type  string `json:"type"`
+			Count int    `json:"count"`
+		} `json:"types"`
 	} `json:"threads"`
 }
 
@@ -116,6 +124,71 @@ func TestCoreListThreadsHasANewMessageFirst(t *testing.T) {
 	if after.Totals.Inbox.Total != before.Total+1 || after.Totals.Inbox.Unread != before.Unread+1 {
 		t.Errorf("the total went up by %d and the unread by %d, not each by 1",
 			after.Totals.Inbox.Total-before.Total, after.Totals.Inbox.Unread-before.Unread)
+	}
+}
+
+// A reply comes first, and then the original and another reply at the same moment. They make one thread, with the subject
+// of the original. A suspect one with the same keys isn't in it.
+func TestCoreListThreadsHasAConversationAsOne(t *testing.T) {
+	beType(t)
+	prefix, sent := "made-up-"+rand.Text()+"-", time.Now().UTC()
+	said := func(n int, suspect bool) smoke.CoreCommitMessageRequest {
+		m := newMessage(t)
+		m.uploadAll(t, "")
+		request := m.request(madeup.Account, "d1")
+		joins := []string{}
+		for before := n - 1; before >= 0; before-- {
+			joins = append(joins, prefix+strconv.Itoa(before))
+		}
+		body := request.Body.(map[string]any)
+		body["title"] = "Made up " + strconv.Itoa(n)
+		body["sortAt"] = sent.Add(time.Duration(n) * time.Millisecond).Format(time.RFC3339Nano)
+		body["threading"] = map[string]any{"own": prefix + strconv.Itoa(n), "joins": joins}
+		body["variables"] = map[string]any{"suspect": suspect}
+		body["participants"] = []any{
+			map[string]any{"role": "from", "address": map[string]any{"kind": madeup.AddressKind, "value": "someone-else@madeup.example"}},
+			map[string]any{"role": "to", "address": map[string]any{"kind": madeup.AddressKind, "value": madeup.Address}},
+		}
+		return request
+	}
+	api := smoke.Core(t)
+	first := storedAt(t, api.CommitMessage(said(1, false)))
+	requests := []smoke.CoreCommitMessageRequest{said(0, false), said(2, false)}
+	replies := make([]*deploytest.Reply, len(requests))
+	var group sync.WaitGroup
+	for n := range requests {
+		group.Go(func() { replies[n] = api.CommitMessage(requests[n]) })
+	}
+	group.Wait()
+	for _, reply := range replies {
+		if storedAt(t, reply).ThreadID != first.ThreadID {
+			t.Error("a message of the conversation is in another thread")
+		}
+	}
+	if storedAt(t, api.CommitMessage(said(3, true))).ThreadID == first.ThreadID {
+		t.Error("a suspect message joined the thread")
+	}
+
+	reply := loggedIn(t).ListThreads(listOf(madeup.Account, "inbox"))
+	reply.Answered()
+	fits(t, "listThreads", reply)
+	if reply.Status != http.StatusOK {
+		t.Fatalf("the status is %d, not 200", reply.Status)
+	}
+	var page threadPage
+	reply.JSON(&page)
+	found := 0
+	for _, thread := range page.Threads {
+		if thread.ID != first.ThreadID {
+			continue
+		}
+		found++
+		if len(thread.Types) != 1 || thread.Types[0].Count != 3 || thread.Subject != "Made up 0" || !thread.Unread {
+			t.Error("the list doesn't show the thread as it is")
+		}
+	}
+	if found != 1 {
+		t.Errorf("the thread is %d times in the list", found)
 	}
 }
 

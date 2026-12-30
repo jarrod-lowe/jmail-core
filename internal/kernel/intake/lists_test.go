@@ -54,7 +54,9 @@ func (w *world) checkLists(want map[string]month) {
 	stored := map[string]month{}
 	for _, item := range w.rows("MONTH#") {
 		name := strings.TrimPrefix(text(item[rows.PK]), "A#a1#MONTH#") + " " + text(item[rows.SK])
-		stored[name] = month{w.number(item["total"]).Int64(), w.number(item["unread"]).Int64()}
+		if m := (month{w.number(item["total"]).Int64(), w.number(item["unread"]).Int64()}); m != (month{}) {
+			stored[name] = m // a month that every thread has left stays, with nothing in it
+		}
 		wrapped := new(big.Int).And(w.number(item["fingerprint"]), new(big.Int).SetUint64(1<<64-1))
 		if wrapped.Uint64() != sums[name] {
 			w.Errorf("the fingerprint of %s isn't the sum of its threads'", name)
@@ -122,7 +124,7 @@ func TestTheTotalsAreRight(t *testing.T) {
 	var group sync.WaitGroup
 	for n := range 24 {
 		m := newMessage(t)
-		m.envelope.DedupeKey = "key" + strconv.Itoa(n)
+		m.envelope.DedupeKey, m.envelope.Threading.Own = "key"+strconv.Itoa(n), "k"+strconv.Itoa(n)
 		in, year := "2026-12", n%2 == 1
 		m.envelope.SortAt = newYear.Add(-time.Millisecond)
 		if year {
