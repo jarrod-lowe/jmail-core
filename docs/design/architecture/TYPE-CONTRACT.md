@@ -343,12 +343,26 @@ stays a file.
 | Part | Read by | Holds |
 | --- | --- | --- |
 | `contractVersion` | Core | Its own, as it can be [replaced](#2-intake-calls) without the envelope |
-| `display` | Any client | `text`, and optionally sanitised `html`. Inline images are named by file ID |
+| `display` | Any client | `text`, and optionally sanitised `html`, with its [pictures marked](#pictures-in-html) |
 | `detail`, `detailSchema` | A client that knows the type | An object that is opaque to core, and which version of the type's schema it follows, such as `email/1`. Both or neither. It is the version when this was written, which the manifest may have moved on from |
 | `text` | Core's search and summaries | `subject`; `body` without quotes or signatures; `full` with them. All with text a person can't see removed |
 
 **Not settled: `codesFrom`,** which this page used to list without saying what it holds. It isn't in the schema. If
 search needs it, it can be added as an optional field.
+
+#### Pictures in `html`
+
+The same for every type (the owner, 2026-12-30). **Drawing `html` as it is loads nothing from anywhere,** as no `img`
+has a `src` that points outside it. A client shows a picture by giving the `img` a `src` itself:
+
+| On the `img` | Holds | A client |
+| --- | --- | --- |
+| `data-remote-src` | The `http` or `https` address of a remote picture | Loads it only when the user asks, as it tells the sender that the message was read |
+| `data-file` | The ID of one of the message's files | Gets a link from [`POST /files:link`](PROTOCOL.md) |
+| `src` | The picture itself, as a `data:` address: PNG, JPEG, GIF or WebP | Does nothing |
+
+An `img` with none of these is a picture that couldn't be found or isn't allowed. The type removes these two attributes
+from what a sender wrote, so they are always its own.
 
 **Core never interprets `detail`.** If core needs something from it, that becomes an envelope field for every
 type.

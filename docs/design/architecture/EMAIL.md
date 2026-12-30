@@ -61,9 +61,20 @@ long for `content.json`, and `content.json` itself.
   use [enmime](https://github.com/jhillyerd/enmime), and HTML [goquery](https://github.com/PuerkitoBio/goquery).
 - **Where an email has both HTML and plain text, the text comes from the HTML,** as that is what mail programs
   show. The plain text is used if the HTML shows none.
-- **HTML for display:** an allowlist sanitiser removes scripts, forms, frames and event handlers.
-  Remote images are disarmed, so the client can load them on request, which stops tracking. Inline
-  images point to file IDs. The original stays in `raw`.
+- **HTML for display:** an allowlist sanitiser removes scripts, forms, frames and event handlers. Its pictures are
+  [marked as the contract says](TYPE-CONTRACT.md#pictures-in-html), so nothing remote loads until the user asks. The
+  original stays in `raw`. The owner agreed on 2026-12-30 that:
+  - [bluemonday](https://github.com/microcosm-cc/bluemonday) picks the tags, attributes and links. goquery then
+    balances the tags, last of all, so that an email can't break out of the box it is shown in. CSS is read with
+    [tdewolff/parse](https://github.com/tdewolff/parse), as a short, hostile `style` keeps bluemonday's own busy for a
+    minute.
+  - **Styles on an element are kept,** less what could load something or cover the rest of the page. Background
+    pictures go and background colours stay.
+  - **Style sheets (`<style>`) are dropped for now.** They hold the phone layout and dark mode: without them, 13 of 21
+    public newsletter templates were too wide for a phone. [Plan step 4.8](../IMPLEMENTATION-PLAN.md#goal-4-read-an-email)
+    adds them back, filtered.
+  - **HTML past [a limit](#limits-on-hostile-email) isn't cut but left out,** and the text is shown.
+  - Tracking pictures aren't told apart from others, so they load if the user asks for the email's pictures.
 - **Links** may be `http`, `https` or `mailto` only, unsubscribe links included. SVG is never inline.
 - **The sanitiser must be safe on its own,** as core can't make a client do more. A careful client adds a second
   defence: a frame whose sandbox allows neither scripts nor same-origin, with a policy that blocks remote loads the

@@ -287,6 +287,7 @@ Then, one step at a time: turn jmail on in `ses-mail` prod, run `jmail-email`'s 
 | 4.5 | email | Supplies the thread keys | A real conversation comes back in order, as one thread |
 | 4.6 | `ses-mail` | Change 8, second half: a command that sends the last N days of the events kept by 3.13 to jmail again. Only for email whose rule has `deliver-to-jmail` now | Run twice, it leaves one copy of each. Nothing dropped as spam or a virus is sent |
 | 4.7 | email | The rest of the [text for search and summaries](architecture/EMAIL.md#parsing): a version without quotes and signatures, and leaving out text hidden by a style sheet, its size or its colour, with a library that brings style sheets inline. Before 6.4 and 7.3, which read it | The summary spike's made-up hidden text is gone, and a reply gives only what its sender wrote |
+| 4.8 | email | [Style sheets](architecture/EMAIL.md#parsing) in the safe HTML, filtered like the styles on an element, for the phone layout and dark mode. Before `jmail-web` shows real email on a phone. What was stored before it is redone from `raw` | The attack emails, with style sheets added, are still harmless. A newsletter fits a phone |
 
 4.6 refills jmail after a wipe, with everything since 3.13. It isn't the [import
 feature](architecture/DATA-MODEL.md#import-a-later-version), which stays out.
