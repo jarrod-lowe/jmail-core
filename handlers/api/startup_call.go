@@ -6,6 +6,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/jarrod-lowe/jmail-core/contract"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 	"github.com/jarrod-lowe/jmail-core/internal/users"
@@ -97,11 +98,11 @@ func (h *Handler) account(ctx context.Context, id string, caller limits.Limits) 
 		return err
 	})
 	group.Go(func() (err error) {
-		totals, err = lists.Sum(ctx, client, h.table, id, lists.Inbox)
+		totals, err = lists.Sum(ctx, client, h.table, id, labels.Inbox)
 		return err
 	})
 	group.Go(func() (err error) {
-		inbox, err = lists.Newest(ctx, client, h.table, id, lists.Inbox)
+		inbox, err = lists.Newest(ctx, client, h.table, id, labels.Inbox)
 		return err
 	})
 	if err := group.Wait(); err != nil {

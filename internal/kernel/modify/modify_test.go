@@ -9,6 +9,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,6 +23,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/dynamotest"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/intake"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/threads/threadstest"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
@@ -92,26 +94,26 @@ func makeTable(t *testing.T, address string) {
 
 func (w *world) modifier() *Modifier { return New(w.client, threadstest.Table, w.account, "u1") }
 
-func (w *world) do(key string, changes ...Change) []*lists.Thread {
+func (w *world) do(key string, changes ...Change) []Result {
 	w.Helper()
-	threads, err := w.modifier().Do(w.Context(), key, changes)
+	results, err := w.modifier().Do(w.Context(), key, changes)
 	if err != nil {
 		w.Fatal(err)
 	}
-	if len(threads) != len(changes) {
-		w.Fatalf("there are %d results for %d changes", len(threads), len(changes))
+	if len(results) != len(changes) {
+		w.Fatalf("there are %d results for %d changes", len(results), len(changes))
 	}
-	return threads
+	return results
 }
 
-// one makes one change, to a thread that is there.
+// one makes one change, to a thread that is there. It isn't refused.
 func (w *world) one(key string, c Change) lists.Thread {
 	w.Helper()
-	thread := w.do(key, c)[0]
-	if thread == nil {
-		w.Fatal("the thread isn't there")
+	result := w.do(key, c)[0]
+	if result.Thread == nil || result.Conflict {
+		w.Fatal("the thread isn't there, or the change was refused")
 	}
-	return *thread
+	return *result.Thread
 }
 
 // said stores a message of the conversation, from the account or to it, at this time.
@@ -194,17 +196,34 @@ func (w *world) changesOf() []rows.Item {
 	return found
 }
 
-// check fails unless these threads agree with their messages, and the lists with them, and this many are unread.
+// check fails unless these threads agree with their messages, and each is in exactly one place, and the lists are what a
+// count of the threads gives, and this many threads are unread.
 func (w *world) check(unread int, threads ...string) {
 	w.Helper()
-	fingerprints := map[string]uint64{}
 	unreads := 0
+	in := map[string]map[string]rows.Item{} // the threads that should be in each list
 	for _, id := range threads {
 		thread := w.row(rows.ThreadKey(w.account, id))
-		in := []string{"inbox", "all"}
+		var places []string
+		for label := range thread["labels"].(*types.AttributeValueMemberM).Value {
+			if labels.IsPlace(label) {
+				places = append(places, label)
+			}
+		}
+		if len(places) != 1 {
+			w.Fatalf("a thread is in the places %q", places)
+		}
+		hidden := places[0] == "trash" || places[0] == "spam"
 		if is(thread["unread"]) {
 			unreads++
-			in = append(in, "unread")
+		}
+		for list, isIn := range map[string]bool{places[0]: true, "all": !hidden, "unread": !hidden && is(thread["unread"])} {
+			if in[list] == nil {
+				in[list] = map[string]rows.Item{}
+			}
+			if isIn {
+				in[list][id] = thread
+			}
 		}
 		if newest := text(thread["lastIn"]); newest != "" {
 			_, message, err := split(newest)
@@ -212,37 +231,47 @@ func (w *world) check(unread int, threads ...string) {
 				w.Error("a thread isn't as its newest message that came in")
 			}
 		}
-		at, _ := strconv.ParseInt(thread["lastAt"].(*types.AttributeValueMemberN).Value, 10, 64)
-		for _, list := range in {
-			key := rows.ThreadInList(w.account, list, id, time.UnixMilli(at))
-			if text(w.row(key)[rows.Rev]) != text(thread[rows.Rev]) {
-				w.Errorf("the row in %s isn't as the thread is", list)
-			}
-			fingerprints[list] += uint64(lists.Fingerprint(id, text(thread[rows.Rev])))
-		}
 	}
 	if unreads != unread {
 		w.Errorf("%d threads are unread, not %d", unreads, unread)
 	}
-	for list, total := range map[string]int{"inbox": len(threads), "all": len(threads), "unread": unread} {
-		if n := len(w.partition("L#" + list)); n != total {
-			w.Errorf("%d threads are in %s, not %d", n, list, total)
+	for _, label := range labels.BuiltIn {
+		w.checkList(label.ID, in[label.ID])
+	}
+}
+
+// checkList fails unless a list has these threads and no others, and its months add up to them.
+func (w *world) checkList(list string, threads map[string]rows.Item) {
+	w.Helper()
+	if n := len(w.partition("L#" + list)); n != len(threads) {
+		w.Errorf("%d threads are in %s, not %d", n, list, len(threads))
+	}
+	want, fingerprint := lists.Totals{Total: int64(len(threads))}, uint64(0)
+	for id, thread := range threads {
+		at, _ := strconv.ParseInt(thread["lastAt"].(*types.AttributeValueMemberN).Value, 10, 64)
+		key := rows.ThreadInList(w.account, list, id, time.UnixMilli(at))
+		if text(w.row(key)[rows.Rev]) != text(thread[rows.Rev]) {
+			w.Errorf("the row in %s isn't as the thread is", list)
 		}
-		totals, err := lists.Sum(w.Context(), w.client, threadstest.Table, w.account, list)
-		if err != nil {
-			w.Fatal(err)
+		if is(thread["unread"]) {
+			want.Unread++
 		}
-		if want := (lists.Totals{Total: int64(total), Unread: int64(unread)}); totals != want {
-			w.Errorf("the months of %s say %v, not %v", list, totals, want)
-		}
-		sum := new(big.Int)
-		for _, month := range w.partition("MONTH#" + list) {
-			n, _ := new(big.Int).SetString(month["fingerprint"].(*types.AttributeValueMemberN).Value, 10)
-			sum.Add(sum, n)
-		}
-		if sum.And(sum, new(big.Int).SetUint64(1<<64-1)); sum.Uint64() != fingerprints[list] {
-			w.Errorf("the fingerprint of %s isn't its threads'", list)
-		}
+		fingerprint += uint64(lists.Fingerprint(id, text(thread[rows.Rev])))
+	}
+	totals, err := lists.Sum(w.Context(), w.client, threadstest.Table, w.account, list)
+	if err != nil {
+		w.Fatal(err)
+	}
+	if totals != want {
+		w.Errorf("the months of %s say %v, not %v", list, totals, want)
+	}
+	sum := new(big.Int)
+	for _, month := range w.partition("MONTH#" + list) {
+		n, _ := new(big.Int).SetString(month["fingerprint"].(*types.AttributeValueMemberN).Value, 10)
+		sum.Add(sum, n)
+	}
+	if sum.And(sum, new(big.Int).SetUint64(1<<64-1)); sum.Uint64() != fingerprint {
+		w.Errorf("the fingerprint of %s isn't its threads'", list)
 	}
 }
 
@@ -342,12 +371,12 @@ func TestRepeatsAtOnce(t *testing.T) {
 			var group sync.WaitGroup
 			for i := range revs {
 				group.Go(func() {
-					threads, err := w.modifier().Do(t.Context(), key, []Change{{Thread: id, Read: read, Seen: start}})
-					if err != nil || threads[0] == nil || threads[0].Unread == read {
+					results, err := w.modifier().Do(t.Context(), key, []Change{{Thread: id, Read: read, Seen: start}})
+					if err != nil || results[0].Thread == nil || results[0].Thread.Unread == read {
 						t.Errorf("a repeat failed, or the thread isn't as asked: %v", err)
 						return
 					}
-					revs[i] = threads[0].Rev
+					revs[i] = results[0].Thread.Rev
 				})
 			}
 			group.Wait()
@@ -383,7 +412,7 @@ func TestAKeyOfAnotherRequest(t *testing.T) {
 		// A day later the key is free, though DynamoDB hasn't removed its row.
 		m := w.modifier()
 		m.now = func() time.Time { return time.Now().Add(remembered + time.Second) }
-		if threads, err := m.Do(t.Context(), "k1", []Change{{Thread: id}}); err != nil || !threads[0].Unread {
+		if results, err := m.Do(t.Context(), "k1", []Change{{Thread: id}}); err != nil || !results[0].Thread.Unread {
 			t.Errorf("the key isn't free after a day: %v", err)
 		}
 		w.check(1, id)
@@ -501,7 +530,7 @@ func TestAThreadThatIsNotThere(t *testing.T) {
 		changes := []Change{{Thread: "nosuchthread", Read: true, Seen: start}, {Thread: id, Read: true, Seen: start}}
 		for _, what := range []string{"first", "repeat"} {
 			got := w.do("k1", changes...)
-			if got[0] != nil || got[1] == nil || got[1].Unread {
+			if got[0].Thread != nil || got[1].Thread == nil || got[1].Thread.Unread {
 				t.Errorf("%s: the results aren't none and then a thread that is read", what)
 			}
 		}
@@ -509,7 +538,17 @@ func TestAThreadThatIsNotThere(t *testing.T) {
 	})
 }
 
-// This is the most rows that a request can change: no two threads share a month. DynamoDB takes 100.
+// transactions gives how many rows each transaction had.
+func transactions(requests []dynamotest.Request) (sizes []int) {
+	for _, r := range requests {
+		if r.Operation == "TransactWriteItems" {
+			sizes = append(sizes, len(r.Body["TransactItems"].([]any)))
+		}
+	}
+	return sizes
+}
+
+// This is the most rows that marking can change: no two threads share a month. DynamoDB takes 100.
 func TestTheMostThreadsFitInATransaction(t *testing.T) {
 	table := dynamotest.NewTable(t, dynamotest.Faults{})
 	w := newWorld(t, "a1", table)
@@ -523,19 +562,13 @@ func TestTheMostThreadsFitInATransaction(t *testing.T) {
 	}
 	had := len(table.Requests())
 	for i, got := range w.do("k1", changes...) {
-		if got == nil || got.ID != ids[i] || got.Unread {
+		if got.Thread == nil || got.Thread.ID != ids[i] || got.Thread.Unread {
 			t.Errorf("thread %d isn't in its place, or isn't read", i)
 		}
 	}
-	var transactions []int
-	for _, r := range table.Requests()[had:] {
-		if r.Operation == "TransactWriteItems" {
-			transactions = append(transactions, len(r.Body["TransactItems"].([]any)))
-		}
-	}
 	// The key, the log, and for each thread: itself, a message, and a row and a month in each of three lists.
-	if len(transactions) != 1 || transactions[0] != 82 {
-		t.Errorf("the transactions have %v rows, not 82 in one", transactions)
+	if got := transactions(table.Requests()[had:]); !slices.Equal(got, []int{82}) {
+		t.Errorf("the transactions have %v rows, not 82 in one", got)
 	}
 	w.check(0, ids...)
 }

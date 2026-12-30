@@ -18,6 +18,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
@@ -60,9 +62,11 @@ type Finder struct {
 	table, account string
 	tx             *commit.Tx
 	message        Message
-	lives          map[string]bool // whether each thread is there
+	lives          map[string]bool // whether the keys that lead to each thread count
 	own            []string        // the addresses that the account holds, once they were needed
 	ownRead        bool
+	again          bool // the message isn't a new one, and takes no key from another thread
+	pointed        bool // it has written the row of a key
 }
 
 // New makes a Finder for one message. The client's credentials are what limit it to the account.
@@ -177,14 +181,14 @@ func (f *Finder) Point(ctx context.Context, thread string) error {
 	return nil
 }
 
-// point leaves a key that leads to a live thread. But the message whose key it is takes it from one that reserved it.
+// point leaves a key that leads to a live thread. But a new message takes its own key from one that reserved it.
 func (f *Finder) point(ctx context.Context, key, thread string, reserve bool) error {
 	item := rows.StrongKey(f.account, f.message.Type, key)
 	row, err := f.get(ctx, item)
 	if err != nil {
 		return err
 	}
-	if row != nil && (reserve || !reserved(row)) {
+	if row != nil && (reserve || !reserved(row) || f.again && text(row[threadName]) != thread) {
 		live, err := f.live(ctx, text(row[threadName]))
 		if err != nil || live {
 			return err
@@ -195,6 +199,7 @@ func (f *Finder) point(ctx context.Context, key, thread string, reserve bool) er
 		item[reservedName] = &types.AttributeValueMemberBOOL{Value: true}
 	}
 	f.tx.Put(item)
+	f.pointed = true
 	return nil
 }
 
@@ -207,8 +212,8 @@ func (f *Finder) pointWeak(ctx context.Context, key, thread string) error {
 	list := entries(row)
 	mine := entry{thread: thread, message: f.message.ID, at: f.message.Envelope.SortAt.UnixMilli()}
 	if n := slices.IndexFunc(list, func(e entry) bool { return e.thread == thread }); n >= 0 {
-		if list[n].at > mine.at {
-			return nil // this message is an older one that came late
+		if list[n].at > mine.at || list[n] == mine {
+			return nil // this message is an older one that came late, or the key is as it should be
 		}
 		list = slices.Delete(list, n, n+1)
 	}
@@ -222,10 +227,11 @@ func (f *Finder) pointWeak(ctx context.Context, key, thread string) error {
 	}
 	item[listName] = &types.AttributeValueMemberL{Value: values}
 	f.tx.Put(item)
+	f.pointed = true
 	return nil
 }
 
-// choose gives the thread if it is there, and nothing if not. The change is saved only if that is still so.
+// choose gives the thread if it is there and not in spam, and nothing if not. The change is saved only if that is still so.
 func (f *Finder) choose(ctx context.Context, thread string) (string, error) {
 	row, err := f.get(ctx, rows.ThreadKey(f.account, thread))
 	if err != nil {
@@ -237,13 +243,15 @@ func (f *Finder) choose(ctx context.Context, thread string) (string, error) {
 	return thread, nil
 }
 
-// live says whether a thread that the message doesn't go in is there. The change doesn't rely on it, which would cost it
-// a check for each: a thread that goes a moment later leaves keys behind anyway, and they count as absent.
+// live says whether a thread that the message doesn't go in is there and not in spam. The change doesn't rely on it, which
+// would cost it a check for each: a thread that goes a moment later leaves keys behind anyway, and they count as absent.
 func (f *Finder) live(ctx context.Context, thread string) (bool, error) {
 	if live, ok := f.lives[thread]; ok {
 		return live, nil
 	}
-	row, err := f.read(ctx, rows.ThreadKey(f.account, thread), "#pk, #purging", map[string]string{"#pk": rows.PK, "#purging": purging})
+	row, err := f.read(ctx, rows.ThreadKey(f.account, thread), "#pk, #purging, #labels", map[string]string{
+		"#pk": rows.PK, "#purging": purging, "#labels": lists.Labels,
+	})
 	if err != nil {
 		return false, err
 	}
@@ -254,7 +262,11 @@ func (f *Finder) live(ctx context.Context, thread string) (bool, error) {
 // purging is what the row of a thread has while it is being deleted for good.
 const purging = "purging"
 
-func isLive(thread rows.Item) bool { return len(thread) > 0 && thread[purging] == nil }
+// isLive says whether keys that lead to a thread count. Those of one in spam don't, so that nobody can hide real mail by
+// getting a thread marked as spam first. Step 5.4 lets in a message from the same verified sender.
+func isLive(thread rows.Item) bool { return isThere(thread) && lists.Place(thread) != labels.Spam }
+
+func isThere(thread rows.Item) bool { return len(thread) > 0 && thread[purging] == nil }
 
 // share says whether the message and a stored one have a participant in common, besides the account itself. The stored
 // one's never change, so the change needn't check them.

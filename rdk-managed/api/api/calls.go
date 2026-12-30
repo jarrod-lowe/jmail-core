@@ -48,15 +48,21 @@ type Calls interface {
 
 	// ModifyThreads answers POST /v1/accounts/{acct}/threads:modify.
 	//
-	// A thread is unread if the newest message that came in is, so that is the message this marks. Its other messages stay
-	// as they are, and so does a thread that no message came to. The reply gives each thread as it is now, which may not be
+	// Each thread has either `place`, to move it there, or `read`. The reply gives each one as it is now, which may not be
 	// as asked.
 	//
-	// The changes to all the threads are saved together, or none is. A thread that isn't there has a `problem` in its result,
-	// and the others still change. An account that isn't the caller's gets a 404.
+	// A thread is in one place at a time. To undo a move, move it back to where it was, which is `from` in its new place's
+	// label. A thread that is in the place already stays as it is.
 	//
-	// For 24 hours, a repeat with the same `Idempotency-Key` changes nothing, and gives the threads as they are then. After
-	// an error in the 500s, or no answer, the change may have been made: send it again with the same key.
+	// A thread is unread if the newest message that came in is, so that is the message that `read` marks. Its other messages
+	// stay as they are, and so does a thread that no message came to.
+	//
+	// The changes to all the threads are saved together, or none is. If a thread isn't there, or can't move because a newer
+	// message has come in, its result has a `problem`, and the others still change. An account that isn't the caller's gets
+	// a 404.
+	//
+	// For 24 hours, a repeat with the same `Idempotency-Key` changes nothing, and gives the same result for each thread,
+	// with the thread as it is then. After an error in the 500s, or no answer, the change may have been made: send it again with the same key.
 	//
 	// A 409 that names `Idempotency-Key` means that the key was used for another request. A 409 with no `fields` means that
 	// other changes kept getting in the way, and nothing was changed: try again.

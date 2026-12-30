@@ -62,7 +62,7 @@ func (m *member) OneAccount(_ context.Context, id string) (aws.Config, error) {
 		if r.Operation == "BatchGetItem" {
 			return http.StatusOK, `{"Responses":{"jmail-core-test-main":[{"PK":{"S":"A#` + id + `#T#` + madeUpThread + `"},"rev":{"S":"` + madeUpRev + `"},
 				"subject":{"S":"Made up"},"preview":{"S":"This is"},"unread":{"BOOL":true},"lastAt":{"N":"1798589700123"},"count":{"N":"3"},
-				"types":{"M":{"madeup":{"N":"1"},"a":{"N":"2"}}},"labels":{"M":{"inbox":{"M":{}}}},
+				"types":{"M":{"madeup":{"N":"1"},"a":{"N":"2"}}},"labels":{"M":{"inbox":{"M":{"by":{"S":"core"},"at":{"N":"1798589700123"}}}}},
 				"people":{"L":[{"M":{"kind":{"S":"madeup"},"value":{"S":"a"},"name":{"S":"A"}}},{"M":{"kind":{"S":"madeup"},"value":{"S":"b"}}}]}
 			}]},"UnprocessedKeys":{}}`
 		}
@@ -225,6 +225,7 @@ const (
 var onePage = calls.ThreadPage{Threads: []calls.ListedThread{{
 	Id: madeUpThread, Rev: madeUpRev, Subject: "Made up", Preview: "This is", Unread: true, Count: 3, Place: "inbox",
 	LastAt: time.Date(2026, 12, 30, 0, 15, 0, 123e6, time.UTC), Types: []calls.TypeCount{{Type: "a", Count: 2}, {Type: "madeup", Count: 1}},
+	Labels: []calls.ThreadLabel{{Id: "inbox", By: "core", At: time.Date(2026, 12, 30, 0, 15, 0, 123e6, time.UTC)}},
 	People: []calls.Person{{Kind: "madeup", Value: "a", Name: aws.String("A")}, {Kind: "madeup", Value: "b"}},
 }}}
 

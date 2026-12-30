@@ -110,6 +110,30 @@ func TestAThreadFromBeforeLists(t *testing.T) {
 	}
 }
 
+// New mail brings a thread back to the inbox. Another delivery of old mail doesn't.
+func TestWhatBringsAThreadBack(t *testing.T) {
+	w := newWorld(t)
+	m := said(t, 0, "ana")
+	w.upload(m)
+	first := w.commit(m)
+	moved := lists.Move(w.rowOf(first.ThreadID), "archive", lists.ByYou, 1)
+	// As a commit would, less the lists, which other tests are about.
+	w.put(moved)
+	m.envelope.DeliveryID = "d2"
+	w.commit(m)
+	if place := lists.Place(w.rowOf(first.ThreadID)); place != "archive" {
+		t.Errorf("after another delivery the thread is in %s", place)
+	}
+	reply := said(t, 1, "ben")
+	w.upload(reply)
+	if w.commit(reply).ThreadID != first.ThreadID {
+		t.Error("the reply is in another thread")
+	}
+	same(t, "its place", fields(w.rowOf(first.ThreadID)["labels"]), rows.Item{"inbox": mapValue(rows.Item{
+		"by": rows.Text("core"), "at": rows.Number(now.UnixMilli()), "from": rows.Text("archive"),
+	})})
+}
+
 // Many messages at once, some delivered twice, in two months, while things go wrong. The totals are still right.
 func TestTheTotalsAreRight(t *testing.T) {
 	w := newWorld(t)

@@ -15,6 +15,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/jarrod-lowe/jmail-core/internal/dynamotest"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
@@ -68,11 +69,11 @@ func ids(page Page) string {
 func TestNewest(t *testing.T) {
 	table := dynamotest.NewTable(t, dynamotest.Faults{})
 	client := dynamodb.NewFromConfig(table.Config())
-	store(t, client, "old", full("old", newest.Add(-time.Hour), false, Inbox))
-	store(t, client, "bin", full("bin", newest.Add(time.Hour), true, Trash))
-	rev := store(t, client, "new", full("new", newest, true, Inbox, "l1"))
+	store(t, client, "old", full("old", newest.Add(-time.Hour), false, labels.Inbox))
+	store(t, client, "bin", full("bin", newest.Add(time.Hour), true, labels.Trash))
+	rev := store(t, client, "new", full("new", newest, true, labels.Inbox, "l1"))
 
-	for list, want := range map[string]string{Inbox: "new old", All: "new old", Unread: "bin new", Trash: "bin", "none": ""} {
+	for list, want := range map[string]string{labels.Inbox: "new old", labels.All: "new old", labels.Unread: "new", labels.Trash: "bin", "none": ""} {
 		page, err := Newest(t.Context(), client, "main", "a1", list)
 		if err != nil {
 			t.Fatal(err)
@@ -81,19 +82,20 @@ func TestNewest(t *testing.T) {
 			t.Errorf("%s has %q, and more is %v", list, ids(page), page.More)
 		}
 	}
-	page, err := Newest(t.Context(), client, "main", "a1", Inbox)
+	page, err := Newest(t.Context(), client, "main", "a1", labels.Inbox)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := Thread{
 		ID: "new", Rev: rev, Subject: "About new", Preview: "Hello", Unread: true, LastAt: newest, Count: 2,
 		People: []Person{{"madeup", "someone", "Someone"}, {"madeup", "other", ""}},
-		Types:  map[string]int64{"madeup": 2}, Place: Inbox,
+		Types:  map[string]int64{"madeup": 2}, Place: labels.Inbox,
+		Labels: []Label{{ID: labels.Inbox, By: "core", At: time.UnixMilli(1).UTC()}, {ID: "l1", By: "core", At: time.UnixMilli(1).UTC()}},
 	}
 	if !reflect.DeepEqual(page.Threads[0], want) {
 		t.Errorf("the thread is %+v", page.Threads[0])
 	}
-	if empty, err := Newest(t.Context(), client, "main", "a2", Inbox); err != nil || len(empty.Threads) != 0 {
+	if empty, err := Newest(t.Context(), client, "main", "a2", labels.Inbox); err != nil || len(empty.Threads) != 0 {
 		t.Errorf("another account has %q: %v", ids(empty), err)
 	}
 }
@@ -103,14 +105,14 @@ func TestAPageHasFifty(t *testing.T) {
 	client := dynamodb.NewFromConfig(table.Config())
 	for n := range 51 {
 		if n == 50 {
-			if page, err := Newest(t.Context(), client, "main", "a1", Inbox); err != nil || len(page.Threads) != 50 || page.More {
+			if page, err := Newest(t.Context(), client, "main", "a1", labels.Inbox); err != nil || len(page.Threads) != 50 || page.More {
 				t.Errorf("with 50, there are %d, and more is %v: %v", len(page.Threads), page.More, err)
 			}
 		}
 		id := fmt.Sprintf("t%02d", n)
-		store(t, client, id, full(id, newest.Add(time.Duration(n)*time.Second), false, Inbox))
+		store(t, client, id, full(id, newest.Add(time.Duration(n)*time.Second), false, labels.Inbox))
 	}
-	page, err := Newest(t.Context(), client, "main", "a1", Inbox)
+	page, err := Newest(t.Context(), client, "main", "a1", labels.Inbox)
 	if err != nil || len(page.Threads) != 50 || !page.More || page.Threads[0].ID != "t50" || page.Threads[49].ID != "t01" {
 		t.Errorf("with 51, they are %q, and more is %v: %v", ids(page), page.More, err)
 	}
@@ -138,7 +140,7 @@ func inOrder(t *testing.T, answers ...map[string]any) (*dynamodb.Client, *dynamo
 type wire = map[string]any
 
 func listRow(id string, at time.Time) wire {
-	key := rows.ThreadInList("a1", Inbox, id, at)
+	key := rows.ThreadInList("a1", labels.Inbox, id, at)
 	return wire{"PK": wire{"S": text(key[rows.PK])}, "SK": wire{"S": text(key[rows.SK])}}
 }
 
@@ -159,11 +161,11 @@ func TestThreadsThatChangeBetweenTheReads(t *testing.T) {
 			listRow("gone", before), listRow("twice", before), listRow("again", before),
 		}},
 		wire{"Responses": wire{"main": []wire{
-			threadRow("moved", before, "archive"), threadRow("still", newest.Add(-time.Minute), Inbox), threadRow("twice", newest, Inbox),
-			threadRow("again", newest.Add(time.Minute), Inbox),
+			threadRow("moved", before, "archive"), threadRow("still", newest.Add(-time.Minute), labels.Inbox), threadRow("twice", newest, labels.Inbox),
+			threadRow("again", newest.Add(time.Minute), labels.Inbox),
 		}}},
 	)
-	page, err := Newest(t.Context(), client, "main", "a1", Inbox)
+	page, err := Newest(t.Context(), client, "main", "a1", labels.Inbox)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,10 +184,10 @@ func TestThreadsThatDynamoDBLeavesForLater(t *testing.T) {
 	}
 	list := wire{"Items": []wire{listRow("b", newest), listRow("a", newest)}}
 	client, server := inOrder(t, list,
-		wire{"Responses": wire{"main": []wire{threadRow("a", newest, Inbox)}}, "UnprocessedKeys": later("b")},
-		wire{"Responses": wire{"main": []wire{threadRow("b", newest, Inbox)}}},
+		wire{"Responses": wire{"main": []wire{threadRow("a", newest, labels.Inbox)}}, "UnprocessedKeys": later("b")},
+		wire{"Responses": wire{"main": []wire{threadRow("b", newest, labels.Inbox)}}},
 	)
-	if page, err := Newest(t.Context(), client, "main", "a1", Inbox); err != nil || ids(page) != "b a" {
+	if page, err := Newest(t.Context(), client, "main", "a1", labels.Inbox); err != nil || ids(page) != "b a" {
 		t.Errorf("the threads are %q: %v", ids(page), err)
 	}
 	if n := len(server.Requests()); n != 3 {
@@ -197,7 +199,7 @@ func TestThreadsThatDynamoDBLeavesForLater(t *testing.T) {
 		never = append(never, wire{"Responses": wire{}, "UnprocessedKeys": later("b")})
 	}
 	client, _ = inOrder(t, never...)
-	if _, err := Newest(t.Context(), client, "main", "a1", Inbox); err == nil {
+	if _, err := Newest(t.Context(), client, "main", "a1", labels.Inbox); err == nil {
 		t.Error("it gives a page with threads missing, and no error")
 	}
 }
@@ -205,14 +207,14 @@ func TestThreadsThatDynamoDBLeavesForLater(t *testing.T) {
 func TestSum(t *testing.T) {
 	table := dynamotest.NewTable(t, dynamotest.Faults{})
 	client := dynamodb.NewFromConfig(table.Config())
-	if got, err := Sum(t.Context(), client, "main", "a1", Inbox); err != nil || got != (Totals{}) {
+	if got, err := Sum(t.Context(), client, "main", "a1", labels.Inbox); err != nil || got != (Totals{}) {
 		t.Errorf("an account with no threads has %+v: %v", got, err)
 	}
-	store(t, client, "a", full("a", newest, true, Inbox))
-	store(t, client, "b", full("b", newest.AddDate(0, -1, 0), false, Inbox))
-	store(t, client, "c", full("c", newest.AddDate(-3, 0, 0), true, Inbox))
-	store(t, client, "d", full("d", newest, true, Trash))
-	if got, err := Sum(t.Context(), client, "main", "a1", Inbox); err != nil || got != (Totals{Total: 3, Unread: 2}) {
+	store(t, client, "a", full("a", newest, true, labels.Inbox))
+	store(t, client, "b", full("b", newest.AddDate(0, -1, 0), false, labels.Inbox))
+	store(t, client, "c", full("c", newest.AddDate(-3, 0, 0), true, labels.Inbox))
+	store(t, client, "d", full("d", newest, true, labels.Trash))
+	if got, err := Sum(t.Context(), client, "main", "a1", labels.Inbox); err != nil || got != (Totals{Total: 3, Unread: 2}) {
 		t.Errorf("the totals are %+v: %v", got, err)
 	}
 }
@@ -223,7 +225,7 @@ func TestSumOfManyMonths(t *testing.T) {
 		wire{"Items": []wire{month("2", "1")}, "LastEvaluatedKey": wire{"PK": wire{"S": "p"}, "SK": wire{"S": "2026-01"}}},
 		wire{"Items": []wire{month("3", "0"), month("0", "0")}},
 	)
-	if got, err := Sum(t.Context(), client, "main", "a1", Inbox); err != nil || got != (Totals{Total: 5, Unread: 1}) {
+	if got, err := Sum(t.Context(), client, "main", "a1", labels.Inbox); err != nil || got != (Totals{Total: 5, Unread: 1}) {
 		t.Errorf("the totals are %+v: %v", got, err)
 	}
 	if server.Requests()[1].Body["ExclusiveStartKey"] == nil {
@@ -234,10 +236,10 @@ func TestSumOfManyMonths(t *testing.T) {
 func TestReadsThatFail(t *testing.T) {
 	config := dynamotest.New(t, func(dynamotest.Request) (int, string) { return dynamotest.Denied() }).Config()
 	client := dynamodb.NewFromConfig(config, func(o *dynamodb.Options) { o.Retryer = aws.NopRetryer{} })
-	if _, err := Newest(t.Context(), client, "main", "a1", Inbox); err == nil {
+	if _, err := Newest(t.Context(), client, "main", "a1", labels.Inbox); err == nil {
 		t.Error("there is a page, and no error")
 	}
-	if _, err := Sum(t.Context(), client, "main", "a1", Inbox); err == nil {
+	if _, err := Sum(t.Context(), client, "main", "a1", labels.Inbox); err == nil {
 		t.Error("there are totals, and no error")
 	}
 }

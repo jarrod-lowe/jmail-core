@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -33,6 +34,14 @@ type Thread struct {
 	Count            int64
 	Types            map[string]int64 // how many messages of each type
 	Place            string
+	Labels           []Label // in the order of their IDs, its place among them
+}
+
+// Label is a label on a thread.
+type Label struct {
+	ID, By string // you, core, or the ID of a rule
+	At     time.Time
+	From   string // for a place, the one before it. A thread's first place has none
 }
 
 // Person is somebody in a thread. The name can be missing.
@@ -95,7 +104,7 @@ func Show(account string, row rows.Item) (Thread, error) {
 	thread := Thread{
 		ID:  strings.TrimPrefix(text(row[rows.PK]), rows.ThreadPartition(account, "")),
 		Rev: text(row[rows.Rev]), Subject: text(row["subject"]), Preview: text(row["preview"]),
-		Unread: unread(row) == 1, LastAt: at.UTC(), Count: number(row["count"]), Place: place(row), Types: map[string]int64{},
+		Unread: unread(row) == 1, LastAt: at.UTC(), Count: number(row["count"]), Place: Place(row), Types: map[string]int64{},
 	}
 	people, _ := row["people"].(*types.AttributeValueMemberL)
 	if people != nil {
@@ -111,17 +120,14 @@ func Show(account string, row rows.Item) (Thread, error) {
 			thread.Types[name] = number(count)
 		}
 	}
-	return thread, nil
-}
-
-// place is the label that is the thread's place. Step 5.2 has the others, and puts what a place is in core's data.
-func place(thread rows.Item) string {
-	for _, list := range of(thread) {
-		if list == Inbox || list == Trash || list == Spam {
-			return list
+	for _, id := range slices.Sorted(maps.Keys(on(row))) {
+		if entry, ok := on(row)[id].(*types.AttributeValueMemberM); ok {
+			thread.Labels = append(thread.Labels, Label{
+				ID: id, By: text(entry.Value["by"]), At: time.UnixMilli(number(entry.Value["at"])).UTC(), From: text(entry.Value["from"]),
+			})
 		}
 	}
-	return ""
+	return thread, nil
 }
 
 // Totals are how many threads a list has.

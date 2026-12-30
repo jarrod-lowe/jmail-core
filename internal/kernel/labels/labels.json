@@ -1,0 +1,13 @@
+[
+  { "id": "inbox", "set": "place" },
+  { "id": "now", "set": "place" },
+  { "id": "listen", "set": "place" },
+  { "id": "desk", "set": "place" },
+  { "id": "think", "set": "place" },
+  { "id": "day", "set": "place", "needsTimer": true },
+  { "id": "archive", "set": "place" },
+  { "id": "trash", "set": "place" },
+  { "id": "spam", "set": "place" },
+  { "id": "all" },
+  { "id": "unread" }
+]

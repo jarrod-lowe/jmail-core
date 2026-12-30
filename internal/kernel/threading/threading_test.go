@@ -15,6 +15,8 @@ import (
 	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/dynamotest"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
@@ -278,6 +280,11 @@ func TestAWeakKeyHoldsTheNewestThreads(t *testing.T) {
 
 func TestAThreadThatIsGone(t *testing.T) {
 	for name, gone := range map[string]func(*world){
+		"in spam": func(w *world) {
+			w.put(lists.Move(rows.Item{
+				rows.PK: rows.ThreadKey("a1", "t1")[rows.PK], rows.SK: rows.Text("META"), rows.Rev: rows.Text("r"),
+			}, labels.Spam, lists.ByYou, 1))
+		},
 		"being purged": func(w *world) {
 			item := rows.ThreadKey("a1", "t1")
 			item[rows.Rev], item[purging] = rows.Text("r"), rows.Number(1)

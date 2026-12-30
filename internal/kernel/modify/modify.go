@@ -1,5 +1,6 @@
-// Package modify makes the changes to threads that a person asks for. So far it marks them read or unread. "Read state"
-// in DATA-MODEL.md says which message that marks, and "Commits" there how a repeated request is known.
+// Package modify makes the changes to threads that a person asks for. So far it moves them, and marks them read or unread.
+// "Places" in ORGANISING.md says what a move is. "Read state" in DATA-MODEL.md says which message a mark is on, and
+// "Commits" there how a repeated request is known.
 //
 // Its errors never have anything of a message in them, so they can be logged.
 package modify
@@ -12,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -21,7 +23,9 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/threading"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
@@ -33,12 +37,19 @@ const (
 // ErrKeyUsed is the error for a key that came with another request.
 var ErrKeyUsed = errors.New("the key was used for another request")
 
-// Change is what to do with one thread.
+// Change is what to do with one thread: to move it to a place, or if there is none, to mark it read or unread.
 type Change struct {
 	Thread string
+	Place  string
 	Read   bool
-	// Seen is when the thread's latest message was, as far as the person knew. Only marking read uses it.
+	// Seen is when the thread's latest message was, as far as the person knew. Marking unread doesn't use it.
 	Seen time.Time
+}
+
+// Result is what became of one thread.
+type Result struct {
+	Thread   *lists.Thread // as it is now. It is nil if there is no such thread
+	Conflict bool          // it didn't move, as a message had come in that the person didn't know of
 }
 
 // Modifier changes the threads of one account.
@@ -54,34 +65,39 @@ func New(client *dynamodb.Client, table, account, user string) *Modifier {
 	return &Modifier{client: client, table: table, account: account, user: user, now: time.Now}
 }
 
-// Do makes all the changes, or none, and gives each thread as it then is. A thread that isn't there is nil. No thread may
-// be in it twice, and at most 10 fit in a transaction: see "Commits" in DATA-MODEL.md.
+// Do makes all the changes, or none, less the moves that are a Conflict. No thread may be in it twice, and at most 10 fit
+// in a transaction: see "Commits" in DATA-MODEL.md.
 //
 // The key is the client's own for the request. If this account had the same request with it in the last 24 hours, nothing
-// changes. It fails with ErrKeyUsed if that was another request, and with commit.ErrConflict if it lost to other changes
-// every time. After any other error the changes may have been made, and it can be called again.
-func (m *Modifier) Do(ctx context.Context, key string, changes []Change) ([]*lists.Thread, error) {
+// changes, and the results are the same with the threads as they are now. It fails with ErrKeyUsed if that was another
+// request, and with commit.ErrConflict if it lost to other changes every time. After any other error the changes may have
+// been made, and it can be called again.
+func (m *Modifier) Do(ctx context.Context, key string, changes []Change) ([]Result, error) {
 	request, err := hashOf(changes)
 	if err != nil {
 		return nil, err
 	}
-	var threads []*lists.Thread
+	if err := m.beforeMoves(ctx, key, request, changes); err != nil {
+		return nil, err
+	}
+	var results []Result
 	err = commit.New(m.client, m.table, m.account).Do(ctx, func(ctx context.Context, tx *commit.Tx) error {
 		a := attempt{Modifier: m, tx: tx}
 		var err error
-		threads, err = a.decide(ctx, key, request, changes)
+		results, err = a.decide(ctx, key, request, changes)
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
-	return threads, nil
+	return results, nil
 }
 
 // hashOf is the same for two requests that ask for the same.
 func hashOf(changes []Change) ([]byte, error) {
 	type change struct {
 		Thread string
+		Place  string `json:",omitzero"`
 		Read   bool
 		Seen   int64
 	}
@@ -90,8 +106,8 @@ func hashOf(changes []Change) ([]byte, error) {
 		Threads []change
 	}{Call: "threads:modify"}
 	for _, c := range changes {
-		one := change{Thread: c.Thread, Read: c.Read}
-		if c.Read {
+		one := change{Thread: c.Thread, Place: c.Place, Read: c.Read}
+		if c.Read || c.Place != "" {
 			one.Seen = c.Seen.UnixMilli()
 		}
 		asked.Threads = append(asked.Threads, one)
@@ -104,6 +120,59 @@ func hashOf(changes []Change) ([]byte, error) {
 	return hash[:], nil
 }
 
+// beforeMoves points the keys of threads that are to leave spam or trash at them again, so that replies find them. They
+// don't all fit in the transaction that moves the threads. It does nothing for a repeat.
+func (m *Modifier) beforeMoves(ctx context.Context, key string, request []byte, changes []Change) error {
+	changes = slices.DeleteFunc(slices.Clone(changes), func(c Change) bool { return c.Place == "" || isHidden(c.Place) })
+	if len(changes) == 0 {
+		return nil
+	}
+	reply, err := m.client.GetItem(ctx, &dynamodb.GetItemInput{
+		TableName: &m.table, Key: rows.RequestKey(m.account, key), ConsistentRead: aws.Bool(true),
+	})
+	if err != nil {
+		return fmt.Errorf("read whether a request is a repeat: %w", err)
+	}
+	if repeat, err := m.isRepeat(reply.Item, request); err != nil || repeat {
+		return err
+	}
+	keys := make([]rows.Item, len(changes))
+	moves := map[string]Change{} // by the partition of the thread
+	for i, c := range changes {
+		keys[i] = rows.ThreadKey(m.account, c.Thread)
+		moves[rows.ThreadPartition(m.account, c.Thread)] = c
+	}
+	threads, err := rows.ReadBatch(ctx, m.client, m.table, keys, []string{rows.PK, lists.Labels, lastIn})
+	if err != nil {
+		return fmt.Errorf("the threads to move: %w", err)
+	}
+	for _, row := range threads {
+		c := moves[text(row[rows.PK])]
+		ready := func(thread rows.Item) bool {
+			unseen, err := hasUnseen(thread, c.Seen)
+			return err == nil && !unseen && isHidden(lists.Place(thread))
+		}
+		if !ready(row) {
+			continue
+		}
+		if err := threading.PointAgain(ctx, m.client, m.table, m.account, c.Thread, ready, func() rows.Item { return m.log(nil, nil) }); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// isHidden says whether a place is one where people don't look for mail that they want.
+func isHidden(place string) bool { return place == labels.Trash || place == labels.Spam }
+
+// log says who made a change, and what it changed. It has IDs only, as it goes to others.
+func (m *Modifier) log(messages, threads []types.AttributeValue) rows.Item {
+	return rows.Item{
+		"at": rows.Number(m.now().UnixMilli()), "who": rows.Text("user#" + m.user),
+		"messages": listOf(messages), "threads": listOf(threads), "events": listOf(nil),
+	}
+}
+
 // attempt is one attempt at the transaction.
 type attempt struct {
 	*Modifier
@@ -111,59 +180,79 @@ type attempt struct {
 	messages, threads []types.AttributeValue // the IDs of those that it changes
 }
 
-func (a *attempt) decide(ctx context.Context, key string, request []byte, changes []Change) ([]*lists.Thread, error) {
-	repeat, err := a.isRepeat(ctx, key, request)
+func (a *attempt) decide(ctx context.Context, key string, request []byte, changes []Change) ([]Result, error) {
+	before, err := a.get(ctx, rows.RequestKey(a.account, key))
 	if err != nil {
 		return nil, err
 	}
-	threads := make([]*lists.Thread, len(changes))
+	repeat, err := a.isRepeat(before, request)
+	if err != nil {
+		return nil, err
+	}
+	results := make([]Result, len(changes))
+	var refused []types.AttributeValue // the threads that didn't move
 	for i, c := range changes {
 		row, err := a.get(ctx, rows.ThreadKey(a.account, c.Thread))
 		if err != nil {
 			return nil, err
 		}
-		if row == nil {
+		switch {
+		case row == nil:
 			continue
+		case repeat:
+			results[i].Conflict = wasRefused(before, c.Thread)
+		case c.Place != "":
+			row, results[i].Conflict, err = a.move(c, row)
+		default:
+			row, err = a.mark(ctx, c, row)
 		}
-		if !repeat {
-			if row, err = a.mark(ctx, c, row); err != nil {
-				return nil, err
-			}
+		if err != nil {
+			return nil, err
+		}
+		if results[i].Conflict {
+			refused = append(refused, rows.Text(c.Thread))
 		}
 		shown, err := lists.Show(a.account, row)
 		if err != nil {
 			return nil, err
 		}
-		threads[i] = &shown
+		results[i].Thread = &shown
 	}
 	if repeat {
-		return threads, nil
+		return results, nil
 	}
 	// The key is kept even if nothing changes. A repeat could come after another change, and undo that.
 	kept := rows.RequestKey(a.account, key)
 	kept["request"] = &types.AttributeValueMemberB{Value: request}
 	kept[rows.TTL] = rows.Number(a.now().Add(remembered).Unix())
+	if refused != nil {
+		kept[conflicts] = listOf(refused)
+	}
 	a.tx.Put(kept)
-	a.tx.Log(rows.Item{ // IDs only, as it goes to others
-		"at": rows.Number(a.now().UnixMilli()), "who": rows.Text("user#" + a.user),
-		"messages": listOf(a.messages), "threads": listOf(a.threads), "events": listOf(nil),
-	})
-	return threads, nil
+	a.tx.Log(a.log(a.messages, a.threads))
+	return results, nil
 }
 
-// isRepeat says whether the account has had this request with this key. DynamoDB can take days to remove a row that has
-// expired, so one that is still there counts for nothing.
-func (a *attempt) isRepeat(ctx context.Context, key string, request []byte) (bool, error) {
-	row, err := a.get(ctx, rows.RequestKey(a.account, key))
-	if err != nil || row == nil {
-		return false, err
+// conflicts is, in the row of a request, the IDs of the threads that didn't move.
+const conflicts = "conflicts"
+
+func wasRefused(request rows.Item, thread string) bool {
+	list, _ := request[conflicts].(*types.AttributeValueMemberL)
+	return list != nil && slices.ContainsFunc(list.Value, func(v types.AttributeValue) bool { return text(v) == thread })
+}
+
+// isRepeat says whether this is the row that an earlier one of the same request left. DynamoDB can take days to remove a
+// row that has expired, so one that is still there counts for nothing.
+func (m *Modifier) isRepeat(row rows.Item, request []byte) (bool, error) {
+	if row == nil {
+		return false, nil
 	}
 	expires, _ := row[rows.TTL].(*types.AttributeValueMemberN)
 	before, _ := row["request"].(*types.AttributeValueMemberB)
 	if expires == nil || before == nil {
 		return false, errors.New("the row of a repeated request isn't as core wrote it")
 	}
-	if at, err := strconv.ParseInt(expires.Value, 10, 64); err != nil || at <= a.now().Unix() {
+	if at, err := strconv.ParseInt(expires.Value, 10, 64); err != nil || at <= m.now().Unix() {
 		return false, err
 	}
 	if !bytes.Equal(before.Value, request) {
@@ -172,10 +261,48 @@ func (a *attempt) isRepeat(ctx context.Context, key string, request []byte) (boo
 	return true, nil
 }
 
+// move moves the thread, and gives its row as it then is. It is refused if a message has come in that the person didn't
+// know of, which they would never see. Step 5.4 works out where such a thread belongs instead.
+func (a *attempt) move(c Change, thread rows.Item) (after rows.Item, refused bool, err error) {
+	if lists.Place(thread) == c.Place {
+		return thread, false, nil
+	}
+	if unseen, err := hasUnseen(thread, c.Seen); err != nil || unseen {
+		return thread, unseen, err
+	}
+	after, err = a.save(c.Thread, thread, lists.Move(thread, c.Place, lists.ByYou, a.now().UnixMilli()))
+	return after, false, err
+}
+
+// lastIn is, in a thread's row, the position of the newest message that came in. There is none if nothing did, and in a
+// thread from before step 4.4.
+const lastIn = "lastIn"
+
+// hasUnseen says whether a message has come in to the thread since then.
+func hasUnseen(thread rows.Item, seen time.Time) (bool, error) {
+	newest := text(thread[lastIn])
+	if newest == "" {
+		return false, nil
+	}
+	at, _, err := split(newest)
+	return at > seen.UnixMilli(), err
+}
+
+// save writes the thread's row, and those of its lists.
+func (a *attempt) save(id string, before, after rows.Item) (rows.Item, error) {
+	after[rows.Rev] = rows.Text(a.tx.Rev()) // as Put writes it. It says that a message of the thread changed, too
+	a.tx.Put(after)
+	if err := lists.Update(a.tx, a.account, id, before, after); err != nil {
+		return nil, err
+	}
+	a.threads = append(a.threads, rows.Text(id))
+	return after, nil
+}
+
 // mark marks the thread read or unread, and gives its row as it then is.
 func (a *attempt) mark(ctx context.Context, c Change, thread rows.Item) (rows.Item, error) {
-	newest := text(thread["lastIn"])
-	if newest == "" { // nothing came in, so the thread can't be unread. One stored before step 4.4 doesn't say
+	newest := text(thread[lastIn])
+	if newest == "" { // nothing came in, so the thread can't be unread
 		return thread, nil
 	}
 	at, message, err := split(newest)
@@ -205,14 +332,8 @@ func (a *attempt) mark(ctx context.Context, c Change, thread rows.Item) (rows.It
 	}
 	row["read"] = yes(c.Read)
 	a.tx.Put(row)
-	after[rows.Rev] = rows.Text(a.tx.Rev()) // as Put writes it. It says that a message of the thread changed, too
-	a.tx.Put(after)
-	if err := lists.Update(a.tx, a.account, c.Thread, thread, after); err != nil {
-		return nil, err
-	}
 	a.messages = append(a.messages, rows.Text(message))
-	a.threads = append(a.threads, rows.Text(c.Thread))
-	return after, nil
+	return a.save(c.Thread, thread, after)
 }
 
 // newestSeen is the newest message that had come to the account by then, or none. The commit doesn't check this query, and

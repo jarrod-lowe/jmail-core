@@ -441,7 +441,9 @@ keep the replies to it. The weak key instead **adds** this thread to its list, o
 
 **A message that starts a thread in `spam`, or is `suspect` wherever it goes, points no keys at it.** So it can't
 catch a real message that arrives later, by reusing its ID. If the user moves the thread by hand to a place that isn't
-spam or trash, core then registers those of its keys that nothing else uses.
+spam or trash, core then registers those of its keys that nothing else uses. It does so for the newest 100 messages of the
+thread, just before the move, as they can be too many for one [commit](DATA-MODEL.md#commits). If that fails, the thread
+hasn't moved, and doing both again does no harm.
 
 **A stranger can write any key**, so two rules limit what that does. A key reserved for a message not yet seen counts
 only if it and the message that reserved it share a participant besides the account's own addresses, which are those it
@@ -459,8 +461,9 @@ the thread. It is `alsoIn`, in the row of the message. Acting on it is the later
 that are both there stay apart** (the owner, 2026-12-31). So if each message names only the one before it, three of them
 can make two threads. If each names all of them, as replies to email mostly do, they make one in any order.
 
-**Built so far** (4.4), in `internal/kernel/threading`: all of this but what is about spam, which waits for places and
-rules (5.2 to 5.4), and `wantedThread`. Until then a `suspect` message has a thread of its own in `inbox`.
+**Built so far** (4.4), in `internal/kernel/threading`: all of this but `wantedThread`, and which messages may join a
+thread in spam (5.4): until then none may. Until rules choose the place (5.3), a `suspect` message has a thread of its own in
+`inbox`, with no keys.
 
 ## 3. Events from core
 

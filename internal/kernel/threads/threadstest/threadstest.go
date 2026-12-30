@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"net/http"
 	"testing"
@@ -18,6 +19,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/awstest"
 	"github.com/jarrod-lowe/jmail-core/internal/dynamotest"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/intake"
 	"github.com/jarrod-lowe/jmail-core/internal/madeup/madeuptype"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
@@ -109,6 +111,9 @@ func (w *World) Store(content contract.Content, change func(*contract.Envelope, 
 		}
 	}
 	committed, err := in.Commit(w.t.Context(), w.Config, madeuptype.Manifest("madeup"), e)
+	for try := 0; errors.Is(err, commit.ErrConflict) && try < 50; try++ { // as the type would, after losing to others every time
+		committed, err = in.Commit(w.t.Context(), w.Config, madeuptype.Manifest("madeup"), e)
+	}
 	w.must(err)
 	return committed
 }

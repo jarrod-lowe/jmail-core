@@ -51,7 +51,7 @@ A client can then always answer "why is this here?" and "since when?".
   no change to stored data. They can't be deleted or renamed.
 - **`flagged` is a built-in label** that you or a rule can put on, and doesn't count towards the 9.
 - **`sent`, `drafts`, `unread` and `all`** are built-in labels only core puts on, worked out from the messages and
-  the place. `all` is everything but trash and spam.
+  the place. `all` is everything but trash and spam, and `unread` leaves those out too (the owner, 2026-12-31).
 - A rule can't add a tenth label. It is skipped, and logged.
 - Deleting a label takes it off every thread and [person](#contacts), as a [job](DATA-MODEL.md#deleting-for-good), and
   stops the rules that use it. It never deletes mail, and [can be undone](CLIENT-NEEDS.md#undoing-a-deleted-label) for a day.
@@ -104,6 +104,11 @@ does its timer, unless one is set with the move.** [Why, and in full](RULES.md#m
 
 The last two are the user's answers, so nothing else can give them.
 
+**So far** (5.2), a person can move a thread to any place but `day`, which is refused until there are timers (6.12). An
+entry has `by`, `at` and `from`, and each thread that core gives a client has them, in `labels`. To undo a move, a client
+moves the thread to `from`. The data file is `internal/kernel/labels/labels.json`. It has only the labels that something
+uses yet, and of each only `set` and `needsTimer`.
+
 **Moving a thread is one call,** done when it is answered, and other devices get it by sync. There is no second step
 to confirm it. The [`thread.moved` rules](RULES.md#after-a-thread-moves) have run by then.
 
@@ -129,11 +134,14 @@ in one thread. [Step 5.4](../IMPLEMENTATION-PLAN.md#goal-5-deal-with-an-email) l
   its time has passed, it comes within the hour.
 - **[`thread.moved`](RULES.md#after-a-thread-moves) runs once,** after all of that.
 - **Marking read marks only what was seen,** so the newer message and the thread stay unread. The newest incoming message
-  that was seen is marked read (the owner, 2026-12-31). This is built (5.1). The rest comes with moving, in 5.4.
+  that was seen is marked read (the owner, 2026-12-31). This is built (5.1).
 - Moving to `spam` or `trash`, or deleting for good, is refused with `conflict` instead.
 - **Undo works the same way,** as it is an ordinary change carrying `seen`. It puts back the place and the timer
   together.
 - Other labels don't need it.
+- **So far** (5.2), a move is refused with `conflict` whatever the place, if a message came in after `seen`. The result has
+  the thread as it is now, and the other threads in the call still move (the owner, 2026-12-31). The rest of this comes in
+  5.4.
 - The reply gives each thread's real new state, which may not be the one asked for.
 
 ## Who sent it, and what it's about

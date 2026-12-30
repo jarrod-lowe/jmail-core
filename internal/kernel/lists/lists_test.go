@@ -1,10 +1,12 @@
 package lists
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
@@ -28,12 +30,45 @@ func TestOf(t *testing.T) {
 		"unread":                 {thread(true, "inbox"), []string{"all", "inbox", "unread"}},
 		"read":                   {thread(false, "inbox"), []string{"all", "inbox"}},
 		"another label":          {thread(false, "archive", "l1"), []string{"all", "archive", "l1"}},
-		"trash":                  {thread(true, "trash", "l1"), []string{"l1", "trash", "unread"}},
-		"spam":                   {thread(false, "spam"), []string{"spam"}},
+		"trash":                  {thread(true, "trash", "l1"), []string{"l1", "trash"}},
+		"spam":                   {thread(true, "spam"), []string{"spam"}},
 	} {
 		if got := of(tc.thread); !slices.Equal(got, tc.want) {
 			t.Errorf("%s: the lists are %q, not %q", name, got, tc.want)
 		}
+	}
+}
+
+func TestMove(t *testing.T) {
+	before := thread(true, "inbox", "l1")
+	want := thread(true, "inbox", "l1")
+	after := Move(before, "archive", "you", 5)
+	if Place(after) != "archive" || !slices.Equal(of(after), []string{"all", "archive", "l1", "unread"}) {
+		t.Errorf("the lists are %q", of(after))
+	}
+	archive, _ := on(after)["archive"].(*types.AttributeValueMemberM)
+	if entry := (rows.Item{"by": rows.Text("you"), "at": rows.Number(5), "from": rows.Text("inbox")}); !reflect.DeepEqual(archive.Value, entry) {
+		t.Errorf("its place says %v", archive.Value)
+	}
+	if !reflect.DeepEqual(before, want) {
+		t.Error("the row from before changed too")
+	}
+	if first := Move(rows.Item{}, "inbox", "core", 5); Place(first) != "inbox" || on(first)["inbox"].(*types.AttributeValueMemberM).Value["from"] != nil {
+		t.Error("a thread with no labels isn't in its first place")
+	}
+}
+
+// Core treats a place that is only in the data like any other.
+func TestAnotherPlace(t *testing.T) {
+	was := labels.BuiltIn
+	t.Cleanup(func() { labels.BuiltIn = was })
+	labels.BuiltIn = append(slices.Clone(was), labels.Label{ID: "shops", Set: "place"})
+	moved := Move(thread(false, "inbox"), "shops", "you", 5)
+	if Place(moved) != "shops" || !slices.Equal(of(moved), []string{"all", "shops"}) {
+		t.Errorf("the lists are %q", of(moved))
+	}
+	if back := Move(moved, "inbox", "you", 6); !slices.Equal(of(back), []string{"all", "inbox"}) {
+		t.Errorf("then the lists are %q", of(back))
 	}
 }
 
