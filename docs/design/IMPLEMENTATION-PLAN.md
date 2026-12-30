@@ -282,7 +282,7 @@ Then, one step at a time: turn jmail on in `ses-mail` prod, run `jmail-email`'s 
 | --- | --- | --- | --- |
 | 4.1 | core | `GET /threads/{id}` with bodies, and `POST /files:link` | A thread and its text return in one call |
 | 4.2 | email | [Safe HTML](architecture/EMAIL.md#parsing): allowlist, remote images disarmed | A set of attack emails comes out harmless |
-| 4.3 | email | Stores attachments and inline pictures as files | Each has the right name, type and checksum |
+| 4.3 | email | Stores [attachments and inline pictures](architecture/EMAIL.md#parsing) as files. **Built (2026-12-30), and used by nothing until 3.18,** which uploads them | Each has the right name, type and checksum |
 | 4.4 | core | [Joins messages into threads](architecture/TYPE-CONTRACT.md#how-core-finds-the-thread) by the keys they carry | One thread, whichever arrives first. `suspect` mail joins nothing |
 | 4.5 | email | Supplies the thread keys | A real conversation comes back in order, as one thread |
 | 4.6 | `ses-mail` | Change 8, second half: a command that sends the last N days of the events kept by 3.13 to jmail again. Only for email whose rule has `deliver-to-jmail` now | Run twice, it leaves one copy of each. Nothing dropped as spam or a virus is sent |
@@ -492,6 +492,7 @@ Not planned in detail. Each gets its own goals and pull requests when its turn c
 | **Rules that send** | [An automatic reply](architecture/RULES.md#later-sending) | Goal 12, and your decision |
 | **More for rules** | [Patterns of your own](architecture/MODULES.md#later-patterns-of-your-own), [tags of your own](architecture/RULES.md#tags), and [more summarisers](architecture/RULES.md#summaries) | A real need for each. Your decision on any summariser |
 | **Files over 5 GB** | Uploading one in parts, as S3 takes at most 5 GB in one upload (the owner, 2026-12-30) | A type of message that has any |
+| **Opening `winmail.dat`** | Taking out the files that some Outlook emails wrap in one (the owner, 2026-12-30) | Real email that has one |
 | **Other people** | Invites, storage quotas, closing an account, a second kind of login | Someone else wanting an account |
 
 `ETag`, `Client-Version`, a separately written client, settings for each type and `announce-accounts` wait
