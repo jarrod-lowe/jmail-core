@@ -488,7 +488,7 @@ named web addresses (CORS), and a domain name for the API.
 | 10.9 | core | App IDs, and [settings for each app](architecture/PROTOCOL.md#settings-for-each-app). Was part of 10.1 | Two apps can't see each other's |
 | 10.10 🔑 | core | The API on its own domain name. Was part of 10.8. Before anyone but the owner uses the app | The app works on the new name, and the old address still answers |
 | 10.2 | core | `POST /sync` and `POST /threads:get`, from the month fingerprints. A nightly recount fills in older months | A random client that misses nudges ends equal to the server |
-| 10.3 🔑 | core | Live updates | A change on one device shows on another within seconds |
+| 10.3 🔑 | core | [Live updates](architecture/PROTOCOL.md#live-updates). **Moved up: straight after `jmail-web`'s Web 4** (the owner, 2026-12-31). It needn't wait for 10.2, as the web app can fetch startup again when told of a change. `jmail-web`'s [Web 7](https://github.com/jarrod-lowe/jmail-web/blob/main/docs/PLAN.md#the-steps) then listens, and removes its check every 30 seconds | A change on one device shows on another within seconds |
 | 10.4 | core | [Your addresses](architecture/CLIENT-NEEDS.md#your-own-addresses) and [totals](architecture/CLIENT-NEEDS.md#totals-for-each-place) in startup | Startup is still under 3 seconds cold |
 | 10.5 | core | [Left for later](architecture/CLIENT-NEEDS.md#left-for-later), and "still want this" | Both hold on another device |
 | 10.6 | core | [Undoing a deleted label](architecture/CLIENT-NEEDS.md#undoing-a-deleted-label) | Every thread and rule has it back |
