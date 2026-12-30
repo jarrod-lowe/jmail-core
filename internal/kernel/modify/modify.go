@@ -7,6 +7,7 @@ package modify
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json/v2"
@@ -23,6 +24,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/intake"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/threading"
@@ -42,14 +44,18 @@ type Change struct {
 	Thread string
 	Place  string
 	Read   bool
-	// Seen is when the thread's latest message was, as far as the person knew. Marking unread doesn't use it.
+	// Arrived is the thread's lists.Arrived, as far as the person knew. So they haven't seen what has a higher number. Marking
+	// unread doesn't use it.
+	Arrived *int64
+	// Seen is the old way to say so, if there is no Arrived: when the thread's latest message was. It misses one that came
+	// late, or in the same millisecond. A later change removes it, once the web app gives Arrived.
 	Seen time.Time
 }
 
 // Result is what became of one thread.
 type Result struct {
 	Thread   *lists.Thread // as it is now. It is nil if there is no such thread
-	Conflict bool          // it didn't move, as a message had come in that the person didn't know of
+	Conflict bool          // it didn't move, as messages had come in that the person didn't know of
 }
 
 // Modifier changes the threads of one account.
@@ -100,6 +106,8 @@ func hashOf(changes []Change) ([]byte, error) {
 		Place  string `json:",omitzero"`
 		Read   bool
 		Seen   int64
+		// It is only there if the request has it, so that one from before core took it still has the same hash.
+		Arrived *int64 `json:",omitzero"`
 	}
 	asked := struct {
 		Call    string // as a key is for all the calls of an account
@@ -108,7 +116,9 @@ func hashOf(changes []Change) ([]byte, error) {
 	for _, c := range changes {
 		one := change{Thread: c.Thread, Place: c.Place, Read: c.Read}
 		if c.Read || c.Place != "" {
-			one.Seen = c.Seen.UnixMilli()
+			if one.Arrived = c.Arrived; c.Arrived == nil {
+				one.Seen = c.Seen.UnixMilli()
+			}
 		}
 		asked.Threads = append(asked.Threads, one)
 	}
@@ -142,17 +152,19 @@ func (m *Modifier) beforeMoves(ctx context.Context, key string, request []byte, 
 		keys[i] = rows.ThreadKey(m.account, c.Thread)
 		moves[rows.ThreadPartition(m.account, c.Thread)] = c
 	}
-	threads, err := rows.ReadBatch(ctx, m.client, m.table, keys, []string{rows.PK, lists.Labels, lastIn})
+	threads, err := rows.ReadBatch(ctx, m.client, m.table, keys, []string{rows.PK, lists.Labels, arrived, "count", "lastAt"})
 	if err != nil {
 		return fmt.Errorf("the threads to move: %w", err)
 	}
 	for _, row := range threads {
 		c := moves[text(row[rows.PK])]
-		ready := func(thread rows.Item) bool {
-			unseen, err := hasUnseen(thread, c.Seen)
-			return err == nil && !unseen && isHidden(lists.Place(thread))
-		}
+		ready := func(thread rows.Item) bool { return isHidden(lists.Place(thread)) }
 		if !ready(row) {
+			continue
+		}
+		if _, tooMany, err := m.unseen(ctx, c, row); err != nil {
+			return err
+		} else if tooMany { // so it won't move
 			continue
 		}
 		if err := threading.PointAgain(ctx, m.client, m.table, m.account, c.Thread, ready, func() rows.Item { return m.log(nil, nil) }); err != nil {
@@ -202,7 +214,7 @@ func (a *attempt) decide(ctx context.Context, key string, request []byte, change
 		case repeat:
 			results[i].Conflict = wasRefused(before, c.Thread)
 		case c.Place != "":
-			row, results[i].Conflict, err = a.move(c, row)
+			row, results[i].Conflict, err = a.move(ctx, c, row)
 		default:
 			row, err = a.mark(ctx, c, row)
 		}
@@ -261,32 +273,123 @@ func (m *Modifier) isRepeat(row rows.Item, request []byte) (bool, error) {
 	return true, nil
 }
 
-// move moves the thread, and gives its row as it then is. It is refused if a message has come in that the person didn't
-// know of, which they would never see. Step 5.4 works out where such a thread belongs instead.
-func (a *attempt) move(c Change, thread rows.Item) (after rows.Item, refused bool, err error) {
+// move moves the thread, and gives its row as it then is. If messages have come in that the person didn't know of, they
+// would never see them. So the rules then run for those, as though they had come just after the move, and the thread can end
+// up somewhere else. In trash and spam no rule would bring it back, so that move is refused.
+func (a *attempt) move(ctx context.Context, c Change, thread rows.Item) (after rows.Item, refused bool, err error) {
 	if lists.Place(thread) == c.Place {
 		return thread, false, nil
 	}
-	if unseen, err := hasUnseen(thread, c.Seen); err != nil || unseen {
-		return thread, unseen, err
+	unseen, tooMany, err := a.unseen(ctx, c, thread)
+	if err != nil {
+		return nil, false, err
 	}
-	after, err = a.save(c.Thread, thread, lists.Move(thread, c.Place, lists.ByYou, a.now().UnixMilli()))
+	if tooMany || len(unseen) > 0 && isHidden(c.Place) {
+		return thread, true, nil
+	}
+	now := a.now().UnixMilli()
+	after, err = intake.PlaceAgain(ctx, a.tx, a.account, c.Thread, lists.Move(thread, c.Place, lists.ByYou, now), unseen, now)
+	if err != nil {
+		return nil, false, err
+	}
+	after, err = a.save(c.Thread, thread, after)
 	return after, false, err
 }
 
-// lastIn is, in a thread's row, the position of the newest message that came in. There is none if nothing did, and in a
-// thread from before step 4.4.
-const lastIn = "lastIn"
+// maxUnseen is the most messages that a move runs the rules for again.
+const maxUnseen = 100
 
-// hasUnseen says whether a message has come in to the thread since then.
-func hasUnseen(thread rows.Item, seen time.Time) (bool, error) {
-	newest := text(thread[lastIn])
-	if newest == "" {
-		return false, nil
+// unseen gives the rows of the messages that came in to a thread and that the person didn't know of, in the order that they
+// came, or says that there are too many. As with members, a commit can use it if it has read the thread's row.
+func (m *Modifier) unseen(ctx context.Context, c Change, thread rows.Item) (found []rows.Item, tooMany bool, err error) {
+	if c.Arrived != nil && lists.Arrived(thread) <= *c.Arrived || c.Arrived == nil && number(thread["lastAt"]) <= c.Seen.UnixMilli() {
+		return nil, false, nil
 	}
-	at, _, err := split(newest)
-	return at > seen.UnixMilli(), err
+	members, err := m.members(ctx, c.Thread)
+	if err != nil {
+		return nil, false, err
+	}
+	members = slices.DeleteFunc(members, c.knows)
+	slices.SortStableFunc(members, func(a, b member) int { return cmp.Compare(a.number, b.number) })
+	for some := range slices.Chunk(members, maxUnseen) {
+		messages, err := m.incoming(ctx, c.Thread, some, intake.PlaceAgainNeeds)
+		if err != nil {
+			return nil, false, err
+		}
+		if found = append(found, messages...); len(found) > maxUnseen {
+			return nil, true, nil
+		}
+	}
+	return found, false, nil
 }
+
+// member is a message in a thread.
+type member struct {
+	message string
+	at      int64
+	number  int64 // see lists.Arrived. It is 0 for one of the account's own, and for one from before step 5.4
+}
+
+// knows says whether the person had seen the message.
+func (c Change) knows(m member) bool {
+	if c.Arrived != nil {
+		return m.number <= *c.Arrived
+	}
+	return m.at <= c.Seen.UnixMilli()
+}
+
+// members gives all the messages of a thread, the oldest first. A commit doesn't check this query, and needn't: whatever
+// adds a message to the thread changes the thread's row, which it does check.
+func (m *Modifier) members(ctx context.Context, thread string) ([]member, error) {
+	pages := dynamodb.NewQueryPaginator(m.client, &dynamodb.QueryInput{
+		TableName:              &m.table,
+		KeyConditionExpression: aws.String(rows.PK + " = :pk AND " + rows.SK + " BETWEEN :from AND :to"),
+		ExpressionAttributeValues: rows.Item{
+			":pk": rows.Text(rows.ThreadPartition(m.account, thread)), ":from": rows.Text("M#"), ":to": rows.Text("M#~"), // ~ is after every digit
+		},
+		ConsistentRead: aws.Bool(true),
+	})
+	var members []member
+	for pages.HasMorePages() {
+		page, err := pages.NextPage(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("read a thread's messages: %w", err)
+		}
+		for _, row := range page.Items {
+			at, message, err := split(strings.TrimPrefix(text(row[rows.SK]), "M#"))
+			if err != nil {
+				return nil, err
+			}
+			members = append(members, member{message: message, at: at, number: number(row[arrived])})
+		}
+	}
+	return members, nil
+}
+
+// incoming reads these parts of the rows of up to 100 messages, in the same order, less those that didn't come in.
+func (m *Modifier) incoming(ctx context.Context, thread string, members []member, parts []string) ([]rows.Item, error) {
+	keys, order := make([]rows.Item, len(members)), map[string]int{}
+	for i, one := range members {
+		keys[i] = rows.MessageKey(m.account, one.message)
+		order[rows.MessagePartition(m.account, one.message)] = i
+	}
+	found, err := rows.ReadBatch(ctx, m.client, m.table, keys, append([]string{"thread"}, parts...))
+	if err != nil {
+		return nil, fmt.Errorf("a thread's messages: %w", err)
+	}
+	found = slices.DeleteFunc(found, func(row rows.Item) bool {
+		return text(row["direction"]) != string(contract.DirectionIn) || text(row["thread"]) != thread
+	})
+	slices.SortFunc(found, func(a, b rows.Item) int { return cmp.Compare(order[text(a[rows.PK])], order[text(b[rows.PK])]) })
+	return found, nil
+}
+
+// The names in a thread's row of the position of the last message that came in, less those that a rule marked read, and of
+// the number of the last one. There is no lastIn if nothing came in, or in a thread from before step 4.4.
+const (
+	lastIn  = "lastIn"
+	arrived = "arrived"
+)
 
 // save writes the thread's row, and those of its lists.
 func (a *attempt) save(id string, before, after rows.Item) (rows.Item, error) {
@@ -309,16 +412,18 @@ func (a *attempt) mark(ctx context.Context, c Change, thread rows.Item) (rows.It
 	if err != nil {
 		return nil, err
 	}
-	isNewest := true
-	if c.Read && at > c.Seen.UnixMilli() {
-		isNewest = false
-		if message, err = a.newestSeen(ctx, c.Thread, c.Seen); err != nil || message == "" {
-			return thread, err
-		}
-	}
 	row, err := a.get(ctx, rows.MessageKey(a.account, message))
 	if err != nil {
 		return nil, err
+	}
+	isNewest := !c.Read || c.knows(member{at: at, number: number(row[arrived])})
+	if !isNewest {
+		if message, err = a.newestSeen(ctx, c); err != nil || message == "" {
+			return thread, err
+		}
+		if row, err = a.get(ctx, rows.MessageKey(a.account, message)); err != nil {
+			return nil, err
+		}
 	}
 	if row == nil || text(row["thread"]) != c.Thread {
 		return nil, errors.New("a thread's message isn't there, or is in another")
@@ -336,42 +441,26 @@ func (a *attempt) mark(ctx context.Context, c Change, thread rows.Item) (rows.It
 	return a.save(c.Thread, thread, after)
 }
 
-// newestSeen is the newest message that had come to the account by then, or none. The commit doesn't check this query, and
-// needn't: whatever adds a message to the thread changes the thread's row, which it does check.
-func (a *attempt) newestSeen(ctx context.Context, thread string, seen time.Time) (string, error) {
-	pages := dynamodb.NewQueryPaginator(a.client, &dynamodb.QueryInput{
-		TableName:              &a.table,
-		KeyConditionExpression: aws.String(rows.PK + " = :pk AND " + rows.SK + " BETWEEN :from AND :to"),
-		ExpressionAttributeValues: rows.Item{
-			":pk": rows.Text(rows.ThreadPartition(a.account, thread)), ":from": rows.Text("M#"),
-			":to": rows.MessageInThread(a.account, thread, "~", seen)[rows.SK], // ~ is after every ID
-		},
-		ScanIndexForward: aws.Bool(false), ConsistentRead: aws.Bool(true), Limit: aws.Int32(pageSize),
-	})
-	for pages.HasMorePages() {
-		page, err := pages.NextPage(ctx)
+// newestSeen is the last message to come in of those that the person knew of, or none.
+func (a *attempt) newestSeen(ctx context.Context, c Change) (string, error) {
+	members, err := a.members(ctx, c.Thread)
+	if err != nil {
+		return "", err
+	}
+	members = slices.DeleteFunc(members, func(m member) bool { return !c.knows(m) })
+	slices.Reverse(members)
+	slices.SortStableFunc(members, func(a, b member) int { return cmp.Compare(b.number, a.number) })
+	if len(members) > 0 && members[0].number > 0 {
+		return members[0].message, nil
+	}
+	// They have no numbers, so any can be the account's own.
+	for some := range slices.Chunk(members, pageSize) {
+		messages, err := a.incoming(ctx, c.Thread, some, []string{rows.PK, "direction"})
 		if err != nil {
-			return "", fmt.Errorf("read a thread's messages: %w", err)
+			return "", err
 		}
-		ids, keys := make([]string, len(page.Items)), make([]rows.Item, len(page.Items))
-		for i, member := range page.Items {
-			if _, ids[i], err = split(strings.TrimPrefix(text(member[rows.SK]), "M#")); err != nil {
-				return "", err
-			}
-			keys[i] = rows.MessageKey(a.account, ids[i])
-		}
-		found, err := rows.ReadBatch(ctx, a.client, a.table, keys, []string{rows.PK, "direction"})
-		if err != nil {
-			return "", fmt.Errorf("a thread's messages: %w", err)
-		}
-		in := map[string]bool{}
-		for _, row := range found {
-			in[text(row[rows.PK])] = text(row["direction"]) == string(contract.DirectionIn)
-		}
-		for _, id := range ids {
-			if in[rows.MessagePartition(a.account, id)] {
-				return id, nil
-			}
+		if len(messages) > 0 {
+			return strings.TrimPrefix(text(messages[0][rows.PK]), rows.MessagePartition(a.account, "")), nil
 		}
 	}
 	return "", nil
@@ -402,6 +491,14 @@ func text(value types.AttributeValue) string {
 		return v.Value
 	}
 	return ""
+}
+
+func number(value types.AttributeValue) int64 {
+	if v, ok := value.(*types.AttributeValueMemberN); ok {
+		n, _ := strconv.ParseInt(v.Value, 10, 64) // core wrote it
+		return n
+	}
+	return 0
 }
 
 func is(value types.AttributeValue) bool {

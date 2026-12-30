@@ -208,6 +208,9 @@ type ListedThread struct {
 	LastAt time.Time `json:"lastAt"`
 	// How many messages it has
 	Count int64 `json:"count"`
+	// Goes up by one for each message that comes in to it. To move it or mark it read, give this back, so that core knows
+	// which messages the client had. Use it for nothing else
+	Arrived int64 `json:"arrived"`
 	// How many messages of each type it has, in the order of the types' names
 	Types []TypeCount `json:"types"`
 	// The ID of the place that it is in. There may be new ones
@@ -375,14 +378,16 @@ type ModifiedThread struct {
 	Id     string        `json:"id"`
 	Thread *ListedThread `json:"thread,omitzero"`
 	// `notFound` means that there is no such thread, and then there is no `thread` either. `conflict` means that it didn't
-	// move, as a newer message had come in than the client knew of
+	// move, as messages had come in that the client didn't know of: any at all to move it to `trash` or `spam`, or more
+	// than 100
 	Problem *ModifiedThreadProblem `json:"problem,omitzero"`
 }
 
 // ModifiedThreadProblem is components.schemas.ModifiedThread.properties.problem in the API's document.
 //
 // `notFound` means that there is no such thread, and then there is no `thread` either. `conflict` means that it didn't
-// move, as a newer message had come in than the client knew of
+// move, as messages had come in that the client didn't know of: any at all to move it to `trash` or `spam`, or more
+// than 100
 type ModifiedThreadProblem string
 
 // The values of ModifiedThreadProblem.
@@ -492,9 +497,14 @@ type ThreadChange struct {
 	Place *string `json:"place,omitzero"`
 	// Whether to mark it read or unread
 	Read *bool `json:"read,omitzero"`
-	// The `lastAt` of the thread as the client has it. Moving it needs this, and so does marking it read. Otherwise it
-	// counts for nothing. If a newer message has come in since, the thread doesn't move. Or if it was to be marked read,
-	// that message stays as it is, and so does the thread, and the newest one that came in by then is marked read
+	// The `arrived` of the thread as the client has it. Moving it needs this, and so does marking it read. Otherwise it
+	// counts for nothing. If more has come in since, a move is made as though that came just after it. So the thread may
+	// be somewhere else than was asked for: look at its `place` in the answer. But it doesn't move to `trash` or `spam`,
+	// or if more than 100 messages came in. Marking read marks only the last one that the client had, and the thread
+	// stays unread
+	Arrived *int64 `json:"arrived,omitzero"`
+	// The old way to say what `arrived` does, which counts for nothing if that is there too. It is the `lastAt` of the
+	// thread as the client has it. It misses a message that came late, or in the same millisecond
 	Seen *time.Time `json:"seen,omitzero"`
 }
 

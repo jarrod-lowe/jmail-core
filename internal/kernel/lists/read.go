@@ -33,6 +33,7 @@ type Thread struct {
 	LastAt           time.Time
 	Count            int64
 	Types            map[string]int64 // how many messages of each type
+	Arrived          int64            // the number of the last message that came in
 	Place            string
 	Labels           []Label // in the order of their IDs, its place among them
 }
@@ -48,7 +49,7 @@ type Label struct {
 type Person struct{ Kind, Value, Name string }
 
 // Shown are the parts of a thread's row that Show needs.
-var Shown = []string{rows.PK, rows.Rev, "subject", "preview", "people", "unread", "lastAt", "count", "types", Labels}
+var Shown = []string{rows.PK, rows.Rev, "subject", "preview", "people", "unread", "lastAt", "count", "types", arrived, Labels}
 
 // Newest reads the first page of a list. It reads which threads those are, and then the threads. If one changes between
 // the two, it is given as it is now, in its new position. It is left out if it isn't in the list any more, so a page can
@@ -104,7 +105,7 @@ func Show(account string, row rows.Item) (Thread, error) {
 	thread := Thread{
 		ID:  strings.TrimPrefix(text(row[rows.PK]), rows.ThreadPartition(account, "")),
 		Rev: text(row[rows.Rev]), Subject: text(row["subject"]), Preview: text(row["preview"]),
-		Unread: unread(row) == 1, LastAt: at.UTC(), Count: number(row["count"]), Place: Place(row), Types: map[string]int64{},
+		Unread: unread(row) == 1, LastAt: at.UTC(), Count: number(row["count"]), Place: Place(row), Arrived: Arrived(row), Types: map[string]int64{},
 	}
 	people, _ := row["people"].(*types.AttributeValueMemberL)
 	if people != nil {
@@ -128,6 +129,19 @@ func Show(account string, row rows.Item) (Thread, error) {
 		}
 	}
 	return thread, nil
+}
+
+// arrived is, in a thread's row, the number of the last message that came in.
+const arrived = "arrived"
+
+// Arrived is the number of the last message that came in to a thread. Each gets the next one as it joins the thread, so it
+// says how much of the thread somebody has seen, whatever times the messages have. A thread from before step 5.4 has none.
+// Its count will do for that, as the messages that it has then have no numbers.
+func Arrived(thread rows.Item) int64 {
+	if n := thread[arrived]; n != nil {
+		return number(n)
+	}
+	return number(thread["count"])
 }
 
 // Totals are how many threads a list has.

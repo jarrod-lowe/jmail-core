@@ -37,7 +37,7 @@ func said(t *testing.T, n int, from string) *message {
 	return m
 }
 
-// thread gives the row of a thread, less what is by chance.
+// thread gives the row of a thread, less what is by chance, and which message came last.
 func (w *world) thread(id string) rows.Item {
 	w.Helper()
 	for _, item := range w.rows("T#" + id) {
@@ -47,7 +47,7 @@ func (w *world) thread(id string) rows.Item {
 		if text(item["contentRev"]) != text(item[rows.Rev]) {
 			w.Error("the thread's contentRev isn't that of the last message")
 		}
-		for _, name := range []string{rows.PK, rows.Rev, "contentRev"} {
+		for _, name := range []string{rows.PK, rows.Rev, "contentRev", lastIn} {
 			delete(item, name)
 		}
 		return item
@@ -77,6 +77,7 @@ func TestAConversationIsOneThreadInAnyOrder(t *testing.T) {
 		t.Run(fmt.Sprint(order), func(t *testing.T) {
 			w := newWorld(t)
 			var got Committed
+			numbers := map[string]int64{}
 			for i, n := range order {
 				m := said(t, n, writers[n])
 				w.upload(m)
@@ -85,6 +86,7 @@ func TestAConversationIsOneThreadInAnyOrder(t *testing.T) {
 					t.Fatal("there are two threads")
 				}
 				got = next
+				numbers[got.MessageID] = int64(i + 1)
 			}
 			at := func(n int) types.AttributeValue {
 				return rows.Text(rows.Position(said(t, n, "").envelope.SortAt, MessageID("a1", "madeup", "key"+strconv.Itoa(n))))
@@ -96,11 +98,22 @@ func TestAConversationIsOneThreadInAnyOrder(t *testing.T) {
 			}
 			same(t, "the thread", w.thread(got.ThreadID), rows.Item{
 				rows.SK: rows.Text("META"), "subject": rows.Text("Title 0"), "preview": rows.Text("Preview 3"),
-				"first": at(0), "last": at(3), "lastIn": at(3), "lastAt": rows.Number(said(t, 3, "").envelope.SortAt.UnixMilli()),
+				"first": at(0), "last": at(3), "arrived": rows.Number(4), "lastAt": rows.Number(said(t, 3, "").envelope.SortAt.UnixMilli()),
 				"people": listOf([]types.AttributeValue{who("carl", 3), who("ana", 2), who("ben", 1)}),
 				"unread": boolean(true), "count": rows.Number(4), "types": mapValue(rows.Item{"madeup": rows.Number(4)}),
 				"labels": mapValue(rows.Item{"inbox": mapValue(rows.Item{"by": rows.Text("core"), "at": rows.Number(now.UnixMilli())})}),
 			})
+			// Only these go by which came first.
+			if last := order[len(order)-1]; text(w.rowOf(got.ThreadID)[lastIn]) != text(at(last)) {
+				t.Error("the message that came last isn't the thread's lastIn")
+			}
+			for _, item := range slices.Concat(w.rows("M#"), w.rows("T#")) {
+				for id, number := range numbers {
+					if (strings.Contains(text(item[rows.PK]), id) || strings.HasSuffix(text(item[rows.SK]), id)) && w.number(item[arrived]).Int64() != number {
+						t.Errorf("a message isn't number %d in one of its rows", number)
+					}
+				}
+			}
 			if members := len(w.rows("T#")) - 1; members != 4 {
 				t.Errorf("the thread has %d messages", members)
 			}

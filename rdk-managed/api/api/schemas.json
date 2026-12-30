@@ -974,6 +974,11 @@
     },
     "schema.ListedThread": {
       "properties": {
+        "arrived": {
+          "$ref": "#/$defs/int64",
+          "minimum": 0,
+          "type": "integer"
+        },
         "count": {
           "$ref": "#/$defs/int64",
           "minimum": 1,
@@ -1033,6 +1038,7 @@
         "unread",
         "lastAt",
         "count",
+        "arrived",
         "types",
         "place",
         "labels"
@@ -1427,6 +1433,12 @@
     "schema.ThreadChange": {
       "additionalProperties": false,
       "properties": {
+        "arrived": {
+          "$ref": "#/$defs/int64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
         "id": {
           "maxLength": 64,
           "pattern": "^[a-z2-7]{26,}$",

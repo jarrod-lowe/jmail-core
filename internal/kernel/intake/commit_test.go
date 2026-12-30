@@ -271,7 +271,7 @@ func TestCommitStoresAMessage(t *testing.T) {
 		"variables": mapValue(rows.Item{
 			"suspect": boolean(false), "list": rows.Text("a"), "size": &types.AttributeValueMemberN{Value: "1.5"},
 		}),
-		"type": rows.Text("madeup"), "audience": rows.Text("account"), "thread": rows.Text(got.ThreadID), "read": boolean(false),
+		"type": rows.Text("madeup"), "audience": rows.Text("account"), "thread": rows.Text(got.ThreadID), "read": boolean(false), "arrived": rows.Number(1),
 		"threadBy": rows.Text("join"), "placeBy": rows.Text("core"),
 		"deliveryIds": listOf(texts([]string{"d1"})), "envelope": rows.Text(envelopeName), "fileCount": rows.Number(1),
 		"files": listOf([]types.AttributeValue{mapValue(rows.Item{
@@ -289,7 +289,7 @@ func TestCommitStoresAMessage(t *testing.T) {
 		if text(item[rows.SK]) == "META" {
 			same(t, "the thread", item, rows.Item{
 				rows.PK: rows.Text("A#a1#T#" + got.ThreadID), rows.SK: rows.Text("META"), rows.Rev: rows.Text(rev), "contentRev": rows.Text(rev),
-				"subject": rows.Text("A title"), "preview": rows.Text("A preview"), "unread": boolean(true), "count": rows.Number(1),
+				"subject": rows.Text("A title"), "preview": rows.Text("A preview"), "unread": boolean(true), "count": rows.Number(1), "arrived": rows.Number(1),
 				"onlyFrom": mapValue(rows.Item{"kind": rows.Text("madeup"), "value": rows.Text("someone@madeup.example")}),
 				"first":    rows.Text("001798589700123#" + got.MessageID), "last": rows.Text("001798589700123#" + got.MessageID),
 				"lastIn": rows.Text("001798589700123#" + got.MessageID), "lastAt": rows.Number(1798589700123), "types": mapValue(rows.Item{"madeup": rows.Number(1)}),
@@ -301,6 +301,8 @@ func TestCommitStoresAMessage(t *testing.T) {
 			})
 		} else if text(item[rows.SK]) != "M#001798589700123#"+got.MessageID {
 			t.Errorf("the message is in the thread as %s", text(item[rows.SK]))
+		} else if w.number(item["arrived"]).Int64() != 1 {
+			t.Error("the message has another number there")
 		}
 	}
 
@@ -781,7 +783,7 @@ func TestTheBiggestMessageFits(t *testing.T) {
 	for n := range maxPeople { // each has written once
 		d.envelope.Participants = []contract.Participant{from}
 		d.envelope.Participants[0].Address.Value = strconv.Itoa(n) + long(999)
-		d.addTo(thread, "rev")
+		d.addTo(thread, "rev", 1, false)
 	}
 	t.Logf("the message's row has %d bytes, and the thread's %d", rows.Size(row), rows.Size(thread))
 	if rows.Size(row) > rows.MaxSize-20_000 || rows.Size(thread) > rows.MaxSize/4 {

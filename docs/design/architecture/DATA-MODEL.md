@@ -93,8 +93,8 @@ role. Nothing reads them.
 
 | PK (after `A#<acct>#`) | SK | |
 | --- | --- | --- |
-| `T#<thread>` | `META` | Subject, people shown, preview, summary with [which summariser made it](RULES.md#summaries), its language and which messages it was made from, [labels](ORGANISING.md#labels), its place among them, each with who put it on and when; its [timer](RULES.md#timers), with `at`, `next` and who set it; its [tags](RULES.md#tags), up to 50; labels taken off by hand; [`open`](ORGANISING.md#messages-to-be-done), and the last message [each rule added](RULES.md#adding-a-message); `senderKind` and `about`, [`onlyFrom`](#trash-spam-and-new-mail), `unread`, `lastAt`, `count`, `types` (how many of each), `purging`, `contentRev`, `rev` |
-| `T#<thread>` | `M#<sortAt>#<msg>` | Membership. The time has 15 digits here |
+| `T#<thread>` | `META` | Subject, people shown, preview, summary with [which summariser made it](RULES.md#summaries), its language and which messages it was made from, [labels](ORGANISING.md#labels), its place among them, each with who put it on and when; its [timer](RULES.md#timers), with `at`, `next` and who set it; its [tags](RULES.md#tags), up to 50; labels taken off by hand; [`open`](ORGANISING.md#messages-to-be-done), and the last message [each rule added](RULES.md#adding-a-message); `senderKind` and `about`, [`onlyFrom`](#trash-spam-and-new-mail), `unread`, `lastAt`, `count`, [`arrived`](#read-state), `types` (how many of each), `purging`, `contentRev`, `rev` |
+| `T#<thread>` | `M#<sortAt>#<msg>` | Membership, with the message's number, `arrived`, if it came in. The time has 15 digits here |
 | `M#<msg>` | `META` | Envelope fields, `variables` among them, [what modules gave](MODULES.md#keeping-results) with the questions and answers (up to 40 KB), the type's `audience` and `untilDone` when committed, whether [its rules are still to run](RULES.md#after-you-save-or-send), read state, thread, for one of yours [`wantedThread` and `answers`](CLIENT-NEEDS.md#which-thread-a-message-of-yours-goes-in), and while it is leaving [what the rules chose when you pressed Send](RULES.md#before-a-message-goes), file list, content in use, vector count, the last 20 `deliveryId`s, [what the rules decided](RULES.md#actions) and which rule for each, [`done`](ORGANISING.md#messages-to-be-done) with who (you or a rule's ID) and when, the rule that wrote it if one did, for a private message how many times it has been saved, `rev` |
 | `M#<msg>` | `INDEX` | What has been indexed, and when |
 | `L#<list>` | `<lastAt>#<thread>` | List row, with the thread's `rev`. The time has 15 digits here too. One for each of the thread's labels. Called a label row below |
@@ -261,8 +261,9 @@ list. There are only made-up ones, in test.
 **What a thread's row shows doesn't depend on which message came first** (the owner, 2026-12-31): the subject of the
 oldest, the preview of the newest, and the last 5 people who wrote to the account, the newest first. If nobody has, they
 are those the account wrote to. For that, `first`, `last` and `lastIn` hold the positions of the oldest message, the
-newest, and the newest that came in, and each person has the `last` of theirs. A position is `<sortAt>#<msg>`, as in the
-membership. A late message leaves the read state alone, unless it is the newest that came in. A thread stored before 4.4
+newest, and the one that came in last, and each person has the `last` of theirs. A position is `<sortAt>#<msg>`, as in the
+membership. **Two things do depend on it: the read state,** as a thread is unread whenever a message comes in, even a late
+one (the owner, 2026-12-31), and the messages' numbers. A thread stored before 4.4
 has none of these, and no key leads to it.
 
 **A log row has IDs only:** `at` in milliseconds, `who` (such as `type#sample`, or `user#<user>`), the `messages` and `threads` that
@@ -287,13 +288,19 @@ kept out, and doesn't try again for ever.
 ## Read state
 
 Each message has `read`. A thread is unread when its **latest incoming message** is unread, and a
-thread with none is read. **A message that a rule marked read is passed over** in finding the latest, so it can't hide an
+thread with none is read. The latest is the one that arrived last, whatever its time (the owner, 2026-12-31; it was the one with
+the latest time). **A message that a rule marked read is passed over** in finding the latest, so it can't hide an
 unread one before it. The thread row holds the result, updated in the same commit.
 
 - **Marking a thread read or unread marks that same message,** even when a reply of yours is newer. Marking all of a
   thread's messages is a separate option. Until it comes, a client can mark single ones (5.6).
-- **If a newer one came in than the client had [`seen`](ORGANISING.md#moving-a-thread-that-has-just-changed),** marking read
-  marks the newest that it had, and the thread stays as it is.
+- **That a message is unread is a rule's choice,** ["New mail is unread"](RULES.md#after-everything). It is core's own and
+  runs last, so a rule of yours can choose otherwise first (the owner, 2026-12-31).
+- **`arrived` is the number of a message,** from 1 for the first that came in to its thread. The thread's row has that of the
+  last. It never goes down. Your own messages have none. In a thread from before 5.4 the messages have none either, so they
+  count as seen, and its numbers go on from its `count`.
+- **If more came in than [the client had](ORGANISING.md#moving-a-thread-that-has-just-changed),** marking read marks the last
+  one that it had, and the thread stays as it is.
 - **A thread stored before 4.4 can't be marked,** as it doesn't say which message came in last. There are only some in test,
   until it is next emptied.
 - **If a rule marked every incoming message read, the thread is read,** and marking the thread unread marks the newest of

@@ -705,7 +705,7 @@ components:
             Core's own phrases. The name of each says what it is for: `label.inbox` is the list `inbox`, and `error.notFound`
             is the kind of error `notFound`
           additionalProperties: { $ref: "#/components/schemas/ClientPhrase" }
-          examples: [{ label.inbox: Inbox }]
+          examples: [{ label.inbox: Sweep }]
         types:
           type: object
           description: |
@@ -773,7 +773,7 @@ components:
     ListedThread:
       type: object
       description: What a list shows of a thread
-      required: [id, rev, subject, people, preview, unread, lastAt, count, types, place, labels]
+      required: [id, rev, subject, people, preview, unread, lastAt, count, types, place, labels, arrived]
       properties:
         id: { type: string, description: The thread's ID, pattern: "^[a-z2-7]{26,}$", examples: [mfrggzdfmztwq2lknnwg23tpob] }
         rev:
@@ -802,6 +802,14 @@ components:
           description: When its latest message reached us or was sent, in UTC
           examples: ["2026-12-30T00:15:00.123Z"]
         count: { type: integer, format: int64, description: How many messages it has, minimum: 1, examples: [1] }
+        arrived:
+          type: integer
+          format: int64
+          description: |
+            Goes up by one for each message that comes in to it. To move it or mark it read, give this back, so that core knows
+            which messages the client had. Use it for nothing else
+          minimum: 0
+          examples: [1]
         types:
           type: array
           description: How many messages of each type it has, in the order of the types' names
@@ -1081,7 +1089,7 @@ components:
           minItems: 1
           maxItems: 10
           items: { $ref: "#/components/schemas/ThreadChange" }
-          examples: [[{ id: mfrggzdfmztwq2lknnwg23tpob, read: true, seen: "2026-12-30T00:15:00.123Z" }]]
+          examples: [[{ id: mfrggzdfmztwq2lknnwg23tpob, read: true, arrived: 1 }]]
     ThreadChange:
       type: object
       description: A change to one thread. It has either `place` or `read`
@@ -1098,13 +1106,25 @@ components:
           pattern: "^[a-z][a-zA-Z0-9]*$"
           examples: [archive]
         read: { type: boolean, description: Whether to mark it read or unread, examples: [true] }
+        arrived:
+          type: integer
+          format: int64
+          description: |
+            The `arrived` of the thread as the client has it. Moving it needs this, and so does marking it read. Otherwise it
+            counts for nothing. If more has come in since, a move is made as though that came just after it. So the thread may
+            be somewhere else than was asked for: look at its `place` in the answer. But it doesn't move to `trash` or `spam`,
+            or if more than 100 messages came in. Marking read marks only the last one that the client had, and the thread
+            stays unread
+          minimum: 0
+          maximum: 9007199254740991 # the most that JavaScript has exactly
+          examples: [1]
         seen:
           type: string
           format: date-time
+          deprecated: true
           description: |
-            The `lastAt` of the thread as the client has it. Moving it needs this, and so does marking it read. Otherwise it
-            counts for nothing. If a newer message has come in since, the thread doesn't move. Or if it was to be marked read,
-            that message stays as it is, and so does the thread, and the newest one that came in by then is marked read
+            The old way to say what `arrived` does, which counts for nothing if that is there too. It is the `lastAt` of the
+            thread as the client has it. It misses a message that came late, or in the same millisecond
           maxLength: 30
           pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?Z$"
           examples: ["2026-12-30T00:15:00.123Z"]
@@ -1130,7 +1150,8 @@ components:
           type: string
           description: |
             `notFound` means that there is no such thread, and then there is no `thread` either. `conflict` means that it didn't
-            move, as a newer message had come in than the client knew of
+            move, as messages had come in that the client didn't know of: any at all to move it to `trash` or `spam`, or more
+            than 100
           enum: [notFound, conflict]
           examples: [notFound]
     WantedFiles:
