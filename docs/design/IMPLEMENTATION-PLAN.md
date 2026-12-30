@@ -4,7 +4,9 @@ How to build [the detailed architecture](architecture/README.md), as goals made 
 Written 2026-12-27, against rdk at commit `289aa18`. **Goals 1 and 2 are done.** Goal 3 is built in test, and
 its last step, prod, is [put off](#goal-3-a-real-email-comes-back-from-the-api). Goal 4 is being built.
 
-**There is no UI in it** (the owner, 2026-12-27). Goals 1 to 9 end at a working API. [Goals 10 to
+**There is no UI in it** (the owner, 2026-12-27). [`jmail-web` has the plan](https://github.com/jarrod-lowe/jmail-web/blob/main/docs/PLAN.md) of a
+first, simple one that only reads email. It has moved up, and 10.1 and 10.8 with it: they come as soon as 4.1 is done, beside
+the rest of goals 4 and 5 (the owner, 2026-12-31). Goals 1 to 9 end at a working API. [Goals 10 to
 13](#goals-10-to-13-ready-for-a-client) are what core still needs for the client designed since, in outline. The rest is
 under [Later](#later).
 
@@ -481,8 +483,10 @@ named web addresses (CORS), and a domain name for the API.
 
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
-| 10.1 🔑 | core | The web app's client in Cognito, and app IDs. [Settings for each app](architecture/PROTOCOL.md#settings-for-each-app) | Two apps can't see each other's |
-| 10.8 🔑 | core | [How a client connects](architecture/PROTOCOL.md#how-a-client-connects), with the API on its own domain name and calls allowed from the app's address. Straight after 10.1, as `jmail-web` can't be deployed without it | With no login, `web` and `cli` each get their own answer, and every other call is refused |
+| 10.1 🔑 | core | **Moved up: next after 4.1.** The web app's client in Cognito, which returns to the address that AWS gave the app | Cognito's login page opens for the web app, and returns to it |
+| 10.8 | core | [How a client connects](architecture/PROTOCOL.md#how-a-client-connects), and calls allowed from the app's address. **Moved up: straight after 10.1,** as `jmail-web` can't be deployed without it. The API keeps the address that AWS gave it | With no login, `web` and `cli` each get their own answer, and every other call is refused. A page elsewhere can't read an answer |
+| 10.9 | core | App IDs, and [settings for each app](architecture/PROTOCOL.md#settings-for-each-app). Was part of 10.1 | Two apps can't see each other's |
+| 10.10 🔑 | core | The API on its own domain name. Was part of 10.8. Before anyone but the owner uses the app | The app works on the new name, and the old address still answers |
 | 10.2 | core | `POST /sync` and `POST /threads:get`, from the month fingerprints. A nightly recount fills in older months | A random client that misses nudges ends equal to the server |
 | 10.3 🔑 | core | Live updates | A change on one device shows on another within seconds |
 | 10.4 | core | [Your addresses](architecture/CLIENT-NEEDS.md#your-own-addresses) and [totals](architecture/CLIENT-NEEDS.md#totals-for-each-place) in startup | Startup is still under 3 seconds cold |
@@ -536,7 +540,7 @@ Not planned in detail. Each gets its own goals and pull requests when its turn c
 
 | | What | Waits for |
 | --- | --- | --- |
-| **A UI** | [`jmail-web`](https://github.com/jarrod-lowe/jmail-web), on CloudFront. It starts from the OpenAPI document | Goal 10, and you, on what it should be. That is worked out in its own repo |
+| **The full UI** | [`jmail-web`](https://github.com/jarrod-lowe/jmail-web), on CloudFront. [A simple one](https://github.com/jarrod-lowe/jmail-web/blob/main/docs/PLAN.md) that reads email comes much sooner | Goal 10, and you, on what it should be. That is worked out in its own repo |
 | **What someone is asking** | [Picking out the question](architecture/CLIENT-NEEDS.md#what-someone-is-asking) in a thread | A small paid test, and your approval of it |
 | **Plugins from other repos** | [Registering, calling and turning off one](architecture/MODULES.md#plugins-from-other-repos), then the first: orders, builds or bills | 6.22, and a way in rdk to let one stack's function call another's. For any that calls AI or another service, your decision |
 | **Spam check** | [The rule](architecture/RULES.md#spam-check) and its plugin | Plugins, and 12.2, which knows who you have written to |
