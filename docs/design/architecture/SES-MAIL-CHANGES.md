@@ -87,6 +87,21 @@ jmail. The [implementation plan](../IMPLEMENTATION-PLAN.md) has the steps.
   [OpenAPI document](https://github.com/jarrod-lowe/ses-mail/blob/main/docs/openapi/raw-email.yaml).
   - Take an email as missing only if the answer's `error.code` is `notFound`. AWS answers 404 by itself for a wrong path.
   - A link can end early, with the credentials that made it. If one is refused, ask for another.
+- **What rdk's `external-api` needs,** which is how `receive` gets its permission and the URL. Keep to this if the
+  endpoint changes. The rules are from rdk's code on 2026-12-30:
+  - **The API:** an HTTP API on the `$default` stage, in jmail's account and Region. rdk allows calls on no other stage.
+  - **The addresses:** both the URL and the ARN, as [change 4](#4-published-addresses) says. If either is missing or wrong,
+    `jmail-email`'s plan fails.
+  - **The document:** OpenAPI, at an `https` address that `rdk fetch` can read. The file in `ses-mail`'s repo will do, as
+    the API needn't serve it. If the call that `receive` uses changes there, `jmail-email`'s pull requests fail until it
+    takes the new document.
+  - **The call, in the document:** it has an `operationId`, which `receive`'s connection names. Its `security` is one scheme,
+    with `type: http` and `scheme: aws4-hmac-sha256`. rdk refuses the connection for a call that is open, or that shows
+    its login only in an `x-amazon-*` key.
+- **Not settled: which goes first in prod** (step 3.22). `jmail-email`'s plan for prod fails until `ses-mail` publishes the
+  endpoint there. But `ses-mail` turns on the endpoint and [the rule](#2-a-rule-to-jmails-queue) with one setting, and with
+  it on, its deploy fails until `jmail-email`'s queue is there. One way out is for `ses-mail` to turn on the endpoint
+  before the rule, with a setting for each. Test doesn't have the problem, as its queue came first.
 
 ## 4. Published addresses
 
@@ -95,6 +110,9 @@ jmail. The [implementation plan](../IMPLEMENTATION-PLAN.md) has the steps.
   topics that carry bounces and complaints.
 - **Where:** `/published/<env>/ses-mail/raw-email/url` and `/arn`, as plain `String`s. That is where rdk's
   `external-api` looks for them, and it needs both. `<env>` is the name of the jmail environment that reads it.
+- **Their form,** which rdk checks: the URL is `https://` and the host in small letters, with nothing after it, not even a
+  slash. The ARN is `arn:aws:execute-api:<region>:<account>:<api-id>`, with no stage or path. It isn't the API's own
+  `apigateway` ARN. Both must be of the same API.
 - **Done when:** `jmail-email` deploys with no name of `ses-mail`'s resources typed into it, only the
   project `ses-mail` and the address `raw-email`.
 
