@@ -34,7 +34,11 @@ trap 'rm -rf -- "$work"' EXIT
 echo '{}' >"$work/options.yaml"
 # It asks nothing of the network: a document is one file, which rdk apply sees to.
 if ! "$vacuum" lint --config "$work/options.yaml" --ruleset "$rules" --remote=false --no-update-check \
-  --no-banner --no-style --no-clip --details --min-score 0 -- "${files[@]}"; then
+  --no-banner --no-style --no-clip --details --min-score 0 -- "${files[@]}" | tee "$work/said"; then
   stop "vacuum found mistakes in the OpenAPI documents: see above. To accept one, put x-lint-ignore: <rule> in the part of the document that it names, and the reason in a comment above that. To switch a rule off, make a .vacuum.yaml, which then has all the rules: rdk's are in rdk-managed/pipeline/config/vacuum.yml, to copy"
 fi
-echo "${#files[@]} OpenAPI documents are correct"
+# When all the checks run, only the last line of one that passes is shown.
+warned=
+warnings=$(grep -cE '^[^ ].*:[0-9]+:[0-9]+ +▲ ' "$work/said") || warnings=0
+[ "$warnings" -eq 0 ] || warned=", with $warnings warnings: to see them, run code-checks.sh openapi"
+echo "${#files[@]} OpenAPI documents are correct$warned"

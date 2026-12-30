@@ -105,3 +105,23 @@ variable "callers" {
   default     = {}
   description = "What the function's code has to know of each definition that calls it, by its name, such as a queue's waits. The function gets it as RDK_CALLERS, in JSON."
 }
+
+variable "errors_alarm_name" {
+  type        = string
+  description = "Name of the alarm for failed runs, as chosen by the naming policy."
+}
+
+variable "alarm" {
+  type = object({
+    errors = optional(number, 1)
+    send   = optional(bool, true)
+  })
+  default     = {}
+  nullable    = false
+  description = "From how many failed runs in 5 minutes there is an alarm, and whether it sends messages."
+}
+
+variable "alarm_topic" {
+  type        = string
+  description = "ARN of the SNS topic that gets a message when an alarm goes off, and when it is over."
+}

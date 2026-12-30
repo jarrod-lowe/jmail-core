@@ -99,8 +99,7 @@ Every plan must keep these. Each has a test.
    the message is stored.
 6. **Intake is repeatable.** The same item delivered twice gives the same message ID, so a retry
    changes nothing.
-7. **One account at a time.** Access to an account's data uses credentials limited to that account. `ingest` is [an
-   exception for now](#isolation-and-trust).
+7. **One account at a time.** Access to an account's data uses credentials limited to that account.
 8. **Mail content stays out of logs, events, queues and metrics.** They carry IDs and counts.
 9. **Derived data can be rebuilt** from S3 and DynamoDB without the type's code: search vectors,
    summaries and counts.
@@ -252,20 +251,20 @@ neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-even
 
 ## Isolation and trust
 
-- **Per-account credentials.** For each request, rdk's code reads the caller's memberships with the function's role. It
-  then calls STS `GetScopedCredentials` (Sydney's endpoint) for credentials limited to one of those accounts: its DynamoDB
+- **Per-account credentials, for `api`.** For each request, rdk's code reads the caller's memberships with the function's
+  role. It then calls STS `GetScopedCredentials` (Sydney's endpoint) for credentials limited to one of those accounts: its DynamoDB
   keys, and later its [S3 prefixes](DATA-MODEL.md#names-in-files) and vector index. They are cached until a minute before
   they expire. **Core's own code never has the role's credentials,** so a mistake in it can't reach an account that the
   caller isn't in. It guards against bugs, not against a compromised Lambda. `limits` in
   [rdk/api.yaml](../../../rdk/api.yaml) says what each may reach.
-- **`ingest` is an exception, until step 3.17** (the owner, 2026-12-30). It has its role's own credentials, which reach
-  every account's rows, and can read and add files for any. The account is in the path of its calls, and rdk can't make
-  a limit from that yet ([R33](../RDK-REQUIREMENTS.md#goal-3-a-real-email-comes-back-from-the-api)). So a mistake in its
-  code could reach the wrong account. No real mail arrives before then. It takes the credentials for an account in two
-  functions, one for reading files and one for the rest, so that limits can replace them there.
-- **`GET /sys/v1/checks/limits` proves it after each deploy.** It uses one account's credentials to try another account's
-  rows, directory rows and a scan, and AWS has to refuse each. The accounts are made up, and `made-up-rows`, a function
-  that can write nothing else, writes them. The tests don't use them in prod.
+- **`ingest` gets the same, for the account in the call's path.** Its caller is a type, which may act on any account, so
+  there is no membership to read. Its code has only the credentials for that account, or, for `addresses:resolve`, for
+  reading who owns which address. `limits` in [rdk/ingest.yaml](../../../rdk/ingest.yaml) says so. (**This supersedes the
+  exception of 2026-12-30**, when its code had its role's own credentials, which reach every account's rows and files.)
+- **Two checks prove it after each deploy.** `GET /sys/v1/checks/limits` has `api` use one account's credentials to try
+  another account's rows, directory rows and a scan. `PUT /sys/v1/checks/accounts/{acct}/limits` has `ingest` try another
+  account's rows and files, and directory rows. AWS has to refuse each. The accounts are made up, and `made-up-rows`, a
+  function that can write nothing else, writes them. The tests don't use them in prod.
 - **A type's identity is its IAM role.** Each of its functions has a role allowed
   only [the calls it makes](SECURITY.md#a-role-for-each-function) under `/sys/v1/types/email/`, so AWS
   stops email from posing as RSS.

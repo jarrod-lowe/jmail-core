@@ -158,3 +158,29 @@ resource "aws_lambda_function" "this" {
     aws_iam_role_policy.access,
   ]
 }
+
+# What AWS counts as an error: the function crashed, ran out of time or returned an error to AWS.
+# An error of the user's code behind an API or a queue is none, as rdk's code answers it. The
+# API's alarm, or the queue's, is about that.
+resource "aws_cloudwatch_metric_alarm" "errors" {
+  alarm_name = var.errors_alarm_name
+  alarm_description = join(" ", [
+    "The function ${var.name} crashed, ran out of time or returned an error to AWS${var.alarm.errors == 1 ? "" : ", ${var.alarm.errors} times or more"} in 5 minutes.",
+    "See its log, ${var.log_group_name}.",
+  ])
+
+  namespace   = "AWS/Lambda"
+  metric_name = "Errors"
+  dimensions  = { FunctionName = aws_lambda_function.this.function_name }
+  statistic   = "Sum"
+  period      = 300
+
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  threshold           = var.alarm.errors
+  evaluation_periods  = 1
+  treat_missing_data  = "notBreaching"
+
+  actions_enabled = var.alarm.send
+  alarm_actions   = [var.alarm_topic]
+  ok_actions      = [var.alarm_topic]
+}

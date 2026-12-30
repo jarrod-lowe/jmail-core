@@ -64,9 +64,11 @@ type Route struct {
 	// Name is the call's operationId, for the log.
 	Name string
 	Auth Auth
+	// Scope is what a login token has to have, with the check Token, as the token says it.
+	Scope string
 
-	// Raw answers a call that takes the rest of the path. If it is set, only Name and
-	// Auth count beside it, and nothing but the caller is checked.
+	// Raw answers a call that takes the rest of the path. If it is set, only Name, Auth
+	// and Scope count beside it, and nothing but the caller is checked.
 	Raw func(context.Context, *Input) (events.APIGatewayV2HTTPResponse, error)
 
 	Request    string // the name of the request's schema
@@ -119,7 +121,12 @@ func (d *Dispatcher) Handle(ctx context.Context, request events.APIGatewayV2HTTP
 
 	in := &Input{Event: request, Method: request.RequestContext.HTTP.Method}
 	var err error
-	if in.Caller, err = callerOf(route.Auth, request); err == nil && d.limit != nil {
+	if route.Auth == Token {
+		in.Login, err = loginOf(route.Scope, request)
+	} else {
+		in.Caller, err = callerOf(route.Auth, request)
+	}
+	if err == nil && d.limit != nil {
 		// Before anything else of the request is read, as for the check above.
 		if in.Limits, err = d.limit(ctx, request); err != nil && !errors.Is(err, ErrRefused) {
 			slog.ErrorContext(ctx, "the function's limits cannot be used", "call", route.Name, "error", err.Error())

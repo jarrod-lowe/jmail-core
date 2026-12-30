@@ -20,6 +20,7 @@
     "test": {
       "account": "609788901778",
       "account_name": "jmail",
+      "alarm_topic": "arn:aws:sns:ap-southeast-2:609788901778:rdk-alarms",
       "apply_role_arn": "arn:aws:iam::609788901778:role/jmail-core-test-rdk-apply",
       "plan_role_arn": "arn:aws:iam::609788901778:role/jmail-core-test-rdk-plan",
       "region": "ap-southeast-2",
@@ -27,6 +28,7 @@
       "stack_parameters": {
         "ApplyRoleName": "jmail-core-test-rdk-apply",
         "BoundaryPolicyName": "jmail-core-test-rdk-boundary",
+        "DeployPolicyName": "jmail-core-test-rdk-deploy",
         "Environment": "test",
         "ParameterPath": "/jmail-core/test/",
         "PlanRoleName": "jmail-core-test-rdk-plan",

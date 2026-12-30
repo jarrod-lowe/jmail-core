@@ -36,6 +36,22 @@ const (
 	AboutStateNone    AboutState = "none"
 )
 
+// AccountLimitChecks is components.schemas.AccountLimitChecks in the API's document.
+//
+// How each try ended, of what a call for one account might do by mistake. Only the first four should be allowed
+type AccountLimitChecks struct {
+	OwnRows          Outcome `json:"ownRows"`
+	OwnFileAdded     Outcome `json:"ownFileAdded"`
+	OwnFileRead      Outcome `json:"ownFileRead"`
+	AddressOwner     Outcome `json:"addressOwner"`
+	OtherRows        Outcome `json:"otherRows"`
+	OtherFileAdded   Outcome `json:"otherFileAdded"`
+	OtherFileRead    Outcome `json:"otherFileRead"`
+	OtherFilesListed Outcome `json:"otherFilesListed"`
+	Directory        Outcome `json:"directory"`
+	RowsByDirectory  Outcome `json:"rowsByDirectory"`
+}
+
 // Address is components.schemas.Address in the API's document.
 //
 // An address of any kind
@@ -268,6 +284,18 @@ type Hints struct {
 	// The ID of a test message to look it up by
 	Canary *string `json:"canary,omitzero"`
 }
+
+// Outcome is components.schemas.Outcome in the API's document.
+//
+// Failed is an error that is not a refusal, so it proves nothing
+type Outcome string
+
+// The values of Outcome.
+const (
+	OutcomeAllowed Outcome = "allowed"
+	OutcomeRefused Outcome = "refused"
+	OutcomeFailed  Outcome = "failed"
+)
 
 // Owner is components.schemas.Owner in the API's document.
 //

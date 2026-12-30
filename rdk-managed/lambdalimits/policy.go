@@ -50,9 +50,6 @@ func parsePolicy(template string, values []Value, variable func(name string) (st
 		}
 		index[v.name] = i
 	}
-	if len(values) == 0 {
-		return nil, errors.New("it has no value of the caller, so it would be the same for all")
-	}
 
 	var compact bytes.Buffer
 	if err := json.Compact(&compact, []byte(template)); err != nil {

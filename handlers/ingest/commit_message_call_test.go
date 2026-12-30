@@ -146,14 +146,7 @@ func TestTheBiggestEnvelopeIsTaken(t *testing.T) {
 	if reply := sendWith(t, commit, config, "a1", body); reply.Status != http.StatusOK {
 		t.Errorf("the reply is %d %s", reply.Status, reply.Body)
 	}
-	raw, err := os.ReadFile("../../rdk-managed/api/ingest/dispatch.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, call, _ := strings.Cut(string(raw), `Name: "commitMessage"`)
-	_, limit, _ := strings.Cut(call, "MaxBytes: ")
-	var most int
-	if _, err := fmt.Sscanf(limit, "%d", &most); err != nil || most <= contract.MaxEnvelopeBytes {
+	if most := maxBytes(t, "commitMessage"); most <= contract.MaxEnvelopeBytes {
 		t.Errorf("rdk takes only %d bytes", most)
 	}
 }
@@ -195,7 +188,15 @@ func parse(t *testing.T, raw []byte) map[string]any {
 	return v
 }
 
-// plain writes a schema in one way: with what each reference leads to in its place, no words, and the two rules that the
+// longest has the patterns that let a text be only so long. The document gives that as a maxLength too, as rdk asks of a
+// request's texts, and the contract doesn't, as it means the same.
+var longest = map[string]float64{
+	"^[0-9a-f]{64}$":           64,
+	"^[a-z][a-zA-Z0-9]{0,31}$": 32,
+	`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\.[0-9]{1,9})?Z$`: 30,
+}
+
+// plain writes a schema in one way: with what each reference leads to in its place, no words, and the rules that the
 // document says in another way.
 func plain(value any, defs map[string]any) any {
 	switch v := value.(type) {
@@ -218,6 +219,8 @@ func plain(value any, defs map[string]any) any {
 				out["enum"] = []any{of}
 			case of == "^[A-Za-z0-9_-]{1,64}$":
 				out["pattern"], out["maxLength"] = "^[A-Za-z0-9_-]+$", 64.0
+			case name == "pattern" && longest[of.(string)] > 0:
+				out["pattern"], out["maxLength"] = of, longest[of.(string)]
 			default:
 				out[name] = plain(of, defs)
 			}

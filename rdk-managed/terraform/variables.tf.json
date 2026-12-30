@@ -2,7 +2,7 @@
   "variable": {
     "deployment": {
       "description": "Where this deployment runs the environment, from the deployment's JSON (rdk-managed/deployments/). The provider refuses any other account.",
-      "type": "object({account=string,region=string,repository=object({owner=string,owner_id=string,name=string,id=string})})",
+      "type": "object({account=string,region=string,alarm_topic=string,repository=object({owner=string,owner_id=string,name=string,id=string})})",
       "validation": [
         {
           "condition": "${can(regex(\"^[0-9]{12}$\", var.deployment.account))}",
@@ -11,6 +11,10 @@
         {
           "condition": "${can(regex(\"^[a-z0-9-]+$\", var.deployment.region))}",
           "error_message": "The deployment's region must be an AWS region name: pass the variables file written from the deployment's JSON (see the README)."
+        },
+        {
+          "condition": "${can(regex(\"^arn:aws[a-z-]*:sns:[a-z0-9-]+:[0-9]{12}:[A-Za-z0-9_-]+$\", var.deployment.alarm_topic))}",
+          "error_message": "The deployment's alarm_topic must be the ARN of a standard SNS topic: pass the variables file written from the deployment's JSON (see the README)."
         },
         {
           "condition": "${can(regex(\"^[A-Za-z0-9-]+$\", var.deployment.repository.owner)) \u0026\u0026 can(regex(\"^[A-Za-z0-9._-]+$\", var.deployment.repository.name)) \u0026\u0026 can(regex(\"^[0-9]+$\", var.deployment.repository.owner_id)) \u0026\u0026 can(regex(\"^[0-9]+$\", var.deployment.repository.id))}",

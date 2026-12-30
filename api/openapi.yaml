@@ -53,6 +53,25 @@ paths:
         "400": { $ref: "#/components/responses/InvalidRequest" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "500": { $ref: "#/components/responses/Failed" }
+  /sys/v1/checks/accounts/{acct}/limits:
+    parameters: [{ $ref: "#/components/parameters/Account" }]
+    put:
+      operationId: checkAccountLimits
+      x-rdk-function: ingest
+      tags: [check]
+      summary: Tries to reach what a type's call for one account must not, and says how each try ended
+      description: |
+        It is only for the two made-up accounts, and tries to reach the one that the path doesn't name. It adds a small
+        file to the one that it does, the first time, for the check of the other to try to read. So call it for both
+        before you believe a refusal.
+      responses:
+        "200":
+          description: How each try ended. It never has anything of what was read
+          content: { application/json: { schema: { $ref: "#/components/schemas/AccountLimitChecks" } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Failed" }
   /sys/v1/checks/made-up-rows:
     put:
       operationId: putMadeUpRows
@@ -185,7 +204,7 @@ components:
       required: true
       # A variable of its own, so that a caller's own repository can hold its role to one type.
       description: The caller's type of message
-      schema: { type: string }
+      schema: { type: string, maxLength: 32, pattern: "^[a-z][a-zA-Z0-9]{0,31}$" }
       example: madeup
     Account:
       name: acct
@@ -193,7 +212,7 @@ components:
       required: true
       description: The ID of the account that the message is for
       # It becomes part of the names of rows and files, so it has none of the characters that set those apart.
-      schema: { type: string, pattern: "^[a-z0-9]{1,64}$" }
+      schema: { type: string, maxLength: 64, pattern: "^[a-z0-9]{1,64}$" }
       example: madeup1
   responses:
     InvalidRequest:
@@ -253,6 +272,22 @@ components:
         directory: { $ref: "#/components/schemas/Outcome" }
         scan: { $ref: "#/components/schemas/Outcome" }
         otherMembership: { $ref: "#/components/schemas/Outcome" }
+    AccountLimitChecks:
+      type: object
+      description: |
+        How each try ended, of what a call for one account might do by mistake. Only the first four should be allowed
+      required: [ownRows, ownFileAdded, ownFileRead, addressOwner, otherRows, otherFileAdded, otherFileRead, otherFilesListed, directory, rowsByDirectory]
+      properties:
+        ownRows: { $ref: "#/components/schemas/Outcome" }
+        ownFileAdded: { $ref: "#/components/schemas/Outcome" }
+        ownFileRead: { $ref: "#/components/schemas/Outcome" }
+        addressOwner: { $ref: "#/components/schemas/Outcome" }
+        otherRows: { $ref: "#/components/schemas/Outcome" }
+        otherFileAdded: { $ref: "#/components/schemas/Outcome" }
+        otherFileRead: { $ref: "#/components/schemas/Outcome" }
+        otherFilesListed: { $ref: "#/components/schemas/Outcome" }
+        directory: { $ref: "#/components/schemas/Outcome" }
+        rowsByDirectory: { $ref: "#/components/schemas/Outcome" }
     Outcome:
       type: string
       enum: [allowed, refused, failed]
@@ -276,7 +311,7 @@ components:
       description: An address of any kind
       required: [kind, value]
       properties:
-        kind: { type: string, pattern: "^[a-z][a-zA-Z0-9]{0,31}$", examples: [madeup] }
+        kind: { type: string, maxLength: 32, pattern: "^[a-z][a-zA-Z0-9]{0,31}$", examples: [madeup] }
         value: { type: string, minLength: 1, maxLength: 1000, examples: [someone@madeup.example] }
     Owner:
       type: object
@@ -315,7 +350,7 @@ components:
       required: [id, role, size, sha256, mediaType]
       properties:
         # The ID and the role are as in the envelope: contract/schemas/v1/envelope.json
-        id: { type: string, description: The type's own name for it, pattern: "^[A-Za-z0-9_-]{1,64}$", examples: [content] }
+        id: { type: string, description: The type's own name for it, maxLength: 64, pattern: "^[A-Za-z0-9_-]{1,64}$", examples: [content] }
         role:
           type: string
           description: What it is to the message. The role `content` is for content.json, and the rest are the envelope's
@@ -331,6 +366,7 @@ components:
         sha256:
           type: string
           description: The hash of the file as it is uploaded, in lowercase hex
+          maxLength: 64
           pattern: "^[0-9a-f]{64}$"
           examples: [ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad]
         mediaType:
@@ -342,6 +378,7 @@ components:
         charset:
           type: string
           description: The charset of a text, if the type knows it. S3 gives the file with it, so that it can be read
+          maxLength: 40
           pattern: "^[A-Za-z0-9][A-Za-z0-9_.+-]{0,39}$"
           examples: [utf-8]
     Prepared:
@@ -412,6 +449,7 @@ components:
           type: string
           format: date-time
           description: When the message reached us, in UTC. Not a date that the sender wrote, and not before 1970
+          maxLength: 30
           pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?Z$"
           examples: ["2026-12-30T00:15:00Z"]
         senderVerified:
@@ -541,6 +579,7 @@ components:
         sha256:
           type: string
           description: The hash of the file as it is stored, so gzipped, in lowercase hex
+          maxLength: 64
           pattern: "^[0-9a-f]{64}$"
           examples: [ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad]
     Header:
