@@ -18,9 +18,15 @@ type Calls interface {
 	// It takes the credentials for the first of the caller's accounts. A caller who has none gets a 403.
 	CheckLimits(ctx context.Context, request CheckLimitsRequest, caller limits.Limits) (CheckLimitsReply, error)
 
+	// ListThreads answers GET /v1/accounts/{acct}/threads.
+	//
+	// Gives up to 50, the one with the latest message first. An account that isn't the caller's gets a 404.
+	ListThreads(ctx context.Context, request ListThreadsRequest, caller limits.Limits) (ListThreadsReply, error)
+
 	// Startup answers GET /v1/startup.
 	//
-	// Gives each account that the caller is a member of. A caller who has none gets a 403.
+	// Gives each account that the caller is a member of, with the first page of its inbox. A caller who has none gets a
+	// 403.
 	Startup(ctx context.Context, request StartupRequest, caller limits.Limits) (StartupReply, error)
 
 	// Other answers ANY /v1/{path+}.
@@ -96,6 +102,95 @@ type CheckLimits500 struct {
 func (r CheckLimits500) replyCheckLimits() httpapi.Reply {
 	return httpapi.Reply{
 		Schema:      "reply.CheckLimits500",
+		Status:      500,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ListThreadsRequest is a request to GET /v1/accounts/{acct}/threads, checked against the API's document.
+type ListThreadsRequest struct {
+	Caller httpapi.Caller `json:"-"`
+	// The ID of the account that the call is for
+	Acct string
+	// Which list. `all` is everything but trash and spam
+	List ListThreadsList
+}
+
+// ListThreadsReply is an answer to GET /v1/accounts/{acct}/threads: ListThreads200, ListThreads400, ListThreads403, ListThreads404 or ListThreads500.
+type ListThreadsReply interface {
+	replyListThreads() httpapi.Reply
+}
+
+// ListThreads200 is the answer 200 to GET /v1/accounts/{acct}/threads.
+//
+// The threads, each as it is now
+type ListThreads200 struct {
+	Body ThreadPage
+}
+
+func (r ListThreads200) replyListThreads() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ListThreads200",
+		Status:      200,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ListThreads400 is the answer 400 to GET /v1/accounts/{acct}/threads.
+//
+// The request is not what this document says. The kind is `invalidRequest`
+type ListThreads400 struct {
+	Body Error
+}
+
+func (r ListThreads400) replyListThreads() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ListThreads400",
+		Status:      400,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ListThreads403 is the answer 403 to GET /v1/accounts/{acct}/threads.
+//
+// The caller may not make this call, or has no account and the call needs one. The kind is `forbidden`
+type ListThreads403 struct {
+	Body Error
+}
+
+func (r ListThreads403) replyListThreads() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ListThreads403",
+		Status:      403,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ListThreads404 is the answer 404 to GET /v1/accounts/{acct}/threads.
+//
+// There is no such account, or the caller may not know that there is. The kind is `notFound`
+type ListThreads404 struct {
+	Body Error
+}
+
+func (r ListThreads404) replyListThreads() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ListThreads404",
+		Status:      404,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ListThreads500 is the answer 500 to GET /v1/accounts/{acct}/threads.
+//
+// Core failed. The kind is `serverFail`
+type ListThreads500 struct {
+	Body Error
+}
+
+func (r ListThreads500) replyListThreads() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ListThreads500",
 		Status:      500,
 		ContentType: "application/json", Body: r.Body,
 	}

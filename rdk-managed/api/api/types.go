@@ -2,7 +2,9 @@
 
 package api
 
-import ()
+import (
+	"time"
+)
 
 // Account is components.schemas.Account in the API's document.
 //
@@ -10,7 +12,9 @@ import ()
 type Account struct {
 	Id string `json:"id"`
 	// The language that the account's owner chose
-	Language string `json:"language"`
+	Language string      `json:"language"`
+	Totals   PlaceTotals `json:"totals"`
+	Inbox    ThreadPage  `json:"inbox"`
 }
 
 // Error is components.schemas.Error in the API's document.
@@ -81,6 +85,42 @@ type LimitChecks struct {
 	OtherMembership Outcome `json:"otherMembership"`
 }
 
+// ListThreadsList is paths["/v1/accounts/{acct}/threads"].get.parameters[0].schema in the API's document.
+type ListThreadsList string
+
+// The values of ListThreadsList.
+const (
+	ListThreadsListInbox  ListThreadsList = "inbox"
+	ListThreadsListAll    ListThreadsList = "all"
+	ListThreadsListUnread ListThreadsList = "unread"
+)
+
+// ListedThread is components.schemas.ListedThread in the API's document.
+//
+// What a list shows of a thread
+type ListedThread struct {
+	// The thread's ID
+	Id string `json:"id"`
+	// A stamp that changes whenever anything about the thread or its messages does. Only compare it
+	Rev string `json:"rev"`
+	// It may be empty
+	Subject string `json:"subject"`
+	// Who wrote its messages, or who they went to if they are from the account. Not always all of them
+	People []Person `json:"people"`
+	// How a message starts. It may be empty
+	Preview string `json:"preview"`
+	// Whether the thread is unread
+	Unread bool `json:"unread"`
+	// When its latest message reached us or was sent, in UTC
+	LastAt time.Time `json:"lastAt"`
+	// How many messages it has
+	Count int64 `json:"count"`
+	// How many messages of each type it has, in the order of the types' names
+	Types []TypeCount `json:"types"`
+	// The ID of the place that it is in. There may be new ones
+	Place string `json:"place"`
+}
+
 // Outcome is components.schemas.Outcome in the API's document.
 //
 // Failed is an error that is not a refusal, so it proves nothing
@@ -93,9 +133,58 @@ const (
 	OutcomeFailed  Outcome = "failed"
 )
 
+// Person is components.schemas.Person in the API's document.
+//
+// Somebody in a thread
+type Person struct {
+	// The kind of address
+	Kind string `json:"kind"`
+	// The address
+	Value string `json:"value"`
+	// The name that came with it. Left out if there was none
+	Name *string `json:"name,omitzero"`
+}
+
+// PlaceTotals is components.schemas.PlaceTotals in the API's document.
+//
+// How many threads there are in places. More places may be added
+type PlaceTotals struct {
+	Inbox Totals `json:"inbox"`
+}
+
 // Startup is components.schemas.Startup in the API's document.
 //
 // What a client needs to open
 type Startup struct {
 	Accounts []Account `json:"accounts"`
+}
+
+// ThreadPage is components.schemas.ThreadPage in the API's document.
+//
+// The newest threads of a list
+type ThreadPage struct {
+	// The one with the latest message is first
+	Threads []ListedThread `json:"threads"`
+	// Whether the list has older threads than these
+	More bool `json:"more"`
+}
+
+// Totals is components.schemas.Totals in the API's document.
+//
+// How many threads a list has
+type Totals struct {
+	// All of them
+	Total int64 `json:"total"`
+	// Those that are unread
+	Unread int64 `json:"unread"`
+}
+
+// TypeCount is components.schemas.TypeCount in the API's document.
+//
+// How many messages a thread has of one type
+type TypeCount struct {
+	// The type's name
+	Type string `json:"type"`
+	// How many there are
+	Count int64 `json:"count"`
 }

@@ -26,7 +26,7 @@ func TestCheckFindsWhatIsWrong(t *testing.T) {
 		reply     Reply
 		want      string // in what is found, or nothing if the reply is right
 	}{
-		"right":                        {startup, Reply{200, jsonType, `{"accounts":[{"id":"a1","language":"en"}]}`}, ""},
+		"right":                        {startup, Reply{200, jsonType, `{"accounts":[{"id":"a1","language":"en","totals":{"inbox":{"total":0,"unread":0}},"inbox":{"threads":[],"more":false}}]}`}, ""},
 		"right, with nothing left out": {resolve, Reply{200, jsonType, `{}`}, ""},
 		"right, with no body":          {"putMadeUpRows", Reply{204, "", ""}, ""},
 		"right, with a charset":        {startup, Reply{200, jsonType + "; charset=utf-8", `{"accounts":[]}`}, ""},
@@ -38,10 +38,10 @@ func TestCheckFindsWhatIsWrong(t *testing.T) {
 		"a status it can't give":       {startup, Reply{404, jsonType, `{"error":{"kind":"notFound"}}`}, "404"},
 		"a catch-all's status":         {"other", Reply{200, jsonType, `{}`}, "200"},
 		"the wrong content type":       {startup, Reply{200, "text/plain", `{"accounts":[]}`}, "text/plain"},
-		"the wrong type":               {startup, Reply{200, jsonType, `{"accounts":[{"id":5,"language":"en"}]}`}, "id"},
+		"the wrong type":               {startup, Reply{200, jsonType, `{"accounts":[{"id":5,"language":"en","totals":{"inbox":{"total":0,"unread":0}},"inbox":{"threads":[],"more":false}}]}`}, "id"},
 		"a missing field":              {startup, Reply{200, jsonType, `{}`}, "accounts"},
 		"a field too many":             {startup, Reply{200, jsonType, `{"accounts":[],"more":1}`}, "more"},
-		"a field too many inside":      {startup, Reply{200, jsonType, `{"accounts":[{"id":"a1","language":"en","more":1}]}`}, "more"},
+		"a field too many inside":      {startup, Reply{200, jsonType, `{"accounts":[{"id":"a1","language":"en","much":1,"totals":{"inbox":{"total":0,"unread":0}},"inbox":{"threads":[],"more":false}}]}`}, "much"},
 		"a field too many in an error": {startup, Reply{403, jsonType, `{"error":{"kind":"forbidden","more":1}}`}, "more"},
 		"an optional field misspelt":   {resolve, Reply{200, jsonType, `{"acount":"a1"}`}, "acount"},
 		"not one of the values":        {limits, Reply{200, jsonType, `{"ownRows":"maybe","otherAccount":"refused","directory":"refused","scan":"refused","otherMembership":"refused"}`}, "ownRows"},
@@ -93,7 +93,8 @@ func TestReturned(t *testing.T) {
 func TestEveryCallFindsTheUntested(t *testing.T) {
 	right := func() map[string]Reply {
 		return map[string]Reply{
-			"startup": {Status: http.StatusOK}, "checkLimits": {Status: http.StatusOK}, "other": {Status: http.StatusNotImplemented},
+			"startup": {Status: http.StatusOK}, "listThreads": {Status: http.StatusOK}, "checkLimits": {Status: http.StatusOK},
+			"other": {Status: http.StatusNotImplemented},
 		}
 	}
 	for name, tc := range map[string]struct {

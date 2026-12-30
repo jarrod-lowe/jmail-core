@@ -8,13 +8,14 @@ import (
 	"net/http"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 )
 
 // Table is a stand-in for DynamoDB that keeps rows. It has one table, whatever name it is asked for. It knows
-// GetItem, BatchGetItem, PutItem, TransactWriteItems and Scan (for tests to look at everything), and only the
+// GetItem, BatchGetItem, Query, PutItem, TransactWriteItems and Scan (for tests to look at everything), and only the
 // expressions that core sends: the test fails if it gets any other.
 type Table struct {
 	*Server
@@ -55,6 +56,8 @@ func (t *Table) answer(r Request) (int, string) {
 		return reply(row{})
 	case "BatchGetItem":
 		return t.batch(r)
+	case "Query":
+		return t.query(r)
 	case "PutItem":
 		if r.Body["ConditionExpression"] != nil {
 			return t.unknown("a condition on one row")
@@ -109,6 +112,33 @@ func (t *Table) batch(r Request) (int, string) {
 		found[table] = items
 	}
 	return reply(row{"Responses": found, "UnprocessedKeys": row{}})
+}
+
+// query answers a read of one partition, in order, up to the limit if there is one.
+func (t *Table) query(r Request) (int, string) {
+	values, _ := r.Body["ExpressionAttributeValues"].(row)
+	if r.Body["ConsistentRead"] != true || r.Body["KeyConditionExpression"] != "PK = :pk" || len(values) != 1 ||
+		r.Body["FilterExpression"] != nil || r.Body["ExclusiveStartKey"] != nil {
+		return t.unknown(fmt.Sprintf("the query %v", r.Body))
+	}
+	items := []row{}
+	for _, item := range t.rows {
+		if reflect.DeepEqual(item["PK"], values[":pk"]) {
+			items = append(items, item)
+		}
+	}
+	slices.SortFunc(items, func(a, b row) int { return strings.Compare(keyOf(a), keyOf(b)) })
+	if r.Body["ScanIndexForward"] == false {
+		slices.Reverse(items)
+	}
+	answer := row{}
+	if limit, ok := r.Body["Limit"].(float64); ok && len(items) >= int(limit) {
+		items = items[:int(limit)]
+		last := items[len(items)-1]
+		answer["LastEvaluatedKey"] = row{"PK": last["PK"], "SK": last["SK"]}
+	}
+	answer["Items"], answer["Count"] = items, len(items)
+	return reply(answer)
 }
 
 func (t *Table) transact(r Request) (int, string) {

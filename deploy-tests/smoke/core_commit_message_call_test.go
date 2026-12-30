@@ -3,9 +3,8 @@
 //
 //	rdk-managed/pipeline/deploy-tests.sh <environment>
 //
-// No call can list messages yet, so they go by the IDs in the replies. A new thread gets a random ID, so two replies
-// with the same one are about one message. Each run leaves a few small messages in a made-up account, as nothing may
-// delete them yet.
+// They go by the IDs in the replies. A new thread gets a random ID, so two replies with the same one are about one
+// message. Each run leaves a few small messages in a made-up account, as nothing may delete them yet.
 package smoke_test
 
 import (
@@ -81,7 +80,7 @@ func (m madeUpMessage) uploadAll(t *testing.T, except string) {
 func (m madeUpMessage) request(account, delivery string) smoke.CoreCommitMessageRequest {
 	return smoke.CoreCommitMessageRequest{Type: "madeup", Acct: account, Body: map[string]any{
 		"contractVersion": 1, "dedupeKey": m.key, "deliveryId": delivery, "direction": "in",
-		"sortAt": time.Now().UTC().Format(time.RFC3339), "senderVerified": "unknown", "title": "Made up",
+		"sortAt": time.Now().UTC().Format(time.RFC3339Nano), "senderVerified": "unknown", "title": "Made up",
 		"participants": []any{map[string]any{"role": "from", "address": map[string]any{"kind": madeup.AddressKind, "value": madeup.Address}}},
 		"deliveredTo":  []string{madeup.Address}, "variables": map[string]any{"suspect": false, "size": 1.5},
 		"files":   []any{map[string]any{"id": "raw", "role": "raw"}},

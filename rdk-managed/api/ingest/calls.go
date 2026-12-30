@@ -52,7 +52,7 @@ type Calls interface {
 // CheckAccountLimitsRequest is a request to PUT /sys/v1/checks/accounts/{acct}/limits, checked against the API's document.
 type CheckAccountLimitsRequest struct {
 	Caller httpapi.Caller `json:"-"`
-	// The ID of the account that the message is for
+	// The ID of the account that the call is for
 	Acct string
 }
 
@@ -108,7 +108,7 @@ func (r CheckAccountLimits403) replyCheckAccountLimits() httpapi.Reply {
 
 // CheckAccountLimits404 is the answer 404 to PUT /sys/v1/checks/accounts/{acct}/limits.
 //
-// There is no such account. The kind is `notFound`
+// There is no such account, or the caller may not know that there is. The kind is `notFound`
 type CheckAccountLimits404 struct {
 	Body Error
 }
@@ -141,7 +141,7 @@ type CommitMessageRequest struct {
 	Caller httpapi.Caller `json:"-"`
 	// The caller's type of message
 	Type string
-	// The ID of the account that the message is for
+	// The ID of the account that the call is for
 	Acct string
 	// What the type tells core about the message
 	Body Envelope
@@ -199,7 +199,7 @@ func (r CommitMessage403) replyCommitMessage() httpapi.Reply {
 
 // CommitMessage404 is the answer 404 to POST /sys/v1/types/{type}/accounts/{acct}/messages:commit.
 //
-// There is no such account. The kind is `notFound`
+// There is no such account, or the caller may not know that there is. The kind is `notFound`
 type CommitMessage404 struct {
 	Body Error
 }
@@ -247,7 +247,7 @@ type PrepareMessageRequest struct {
 	Caller httpapi.Caller `json:"-"`
 	// The caller's type of message
 	Type string
-	// The ID of the account that the message is for
+	// The ID of the account that the call is for
 	Acct string
 	// What identifies the message, and its files
 	Body Preparation
@@ -305,7 +305,7 @@ func (r PrepareMessage403) replyPrepareMessage() httpapi.Reply {
 
 // PrepareMessage404 is the answer 404 to POST /sys/v1/types/{type}/accounts/{acct}/messages:prepare.
 //
-// There is no such account. The kind is `notFound`
+// There is no such account, or the caller may not know that there is. The kind is `notFound`
 type PrepareMessage404 struct {
 	Body Error
 }
