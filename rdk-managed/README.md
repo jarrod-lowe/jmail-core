@@ -111,6 +111,10 @@ policy.
 
 ## Physical names
 
+`{account}` stands for the deployment's account number, and `{region}` for its region. Terraform fills them in when it runs, so these names hold neither.
+
+A bucket name ending `-{account}-{region}-an` is reserved by S3 for that account and region: no other account can ever take it. It is the default; `account_local: false` in the bucket's definition gives a name in S3's global namespace instead, and changing that on a deployed bucket replaces the bucket.
+
 The project's name is in all of them, and AWS cannot rename anything. So `rdk apply` refuses
 to change it, or an environment's account, region or state prefix, after the first apply. If
 nothing is deployed yet, run `rdk apply --allow-renames`.
@@ -136,6 +140,11 @@ nothing is deployed yet, run `rdk apply --allow-renames`.
 - test
   - API: `jmail-core-test-core`
   - log group: `/jmail-core/test/core`
+
+### files
+
+- test
+  - bucket: `jmail-core-test-files-{account}-{region}-an`
 
 ### ingest
 
@@ -625,6 +634,7 @@ has no path or query as sent.
 - OpenAPI document: `api/openapi.yaml`
 - Call: `checkLimits, GET /sys/v1/checks/limits, to api`
 - Call: `putMadeUpRows, PUT /sys/v1/checks/made-up-rows, to made-up-rows`
+- Call: `prepareMessage, POST /sys/v1/types/{type}/accounts/{acct}/messages:prepare, to ingest`
 - Call: `resolveAddresses, POST /sys/v1/types/{type}/addresses:resolve, to ingest`
 - Call: `otherTypeCall, ANY /sys/v1/types/{type}/{path+}, to ingest`
 - Call: `startup, GET /v1/startup, to api`
@@ -696,19 +706,32 @@ invocation, and never those of its role, which can do all of the above:
 Connected from:
 
 - smoke (deploy-tests)
-  - Settings: `calls: ["startup","checkLimits","putMadeUpRows","other","resolveAddresses","otherTypeCall"]`
+  - Settings: `calls: ["startup","checkLimits","putMadeUpRows","other","resolveAddresses","prepareMessage","otherTypeCall"]`
 
 Published for other projects:
 
 - `api/arn`, by addresses
 - `api/url`, by addresses
 
+### files (s3-bucket)
+
+Connected from:
+
+- ingest (lambda)
+  - Settings: `folder: mail`, `profile: add-only`
+
 ### ingest (lambda)
 
 Connects to:
 
+- files (s3-bucket)
+  - Settings: `folder: mail`, `profile: add-only`
+  - Receives: `FILES_BUCKET_ARN`, `FILES_BUCKET_NAME`
 - main (dynamodb-table)
   - Settings: `profile: read-only`, `rows: ["ADDR#*"]`
+  - Receives: `MAIN_TABLE_ARN`, `MAIN_TABLE_NAME`
+- main (dynamodb-table)
+  - Settings: `profile: read-write`, `rows: ["A#*"]`
   - Receives: `MAIN_TABLE_ARN`, `MAIN_TABLE_NAME`
 
 ### made-up-rows (lambda)
@@ -736,6 +759,8 @@ Connected from:
   - Settings: `profile: read-only`, `rows: ["LOGIN#*"]`
 - ingest (lambda)
   - Settings: `profile: read-only`, `rows: ["ADDR#*"]`
+- ingest (lambda)
+  - Settings: `profile: read-write`, `rows: ["A#*"]`
 - made-up-rows (lambda)
   - Settings: `profile: read-write`, `rows: ["LOGIN#iam#*","A#madeup1#STATE","A#madeup2#STATE","A#madeup1#OWN","A#madeup2#OWN","ADDR#madeup#*"]`
 
@@ -752,5 +777,5 @@ Published for other projects:
 Connects to:
 
 - core (http-api)
-  - Settings: `calls: ["startup","checkLimits","putMadeUpRows","other","resolveAddresses","otherTypeCall"]`
+  - Settings: `calls: ["startup","checkLimits","putMadeUpRows","other","resolveAddresses","prepareMessage","otherTypeCall"]`
   - Receives: `RDK_API_CORE_URL`

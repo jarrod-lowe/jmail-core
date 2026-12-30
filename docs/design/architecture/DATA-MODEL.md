@@ -74,7 +74,7 @@ have any.
 | `WAITING` | `<msg>` | A message in no thread yet: a draft, or one of yours whose [rules are still to run](RULES.md#after-you-save-or-send), with the thread it asks for and its `rev`. Few, so one query finds a thread's, and sync compares them all. Removed by the commit that gives it a thread |
 | `ACTION` | `<id>` | State of a requested action |
 | `IDEM` | `<key>` | A client's repeated request and its result, 24 hours |
-| `PREP` | `<msg>` | Uploads promised for a message. One row however many tries, removed by the commit. After 21 days, past the longest queue wait, a sweep deletes the files **only if the message row doesn't exist** |
+| `PREP` | `<msg>` | Uploads promised for a message: when, and each file's ID, role, size, hash, media type and charset, which the commit reads. One row however many tries, with what the last one promised, removed by the commit. After 21 days, past the longest queue wait, a sweep deletes the files **only if the message row doesn't exist** |
 | `PURGE` | `<due>#<thread or msg>` | A [deletion](#deleting-for-good) under way: `waiting`, or `erasing` |
 | `AI` | `<yyyy-mm>` | Tokens and cost, for the alarm |
 
@@ -118,8 +118,9 @@ kept, by the start of the name (its R13), so each kind can have its own:
 A new kind of file gets a new first word. `staging` and `exports` hold one kind each, so their names start with the
 account.
 
-**In `mail/`,** examples are `…/raw-3f2a`, `…/p1-90cc` and `…/content-7be1.json`. The hash
-means a retry after a parser release writes a new name and isn't refused. The commit records which
+**In `mail/`,** examples are `…/raw-3f2a…`, `…/p1-90cc…` and `…/content-7be1…`. The hash is the file's whole SHA-256 in hex.
+It means a retry after a parser release writes a new name and isn't refused. With only part of it, a sender could make
+two files that share a name, and the second would be taken for the first. The commit records which
 files are in use. **A file belongs to one
 message**, so there is no reference counting, and a purge deletes one prefix, `mail/<acct>/<msg>/`. The same attachment
 in two emails is stored twice. Attachments also exist inside the raw original, so files take

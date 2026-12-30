@@ -14,7 +14,7 @@ func (h *Handler) ResolveAddresses(ctx context.Context, request api.ResolveAddre
 	for i, a := range request.Body.Addresses {
 		candidates[i] = addresses.Address{Kind: a.Kind, Value: a.Value}
 	}
-	account, err := addresses.Owner(ctx, h.client, h.table, candidates)
+	account, err := addresses.Owner(ctx, h.directory(), h.table, candidates)
 	if err != nil {
 		return nil, err
 	}

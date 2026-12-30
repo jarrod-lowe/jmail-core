@@ -1,0 +1,3 @@
+kind: s3-bucket
+name: files
+description: The files of messages, which "Names in files" in docs/design/architecture/DATA-MODEL.md lists

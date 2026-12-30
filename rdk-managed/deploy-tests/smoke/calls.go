@@ -73,6 +73,36 @@ func (c CoreClient) PutMadeUpRows(request CorePutMadeUpRowsRequest) *deploytest.
 	})
 }
 
+// CorePrepareMessageRequest is a request for prepareMessage.
+type CorePrepareMessageRequest struct {
+	Type   string // {type} in the path
+	Acct   string // {acct} in the path
+	Query  url.Values
+	Header http.Header
+	// Body is sent as it is if it is a []byte, and in JSON if it is anything else but nil.
+	Body any
+}
+
+// PrepareMessage sends POST /sys/v1/types/{type}/accounts/{acct}/messages:prepare.
+//
+// A repeat gives the same ID and new links. Files that are already there stay as they are. A message that core
+// has stored already gets no links, as there is nothing left to upload.
+func (c CoreClient) PrepareMessage(request CorePrepareMessageRequest) *deploytest.Reply {
+	return c.client.Send(deploytest.Request{
+		Call:   "prepareMessage",
+		Method: "POST",
+		Path:   "/sys/v1/types/{type}/accounts/{acct}/messages:prepare",
+		Variables: map[string]string{
+			"type": request.Type,
+			"acct": request.Acct,
+		},
+		Query:       request.Query,
+		Header:      request.Header,
+		Body:        request.Body,
+		ContentType: "application/json",
+	})
+}
+
 // CoreResolveAddressesRequest is a request for resolveAddresses.
 type CoreResolveAddressesRequest struct {
 	Type   string // {type} in the path

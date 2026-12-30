@@ -12,6 +12,12 @@ import (
 // Calls is what the Handler of the function ingest has to have: a method for each call that
 // the API's document sends to it, and Problem.
 type Calls interface {
+	// PrepareMessage answers POST /sys/v1/types/{type}/accounts/{acct}/messages:prepare.
+	//
+	// A repeat gives the same ID and new links. Files that are already there stay as they are. A message that core
+	// has stored already gets no links, as there is nothing left to upload.
+	PrepareMessage(ctx context.Context, request PrepareMessageRequest) (PrepareMessageReply, error)
+
 	// ResolveAddresses answers POST /sys/v1/types/{type}/addresses:resolve.
 	//
 	// Addresses are compared exactly as they are given.
@@ -23,6 +29,97 @@ type Calls interface {
 	OtherTypeCall(ctx context.Context, request events.APIGatewayV2HTTPRequest) (events.APIGatewayV2HTTPResponse, error)
 
 	httpapi.Problems
+}
+
+// PrepareMessageRequest is a request to POST /sys/v1/types/{type}/accounts/{acct}/messages:prepare, checked against the API's document.
+type PrepareMessageRequest struct {
+	Caller httpapi.Caller `json:"-"`
+	// The caller's type of message
+	Type string
+	// The ID of the account that the message is for
+	Acct string
+	// What identifies the message, and its files
+	Body Preparation
+}
+
+// PrepareMessageReply is an answer to POST /sys/v1/types/{type}/accounts/{acct}/messages:prepare: PrepareMessage200, PrepareMessage400, PrepareMessage403, PrepareMessage404 or PrepareMessage500.
+type PrepareMessageReply interface {
+	replyPrepareMessage() httpapi.Reply
+}
+
+// PrepareMessage200 is the answer 200 to POST /sys/v1/types/{type}/accounts/{acct}/messages:prepare.
+//
+// The message's ID, and the links unless core has the message already
+type PrepareMessage200 struct {
+	Body Prepared
+}
+
+func (r PrepareMessage200) replyPrepareMessage() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.PrepareMessage200",
+		Status:      200,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// PrepareMessage400 is the answer 400 to POST /sys/v1/types/{type}/accounts/{acct}/messages:prepare.
+//
+// The request is not what this document says. The kind is `invalidRequest`
+type PrepareMessage400 struct {
+	Body Error
+}
+
+func (r PrepareMessage400) replyPrepareMessage() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.PrepareMessage400",
+		Status:      400,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// PrepareMessage403 is the answer 403 to POST /sys/v1/types/{type}/accounts/{acct}/messages:prepare.
+//
+// The caller may not make this call, or has no account and the call needs one. The kind is `forbidden`
+type PrepareMessage403 struct {
+	Body Error
+}
+
+func (r PrepareMessage403) replyPrepareMessage() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.PrepareMessage403",
+		Status:      403,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// PrepareMessage404 is the answer 404 to POST /sys/v1/types/{type}/accounts/{acct}/messages:prepare.
+//
+// There is no such account. The kind is `notFound`
+type PrepareMessage404 struct {
+	Body Error
+}
+
+func (r PrepareMessage404) replyPrepareMessage() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.PrepareMessage404",
+		Status:      404,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// PrepareMessage500 is the answer 500 to POST /sys/v1/types/{type}/accounts/{acct}/messages:prepare.
+//
+// Core failed. The kind is `serverFail`
+type PrepareMessage500 struct {
+	Body Error
+}
+
+func (r PrepareMessage500) replyPrepareMessage() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.PrepareMessage500",
+		Status:      500,
+		ContentType: "application/json", Body: r.Body,
+	}
 }
 
 // ResolveAddressesRequest is a request to POST /sys/v1/types/{type}/addresses:resolve, checked against the API's document.
