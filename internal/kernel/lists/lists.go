@@ -20,6 +20,12 @@ import (
 // Labels is the name, in a thread's row, of the labels that are on the thread. It is a map, with an Entry for each.
 const Labels = "labels"
 
+// Who put a label on, if it wasn't a rule, which its ID says.
+const (
+	ByCore = "core"
+	ByYou  = "you" // a person with access to the account
+)
+
 // Entry is what a thread's row says of one label: who put it on, and when, in milliseconds.
 func Entry(by string, at int64) types.AttributeValue { return entry(by, at, "") }
 

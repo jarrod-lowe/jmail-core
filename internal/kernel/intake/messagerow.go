@@ -141,8 +141,17 @@ func (d *delivery) newThread(thread string) rows.Item {
 	// REMOVE IN STEP 5.3 of docs/design/IMPLEMENTATION-PLAN.md, when rules choose the place. Until then every message
 	// goes in the inbox: one that is suspect, so that it isn't hidden, and one of the account's own.
 	place := labels.Inbox
-	row[lists.Labels] = &types.AttributeValueMemberM{Value: rows.Item{place: lists.Entry("core", d.now().UnixMilli())}}
+	row[lists.Labels] = &types.AttributeValueMemberM{Value: rows.Item{place: lists.Entry(lists.ByCore, d.now().UnixMilli())}}
 	return row
+}
+
+// REMOVE IN STEP 5.3, when rules do this. Until then new mail brings the thread that it joins back to the inbox, from
+// wherever it was, so that nobody misses it. It never joins one in spam.
+func (d *delivery) backToInbox(thread rows.Item) rows.Item {
+	if lists.Place(thread) == labels.Inbox {
+		return thread
+	}
+	return lists.Move(thread, labels.Inbox, lists.ByCore, d.now().UnixMilli())
 }
 
 // The names in a thread's row of what puts its messages in order. Each is the position of a message.

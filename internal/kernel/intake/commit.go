@@ -319,6 +319,8 @@ func (d *delivery) addMessage(ctx context.Context, tx *commit.Tx) (string, error
 	after := maps.Clone(before)
 	if isNew {
 		after = d.newThread(thread)
+	} else {
+		after = d.backToInbox(after)
 	}
 	d.addTo(after, tx.Rev())
 	tx.Put(after)
