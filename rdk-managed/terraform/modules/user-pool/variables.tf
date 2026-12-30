@@ -1,6 +1,6 @@
 variable "name" {
   type        = string
-  description = "The pool's name, whole, and the first part of its login address. Another name makes a new login address, and every passkey is useless then."
+  description = "The pool's name, whole, and the first part of its login address at Cognito. Another name makes a new address, and every passkey is useless then, unless the pool has a domain_name."
 }
 
 variable "project" {
@@ -41,14 +41,27 @@ variable "deletion_protection" {
 
 variable "test_logins" {
   type = map(object({
-    scopes = list(string)
+    scopes           = list(string)
+    used_by_projects = optional(list(string), [])
   }))
   default     = {}
-  description = "The logins for the tests that run after a deployment, by name: the scopes that the tokens of each have."
+  description = "The logins for the tests that run after a deployment, by name: the scopes that the tokens of each have, and the other projects whose tests may use it."
 }
 
 variable "allow_test_logins" {
   type        = bool
   default     = false
   description = "Whether the pool has its test logins in this environment. rdk always says, from the type of the environment and the policies."
+}
+
+variable "domain_name" {
+  type        = string
+  default     = ""
+  description = "The full domain name for the login pages, or empty to use only Cognito's own address. Passkeys belong to it, so another one makes them all useless."
+}
+
+variable "domain_proved" {
+  type        = string
+  default     = ""
+  description = "The name of the record that proves the certificate for domain_name, from the module that makes it, so that the certificate is only waited for once the record is there."
 }
