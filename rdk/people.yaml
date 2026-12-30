@@ -9,6 +9,11 @@ clients:
     description: The jmail command
     return_to: [http://localhost:8765/callback]
     log_out_to: [http://localhost:8765/done]
+  web: # AWS gave jmail-web's CDN this address, and it stays until the CDN is deleted. Cognito compares all of it
+    description: The web app
+    return_to: [https://d2y5ee6ylf3meu.cloudfront.net/callback]
+    log_out_to: [https://d2y5ee6ylf3meu.cloudfront.net/]
+    scopes: [api]
 test_logins:
   tester: # not a person, and not made in prod: rdk's default
     description: The tests after a deployment

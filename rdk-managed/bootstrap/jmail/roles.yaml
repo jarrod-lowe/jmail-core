@@ -72,6 +72,19 @@ Parameters:
     Description: The name of the policy with the rest of what the apply role may do, which this stack creates.
     AllowedPattern: ^[A-Za-z0-9+=,.@_-]+$
     MaxLength: 128
+  WebPolicyName:
+    Type: String
+    Description: The name of the policy of what the apply role may do for websites, which this stack creates.
+    AllowedPattern: ^[A-Za-z0-9+=,.@_-]+$
+    MaxLength: 128
+  AlarmTopic:
+    Type: String
+    Default: ""
+    Description: The ARN of the SNS topic that this environment's alarms go to, or nothing.
+    AllowedPattern: ^(arn:aws[a-z-]*:sns:[a-z0-9-]+:[0-9]{12}:[A-Za-z0-9_-]+)?$
+
+Conditions:
+  HasAlarmTopic: !Not [!Equals [!Ref AlarmTopic, ""]]
 
 Resources:
   ReadPolicy:
@@ -299,11 +312,38 @@ Resources:
                   - sns:GetTopicAttributes
                 Resource:
                   - !Sub arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:${Project}-${Environment}-*
-                  - !Sub arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:rdk-alarms
+                  - !If [HasAlarmTopic, !Ref AlarmTopic, !Ref AWS::NoValue]
                 Condition:
                   StringEqualsIfExists:
                     aws:ResourceTag/rdk:project: !Sub ${Project}
                     aws:ResourceTag/rdk:environment: !Sub ${Environment}
+        - PolicyName: websites
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ReadWebsites
+                Effect: Allow
+                Action:
+                  - cloudfront:DescribeFunction
+                  - cloudfront:GetDistribution
+                  - cloudfront:GetFunction
+                  - cloudfront:ListTagsForResource
+                  - wafv2:GetWebACL
+                  - wafv2:ListTagsForResource
+                Resource:
+                  - !Sub arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/*
+                  - !Sub arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:function/${Project}-${Environment}-*
+                  - !Sub arn:${AWS::Partition}:wafv2:*:${AWS::AccountId}:global/webacl/${Project}-${Environment}-*
+                Condition:
+                  StringEqualsIfExists:
+                    aws:ResourceTag/rdk:project: !Sub ${Project}
+                    aws:ResourceTag/rdk:environment: !Sub ${Environment}
+              - Sid: ReadUntaggedParts
+                Effect: Allow
+                Action:
+                  - cloudfront:GetOriginAccessControl
+                  - pricingplanmanager:GetSubscription
+                Resource: "*"
         - PolicyName: published-addresses
           PolicyDocument:
             Version: "2012-10-17"
@@ -365,7 +405,7 @@ Resources:
               - sns:GetTopicAttributes
             Resource:
               - !Sub arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:${Project}-${Environment}-*
-              - !Sub arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:rdk-alarms
+              - !If [HasAlarmTopic, !Ref AlarmTopic, !Ref AWS::NoValue]
             Condition:
               StringEqualsIfExists:
                 aws:ResourceTag/rdk:project: !Sub ${Project}
@@ -445,6 +485,95 @@ Resources:
                 aws:ResourceTag/rdk:project: !Sub ${Project}
                 aws:ResourceTag/rdk:environment: !Sub ${Environment}
 
+  WebPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: !Ref WebPolicyName
+      Description: What the apply role of this environment may do for websites, beside its other policies.
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: ReadWebsites
+            Effect: Allow
+            Action:
+              - cloudfront:DescribeFunction
+              - cloudfront:GetDistribution
+              - cloudfront:GetFunction
+              - cloudfront:ListTagsForResource
+              - wafv2:GetWebACL
+              - wafv2:ListTagsForResource
+            Resource:
+              - !Sub arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/*
+              - !Sub arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:function/${Project}-${Environment}-*
+              - !Sub arn:${AWS::Partition}:wafv2:*:${AWS::AccountId}:global/webacl/${Project}-${Environment}-*
+            Condition:
+              StringEqualsIfExists:
+                aws:ResourceTag/rdk:project: !Sub ${Project}
+                aws:ResourceTag/rdk:environment: !Sub ${Environment}
+          - Sid: ReadUntaggedParts
+            Effect: Allow
+            Action:
+              - cloudfront:GetOriginAccessControl
+              - pricingplanmanager:GetSubscription
+            Resource: "*"
+          - Sid: CreateCdns
+            Effect: Allow
+            Action:
+              - cloudfront:CreateDistribution
+              - cloudfront:CreateFunction
+            Resource: "*"
+            Condition:
+              StringEquals:
+                aws:RequestTag/rdk:project: !Sub ${Project}
+                aws:RequestTag/rdk:environment: !Sub ${Environment}
+          - Sid: CreateFirewalls
+            Effect: Allow
+            Action: wafv2:CreateWebACL
+            Resource: !Sub arn:${AWS::Partition}:wafv2:*:${AWS::AccountId}:global/webacl/${Project}-${Environment}-*
+            Condition:
+              StringEquals:
+                aws:RequestTag/rdk:project: !Sub ${Project}
+                aws:RequestTag/rdk:environment: !Sub ${Environment}
+          - Sid: ChangeOwnWebsites
+            Effect: Allow
+            Action:
+              - cloudfront:DeleteFunction
+              - cloudfront:PublishFunction
+              - cloudfront:TagResource
+              - cloudfront:UntagResource
+              - cloudfront:UpdateDistribution
+              - cloudfront:UpdateFunction
+              - wafv2:DeleteWebACL
+              - wafv2:TagResource
+              - wafv2:UntagResource
+              - wafv2:UpdateWebACL
+            Resource:
+              - !Sub arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/*
+              - !Sub arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:function/${Project}-${Environment}-*
+              - !Sub arn:${AWS::Partition}:wafv2:*:${AWS::AccountId}:global/webacl/${Project}-${Environment}-*
+            Condition:
+              StringEquals:
+                aws:ResourceTag/rdk:project: !Sub ${Project}
+                aws:ResourceTag/rdk:environment: !Sub ${Environment}
+          - Sid: DeleteOwnCdns
+            Effect: Allow
+            Action: cloudfront:DeleteDistribution
+            Resource: !Sub arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/*
+            Condition:
+              StringEquals:
+                aws:ResourceTag/rdk:project: !Sub ${Project}
+                aws:ResourceTag/rdk:environment: !Sub ${Environment}
+                aws:ResourceTag/rdk:deletable: "true"
+          - Sid: ChangeUntaggedParts
+            Effect: Allow
+            Action:
+              - cloudfront:CreateOriginAccessControl
+              - cloudfront:DeleteOriginAccessControl
+              - cloudwatch:GetMetricData
+              - pricingplanmanager:CancelSubscription
+              - pricingplanmanager:CreateSubscription
+            Resource: "*"
+
   ApplyRole:
     Type: AWS::IAM::Role
     Properties:
@@ -464,6 +593,7 @@ Resources:
       ManagedPolicyArns:
         - !Ref ReadPolicy
         - !Ref DeployPolicy
+        - !Ref WebPolicy
       Policies:
         - PolicyName: deploy-rdk
           PolicyDocument:
@@ -614,6 +744,7 @@ Resources:
                   - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${BoundaryPolicyName}
                   - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${ReadPolicyName}
                   - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${DeployPolicyName}
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${WebPolicyName}
                   - !Sub arn:${AWS::Partition}:cloudformation:*:${AWS::AccountId}:stack/*
               - Sid: Never
                 Effect: Deny
@@ -805,7 +936,7 @@ Resources:
 
 Outputs:
   RolesVersion:
-    Value: "16"
+    Value: "17"
   PlanRoleArn:
     Value: !GetAtt PlanRole.Arn
   ApplyRoleArn:
@@ -817,4 +948,4 @@ Outputs:
   ProjectPublishedPath:
     Value: !Ref ProjectPublishedPath
   TemplateSha256:
-    Value: "c6577ab9ebecabeed7b9b1361a3cf76e973341a3603fb08273a34119707ecb24"
+    Value: "5c744c54a4bb6b78ad9b649748d14e7a692e03b9b043829a1aa20a48e43fbd6f"

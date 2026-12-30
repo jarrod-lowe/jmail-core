@@ -21,6 +21,11 @@ output "client_ids" {
   description = "The ID of each client, by its name. It is no secret."
 }
 
+output "client_scopes" {
+  value       = { for name, client in aws_cognito_user_pool_client.this : name => join(" ", local.client_scopes[name]) }
+  description = "What each client can ask for, by its name, as it sends it at a login: the scopes with a space between them, openid first."
+}
+
 output "logout_addresses" {
   value       = { for name, client in aws_cognito_user_pool_client.this : name => "${local.login}/logout?client_id=${client.id}&logout_uri=${urlencode(var.clients[name].log_out_to[0])}" }
   description = "For each client, the address that logs a browser out of the login pages, and then goes to the first of its log_out_to. An app opens it as soon as it has its tokens."

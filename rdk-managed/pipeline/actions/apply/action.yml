@@ -28,6 +28,12 @@ runs:
       with:
         name: rdk-build
         path: .rdk/build
+    # The apps that publish.sh uploads, as the build job made them.
+    - if: steps.env.outputs.published_apps != '0'
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: rdk-typescript
+        path: .rdk/typescript
     - id: credentials
       continue-on-error: true
       uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3

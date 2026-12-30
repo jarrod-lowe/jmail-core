@@ -60,6 +60,50 @@ forget_settings() {
   done
 }
 
+# read_accepted <file> <expression for an id> <a line as an example> reads the file in the root
+# of the repository that has the vulnerabilities that the project accepts for now. Each line
+# is an id, the last day that it is accepted, and a reason. It sets accepted to an id and a
+# day on each line.
+read_accepted() {
+  local file=$1 format='^('$2')[[:space:]]+([0-9]{4}-[0-9]{2}-[0-9]{2})[[:space:]]+[^[:space:]]'
+  local number=0 bad='' line id until
+  accepted=
+  [ -e "$file" ] || return 0
+  while IFS= read -r line || [ -n "$line" ]; do
+    number=$((number + 1))
+    line=${line%$'\r'}
+    case $line in
+      *[![:space:]]*) ;;
+      *) continue ;;
+    esac
+    case $line in '#'*) continue ;; esac
+    if ! [[ $line =~ $format ]]; then
+      bad+="$file:$number: a line is an id, a date and a reason, such as: $3"$'\n'
+      continue
+    fi
+    id=${BASH_REMATCH[1]}
+    until=${BASH_REMATCH[$((${#BASH_REMATCH[@]} - 1))]} # the ids can have groups of their own
+    if ! jq -en --arg day "$until" '($day | strptime("%Y-%m-%d") | mktime | strftime("%Y-%m-%d")) == $day' >/dev/null 2>&1; then
+      bad+="$file:$number: there is no day $until"$'\n'
+      continue
+    fi
+    case $'\n'$accepted in
+      *$'\n'"$id "*) bad+="$file:$number: $id is there twice"$'\n' ;;
+      *) accepted+="$id $until"$'\n' ;;
+    esac
+  done <"$file"
+  if [ -n "$bad" ]; then
+    printf '%s' "$bad"
+    stop "$file cannot be used: correct the lines above"
+  fi
+}
+
+# accepted_until <id> prints the last day that an id is accepted, or nothing.
+accepted_until() {
+  local name day
+  while read -r name day; do if [ "$name" = "$1" ]; then echo "$day"; fi; done <<<"$accepted"
+}
+
 # own_config <file>... sets own to the first of these that is in the root of the
 # repository, and to nothing if none is, and says whose settings are used.
 # shellcheck disable=SC2034 # own is for the scripts that source this file

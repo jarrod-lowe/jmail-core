@@ -26,6 +26,7 @@
       "region": "ap-southeast-2",
       "reviewers": [],
       "stack_parameters": {
+        "AlarmTopic": "arn:aws:sns:ap-southeast-2:453430506965:Pushover",
         "ApplyRoleName": "jmail-core-test-rdk-apply",
         "BoundaryPolicyName": "jmail-core-test-rdk-boundary",
         "DeployPolicyName": "jmail-core-test-rdk-deploy",
@@ -41,7 +42,8 @@
         "RepositoryOwner": "jarrod-lowe",
         "RepositoryOwnerId": "41766555",
         "RolePath": "/rdk/jmail-core/test/",
-        "StateBucket": "rdk-terraform-state-609788901778-ap-southeast-2-an"
+        "StateBucket": "rdk-terraform-state-609788901778-ap-southeast-2-an",
+        "WebPolicyName": "jmail-core-test-rdk-web"
       },
       "state_bucket": "rdk-terraform-state-609788901778-ap-southeast-2-an"
     }

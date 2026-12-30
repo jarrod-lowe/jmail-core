@@ -144,15 +144,16 @@ rules:
             - required: [prefixItems]
             - { required: [allOf], properties: { allOf: { contains: { anyOf: [{ required: [items] }, { required: [prefixItems] }] } } } }
   # AWS answers 403 to a call that no AWS role signed, and to a login token without the scope.
-  # Not for a call that is open to anyone, which has security: [].
+  # Not for a call that is open to anyone, whose security scheme has x-rdk-auth: open. In
+  # vacuum-functions, as it takes both the call and the scheme. So it names the call, and not its
+  # line.
   rdk-forbidden-reply:
     description: A call that is not open to anyone has a reply 403
-    message: the call has security and no reply 403, which a caller who may not make it gets
+    message: "{{error}}"
     severity: error
-    given: "$.paths[*][?(match(@property, 'get|put|post|delete|options|head|patch|trace|x-amazon-apigateway-any-method') && @.responses && (@.security[0] || (!@.security && $.security[0])))].responses"
-    then: { function: schema, functionOptions: { schema: { required: ["403"] } } }
-  # AWS answers 401 only to a login token that is missing, old or changed. In vacuum-functions,
-  # as it takes both the call and the security scheme. So it names the call, and not its line.
+    given: $
+    then: { function: rdkForbiddenReply }
+  # AWS answers 401 only to a login token that is missing, old or changed. In vacuum-functions too.
   rdk-login-reply:
     description: A call with a login token has a reply 401
     message: "{{error}}"

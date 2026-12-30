@@ -123,5 +123,5 @@ variable "alarm" {
 
 variable "alarm_topic" {
   type        = string
-  description = "ARN of the SNS topic that gets a message when an alarm goes off, and when it is over."
+  description = "ARN of the SNS topic that gets a message when an alarm goes off, and when it is over. Empty if there is none, and then an alarm tells nobody."
 }

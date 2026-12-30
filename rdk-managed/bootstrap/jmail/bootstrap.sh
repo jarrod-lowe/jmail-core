@@ -3,10 +3,11 @@
 #
 # Prepares one AWS account for rdk's pipeline: the shared Terraform state
 # bucket and the GitHub OIDC provider, then each environment's plan and apply
-# roles, and the SNS topic that alarms go to. Run it with administrator credentials for this account (for example
+# roles. Run it with administrator credentials for this account (for example
 # AWS_PROFILE=<profile> ./bootstrap.sh [<host>/<owner>/<repo>]), from a branch
-# whose changes you have reviewed. It is safe to run again, and it never
-# deletes anything. When the repository's own Terraform needs permissions that a
+# whose changes you have reviewed. It is safe to run again. The one thing that it
+# can delete is the topic for alarms that older versions of rdk made, rdk-alarms: only
+# if no alarm sends to it, and only after it asked. When the repository's own Terraform needs permissions that a
 # roles stack does not have, or no longer needs some that it has, it shows them
 # and asks. The branch that this is in could have changed this script and what it
 # shows. So first run your own copy of rdk on the branch (rdk apply), see that
@@ -36,10 +37,7 @@ ROLES=(
 # The names of their roles, the IAM path of the roles that Terraform creates, those
 # roles' permissions boundary, the policy of what the plan and apply roles may
 # read, and the managed policy of the apply role alone, as the naming policy chose them.
-ROLE_NAMES='{"test":{"plan":"jmail-core-test-rdk-plan","apply":"jmail-core-test-rdk-apply","path":"/rdk/jmail-core/test/","boundary":"jmail-core-test-rdk-boundary","read":"jmail-core-test-rdk-read","deploy":"jmail-core-test-rdk-deploy","parameters":"/jmail-core/test/","published":"/published/test/","project_published":"/published/test/jmail-core/"}}'
-# The version of alarms.yaml, and the name of its stack and its topic.
-ALARMS_VERSION=1
-ALARMS=rdk-alarms
+ROLE_NAMES='{"test":{"plan":"jmail-core-test-rdk-plan","apply":"jmail-core-test-rdk-apply","path":"/rdk/jmail-core/test/","boundary":"jmail-core-test-rdk-boundary","read":"jmail-core-test-rdk-read","deploy":"jmail-core-test-rdk-deploy","web":"jmail-core-test-rdk-web","parameters":"/jmail-core/test/","published":"/published/test/","project_published":"/published/test/jmail-core/"}}'
 
 OIDC_HOST=token.actions.githubusercontent.com
 DEPLOYMENTS=$PWD/../../deployments
@@ -146,7 +144,7 @@ read -r -d '' VALIDATE <<'JQ' || true
 def bad($v; $re): ($v | type != "string" or (test($re) | not));
 def strs: type == "object" and all(.[]; type == "string");
 . as $d
-| ["ApplyRoleName", "BoundaryPolicyName", "DeployPolicyName", "Environment", "ParameterPath", "PlanRoleName", "Project", "ProjectPublishedPath", "PublishedPath", "ReadPolicyName", "RepositoryId", "RepositoryName", "RepositoryOwner", "RepositoryOwnerId", "RolePath", "StateBucket"] as $roles_keys
+| ["AlarmTopic", "ApplyRoleName", "BoundaryPolicyName", "DeployPolicyName", "Environment", "ParameterPath", "PlanRoleName", "Project", "ProjectPublishedPath", "PublishedPath", "ReadPolicyName", "RepositoryId", "RepositoryName", "RepositoryOwner", "RepositoryOwnerId", "RolePath", "StateBucket", "WebPolicyName"] as $roles_keys
 | ["CreateOIDCProvider", "StatePrefix"] as $account_keys
 | ($d.accounts[$a]) as $num
 | ($envs | split(" ")) as $names
@@ -169,6 +167,7 @@ def strs: type == "object" and all(.[]; type == "string");
       | ($roles[$e].boundary) as $boundary
       | ($roles[$e].read) as $read
       | ($roles[$e].deploy) as $deploy
+      | ($roles[$e].web) as $web
       | ($roles[$e].parameters) as $parameters
       | ($roles[$e].published) as $published
       | ($roles[$e].project_published) as $project_published
@@ -176,10 +175,11 @@ def strs: type == "object" and all(.[]; type == "string");
         (select($x.account_name != $a) | "has the environment " + $e + " in another account name"),
         (select($x.account != $num) | "has the environment " + $e + " with a number other than the account's"),
         (select(bad($x.region; "^[a-z0-9-]+\\z")) | "has a missing or malformed region for the environment " + $e),
-        (select(bad($x.alarm_topic; "^arn:aws[a-z-]*:sns:[a-z0-9-]+:[0-9]{12}:[A-Za-z0-9_-]+\\z")) | "has a missing or malformed alarm_topic for the environment " + $e),
-        (select(($x.alarm_topic | split(":")[3]) != $x.region) | "has alarm_topic for the environment " + $e + " in another region"),
+        (select(bad($x.alarm_topic; "^arn:aws[a-z-]*:sns:[a-z0-9-]+:[0-9]{12}:[A-Za-z0-9_-]+\\z") and $x.alarm_topic != "") | "has a missing or malformed alarm_topic for the environment " + $e),
+        (select($x.alarm_topic != "" and ($x.alarm_topic | split(":")[3]) != $x.region) | "has alarm_topic for the environment " + $e + " in another region"),
         (select(($x.stack_parameters | strs) | not) | "has stack_parameters for the environment " + $e + " that are not all strings"),
         (select((($x.stack_parameters | keys) - $roles_keys | length) > 0) | "has stack_parameters for the environment " + $e + " with a parameter the roles template does not take"),
+        (select($x.stack_parameters.AlarmTopic != $x.alarm_topic) | "has AlarmTopic for the environment " + $e + " that is not its alarm_topic"),
         (select($x.stack_parameters.RepositoryId != $d.repository_id) | "has RepositoryId for the environment " + $e + " that is not its repository_id"),
         (select($x.stack_parameters.RepositoryOwnerId != $d.owner_id) | "has RepositoryOwnerId for the environment " + $e + " that is not its owner_id"),
         (select(($x.stack_parameters.RepositoryOwner + "/" + $x.stack_parameters.RepositoryName) != $d.repository) | "has RepositoryOwner and RepositoryName for the environment " + $e + " that are not its repository"),
@@ -192,6 +192,7 @@ def strs: type == "object" and all(.[]; type == "string");
         (select($x.stack_parameters.BoundaryPolicyName != $boundary) | "has BoundaryPolicyName for the environment " + $e + " that is not " + $boundary),
         (select($x.stack_parameters.ReadPolicyName != $read) | "has ReadPolicyName for the environment " + $e + " that is not " + $read),
         (select($x.stack_parameters.DeployPolicyName != $deploy) | "has DeployPolicyName for the environment " + $e + " that is not " + $deploy),
+        (select($x.stack_parameters.WebPolicyName != $web) | "has WebPolicyName for the environment " + $e + " that is not " + $web),
         (select($x.stack_parameters.ParameterPath != $parameters) | "has ParameterPath for the environment " + $e + " that is not " + $parameters),
         (select($x.stack_parameters.PublishedPath != $published) | "has PublishedPath for the environment " + $e + " that is not " + $published),
         (select($x.stack_parameters.ProjectPublishedPath != $project_published) | "has ProjectPublishedPath for the environment " + $e + " that is not " + $project_published),
@@ -259,7 +260,7 @@ copy_files() {
   PARAMS_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rdk-bootstrap.XXXXXX") || die "cannot make a temporary directory for the parameters"
   PARAMS_DIR=$(cd "$PARAMS_DIR" && pwd) || die "cannot use the temporary directory for the parameters"
   chmod 700 "$PARAMS_DIR"
-  cp -- roles.yaml account.yaml alarms.yaml "$PARAMS_DIR/" || die "cannot copy roles.yaml, account.yaml and alarms.yaml: run rdk apply and commit the result"
+  cp -- roles.yaml account.yaml "$PARAMS_DIR/" || die "cannot copy roles.yaml and account.yaml: run rdk apply and commit the result"
   cp -- "$DEPLOYMENT_JSON" "$PARAMS_DIR/deployment.json" || die "cannot copy the deployment $DEPLOYMENT: run rdk apply and commit the result"
   DEPLOYMENT_JSON=$PARAMS_DIR/deployment.json
   # A repository without permissions has no list of them.
@@ -1025,123 +1026,169 @@ deploy_roles_stack() {
     stopped_at "$1" "$3" "the stack $3 in $1 was not deployed"
 }
 
-# find_topic REGION: sets TOPIC to the ARN of rdk's own topic for alarms in the region, or
-# to - when no environment of this directory there sends its alarms to it.
-find_topic() {
-  local entry env stack
-  TOPIC=-
-  region_roles "$1"
-  for entry in "${REGION_ROLES[@]}"; do
-    read -r env stack <<<"$entry"
-    deployment_value --arg e "$env" '.environments[$e].alarm_topic'
-    case $VALUE in
-      *":$ACCOUNT:$ALARMS") TOPIC=$VALUE ;;
-      *) ;;
-    esac
-  done
+# The topic for alarms that older versions of rdk made in each region, with a stack of the
+# same name (DD-58). Every rdk repository of the account shared it, so it goes only when
+# no alarm sends to it. None of this may stop the script: what cannot be seen is kept.
+OLD_TOPIC=rdk-alarms
+
+# one_line: standard input as one line of visible characters.
+one_line() {
+  jq -rRs "$CLEAN clean" 2>/dev/null || printf 'its answer cannot be shown\n'
 }
 
-# look_at_topic REGION: sets SUBSCRIBERS to how many get what is sent to TOPIC, to missing
-# when there is no such topic, or to unknown, and then TOPIC_ERROR to what AWS said. It
-# never asks who they are.
-look_at_topic() {
-  TOPIC_ERROR=
-  if ! SUBSCRIBERS=$(aws sns get-topic-attributes --region "$1" --topic-arn "$TOPIC" \
-    --query Attributes.SubscriptionsConfirmed --output text 2>&1); then
-    TOPIC_ERROR=$SUBSCRIBERS
-    case $SUBSCRIBERS in
-      *NotFound*) SUBSCRIBERS=missing ;;
-      *) SUBSCRIBERS=unknown ;;
-    esac
-  elif ! [[ $SUBSCRIBERS =~ ^[0-9]+$ ]]; then
-    TOPIC_ERROR="unexpected output from the AWS CLI"
-    SUBSCRIBERS=unknown
-  fi
+# keep_old_topic REGION WHY: says why the old topic stays.
+keep_old_topic() {
+  OLD_STATE=keep
+  log ""
+  log "note: $OLD_TOPIC in $1, where older versions of rdk sent alarms, stays as it is: $2"
 }
 
-# check_alarms_stack REGION: sets ALARMS_STEP to what deploy_alarms_stack has to do. It
-# changes nothing. The topic outlives its stack, and a stack does not notice that its topic
-# is gone, so each is looked at.
-check_alarms_stack() {
-  local region=$1
-  ALARMS_STEP=-
-  find_topic "$region"
-  [ "$TOPIC" != - ] || return 0
-  remember_stack "$region" "$ALARMS"
-  stack_state "$region" "$ALARMS"
-  look_at_topic "$region"
-  [ "$SUBSCRIBERS" != unknown ] || die "cannot look up the topic $ALARMS in $region: $TOPIC_ERROR"
-  if [ "$STACK_STATE" = missing ]; then
-    ALARMS_STEP=deploy
-    if [ "$SUBSCRIBERS" != missing ]; then
-      log "$ALARMS: the topic is there, and its stack is not. It is taken into a new stack, and whoever gets the alarms still does"
-      ALARMS_STEP=adopt
-    fi
-    return 0
-  fi
-  [ "$SUBSCRIBERS" != missing ] ||
-    die "the topic $ALARMS in $region was deleted, but its stack is still there, and would not make it again: delete the stack, which leaves nothing behind (aws cloudformation delete-stack --region $region --stack-name $ALARMS), and run this again"
-  stack_output "$region" "$ALARMS" AlarmsVersion
-  if [[ $STACK_OUTPUT =~ ^[0-9]{1,9}$ ]] && [ "$STACK_OUTPUT" -gt "$ALARMS_VERSION" ]; then
-    log "$ALARMS: the stack has version $STACK_OUTPUT, newer than this repository's $ALARMS_VERSION; leaving it as it is (never downgraded)"
-    ALARMS_STEP=keep
-  else
-    ALARMS_STEP=deploy
-  fi
-}
+# OLD_POLICY is true for the policy that rdk gave the topic, and for no other. A
+# list of one is the same as that one, and AWS may write the names of actions in capitals.
+OLD_POLICY='def one: if type == "array" and length == 1 then .[0] else . end;
+(.Attributes.Policy | fromjson | .Statement | if type == "array" then . else [.] end
+  | map(.Action |= (one | ascii_downcase) | .Resource |= one
+    | .Principal |= (one | if . == {AWS: "*"} then "*" elif type == "object" then map_values(one) else . end)
+    | .Condition |= map_values(map_values(one | tostring)))
+  | sort_by(.Sid))
+== [{Sid: "AlarmsOfThisAccount", Effect: "Allow", Principal: {Service: "cloudwatch.amazonaws.com"}, Action: "sns:publish", Resource: $topic,
+      Condition: {ArnLike: {"aws:SourceArn": ("arn:" + $partition + ":cloudwatch:" + $region + ":" + $account + ":alarm:*")}, StringEquals: {"aws:SourceAccount": $account}}},
+    {Sid: "OnlyOverTLS", Effect: "Deny", Principal: "*", Action: "sns:publish", Resource: $topic, Condition: {Bool: {"aws:SecureTransport": "false"}}}]'
 
-# deploy_alarms_stack REGION STEP: as check_alarms_stack found. An import can bring in the
-# topic and nothing else, not even an output, so the rest of the template comes after it.
-deploy_alarms_stack() {
-  local region=$1 set
-  case $2 in
-    adopt)
-      log "$ALARMS: taking the topic into a new stack in $region"
-      find_topic "$region"
-      set=adopt-$(date +%s)
-      jq -n --arg name "$ALARMS" '{Resources: {Topic: {Type: "AWS::SNS::Topic", DeletionPolicy: "Retain", UpdateReplacePolicy: "Retain", Properties: {TopicName: $name}}}}' >topic.json ||
-        die "cannot write what to import"
-      jq -n --arg arn "$TOPIC" '[{ResourceType: "AWS::SNS::Topic", LogicalResourceId: "Topic", ResourceIdentifier: {TopicArn: $arn}}]' >import.json ||
-        die "cannot write what to import"
-      if ! { aws cloudformation create-change-set --region "$region" --stack-name "$ALARMS" --change-set-name "$set" \
-        --change-set-type IMPORT --template-body file://topic.json --resources-to-import file://import.json >/dev/null &&
-        aws cloudformation wait change-set-create-complete --region "$region" --stack-name "$ALARMS" --change-set-name "$set" &&
-        aws cloudformation execute-change-set --region "$region" --stack-name "$ALARMS" --change-set-name "$set" &&
-        aws cloudformation wait stack-import-complete --region "$region" --stack-name "$ALARMS"; }; then
-        stopped_at "$region" "$ALARMS" "the topic $ALARMS in $region was not taken into a stack. If another stack has it, that one has to let it go. The topic works as it did. If there is now a stack $ALARMS, delete it before you run this again, which leaves the topic (aws cloudformation delete-stack --region $region --stack-name $ALARMS)"
-      fi
-      ;;
-    deploy) ;;
-    *) return 0 ;;
-  esac
-  log "$ALARMS: deploying the topic for alarms in $region"
-  aws cloudformation deploy --region "$region" --stack-name "$ALARMS" \
-    --template-file alarms.yaml \
-    --no-fail-on-empty-changeset ||
-    stopped_at "$region" "$ALARMS" "the stack $ALARMS in $region was not deployed"
-}
-
-# say_who_gets_alarms REGION: warns when nobody gets what is sent to rdk's own topic, and
-# shows how to change that. Everything is deployed by now, so it never stops the script.
-say_who_gets_alarms() {
-  find_topic "$1"
-  [ "$TOPIC" != - ] || return 0
-  look_at_topic "$1"
-  case $SUBSCRIBERS in
-    missing | unknown)
-      log ""
-      log "note: cannot see whether anyone gets the alarms in $1: $TOPIC_ERROR"
-      ;;
-    0)
-      log ""
-      log "warning: nobody gets the alarms in $1: the topic $ALARMS has no confirmed subscriber. To get them by email:"
-      log "  aws sns subscribe --region $1 --topic-arn $TOPIC --protocol email --notification-endpoint '<your address>'"
-      log "AWS then sends a link to confirm. Do not open it: copy its address, and give what is after Token= in it, up to the next &:"
-      log "  aws sns confirm-subscription --region $1 --topic-arn $TOPIC --authenticate-on-unsubscribe true --token '<the token>'"
-      log "So nobody can end it by the link in an alarm that you forward. \"Who gets the alarms\" in the README.md beside this script has more, and other ways than email."
-      ;;
+# look_at_old_topic REGION: sets OLD_STATE to unused when rdk made the topic and nothing sends
+# to it, to keep when it stays (and says why), and to none when there is nothing to
+# say. OLD_STACK and OLD_THERE are whether its stack and the topic itself are there: the
+# topic outlives its stack. OLD_SUBSCRIBERS is how many get what is sent to it. It
+# changes nothing, and never asks who they are.
+look_at_old_topic() {
+  local region=$1 partition=aws status names count ours=yes
+  OLD_STATE=none
+  OLD_STACK=no
+  OLD_THERE=no
+  OLD_SUBSCRIBERS=0
+  case $region in
+    us-gov-*) partition=aws-us-gov ;;
+    cn-*) partition=aws-cn ;;
     *) ;;
   esac
+  OLD_ARN=arn:$partition:sns:$region:$ACCOUNT:$OLD_TOPIC
+
+  if aws cloudformation describe-stacks --region "$region" --stack-name "$OLD_TOPIC" --output json >old-stack.json 2>old-error; then
+    OLD_STACK=yes
+    if ! status=$(jq -er '.Stacks[0].StackStatus | strings' old-stack.json 2>/dev/null); then
+      keep_old_topic "$region" "cannot look up its stack: unexpected output from the AWS CLI"
+      return 0
+    fi
+    case $status in
+      *_IN_PROGRESS)
+        keep_old_topic "$region" "its stack is in the state $status. Run this again when that is over"
+        return 0
+        ;;
+      *) ;;
+    esac
+    jq -e '[.Stacks[0].Outputs[]? | select(.OutputKey == "AlarmsVersion")] | length == 1' old-stack.json >/dev/null 2>&1 || ours=no
+  elif ! grep -q 'does not exist' old-error; then
+    keep_old_topic "$region" "cannot look up its stack: $(one_line <old-error)"
+    return 0
+  fi
+
+  if aws sns get-topic-attributes --region "$region" --topic-arn "$OLD_ARN" --output json >old-topic.json 2>old-error; then
+    OLD_THERE=yes
+    if ! OLD_SUBSCRIBERS=$(jq -er '.Attributes.SubscriptionsConfirmed | tostring | select(test("^[0-9]+$"))' old-topic.json 2>/dev/null); then
+      keep_old_topic "$region" "cannot look it up: unexpected output from the AWS CLI"
+      return 0
+    fi
+    jq -e --arg topic "$OLD_ARN" --arg partition "$partition" --arg region "$region" --arg account "$ACCOUNT" "$OLD_POLICY" old-topic.json >/dev/null 2>&1 || ours=no
+  elif ! grep -q 'NotFound' old-error; then
+    keep_old_topic "$region" "cannot look it up: $(one_line <old-error)"
+    return 0
+  fi
+  [ "$OLD_STACK$OLD_THERE" != nono ] || return 0
+
+  if ! names=$(jq -er --arg topic "$OLD_ARN" '[.environments | to_entries[] | select(.value.alarm_topic == $topic) | .key] | join(", ")' "$DEPLOYMENT_JSON" 2>/dev/null); then
+    keep_old_topic "$region" "cannot read which topics the deployment $DEPLOYMENT names"
+    return 0
+  fi
+  if [ "$ours" = no ]; then
+    # Named here, it is a topic like any other, and there is nothing to say.
+    [ -n "$names" ] ||
+      keep_old_topic "$region" "it is not as rdk made it, so it may be someone else's, or in use for something else. Look into who made it, and what it is for, before you do anything with it"
+    return 0
+  fi
+  if [ -n "$names" ]; then
+    keep_old_topic "$region" "the deployment $DEPLOYMENT names it as alarm_topic, for $names. That works, and rdk no longer looks after it"
+    log "To be rid of it, name a topic of your own there, run rdk apply, and deploy. Once no alarm sends to it, this script asks whether to remove it."
+    return 0
+  fi
+
+  # Not --action-prefix: AWS does not say that it finds a topic that is only told when an alarm
+  # is over, and it would find rdk-alarms-2 too.
+  if ! aws cloudwatch describe-alarms --region "$region" --alarm-types MetricAlarm CompositeAlarm LogAlarm --output json >old-alarms.json 2>old-error; then
+    keep_old_topic "$region" "cannot look up which alarms send to it: $(one_line <old-error)"
+    return 0
+  fi
+  if ! jq -er --arg topic "$OLD_ARN" "$CLEAN"'
+    if type == "object" and .NextToken == null then . else error("not all of them") end
+    | "", ((.MetricAlarms, .CompositeAlarms, .LogAlarms) | arrays[]
+      | select(any((.AlarmActions, .OKActions, .InsufficientDataActions) | arrays[]; . == $topic)) | .AlarmName | clean
+      | if . == "" then "(a name that cannot be shown)" else . end)' old-alarms.json >old-alarms 2>/dev/null; then
+    keep_old_topic "$region" "cannot look up which alarms send to it: unexpected output from the AWS CLI"
+    return 0
+  fi
+  count=$(grep -c . old-alarms) || count=0
+  if [ "$count" != 0 ]; then
+    keep_old_topic "$region" "alarms still send to it, $count of them:"
+    grep . old-alarms | LC_ALL=C sort | sed -n '1,20s/^/  - /p'
+    [ "$count" -le 20 ] || log "  and $((count - 20)) more"
+    log "They can be another repository's, which may have an older rdk. Each project that has one should name a topic of its own (alarm_topic in its deployment file, with an rdk that has no $OLD_TOPIC), and deploy. Then run this again, and it asks whether to remove $OLD_TOPIC."
+    return 0
+  fi
+  OLD_STATE=unused
+}
+
+# check_old_topic REGION: sets OLD_STEP to remove when a person says that the old topic can go,
+# and to - when it stays, or there is none. A "no" stops nothing.
+check_old_topic() {
+  local answer='' what="Delete the topic and its stack"
+  OLD_STEP=-
+  look_at_old_topic "$1"
+  [ "$OLD_STATE" = unused ] || return 0
+  [ "$OLD_STACK" = yes ] || what="Delete the topic"
+  [ "$OLD_THERE" = yes ] || what="Delete its stack, which is all that is left of it"
+  log ""
+  log "$OLD_TOPIC in $1 is where older versions of rdk sent the alarms of every project. rdk no longer uses it, and no alarm in the account and region sends to it."
+  if [ "$OLD_THERE" = yes ]; then
+    log "Confirmed subscribers: $OLD_SUBSCRIBERS. Deleting it ends their subscriptions too. rdk sees only alarms: if something else of yours sends to it, or a project with an older rdk is still to be deployed for the first time, answer no."
+  fi
+  if ! [ -t 0 ]; then
+    log "There is no terminal to ask on, so it stays. Run this in one to remove it."
+    return 0
+  fi
+  printf '%s in the account %s (%s)? Anything but yes keeps it. Type yes: ' "$what" "$ACCOUNT_NAME" "$ACCOUNT"
+  read -r answer || true
+  if [ "$answer" = yes ]; then
+    OLD_STEP=remove
+  else
+    log "$OLD_TOPIC in $1 stays as it is."
+  fi
+}
+
+# remove_old_topic REGION: after a yes. The question can be open for long, so all is looked at
+# again. The stack leaves the topic behind, so that is deleted after it.
+remove_old_topic() {
+  look_at_old_topic "$1"
+  [ "$OLD_STATE" = unused ] || return 0
+  log "$OLD_TOPIC: deleting what older versions of rdk made for alarms in $1"
+  if [ "$OLD_STACK" = yes ] && ! { aws cloudformation delete-stack --region "$1" --stack-name "$OLD_TOPIC" &&
+    aws cloudformation wait stack-delete-complete --region "$1" --stack-name "$OLD_TOPIC"; }; then
+    log "note: the stack $OLD_TOPIC in $1 was not deleted, for the reason above. All else goes on. Run this again to try again"
+    return 0
+  fi
+  if [ "$OLD_THERE" = yes ] && ! aws sns delete-topic --region "$1" --topic-arn "$OLD_ARN"; then
+    log "note: the topic $OLD_TOPIC in $1 was not deleted, for the reason above. All else goes on. Run this again to try again"
+    return 0
+  fi
+  log "$OLD_TOPIC: nothing is left of it in $1"
 }
 
 # region_roles REGION: sets REGION_ROLES to the entries of ROLES that are in the region.
@@ -1160,7 +1207,7 @@ region_roles() {
 # All of it is a function, so that bash has read the whole script before it runs: the
 # file itself can change while a question is open.
 main() {
-  local arguments=() argument region steps=() step params alarms entry env stack
+  local arguments=() argument region steps=() step params old entry env stack
   for argument in "$@"; do
     case $argument in
       --allow-new) ALLOW_NEW=yes ;;
@@ -1191,15 +1238,15 @@ main() {
       read -r env stack <<<"$entry"
       check_roles_stack "$region" "$env" "$stack"
     done
-    check_alarms_stack "$region"
-    steps+=("$region $params $ALARMS_STEP")
+    check_old_topic "$region"
+    steps+=("$region $params $OLD_STEP")
   done
   log ""
   log "Every stack is checked, and nothing was changed until now."
   check_unchanged
   check_access_again
   for step in "${steps[@]}"; do
-    read -r region params alarms <<<"$step"
+    read -r region params old <<<"$step"
     log ""
     log "== $region: deploying =="
     deploy_account_stack "$region" "$params"
@@ -1208,14 +1255,11 @@ main() {
       read -r env stack <<<"$entry"
       deploy_roles_stack "$region" "$env" "$stack"
     done
-    deploy_alarms_stack "$region" "$alarms"
+    [ "$old" != remove ] || remove_old_topic "$region"
   done
 
   log ""
   log "Bootstrap for account $ACCOUNT_NAME ($ACCOUNT) is complete."
-  for region in "${REGION_LIST[@]}"; do
-    say_who_gets_alarms "$region"
-  done
   exit 0
 }
 

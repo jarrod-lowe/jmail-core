@@ -21,6 +21,26 @@ locals {
   # bucket. A plan then shows the policies that name it.
   arn = "arn:${data.aws_partition.current.partition}:s3:::${aws_s3_bucket.this.bucket}"
 
+  # What the bucket's policy says. The CDN may list the files too, as S3 otherwise answers for one
+  # that is missing that it is forbidden. S3 does not take these for access by everyone, which the
+  # public access block refuses, as they name one distribution.
+  only_https = [{
+    Sid       = "OnlyHTTPS"
+    Effect    = "Deny"
+    Principal = "*"
+    Action    = "s3:*"
+    Resource  = [local.arn, "${local.arn}/*"]
+    Condition = { Bool = { "aws:SecureTransport" = "false" } }
+  }]
+  read_by_cdn = [for sid, allow in { ListByCDN = ["s3:ListBucket", local.arn], ReadByCDN = ["s3:GetObject", "${local.arn}/*"] } : {
+    Sid       = sid
+    Effect    = "Allow"
+    Principal = { Service = "cloudfront.amazonaws.com" }
+    Action    = allow[0]
+    Resource  = allow[1]
+    Condition = { StringEquals = { "AWS:SourceArn" = var.cdn_arn } }
+  } if var.cdn_arn != null]
+
   storage_classes = {
     intelligent-tiering = "INTELLIGENT_TIERING"
     glacier-instant     = "GLACIER_IR"
@@ -161,21 +181,55 @@ resource "aws_s3_bucket_lifecycle_configuration" "this" {
   depends_on = [aws_s3_bucket_abac.this, aws_s3_bucket_versioning.this]
 }
 
-# Nobody may use plain HTTP, whatever else allows them to use the bucket. It waits for the
-# public access block too, as S3 refuses two changes to who may use a bucket at once.
+# Nobody may use plain HTTP, whatever else allows them to use the bucket. And one CDN may read
+# the files, if there is one: this is the only policy that a bucket has, so nothing else can add
+# that. It waits for the public access block too, as S3 refuses two changes to who may use a bucket
+# at once.
 resource "aws_s3_bucket_policy" "this" {
   bucket = aws_s3_bucket.this.bucket
   policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Sid       = "OnlyHTTPS"
-      Effect    = "Deny"
-      Principal = "*"
-      Action    = "s3:*"
-      Resource  = [local.arn, "${local.arn}/*"]
-      Condition = { Bool = { "aws:SecureTransport" = "false" } }
-    }]
+    Version   = "2012-10-17"
+    Statement = concat(local.only_https, local.read_by_cdn)
   })
 
   depends_on = [aws_s3_bucket_abac.this, aws_s3_bucket_public_access_block.this]
+}
+
+# Which web pages elsewhere may use the bucket, if any. Without this a browser lets none of them. It opens
+# nothing by itself: the bucket is as closed as before, and a page needs a link that is signed.
+resource "aws_s3_bucket_cors_configuration" "this" {
+  count  = length(var.cors_origins) > 0 ? 1 : 0
+  bucket = aws_s3_bucket.this.bucket
+
+  cors_rule {
+    allowed_origins = var.cors_origins
+    # Upload and read. Not DELETE or POST, whatever a link is signed for.
+    allowed_methods = ["GET", "HEAD", "PUT"]
+    # Any, as the page needs a signed link, and the signature fixes the headers that matter: S3
+    # refuses a request without one that was signed, or with an x-amz- header that was not. A list here
+    # would have to follow each program that signs links.
+    allowed_headers = ["*"]
+    # What a page can read of an answer, beside the few that a browser always shows. S3 takes no
+    # wildcard here, so each checksum that S3 can send is named. The type says whether a
+    # checksum is of the whole file or of its parts' checksums.
+    expose_headers = [
+      "ETag",
+      "Content-Range",
+      "Accept-Ranges",
+      "x-amz-checksum-crc32",
+      "x-amz-checksum-crc32c",
+      "x-amz-checksum-crc64nvme",
+      "x-amz-checksum-md5",
+      "x-amz-checksum-sha1",
+      "x-amz-checksum-sha256",
+      "x-amz-checksum-sha512",
+      "x-amz-checksum-type",
+      "x-amz-checksum-xxhash128",
+      "x-amz-checksum-xxhash3",
+      "x-amz-checksum-xxhash64",
+    ]
+    max_age_seconds = 7200 # 2 hours, the most that Chrome allows
+  }
+
+  depends_on = [aws_s3_bucket_abac.this]
 }
