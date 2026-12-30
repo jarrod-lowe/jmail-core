@@ -15,7 +15,7 @@ Checked against `ses-mail`'s `main` branch of 2026-12-22.
 | [5](#5-retry-for-24-hours) | Retry for 24 hours, with a dead-letter queue and alarm | Before anyone relies on jmail | **Live** in test since 2026-12-30 ([ses-mail PR 10](https://github.com/jarrod-lowe/ses-mail/pull/10)). Prod gets it with its rule, in step 3.22 |
 | [6](#6-stop-hiding-errors) | Stop hiding errors | Before anyone relies on jmail | **Live** in test and prod since 2026-12-27 ([ses-mail PR 5](https://github.com/jarrod-lowe/ses-mail/pull/5)), and tried in test on 2026-12-30 |
 | [7](#7-the-canary-checks-jmail) | The canary checks jmail | Before anyone relies on jmail | Not started |
-| [8](#8-send-stored-events-again) | Keep each event for 90 days, and send them again on request | Before the first email, as only email from then on can be sent again | **First half live** in test and prod since 2026-12-30 ([ses-mail PR 7](https://github.com/jarrod-lowe/ses-mail/pull/7)). The command isn't started |
+| [8](#8-send-stored-events-again) | Keep each event for 90 days, and send them again on request | Before the first email, as only email from then on can be sent again | **First half live** in test and prod since 2026-12-30 ([ses-mail PR 7](https://github.com/jarrod-lowe/ses-mail/pull/7)). The command is built ([ses-mail PR 12](https://github.com/jarrod-lowe/ses-mail/pull/12)), but hasn't sent anything yet |
 
 **0.1 isn't finished until all eight are done.** "Relies on" means that jmail is the only place an address
 is delivered to. Until then, keep Gmail delivery on the same address: one rule can hold both actions.
@@ -170,6 +170,13 @@ jmail. The [implementation plan](../IMPLEMENTATION-PLAN.md) has the steps.
   in `ses-mail`'s own bucket, in the shape its
   [architecture page](https://github.com/jarrod-lowe/ses-mail/blob/main/docs/ARCHITECTURE.md#event-keeper-lambda)
   gives. The command is step 4.6 of the plan.
+- **The command is built,** and its count works in test. It is a script in `ses-mail`, run by hand, as its
+  [operations page](https://github.com/jarrod-lowe/ses-mail/blob/main/docs/OPERATIONS.md#refilling-jmail) says. The
+  check below waits for step 3.18, as `receive` fails every email until then. Settled with the owner (2026-12-30):
+  - It only counts, unless told to send.
+  - It leaves out the canary's emails. They come every hour, and old ones prove nothing.
+  - It sends at full speed. In a large refill, new email waits its turn, and the alarm for messages that wait 15
+    minutes may go off.
 - **Take care:** what is kept holds recipient addresses, so it needs the same care as the email.
 - **Done when:** run twice, it leaves one copy of each email in jmail, and nothing dropped as spam or a virus
   is sent.
