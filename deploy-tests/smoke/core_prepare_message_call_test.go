@@ -122,6 +122,9 @@ func TestCorePrepareMessageForNoAccount(t *testing.T) {
 	if reply.Status != http.StatusNotFound {
 		t.Errorf("the status is %d, not 404", reply.Status)
 	}
+	if string(reply.Body) != `{"error":{"kind":"notFound"}}` {
+		t.Error("the body is not exactly the error shape with the kind notFound")
+	}
 }
 
 // AWS refuses a request that is not signed, and the function never gets it.

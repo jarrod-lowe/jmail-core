@@ -108,22 +108,6 @@ paths:
         "400": { $ref: "#/components/responses/InvalidRequest" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "500": { $ref: "#/components/responses/Failed" }
-  /v1/{path+}:
-    # Every call that has no definition of its own yet. A more exact call wins.
-    x-amazon-apigateway-any-method:
-      operationId: other
-      tags: [client]
-      summary: A call that is not written yet, which answers 501
-      description: It takes every method, and every path under /v1 that is not in this document.
-      responses:
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "500": { $ref: "#/components/responses/Failed" }
-        "501":
-          description: No call here is written yet. The kind is `serverFail`
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Error" }
-              example: { error: { kind: serverFail } }
   # Accepted: a name such as addresses:resolve is how jmail names an action on a thing.
   /sys/v1/types/{type}/addresses:resolve:
     x-lint-ignore: paths-kebab-case
@@ -202,24 +186,6 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
         "500": { $ref: "#/components/responses/Failed" }
-  /sys/v1/types/{type}/{path+}:
-    # Every call of a message type that has no definition of its own yet.
-    parameters: [{ $ref: "#/components/parameters/Type" }]
-    x-amazon-apigateway-any-method:
-      operationId: otherTypeCall
-      x-rdk-function: ingest
-      tags: [type]
-      summary: A call of a message type that is not written yet, which answers 501
-      description: It takes every method, and every path under a type that is not in this document.
-      responses:
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "500": { $ref: "#/components/responses/Failed" }
-        "501":
-          description: No call here is written yet for any type. The kind is `serverFail`
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Error" }
-              example: { error: { kind: serverFail } }
 components:
   parameters:
     Type:

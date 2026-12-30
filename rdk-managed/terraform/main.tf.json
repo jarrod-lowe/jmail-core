@@ -130,14 +130,6 @@
         "aws.untagged": "aws.untagged"
       },
       "routes": {
-        "ANY /sys/v1/types/{type}/{path+}": {
-          "authorization": "AWS_IAM",
-          "function": "ingest"
-        },
-        "ANY /v1/{path+}": {
-          "authorization": "AWS_IAM",
-          "function": "api"
-        },
         "GET /sys/v1/checks/limits": {
           "authorization": "AWS_IAM",
           "function": "api"
@@ -479,28 +471,14 @@
           ],
           "effect": "Allow",
           "resources": [
-            "${module.core.execution_arn}/$default/DELETE/sys/v1/types/*/*",
-            "${module.core.execution_arn}/$default/DELETE/v1/*",
             "${module.core.execution_arn}/$default/GET/sys/v1/checks/limits",
-            "${module.core.execution_arn}/$default/GET/sys/v1/types/*/*",
             "${module.core.execution_arn}/$default/GET/v1/accounts/*/threads",
             "${module.core.execution_arn}/$default/GET/v1/startup",
-            "${module.core.execution_arn}/$default/GET/v1/*",
-            "${module.core.execution_arn}/$default/HEAD/sys/v1/types/*/*",
-            "${module.core.execution_arn}/$default/HEAD/v1/*",
-            "${module.core.execution_arn}/$default/OPTIONS/sys/v1/types/*/*",
-            "${module.core.execution_arn}/$default/OPTIONS/v1/*",
-            "${module.core.execution_arn}/$default/PATCH/sys/v1/types/*/*",
-            "${module.core.execution_arn}/$default/PATCH/v1/*",
             "${module.core.execution_arn}/$default/POST/sys/v1/types/*/accounts/*/messages:commit",
             "${module.core.execution_arn}/$default/POST/sys/v1/types/*/accounts/*/messages:prepare",
             "${module.core.execution_arn}/$default/POST/sys/v1/types/*/addresses:resolve",
-            "${module.core.execution_arn}/$default/POST/sys/v1/types/*/*",
-            "${module.core.execution_arn}/$default/POST/v1/*",
             "${module.core.execution_arn}/$default/PUT/sys/v1/checks/accounts/*/limits",
-            "${module.core.execution_arn}/$default/PUT/sys/v1/checks/made-up-rows",
-            "${module.core.execution_arn}/$default/PUT/sys/v1/types/*/*",
-            "${module.core.execution_arn}/$default/PUT/v1/*"
+            "${module.core.execution_arn}/$default/PUT/sys/v1/checks/made-up-rows"
           ]
         },
         {
@@ -509,6 +487,12 @@
           ],
           "effect": "Deny",
           "resources": [
+            "${module.core.execution_arn}/$default/GET/v1/accounts/*/*/threads",
+            "${module.core.execution_arn}/$default/POST/sys/v1/types/*/*/accounts/*/messages:commit",
+            "${module.core.execution_arn}/$default/POST/sys/v1/types/*/accounts/*/*/messages:commit",
+            "${module.core.execution_arn}/$default/POST/sys/v1/types/*/*/accounts/*/messages:prepare",
+            "${module.core.execution_arn}/$default/POST/sys/v1/types/*/accounts/*/*/messages:prepare",
+            "${module.core.execution_arn}/$default/POST/sys/v1/types/*/*/addresses:resolve",
             "${module.core.execution_arn}/$default/PUT/sys/v1/checks/accounts/*/*/limits",
             "${module.core.execution_arn}/$default/*%2F*",
             "${module.core.execution_arn}/$default/*%2f*"

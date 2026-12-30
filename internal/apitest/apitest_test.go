@@ -31,12 +31,9 @@ func TestCheckFindsWhatIsWrong(t *testing.T) {
 		"right, with no body":          {"putMadeUpRows", Reply{204, "", ""}, ""},
 		"right, with a charset":        {startup, Reply{200, jsonType + "; charset=utf-8", `{"accounts":[]}`}, ""},
 		"a right error":                {startup, Reply{403, jsonType, `{"error":{"kind":"forbidden"}}`}, ""},
-		"a right catch-all":            {"other", Reply{501, jsonType, `{"error":{"kind":"serverFail"}}`}, ""},
-		"a right catch-all of types":   {"otherTypeCall", Reply{501, jsonType, `{"error":{"kind":"serverFail"}}`}, ""},
 
 		"no such call":                 {"noSuchCall", Reply{200, jsonType, `{}`}, "no such call"},
 		"a status it can't give":       {startup, Reply{404, jsonType, `{"error":{"kind":"notFound"}}`}, "404"},
-		"a catch-all's status":         {"other", Reply{200, jsonType, `{}`}, "200"},
 		"the wrong content type":       {startup, Reply{200, "text/plain", `{"accounts":[]}`}, "text/plain"},
 		"the wrong type":               {startup, Reply{200, jsonType, `{"accounts":[{"id":5,"language":"en","totals":{"inbox":{"total":0,"unread":0}},"inbox":{"threads":[],"more":false}}]}`}, "id"},
 		"a missing field":              {startup, Reply{200, jsonType, `{}`}, "accounts"},
@@ -45,7 +42,7 @@ func TestCheckFindsWhatIsWrong(t *testing.T) {
 		"a field too many in an error": {startup, Reply{403, jsonType, `{"error":{"kind":"forbidden","more":1}}`}, "more"},
 		"an optional field misspelt":   {resolve, Reply{200, jsonType, `{"acount":"a1"}`}, "acount"},
 		"not one of the values":        {limits, Reply{200, jsonType, `{"ownRows":"maybe","otherAccount":"refused","directory":"refused","scan":"refused","otherMembership":"refused"}`}, "ownRows"},
-		"an unknown kind of error":     {"other", Reply{501, jsonType, `{"error":{"kind":"madeUp"}}`}, "kind"},
+		"an unknown kind of error":     {startup, Reply{403, jsonType, `{"error":{"kind":"madeUp"}}`}, "kind"},
 		"no body":                      {startup, Reply{200, jsonType, ""}, "missing"},
 		"not JSON":                     {startup, Reply{200, jsonType, `{`}, " "},
 		"a body on a 204":              {"putMadeUpRows", Reply{204, jsonType, `{}`}, "no body"},
@@ -94,18 +91,15 @@ func TestEveryCallFindsTheUntested(t *testing.T) {
 	right := func() map[string]Reply {
 		return map[string]Reply{
 			"startup": {Status: http.StatusOK}, "listThreads": {Status: http.StatusOK}, "checkLimits": {Status: http.StatusOK},
-			"other": {Status: http.StatusNotImplemented},
 		}
 	}
 	for name, tc := range map[string]struct {
 		change func(map[string]Reply)
 		want   string
 	}{
-		"none":                   {func(map[string]Reply) {}, ""},
-		"one is missing":         {func(r map[string]Reply) { delete(r, "startup") }, "startup: no test"},
-		"only an error":          {func(r map[string]Reply) { r["startup"] = Reply{Status: 403} }, "startup: the reply should be"},
-		"a catch-all with a 200": {func(r map[string]Reply) { r["other"] = Reply{Status: 200} }, "other: the status should be 501"},
-		"a call with a 501":      {func(r map[string]Reply) { r["startup"] = Reply{Status: 501} }, "startup: the reply should be"},
+		"none":           {func(map[string]Reply) {}, ""},
+		"one is missing": {func(r map[string]Reply) { delete(r, "startup") }, "startup: no test"},
+		"only an error":  {func(r map[string]Reply) { r["startup"] = Reply{Status: 403} }, "startup: the reply should be"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			replies := right()

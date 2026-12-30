@@ -82,13 +82,6 @@ func New(calls Calls, reader *limits.Reader[events.APIGatewayV2HTTPRequest]) (*h
 				return reply.replyStartup(), nil
 			},
 		},
-		"ANY /v1/{path+}": {
-			Name: "other",
-			Auth: httpapi.IAM,
-			Raw: func(ctx context.Context, in *httpapi.Input) (events.APIGatewayV2HTTPResponse, error) {
-				return calls.Other(ctx, in.Event, in.Limits.(limits.Limits))
-			},
-		},
 	}, limiter(reader))
 }
 

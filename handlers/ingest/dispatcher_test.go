@@ -31,19 +31,12 @@ func dispatcher(t *testing.T, caller limits.Limits) *httpapi.Dispatcher {
 		prepare:     route(t, "prepareMessage", h.PrepareMessage, kind, account),
 		commit:      route(t, "commitMessage", h.CommitMessage, kind, account),
 		checkLimits: route(t, "checkAccountLimits", h.CheckAccountLimits, account),
-		otherType: {Name: "otherTypeCall", Auth: httpapi.IAM, Raw: func(
-			ctx context.Context, in *httpapi.Input,
-		) (events.APIGatewayV2HTTPResponse, error) {
-			return h.OtherTypeCall(ctx, in.Event, in.Limits.(limits.Limits))
-		}},
 	}, func(context.Context, events.APIGatewayV2HTTPRequest) (any, error) { return caller, nil })
 	if err != nil {
 		t.Fatal(err)
 	}
 	return d
 }
-
-const otherType = "ANY /sys/v1/types/{type}/{path+}"
 
 func route[Request, Reply any](
 	t *testing.T, name string, method func(context.Context, Request, limits.Limits) (Reply, error), parameters ...httpapi.Parameter,

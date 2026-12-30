@@ -115,13 +115,6 @@ func New(calls Calls, reader *limits.Reader[events.APIGatewayV2HTTPRequest]) (*h
 				return reply.replyResolveAddresses(), nil
 			},
 		},
-		"ANY /sys/v1/types/{type}/{path+}": {
-			Name: "otherTypeCall",
-			Auth: httpapi.IAM,
-			Raw: func(ctx context.Context, in *httpapi.Input) (events.APIGatewayV2HTTPResponse, error) {
-				return calls.OtherTypeCall(ctx, in.Event, in.Limits.(limits.Limits))
-			},
-		},
 	}, limiter(reader))
 }
 
