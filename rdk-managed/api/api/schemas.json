@@ -1476,7 +1476,7 @@
           "type": "string"
         },
         "by": {
-          "pattern": "^[a-z][a-zA-Z0-9]*$",
+          "pattern": "^[a-z][a-zA-Z0-9_-]*$",
           "type": "string"
         },
         "from": {
