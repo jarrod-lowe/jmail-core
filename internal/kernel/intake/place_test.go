@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
@@ -254,15 +255,22 @@ func TestTheRuleMoreSpam(t *testing.T) {
 	}
 }
 
-// Addresses of two kinds can have the same text, and be two people's.
-func TestMoreSpamFromAnotherKindOfAddress(t *testing.T) {
-	w := newWorld(t)
-	_, first := w.stores(said(t, 0, "ana"))
-	w.movedTo(first.ThreadID, "spam")
-	next := said(t, 1, "ana")
-	next.envelope.Participants[0].Address.Kind = "other"
-	if _, got := w.stores(next); got.ThreadID == first.ThreadID {
-		t.Error("it joined the thread in spam")
+// Two addresses can look alike to a rule, and be two people's.
+func TestMoreSpamFromAnotherAddressLikeIt(t *testing.T) {
+	for name, change := range map[string]func(*contract.Address){
+		"of another kind":     func(a *contract.Address) { a.Kind = "other" },
+		"with other capitals": func(a *contract.Address) { a.Value = strings.ToUpper(a.Value) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			_, first := w.stores(said(t, 0, "ana"))
+			w.movedTo(first.ThreadID, "spam")
+			next := said(t, 1, "ana")
+			change(&next.envelope.Participants[0].Address)
+			if _, got := w.stores(next); got.ThreadID == first.ThreadID {
+				t.Error("it joined the thread in spam")
+			}
+		})
 	}
 }
 

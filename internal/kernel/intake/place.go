@@ -149,9 +149,11 @@ func (p *placing) ofThread(ctx context.Context, args rules.Values) (rules.Values
 	if place != "" {
 		values["place"] = rules.ID(place)
 	}
-	// Two kinds of address can have the same text, and a rule compares only that.
-	if from, _ := p.sender(); row[onlyFrom] != nil && addressOf(row[onlyFrom]).Kind == from.Kind {
-		values["onlyFrom"] = addressOf(row[onlyFrom]).Value
+	// A rule compares only the text, and not its capitals. So an address that would only look the same isn't given.
+	from, _ := p.sender()
+	only := addressOf(row[onlyFrom])
+	if row[onlyFrom] != nil && only.Kind == from.Kind && (only.Value == from.Value || !strings.EqualFold(only.Value, from.Value)) {
+		values["onlyFrom"] = only.Value
 	}
 	return values, nil
 }
