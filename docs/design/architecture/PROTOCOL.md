@@ -64,8 +64,11 @@ All under `/v1/accounts/{acct}` except the first five.
   `more`. Older ones come in 5.7 too. Startup gives who the caller is, by ID and name (2.4), and each account's name,
   language, the total and unread count of its inbox, and the first page of that. It also gives [the types](#message-types),
   and which [words](#languages) there are (3.9).
-- **So far** (5.1), `threads:modify` takes only `read`, on up to 10 threads, each once. All of them are saved together, or
-  none is. A thread that isn't there has the `problem` `notFound` in its result. For each of the others the reply has all
+- **So far** (5.2), `threads:modify` takes up to 10 threads, each once, with either `place`, to move it, or `read`. A place
+  has a field of its own, as a thread that core gives has, so nobody can ask for two or for none (the owner, 2026-12-31).
+  Labels to put on and take off get theirs in 5.5. All the changes are saved together, or none is. A thread that isn't
+  there has the `problem` `notFound` in its result, and one that [a newer message](ORGANISING.md#moving-a-thread-that-has-just-changed)
+  kept from moving has `conflict`. For each of the others the reply has all
   that a list shows, as it may have changed in other ways since the client looked. If other changes keep getting in the way,
   it is a 409 with no `fields`, and nothing has changed.
 - **Reading a thread doesn't mark it as read.** Only a client knows whether somebody has looked at it.

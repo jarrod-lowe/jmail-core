@@ -104,7 +104,7 @@ role. Nothing reads them.
 | `GONE#<msg>` | `META` | Tombstone of a purged message, 90 days |
 
 That includes `all` (everything but trash and spam), `unread`, `sent` and `drafts`, which only core puts on, so those
-lists need no scan. `drafts` is on a thread that a draft asks for.
+lists need no scan. `unread` leaves out trash and spam as well. `drafts` is on a thread that a draft asks for.
 
 ### Account rows: people
 
@@ -227,11 +227,13 @@ A typical message is about 20 items. A bulk edit is split into transactions of a
 timers need more rows, each complete in itself. A client's `Idempotency-Key` becomes a row that says which pieces are
 saved, written in the same transaction as each. A repeat resumes until the row says complete.
 
-**So far** (5.1), `threads:modify` takes at most 10 threads, in one transaction, so there are no pieces yet: the row has a
+**So far** (5.2), `threads:modify` takes at most 10 threads, in one transaction, so there are no pieces yet: the row has a
 hash of the request, and is there only if all of it was saved. That is at most 82 rows: 2 for the key and the log, and 8 for
-each thread, which are the thread, a message, and a row and a month in each of 3 lists. **More labels on a thread (5.5) need
+each thread, which are the thread, a message, and a row and a month in each of 3 lists. Moving is at most 92, as a thread
+has no message then, but leaves one list and joins another. Both at once would be 102, so each thread is either moved or
+marked (the owner, 2026-12-31). **More labels on a thread (5.5) need
 more rows, so then it has to be split.** A request that changes nothing keeps its key too, as its repeat could otherwise
-undo a later change. A row that has expired counts for nothing, as DynamoDB can take days to remove it.
+undo a later change. It says which threads it refused to move, so that the repeat does too. A row that has expired counts for nothing, as DynamoDB can take days to remove it.
 
 **Long lists stay in S3.** A row holds the first 100 participants, whoever it is from before the rest, the first 100
 files, and up to 100 addresses that it was delivered to. It holds fewer if they are very long: at most 140,000, 40,000
@@ -252,7 +254,7 @@ a message replayed after a restore gets a thread with a new ID. A repeated deliv
 whose `rev` has to change, the thread's label rows and months, which carry that `rev`, and a log row with no events.
 
 **A thread's row has its `labels` as a map,** from each label to its [entry](ORGANISING.md#labels), and its place is one of
-them. `unread` and `all` aren't in it, as they are worked out. A thread stored before 3.7 has no `labels` and is in no
+them, whose entry also says where the thread was before (`from`). `unread` and `all` aren't in it, as they are worked out. A thread stored before 3.7 has no `labels` and is in no
 list. There are only made-up ones, in test.
 
 **What a thread's row shows doesn't depend on which message came first** (the owner, 2026-12-31): the subject of the
@@ -383,6 +385,10 @@ whatever the rules say:**
 | --- | --- |
 | Is [`suspect`](TYPE-CONTRACT.md#variables) | It starts a thread of its own, and [no keys point to it](TYPE-CONTRACT.md#how-core-finds-the-thread). "Suspect mail" puts that thread in spam |
 | Would join a thread in spam | Core decides, whichever rule asked. If **every** incoming message in the thread is verified and from one address, and this one is too, it stays in spam, unread. Otherwise [that isn't a choice of thread](RULES.md#joining-a-thread), and unless another rule has one the message starts its own, so nobody can hide real mail by getting a thread marked as spam first |
+
+**So far** (5.2), new mail that joins a thread brings it back to `inbox` from any place, `now` and the waiting ones too, as
+there are no rules yet. That goes in 5.3. A thread in `spam` takes no new message at all, until 5.4. The message starts its
+own, and takes over the conversation's keys (the owner, 2026-12-31).
 
 **Writing in a thread in trash brings it back,** by ["Not left in Trash"](RULES.md#after-everything) too. Out of spam,
 a [starting rule](RULES.md#the-starting-rules) does it, and only for mail you send (proposed).
