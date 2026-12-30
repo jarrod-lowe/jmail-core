@@ -127,6 +127,7 @@ nothing is deployed yet, run `rdk apply --allow-renames`.
   - login/cli-client-id: `/published/test/jmail-core/login/cli-client-id`
   - login/issuer: `/published/test/jmail-core/login/issuer`
   - login/login-url: `/published/test/jmail-core/login/login-url`
+  - login/web-client-id: `/published/test/jmail-core/login/web-client-id`
 
 ### api
 
@@ -182,6 +183,7 @@ nothing is deployed yet, run `rdk apply --allow-renames`.
   - permissions boundary: `jmail-core-test-rdk-boundary`
   - read policy: `jmail-core-test-rdk-read`
   - deploy policy: `jmail-core-test-rdk-deploy`
+  - web policy: `jmail-core-test-rdk-web`
   - bootstrap stack: `jmail-core-test-rdk-bootstrap`
   - path of the roles it deploys: `/rdk/jmail-core/test/`
   - path of its SSM parameters: `/jmail-core/test/`
@@ -216,9 +218,9 @@ An alarm sends one message when it goes off, and one when it is over, and nothin
 says nothing new of a second message that is set aside, until that queue is empty again. When an alarm is
 new it also sends one that says OK. The text of an alarm says what is wrong and where to look, and has names and numbers only.
 
-They go to an SNS topic: the `alarm_topic` of the environment in the deployment's JSON. If the deployment
-file names none, that is `rdk-alarms`, which `bootstrap.sh` makes. Every rdk project in the account and
-region has the same one, so subscribe to it once. To get the messages by email:
+They go to an SNS topic of your own: the `alarm_topic` of the environment in the deployment file. rdk makes
+none, and "Who gets the alarms" in the `README.md` of each account, in `bootstrap/`, has the commands to make
+one. To get the messages by email, with the ARN of the topic:
 
 ```sh
 aws sns subscribe --region <region> --topic-arn <topic> --protocol email --notification-endpoint <address>
@@ -448,11 +450,13 @@ After that day the check fails again. A line without a date or a reason is an er
 ### The weekly run
 
 `.github/workflows/rdk-security.yml` runs every week, early on Tuesday in New Zealand, and
-when you start it in the **Actions** tab. rdk owns the file, like `rdk.yml`. It has three
+when you start it in the **Actions** tab. rdk owns the file, like `rdk.yml`. It has four
 jobs:
 
 - `go-vuln` is the check of that name. Vulnerabilities become known with no change to the
   code. With no Go code it passes.
+- `ts-vuln` is the check of that name, for the npm packages of TypeScript apps. With none it
+  passes.
 - `vulnerable-actions` fails if an action that a workflow uses has a known vulnerability,
   which Dependabot's alerts do not see when a hash is pinned. If the action is in a workflow
   of yours, raise it. If it is in one of rdk's files, upgrade rdk. It cannot tell for a hash
@@ -696,9 +700,10 @@ replace, so run it after an apply that failed too:
 Each call goes to one function, and AWS lets in only a request that is signed by a role which may
 make that call. A person's or another project's role needs a policy that says so, with the action
 `execute-api:Invoke`. A function gets its own by a connection. A call for a login lets in a person
-instead, with an access token of the user pool that has the scope. Only `GET /openapi.json` is open to
-anyone: it answers with the API's document without its `x-` keys, which `rdk-managed/openapi/<API>.json`
-has too. The log says for each request when, which call, the answer's status, how long it took, the role
+instead, with an access token of the user pool that has the scope. **Anyone can make a call that is listed
+as open**, up to a limit of its own, and nobody is checked. `GET /openapi.json` is open too: it
+answers with the API's document without its `x-` keys, which `rdk-managed/openapi/<API>.json` has too.
+The log says for each request when, which call, the answer's status, how long it took, the role
 and its session, or the ID of the person and of the app, and the address it came from. It has no path or
 query as sent, and no token.
 
@@ -752,6 +757,9 @@ own, and get in later from anywhere.
 - Client `cli`: The jmail command
 - Client `cli` goes back to: `http://localhost:8765/callback`
 - Client `cli` after logging out, goes to: `http://localhost:8765/done`
+- Client `web`: The web app
+- Client `web` goes back to: `https://d2y5ee6ylf3meu.cloudfront.net/callback`
+- Client `web` after logging out, goes to: `https://d2y5ee6ylf3meu.cloudfront.net/`
 - Test login `outsider`: The tests after a deployment, with no scope that a call takes
 - Test login `outsider` has the scopes: `unused`
 - Test login `stranger`: The tests after a deployment, as somebody who has no account
@@ -771,6 +779,7 @@ Publishes for other projects:
 - `login/cli-client-id`, from people (user-pool)
 - `login/issuer`, from people (user-pool)
 - `login/login-url`, from people (user-pool)
+- `login/web-client-id`, from people (user-pool)
 
 ### api (lambda)
 
@@ -905,6 +914,7 @@ Published for other projects:
 - `login/cli-client-id`, by addresses
 - `login/issuer`, by addresses
 - `login/login-url`, by addresses
+- `login/web-client-id`, by addresses
 
 ### smoke (deploy-tests)
 

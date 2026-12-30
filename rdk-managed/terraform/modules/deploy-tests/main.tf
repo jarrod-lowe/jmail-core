@@ -74,7 +74,9 @@ data "aws_iam_policy_document" "connections" {
   }
 }
 
+# Tests that make only calls which are open to anyone need no leave, and AWS takes no empty policy.
 resource "aws_iam_role_policy" "connections" {
+  count  = length(var.policy_statements) > 0 ? 1 : 0
   name   = "connections"
   role   = aws_iam_role.this.name
   policy = data.aws_iam_policy_document.connections.json

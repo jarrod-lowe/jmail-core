@@ -31,6 +31,7 @@ jobs:
       production: ${{ steps.matrices.outputs.production }}
       deploy_tests: ${{ steps.matrices.outputs.deploy_tests }}
       checks: ${{ steps.matrices.outputs.checks }}
+      typescript: ${{ steps.matrices.outputs.typescript }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -65,6 +66,22 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./rdk-managed/pipeline/actions/build
+
+  # The TypeScript apps (typescript/), if there are any, built once for all environments. It is
+  # not part of the build job, as the code of packages runs here, in a container: this job has
+  # no credentials, saves no cache, and what it makes is kept as files only.
+  build-typescript:
+    needs: setup
+    if: needs.setup.outputs.typescript != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./rdk-managed/pipeline/actions/build-typescript
 
   # One job for each code check that suits what is in the repository, and one for the
   # project's own, hooks/check. No AWS credentials. An empty matrix is an error, so with
@@ -105,12 +122,18 @@ jobs:
     steps:
       - run: echo "::notice::plans are skipped for pull requests from forks and for runs that Dependabot starts - they get no AWS credentials. Review the change. For a plan, put a fork's change on a branch in this repository, or push a commit, which can be empty, to Dependabot's branch."
 
-  # Does not wait for the code checks, so that the plan is there sooner.
+  # Does not wait for the code checks, so that the plan is there sooner. Says what it needs,
+  # as build-typescript, which is skipped with no app, would otherwise skip this one too.
   plan:
-    needs: [setup, check, build]
+    needs: [setup, check, build, build-typescript]
     if: >-
-      github.event_name == 'pull_request'
+      !cancelled() && github.event_name == 'pull_request'
       && needs.setup.outputs.all != '[]'
+      && needs.setup.result == 'success'
+      && needs.check.result == 'success'
+      && needs.build.result == 'success'
+      && (needs.build-typescript.result == 'success'
+      || (needs.build-typescript.result == 'skipped' && needs.setup.outputs.typescript == '[]'))
       && github.event.pull_request.head.repo.full_name == github.repository
       && github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
@@ -135,10 +158,10 @@ jobs:
   # stands for the others: the plans have the environments in their names, which change,
   # and a job that is skipped because an earlier one failed counts as passed on GitHub.
   # That is also why this one always runs. A plan is skipped when there is no
-  # environment, and for the pull requests that plan-skipped is for. The code checks are
-  # skipped only when there are none. Do not rename it.
+  # environment, and for the pull requests that plan-skipped is for. The code checks and the
+  # build of TypeScript are skipped only when there are none. Do not rename it.
   rdk-checks:
-    needs: [setup, check, build, code-checks, plan]
+    needs: [setup, check, build, build-typescript, code-checks, plan]
     if: always() && github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -147,6 +170,8 @@ jobs:
       - env:
           RESULTS: ${{ needs.setup.result }} ${{ needs.check.result }} ${{ needs.build.result }} ${{ needs.code-checks.result }} ${{ needs.plan.result }}
           CHECKS: ${{ needs.setup.outputs.checks }}
+          BUILD_TYPESCRIPT: ${{ needs.build-typescript.result }}
+          TYPESCRIPT: ${{ needs.setup.outputs.typescript }}
         run: |
           echo "setup, check, build, code-checks and plan: $RESULTS"
           passed=no
@@ -154,6 +179,12 @@ jobs:
             "success success success success success" | "success success success success skipped") passed=yes ;;
             "success success success skipped success" | "success success success skipped skipped")
               if [ "$CHECKS" = "[]" ]; then passed=yes; fi ;;
+          esac
+          echo "build-typescript: $BUILD_TYPESCRIPT"
+          case $BUILD_TYPESCRIPT in
+            success) ;;
+            skipped) if [ "$TYPESCRIPT" != "[]" ]; then passed=no; fi ;;
+            *) passed=no ;;
           esac
           if [ "$passed" = no ]; then
             echo "::error::a job of the pipeline failed or was cancelled: look at the others in this run"
@@ -163,13 +194,15 @@ jobs:
   # Says what it needs, as a skipped job (code-checks, with no checks) would otherwise
   # skip this one too.
   apply:
-    needs: [setup, check, build, code-checks]
+    needs: [setup, check, build, build-typescript, code-checks]
     if: >-
       !cancelled() && github.event_name == 'push'
       && needs.setup.outputs.first_wave != '[]'
       && needs.setup.result == 'success'
       && needs.check.result == 'success'
       && needs.build.result == 'success'
+      && (needs.build-typescript.result == 'success'
+      || (needs.build-typescript.result == 'skipped' && needs.setup.outputs.typescript == '[]'))
       && (needs.code-checks.result == 'success'
       || (needs.code-checks.result == 'skipped' && needs.setup.outputs.checks == '[]'))
     runs-on: ubuntu-latest
@@ -223,13 +256,15 @@ jobs:
   # Runs when the first wave and its tests succeeded, or had nothing to do (a skipped job
   # would otherwise skip this one too).
   apply-production:
-    needs: [setup, check, build, code-checks, apply, deploy-tests]
+    needs: [setup, check, build, build-typescript, code-checks, apply, deploy-tests]
     if: >-
       !cancelled() && github.event_name == 'push'
       && needs.setup.outputs.production != '[]'
       && needs.setup.result == 'success'
       && needs.check.result == 'success'
       && needs.build.result == 'success'
+      && (needs.build-typescript.result == 'success'
+      || (needs.build-typescript.result == 'skipped' && needs.setup.outputs.typescript == '[]'))
       && (needs.code-checks.result == 'success'
       || (needs.code-checks.result == 'skipped' && needs.setup.outputs.checks == '[]'))
       && (needs.apply.result == 'success' || needs.apply.result == 'skipped')

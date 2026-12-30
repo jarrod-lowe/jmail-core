@@ -26,40 +26,7 @@ trap 'rm -rf -- "$work"' EXIT
 
 # --- what is accepted ---
 
-# accepted has an id and a date on each line.
-accepted=
-line_format='^(GO-[0-9]{4}-[0-9]+)[[:space:]]+([0-9]{4}-[0-9]{2}-[0-9]{2})[[:space:]]+[^[:space:]]'
-if [ -e "$accept_file" ]; then
-  number=0
-  bad=
-  while IFS= read -r line || [ -n "$line" ]; do
-    number=$((number + 1))
-    line=${line%$'\r'}
-    case $line in
-      *[![:space:]]*) ;;
-      *) continue ;;
-    esac
-    case $line in '#'*) continue ;; esac
-    if ! [[ $line =~ $line_format ]]; then
-      bad+="$accept_file:$number: a line is an id, a date and a reason, such as: GO-2026-1234 2026-12-31 there is no release with the fix yet"$'\n'
-      continue
-    fi
-    id=${BASH_REMATCH[1]}
-    until=${BASH_REMATCH[2]}
-    if ! jq -en --arg day "$until" '($day | strptime("%Y-%m-%d") | mktime | strftime("%Y-%m-%d")) == $day' >/dev/null 2>&1; then
-      bad+="$accept_file:$number: there is no day $until"$'\n'
-      continue
-    fi
-    case $accepted in
-      *"$id "*) bad+="$accept_file:$number: $id is there twice"$'\n' ;;
-      *) accepted+="$id $until"$'\n' ;;
-    esac
-  done <"$accept_file"
-  if [ -n "$bad" ]; then
-    printf '%s' "$bad"
-    stop "$accept_file cannot be used: correct the lines above"
-  fi
-fi
+read_accepted "$accept_file" 'GO-[0-9]{4}-[0-9]+' "GO-2026-1234 2026-12-31 there is no release with the fix yet"
 today=$(date -u +%Y-%m-%d)
 
 # --- govulncheck ---
@@ -166,7 +133,7 @@ while IFS=$tab read -r dir id called summary module fix trace; do
     continue
   fi
   case $reached in *" $id "*) ;; *) reached+="$id " ;; esac
-  until=$(while read -r name day; do if [ "$name" = "$id" ]; then echo "$day"; fi; done <<<"$accepted")
+  until=$(accepted_until "$id")
   if [ -n "$until" ] && ! [[ $today > $until ]]; then
     echo "$id is accepted until $until: $summary"
     continue

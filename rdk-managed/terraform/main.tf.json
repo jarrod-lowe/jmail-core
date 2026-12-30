@@ -506,6 +506,17 @@
             "api",
             "unused"
           ]
+        },
+        "web": {
+          "log_out_to": [
+            "https://d2y5ee6ylf3meu.cloudfront.net/"
+          ],
+          "return_to": [
+            "https://d2y5ee6ylf3meu.cloudfront.net/callback"
+          ],
+          "scopes": [
+            "api"
+          ]
         }
       },
       "description": "Everyone who can log in to jmail",
@@ -560,6 +571,11 @@
           "definition": "addresses",
           "name": "${var.names[\"addresses\"][\"login/login-url\"]}",
           "value": "${module.people.login_url}"
+        },
+        "login/web-client-id": {
+          "definition": "addresses",
+          "name": "${var.names[\"addresses\"][\"login/web-client-id\"]}",
+          "value": "${module.people.client_ids[\"web\"]}"
         }
       },
       "source": "./modules/published-addresses"

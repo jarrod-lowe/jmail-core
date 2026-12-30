@@ -337,7 +337,7 @@ After 3.22, one step at a time: turn jmail on in `ses-mail` prod, run `jmail-ema
 | 4.2 | email | [Safe HTML](architecture/EMAIL.md#parsing): allowlist, remote images disarmed. **Done in test (2026-12-30),** and stored since 3.18 | A set of attack emails comes out harmless |
 | 4.3 | email | Stores [attachments and inline pictures](architecture/EMAIL.md#parsing) as files. **Done in test (2026-12-30),** and uploaded since 3.18 | Each has the right name, type and checksum |
 | 4.4 | core | [Joins messages into threads](architecture/TYPE-CONTRACT.md#how-core-finds-the-thread) by the keys they carry. **Done in test (2026-12-31)** | One thread, whichever arrives first. `suspect` mail joins nothing |
-| 4.5 | email | Supplies the thread keys | A real conversation comes back in order, as one thread |
+| 4.5 | email | Supplies [the thread keys](architecture/EMAIL.md#what-email-supplies). **Done in test (2026-12-31)** | A real conversation comes back in order, as one thread (**it does**: an email and a reply from a real mail app, and a made-up conversation of four, one of them joined by its subject) |
 | 4.6 | `ses-mail` | Change 8, second half: a command that sends the last N days of the events kept by 3.13 to jmail again. Only for email whose rule has `deliver-to-jmail` now. **Done (2026-12-30)** in test | Run twice, it leaves one copy of each (**it does**, on a core that 3.21 had just emptied). Nothing dropped as spam or a virus is sent (shown by its unit tests, as test held no such email) |
 | 4.7 | email | The rest of the [text for search and summaries](architecture/EMAIL.md#parsing): a version without quotes and signatures, and leaving out text hidden by a style sheet, its size or its colour, with a library that brings style sheets inline. **Done in test (2026-12-30),** and stored since 3.18. Before 6.4 and 7.3, which read it | The summary spike's made-up hidden text is gone, and a reply gives only what its sender wrote |
 | 4.8 | email | [Style sheets](architecture/EMAIL.md#parsing) in the safe HTML, filtered like the styles on an element, for the phone layout and dark mode. Before `jmail-web` shows real email on a phone. What was stored before it is redone from `raw` | The attack emails, with style sheets added, are still harmless. A newsletter fits a phone |
@@ -483,8 +483,8 @@ named web addresses (CORS), and a domain name for the API.
 
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
-| 10.1 🔑 | core | **Moved up: next after 4.1.** The web app's client in Cognito, which returns to the address that AWS gave the app | Cognito's login page opens for the web app, and returns to it |
-| 10.8 | core | [How a client connects](architecture/PROTOCOL.md#how-a-client-connects), and calls allowed from the app's address. **Moved up: straight after 10.1,** as `jmail-web` can't be deployed without it. The API keeps the address that AWS gave it | With no login, `web` and `cli` each get their own answer, and every other call is refused. A page elsewhere can't read an answer |
+| 10.1 🔑 | core | **Moved up: next after 4.1.** The web app's client `web` in Cognito, which returns to [the address that AWS gave the app](#the-web-apps-login-client). It can ask only for the scope `api` | Cognito's login page opens for the web app, and returns to it |
+| 10.8 | core | [How a client connects](architecture/PROTOCOL.md#how-a-client-connects), and calls allowed from the app's address. **Moved up: straight after 10.1,** as `jmail-web` can't be deployed without it. The API keeps the address that AWS gave it | With no login, `web` and `cli` each get their own answer, and every other call is refused. A page elsewhere can't read an answer. The tests after a deploy show that Cognito's login page opens for `web` |
 | 10.9 | core | App IDs, and [settings for each app](architecture/PROTOCOL.md#settings-for-each-app). Was part of 10.1 | Two apps can't see each other's |
 | 10.10 🔑 | core | The API on its own domain name. Was part of 10.8. Before anyone but the owner uses the app | The app works on the new name, and the old address still answers |
 | 10.2 | core | `POST /sync` and `POST /threads:get`, from the month fingerprints. A nightly recount fills in older months | A random client that misses nudges ends equal to the server |
@@ -493,6 +493,18 @@ named web addresses (CORS), and a domain name for the API.
 | 10.5 | core | [Left for later](architecture/CLIENT-NEEDS.md#left-for-later), and "still want this" | Both hold on another device |
 | 10.6 | core | [Undoing a deleted label](architecture/CLIENT-NEEDS.md#undoing-a-deleted-label) | Every thread and rule has it back |
 | 10.7 🔑 | core | [Small pictures](architecture/CLIENT-NEEDS.md#small-pictures) | A hostile picture fails alone, and the original still opens |
+
+#### The web app's login client
+
+Agreed with the owner on 2026-12-31, for 10.1. It is `web` in [people.yaml](../../rdk/people.yaml):
+
+- **It returns to `/callback` after a login, and to `/` after logging out,** at the address that AWS gave the app's CDN.
+  Cognito compares whole addresses, the slash at the end included, so the app has to use exactly these. After each login it
+  passes through `/` too, as it [logs out of Cognito's page](architecture/SECURITY.md#sessions) then.
+- **The address stays the same until the CDN is deleted.** It is written out here, as rdk takes these addresses only as text.
+- **It asks for `api` only,** and not for `unused`, which is there for the tests.
+- **A copy of the app on `localhost` can't log in with it.** That can be added if it is missed.
+- **10.8 brings the lasting test of it,** as the tests after a deploy can learn the client's ID from the call that 10.8 adds.
 
 ### Goal 11: notes and next steps
 

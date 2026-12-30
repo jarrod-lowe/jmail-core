@@ -302,7 +302,7 @@ neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-even
   such as `/published/<env>/jmail-core/api/url`. A reader uses rdk's `external-addresses`, or `external-api` to call an API. It always gets
   those of the environment with its own name, and picks up a change at its own next deployment. For now,
   both must be in one account and Region. No data goes there. A type registers through core's API.
-  Core publishes `api` (`url` and `arn`) and `login` (`issuer`, `login-url` and `cli-client-id`), in
+  Core publishes `api` (`url` and `arn`) and `login` (`issuer`, `login-url`, `cli-client-id` and `web-client-id`), in
   [addresses.yaml](../../../rdk/addresses.yaml). They are addresses only: finding one lets nobody call it.
 - **Order:** core, then types, then [the `ses-mail` changes](SES-MAIL-CHANGES.md). After that each
   deploys alone.

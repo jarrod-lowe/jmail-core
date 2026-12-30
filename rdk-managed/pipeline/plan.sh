@@ -4,6 +4,9 @@
 # $RUNNER_TEMP/rdk-plan-<environment>.md. After that, it fails if a deployment would
 # refuse the plan (check-deletions.sh).
 #
+# Before all that, it gets the settings of the web apps, and checks them (app-settings.sh). So a
+# pull request fails if a deployment could not have them.
+#
 # When the environment has no state yet (its first plan), the plan runs against
 # an empty local state, in this job's working copy only, and shows what the
 # first apply will create; nothing is written to the state bucket. Any failure
@@ -30,7 +33,12 @@ write_deployment_vars "$name" "$deployment_vars"
 # Both hold the whole plan, which can have sensitive values.
 plan="$tmp/rdk-plan-$name.tfplan"
 plan_json="$tmp/rdk-plan-$name.json"
-trap 'rm -f -- "$plan" "$plan_json"' EXIT
+settings=$(mktemp -d "$tmp/rdk-app-settings.XXXXXX")
+trap 'rm -rf -- "$plan" "$plan_json" "$settings"' EXIT
+
+"$here/app-settings.sh" "$name" "$settings"
+var_files=("-var-file=environments/$name.tfvars.json" "-var-file=$deployment_vars")
+if [ -f "$settings/app_settings.tfvars.json" ]; then var_files+=("-var-file=$settings/app_settings.tfvars.json"); fi
 
 # The plan role may list the state bucket only under the project's own prefixes,
 # so a HeadObject on a missing key would likely answer 403. The listing gives an
@@ -74,7 +82,7 @@ run_terraform -chdir="$tf" workspace select -or-create "$name"
 # plan), and a pull request's plan must not wait on, or hold up, an apply on
 # main, which runs in another concurrency group.
 run_terraform -chdir="$tf" plan -input=false -no-color -lock=false \
-  "-var-file=environments/$name.tfvars.json" "-var-file=$deployment_vars" "-out=$plan"
+  "${var_files[@]}" "-out=$plan"
 terraform -chdir="$tf" show -json "$plan" >"$plan_json"
 "$here/plan-summary.sh" "$name" "$first_plan" "$plan_json" >"$tmp/rdk-plan-$name.md"
 "$here/check-deletions.sh" "$name" "$plan_json"

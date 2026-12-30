@@ -22,3 +22,11 @@ output "name" {
   description = "Bucket name."
   depends_on  = [aws_s3_bucket_abac.this, aws_s3_bucket_public_access_block.this, aws_s3_bucket_policy.this, aws_s3_bucket_versioning.this]
 }
+
+# For the CDN that serves the bucket only. The bucket's policy names that CDN, so this is the one
+# output that cannot wait for the policy.
+output "regional_domain_name" {
+  value       = aws_s3_bucket.this.bucket_regional_domain_name
+  description = "The bucket's domain name in its Region."
+  depends_on  = [aws_s3_bucket_abac.this, aws_s3_bucket_public_access_block.this]
+}
