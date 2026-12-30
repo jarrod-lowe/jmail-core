@@ -484,7 +484,7 @@ named web addresses (CORS), and a domain name for the API.
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
 | 10.1 🔑 | core | **Moved up: next after 4.1.** The web app's client `web` in Cognito, which returns to [the address that AWS gave the app](#the-web-apps-login-client). It can ask only for the scope `api` | Cognito's login page opens for the web app, and returns to it. **Done (2026-12-31)** |
-| 10.8 | core | [How a client connects](architecture/PROTOCOL.md#how-a-client-connects), and [calls allowed from the app's address](#calls-from-the-web-app). **Built (2026-12-31),** but not yet tried in test. **Moved up: straight after 10.1,** as `jmail-web` can't be deployed without it. The API keeps the address that AWS gave it | With no login, `web` and `cli` each get their own answer, and every other call is refused. A page elsewhere can't read an answer. The tests after a deploy show that Cognito's login page opens for `web` |
+| 10.8 | core | [How a client connects](architecture/PROTOCOL.md#how-a-client-connects), and [calls allowed from the app's address](#calls-from-the-web-app). **Done in test (2026-12-31).** **Moved up: straight after 10.1,** as `jmail-web` can't be deployed without it. The API keeps the address that AWS gave it | With no login, `web` and `cli` each get their own answer, and every other call is refused. A page elsewhere can't read an answer. The tests after a deploy show that Cognito's login page opens for `web` |
 | 10.9 | core | App IDs, and [settings for each app](architecture/PROTOCOL.md#settings-for-each-app). Was part of 10.1 | Two apps can't see each other's |
 | 10.10 🔑 | core | The API on its own domain name. Was part of 10.8. Before anyone but the owner uses the app | The app works on the new name, and the old address still answers |
 | 10.2 | core | `POST /sync` and `POST /threads:get`, from the month fingerprints. A nightly recount fills in older months | A random client that misses nudges ends equal to the server |
@@ -524,6 +524,10 @@ Agreed with the owner on 2026-12-31, for 10.8:
 - **`localhost` isn't in it,** as it isn't in the login client. The `jmail` command still finds core's addresses in SSM.
 - **The tests after a deploy check** both clients' answers, an unknown name, that Cognito's login page opens for `web`, and that
   a browser lets only the app's page call the API and read an answer. They use the app's address, so prod's goes there too.
+
+**Shown in test on 2026-12-31:** those tests passed. In Chromium, the app's page read core's answer, and its calls with an
+`Authorization` header got past the browser's check. A page of another site could do neither. The token was made up, so the
+page read a 401: the web app's own login is the first to send a real one.
 
 ### Goal 11: notes and next steps
 
