@@ -150,6 +150,11 @@ func PrepKey(account, message string) Item {
 	return Item{PK: Text("A#" + account + "#PREP"), SK: Text(message)}
 }
 
+// RequestKey is the key of the row that remembers a request that changed something, by the key that the client gave it.
+func RequestKey(account, key string) Item {
+	return Item{PK: Text("A#" + account + "#IDEM"), SK: Text(key)}
+}
+
 // LogKey is the key of the row that says what one commit changed. IDs sort by time.
 func LogKey(account, id string) Item {
 	return Item{PK: Text("A#" + account + "#LOG"), SK: Text(id)}

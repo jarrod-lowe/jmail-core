@@ -152,6 +152,45 @@ paths:
         "429": { $ref: "#/components/responses/TooMany" }
         "500": { $ref: "#/components/responses/Failed" }
   # Accepted, as for addresses:resolve.
+  /v1/accounts/{acct}/threads:modify:
+    x-lint-ignore: paths-kebab-case
+    parameters: [{ $ref: "#/components/parameters/Account" }]
+    post:
+      operationId: modifyThreads
+      security: [{ login: [api] }]
+      tags: [client]
+      summary: Marks threads read or unread
+      description: |
+        A thread is unread if the newest message that came in is, so that is the message this marks. Its other messages stay
+        as they are, and so does a thread that no message came to. The reply gives each thread as it is now, which may not be
+        as asked.
+
+        The changes to all the threads are saved together, or none is. A thread that isn't there has a `problem` in its result,
+        and the others still change. An account that isn't the caller's gets a 404.
+
+        For 24 hours, a repeat with the same `Idempotency-Key` changes nothing, and gives the threads as they are then. After
+        an error in the 500s, or no answer, the change may have been made: send it again with the same key.
+
+        A 409 that names `Idempotency-Key` means that the key was used for another request. A 409 with no `fields` means that
+        other changes kept getting in the way, and nothing was changed: try again.
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      requestBody:
+        required: true
+        description: What to change
+        content: { application/json: { schema: { $ref: "#/components/schemas/ThreadChanges" } } }
+      responses:
+        "200":
+          description: A result for each thread, in the order of the request
+          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
+          content: { application/json: { schema: { $ref: "#/components/schemas/ModifiedThreads" } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/NoLogin" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooMany" }
+        "500": { $ref: "#/components/responses/Failed" }
+  # Accepted, as for addresses:resolve.
   /v1/accounts/{acct}/files:link:
     x-lint-ignore: paths-kebab-case
     parameters: [{ $ref: "#/components/parameters/Account" }]
@@ -380,6 +419,15 @@ components:
       description: The ID of the message
       schema: { type: string, maxLength: 26, pattern: "^[a-z2-7]{26}$" }
       example: mfrggzdfmztwq2lknnwg23tpob
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: |
+        The client makes it up, by chance, for each new request, and sends the same one to repeat it. It is kept apart for
+        each account
+      schema: { type: string, maxLength: 255, pattern: "^[!-~]{1,255}$" }
+      example: 01981c4e-7a55-7c1e-9f0e-2f6b8a3f5d10
     Version:
       name: version
       in: path
@@ -876,6 +924,60 @@ components:
       enum: [allowed, refused, failed]
       description: Failed is an error that is not a refusal, so it proves nothing
       examples: [refused]
+    ThreadChanges:
+      type: object
+      description: Changes to threads
+      additionalProperties: false
+      required: [threads]
+      properties:
+        threads:
+          type: array
+          description: Each thread once
+          minItems: 1
+          maxItems: 10
+          items: { $ref: "#/components/schemas/ThreadChange" }
+          examples: [[{ id: mfrggzdfmztwq2lknnwg23tpob, read: true, seen: "2026-12-30T00:15:00.123Z" }]]
+    ThreadChange:
+      type: object
+      description: A change to one thread
+      additionalProperties: false
+      required: [id, read]
+      properties:
+        id: { type: string, description: The thread to change, maxLength: 64, pattern: "^[a-z2-7]{26,}$", examples: [mfrggzdfmztwq2lknnwg23tpob] }
+        read: { type: boolean, description: Whether to mark it read or unread, examples: [true] }
+        seen:
+          type: string
+          format: date-time
+          description: |
+            The `lastAt` of the thread as the client has it. Marking read needs it, and otherwise it counts for nothing. If a
+            newer message has come in since, that one stays as it is, and so does the thread. The newest one that came in by
+            then is marked read
+          maxLength: 30
+          pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?Z$"
+          examples: ["2026-12-30T00:15:00.123Z"]
+    ModifiedThreads:
+      type: object
+      description: What became of each thread
+      required: [threads]
+      properties:
+        threads:
+          type: array
+          description: In the order of the request
+          maxItems: 10
+          items: { $ref: "#/components/schemas/ModifiedThread" }
+          examples: [[{ id: mfrggzdfmztwq2lknnwg23tpob, problem: notFound }]]
+    ModifiedThread:
+      type: object
+      description: A thread after the change, or why there is none. It has either `thread` or `problem`
+      required: [id]
+      properties:
+        id: { type: string, description: 'The thread, as it was asked for', pattern: "^[a-z2-7]{26,}$", examples: [mfrggzdfmztwq2lknnwg23tpob] }
+        thread: { $ref: "#/components/schemas/ListedThread" }
+        problem:
+          type: string
+          description: There is no such thread
+          enum: [notFound]
+          examples: [notFound]
     WantedFiles:
       type: object
       description: The files to link to

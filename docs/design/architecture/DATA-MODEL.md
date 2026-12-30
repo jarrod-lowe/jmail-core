@@ -84,7 +84,7 @@ role. Nothing reads them.
 | `VEC` | `<yyyy-mm-dd>` | Vectors by day, for search windows |
 | `WAITING` | `<msg>` | A message in no thread yet: a draft, or one of yours whose [rules are still to run](RULES.md#after-you-save-or-send), with the thread it asks for and its `rev`. Few, so one query finds a thread's, and sync compares them all. Removed by the commit that gives it a thread |
 | `ACTION` | `<id>` | State of a requested action |
-| `IDEM` | `<key>` | A client's repeated request and its result, 24 hours |
+| `IDEM` | `<key>` | A client's request that changed something, by its `Idempotency-Key`: a hash of what it asked for. Kept 24 hours |
 | `PREP` | `<msg>` | Uploads promised for a message: when, and each file's ID, role, size, hash, media type and charset, which the commit reads. Each try gives it a new `rev`, so a commit notices if the list has changed. One row however many tries, with what the last one promised, removed by the commit. After 21 days, past the longest queue wait, a sweep deletes the files **only if the message row doesn't exist** |
 | `PURGE` | `<due>#<thread or msg>` | A [deletion](#deleting-for-good) under way: `waiting`, or `erasing` |
 | `AI` | `<yyyy-mm>` | Tokens and cost, for the alarm |
@@ -224,8 +224,14 @@ came to nothing is cleared away. The log row lists both messages, so it is index
 its lists 60, `DUE` 2, tags asked about 4, threads looked at 2. Its `thread.moved` rules are in that.
 
 A typical message is about 20 items. A bulk edit is split into transactions of about 15 threads, or fewer if their
-timers need more rows, each complete in itself. A client's `Idempotency-Key` becomes a row holding the result of each
-piece as it is saved, in the same transaction. A repeat resumes until the row says complete.
+timers need more rows, each complete in itself. A client's `Idempotency-Key` becomes a row that says which pieces are
+saved, written in the same transaction as each. A repeat resumes until the row says complete.
+
+**So far** (5.1), `threads:modify` takes at most 10 threads, in one transaction, so there are no pieces yet: the row has a
+hash of the request, and is there only if all of it was saved. That is at most 82 rows: 2 for the key and the log, and 8 for
+each thread, which are the thread, a message, and a row and a month in each of 3 lists. **More labels on a thread (5.5) need
+more rows, so then it has to be split.** A request that changes nothing keeps its key too, as its repeat could otherwise
+undo a later change. A row that has expired counts for nothing, as DynamoDB can take days to remove it.
 
 **Long lists stay in S3.** A row holds the first 100 participants, whoever it is from before the rest, the first 100
 files, and up to 100 addresses that it was delivered to. It holds fewer if they are very long: at most 140,000, 40,000
@@ -256,7 +262,7 @@ newest, and the newest that came in, and each person has the `last` of theirs. A
 membership. A late message leaves the read state alone, unless it is the newest that came in. A thread stored before 4.4
 has none of these, and no key leads to it.
 
-**A log row has IDs only:** `at` in milliseconds, `who` (such as `type#sample`), the `messages` and `threads` that
+**A log row has IDs only:** `at` in milliseconds, `who` (such as `type#sample`, or `user#<user>`), the `messages` and `threads` that
 changed, and the [`events`](TYPE-CONTRACT.md#3-events-from-core).
 
 **Outside the helper:** vectors, overflow address rows, index marks and tokens used. No client syncs
@@ -282,7 +288,11 @@ thread with none is read. **A message that a rule marked read is passed over** i
 unread one before it. The thread row holds the result, updated in the same commit.
 
 - **Marking a thread read or unread marks that same message,** even when a reply of yours is newer. Marking all of a
-  thread's messages is a separate option.
+  thread's messages is a separate option. Until it comes, a client can mark single ones (5.6).
+- **If a newer one came in than the client had [`seen`](ORGANISING.md#moving-a-thread-that-has-just-changed),** marking read
+  marks the newest that it had, and the thread stays as it is.
+- **A thread stored before 4.4 can't be marked,** as it doesn't say which message came in last. There are only some in test,
+  until it is next emptied.
 - **If a rule marked every incoming message read, the thread is read,** and marking the thread unread marks the newest of
   them.
 - **Marking a message by hand, or through its thread, makes it count again,** as by hand wins. It is no longer passed over.

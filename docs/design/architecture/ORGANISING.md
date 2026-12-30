@@ -111,7 +111,8 @@ to confirm it. The [`thread.moved` rules](RULES.md#after-a-thread-moves) have ru
 
 A reply can arrive while a thread is being archived on a phone that hasn't heard of it, above all one that is
 offline. The user would never see it. So **each thread in a `threads:modify` call that moves it or marks it read
-carries `seen`**, the newest message the client held.
+carries `seen`**, the `lastAt` of the thread as the client had it. (It was to be the ID of the newest message, but lists
+don't give that, and this does the same. The owner, 2026-12-31.)
 
 - **If newer incoming messages have arrived, the result is as though they came just after the move.** Archiving then
   leaves the thread in `inbox`, and moving it to `desk` leaves it in `now`. Core takes the unseen messages in order,
@@ -125,7 +126,8 @@ carries `seen`**, the newest message the client held.
 - **A [timer](RULES.md#timers) that a rule sets for an unseen message** counts too, from when that message arrived. If
   its time has passed, it comes within the hour.
 - **[`thread.moved`](RULES.md#after-a-thread-moves) runs once,** after all of that.
-- **Marking read marks only what was seen,** so the newer message stays unread.
+- **Marking read marks only what was seen,** so the newer message and the thread stay unread. The newest incoming message
+  that was seen is marked read (the owner, 2026-12-31). This is built (5.1). The rest comes with moving, in 5.4.
 - Moving to `spam` or `trash`, or deleting for good, is refused with `conflict` instead.
 - **Undo works the same way,** as it is an ordinary change carrying `seen`. It puts back the place and the timer
   together.

@@ -24,6 +24,18 @@
           "type": "string"
         }
       },
+      "IdempotencyKey": {
+        "description": "The client makes it up, by chance, for each new request, and sends the same one to repeat it. It is kept apart for\neach account\n",
+        "example": "01981c4e-7a55-7c1e-9f0e-2f6b8a3f5d10",
+        "in": "header",
+        "name": "Idempotency-Key",
+        "required": true,
+        "schema": {
+          "maxLength": 255,
+          "pattern": "^[!-~]{1,255}$",
+          "type": "string"
+        }
+      },
       "Message": {
         "description": "The ID of the message",
         "example": "mfrggzdfmztwq2lknnwg23tpob",
@@ -1601,6 +1613,61 @@
         ],
         "type": "object"
       },
+      "ModifiedThread": {
+        "description": "A thread after the change, or why there is none. It has either `thread` or `problem`",
+        "properties": {
+          "id": {
+            "description": "The thread, as it was asked for",
+            "examples": [
+              "mfrggzdfmztwq2lknnwg23tpob"
+            ],
+            "pattern": "^[a-z2-7]{26,}$",
+            "type": "string"
+          },
+          "problem": {
+            "description": "There is no such thread",
+            "enum": [
+              "notFound"
+            ],
+            "examples": [
+              "notFound"
+            ],
+            "type": "string"
+          },
+          "thread": {
+            "$ref": "#/components/schemas/ListedThread"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "ModifiedThreads": {
+        "description": "What became of each thread",
+        "properties": {
+          "threads": {
+            "description": "In the order of the request",
+            "examples": [
+              [
+                {
+                  "id": "mfrggzdfmztwq2lknnwg23tpob",
+                  "problem": "notFound"
+                }
+              ]
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ModifiedThread"
+            },
+            "maxItems": 10,
+            "type": "array"
+          }
+        },
+        "required": [
+          "threads"
+        ],
+        "type": "object"
+      },
       "Outcome": {
         "description": "Failed is an error that is not a refusal, so it proves nothing",
         "enum": [
@@ -2023,6 +2090,71 @@
           "accounts",
           "types",
           "words"
+        ],
+        "type": "object"
+      },
+      "ThreadChange": {
+        "additionalProperties": false,
+        "description": "A change to one thread",
+        "properties": {
+          "id": {
+            "description": "The thread to change",
+            "examples": [
+              "mfrggzdfmztwq2lknnwg23tpob"
+            ],
+            "maxLength": 64,
+            "pattern": "^[a-z2-7]{26,}$",
+            "type": "string"
+          },
+          "read": {
+            "description": "Whether to mark it read or unread",
+            "examples": [
+              true
+            ],
+            "type": "boolean"
+          },
+          "seen": {
+            "description": "The `lastAt` of the thread as the client has it. Marking read needs it, and otherwise it counts for nothing. If a\nnewer message has come in since, that one stays as it is, and so does the thread. The newest one that came in by\nthen is marked read\n",
+            "examples": [
+              "2026-12-30T00:15:00.123Z"
+            ],
+            "format": "date-time",
+            "maxLength": 30,
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?Z$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "read"
+        ],
+        "type": "object"
+      },
+      "ThreadChanges": {
+        "additionalProperties": false,
+        "description": "Changes to threads",
+        "properties": {
+          "threads": {
+            "description": "Each thread once",
+            "examples": [
+              [
+                {
+                  "id": "mfrggzdfmztwq2lknnwg23tpob",
+                  "read": true,
+                  "seen": "2026-12-30T00:15:00.123Z"
+                }
+              ]
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ThreadChange"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "threads"
         ],
         "type": "object"
       },
@@ -3043,6 +3175,82 @@
           "$ref": "#/components/parameters/Thread"
         }
       ]
+    },
+    "/v1/accounts/{acct}/threads:modify": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Account"
+        }
+      ],
+      "post": {
+        "description": "A thread is unread if the newest message that came in is, so that is the message this marks. Its other messages stay\nas they are, and so does a thread that no message came to. The reply gives each thread as it is now, which may not be\nas asked.\n\nThe changes to all the threads are saved together, or none is. A thread that isn't there has a `problem` in its result,\nand the others still change. An account that isn't the caller's gets a 404.\n\nFor 24 hours, a repeat with the same `Idempotency-Key` changes nothing, and gives the threads as they are then. After\nan error in the 500s, or no answer, the change may have been made: send it again with the same key.\n\nA 409 that names `Idempotency-Key` means that the key was used for another request. A 409 with no `fields` means that\nother changes kept getting in the way, and nothing was changed: try again.\n",
+        "operationId": "modifyThreads",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThreadChanges"
+              }
+            }
+          },
+          "description": "What to change",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModifiedThreads"
+                }
+              }
+            },
+            "description": "A result for each thread, in the order of the request",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoLogin"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          }
+        },
+        "security": [
+          {
+            "login": [
+              "api"
+            ]
+          }
+        ],
+        "summary": "Marks threads read or unread",
+        "tags": [
+          "client"
+        ]
+      }
     },
     "/v1/startup": {
       "get": {

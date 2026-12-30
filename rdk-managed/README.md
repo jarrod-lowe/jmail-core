@@ -717,6 +717,7 @@ query as sent, and no token.
 - Call: `getContent, GET /v1/accounts/{acct}/messages/{message}/content/{version}, to api, for a login to people with the scope api`
 - Call: `listThreads, GET /v1/accounts/{acct}/threads, to api, for a login to people with the scope api`
 - Call: `getThread, GET /v1/accounts/{acct}/threads/{thread}, to api, for a login to people with the scope api`
+- Call: `modifyThreads, POST /v1/accounts/{acct}/threads:modify, to api, for a login to people with the scope api`
 - Call: `startup, GET /v1/startup, to api, for a login to people with the scope api`
 - Call: `words, GET /v1/words, to api, for a login to people with the scope api`
 - Connected from: `smoke`
@@ -806,7 +807,7 @@ invocation, and never those of its role, which can do all of the above:
 Connected from:
 
 - smoke (deploy-tests)
-  - Settings: `calls: ["startup","words","listThreads","getThread","getContent","linkFiles","checkLimits","checkAccountLimits","putMadeUpRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
+  - Settings: `calls: ["startup","words","listThreads","getThread","getContent","linkFiles","modifyThreads","checkLimits","checkAccountLimits","putMadeUpRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
 
 Published for other projects:
 
@@ -910,7 +911,7 @@ Published for other projects:
 Connects to:
 
 - core (http-api)
-  - Settings: `calls: ["startup","words","listThreads","getThread","getContent","linkFiles","checkLimits","checkAccountLimits","putMadeUpRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
+  - Settings: `calls: ["startup","words","listThreads","getThread","getContent","linkFiles","modifyThreads","checkLimits","checkAccountLimits","putMadeUpRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
   - Receives: `RDK_API_CORE_URL`
 - people (user-pool)
   - Settings: `test_login: tester`

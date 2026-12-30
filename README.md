@@ -9,8 +9,8 @@ that receives and sends the mail, hands over.
 **Goal 4 of the [implementation plan](docs/design/IMPLEMENTATION-PLAN.md) is being built,** with
 [rdk](https://github.com/jarrod-lowe/rdk) and one environment, `test`. So far there is a table, a
 user pool that people can log in to, and an API whose calls for clients take those logins: `GET /v1/startup`, the list of
-an account's newest threads, one thread with what its messages say, links to download their files, and `GET /v1/words`, which
-has the words of core and of the types in one language. Each account is read with credentials that reach no other. There is
+an account's newest threads, one thread with what its messages say, links to download their files, marking threads read and
+unread, and `GET /v1/words`, which has the words of core and of the types in one language. Each account is read with credentials that reach no other. There is
 one real person, and the rest is made up.
 The [`jmail` command](#the-jmail-command) logs in and calls the API as that person.
 A message type can register, ask which account owns an address, and store a message with its files. The operator can

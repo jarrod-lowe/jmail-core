@@ -46,6 +46,22 @@ type Calls interface {
 	// Reading a thread doesn't mark it as read.
 	GetThread(ctx context.Context, request GetThreadRequest, caller limits.Limits) (GetThreadReply, error)
 
+	// ModifyThreads answers POST /v1/accounts/{acct}/threads:modify.
+	//
+	// A thread is unread if the newest message that came in is, so that is the message this marks. Its other messages stay
+	// as they are, and so does a thread that no message came to. The reply gives each thread as it is now, which may not be
+	// as asked.
+	//
+	// The changes to all the threads are saved together, or none is. A thread that isn't there has a `problem` in its result,
+	// and the others still change. An account that isn't the caller's gets a 404.
+	//
+	// For 24 hours, a repeat with the same `Idempotency-Key` changes nothing, and gives the threads as they are then. After
+	// an error in the 500s, or no answer, the change may have been made: send it again with the same key.
+	//
+	// A 409 that names `Idempotency-Key` means that the key was used for another request. A 409 with no `fields` means that
+	// other changes kept getting in the way, and nothing was changed: try again.
+	ModifyThreads(ctx context.Context, request ModifyThreadsRequest, caller limits.Limits) (ModifyThreadsReply, error)
+
 	// Startup answers GET /v1/startup.
 	//
 	// Gives who the caller is, each account that they are a member of, with the first page of its inbox, and the types of
@@ -655,6 +671,148 @@ type GetThread500 struct {
 func (r GetThread500) replyGetThread() httpapi.Reply {
 	return httpapi.Reply{
 		Schema:      "reply.GetThread500",
+		Status:      500,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ModifyThreadsRequest is a request to POST /v1/accounts/{acct}/threads:modify, checked against the API's document.
+type ModifyThreadsRequest struct {
+	Caller httpapi.Login `json:"-"`
+	// The ID of the account that the call is for
+	Acct string
+	// The client makes it up, by chance, for each new request, and sends the same one to repeat it. It is kept apart for
+	// each account
+	IdempotencyKey string
+	// What to change
+	Body ThreadChanges
+}
+
+// ModifyThreadsReply is an answer to POST /v1/accounts/{acct}/threads:modify: ModifyThreads200, ModifyThreads400, ModifyThreads401, ModifyThreads403, ModifyThreads404, ModifyThreads409, ModifyThreads429 or ModifyThreads500.
+type ModifyThreadsReply interface {
+	replyModifyThreads() httpapi.Reply
+}
+
+// ModifyThreads200 is the answer 200 to POST /v1/accounts/{acct}/threads:modify.
+//
+// A result for each thread, in the order of the request
+type ModifyThreads200 struct {
+	// The reply says what is in somebody's mail, so nothing on the way may keep it
+	CacheControl ModifyThreads200CacheControl
+	Body         ModifiedThreads
+}
+
+func (r ModifyThreads200) replyModifyThreads() httpapi.Reply {
+	return httpapi.Reply{
+		Schema: "reply.ModifyThreads200",
+		Status: 200,
+		Headers: []httpapi.Header{
+			{Name: "Cache-Control", Field: "CacheControl", Value: r.CacheControl},
+		},
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ModifyThreads400 is the answer 400 to POST /v1/accounts/{acct}/threads:modify.
+//
+// The request is not what this document says. The kind is `invalidRequest`
+type ModifyThreads400 struct {
+	Body Error
+}
+
+func (r ModifyThreads400) replyModifyThreads() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ModifyThreads400",
+		Status:      400,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ModifyThreads401 is the answer 401 to POST /v1/accounts/{acct}/threads:modify.
+//
+// There is no login token, or it has expired or isn't ours, so AWS refused the request before it reached core
+type ModifyThreads401 struct {
+	Body AWSRefusal
+}
+
+func (r ModifyThreads401) replyModifyThreads() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ModifyThreads401",
+		Status:      401,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ModifyThreads403 is the answer 403 to POST /v1/accounts/{acct}/threads:modify.
+//
+// The caller may not make this call, or has no account and the call needs one. The kind is `forbidden`
+type ModifyThreads403 struct {
+	Body Error
+}
+
+func (r ModifyThreads403) replyModifyThreads() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ModifyThreads403",
+		Status:      403,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ModifyThreads404 is the answer 404 to POST /v1/accounts/{acct}/threads:modify.
+//
+// There is no such thing, or the caller may not know that there is. The kind is `notFound`
+type ModifyThreads404 struct {
+	Body Error
+}
+
+func (r ModifyThreads404) replyModifyThreads() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ModifyThreads404",
+		Status:      404,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ModifyThreads409 is the answer 409 to POST /v1/accounts/{acct}/threads:modify.
+//
+// Things are not as the request takes them to be. The kind is `conflict`
+type ModifyThreads409 struct {
+	Body Error
+}
+
+func (r ModifyThreads409) replyModifyThreads() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ModifyThreads409",
+		Status:      409,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ModifyThreads429 is the answer 429 to POST /v1/accounts/{acct}/threads:modify.
+//
+// There are too many requests, so AWS refused this one before it reached core. Try again later
+type ModifyThreads429 struct {
+	Body AWSRefusal
+}
+
+func (r ModifyThreads429) replyModifyThreads() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ModifyThreads429",
+		Status:      429,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ModifyThreads500 is the answer 500 to POST /v1/accounts/{acct}/threads:modify.
+//
+// Core failed. The kind is `serverFail`
+type ModifyThreads500 struct {
+	Body Error
+}
+
+func (r ModifyThreads500) replyModifyThreads() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ModifyThreads500",
 		Status:      500,
 		ContentType: "application/json", Body: r.Body,
 	}
