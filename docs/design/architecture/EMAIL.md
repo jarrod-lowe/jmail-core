@@ -17,9 +17,9 @@ project share one.
    `+tag` removed, then `*@domain`. The first match ends the search, even if that account is closed,
    when the delivery is counted and dropped. Group recipients by account. Recipients nobody owns
    go to the queue [`unrouted`](#addresses-nobody-owns), and don't hold up the others.
-2. **Fetch the raw email.** Ask `ses-mail`'s endpoint for a short-lived link, then download to temporary
-   disk. This repo has no permission on `ses-mail`'s bucket. Read headers from the email, not from the
-   event, which can cut them short.
+2. **Fetch the raw email.** Ask `ses-mail`'s endpoint for a short-lived link, then download it into
+   memory, as `typekit` takes files whole. This repo has no permission on `ses-mail`'s bucket. Read headers from the
+   email, not from the event, which can cut them short.
 3. **Parse** (below), once, whatever the number of accounts.
 4. **For each account:** `prepare`, upload to the links it returns, `commit`.
 5. Acknowledge only when every account has succeeded. Report failures by `messageId`: the old
@@ -40,11 +40,15 @@ The owner agreed on 2026-12-30 that:
 An email that can't be parsed is still stored: the raw file, whatever headers can be read, and the
 `lossy` hint. Losing mail is worse than showing it badly.
 
+**A fault of our own is different** (the owner, 2026-12-30). If the code crashes on an email, or makes something that core
+refuses, nothing is stored. The email is set aside with an alarm, and can be sent through again after the fix, within 14
+days. A bare copy wouldn't do: once core has a message, a better try doesn't replace it.
+
 ## What email supplies
 
 | Contract field | Rule |
 | --- | --- |
-| `dedupeKey` | `Message-ID` plus a hash of the whole body with attachments, `From`, `Subject` and `Date`. Without a `Message-ID`, a hash of the whole raw email. The body is included so that someone reusing a known ID can't hide a real email. An email marked `suspect` adds a marker to the hash, so a forged copy is never taken for the real one |
+| `dedupeKey` | `Message-ID` plus a hash of the whole body with attachments, `From`, `Subject` and `Date`. Without a `Message-ID`, a hash of the whole raw email. The body is included so that someone reusing a known ID can't hide a real email. An email marked `suspect` adds a marker to the hash, so a forged copy is never taken for the real one. All of it is one SHA-256, as a `Message-ID` can be longer than a key. **How it is made can't change,** or every email sent again would be stored twice |
 | `deliveryId` | The SES message ID |
 | `sortAt` | When SES received it |
 | `senderVerified` | From SES's own DMARC result in the event: pass is `yes`, fail is `no`, anything else `unknown`. Also `unknown` unless there is exactly one `From` header with one address, as SES and our parser could pick different ones. **Never from an `Authentication-Results` header in the email**, which a sender can forge |
@@ -59,12 +63,16 @@ An email that can't be parsed is still stored: the raw file, whatever headers ca
 | `variables.list`, `variables.reason` | `list` from `List-Id`. `reason` from a small table of services that say why they wrote, starting with GitHub's `X-GitHub-Reason` header. **To check** against real GitHub email |
 | `variables.scan` | What SES's spam and virus checks say together. `virus` or `spam` if either failed, `virus` first. Otherwise `unchecked` if SES couldn't scan it, `unsure` if SES couldn't tell, or `clean`. The starting rule ["Doubtful mail"](RULES.md#doubtful-mail) reads it, and yours can too (the owner, 2026-12-30) |
 | `variables.suspect` | **`true` when DMARC failed and the sender's policy is `quarantine`** (the owner, 2026-12-26), **or for what `ses-mail` [should have dropped](SES-MAIL-CHANGES.md#what-doesnt-change)** (the owner, 2026-12-30): spam, a virus, or a DMARC failure when the policy is `reject`. Whatever the `From` header holds, so a strange one is no way round it. The starting rule "Suspect mail" then puts it in spam, and core [ignores its thread keys](TYPE-CONTRACT.md#how-core-finds-the-thread), so it can't pull a real thread into spam |
-| `detail` (`email/1`) | Selected headers, MIME structure, authentication results, `Reply-To`, mailing list and unsubscribe links, calendar parts |
+| `detail` (`email/1`) | The message IDs, the sender's date, `Sender`, `Reply-To`, the mailing list, unsubscribe links and SES's results, as [its schema](https://github.com/jarrod-lowe/jmail-email/blob/main/internal/message/schemas/email-1.json) says. The MIME structure and calendar parts wait until something needs them (the owner, 2026-12-30) |
 
 **If SES's DMARC, spam or virus result is missing from the event,** the email is set aside, and not guessed at.
 
 **Files:** `raw` (the original, `message/rfc822`), each attachment and inline image, any body too
 long for `content.json`, and `content.json` itself.
+
+**An email that is too long for `content.json`** loses its HTML from it first, which goes in the file `html`, still
+sanitised, and clients show the text. If the text alone is too long, it is cut, and the file `text` has all of it. Either
+way the message is marked `truncated` (the owner, 2026-12-30).
 
 ## Parsing
 

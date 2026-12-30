@@ -33,12 +33,16 @@ type cognito struct {
 }
 
 func (o outside) cognito(a addresses) cognito {
-	return cognito{a, &http.Client{
+	return cognito{a, o.client(15 * time.Second)}
+}
+
+func (o outside) client(limit time.Duration) *http.Client {
+	return &http.Client{
 		Transport: o.transport,
-		Timeout:   15 * time.Second,
+		Timeout:   limit,
 		// What it sends is secret, so it goes nowhere else.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}}
+	}
 }
 
 func (c cognito) oauth() *oauth2.Config {
@@ -70,12 +74,32 @@ func (c cognito) exchange(ctx context.Context, code, verifier string) (string, e
 		return "", refusal(refused.ErrorCode, refused.Response.StatusCode)
 	}
 	if err != nil {
-		return "", errors.New(failure(ctx, err))
+		return "", errors.New(failure(ctx, "Cognito", err))
 	}
 	if token.RefreshToken == "" {
 		return "", errors.New("Cognito gave no refresh token")
 	}
 	return token.RefreshToken, nil
+}
+
+// errLoginEnded is that Cognito doesn't take a refresh token any more.
+var errLoginEnded = errors.New("the login has ended")
+
+// renew swaps a refresh token for an access token. It also gives the refresh token to use from now on, which is the
+// same one if Cognito gave no other.
+func (c cognito) renew(ctx context.Context, token string) (access, refresh string, err error) {
+	source := c.oauth().TokenSource(context.WithValue(ctx, oauth2.HTTPClient, c.http), &oauth2.Token{RefreshToken: token})
+	renewed, err := source.Token()
+	if refused, ok := errors.AsType[*oauth2.RetrieveError](err); ok {
+		if refused.ErrorCode == "invalid_grant" {
+			return "", "", errLoginEnded
+		}
+		return "", "", refusal(refused.ErrorCode, refused.Response.StatusCode)
+	}
+	if err != nil {
+		return "", "", errors.New(failure(ctx, "Cognito", err))
+	}
+	return renewed.AccessToken, renewed.RefreshToken, nil
 }
 
 // revoke ends a login at Cognito.
@@ -88,7 +112,7 @@ func (c cognito) revoke(ctx context.Context, token string) error {
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	response, err := c.http.Do(request)
 	if err != nil {
-		return errors.New(failure(ctx, err))
+		return errors.New(failure(ctx, "Cognito", err))
 	}
 	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode == http.StatusOK {
@@ -107,22 +131,23 @@ func refusal(code string, status int) error {
 	return fmt.Errorf("Cognito answered %s", printable(code))
 }
 
-// failure says what went wrong with a request in our own words, as the error has the whole address in it.
-func failure(ctx context.Context, err error) string {
+// failure says what went wrong with a request to the service of this name. It uses our own words, as the error has the
+// whole address in it.
+func failure(ctx context.Context, name string, err error) string {
 	if errors.Is(ctx.Err(), context.Canceled) {
 		return errStopped.Error()
 	}
 	if e, ok := errors.AsType[net.Error](err); ok && e.Timeout() {
-		return "Cognito took too long to answer"
+		return name + " took too long to answer"
 	}
 	if _, ok := errors.AsType[*net.DNSError](err); ok {
-		return "Cognito couldn't be reached: its address wasn't found"
+		return name + " couldn't be reached: its address wasn't found"
 	}
 	if _, ok := errors.AsType[x509.UnknownAuthorityError](err); ok {
-		return "Cognito couldn't be reached safely: its certificate isn't trusted"
+		return name + " couldn't be reached safely: its certificate isn't trusted"
 	}
 	if _, ok := errors.AsType[*url.Error](err); ok {
-		return "Cognito couldn't be reached"
+		return name + " couldn't be reached"
 	}
-	return "Cognito's answer can't be read"
+	return name + "'s answer can't be read"
 }

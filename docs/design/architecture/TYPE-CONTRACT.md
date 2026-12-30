@@ -36,8 +36,9 @@ sends it.
 - **A type with no such function,** such as a note, has a small one that only registers, on a schedule, each hour.
 - **CI checks the manifest first,** with `contract`, so a pull request with a bad one fails. Core checks it again, as
   only core can see that `audience` has changed.
-- **If core refuses it, the last good one stays in use.** The function logs that, which sets off an alarm, and carries on.
-  If there has never been a good one, core refuses the type's messages, and they wait in the queue.
+- **If core refuses it, the last good one stays in use.** The function logs that and carries on.
+  **There is no alarm for it** (the owner, 2026-12-30), as rdk has none for a line in a log. If there has never been a good
+  one, core refuses the type's messages. They are tried again, and then set aside, which does set off an alarm.
 - **Sending the same one again changes nothing.**
 - **If a stored one can't be read,** clients get the other types without it, and core logs an error with the type's name.
 

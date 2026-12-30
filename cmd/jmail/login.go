@@ -34,7 +34,7 @@ func (o outside) login(ctx context.Context, env string, refresh bool, out io.Wri
 		if issued, err = c.exchange(limited, code, verifier); err != nil {
 			return err
 		}
-		previous, err = o.keep(env, issued, now, old)
+		previous, err = o.keep(limited, env, issued, now, old)
 		return err
 	})
 	defer b.serve(listeners)()
@@ -84,7 +84,12 @@ func (o outside) show(link string, out io.Writer) {
 
 // keep saves a new login, and the addresses that it belongs to if they changed. It gives the token of the login that
 // was there before, if any.
-func (o outside) keep(env, token string, now, old addresses) (previous string, err error) {
+func (o outside) keep(ctx context.Context, env, token string, now, old addresses) (previous string, err error) {
+	unlock, err := o.lock(ctx, env)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
 	if previous, err = savedToken(o.passwords, env); err != nil {
 		return "", err
 	}
@@ -104,8 +109,14 @@ func (o outside) keep(env, token string, now, old addresses) (previous string, e
 	return previous, nil
 }
 
-// logout ends the login at Cognito, and then forgets it.
+// logout ends the login at Cognito, and then forgets it. No other command may change the login meanwhile, or a new one
+// could be forgotten that nobody can end then.
 func (o outside) logout(ctx context.Context, env string, out io.Writer) error {
+	unlock, err := o.lock(ctx, env)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	token, err := savedToken(o.passwords, env)
 	if err != nil {
 		return err
@@ -120,10 +131,6 @@ func (o outside) logout(ctx context.Context, env string, out io.Writer) error {
 	}
 	if err := o.cognito(now).revoke(ctx, token); err != nil {
 		return fmt.Errorf("you are still logged in to %s, as the login couldn't be ended: %w", env, err)
-	}
-	// Another window may have logged in while Cognito was asked. That login has to stay, or nobody could end it.
-	if still, err := savedToken(o.passwords, env); err == nil && still != token && still != "" {
-		return fmt.Errorf("the login to %s is ended, but you logged in again meanwhile: run `jmail logout` again to end that one too", env)
 	}
 	if err := o.passwords.Delete(service, env); err != nil {
 		return fmt.Errorf("the login to %s is ended, but the computer's password store still has it: %s", env, printable(err.Error()))

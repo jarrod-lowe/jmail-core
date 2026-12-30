@@ -97,7 +97,7 @@ AWS access: `make test lint` from each folder.
 
 ## The jmail command
 
-It logs you in to jmail from a terminal, on macOS or Linux. Install it from this folder, with Go:
+It logs you in to jmail from a terminal, on macOS or Linux, and calls the API as you. Install it from this folder, with Go:
 
 ```sh
 go install ./cmd/jmail
@@ -106,13 +106,26 @@ go install ./cmd/jmail
 Go puts it in `$(go env GOPATH)/bin`, which has to be in your `PATH`. Then it runs from any folder:
 
 ```sh
-AWS_PROFILE=<profile> jmail login # opens your browser. It lasts 30 days
-jmail logout                      # ends that login
+AWS_PROFILE=<profile> jmail login     # opens your browser. It lasts 30 days
+jmail call GET /v1/startup            # prints what the API replies
+jmail call GET '/threads?list=inbox'  # short for /v1/accounts/<your account>/threads?list=inbox
+jmail logout                          # ends that login
 ```
 
-- **Only the first login needs AWS,** to find the login pages. The command saves where they are in your settings
-  folder. If they move, use `jmail login -refresh-addresses`, with `AWS_PROFILE` again.
+- **Only the first login needs AWS,** to find the login pages and the API. The command saves where they are in your
+  settings folder. If they move, use `jmail login -refresh-addresses`, with `AWS_PROFILE` again. If you logged in before
+  there was `jmail call`, the first call needs `AWS_PROFILE` once too.
 - **The login is kept in the computer's own password store,** which is Keychain on macOS and the Secret Service, such
   as GNOME Keyring, on Linux. Without one it won't log in, as it never saves a login in a file.
 - **Port 8765 of your computer has to be free** while you log in, as the browser comes back there.
 - `-env <environment>` is for another environment than `test`.
+
+For `jmail call`:
+
+- **A path that starts with `/v1/` or `/sys/` is used as it is.** Any other is short for one of your account. If you have
+  several accounts, choose one with `-account <id>`.
+- **`-body` takes JSON:** as text, as `@change.json` for a file, or as `@-` for the standard input.
+- **Each `POST` gets an idempotency key.** If no answer comes, the command says how to repeat it with the same key, so
+  that nothing is done twice.
+- **On a terminal the reply is laid out,** and characters that would hide or change text show as codes, such as
+  `\u202e`. In a pipe or a file it is as it came. An error from the API gives exit code 1, with its reply printed too.

@@ -30,13 +30,16 @@ const (
 	oldToken     = "made-up-old-refresh-token"
 	accessToken  = "made-up-access-token"
 	madeUpCode   = "made-up-code"
+	// Cognito gives a new refresh token each time one is used. These have a number after them.
+	rotatedToken = "made-up-rotated-refresh-token-"
 )
 
-// world is everything outside the command: Cognito, AWS, a browser, and the computer's password store.
+// world is everything outside the command: Cognito, core's API, AWS, a browser, and the computer's password store.
 type world struct {
 	t       *testing.T
 	outside outside
 	cognito *httptest.Server
+	api     *httptest.Server
 	store   *memory
 	config  string // where the settings of programs are
 	address string // where the command really listens, as port 8765 may be in use
@@ -46,7 +49,13 @@ type world struct {
 	grant        func(code string) (status int, body string)
 	refuseRevoke bool
 	revoking     func() // what happens meanwhile
+	refreshing   func() // what happens once the old token is used up, and before the answer
+	keepsToken   bool   // Cognito gives no new refresh token
+	refuseToken  string // the error for any refresh token
 	published    map[string]string
+	accounts     string // what startup says of them
+	answer       func(rw http.ResponseWriter, r *http.Request)
+	screen       bool // the output is a terminal
 
 	mu        sync.Mutex
 	log       []string // what happened, in order
@@ -57,29 +66,46 @@ type world struct {
 	lastPage  string
 	browsing  sync.WaitGroup
 	challenge string
+	works     string // the only refresh token that Cognito takes
+	rotations int
+	calls     []apiCall
+}
+
+// apiCall is what the API was sent.
+type apiCall struct {
+	header http.Header
+	body   string
 }
 
 func newWorld(t *testing.T) *world {
-	w := &world{t: t, config: t.TempDir(), secrets: []string{newToken, oldToken, accessToken, madeUpCode}}
+	w := &world{t: t, config: t.TempDir(), secrets: []string{newToken, oldToken, rotatedToken, accessToken, madeUpCode}}
+	w.works = oldToken
+	w.accounts = `[{"id":"madeup1"}]`
+	w.answer = func(rw http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(rw, `{"ok":true}`) }
 	w.store = &memory{world: w, saved: map[string]string{}}
 	w.browse = func(link string) { w.visit(link) }
 	w.grant = func(string) (int, string) {
 		return http.StatusOK, `{"access_token":"` + accessToken + `","refresh_token":"` + newToken + `","token_type":"Bearer","expires_in":900}`
 	}
 	w.cognito = w.newCognito()
+	w.api = w.newAPI()
 	w.published = map[string]string{
 		"/published/test/jmail-core/login/login-url":     w.cognito.URL,
 		"/published/test/jmail-core/login/cli-client-id": madeUpClient,
+		"/published/test/jmail-core/api/url":             w.api.URL,
 	}
 	w.outside = outside{
 		passwords:  w.store,
 		aws:        w.newAWS(),
 		configDir:  func() (string, error) { return w.config, nil },
-		transport:  w.cognito.Client().Transport,
+		transport:  w.cognito.Client().Transport, // it trusts the API's certificate too, which is the same
 		listen:     w.listen,
 		open:       w.open,
 		loginLimit: 20 * time.Second,
 		doneWait:   20 * time.Second,
+		lockLimit:  20 * time.Second,
+		stdin:      strings.NewReader(""),
+		terminal:   func(io.Writer) bool { return w.screen },
 	}
 	return w
 }
@@ -128,6 +154,13 @@ func (w *world) newCognito() *httptest.Server {
 		http.Redirect(rw, r, q.Get("redirect_uri")+"?"+url.Values{"code": {madeUpCode}, "state": {q.Get("state")}}.Encode(), http.StatusFound)
 	})
 	mux.HandleFunc("POST /oauth2/token", func(rw http.ResponseWriter, r *http.Request) {
+		if _, _, basic := r.BasicAuth(); basic || r.PostFormValue("client_secret") != "" {
+			w.t.Error("it sends a client secret")
+		}
+		if r.PostFormValue("grant_type") == "refresh_token" {
+			w.refresh(rw, r)
+			return
+		}
 		w.happened("exchange")
 		verifier := r.PostFormValue("code_verifier")
 		w.mu.Lock()
@@ -137,9 +170,6 @@ func (w *world) newCognito() *httptest.Server {
 		sum := sha256.Sum256([]byte(verifier))
 		if challenge != "" && base64.RawURLEncoding.EncodeToString(sum[:]) != challenge {
 			w.t.Error("the verifier doesn't match the challenge")
-		}
-		if _, _, basic := r.BasicAuth(); basic || r.PostForm.Has("client_secret") {
-			w.t.Error("it sends a client secret")
 		}
 		for name, want := range map[string]string{"client_id": madeUpClient, "grant_type": "authorization_code", "redirect_uri": "http://localhost:8765/callback"} {
 			if got := r.PostFormValue(name); got != want {
@@ -175,6 +205,94 @@ func (w *world) newCognito() *httptest.Server {
 	server := httptest.NewTLSServer(mux)
 	w.t.Cleanup(server.Close)
 	return server
+}
+
+// refresh gives an access token for a refresh token, which can't be used again. The real Cognito takes the old one for
+// another minute, but then a mistake wouldn't show here.
+func (w *world) refresh(rw http.ResponseWriter, r *http.Request) {
+	token := r.PostFormValue("refresh_token")
+	w.happened("refresh " + token + " of " + r.PostFormValue("client_id"))
+	rw.Header().Set("Content-Type", "application/json")
+	w.mu.Lock()
+	refused := w.refuseToken
+	if refused == "" && token != w.works {
+		refused = "invalid_grant"
+	}
+	if refused != "" {
+		w.mu.Unlock()
+		rw.WriteHeader(http.StatusBadRequest)
+		_, _ = fmt.Fprintf(rw, `{"error":%q,"error_description":%q}`, refused, token)
+		return
+	}
+	w.rotations++
+	answer := map[string]any{"access_token": fmt.Sprint(accessToken, "-", w.rotations), "token_type": "Bearer", "expires_in": 900}
+	if !w.keepsToken {
+		w.works = fmt.Sprint(rotatedToken, w.rotations)
+		answer["refresh_token"] = w.works
+	}
+	w.mu.Unlock()
+	if w.refreshing != nil {
+		w.refreshing()
+	}
+	_ = json.NewEncoder(rw).Encode(answer)
+}
+
+// newAPI stands in for core's API. It takes any access token that Cognito gave.
+func (w *world) newAPI() *httptest.Server {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			w.t.Error(err)
+		}
+		w.happened(r.Method + " " + r.RequestURI)
+		if !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer "+accessToken+"-") {
+			w.t.Error("the API got no access token")
+		}
+		w.mu.Lock()
+		w.calls = append(w.calls, apiCall{r.Header, string(body)})
+		w.mu.Unlock()
+		if r.URL.Path == "/elsewhere" {
+			w.t.Error("it followed a redirect")
+		}
+		if r.RequestURI == "/v1/startup" && w.accounts != "" {
+			_, _ = io.WriteString(rw, `{"accounts":`+w.accounts+`,"types":[]}`)
+			return
+		}
+		w.answer(rw, r)
+	}))
+	w.t.Cleanup(server.Close)
+	return server
+}
+
+// answers makes the API give this answer to everything, startup included.
+func (w *world) answers(status int, body string) {
+	w.accounts = ""
+	w.answer = func(rw http.ResponseWriter, _ *http.Request) {
+		rw.WriteHeader(status)
+		_, _ = io.WriteString(rw, body)
+	}
+}
+
+// lastCall is what the API was sent last.
+func (w *world) lastCall() apiCall {
+	w.t.Helper()
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if len(w.calls) == 0 {
+		w.t.Fatal("the API wasn't called")
+	}
+	return w.calls[len(w.calls)-1]
+}
+
+// locked says whether a command holds the lock of test now.
+func (w *world) locked() bool {
+	o := w.outside
+	o.lockLimit = time.Millisecond
+	unlock, err := o.lock(context.Background(), "test")
+	if err == nil {
+		unlock()
+	}
+	return err != nil
 }
 
 // newAWS stands in for SSM.
@@ -300,6 +418,7 @@ func callback(link string, more url.Values) string {
 // file is where the addresses of test are saved.
 func (w *world) file() string { return filepath.Join(w.config, "jmail", "test.json") }
 
+// saveAddresses writes the file as the first version did, with no address of the API.
 func (w *world) saveAddresses(loginURL, client string) {
 	w.t.Helper()
 	if err := os.MkdirAll(filepath.Dir(w.file()), 0o700); err != nil {
@@ -321,6 +440,7 @@ func (w *world) savedAddresses() string {
 
 // memory is a password store that forgets. It logs what happens to the login, and not the check that it works.
 type memory struct {
+	mu     sync.Mutex
 	world  *world
 	saved  map[string]string
 	broken error  // for everything
@@ -330,6 +450,8 @@ type memory struct {
 }
 
 func (m *memory) Get(service, user string) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.broken != nil {
 		return "", m.broken
 	}
@@ -344,6 +466,8 @@ func (m *memory) Get(service, user string) (string, error) {
 }
 
 func (m *memory) Set(service, user, value string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.broken != nil {
 		return m.broken
 	}
@@ -361,6 +485,8 @@ func (m *memory) Set(service, user, value string) error {
 }
 
 func (m *memory) Delete(service, user string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.broken != nil {
 		return m.broken
 	}

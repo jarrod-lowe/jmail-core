@@ -301,14 +301,51 @@ func TestTheLoginFromBeforeIsLost(t *testing.T) {
 	failsWith(t, err, "couldn't be saved", "login from before", "30 days")
 }
 
-// A login that is saved while the one from before is ended must stay, or nobody could end it.
-func TestLoggingInDuringLogout(t *testing.T) {
+// A login that is saved while the one from before is ended would be deleted with it, and then nobody could end it.
+func TestLogoutHoldsTheLock(t *testing.T) {
 	w := newWorld(t)
 	w.store.saved["jmail/test"] = oldToken
-	w.revoking = func() { w.store.saved["jmail/test"] = newToken }
-	_, err := w.run(t.Context(), "logout")
-	failsWith(t, err, "logged in again")
-	w.store.only(t, newToken)
+	w.revoking = func() {
+		if !w.locked() {
+			t.Error("another command can change the login")
+		}
+	}
+	if _, err := w.run(t.Context(), "logout"); err != nil {
+		t.Fatal(err)
+	}
+	if w.locked() {
+		t.Error("the lock is still held")
+	}
+}
+
+// People take their time in the browser, so other commands have to work meanwhile.
+func TestLoginHoldsTheLockOnlyToSave(t *testing.T) {
+	w := newWorld(t)
+	w.browse = func(link string) {
+		if w.locked() {
+			t.Error("it holds the lock while the person logs in")
+		}
+		w.visit(link)
+	}
+	if _, err := w.run(t.Context(), "login"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestALoginThatCannotGetTheLockIsEnded(t *testing.T) {
+	w := newWorld(t)
+	unlock, err := w.outside.lock(t.Context(), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	w.outside.lockLimit = 20 * time.Millisecond
+	_, err = w.run(t.Context(), "login")
+	failsWith(t, err, "couldn't be saved", "another jmail command")
+	if !slices.Contains(w.events(), "revoke "+newToken+" of "+madeUpClient) {
+		t.Errorf("what happened is %q", w.events())
+	}
+	w.store.only(t, "")
 }
 
 func TestLogout(t *testing.T) {
