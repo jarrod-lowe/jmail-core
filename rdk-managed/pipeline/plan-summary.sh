@@ -42,30 +42,34 @@ jq -r --arg env "$name" --arg first "$first" --argjson settings "$settings" --ar
   # that is gone, or now of another kind. So unless the module is a custom one now, one
   # with nothing else is taken for one of these. A log group alone is not, if it is gone.
   def rdks: [
+    "aws_appsync_api.this", "aws_appsync_channel_namespace.this", "aws_appsync_datasource.this",
     "aws_cloudcontrolapi_resource.client_sessions", "aws_cloudcontrolapi_resource.pool", "aws_cloudcontrolapi_resource.sessions",
     "aws_cloudfront_distribution.this", "aws_cloudfront_function.this", "aws_cloudfront_origin_access_control.this",
-    "aws_cloudwatch_log_group.this", "aws_cloudwatch_log_metric_filter.this",
+    "aws_cloudwatch_dashboard.this", "aws_cloudwatch_log_group.this", "aws_cloudwatch_log_metric_filter.this",
     "aws_cloudwatch_metric_alarm.errors", "aws_cloudwatch_metric_alarm.set_aside", "aws_cloudwatch_metric_alarm.this", "aws_cloudwatch_metric_alarm.waiting",
     "aws_cognito_managed_login_branding.this", "aws_cognito_resource_server.this",
-    "aws_cognito_user_pool_client.test_login", "aws_cognito_user_pool_client.this", "aws_cognito_user_pool_domain.this", "aws_dynamodb_table.this", "aws_iam_role.this", "aws_iam_role_policy.access", "aws_iam_role_policy.connections",
-    "aws_iam_role_policy.handle",
+    "aws_cognito_user_pool_client.test_login", "aws_cognito_user_pool_client.this", "aws_cognito_user_pool_domain.own", "aws_cognito_user_pool_domain.this", "aws_dynamodb_table.this", "aws_iam_role.this", "aws_iam_role_policy.access", "aws_iam_role_policy.call", "aws_iam_role_policy.connections",
+    "aws_iam_role_policy.handle", "aws_iam_role_policy.numbers",
     "aws_iam_role_policy_attachment.basic_execution", "aws_iam_role_policy_attachment.xray",
-    "aws_lambda_event_source_mapping.this", "aws_lambda_function.this", "aws_pricingplanmanager_subscription.this",
+    "aws_lambda_event_source_mapping.this", "aws_lambda_function.this", "aws_lambda_permission.alarms", "aws_pricingplanmanager_subscription.this",
     "aws_s3_bucket.this", "aws_s3_bucket_abac.this", "aws_s3_bucket_cors_configuration.this",
     "aws_s3_bucket_lifecycle_configuration.this", "aws_s3_bucket_policy.this",
     "aws_s3_bucket_public_access_block.this", "aws_s3_bucket_versioning.this",
+    "aws_secretsmanager_secret.this",
     "aws_sqs_queue.set_aside", "aws_sqs_queue.this", "aws_sqs_queue_policy.senders",
     "aws_sqs_queue_redrive_allow_policy.set_aside", "aws_sqs_queue_redrive_policy.this", "aws_ssm_parameter.this", "aws_wafv2_web_acl.this", "terraform_data.plan_ended"];
+  # Also theirs, whatever their names, and nothing is lost with them: what a domain name needs.
+  def of_names: test("^aws_(route53_record|acm_certificate|acm_certificate_validation)\\.");
   # These hold no data, and some are replaced often. They are only in the list of changes.
   # A type belongs here only if that is certain.
   def holds_nothing: test("_(policy|attachment|association|permission|deployment|target|mapping|rule|record)$") or startswith("random_") or IN(
     "terraform_data", "null_resource", "aws_iam_role", "aws_iam_instance_profile", "aws_lambda_function", "aws_lambda_alias",
-    "aws_lambda_layer_version", "aws_cloudwatch_metric_alarm", "aws_s3_bucket_versioning",
+    "aws_lambda_layer_version", "aws_cloudwatch_dashboard", "aws_cloudwatch_metric_alarm", "aws_s3_bucket_versioning",
     "aws_s3_bucket_lifecycle_configuration", "aws_s3_bucket_cors_configuration", "aws_apigatewayv2_authorizer", "aws_apigatewayv2_integration",
     "aws_apigatewayv2_route", "aws_apigatewayv2_stage", "aws_security_group", "aws_vpc", "aws_subnet",
     "aws_route", "aws_route_table", "aws_network_acl", "aws_internet_gateway", "aws_nat_gateway", "aws_vpc_endpoint",
     "aws_cognito_managed_login_branding", "aws_cognito_resource_server", "aws_cognito_user_pool_client",
-    "aws_cloudfront_function", "aws_cloudfront_origin_access_control", "aws_pricingplanmanager_subscription", "aws_wafv2_web_acl");
+    "aws_acm_certificate", "aws_acm_certificate_validation", "aws_cloudfront_function", "aws_cloudfront_origin_access_control", "aws_pricingplanmanager_subscription", "aws_wafv2_web_acl");
   # A user pool, made by the Cloud Control API or not, and whether AWS refuses to delete it.
   def is_pool: .type == "aws_cognito_user_pool"
     or (.type == "aws_cloudcontrolapi_resource" and (.change.before // .change.after // {}).type_name == "AWS::Cognito::UserPool");
@@ -78,7 +82,7 @@ jq -r --arg env "$name" --arg first "$first" --argjson settings "$settings" --ar
     | map(select(.[0].module as $m
         | (map(.rest | sub("\\[.*$"; ""; "p")) | unique) as $made
         | ($sources[$m] // "" | startswith("../../terraform/"))
-          or ($made - rdks | length) > 0
+          or ($made - rdks | map(select(of_names | not)) | length) > 0
           or ($made == ["aws_cloudwatch_log_group.this"] and ($sources | has($m) | not))))
     | add // [];
   def shown_address: gsub("[`\r\n]"; "") | .[:300];
@@ -163,9 +167,11 @@ jq -r --arg env "$name" --arg first "$first" --argjson settings "$settings" --ar
       | "`\(.address | shown_address)`"];
   # The same for queues. What protects one is that it lacks the tag with which the apply role
   # may delete it. A tag that the plan does not know may be that one.
-  # A CDN has the same.
+  # A CDN and a secret have the same.
   def queues: .resource_changes[]? | select(.type == "aws_sqs_queue");
   def cdns: .resource_changes[]? | select(.type == "aws_cloudfront_distribution");
+  def secrets: .resource_changes[]? | select(.type == "aws_secretsmanager_secret");
+  def secrets_deleted: [secrets | select(.change.actions | index("delete")) | "`\(.address | shown_address)`"];
   def cdns_deleted: [cdns | select(.change.actions | index("delete")) | "`\(.address | shown_address)`"];
   def queues_deleted: [queues | select(.change.actions | index("delete")) | "`\(.address | shown_address)`"];
   def deletable: [objects | .tags, .tags_all | objects | .["rdk:deletable"]] | index("true") != null;
@@ -177,6 +183,7 @@ jq -r --arg env "$name" --arg first "$first" --argjson settings "$settings" --ar
       | "`\(.address | shown_address)`"];
   def queues_unprotected: loses_protection([queues]);
   def cdns_unprotected: loses_protection([cdns]);
+  def secrets_unprotected: loses_protection([secrets]);
   # The same for user pools, whoever made them, and the addresses that people log in at.
   def pools: .resource_changes[]? | select(is_pool);
   def pools_deleted: [pools | select(.change.actions | index("delete")) | "`\(.address | shown_address)`"];
@@ -186,6 +193,18 @@ jq -r --arg env "$name" --arg first "$first" --argjson settings "$settings" --ar
       | "`\(.address | shown_address)`"];
   def logins_deleted: [.resource_changes[]? | select(.type == "aws_cognito_user_pool_domain" and (.change.actions | index("delete")))
     | "`\(.address | shown_address)`"];
+  # A pool that is there now and gets a domain name for its login pages. Taking one away is above.
+  # If its passkeys are for that name already, an earlier deployment stopped before it was made.
+  def module_of: sub("\\.?[a-z0-9_]+\\.[A-Za-z0-9_-]+(\\[[^\\]]*\\])?$"; "");
+  def passkeys:
+    first((try (if has("web_authn_configuration") then .web_authn_configuration[0].relying_party_id
+                else .desired_state | fromjson | .WebAuthnRelyingPartyID end | strings) catch empty), "");
+  def logins_named:
+    [pools | select(.change.before != null and (.change.actions | index("delete") | not)) | {mod: (.address | module_of), id: (.change.before.id // ""), was: (.change.before | passkeys), will: (.change.after // {} | passkeys)}] as $there
+    | [.resource_changes[]? | select(.type == "aws_cognito_user_pool_domain" and .change.actions == ["create"] and (.change.after.domain | strings | contains(".")))
+      | (.address | module_of) as $mod | (.change.after.user_pool_id // "") as $id | .change.after.domain as $name
+      | select(any($there[]; (if $id == "" then .mod == $mod else .id == $id end) and (.was == $name and .will == $name | not)))
+      | "`\(.address | shown_address)`"];
   # The routes that go while another of the same API takes their requests: that of the same
   # path, whatever its variables are called, and of the same method, or any. Terraform puts
   # no order in the two.
@@ -211,14 +230,17 @@ jq -r --arg env "$name" --arg first "$first" --argjson settings "$settings" --ar
   | queues_unprotected as $open_queues
   | cdns_deleted as $cdns
   | cdns_unprotected as $open_cdns
+  | secrets_deleted as $secrets
+  | secrets_unprotected as $open_secrets
   | pools_deleted as $pools
   | pools_unprotected as $open_pools
   | logins_deleted as $logins
+  | logins_named as $named
   | swapped as $swapped
   # Those of a custom module are in the warning about its resources.
   | ([log_groups | select(.change.actions | index("delete")) | .address] - [$own[].address]
       | map("`\(shown_address)`")) as $logs_deleted
-  | ([$own[] | select(.pool | not) | .type | select(holds_nothing or IN("aws_s3_bucket", "aws_dynamodb_table", "aws_sqs_queue", "aws_cloudfront_distribution", "aws_cognito_user_pool_domain") | not) | gsub("[^A-Za-z0-9_-]"; "") | .[:100]] | unique) as $types
+  | ([$own[] | select(.pool | not) | .type | select(holds_nothing or IN("aws_s3_bucket", "aws_dynamodb_table", "aws_sqs_queue", "aws_cloudfront_distribution", "aws_secretsmanager_secret", "aws_cognito_user_pool_domain") | not) | gsub("[^A-Za-z0-9_-]"; "") | .[:100]] | unique) as $types
   | [.resource_changes[]? | select(.change.actions != ["no-op"] and .change.actions != ["read"])
     | {type: .type, address: (.address | shown_address), action: action, publisher: $publishers[.address]}] as $changes
   | ($changes | map(select(.action == "create" or .action == "replace")) | length) as $add
@@ -241,9 +263,12 @@ jq -r --arg env "$name" --arg first "$first" --argjson settings "$settings" --ar
           (if ($open_queues | length) > 0 then "**Warning:** this turns off the deletion protection of a queue, or may do so. A later deployment can then delete it, with all its messages: \($open_queues | listed).\n" else empty end),
           (if ($cdns | length) > 0 then "**Warning:** this deletes or replaces a CDN, and its address is then gone for good: \($cdns | listed). While a CDN has deletion protection, the pipeline stops that before it changes anything.\n" else empty end),
           (if ($open_cdns | length) > 0 then "**Warning:** this turns off the deletion protection of a CDN, or may do so. A later deployment can then delete it, and its address is gone for good: \($open_cdns | listed).\n" else empty end),
+          (if ($secrets | length) > 0 then "**Warning:** this deletes or replaces a secret, with its value: \($secrets | listed). AWS keeps it for 30 days, in which an administrator can have it back and nothing else can have its name. While a secret has deletion protection, AWS refuses that, and the deployment fails.\n" else empty end),
+          (if ($open_secrets | length) > 0 then "**Warning:** this turns off the deletion protection of a secret, or may do so. A later deployment can then delete it, with its value: \($open_secrets | listed).\n" else empty end),
           (if ($pools | length) > 0 then "**Warning:** this deletes or replaces a user pool, with all the users in it: \($pools | listed). Everyone has to be added again. While a pool has deletion protection, the pipeline stops that before it changes anything.\n" else empty end),
           (if ($open_pools | length) > 0 then "**Warning:** this turns off the deletion protection of a user pool, or may do so. A later deployment can then delete it, with all its users: \($open_pools | listed).\n" else empty end),
           (if ($logins | length) > 0 then "**Warning:** this deletes or replaces a login address. Nobody can log in there afterwards, and a passkey that was made for it works nowhere else: \($logins | listed). While the pool has deletion protection, the pipeline stops that before it changes anything.\n" else empty end),
+          (if ($named | length) > 0 then "**Warning:** this gives the login pages of a user pool a domain name: \($named | listed). Every passkey that people have now stops working, as it is for the old address. While the pool has deletion protection, the pipeline stops that before it changes anything.\n" else empty end),
           (if ($swapped | length) > 0 then "**Warning:** requests of these calls of an API may fail for a moment, as their routes are deleted and made again: \($swapped | listed). That is so for every caller.\n" else empty end),
           (if ($types | length) > 0 then "**Warning:** this deletes or replaces resources of your own Terraform: \([$types[:20][] | "`\(.)`"] | join(", "))\(if ($types | length) > 20 then " and \(($types | length) - 20) more types" else "" end). If they hold data, it is lost unless you have moved it.\n" else empty end),
           (if ($shorter | length) > 0 then "**Warning:** this keeps logs for a shorter time, or may do so. Logs that are older than the new time are deleted: \($shorter | listed).\n" else empty end),

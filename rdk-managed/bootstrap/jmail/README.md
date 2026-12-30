@@ -18,7 +18,8 @@ repository. When they are out of date it warns (an annotation on the run),
 since the pipeline does not upgrade them: review this directory and deploy it
 again. An apply job also fails, before Terraform runs, when the roles are
 older than this repository needs (the stack's `RolesVersion` output is lower,
-or missing), or were deployed for another `RolePath`, `BoundaryPolicyName`,
+or missing), lack a domain name that the deployment file has, or were deployed for
+another `RolePath`, `BoundaryPolicyName`,
 `ParameterPath`, `PublishedPath` or `ProjectPublishedPath`;
 a plan warns that it will. Both only warn if the topic that alarms go to is not there, or if
 nobody gets what is sent to it.
@@ -144,7 +145,7 @@ AWS_PROFILE=<an admin profile for the account> ./bootstrap.sh
 
 Run it from this directory's branch once you have reviewed it: before the first pull
 request, as its plan needs these stacks. It does not ask before it deploys, unless the
-definitions ask for permissions of their own. It needs the
+definitions ask for permissions of their own, or an environment has domain names. It needs the
 AWS CLI (version 2) and `jq`. It uses the one deployment in
 `rdk-managed/deployments/` whose `accounts` include `jmail`. When several do (a
 copy of this repository sits beside it, say), it stops and lists them, and you
@@ -170,12 +171,13 @@ error. Then it checks every stack, in each region and for each environment:
   directory only you can read, and removes it when it ends; and
 - stops on a roles stack that is another repository's or cannot be updated,
   and asks about what the repository's own Terraform may do, if that is new or
-  no longer needed; and
+  no longer needed, and in the same way about domain names, their zones and
+  roles; and
 - looks for `rdk-alarms`, a topic that older versions of rdk made, and asks whether to delete it if
   nothing uses it any more: see [The topic that rdk made before](#the-topic-that-rdk-made-before).
 
-If it stops there, or an answer about permissions is no, nothing was changed. Only after the last
-answer it deploys, region by region: the account stack, with termination protection,
+If it stops there, or an answer about permissions or names is no, nothing was changed. Only after
+the last answer it deploys, region by region: the account stack, with termination protection,
 then each roles stack, all with `aws cloudformation deploy`. It deploys copies that it
 made of the files when it started, so what it showed. It stops first if someone else
 changed one of the stacks meanwhile. If a deployment fails, it says which stacks are
@@ -222,7 +224,14 @@ Roles stack `jmail-core-test-rdk-bootstrap`
 | `AlarmTopic` | from `environments.test.stack_parameters.AlarmTopic` in the deployment's JSON |
 | `ApplyRoleName` | `jmail-core-test-rdk-apply` |
 | `BoundaryPolicyName` | `jmail-core-test-rdk-boundary` |
+| `CertificateNames` | from `environments.test.stack_parameters.CertificateNames` in the deployment's JSON |
 | `DeployPolicyName` | `jmail-core-test-rdk-deploy` |
+| `DnsNames` | from `environments.test.stack_parameters.DnsNames` in the deployment's JSON |
+| `DnsProofNames` | from `environments.test.stack_parameters.DnsProofNames` in the deployment's JSON |
+| `DnsReadRoles` | from `environments.test.stack_parameters.DnsReadRoles` in the deployment's JSON |
+| `DnsWriteRoles` | from `environments.test.stack_parameters.DnsWriteRoles` in the deployment's JSON |
+| `DnsZoneArns` | from `environments.test.stack_parameters.DnsZoneArns` in the deployment's JSON |
+| `DnsZoneIds` | from `environments.test.stack_parameters.DnsZoneIds` in the deployment's JSON |
 | `Environment` | `test` |
 | `ParameterPath` | `/jmail-core/test/` |
 | `PlanRoleName` | `jmail-core-test-rdk-plan` |
@@ -449,6 +458,8 @@ A project with an older rdk makes it again when someone runs that project's `boo
     and `/jmail-core/<environment>/*` for log groups);
   - give a queue to a function by an event source mapping, only with those tags, and only to a
     function of this environment;
+  - create empty secrets in AWS Secrets Manager, only with those tags and names, and change their
+    tags. It cannot read, set or replace a secret's value, bring an old one back, or say who may read it;
   - create Bedrock application inference profiles, each for one model, in any
     region, only with those tags. AWS gives them no name to hold them to;
   - create API Gateway HTTP APIs, only with those tags, and what is in them. AWS gives
@@ -473,10 +484,21 @@ A project with an older rdk makes it again when someone runs that project's `boo
   - create CloudWatch alarms, only under this environment's names (AWS does not show it the tags of
     a new one), and only if all that an alarm does is send to SNS topics. It cannot send to a topic
     itself, or change one, or who gets what is sent;
+  - write and delete CloudWatch dashboards, only under this environment's names, as rdk's have no tags;
   - create CloudFront distributions, only with those tags, as AWS gives them no name to hold them
     to, and their functions and firewalls (AWS WAF, always in N. Virginia), with those tags and this
     environment's names. It can also create and delete the origin access controls that let a
     distribution read a bucket, and subscribe a distribution to CloudFront's Free plan, or end that;
+  - for the domain names that the deployment file gives an environment, and no others: change their
+    address records (A and AAAA) and the records that prove them to AWS (CNAME, below the name), ask
+    for certificates for them, only with those tags, and take on the roles that write in zones
+    elsewhere. No role here can make, change or delete a zone, or change a record for email.
+    Cognito may change CloudFront distributions with its credentials, to serve such a name, but
+    none with another project's or environment's tags;
+  - create the APIs of live updates (AppSync Events), only with those tags, as AWS gives them no name to
+    hold them to, and their namespaces, with those tags and this environment's names. AWS has no
+    tags for the data source through which such an API asks a function, so its name alone holds it.
+    It can neither make nor see an API's key, and neither listen nor send;
   - ask AWS's Cloud Control API for any change, as that is how pools are made. AWS judges
     each change by what this role may do itself, so this adds nothing to this list;
   - make, change, delete and read the account's settings for where AWS sends logs, only
@@ -486,9 +508,10 @@ A project with an older rdk makes it again when someone runs that project's `boo
     the environment's IAM path and with its permissions boundary:
     - `test`: path `/rdk/jmail-core/test/`, boundary `jmail-core-test-rdk-boundary`;
   - change and delete those that already carry both tags and, for roles, the
-    boundary. A queue or a distribution can be deleted only if it also has the tag `rdk:deletable`, which rdk
-    gives it when its definition has `deletion_protection: false`;
-  - pass such roles to Lambda, and to nothing else.
+    boundary. A queue, a secret or a distribution can be deleted only if it also has the tag
+    `rdk:deletable`, which rdk gives it when its definition has `deletion_protection: false`. A secret
+    can only be deleted so that AWS keeps it for 30 days, in which an administrator can restore it;
+  - pass such roles to Lambda and AppSync, and to nothing else.
 
   Every other service is refused. Whatever else it is given, it cannot change
   its own two roles, their policies, the boundary, any CloudFormation stack, the GitHub OIDC
@@ -502,11 +525,18 @@ A project with an older rdk makes it again when someone runs that project's `boo
   They can read the settings of a user pool only if it has both tags, and the names
   and login addresses of every pool in the account and region.
 - Both roles can read the settings of this environment's alarms, and those of the topic that they go to:
-  how many get what is sent to it, but not who.
+  how many get what is sent to it, but not who. They can read the dashboards with this environment's names too.
+- Both roles can read the settings of this environment's secrets: whether there is a value and since when,
+  but not the value.
 - Both roles can read the settings of this environment's CloudFront distributions, functions and
   firewalls. A distribution has no name, so they can read one with neither tag too, with any secret
   header that it sends to its origin. They can also read every origin access control and pricing
   plan of the account, as AWS has no tags for those.
+- Both roles can read every record of the Route 53 zones that the environment's names are in, as AWS
+  cannot limit that to some names, and the certificates of this environment. A certificate has no
+  name, so they can read one with neither tag too.
+- Both roles can read the settings of this environment's live updates. An API of AppSync has no name,
+  so they can read one with neither tag too, but never the keys of one.
 - Both roles can read every address that a project publishes for others in the same
   environment, in the path listed above. They can also list the names and descriptions of
   all parameters in the account and region, as AWS cannot narrow that, but not their values.
@@ -514,7 +544,9 @@ A project with an older rdk makes it again when someone runs that project's `boo
   included: files, table rows, messages, log events, vectors, secrets,
   parameters that are not published addresses, and users.
   Nor can they decrypt anything themselves, call a function or an API's method, or
-  become another role. This environment's state is the only file they can read.
+  become another role, but for those with which the deployment file reaches a zone: the plan role
+  the one to read, and the apply role the one to write. This environment's state is the only file
+  they can read.
   (The apply role may also look for a state at the top of the state bucket, where
   Terraform asks first and rdk keeps nothing. Put nothing there.)
   This is a denial, so nothing else that allows it helps. The roles of Lambda
@@ -524,9 +556,13 @@ A project with an older rdk makes it again when someone runs that project's `boo
   send X-Ray traces, ask for credentials that can do less than the role itself
   (only a function with `limits` does), list, read, write and delete objects in
   this environment's buckets, and get, query, write and delete rows in its tables,
-  but never scan one, send, receive and delete messages in its queues, call HTTP APIs, and add, list
+  but never scan one, send, receive and delete messages in its queues, read the current and the previous
+  value of its secrets, call HTTP APIs and this environment's own functions, send its live updates, and add, list
   and delete the secrets of the apps in its user pools, for the tests of a deployment to log
-  in (a list never shows a secret). It cannot use this environment's state bucket. The
+  in (a list never shows a secret). It can do the last in a user pool of another project too, if that
+  has the same `rdk:environment` and names this project in its tag `rdk:test-logins-for`, which only
+  that project can set. And it can read any number that CloudWatch has for the account, which
+  rdk's own function does for the alarms of CDNs. It cannot use this environment's state bucket. The
   apply role cannot remove the boundary from a role, replace it, or change what
   it allows.
 
@@ -554,9 +590,16 @@ apply job runs can use everything it may do, on purpose, and these remain:
   type in the account, the apply role can use it.
 - The apply role can set the policy of a queue, and AWS cannot limit what that says. Merged
   Terraform could let someone else send to a queue or read it.
+- AWS cannot hold the check of who may listen to live updates. rdk's module gives each namespace one, and
+  other Terraform could make a namespace without, or put one, with this environment's name, on another
+  project's API. So look for `aws_appsync_channel_namespace` in its pull requests.
+- AWS ignores tags when a function sends a live update, so the boundary holds that to the namespace's name.
+  Another project's whose name begins with this environment's is open to a role whose own policy allows it.
 - An alarm can send to any SNS topic, and AWS does not ask whether the one who makes it may. Merged
   Terraform could point one at another topic of the account that lets CloudWatch publish.
 - An alarm that something else made, with a name that fits and none of rdk's tags, can be changed.
+  So can such a dashboard, and it can be deleted too. The pipeline stops before `kind: dashboard` replaces
+  one that is there. It does not look at a dashboard in Terraform of your own.
 - AWS cannot limit origin access controls and pricing plans to a project. The apply role could delete
   another project's origin access control, but AWS refuses that while a distribution uses it, and the
   role cannot change one. It could end another project's Free plan: that site keeps working, and is
@@ -564,14 +607,23 @@ apply job runs can use everything it may do, on purpose, and these remain:
   approve a paid plan, or change to one.
 - A CloudFront function can be created under any name that is free, as AWS's list of permissions has no
   resource for that. Changing one needs this environment's name.
+- An environment with a domain name can change the settings of a CloudFront distribution that has
+  neither tag. AWS's guide asks for that permission on all, as Cognito serves a login name from a
+  distribution of AWS's own. One with another project's or environment's tag is refused.
+- Where the deployment file has roles of your own for a zone, what those allow is yours to check.
 - If a definition is allowed `cloudfront:DeleteDistribution`, the apply role can delete a
   distribution with or without the tag `rdk:deletable`.
 - If a definition is allowed `sqs:DeleteQueue` on this environment's names, the apply role can
   delete every queue of it, with or without the tag `rdk:deletable`.
+- The apply role can make a new secret with a value in it, which AWS does not show to its permissions.
+  rdk's own Terraform never does, as the value would be in the state.
+- Merged code can add a function that reads a secret of this environment and sends it anywhere.
+- If a definition is allowed `secretsmanager:*` on this environment's names, the apply role can replace
+  or delete every secret of it. It still cannot read one.
 - If a definition is allowed to change a table's rows, the apply role can have the
   old ones returned by the change.
 - A role that someone else puts in the environment's path, with a name that fits
-  and without the boundary, can be passed to a Lambda function. Put nothing else there.
+  and without the boundary, can be passed to a Lambda function or to AppSync. Put nothing else there.
 - The boundary does not limit what a resource's own policy grants directly to a
   session of a role.
 - S3 ignores a bucket's tags while access control by tag is off, so names decide.

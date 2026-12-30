@@ -68,13 +68,21 @@ runs:
         RDK_PIPELINE: ${{ github.action_path }}/../..
         RDK_ENVIRONMENT_NAME: ${{ inputs.environment }}
       run: '"$RDK_PIPELINE/apply.sh" "$RDK_ENVIRONMENT_NAME"'
-    # The tests' own job has no other way to get them: its role cannot read Terraform's state.
+    # The tests' own jobs have no other way to get them: they cannot read Terraform's state.
     # Before the hook, so that they are there if it fails and only that is put right.
     - if: steps.apply.outputs.deploy_tests != ''
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: rdk-deploy-tests-${{ inputs.environment }}
         path: ${{ steps.apply.outputs.deploy_tests }}
+        overwrite: true
+        if-no-files-found: error
+        retention-days: 7
+    - if: steps.apply.outputs.browser_tests != ''
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: rdk-browser-tests-${{ inputs.environment }}
+        path: ${{ steps.apply.outputs.browser_tests }}
         overwrite: true
         if-no-files-found: error
         retention-days: 7

@@ -30,8 +30,8 @@ type source interface {
 }
 
 // JWTClaim is a claim of the token that the API's JWT authorizer has checked. The input has
-// to be an events.APIGatewayV2HTTPRequest. Use a claim that the caller cannot change, such
-// as sub.
+// to be an events.APIGatewayV2HTTPRequest, or a TokenHolder. Use a claim that the caller cannot
+// change, such as sub.
 func JWTClaim(name, claim string) Value { return Value{name, jwtClaim(claim)} }
 
 // IAMRole is the name of the role that signed the request, as the API's IAM authorizer says.
@@ -66,16 +66,27 @@ func authorizer(in any) *events.APIGatewayV2HTTPRequestContextAuthorizerDescript
 	return request.RequestContext.Authorizer
 }
 
+// TokenHolder is an input of rdk's own that comes with a login token, whose signature and
+// expiry AWS has checked: a request to listen to live updates. TokenClaim is "" for a claim that
+// the token does not have.
+type TokenHolder interface{ TokenClaim(name string) string }
+
 type jwtClaim string
 
 func (c jwtClaim) check(in reflect.Type) error {
 	if c == "" {
 		return errors.New("the claim has no name")
 	}
+	if in.Implements(reflect.TypeFor[TokenHolder]()) {
+		return nil
+	}
 	return checkHTTP(in)
 }
 
 func (c jwtClaim) read(_ context.Context, in any) (string, error) {
+	if holder, ok := in.(TokenHolder); ok {
+		return holder.TokenClaim(string(c)), nil // an empty value is refused later
+	}
 	a := authorizer(in)
 	if a == nil || a.JWT == nil {
 		return "", refused("the request has no JWT")

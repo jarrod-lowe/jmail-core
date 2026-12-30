@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ts-lint.sh: checks the TypeScript of every typescript definition: its format (oxfmt), mistakes
+# ts-lint.sh: checks the TypeScript of every typescript and browser-tests definition: its format (oxfmt), mistakes
 # (oxlint, with rules that know the types), and types (TypeScript). None of the three runs the
 # code of a package. The settings of these tools are rdk's own, in rdk-managed/typescript. It also
 # checks the sample of an app's settings (settings_source in the definition), and the marks in
@@ -15,8 +15,9 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "$here/../settings-lib.sh"
 
 read_apps
-if [ -z "$apps" ]; then
-  echo "there is no typescript definition, so there is nothing to check"
+read_browser_tests
+if [ -z "$apps$browser_tests" ]; then
+  echo "there is no typescript definition and no browser-tests definition, so there is nothing to check"
   exit 0
 fi
 start_work
@@ -26,8 +27,8 @@ oxlint=$(tool oxlint)
 tsc=$(tool typescript)
 tsgolint=$(tool tsgolint)
 
-# suppressions prints the comments that switch a rule off and do not say why.
-suppressions() { find app/src -type f -print0 | xargs -0 awk -f "$checks_lib_dir/typescript/suppressions.awk"; }
+# suppressions <directory> prints the comments that switch a rule off and do not say why.
+suppressions() { find "$1" -type f -print0 | xargs -0 awk -f "$checks_lib_dir/typescript/suppressions.awk"; }
 
 root=$PWD
 failed=
@@ -54,29 +55,51 @@ settings_right() {
   [ -z "$found" ] || problem "the settings, or the marks for them in $page, are not right:"$'\n'"$found"
 }
 
+# right <directory> <whose it is> <tsconfig.json> <name for typescript.sh format> <what oxfmt looks at,
+# in the directory above>... looks at the code in a directory of what was staged.
+right() {
+  local code=$1 whose=$2 types=$3 name=$4
+  shift 4
+  cp "$tools_of_rdk/oxfmtrc.json" "$tools_of_rdk/oxlintrc.json" "$work/"
+  (cd "$(dirname "$code")" && try "$oxfmt" -c "$work/oxfmtrc.json" --disable-nested-config --no-ignore --check "$@") ||
+    problem "the format is not right: rdk-managed/pipeline/typescript.sh format $name corrects it"
+  if [ -z "$(find "$code" -type f \( -name '*.ts' -o -name '*.tsx' -o -name '*.mts' -o -name '*.cts' \) -print | head -n 1)" ]; then
+    problem "there is no TypeScript in $whose"
+    return 0
+  fi
+  try env OXLINT_TSGOLINT_PATH="$tsgolint" "$oxlint" -c "$work/oxlintrc.json" --type-aware --tsconfig "$types" --disable-nested-config --no-ignore --deny-warnings "$code" ||
+    problem "oxlint found something: see above"
+  try suppressions "$code" ||
+    problem "a comment that switches a rule off has to say why, after two dashes: // oxlint-disable-next-line no-eval -- the reason"
+  try "$tsc" -p "$types" --pretty false ||
+    problem "the types are not right: see above"
+}
+
 while IFS= read -r app; do
+  [ -n "$app" ] || continue
   echo "== typescript/$app"
   check_packages "$app"
   stage_app "$app" "$work/app-$app"
   bad=
   settings_right "$app"
   cd "$work/app-$app"
-  cp "$tools_of_rdk/oxfmtrc.json" "$tools_of_rdk/oxlintrc.json" .
-  (cd app && try "$oxfmt" -c ../oxfmtrc.json --disable-nested-config --no-ignore --check src index.html) ||
-    problem "the format is not right: rdk-managed/pipeline/typescript.sh format $app corrects it"
-  if [ -z "$(find app/src -type f \( -name '*.ts' -o -name '*.tsx' -o -name '*.mts' -o -name '*.cts' \) -print | head -n 1)" ]; then
-    problem "there is no TypeScript in typescript/$app/src"
-  else
-    try env OXLINT_TSGOLINT_PATH="$tsgolint" "$oxlint" -c oxlintrc.json --type-aware --tsconfig tsconfig.json --disable-nested-config --no-ignore --deny-warnings app/src ||
-      problem "oxlint found something: see above"
-    try suppressions ||
-      problem "a comment that switches a rule off has to say why, after two dashes: // oxlint-disable-next-line no-eval -- the reason"
-    try "$tsc" -p tsconfig.json --pretty false ||
-      problem "the types are not right: see above"
-  fi
+  right app/src "typescript/$app/src" tsconfig.json "$app" src index.html
   cd "$root"
   [ -z "$bad" ] || failed+=" $app"
 done <<<"$apps"
 
+[ -z "$browser_tests" ] || stage_browser_tests "$work/browser"
+while IFS= read -r tests; do
+  [ -n "$tests" ] || continue
+  echo "== browser-tests/$tests"
+  stage_tests_of "$tests" "$work/browser"
+  bad=
+  cd "$work/browser"
+  right "browser-tests/$tests" "browser-tests/$tests" rdk-managed/browser-tests/tsconfig.json "browser-tests/$tests" "$tests"
+  cd "$root"
+  [ -z "$bad" ] || failed+=" browser-tests/$tests"
+done <<<"$browser_tests"
+
 [ -z "$failed" ] || stop "the TypeScript of these is not right:$failed. See above"
-echo "the format, the rules and the types are right: ${apps//$'\n'/, }"
+all=$({ printf '%s\n' "$apps" && printf '%s\n' "$browser_tests" | sed 's|.|browser-tests/&|'; } | sed '/^$/d')
+echo "the format, the rules and the types are right: ${all//$'\n'/, }"
