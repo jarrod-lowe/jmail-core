@@ -8,11 +8,14 @@ import (
 	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/intake"
 	api "github.com/jarrod-lowe/jmail-core/rdk-managed/api/ingest"
+	"github.com/jarrod-lowe/jmail-core/rdk-managed/lambda/ingest/limits"
 )
 
 // CommitMessage answers POST /sys/v1/types/{type}/accounts/{acct}/messages:commit, with the IDs of the message and its
 // thread once core has the message.
-func (h *Handler) CommitMessage(ctx context.Context, request api.CommitMessageRequest) (api.CommitMessageReply, error) {
+func (h *Handler) CommitMessage(
+	ctx context.Context, request api.CommitMessageRequest, caller limits.Limits,
+) (api.CommitMessageReply, error) {
 	// The contract has rules that the API's document can't say, so its own code has the last word.
 	data, err := json.Marshal(request.Body)
 	if err != nil {
@@ -26,8 +29,16 @@ func (h *Handler) CommitMessage(ctx context.Context, request api.CommitMessageRe
 	if err != nil {
 		return nil, err
 	}
-	committed, err := intake.New(h.forAccount(request.Acct), h.table, h.bucket, request.Acct).
-		Commit(ctx, h.filesOf(request.Acct), request.Type, envelope)
+	config, err := caller.OneAccount(ctx)
+	if err != nil {
+		return nil, err
+	}
+	stored, err := caller.StoredFiles(ctx)
+	if err != nil {
+		return nil, err
+	}
+	committed, err := intake.New(config, h.table, h.bucket, request.Acct).
+		Commit(ctx, stored, request.Type, envelope)
 	var invalid *intake.InvalidError
 	switch {
 	case errors.As(err, &invalid):

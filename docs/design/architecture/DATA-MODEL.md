@@ -123,6 +123,9 @@ dot. It is JSON, with a `version`, the `type`, the `envelope`, and on a message'
 media type and charset, which the envelope doesn't have. So with the files beside it, it is all that is needed to store
 the message again. Each delivery that core hasn't seen has one, so a restore loses no address.
 
+**The made-up accounts also have `mail/<acct>/limits-check/file`,** which the [check of the
+limits](README.md#isolation-and-trust) tries to read from the other account. It is no message's, and no real account has one.
+
 **In `mail/`,** examples are `…/raw-3f2a…`, `…/p1-90cc…` and `…/content-7be1…`. The hash is the file's whole SHA-256 in hex.
 It means a retry after a parser release writes a new name and isn't refused. With only part of it, a sender could make
 two files that share a name, and the second would be taken for the first. The commit records which
