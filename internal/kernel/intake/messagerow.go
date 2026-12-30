@@ -137,7 +137,7 @@ func setDeliveredTo(message rows.Item, addresses []types.AttributeValue) {
 const (
 	first  = "first"
 	last   = "last"
-	lastIn = "lastIn" // the one that came to the account last, whatever its time, less those that a rule marked read
+	lastIn = "lastIn" // the one that came to the account last, whatever its time, but see addTo
 )
 
 // arrived is, in the row of a message that came in and in that of its place in the thread, its number: 1 for the first that
@@ -176,7 +176,7 @@ func addressOf(value types.AttributeValue) contract.Address {
 // mustn't change what is inside a value, as the row from before has that too.
 //
 // Only the number and the read state go by which message came first. The thread is unread if the last one to come in is, so
-// that nobody misses one that comes late. One that a rule marked read is passed over, unless nothing else came in.
+// that nobody misses one that comes late. One that a rule marked read is passed over if the thread is unread.
 func (d *delivery) addTo(thread rows.Item, contentRev string, number int64, read bool) {
 	e := d.envelope
 	in := e.Direction == contract.DirectionIn
@@ -206,7 +206,7 @@ func (d *delivery) addTo(thread rows.Item, contentRev string, number int64, read
 			thread[onlyFrom] = mapValue(rows.Item{"kind": rows.Text(from.Kind), "value": rows.Text(from.Value)})
 		}
 	}
-	if in && (!read || thread[lastIn] == nil) {
+	if unread, _ := thread["unread"].(*types.AttributeValueMemberBOOL); in && (!read || unread == nil || !unread.Value) {
 		thread[lastIn], thread["unread"] = rows.Text(at), &types.AttributeValueMemberBOOL{Value: !read}
 	}
 	thread[arrived] = rows.Number(number)

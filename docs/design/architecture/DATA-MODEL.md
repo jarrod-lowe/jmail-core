@@ -291,8 +291,8 @@ kept out, and doesn't try again for ever.
 
 Each message has `read`. A thread is unread when its **latest incoming message** is unread, and a
 thread with none is read. The latest is the one that arrived last, whatever its time (the owner, 2026-12-31; it was the one with
-the latest time). **A message that a rule marked read is passed over** in finding the latest, so it can't hide an
-unread one before it. The thread row holds the result, updated in the same commit.
+the latest time). **A message that a rule marked read is passed over** while the thread is unread, so it can't hide
+the unread one before it. The thread row holds the result, updated in the same commit.
 
 - **Marking a thread read or unread marks that same message,** even when a reply of yours is newer. Marking all of a
   thread's messages is a separate option. Until it comes, a client can mark single ones (5.6).

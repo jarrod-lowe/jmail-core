@@ -387,8 +387,8 @@ func (m *Modifier) incoming(ctx context.Context, thread string, members []member
 	return found, nil
 }
 
-// The names in a thread's row of the position of the last message that came in, less those that a rule marked read, and of
-// the number of the last one. There is no lastIn if nothing came in, or in a thread from before step 4.4.
+// The names in a thread's row of the position of the last message that came in, and of its number. When a
+// rule marks read, lastIn can be an earlier one. There is none if nothing came in, or in a thread from before step 4.4.
 const (
 	lastIn  = "lastIn"
 	arrived = "arrived"

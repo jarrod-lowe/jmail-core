@@ -601,6 +601,7 @@ Not planned in detail. Each gets its own goals and pull requests when its turn c
 | **Spam check** | [The rule](architecture/RULES.md#spam-check) and its plugin | Plugins, and 12.2, which knows who you have written to |
 | **Rules that send** | [An automatic reply](architecture/RULES.md#later-sending) | Goal 12, and your decision |
 | **More for rules** | [Patterns of your own](architecture/MODULES.md#later-patterns-of-your-own), [tags of your own](architecture/RULES.md#tags), and [more summarisers](architecture/RULES.md#summaries) | A real need for each. Your decision on any summariser |
+| **Read and unread by rules** | Whether to move more of it into the rules (the owner, 2026-12-31). Since 5.4 a rule chooses only [how a message starts](architecture/DATA-MODEL.md#read-state). The rest is special in core's code: `read` is a detail of a message and not a label, core works out whether a thread is unread, and which message a mark is on, `unread` is a list with no label, and a mark by hand runs no rules | Your decision, perhaps with 9.1, when a move by hand first runs rules |
 | **Files over 5 GB** | Uploading one in parts, as S3 takes at most 5 GB in one upload (the owner, 2026-12-30) | A type of message that has any |
 | **Opening `winmail.dat`** | Taking out the files that some Outlook emails wrap in one (the owner, 2026-12-30) | Real email that has one |
 | **Other people** | Invites, storage quotas, closing an account, a second kind of login | Someone else wanting an account |

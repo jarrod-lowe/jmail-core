@@ -451,6 +451,11 @@ func TestARuleThatMarksRead(t *testing.T) {
 	with(t, &rules.Starting, append([]rules.Rule{alone}, was...)...)
 	_, first := w.stores(said(t, 0, "ana"))
 	w.isRead(first, true, true)
+	_, newer := w.stores(said(t, 4, "ana")) // of messages that are all read, a mark is on the last
+	w.isRead(newer, true, true)
+	if at := text(w.rowOf(first.ThreadID)[lastIn]); newer.ThreadID != first.ThreadID || !strings.HasSuffix(at, "#"+newer.MessageID) {
+		t.Error("the thread's read state isn't that of the last message, or that is in another thread")
+	}
 
 	rules.Starting = was
 	_, second := w.stores(unread)
@@ -463,7 +468,7 @@ func TestARuleThatMarksRead(t *testing.T) {
 	rules.Starting = append([]rules.Rule{alone}, was...)
 	_, third := w.stores(said(t, 2, "ana"))
 	w.isRead(third, true, false)
-	if after := w.rowOf(first.ThreadID); text(after[lastIn]) != newest || w.number(after[arrived]).Int64() != 3 {
+	if after := w.rowOf(first.ThreadID); text(after[lastIn]) != newest || w.number(after[arrived]).Int64() != 4 {
 		t.Error("the thread's read state is no longer that of the unread message, or the read one has no number")
 	}
 
