@@ -181,7 +181,7 @@ hybrid](ARCHITECTURE-CANDIDATES.md#two-hybrids-are-worth-keeping-in-view), befor
 | --- | --- | --- | --- |
 | 2.1 🔑 | core | User pool, managed login and app client, with [every setting in SECURITY.md](architecture/SECURITY.md#sessions). The app client is for the command line, so it returns to `localhost` | Someone made by hand can add a passkey and log in. **Done (2026-12-30)** |
 | 2.2 🔑 | core | [A way for the tests to log in](RDK-REQUIREMENTS.md#the-test-login) with no person there | The tests after a deploy get a token with our scope. It reaches nothing in prod |
-| 2.3 | core | `/v1/*` needs a login token with jmail's own scope. The tests after each deploy, and `make cold-start`, now log in this way | No token, an ID token and a token without the scope are each refused |
+| 2.3 | core | `/v1/*` needs a login token with jmail's own scope. The tests after each deploy, `make cold-start`, and how `make sample` reads the list, now log in this way | No token, an ID token and a token without the scope are each refused |
 | 2.4 | core | Rows for users, logins and memberships. The operator command that creates a user and links an issuer and `sub`. `startup` reads them | Startup names the user and account. A valid login with no rows gets `forbidden`, as the test login does in prod |
 | 2.5 | core | The `jmail` command: `jmail login` opens Cognito's page in a browser, using a maintained OAuth library. `jmail call GET /threads` calls anything and prints the reply | You drive the API as yourself. No token is printed or left readable by others. **`jmail login` and `jmail logout` are done (2026-12-30):** the owner used both with the real login pages. `jmail call` waits for 2.3 |
 | 2.6 | core | The OpenAPI document, starting with `startup` and the errors. Tests check replies against it | A reply that doesn't match fails CI. **Done (2026-12-30)** |
@@ -226,8 +226,8 @@ any of the email work. The email and `ses-mail` PRs can go on beside core's.
 | 3.4 | core | The `files` bucket, versioned, and `messages:prepare` returning upload links | A file with the wrong checksum is refused. **Done (2026-12-30)** |
 | 3.5 | core | The [commit helper](architecture/DATA-MODEL.md#commits): one transaction, a condition on everything read, retries | A random test with commits racing each other ends correct |
 | 3.6 | core | `messages:commit`: stores the envelope, then the message, a thread of its own and the log row | The same delivery sent twice, or killed at any step, leaves one message. **Done (2026-12-30)** |
-| 3.7 | core | Commits also write the list rows (`inbox`, `all`, `unread`) and each month's totals. `startup` and `GET /threads` read them | Newest first, one page, with the right unread count. **Built (2026-12-30),** and still to be tried in AWS |
-| 3.8 | core | `typekit`, also a tagged module: the signed client. `make sample` sends a sample message through it | **It comes back from `GET /threads`** |
+| 3.7 | core | Commits also write the list rows (`inbox`, `all`, `unread`) and each month's totals. `startup` and `GET /threads` read them | Newest first, one page, with the right unread count. **Done (2026-12-30)** |
+| 3.8 | core | `typekit`, also a tagged module: the signed client. `make sample` sends a sample message through it | **It comes back from `GET /threads`**. **Built (2026-12-30),** and still to be tried in AWS |
 | 3.9 | core | [Registration](architecture/TYPE-CONTRACT.md#1-registration): core takes a type's manifest, and `typekit` sends it. `startup` lists the types, and `GET /v1/words` gives their [words and core's](architecture/PROTOCOL.md#languages) | A bad manifest is refused, and the last good one stays. So is an incomplete `en`, or a changed `audience`. `contract` finds the first two in CI |
 | 3.10 🔑 | email | New repo: an rdk project with nothing in it, with the same checks as core | An empty apply succeeds |
 | 3.11 🔑 | email | The queue `received`, its dead-letter queue and alarm, and a `receive` that always fails. Publishes the queue's address and `receive`'s role. **Built and tried in test (2026-12-30), alarm included. Still to do: publishing the role,** which rdk can't do. 3.12 needs the role | A hand-made event ends in the dead-letter queue (**it does**), and the alarm reaches you (**it does**, through Pushover) |
@@ -329,7 +329,7 @@ Bedrock calls cost money, so the first one needs your approval.
 
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
-| 6.1 🔑 | core | Stream → Pipe → bus → rule → `index` queue → `enrich` stub | Storing a message counts one event, holding IDs only |
+| 6.1 🔑 | core | Stream → Pipe → bus → rule → `index` queue → `enrich` stub. The [`correlationId`](architecture/README.md#running-it) comes with it, in the API, `typekit` and the log | Storing a message counts one event, holding IDs only |
 | 6.2 🔑 | core | The vector bucket, and permission for the embedding model. Account setup creates the index, from Go | All ten fields, confirmed as `ENHANCED`. Credentials for another account are refused |
 | 6.3 | core | Splitting text into chunks, counted the same way by `ingest` and `enrich` | Matches [SEARCH-DESIGN.md](SEARCH-DESIGN.md) on made-up mail |
 | 6.4 | core | `enrich` embeds and stores | A new message is in the index within minutes |

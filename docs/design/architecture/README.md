@@ -138,8 +138,8 @@ may want](CLIENT-NEEDS.md) is a list to check core against, and nothing in it is
 ```text
 jmail-core/
   contract/     Go module, tagged contract/vX.Y.Z: types, JSON Schemas, no dependencies
-  typekit/      Go module, tagged typekit/vX.Y.Z: /sys/v1 client, SQS worker, logging, tracing,
-                fake core server, conformance tests
+  typekit/      Go module, tagged typekit/vX.Y.Z: /sys/v1 client and a fake core server. Conformance
+                tests later, once there is a type to run them
   internal/
     kernel/     protocol, auth, commit, files, events, type registry
     features/   threads, labels, rules, people, search, summaries, uploads, accounts, actions
@@ -160,7 +160,8 @@ jmail-email/
   email drifted 118 releases apart without anything noticing.
 - **Features inside core stay apart** through Go `internal/` packages and an import linter. A
   feature exposes one `api` package. The kernel imports no feature.
-- **Carried over from the old code:** `textproc`, `logging` and `awsinit` to core or `typekit`;
+- **`typekit` has no queue worker, logging or tracing** (the owner, 2026-12-30), as rdk supplies all three.
+- **Carried over from the old code:** `textproc` to core;
   `charset`, `headers` and the MIME parser to `jmail-email`. Each has some JMAP shape to remove.
 - **The web client (0.2) has its own home,** [`jmail-web`](https://github.com/jarrod-lowe/jmail-web), because it
   versions and deploys apart from both. See [decision 7](#decisions-for-the-owner). Everything on the UI's side
@@ -313,7 +314,8 @@ Carried over from [the candidates](../ARCHITECTURE-CANDIDATES.md#shared-elements
 (OpenTelemetry, as rdk sets it up), about 12 alarms, up to 3 dashboards, Terraform with a Makefile, `make
 reset` with a dry run, a generated test user and `make get-token`, and automatic dependency
 updates. Each repo has its own alarms. A `correlationId` starts at the type's queue and follows a
-message through `ingest`, the commit log and every event.
+message through `ingest`, the commit log and every event. It comes with the events, in step 6.1 of the
+[plan](../IMPLEMENTATION-PLAN.md), as nothing reads it before (the owner, 2026-12-30).
 
 **Retention rules by type** (call recordings, say) are a setting in core that deletes in the usual way. Not built
 until a type needs it.
