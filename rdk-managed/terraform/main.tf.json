@@ -126,22 +126,35 @@
       },
       "log_group_name": "${replace(replace(var.names[\"core\"][\"log_group_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
       "name": "${replace(replace(var.names[\"core\"][\"name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "pools": {
+        "people": {
+          "client_ids": "${module.people.client_ids}",
+          "issuer": "${module.people.issuer}",
+          "test_client_ids": "${module.people.test_client_ids}"
+        }
+      },
       "providers": {
         "aws": "aws",
         "aws.untagged": "aws.untagged"
       },
       "routes": {
         "GET /sys/v1/checks/limits": {
-          "authorization": "AWS_IAM",
-          "function": "api"
+          "authorization": "JWT",
+          "function": "api",
+          "pool": "people",
+          "scope": "${module.people.scopes[\"api\"]}"
         },
         "GET /v1/accounts/{acct}/threads": {
-          "authorization": "AWS_IAM",
-          "function": "api"
+          "authorization": "JWT",
+          "function": "api",
+          "pool": "people",
+          "scope": "${module.people.scopes[\"api\"]}"
         },
         "GET /v1/startup": {
-          "authorization": "AWS_IAM",
-          "function": "api"
+          "authorization": "JWT",
+          "function": "api",
+          "pool": "people",
+          "scope": "${module.people.scopes[\"api\"]}"
         },
         "POST /sys/v1/types/{type}/accounts/{acct}/messages:commit": {
           "authorization": "AWS_IAM",
@@ -160,8 +173,10 @@
           "function": "ingest"
         },
         "PUT /sys/v1/checks/made-up-rows": {
-          "authorization": "AWS_IAM",
-          "function": "made-up-rows"
+          "authorization": "JWT",
+          "function": "made-up-rows",
+          "pool": "people",
+          "scope": "${module.people.scopes[\"api\"]}"
         }
       },
       "source": "./modules/http-api"
@@ -369,7 +384,7 @@
                 "A#madeup2#OWN",
                 "A#madeup2#STATE",
                 "ADDR#madeup#*",
-                "LOGIN#iam#*"
+                "LOGIN#*"
               ],
               "variable": "dynamodb:LeadingKeys"
             },
@@ -422,7 +437,8 @@
             "http://localhost:8765/callback"
           ],
           "scopes": [
-            "api"
+            "api",
+            "unused"
           ]
         }
       },
@@ -430,10 +446,16 @@
       "name": "${replace(replace(var.names[\"people\"][\"name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
       "project": "jmail-core",
       "scopes": {
-        "api": "Read and change your own messages"
+        "api": "Read and change your own messages",
+        "unused": "Nothing, as no call takes it"
       },
       "source": "./modules/user-pool",
       "test_logins": {
+        "outsider": {
+          "scopes": [
+            "unused"
+          ]
+        },
         "tester": {
           "scopes": [
             "api"
@@ -480,14 +502,10 @@
           ],
           "effect": "Allow",
           "resources": [
-            "${module.core.execution_arn}/$default/GET/sys/v1/checks/limits",
-            "${module.core.execution_arn}/$default/GET/v1/accounts/*/threads",
-            "${module.core.execution_arn}/$default/GET/v1/startup",
             "${module.core.execution_arn}/$default/POST/sys/v1/types/*/accounts/*/messages:commit",
             "${module.core.execution_arn}/$default/POST/sys/v1/types/*/accounts/*/messages:prepare",
             "${module.core.execution_arn}/$default/POST/sys/v1/types/*/addresses:resolve",
-            "${module.core.execution_arn}/$default/PUT/sys/v1/checks/accounts/*/limits",
-            "${module.core.execution_arn}/$default/PUT/sys/v1/checks/made-up-rows"
+            "${module.core.execution_arn}/$default/PUT/sys/v1/checks/accounts/*/limits"
           ]
         },
         {
@@ -496,7 +514,6 @@
           ],
           "effect": "Deny",
           "resources": [
-            "${module.core.execution_arn}/$default/GET/v1/accounts/*/*/threads",
             "${module.core.execution_arn}/$default/POST/sys/v1/types/*/*/accounts/*/messages:commit",
             "${module.core.execution_arn}/$default/POST/sys/v1/types/*/accounts/*/*/messages:commit",
             "${module.core.execution_arn}/$default/POST/sys/v1/types/*/*/accounts/*/messages:prepare",
@@ -526,6 +543,7 @@
       "source": "./modules/deploy-tests",
       "values": {
         "RDK_API_CORE_URL": "${module.core.url}",
+        "RDK_API_PEOPLE_TEST_LOGIN_OUTSIDER": "${module.people.test_logins[\"outsider\"]}",
         "RDK_API_PEOPLE_TEST_LOGIN_TESTER": "${module.people.test_logins[\"tester\"]}"
       }
     }

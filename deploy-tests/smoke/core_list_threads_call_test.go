@@ -13,6 +13,7 @@ import (
 
 	"github.com/jarrod-lowe/jmail-core/internal/madeup"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/deploy-tests/smoke"
+	"github.com/jarrod-lowe/jmail-core/rdk-managed/deploytest"
 )
 
 type threadPage struct {
@@ -43,7 +44,7 @@ func listOf(account, list string) smoke.CoreListThreadsRequest {
 // read the pipeline's log.
 func startup(t *testing.T) startupReply {
 	t.Helper()
-	reply := smoke.Core(t).Startup(smoke.CoreStartupRequest{})
+	reply := loggedIn(t).Startup(smoke.CoreStartupRequest{})
 	reply.Answered()
 	fits(t, "startup", reply)
 	if reply.Status != http.StatusOK {
@@ -77,7 +78,7 @@ func TestCoreListThreadsHasANewMessageFirst(t *testing.T) {
 		}
 	}
 	for _, list := range []string{"inbox", "all", "unread"} {
-		reply := smoke.Core(t).ListThreads(listOf(madeup.Account, list))
+		reply := loggedIn(t).ListThreads(listOf(madeup.Account, list))
 		reply.Answered()
 		fits(t, "listThreads", reply)
 		if reply.Status != http.StatusOK {
@@ -100,7 +101,7 @@ func TestCoreListThreadsHasANewMessageFirst(t *testing.T) {
 func TestCoreListThreadsOfAnotherAccount(t *testing.T) {
 	beMember(t)
 	for _, account := range []string{madeup.OtherAccount, "madeup0"} {
-		reply := smoke.Core(t).ListThreads(listOf(account, "inbox"))
+		reply := loggedIn(t).ListThreads(listOf(account, "inbox"))
 		reply.Answered()
 		fits(t, "listThreads", reply)
 		if reply.Status != http.StatusNotFound {
@@ -114,7 +115,7 @@ func TestCoreListThreadsOfAnotherAccount(t *testing.T) {
 
 func TestCoreListThreadsOfAnUnknownList(t *testing.T) {
 	beMember(t)
-	reply := smoke.Core(t).ListThreads(listOf(madeup.Account, "no-such-list"))
+	reply := loggedIn(t).ListThreads(listOf(madeup.Account, "no-such-list"))
 	reply.Answered()
 	fits(t, "listThreads", reply)
 	if reply.Status != http.StatusBadRequest {
@@ -122,7 +123,8 @@ func TestCoreListThreadsOfAnUnknownList(t *testing.T) {
 	}
 }
 
-// AWS refuses a request that is not signed, and the function never gets it.
-func TestCoreListThreadsRefusesUnsigned(t *testing.T) {
-	smoke.Core(t).Unsigned().ListThreads(listOf(madeup.Account, "inbox")).Refused()
+func TestCoreListThreadsNeedsOurLogin(t *testing.T) {
+	needsOurLogin(t, func(client smoke.CoreClient) *deploytest.Reply {
+		return client.ListThreads(listOf(madeup.Account, "inbox"))
+	})
 }

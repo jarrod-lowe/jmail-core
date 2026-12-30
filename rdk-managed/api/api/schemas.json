@@ -30,6 +30,17 @@
       ],
       "type": "object"
     },
+    "reply.CheckLimits401": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
     "reply.CheckLimits403": {
       "properties": {
         "Body": {
@@ -78,6 +89,17 @@
       "properties": {
         "Body": {
           "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ListThreads401": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
         }
       },
       "required": [
@@ -144,6 +166,17 @@
       "properties": {
         "Body": {
           "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.Startup401": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
         }
       },
       "required": [

@@ -18,20 +18,23 @@ type caller struct{ config aws.Config }
 
 func (c caller) MadeUp(context.Context) (aws.Config, error) { return c.config, nil }
 
-func put(t *testing.T, server *dynamotest.Server) (calls.PutMadeUpRowsReply, error) {
+// tester is the login of the tests: an app that logs in as itself.
+var tester = httpapi.Login{Issuer: "https://issuer.example/pool", Subject: "app", Client: "app"}
+
+func put(t *testing.T, server *dynamotest.Server, login httpapi.Login) (calls.PutMadeUpRowsReply, error) {
 	t.Helper()
 	t.Setenv("MAIN_TABLE_NAME", "jmail-core-test-main")
 	handler, err := New(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := calls.PutMadeUpRowsRequest{Caller: httpapi.Caller{Role: "tester"}}
+	request := calls.PutMadeUpRowsRequest{Caller: login}
 	return handler.PutMadeUpRows(t.Context(), request, caller{server.Config()})
 }
 
 func TestPutMadeUpRowsWritesThemTogether(t *testing.T) {
 	server := dynamotest.New(t, func(dynamotest.Request) (int, string) { return http.StatusOK, `{}` })
-	reply, err := put(t, server)
+	reply, err := put(t, server, tester)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +56,7 @@ func TestPutMadeUpRowsWritesThemTogether(t *testing.T) {
 	}
 	var want []string
 	for _, item := range []string{
-		`{"PK":{"S":"LOGIN#iam#tester"},"SK":{"S":"ACCT#madeup1"}}`,
+		`{"PK":{"S":"LOGIN#https://issuer.example/pool#app"},"SK":{"S":"ACCT#madeup1"}}`,
 		`{"PK":{"S":"A#madeup1#STATE"},"SK":{"S":"META"},"language":{"S":"en"}}`,
 		`{"PK":{"S":"A#madeup2#STATE"},"SK":{"S":"META"},"language":{"S":"en"}}`,
 		`{"PK":{"S":"ADDR#madeup#someone@madeup.example"},"SK":{"S":"META"},"account":{"S":"madeup1"}}`,
@@ -71,16 +74,40 @@ func TestPutMadeUpRowsWritesThemTogether(t *testing.T) {
 }
 
 func TestEveryCallsReply(t *testing.T) {
-	reply, err := put(t, dynamotest.New(t, func(dynamotest.Request) (int, string) { return http.StatusOK, `{}` }))
+	reply, err := put(t, dynamotest.New(t, func(dynamotest.Request) (int, string) { return http.StatusOK, `{}` }), tester)
 	if err != nil {
 		t.Fatal(err)
 	}
 	apitest.EveryCall(t, "made-up-rows", map[string]apitest.Reply{"putMadeUpRows": apitest.Returned(t, reply)})
 }
 
+// Else a person could make themselves a member of an account.
+func TestPutMadeUpRowsRefusesPeople(t *testing.T) {
+	for name, login := range map[string]httpapi.Login{
+		"a person":        {Issuer: tester.Issuer, Subject: "person", Client: "app"},
+		"nobody":          {Issuer: tester.Issuer},
+		"without the app": {Issuer: tester.Issuer, Subject: "person"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := dynamotest.New(t, func(dynamotest.Request) (int, string) { return http.StatusOK, `{}` })
+			reply, err := put(t, server, login)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, ok := reply.(calls.PutMadeUpRows403); !ok || got.Body.Error.Kind != "forbidden" {
+				t.Errorf("the reply is %#v", reply)
+			}
+			apitest.Check(t, "putMadeUpRows", apitest.Returned(t, reply))
+			if n := len(server.Requests()); n != 0 {
+				t.Errorf("it made %d requests to DynamoDB", n)
+			}
+		})
+	}
+}
+
 func TestPutMadeUpRowsFailsIfAWSRefuses(t *testing.T) {
 	server := dynamotest.New(t, func(dynamotest.Request) (int, string) { return dynamotest.Denied() })
-	if reply, err := put(t, server); err == nil {
+	if reply, err := put(t, server, tester); err == nil {
 		t.Errorf("the reply is %#v, and no error", reply)
 	}
 }

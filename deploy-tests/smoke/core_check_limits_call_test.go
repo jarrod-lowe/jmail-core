@@ -9,13 +9,14 @@ import (
 	"testing"
 
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/deploy-tests/smoke"
+	"github.com/jarrod-lowe/jmail-core/rdk-managed/deploytest"
 )
 
 // AWS refuses the credentials for one account everything but that account's rows. Never remove this test:
 // it is what shows that a mistake in the code can't give one person another's mail.
 func TestCoreCheckLimitsKeepsAccountsApart(t *testing.T) {
 	beMember(t)
-	reply := smoke.Core(t).CheckLimits(smoke.CoreCheckLimitsRequest{})
+	reply := loggedIn(t).CheckLimits(smoke.CoreCheckLimitsRequest{})
 	reply.Answered()
 	fits(t, "checkLimits", reply)
 	if reply.Status != http.StatusOK {
@@ -36,7 +37,8 @@ func TestCoreCheckLimitsKeepsAccountsApart(t *testing.T) {
 	}
 }
 
-// AWS refuses a request that is not signed, and the function never gets it.
-func TestCoreCheckLimitsRefusesUnsigned(t *testing.T) {
-	smoke.Core(t).Unsigned().CheckLimits(smoke.CoreCheckLimitsRequest{}).Refused()
+func TestCoreCheckLimitsNeedsOurLogin(t *testing.T) {
+	needsOurLogin(t, func(client smoke.CoreClient) *deploytest.Reply {
+		return client.CheckLimits(smoke.CoreCheckLimitsRequest{})
+	})
 }

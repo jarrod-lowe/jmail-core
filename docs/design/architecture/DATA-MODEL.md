@@ -55,8 +55,9 @@ will need a list of its own.
 **`<kind>#<value>` can have at most 1,024 bytes,** which is DynamoDB's limit for the sort key that `OWN` has it in. A
 longer address can't be claimed. The contract counts characters, so it allows some that are longer.
 
-Until there are logins, a caller is an IAM role, and its rows are under `LOGIN#iam#<role>`. Only the tests after a deploy
-have any.
+`<issuer>` and `<sub>` are a token's own, whole. So far only the test login of the tests after a deploy has any rows, and
+only `ACCT#<acct>`. Test's table may still have some under `LOGIN#iam#<role>`, from when a caller was an IAM role. Nothing
+reads them.
 
 ### Account rows: settings, log and jobs
 

@@ -28,6 +28,7 @@ paths:
   /v1/startup:
     get:
       operationId: startup
+      security: [{ login: [api] }]
       tags: [client]
       summary: What a client needs to open, in one call
       description: |
@@ -38,6 +39,7 @@ paths:
           description: The caller's accounts
           content: { application/json: { schema: { $ref: "#/components/schemas/Startup" } } }
         "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/NoLogin" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "429": { $ref: "#/components/responses/TooMany" }
         "500": { $ref: "#/components/responses/Failed" }
@@ -45,6 +47,7 @@ paths:
     parameters: [{ $ref: "#/components/parameters/Account" }]
     get:
       operationId: listThreads
+      security: [{ login: [api] }]
       tags: [client]
       summary: Lists the newest threads of the inbox, of everything or of what is unread
       description: Gives up to 50, the one with the latest message first. An account that isn't the caller's gets a 404.
@@ -60,6 +63,7 @@ paths:
           description: The threads, each as it is now
           content: { application/json: { schema: { $ref: "#/components/schemas/ThreadPage" } } }
         "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/NoLogin" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "429": { $ref: "#/components/responses/TooMany" }
@@ -67,14 +71,18 @@ paths:
   /sys/v1/checks/limits:
     get:
       operationId: checkLimits
+      security: [{ login: [api] }]
       tags: [check]
       summary: Tries to reach what credentials for one account must not, and says how each try ended
-      description: It takes the credentials for the first of the caller's accounts. A caller who has none gets a 403.
+      description: |
+        It takes the credentials for the first of the caller's accounts. A caller who has none gets a 403. It needs a
+        login, as the calls of a client do, so that it checks the function that answers those.
       responses:
         "200":
           description: How each try ended. It never has anything of what was read
           content: { application/json: { schema: { $ref: "#/components/schemas/LimitChecks" } } }
         "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/NoLogin" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "429": { $ref: "#/components/responses/TooMany" }
         "500": { $ref: "#/components/responses/Failed" }
@@ -102,12 +110,14 @@ paths:
     put:
       operationId: putMadeUpRows
       x-rdk-function: made-up-rows
+      security: [{ login: [api] }]
       tags: [check]
       summary: Writes two made-up accounts with an address each, and makes the caller a member of the first
-      description: A repeat changes nothing.
+      description: A repeat changes nothing. Only a login for tests may call it, and a person gets a 403.
       responses:
         "204": { description: They are there }
         "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/NoLogin" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "429": { $ref: "#/components/responses/TooMany" }
         "500": { $ref: "#/components/responses/Failed" }
@@ -217,6 +227,12 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
           example: { error: { kind: invalidRequest, fields: [{ in: body, name: /addresses/0/kind }] } }
+    NoLogin:
+      description: There is no login token, or it has expired or isn't ours, so AWS refused the request before it reached core
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/AWSRefusal" }
+          example: { message: Unauthorized }
     Forbidden:
       description: The caller may not make this call, or has no account and the call needs one. The kind is `forbidden`
       content:
@@ -871,6 +887,12 @@ components:
           description: The name of the parameter, or the place in the body, such as /labels/0. It is empty for the whole body
           examples: [limit]
   securitySchemes:
+    login:
+      type: http
+      scheme: bearer
+      description: The access token of a login, for this API. An ID token is refused
+      x-rdk-auth: token
+      x-rdk-user-pool: people
     aws:
       type: http
       scheme: aws4-hmac-sha256

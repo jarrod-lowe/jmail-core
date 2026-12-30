@@ -3,8 +3,6 @@ package main
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -16,27 +14,27 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/madeup"
+	"github.com/jarrod-lowe/jmail-core/internal/testlogin"
 	"github.com/jarrod-lowe/jmail-core/typekit"
 )
 
 const sampleType = "sample" // a made-up type of message
 
 // sample sends a new made-up message to the first made-up account, as a message type does, and looks for it with GET
-// /threads. The message stays there.
-func sample(ctx context.Context, args []string, out io.Writer, connect connector) error {
+// /threads, which takes a login: the one for tests. The message stays there.
+func sample(ctx context.Context, args []string, out io.Writer, o outside) error {
 	flags := flag.NewFlagSet("sample", flag.ContinueOnError)
 	env := flags.String("env", "", "the environment, which can only be test")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	if *env != "test" {
+	if *env != testlogin.Env {
 		return errors.New("ENV can only be test, as the message stays there")
 	}
-	cfg, err := connect(ctx, *env)
+	cfg, err := o.connect(ctx, *env)
 	if err != nil {
 		return err
 	}
@@ -46,9 +44,13 @@ func sample(ctx context.Context, args []string, out io.Writer, connect connector
 	if err != nil {
 		return err
 	}
-	api := caller{url: strings.TrimSuffix(aws.ToString(address.Parameter.Value), "/"), cfg: cfg}
+	token, err := o.testLogin(cfg).Token(ctx)
+	if err != nil {
+		return err
+	}
+	api := caller{url: strings.TrimSuffix(aws.ToString(address.Parameter.Value), "/"), token: token}
 
-	// This makes the made-up account, and lets the operator's role see it.
+	// This makes the made-up account, and lets the test login see it.
 	if err := api.call(ctx, http.MethodPut, "/sys/v1/checks/made-up-rows", http.StatusNoContent, nil); err != nil {
 		return err
 	}
@@ -61,7 +63,6 @@ func sample(ctx context.Context, args []string, out io.Writer, connect connector
 		return err
 	}
 	var page threadPage
-	// Step 2.3 of the plan has to change this, as the call will need a login token.
 	if err := api.call(ctx, http.MethodGet, "/v1/accounts/"+madeup.Account+"/threads?list=inbox", http.StatusOK, &page); err != nil {
 		return err
 	}
@@ -108,39 +109,29 @@ func sampleMessage(now time.Time) typekit.Message {
 	}
 }
 
-// caller makes the calls of core's API that aren't a message type's.
-type caller struct {
-	url string
-	cfg aws.Config
-}
+// caller makes the calls of core's API that take a login.
+type caller struct{ url, token string }
 
-// call makes a signed call without a body. Its errors never have the API's address in them.
+// call makes a call without a body. Its errors never have the API's address or the token in them.
 func (c caller) call(ctx context.Context, method, path string, want int, reply any) error {
 	what, _, _ := strings.Cut(method+" "+path, "?")
 	request, err := http.NewRequestWithContext(ctx, method, c.url+path, nil)
 	if err != nil {
 		return errors.New("the address of core's API, in SSM, is not a web address")
 	}
-	credentials, err := c.cfg.Credentials.Retrieve(ctx)
-	if err != nil {
-		return errors.New("there are no AWS credentials: is AWS_PROFILE set, and its login current?")
-	}
-	empty := sha256.Sum256(nil)
-	err = v4.NewSigner().SignHTTP(ctx, credentials, request, hex.EncodeToString(empty[:]), "execute-api", c.cfg.Region, time.Now())
-	if err != nil {
-		return fmt.Errorf("sign %s", what)
-	}
-	answer, err := (&http.Client{Timeout: 35 * time.Second}).Do(request)
+	request.Header.Set("Authorization", "Bearer "+c.token)
+	answer, err := (&http.Client{
+		Timeout:       35 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}).Do(request)
 	if err != nil {
 		return fmt.Errorf("there is no answer to %s", what)
 	}
 	defer func() { _ = answer.Body.Close() }()
-	switch {
-	case answer.StatusCode == http.StatusForbidden:
-		return fmt.Errorf("the status of %s is 403: may the role of AWS_PROFILE call core's API?", what)
-	case answer.StatusCode != want:
+	if answer.StatusCode != want {
 		return fmt.Errorf("the status of %s is %d, not %d", what, answer.StatusCode, want)
-	case reply == nil:
+	}
+	if reply == nil {
 		return nil
 	}
 	if err := json.NewDecoder(answer.Body).Decode(reply); err != nil {

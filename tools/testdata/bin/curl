@@ -4,7 +4,7 @@ set -euo pipefail
 
 echo "curl $*" >>"$STUB/arguments"
 config=$(cat)
-case $config in *'user = "made-up-secret-1:made-up-secret-2"'*'header = "x-amz-security-token: made-up-secret-3"'*) ;; *) exit 9 ;; esac
+case $config in *'header = "Authorization: Bearer made-up-secret-token"'*) ;; *) exit 9 ;; esac
 headers=
 method=GET
 while [ $# -gt 0 ]; do

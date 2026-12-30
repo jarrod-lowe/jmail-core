@@ -35,7 +35,7 @@ func (h *Handler) CheckLimits(
 		TableName:              &h.table,
 		KeyConditionExpression: aws.String(rows.PK + " = :pk"),
 		ExpressionAttributeValues: rows.Item{
-			":pk": &types.AttributeValueMemberS{Value: rows.LoginPartition(request.Caller.Role)},
+			":pk": &types.AttributeValueMemberS{Value: rows.LoginPartition(request.Caller.Issuer, request.Caller.Subject)},
 		},
 	})
 	_, scan := client.Scan(ctx, &dynamodb.ScanInput{TableName: &h.table, Limit: aws.Int32(1)})

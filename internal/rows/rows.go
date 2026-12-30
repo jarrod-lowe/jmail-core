@@ -29,13 +29,13 @@ const Rev = "rev"
 // Item is one row, as DynamoDB has it.
 type Item = map[string]types.AttributeValue
 
-// LoginPartition is the partition key of the rows of a caller who signs with an IAM role, which stand in
-// for those of a person's login until there are logins. rdk/api.yaml has the same key.
-func LoginPartition(role string) string { return "LOGIN#iam#" + role }
+// LoginPartition is the partition key of the rows of a login, which only the token's issuer and subject together name.
+// rdk/api.yaml and rdk/made-up-rows.yaml have the same key.
+func LoginPartition(issuer, subject string) string { return "LOGIN#" + issuer + "#" + subject }
 
-// Membership makes the caller with that role a member of the account.
-func Membership(role, account string) Item {
-	return Item{PK: Text(LoginPartition(role)), SK: Text("ACCT#" + account)}
+// Membership makes that login a member of the account.
+func Membership(issuer, subject, account string) Item {
+	return Item{PK: Text(LoginPartition(issuer, subject)), SK: Text("ACCT#" + account)}
 }
 
 // Settings are an account's own.

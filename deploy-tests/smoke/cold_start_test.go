@@ -18,14 +18,14 @@ const slowestStart = 4 * time.Second
 //
 // It is one call. For a proper measurement, run make cold-start.
 func TestColdStart(t *testing.T) {
-	beMember(t) // another function does this
-	client := smoke.Core(t).WithoutRetry()
+	beMember(t) // another function does this, and it gets the token, so that the first call here doesn't wait for one
+	client := loggedIn(t).WithoutRetry()
 	for try := 1; ; try++ {
 		start := time.Now()
 		reply := client.Startup(smoke.CoreStartupRequest{})
 		took := time.Since(start).Round(time.Millisecond)
-		// Permissions can take a while to count. The function never gets a call that AWS refuses.
-		if reply.Status == http.StatusForbidden && try < 12 {
+		// A change of who may call can take a while to count. The function never gets a call that AWS refuses.
+		if (reply.Status == http.StatusUnauthorized || reply.Status == http.StatusForbidden) && try < 12 {
 			time.Sleep(5 * time.Second)
 			continue
 		}

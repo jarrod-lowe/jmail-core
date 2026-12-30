@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# The real time. With STUB_SLOW, each change of the function took 700 seconds.
+set -euo pipefail
+
+[ "$*" = +%s ] || exit 9
+changes=0
+if [ -n "${STUB_SLOW:-}" ] && [ -e "$STUB/memories" ]; then changes=$(wc -w <"$STUB/memories"); fi
+echo $(($(/bin/date +%s) + changes * 700))

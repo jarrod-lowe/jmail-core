@@ -23,12 +23,20 @@ func Core(t testing.TB) CoreClient {
 	return CoreClient{deploytest.NewClient(t, "RDK_API_CORE_URL")}
 }
 
-// Unsigned is a client whose requests are not signed, so AWS has to refuse them.
+// LoggedInAs is a client that sends a token of the test login with each call that takes one:
+// CheckLimits PutMadeUpRows ListThreads Startup. It signs any others.
+func (c CoreClient) LoggedInAs(login deploytest.Login) CoreClient {
+	return CoreClient{c.client.LoggedInAs(login)}
+}
+
+// Unsigned is a client whose requests are not signed and have no login token, so AWS has to refuse
+// them.
 func (c CoreClient) Unsigned() CoreClient { return CoreClient{c.client.Unsigned()} }
 
 // WithoutRetry is a client that takes AWS's first answer. The others send a request again for up
 // to two minutes while AWS itself refuses it, as new permissions take a while to count. Use this
-// one for a signed request that AWS should refuse.
+// one for a signed request that AWS should refuse, or one with the token of a login that lacks
+// the scope.
 func (c CoreClient) WithoutRetry() CoreClient { return CoreClient{c.client.WithoutRetry()} }
 
 // CoreCheckAccountLimitsRequest is a request for checkAccountLimits.
@@ -66,9 +74,10 @@ type CoreCheckLimitsRequest struct {
 	Header http.Header
 }
 
-// CheckLimits sends GET /sys/v1/checks/limits.
+// CheckLimits sends GET /sys/v1/checks/limits. The call takes a login token of people with the scope api: see LoggedInAs.
 //
-// It takes the credentials for the first of the caller's accounts. A caller who has none gets a 403.
+// It takes the credentials for the first of the caller's accounts. A caller who has none gets a 403. It needs a
+// login, as the calls of a client do, so that it checks the function that answers those.
 func (c CoreClient) CheckLimits(request CoreCheckLimitsRequest) *deploytest.Reply {
 	return c.client.Send(deploytest.Request{
 		Call:   "checkLimits",
@@ -76,6 +85,7 @@ func (c CoreClient) CheckLimits(request CoreCheckLimitsRequest) *deploytest.Repl
 		Path:   "/sys/v1/checks/limits",
 		Query:  request.Query,
 		Header: request.Header,
+		Login:  true,
 	})
 }
 
@@ -87,9 +97,9 @@ type CorePutMadeUpRowsRequest struct {
 	Body any
 }
 
-// PutMadeUpRows sends PUT /sys/v1/checks/made-up-rows.
+// PutMadeUpRows sends PUT /sys/v1/checks/made-up-rows. The call takes a login token of people with the scope api: see LoggedInAs.
 //
-// A repeat changes nothing.
+// A repeat changes nothing. Only a login for tests may call it, and a person gets a 403.
 func (c CoreClient) PutMadeUpRows(request CorePutMadeUpRowsRequest) *deploytest.Reply {
 	return c.client.Send(deploytest.Request{
 		Call:        "putMadeUpRows",
@@ -97,6 +107,7 @@ func (c CoreClient) PutMadeUpRows(request CorePutMadeUpRowsRequest) *deploytest.
 		Path:        "/sys/v1/checks/made-up-rows",
 		Query:       request.Query,
 		Header:      request.Header,
+		Login:       true,
 		Body:        request.Body,
 		ContentType: "application/json",
 	})
@@ -200,7 +211,7 @@ type CoreListThreadsRequest struct {
 	Header http.Header
 }
 
-// ListThreads sends GET /v1/accounts/{acct}/threads.
+// ListThreads sends GET /v1/accounts/{acct}/threads. The call takes a login token of people with the scope api: see LoggedInAs.
 //
 // Gives up to 50, the one with the latest message first. An account that isn't the caller's gets a 404.
 func (c CoreClient) ListThreads(request CoreListThreadsRequest) *deploytest.Reply {
@@ -213,6 +224,7 @@ func (c CoreClient) ListThreads(request CoreListThreadsRequest) *deploytest.Repl
 		},
 		Query:  request.Query,
 		Header: request.Header,
+		Login:  true,
 	})
 }
 
@@ -222,7 +234,7 @@ type CoreStartupRequest struct {
 	Header http.Header
 }
 
-// Startup sends GET /v1/startup.
+// Startup sends GET /v1/startup. The call takes a login token of people with the scope api: see LoggedInAs.
 //
 // Gives each account that the caller is a member of, with the first page of its inbox. A caller who has none gets a
 // 403.
@@ -233,7 +245,15 @@ func (c CoreClient) Startup(request CoreStartupRequest) *deploytest.Reply {
 		Path:   "/v1/startup",
 		Query:  request.Query,
 		Header: request.Header,
+		Login:  true,
 	})
+}
+
+// PeopleOutsider is the test login outsider of the user pool people. It skips the test where test logins are
+// off, which production is unless a policy says otherwise.
+func PeopleOutsider(t testing.TB) deploytest.Login {
+	t.Helper()
+	return deploytest.NewLogin(t, "RDK_API_PEOPLE_TEST_LOGIN_OUTSIDER", "outsider of people")
 }
 
 // PeopleTester is the test login tester of the user pool people. It skips the test where test logins are

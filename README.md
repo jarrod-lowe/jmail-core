@@ -73,6 +73,8 @@ that a pull request gets.
   a successful reply in its function's `apitest.EveryCall` test, or CI fails, and `fits` in its deploy test.
 - [deploy-tests/](deploy-tests/): tests of the real API, which the pipeline runs after each deployment. Elsewhere they
   are skipped.
+- [internal/testlogin/](internal/testlogin/testlogin.go): how `make cold-start` and `make sample` log in to test. It gives
+  the test login a secret for a moment, with your AWS login, and each token costs less than a US cent.
 - [tools/cold-start](tools/cold-start): `make cold-start` measures startup on new instances. It changes the deployed
   function while it runs, so ask the owner first.
 - [contract/](contract/README.md): what core and a message type agree on, as JSON Schemas and Go types. A Go module of

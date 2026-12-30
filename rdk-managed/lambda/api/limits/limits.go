@@ -51,10 +51,11 @@ var rowsAccounts = lambdalimits.Rows{
 	PartitionKey: "PK",
 	SortKey:      "SK",
 	Expiry:       "ttl",
-	Partition:    "LOGIN#iam#${caller.role}",
+	Partition:    "LOGIN#${token.iss}#${token.sub}",
 	Sort:         "ACCT#",
 	Values: []lambdalimits.Value{
-		lambdalimits.IAMRole("caller.role"),
+		lambdalimits.JWTClaim("token.iss", "iss"),
+		lambdalimits.JWTClaim("token.sub", "sub"),
 	},
 }
 

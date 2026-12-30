@@ -20,14 +20,15 @@ func New(calls Calls, reader *limits.Reader[events.APIGatewayV2HTTPRequest]) (*h
 	return httpapi.New(calls, schemas, map[string]httpapi.Route{
 		"GET /sys/v1/checks/limits": {
 			Name:    "checkLimits",
-			Auth:    httpapi.IAM,
+			Auth:    httpapi.Token,
+			Scope:   "jmail-core/api",
 			Request: "request.CheckLimits",
 			Call: func(ctx context.Context, in *httpapi.Input) (httpapi.Reply, error) {
 				var request CheckLimitsRequest
 				if err := in.Decode(&request); err != nil {
 					return httpapi.Reply{}, err
 				}
-				request.Caller = in.Caller
+				request.Caller = in.Login
 				reply, err := calls.CheckLimits(ctx, request, in.Limits.(limits.Limits))
 				if err != nil {
 					return httpapi.Reply{}, err
@@ -39,8 +40,9 @@ func New(calls Calls, reader *limits.Reader[events.APIGatewayV2HTTPRequest]) (*h
 			},
 		},
 		"GET /v1/accounts/{acct}/threads": {
-			Name: "listThreads",
-			Auth: httpapi.IAM,
+			Name:  "listThreads",
+			Auth:  httpapi.Token,
+			Scope: "jmail-core/api",
 			Parameters: []httpapi.Parameter{
 				{Name: "acct", In: "path", Field: "Acct"},
 				{Name: "list", In: "query", Field: "List"},
@@ -51,7 +53,7 @@ func New(calls Calls, reader *limits.Reader[events.APIGatewayV2HTTPRequest]) (*h
 				if err := in.Decode(&request); err != nil {
 					return httpapi.Reply{}, err
 				}
-				request.Caller = in.Caller
+				request.Caller = in.Login
 				reply, err := calls.ListThreads(ctx, request, in.Limits.(limits.Limits))
 				if err != nil {
 					return httpapi.Reply{}, err
@@ -64,14 +66,15 @@ func New(calls Calls, reader *limits.Reader[events.APIGatewayV2HTTPRequest]) (*h
 		},
 		"GET /v1/startup": {
 			Name:    "startup",
-			Auth:    httpapi.IAM,
+			Auth:    httpapi.Token,
+			Scope:   "jmail-core/api",
 			Request: "request.Startup",
 			Call: func(ctx context.Context, in *httpapi.Input) (httpapi.Reply, error) {
 				var request StartupRequest
 				if err := in.Decode(&request); err != nil {
 					return httpapi.Reply{}, err
 				}
-				request.Caller = in.Caller
+				request.Caller = in.Login
 				reply, err := calls.Startup(ctx, request, in.Limits.(limits.Limits))
 				if err != nil {
 					return httpapi.Reply{}, err

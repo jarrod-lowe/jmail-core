@@ -181,7 +181,7 @@ func TestCheckLimits(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			tc.caller.t = t
-			request := calls.CheckLimitsRequest{Caller: httpapi.Caller{Role: "tester"}}
+			request := calls.CheckLimitsRequest{Caller: httpapi.Login{Issuer: issuer, Subject: subject}}
 			reply, err := newHandler(t).CheckLimits(t.Context(), request, tc.caller)
 			if err != nil {
 				t.Fatal(err)
@@ -194,7 +194,7 @@ func TestCheckLimits(t *testing.T) {
 			for _, r := range tc.caller.servers["a1"].Requests() {
 				asked = append(asked, r.Operation+" "+partition(r))
 			}
-			want := []string{"GetItem A#a1#STATE", "GetItem A#madeup2#STATE", "Query LOGIN#iam#tester", "Scan "}
+			want := []string{"GetItem A#a1#STATE", "GetItem A#madeup2#STATE", "Query LOGIN#" + issuer + "#" + subject, "Scan "}
 			if !slices.Equal(asked, want) {
 				t.Errorf("it asked for %q, not %q", asked, want)
 			}

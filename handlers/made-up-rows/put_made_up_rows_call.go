@@ -16,9 +16,16 @@ import (
 // PutMadeUpRows answers PUT /sys/v1/checks/made-up-rows. It writes two made-up accounts with an address each, and
 // makes the caller a member of the first. A repeat changes nothing. It leaves the list of changes to the directory
 // alone, as nobody needs these rows back after a restore: the tests write them each time.
+//
+// Only a login for tests may call it, so that no person gets a made-up account. Such a login is an app that logs in as
+// itself, and a person never is the app.
 func (h *Handler) PutMadeUpRows(
 	ctx context.Context, request api.PutMadeUpRowsRequest, caller limits.Limits,
 ) (api.PutMadeUpRowsReply, error) {
+	login := request.Caller
+	if login.Subject == "" || login.Subject != login.Client {
+		return api.PutMadeUpRows403{Body: api.Error{Error: api.ErrorError{Kind: api.ErrorErrorKindForbidden}}}, nil
+	}
 	config, err := caller.MadeUp(ctx)
 	if err != nil {
 		return nil, err
@@ -26,7 +33,7 @@ func (h *Handler) PutMadeUpRows(
 	settings := rows.Settings{Language: madeup.Language}
 	var writes []types.TransactWriteItem
 	items := []rows.Item{
-		rows.Membership(request.Caller.Role, madeup.Account),
+		rows.Membership(login.Issuer, login.Subject, madeup.Account),
 		rows.SettingsItem(madeup.Account, settings),
 		rows.SettingsItem(madeup.OtherAccount, settings),
 	}

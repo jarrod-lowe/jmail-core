@@ -14,7 +14,7 @@ import (
 type Calls interface {
 	// PutMadeUpRows answers PUT /sys/v1/checks/made-up-rows.
 	//
-	// A repeat changes nothing.
+	// A repeat changes nothing. Only a login for tests may call it, and a person gets a 403.
 	PutMadeUpRows(ctx context.Context, request PutMadeUpRowsRequest, caller limits.Limits) (PutMadeUpRowsReply, error)
 
 	httpapi.Problems
@@ -22,10 +22,10 @@ type Calls interface {
 
 // PutMadeUpRowsRequest is a request to PUT /sys/v1/checks/made-up-rows, checked against the API's document.
 type PutMadeUpRowsRequest struct {
-	Caller httpapi.Caller `json:"-"`
+	Caller httpapi.Login `json:"-"`
 }
 
-// PutMadeUpRowsReply is an answer to PUT /sys/v1/checks/made-up-rows: PutMadeUpRows204, PutMadeUpRows400, PutMadeUpRows403, PutMadeUpRows429 or PutMadeUpRows500.
+// PutMadeUpRowsReply is an answer to PUT /sys/v1/checks/made-up-rows: PutMadeUpRows204, PutMadeUpRows400, PutMadeUpRows401, PutMadeUpRows403, PutMadeUpRows429 or PutMadeUpRows500.
 type PutMadeUpRowsReply interface {
 	replyPutMadeUpRows() httpapi.Reply
 }
@@ -54,6 +54,21 @@ func (r PutMadeUpRows400) replyPutMadeUpRows() httpapi.Reply {
 	return httpapi.Reply{
 		Schema:      "reply.PutMadeUpRows400",
 		Status:      400,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// PutMadeUpRows401 is the answer 401 to PUT /sys/v1/checks/made-up-rows.
+//
+// There is no login token, or it has expired or isn't ours, so AWS refused the request before it reached core
+type PutMadeUpRows401 struct {
+	Body AWSRefusal
+}
+
+func (r PutMadeUpRows401) replyPutMadeUpRows() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.PutMadeUpRows401",
+		Status:      401,
 		ContentType: "application/json", Body: r.Body,
 	}
 }

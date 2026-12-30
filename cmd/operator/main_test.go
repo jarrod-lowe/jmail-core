@@ -35,7 +35,7 @@ func TestClaimAddress(t *testing.T) {
 			})
 			var out strings.Builder
 			err := run(t.Context(), claim("madeup1", "madeup", tc.address), &out,
-				func(context.Context, string) (aws.Config, error) { return server.Config(), nil })
+				outside{connect: func(context.Context, string) (aws.Config, error) { return server.Config(), nil }})
 			if tc.wrong == "" && err != nil || tc.wrong != "" && (err == nil || explain(err) != tc.wrong) {
 				t.Errorf("the error is %v", err)
 			}
@@ -54,6 +54,14 @@ func TestClaimAddress(t *testing.T) {
 	}
 }
 
+// noLogin fails the test if anything asks for an AWS login.
+func noLogin(t *testing.T) outside {
+	return outside{connect: func(context.Context, string) (aws.Config, error) {
+		t.Error("it asked for a login")
+		return aws.Config{}, errors.New("no login")
+	}}
+}
+
 func TestWrongInputIsRefusedBeforeAWSIsAsked(t *testing.T) {
 	for name, args := range map[string][]string{
 		"no command":           nil,
@@ -68,10 +76,7 @@ func TestWrongInputIsRefusedBeforeAWSIsAsked(t *testing.T) {
 		"an unknown parameter": append(claim("madeup1", "madeup", "a"), "-other"),
 	} {
 		t.Run(name, func(t *testing.T) {
-			err := run(t.Context(), args, &strings.Builder{}, func(context.Context, string) (aws.Config, error) {
-				t.Error("it asked for a login")
-				return aws.Config{}, errors.New("no login")
-			})
+			err := run(t.Context(), args, &strings.Builder{}, noLogin(t))
 			if err == nil {
 				t.Error("there is no error")
 			}
@@ -82,7 +87,7 @@ func TestWrongInputIsRefusedBeforeAWSIsAsked(t *testing.T) {
 func TestAWSErrorsAreOnlyNamed(t *testing.T) {
 	server := dynamotest.New(t, func(dynamotest.Request) (int, string) { return dynamotest.Denied() })
 	err := run(t.Context(), claim("madeup1", "madeup", "a"), &strings.Builder{},
-		func(context.Context, string) (aws.Config, error) { return server.Config(), nil })
+		outside{connect: func(context.Context, string) (aws.Config, error) { return server.Config(), nil }})
 	if err == nil || explain(err) != "AWS answered AccessDeniedException" {
 		t.Errorf("the error is %v", err)
 	}

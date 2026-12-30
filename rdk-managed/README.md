@@ -707,13 +707,13 @@ query as sent, and no token.
 - Description: The /v1 API that every client uses
 - OpenAPI document: `api/openapi.yaml`
 - Call: `checkAccountLimits, PUT /sys/v1/checks/accounts/{acct}/limits, to ingest`
-- Call: `checkLimits, GET /sys/v1/checks/limits, to api`
-- Call: `putMadeUpRows, PUT /sys/v1/checks/made-up-rows, to made-up-rows`
+- Call: `checkLimits, GET /sys/v1/checks/limits, to api, for a login to people with the scope api`
+- Call: `putMadeUpRows, PUT /sys/v1/checks/made-up-rows, to made-up-rows, for a login to people with the scope api`
 - Call: `commitMessage, POST /sys/v1/types/{type}/accounts/{acct}/messages:commit, to ingest`
 - Call: `prepareMessage, POST /sys/v1/types/{type}/accounts/{acct}/messages:prepare, to ingest`
 - Call: `resolveAddresses, POST /sys/v1/types/{type}/addresses:resolve, to ingest`
-- Call: `listThreads, GET /v1/accounts/{acct}/threads, to api`
-- Call: `startup, GET /v1/startup, to api`
+- Call: `listThreads, GET /v1/accounts/{acct}/threads, to api, for a login to people with the scope api`
+- Call: `startup, GET /v1/startup, to api, for a login to people with the scope api`
 - Connected from: `smoke`
 
 ## Addresses for other projects
@@ -742,9 +742,12 @@ own, and get in later from anywhere.
 
 - Description: Everyone who can log in to jmail
 - Scope `api`: Read and change your own messages
+- Scope `unused`: Nothing, as no call takes it
 - Client `cli`: The jmail command
 - Client `cli` goes back to: `http://localhost:8765/callback`
 - Client `cli` after logging out, goes to: `http://localhost:8765/done`
+- Test login `outsider`: The tests after a deployment, with no scope that a call takes
+- Test login `outsider` has the scopes: `unused`
 - Test login `tester`: The tests after a deployment
 - Test login `tester` has the scopes: `api`
 - Connected from: `smoke`
@@ -777,7 +780,7 @@ invocation, and never those of its role, which can do all of the above:
 
 - one-account: The rows of one of the caller's accounts, and nothing else
   - Allows, on main: `profile: read-write`, `rows: ["A#${account}#*"]`
-  - `${account}` is an id from the caller's own rows of main, which are read for each call: what follows `ACCT#` in the sort key, where the partition key is `LOGIN#iam#${caller.role}`
+  - `${account}` is an id from the caller's own rows of main, which are read for each call: what follows `ACCT#` in the sort key, where the partition key is `LOGIN#${token.iss}#${token.sub}`
 
 ### core (http-api)
 
@@ -835,15 +838,16 @@ invocation, and never those of its role, which can do all of the above:
 Connects to:
 
 - main (dynamodb-table)
-  - Settings: `profile: read-write`, `rows: ["LOGIN#iam#*","A#madeup1#STATE","A#madeup2#STATE","A#madeup1#OWN","A#madeup2#OWN","ADDR#madeup#*"]`
+  - Settings: `profile: read-write`, `rows: ["LOGIN#*","A#madeup1#STATE","A#madeup2#STATE","A#madeup1#OWN","A#madeup2#OWN","ADDR#madeup#*"]`
   - Receives: `MAIN_TABLE_ARN`, `MAIN_TABLE_NAME`
 
 Limits. The function's code gets AWS credentials only by these, for the caller of each
 invocation, and never those of its role, which can do all of the above:
 
 - made-up: The caller's own login, and the made-up accounts with their addresses
-  - Allows, on main: `profile: read-write`, `rows: ["LOGIN#iam#${role}","A#madeup1#STATE","A#madeup2#STATE","A#madeup1#OWN","A#madeup2#OWN","ADDR#madeup#*"]`
-  - `${role}` is the name of the AWS role that signed the request
+  - Allows, on main: `profile: read-write`, `rows: ["LOGIN#${issuer}#${subject}","A#madeup1#STATE","A#madeup2#STATE","A#madeup1#OWN","A#madeup2#OWN","ADDR#madeup#*"]`
+  - `${issuer}` is the claim `iss` of the login token, which the API has checked
+  - `${subject}` is the claim `sub` of the login token, which the API has checked
 
 ### main (dynamodb-table)
 
@@ -858,7 +862,7 @@ Connected from:
 - ingest (lambda)
   - Settings: `profile: read-write`, `rows: ["A#*"]`
 - made-up-rows (lambda)
-  - Settings: `profile: read-write`, `rows: ["LOGIN#iam#*","A#madeup1#STATE","A#madeup2#STATE","A#madeup1#OWN","A#madeup2#OWN","ADDR#madeup#*"]`
+  - Settings: `profile: read-write`, `rows: ["LOGIN#*","A#madeup1#STATE","A#madeup2#STATE","A#madeup1#OWN","A#madeup2#OWN","ADDR#madeup#*"]`
 
 ### people (user-pool)
 
@@ -866,6 +870,8 @@ Connected from:
 
 - smoke (deploy-tests)
   - Settings: `test_login: tester`
+- smoke (deploy-tests)
+  - Settings: `test_login: outsider`
 
 Published for other projects:
 
@@ -883,3 +889,6 @@ Connects to:
 - people (user-pool)
   - Settings: `test_login: tester`
   - Receives: `RDK_API_PEOPLE_TEST_LOGIN_TESTER`
+- people (user-pool)
+  - Settings: `test_login: outsider`
+  - Receives: `RDK_API_PEOPLE_TEST_LOGIN_OUTSIDER`

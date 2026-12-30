@@ -4,7 +4,7 @@ description: Writes the made-up accounts that the tests after a deployment use, 
 connections:
   main:
     - rows:
-        - "LOGIN#iam#*"
+        - "LOGIN#*"
         - "A#madeup1#STATE"
         - "A#madeup2#STATE"
         - "A#madeup1#OWN"
@@ -14,11 +14,12 @@ limits:
   made-up:
     description: The caller's own login, and the made-up accounts with their addresses
     values:
-      role: { from: caller.role }
+      issuer: { from: token.iss }
+      subject: { from: token.sub }
     allow:
       main:
         - rows:
-            - "LOGIN#iam#${role}"
+            - "LOGIN#${issuer}#${subject}"
             - "A#madeup1#STATE"
             - "A#madeup2#STATE"
             - "A#madeup1#OWN"

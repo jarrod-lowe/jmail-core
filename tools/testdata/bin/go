@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# A made-up go, which runs a made-up cmd/operator, for the tests of tools/cold-start.
+set -euo pipefail
+
+[ "$*" = "run ./cmd/operator test-token -env test" ] || exit 9
+echo login >>"$STUB/logins"
+if [ -n "${STUB_NO_LOGIN:-}" ]; then
+  echo "error: another run is logging in" >&2
+  exit 1
+fi
+printf '%s' "${STUB_TOKEN:-made-up-secret-token}"

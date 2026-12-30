@@ -153,7 +153,7 @@ func TestTheBiggestEnvelopeIsTaken(t *testing.T) {
 	if reply := sendWith(t, commit, config, "a1", body); reply.Status != http.StatusOK {
 		t.Errorf("the reply is %d %s", reply.Status, reply.Body)
 	}
-	if most := maxBytes(t, "commitMessage"); most <= contract.MaxEnvelopeBytes {
+	if most := apitest.Route(t, "ingest", "commitMessage", (&Handler{}).CommitMessage).Body.MaxBytes; most <= contract.MaxEnvelopeBytes {
 		t.Errorf("rdk takes only %d bytes", most)
 	}
 }

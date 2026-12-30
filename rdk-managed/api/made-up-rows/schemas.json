@@ -22,6 +22,17 @@
       ],
       "type": "object"
     },
+    "reply.PutMadeUpRows401": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
     "reply.PutMadeUpRows403": {
       "properties": {
         "Body": {

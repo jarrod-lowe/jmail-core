@@ -13,7 +13,7 @@ limits:
       account:
         from: rows
         in: main
-        partition: "LOGIN#iam#${caller.role}"
+        partition: "LOGIN#${token.iss}#${token.sub}"
         sort: "ACCT#${account}"
     allow:
       main: [{ profile: read-write, rows: ["A#${account}#*"] }]

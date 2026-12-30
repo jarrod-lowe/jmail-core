@@ -16,7 +16,7 @@ import (
 
 const (
 	deployment = "../rdk-managed/deployments/github.com/jarrod-lowe/jmail-core.json"
-	secret     = "made-up-secret" // the stubs in testdata/bin give this, as every part of the credentials
+	secret     = "made-up-secret" // the token that the stubs in testdata/bin give starts like this
 	asItWas    = "512\nAs it was\n"
 )
 
@@ -185,7 +185,7 @@ func newAWS(t *testing.T, env ...string) aws {
 	if err := json.Unmarshal(content, &d); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"cold-start", "cold-start.jq", "testdata/bin/aws", "testdata/bin/curl", "testdata/bin/sleep"} {
+	for _, name := range []string{"cold-start", "cold-start.jq", "testdata/bin/aws", "testdata/bin/curl", "testdata/bin/date", "testdata/bin/go", "testdata/bin/sleep"} {
 		if _, err := os.Stat(name); err != nil { // so that go test sees a change of it
 			t.Fatal(err)
 		}
@@ -252,7 +252,7 @@ func (a aws) run(t *testing.T, signal os.Signal) (code int, stdout, stderr strin
 		}
 	}
 	if args := a.read(t, "arguments"); strings.Contains(args, secret) {
-		t.Errorf("the credentials are in the arguments of a command:\n%s", args)
+		t.Errorf("the token is in the arguments of a command:\n%s", args)
 	}
 	return cmd.ProcessState.ExitCode(), out.String(), errOut.String()
 }
@@ -279,6 +279,9 @@ func TestColdStart(t *testing.T) {
 			t.Errorf("want %q in\n%s", row, stdout)
 		}
 	}
+	if got := a.read(t, "logins"); got != "login\n" {
+		t.Errorf("it logged in %d times, not once", strings.Count(got, "\n"))
+	}
 	if got, want := a.read(t, "memories"), "512 1024 512 1024 512 "; got != want {
 		t.Errorf("the memory was set to %q, want %q: each size in each round, and then as it was", got, want)
 	}
@@ -290,6 +293,18 @@ func TestColdStart(t *testing.T) {
 	if got := strings.Count(string(raw), "\n"); got != 40 {
 		t.Errorf("%d lines of results, want 20 calls and 20 reports", got)
 	}
+}
+
+// A token works for 15 minutes, and a long run takes longer.
+func TestLongRunsLogInAgain(t *testing.T) {
+	a := newAWS(t, "ROUNDS=3", "STUB_SLOW=1")
+	if code, stdout, stderr := a.run(t, nil); code != 0 {
+		t.Fatalf("exit code %d:\n%s%s", code, stdout, stderr)
+	}
+	if got := strings.Count(a.read(t, "logins"), "\n"); got != 3 {
+		t.Errorf("it logged in %d times, not 3", got)
+	}
+	a.wantAsItWas(t)
 }
 
 func TestDefaults(t *testing.T) {
@@ -308,6 +323,8 @@ func TestRefuses(t *testing.T) {
 		{"no rounds", "ROUNDS=0", "ROUNDS"},
 		{"another account", "STUB_ACCOUNT=000000000000", "another account"},
 		{"no login", "STUB_FAIL=sts get-caller-identity", "ExpiredToken"},
+		{"no login for tests", "STUB_NO_LOGIN=1", "no login token"},
+		{"a token that would add to curl's settings", "STUB_TOKEN=made-up-secret\"\nurl = \"x", "is not one"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

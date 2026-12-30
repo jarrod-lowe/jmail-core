@@ -3,8 +3,8 @@
 //	make claim-address ENV=test ACCOUNT=<account> KIND=<kind of address> ADDRESS=<address>
 //	make sample ENV=test
 //
-// It never prints an address, or what AWS says when something fails, as the text can have the account and the
-// role in it.
+// Its command test-token is for tools/cold-start. It never prints an address, or what AWS says when something fails, as
+// the text can have the account and the role in it.
 package main
 
 import (
@@ -15,8 +15,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"regexp"
 	"strings"
+	"syscall"
 	"unicode"
 	"unicode/utf8"
 
@@ -26,13 +28,24 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 	"github.com/aws/smithy-go"
 	"github.com/jarrod-lowe/jmail-core/internal/addresses"
+	"github.com/jarrod-lowe/jmail-core/internal/testlogin"
 )
 
 func main() {
-	if err := run(context.Background(), os.Args[1:], os.Stdout, login); err != nil {
+	// So that a command that is stopped can still tidy up.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	err := run(ctx, os.Args[1:], os.Stdout, outside{login, testlogin.New})
+	stopped := ctx.Err() != nil
+	stop()
+	switch {
+	case err == nil:
+		return
+	case stopped:
+		fmt.Fprintln(os.Stderr, "stopped:", explain(err))
+	default:
 		fmt.Fprintln(os.Stderr, "error:", explain(err))
-		os.Exit(1)
 	}
+	os.Exit(1)
 }
 
 // explain gives only the name of an error from AWS.
@@ -49,16 +62,24 @@ func explain(err error) string {
 // connector gives a config for the AWS account and the Region of an environment.
 type connector func(ctx context.Context, env string) (aws.Config, error)
 
-func run(ctx context.Context, args []string, out io.Writer, connect connector) error {
+// outside is what a test replaces.
+type outside struct {
+	connect   connector
+	testLogin func(aws.Config) testlogin.Login
+}
+
+func run(ctx context.Context, args []string, out io.Writer, o outside) error {
 	if len(args) > 0 {
 		switch args[0] {
 		case "claim-address":
-			return claimAddress(ctx, args[1:], out, connect)
+			return claimAddress(ctx, args[1:], out, o.connect)
 		case "sample":
-			return sample(ctx, args[1:], out, connect)
+			return sample(ctx, args[1:], out, o)
+		case "test-token":
+			return testToken(ctx, args[1:], out, o)
 		}
 	}
-	return errors.New("the commands are claim-address and sample")
+	return errors.New("the commands are claim-address, sample and test-token")
 }
 
 func claimAddress(ctx context.Context, args []string, out io.Writer, connect connector) error {

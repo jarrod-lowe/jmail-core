@@ -13,9 +13,6 @@ shift 2
 
 case $command in
   "sts get-caller-identity") echo "$STUB_ACCOUNT" ;;
-  "configure export-credentials")
-    echo '{"Version":1,"AccessKeyId":"made-up-secret-1","SecretAccessKey":"made-up-secret-2","SessionToken":"made-up-secret-3"}'
-    ;;
   "apigatewayv2 get-apis")
     echo '{"Items":[{"Name":"other","ApiEndpoint":"https://other.test"},{"Name":"jmail-core-test-core","ApiEndpoint":"https://made-up-api.test"}]}'
     ;;
