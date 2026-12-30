@@ -24,7 +24,7 @@ func Core(t testing.TB) CoreClient {
 }
 
 // LoggedInAs is a client that sends a token of the test login with each call that takes one:
-// CheckLimits PutMadeUpRows GetContent ListThreads GetThread Startup Words. It signs any others.
+// CheckLimits PutMadeUpRows LinkFiles GetContent ListThreads GetThread Startup Words. It signs any others.
 func (c CoreClient) LoggedInAs(login deploytest.Login) CoreClient {
 	return CoreClient{c.client.LoggedInAs(login)}
 }
@@ -233,6 +233,38 @@ func (c CoreClient) PutManifest(request CorePutManifestRequest) *deploytest.Repl
 		},
 		Query:       request.Query,
 		Header:      request.Header,
+		Body:        request.Body,
+		ContentType: "application/json",
+	})
+}
+
+// CoreLinkFilesRequest is a request for linkFiles.
+type CoreLinkFilesRequest struct {
+	Acct   string // {acct} in the path
+	Query  url.Values
+	Header http.Header
+	// Body is sent as it is if it is a []byte, and in JSON if it is anything else but nil.
+	Body any
+}
+
+// LinkFiles sends POST /v1/accounts/{acct}/files:link. The call takes a login token of people with the scope api: see LoggedInAs.
+//
+// Whoever has a link can download that file until `expiresAt`, with no login. A file that isn't there, or whose message
+// isn't, has a `problem` in its result and the others still get their links. An account that isn't the caller's gets a
+// 404.
+//
+// PNG, JPEG, GIF, WebP and PDF open in a browser. It saves anything else, SVG and HTML too.
+func (c CoreClient) LinkFiles(request CoreLinkFilesRequest) *deploytest.Reply {
+	return c.client.Send(deploytest.Request{
+		Call:   "linkFiles",
+		Method: "POST",
+		Path:   "/v1/accounts/{acct}/files:link",
+		Variables: map[string]string{
+			"acct": request.Acct,
+		},
+		Query:       request.Query,
+		Header:      request.Header,
+		Login:       true,
 		Body:        request.Body,
 		ContentType: "application/json",
 	})

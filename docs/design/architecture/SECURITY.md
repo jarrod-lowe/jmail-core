@@ -210,7 +210,7 @@ Whether to ask for one first is up to the client. In core, the 7 days are the pr
 - **`ses-mail` keeps raw mail for 90 days, and old versions 30 more,** even after jmail deletes it for
   good. It also logs subjects and tags files with them. The owner put data held there out of scope on
   2026-12-21.
-- **A download link works for anyone who holds it,** for about 10 minutes.
+- **A download link works for anyone who holds it,** for up to 10 minutes. Replies with links are sent `no-store`.
 - **A hostile email can make a summary or a search order misleading.** Nothing acts on either.
 - **Records of address changes outlive a closed account** by 90 days.
 - **Cognito's own backup goes back one day.** On the Essentials plan it can

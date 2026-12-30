@@ -18,6 +18,15 @@ type Calls interface {
 	// login, as the calls of a client do, so that it checks the function that answers those.
 	CheckLimits(ctx context.Context, request CheckLimitsRequest, caller limits.Limits) (CheckLimitsReply, error)
 
+	// LinkFiles answers POST /v1/accounts/{acct}/files:link.
+	//
+	// Whoever has a link can download that file until `expiresAt`, with no login. A file that isn't there, or whose message
+	// isn't, has a `problem` in its result and the others still get their links. An account that isn't the caller's gets a
+	// 404.
+	//
+	// PNG, JPEG, GIF, WebP and PDF open in a browser. It saves anything else, SVG and HTML too.
+	LinkFiles(ctx context.Context, request LinkFilesRequest, caller limits.Limits) (LinkFilesReply, error)
+
 	// GetContent answers GET /v1/accounts/{acct}/messages/{message}/content/{version}.
 	//
 	// A version never changes, so a client needs it only once. Only the version that the message has now is there. Any
@@ -150,6 +159,130 @@ type CheckLimits500 struct {
 func (r CheckLimits500) replyCheckLimits() httpapi.Reply {
 	return httpapi.Reply{
 		Schema:      "reply.CheckLimits500",
+		Status:      500,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// LinkFilesRequest is a request to POST /v1/accounts/{acct}/files:link, checked against the API's document.
+type LinkFilesRequest struct {
+	Caller httpapi.Login `json:"-"`
+	// The ID of the account that the call is for
+	Acct string
+	// The files
+	Body WantedFiles
+}
+
+// LinkFilesReply is an answer to POST /v1/accounts/{acct}/files:link: LinkFiles200, LinkFiles400, LinkFiles401, LinkFiles403, LinkFiles404, LinkFiles429 or LinkFiles500.
+type LinkFilesReply interface {
+	replyLinkFiles() httpapi.Reply
+}
+
+// LinkFiles200 is the answer 200 to POST /v1/accounts/{acct}/files:link.
+//
+// A result for each file
+type LinkFiles200 struct {
+	// The reply says what is in somebody's mail, so nothing on the way may keep it
+	CacheControl LinkFiles200CacheControl
+	Body         FileLinks
+}
+
+func (r LinkFiles200) replyLinkFiles() httpapi.Reply {
+	return httpapi.Reply{
+		Schema: "reply.LinkFiles200",
+		Status: 200,
+		Headers: []httpapi.Header{
+			{Name: "Cache-Control", Field: "CacheControl", Value: r.CacheControl},
+		},
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// LinkFiles400 is the answer 400 to POST /v1/accounts/{acct}/files:link.
+//
+// The request is not what this document says. The kind is `invalidRequest`
+type LinkFiles400 struct {
+	Body Error
+}
+
+func (r LinkFiles400) replyLinkFiles() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.LinkFiles400",
+		Status:      400,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// LinkFiles401 is the answer 401 to POST /v1/accounts/{acct}/files:link.
+//
+// There is no login token, or it has expired or isn't ours, so AWS refused the request before it reached core
+type LinkFiles401 struct {
+	Body AWSRefusal
+}
+
+func (r LinkFiles401) replyLinkFiles() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.LinkFiles401",
+		Status:      401,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// LinkFiles403 is the answer 403 to POST /v1/accounts/{acct}/files:link.
+//
+// The caller may not make this call, or has no account and the call needs one. The kind is `forbidden`
+type LinkFiles403 struct {
+	Body Error
+}
+
+func (r LinkFiles403) replyLinkFiles() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.LinkFiles403",
+		Status:      403,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// LinkFiles404 is the answer 404 to POST /v1/accounts/{acct}/files:link.
+//
+// There is no such thing, or the caller may not know that there is. The kind is `notFound`
+type LinkFiles404 struct {
+	Body Error
+}
+
+func (r LinkFiles404) replyLinkFiles() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.LinkFiles404",
+		Status:      404,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// LinkFiles429 is the answer 429 to POST /v1/accounts/{acct}/files:link.
+//
+// There are too many requests, so AWS refused this one before it reached core. Try again later
+type LinkFiles429 struct {
+	Body AWSRefusal
+}
+
+func (r LinkFiles429) replyLinkFiles() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.LinkFiles429",
+		Status:      429,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// LinkFiles500 is the answer 500 to POST /v1/accounts/{acct}/files:link.
+//
+// Core failed. The kind is `serverFail`
+type LinkFiles500 struct {
+	Body Error
+}
+
+func (r LinkFiles500) replyLinkFiles() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.LinkFiles500",
 		Status:      500,
 		ContentType: "application/json", Body: r.Body,
 	}
