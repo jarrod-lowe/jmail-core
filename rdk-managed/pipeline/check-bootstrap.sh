@@ -216,6 +216,85 @@ if [ "$deployed_roles" -ge "$want_roles" ]; then
   done
 fi
 
+# -- the domain names --------------------------------------------------------
+# The roles may change the records of the names in their stack's parameters, and no others. The
+# expected ones follow from the deployment, as bootstrap.sh has them. More than those does no
+# harm: another branch may have been bootstrapped with them.
+names=$(printf '%s' "$stack_json" | jq -r --arg e "$name" --slurpfile d "$deployment_json" '
+  ([.Stacks[0].Parameters[]? | {(.ParameterKey): .ParameterValue}] | add // {}) as $have
+  | ($d[0].environments[$e].dns_zones // {} | to_entries) as $all
+  | [$all[] | select(.value.type != "none") | .value] as $zones
+  | [$zones[] | select(.type == "route53") | .names[]] as $own
+  | [$zones[] | select(.type == "by-role")] as $far
+  | {
+      DnsNames: $own, DnsProofNames: [$own[] | "_*." + .], CertificateNames: [$zones[] | .names[]],
+      DnsReadRoles: [$far[] | .read_role], DnsWriteRoles: [$far[] | .write_role],
+      DnsZoneIds: [$all[] | select(.value.type == "route53" and .value.zone_id != "" and .value.names != {}) | .key + "=" + .value.zone_id]
+    } as $want
+  | def values($k): ($have[$k] // "") | split(",")
+      | map(select(IN("", "none", "none.invalid", "_none.none.invalid") or endswith(":000000000000:role/none") | not));
+    [$want | to_entries[] | .key as $k | (.value - values($k))[]] as $lack
+  | [$want | to_entries[] | select(.key != "DnsZoneIds") | .key as $k | (values($k) - .value)[]] as $more
+  # A name is said once, and not its proof too.
+  | [$lack, $more] | map(map(ltrimstr("_*.")) | unique | join(", ")) | .[]') ||
+  die "cannot compare the domain names of the roles stack $stack: unexpected output from the AWS CLI"
+{
+  read -r names_lack || true
+  read -r names_more || true
+} <<<"$names"
+if [ "$deployed_roles" -ge "$want_roles" ]; then
+  if [ -n "$names_lack" ]; then
+    behind="the roles stack $stack in $region lacks domain names, zones or roles that the deployment file has: $names_lack"
+    [ "$job" = plan ] ||
+      die "$behind: nothing was applied; an administrator must review them and run rdk-managed/bootstrap/$account_name/bootstrap.sh first (see $readme).$together"
+    warn "$behind: the apply will fail until an administrator reviews them and runs rdk-managed/bootstrap/$account_name/bootstrap.sh from this branch (see $readme).$together"
+  fi
+  [ -z "$names_more" ] ||
+    notice "the roles stack $stack in $region allows domain names, zones or roles that this branch does not have: $names_more. If no other branch needs them, an administrator should run bootstrap.sh again from the main branch, $after, and it takes them away (see $readme)"
+fi
+
+# The roles that dns-roles.sh made for a zone have a list of names too, for all the environments
+# that use them. With roles of the owner's own, which have a zone_id beside them, nothing can say.
+far_stacks=()
+dns_rows=$(jq -r --arg e "$name" '[.environments[]] as $all | .environments[$e].dns_zones // {} | to_entries[]
+  | select(.value.type == "by-role" and .value.zone_id == "") | .value as $z
+  | [.key, $z.read_role, $z.write_role, ([$z.names[]] | join(",") | if . == "" then "-" else . end),
+      ([$all[].dns_zones // {} | .[] | select(.read_role == $z.read_role) | .names[]] | unique | join(","))] | @tsv' "$deployment_json") ||
+  die "cannot read the domain names of environment $name in the deployment $deployment_name"
+while IFS=$'\t' read -r zone read_role write_role zone_names all_names <&3; do
+  [ "$zone_names" != - ] || zone_names=
+  [ -n "$zone" ] && [ "$deployed_roles" -ge "$want_roles" ] || continue
+  role=$read_role
+  [ "$job" = plan ] || role=$write_role
+  case $names_lack in
+    # The message above has said so, and this job could not take it on.
+    *"$role"*) continue ;;
+    *) ;;
+  esac
+  read_dns_roles_stack "$name" "$zone" "$read_role" "$role"
+  far_stacks+=("$dns_stack" "$dns_stack_json")
+  far_names=$(printf '%s' "$dns_stack_json" | jq -r --arg want "$zone_names" --arg all "$all_names" --arg write "${write_role##*/}" --arg id "$want_repository_id" '
+    ([.Stacks[0].Parameters[] | {(.ParameterKey): .ParameterValue}] | add) as $have
+    | if $have.RepositoryId != $id or $have.WriteRoleName != $write then "!"
+      else ($have.Names | split(",") - ["none.invalid"]) as $names
+        | (($want | split(",")) - $names - [""] | join(", ")), ($names - ($all | split(",")) | join(", ")) end') ||
+    die "cannot read the parameters of the stack $dns_stack: unexpected output from the AWS CLI"
+  {
+    read -r far_lack || true
+    read -r far_more || true
+  } <<<"$far_names"
+  [ "$far_lack" != '!' ] ||
+    die "the stack $dns_stack is for another repository, or another pair of roles than dns_zones.$zone of environment $name has: choose other names for the roles in rdk/deployments/$deployment_name.yaml, and run rdk-managed/bootstrap/dns-roles.sh"
+  if [ -n "$far_lack" ]; then
+    behind="the roles for dns_zones.$zone of environment $name lack these names: $far_lack"
+    fix="run rdk-managed/bootstrap/dns-roles.sh from this branch, which shows the names and asks"
+    [ "$job" = plan ] || die "$behind. Nothing was changed. Someone with access to their account must $fix. Then run this again"
+    warn "$behind. The apply will fail until someone with access to their account has $fix"
+  fi
+  [ -z "$far_more" ] ||
+    notice "the roles for dns_zones.$zone of environment $name allow names that no environment of this branch has: $far_more. If no other branch needs them, someone with access to their account should run rdk-managed/bootstrap/dns-roles.sh again from the main branch, once this is deployed to every environment that uses those roles, and it takes them away"
+done 3<<<"$dns_rows"
+
 # -- what the repository's own Terraform needs ------------------------------
 # Each statement is known by a SHA-256 of all it says, which the stack lists in
 # its outputs. In a repository without permissions, and a stack without, nothing
@@ -313,8 +392,12 @@ fi
 # go back and forth meanwhile. The stack says when its last change began, which
 # is a minute or so before it ended.
 settle=360
-if [ "$job" = apply ] && [ -n "$want_permissions$extra" ]; then
-  age=$(printf '%s' "$stack_json" | jq -r '.Stacks[0] | (.LastUpdatedTime // .CreationTime // "") | try ((.[0:19] + "Z") | fromdate | now - . | floor) catch ""') || age=
+# age_of <describe-stacks JSON> sets age to the seconds since that change, or to nothing sensible.
+age_of() {
+  age=$(printf '%s' "$1" | jq -r '.Stacks[0] | (.LastUpdatedTime // .CreationTime // "") | try ((.[0:19] + "Z") | fromdate | now - . | floor) catch ""') || age=
+}
+if [ "$job" = apply ] && { [ -n "$want_permissions$extra" ] || [ "$(jq -r --arg e "$name" '[.environments[$e].dns_zones // {} | .[].names[]] | length' "$deployment_json")" != 0 ]; }; then
+  age_of "$stack_json"
   if ! [[ $age =~ ^[0-9]{1,10}$ ]]; then
     notice "cannot tell when the roles stack $stack last changed (the CLI's answer has no time, or one in the future): waiting $settle seconds, in case IAM does not use its permissions yet"
     sleep "$settle"
@@ -323,6 +406,17 @@ if [ "$job" = apply ] && [ -n "$want_permissions$extra" ]; then
     sleep "$((settle - age))"
   fi
 fi
+# The same for the roles of zones elsewhere. Without a time this does not wait, as their stack is
+# seldom changed, and a deployment that comes too early changes nothing in the zone.
+set -- ${far_stacks[@]+"${far_stacks[@]}"}
+while [ "$job" = apply ] && [ "$#" -gt 1 ]; do
+  age_of "$2"
+  if [[ $age =~ ^[0-9]{1,10}$ ]] && [ "$age" -lt "$settle" ]; then
+    notice "the stack $1 changed $age seconds ago: waiting $((settle - age)) seconds, as IAM takes some minutes to use the new permissions of its roles"
+    sleep "$((settle - age))"
+  fi
+  shift 2
+done
 
 # The hash is the stack's own report of the template it was deployed from;
 # CloudFormation does not return a template as it was sent, so the text cannot
@@ -346,12 +440,14 @@ if [ "$deployed_roles" -eq "$want_roles" ] && [ -z "$lacking" ] && [ -n "$extra"
 fi
 
 # Parameters: exact, as sorted key/value pairs (the order is not significant).
-# The expected ones are the deployment's own, for this environment's roles stack.
+# The expected ones are the deployment's own, for this environment's roles stack. Those for
+# domain names were compared above, as bootstrap.sh adds the zones' ids, and more is allowed.
+without_names='delpaths([["CertificateNames"], ["DnsNames"], ["DnsProofNames"], ["DnsReadRoles"], ["DnsWriteRoles"], ["DnsZoneArns"], ["DnsZoneIds"]])'
 expected=$(jq -S --arg e "$name" '.environments[$e].stack_parameters
-  | if type == "object" and length > 0 and all(.[]; type == "string") then . else empty end' "$deployment_json") &&
+  | if type == "object" and length > 0 and all(.[]; type == "string") then . else empty end | '"$without_names" "$deployment_json") &&
   [ -n "$expected" ] ||
   die "the deployment $deployment_name has no stack_parameters for environment $name: run rdk apply and commit the result"
-deployed=$(printf '%s' "$stack_json" | jq -S '[.Stacks[0].Parameters[]? | {(.ParameterKey): .ParameterValue}] | add // {}') ||
+deployed=$(printf '%s' "$stack_json" | jq -S '[.Stacks[0].Parameters[]? | {(.ParameterKey): .ParameterValue}] | add // {} | '"$without_names") ||
   die "cannot read the parameters of the roles stack $stack: unexpected output from the AWS CLI"
 if [ "$expected" != "$deployed" ]; then
   warn "the roles stack $stack was deployed with different parameters than $params_rel: the bootstrap stacks are out of date, so $update"

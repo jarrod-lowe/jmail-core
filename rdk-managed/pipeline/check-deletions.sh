@@ -5,6 +5,13 @@
 # first. So nobody could log in to a pool that is still there. A new name for a pool takes
 # only its login address away, and with it everyone's passkeys.
 #
+# So it is with a domain name for the login pages of such a pool, if the pool is there now: to
+# add, change or take away the name also stops the passkeys, as they belong to the name.
+# A deployment that failed can have left a pool whose passkeys are for a name that it never got.
+# Then to give the pool that name changes nothing for anyone. Nor does another name, or none, if
+# the pool is one that rdk made, and nothing of the first name was made: no domain, and no address,
+# which comes after the domain. A pool of your own can have passkeys that are used elsewhere.
+#
 # It fails for a CloudFront distribution too, unless it has the tag rdk:deletable already.
 # AWS refuses the apply role to delete another one, but Terraform first ends its pricing plan
 # and turns it off, which the role may do. So the site would be down, and still there.
@@ -20,8 +27,8 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 name=${1:?usage: check-deletions.sh <environment> <plan.json>}
 plan=${2:?usage: check-deletions.sh <environment> <plan.json>}
 
-# It gives three lines: the pools, the login addresses whose pool stays, and the
-# distributions. The protection is
+# It gives four lines: the pools, the login addresses whose pool stays, the login names (a domain
+# name has a dot, and an address of Cognito's own has none), and the distributions. The protection is
 # the one before the plan, as AWS gave it: "properties", and not "desired_state", which is
 # what was asked for. A plan that does not say counts as protected. A plan has the pools
 # that do not change too. A login address whose pool is not in it is not judged. "input"
@@ -33,15 +40,27 @@ found=$(jq -nr '
          else .change.before.properties | fromjson | .DeletionProtection end)
     catch null;
   def goes: .change.actions | index("delete") != null;
+  def module_of: sub("\\.?[a-z0-9_]+\\.[A-Za-z0-9_-]+(\\[[^\\]]*\\])?$"; "");
+  # The name that the passkeys of a pool are for, or "" if nothing says so.
+  def passkeys($side):
+    first((try ($side | if has("web_authn_configuration") then .web_authn_configuration[0].relying_party_id
+                 else .desired_state | fromjson | .WebAuthnRelyingPartyID end | strings) catch empty), "");
   def deletable: [objects | .tags, .tags_all | objects | .["rdk:deletable"]] | index("true") != null;
   def shown: gsub("[[:cntrl:]]"; "") | .[:300];
   input
   | if (.format_version | type) == "string" then . else error("not a plan") end
   | (.resource_changes // [] | list | map(.change.actions |= list)) as $all
+  # What somebody changed or deleted outside Terraform since the last deployment.
+  | (.resource_drift // [] | list) as $drift
+  # The pools of the module that rdk makes, which has the domain and the records in this same state. A pool in
+  # Terraform of your own can have them elsewhere.
+  | [.configuration.root_module.module_calls // {} | to_entries[]
+      | select(.value.source == "./modules/user-pool") | "module.\(.key).aws_cloudcontrolapi_resource.pool"] as $ours
   | [$all[]
       | select(.type == "aws_cognito_user_pool"
           or (.type == "aws_cloudcontrolapi_resource" and .change.before.type_name == "AWS::Cognito::UserPool"))
-      | {address, goes: goes, id: (.change.before.id // ""), protection: protection}
+      | {address, type, goes: goes, id: (.change.before.id // ""), protection: protection, there: (.change.before != null),
+         was: passkeys(.change.before // {}), will: passkeys(.change.after // .change.before // {})}
       | select(.protection != "INACTIVE")] as $pools
   | [$pools[] | select(.goes)
       | (.address | shown) + (if .protection == "ACTIVE" then "" else " (the plan does not say if it is protected)" end)],
@@ -50,9 +69,25 @@ found=$(jq -nr '
       | select(goes or ((.change.actions | index("update")) and .change.before.domain != .change.after.domain))
       | . as $login
       | ($login.change.before.user_pool_id // "") as $id
+      | select([$login.change.before.domain, $login.change.after.domain | strings | select(contains("."))] == [])
       | first($pools[] | select($id != "" and .id == $id)) | select(.goes | not)
       | "\($login.change.before.domain | tostring | shown), which is \($login.address | shown)"
         + (if .protection == "ACTIVE" then "" else " (the plan does not say if its pool is protected)" end)],
+    [$pools[] | select(.there and (.goes | not)) | . as $pool
+      | (.was != "" and (.address | IN($ours[]))
+          and ([$all[], $drift[] | .type as $type | .change.before | objects
+              | select(($type == "aws_cognito_user_pool_domain" and .domain == $pool.was)
+                  or ($type == "aws_route53_record" and (.type | IN("A", "AAAA")) and (.name | strings | ascii_downcase | rtrimstr(".")) == $pool.was))] == [])) as $unused
+      | ([$all[] | select(.type == "aws_cognito_user_pool_domain" and .change.actions != ["no-op"] and .change.before.domain != .change.after.domain)
+          | ([.change.before, .change.after | objects | .user_pool_id | strings]) as $of
+          | select(if $of == [] then (.address | module_of) == ($pool.address | module_of) else $pool.id != "" and ($of | index([$pool.id])) != null end)
+          | select((.change.before == null and ($unused or (.change.after.domain == $pool.was and $pool.was == $pool.will))) | not)
+          | .change.before.domain, .change.after.domain | strings | select(contains("."))]
+        + (if .was != .will and ($unused | not) then [.was, .will | select(. != "")] else [] end)
+        | unique) as $names
+      | select($names != [])
+      | ($names | map(shown) | join(" and ")) + ", of the pool \(.address | shown)"
+        + (if .protection == "ACTIVE" then "" else " (the plan does not say if it is protected)" end)],
     [$all[]
       | select(.type == "aws_cloudfront_distribution" and goes and (.change.before | deletable | not))
       | .address | shown]
@@ -62,6 +97,7 @@ found=$(jq -nr '
 {
   read -r pools || true
   read -r logins || true
+  read -r names || true
   read -r cdns || true
 } <<<"$found"
 
@@ -71,7 +107,10 @@ fi
 if [ -n "$logins" ]; then
   printf '::error::%s\n' "$(annotation_escape "The plan for $name deletes or replaces a login address of a Cognito user pool that has deletion protection: $logins. Nothing has been changed. Everyone's passkeys belong to that address, and would stop working. It has the name of the pool in it, so if the pool has a new name, change the name back. To do it on purpose, first deploy the pool with deletion_protection: false in its definition, in a deployment of its own (for a pool in Terraform of your own, turn the protection off there). Then make this change again, and deploy that.")"
 fi
+if [ -n "$names" ]; then
+  printf '::error::%s\n' "$(annotation_escape "The plan for $name adds, changes or removes the domain name of the login pages of a Cognito user pool that exists and has deletion protection: $names. Nothing has been changed. Everyone's passkeys belong to the name that people log in at, and would stop working. If that was not meant, undo the change of the name, of its zone's domain or of the pool's connections. To do it on purpose, first deploy the pool with deletion_protection: false in its definition, in a deployment of its own (for a pool in Terraform of your own, turn the protection off there). Then make this change again, and deploy that. People then log in another way, and add a new passkey.")"
+fi
 if [ -n "$cdns" ]; then
   printf '::error::%s\n' "$(annotation_escape "The plan for $name deletes or replaces a CDN (a CloudFront distribution) that has deletion protection: $cdns. Nothing has been changed. AWS would refuse to delete the CDN, but only after Terraform has turned it off, and then nobody can use the site. Its address would be gone for good. To delete it on purpose takes two steps. First deploy it with deletion_protection: false in its definition (for one in Terraform of your own, with the tag rdk:deletable = \"true\"). Then remove the definition, or make this change again, and deploy that.")"
 fi
-[ -z "$pools$logins$cdns" ] || exit 1
+[ -z "$pools$logins$names$cdns" ] || exit 1

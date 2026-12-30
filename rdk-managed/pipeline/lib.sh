@@ -76,6 +76,8 @@ read_checks() {
 }
 warn() { printf '::warning::%s\n' "$(annotation_escape "$*")"; }
 notice() { printf '::notice::%s\n' "$(annotation_escape "$*")"; }
+# say_warning is a warning in the pipeline, and plain words on a laptop.
+say_warning() { if [ "${GITHUB_ACTIONS:-}" = true ]; then warn "$1"; else echo "warning: $1"; fi; }
 
 # run_terraform <arguments> runs terraform, and when it fails prints an error
 # annotation for each error it reported, so that a failed job says more than its
@@ -617,23 +619,148 @@ deploy_get() {
   jq -er --arg e "$1" --arg f "$2" '.environments[$e][$f] | select(type == "string")' "$deployment_json"
 }
 
-# write_deployment_vars <environment> <file> writes the variables file that
+# write_deployment_vars <environment> <file> <read|write> writes the variables file that
 # fills terraform's `deployment` variable (the account and region the provider's
-# guard allows, the topic that alarms go to, and the repository that a role for tests
-# trusts) from the selected deployment's JSON, and from nothing else. Terraform drops the
+# guard allows, the topic that alarms go to, the repository that a role for tests
+# trusts, and the zones of the domain names) from the selected deployment's JSON, and, but
+# for the zones' ids, from nothing else. Terraform drops the
 # repository if nothing uses it. It
 # is passed after the environment's own variables file. require_environment has
 # already checked the account is twelve digits, the region a region name and the topic an ARN or empty; the
 # variable's own validation refuses anything else again, in terraform.
+#
+# A zone that is reached by role gets the role that reads, for a plan, or the one that
+# writes. The zones are there only if the project has a dns-zone. No name of theirs is on its way
+# out yet: apply.sh adds those (add_leaving), and a plan changes nothing.
 write_deployment_vars() {
+  local use=$3 zones='{}' rows zone type id read_role write_role names role
   [ -n "$deployment_json" ] || return 1
-  jq -e --arg e "$1" \
+  rows=$(jq -r --arg e "$1" '.environments[$e].dns_zones // {} | to_entries[]
+    | [.key, .value.type, .value.zone_id, .value.read_role, .value.write_role, (.value.names | length | tostring)]
+    | map(if . == "" then "-" else . end) | @tsv' "$deployment_json") ||
+    die "could not read the domain names of environment $1 from the deployment $deployment_name"
+  while IFS=$'\t' read -r zone type id read_role write_role names; do
+    [ -n "$zone" ] || continue
+    role=
+    if [ "$type" = by-role ]; then
+      role=$read_role
+      [ "$use" = read ] || role=$write_role
+    fi
+    if [ "$id" = - ]; then
+      id=
+      case $type in
+        route53) zone_id_from_roles_stack "$1" "$zone" "$names" ;;
+        by-role)
+          read_dns_roles_stack "$1" "$zone" "$read_role" "$role"
+          zone_id_found=$(printf '%s' "$dns_stack_json" | jq -r '[.Stacks[0].Parameters[]? | select(.ParameterKey == "ZoneId") | .ParameterValue][0] // ""')
+          [[ $zone_id_found =~ ^Z[A-Z0-9]+$ ]] || die "the stack $dns_stack has no zone for dns_zones.$zone of environment $1: run rdk-managed/bootstrap/dns-roles.sh with access to its account"
+          ;;
+        *) zone_id_found= ;;
+      esac
+      id=$zone_id_found
+    fi
+    zones=$(printf '%s' "$zones" | jq -c --arg z "$zone" --arg t "$type" --arg i "$id" --arg r "$role" '.[$z] = {type: $t, zone_id: $i, role: $r, leaving: []}') ||
+      die "could not write the domain names of environment $1"
+  done <<<"$rows"
+  jq -e --arg e "$1" --argjson zones "$zones" \
     '(.repository | split("/")) as $r
-    | {deployment: {account: .environments[$e].account, region: .environments[$e].region,
-        alarm_topic: .environments[$e].alarm_topic,
-        repository: {owner: $r[0], owner_id: .owner_id, name: $r[1], id: .repository_id}}}' \
+    | .environments[$e] as $x
+    | {deployment: ({account: $x.account, region: $x.region,
+        alarm_topic: $x.alarm_topic,
+        repository: {owner: $r[0], owner_id: .owner_id, name: $r[1], id: .repository_id}}
+        + (if $zones == {} then {} else {dns_zones: ($zones | with_entries(.value.names = $x.dns_zones[.key].names))} end))}' \
     "$deployment_json" >"$2" ||
     die "could not write the deployment variables for environment $1 from the deployment $deployment_name"
+}
+
+# add_leaving <environment> <file> <terraform directory> puts in the variables file, for each
+# zone, the names whose address or proof is in Terraform's state and which the zone no longer has.
+# The deployment deletes those records, so it has to be allowed to. It needs an initialized
+# directory with the workspace selected. The state can hold secrets: it goes from Terraform to jq,
+# which says nothing of it if it fails.
+add_leaving() {
+  local leaving
+  [ "$(jq '.deployment.dns_zones // {} | length' "$2")" != 0 ] || return 0
+  # shellcheck disable=SC2016 # the $ are the variables of jq
+  leaving=$(terraform -chdir="$3" show -json | jq -ec --slurpfile vars "$2" '
+    if (.format_version | type) == "string" then . else error("not a state") end
+    | [.values.root_module.child_modules[]?] as $modules
+    | $vars[0].deployment.dns_zones
+    | with_entries(.key as $zone | .value |= if .type == "none" then [] else ([.names[]] as $names
+        | [$modules[] | select(.address == "module." + $zone) | .resources[]?
+            | select(.mode == "managed" and .type == "aws_route53_record") | .values
+            | (.name | ascii_downcase | rtrimstr(".")) as $full
+            | if .type | IN("A", "AAAA") then $full
+              # A deployment that stopped part of the way can have left the proof alone.
+              elif .type == "CNAME" and ($full | startswith("_")) then $full | sub("^[^.]*[.]"; "")
+              else empty end]
+        | unique - $names) end)' 2>/dev/null) ||
+    die "cannot read Terraform's state of environment $1, so nothing says which names are on their way out. Nothing has been changed."
+  jq --argjson leaving "$leaving" '.deployment.dns_zones |= with_entries(.value.leaving = $leaving[.key])' "$2" >"$2.new" ||
+    die "could not write the deployment variables for environment $1"
+  mv -- "$2.new" "$2"
+  leaving=$(jq -r '[.deployment.dns_zones[] | select(.leaving != [] and .zone_id == "") | .leaving[]] | join(", ")' "$2") ||
+    die "could not read the deployment variables for environment $1"
+  [ -z "$leaving" ] ||
+    die "the roles stack does not know the zone of names that are on their way out of environment $1: $leaving. Nothing has been changed. An administrator must run rdk-managed/bootstrap/$(deploy_get "$1" account_name)/bootstrap.sh from this branch, or put the zone_id in rdk/deployments/$deployment_name.yaml"
+}
+
+# zone_id_from_roles_stack <environment> <zone> <how many names> sets zone_id_found to the id
+# that bootstrap.sh found for a zone in the environment's own account, or to nothing if it has
+# none and no name needs it.
+zone_id_from_roles_stack() {
+  local ids stack account_name
+  stack=$(env_get "$1" stack) || return 1
+  account_name=$(deploy_get "$1" account_name) || return 1
+  ids=$(aws cloudformation describe-stacks --region "$(deploy_get "$1" region)" --stack-name "$stack" --output json |
+    jq -r '[.Stacks[0].Parameters[]? | select(.ParameterKey == "DnsZoneIds") | .ParameterValue][0] // ""') ||
+    die "cannot read the ids of the zones in the roles stack $stack"
+  zone_id_found=$(printf '%s' "$ids" | jq -Rr --arg z "$2" 'split(",")[] | split("=") | select(length == 2 and .[0] == $z) | .[1]')
+  [[ $zone_id_found =~ ^(Z[A-Z0-9]+)?$ ]] || die "the roles stack $stack has a malformed DnsZoneIds"
+  [ -n "$zone_id_found" ] || [ "$3" = 0 ] ||
+    die "the roles stack $stack does not know the zone of dns_zones.$2 of environment $1, so nothing can be planned or deployed: an administrator must run rdk-managed/bootstrap/$account_name/bootstrap.sh from this branch, which finds it"
+}
+
+# as_role <ARN> <command>... runs a command with the credentials of another role, or with the
+# job's own if the ARN is empty. They stay in a subshell, and are never printed.
+as_role() {
+  local arn=$1
+  shift
+  if [ -z "$arn" ]; then
+    "$@"
+    return
+  fi
+  (
+    credentials=$(aws sts assume-role --role-arn "$arn" --role-session-name rdk-pipeline --query Credentials --output json) || exit 1
+    AWS_ACCESS_KEY_ID=$(printf '%s' "$credentials" | jq -er .AccessKeyId) || exit 1
+    AWS_SECRET_ACCESS_KEY=$(printf '%s' "$credentials" | jq -er .SecretAccessKey) || exit 1
+    AWS_SESSION_TOKEN=$(printf '%s' "$credentials" | jq -er .SessionToken) || exit 1
+    export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
+    unset AWS_PROFILE
+    "$@"
+  )
+}
+
+# read_dns_roles_stack <environment> <zone> <read role> <role> sets dns_stack to the name of the
+# stack that dns-roles.sh made for a zone's roles, and dns_stack_json to what it is, read with the
+# role. The script has the same name for the stack, and the same regions.
+dns_stack=
+dns_stack_json=
+read_dns_roles_stack() {
+  local region errors said
+  dns_stack=rdk-dns-$(printf '%s' "${3##*/}" | LC_ALL=C sed 's/[^A-Za-z0-9]/-/g')
+  case $3 in
+    arn:aws-us-gov:*) region=us-gov-west-1 ;;
+    arn:aws-cn:*) region=cn-north-1 ;;
+    *) region=us-east-1 ;;
+  esac
+  errors=$(mktemp) || die "could not create a temporary file"
+  if ! dns_stack_json=$(as_role "$4" aws cloudformation describe-stacks --region "$region" --stack-name "$dns_stack" --output json 2>"$errors"); then
+    said=$(<"$errors")
+    rm -f -- "$errors"
+    die "cannot read the stack $dns_stack through the role $4, for dns_zones.$2 of environment $1. If the role is not there yet, or does not trust this environment, someone with access to its account must run rdk-managed/bootstrap/dns-roles.sh. If this environment's roles may not take it on, an administrator must run rdk-managed/bootstrap/$(deploy_get "$1" account_name)/bootstrap.sh. If the roles are your own, put the zone_id in rdk/deployments/$deployment_name.yaml. AWS said: $said"
+  fi
+  rm -f -- "$errors"
 }
 
 # deploy_reviewers_count <environment> prints how many reviewers the
@@ -678,6 +805,15 @@ deployment_shape_bad() {
   jq -r --arg e "$1" '
     .environments[$e] as $x
     | def bad($v; $re): ($v | type != "string" or (test($re) | not));
+      def zone_is_bad:
+        "^[a-z0-9-]+(\\.[a-z0-9-]+)+\\z" as $name
+        | "^arn:aws[a-z-]*:iam::[0-9]{12}:role/[A-Za-z0-9+=.@_/-]+\\z" as $role
+        | type != "object" or (.names | type) != "object" or bad(.zone_id; "^(Z[A-Z0-9]{1,31})?\\z")
+          or (if .type == "none" then .names != {}
+              elif .type == "route53" or .type == "by-role" then
+                bad(.domain; $name) or any(.names[]; bad(.; $name))
+                or (.type == "by-role" and (bad(.read_role; $role) or bad(.write_role; $role) or .read_role == .write_role))
+              else true end);
       if bad(.state_profile; "^[a-z0-9-]+@[0-9]+\\z") then "state_profile"
       elif bad($x.account; "^[0-9]{12}\\z") then "account"
       elif bad($x.account_name; "^[a-z]([a-z0-9-]*[a-z0-9])?\\z") then "account_name"
@@ -687,6 +823,8 @@ deployment_shape_bad() {
       elif bad($x.plan_role_arn; "^arn:aws[a-z-]*:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]+\\z") then "plan_role_arn"
       elif bad($x.apply_role_arn; "^arn:aws[a-z-]*:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]+\\z") then "apply_role_arn"
       elif ($x.reviewers | type == "array" and all(type == "string")) | not then "reviewers"
+      elif ($x.dns_zones // {} | type) != "object" then "dns_zones"
+      elif [$x.dns_zones // {} | to_entries[] | select((.key | bad(.; "^[a-z][a-z0-9-]*\\z")) or (.value | zone_is_bad))] != [] then "dns_zones"
       else "" end' "$deployment_json"
 }
 

@@ -30,6 +30,7 @@ jobs:
       first_wave: ${{ steps.matrices.outputs.first_wave }}
       production: ${{ steps.matrices.outputs.production }}
       deploy_tests: ${{ steps.matrices.outputs.deploy_tests }}
+      browser_tests: ${{ steps.matrices.outputs.browser_tests }}
       checks: ${{ steps.matrices.outputs.checks }}
       typescript: ${{ steps.matrices.outputs.typescript }}
     steps:
@@ -253,10 +254,40 @@ jobs:
         with:
           environment: ${{ matrix.env }}
 
+  # The project's own tests in a browser (browser-tests/), beside those, if there are any. Tests that
+  # log in have a role too, for getting a token of their test login and no more. The code of npm
+  # packages runs here, in a container with no network. The script that starts it uses GitHub's token
+  # for AWS outside, and neither that nor what AWS gives for it is in there (browser-tests.sh).
+  browser-tests:
+    needs: [setup, apply]
+    if: >-
+      !cancelled() && github.event_name == 'push'
+      && needs.setup.outputs.browser_tests != '[]'
+      && needs.setup.outputs.first_wave != '[]'
+      && needs.setup.result == 'success'
+      && needs.apply.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: rdk-tests-${{ matrix.env }}
+    permissions:
+      id-token: write
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        env: ${{ fromJSON(needs.setup.outputs.first_wave) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./rdk-managed/pipeline/actions/browser-tests
+        with:
+          environment: ${{ matrix.env }}
+
   # Runs when the first wave and its tests succeeded, or had nothing to do (a skipped job
   # would otherwise skip this one too).
   apply-production:
-    needs: [setup, check, build, build-typescript, code-checks, apply, deploy-tests]
+    needs: [setup, check, build, build-typescript, code-checks, apply, deploy-tests, browser-tests]
     if: >-
       !cancelled() && github.event_name == 'push'
       && needs.setup.outputs.production != '[]'
@@ -271,6 +302,9 @@ jobs:
       && (needs.deploy-tests.result == 'success'
       || (needs.deploy-tests.result == 'skipped'
       && (needs.setup.outputs.deploy_tests == '[]' || needs.setup.outputs.first_wave == '[]')))
+      && (needs.browser-tests.result == 'success'
+      || (needs.browser-tests.result == 'skipped'
+      && (needs.setup.outputs.browser_tests == '[]' || needs.setup.outputs.first_wave == '[]')))
     runs-on: ubuntu-latest
     timeout-minutes: 60
     environment: ${{ matrix.env }}
@@ -318,5 +352,31 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./rdk-managed/pipeline/actions/deploy-tests
+        with:
+          environment: ${{ matrix.env }}
+
+  browser-tests-production:
+    needs: [setup, apply-production]
+    if: >-
+      !cancelled() && github.event_name == 'push'
+      && needs.setup.outputs.browser_tests != '[]'
+      && needs.setup.outputs.production != '[]'
+      && needs.setup.result == 'success'
+      && needs.apply-production.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: rdk-tests-${{ matrix.env }}
+    permissions:
+      id-token: write
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        env: ${{ fromJSON(needs.setup.outputs.production) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./rdk-managed/pipeline/actions/browser-tests
         with:
           environment: ${{ matrix.env }}

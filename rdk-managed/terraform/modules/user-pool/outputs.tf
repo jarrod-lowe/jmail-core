@@ -5,10 +5,17 @@ output "issuer" {
   description = "Who the pool's tokens say they are from: their iss claim."
 }
 
+# For rdk's own live-updates alone, which has to name the pool to AWS. An issuer is what anything
+# else needs, so no other definition can refer to this.
+output "pool_id" {
+  value       = aws_cloudcontrolapi_resource.pool.id
+  description = "The pool's ID."
+}
+
 output "login_url" {
   value       = local.login
   description = "The address of the login pages, https and the host, with no path or slash after it."
-  depends_on  = [aws_cognito_user_pool_domain.this]
+  depends_on  = [aws_cognito_user_pool_domain.this, aws_cognito_user_pool_domain.own]
 }
 
 output "scopes" {
@@ -48,6 +55,31 @@ output "test_logins" {
     login_url = local.login
   }) : "off" }
   description = "What the tests need to log in with each test login, by its name, in JSON, or the word off where test logins are off. It has no secret."
+  depends_on  = [aws_cognito_user_pool_domain.this, aws_cognito_user_pool_domain.own]
+}
+
+# The zone's module makes these two records. The first must not wait for the domain, which waits for it.
+output "domain_proof" {
+  value = one([for c in aws_acm_certificate.login : {
+    name  = one(c.domain_validation_options).resource_record_name
+    type  = one(c.domain_validation_options).resource_record_type
+    value = one(c.domain_validation_options).resource_record_value
+  }])
+  description = "The record that proves the certificate for the pool's own domain name, or null without one."
+}
+
+output "domain_address" {
+  value       = one([for d in aws_cognito_user_pool_domain.own : { target = d.cloudfront_distribution, zone_id = d.cloudfront_distribution_zone_id }])
+  description = "What the pool's own domain name leads to, a host name of AWS's and that host's own zone, or null without one."
+}
+
+output "project_test_logins" {
+  value = { for name, login in var.test_logins : name => var.allow_test_logins ? jsonencode({
+    pool_id   = aws_cloudcontrolapi_resource.pool.id
+    client_id = aws_cognito_user_pool_client.test_login[name].id
+    login_url = local.login
+  }) : "off" if length(login.used_by_projects) > 0 }
+  description = "The same, for the test logins that other projects may use too. It is what they read."
   depends_on  = [aws_cognito_user_pool_domain.this]
 }
 

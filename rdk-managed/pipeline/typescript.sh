@@ -7,7 +7,7 @@
 #   update <app> [<package>...]      raises their versions, or those of all, and makes the
 #                                    lock file again
 #   install [<app>...]               gets the packages for your editor, which reads their types
-#   format [<app>...]                corrects the format
+#   format [<app>...]                corrects the format, also of browser-tests/<name>
 #   test [<app>...]                  runs the tests
 #   build [<app>...]                 builds into .rdk/typescript/<app>/
 #   dev <app>                        shows the app in your browser while you work on it
@@ -31,10 +31,17 @@ command=$1
 shift
 cd "$repo_root"
 read_apps
+read_browser_tests
 
-# require_app stops if there is no such definition. The name becomes part of a path.
+# require_app stops if there is no such definition. The name becomes part of a path. Only format
+# also takes browser-tests/<name>.
 require_app() {
   local app
+  if [ "$command" = format ]; then
+    while IFS= read -r app; do
+      if [ "browser-tests/$app" = "$1" ] && [ -n "$app" ]; then return 0; fi
+    done <<<"$browser_tests"
+  fi
   while IFS= read -r app; do
     if [ "$app" = "$1" ] && [ -n "$app" ]; then return 0; fi
   done <<<"$apps"
@@ -131,21 +138,36 @@ install_app() {
 # format_app <app> corrects the format. It works on a copy, as an .editorconfig or a file of
 # oxfmt's own in the repository would change what it does.
 format_app() {
-  local app=$1 dir=typescript/$1 file changed=0
+  local dir=typescript/$1
   [ -d "$dir/src" ] && [ -f "$dir/index.html" ] || stop "there is no $dir/src or no $dir/index.html"
-  mkdir -- "$work/format"
-  cp -R "$dir/src" "$dir/index.html" "$work/format/"
-  (cd "$work/format" && try "$oxfmt" -c "$tools_of_rdk/oxfmtrc.json" --disable-nested-config --no-ignore src index.html) ||
+  mkdir -p -- "$work/format/$dir"
+  cp -R "$dir/src" "$dir/index.html" "$work/format/$dir/"
+  (cd "$work/format/$dir" && try "$oxfmt" -c "$tools_of_rdk/oxfmtrc.json" --disable-nested-config --no-ignore src index.html) ||
     stop "oxfmt could not read a file of $dir: see above. Nothing was changed"
+  put_format "$dir"
+}
+
+# put_format <directory> puts what oxfmt changed in the copy back into the directory.
+put_format() {
+  local dir=$1 file changed=0
   while IFS= read -r -d '' file; do
     file=${file#"$work/format/"}
-    if [ -L "$dir/$file" ] || cmp -s "$dir/$file" "$work/format/$file"; then continue; fi
-    cat "$work/format/$file" >"$dir/$file"
-    printf 'changed %s\n' "$dir/$file"
+    if [ -L "$file" ] || cmp -s "$file" "$work/format/$file"; then continue; fi
+    cat "$work/format/$file" >"$file"
+    printf 'changed %s\n' "$file"
     changed=$((changed + 1))
   done < <(find "$work/format" -type f -print0)
   rm -rf -- "$work/format"
   [ "$changed" -gt 0 ] || echo "the format of $dir is right"
+}
+
+# format_tests <browser-tests/name> is the same for tests in a browser.
+format_tests() {
+  local dir=$1
+  stage_tests_of "${dir#browser-tests/}" "$work/format"
+  (cd "$work/format" && try "$oxfmt" -c "$tools_of_rdk/oxfmtrc.json" --disable-nested-config --no-ignore browser-tests) ||
+    stop "oxfmt could not read a file of $dir: see above. Nothing was changed"
+  put_format "$dir"
 }
 
 # build_app <app> builds it in the box, and the service worker in another, as that has to be one
@@ -265,6 +287,9 @@ esac
 
 if [ $# -eq 0 ]; then
   while IFS= read -r app; do [ -z "$app" ] || set -- "$@" "$app"; done <<<"$apps"
+  if [ "$command" = format ]; then
+    while IFS= read -r app; do [ -z "$app" ] || set -- "$@" "browser-tests/$app"; done <<<"$browser_tests"
+  fi
   if [ $# -eq 0 ]; then
     echo "there is no typescript definition, so there is nothing to $command"
     exit 0
@@ -279,13 +304,13 @@ case $command in
 esac
 failed=
 for app in "$@"; do
-  echo "== typescript/$app"
+  case $app in browser-tests/*) echo "== $app" ;; *) echo "== typescript/$app" ;; esac
   case $command in
     install)
       install_app "$app"
       echo "typescript/$app/node_modules is there for your editor"
       ;;
-    format) format_app "$app" ;;
+    format) case $app in browser-tests/*) format_tests "$app" ;; *) format_app "$app" ;; esac ;;
     test)
       check_packages "$app"
       stage_app "$app" "$work/app-$app"

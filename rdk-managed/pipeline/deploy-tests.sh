@@ -16,48 +16,14 @@ set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=lib.sh
 . "$here/lib.sh"
+# shellcheck source=tests-lib.sh
+. "$here/tests-lib.sh"
 
-in_pipeline=
-if [ "${GITHUB_ACTIONS:-}" = true ]; then
-  in_pipeline=yes
-else
-  # What lib.sh says when something is wrong is for the pipeline's log.
-  die() { stop "$@"; }
-fi
-
-usage="usage: deploy-tests.sh <environment> [--outputs <file>] [--deployment <host>/<owner>/<repository>]"
-name=
-outputs=
-wanted=
-while [ $# -gt 0 ]; do
-  case $1 in
-    --outputs | --deployment)
-      [ $# -ge 2 ] && [ -n "$2" ] || stop "$usage"
-      if [ "$1" = --outputs ]; then outputs=$2; else wanted=$2; fi
-      shift 2
-      ;;
-    -* | "") stop "$usage" ;;
-    *)
-      [ -z "$name" ] || stop "$usage"
-      name=$1
-      shift
-      ;;
-  esac
-done
-[ -n "$name" ] || stop "$usage"
-[ -z "$outputs" ] || [ -f "$outputs" ] || stop "there is no file $outputs"
+read_arguments "usage: deploy-tests.sh <environment> [--outputs <file>] [--deployment <host>/<owner>/<repository>]" "$@"
 need jq go
 [ -z "$in_pipeline" ] || need aws curl
 
-if [ -n "$in_pipeline" ]; then
-  require_deployment
-else
-  choose_deployment "$wanted"
-fi
-require_environment "$name"
-type=$(env_get "$name" type)
-account=$(deploy_get "$name" account)
-region=$(deploy_get "$name" region)
+choose_environment
 
 definitions=$(jq -er '.deploy_tests // [] | if all(type == "string" and test("^[a-z]([a-z0-9-]*[a-z0-9])?\\z")) then join("\n") else error("not a list of names") end' "$environments_json") ||
   stop "cannot read the list of deploy-tests definitions in rdk-managed/pipeline/environments.json: run rdk apply and commit the result"
@@ -67,21 +33,7 @@ work=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/rdk-deploy-tests.XXXXXX") || s
 trap 'rm -rf -- "$work"' EXIT
 trap 'exit 130' INT
 
-# state_outputs reads the outputs in the environment's state, and nothing else of it is
-# written to a file.
-state_outputs() {
-  local bucket key
-  bucket=$(deploy_get "$name" state_bucket)
-  key=$(env_get "$name" state_key)
-  require_own_login "$name"
-  aws s3 cp "s3://$bucket/$key" - --region "$region" --only-show-errors | jq '.outputs.rdk_deploy_tests.value // {}' >"$work/outputs.json" ||
-    stop "could not read the state of the environment $name, which has the addresses: it has to be deployed, and your login has to be allowed to read s3://$bucket/$key"
-  outputs=$work/outputs.json
-}
-[ -n "$outputs" ] || state_outputs
-
-# jq takes an empty file for no input at all, and would find nothing wrong with it.
-[ "$(jq -s length "$outputs" 2>/dev/null)" = 1 ] || stop "what Terraform gave for the tests of $name is not JSON, or not what rdk writes"
+read_outputs rdk_deploy_tests
 
 # What the addresses are for: each definition has a role of this account's, and variables that
 # all have rdk's own start and a value of one line. That is an address, or says how to log in
@@ -100,52 +52,6 @@ checked=$(jq -r --arg account "$account" --arg names "$definitions" '
                  or (.value | type != "string" or test("[\u0000-\u001f\u007f]") or ((test("^https?://") or . == "off" or login) | not)))))]
   | join(", ")' "$outputs") || stop "what Terraform gave for the tests of $name is not JSON, or not what rdk writes"
 [ -z "$checked" ] || stop "Terraform's outputs for $name do not have the role and the addresses for ${checked//$'\n'/, }: the environment has to be deployed with this version of the definitions first"
-
-# assume <definition> gets credentials of the definition's own role, for the variables
-# AWS_... of the caller: AWS changes GitHub's token for them. The role may have been made a
-# moment ago, and it takes AWS a while to know it everywhere, so this is tried for two minutes.
-assume() {
-  local role token credentials error try=0
-  role=$(jq -er --arg n "$1" '.[$n].role_arn' "$outputs") || stop "there is no role for the tests $1"
-  [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] && [ -n "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ] ||
-    stop "GitHub gives this job no token for AWS: it needs the permission id-token: write"
-  # The secret is in curl's standard input, and not in its arguments, which every process sees.
-  token=$(printf 'header = "Authorization: bearer %s"\n' "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" |
-    curl -sS --fail --retry 3 --max-time 30 -K - "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" |
-    jq -er '.value | select(type == "string")') || stop "could not get the job's token from GitHub"
-  printf '::add-mask::%s\n' "$token"
-  (umask 077 && printf '%s' "$token" >"$work/token")
-  while :; do
-    if credentials=$(aws sts assume-role-with-web-identity --role-arn "$role" --role-session-name rdk-deploy-tests \
-      --web-identity-token "file://$work/token" --duration-seconds 900 --region "$region" --output json 2>"$work/error"); then
-      break
-    fi
-    try=$((try + 1))
-    if [ "$try" -ge 9 ]; then
-      error=$(tr '\n' ' ' <"$work/error")
-      stop "AWS does not let this job use the role of the tests $1 in $name: it trusts only a job of this repository, on main, in the GitHub environment rdk-tests-$name. AWS says:$error"
-    fi
-    sleep 15
-  done
-  rm -f -- "$work/token"
-  local nothing="AWS gave no credentials for the role of the tests $1"
-  AWS_ACCESS_KEY_ID=$(jq -er '.Credentials.AccessKeyId' <<<"$credentials") || stop "$nothing"
-  AWS_SECRET_ACCESS_KEY=$(jq -er '.Credentials.SecretAccessKey' <<<"$credentials") || stop "$nothing"
-  AWS_SESSION_TOKEN=$(jq -er '.Credentials.SessionToken' <<<"$credentials") || stop "$nothing"
-  printf '::add-mask::%s\n' "$AWS_SECRET_ACCESS_KEY" "$AWS_SESSION_TOKEN"
-  export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
-  export AWS_REGION=$region
-  unset AWS_PROFILE ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_ID_TOKEN_REQUEST_TOKEN
-}
-
-# problem says that a definition's tests failed. The others still run.
-problem() {
-  if [ -n "$in_pipeline" ]; then
-    printf '::error::%s\n' "$(annotation_escape "$1")"
-  else
-    printf 'error: %s\n' "$1"
-  fi
-}
 
 # with <action> lists the tests that ended so: pass, fail or skip. A test inside another counts
 # as part of that one.
@@ -167,7 +73,7 @@ tests() {
   values=$(jq -er --arg n "$definition" '.[$n].values | to_entries[] | "\(.key)=\(.value)"' "$outputs") || return 1
   while IFS= read -r line; do export "${line?}"; done <<<"$values"
   export RDK_DEPLOY_TESTS=yes RDK_ENVIRONMENT=$name RDK_ENVIRONMENT_TYPE=$type
-  [ -z "$in_pipeline" ] || assume "$definition"
+  [ -z "$in_pipeline" ] || assume "$definition" rdk-deploy-tests
 
   # What a test prints can have text of the API's in it, and none of it is a command for GitHub.
   if [ -n "$in_pipeline" ]; then
