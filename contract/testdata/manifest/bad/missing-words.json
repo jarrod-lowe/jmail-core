@@ -1,0 +1,8 @@
+{
+  "type": "sample",
+  "contractVersion": 1,
+  "icon": "envelope",
+  "tone": "plain",
+  "audience": "participants",
+  "summarise": false
+}

@@ -137,7 +137,7 @@ may want](CLIENT-NEEDS.md) is a list to check core against, and nothing in it is
 
 ```text
 jmail-core/
-  contract/     Go module, tagged contract/vX.Y.Z: types, JSON Schemas, no dependencies
+  contract/     Go module, tagged contract/vX.Y.Z: types, JSON Schemas. Its only dependencies check phrases
   typekit/      Go module, tagged typekit/vX.Y.Z: /sys/v1 client and a fake core server. Conformance
                 tests later, once there is a type to run them
   internal/

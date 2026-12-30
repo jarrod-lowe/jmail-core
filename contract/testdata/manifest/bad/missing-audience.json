@@ -1,0 +1,13 @@
+{
+  "type": "sample",
+  "contractVersion": 1,
+  "icon": "envelope",
+  "tone": "plain",
+  "summarise": false,
+  "words": {
+    "en": {
+      "name": "Sample",
+      "count": "{count, plural, one {# sample} other {# samples}}"
+    }
+  }
+}

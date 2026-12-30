@@ -26,6 +26,7 @@ type kind struct {
 var kinds = []kind{
 	{"envelope", contract.EnvelopeSchema(), func(data []byte) error { _, err := contract.ParseEnvelope(data); return err }},
 	{"content", contract.ContentSchema(), func(data []byte) error { _, err := contract.ParseContent(data); return err }},
+	{"manifest", contract.ManifestSchema(), func(data []byte) error { _, err := contract.ParseManifest(data); return err }},
 }
 
 // validator is the full one. It also checks that the schema itself is a correct one.
@@ -159,6 +160,7 @@ var values = func() []any {
 		"2026-12-26T08:20:00Z", "2026-12-26T08:20:60Z", "2026-12-26T24:00:00Z", "2027-02-29T08:20:00Z", "2028-02-29T08:20:00.1Z",
 		"2026-12-26T08:20:00+00:00", "2026-12-26t08:20:00z", "0000-01-01T00:00:00Z", "2026-13-01T00:00:00Z", "2026-12-26T08:20:00,5Z",
 		[]any{}, map[string]any{}, []any{nil}, []any{"x"}, map[string]any{"x": nil}, map[string]any{"X": "x"},
+		"envelope", "private", "account", "{count, plural, other {#}}", map[string]any{"name": "x"},
 	}
 	for _, most := range []int{32, 64, 200, 253, 256, 500, 512, 1000, 2048} {
 		for _, n := range []int{most, most + 1} {
@@ -186,6 +188,13 @@ func vary(v any, path string, set func(any), try func(change string)) {
 			try(path + "/" + name + ": in capitals")
 			delete(v, strings.ToUpper(name))
 			v[name] = value
+		}
+		for _, name := range []string{"unknown", "mi", "pt-br", "xx", ""} {
+			if _, ok := v[name]; !ok {
+				v[name] = map[string]any{}
+				try(path + ": with the name " + strconv.Quote(name))
+				delete(v, name)
+			}
 		}
 		for _, n := range []int{20, 21, 22, 23} {
 			larger := maps.Clone(v)

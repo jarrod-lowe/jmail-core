@@ -7,6 +7,10 @@ require (
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 )
 
-require golang.org/x/text v0.45.0 // indirect
+require (
+	github.com/romshark/cldr v0.6.2 // indirect
+	github.com/romshark/icumsg v0.8.1 // indirect
+	golang.org/x/text v0.45.0 // indirect
+)
 
 replace github.com/jarrod-lowe/jmail-core/contract => ../

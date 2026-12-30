@@ -1,0 +1,14 @@
+{
+  "type": "sample",
+  "contractVersion": 1,
+  "icon": "envelope",
+  "tone": "loud",
+  "audience": "participants",
+  "summarise": false,
+  "words": {
+    "en": {
+      "name": "Sample",
+      "count": "{count, plural, one {# sample} other {# samples}}"
+    }
+  }
+}

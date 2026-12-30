@@ -102,6 +102,10 @@ github.com/pb33f/ordered-map/v2 v2.3.2/go.mod h1:1OhFrXu3OYw3kM+FXF+Ug3ugmmZ9LE8
 github.com/pb33f/testify v0.1.1 h1:mnHe7uxKt8dyNYEGUspow72VjD264DB5rOJq4bz5tJw=
 github.com/pb33f/testify v0.1.1/go.mod h1:keghMqOLECF1ENzESnfM+cwPcKN5uhTOpvbtjgL6aZg=
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
+github.com/romshark/cldr v0.6.2 h1:Knc/WmwXUpzba7WB87M15/jDrDItrPxW0O9m11xfbBM=
+github.com/romshark/cldr v0.6.2/go.mod h1:VS4Qz0cBl1XGxyz55GAbDVppUCgPlcO9SpgVDllkSmI=
+github.com/romshark/icumsg v0.8.1 h1:47ZwAAsUSP1epqlKGCJ4KaCMqaJqzRrSRVwnBJDOFVQ=
+github.com/romshark/icumsg v0.8.1/go.mod h1:1VGmzyAh44zNruUmJSWVOQs9/XZAD/tQmY3ifTD9zwg=
 github.com/santhosh-tekuri/jsonschema/v6 v6.0.3 h1:1EYB5IzjZawrrnELUi78f9fPu57HuXjmddZPjrls/28=
 github.com/santhosh-tekuri/jsonschema/v6 v6.0.3/go.mod h1:JXeL+ps8p7/KNMjDQk3TCwPpBy0wYklyWTfbkIzdIFU=
 github.com/stretchr/objx v0.1.0/go.mod h1:HFkY916IF+rwdDfMAkV7OtwuqBVzrE8GR6GFx+wExME=

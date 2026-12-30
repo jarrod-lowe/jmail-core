@@ -1,5 +1,5 @@
 // Package contract is what core and a message type agree on: the envelope that a type sends for each
-// message, and content.json, which holds what the message says.
+// message, content.json, which holds what the message says, and the manifest, by which a type registers.
 //
 // The JSON Schemas in schemas are the source of truth. The parsers and Validate check a document against
 // them, and then against the few rules that a schema can't say. The Go types say the same as the schemas,
