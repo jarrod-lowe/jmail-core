@@ -23,8 +23,8 @@ own: **the slowest of 20 cold calls took 2,383 ms, which meets the target.** The
 run before. One run can't say how much of that is the new read.
 
 **Not measured since:** `api` can also read files (4.1, built 2026-12-31), so its program has the S3 client in it. Startup makes
-no use of that, but a bigger program may start more slowly. The one cold call of the tests after its deployment took 2,115 ms.
-That includes the network, and is no measurement: run `make cold-start` for one.
+no use of that, but a bigger program may start more slowly. The one cold call of the tests after its two deployments took 2,115 ms,
+and then 2,400. That includes the network, and is no measurement: run `make cold-start` for one.
 
 ## The first measurement (2026-12-30)
 
