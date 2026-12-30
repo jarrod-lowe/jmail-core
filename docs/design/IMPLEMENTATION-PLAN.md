@@ -333,10 +333,10 @@ After 3.22, one step at a time: turn jmail on in `ses-mail` prod, run `jmail-ema
 
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
-| 4.1 | core | `GET /threads/{id}` with bodies, one body by itself, and `POST /files:link`. In two PRs: the link is the second. **The first is done in test, and the second is built (2026-12-31),** but not yet tried there. A thread gives its newest 50 messages | A thread and its text return in one call (**they do**) |
+| 4.1 | core | `GET /threads/{id}` with bodies, one body by itself, and `POST /files:link`. **Done in test (2026-12-31).** A thread gives its newest 50 messages | A thread and its text return in one call (**they do**) |
 | 4.2 | email | [Safe HTML](architecture/EMAIL.md#parsing): allowlist, remote images disarmed. **Done in test (2026-12-30),** and stored since 3.18 | A set of attack emails comes out harmless |
 | 4.3 | email | Stores [attachments and inline pictures](architecture/EMAIL.md#parsing) as files. **Done in test (2026-12-30),** and uploaded since 3.18 | Each has the right name, type and checksum |
-| 4.4 | core | [Joins messages into threads](architecture/TYPE-CONTRACT.md#how-core-finds-the-thread) by the keys they carry. **Built (2026-12-31),** and still to be tried in AWS | One thread, whichever arrives first. `suspect` mail joins nothing |
+| 4.4 | core | [Joins messages into threads](architecture/TYPE-CONTRACT.md#how-core-finds-the-thread) by the keys they carry. **Done in test (2026-12-31)** | One thread, whichever arrives first. `suspect` mail joins nothing |
 | 4.5 | email | Supplies the thread keys | A real conversation comes back in order, as one thread |
 | 4.6 | `ses-mail` | Change 8, second half: a command that sends the last N days of the events kept by 3.13 to jmail again. Only for email whose rule has `deliver-to-jmail` now. **Done (2026-12-30)** in test | Run twice, it leaves one copy of each (**it does**, on a core that 3.21 had just emptied). Nothing dropped as spam or a virus is sent (shown by its unit tests, as test held no such email) |
 | 4.7 | email | The rest of the [text for search and summaries](architecture/EMAIL.md#parsing): a version without quotes and signatures, and leaving out text hidden by a style sheet, its size or its colour, with a library that brings style sheets inline. **Done in test (2026-12-30),** and stored since 3.18. Before 6.4 and 7.3, which read it | The summary spike's made-up hidden text is gone, and a reply gives only what its sender wrote |
