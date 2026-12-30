@@ -185,7 +185,7 @@ hybrid](ARCHITECTURE-CANDIDATES.md#two-hybrids-are-worth-keeping-in-view), befor
 | 2.4 | core | Rows for users, logins and memberships. The operator command that creates a user and links an issuer and `sub`. `startup` reads them | Startup names the user and account. A valid login with no rows gets `forbidden`. A test login shows this in test, as prod has none |
 | 2.5 | core | The `jmail` command: `jmail login` opens Cognito's page in a browser, using a maintained OAuth library. `jmail call GET /threads` calls anything and prints the reply | You drive the API as yourself. No token is printed or left readable by others. **`jmail login` and `jmail logout` are done (2026-12-30):** the owner used both with the real login pages. `jmail call` waits for 2.3 |
 | 2.6 | core | The OpenAPI document, starting with `startup` and the errors. Tests check replies against it | A reply that doesn't match fails CI. **Done (2026-12-30)** |
-| 2.7 🔑 | core | Publishes its API and login addresses | Another repo can read them, and nothing private is in them |
+| 2.7 🔑 | core | Publishes its API and login addresses | Another repo can read them, and nothing private is in them. **Done (2026-12-30):** `jmail-email` reads the API's address |
 
 **2.1 is proved** (2026-12-30). Every setting in [SECURITY.md](architecture/SECURITY.md#sessions) was read back from AWS
 and matches. The owner was added by hand, saved a passkey and logged in again with it. Three things for later steps:
@@ -210,7 +210,7 @@ and in Gmail as before. It has the sender, subject, preview and time. **This is 
 | R13 | `s3-bucket`: versions and lifecycle | Keeps old versions, and moves or removes files by age and prefix | 3.4 |
 | R14 | Kind: **queue** | A dead-letter queue, kept 14 days. Triggers a function: how many at once, how many functions at most, and failures reported one by one. Grants "send". A rule in a repo that doesn't use rdk may send to it | 3.11 |
 | R15 | Kind: **alarm** | On a queue's depth or age, a function's errors, or a pattern in a log. Tells a topic, to which you add your address by hand, so it is never committed | 3.11 |
-| R16 | Calling another repo's API | A function, or the `post-apply` hook, may call named methods and paths on **the exact API** whose address was published. A test function must not reach prod's. It covers `ses-mail`'s endpoint too, which rdk didn't make | 3.17 |
+| R16 | Calling another repo's API | A function, or the `post-apply` hook, may call named methods and paths on **the exact API** whose address was published. A test function must not reach prod's. It covers `ses-mail`'s endpoint too, which rdk didn't make. **Done (2026-12-30)** in rdk v0.5.13. Prod's refusal can only be tried in 3.22 | 3.17 |
 | R33 | `lambda`: limits by the account in the path | For calls that AWS roles sign, credentials limited by a variable in the path. Also a limit with no value, for calls that have no account. **Done (2026-12-30)** | 3.17 |
 | R10 | Values that differ by environment | Deletion protection and lock times differ between prod and test. The resources are the same, as rdk's rules ask | 3.22 |
 
@@ -236,22 +236,29 @@ any of the email work. The email and `ses-mail` PRs can go on beside core's.
 | 3.14 | `ses-mail` | [Change 1](architecture/SES-MAIL-CHANGES.md#1-a-deliver-to-jmail-action): the `deliver-to-jmail` action, used by no rule yet. **Done (2026-12-30)**, with a rule for one test address | A rule with both actions triggers both (**it does**, in test) |
 | 3.15 | `ses-mail` | [Change 2](architecture/SES-MAIL-CHANGES.md#2-a-rule-to-jmails-queue): the rule to the queue, with the same switch. **Done (2026-12-30)** in test. Prod's rule comes with 3.22 | Exactly the agreed fields reach the queue (**they do**) |
 | 3.16 | email | The parser for headers, as a library, with its [limits](architecture/EMAIL.md#limits-on-hostile-email) | Handles the old repo's samples and a fuzz test. Past a limit it still returns the headers |
-| 3.17 🔑 | email | `receive` finds the accounts. An address nobody owns goes to `unrouted`. The rest still fails | **Test's role is refused by prod's API**, checked again in 3.22 |
+| 3.17 🔑 | email | `receive` finds the accounts. An address nobody owns goes to `unrouted`. The rest still fails. **Done in test (2026-12-30)** | **Test's role is refused by prod's API.** There is no prod yet, so AWS's policy simulator checked it (below), and **3.22 has to try it for real** |
 | 3.18 | email | `receive` registers the type when it starts, fetches the email, and stores the raw file and headers | **An email to a test address comes back from the API.** One that can't be parsed is stored too |
 | 3.19 | email | Body text and the preview, with charsets and the rest of the [limits](architecture/EMAIL.md#limits-on-hostile-email). As a library first, which can come before 3.18 | The library handles the old repo's samples and a fuzz test. **Still to do after 3.18:** `receive` uses it, and the list shows a preview |
 | 3.20 | email | Spam and `senderVerified`, from SES's verdicts. As a library first, which can come before 3.18 | The library does as [EMAIL.md](architecture/EMAIL.md#what-email-supplies) says. **Still to do after 3.18:** `receive` uses it for `senderVerified` and `suspect`. Its `scan` waits for 6.13 |
 | 3.21 | core | `make reset`, with a dry run. Refuses prod | Test is empty and still works |
-| 3.22 🔑 | core, email | A `prod` environment. One PR in each, in that order | A merge deploys test, runs its tests, then deploys prod |
+| 3.22 🔑 | core, email | A `prod` environment. One PR in each, in that order | A merge deploys test, runs its tests, then deploys prod. Test's `receive` is refused by prod's API |
 
 **3.2 is built with 3.3** (2026-12-30). The tests after the deployment showed that the first claimed candidate wins, in
-either order, and that unsigned calls are refused. Three things wait:
+either order, and that unsigned calls are refused. Since then:
 
-- **That a role allowed one type is refused another** can be shown once rdk's R16 is released. The type's own repo sets
-  that limit on its role, with R16, and AWS holds the role to it. Core doesn't check it as well (the owner, 2026-12-30).
-  `{type}` is a path variable of its own in every call, which R16 needs.
+- **A role allowed one type is refused another,** as a test after each of `jmail-email`'s deployments checks. The type's own
+  repo sets that limit on its role, with R16, and AWS holds the role to it. Core doesn't check it as well (the owner,
+  2026-12-30). `{type}` is a path variable of its own in every call, which R16 needs.
+- **`make claim-address` works in AWS.** It has claimed `ses-mail`'s test address for a made-up account, which 3.18 can use.
 - **Claims are for made-up accounts** until 2.4 can make real ones. `make claim-address` refuses an account that isn't
   there. It can't move an address or take one away yet.
-- **`make claim-address` hasn't run against AWS yet,** only a local DynamoDB for its claims. Its first use is after 2.4.
+
+**3.17 was tried in test** (2026-12-30), with a made-up event for an address that nobody owned:
+
+- It went to `unrouted`, was looked up five times, and was set aside with an alarm. Once the address was claimed, trying it
+  again by hand found the account. It then failed, as storing comes in 3.18, and was deleted.
+- **AWS's policy simulator says that `receive`'s real role may make one call,** the lookup, on test's API and as `email`.
+  Another API, another type and the other calls are refused. Prod's API will be such another one.
 
 **3.4 left one thing, which is done:** `ingest` had credentials for every account until rdk's R33. Now each of its calls
 has them [for one account only](architecture/README.md#isolation-and-trust) (2026-12-30), and a test after each deploy
