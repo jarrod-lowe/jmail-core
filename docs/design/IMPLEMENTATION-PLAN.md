@@ -331,7 +331,7 @@ After 3.22, one step at a time: turn jmail on in `ses-mail` prod, run `jmail-ema
 
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
-| 4.1 | core | `GET /threads/{id}` with bodies, one body by itself, and `POST /files:link`. In two PRs: the link is the second. **The first is built (2026-12-31),** but not yet tried in test. It gives the newest 50 messages | A thread and its text return in one call |
+| 4.1 | core | `GET /threads/{id}` with bodies, one body by itself, and `POST /files:link`. In two PRs: the link is the second. **Both are built (2026-12-31),** but not yet tried in test. A thread gives its newest 50 messages | A thread and its text return in one call |
 | 4.2 | email | [Safe HTML](architecture/EMAIL.md#parsing): allowlist, remote images disarmed. **Done in test (2026-12-30),** and stored since 3.18 | A set of attack emails comes out harmless |
 | 4.3 | email | Stores [attachments and inline pictures](architecture/EMAIL.md#parsing) as files. **Done in test (2026-12-30),** and uploaded since 3.18 | Each has the right name, type and checksum |
 | 4.4 | core | [Joins messages into threads](architecture/TYPE-CONTRACT.md#how-core-finds-the-thread) by the keys they carry | One thread, whichever arrives first. `suspect` mail joins nothing |

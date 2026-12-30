@@ -97,7 +97,7 @@ func MessageID(account, kind, dedupeKey string) string {
 
 // Prepare gives the message its ID, notes which files were promised, and signs a link for each. A repeat is harmless.
 // If the message is stored already, it only says so.
-func (i *Intake) Prepare(ctx context.Context, kind, dedupeKey string, files []File) (Prepared, error) {
+func (i *Intake) Prepare(ctx context.Context, kind, dedupeKey string, promised []File) (Prepared, error) {
 	prepared := Prepared{MessageID: MessageID(i.account, kind, dedupeKey)}
 	stored, err := i.stored(ctx, prepared.MessageID)
 	if err != nil {
@@ -107,7 +107,7 @@ func (i *Intake) Prepare(ctx context.Context, kind, dedupeKey string, files []Fi
 		return prepared, nil
 	}
 	now := i.now()
-	row, err := prepRow(i.account, prepared.MessageID, now, files)
+	row, err := prepRow(i.account, prepared.MessageID, now, promised)
 	if err != nil {
 		return Prepared{}, err
 	}
@@ -115,10 +115,10 @@ func (i *Intake) Prepare(ctx context.Context, kind, dedupeKey string, files []Fi
 	if _, err := i.dynamo.PutItem(ctx, &dynamodb.PutItemInput{TableName: &i.table, Item: row}); err != nil {
 		return Prepared{}, fmt.Errorf("write which files were promised: %w", err)
 	}
-	if prepared.ExpiresAt, err = i.expiry(ctx, now); err != nil {
+	if prepared.ExpiresAt, err = files.LinksEnd(ctx, i.credentials, now, linksLast); err != nil {
 		return Prepared{}, err
 	}
-	for _, f := range files {
+	for _, f := range promised {
 		upload, err := i.upload(ctx, prepared.MessageID, f)
 		if err != nil {
 			return Prepared{}, err
@@ -179,19 +179,6 @@ func prepRow(account, message string, at time.Time, files []File) (rows.Item, er
 	item[rows.Rev] = rows.Text(rand.Text()) // so that a commit can tell if the list has changed
 	item["files"] = &types.AttributeValueMemberL{Value: list}
 	return item, nil
-}
-
-// expiry is when links that are signed from now on stop working. They die with the credentials that sign them.
-func (i *Intake) expiry(ctx context.Context, now time.Time) (time.Time, error) {
-	credentials, err := i.credentials.Retrieve(ctx)
-	if err != nil {
-		return time.Time{}, fmt.Errorf("get the credentials that sign links: %w", err)
-	}
-	expiry := now.Add(linksLast)
-	if credentials.CanExpire && credentials.Expires.Before(expiry) {
-		expiry = credentials.Expires
-	}
-	return expiry.UTC().Truncate(time.Second), nil
 }
 
 // upload signs a link that takes exactly this file, and never replaces one.

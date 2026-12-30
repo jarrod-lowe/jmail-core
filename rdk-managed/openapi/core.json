@@ -837,6 +837,84 @@
         "pattern": "^[A-Za-z0-9_-]+$",
         "type": "string"
       },
+      "FileLink": {
+        "description": "A link to a file, or why there is none. It has either `url` or `problem`",
+        "properties": {
+          "file": {
+            "description": "The file, as it was asked for",
+            "examples": [
+              "raw"
+            ],
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "type": "string"
+          },
+          "message": {
+            "description": "The message, as it was asked for",
+            "examples": [
+              "mfrggzdfmztwq2lknnwg23tpob"
+            ],
+            "pattern": "^[a-z2-7]{26}$",
+            "type": "string"
+          },
+          "problem": {
+            "description": "There is no such file, or no such message",
+            "enum": [
+              "notFound"
+            ],
+            "examples": [
+              "notFound"
+            ],
+            "type": "string"
+          },
+          "url": {
+            "description": "Where to GET the file. It is another one each time, so keep files by their IDs",
+            "examples": [
+              "https://files.example/raw"
+            ],
+            "format": "uri",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message",
+          "file"
+        ],
+        "type": "object"
+      },
+      "FileLinks": {
+        "description": "What became of each file that was asked for",
+        "properties": {
+          "expiresAt": {
+            "description": "Until when the links work. After that, make the same call again",
+            "examples": [
+              "2026-12-30T00:10:00Z"
+            ],
+            "format": "date-time",
+            "type": "string"
+          },
+          "files": {
+            "description": "One for each, in the order that they were given",
+            "examples": [
+              [
+                {
+                  "file": "raw",
+                  "message": "mfrggzdfmztwq2lknnwg23tpob",
+                  "url": "https://files.example/raw"
+                }
+              ]
+            ],
+            "items": {
+              "$ref": "#/components/schemas/FileLink"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "files",
+          "expiresAt"
+        ],
+        "type": "object"
+      },
       "Header": {
         "description": "One header of a request",
         "properties": {
@@ -2135,6 +2213,62 @@
         ],
         "type": "object"
       },
+      "WantedFile": {
+        "additionalProperties": false,
+        "description": "A file of a message",
+        "properties": {
+          "file": {
+            "description": "The ID that the message gives the file",
+            "examples": [
+              "raw"
+            ],
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "type": "string"
+          },
+          "message": {
+            "description": "The message that the file belongs to",
+            "examples": [
+              "mfrggzdfmztwq2lknnwg23tpob"
+            ],
+            "maxLength": 26,
+            "pattern": "^[a-z2-7]{26}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message",
+          "file"
+        ],
+        "type": "object"
+      },
+      "WantedFiles": {
+        "additionalProperties": false,
+        "description": "The files to link to",
+        "properties": {
+          "files": {
+            "description": "Each by its message and its ID there",
+            "examples": [
+              [
+                {
+                  "file": "raw",
+                  "message": "mfrggzdfmztwq2lknnwg23tpob"
+                }
+              ]
+            ],
+            "items": {
+              "$ref": "#/components/schemas/WantedFile"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "type": "object"
+      },
       "WeakKey": {
         "description": "A key that unrelated threads may share. Every message registers it, and only one with search looks it up",
         "properties": {
@@ -2633,6 +2767,74 @@
         "summary": "Registers a type, with what it says about itself",
         "tags": [
           "type"
+        ]
+      }
+    },
+    "/v1/accounts/{acct}/files:link": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Account"
+        }
+      ],
+      "post": {
+        "description": "Whoever has a link can download that file until `expiresAt`, with no login. A file that isn't there, or whose message\nisn't, has a `problem` in its result and the others still get their links. An account that isn't the caller's gets a\n404.\n\nPNG, JPEG, GIF, WebP and PDF open in a browser. It saves anything else, SVG and HTML too.\n",
+        "operationId": "linkFiles",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WantedFiles"
+              }
+            }
+          },
+          "description": "The files",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileLinks"
+                }
+              }
+            },
+            "description": "A result for each file",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoLogin"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          }
+        },
+        "security": [
+          {
+            "login": [
+              "api"
+            ]
+          }
+        ],
+        "summary": "Gives links to download files of messages",
+        "tags": [
+          "client"
         ]
       }
     },
