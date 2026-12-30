@@ -66,7 +66,6 @@ func (d *delivery) messageRow(thread string) (rows.Item, error) {
 	item["type"] = rows.Text(d.kind)
 	item["audience"] = rows.Text(string(d.audience)) // here, so that whatever the type registers later doesn't change it
 	item[threadID] = rows.Text(thread)
-	item["read"] = &types.AttributeValueMemberBOOL{Value: e.Direction == contract.DirectionOut}
 	item[deliveryIDs] = listOf([]types.AttributeValue{rows.Text(e.DeliveryID)})
 	item["envelope"] = rows.Text(d.kept)
 
@@ -138,8 +137,13 @@ func setDeliveredTo(message rows.Item, addresses []types.AttributeValue) {
 const (
 	first  = "first"
 	last   = "last"
-	lastIn = "lastIn" // of those that came to the account
+	lastIn = "lastIn" // the one that came to the account last, whatever its time, but see addTo
 )
+
+// arrived is, in the row of a message that came in and in that of its place in the thread, its number: 1 for the first that
+// came in to the thread, and then the next, whatever time it has. In a thread's row it is that of the last. See
+// lists.Arrived for the threads that have none.
+const arrived = "arrived"
 
 // youWrote is in the row of a thread in which the account has written to somebody.
 const youWrote = "youWrote"
@@ -170,7 +174,10 @@ func addressOf(value types.AttributeValue) contract.Address {
 
 // addTo changes a thread's row to have this message too. The row comes out the same whichever message came first. It
 // mustn't change what is inside a value, as the row from before has that too.
-func (d *delivery) addTo(thread rows.Item, contentRev string) {
+//
+// Only the number and the read state go by which message came first. The thread is unread if the last one to come in is, so
+// that nobody misses one that comes late. One that a rule marked read is passed over if the thread is unread.
+func (d *delivery) addTo(thread rows.Item, contentRev string, number int64, read bool) {
 	e := d.envelope
 	in := e.Direction == contract.DirectionIn
 	at := rows.Position(e.SortAt, d.message)
@@ -199,9 +206,10 @@ func (d *delivery) addTo(thread rows.Item, contentRev string) {
 			thread[onlyFrom] = mapValue(rows.Item{"kind": rows.Text(from.Kind), "value": rows.Text(from.Value)})
 		}
 	}
-	if in && at > text(thread[lastIn]) {
-		thread[lastIn], thread["unread"] = rows.Text(at), &types.AttributeValueMemberBOOL{Value: true}
+	if unread, _ := thread["unread"].(*types.AttributeValueMemberBOOL); in && (!read || unread == nil || !unread.Value) {
+		thread[lastIn], thread["unread"] = rows.Text(at), &types.AttributeValueMemberBOOL{Value: !read}
 	}
+	thread[arrived] = rows.Number(number)
 	if !in && d.audience == contract.AudienceParticipants {
 		thread[youWrote] = &types.AttributeValueMemberBOOL{Value: true}
 	}

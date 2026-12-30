@@ -27,7 +27,7 @@ func TestTheListenersHearWhichThreadsChanged(t *testing.T) {
 		w.heard.Expect(t, "one moved and one marked as unread", name(first), name(second))
 		w.do("k4", Change{Thread: first, Place: "inbox", Seen: start}) // which points its keys at it first
 		w.heard.Expect(t, "one moved out of spam", name(first))
-		if !w.do("k5", Change{Thread: first, Place: "archive", Seen: start.Add(-time.Second)})[0].Conflict {
+		if !w.do("k5", Change{Thread: first, Place: "trash", Seen: start.Add(-time.Second)})[0].Conflict {
 			t.Fatal("the move wasn't refused")
 		}
 		w.heard.Expect(t, "a move that was refused")

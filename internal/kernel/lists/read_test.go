@@ -87,7 +87,7 @@ func TestNewest(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := Thread{
-		ID: "new", Rev: rev, Subject: "About new", Preview: "Hello", Unread: true, LastAt: newest, Count: 2,
+		ID: "new", Rev: rev, Subject: "About new", Preview: "Hello", Unread: true, LastAt: newest, Count: 2, Arrived: 2,
 		People: []Person{{"madeup", "someone", "Someone"}, {"madeup", "other", ""}},
 		Types:  map[string]int64{"madeup": 2}, Place: labels.Inbox,
 		Labels: []Label{{ID: labels.Inbox, By: "core", At: time.UnixMilli(1).UTC()}, {ID: "l1", By: "core", At: time.UnixMilli(1).UTC()}},

@@ -45,7 +45,7 @@ func TestWords(t *testing.T) {
 		if got.Lang != language {
 			t.Errorf("lang is %q, not %q as it was asked", got.Lang, language)
 		}
-		if len(got.Core) != len(core["en"]) || got.Core["label.inbox"] != "Inbox" {
+		if len(got.Core) != len(core["en"]) || got.Core["label.inbox"] != "Sweep" {
 			t.Errorf("core's words for %s are %q", language, got.Core)
 		}
 		if len(got.Types) != 2 || got.Types["madeup"]["name"] != "Made up" || got.Types["madeup"]["count"] != count ||

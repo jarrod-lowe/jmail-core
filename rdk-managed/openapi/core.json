@@ -1175,6 +1175,15 @@
       "ListedThread": {
         "description": "What a list shows of a thread",
         "properties": {
+          "arrived": {
+            "description": "Goes up by one for each message that comes in to it. To move it or mark it read, give this back, so that core knows\nwhich messages the client had. Use it for nothing else\n",
+            "examples": [
+              1
+            ],
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "count": {
             "description": "How many messages it has",
             "examples": [
@@ -1298,7 +1307,8 @@
           "count",
           "types",
           "place",
-          "labels"
+          "labels",
+          "arrived"
         ],
         "type": "object"
       },
@@ -1797,7 +1807,7 @@
             "type": "string"
           },
           "problem": {
-            "description": "`notFound` means that there is no such thread, and then there is no `thread` either. `conflict` means that it didn't\nmove, as a newer message had come in than the client knew of\n",
+            "description": "`notFound` means that there is no such thread, and then there is no `thread` either. `conflict` means that it didn't\nmove, as messages had come in that the client didn't know of: any at all to move it to `trash` or `spam`, or more\nthan 100\n",
             "enum": [
               "notFound",
               "conflict"
@@ -2348,6 +2358,16 @@
         "additionalProperties": false,
         "description": "A change to one thread. It has either `place` or `read`",
         "properties": {
+          "arrived": {
+            "description": "The `arrived` of the thread as the client has it. Moving it needs this, and so does marking it read. Otherwise it\ncounts for nothing. If more has come in since, a move is made as though that came just after it. So the thread may\nbe somewhere else than was asked for: look at its `place` in the answer. But it doesn't move to `trash` or `spam`,\nor if more than 100 messages came in. Marking read marks only the last one that the client had, and the thread\nstays unread\n",
+            "examples": [
+              1
+            ],
+            "format": "int64",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
           "id": {
             "description": "The thread to change",
             "examples": [
@@ -2374,7 +2394,8 @@
             "type": "boolean"
           },
           "seen": {
-            "description": "The `lastAt` of the thread as the client has it. Moving it needs this, and so does marking it read. Otherwise it\ncounts for nothing. If a newer message has come in since, the thread doesn't move. Or if it was to be marked read,\nthat message stays as it is, and so does the thread, and the newest one that came in by then is marked read\n",
+            "deprecated": true,
+            "description": "The old way to say what `arrived` does, which counts for nothing if that is there too. It is the `lastAt` of the\nthread as the client has it. It misses a message that came late, or in the same millisecond\n",
             "examples": [
               "2026-12-30T00:15:00.123Z"
             ],
@@ -2398,9 +2419,9 @@
             "examples": [
               [
                 {
+                  "arrived": 1,
                   "id": "mfrggzdfmztwq2lknnwg23tpob",
-                  "read": true,
-                  "seen": "2026-12-30T00:15:00.123Z"
+                  "read": true
                 }
               ]
             ],
@@ -2749,7 +2770,7 @@
             "description": "Core's own phrases. The name of each says what it is for: `label.inbox` is the list `inbox`, and `error.notFound`\nis the kind of error `notFound`\n",
             "examples": [
               {
-                "label.inbox": "Inbox"
+                "label.inbox": "Sweep"
               }
             ],
             "type": "object"

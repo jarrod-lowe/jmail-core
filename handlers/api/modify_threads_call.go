@@ -88,10 +88,12 @@ func changesIn(threads []api.ThreadChange) (changes []modify.Change, wrong []api
 		default:
 			is("/place")
 		}
+		change.Arrived = t.Arrived
 		if t.Seen != nil {
 			change.Seen = *t.Seen
-		} else if change.Read || change.Place != "" {
-			is("/seen")
+		}
+		if t.Arrived == nil && t.Seen == nil && (change.Read || change.Place != "") {
+			is("/arrived")
 		}
 		if had[t.Id] {
 			is("/id")

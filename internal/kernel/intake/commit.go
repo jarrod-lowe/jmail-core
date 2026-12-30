@@ -309,6 +309,7 @@ func (d *delivery) addMessage(ctx context.Context, tx *commit.Tx) (string, error
 		return "", err
 	}
 	message[threadBy] = rows.Text(p.threadBy)
+	message["read"] = &types.AttributeValueMemberBOOL{Value: p.read}
 	if p.found != nil && p.found.Other != "" && thread == p.found.Thread {
 		message[alsoIn] = rows.Text(p.found.Other)
 	}
@@ -321,13 +322,19 @@ func (d *delivery) addMessage(ctx context.Context, tx *commit.Tx) (string, error
 		after = lists.Move(after, p.place, p.placeBy, d.now().UnixMilli())
 		message[placeBy] = rows.Text(p.placeBy)
 	}
+	number := lists.Arrived(before)
+	member := rows.MessageInThread(d.account, thread, d.message, d.envelope.SortAt)
+	if d.envelope.Direction == contract.DirectionIn {
+		number++
+		message[arrived], member[arrived] = rows.Number(number), rows.Number(number)
+	}
 	tx.Put(message)
-	d.addTo(after, tx.Rev())
+	d.addTo(after, tx.Rev(), number, p.read)
 	tx.Put(after)
 	if err := lists.Update(tx, d.account, thread, before, after); err != nil {
 		return "", err
 	}
-	tx.PutUnread(rows.MessageInThread(d.account, thread, d.message, d.envelope.SortAt)) // it is as the message's row says
+	tx.PutUnread(member) // it is as the message's row says
 	prep := rows.PrepKey(d.account, d.message)
 	tx.Delete(text(prep[rows.PK]), text(prep[rows.SK]))
 	d.log(tx, thread, &types.AttributeValueMemberM{Value: rows.Item{
