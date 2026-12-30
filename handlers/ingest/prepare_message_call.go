@@ -25,6 +25,9 @@ func (h *Handler) PrepareMessage(ctx context.Context, request api.PrepareMessage
 		}
 		seen[f.Id] = true
 		files[i] = intake.File{ID: f.Id, Role: string(f.Role), Size: f.Size, SHA256: f.Sha256, MediaType: f.MediaType}
+		if f.Charset != nil {
+			files[i].Charset = *f.Charset
+		}
 	}
 	prepared, err := intake.New(h.forAccount(request.Acct), h.table, h.bucket, request.Acct).
 		Prepare(ctx, request.Type, request.Body.DedupeKey, files)

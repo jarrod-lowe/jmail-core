@@ -73,6 +73,10 @@ func TestPrepareMessage(t *testing.T) {
 			found(settings), "a1", preparation(fileJSON("a", "a/b\n")),
 			http.StatusBadRequest, `{"error":{"kind":"invalidRequest","fields":[{"in":"body","name":"/files/0/mediaType"}]}}`,
 		},
+		"a charset that could end its header": {
+			found(settings), "a1", preparation(strings.Replace(fileJSON("a", "a/b"), "{", `{"charset":"utf-8; x=y",`, 1)),
+			http.StatusBadRequest, `{"error":{"kind":"invalidRequest","fields":[{"in":"body","name":"/files/0/charset"}]}}`,
+		},
 		"the table can't be read": {
 			func(dynamotest.Request) (int, string) { return dynamotest.Denied() }, "a1", good,
 			http.StatusInternalServerError, `{"error":{"kind":"serverFail"}}`,
@@ -101,7 +105,8 @@ func TestTheBiggestReplyFits(t *testing.T) {
 	})
 	files := make([]string, 1001)
 	for i := range files {
-		files[i] = fileJSON(fmt.Sprintf("%060d%04d", 0, i), "application/"+strings.Repeat("x", 115))
+		files[i] = strings.Replace(fileJSON(fmt.Sprintf("%060d%04d", 0, i), "application/"+strings.Repeat("x", 115)),
+			"{", `{"charset":"`+strings.Repeat("x", 40)+`",`, 1)
 	}
 	reply := sendWith(t, prepare, config, "a1", preparation(files...))
 	if reply.Status != http.StatusOK {

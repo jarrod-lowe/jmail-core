@@ -38,6 +38,15 @@ type File struct {
 	Size      int64
 	SHA256    string // in hex
 	MediaType string
+	Charset   string // empty if there is none, or the type doesn't know it
+}
+
+// contentType is what S3 stores, and gives whoever downloads the file.
+func (f File) contentType() string {
+	if f.Charset == "" {
+		return f.MediaType
+	}
+	return f.MediaType + "; charset=" + f.Charset
 }
 
 // Upload is how to upload one file: a PUT with all of these headers.
@@ -153,10 +162,14 @@ func prepRow(account, message string, at time.Time, files []File) (rows.Item, er
 		if err != nil {
 			return nil, errors.New("the hash of a file isn't hex")
 		}
-		list = append(list, &types.AttributeValueMemberM{Value: rows.Item{
+		promised := rows.Item{
 			"id": rows.Text(f.ID), "role": rows.Text(f.Role), "mediaType": rows.Text(f.MediaType),
 			"size": number(f.Size), "hash": &types.AttributeValueMemberB{Value: hash},
-		}})
+		}
+		if f.Charset != "" {
+			promised["charset"] = rows.Text(f.Charset)
+		}
+		list = append(list, &types.AttributeValueMemberM{Value: promised})
 	}
 	item := rows.PrepKey(account, message)
 	item["at"] = number(at.Unix())
@@ -189,14 +202,14 @@ func (i *Intake) upload(ctx context.Context, message string, f File) (Upload, er
 	}
 	link, err := i.links.PresignPutObject(ctx, &s3.PutObjectInput{
 		Bucket: &i.bucket, Key: aws.String(i.fileName(message, f)),
-		ContentLength: &f.Size, ContentType: &f.MediaType, IfNoneMatch: aws.String("*"),
+		ContentLength: &f.Size, ContentType: aws.String(f.contentType()), IfNoneMatch: aws.String("*"),
 		ChecksumSHA256: aws.String(base64.StdEncoding.EncodeToString(hash)),
 	}, s3.WithPresignExpires(linksLast))
 	if err != nil {
 		return Upload{}, errors.New("sign a link to upload a file") // the cause could have the file's name
 	}
 	// The SDK leaves these two out for an empty file. Its hash still holds the upload to that.
-	headers := map[string]string{"Content-Length": strconv.FormatInt(f.Size, 10), "Content-Type": f.MediaType}
+	headers := map[string]string{"Content-Length": strconv.FormatInt(f.Size, 10), "Content-Type": f.contentType()}
 	for name, values := range link.SignedHeader {
 		if name != "Host" { // which goes with the link
 			headers[name] = strings.Join(values, ",")

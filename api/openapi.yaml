@@ -298,10 +298,15 @@ components:
           examples: [ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad]
         mediaType:
           type: string
-          description: Without parameters, such as a charset
+          description: Without parameters. A charset goes in `charset`
           maxLength: 127
           pattern: "^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*$"
           examples: [application/json]
+        charset:
+          type: string
+          description: The charset of a text, if the type knows it. S3 gives the file with it, so that it can be read
+          pattern: "^[A-Za-z0-9][A-Za-z0-9_.+-]{0,39}$"
+          examples: [utf-8]
     Prepared:
       type: object
       description: Where a message stands, and what to upload

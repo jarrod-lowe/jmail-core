@@ -74,7 +74,7 @@ have any.
 | `WAITING` | `<msg>` | A message in no thread yet: a draft, or one of yours whose [rules are still to run](RULES.md#after-you-save-or-send), with the thread it asks for and its `rev`. Few, so one query finds a thread's, and sync compares them all. Removed by the commit that gives it a thread |
 | `ACTION` | `<id>` | State of a requested action |
 | `IDEM` | `<key>` | A client's repeated request and its result, 24 hours |
-| `PREP` | `<msg>` | Uploads promised for a message: when, and each file's ID, role, size, hash and media type, which the commit reads. One row however many tries, with what the last one promised, removed by the commit. After 21 days, past the longest queue wait, a sweep deletes the files **only if the message row doesn't exist** |
+| `PREP` | `<msg>` | Uploads promised for a message: when, and each file's ID, role, size, hash, media type and charset, which the commit reads. One row however many tries, with what the last one promised, removed by the commit. After 21 days, past the longest queue wait, a sweep deletes the files **only if the message row doesn't exist** |
 | `PURGE` | `<due>#<thread or msg>` | A [deletion](#deleting-for-good) under way: `waiting`, or `erasing` |
 | `AI` | `<yyyy-mm>` | Tokens and cost, for the alarm |
 

@@ -131,8 +131,10 @@ type PreparedFile struct {
 	Size int64 `json:"size"`
 	// The hash of the file as it is uploaded, in lowercase hex
 	Sha256 string `json:"sha256"`
-	// Without parameters, such as a charset
+	// Without parameters. A charset goes in `charset`
 	MediaType string `json:"mediaType"`
+	// The charset of a text, if the type knows it. S3 gives the file with it, so that it can be read
+	Charset *string `json:"charset,omitzero"`
 }
 
 // PreparedFileRole is components.schemas.PreparedFile.properties.role in the API's document.

@@ -38,7 +38,7 @@ func prepareRequest(account, dedupeKey string) smoke.CorePrepareMessageRequest {
 	return smoke.CorePrepareMessageRequest{Type: "madeup", Acct: account, Body: map[string]any{
 		"dedupeKey": dedupeKey,
 		"files": []map[string]any{{
-			"id": "raw", "role": "raw", "size": len(upload), "sha256": hex.EncodeToString(hash[:]), "mediaType": "text/plain",
+			"id": "raw", "role": "raw", "size": len(upload), "sha256": hex.EncodeToString(hash[:]), "mediaType": "text/plain", "charset": "utf-8",
 		}},
 	}}
 }

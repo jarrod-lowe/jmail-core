@@ -230,7 +230,9 @@ The answer for a message that core doesn't have yet:
   envelope's. A file's name comes only with the envelope. At most 1,001 files, of up to 5 GB each, which is all that S3
   takes in one upload.
 - **Core keeps the list** in the [`PREP` row](DATA-MODEL.md#account-rows-settings-log-and-jobs), and `commit` takes each
-  file's size, hash and media type from there. So what core records is what S3 checked.
+  file's size, hash, media type and charset from there. So what core records is what S3 checked.
+- **Give a text's `charset` if you know it,** such as `windows-1252`. S3 stores the file with it, so that whoever opens
+  the file can read it. A media type has no other parameters.
 - **To upload a file, `PUT` it with every header given.** S3 refuses anything but the size and hash that were promised,
   and answers 412 if the file is there already, which is a success. It never replaces one.
 - **The links work until `expiresAt`:** 15 minutes, or less if the credentials that signed them end sooner. Call

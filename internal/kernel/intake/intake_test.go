@@ -65,12 +65,14 @@ func TestPrepareGivesLinks(t *testing.T) {
 	server := dynamotest.New(t, answers(settings))
 	got, err := intake(server.Config()).Prepare(t.Context(), "madeup", "key", []File{file("raw"), {
 		ID: "p-1", Role: "attachment", Size: 0, SHA256: noHash, MediaType: "text/plain",
+	}, {
+		ID: "p-2", Role: "attachment", Size: 3, SHA256: hash, MediaType: "text/plain", Charset: "windows-1252",
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	id := MessageID("a1", "madeup", "key")
-	if got.MessageID != id || got.Exists || len(got.Uploads) != 2 {
+	if got.MessageID != id || got.Exists || len(got.Uploads) != 3 {
 		t.Fatalf("the answer is %+v", got)
 	}
 	if want := time.Date(2026, 12, 30, 0, 15, 0, 0, time.UTC); !got.ExpiresAt.Equal(want) {
@@ -79,6 +81,7 @@ func TestPrepareGivesLinks(t *testing.T) {
 	for i, want := range []struct{ id, size, mediaType, hash, checksum string }{
 		{"raw", "3", "message/rfc822", hash, checksum},
 		{"p-1", "0", "text/plain", noHash, "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="},
+		{"p-2", "3", "text/plain; charset=windows-1252", hash, checksum},
 	} {
 		upload := got.Uploads[i]
 		link, err := url.Parse(upload.URL)
@@ -132,6 +135,19 @@ func TestPrepareReadsAndWritesRows(t *testing.T) {
 		`"files":{"L":[{"M":{"hash":{"B":"` + checksum + `"},"id":{"S":"raw"},"mediaType":{"S":"message/rfc822"},"role":{"S":"raw"},"size":{"N":"3"}}}]}}`
 	if string(written) != want {
 		t.Errorf("the row is %s", written)
+	}
+}
+
+func TestTheRowHasTheCharset(t *testing.T) {
+	f := file("raw")
+	f.Charset = "windows-1252"
+	item, err := prepRow("a1", "m1", now, []File{f})
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, _ := json.Marshal(item)
+	if !strings.Contains(string(row), `"charset":{"Value":"windows-1252"}`) {
+		t.Errorf("the row is %s", row)
 	}
 }
 
@@ -198,7 +214,7 @@ func biggest() []File {
 	for i := range files {
 		files[i] = File{
 			ID: strings.Repeat("x", 60) + strconv.Itoa(1000+i), Role: "attachment", Size: 5 << 30, SHA256: hash,
-			MediaType: "application/" + strings.Repeat("x", 115),
+			MediaType: "application/" + strings.Repeat("x", 115), Charset: strings.Repeat("x", 40),
 		}
 	}
 	return files
