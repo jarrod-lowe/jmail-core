@@ -197,14 +197,14 @@ All repeatable. A type keeps its source item until `commit` succeeds.
 | --- | --- |
 | `POST …/addresses:resolve` | Takes 1 to 10 candidate addresses in order (exact, normalised, `*@domain`), returns the first match's account or none. [Its shapes](#looking-up-an-address) |
 | `POST …/accounts/{acct}/messages:prepare` | Takes the dedupe key and a list of files. Returns the message ID, whether it already exists, and a short-lived upload link for each. [Its shapes](#preparing-a-message) |
-| `POST …/accounts/{acct}/messages:commit` | Takes the envelope. Returns message ID and thread ID |
+| `POST …/accounts/{acct}/messages:commit` | Takes the envelope. Returns message ID and thread ID. [Its shapes](#committing-a-message) |
 | `PUT …/accounts/{acct}/messages/{id}/content` | Replaces `content.json` with a new version, for a better parser or sanitiser |
 | `GET …/accounts/{acct}/messages/{id}`, `…/settings` | Reads a message or draft of this type (its files as short-lived links), or its settings |
 | `POST …/accounts/{acct}/actions/{id}:report` | [Reports](#4-actions-and-reports) how an action went |
 | `POST …/messages:lookup` | Finds a message by address and canary ID, among the newest at that address, with its labels. For [`ses-mail`'s canary](SES-MAIL-CHANGES.md#7-the-canary-checks-jmail), which needs no knowledge of email's thread keys |
 
-**Errors:** `invalidRequest` (don't retry: set it aside), `notFound`, `conflict` and `serverFail`
-(retry). An account over quota still accepts incoming messages, and raises an alarm.
+**Errors:** `invalidRequest` (don't retry: set it aside), `notFound`, `conflict` (start again from `prepare`) and
+`serverFail` (retry). An account over quota still accepts incoming messages, and raises an alarm.
 
 ### Looking up an address
 
@@ -247,6 +247,23 @@ The answer for a message that core doesn't have yet:
 - **For a message that core has stored,** the answer has only its ID and `"exists": true`. Go straight to `commit`,
   which records the second delivery.
 - **An account that doesn't exist is `notFound`,** and nothing is saved.
+
+### Committing a message
+
+The request is [the envelope](#the-envelope). The answer, once core has the message for good, is
+`{ "messageId": "…", "threadId": "…" }`.
+
+- **Upload every file first.** Core stores the message only if the envelope has exactly the files that `prepare` was
+  last promised, with the same roles, and all of them are there. Otherwise the answer is 409 `conflict`: call `prepare`
+  again, and upload what it gives links for.
+- **`content.json` is checked too.** If it isn't gzipped, or isn't as `contract` says, the answer is 400
+  `invalidRequest`, with `/content` as the place. Trying again won't help.
+- **So is what core can't store:** a `sortAt` before 1970, or a number in `variables` that isn't 0 and is under 1e-130 or
+  over 1e125 in size.
+- **An account that doesn't exist is `notFound`.**
+- **It is safe to repeat at any time,** as after a lost answer. A repeat gets the same answer.
+- **For now each message starts a thread,** and core doesn't check that [the type is registered](#1-registration) or that
+  the message was purged. Those come in steps 4.4, 3.9 and 9.3 of the [plan](../IMPLEMENTATION-PLAN.md).
 
 ### Message ID and duplicates
 
@@ -313,8 +330,8 @@ Clients treat it as opaque. Because it is fixed by the content, file names and r
   12 thread keys, 1,000 files. Each text has one too, such as 1,000 characters for `title` and 500 for `preview`, in
   [the schema](../../../contract/schemas/v1/envelope.json). A type must trim to these and set `truncated`, not have the
   message refused.
-- `ingest` reads `content.json` before committing, checks its shape and hash, and counts its chunks
-  with the same code `enrich` uses. That count is what search windows rely on.
+- `ingest` reads `content.json` before committing, and checks its shape. S3 has checked its hash. Later it will also count
+  its chunks with the same code `enrich` uses. That count is what search windows rely on.
 - An upload refused because the file exists is a success. `typekit` handles that, and any retry.
 
 ### `content.json`

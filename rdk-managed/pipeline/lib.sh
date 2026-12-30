@@ -584,16 +584,18 @@ deploy_get() {
 
 # write_deployment_vars <environment> <file> writes the variables file that
 # fills terraform's `deployment` variable (the account and region the provider's
-# guard allows, and the repository that a role for tests trusts) from the selected
-# deployment's JSON, and from nothing else. Terraform drops the repository if nothing uses it. It
+# guard allows, the topic that alarms go to, and the repository that a role for tests
+# trusts) from the selected deployment's JSON, and from nothing else. Terraform drops the
+# repository if nothing uses it. It
 # is passed after the environment's own variables file. require_environment has
-# already checked the account is twelve digits and the region a region name; the
+# already checked the account is twelve digits, the region a region name and the topic an ARN; the
 # variable's own validation refuses anything else again, in terraform.
 write_deployment_vars() {
   [ -n "$deployment_json" ] || return 1
   jq -e --arg e "$1" \
     '(.repository | split("/")) as $r
     | {deployment: {account: .environments[$e].account, region: .environments[$e].region,
+        alarm_topic: .environments[$e].alarm_topic,
         repository: {owner: $r[0], owner_id: .owner_id, name: $r[1], id: .repository_id}}}' \
     "$deployment_json" >"$2" ||
     die "could not write the deployment variables for environment $1 from the deployment $deployment_name"
@@ -645,6 +647,7 @@ deployment_shape_bad() {
       elif bad($x.account; "^[0-9]{12}\\z") then "account"
       elif bad($x.account_name; "^[a-z]([a-z0-9-]*[a-z0-9])?\\z") then "account_name"
       elif bad($x.region; "^[a-z0-9-]+\\z") then "region"
+      elif bad($x.alarm_topic; "^arn:aws[a-z-]*:sns:[a-z0-9-]+:[0-9]{12}:[A-Za-z0-9_-]+\\z") then "alarm_topic"
       elif bad($x.state_bucket; "^[a-z0-9][a-z0-9.-]*\\z") then "state_bucket"
       elif bad($x.plan_role_arn; "^arn:aws[a-z-]*:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]+\\z") then "plan_role_arn"
       elif bad($x.apply_role_arn; "^arn:aws[a-z-]*:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]+\\z") then "apply_role_arn"

@@ -2,15 +2,13 @@ package api
 
 import (
 	"context"
-	"errors"
-	"log/slog"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
-	"github.com/aws/smithy-go"
 	"github.com/jarrod-lowe/jmail-core/internal/madeup"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
+	"github.com/jarrod-lowe/jmail-core/internal/tries"
 	api "github.com/jarrod-lowe/jmail-core/rdk-managed/api/api"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/lambda/api/limits"
 )
@@ -52,15 +50,6 @@ func (h *Handler) CheckLimits(
 	}}, nil
 }
 
-// outcome says how a try ended. An account with no settings was still read, so that was allowed.
 func outcome(ctx context.Context, try string, err error) api.Outcome {
-	if err == nil || errors.Is(err, rows.ErrNoSettings) {
-		return api.OutcomeAllowed
-	}
-	if denied, ok := errors.AsType[smithy.APIError](err); errors.Is(err, limits.ErrRefused) ||
-		ok && denied.ErrorCode() == "AccessDeniedException" {
-		return api.OutcomeRefused
-	}
-	slog.ErrorContext(ctx, "a try to pass the limits failed, and was not refused", "try", try, "error", err)
-	return api.OutcomeFailed
+	return api.Outcome(tries.Outcome(ctx, try, err))
 }

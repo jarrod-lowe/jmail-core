@@ -38,8 +38,9 @@ type Body struct {
 // route's Raw.
 type Input struct {
 	Event  events.APIGatewayV2HTTPRequest // as it came
-	Caller Caller
-	Limits any // what the Limiter returned; nil without one
+	Caller Caller                         // of a call with the check IAM
+	Login  Login                          // of a call with the check Token
+	Limits any                            // what the Limiter returned; nil without one
 	Method string
 	Bytes  []byte // the body, if it is not JSON; nil if there is none
 

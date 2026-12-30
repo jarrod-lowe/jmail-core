@@ -32,6 +32,7 @@ func TestProblem(t *testing.T) {
 			httpapi.Problem{Status: http.StatusNotFound, Detail: "There is no such call."},
 			`{"error":{"kind":"notFound"}}`,
 		},
+		"409":     {httpapi.Problem{Status: http.StatusConflict}, `{"error":{"kind":"conflict"}}`},
 		"500":     {httpapi.Problem{Status: http.StatusInternalServerError}, `{"error":{"kind":"serverFail"}}`},
 		"501":     {httpapi.Problem{Status: http.StatusNotImplemented}, `{"error":{"kind":"serverFail"}}`},
 		"unknown": {httpapi.Problem{Status: http.StatusTeapot}, `{"error":{"kind":"serverFail"}}`},

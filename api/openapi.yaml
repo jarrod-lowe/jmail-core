@@ -53,6 +53,25 @@ paths:
         "400": { $ref: "#/components/responses/InvalidRequest" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "500": { $ref: "#/components/responses/Failed" }
+  /sys/v1/checks/accounts/{acct}/limits:
+    parameters: [{ $ref: "#/components/parameters/Account" }]
+    put:
+      operationId: checkAccountLimits
+      x-rdk-function: ingest
+      tags: [check]
+      summary: Tries to reach what a type's call for one account must not, and says how each try ended
+      description: |
+        It is only for the two made-up accounts, and tries to reach the one that the path doesn't name. It adds a small
+        file to the one that it does, the first time, for the check of the other to try to read. So call it for both
+        before you believe a refusal.
+      responses:
+        "200":
+          description: How each try ended. It never has anything of what was read
+          content: { application/json: { schema: { $ref: "#/components/schemas/AccountLimitChecks" } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Failed" }
   /sys/v1/checks/made-up-rows:
     put:
       operationId: putMadeUpRows
@@ -128,6 +147,37 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "500": { $ref: "#/components/responses/Failed" }
+  # Accepted, as for addresses:resolve.
+  /sys/v1/types/{type}/accounts/{acct}/messages:commit:
+    x-lint-ignore: paths-kebab-case
+    parameters:
+      - { $ref: "#/components/parameters/Type" }
+      - { $ref: "#/components/parameters/Account" }
+    post:
+      operationId: commitMessage
+      x-rdk-function: ingest
+      tags: [type]
+      summary: Stores a message whose files are uploaded, in a thread of its own
+      description: |
+        Prepare the message and upload its files first. A 409 means that a file is missing, or isn't one that was
+        promised last: start again with messages:prepare. A 400 for `/content` means that content.json isn't as the
+        contract says.
+
+        A repeat of a delivery changes nothing, and gets the same reply. Another delivery of a message that core has adds
+        the addresses that it was for.
+      requestBody:
+        required: true
+        description: What the type tells core about the message
+        content: { application/json: { schema: { $ref: "#/components/schemas/Envelope" } } }
+      responses:
+        "200":
+          description: Core has the message, and won't lose it
+          content: { application/json: { schema: { $ref: "#/components/schemas/Committed" } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/Failed" }
   /sys/v1/types/{type}/{path+}:
     # Every call of a message type that has no definition of its own yet.
     parameters: [{ $ref: "#/components/parameters/Type" }]
@@ -154,7 +204,7 @@ components:
       required: true
       # A variable of its own, so that a caller's own repository can hold its role to one type.
       description: The caller's type of message
-      schema: { type: string }
+      schema: { type: string, maxLength: 32, pattern: "^[a-z][a-zA-Z0-9]{0,31}$" }
       example: madeup
     Account:
       name: acct
@@ -162,7 +212,7 @@ components:
       required: true
       description: The ID of the account that the message is for
       # It becomes part of the names of rows and files, so it has none of the characters that set those apart.
-      schema: { type: string, pattern: "^[a-z0-9]{1,64}$" }
+      schema: { type: string, maxLength: 64, pattern: "^[a-z0-9]{1,64}$" }
       example: madeup1
   responses:
     InvalidRequest:
@@ -183,6 +233,12 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
           example: { error: { kind: notFound } }
+    Conflict:
+      description: Things are not as the request takes them to be. The kind is `conflict`
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: { kind: conflict } }
     Failed:
       description: Core failed. The kind is `serverFail`
       content:
@@ -216,6 +272,22 @@ components:
         directory: { $ref: "#/components/schemas/Outcome" }
         scan: { $ref: "#/components/schemas/Outcome" }
         otherMembership: { $ref: "#/components/schemas/Outcome" }
+    AccountLimitChecks:
+      type: object
+      description: |
+        How each try ended, of what a call for one account might do by mistake. Only the first four should be allowed
+      required: [ownRows, ownFileAdded, ownFileRead, addressOwner, otherRows, otherFileAdded, otherFileRead, otherFilesListed, directory, rowsByDirectory]
+      properties:
+        ownRows: { $ref: "#/components/schemas/Outcome" }
+        ownFileAdded: { $ref: "#/components/schemas/Outcome" }
+        ownFileRead: { $ref: "#/components/schemas/Outcome" }
+        addressOwner: { $ref: "#/components/schemas/Outcome" }
+        otherRows: { $ref: "#/components/schemas/Outcome" }
+        otherFileAdded: { $ref: "#/components/schemas/Outcome" }
+        otherFileRead: { $ref: "#/components/schemas/Outcome" }
+        otherFilesListed: { $ref: "#/components/schemas/Outcome" }
+        directory: { $ref: "#/components/schemas/Outcome" }
+        rowsByDirectory: { $ref: "#/components/schemas/Outcome" }
     Outcome:
       type: string
       enum: [allowed, refused, failed]
@@ -239,7 +311,7 @@ components:
       description: An address of any kind
       required: [kind, value]
       properties:
-        kind: { type: string, pattern: "^[a-z][a-zA-Z0-9]{0,31}$", examples: [madeup] }
+        kind: { type: string, maxLength: 32, pattern: "^[a-z][a-zA-Z0-9]{0,31}$", examples: [madeup] }
         value: { type: string, minLength: 1, maxLength: 1000, examples: [someone@madeup.example] }
     Owner:
       type: object
@@ -278,7 +350,7 @@ components:
       required: [id, role, size, sha256, mediaType]
       properties:
         # The ID and the role are as in the envelope: contract/schemas/v1/envelope.json
-        id: { type: string, description: The type's own name for it, pattern: "^[A-Za-z0-9_-]{1,64}$", examples: [content] }
+        id: { type: string, description: The type's own name for it, maxLength: 64, pattern: "^[A-Za-z0-9_-]{1,64}$", examples: [content] }
         role:
           type: string
           description: What it is to the message. The role `content` is for content.json, and the rest are the envelope's
@@ -294,6 +366,7 @@ components:
         sha256:
           type: string
           description: The hash of the file as it is uploaded, in lowercase hex
+          maxLength: 64
           pattern: "^[0-9a-f]{64}$"
           examples: [ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad]
         mediaType:
@@ -305,6 +378,7 @@ components:
         charset:
           type: string
           description: The charset of a text, if the type knows it. S3 gives the file with it, so that it can be read
+          maxLength: 40
           pattern: "^[A-Za-z0-9][A-Za-z0-9_.+-]{0,39}$"
           examples: [utf-8]
     Prepared:
@@ -339,6 +413,175 @@ components:
           description: The headers to send, all of them and exactly as they are
           items: { $ref: "#/components/schemas/Header" }
           examples: [[{ name: If-None-Match, value: "*" }]]
+    Committed:
+      type: object
+      description: Where core has put a message
+      required: [messageId, threadId]
+      properties:
+        messageId: { type: string, description: The ID of the message that is now stored, examples: [mfrggzdfmztwq2lknnwg23tpob] }
+        threadId: { type: string, description: The ID of the thread that it is in, examples: [k5xw6ytfmf3gs3lqnr2w4zjsob] }
+    # The envelope and all that is in it are as in contract/schemas/v1/envelope.json, and a test compares the two. rdk
+    # can't check two of the contract's rules, on the names and the values of variables, so core's code does.
+    Envelope:
+      type: object
+      description: What a type tells core about one message. At most 1,000,000 bytes. Unknown fields are ignored
+      required: [contractVersion, dedupeKey, deliveryId, direction, sortAt, senderVerified, content]
+      properties:
+        contractVersion: { type: integer, const: 1, description: The version of the contract, examples: [1] }
+        dedupeKey:
+          type: string
+          description: Identifies the message, as it did in messages:prepare. The same key always gives the same message ID
+          minLength: 1
+          maxLength: 512
+          examples: [made-up-1]
+        deliveryId:
+          type: string
+          description: Identifies this delivery of the message. A retry has the same one
+          minLength: 1
+          maxLength: 256
+          examples: [made-up-delivery-1]
+        direction:
+          type: string
+          description: Whether the message came to the account or was sent from it
+          enum: [in, out]
+          examples: [in]
+        sortAt:
+          type: string
+          format: date-time
+          description: When the message reached us, in UTC. Not a date that the sender wrote, and not before 1970
+          maxLength: 30
+          pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?Z$"
+          examples: ["2026-12-30T00:15:00Z"]
+        senderVerified:
+          type: string
+          description: Whether the type can vouch for the from address
+          enum: ["yes", "no", unknown]
+          examples: ["yes"]
+        title: { type: string, description: Its subject, maxLength: 1000, examples: [Made up] }
+        preview: { type: string, description: How it starts, maxLength: 500, examples: [This is made up.] }
+        participants:
+          type: array
+          description: Who it is from and to
+          maxItems: 1000
+          items: { $ref: "#/components/schemas/Participant" }
+          examples: [[{ role: from, address: { kind: madeup, value: someone@madeup.example } }]]
+        deliveredTo:
+          type: array
+          description: The addresses of the account that this delivery was for
+          maxItems: 100
+          items: { $ref: "#/components/schemas/AddressValue" }
+          examples: [[someone@madeup.example]]
+        threading: { $ref: "#/components/schemas/Threading" }
+        senderKind:
+          type: string
+          description: A guess at what sort of sender it is. Left out means unknown
+          enum: [person, organisation, bulk, notification, unknown]
+          examples: [person]
+        about: { $ref: "#/components/schemas/About" }
+        variables:
+          type: object
+          description: |
+            What the type found, for rules to match. Each value is a string of up to 500 characters, a boolean or a number
+            that is 0 or from 1e-130 to 1e125 in size. Each name is a small letter, then up to 63 letters, digits or `_`.
+            Every type has `suspect` and `automatic`, which are booleans, and at most 20 of its own.
+          maxProperties: 22
+          additionalProperties: true
+          examples: [{ suspect: false, automatic: false }]
+        hints: { $ref: "#/components/schemas/Hints" }
+        files:
+          type: array
+          description: The message's files, but not its content.json, which is in content. No two have the same ID
+          maxItems: 1000
+          items: { $ref: "#/components/schemas/EnvelopeFile" }
+          examples: [[{ id: raw, role: raw }]]
+        content: { $ref: "#/components/schemas/ContentRef" }
+    Participant:
+      type: object
+      description: Somebody that a message is from or to
+      required: [role, address]
+      properties:
+        role: { type: string, description: Their part in it, enum: [from, to, cc, bcc], examples: [from] }
+        address: { $ref: "#/components/schemas/Address" }
+        name: { type: string, description: Their name as the message gives it, maxLength: 500, examples: [Someone] }
+        domains:
+          type: array
+          description: Only on from. The address's domain and each one above it that has the same owner, nearest first
+          maxItems: 127
+          items: { type: string, minLength: 1, maxLength: 253 }
+          examples: [[madeup.example]]
+    AddressValue: { type: string, description: An address without its kind, minLength: 1, maxLength: 1000, examples: [someone@madeup.example] }
+    Threading:
+      type: object
+      description: The keys that core finds the thread by. They are opaque, and separate for each type. At most 12 in all
+      properties:
+        own: { $ref: "#/components/schemas/ThreadKey" }
+        joins:
+          type: array
+          description: Keys of other messages, in order. The first that leads to a thread wins
+          maxItems: 10
+          items: { $ref: "#/components/schemas/ThreadKey" }
+          examples: [[made-up-0]]
+        weak: { $ref: "#/components/schemas/WeakKey" }
+    ThreadKey: { type: string, description: A key that a message's thread is found by, minLength: 1, maxLength: 1000, examples: [made-up-1] }
+    WeakKey:
+      type: object
+      description: A key that unrelated threads may share. Every message registers it, and only one with search looks it up
+      required: [key, withinDays]
+      properties:
+        key: { $ref: "#/components/schemas/ThreadKey" }
+        search: { type: boolean, description: Whether to look it up, examples: [false] }
+        withinDays: { type: integer, description: How old a thread it may find, minimum: 1, maximum: 365, examples: [30] }
+        sharedParticipant: { type: boolean, description: Whether the two must share a participant, examples: [true] }
+    About:
+      type: object
+      description: For a notification, the thing it is about and how that stands. A stranger can write all of it
+      required: [key, name, state]
+      properties:
+        key: { type: string, description: Identifies the thing, minLength: 1, maxLength: 1000, examples: [made-up-thing] }
+        name: { type: string, description: Its name, minLength: 1, maxLength: 500, examples: [A thing] }
+        state: { type: string, description: How it stands, enum: [good, bad, waiting, none], examples: [good] }
+        says: { type: string, description: The sender's own words for the state, maxLength: 200, examples: [Passed] }
+        link:
+          type: string
+          description: Where to see it
+          maxLength: 2048
+          pattern: "^https://[!-~]+$"
+          examples: ["https://madeup.example/thing"]
+    Hints:
+      type: object
+      description: What may be wrong with the message as it is stored
+      properties:
+        lossy: { type: boolean, description: It could not all be read, examples: [false] }
+        truncated: { type: boolean, description: Something was cut to fit a limit, examples: [false] }
+        canary: { type: string, description: The ID of a test message to look it up by, maxLength: 200, examples: [made-up-test] }
+    EnvelopeFile:
+      type: object
+      description: One of a message's files, which was promised in messages:prepare
+      required: [id, role]
+      properties:
+        id: { $ref: "#/components/schemas/FileId" }
+        role:
+          type: string
+          description: |
+            What it is to the message. `raw` is the original, `inline` a picture that the HTML shows, and `body` a part too
+            long for content.json
+          enum: [raw, attachment, inline, body]
+          examples: [raw]
+        name: { type: string, description: What the file is called, maxLength: 500, examples: [made-up.txt] }
+    # Its pattern has no length in it, as rdk takes a shorter request the longer the longest pattern is.
+    FileId: { type: string, description: The type's own name for a file, pattern: "^[A-Za-z0-9_-]+$", maxLength: 64, examples: [raw] }
+    ContentRef:
+      type: object
+      description: The file that is content.json
+      required: [file, sha256]
+      properties:
+        file: { $ref: "#/components/schemas/FileId" }
+        sha256:
+          type: string
+          description: The hash of the file as it is stored, so gzipped, in lowercase hex
+          maxLength: 64
+          pattern: "^[0-9a-f]{64}$"
+          examples: [ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad]
     Header:
       type: object
       description: One header of a request

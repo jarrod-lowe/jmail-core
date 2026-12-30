@@ -3,8 +3,54 @@
 package api
 
 import (
+	"encoding/json"
 	"time"
 )
+
+// About is components.schemas.About in the API's document.
+//
+// For a notification, the thing it is about and how that stands. A stranger can write all of it
+type About struct {
+	// Identifies the thing
+	Key string `json:"key"`
+	// Its name
+	Name string `json:"name"`
+	// How it stands
+	State AboutState `json:"state"`
+	// The sender's own words for the state
+	Says *string `json:"says,omitzero"`
+	// Where to see it
+	Link *string `json:"link,omitzero"`
+}
+
+// AboutState is components.schemas.About.properties.state in the API's document.
+//
+// How it stands
+type AboutState string
+
+// The values of AboutState.
+const (
+	AboutStateGood    AboutState = "good"
+	AboutStateBad     AboutState = "bad"
+	AboutStateWaiting AboutState = "waiting"
+	AboutStateNone    AboutState = "none"
+)
+
+// AccountLimitChecks is components.schemas.AccountLimitChecks in the API's document.
+//
+// How each try ended, of what a call for one account might do by mistake. Only the first four should be allowed
+type AccountLimitChecks struct {
+	OwnRows          Outcome `json:"ownRows"`
+	OwnFileAdded     Outcome `json:"ownFileAdded"`
+	OwnFileRead      Outcome `json:"ownFileRead"`
+	AddressOwner     Outcome `json:"addressOwner"`
+	OtherRows        Outcome `json:"otherRows"`
+	OtherFileAdded   Outcome `json:"otherFileAdded"`
+	OtherFileRead    Outcome `json:"otherFileRead"`
+	OtherFilesListed Outcome `json:"otherFilesListed"`
+	Directory        Outcome `json:"directory"`
+	RowsByDirectory  Outcome `json:"rowsByDirectory"`
+}
 
 // Address is components.schemas.Address in the API's document.
 //
@@ -14,6 +60,11 @@ type Address struct {
 	Value string `json:"value"`
 }
 
+// AddressValue is components.schemas.AddressValue in the API's document.
+//
+// An address without its kind
+type AddressValue string
+
 // Candidates is components.schemas.Candidates in the API's document.
 //
 // Addresses that may have an owner
@@ -21,6 +72,136 @@ type Candidates struct {
 	// In order of preference
 	Addresses []Address `json:"addresses"`
 }
+
+// Committed is components.schemas.Committed in the API's document.
+//
+// Where core has put a message
+type Committed struct {
+	// The ID of the message that is now stored
+	MessageId string `json:"messageId"`
+	// The ID of the thread that it is in
+	ThreadId string `json:"threadId"`
+}
+
+// ContentRef is components.schemas.ContentRef in the API's document.
+//
+// The file that is content.json
+type ContentRef struct {
+	File FileId `json:"file"`
+	// The hash of the file as it is stored, so gzipped, in lowercase hex
+	Sha256 string `json:"sha256"`
+}
+
+// Envelope is components.schemas.Envelope in the API's document.
+//
+// What a type tells core about one message. At most 1,000,000 bytes. Unknown fields are ignored
+type Envelope struct {
+	// The version of the contract
+	ContractVersion EnvelopeContractVersion `json:"contractVersion"`
+	// Identifies the message, as it did in messages:prepare. The same key always gives the same message ID
+	DedupeKey string `json:"dedupeKey"`
+	// Identifies this delivery of the message. A retry has the same one
+	DeliveryId string `json:"deliveryId"`
+	// Whether the message came to the account or was sent from it
+	Direction EnvelopeDirection `json:"direction"`
+	// When the message reached us, in UTC. Not a date that the sender wrote, and not before 1970
+	SortAt time.Time `json:"sortAt"`
+	// Whether the type can vouch for the from address
+	SenderVerified EnvelopeSenderVerified `json:"senderVerified"`
+	// Its subject
+	Title *string `json:"title,omitzero"`
+	// How it starts
+	Preview *string `json:"preview,omitzero"`
+	// Who it is from and to
+	Participants []Participant `json:"participants,omitzero"`
+	// The addresses of the account that this delivery was for
+	DeliveredTo []AddressValue `json:"deliveredTo,omitzero"`
+	Threading   *Threading     `json:"threading,omitzero"`
+	// A guess at what sort of sender it is. Left out means unknown
+	SenderKind *EnvelopeSenderKind `json:"senderKind,omitzero"`
+	About      *About              `json:"about,omitzero"`
+	// What the type found, for rules to match. Each value is a string of up to 500 characters, a boolean or a number
+	// that is 0 or from 1e-130 to 1e125 in size. Each name is a small letter, then up to 63 letters, digits or `_`.
+	// Every type has `suspect` and `automatic`, which are booleans, and at most 20 of its own.
+	Variables map[string]json.RawMessage `json:"variables,omitzero"`
+	Hints     *Hints                     `json:"hints,omitzero"`
+	// The message's files, but not its content.json, which is in content. No two have the same ID
+	Files   []EnvelopeFile `json:"files,omitzero"`
+	Content ContentRef     `json:"content"`
+}
+
+// EnvelopeContractVersion is components.schemas.Envelope.properties.contractVersion in the API's document.
+//
+// The version of the contract
+type EnvelopeContractVersion int64
+
+// The values of EnvelopeContractVersion.
+const (
+	EnvelopeContractVersion1 EnvelopeContractVersion = 1
+)
+
+// EnvelopeDirection is components.schemas.Envelope.properties.direction in the API's document.
+//
+// Whether the message came to the account or was sent from it
+type EnvelopeDirection string
+
+// The values of EnvelopeDirection.
+const (
+	EnvelopeDirectionIn  EnvelopeDirection = "in"
+	EnvelopeDirectionOut EnvelopeDirection = "out"
+)
+
+// EnvelopeFile is components.schemas.EnvelopeFile in the API's document.
+//
+// One of a message's files, which was promised in messages:prepare
+type EnvelopeFile struct {
+	Id FileId `json:"id"`
+	// What it is to the message. `raw` is the original, `inline` a picture that the HTML shows, and `body` a part too
+	// long for content.json
+	Role EnvelopeFileRole `json:"role"`
+	// What the file is called
+	Name *string `json:"name,omitzero"`
+}
+
+// EnvelopeFileRole is components.schemas.EnvelopeFile.properties.role in the API's document.
+//
+// What it is to the message. `raw` is the original, `inline` a picture that the HTML shows, and `body` a part too
+// long for content.json
+type EnvelopeFileRole string
+
+// The values of EnvelopeFileRole.
+const (
+	EnvelopeFileRoleRaw        EnvelopeFileRole = "raw"
+	EnvelopeFileRoleAttachment EnvelopeFileRole = "attachment"
+	EnvelopeFileRoleInline     EnvelopeFileRole = "inline"
+	EnvelopeFileRoleBody       EnvelopeFileRole = "body"
+)
+
+// EnvelopeSenderKind is components.schemas.Envelope.properties.senderKind in the API's document.
+//
+// A guess at what sort of sender it is. Left out means unknown
+type EnvelopeSenderKind string
+
+// The values of EnvelopeSenderKind.
+const (
+	EnvelopeSenderKindPerson       EnvelopeSenderKind = "person"
+	EnvelopeSenderKindOrganisation EnvelopeSenderKind = "organisation"
+	EnvelopeSenderKindBulk         EnvelopeSenderKind = "bulk"
+	EnvelopeSenderKindNotification EnvelopeSenderKind = "notification"
+	EnvelopeSenderKindUnknown      EnvelopeSenderKind = "unknown"
+)
+
+// EnvelopeSenderVerified is components.schemas.Envelope.properties.senderVerified in the API's document.
+//
+// Whether the type can vouch for the from address
+type EnvelopeSenderVerified string
+
+// The values of EnvelopeSenderVerified.
+const (
+	EnvelopeSenderVerifiedYes     EnvelopeSenderVerified = "yes"
+	EnvelopeSenderVerifiedNo      EnvelopeSenderVerified = "no"
+	EnvelopeSenderVerifiedUnknown EnvelopeSenderVerified = "unknown"
+)
 
 // Error is components.schemas.Error in the API's document.
 //
@@ -79,6 +260,11 @@ const (
 	ErrorFieldInBody   ErrorFieldIn = "body"
 )
 
+// FileId is components.schemas.FileId in the API's document.
+//
+// The type's own name for a file
+type FileId string
+
 // Header is components.schemas.Header in the API's document.
 //
 // One header of a request
@@ -87,6 +273,30 @@ type Header struct {
 	Value string `json:"value"`
 }
 
+// Hints is components.schemas.Hints in the API's document.
+//
+// What may be wrong with the message as it is stored
+type Hints struct {
+	// It could not all be read
+	Lossy *bool `json:"lossy,omitzero"`
+	// Something was cut to fit a limit
+	Truncated *bool `json:"truncated,omitzero"`
+	// The ID of a test message to look it up by
+	Canary *string `json:"canary,omitzero"`
+}
+
+// Outcome is components.schemas.Outcome in the API's document.
+//
+// Failed is an error that is not a refusal, so it proves nothing
+type Outcome string
+
+// The values of Outcome.
+const (
+	OutcomeAllowed Outcome = "allowed"
+	OutcomeRefused Outcome = "refused"
+	OutcomeFailed  Outcome = "failed"
+)
+
 // Owner is components.schemas.Owner in the API's document.
 //
 // The account that owns an address
@@ -94,6 +304,32 @@ type Owner struct {
 	// Its ID. Left out if nobody owns any of the addresses
 	Account *string `json:"account,omitzero"`
 }
+
+// Participant is components.schemas.Participant in the API's document.
+//
+// Somebody that a message is from or to
+type Participant struct {
+	// Their part in it
+	Role    ParticipantRole `json:"role"`
+	Address Address         `json:"address"`
+	// Their name as the message gives it
+	Name *string `json:"name,omitzero"`
+	// Only on from. The address's domain and each one above it that has the same owner, nearest first
+	Domains []string `json:"domains,omitzero"`
+}
+
+// ParticipantRole is components.schemas.Participant.properties.role in the API's document.
+//
+// Their part in it
+type ParticipantRole string
+
+// The values of ParticipantRole.
+const (
+	ParticipantRoleFrom ParticipantRole = "from"
+	ParticipantRoleTo   ParticipantRole = "to"
+	ParticipantRoleCc   ParticipantRole = "cc"
+	ParticipantRoleBcc  ParticipantRole = "bcc"
+)
 
 // Preparation is components.schemas.Preparation in the API's document.
 //
@@ -151,6 +387,21 @@ const (
 	PreparedFileRoleContent    PreparedFileRole = "content"
 )
 
+// ThreadKey is components.schemas.ThreadKey in the API's document.
+//
+// A key that a message's thread is found by
+type ThreadKey string
+
+// Threading is components.schemas.Threading in the API's document.
+//
+// The keys that core finds the thread by. They are opaque, and separate for each type. At most 12 in all
+type Threading struct {
+	Own *ThreadKey `json:"own,omitzero"`
+	// Keys of other messages, in order. The first that leads to a thread wins
+	Joins []ThreadKey `json:"joins,omitzero"`
+	Weak  *WeakKey    `json:"weak,omitzero"`
+}
+
 // Upload is components.schemas.Upload in the API's document.
 //
 // How to upload one file. S3 answers 412 if it is there already, which is as good as a success
@@ -161,4 +412,17 @@ type Upload struct {
 	Url string `json:"url"`
 	// The headers to send, all of them and exactly as they are
 	Headers []Header `json:"headers"`
+}
+
+// WeakKey is components.schemas.WeakKey in the API's document.
+//
+// A key that unrelated threads may share. Every message registers it, and only one with search looks it up
+type WeakKey struct {
+	Key ThreadKey `json:"key"`
+	// Whether to look it up
+	Search *bool `json:"search,omitzero"`
+	// How old a thread it may find
+	WithinDays int64 `json:"withinDays"`
+	// Whether the two must share a participant
+	SharedParticipant *bool `json:"sharedParticipant,omitzero"`
 }

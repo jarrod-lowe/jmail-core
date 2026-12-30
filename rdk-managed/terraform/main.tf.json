@@ -25,12 +25,14 @@
   },
   "module": {
     "api": {
+      "alarm_topic": "${var.deployment.alarm_topic}",
       "connection_values": {
         "MAIN_TABLE_ARN": "${module.main.arn}",
         "MAIN_TABLE_NAME": "${module.main.name}"
       },
       "description": "Answers the calls of core's API",
       "environment": "${var.environment}",
+      "errors_alarm_name": "${replace(replace(var.names[\"api\"][\"errors_alarm_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
       "log_group_name": "${replace(replace(var.names[\"api\"][\"log_group_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
       "memory_mb": 256,
       "name": "${replace(replace(var.names[\"api\"][\"name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
@@ -113,7 +115,9 @@
       "zip_path": "${path.module}/../../.rdk/build/api.zip"
     },
     "core": {
+      "alarm_topic": "${var.deployment.alarm_topic}",
       "description": "The /v1 API that every client uses",
+      "errors_alarm_name": "${replace(replace(var.names[\"core\"][\"errors_alarm_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
       "functions": {
         "api": "${module.api.function_arn}",
         "ingest": "${module.ingest.function_arn}",
@@ -142,11 +146,19 @@
           "authorization": "AWS_IAM",
           "function": "api"
         },
+        "POST /sys/v1/types/{type}/accounts/{acct}/messages:commit": {
+          "authorization": "AWS_IAM",
+          "function": "ingest"
+        },
         "POST /sys/v1/types/{type}/accounts/{acct}/messages:prepare": {
           "authorization": "AWS_IAM",
           "function": "ingest"
         },
         "POST /sys/v1/types/{type}/addresses:resolve": {
+          "authorization": "AWS_IAM",
+          "function": "ingest"
+        },
+        "PUT /sys/v1/checks/accounts/{acct}/limits": {
           "authorization": "AWS_IAM",
           "function": "ingest"
         },
@@ -164,6 +176,7 @@
       "source": "./modules/s3-bucket"
     },
     "ingest": {
+      "alarm_topic": "${var.deployment.alarm_topic}",
       "connection_values": {
         "FILES_BUCKET_ARN": "${module.files.arn}",
         "FILES_BUCKET_NAME": "${module.files.name}",
@@ -172,6 +185,7 @@
       },
       "description": "Answers the calls that message types make",
       "environment": "${var.environment}",
+      "errors_alarm_name": "${replace(replace(var.names[\"ingest\"][\"errors_alarm_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
       "log_group_name": "${replace(replace(var.names[\"ingest\"][\"log_group_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
       "memory_mb": 256,
       "name": "${replace(replace(var.names[\"ingest\"][\"name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
@@ -219,6 +233,33 @@
           "effect": "Allow",
           "resources": [
             "${module.files.arn}/mail/*"
+          ]
+        },
+        {
+          "actions": [
+            "s3:GetObject"
+          ],
+          "effect": "Allow",
+          "resources": [
+            "${module.files.arn}/mail/*"
+          ]
+        },
+        {
+          "actions": [
+            "s3:ListBucket"
+          ],
+          "conditions": [
+            {
+              "test": "StringLike",
+              "values": [
+                "mail/*"
+              ],
+              "variable": "s3:prefix"
+            }
+          ],
+          "effect": "Allow",
+          "resources": [
+            "${module.files.arn}"
           ]
         },
         {
@@ -280,6 +321,15 @@
           "resources": [
             "${module.main.arn}"
           ]
+        },
+        {
+          "actions": [
+            "sts:GetScopedCredentials"
+          ],
+          "effect": "Allow",
+          "resources": [
+            "*"
+          ]
         }
       ],
       "role_boundary_name": "${var.roles.boundary}",
@@ -290,12 +340,14 @@
       "zip_path": "${path.module}/../../.rdk/build/ingest.zip"
     },
     "made-up-rows": {
+      "alarm_topic": "${var.deployment.alarm_topic}",
       "connection_values": {
         "MAIN_TABLE_ARN": "${module.main.arn}",
         "MAIN_TABLE_NAME": "${module.main.name}"
       },
       "description": "Writes the made-up accounts that the tests after a deployment use, and can write nothing else",
       "environment": "${var.environment}",
+      "errors_alarm_name": "${replace(replace(var.names[\"made-up-rows\"][\"errors_alarm_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
       "log_group_name": "${replace(replace(var.names[\"made-up-rows\"][\"log_group_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
       "memory_mb": 128,
       "name": "${replace(replace(var.names[\"made-up-rows\"][\"name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
@@ -435,10 +487,12 @@
             "${module.core.execution_arn}/$default/OPTIONS/v1/*",
             "${module.core.execution_arn}/$default/PATCH/sys/v1/types/*/*",
             "${module.core.execution_arn}/$default/PATCH/v1/*",
+            "${module.core.execution_arn}/$default/POST/sys/v1/types/*/accounts/*/messages:commit",
             "${module.core.execution_arn}/$default/POST/sys/v1/types/*/accounts/*/messages:prepare",
             "${module.core.execution_arn}/$default/POST/sys/v1/types/*/addresses:resolve",
             "${module.core.execution_arn}/$default/POST/sys/v1/types/*/*",
             "${module.core.execution_arn}/$default/POST/v1/*",
+            "${module.core.execution_arn}/$default/PUT/sys/v1/checks/accounts/*/limits",
             "${module.core.execution_arn}/$default/PUT/sys/v1/checks/made-up-rows",
             "${module.core.execution_arn}/$default/PUT/sys/v1/types/*/*",
             "${module.core.execution_arn}/$default/PUT/v1/*"
@@ -450,6 +504,7 @@
           ],
           "effect": "Deny",
           "resources": [
+            "${module.core.execution_arn}/$default/PUT/sys/v1/checks/accounts/*/*/limits",
             "${module.core.execution_arn}/$default/*%2F*",
             "${module.core.execution_arn}/$default/*%2f*"
           ]

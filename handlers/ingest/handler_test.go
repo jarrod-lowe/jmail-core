@@ -1,18 +1,19 @@
 package ingest
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-lambda-go/events"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/jarrod-lowe/jmail-core/internal/apitest"
 	"github.com/jarrod-lowe/jmail-core/internal/dynamotest"
-	calls "github.com/jarrod-lowe/jmail-core/rdk-managed/api/ingest"
+	"github.com/jarrod-lowe/jmail-core/internal/madeup"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/httpapi"
+	"github.com/jarrod-lowe/jmail-core/rdk-managed/lambda/ingest/limits"
 )
 
 const resolve = "POST /sys/v1/types/{type}/addresses:resolve"
@@ -23,14 +24,15 @@ func send(t *testing.T, route string, answer dynamotest.Answer, body string) api
 	return sendWith(t, route, dynamotest.New(t, answer).Config(), "a1", body)
 }
 
-// sendWith does that with this config for AWS, and for this account.
+// sendWith does that with this config for AWS, and for this account. Each call gets only what the limits allow it.
 func sendWith(t *testing.T, route string, config aws.Config, account, body string) apitest.Reply {
 	t.Helper()
-	h := &Handler{table: "main", bucket: "files", config: config}
-	dispatcher, err := calls.New(h)
-	if err != nil {
-		t.Fatal(err)
-	}
+	return sendAs(t, &limited{t: t, aws: config, account: account}, route, account, body)
+}
+
+func sendAs(t *testing.T, caller limits.Limits, route, account, body string) apitest.Reply {
+	t.Helper()
+	method, _, _ := strings.Cut(route, " ")
 	request := events.APIGatewayV2HTTPRequest{
 		RouteKey:       route,
 		PathParameters: map[string]string{"type": "madeup", "acct": account},
@@ -38,13 +40,13 @@ func sendWith(t *testing.T, route string, config aws.Config, account, body strin
 		Body:           body,
 	}
 	request.RequestContext.AccountID = "000000000000"
-	request.RequestContext.HTTP.Method = http.MethodPost
+	request.RequestContext.HTTP.Method = method
 	request.RequestContext.Authorizer = &events.APIGatewayV2HTTPRequestContextAuthorizerDescription{
 		IAM: &events.APIGatewayV2HTTPRequestContextAuthorizerIAMDescription{
 			AccountID: "000000000000", UserARN: "arn:aws:sts::000000000000:assumed-role/tester/session",
 		},
 	}
-	reply, err := dispatcher.Handle(context.Background(), request)
+	reply, err := dispatcher(t, caller).Handle(t.Context(), request)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,14 +95,16 @@ func TestResolveAddresses(t *testing.T) {
 func TestEveryCallsReply(t *testing.T) {
 	owned := func(dynamotest.Request) (int, string) { return http.StatusOK, `{"Item":{"account":{"S":"a1"}}}` }
 	apitest.EveryCall(t, "ingest", map[string]apitest.Reply{
-		"resolveAddresses": send(t, resolve, owned, `{"addresses":[{"kind":"madeup","value":"a"}]}`),
-		"prepareMessage":   send(t, prepare, found("A#a1#STATE"), preparation(fileJSON("raw", "text/plain"))),
-		"otherTypeCall":    send(t, "ANY /sys/v1/types/{type}/{path+}", owned, `{}`),
+		"resolveAddresses":   send(t, resolve, owned, `{"addresses":[{"kind":"madeup","value":"a"}]}`),
+		"prepareMessage":     send(t, prepare, found("A#a1#STATE"), preparation(fileJSON("raw", "text/plain"))),
+		"commitMessage":      committed(t),
+		"checkAccountLimits": checked(t, madeup.Account, nil),
+		"otherTypeCall":      send(t, otherType, owned, `{}`),
 	})
 }
 
 func TestOtherTypeCallIsNotImplemented(t *testing.T) {
-	if _, err := (&Handler{}).OtherTypeCall(t.Context(), events.APIGatewayV2HTTPRequest{}); !errors.Is(err, httpapi.ErrNotImplemented) {
+	if _, err := (&Handler{}).OtherTypeCall(t.Context(), events.APIGatewayV2HTTPRequest{}, nil); !errors.Is(err, httpapi.ErrNotImplemented) {
 		t.Errorf("the error is %v", err)
 	}
 }

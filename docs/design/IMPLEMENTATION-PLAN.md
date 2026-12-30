@@ -211,7 +211,7 @@ and in Gmail as before. It has the sender, subject, preview and time. **This is 
 | R14 | Kind: **queue** | A dead-letter queue, kept 14 days. Triggers a function: how many at once, how many functions at most, and failures reported one by one. Grants "send". A rule in a repo that doesn't use rdk may send to it | 3.11 |
 | R15 | Kind: **alarm** | On a queue's depth or age, a function's errors, or a pattern in a log. Tells a topic, to which you add your address by hand, so it is never committed | 3.11 |
 | R16 | Calling another repo's API | A function, or the `post-apply` hook, may call named methods and paths on **the exact API** whose address was published. A test function must not reach prod's. It covers `ses-mail`'s endpoint too, which rdk didn't make | 3.17 |
-| R33 | `lambda`: limits by the account in the path | For calls that AWS roles sign, credentials limited by a variable in the path. Also a limit with no value, for calls that have no account | 3.17 |
+| R33 | `lambda`: limits by the account in the path | For calls that AWS roles sign, credentials limited by a variable in the path. Also a limit with no value, for calls that have no account. **Done (2026-12-30)** | 3.17 |
 | R10 | Values that differ by environment | Deletion protection and lock times differ between prod and test. The resources are the same, as rdk's rules ask | 3.22 |
 
 `sample` is the made-up message type that core tests with. (It was called `note` until 2026-12-27, when notes
@@ -223,9 +223,9 @@ any of the email work. The email and `ses-mail` PRs can go on beside core's.
 | 3.1 | core | `contract`, a Go module of its own: the envelope and `content.json` as types and JSON Schemas. Tagged, as other repos can only use a tagged version | Good and bad samples pass and fail as they should. CI fails if the types and schemas differ, and tests this module too |
 | 3.2 | core | `ingest` Lambda on `/sys/v1/types/<type>/*`, IAM only, answering 501. CI fails if core names a type | A role allowed one type is refused another |
 | 3.3 | core | Address rows, the operator command to claim an address, and `addresses:resolve` | The first candidate that is claimed wins. **Done (2026-12-30)** |
-| 3.4 | core | The `files` bucket, versioned, and `messages:prepare` returning upload links | A file with the wrong checksum is refused. **Built (2026-12-30),** with one thing left, below |
+| 3.4 | core | The `files` bucket, versioned, and `messages:prepare` returning upload links | A file with the wrong checksum is refused. **Done (2026-12-30)** |
 | 3.5 | core | The [commit helper](architecture/DATA-MODEL.md#commits): one transaction, a condition on everything read, retries | A random test with commits racing each other ends correct |
-| 3.6 | core | `messages:commit`: stores the envelope, then the message, a thread of its own and the log row | The same delivery sent twice, or killed at any step, leaves one message |
+| 3.6 | core | `messages:commit`: stores the envelope, then the message, a thread of its own and the log row | The same delivery sent twice, or killed at any step, leaves one message. **Built (2026-12-30),** and still to be tried in AWS |
 | 3.7 | core | Commits also write the list rows (`inbox`, `all`, `unread`) and each month's totals. `startup` and `GET /threads` read them | Newest first, one page, with the right unread count |
 | 3.8 | core | `typekit`, also a tagged module: the signed client. `make sample` sends a sample message through it | **It comes back from `GET /threads`** |
 | 3.9 | core | [Registration](architecture/TYPE-CONTRACT.md#1-registration): core takes a type's manifest, and `typekit` sends it. `startup` lists the types, and `GET /v1/words` gives their [words and core's](architecture/PROTOCOL.md#languages) | A bad manifest is refused, and the last good one stays. So is an incomplete `en`, or a changed `audience`. `contract` finds the first two in CI |
@@ -253,9 +253,9 @@ either order, and that unsigned calls are refused. Three things wait:
   there. It can't move an address or take one away yet.
 - **`make claim-address` hasn't run against AWS yet,** only a local DynamoDB for its claims. Its first use is after 2.4.
 
-**3.4 leaves one thing, which has to be done before 3.17:** `ingest` has [credentials for every
-account](architecture/README.md#isolation-and-trust), not one (the owner, 2026-12-30). It waits for rdk's R33. `commit`,
-in 3.6, reads the list of files that `prepare` keeps.
+**3.4 left one thing, which is done:** `ingest` had credentials for every account until rdk's R33. Now each of its calls
+has them [for one account only](architecture/README.md#isolation-and-trust) (2026-12-30), and a test after each deploy
+checks that AWS holds it to that.
 
 **3.13 is worth doing first of all.** Only email from that day on can be sent to jmail again later.
 `ses-mail`'s stored files don't record SES's verdicts, or the full list of recipients.

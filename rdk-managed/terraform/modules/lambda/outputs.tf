@@ -26,3 +26,9 @@ output "timeout_seconds" {
   value       = var.timeout_seconds
   description = "Longest a single invocation may run, in seconds."
 }
+
+# From the group itself, so that what reads the log is made after the group, and goes before it.
+output "log_group_name" {
+  value       = aws_cloudwatch_log_group.this.name
+  description = "Name of the function's log group."
+}

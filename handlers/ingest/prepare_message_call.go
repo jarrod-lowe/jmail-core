@@ -9,11 +9,14 @@ import (
 
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/intake"
 	api "github.com/jarrod-lowe/jmail-core/rdk-managed/api/ingest"
+	"github.com/jarrod-lowe/jmail-core/rdk-managed/lambda/ingest/limits"
 )
 
 // PrepareMessage answers POST /sys/v1/types/{type}/accounts/{acct}/messages:prepare, with the message's ID and a link
 // to upload each of its files.
-func (h *Handler) PrepareMessage(ctx context.Context, request api.PrepareMessageRequest) (api.PrepareMessageReply, error) {
+func (h *Handler) PrepareMessage(
+	ctx context.Context, request api.PrepareMessageRequest, caller limits.Limits,
+) (api.PrepareMessageReply, error) {
 	files := make([]intake.File, len(request.Body.Files))
 	seen := map[string]bool{}
 	for i, f := range request.Body.Files {
@@ -29,7 +32,11 @@ func (h *Handler) PrepareMessage(ctx context.Context, request api.PrepareMessage
 			files[i].Charset = *f.Charset
 		}
 	}
-	prepared, err := intake.New(h.forAccount(request.Acct), h.table, h.bucket, request.Acct).
+	config, err := caller.OneAccount(ctx)
+	if err != nil {
+		return nil, err
+	}
+	prepared, err := intake.New(config, h.table, h.bucket, request.Acct).
 		Prepare(ctx, request.Type, request.Body.DedupeKey, files)
 	if errors.Is(err, intake.ErrNoAccount) {
 		return api.PrepareMessage404{Body: api.Error{Error: api.ErrorError{Kind: api.ErrorErrorKindNotFound}}}, nil

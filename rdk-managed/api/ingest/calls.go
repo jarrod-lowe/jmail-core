@@ -7,28 +7,239 @@ import (
 
 	"github.com/aws/aws-lambda-go/events"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/httpapi"
+	"github.com/jarrod-lowe/jmail-core/rdk-managed/lambda/ingest/limits"
 )
 
 // Calls is what the Handler of the function ingest has to have: a method for each call that
 // the API's document sends to it, and Problem.
 type Calls interface {
+	// CheckAccountLimits answers PUT /sys/v1/checks/accounts/{acct}/limits.
+	//
+	// It is only for the two made-up accounts, and tries to reach the one that the path doesn't name. It adds a small
+	// file to the one that it does, the first time, for the check of the other to try to read. So call it for both
+	// before you believe a refusal.
+	CheckAccountLimits(ctx context.Context, request CheckAccountLimitsRequest, caller limits.Limits) (CheckAccountLimitsReply, error)
+
+	// CommitMessage answers POST /sys/v1/types/{type}/accounts/{acct}/messages:commit.
+	//
+	// Prepare the message and upload its files first. A 409 means that a file is missing, or isn't one that was
+	// promised last: start again with messages:prepare. A 400 for `/content` means that content.json isn't as the
+	// contract says.
+	//
+	// A repeat of a delivery changes nothing, and gets the same reply. Another delivery of a message that core has adds
+	// the addresses that it was for.
+	CommitMessage(ctx context.Context, request CommitMessageRequest, caller limits.Limits) (CommitMessageReply, error)
+
 	// PrepareMessage answers POST /sys/v1/types/{type}/accounts/{acct}/messages:prepare.
 	//
 	// A repeat gives the same ID and new links. Files that are already there stay as they are. A message that core
 	// has stored already gets no links, as there is nothing left to upload.
-	PrepareMessage(ctx context.Context, request PrepareMessageRequest) (PrepareMessageReply, error)
+	PrepareMessage(ctx context.Context, request PrepareMessageRequest, caller limits.Limits) (PrepareMessageReply, error)
 
 	// ResolveAddresses answers POST /sys/v1/types/{type}/addresses:resolve.
 	//
 	// Addresses are compared exactly as they are given.
-	ResolveAddresses(ctx context.Context, request ResolveAddressesRequest) (ResolveAddressesReply, error)
+	ResolveAddresses(ctx context.Context, request ResolveAddressesRequest, caller limits.Limits) (ResolveAddressesReply, error)
 
 	// OtherTypeCall answers ANY /sys/v1/types/{type}/{path+}.
 	//
 	// It takes every method, and every path under a type that is not in this document.
-	OtherTypeCall(ctx context.Context, request events.APIGatewayV2HTTPRequest) (events.APIGatewayV2HTTPResponse, error)
+	OtherTypeCall(ctx context.Context, request events.APIGatewayV2HTTPRequest, caller limits.Limits) (events.APIGatewayV2HTTPResponse, error)
 
 	httpapi.Problems
+}
+
+// CheckAccountLimitsRequest is a request to PUT /sys/v1/checks/accounts/{acct}/limits, checked against the API's document.
+type CheckAccountLimitsRequest struct {
+	Caller httpapi.Caller `json:"-"`
+	// The ID of the account that the message is for
+	Acct string
+}
+
+// CheckAccountLimitsReply is an answer to PUT /sys/v1/checks/accounts/{acct}/limits: CheckAccountLimits200, CheckAccountLimits400, CheckAccountLimits403, CheckAccountLimits404 or CheckAccountLimits500.
+type CheckAccountLimitsReply interface {
+	replyCheckAccountLimits() httpapi.Reply
+}
+
+// CheckAccountLimits200 is the answer 200 to PUT /sys/v1/checks/accounts/{acct}/limits.
+//
+// How each try ended. It never has anything of what was read
+type CheckAccountLimits200 struct {
+	Body AccountLimitChecks
+}
+
+func (r CheckAccountLimits200) replyCheckAccountLimits() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CheckAccountLimits200",
+		Status:      200,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CheckAccountLimits400 is the answer 400 to PUT /sys/v1/checks/accounts/{acct}/limits.
+//
+// The request is not what this document says. The kind is `invalidRequest`
+type CheckAccountLimits400 struct {
+	Body Error
+}
+
+func (r CheckAccountLimits400) replyCheckAccountLimits() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CheckAccountLimits400",
+		Status:      400,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CheckAccountLimits403 is the answer 403 to PUT /sys/v1/checks/accounts/{acct}/limits.
+//
+// The caller may not make this call, or has no account and the call needs one. The kind is `forbidden`
+type CheckAccountLimits403 struct {
+	Body Error
+}
+
+func (r CheckAccountLimits403) replyCheckAccountLimits() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CheckAccountLimits403",
+		Status:      403,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CheckAccountLimits404 is the answer 404 to PUT /sys/v1/checks/accounts/{acct}/limits.
+//
+// There is no such account. The kind is `notFound`
+type CheckAccountLimits404 struct {
+	Body Error
+}
+
+func (r CheckAccountLimits404) replyCheckAccountLimits() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CheckAccountLimits404",
+		Status:      404,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CheckAccountLimits500 is the answer 500 to PUT /sys/v1/checks/accounts/{acct}/limits.
+//
+// Core failed. The kind is `serverFail`
+type CheckAccountLimits500 struct {
+	Body Error
+}
+
+func (r CheckAccountLimits500) replyCheckAccountLimits() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CheckAccountLimits500",
+		Status:      500,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CommitMessageRequest is a request to POST /sys/v1/types/{type}/accounts/{acct}/messages:commit, checked against the API's document.
+type CommitMessageRequest struct {
+	Caller httpapi.Caller `json:"-"`
+	// The caller's type of message
+	Type string
+	// The ID of the account that the message is for
+	Acct string
+	// What the type tells core about the message
+	Body Envelope
+}
+
+// CommitMessageReply is an answer to POST /sys/v1/types/{type}/accounts/{acct}/messages:commit: CommitMessage200, CommitMessage400, CommitMessage403, CommitMessage404, CommitMessage409 or CommitMessage500.
+type CommitMessageReply interface {
+	replyCommitMessage() httpapi.Reply
+}
+
+// CommitMessage200 is the answer 200 to POST /sys/v1/types/{type}/accounts/{acct}/messages:commit.
+//
+// Core has the message, and won't lose it
+type CommitMessage200 struct {
+	Body Committed
+}
+
+func (r CommitMessage200) replyCommitMessage() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CommitMessage200",
+		Status:      200,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CommitMessage400 is the answer 400 to POST /sys/v1/types/{type}/accounts/{acct}/messages:commit.
+//
+// The request is not what this document says. The kind is `invalidRequest`
+type CommitMessage400 struct {
+	Body Error
+}
+
+func (r CommitMessage400) replyCommitMessage() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CommitMessage400",
+		Status:      400,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CommitMessage403 is the answer 403 to POST /sys/v1/types/{type}/accounts/{acct}/messages:commit.
+//
+// The caller may not make this call, or has no account and the call needs one. The kind is `forbidden`
+type CommitMessage403 struct {
+	Body Error
+}
+
+func (r CommitMessage403) replyCommitMessage() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CommitMessage403",
+		Status:      403,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CommitMessage404 is the answer 404 to POST /sys/v1/types/{type}/accounts/{acct}/messages:commit.
+//
+// There is no such account. The kind is `notFound`
+type CommitMessage404 struct {
+	Body Error
+}
+
+func (r CommitMessage404) replyCommitMessage() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CommitMessage404",
+		Status:      404,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CommitMessage409 is the answer 409 to POST /sys/v1/types/{type}/accounts/{acct}/messages:commit.
+//
+// Things are not as the request takes them to be. The kind is `conflict`
+type CommitMessage409 struct {
+	Body Error
+}
+
+func (r CommitMessage409) replyCommitMessage() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CommitMessage409",
+		Status:      409,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CommitMessage500 is the answer 500 to POST /sys/v1/types/{type}/accounts/{acct}/messages:commit.
+//
+// Core failed. The kind is `serverFail`
+type CommitMessage500 struct {
+	Body Error
+}
+
+func (r CommitMessage500) replyCommitMessage() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CommitMessage500",
+		Status:      500,
+		ContentType: "application/json", Body: r.Body,
+	}
 }
 
 // PrepareMessageRequest is a request to POST /sys/v1/types/{type}/accounts/{acct}/messages:prepare, checked against the API's document.

@@ -177,6 +177,7 @@ and data, and never sentences:
 | 400 | `invalidRequest` |
 | 403 | `forbidden` |
 | 404 | `notFound` |
+| 409 | `conflict` |
 | 500, and 501 for a call that isn't written yet | `serverFail` |
 
 **AWS answers some requests itself,** before they reach core: 403 if the request is unsigned or not allowed, 404 if

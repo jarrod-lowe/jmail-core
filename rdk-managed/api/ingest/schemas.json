@@ -8,6 +8,127 @@
       "maximum": 9223372036854775807,
       "minimum": -9223372036854775808
     },
+    "reply.CheckAccountLimits200": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AccountLimitChecks"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.CheckAccountLimits400": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.CheckAccountLimits403": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.CheckAccountLimits404": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.CheckAccountLimits500": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.CommitMessage200": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Committed"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.CommitMessage400": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.CommitMessage403": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.CommitMessage404": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.CommitMessage409": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.CommitMessage500": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
     "reply.PrepareMessage200": {
       "properties": {
         "Body": {
@@ -107,9 +228,46 @@
       ],
       "type": "object"
     },
+    "request.CheckAccountLimits": {
+      "properties": {
+        "Acct": {
+          "maxLength": 64,
+          "pattern": "^[a-z0-9]{1,64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "Acct"
+      ],
+      "type": "object"
+    },
+    "request.CommitMessage": {
+      "properties": {
+        "Acct": {
+          "maxLength": 64,
+          "pattern": "^[a-z0-9]{1,64}$",
+          "type": "string"
+        },
+        "Body": {
+          "$ref": "#/$defs/schema.Envelope"
+        },
+        "Type": {
+          "maxLength": 32,
+          "pattern": "^[a-z][a-zA-Z0-9]{0,31}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "Type",
+        "Acct",
+        "Body"
+      ],
+      "type": "object"
+    },
     "request.PrepareMessage": {
       "properties": {
         "Acct": {
+          "maxLength": 64,
           "pattern": "^[a-z0-9]{1,64}$",
           "type": "string"
         },
@@ -117,6 +275,8 @@
           "$ref": "#/$defs/schema.Preparation"
         },
         "Type": {
+          "maxLength": 32,
+          "pattern": "^[a-z][a-zA-Z0-9]{0,31}$",
           "type": "string"
         }
       },
@@ -133,6 +293,8 @@
           "$ref": "#/$defs/schema.Candidates"
         },
         "Type": {
+          "maxLength": 32,
+          "pattern": "^[a-z][a-zA-Z0-9]{0,31}$",
           "type": "string"
         }
       },
@@ -142,9 +304,95 @@
       ],
       "type": "object"
     },
+    "schema.About": {
+      "properties": {
+        "key": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "link": {
+          "maxLength": 2048,
+          "pattern": "^https://[!-~]+$",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 500,
+          "minLength": 1,
+          "type": "string"
+        },
+        "says": {
+          "maxLength": 200,
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "good",
+            "bad",
+            "waiting",
+            "none"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "name",
+        "state"
+      ],
+      "type": "object"
+    },
+    "schema.AccountLimitChecks": {
+      "properties": {
+        "addressOwner": {
+          "$ref": "#/$defs/schema.Outcome"
+        },
+        "directory": {
+          "$ref": "#/$defs/schema.Outcome"
+        },
+        "otherFileAdded": {
+          "$ref": "#/$defs/schema.Outcome"
+        },
+        "otherFileRead": {
+          "$ref": "#/$defs/schema.Outcome"
+        },
+        "otherFilesListed": {
+          "$ref": "#/$defs/schema.Outcome"
+        },
+        "otherRows": {
+          "$ref": "#/$defs/schema.Outcome"
+        },
+        "ownFileAdded": {
+          "$ref": "#/$defs/schema.Outcome"
+        },
+        "ownFileRead": {
+          "$ref": "#/$defs/schema.Outcome"
+        },
+        "ownRows": {
+          "$ref": "#/$defs/schema.Outcome"
+        },
+        "rowsByDirectory": {
+          "$ref": "#/$defs/schema.Outcome"
+        }
+      },
+      "required": [
+        "ownRows",
+        "ownFileAdded",
+        "ownFileRead",
+        "addressOwner",
+        "otherRows",
+        "otherFileAdded",
+        "otherFileRead",
+        "otherFilesListed",
+        "directory",
+        "rowsByDirectory"
+      ],
+      "type": "object"
+    },
     "schema.Address": {
       "properties": {
         "kind": {
+          "maxLength": 32,
           "pattern": "^[a-z][a-zA-Z0-9]{0,31}$",
           "type": "string"
         },
@@ -160,6 +408,11 @@
       ],
       "type": "object"
     },
+    "schema.AddressValue": {
+      "maxLength": 1000,
+      "minLength": 1,
+      "type": "string"
+    },
     "schema.Candidates": {
       "properties": {
         "addresses": {
@@ -173,6 +426,171 @@
       },
       "required": [
         "addresses"
+      ],
+      "type": "object"
+    },
+    "schema.Committed": {
+      "properties": {
+        "messageId": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "messageId",
+        "threadId"
+      ],
+      "type": "object"
+    },
+    "schema.ContentRef": {
+      "properties": {
+        "file": {
+          "$ref": "#/$defs/schema.FileId"
+        },
+        "sha256": {
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "file",
+        "sha256"
+      ],
+      "type": "object"
+    },
+    "schema.Envelope": {
+      "properties": {
+        "about": {
+          "$ref": "#/$defs/schema.About"
+        },
+        "content": {
+          "$ref": "#/$defs/schema.ContentRef"
+        },
+        "contractVersion": {
+          "$ref": "#/$defs/int64",
+          "enum": [
+            1
+          ],
+          "type": "integer"
+        },
+        "dedupeKey": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        },
+        "deliveredTo": {
+          "items": {
+            "$ref": "#/$defs/schema.AddressValue"
+          },
+          "maxItems": 100,
+          "type": "array"
+        },
+        "deliveryId": {
+          "maxLength": 256,
+          "minLength": 1,
+          "type": "string"
+        },
+        "direction": {
+          "enum": [
+            "in",
+            "out"
+          ],
+          "type": "string"
+        },
+        "files": {
+          "items": {
+            "$ref": "#/$defs/schema.EnvelopeFile"
+          },
+          "maxItems": 1000,
+          "type": "array"
+        },
+        "hints": {
+          "$ref": "#/$defs/schema.Hints"
+        },
+        "participants": {
+          "items": {
+            "$ref": "#/$defs/schema.Participant"
+          },
+          "maxItems": 1000,
+          "type": "array"
+        },
+        "preview": {
+          "maxLength": 500,
+          "type": "string"
+        },
+        "senderKind": {
+          "enum": [
+            "person",
+            "organisation",
+            "bulk",
+            "notification",
+            "unknown"
+          ],
+          "type": "string"
+        },
+        "senderVerified": {
+          "enum": [
+            "yes",
+            "no",
+            "unknown"
+          ],
+          "type": "string"
+        },
+        "sortAt": {
+          "format": "date-time",
+          "maxLength": 30,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?Z$",
+          "type": "string"
+        },
+        "threading": {
+          "$ref": "#/$defs/schema.Threading"
+        },
+        "title": {
+          "maxLength": 1000,
+          "type": "string"
+        },
+        "variables": {
+          "additionalProperties": {},
+          "maxProperties": 22,
+          "type": "object"
+        }
+      },
+      "required": [
+        "contractVersion",
+        "dedupeKey",
+        "deliveryId",
+        "direction",
+        "sortAt",
+        "senderVerified",
+        "content"
+      ],
+      "type": "object"
+    },
+    "schema.EnvelopeFile": {
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/schema.FileId"
+        },
+        "name": {
+          "maxLength": 500,
+          "type": "string"
+        },
+        "role": {
+          "enum": [
+            "raw",
+            "attachment",
+            "inline",
+            "body"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "role"
       ],
       "type": "object"
     },
@@ -234,6 +652,11 @@
       ],
       "type": "object"
     },
+    "schema.FileId": {
+      "maxLength": 64,
+      "pattern": "^[A-Za-z0-9_-]+$",
+      "type": "string"
+    },
     "schema.Header": {
       "properties": {
         "name": {
@@ -249,12 +672,69 @@
       ],
       "type": "object"
     },
+    "schema.Hints": {
+      "properties": {
+        "canary": {
+          "maxLength": 200,
+          "type": "string"
+        },
+        "lossy": {
+          "type": "boolean"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "schema.Outcome": {
+      "enum": [
+        "allowed",
+        "refused",
+        "failed"
+      ],
+      "type": "string"
+    },
     "schema.Owner": {
       "properties": {
         "account": {
           "type": "string"
         }
       },
+      "type": "object"
+    },
+    "schema.Participant": {
+      "properties": {
+        "address": {
+          "$ref": "#/$defs/schema.Address"
+        },
+        "domains": {
+          "items": {
+            "maxLength": 253,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 127,
+          "type": "array"
+        },
+        "name": {
+          "maxLength": 500,
+          "type": "string"
+        },
+        "role": {
+          "enum": [
+            "from",
+            "to",
+            "cc",
+            "bcc"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "role",
+        "address"
+      ],
       "type": "object"
     },
     "schema.Preparation": {
@@ -307,10 +787,12 @@
     "schema.PreparedFile": {
       "properties": {
         "charset": {
+          "maxLength": 40,
           "pattern": "^[A-Za-z0-9][A-Za-z0-9_.+-]{0,39}$",
           "type": "string"
         },
         "id": {
+          "maxLength": 64,
           "pattern": "^[A-Za-z0-9_-]{1,64}$",
           "type": "string"
         },
@@ -330,6 +812,7 @@
           "type": "string"
         },
         "sha256": {
+          "maxLength": 64,
           "pattern": "^[0-9a-f]{64}$",
           "type": "string"
         },
@@ -347,6 +830,29 @@
         "sha256",
         "mediaType"
       ],
+      "type": "object"
+    },
+    "schema.ThreadKey": {
+      "maxLength": 1000,
+      "minLength": 1,
+      "type": "string"
+    },
+    "schema.Threading": {
+      "properties": {
+        "joins": {
+          "items": {
+            "$ref": "#/$defs/schema.ThreadKey"
+          },
+          "maxItems": 10,
+          "type": "array"
+        },
+        "own": {
+          "$ref": "#/$defs/schema.ThreadKey"
+        },
+        "weak": {
+          "$ref": "#/$defs/schema.WeakKey"
+        }
+      },
       "type": "object"
     },
     "schema.Upload": {
@@ -368,6 +874,30 @@
         "id",
         "url",
         "headers"
+      ],
+      "type": "object"
+    },
+    "schema.WeakKey": {
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/schema.ThreadKey"
+        },
+        "search": {
+          "type": "boolean"
+        },
+        "sharedParticipant": {
+          "type": "boolean"
+        },
+        "withinDays": {
+          "$ref": "#/$defs/int64",
+          "maximum": 365,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "key",
+        "withinDays"
       ],
       "type": "object"
     }

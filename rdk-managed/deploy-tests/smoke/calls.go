@@ -31,6 +31,35 @@ func (c CoreClient) Unsigned() CoreClient { return CoreClient{c.client.Unsigned(
 // one for a signed request that AWS should refuse.
 func (c CoreClient) WithoutRetry() CoreClient { return CoreClient{c.client.WithoutRetry()} }
 
+// CoreCheckAccountLimitsRequest is a request for checkAccountLimits.
+type CoreCheckAccountLimitsRequest struct {
+	Acct   string // {acct} in the path
+	Query  url.Values
+	Header http.Header
+	// Body is sent as it is if it is a []byte, and in JSON if it is anything else but nil.
+	Body any
+}
+
+// CheckAccountLimits sends PUT /sys/v1/checks/accounts/{acct}/limits.
+//
+// It is only for the two made-up accounts, and tries to reach the one that the path doesn't name. It adds a small
+// file to the one that it does, the first time, for the check of the other to try to read. So call it for both
+// before you believe a refusal.
+func (c CoreClient) CheckAccountLimits(request CoreCheckAccountLimitsRequest) *deploytest.Reply {
+	return c.client.Send(deploytest.Request{
+		Call:   "checkAccountLimits",
+		Method: "PUT",
+		Path:   "/sys/v1/checks/accounts/{acct}/limits",
+		Variables: map[string]string{
+			"acct": request.Acct,
+		},
+		Query:       request.Query,
+		Header:      request.Header,
+		Body:        request.Body,
+		ContentType: "application/json",
+	})
+}
+
 // CoreCheckLimitsRequest is a request for checkLimits.
 type CoreCheckLimitsRequest struct {
 	Query  url.Values
@@ -66,6 +95,40 @@ func (c CoreClient) PutMadeUpRows(request CorePutMadeUpRowsRequest) *deploytest.
 		Call:        "putMadeUpRows",
 		Method:      "PUT",
 		Path:        "/sys/v1/checks/made-up-rows",
+		Query:       request.Query,
+		Header:      request.Header,
+		Body:        request.Body,
+		ContentType: "application/json",
+	})
+}
+
+// CoreCommitMessageRequest is a request for commitMessage.
+type CoreCommitMessageRequest struct {
+	Type   string // {type} in the path
+	Acct   string // {acct} in the path
+	Query  url.Values
+	Header http.Header
+	// Body is sent as it is if it is a []byte, and in JSON if it is anything else but nil.
+	Body any
+}
+
+// CommitMessage sends POST /sys/v1/types/{type}/accounts/{acct}/messages:commit.
+//
+// Prepare the message and upload its files first. A 409 means that a file is missing, or isn't one that was
+// promised last: start again with messages:prepare. A 400 for `/content` means that content.json isn't as the
+// contract says.
+//
+// A repeat of a delivery changes nothing, and gets the same reply. Another delivery of a message that core has adds
+// the addresses that it was for.
+func (c CoreClient) CommitMessage(request CoreCommitMessageRequest) *deploytest.Reply {
+	return c.client.Send(deploytest.Request{
+		Call:   "commitMessage",
+		Method: "POST",
+		Path:   "/sys/v1/types/{type}/accounts/{acct}/messages:commit",
+		Variables: map[string]string{
+			"type": request.Type,
+			"acct": request.Acct,
+		},
 		Query:       request.Query,
 		Header:      request.Header,
 		Body:        request.Body,

@@ -16,9 +16,15 @@ resource "aws_apigatewayv2_api" "this" {
   # deployment and does not open a call to everybody. These are not conditions on the
   # variables, as Terraform checks those when it destroys, too.
   lifecycle {
+    # A role signs the request, or a login token has one scope: AWS would let in an ID token,
+    # which has no scope, if a route asked for none.
     precondition {
-      condition     = alltrue([for r in var.routes : r.authorization == "AWS_IAM"])
-      error_message = "Every call needs a check of who makes it, and one has none that rdk knows. This is a fault in rdk, so please report it."
+      condition = alltrue([for r in var.routes : (
+        r.authorization == "AWS_IAM" ? r.pool == null && r.scope == null :
+        r.authorization == "JWT" ? try(contains(keys(var.pools), r.pool), false) && can(regex("^\\S+$", r.scope)) :
+        false
+      )])
+      error_message = "Every call needs a check of who makes it, and one has none that rdk knows, or only a part of one. This is a fault in rdk, so please report it."
     }
 
     precondition {
@@ -44,13 +50,42 @@ resource "aws_apigatewayv2_integration" "this" {
   }
 }
 
+# What checks a login token: its signature, that this user pool issued it to one of these
+# clients, and that it has not expired. Each route asks for its scope.
+resource "aws_apigatewayv2_authorizer" "this" {
+  for_each = var.pools
+
+  api_id           = aws_apigatewayv2_api.this.id
+  name             = each.key
+  authorizer_type  = "JWT"
+  identity_sources = ["$request.header.Authorization"]
+
+  jwt_configuration {
+    issuer   = each.value.issuer
+    audience = values(each.value.client_ids)
+  }
+
+  # AWS refuses to delete one that a route still uses. So when no call takes a login token any
+  # more, the routes change first.
+  lifecycle {
+    create_before_destroy = true
+
+    precondition {
+      condition     = startswith(each.value.issuer, "https://") && length(each.value.client_ids) > 0 && alltrue([for id in values(each.value.client_ids) : try(length(id) > 0, false)])
+      error_message = "A check of login tokens needs the pool that issues them and the clients that they are for. This is a fault in rdk, so please report it."
+    }
+  }
+}
+
 resource "aws_apigatewayv2_route" "this" {
   for_each = var.routes
 
-  api_id             = aws_apigatewayv2_api.this.id
-  route_key          = each.key
-  target             = "integrations/${aws_apigatewayv2_integration.this[each.value.function].id}"
-  authorization_type = each.value.authorization
+  api_id               = aws_apigatewayv2_api.this.id
+  route_key            = each.key
+  target               = "integrations/${aws_apigatewayv2_integration.this[each.value.function].id}"
+  authorization_type   = each.value.authorization
+  authorizer_id        = each.value.pool == null ? null : aws_apigatewayv2_authorizer.this[each.value.pool].id
+  authorization_scopes = each.value.scope == null ? null : [each.value.scope]
 }
 
 # This API may call the function, and no other may. It covers every call of the API: which
@@ -126,7 +161,8 @@ resource "aws_apigatewayv2_stage" "this" {
 
   # Nothing here holds the path, the query or a header as they were sent, nor the text of an
   # error, which can have the path in it: they may be personal or secret. routeKey is the call
-  # as the OpenAPI document writes it, such as GET /threads/{id}.
+  # as the OpenAPI document writes it, such as GET /threads/{id}. sub and client are from a
+  # login token that AWS has checked: the pool's ID for the person, and the app's.
   access_log_settings {
     destination_arn = aws_cloudwatch_log_group.this.arn
     format = jsonencode({
@@ -137,10 +173,36 @@ resource "aws_apigatewayv2_stage" "this" {
       status          = "$context.status"
       responseLatency = "$context.responseLatency"
       caller          = "$context.identity.userArn"
+      sub             = "$context.authorizer.claims.sub"
+      client          = "$context.authorizer.claims.client_id"
       sourceIp        = "$context.identity.sourceIp"
     })
   }
 
   # So the API answers nothing until every call is there and may reach its function.
   depends_on = [aws_apigatewayv2_route.this, aws_lambda_permission.this, aws_cloudwatch_log_resource_policy.this]
+}
+
+# AWS counts the answers of the whole API, with those that it gave itself, as when a function failed.
+resource "aws_cloudwatch_metric_alarm" "errors" {
+  alarm_name = var.errors_alarm_name
+  alarm_description = join(" ", [
+    "The API ${var.name} gave ${var.alarm.errors == 1 ? "an answer" : "${var.alarm.errors} answers or more"} in the 500s in 5 minutes.",
+    "Its log, ${var.log_group_name}, says which calls those were. Then see the log of the function that answers them.",
+  ])
+
+  namespace   = "AWS/ApiGateway"
+  metric_name = "5xx"
+  dimensions  = { ApiId = aws_apigatewayv2_api.this.id }
+  statistic   = "Sum"
+  period      = 300
+
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  threshold           = var.alarm.errors
+  evaluation_periods  = 1
+  treat_missing_data  = "notBreaching"
+
+  actions_enabled = var.alarm.send
+  alarm_actions   = [var.alarm_topic]
+  ok_actions      = [var.alarm_topic]
 }
