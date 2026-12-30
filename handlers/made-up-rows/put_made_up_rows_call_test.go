@@ -56,9 +56,13 @@ func TestPutMadeUpRowsWritesThemTogether(t *testing.T) {
 	}
 	var want []string
 	for _, item := range []string{
+		`{"PK":{"S":"LOGIN#https://issuer.example/pool#app"},"SK":{"S":"META"},"name":{"S":"Sam Sample"},"user":{"S":"madeupuser"}}`,
 		`{"PK":{"S":"LOGIN#https://issuer.example/pool#app"},"SK":{"S":"ACCT#madeup1"}}`,
-		`{"PK":{"S":"A#madeup1#STATE"},"SK":{"S":"META"},"language":{"S":"en"}}`,
-		`{"PK":{"S":"A#madeup2#STATE"},"SK":{"S":"META"},"language":{"S":"en"}}`,
+		`{"PK":{"S":"USER#madeupuser"},"SK":{"S":"META"},"name":{"S":"Sam Sample"}}`,
+		`{"PK":{"S":"USER#madeupuser"},"SK":{"S":"ACCT#madeup1"},"role":{"S":"owner"}}`,
+		`{"PK":{"S":"USER#madeupuser"},"SK":{"S":"LOGIN#https://issuer.example/pool#app"}}`,
+		`{"PK":{"S":"A#madeup1#STATE"},"SK":{"S":"META"},"language":{"S":"en"},"name":{"S":"Made up"}}`,
+		`{"PK":{"S":"A#madeup2#STATE"},"SK":{"S":"META"},"language":{"S":"en"},"name":{"S":"Also made up"}}`,
 		`{"PK":{"S":"ADDR#madeup#someone@madeup.example"},"SK":{"S":"META"},"account":{"S":"madeup1"}}`,
 		`{"PK":{"S":"A#madeup1#OWN"},"SK":{"S":"madeup#someone@madeup.example"}}`,
 		`{"PK":{"S":"ADDR#madeup#*@madeup.example"},"SK":{"S":"META"},"account":{"S":"madeup2"}}`,

@@ -16,3 +16,6 @@ test_logins:
   outsider: # shows that a login without the scope api is refused
     description: The tests after a deployment, with no scope that a call takes
     scopes: [unused]
+  stranger: # shows that a login that belongs to no user is refused
+    description: The tests after a deployment, as somebody who has no account
+    scopes: [api]

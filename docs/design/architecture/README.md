@@ -257,7 +257,8 @@ neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-even
   keys, and later its [S3 prefixes](DATA-MODEL.md#names-in-files) and vector index. They are cached until a minute before
   they expire. **Core's own code never has the role's credentials,** so a mistake in it can't reach an account that the
   caller isn't in. It guards against bugs, not against a compromised Lambda. Other credentials, the same for every caller,
-  read what each type registered, for `startup` and `words`, and reach nothing else. `limits` in
+  read what each type registered, for `startup` and `words`, and reach nothing else. A third kind can only read the rows of
+  the caller's own login, with which `startup` says who they are. `limits` in
   [rdk/api.yaml](../../../rdk/api.yaml) says what each may reach.
 - **`ingest` gets the same, for the account in the call's path.** Its caller is a type, which may act on any account, so
   there is no membership to read. Its code has only the credentials for that account, or those for
@@ -271,7 +272,7 @@ neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-even
   function that can write nothing else, writes them. The tests don't use them in prod.
 - **The first of those checks takes a login, as `api`'s other calls do.** rdk gives a function one kind of caller, and it
   is `api`'s own credentials that it has to try. Anyone logged in may call it, and it says only how each try ended.
-  `made-up-rows` takes a login too, and makes only that login a member. It refuses people: only a
+  `made-up-rows` takes a login too, and makes only that login the made-up user's. It refuses people: only a
   [test login](../RDK-REQUIREMENTS.md#the-test-login), which prod has none of, may call it.
 - **A type's identity is its IAM role.** Each of its functions has a role allowed
   only [the calls it makes](SECURITY.md#a-role-for-each-function) under `/sys/v1/types/email/`, so AWS
@@ -280,8 +281,8 @@ neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-even
 - **Directory rows** (logins, users, memberships, invites, addresses, account list) span accounts.
   They share core's one table but not its `A#<acct>#` keys, so per-account credentials can't read
   them. So far rdk's code reads them, for the caller's memberships, and so do `ingest`, which can read who owns an address
-  and what each type registered, and `api`, which can read only what each type registered. The key condition must also require that a
-  key is present, as AWS treats a missing one as a match.
+  and what each type registered, and `api`, which can read only what each type registered and the caller's own login. The
+  key condition must also require that a key is present, as AWS treats a missing one as a match.
 - **Untrusted HTML** is sanitised by the type, which [mustn't rely on the client](EMAIL.md). Files come from
   the S3 host, never the app's own origin.
 

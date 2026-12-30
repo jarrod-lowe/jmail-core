@@ -1,5 +1,6 @@
 // The command operator does what only the operator may, with their own AWS login:
 //
+//	make create-user ENV=test NAME=<name> EMAIL=<the address they log in with>
 //	make claim-address ENV=test ACCOUNT=<account> KIND=<kind of address> ADDRESS=<address>
 //	make sample ENV=test
 //
@@ -71,6 +72,8 @@ type outside struct {
 func run(ctx context.Context, args []string, out io.Writer, o outside) error {
 	if len(args) > 0 {
 		switch args[0] {
+		case "create-user":
+			return createUser(ctx, args[1:], out, o.connect)
 		case "claim-address":
 			return claimAddress(ctx, args[1:], out, o.connect)
 		case "sample":
@@ -79,7 +82,7 @@ func run(ctx context.Context, args []string, out io.Writer, o outside) error {
 			return testToken(ctx, args[1:], out, o)
 		}
 	}
-	return errors.New("the commands are claim-address, sample and test-token")
+	return errors.New("the commands are create-user, claim-address, sample and test-token")
 }
 
 func claimAddress(ctx context.Context, args []string, out io.Writer, connect connector) error {

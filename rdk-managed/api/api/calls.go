@@ -25,8 +25,8 @@ type Calls interface {
 
 	// Startup answers GET /v1/startup.
 	//
-	// Gives each account that the caller is a member of, with the first page of its inbox, and the types of message that
-	// there are. A caller who has no account gets a 403.
+	// Gives who the caller is, each account that they are a member of, with the first page of its inbox, and the types of
+	// message that there are. A caller whose login belongs to no user, or who has no account, gets a 403.
 	Startup(ctx context.Context, request StartupRequest, caller limits.Limits) (StartupReply, error)
 
 	// Words answers GET /v1/words.
@@ -272,7 +272,7 @@ type StartupReply interface {
 
 // Startup200 is the answer 200 to GET /v1/startup.
 //
-// The caller's accounts, and what is the same for everyone
+// The caller, their accounts, and what is the same for everyone
 type Startup200 struct {
 	Body Startup
 }

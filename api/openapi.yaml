@@ -32,11 +32,11 @@ paths:
       tags: [client]
       summary: What a client needs to open, in one call
       description: |
-        Gives each account that the caller is a member of, with the first page of its inbox, and the types of message that
-        there are. A caller who has no account gets a 403.
+        Gives who the caller is, each account that they are a member of, with the first page of its inbox, and the types of
+        message that there are. A caller whose login belongs to no user, or who has no account, gets a 403.
       responses:
         "200":
-          description: The caller's accounts, and what is the same for everyone
+          description: The caller, their accounts, and what is the same for everyone
           content: { application/json: { schema: { $ref: "#/components/schemas/Startup" } } }
         "400": { $ref: "#/components/responses/InvalidRequest" }
         "401": { $ref: "#/components/responses/NoLogin" }
@@ -334,18 +334,33 @@ components:
     Startup:
       type: object
       description: What a client needs to open
-      required: [accounts, types, words]
+      required: [user, accounts, types, words]
       properties:
+        user: { $ref: "#/components/schemas/User" }
         accounts:
           type: array
           items: { $ref: "#/components/schemas/Account" }
-          examples: [[{ id: madeup1, language: en, totals: { inbox: { total: 0, unread: 0 } }, inbox: { threads: [], more: false } }]]
+          examples: [[{ id: madeup1, name: Made up, language: en, totals: { inbox: { total: 0, unread: 0 } }, inbox: { threads: [], more: false } }]]
         types:
           type: array
           description: Every type of message that there is, in the order of their names
           items: { $ref: "#/components/schemas/MessageType" }
           examples: [[{ type: madeup, icon: message, tone: plain, audience: participants, addressKinds: [madeup] }]]
         words: { $ref: "#/components/schemas/WordsVersion" }
+    User:
+      type: object
+      description: The person that the caller's login belongs to
+      required: [id, name]
+      properties:
+        id: { type: string, pattern: "^[a-z0-9]{1,64}$", examples: [madeupuser] }
+        # Accepted: a person wrote it.
+        name:
+          type: string
+          description: What the user is called
+          x-lint-ignore: owasp-string-restricted
+          minLength: 1
+          maxLength: 100
+          examples: [Sam Sample]
     MessageType:
       type: object
       description: What a client needs to show messages of a type. Its name and other phrases are in the words
@@ -433,9 +448,17 @@ components:
     Account:
       type: object
       description: An account that the caller is a member of
-      required: [id, language, totals, inbox]
+      required: [id, name, language, totals, inbox]
       properties:
         id: { type: string, pattern: "^[a-z0-9]{1,64}$", examples: [madeup1] }
+        # Accepted: a person wrote it.
+        name:
+          type: string
+          description: What the account is called, to tell it from the user's others
+          x-lint-ignore: owasp-string-restricted
+          minLength: 1
+          maxLength: 100
+          examples: [Made up]
         language:
           type: string
           description: The language that the account's owner chose, as a tag of BCP 47

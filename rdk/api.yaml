@@ -12,6 +12,13 @@ limits:
     description: What each type registered, to read, and nothing else. None of it is an account's
     allow:
       main: [{ profile: read-only, rows: ["MODULES"] }]
+  own-login:
+    description: The rows of the caller's own login, to read, and nothing else. They say which user it is
+    values:
+      issuer: { from: token.iss }
+      subject: { from: token.sub }
+    allow:
+      main: [{ profile: read-only, rows: ["LOGIN#${issuer}#${subject}"] }]
   one-account:
     description: The rows of one of the caller's accounts, and nothing else
     values:

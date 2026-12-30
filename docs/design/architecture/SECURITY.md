@@ -88,6 +88,9 @@ passkey, so the login is replaced:
    one transaction, which also changes the live-update channel's name. It refuses a login that already
    belongs to someone.
 
+**That command isn't built yet:** it is step 2.8 of the [plan](../IMPLEMENTATION-PLAN.md), before prod. `make create-user`
+only makes new users, and refuses to change a login that belongs to someone.
+
 The person then logs in and finds their mail as it was. **There is no code or invite that opens an existing
 mailbox,** so there is none to leak. A federated login works the same way: the person logs in once, gets
 nothing, and the operator links the `sub` that Cognito now shows. Each person should add a second passkey, so

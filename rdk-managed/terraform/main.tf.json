@@ -396,7 +396,8 @@
                 "A#madeup2#OWN",
                 "A#madeup2#STATE",
                 "ADDR#madeup#*",
-                "LOGIN#*"
+                "LOGIN#*",
+                "USER#madeupuser"
               ],
               "variable": "dynamodb:LeadingKeys"
             },
@@ -466,6 +467,11 @@
         "outsider": {
           "scopes": [
             "unused"
+          ]
+        },
+        "stranger": {
+          "scopes": [
+            "api"
           ]
         },
         "tester": {
@@ -558,6 +564,7 @@
       "values": {
         "RDK_API_CORE_URL": "${module.core.url}",
         "RDK_API_PEOPLE_TEST_LOGIN_OUTSIDER": "${module.people.test_logins[\"outsider\"]}",
+        "RDK_API_PEOPLE_TEST_LOGIN_STRANGER": "${module.people.test_logins[\"stranger\"]}",
         "RDK_API_PEOPLE_TEST_LOGIN_TESTER": "${module.people.test_logins[\"tester\"]}"
       }
     }

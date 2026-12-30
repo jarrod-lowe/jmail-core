@@ -270,8 +270,8 @@ type CoreStartupRequest struct {
 
 // Startup sends GET /v1/startup. The call takes a login token of people with the scope api: see LoggedInAs.
 //
-// Gives each account that the caller is a member of, with the first page of its inbox, and the types of message that
-// there are. A caller who has no account gets a 403.
+// Gives who the caller is, each account that they are a member of, with the first page of its inbox, and the types of
+// message that there are. A caller whose login belongs to no user, or who has no account, gets a 403.
 func (c CoreClient) Startup(request CoreStartupRequest) *deploytest.Reply {
 	return c.client.Send(deploytest.Request{
 		Call:   "startup",
@@ -312,6 +312,13 @@ func (c CoreClient) Words(request CoreWordsRequest) *deploytest.Reply {
 func PeopleOutsider(t testing.TB) deploytest.Login {
 	t.Helper()
 	return deploytest.NewLogin(t, "RDK_API_PEOPLE_TEST_LOGIN_OUTSIDER", "outsider of people")
+}
+
+// PeopleStranger is the test login stranger of the user pool people. It skips the test where test logins are
+// off, which production is unless a policy says otherwise.
+func PeopleStranger(t testing.TB) deploytest.Login {
+	t.Helper()
+	return deploytest.NewLogin(t, "RDK_API_PEOPLE_TEST_LOGIN_STRANGER", "stranger of people")
 }
 
 // PeopleTester is the test login tester of the user pool people. It skips the test where test logins are

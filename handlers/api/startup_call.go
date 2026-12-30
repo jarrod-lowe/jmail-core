@@ -2,21 +2,24 @@ package api
 
 import (
 	"context"
+	"errors"
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
+	"github.com/jarrod-lowe/jmail-core/internal/users"
 	api "github.com/jarrod-lowe/jmail-core/rdk-managed/api/api"
+	"github.com/jarrod-lowe/jmail-core/rdk-managed/httpapi"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/lambda/api/limits"
 	"golang.org/x/sync/errgroup"
 )
 
-// Startup answers GET /v1/startup, with the caller's accounts and the types of message. rdk has read which accounts
-// those are, and each is read with credentials for that account alone. The reads are side by side, as a client waits for
-// this.
+// Startup answers GET /v1/startup, with who the caller is, their accounts and the types of message. rdk has read which
+// accounts those are, and each is read with credentials for that account alone. Whose login it is takes others still. The
+// reads are side by side, as a client waits for this.
 func (h *Handler) Startup(
-	ctx context.Context, _ api.StartupRequest, caller limits.Limits,
+	ctx context.Context, request api.StartupRequest, caller limits.Limits,
 ) (api.StartupReply, error) {
 	ids := caller.Accounts()
 	if len(ids) == 0 {
@@ -24,6 +27,11 @@ func (h *Handler) Startup(
 	}
 	accounts := make([]api.Account, len(ids))
 	group, ctx := errgroup.WithContext(ctx)
+	var user users.User
+	group.Go(func() (err error) {
+		user, err = h.user(ctx, request.Caller, caller)
+		return err
+	})
 	for i, id := range ids {
 		group.Go(func() error {
 			var err error
@@ -36,7 +44,10 @@ func (h *Handler) Startup(
 		manifests, err = h.manifests(ctx, caller)
 		return err
 	})
-	if err := group.Wait(); err != nil {
+	switch err := group.Wait(); {
+	case errors.Is(err, users.ErrNobody):
+		return api.Startup403{Body: forbidden()}, nil
+	case err != nil:
 		return nil, err
 	}
 	all := h.words(manifests)
@@ -45,6 +56,7 @@ func (h *Handler) Startup(
 		return nil, err
 	}
 	return api.Startup200{Body: api.Startup{
+		User:     api.User{Id: user.ID, Name: user.Name},
 		Accounts: accounts, Types: messageTypes(manifests),
 		Words: api.WordsVersion{Version: api.WordsStamp(version), Languages: all.Languages()},
 	}}, nil
@@ -59,6 +71,15 @@ func messageTypes(manifests []contract.Manifest) []api.MessageType {
 		}
 	}
 	return list
+}
+
+// user is who the caller's login belongs to.
+func (h *Handler) user(ctx context.Context, login httpapi.Login, caller limits.Limits) (users.User, error) {
+	config, err := caller.OwnLogin(ctx)
+	if err != nil {
+		return users.User{}, err
+	}
+	return users.Of(ctx, dynamodb.NewFromConfig(config), h.table, users.Login{Issuer: login.Issuer, Subject: login.Subject})
 }
 
 func (h *Handler) account(ctx context.Context, id string, caller limits.Limits) (api.Account, error) {
@@ -87,7 +108,7 @@ func (h *Handler) account(ctx context.Context, id string, caller limits.Limits) 
 		return api.Account{}, err
 	}
 	return api.Account{
-		Id: id, Language: settings.Language, Inbox: threadPage(inbox),
+		Id: id, Name: settings.Name, Language: settings.Language, Inbox: threadPage(inbox),
 		Totals: api.PlaceTotals{Inbox: api.Totals{Total: totals.Total, Unread: totals.Unread}},
 	}, nil
 }

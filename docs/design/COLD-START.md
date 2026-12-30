@@ -18,6 +18,9 @@ what the types registered. They run side by side, and nothing has timed them on 
 **Measured again with the login and those reads (2026-12-30):** the slowest of 19 cold calls at 256 MB took 2,359 ms, and
 the median was 1,826. One more call reached a warm instance, so that run gives no verdict on the target.
 
+**Since then startup also reads who the caller is** (2.4), side by side with the rest and with credentials of its own. That
+is to be measured against the numbers above.
+
 ## The first measurement (2026-12-30)
 
 Measured with `make cold-start MEMORY="128 256 512 1024 1769" ROUNDS=4`, in `test`: `GET /v1/startup`, on made-up
