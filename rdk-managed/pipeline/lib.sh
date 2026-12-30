@@ -623,7 +623,7 @@ deploy_get() {
 # trusts) from the selected deployment's JSON, and from nothing else. Terraform drops the
 # repository if nothing uses it. It
 # is passed after the environment's own variables file. require_environment has
-# already checked the account is twelve digits, the region a region name and the topic an ARN; the
+# already checked the account is twelve digits, the region a region name and the topic an ARN or empty; the
 # variable's own validation refuses anything else again, in terraform.
 write_deployment_vars() {
   [ -n "$deployment_json" ] || return 1
@@ -682,7 +682,7 @@ deployment_shape_bad() {
       elif bad($x.account; "^[0-9]{12}\\z") then "account"
       elif bad($x.account_name; "^[a-z]([a-z0-9-]*[a-z0-9])?\\z") then "account_name"
       elif bad($x.region; "^[a-z0-9-]+\\z") then "region"
-      elif bad($x.alarm_topic; "^arn:aws[a-z-]*:sns:[a-z0-9-]+:[0-9]{12}:[A-Za-z0-9_-]+\\z") then "alarm_topic"
+      elif $x.alarm_topic != "" and bad($x.alarm_topic; "^arn:aws[a-z-]*:sns:[a-z0-9-]+:[0-9]{12}:[A-Za-z0-9_-]+\\z") then "alarm_topic"
       elif bad($x.state_bucket; "^[a-z0-9][a-z0-9.-]*\\z") then "state_bucket"
       elif bad($x.plan_role_arn; "^arn:aws[a-z-]*:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]+\\z") then "plan_role_arn"
       elif bad($x.apply_role_arn; "^arn:aws[a-z-]*:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]+\\z") then "apply_role_arn"

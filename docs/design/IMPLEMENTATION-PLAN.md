@@ -483,8 +483,8 @@ named web addresses (CORS), and a domain name for the API.
 
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
-| 10.1 🔑 | core | **Moved up: next after 4.1.** The web app's client in Cognito, which returns to the address that AWS gave the app | Cognito's login page opens for the web app, and returns to it |
-| 10.8 | core | [How a client connects](architecture/PROTOCOL.md#how-a-client-connects), and calls allowed from the app's address. **Moved up: straight after 10.1,** as `jmail-web` can't be deployed without it. The API keeps the address that AWS gave it | With no login, `web` and `cli` each get their own answer, and every other call is refused. A page elsewhere can't read an answer |
+| 10.1 🔑 | core | **Moved up: next after 4.1.** The web app's client `web` in Cognito, which returns to [the address that AWS gave the app](#the-web-apps-login-client). It can ask only for the scope `api` | Cognito's login page opens for the web app, and returns to it |
+| 10.8 | core | [How a client connects](architecture/PROTOCOL.md#how-a-client-connects), and calls allowed from the app's address. **Moved up: straight after 10.1,** as `jmail-web` can't be deployed without it. The API keeps the address that AWS gave it | With no login, `web` and `cli` each get their own answer, and every other call is refused. A page elsewhere can't read an answer. The tests after a deploy show that Cognito's login page opens for `web` |
 | 10.9 | core | App IDs, and [settings for each app](architecture/PROTOCOL.md#settings-for-each-app). Was part of 10.1 | Two apps can't see each other's |
 | 10.10 🔑 | core | The API on its own domain name. Was part of 10.8. Before anyone but the owner uses the app | The app works on the new name, and the old address still answers |
 | 10.2 | core | `POST /sync` and `POST /threads:get`, from the month fingerprints. A nightly recount fills in older months | A random client that misses nudges ends equal to the server |
@@ -493,6 +493,18 @@ named web addresses (CORS), and a domain name for the API.
 | 10.5 | core | [Left for later](architecture/CLIENT-NEEDS.md#left-for-later), and "still want this" | Both hold on another device |
 | 10.6 | core | [Undoing a deleted label](architecture/CLIENT-NEEDS.md#undoing-a-deleted-label) | Every thread and rule has it back |
 | 10.7 🔑 | core | [Small pictures](architecture/CLIENT-NEEDS.md#small-pictures) | A hostile picture fails alone, and the original still opens |
+
+#### The web app's login client
+
+Agreed with the owner on 2026-12-31, for 10.1. It is `web` in [people.yaml](../../rdk/people.yaml):
+
+- **It returns to `/callback` after a login, and to `/` after logging out,** at the address that AWS gave the app's CDN.
+  Cognito compares whole addresses, the slash at the end included, so the app has to use exactly these. After each login it
+  passes through `/` too, as it [logs out of Cognito's page](architecture/SECURITY.md#sessions) then.
+- **The address stays the same until the CDN is deleted.** It is written out here, as rdk takes these addresses only as text.
+- **It asks for `api` only,** and not for `unused`, which is there for the tests.
+- **A copy of the app on `localhost` can't log in with it.** That can be added if it is missed.
+- **10.8 brings the lasting test of it,** as the tests after a deploy can learn the client's ID from the call that 10.8 adds.
 
 ### Goal 11: notes and next steps
 

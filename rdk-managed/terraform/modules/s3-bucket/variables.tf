@@ -45,3 +45,15 @@ variable "storage" {
   default     = {}
   description = "Where the bucket's files go from the first day: intelligent-tiering or glacier-instant."
 }
+
+variable "cdn_arn" {
+  type        = string
+  default     = null
+  description = "ARN of the CloudFront distribution that serves the bucket's files, if there is one. It may read and list them."
+}
+
+variable "cors_origins" {
+  type        = list(string)
+  default     = []
+  description = "The origins of the web pages elsewhere that may upload and read files with a signed link, such as https://app.example.com. None if it is empty."
+}

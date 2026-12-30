@@ -20,6 +20,10 @@ const IAM Auth = "iam"
 // Token is AWS's own check of a login token of the project's user pool.
 const Token Auth = "token"
 
+// Open is no check: anyone may make the call, and nothing says who does. Only the route of a call
+// that the API's document opens by name has it. An empty Auth is not open, and refuses everybody.
+const Open Auth = "open"
+
 // Caller is who makes a call with the check IAM, as API Gateway's own check says. Nothing in it can be
 // chosen by the caller.
 type Caller struct {
@@ -107,6 +111,18 @@ func loginOf(scope string, request events.APIGatewayV2HTTPRequest) (Login, error
 		return Login{}, errors.New("the token does not have the call's scope")
 	}
 	return login, nil
+}
+
+// checkOpen refuses what cannot be open: a call whose request nobody checks, and one of a function
+// that has limits, as those are for a caller who is known. rdk generates neither.
+func checkOpen(route Route, limit Limiter) error {
+	if route.Raw != nil {
+		return errors.New("a call for any path cannot be open")
+	}
+	if limit != nil {
+		return errors.New("the call is open, and its function has limits")
+	}
+	return nil
 }
 
 // timeOf reads the seconds since 1970, or returns the zero time. API Gateway makes a text of

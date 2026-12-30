@@ -39,7 +39,7 @@ func NewClient(t testing.TB, variable string) Client {
 }
 
 // Unsigned is a client whose requests are not signed and have no login token, so AWS has to
-// refuse them.
+// refuse them, unless anyone may make the call.
 func (c Client) Unsigned() Client {
 	c.unsigned = true
 	return c
@@ -76,6 +76,8 @@ type Request struct {
 	ContentType string
 	// Login says that the call takes a login token, and not a signature.
 	Login bool
+	// Open says that anyone may make the call, so no client signs it or sends a token.
+	Open bool
 }
 
 // timeout is a little more than the longest that API Gateway lets a function take.
@@ -115,7 +117,7 @@ func (c Client) Send(r Request) *Reply {
 			c.t.Fatalf("%s: no answer to %s %s: %v", r.Call, r.Method, r.Path, err)
 		}
 		reply.t, reply.retried = c.t, again
-		if c.unsigned || c.once || !reply.refused() {
+		if c.unsigned && !r.Open || c.once || !reply.refused() {
 			return reply
 		}
 		if !again {
@@ -146,7 +148,7 @@ func (c Client) send(ctx context.Context, r Request, path string, body []byte, t
 		request.Header.Set("Content-Type", r.ContentType)
 	}
 	switch {
-	case c.unsigned:
+	case c.unsigned, r.Open:
 	case r.Login:
 		request.Header.Set("Authorization", "Bearer "+token)
 	default:
@@ -164,7 +166,7 @@ func (c Client) send(ctx context.Context, r Request, path string, body []byte, t
 		return nil, fmt.Errorf("reading the answer: %w", err)
 	}
 	return &Reply{Status: answer.StatusCode, Header: answer.Header, Body: content,
-		call: r.Call, head: r.Method == http.MethodHead, unsigned: c.unsigned, login: r.Login}, nil
+		call: r.Call, head: r.Method == http.MethodHead, unsigned: c.unsigned, login: r.Login, open: r.Open}, nil
 }
 
 // path is the request's path with its variables filled in.

@@ -17,6 +17,7 @@ type Reply struct {
 	head     bool
 	unsigned bool
 	login    bool // the call takes a login token
+	open     bool // anyone may make the call
 	retried  bool
 }
 
@@ -44,9 +45,10 @@ func (r *Reply) fromAWS(status int) bool {
 
 // refused reports whether AWS refused the request by itself. For a call that takes a login
 // token it says Unauthorized if there is none that it takes, and Forbidden if the token lacks
-// the scope. For any other, only Forbidden is AWS's.
+// the scope. An open call that is not open yet can get either. For any other, only Forbidden is
+// AWS's.
 func (r *Reply) refused() bool {
-	return r.fromAWS(http.StatusForbidden) || r.login && r.fromAWS(http.StatusUnauthorized)
+	return r.fromAWS(http.StatusForbidden) || (r.login || r.open) && r.fromAWS(http.StatusUnauthorized)
 }
 
 // Answered fails the test unless the request got past AWS, and the function did not fail. Any
@@ -56,6 +58,10 @@ func (r *Reply) refused() bool {
 func (r *Reply) Answered() {
 	r.t.Helper()
 	switch {
+	case r.refused() && r.open:
+		r.t.Fatalf("%s: AWS refused the request, though anyone may make the call: the API may not be deployed as the code here is", r.call)
+	case r.fromAWS(http.StatusTooManyRequests) && r.open:
+		r.t.Fatalf("%s: AWS refused the request, as the call gets more than the limit of its own that an open call has", r.call)
 	case r.refused() && r.login && r.unsigned:
 		r.t.Fatalf("%s: AWS refused the request, as it has no login token", r.call)
 	case r.refused() && r.login && r.Status == http.StatusForbidden:

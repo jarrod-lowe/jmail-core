@@ -30,7 +30,16 @@ done <"$here/tools.txt"
 [ -n "$url" ] || stop "rdk has no $wanted for $platform: tools.txt lists what there is"
 
 dir=$(tools_dir) || stop "could not make a directory for $wanted"
+# A // in the path: the directory before it is kept whole, and the program is in it.
+keep=
 program=$dir/$wanted-$version-$hash/$wanted
+case $member in
+  *//*)
+    keep=${member%%//*}
+    member=$keep/${member#*//}
+    program=$dir/$wanted-$version-$hash/${member#"$keep"/}
+    ;;
+esac
 if [ -x "$program" ]; then
   printf '%s\n' "$program" >&3
   exit 0
@@ -61,7 +70,7 @@ if [ "$have" != "$hash" ]; then
 fi
 
 case $url in
-  *.tar.gz) tar -xzf "$archive" -C "$tmp" "$member" ;;
+  *.tar.gz | *.tgz) tar -xzf "$archive" -C "$tmp" "${keep:-$member}" ;;
   *.tar.xz)
     # The tar of macOS needs no xz.
     [ "${platform%_*}" = darwin ] || need xz
@@ -75,8 +84,16 @@ case $url in
 esac || stop "could not unpack $wanted $version"
 chmod 755 "$tmp/$member"
 
-# A rename of a file, in one directory tree, so that whoever looks sees all of it or none.
-# If another run was faster, it put the same file there.
-mkdir -p "$(dirname "$program")"
-mv -f -- "$tmp/$member" "$program"
+# A rename, in one directory tree, so that whoever looks sees all of it or none. If another
+# run was faster, it put the same there. A directory then goes into the one that is there, so
+# it has a name that no other has, by which it is removed.
+if [ -n "$keep" ]; then
+  new=${tmp##*/}
+  mv -- "$tmp/$keep" "$tmp/$new"
+  [ -x "$program" ] || mv -- "$tmp/$new" "$dir/$wanted-$version-$hash"
+  rm -rf -- "$dir/$wanted-$version-$hash/$new"
+else
+  mkdir -p "$(dirname "$program")"
+  mv -f -- "$tmp/$member" "$program"
+fi
 printf '%s\n' "$program" >&3

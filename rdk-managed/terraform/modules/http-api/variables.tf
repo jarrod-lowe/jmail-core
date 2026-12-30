@@ -25,13 +25,65 @@ variable "routes" {
     pool          = optional(string)
     scope         = optional(string)
   }))
-  description = "The calls, by method and path, such as GET /threads/{id}: the function that answers each, and how AWS checks who makes it. That is AWS_IAM, or JWT with one of the pools and the scope as a token has it."
+  description = "The calls, by method and path, such as GET /threads/{id}: the function that answers each, and how AWS checks who makes it. That is AWS_IAM, or JWT with one of the pools and the scope as a token has it, or NONE for a call that is in open_routes too."
+}
+
+variable "open_routes" {
+  type = map(object({
+    requests_per_second = optional(number)
+    burst               = optional(number)
+  }))
+  default     = {}
+  nullable    = false
+  description = "The calls that anyone may make, by method and path as in routes, and how many requests each takes. What is left out is open_requests_per_second and open_burst. No other call can have NONE."
+}
+
+variable "open_requests_per_second" {
+  type        = number
+  default     = 5
+  nullable    = false
+  description = "How many requests a second each call in open_routes takes, over time, if it does not say."
+}
+
+variable "open_burst" {
+  type        = number
+  default     = 20
+  nullable    = false
+  description = "How many requests each call in open_routes takes at one moment, above open_requests_per_second, if it does not say."
 }
 
 variable "document_function" {
   type        = string
   nullable    = false
-  description = "Which of the functions answers GET /openapi.json, with the document that the API publishes. Anyone can call that, and nothing else."
+  description = "Which of the functions answers GET /openapi.json, with the document that the API publishes. Anyone can call that, and beside it only what is in open_routes."
+}
+
+variable "cors_origins" {
+  type        = list(string)
+  default     = []
+  nullable    = false
+  description = "The web pages that may make the calls, each as a browser sends it in Origin, such as https://app.example.com. With none, no page elsewhere can."
+}
+
+variable "cors_methods" {
+  type        = list(string)
+  default     = []
+  nullable    = false
+  description = "The methods that such a page may use, such as GET: those of the calls. It is given also if cors_origins is empty in this environment, and says then that the routes are those for web pages."
+}
+
+variable "cors_request_headers" {
+  type        = list(string)
+  default     = []
+  nullable    = false
+  description = "The headers that such a page may send, in small letters."
+}
+
+variable "cors_reply_headers" {
+  type        = list(string)
+  default     = []
+  nullable    = false
+  description = "The headers of an answer that such a page may read, in small letters, beside the few that a browser always lets it read."
 }
 
 variable "pools" {
@@ -83,5 +135,5 @@ variable "alarm" {
 
 variable "alarm_topic" {
   type        = string
-  description = "ARN of the SNS topic that gets a message when an alarm goes off, and when it is over."
+  description = "ARN of the SNS topic that gets a message when an alarm goes off, and when it is over. Empty if there is none, and then an alarm tells nobody."
 }
