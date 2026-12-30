@@ -1,7 +1,8 @@
 # Implementation plan
 
 How to build [the detailed architecture](architecture/README.md), as goals made of small pull requests.
-Written 2026-12-27, against rdk at commit `289aa18`. **Goals 1 and 2 are done.** Goal 3 is being built.
+Written 2026-12-27, against rdk at commit `289aa18`. **Goals 1 and 2 are done.** Goal 3 is built in test, and
+its last step, prod, is [put off](#goal-3-a-real-email-comes-back-from-the-api). Goal 4 is being built.
 
 **There is no UI in it** (the owner, 2026-12-27). Goals 1 to 9 end at a working API. [Goals 10 to
 13](#goals-10-to-13-ready-for-a-client) are what core still needs for the client designed since, in outline. The rest is
@@ -24,7 +25,8 @@ it.
 | [9](#goal-9-delete-for-good-and-export) | Have things really deleted, and take a copy out | core |
 | [10 to 13](#goals-10-to-13-ready-for-a-client) | Build the client on it, write notes and next steps, send, and be told on your phone. In outline only | core, email, note |
 
-Goals 1 to 4 are in order. After that, 5 and 6 can go in either order, and so can 7 and 8 once these are done:
+Goals 1 to 4 are in order, but goal 4 doesn't wait for 3.22 (prod), which is put off. After that, 5 and 6 can go in either
+order, and so can 7 and 8 once these are done:
 
 - 7 needs PRs 6.1 (events), 6.5 (`jobs` and its daily sweep), and 6.14 and 6.16 (your own rules).
 - 8 needs 6.5, and 6.7 (rows for each address, which the canary's lookup reads).
@@ -259,7 +261,7 @@ any of the email work. The email and `ses-mail` PRs can go on beside core's.
 | 3.19 | email | Body text and the preview, with charsets and the rest of the [limits](architecture/EMAIL.md#limits-on-hostile-email). As a library first. **Done in test (2026-12-30),** as `receive` uses it since 3.18 | The library handles the old repo's samples and a fuzz test, and the list shows a preview (**it does**) |
 | 3.20 | email | Spam and `senderVerified`, from SES's verdicts. As a library first. **Done in test (2026-12-30),** as `receive` uses it since 3.18 for `senderVerified` and `suspect`. Its `scan` waits for 6.13 | The library does as [EMAIL.md](architecture/EMAIL.md#what-email-supplies) says |
 | 3.21 | core | `make reset`, with a dry run. Refuses prod. **Done (2026-12-30)** | Test is empty and still works (**both are so:** only the rows it keeps were left, unchanged, and then `make sample` worked) |
-| 3.22 🔑 | core, email | A `prod` environment. One PR in each, in that order | A merge deploys test, runs its tests, then deploys prod. Test's `receive` is refused by prod's API |
+| 3.22 🔑 | core, email | A `prod` environment. One PR in each, in that order. **Put off until email can be read in a UI** (the owner, 2026-12-31) | A merge deploys test, runs its tests, then deploys prod. Test's `receive` is refused by prod's API |
 
 **3.2 is built with 3.3** (2026-12-30). The tests after the deployment showed that the first claimed candidate wins, in
 either order, and that unsigned calls are refused. Since then:
@@ -306,7 +308,10 @@ checks that AWS holds it to that.
 **3.13 is worth doing first of all.** Only email from that day on can be sent to jmail again later.
 `ses-mail`'s stored files don't record SES's verdicts, or the full list of recipients.
 
-Then, one step at a time: turn jmail on in `ses-mail` prod, run `jmail-email`'s deploy again so that it finds
+**Prod waits until email can be read in a UI** (the owner, 2026-12-31), as too little has been tried in test. So goal 4 goes on
+without it.
+
+After 3.22, one step at a time: turn jmail on in `ses-mail` prod, run `jmail-email`'s deploy again so that it finds
 `ses-mail`'s address, claim your address in jmail, and give its routing rule **both** `forward-to-gmail` and
 `deliver-to-jmail`.
 
@@ -326,7 +331,7 @@ Then, one step at a time: turn jmail on in `ses-mail` prod, run `jmail-email`'s 
 
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
-| 4.1 | core | `GET /threads/{id}` with bodies, and `POST /files:link` | A thread and its text return in one call |
+| 4.1 | core | `GET /threads/{id}` with bodies, one body by itself, and `POST /files:link`. In two PRs: the link is the second. **The first is built (2026-12-31),** but not yet tried in test. It gives the newest 50 messages | A thread and its text return in one call |
 | 4.2 | email | [Safe HTML](architecture/EMAIL.md#parsing): allowlist, remote images disarmed. **Done in test (2026-12-30),** and stored since 3.18 | A set of attack emails comes out harmless |
 | 4.3 | email | Stores [attachments and inline pictures](architecture/EMAIL.md#parsing) as files. **Done in test (2026-12-30),** and uploaded since 3.18 | Each has the right name, type and checksum |
 | 4.4 | core | [Joins messages into threads](architecture/TYPE-CONTRACT.md#how-core-finds-the-thread) by the keys they carry | One thread, whichever arrives first. `suspect` mail joins nothing |
@@ -352,7 +357,7 @@ feature](architecture/DATA-MODEL.md#import-a-later-version), which stays out.
 | 5.4 | core | [`seen`](architecture/ORGANISING.md#moving-a-thread-that-has-just-changed), and [what may join a thread in spam](architecture/DATA-MODEL.md#trash-spam-and-new-mail) | Real mail can't be hidden by a thread marked as spam, or by a move that crosses a reply |
 | 5.5 | core | Your own labels: create, rename, delete, put on, take off. `flagged` | Up to 100 threads in a call, with a result for each |
 | 5.6 | core | `POST /messages:modify`, for the read state of one message | Marking one email unread leaves the others alone |
-| 5.7 | core | `GET /threads` for any label, a page at a time | A label of 5,000 threads can be read to its end, with none missed or repeated |
+| 5.7 | core | `GET /threads` for any label, a page at a time, and `GET /threads/{id}` the same way | A label of 5,000 threads can be read to its end, and so can a thread of 500 messages, with none missed or repeated |
 | 5.8 | core, email | `senderKind` and `about` [in the envelope](architecture/ORGANISING.md#who-sent-it-and-what-its-about). One PR in each | A build email from GitHub says what it is about, and that it failed |
 
 **Trash doesn't empty until goal 9.**

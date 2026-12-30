@@ -27,32 +27,35 @@ func TestCheckFindsWhatIsWrong(t *testing.T) {
 		reply     Reply
 		want      string // in what is found, or nothing if the reply is right
 	}{
-		"right":                        {startup, Reply{200, jsonType, `{"accounts":[{"id":"a1","name":"Made up","language":"en","totals":{"inbox":{"total":0,"unread":0}},"inbox":{"threads":[],"more":false}}]` + rest}, ""},
-		"right, with nothing left out": {resolve, Reply{200, jsonType, `{}`}, ""},
-		"right, with no body":          {"putMadeUpRows", Reply{204, "", ""}, ""},
-		"right, with a charset":        {startup, Reply{200, jsonType + "; charset=utf-8", `{"accounts":[]` + rest}, ""},
-		"a right error":                {startup, Reply{403, jsonType, `{"error":{"kind":"forbidden"}}`}, ""},
+		"right":                        {startup, Reply{Status: 200, ContentType: jsonType, Body: `{"accounts":[{"id":"a1","name":"Made up","language":"en","totals":{"inbox":{"total":0,"unread":0}},"inbox":{"threads":[],"more":false}}]` + rest}, ""},
+		"right, with nothing left out": {resolve, Reply{Status: 200, ContentType: jsonType, Body: `{}`}, ""},
+		"right, with no body":          {"putMadeUpRows", Reply{Status: 204, ContentType: "", Body: ""}, ""},
+		"right, with a charset":        {startup, Reply{Status: 200, ContentType: jsonType + "; charset=utf-8", Body: `{"accounts":[]` + rest}, ""},
+		"a right error":                {startup, Reply{Status: 403, ContentType: jsonType, Body: `{"error":{"kind":"forbidden"}}`}, ""},
 
-		"names that only we choose":    {words, Reply{200, jsonType, `{"lang":"en","version":"ba7816bf8f01cfea","core":{"a.b":"c"},"types":{"a":{"b":"c"}}}`}, ""},
-		"a phrase that is no text":     {words, Reply{200, jsonType, `{"lang":"en","version":"ba7816bf8f01cfea","core":{},"types":{"a":{"b":1}}}`}, "types"},
-		"a field too many beside them": {words, Reply{200, jsonType, `{"lang":"en","version":"ba7816bf8f01cfea","core":{},"types":{},"more":1}`}, "more"},
-		"no such call":                 {"noSuchCall", Reply{200, jsonType, `{}`}, "no such call"},
-		"a status it can't give":       {startup, Reply{404, jsonType, `{"error":{"kind":"notFound"}}`}, "404"},
-		"the wrong content type":       {startup, Reply{200, "text/plain", `{"accounts":[]` + rest}, "text/plain"},
-		"the wrong type":               {startup, Reply{200, jsonType, `{"accounts":[{"id":5,"name":"Made up","language":"en","totals":{"inbox":{"total":0,"unread":0}},"inbox":{"threads":[],"more":false}}]` + rest}, "id"},
-		"a missing field":              {startup, Reply{200, jsonType, `{}`}, "accounts"},
-		"a field too many":             {startup, Reply{200, jsonType, `{"more":1,"accounts":[]` + rest}, "more"},
-		"a field too many inside":      {startup, Reply{200, jsonType, `{"accounts":[{"id":"a1","name":"Made up","language":"en","much":1,"totals":{"inbox":{"total":0,"unread":0}},"inbox":{"threads":[],"more":false}}]` + rest}, "much"},
-		"no user":                      {startup, Reply{200, jsonType, `{"accounts":[],"types":[],"words":{"version":"ba7816bf8f01cfea","languages":["en"]}}`}, "user"},
-		"an account with no name":      {startup, Reply{200, jsonType, `{"accounts":[{"id":"a1","name":"","language":"en","totals":{"inbox":{"total":0,"unread":0}},"inbox":{"threads":[],"more":false}}]` + rest}, "name"},
-		"a field too many in a type":   {startup, Reply{200, jsonType, `{"user":{"id":"u1","name":"Sam"},"accounts":[],"types":[{"type":"a","icon":"b","tone":"c","audience":"d","summarise":true}],"words":{"version":"ba7816bf8f01cfea","languages":[]}}`}, "summarise"},
-		"a field too many in an error": {startup, Reply{403, jsonType, `{"error":{"kind":"forbidden","more":1}}`}, "more"},
-		"an optional field misspelt":   {resolve, Reply{200, jsonType, `{"acount":"a1"}`}, "acount"},
-		"not one of the values":        {limits, Reply{200, jsonType, `{"ownRows":"maybe","otherAccount":"refused","directory":"refused","scan":"refused","otherMembership":"refused"}`}, "ownRows"},
-		"an unknown kind of error":     {startup, Reply{403, jsonType, `{"error":{"kind":"madeUp"}}`}, "kind"},
-		"no body":                      {startup, Reply{200, jsonType, ""}, "missing"},
-		"not JSON":                     {startup, Reply{200, jsonType, `{`}, " "},
-		"a body on a 204":              {"putMadeUpRows", Reply{204, jsonType, `{}`}, "no body"},
+		"names that only we choose":    {words, Reply{Status: 200, ContentType: jsonType, Body: `{"lang":"en","version":"ba7816bf8f01cfea","core":{"a.b":"c"},"types":{"a":{"b":"c"}}}`}, ""},
+		"a phrase that is no text":     {words, Reply{Status: 200, ContentType: jsonType, Body: `{"lang":"en","version":"ba7816bf8f01cfea","core":{},"types":{"a":{"b":1}}}`}, "types"},
+		"a field too many beside them": {words, Reply{Status: 200, ContentType: jsonType, Body: `{"lang":"en","version":"ba7816bf8f01cfea","core":{},"types":{},"more":1}`}, "more"},
+		"no such call":                 {"noSuchCall", Reply{Status: 200, ContentType: jsonType, Body: `{}`}, "no such call"},
+		"a status it can't give":       {startup, Reply{Status: 404, ContentType: jsonType, Body: `{"error":{"kind":"notFound"}}`}, "404"},
+		"the wrong content type":       {startup, Reply{Status: 200, ContentType: "text/plain", Body: `{"accounts":[]` + rest}, "text/plain"},
+		"the wrong type":               {startup, Reply{Status: 200, ContentType: jsonType, Body: `{"accounts":[{"id":5,"name":"Made up","language":"en","totals":{"inbox":{"total":0,"unread":0}},"inbox":{"threads":[],"more":false}}]` + rest}, "id"},
+		"free fields in a detail":      {"getContent", Reply{Status: 200, ContentType: jsonType, CacheControl: "no-store", Body: `{"text":"","detail":{"a":{"b":[1]}},"detailSchema":"a/1"}`}, ""},
+		"a missing header":             {"getContent", Reply{Status: 200, ContentType: jsonType, Body: `{"text":""}`}, "Cache-Control"},
+		"the wrong header":             {"getContent", Reply{Status: 200, ContentType: jsonType, CacheControl: "public", Body: `{"text":""}`}, "const"},
+		"a missing field":              {startup, Reply{Status: 200, ContentType: jsonType, Body: `{}`}, "accounts"},
+		"a field too many":             {startup, Reply{Status: 200, ContentType: jsonType, Body: `{"more":1,"accounts":[]` + rest}, "more"},
+		"a field too many inside":      {startup, Reply{Status: 200, ContentType: jsonType, Body: `{"accounts":[{"id":"a1","name":"Made up","language":"en","much":1,"totals":{"inbox":{"total":0,"unread":0}},"inbox":{"threads":[],"more":false}}]` + rest}, "much"},
+		"no user":                      {startup, Reply{Status: 200, ContentType: jsonType, Body: `{"accounts":[],"types":[],"words":{"version":"ba7816bf8f01cfea","languages":["en"]}}`}, "user"},
+		"an account with no name":      {startup, Reply{Status: 200, ContentType: jsonType, Body: `{"accounts":[{"id":"a1","name":"","language":"en","totals":{"inbox":{"total":0,"unread":0}},"inbox":{"threads":[],"more":false}}]` + rest}, "name"},
+		"a field too many in a type":   {startup, Reply{Status: 200, ContentType: jsonType, Body: `{"user":{"id":"u1","name":"Sam"},"accounts":[],"types":[{"type":"a","icon":"b","tone":"c","audience":"d","summarise":true}],"words":{"version":"ba7816bf8f01cfea","languages":[]}}`}, "summarise"},
+		"a field too many in an error": {startup, Reply{Status: 403, ContentType: jsonType, Body: `{"error":{"kind":"forbidden","more":1}}`}, "more"},
+		"an optional field misspelt":   {resolve, Reply{Status: 200, ContentType: jsonType, Body: `{"acount":"a1"}`}, "acount"},
+		"not one of the values":        {limits, Reply{Status: 200, ContentType: jsonType, Body: `{"ownRows":"maybe","ownFilesListed":"allowed","otherFileRead":"refused","otherFilesListed":"refused","otherAccount":"refused","directory":"refused","scan":"refused","otherMembership":"refused"}`}, "ownRows"},
+		"an unknown kind of error":     {startup, Reply{Status: 403, ContentType: jsonType, Body: `{"error":{"kind":"madeUp"}}`}, "kind"},
+		"no body":                      {startup, Reply{Status: 200, ContentType: jsonType, Body: ""}, "missing"},
+		"not JSON":                     {startup, Reply{Status: 200, ContentType: jsonType, Body: `{`}, " "},
+		"a body on a 204":              {"putMadeUpRows", Reply{Status: 204, ContentType: jsonType, Body: `{}`}, "no body"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := strings.Join(loaded(t).problems(tc.operation, tc.reply), "\n")
@@ -67,12 +70,12 @@ func TestCheckFindsWhatIsWrong(t *testing.T) {
 func TestNoValueIsShown(t *testing.T) {
 	const secret = "s3cret"
 	for name, reply := range map[string]Reply{
-		"the wrong type":         {200, jsonType, `{"accounts":"` + secret + `"}`},
-		"not one of the values":  {403, jsonType, `{"error":{"kind":"` + secret + `"}}`},
-		"a field too many":       {200, jsonType, `{"accounts":[],"more":"` + secret + `"}`},
-		"not JSON":               {200, jsonType, secret},
-		"half JSON":              {200, jsonType, `{"accounts":"` + secret},
-		"a status it can't give": {404, jsonType, `"` + secret + `"`},
+		"the wrong type":         {Status: 200, ContentType: jsonType, Body: `{"accounts":"` + secret + `"}`},
+		"not one of the values":  {Status: 403, ContentType: jsonType, Body: `{"error":{"kind":"` + secret + `"}}`},
+		"a field too many":       {Status: 200, ContentType: jsonType, Body: `{"accounts":[],"more":"` + secret + `"}`},
+		"not JSON":               {Status: 200, ContentType: jsonType, Body: secret},
+		"half JSON":              {Status: 200, ContentType: jsonType, Body: `{"accounts":"` + secret},
+		"a status it can't give": {Status: 404, ContentType: jsonType, Body: `"` + secret + `"`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := strings.Join(loaded(t).problems("startup", reply), "\n")
@@ -86,7 +89,7 @@ func TestNoValueIsShown(t *testing.T) {
 func TestReturned(t *testing.T) {
 	type Startup200 struct{ Body map[string]int }
 	type Put204 struct{}
-	if got := Returned(t, Startup200{map[string]int{"a": 1}}); got != (Reply{200, jsonType, `{"a":1}`}) {
+	if got := Returned(t, Startup200{map[string]int{"a": 1}}); got != (Reply{Status: 200, ContentType: jsonType, Body: `{"a":1}`}) {
 		t.Errorf("the reply is %v", got)
 	}
 	if got := Returned(t, Put204{}); got != (Reply{Status: 204}) {
@@ -98,7 +101,7 @@ func TestEveryCallFindsTheUntested(t *testing.T) {
 	right := func() map[string]Reply {
 		return map[string]Reply{
 			"startup": {Status: http.StatusOK}, "words": {Status: http.StatusOK}, "listThreads": {Status: http.StatusOK},
-			"checkLimits": {Status: http.StatusOK},
+			"getThread": {Status: http.StatusOK}, "getContent": {Status: http.StatusOK}, "checkLimits": {Status: http.StatusOK},
 		}
 	}
 	for name, tc := range map[string]struct {

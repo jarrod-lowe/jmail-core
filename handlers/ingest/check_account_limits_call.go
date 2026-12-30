@@ -12,6 +12,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/smithy-go"
 	"github.com/jarrod-lowe/jmail-core/internal/addresses"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/files"
 	"github.com/jarrod-lowe/jmail-core/internal/madeup"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 	"github.com/jarrod-lowe/jmail-core/internal/tries"
@@ -24,7 +25,7 @@ var others = map[string]string{madeup.Account: madeup.OtherAccount, madeup.Other
 
 // The files of the check, in the folder of an account. No message has an ID like the folder's name.
 const (
-	checkFile    = "limits-check/file"    // each account's check adds it, so that the other's has a file to try to read
+	checkFile    = madeup.CheckFile       // each account's check adds it, so that the other's has a file to try to read
 	checkAttempt = "limits-check/attempt" // it is there only if a limit has failed
 )
 
@@ -64,18 +65,18 @@ func (h *Handler) CheckAccountLimits(
 	_, directoryRows := addresses.Owner(ctx, table, h.table, somebody)
 	_, rowsByDirectory := rows.ReadSettings(ctx, owners, h.table, own)
 	_, otherFilesListed := reader.ListObjectsV2(ctx, &s3.ListObjectsV2Input{
-		Bucket: &h.bucket, Prefix: aws.String(folderOf(other)), MaxKeys: aws.Int32(1),
+		Bucket: &h.bucket, Prefix: aws.String(files.OfAccount(other)), MaxKeys: aws.Int32(1),
 	})
 
 	outcome := func(try string, err error) api.Outcome { return api.Outcome(tries.Outcome(ctx, try, err)) }
 	return api.CheckAccountLimits200{Body: api.AccountLimitChecks{
 		OwnRows:          outcome("ownRows", ownRows),
-		OwnFileAdded:     outcome("ownFileAdded", h.add(ctx, adder, folderOf(own)+checkFile)),
-		OwnFileRead:      outcome("ownFileRead", h.read(ctx, reader, folderOf(own)+checkFile)),
+		OwnFileAdded:     outcome("ownFileAdded", h.add(ctx, adder, files.OfAccount(own)+checkFile)),
+		OwnFileRead:      outcome("ownFileRead", h.read(ctx, reader, files.OfAccount(own)+checkFile)),
 		AddressOwner:     outcome("addressOwner", addressOwner),
 		OtherRows:        outcome("otherRows", otherRows),
-		OtherFileAdded:   outcome("otherFileAdded", h.add(ctx, adder, folderOf(other)+checkAttempt)),
-		OtherFileRead:    outcome("otherFileRead", h.read(ctx, reader, folderOf(other)+checkFile)),
+		OtherFileAdded:   outcome("otherFileAdded", h.add(ctx, adder, files.OfAccount(other)+checkAttempt)),
+		OtherFileRead:    outcome("otherFileRead", h.read(ctx, reader, files.OfAccount(other)+checkFile)),
 		OtherFilesListed: outcome("otherFilesListed", otherFilesListed),
 		Directory:        outcome("directory", directoryRows),
 		RowsByDirectory:  outcome("rowsByDirectory", rowsByDirectory),
@@ -85,8 +86,6 @@ func (h *Handler) CheckAccountLimits(
 func noSuchAccount() api.CheckAccountLimits404 {
 	return api.CheckAccountLimits404{Body: api.Error{Error: api.ErrorError{Kind: api.ErrorErrorKindNotFound}}}
 }
-
-func folderOf(account string) string { return "mail/" + account + "/" }
 
 // add adds a small file, unless it is there already. S3 says that only to those who may add it.
 func (h *Handler) add(ctx context.Context, client *s3.Client, name string) error {

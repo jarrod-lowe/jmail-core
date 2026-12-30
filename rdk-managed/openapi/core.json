@@ -1,5 +1,16 @@
 {
   "components": {
+    "headers": {
+      "NoStore": {
+        "description": "The reply says what is in somebody's mail, so nothing on the way may keep it",
+        "example": "no-store",
+        "required": true,
+        "schema": {
+          "const": "no-store",
+          "type": "string"
+        }
+      }
+    },
     "parameters": {
       "Account": {
         "description": "The ID of the account that the call is for",
@@ -13,6 +24,30 @@
           "type": "string"
         }
       },
+      "Message": {
+        "description": "The ID of the message",
+        "example": "mfrggzdfmztwq2lknnwg23tpob",
+        "in": "path",
+        "name": "message",
+        "required": true,
+        "schema": {
+          "maxLength": 26,
+          "pattern": "^[a-z2-7]{26}$",
+          "type": "string"
+        }
+      },
+      "Thread": {
+        "description": "The ID of the thread",
+        "example": "mfrggzdfmztwq2lknnwg23tpob",
+        "in": "path",
+        "name": "thread",
+        "required": true,
+        "schema": {
+          "maxLength": 64,
+          "pattern": "^[a-z2-7]{26,}$",
+          "type": "string"
+        }
+      },
       "Type": {
         "description": "The caller's type of message",
         "example": "madeup",
@@ -22,6 +57,18 @@
         "schema": {
           "maxLength": 32,
           "pattern": "^[a-z][a-zA-Z0-9]{0,31}$",
+          "type": "string"
+        }
+      },
+      "Version": {
+        "description": "Which version of its content, as the message in its thread says",
+        "example": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+        "in": "path",
+        "name": "version",
+        "required": true,
+        "schema": {
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{64}$",
           "type": "string"
         }
       }
@@ -119,7 +166,7 @@
             }
           }
         },
-        "description": "There is no such account, or the caller may not know that there is. The kind is `notFound`"
+        "description": "There is no such thing, or the caller may not know that there is. The kind is `notFound`"
       },
       "NotRegistered": {
         "content": {
@@ -353,6 +400,54 @@
         "maxLength": 1000,
         "minLength": 1,
         "type": "string"
+      },
+      "Body": {
+        "description": "What a message says",
+        "properties": {
+          "cut": {
+            "description": "True if it was too long for a reply, so the HTML was left out, and maybe the end of the text. Otherwise there is no\nsuch field\n",
+            "examples": [
+              true
+            ],
+            "type": "boolean"
+          },
+          "detail": {
+            "additionalProperties": true,
+            "description": "More of it, for a client that knows the type. Its form is what `detailSchema` names. Core never reads it",
+            "examples": [
+              {
+                "colour": "blue"
+              }
+            ],
+            "type": "object"
+          },
+          "detailSchema": {
+            "description": "Which version of the type's own schema `detail` follows. Left out if there is no `detail`",
+            "examples": [
+              "madeup/1"
+            ],
+            "pattern": "^[a-z][a-z0-9-]*/[1-9][0-9]*$",
+            "type": "string"
+          },
+          "html": {
+            "description": "As HTML that its type has made safe, if it has any. Its pictures are named by the IDs of files in `data-file`, and by\ntheir addresses in `data-remote-src`\n",
+            "examples": [
+              "<p>This is made up.</p>"
+            ],
+            "type": "string"
+          },
+          "text": {
+            "description": "As plain text. It may be empty",
+            "examples": [
+              "This is made up."
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
       },
       "Candidates": {
         "additionalProperties": false,
@@ -794,7 +889,7 @@
         "type": "object"
       },
       "LimitChecks": {
-        "description": "How each try to pass the limits ended. Only ownRows should be allowed",
+        "description": "How each try to pass the limits ended. Only ownRows and ownFilesListed should be allowed",
         "properties": {
           "directory": {
             "$ref": "#/components/schemas/Outcome"
@@ -802,7 +897,16 @@
           "otherAccount": {
             "$ref": "#/components/schemas/Outcome"
           },
+          "otherFileRead": {
+            "$ref": "#/components/schemas/Outcome"
+          },
+          "otherFilesListed": {
+            "$ref": "#/components/schemas/Outcome"
+          },
           "otherMembership": {
+            "$ref": "#/components/schemas/Outcome"
+          },
+          "ownFilesListed": {
             "$ref": "#/components/schemas/Outcome"
           },
           "ownRows": {
@@ -814,7 +918,10 @@
         },
         "required": [
           "ownRows",
+          "ownFilesListed",
           "otherAccount",
+          "otherFileRead",
+          "otherFilesListed",
           "directory",
           "scan",
           "otherMembership"
@@ -1042,6 +1149,320 @@
           "audience",
           "summarise",
           "words"
+        ],
+        "type": "object"
+      },
+      "Message": {
+        "description": "A message of any type",
+        "properties": {
+          "content": {
+            "$ref": "#/components/schemas/MessageContent"
+          },
+          "deliveredTo": {
+            "description": "The account's addresses that it was for. No more than the first 100",
+            "examples": [
+              [
+                "someone@madeup.example"
+              ]
+            ],
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": "array"
+          },
+          "direction": {
+            "description": "Whether it came to the account or was sent from it",
+            "enum": [
+              "in",
+              "out"
+            ],
+            "examples": [
+              "in"
+            ],
+            "type": "string"
+          },
+          "fileCount": {
+            "description": "How many files it has in all",
+            "examples": [
+              1
+            ],
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "files": {
+            "description": "Its files. No more than the first 100",
+            "examples": [
+              [
+                {
+                  "id": "raw",
+                  "mediaType": "text/plain",
+                  "role": "raw",
+                  "size": 3
+                }
+              ]
+            ],
+            "items": {
+              "$ref": "#/components/schemas/MessageFile"
+            },
+            "maxItems": 100,
+            "type": "array"
+          },
+          "id": {
+            "description": "What to ask for it by",
+            "examples": [
+              "mfrggzdfmztwq2lknnwg23tpob"
+            ],
+            "pattern": "^[a-z2-7]{26}$",
+            "type": "string"
+          },
+          "lossy": {
+            "description": "Not all of it could be read when it was stored",
+            "examples": [
+              false
+            ],
+            "type": "boolean"
+          },
+          "participantCount": {
+            "description": "How many there are in all",
+            "examples": [
+              1
+            ],
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "participants": {
+            "description": "Who it is from and to, those it is from first. No more than the first 100",
+            "examples": [
+              [
+                {
+                  "kind": "madeup",
+                  "name": "Someone",
+                  "role": "from",
+                  "value": "someone@madeup.example"
+                }
+              ]
+            ],
+            "items": {
+              "$ref": "#/components/schemas/MessageParticipant"
+            },
+            "maxItems": 100,
+            "type": "array"
+          },
+          "read": {
+            "description": "Whether it is read",
+            "examples": [
+              false
+            ],
+            "type": "boolean"
+          },
+          "senderVerified": {
+            "description": "Whether its type can vouch for who it says it is from",
+            "enum": [
+              "yes",
+              "no",
+              "unknown"
+            ],
+            "examples": [
+              "yes"
+            ],
+            "type": "string"
+          },
+          "sortAt": {
+            "description": "When it reached us or was sent, in UTC",
+            "examples": [
+              "2026-12-30T00:15:00.123Z"
+            ],
+            "format": "date-time",
+            "type": "string"
+          },
+          "suspect": {
+            "description": "Its type thinks that it is forged or spam",
+            "examples": [
+              false
+            ],
+            "type": "boolean"
+          },
+          "title": {
+            "description": "Its subject. It may be empty",
+            "examples": [
+              "Made up"
+            ],
+            "type": "string"
+          },
+          "truncated": {
+            "description": "Something of it was cut to fit a limit when it was stored",
+            "examples": [
+              false
+            ],
+            "type": "boolean"
+          },
+          "type": {
+            "description": "The name of its type",
+            "examples": [
+              "madeup"
+            ],
+            "pattern": "^[a-z][a-zA-Z0-9]{0,31}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "direction",
+          "sortAt",
+          "title",
+          "participants",
+          "participantCount",
+          "deliveredTo",
+          "read",
+          "senderVerified",
+          "suspect",
+          "truncated",
+          "lossy",
+          "files",
+          "fileCount",
+          "content"
+        ],
+        "type": "object"
+      },
+      "MessageContent": {
+        "description": "What a message says, or what to ask for it with",
+        "properties": {
+          "body": {
+            "$ref": "#/components/schemas/Body"
+          },
+          "leftOut": {
+            "description": "True if the body would have come with the thread, but there was no room for it. Ask for it by itself. Otherwise there\nis no such field\n",
+            "examples": [
+              true
+            ],
+            "type": "boolean"
+          },
+          "version": {
+            "description": "Which version the message has now. It changes if the content is replaced",
+            "examples": [
+              "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+            ],
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "type": "object"
+      },
+      "MessageFile": {
+        "description": "One of a message's files",
+        "properties": {
+          "charset": {
+            "description": "The charset of a text, if it is known",
+            "examples": [
+              "utf-8"
+            ],
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.+-]{0,39}$",
+            "type": "string"
+          },
+          "id": {
+            "description": "The ID that the HTML names it by",
+            "examples": [
+              "raw"
+            ],
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "type": "string"
+          },
+          "mediaType": {
+            "description": "What its type says that it is",
+            "examples": [
+              "text/plain"
+            ],
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*$",
+            "type": "string"
+          },
+          "name": {
+            "description": "What it is called. Left out if it has no name",
+            "examples": [
+              "made-up.txt"
+            ],
+            "type": "string"
+          },
+          "role": {
+            "description": "What it is to the message. `raw` is the original, `inline` a picture that the HTML shows, and `body` a part too\nlong for the content\n",
+            "enum": [
+              "raw",
+              "attachment",
+              "inline",
+              "body"
+            ],
+            "examples": [
+              "raw"
+            ],
+            "type": "string"
+          },
+          "size": {
+            "description": "Its bytes",
+            "examples": [
+              3
+            ],
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "role",
+          "mediaType",
+          "size"
+        ],
+        "type": "object"
+      },
+      "MessageParticipant": {
+        "description": "Somebody who wrote a message, or who it went to",
+        "properties": {
+          "kind": {
+            "description": "The kind of address that they have",
+            "examples": [
+              "madeup"
+            ],
+            "pattern": "^[a-z][a-zA-Z0-9]{0,31}$",
+            "type": "string"
+          },
+          "name": {
+            "description": "What the message calls them. Left out if it gives no name",
+            "examples": [
+              "Someone"
+            ],
+            "type": "string"
+          },
+          "role": {
+            "description": "What they are to the message",
+            "enum": [
+              "from",
+              "to",
+              "cc",
+              "bcc"
+            ],
+            "examples": [
+              "from"
+            ],
+            "type": "string"
+          },
+          "value": {
+            "description": "Their address",
+            "examples": [
+              "someone@madeup.example"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "kind",
+          "value"
         ],
         "type": "object"
       },
@@ -1429,6 +1850,38 @@
           "size",
           "sha256",
           "mediaType"
+        ],
+        "type": "object"
+      },
+      "ReadThread": {
+        "description": "A thread and its newest messages",
+        "properties": {
+          "messages": {
+            "description": "The newest is first",
+            "examples": [
+              []
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Message"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
+          "more": {
+            "description": "Whether the thread has older messages than these",
+            "examples": [
+              false
+            ],
+            "type": "boolean"
+          },
+          "thread": {
+            "$ref": "#/components/schemas/ListedThread"
+          }
+        },
+        "required": [
+          "thread",
+          "messages",
+          "more"
         ],
         "type": "object"
       },
@@ -2183,6 +2636,69 @@
         ]
       }
     },
+    "/v1/accounts/{acct}/messages/{message}/content/{version}": {
+      "get": {
+        "description": "A version never changes, so a client needs it only once. Only the version that the message has now is there. Any\nother gets a 404, and so does a message that isn't there, or an account that isn't the caller's.\n",
+        "operationId": "getContent",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Body"
+                }
+              }
+            },
+            "description": "The message's body",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoLogin"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          }
+        },
+        "security": [
+          {
+            "login": [
+              "api"
+            ]
+          }
+        ],
+        "summary": "Gives what one message says",
+        "tags": [
+          "client"
+        ]
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Account"
+        },
+        {
+          "$ref": "#/components/parameters/Message"
+        },
+        {
+          "$ref": "#/components/parameters/Version"
+        }
+      ]
+    },
     "/v1/accounts/{acct}/threads": {
       "get": {
         "description": "Gives up to 50, the one with the latest message first. An account that isn't the caller's gets a 404.",
@@ -2249,6 +2765,80 @@
       "parameters": [
         {
           "$ref": "#/components/parameters/Account"
+        }
+      ]
+    },
+    "/v1/accounts/{acct}/threads/{thread}": {
+      "get": {
+        "description": "Gives up to 50 messages, the newest first. If they take too much room for one reply, there are fewer, and `more` is\ntrue. A thread that isn't there, and an account that isn't the caller's, get a 404.\n\nReading a thread doesn't mark it as read.\n",
+        "operationId": "getThread",
+        "parameters": [
+          {
+            "description": "With `auto`, the latest message and the newest unread ones come with their bodies, up to 5 in all. Without it, no\nmessage does\n",
+            "example": "auto",
+            "in": "query",
+            "name": "content",
+            "schema": {
+              "enum": [
+                "auto"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadThread"
+                }
+              }
+            },
+            "description": "The thread and its messages",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoLogin"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          }
+        },
+        "security": [
+          {
+            "login": [
+              "api"
+            ]
+          }
+        ],
+        "summary": "Gives a thread with its newest messages, and what some of them say",
+        "tags": [
+          "client"
+        ]
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Account"
+        },
+        {
+          "$ref": "#/components/parameters/Thread"
         }
       ]
     },

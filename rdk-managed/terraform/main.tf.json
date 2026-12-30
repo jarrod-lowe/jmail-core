@@ -27,6 +27,8 @@
     "api": {
       "alarm_topic": "${var.deployment.alarm_topic}",
       "connection_values": {
+        "FILES_BUCKET_ARN": "${module.files.arn}",
+        "FILES_BUCKET_NAME": "${module.files.name}",
         "MAIN_TABLE_ARN": "${module.main.arn}",
         "MAIN_TABLE_NAME": "${module.main.name}"
       },
@@ -37,6 +39,33 @@
       "memory_mb": 256,
       "name": "${replace(replace(var.names[\"api\"][\"name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
       "policy_statements": [
+        {
+          "actions": [
+            "s3:GetObject"
+          ],
+          "effect": "Allow",
+          "resources": [
+            "${module.files.arn}/mail/*"
+          ]
+        },
+        {
+          "actions": [
+            "s3:ListBucket"
+          ],
+          "conditions": [
+            {
+              "test": "StringLike",
+              "values": [
+                "mail/*"
+              ],
+              "variable": "s3:prefix"
+            }
+          ],
+          "effect": "Allow",
+          "resources": [
+            "${module.files.arn}"
+          ]
+        },
         {
           "actions": [
             "dynamodb:BatchGetItem",
@@ -145,7 +174,19 @@
           "pool": "people",
           "scope": "${module.people.scopes[\"api\"]}"
         },
+        "GET /v1/accounts/{acct}/messages/{message}/content/{version}": {
+          "authorization": "JWT",
+          "function": "api",
+          "pool": "people",
+          "scope": "${module.people.scopes[\"api\"]}"
+        },
         "GET /v1/accounts/{acct}/threads": {
+          "authorization": "JWT",
+          "function": "api",
+          "pool": "people",
+          "scope": "${module.people.scopes[\"api\"]}"
+        },
+        "GET /v1/accounts/{acct}/threads/{thread}": {
           "authorization": "JWT",
           "function": "api",
           "pool": "people",

@@ -713,7 +713,9 @@ query as sent, and no token.
 - Call: `prepareMessage, POST /sys/v1/types/{type}/accounts/{acct}/messages:prepare, to ingest`
 - Call: `resolveAddresses, POST /sys/v1/types/{type}/addresses:resolve, to ingest`
 - Call: `putManifest, PUT /sys/v1/types/{type}/manifest, to ingest`
+- Call: `getContent, GET /v1/accounts/{acct}/messages/{message}/content/{version}, to api, for a login to people with the scope api`
 - Call: `listThreads, GET /v1/accounts/{acct}/threads, to api, for a login to people with the scope api`
+- Call: `getThread, GET /v1/accounts/{acct}/threads/{thread}, to api, for a login to people with the scope api`
 - Call: `startup, GET /v1/startup, to api, for a login to people with the scope api`
 - Call: `words, GET /v1/words, to api, for a login to people with the scope api`
 - Connected from: `smoke`
@@ -772,6 +774,9 @@ Publishes for other projects:
 
 Connects to:
 
+- files (s3-bucket)
+  - Settings: `folder: mail`, `profile: read-only`
+  - Receives: `FILES_BUCKET_ARN`, `FILES_BUCKET_NAME`
 - main (dynamodb-table)
   - Settings: `profile: read-write`, `rows: ["A#*"]`
   - Receives: `MAIN_TABLE_ARN`, `MAIN_TABLE_NAME`
@@ -791,13 +796,16 @@ invocation, and never those of its role, which can do all of the above:
   - Allows, on main: `profile: read-only`, `rows: ["LOGIN#${issuer}#${subject}"]`
   - `${issuer}` is the claim `iss` of the login token, which the API has checked
   - `${subject}` is the claim `sub` of the login token, which the API has checked
+- stored-files: Listing and reading the files of one of the caller's accounts, and nothing else
+  - Allows, on files: `folder: mail/${account}`, `profile: read-only`
+  - `${account}` is an id from the caller's own rows of main, which are read for each call: what follows `ACCT#` in the sort key, where the partition key is `LOGIN#${token.iss}#${token.sub}`
 
 ### core (http-api)
 
 Connected from:
 
 - smoke (deploy-tests)
-  - Settings: `calls: ["startup","words","listThreads","checkLimits","checkAccountLimits","putMadeUpRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
+  - Settings: `calls: ["startup","words","listThreads","getThread","getContent","checkLimits","checkAccountLimits","putMadeUpRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
 
 Published for other projects:
 
@@ -808,6 +816,8 @@ Published for other projects:
 
 Connected from:
 
+- api (lambda)
+  - Settings: `folder: mail`, `profile: read-only`
 - ingest (lambda)
   - Settings: `folder: mail`, `profile: add-only`
 - ingest (lambda)
@@ -899,7 +909,7 @@ Published for other projects:
 Connects to:
 
 - core (http-api)
-  - Settings: `calls: ["startup","words","listThreads","checkLimits","checkAccountLimits","putMadeUpRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
+  - Settings: `calls: ["startup","words","listThreads","getThread","getContent","checkLimits","checkAccountLimits","putMadeUpRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
   - Receives: `RDK_API_CORE_URL`
 - people (user-pool)
   - Settings: `test_login: tester`

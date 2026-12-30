@@ -96,6 +96,61 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "429": { $ref: "#/components/responses/TooMany" }
         "500": { $ref: "#/components/responses/Failed" }
+  /v1/accounts/{acct}/threads/{thread}:
+    parameters: [{ $ref: "#/components/parameters/Account" }, { $ref: "#/components/parameters/Thread" }]
+    get:
+      operationId: getThread
+      security: [{ login: [api] }]
+      tags: [client]
+      summary: Gives a thread with its newest messages, and what some of them say
+      description: |
+        Gives up to 50 messages, the newest first. If they take too much room for one reply, there are fewer, and `more` is
+        true. A thread that isn't there, and an account that isn't the caller's, get a 404.
+
+        Reading a thread doesn't mark it as read.
+      parameters:
+        - name: content
+          in: query
+          description: |
+            With `auto`, the latest message and the newest unread ones come with their bodies, up to 5 in all. Without it, no
+            message does
+          schema: { type: string, enum: [auto] }
+          example: auto
+      responses:
+        "200":
+          description: The thread and its messages
+          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
+          content: { application/json: { schema: { $ref: "#/components/schemas/ReadThread" } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/NoLogin" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
+        "500": { $ref: "#/components/responses/Failed" }
+  /v1/accounts/{acct}/messages/{message}/content/{version}:
+    parameters:
+      - { $ref: "#/components/parameters/Account" }
+      - { $ref: "#/components/parameters/Message" }
+      - { $ref: "#/components/parameters/Version" }
+    get:
+      operationId: getContent
+      security: [{ login: [api] }]
+      tags: [client]
+      summary: Gives what one message says
+      description: |
+        A version never changes, so a client needs it only once. Only the version that the message has now is there. Any
+        other gets a 404, and so does a message that isn't there, or an account that isn't the caller's.
+      responses:
+        "200":
+          description: The message's body
+          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
+          content: { application/json: { schema: { $ref: "#/components/schemas/Body" } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/NoLogin" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
+        "500": { $ref: "#/components/responses/Failed" }
   /sys/v1/checks/limits:
     get:
       operationId: checkLimits
@@ -281,6 +336,33 @@ components:
       # It becomes part of the names of rows and files, so it has none of the characters that set those apart.
       schema: { type: string, maxLength: 64, pattern: "^[a-z0-9]{1,64}$" }
       example: madeup1
+    Thread:
+      name: thread
+      in: path
+      required: true
+      description: The ID of the thread
+      schema: { type: string, maxLength: 64, pattern: "^[a-z2-7]{26,}$" }
+      example: mfrggzdfmztwq2lknnwg23tpob
+    Message:
+      name: message
+      in: path
+      required: true
+      description: The ID of the message
+      schema: { type: string, maxLength: 26, pattern: "^[a-z2-7]{26}$" }
+      example: mfrggzdfmztwq2lknnwg23tpob
+    Version:
+      name: version
+      in: path
+      required: true
+      description: Which version of its content, as the message in its thread says
+      schema: { type: string, maxLength: 64, pattern: "^[0-9a-f]{64}$" }
+      example: ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+  headers:
+    NoStore:
+      description: The reply says what is in somebody's mail, so nothing on the way may keep it
+      required: true
+      schema: { type: string, const: no-store }
+      example: no-store
   responses:
     InvalidRequest:
       description: The request is not what this document says. The kind is `invalidRequest`
@@ -301,7 +383,7 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
           example: { error: { kind: forbidden } }
     NotFound:
-      description: There is no such account, or the caller may not know that there is. The kind is `notFound`
+      description: There is no such thing, or the caller may not know that there is. The kind is `notFound`
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
@@ -558,12 +640,187 @@ components:
           description: The name that came with it. Left out if there was none
           x-lint-ignore: owasp-string-restricted
           examples: [Someone]
+    ReadThread:
+      type: object
+      description: A thread and its newest messages
+      required: [thread, messages, more]
+      properties:
+        thread: { $ref: "#/components/schemas/ListedThread" }
+        messages:
+          type: array
+          description: The newest is first
+          maxItems: 50
+          items: { $ref: "#/components/schemas/Message" }
+          examples: [[]]
+        more: { type: boolean, description: Whether the thread has older messages than these, examples: [false] }
+    Message:
+      type: object
+      description: A message of any type
+      required:
+        - id
+        - type
+        - direction
+        - sortAt
+        - title
+        - participants
+        - participantCount
+        - deliveredTo
+        - read
+        - senderVerified
+        - suspect
+        - truncated
+        - lossy
+        - files
+        - fileCount
+        - content
+      properties:
+        id: { type: string, description: What to ask for it by, pattern: "^[a-z2-7]{26}$", examples: [mfrggzdfmztwq2lknnwg23tpob] }
+        type: { type: string, description: The name of its type, pattern: "^[a-z][a-zA-Z0-9]{0,31}$", examples: [madeup] }
+        direction: { type: string, description: Whether it came to the account or was sent from it, enum: [in, out], examples: [in] }
+        sortAt:
+          type: string
+          format: date-time
+          description: When it reached us or was sent, in UTC
+          examples: ["2026-12-30T00:15:00.123Z"]
+        # Accepted: a person wrote it.
+        title: { type: string, description: Its subject. It may be empty, x-lint-ignore: owasp-string-restricted, examples: [Made up] }
+        participants:
+          type: array
+          description: Who it is from and to, those it is from first. No more than the first 100
+          maxItems: 100
+          items: { $ref: "#/components/schemas/MessageParticipant" }
+          examples: [[{ role: from, kind: madeup, value: someone@madeup.example, name: Someone }]]
+        participantCount: { type: integer, format: int64, description: How many there are in all, minimum: 0, examples: [1] }
+        deliveredTo:
+          type: array
+          description: The account's addresses that it was for. No more than the first 100
+          maxItems: 100
+          # Accepted: core takes any kind of address, and each kind has a form of its own.
+          items: { type: string, x-lint-ignore: owasp-string-restricted }
+          examples: [[someone@madeup.example]]
+        read: { type: boolean, description: Whether it is read, examples: [false] }
+        senderVerified:
+          type: string
+          description: Whether its type can vouch for who it says it is from
+          enum: ["yes", "no", unknown]
+          examples: ["yes"]
+        suspect: { type: boolean, description: Its type thinks that it is forged or spam, examples: [false] }
+        truncated: { type: boolean, description: Something of it was cut to fit a limit when it was stored, examples: [false] }
+        lossy: { type: boolean, description: Not all of it could be read when it was stored, examples: [false] }
+        files:
+          type: array
+          description: Its files. No more than the first 100
+          maxItems: 100
+          items: { $ref: "#/components/schemas/MessageFile" }
+          examples: [[{ id: raw, role: raw, mediaType: text/plain, size: 3 }]]
+        fileCount: { type: integer, format: int64, description: How many files it has in all, minimum: 0, examples: [1] }
+        content: { $ref: "#/components/schemas/MessageContent" }
+    MessageParticipant:
+      type: object
+      description: Somebody who wrote a message, or who it went to
+      required: [role, kind, value]
+      properties:
+        role: { type: string, description: What they are to the message, enum: [from, to, cc, bcc], examples: [from] }
+        kind: { type: string, description: The kind of address that they have, pattern: "^[a-z][a-zA-Z0-9]{0,31}$", examples: [madeup] }
+        # Accepted: core takes any kind of address, and each kind has a form of its own.
+        value:
+          type: string
+          description: Their address
+          x-lint-ignore: owasp-string-restricted
+          examples: [someone@madeup.example]
+        # Accepted: a person wrote it.
+        name:
+          type: string
+          description: What the message calls them. Left out if it gives no name
+          x-lint-ignore: owasp-string-restricted
+          examples: [Someone]
+    MessageFile:
+      type: object
+      description: One of a message's files
+      required: [id, role, mediaType, size]
+      properties:
+        id: { type: string, description: The ID that the HTML names it by, pattern: "^[A-Za-z0-9_-]{1,64}$", examples: [raw] }
+        role:
+          type: string
+          description: |
+            What it is to the message. `raw` is the original, `inline` a picture that the HTML shows, and `body` a part too
+            long for the content
+          enum: [raw, attachment, inline, body]
+          examples: [raw]
+        # Accepted: a person wrote it.
+        name:
+          type: string
+          description: What it is called. Left out if it has no name
+          x-lint-ignore: owasp-string-restricted
+          examples: [made-up.txt]
+        mediaType:
+          type: string
+          description: What its type says that it is
+          pattern: "^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*$"
+          examples: [text/plain]
+        charset:
+          type: string
+          description: The charset of a text, if it is known
+          pattern: "^[A-Za-z0-9][A-Za-z0-9_.+-]{0,39}$"
+          examples: [utf-8]
+        size: { type: integer, format: int64, description: Its bytes, minimum: 0, examples: [3] }
+    MessageContent:
+      type: object
+      description: What a message says, or what to ask for it with
+      required: [version]
+      properties:
+        version:
+          type: string
+          description: Which version the message has now. It changes if the content is replaced
+          pattern: "^[0-9a-f]{64}$"
+          examples: [ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad]
+        body: { $ref: "#/components/schemas/Body" }
+        leftOut:
+          type: boolean
+          description: |
+            True if the body would have come with the thread, but there was no room for it. Ask for it by itself. Otherwise there
+            is no such field
+          examples: [true]
+    Body:
+      type: object
+      description: What a message says
+      required: [text]
+      properties:
+        # Accepted: a person wrote it.
+        text: { type: string, description: As plain text. It may be empty, x-lint-ignore: owasp-string-restricted, examples: [This is made up.] }
+        # Accepted: a person wrote it.
+        html:
+          type: string
+          description: |
+            As HTML that its type has made safe, if it has any. Its pictures are named by the IDs of files in `data-file`, and by
+            their addresses in `data-remote-src`
+          x-lint-ignore: owasp-string-restricted
+          examples: [<p>This is made up.</p>]
+        detail:
+          type: object
+          description: More of it, for a client that knows the type. Its form is what `detailSchema` names. Core never reads it
+          additionalProperties: true
+          examples: [{ colour: blue }]
+        detailSchema:
+          type: string
+          description: Which version of the type's own schema `detail` follows. Left out if there is no `detail`
+          pattern: "^[a-z][a-z0-9-]*/[1-9][0-9]*$"
+          examples: [madeup/1]
+        cut:
+          type: boolean
+          description: |
+            True if it was too long for a reply, so the HTML was left out, and maybe the end of the text. Otherwise there is no
+            such field
+          examples: [true]
     LimitChecks:
       type: object
-      description: How each try to pass the limits ended. Only ownRows should be allowed
-      required: [ownRows, otherAccount, directory, scan, otherMembership]
+      description: How each try to pass the limits ended. Only ownRows and ownFilesListed should be allowed
+      required: [ownRows, ownFilesListed, otherAccount, otherFileRead, otherFilesListed, directory, scan, otherMembership]
       properties:
         ownRows: { $ref: "#/components/schemas/Outcome" }
+        ownFilesListed: { $ref: "#/components/schemas/Outcome" }
+        otherFileRead: { $ref: "#/components/schemas/Outcome" }
+        otherFilesListed: { $ref: "#/components/schemas/Outcome" }
         otherAccount: { $ref: "#/components/schemas/Outcome" }
         directory: { $ref: "#/components/schemas/Outcome" }
         scan: { $ref: "#/components/schemas/Outcome" }

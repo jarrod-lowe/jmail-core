@@ -6,6 +6,8 @@ connections:
   main:
     - { profile: read-write, rows: ["A#*"] }
     - { profile: read-only, rows: ["LOGIN#*", "MODULES"] }
+  files:
+    - { profile: read-only, folder: mail }
 limits:
   # It has no value of the caller's, as this is the same for everyone: nothing in it is private.
   manifests:
@@ -29,3 +31,14 @@ limits:
         sort: "ACCT#${account}"
     allow:
       main: [{ profile: read-write, rows: ["A#${account}#*"] }]
+  # Apart from one-account, as in ingest, so that each call gets credentials only for what it reads.
+  stored-files:
+    description: Listing and reading the files of one of the caller's accounts, and nothing else
+    values:
+      account:
+        from: rows
+        in: main
+        partition: "LOGIN#${token.iss}#${token.sub}"
+        sort: "ACCT#${account}"
+    allow:
+      files: [{ profile: read-only, folder: "mail/${account}" }]
