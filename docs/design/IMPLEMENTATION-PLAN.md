@@ -483,7 +483,7 @@ named web addresses (CORS), and a domain name for the API.
 
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
-| 10.1 🔑 | core | **Moved up: next after 4.1.** The web app's client `web` in Cognito, which returns to [the address that AWS gave the app](#the-web-apps-login-client). It can ask only for the scope `api` | Cognito's login page opens for the web app, and returns to it |
+| 10.1 🔑 | core | **Moved up: next after 4.1.** The web app's client `web` in Cognito, which returns to [the address that AWS gave the app](#the-web-apps-login-client). It can ask only for the scope `api` | Cognito's login page opens for the web app, and returns to it. **Done (2026-12-31)** |
 | 10.8 | core | [How a client connects](architecture/PROTOCOL.md#how-a-client-connects), and [calls allowed from the app's address](#calls-from-the-web-app). **Built (2026-12-31),** but not yet tried in test. **Moved up: straight after 10.1,** as `jmail-web` can't be deployed without it. The API keeps the address that AWS gave it | With no login, `web` and `cli` each get their own answer, and every other call is refused. A page elsewhere can't read an answer. The tests after a deploy show that Cognito's login page opens for `web` |
 | 10.9 | core | App IDs, and [settings for each app](architecture/PROTOCOL.md#settings-for-each-app). Was part of 10.1 | Two apps can't see each other's |
 | 10.10 🔑 | core | The API on its own domain name. Was part of 10.8. Before anyone but the owner uses the app | The app works on the new name, and the old address still answers |
@@ -499,12 +499,17 @@ named web addresses (CORS), and a domain name for the API.
 Agreed with the owner on 2026-12-31, for 10.1. It is `web` in [people.yaml](../../rdk/people.yaml):
 
 - **It returns to `/callback` after a login, and to `/` after logging out,** at the address that AWS gave the app's CDN.
-  Cognito compares whole addresses, the slash at the end included, so the app has to use exactly these. After each login it
+  Cognito compares whole addresses, so the app has to use exactly these. After each login it
   passes through `/` too, as it [logs out of Cognito's page](architecture/SECURITY.md#sessions) then.
 - **The address stays the same until the CDN is deleted.** It is written out here, as rdk takes these addresses only as text.
 - **It asks for `api` only,** and not for `unused`, which is there for the tests.
 - **A copy of the app on `localhost` can't log in with it.** That can be added if it is missed.
+- **The app has to send a PKCE challenge every time,** as Cognito lets a login start without one (tried).
 - **10.8 brings the lasting test of it,** as the tests after a deploy can learn the client's ID from the call that 10.8 adds.
+
+**10.1 is proved** (2026-12-31). The owner logged in with a passkey through the web app's client and came back to its site.
+Logging out of Cognito's page went back there too. Cognito refused other return addresses, on that site and elsewhere, and the
+scope `unused`.
 
 #### Calls from the web app
 
