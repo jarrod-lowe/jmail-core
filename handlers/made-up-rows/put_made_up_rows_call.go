@@ -9,13 +9,15 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/addresses"
 	"github.com/jarrod-lowe/jmail-core/internal/madeup"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
+	"github.com/jarrod-lowe/jmail-core/internal/users"
 	api "github.com/jarrod-lowe/jmail-core/rdk-managed/api/made-up-rows"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/lambda/made-up-rows/limits"
 )
 
 // PutMadeUpRows answers PUT /sys/v1/checks/made-up-rows. It writes two made-up accounts with an address each, and
-// makes the caller a member of the first. A repeat changes nothing. It leaves the list of changes to the directory
-// alone, as nobody needs these rows back after a restore: the tests write them each time.
+// makes the caller's login the made-up user's, who is a member of the first. A repeat changes nothing. It leaves the
+// list of changes to the directory alone, as nobody needs these rows back after a restore: the tests write them each
+// time. It leaves the list of all accounts alone too, so that no sweep takes these for real ones.
 //
 // Only a login for tests may call it, so that no person gets a made-up account. Such a login is an app that logs in as
 // itself, and a person never is the app.
@@ -30,12 +32,14 @@ func (h *Handler) PutMadeUpRows(
 	if err != nil {
 		return nil, err
 	}
-	settings := rows.Settings{Language: madeup.Language}
 	var writes []types.TransactWriteItem
-	items := []rows.Item{
-		rows.Membership(login.Issuer, login.Subject, madeup.Account),
-		rows.SettingsItem(madeup.Account, settings),
-		rows.SettingsItem(madeup.OtherAccount, settings),
+	items := users.Items(users.Login{Issuer: login.Issuer, Subject: login.Subject},
+		users.User{ID: madeup.User, Name: madeup.UserName}, madeup.Account)
+	for account, name := range map[string]string{
+		madeup.Account:      madeup.AccountName,
+		madeup.OtherAccount: madeup.OtherAccountName,
+	} {
+		items = append(items, rows.SettingsItem(account, rows.Settings{Name: name, Language: madeup.Language}))
 	}
 	for account, address := range map[string]string{
 		madeup.Account:      madeup.Address,

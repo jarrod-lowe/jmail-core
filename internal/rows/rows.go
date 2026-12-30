@@ -29,17 +29,9 @@ const Rev = "rev"
 // Item is one row, as DynamoDB has it.
 type Item = map[string]types.AttributeValue
 
-// LoginPartition is the partition key of the rows of a login, which only the token's issuer and subject together name.
-// rdk/api.yaml and rdk/made-up-rows.yaml have the same key.
-func LoginPartition(issuer, subject string) string { return "LOGIN#" + issuer + "#" + subject }
-
-// Membership makes that login a member of the account.
-func Membership(issuer, subject, account string) Item {
-	return Item{PK: Text(LoginPartition(issuer, subject)), SK: Text("ACCT#" + account)}
-}
-
 // Settings are an account's own.
 type Settings struct {
+	Name     string // what it is called, to tell it from the user's others
 	Language string
 }
 
@@ -56,14 +48,15 @@ func SettingsKey(account string) Item {
 // SettingsItem is the row with an account's settings.
 func SettingsItem(account string, s Settings) Item {
 	item := SettingsKey(account)
-	item["language"] = Text(s.Language)
+	item["name"], item["language"] = Text(s.Name), Text(s.Language)
 	return item
 }
 
 // ErrNoSettings is the error for an account that has no row with settings.
 var ErrNoSettings = errors.New("the account has no settings")
 
-// ReadSettings reads an account's settings.
+// ReadSettings reads an account's settings. An account from before accounts had names, which only made-up ones are, has
+// its ID as its name.
 func ReadSettings(ctx context.Context, client *dynamodb.Client, table, account string) (Settings, error) {
 	reply, err := client.GetItem(ctx, &dynamodb.GetItemInput{
 		TableName:      &table,
@@ -80,7 +73,11 @@ func ReadSettings(ctx context.Context, client *dynamodb.Client, table, account s
 	if !ok {
 		return Settings{}, errors.New("an account's settings have no language")
 	}
-	return Settings{Language: language.Value}, nil
+	settings := Settings{Name: account, Language: language.Value}
+	if name, ok := reply.Item["name"].(*types.AttributeValueMemberS); ok && name.Value != "" {
+		settings.Name = name.Value
+	}
+	return settings, nil
 }
 
 // MessagePartition is the partition key of a message's own rows.

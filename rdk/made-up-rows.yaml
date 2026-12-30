@@ -5,6 +5,7 @@ connections:
   main:
     - rows:
         - "LOGIN#*"
+        - "USER#madeupuser"
         - "A#madeup1#STATE"
         - "A#madeup2#STATE"
         - "A#madeup1#OWN"
@@ -12,7 +13,7 @@ connections:
         - "ADDR#madeup#*"
 limits:
   made-up:
-    description: The caller's own login, and the made-up accounts with their addresses
+    description: The caller's own login, the made-up user, and the made-up accounts with their addresses
     values:
       issuer: { from: token.iss }
       subject: { from: token.sub }
@@ -20,6 +21,7 @@ limits:
       main:
         - rows:
             - "LOGIN#${issuer}#${subject}"
+            - "USER#madeupuser"
             - "A#madeup1#STATE"
             - "A#madeup2#STATE"
             - "A#madeup1#OWN"

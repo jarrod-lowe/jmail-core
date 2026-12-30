@@ -750,6 +750,8 @@ own, and get in later from anywhere.
 - Client `cli` after logging out, goes to: `http://localhost:8765/done`
 - Test login `outsider`: The tests after a deployment, with no scope that a call takes
 - Test login `outsider` has the scopes: `unused`
+- Test login `stranger`: The tests after a deployment, as somebody who has no account
+- Test login `stranger` has the scopes: `api`
 - Test login `tester`: The tests after a deployment
 - Test login `tester` has the scopes: `api`
 - Connected from: `smoke`
@@ -785,6 +787,10 @@ invocation, and never those of its role, which can do all of the above:
 - one-account: The rows of one of the caller's accounts, and nothing else
   - Allows, on main: `profile: read-write`, `rows: ["A#${account}#*"]`
   - `${account}` is an id from the caller's own rows of main, which are read for each call: what follows `ACCT#` in the sort key, where the partition key is `LOGIN#${token.iss}#${token.sub}`
+- own-login: The rows of the caller's own login, to read, and nothing else. They say which user it is
+  - Allows, on main: `profile: read-only`, `rows: ["LOGIN#${issuer}#${subject}"]`
+  - `${issuer}` is the claim `iss` of the login token, which the API has checked
+  - `${subject}` is the claim `sub` of the login token, which the API has checked
 
 ### core (http-api)
 
@@ -845,14 +851,14 @@ invocation, and never those of its role, which can do all of the above:
 Connects to:
 
 - main (dynamodb-table)
-  - Settings: `profile: read-write`, `rows: ["LOGIN#*","A#madeup1#STATE","A#madeup2#STATE","A#madeup1#OWN","A#madeup2#OWN","ADDR#madeup#*"]`
+  - Settings: `profile: read-write`, `rows: ["LOGIN#*","USER#madeupuser","A#madeup1#STATE","A#madeup2#STATE","A#madeup1#OWN","A#madeup2#OWN","ADDR#madeup#*"]`
   - Receives: `MAIN_TABLE_ARN`, `MAIN_TABLE_NAME`
 
 Limits. The function's code gets AWS credentials only by these, for the caller of each
 invocation, and never those of its role, which can do all of the above:
 
-- made-up: The caller's own login, and the made-up accounts with their addresses
-  - Allows, on main: `profile: read-write`, `rows: ["LOGIN#${issuer}#${subject}","A#madeup1#STATE","A#madeup2#STATE","A#madeup1#OWN","A#madeup2#OWN","ADDR#madeup#*"]`
+- made-up: The caller's own login, the made-up user, and the made-up accounts with their addresses
+  - Allows, on main: `profile: read-write`, `rows: ["LOGIN#${issuer}#${subject}","USER#madeupuser","A#madeup1#STATE","A#madeup2#STATE","A#madeup1#OWN","A#madeup2#OWN","ADDR#madeup#*"]`
   - `${issuer}` is the claim `iss` of the login token, which the API has checked
   - `${subject}` is the claim `sub` of the login token, which the API has checked
 
@@ -869,7 +875,7 @@ Connected from:
 - ingest (lambda)
   - Settings: `profile: read-write`, `rows: ["A#*","MODULES"]`
 - made-up-rows (lambda)
-  - Settings: `profile: read-write`, `rows: ["LOGIN#*","A#madeup1#STATE","A#madeup2#STATE","A#madeup1#OWN","A#madeup2#OWN","ADDR#madeup#*"]`
+  - Settings: `profile: read-write`, `rows: ["LOGIN#*","USER#madeupuser","A#madeup1#STATE","A#madeup2#STATE","A#madeup1#OWN","A#madeup2#OWN","ADDR#madeup#*"]`
 
 ### people (user-pool)
 
@@ -879,6 +885,8 @@ Connected from:
   - Settings: `test_login: tester`
 - smoke (deploy-tests)
   - Settings: `test_login: outsider`
+- smoke (deploy-tests)
+  - Settings: `test_login: stranger`
 
 Published for other projects:
 
@@ -899,3 +907,6 @@ Connects to:
 - people (user-pool)
   - Settings: `test_login: outsider`
   - Receives: `RDK_API_PEOPLE_TEST_LOGIN_OUTSIDER`
+- people (user-pool)
+  - Settings: `test_login: stranger`
+  - Receives: `RDK_API_PEOPLE_TEST_LOGIN_STRANGER`

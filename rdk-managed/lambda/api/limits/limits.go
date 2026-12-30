@@ -25,6 +25,8 @@ type Limits interface {
 	Manifests(ctx context.Context) (aws.Config, error)
 	// OneAccount is the limit one-account: The rows of one of the caller's accounts, and nothing else
 	OneAccount(ctx context.Context, id string) (aws.Config, error)
+	// OwnLogin is the limit own-login: The rows of the caller's own login, to read, and nothing else. They say which user it is
+	OwnLogin(ctx context.Context) (aws.Config, error)
 	// Accounts are the ids that the caller has for ${account}, sorted, from the caller's own rows of
 	// main. They were read for this invocation. There can be none.
 	Accounts() []string
@@ -54,6 +56,15 @@ var limitOneAccount = lambdalimits.Limit{
 	},
 }
 
+var limitOwnLogin = lambdalimits.Limit{
+	Name:   "own-login",
+	Policy: `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["dynamodb:BatchGetItem","dynamodb:ConditionCheckItem","dynamodb:GetItem","dynamodb:Query"],"Resource":"${env:MAIN_TABLE_ARN}","Condition":{"ForAllValues:StringLike":{"dynamodb:LeadingKeys":"LOGIN#${issuer}#${subject}"},"Null":{"dynamodb:LeadingKeys":"false"}}}]}`,
+	Values: []lambdalimits.Value{
+		lambdalimits.JWTClaim("issuer", "iss"),
+		lambdalimits.JWTClaim("subject", "sub"),
+	},
+}
+
 // rowsAccounts is where the ids of a caller are.
 var rowsAccounts = lambdalimits.Rows{
 	Table:        "MAIN_TABLE_NAME",
@@ -73,6 +84,7 @@ type Reader[In any] struct {
 	rowsAccounts    *lambdalimits.RowReader[In]
 	limitManifests  *lambdalimits.Limiter[In]
 	limitOneAccount *lambdalimits.RowLimiter[In]
+	limitOwnLogin   *lambdalimits.Limiter[In]
 }
 
 // New checks the limits, and makes the Reader.
@@ -88,6 +100,9 @@ func New[In any]() (*Reader[In], error) {
 	if r.limitOneAccount, err = lambdalimits.NewByRow(limitOneAccount, r.rowsAccounts); err != nil {
 		return nil, err
 	}
+	if r.limitOwnLogin, err = lambdalimits.New[In](limitOwnLogin); err != nil {
+		return nil, err
+	}
 	return &r, nil
 }
 
@@ -97,6 +112,9 @@ func (r *Reader[In]) Read(ctx context.Context, in In) (Limits, error) {
 	var c caller
 	var err error
 	if c.limitManifests, err = r.limitManifests.Read(ctx, in); err != nil {
+		return nil, err
+	}
+	if c.limitOwnLogin, err = r.limitOwnLogin.Read(ctx, in); err != nil {
 		return nil, err
 	}
 	if c.rowsAccounts, err = r.rowsAccounts.Read(ctx, in); err != nil {
@@ -119,6 +137,9 @@ func Check[In any]() error {
 	if err := lambdalimits.Check[In](limitOneAccount); err != nil {
 		return err
 	}
+	if err := lambdalimits.Check[In](limitOwnLogin); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -126,6 +147,7 @@ type caller struct {
 	rowsAccounts    *lambdalimits.IDs
 	limitManifests  *lambdalimits.Caller
 	limitOneAccount *lambdalimits.RowCaller
+	limitOwnLogin   *lambdalimits.Caller
 }
 
 func (c caller) Manifests(ctx context.Context) (aws.Config, error) {
@@ -135,5 +157,7 @@ func (c caller) Manifests(ctx context.Context) (aws.Config, error) {
 func (c caller) OneAccount(ctx context.Context, id string) (aws.Config, error) {
 	return c.limitOneAccount.Config(ctx, id)
 }
+
+func (c caller) OwnLogin(ctx context.Context) (aws.Config, error) { return c.limitOwnLogin.Config(ctx) }
 
 func (c caller) Accounts() []string { return c.rowsAccounts.List() }

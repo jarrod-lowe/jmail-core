@@ -55,15 +55,23 @@ will need a list of its own.
 **`<kind>#<value>` can have at most 1,024 bytes,** which is DynamoDB's limit for the sort key that `OWN` has it in. A
 longer address can't be claimed. The contract counts characters, so it allows some that are longer.
 
-`<issuer>` and `<sub>` are a token's own, whole. So far only the test login of the tests after a deploy has any rows, and
-only `ACCT#<acct>`. Test's table may still have some under `LOGIN#iam#<role>`, from when a caller was an IAM role. Nothing
-reads them.
+`<issuer>` and `<sub>` are a token's own, whole.
+
+**What is in these rows so far** (2.4): `LOGIN#` `META` has `user` and a copy of the user's `name`, so that startup finds
+who the caller is with one read. Whatever changes the name has to change every copy. `USER#` `META` has `name`, and its
+`ACCT#` row has `role`, which is always `owner` so far. The other three have only their keys. **`make create-user`** writes
+them all in one transaction, with the account's `STATE` `META` row. That is also in `put`, so that an account made since a
+restore point comes back whole. IDs of users and accounts are random, and say nothing.
+
+**The made-up rows of the tests** are the same, for the made-up user `madeupuser` and the login that asks for them, but they
+aren't in `ACCTS` or `DIRLOG`. Test's table may still have some rows under `LOGIN#iam#<role>`, from when a caller was an IAM
+role. Nothing reads them.
 
 ### Account rows: settings, log and jobs
 
 | PK (after `A#<acct>#`) | SK | |
 | --- | --- | --- |
-| `STATE` | `META`, `USAGE`, `SET#<type>` | Settings (the account's language among them), bytes stored, and type settings |
+| `STATE` | `META`, `USAGE`, `SET#<type>` | Settings (so far the account's name and language), bytes stored, and type settings |
 | `LOG` | `<time-ordered ID>` | One row a commit: changed IDs, events, who, correlation. Feeds the event bus. Kept 30 days |
 | `LABELS` | `<label>` | A label you made: name, colour, and when [deleted](CLIENT-NEEDS.md#undoing-a-deleted-label). [Built-in ones](ORGANISING.md#labels) are in core's release, not here |
 | `OWN` | `<kind>#<value>` | An address the account holds, the name to send as, whether it is the default |

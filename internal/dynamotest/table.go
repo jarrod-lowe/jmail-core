@@ -227,6 +227,8 @@ func condition(o, old row) (ok, known bool) {
 		return true, true
 	case "attribute_not_exists(PK)":
 		return old == nil, true
+	case "seq = :last":
+		return old != nil && reflect.DeepEqual(old["seq"], o["ExpressionAttributeValues"].(row)[":last"]), true
 	case "rev = :was":
 		return old != nil && reflect.DeepEqual(old["rev"], o["ExpressionAttributeValues"].(row)[":was"]), true
 	case "attribute_not_exists(PK) OR #audience = :audience":

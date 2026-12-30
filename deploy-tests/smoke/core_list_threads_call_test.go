@@ -26,8 +26,13 @@ type threadPage struct {
 }
 
 type startupReply struct {
+	User struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	} `json:"user"`
 	Accounts []struct {
 		ID       string `json:"id"`
+		Name     string `json:"name"`
 		Language string `json:"language"`
 		Totals   struct {
 			Inbox struct{ Total, Unread int } `json:"inbox"`
@@ -53,8 +58,8 @@ func listOf(account, list string) smoke.CoreListThreadsRequest {
 	return smoke.CoreListThreadsRequest{Acct: account, Query: url.Values{"list": {list}}}
 }
 
-// startup gives the reply, which must have only the first made-up account. What is in it is never shown, as anyone can
-// read the pipeline's log.
+// startup gives the reply, which must name the made-up user, and only the first made-up account. What is in it is never
+// shown, as anyone can read the pipeline's log.
 func startup(t *testing.T) startupReply {
 	t.Helper()
 	reply := loggedIn(t).Startup(smoke.CoreStartupRequest{})
@@ -65,7 +70,11 @@ func startup(t *testing.T) startupReply {
 	}
 	var got startupReply
 	reply.JSON(&got)
-	if len(got.Accounts) != 1 || got.Accounts[0].ID != madeup.Account || got.Accounts[0].Language != madeup.Language {
+	if got.User.ID != madeup.User || got.User.Name != madeup.UserName {
+		t.Fatal("startup doesn't name the made-up user")
+	}
+	if len(got.Accounts) != 1 || got.Accounts[0].ID != madeup.Account || got.Accounts[0].Name != madeup.AccountName ||
+		got.Accounts[0].Language != madeup.Language {
 		t.Fatal("startup doesn't give exactly the first made-up account")
 	}
 	return got

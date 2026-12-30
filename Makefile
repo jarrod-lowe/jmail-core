@@ -4,6 +4,23 @@
 cold-start:
 	@tools/cold-start
 
+# given is a variable that is on the command line. LANGUAGE and others may be in the environment for another reason.
+given = $(if $(filter command,$(origin $1)),$(value $1))
+
+# Makes a user, with an account, for somebody who can log in already, with the login of AWS_PROFILE:
+#   make create-user ENV=test NAME="Sam Sample" EMAIL=sam@madeup.example
+# ACCOUNT_NAME, if not the same as NAME, and LANGUAGE, if not en, are for the account. The address is only for finding
+# the login: it isn't stored or shown. Doing it again changes nothing, and gives the account's ID again.
+.PHONY: create-user
+create-user: export CREATE_ENV = $(call given,ENV)
+create-user: export CREATE_NAME = $(call given,NAME)
+create-user: export CREATE_EMAIL = $(call given,EMAIL)
+create-user: export CREATE_ACCOUNT_NAME = $(call given,ACCOUNT_NAME)
+create-user: export CREATE_LANGUAGE = $(call given,LANGUAGE)
+create-user:
+	@go run ./cmd/operator create-user -env "$$CREATE_ENV" -name "$$CREATE_NAME" -login "$$CREATE_EMAIL" \
+		-account-name "$$CREATE_ACCOUNT_NAME" -language "$$CREATE_LANGUAGE"
+
 # Gives an address to an account, with the login of AWS_PROFILE:
 #   make claim-address ENV=test ACCOUNT=madeup1 KIND=madeup ADDRESS=someone@madeup.example
 # It is stored exactly as you write it, so write it as its type of message gives it to core.
