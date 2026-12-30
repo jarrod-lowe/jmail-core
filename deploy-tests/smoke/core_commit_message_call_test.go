@@ -3,8 +3,8 @@
 //
 //	rdk-managed/pipeline/deploy-tests.sh <environment>
 //
-// They go by the IDs in the replies. A new thread gets a random ID, so two replies with the same one are about one
-// message. Each run leaves a few small messages in a made-up account, as nothing may delete them yet.
+// They go by the IDs in the replies. A new thread gets a random ID, and only the messages of a conversation have keys, so
+// other replies with the same one are about one message. Each run leaves a few small messages in a made-up account, as nothing may delete them yet.
 package smoke_test
 
 import (

@@ -257,25 +257,25 @@ func TestCommitStoresAMessage(t *testing.T) {
 		"sortAt": rows.Text("2026-12-30T00:15:00.123456789Z"), "senderVerified": rows.Text("yes"),
 		"title": rows.Text("A title"), "preview": rows.Text("A preview"),
 		"participants": listOf([]types.AttributeValue{
-			mapOf(rows.Item{"role": rows.Text("from"), "name": rows.Text("Someone"), "address": mapOf(rows.Item{
+			mapValue(rows.Item{"role": rows.Text("from"), "name": rows.Text("Someone"), "address": mapValue(rows.Item{
 				"kind": rows.Text("madeup"), "value": rows.Text("someone@madeup.example"),
 			})}),
-			mapOf(rows.Item{"role": rows.Text("to"), "address": mapOf(rows.Item{
+			mapValue(rows.Item{"role": rows.Text("to"), "address": mapValue(rows.Item{
 				"kind": rows.Text("madeup"), "value": rows.Text("me@madeup.example"),
 			})}),
 		}),
 		"participantCount": rows.Number(2), "deliveredTo": listOf(texts([]string{"me@madeup.example"})),
-		"threading": mapOf(rows.Item{"own": rows.Text("k1")}),
-		"variables": mapOf(rows.Item{
+		"threading": mapValue(rows.Item{"own": rows.Text("k1")}),
+		"variables": mapValue(rows.Item{
 			"suspect": boolean(false), "list": rows.Text("a"), "size": &types.AttributeValueMemberN{Value: "1.5"},
 		}),
 		"type": rows.Text("madeup"), "audience": rows.Text("account"), "thread": rows.Text(got.ThreadID), "read": boolean(false),
 		"deliveryIds": listOf(texts([]string{"d1"})), "envelope": rows.Text(envelopeName), "fileCount": rows.Number(1),
-		"files": listOf([]types.AttributeValue{mapOf(rows.Item{
+		"files": listOf([]types.AttributeValue{mapValue(rows.Item{
 			"id": rows.Text("raw"), "role": rows.Text("raw"), "name": rows.Text("raw.txt"), "size": rows.Number(7),
 			"mediaType": rows.Text("text/plain"), "charset": rows.Text("utf-8"), "hash": &types.AttributeValueMemberB{Value: hash("raw")},
 		})}),
-		"content": mapOf(rows.Item{
+		"content": mapValue(rows.Item{
 			"id": rows.Text("content"), "role": rows.Text("content"), "size": rows.Number(int64(len(m.data["content"]))),
 			"mediaType": rows.Text("text/plain"), "charset": rows.Text("utf-8"), "hash": &types.AttributeValueMemberB{Value: hash("content")},
 		}),
@@ -287,10 +287,12 @@ func TestCommitStoresAMessage(t *testing.T) {
 			same(t, "the thread", item, rows.Item{
 				rows.PK: rows.Text("A#a1#T#" + got.ThreadID), rows.SK: rows.Text("META"), rows.Rev: rows.Text(rev), "contentRev": rows.Text(rev),
 				"subject": rows.Text("A title"), "preview": rows.Text("A preview"), "unread": boolean(true), "count": rows.Number(1),
-				"lastAt": rows.Number(1798589700123), "types": mapOf(rows.Item{"madeup": rows.Number(1)}),
-				"labels": mapOf(rows.Item{"inbox": mapOf(rows.Item{"by": rows.Text("core"), "at": rows.Number(now.UnixMilli())})}),
-				"people": listOf([]types.AttributeValue{mapOf(rows.Item{
+				"first": rows.Text("001798589700123#" + got.MessageID), "last": rows.Text("001798589700123#" + got.MessageID),
+				"lastIn": rows.Text("001798589700123#" + got.MessageID), "lastAt": rows.Number(1798589700123), "types": mapValue(rows.Item{"madeup": rows.Number(1)}),
+				"labels": mapValue(rows.Item{"inbox": mapValue(rows.Item{"by": rows.Text("core"), "at": rows.Number(now.UnixMilli())})}),
+				"people": listOf([]types.AttributeValue{mapValue(rows.Item{
 					"kind": rows.Text("madeup"), "value": rows.Text("someone@madeup.example"), "name": rows.Text("Someone"),
+					"last": rows.Text("001798589700123#" + got.MessageID),
 				})}),
 			})
 		} else if text(item[rows.SK]) != "M#001798589700123#"+got.MessageID {
@@ -315,7 +317,7 @@ func TestCommitStoresAMessage(t *testing.T) {
 	same(t, "the log", log, rows.Item{
 		"at": rows.Number(now.UnixMilli()), "who": rows.Text("type#madeup"),
 		"messages": listOf(texts([]string{got.MessageID})), "threads": listOf(texts([]string{got.ThreadID})),
-		"events": listOf([]types.AttributeValue{mapOf(rows.Item{
+		"events": listOf([]types.AttributeValue{mapValue(rows.Item{
 			"name": rows.Text("message.stored"), "type": rows.Text("madeup"),
 			"messageId": rows.Text(got.MessageID), "threadId": rows.Text(got.ThreadID),
 		})}),
@@ -333,8 +335,6 @@ func TestCommitStoresAMessage(t *testing.T) {
 		t.Errorf("the stored envelope says %s", kept)
 	}
 }
-
-func mapOf(item rows.Item) types.AttributeValue { return &types.AttributeValueMemberM{Value: item} }
 
 func boolean(b bool) types.AttributeValue { return &types.AttributeValueMemberBOOL{Value: b} }
 
@@ -773,7 +773,12 @@ func TestTheBiggestMessageFits(t *testing.T) {
 	for n := range 19 {
 		row[deliveryIDs] = listOf(append(list(row[deliveryIDs]), rows.Text(strconv.Itoa(n)+long(255))))
 	}
-	thread := d.threadRow(rows.ThreadKey("a1", "t1"), "rev")
+	thread := d.newThread("t1")
+	for n := range maxPeople { // each has written once
+		d.envelope.Participants = []contract.Participant{from}
+		d.envelope.Participants[0].Address.Value = strconv.Itoa(n) + long(999)
+		d.addTo(thread, "rev")
+	}
 	t.Logf("the message's row has %d bytes, and the thread's %d", rows.Size(row), rows.Size(thread))
 	if rows.Size(row) > rows.MaxSize-20_000 || rows.Size(thread) > rows.MaxSize/4 {
 		t.Error("a row is too near the most that DynamoDB takes")

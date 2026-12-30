@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"reflect"
 	"slices"
@@ -27,6 +28,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/threads"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
@@ -59,9 +61,9 @@ type Committed struct {
 	ThreadID  string
 }
 
-// Commit stores a message of the type that registered with this manifest, in a thread of its own. The envelope must have
-// come through contract.ParseEnvelope. A delivery that core has seen changes nothing. Another delivery of a message that
-// is there adds its addresses.
+// Commit stores a message of the type that registered with this manifest, in the thread that its keys lead to, or a new
+// one. The envelope must have come through contract.ParseEnvelope. A delivery that core has seen changes nothing. Another
+// delivery of a message that is there adds its addresses.
 //
 // The credentials of files are for listing and reading the account's files, and are used for nothing else. Those that
 // New got are never used for that.
@@ -321,19 +323,40 @@ func (d *delivery) decide(ctx context.Context, tx *commit.Tx) (string, error) {
 }
 
 func (d *delivery) addMessage(ctx context.Context, tx *commit.Tx) (string, error) {
-	thread := strings.ToLower(rand.Text())
-	key := rows.ThreadKey(d.account, thread)
-	if taken, err := get(ctx, tx, key); err != nil || taken != nil {
-		return "", errOr(err, "a new thread's ID is taken")
+	finder := threads.New(d.dynamo, d.table, d.account, tx, threads.Message{ID: d.message, Type: d.kind, Envelope: d.envelope})
+	thread, other, err := finder.Find(ctx)
+	if err != nil {
+		return "", err
+	}
+	isNew := thread == ""
+	if isNew {
+		thread = strings.ToLower(rand.Text())
+	}
+	before, err := get(ctx, tx, rows.ThreadKey(d.account, thread))
+	if err != nil {
+		return "", err
+	}
+	if isNew != (before == nil) {
+		return "", errors.New("a new thread's ID is taken, or an old one's isn't there")
+	}
+	if err := finder.Point(ctx, thread); err != nil {
+		return "", err
 	}
 	message, err := d.messageRow(thread)
 	if err != nil {
 		return "", err
 	}
+	if other != "" {
+		message[alsoIn] = rows.Text(other)
+	}
 	tx.Put(message)
-	row := d.threadRow(key, tx.Rev())
-	tx.Put(row)
-	if err := lists.Update(tx, d.account, thread, nil, row); err != nil {
+	after := maps.Clone(before)
+	if isNew {
+		after = d.newThread(thread)
+	}
+	d.addTo(after, tx.Rev())
+	tx.Put(after)
+	if err := lists.Update(tx, d.account, thread, before, after); err != nil {
 		return "", err
 	}
 	tx.PutUnread(rows.MessageInThread(d.account, thread, d.message, d.envelope.SortAt)) // it is as the message's row says
