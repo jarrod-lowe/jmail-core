@@ -75,8 +75,8 @@ jmail. The [implementation plan](../IMPLEMENTATION-PLAN.md) has the steps.
   how far back a replay can go.
 - **Done when:** `receive` can fetch an email with no permission on the bucket, and any other role is
   refused.
-- **Status:** done in test, and tried with real emails, except by `receive` itself, which comes in step 3.18. A temporary
-  role stood in for it. Its link opened that one email and no other. An administrator, an unsigned request and the
+- **Status:** done in test, and tried with real emails. `receive` itself has fetched them with it since step 3.18. Before that, a
+  temporary role stood in for it. Its link opened that one email and no other. An administrator, an unsigned request and the
   temporary role after the setting was put back were all refused. Three things were settled with the owner (2026-12-30):
   - **`ses-mail` works out the role's name,** `jmail-email-<env>-receive`, from its `jmail_deployment` setting. rdk
     doesn't publish a function's role, on purpose, and needn't. If the function is renamed, `ses-mail` has to change too.
@@ -190,7 +190,7 @@ jmail. The [implementation plan](../IMPLEMENTATION-PLAN.md) has the steps.
   gives. The command is step 4.6 of the plan.
 - **The command is built,** and its count works in test. It is a script in `ses-mail`, run by hand, as its
   [operations page](https://github.com/jarrod-lowe/ses-mail/blob/main/docs/OPERATIONS.md#refilling-jmail) says. The
-  check below waits for step 3.18, as `receive` fails every email until then. Settled with the owner (2026-12-30):
+  check below can be done now that `receive` stores email (step 3.18). Settled with the owner (2026-12-30):
   - It only counts, unless told to send.
   - It leaves out the canary's emails. They come every hour, and old ones prove nothing.
   - It sends at full speed. In a large refill, new email waits its turn, and the alarm for messages that wait 15

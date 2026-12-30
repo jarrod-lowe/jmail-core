@@ -247,15 +247,15 @@ any of the email work. The email and `ses-mail` PRs can go on beside core's.
 | 3.9 | core | [Registration](architecture/TYPE-CONTRACT.md#1-registration): core takes a type's manifest, and `typekit` sends it. `startup` lists the types, and `GET /v1/words` gives their [words and core's](architecture/PROTOCOL.md#languages) | A bad manifest is refused, and the last good one stays. So is an incomplete `en`, or a changed `audience`. `contract` finds the first two in CI. **Done (2026-12-30)** |
 | 3.10 🔑 | email | New repo: an rdk project with nothing in it, with the same checks as core | An empty apply succeeds |
 | 3.11 🔑 | email | The queue `received`, its dead-letter queue and alarm, and a `receive` that always fails. Publishes the queue's address. **Done (2026-12-30),** alarm included. It doesn't publish `receive`'s role: `ses-mail` [works out the name](architecture/SES-MAIL-CHANGES.md#3-an-endpoint-for-the-raw-email) | A hand-made event ends in the dead-letter queue (**it does**), and the alarm reaches you (**it does**, through Pushover) |
-| 3.12 | `ses-mail` | [Changes 3 and 4](architecture/SES-MAIL-CHANGES.md): the raw-email endpoint and its published address. Off unless an environment names its jmail, as it does for JMAP today. **Done (2026-12-30)** in test. Prod's comes with 3.22 | A link opens that one email. Any role but `receive` is refused (**both are so**, with a stand-in for `receive` until 3.18). **`ses-mail` prod still deploys, with it off** (its plan shows no changes) |
+| 3.12 | `ses-mail` | [Changes 3 and 4](architecture/SES-MAIL-CHANGES.md): the raw-email endpoint and its published address. Off unless an environment names its jmail, as it does for JMAP today. **Done (2026-12-30)** in test. Prod's comes with 3.22 | A link opens that one email. Any role but `receive` is refused (**both are so**, and `receive` itself fetches with it since 3.18). **`ses-mail` prod still deploys, with it off** (its plan shows no changes) |
 | 3.13 | `ses-mail` | [Change 8](architecture/SES-MAIL-CHANGES.md#8-send-stored-events-again), first half: keeps the fields of the jmail event for each email, for 90 days | Kept for every email the router handles from then on |
 | 3.14 | `ses-mail` | [Change 1](architecture/SES-MAIL-CHANGES.md#1-a-deliver-to-jmail-action): the `deliver-to-jmail` action, used by no rule yet. **Done (2026-12-30)**, with a rule for one test address | A rule with both actions triggers both (**it does**, in test) |
 | 3.15 | `ses-mail` | [Change 2](architecture/SES-MAIL-CHANGES.md#2-a-rule-to-jmails-queue): the rule to the queue, with the same switch. **Done (2026-12-30)** in test. Prod's rule comes with 3.22 | Exactly the agreed fields reach the queue (**they do**) |
 | 3.16 | email | The parser for headers, as a library, with its [limits](architecture/EMAIL.md#limits-on-hostile-email) | Handles the old repo's samples and a fuzz test. Past a limit it still returns the headers |
 | 3.17 🔑 | email | `receive` finds the accounts. An address nobody owns goes to `unrouted`. The rest still fails. **Done in test (2026-12-30)** | **Test's role is refused by prod's API.** There is no prod yet, so AWS's policy simulator checked it (below), and **3.22 has to try it for real** |
-| 3.18 | email | `receive` registers the type when it starts, fetches the email, and stores the raw file and headers | **An email to a test address comes back from the API.** One that can't be parsed is stored too |
-| 3.19 | email | Body text and the preview, with charsets and the rest of the [limits](architecture/EMAIL.md#limits-on-hostile-email). As a library first, which can come before 3.18 | The library handles the old repo's samples and a fuzz test. **Still to do after 3.18:** `receive` uses it, and the list shows a preview |
-| 3.20 | email | Spam and `senderVerified`, from SES's verdicts. As a library first, which can come before 3.18 | The library does as [EMAIL.md](architecture/EMAIL.md#what-email-supplies) says. **Still to do after 3.18:** `receive` uses it for `senderVerified` and `suspect`. Its `scan` waits for 6.13 |
+| 3.18 | email | `receive` registers the type when it starts, fetches the email, and stores the raw file and headers. **Done in test (2026-12-30),** with the libraries of 3.19, 3.20, 4.2, 4.3 and 4.7 (below) | **An email to a test address comes back from the API** (**it does**). One that can't be parsed is stored too (**it is**) |
+| 3.19 | email | Body text and the preview, with charsets and the rest of the [limits](architecture/EMAIL.md#limits-on-hostile-email). As a library first. **Done in test (2026-12-30),** as `receive` uses it since 3.18 | The library handles the old repo's samples and a fuzz test, and the list shows a preview (**it does**) |
+| 3.20 | email | Spam and `senderVerified`, from SES's verdicts. As a library first. **Done in test (2026-12-30),** as `receive` uses it since 3.18 for `senderVerified` and `suspect`. Its `scan` waits for 6.13 | The library does as [EMAIL.md](architecture/EMAIL.md#what-email-supplies) says |
 | 3.21 | core | `make reset`, with a dry run. Refuses prod | Test is empty and still works |
 | 3.22 🔑 | core, email | A `prod` environment. One PR in each, in that order | A merge deploys test, runs its tests, then deploys prod. Test's `receive` is refused by prod's API |
 
@@ -275,6 +275,27 @@ either order, and that unsigned calls are refused. Since then:
   again by hand found the account. It then failed, as storing comes in 3.18, and was deleted.
 - **AWS's policy simulator says that `receive`'s real role may make one call,** the lookup, on test's API and as `email`.
   Another API, another type and the other calls are refused. Prod's API will be such another one.
+
+**3.18 is in two PRs** of `jmail-email`: the raw file and headers, then the text, HTML and files. The owner agreed on
+2026-12-30 that:
+
+- It uses the libraries that were waiting for it, and leaves the rest of the envelope to its own steps: thread keys to 4.5,
+  `senderKind`, `about` and `automatic` to 5.8, and the type's own variables to 6.13. Email stored before those has none
+  of them. Wiping jmail and sending it all again (4.6) adds them, for as long as `ses-mail` keeps the raw email.
+- **`receive` has 512 MB and 2 minutes.** An ordinary email of 40 MB, the most that SES takes, needed 136 to 204 MB, and
+  the worst hostile one 355 MB. AWS's tracing layer comes on top. That was
+  measured on a computer and not in Lambda.
+
+**Tried in test** (2026-12-30), with made-up emails sent through SES:
+
+- An ordinary one came back from `GET /threads` with its subject, preview and sender. It was stored with its text, safe
+  HTML, a picture that the HTML shows and an attachment. Each file had the right name, type and hash, and a remote picture
+  was disarmed.
+- One nested more deeply than the parser goes, with a subject that couldn't be decoded, was stored too, marked `lossy` and
+  `truncated`, with its raw file whole.
+- **SES won't send an email that is badly broken,** so only unit tests cover those.
+- `receive` used 108 MB at most. The largest emails haven't been tried there.
+- An email sent again hasn't been tried yet in AWS. 4.6 does that.
 
 **3.4 left one thing, which is done:** `ingest` had credentials for every account until rdk's R33. Now each of its calls
 has them [for one account only](architecture/README.md#isolation-and-trust) (2026-12-30), and a test after each deploy
@@ -304,12 +325,12 @@ Then, one step at a time: turn jmail on in `ses-mail` prod, run `jmail-email`'s 
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
 | 4.1 | core | `GET /threads/{id}` with bodies, and `POST /files:link` | A thread and its text return in one call |
-| 4.2 | email | [Safe HTML](architecture/EMAIL.md#parsing): allowlist, remote images disarmed | A set of attack emails comes out harmless |
-| 4.3 | email | Stores [attachments and inline pictures](architecture/EMAIL.md#parsing) as files. **Built (2026-12-30), and used by nothing until 3.18,** which uploads them | Each has the right name, type and checksum |
+| 4.2 | email | [Safe HTML](architecture/EMAIL.md#parsing): allowlist, remote images disarmed. **Done in test (2026-12-30),** and stored since 3.18 | A set of attack emails comes out harmless |
+| 4.3 | email | Stores [attachments and inline pictures](architecture/EMAIL.md#parsing) as files. **Done in test (2026-12-30),** and uploaded since 3.18 | Each has the right name, type and checksum |
 | 4.4 | core | [Joins messages into threads](architecture/TYPE-CONTRACT.md#how-core-finds-the-thread) by the keys they carry | One thread, whichever arrives first. `suspect` mail joins nothing |
 | 4.5 | email | Supplies the thread keys | A real conversation comes back in order, as one thread |
-| 4.6 | `ses-mail` | Change 8, second half: a command that sends the last N days of the events kept by 3.13 to jmail again. Only for email whose rule has `deliver-to-jmail` now. **Built (2026-12-30),** and only its count is tried until 3.18 | Run twice, it leaves one copy of each. Nothing dropped as spam or a virus is sent |
-| 4.7 | email | The rest of the [text for search and summaries](architecture/EMAIL.md#parsing): a version without quotes and signatures, and leaving out text hidden by a style sheet, its size or its colour, with a library that brings style sheets inline. **Built (2026-12-30), and used by nothing until 3.18,** which stores it. Before 6.4 and 7.3, which read it | The summary spike's made-up hidden text is gone, and a reply gives only what its sender wrote |
+| 4.6 | `ses-mail` | Change 8, second half: a command that sends the last N days of the events kept by 3.13 to jmail again. Only for email whose rule has `deliver-to-jmail` now. **Built (2026-12-30),** and only its count is tried. 3.18 is done, so its real send can be tried | Run twice, it leaves one copy of each. Nothing dropped as spam or a virus is sent |
+| 4.7 | email | The rest of the [text for search and summaries](architecture/EMAIL.md#parsing): a version without quotes and signatures, and leaving out text hidden by a style sheet, its size or its colour, with a library that brings style sheets inline. **Done in test (2026-12-30),** and stored since 3.18. Before 6.4 and 7.3, which read it | The summary spike's made-up hidden text is gone, and a reply gives only what its sender wrote |
 | 4.8 | email | [Style sheets](architecture/EMAIL.md#parsing) in the safe HTML, filtered like the styles on an element, for the phone layout and dark mode. Before `jmail-web` shows real email on a phone. What was stored before it is redone from `raw` | The attack emails, with style sheets added, are still harmless. A newsletter fits a phone |
 
 4.6 refills jmail after a wipe, with everything since 3.13. It isn't the [import
