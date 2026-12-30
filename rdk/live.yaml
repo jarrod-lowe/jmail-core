@@ -1,0 +1,11 @@
+kind: live-updates
+name: live
+description: Tells the clients that are open which threads changed
+user_pool: people
+scope: api
+function: may-listen
+channels:
+  changes:
+    description: Which threads of one account changed, by their IDs, and nothing else of them
+    values: [account]
+    message: { type: Changes }

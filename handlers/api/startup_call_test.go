@@ -18,6 +18,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/apitest"
 	"github.com/jarrod-lowe/jmail-core/internal/dynamotest"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 	"github.com/jarrod-lowe/jmail-core/internal/madeup/madeuptype"
 	calls "github.com/jarrod-lowe/jmail-core/rdk-managed/api/api"
@@ -177,10 +178,13 @@ func newHandler(t *testing.T) *Handler {
 	t.Helper()
 	t.Setenv("MAIN_TABLE_NAME", "jmail-core-test-main")
 	t.Setenv("FILES_BUCKET_NAME", "made-up-files")
+	t.Setenv("LIVE_CHANNELS", "/madeup-live")
+	t.Setenv("LIVE_HOST", "events.madeup.example")
 	handler, err := New(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
+	handler.listeners = func(aws.Config) commit.Listeners { return commit.Nobody }
 	return handler
 }
 
@@ -199,7 +203,7 @@ func TestStartupGivesEachAccountWithItsOwnCredentials(t *testing.T) {
 	}
 	for i, id := range caller.accounts {
 		account := got.Body.Accounts[i]
-		if account.Id != id || account.Name != "Account "+id || account.Language != "en" || account.Totals.Inbox != (calls.Totals{Total: 3, Unread: 2}) {
+		if account.Id != id || account.Name != "Account "+id || account.LiveChannel != "/madeup-live/changes/"+id || account.Language != "en" || account.Totals.Inbox != (calls.Totals{Total: 3, Unread: 2}) {
 			t.Errorf("the account %s is %+v", id, account)
 		}
 		if !reflect.DeepEqual(account.Inbox, onePage) {

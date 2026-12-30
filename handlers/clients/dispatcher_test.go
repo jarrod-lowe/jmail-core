@@ -17,6 +17,8 @@ const host = "api.madeup.example"
 func configured(t *testing.T) {
 	t.Helper()
 	for name, value := range map[string]string{
+		"LIVE_URL":                   "wss://live.madeup.example/event/realtime",
+		"LIVE_HOST":                  "events.madeup.example",
 		"PEOPLE_ISSUER":              "https://issuer.madeup.example/pool",
 		"PEOPLE_LOGIN_URL":           "https://login.madeup.example",
 		"PEOPLE_WEB_CLIENT_ID":       "madeupweb",

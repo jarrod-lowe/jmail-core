@@ -11,6 +11,8 @@ func TestNewNeedsItsVariables(t *testing.T) {
 		want  string
 	}{
 		"no issuer":                 {[]string{"PEOPLE_ISSUER"}, "PEOPLE_ISSUER"},
+		"no address to listen at":   {[]string{"LIVE_URL"}, "LIVE_URL"},
+		"no host to listen at":      {[]string{"LIVE_HOST"}, "LIVE_HOST"},
 		"no login pages":            {[]string{"PEOPLE_LOGIN_URL"}, "PEOPLE_LOGIN_URL"},
 		"a client with no scopes":   {[]string{"PEOPLE_WEB_SCOPES"}, "PEOPLE_WEB_SCOPES"},
 		"a client with an empty ID": {[]string{"PEOPLE_WEB_CLIENT_ID"}, "PEOPLE_WEB_CLIENT_ID"},
@@ -30,7 +32,9 @@ func TestNewNeedsItsVariables(t *testing.T) {
 func TestNewNeedsAClient(t *testing.T) {
 	t.Setenv("PEOPLE_ISSUER", "https://issuer.madeup.example/pool")
 	t.Setenv("PEOPLE_LOGIN_URL", "https://login.madeup.example")
-	if _, err := New(t.Context()); err == nil {
+	t.Setenv("LIVE_URL", "wss://live.madeup.example/event/realtime")
+	t.Setenv("LIVE_HOST", "events.madeup.example")
+	if _, err := New(t.Context()); err == nil || !strings.Contains(err.Error(), "client") {
 		t.Error("it starts with no client")
 	}
 }

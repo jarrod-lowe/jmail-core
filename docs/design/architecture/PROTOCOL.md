@@ -99,7 +99,7 @@ owner, 2026-12-30). So a client needn't be in core's AWS account, or use AWS at 
   "api": "https://…",
   "login": { "issuer": "https://…", "pages": "https://…", "clientId": "…", "scopes": ["…"] },
   "files": ["https://…"],
-  "live": "wss://…" }
+  "live": { "url": "wss://…", "host": "…" } }
 ```
 
 - **`name` is one Cognito app client,** such as `web` or `cli`, from core's configuration. Each has its own answer, so
@@ -109,8 +109,9 @@ owner, 2026-12-30). So a client needn't be in core's AWS account, or use AWS at 
   AWS answers only for the API's own names. `Host` is an optional parameter in core's API document for this alone, and a
   client does nothing for it.
 - **It isn't the [app ID](#settings-for-each-app).** Several clients can be one app.
-- **`files` is where links to files point,** as a web page must say beforehand which addresses it uses. `live` comes with
-  [live updates](#live-updates).
+- **`files` is where links to files point,** as a web page must say beforehand which addresses it uses.
+- **`live` is where to listen to [live updates](#live-updates),** and the host that goes with the token. A web page must
+  allow that address too.
 - **It needs no login, as it is what a client needs in order to log in.** So it holds only addresses and IDs that a
   client shows to anyone who looks, and never anything about a person or an account. It reads only core's own configuration.
 - **It has a low limit on requests, of its own,** 1 a second and 10 at one moment, so a flood of them can't use up the limit for everyone else.
@@ -118,7 +119,7 @@ owner, 2026-12-30). So a client needn't be in core's AWS account, or use AWS at 
   have moved, as one may have saved the answer.
 - **The API's address mustn't change,** so it is to be a name under our own domain. Until 10.10 it is the one that AWS gave,
   while the owner is the only user (the owner, 2026-12-31).
-- **At first there is no `files` or `live`.** The first web app doesn't need `files`, as it has to allow pictures from any
+- **At first there is no `files`.** The first web app doesn't need it, as it has to allow pictures from any
   address.
 
 ## Message types
@@ -306,12 +307,26 @@ Claiming an address for an account is an operator command in 0.1.
 
 ## Live updates
 
-One AppSync Events channel for each account. After each commit core publishes the IDs of the threads
-that changed, and nothing else, signed with IAM. The channel's subscribe handler makes one read, of
-the row joining this login to this account. Its role may read `LOGIN#` keys and nothing else. A
-client fetches the threads named. It calls `sync` on reconnecting or regaining focus, so a lost
-nudge does no harm. Channels allow no wildcards and only core may publish. The channel's name changes when
-someone loses access, as an open connection isn't checked again.
+Built, and still to be tried in test (step 10.3). One AppSync Events channel for each account. After each commit core
+publishes the IDs of the threads that changed, and nothing else: `{"threads":["…"]}`.
+
+- **Startup gives each account's `liveChannel`,** the whole name to listen to. A client uses it as it is, and takes it from
+  each new startup, as it can change. [`getClient`](#how-a-client-connects) gives where to connect, and
+  [openapi.yaml](../../../api/openapi.yaml) says how.
+- **Who may listen:** `may-listen` allows only the accounts of the caller's own login, when they start to listen. The token
+  needs core's scope. No channel with a wildcard is allowed, and only core may publish.
+- **A message can be lost, come twice or come out of order.** So it is only a nudge: a client fetches the threads named, and
+  fetches what it shows again each time that it has connected and listens. It will call `sync` for that (10.2). Until then it
+  can ask for startup again.
+- **Core sends after the transaction has gone through, and before it answers the call.** Sent earlier, a client could fetch
+  the thread before it had changed. Sent after the answer, AWS could stop the function first. It waits a second at most,
+  so that is the most it can add to a call. An error is logged, without an account or a thread, and the change stands.
+- **Nothing is sent** for a repeat, for a change that wasn't saved, or when no answer said whether it was. Nor is it for
+  what no client shows: a change of only [thread keys](TYPE-CONTRACT.md#how-core-finds-the-thread), the made-up rows, and the
+  operator's commands.
+- **Someone who loses access can hear thread IDs for up to 24 hours,** as an open connection isn't checked again. Accepted
+  for now (the owner, 2026-12-31): the IDs are random, and lead to nothing without access. **Before accounts can be shared,
+  losing access must change the channel's name.**
 
 ## Search
 

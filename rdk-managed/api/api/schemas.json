@@ -782,6 +782,10 @@
           "pattern": "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$",
           "type": "string"
         },
+        "liveChannel": {
+          "pattern": "^/[A-Za-z0-9/-]+$",
+          "type": "string"
+        },
         "name": {
           "maxLength": 100,
           "minLength": 1,
@@ -796,7 +800,8 @@
         "name",
         "language",
         "totals",
-        "inbox"
+        "inbox",
+        "liveChannel"
       ],
       "type": "object"
     },

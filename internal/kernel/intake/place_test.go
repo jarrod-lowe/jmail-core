@@ -533,7 +533,7 @@ func TestTheRulesCrashOnAMove(t *testing.T) {
 	w := newWorld(t)
 	row, stored := w.stores(said(t, 0, "ana"))
 	client := dynamodb.NewFromConfig(w.aws.Config())
-	err := commit.New(client, "main", "a1").Do(t.Context(), func(ctx context.Context, tx *commit.Tx) error {
+	err := commit.New(client, "main", "a1", commit.Nobody).Do(t.Context(), func(ctx context.Context, tx *commit.Tx) error {
 		thread, err := get(ctx, tx, rows.ThreadKey("a1", stored.ThreadID))
 		if err != nil {
 			return err
@@ -558,7 +558,7 @@ func TestARuleThatCannotRead(t *testing.T) {
 	w := newWorld(t)
 	m := said(t, 0, "ana")
 	w.upload(m)
-	if _, err := w.intake.Commit(t.Context(), reading(w.aws.Config()), madeUpType, m.envelope); !errors.Is(err, failed) {
+	if _, err := w.intake.Commit(t.Context(), commit.Nobody, madeUpType, m.envelope); !errors.Is(err, failed) {
 		t.Errorf("the error is %v", err)
 	}
 	if n := len(w.rows("T#")); n != 0 {

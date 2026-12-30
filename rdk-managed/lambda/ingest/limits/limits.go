@@ -25,14 +25,14 @@ type Limits interface {
 	// Manifests is the limit manifests: What each type registered, to read and write, and nothing else
 	// It is the same for every caller.
 	Manifests(ctx context.Context) (aws.Config, error)
-	// OneAccount is the limit one-account: The rows of the account that the call names, and adding files to it
+	// NewFiles is the limit new-files: Adding files to the account that the call names, and changing or reading none
+	// It is for the {acct} in the call's path, which the caller chooses. For a call without one, it gives
+	// an error.
+	NewFiles(ctx context.Context) (aws.Config, error)
+	// OneAccount is the limit one-account: The rows of the account that the call names, and listing and reading its files
 	// It is for the {acct} in the call's path, which the caller chooses. For a call without one, it gives
 	// an error.
 	OneAccount(ctx context.Context) (aws.Config, error)
-	// StoredFiles is the limit stored-files: Listing and reading the files of the account that the call names
-	// It is for the {acct} in the call's path, which the caller chooses. For a call without one, it gives
-	// an error.
-	StoredFiles(ctx context.Context) (aws.Config, error)
 }
 
 // Handler is what the user's code implements for the function. The definition's input and
@@ -43,27 +43,27 @@ type Handler[In, Out any] interface {
 
 var limitDirectory = lambdalimits.Limit{
 	Name:   "directory",
-	Policy: `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["dynamodb:BatchGetItem","dynamodb:ConditionCheckItem","dynamodb:GetItem","dynamodb:Query"],"Resource":"${env:MAIN_TABLE_ARN}","Condition":{"ForAllValues:StringLike":{"dynamodb:LeadingKeys":"ADDR#*"},"Null":{"dynamodb:LeadingKeys":"false"}}},{"Effect":"Allow","Action":["dynamodb:BatchGetItem","dynamodb:ConditionCheckItem","dynamodb:GetItem","dynamodb:Query"],"Resource":"${env:MAIN_TABLE_ARN}","Condition":{"ForAllValues:StringLike":{"dynamodb:LeadingKeys":"MODULES"},"Null":{"dynamodb:LeadingKeys":"false"}}}]}`,
+	Policy: `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["dynamodb:BatchGetItem","dynamodb:ConditionCheckItem","dynamodb:GetItem","dynamodb:Query"],"Resource":"${env:MAIN_TABLE_ARN}","Condition":{"ForAllValues:StringLike":{"dynamodb:LeadingKeys":"ADDR#*"},"Null":{"dynamodb:LeadingKeys":"false"}}},{"Effect":"Allow","Action":["dynamodb:BatchGetItem","dynamodb:ConditionCheckItem","dynamodb:GetItem","dynamodb:Query"],"Resource":"${env:MAIN_TABLE_ARN}","Condition":{"ForAllValues:StringLike":{"dynamodb:LeadingKeys":"MODULES"},"Null":{"dynamodb:LeadingKeys":"false"}}},{"Effect":"Allow","Action":"appsync:EventPublish","Resource":"*"}]}`,
 	Values: []lambdalimits.Value{},
 }
 
 var limitManifests = lambdalimits.Limit{
 	Name:   "manifests",
-	Policy: `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["dynamodb:BatchGetItem","dynamodb:ConditionCheckItem","dynamodb:GetItem","dynamodb:Query","dynamodb:BatchWriteItem","dynamodb:DeleteItem","dynamodb:PutItem","dynamodb:UpdateItem"],"Resource":"${env:MAIN_TABLE_ARN}","Condition":{"ForAllValues:StringLike":{"dynamodb:LeadingKeys":"MODULES"},"Null":{"dynamodb:LeadingKeys":"false"}}}]}`,
+	Policy: `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["dynamodb:BatchGetItem","dynamodb:ConditionCheckItem","dynamodb:GetItem","dynamodb:Query","dynamodb:BatchWriteItem","dynamodb:DeleteItem","dynamodb:PutItem","dynamodb:UpdateItem"],"Resource":"${env:MAIN_TABLE_ARN}","Condition":{"ForAllValues:StringLike":{"dynamodb:LeadingKeys":"MODULES"},"Null":{"dynamodb:LeadingKeys":"false"}}},{"Effect":"Allow","Action":"appsync:EventPublish","Resource":"*"}]}`,
 	Values: []lambdalimits.Value{},
 }
 
-var limitOneAccount = lambdalimits.Limit{
-	Name:   "one-account",
-	Policy: `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"s3:PutObject","Resource":"${env:FILES_BUCKET_ARN}/mail/${account}/*","Condition":{"Null":{"s3:if-none-match":"false"}}},{"Effect":"Allow","Action":"s3:PutObject","Resource":"${env:FILES_BUCKET_ARN}/mail/${account}/*","Condition":{"Bool":{"s3:ObjectCreationOperation":"false"}}},{"Effect":"Allow","Action":"s3:AbortMultipartUpload","Resource":"${env:FILES_BUCKET_ARN}/mail/${account}/*"},{"Effect":"Allow","Action":["dynamodb:BatchGetItem","dynamodb:ConditionCheckItem","dynamodb:GetItem","dynamodb:Query","dynamodb:BatchWriteItem","dynamodb:DeleteItem","dynamodb:PutItem","dynamodb:UpdateItem"],"Resource":"${env:MAIN_TABLE_ARN}","Condition":{"ForAllValues:StringLike":{"dynamodb:LeadingKeys":"A#${account}#*"},"Null":{"dynamodb:LeadingKeys":"false"}}}]}`,
+var limitNewFiles = lambdalimits.Limit{
+	Name:   "new-files",
+	Policy: `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"s3:PutObject","Resource":"${env:FILES_BUCKET_ARN}/mail/${account}/*","Condition":{"Null":{"s3:if-none-match":"false"}}},{"Effect":"Allow","Action":"s3:PutObject","Resource":"${env:FILES_BUCKET_ARN}/mail/${account}/*","Condition":{"Bool":{"s3:ObjectCreationOperation":"false"}}},{"Effect":"Allow","Action":"s3:AbortMultipartUpload","Resource":"${env:FILES_BUCKET_ARN}/mail/${account}/*"},{"Effect":"Allow","Action":"appsync:EventPublish","Resource":"*"}]}`,
 	Values: []lambdalimits.Value{
 		lambdalimits.PathVariable("account", "acct"),
 	},
 }
 
-var limitStoredFiles = lambdalimits.Limit{
-	Name:   "stored-files",
-	Policy: `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"s3:GetObject","Resource":"${env:FILES_BUCKET_ARN}/mail/${account}/*"},{"Effect":"Allow","Action":"s3:ListBucket","Resource":"${env:FILES_BUCKET_ARN}","Condition":{"StringLike":{"s3:prefix":"mail/${account}/*"}}}]}`,
+var limitOneAccount = lambdalimits.Limit{
+	Name:   "one-account",
+	Policy: `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"s3:GetObject","Resource":"${env:FILES_BUCKET_ARN}/mail/${account}/*"},{"Effect":"Allow","Action":"s3:ListBucket","Resource":"${env:FILES_BUCKET_ARN}","Condition":{"StringLike":{"s3:prefix":"mail/${account}/*"}}},{"Effect":"Allow","Action":["dynamodb:BatchGetItem","dynamodb:ConditionCheckItem","dynamodb:GetItem","dynamodb:Query","dynamodb:BatchWriteItem","dynamodb:DeleteItem","dynamodb:PutItem","dynamodb:UpdateItem"],"Resource":"${env:MAIN_TABLE_ARN}","Condition":{"ForAllValues:StringLike":{"dynamodb:LeadingKeys":"A#${account}#*"},"Null":{"dynamodb:LeadingKeys":"false"}}},{"Effect":"Allow","Action":"appsync:EventPublish","Resource":"*"}]}`,
 	Values: []lambdalimits.Value{
 		lambdalimits.PathVariable("account", "acct"),
 	},
@@ -71,10 +71,10 @@ var limitStoredFiles = lambdalimits.Limit{
 
 // Reader finds out who the caller is. It is for the generated main, which makes it once.
 type Reader[In any] struct {
-	limitDirectory   *lambdalimits.Limiter[In]
-	limitManifests   *lambdalimits.Limiter[In]
-	limitOneAccount  *lambdalimits.Limiter[In]
-	limitStoredFiles *lambdalimits.Limiter[In]
+	limitDirectory  *lambdalimits.Limiter[In]
+	limitManifests  *lambdalimits.Limiter[In]
+	limitNewFiles   *lambdalimits.Limiter[In]
+	limitOneAccount *lambdalimits.Limiter[In]
 }
 
 // New checks the limits, and makes the Reader.
@@ -87,10 +87,10 @@ func New[In any]() (*Reader[In], error) {
 	if r.limitManifests, err = lambdalimits.New[In](limitManifests); err != nil {
 		return nil, err
 	}
-	if r.limitOneAccount, err = lambdalimits.New[In](limitOneAccount); err != nil {
+	if r.limitNewFiles, err = lambdalimits.New[In](limitNewFiles); err != nil {
 		return nil, err
 	}
-	if r.limitStoredFiles, err = lambdalimits.New[In](limitStoredFiles); err != nil {
+	if r.limitOneAccount, err = lambdalimits.New[In](limitOneAccount); err != nil {
 		return nil, err
 	}
 	return &r, nil
@@ -107,10 +107,10 @@ func (r *Reader[In]) Read(ctx context.Context, in In) (Limits, error) {
 	if c.limitManifests, err = r.limitManifests.Read(ctx, in); err != nil {
 		return nil, err
 	}
-	if c.limitOneAccount, err = r.limitOneAccount.Read(ctx, in); err != nil {
+	if c.limitNewFiles, err = r.limitNewFiles.Read(ctx, in); err != nil {
 		return nil, err
 	}
-	if c.limitStoredFiles, err = r.limitStoredFiles.Read(ctx, in); err != nil {
+	if c.limitOneAccount, err = r.limitOneAccount.Read(ctx, in); err != nil {
 		return nil, err
 	}
 	return c, nil
@@ -124,20 +124,20 @@ func Check[In any]() error {
 	if err := lambdalimits.Check[In](limitManifests); err != nil {
 		return err
 	}
-	if err := lambdalimits.Check[In](limitOneAccount); err != nil {
+	if err := lambdalimits.Check[In](limitNewFiles); err != nil {
 		return err
 	}
-	if err := lambdalimits.Check[In](limitStoredFiles); err != nil {
+	if err := lambdalimits.Check[In](limitOneAccount); err != nil {
 		return err
 	}
 	return nil
 }
 
 type caller struct {
-	limitDirectory   *lambdalimits.Caller
-	limitManifests   *lambdalimits.Caller
-	limitOneAccount  *lambdalimits.Caller
-	limitStoredFiles *lambdalimits.Caller
+	limitDirectory  *lambdalimits.Caller
+	limitManifests  *lambdalimits.Caller
+	limitNewFiles   *lambdalimits.Caller
+	limitOneAccount *lambdalimits.Caller
 }
 
 func (c caller) Directory(ctx context.Context) (aws.Config, error) {
@@ -148,10 +148,8 @@ func (c caller) Manifests(ctx context.Context) (aws.Config, error) {
 	return c.limitManifests.Config(ctx)
 }
 
+func (c caller) NewFiles(ctx context.Context) (aws.Config, error) { return c.limitNewFiles.Config(ctx) }
+
 func (c caller) OneAccount(ctx context.Context) (aws.Config, error) {
 	return c.limitOneAccount.Config(ctx)
-}
-
-func (c caller) StoredFiles(ctx context.Context) (aws.Config, error) {
-	return c.limitStoredFiles.Config(ctx)
 }

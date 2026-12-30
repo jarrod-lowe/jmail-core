@@ -1,0 +1,18 @@
+kind: lambda
+name: may-listen
+description: Decides who may listen to the changes of an account, by the accounts of the caller's own login
+connections:
+  main: [{ profile: read-only, rows: ["LOGIN#*"] }]
+limits:
+  # This is only here so that rdk reads which accounts the caller has. The function's own code reads nothing. As rdk wants
+  # each value in what a limit allows, it allows rows that never exist: after LOGIN# comes an issuer, and never an account.
+  own-accounts:
+    description: Nothing that there is. It is here for the list of the caller's own accounts
+    values:
+      account:
+        from: rows
+        in: main
+        partition: "LOGIN#${token.iss}#${token.sub}"
+        sort: "ACCT#${account}"
+    allow:
+      main: [{ profile: read-only, rows: ["LOGIN#${account}#*"] }]

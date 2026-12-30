@@ -165,6 +165,13 @@ nothing is deployed yet, run `rdk apply --allow-renames`.
   - log group: `/jmail-core/test/ingest`
   - alarm for errors: `jmail-core-test-ingest-errors`
 
+### live
+
+- test
+  - API and channel namespace: `jmail-core-test-live`
+  - role that calls the function: `jmail-core-test-live`
+  - alarm for errors: `jmail-core-test-live-errors`
+
 ### made-up-rows
 
 - test
@@ -177,6 +184,14 @@ nothing is deployed yet, run `rdk apply --allow-renames`.
 
 - test
   - table: `jmail-core-test-main`
+
+### may-listen
+
+- test
+  - function: `jmail-core-test-may-listen`
+  - execution role: `jmail-core-test-may-listen`
+  - log group: `/jmail-core/test/may-listen`
+  - alarm for errors: `jmail-core-test-may-listen-errors`
 
 ### people
 
@@ -254,7 +269,9 @@ When each goes off:
 - `clients`: `alarm.errors` is 1 in every environment (rdk's default)
 - `core`: `alarm.errors` is 1 in every environment (rdk's default)
 - `ingest`: `alarm.errors` is 1 in every environment (rdk's default)
+- `live`: `alarm.errors` is 5 in every environment (rdk's default)
 - `made-up-rows`: `alarm.errors` is 1 in every environment (rdk's default)
+- `may-listen`: `alarm.errors` is 1 in every environment (rdk's default)
 
 ## Bootstrap
 
@@ -744,6 +761,28 @@ query as sent, and no token.
 - Call: `words, GET /v1/words, to api, for a login to people with the scope api`
 - Connected from: `smoke`
 
+## Live updates
+
+Pages listen with a login token, over a WebSocket, and functions that connect with `profile: send` send.
+The function's method for a channel is asked once, when a page starts to listen. Someone who loses access
+after that, or signs out, gets messages until the connection ends, which AWS does after 24 hours at most.
+
+- Send only what does little harm if it is seen late, such as IDs, and never content.
+- When someone loses access, change the value in the channel's name.
+- A page has to close its connection when its user signs out.
+- A message can be lost, arrive twice, or come out of order, so a page also has to catch up by itself.
+
+Each channel's name starts with a slash and the name of the live updates in AWS. The functions' log says
+that someone was refused and why, but not who, or which channel. AppSync's own log is off, as it could
+have login tokens in it.
+
+### live Live updates
+
+- Description: Tells the clients that are open which threads changed
+- Who may listen: `a login to people with the scope api, if may-listen allows it`
+- Channel: `changes/<account>, with a Changes`
+- Connected from: `api`, `clients`, `ingest`
+
 ## Addresses for other projects
 
 Each environment publishes these in SSM Parameter Store, as plain text. Every project of
@@ -805,6 +844,9 @@ Connects to:
 - files (s3-bucket)
   - Settings: `folder: mail`, `profile: read-only`
   - Receives: `FILES_BUCKET_ARN`, `FILES_BUCKET_NAME`
+- live (live-updates)
+  - Settings: `profile: send`
+  - Receives: `LIVE_CHANNELS`, `LIVE_HOST`, `LIVE_URL`
 - main (dynamodb-table)
   - Settings: `profile: read-write`, `rows: ["A#*"]`
   - Receives: `MAIN_TABLE_ARN`, `MAIN_TABLE_NAME`
@@ -817,21 +859,28 @@ invocation, and never those of its role, which can do all of the above:
 
 - manifests: What each type registered, to read, and nothing else. None of it is an account's
   - Allows, on main: `profile: read-only`, `rows: ["MODULES"]`
+  - Allows, as every limit here does, the use of: live
 - one-account: The rows of one of the caller's accounts, and nothing else
   - Allows, on main: `profile: read-write`, `rows: ["A#${account}#*"]`
+  - Allows, as every limit here does, the use of: live
   - `${account}` is an id from the caller's own rows of main, which are read for each call: what follows `ACCT#` in the sort key, where the partition key is `LOGIN#${token.iss}#${token.sub}`
 - own-login: The rows of the caller's own login, to read, and nothing else. They say which user it is
   - Allows, on main: `profile: read-only`, `rows: ["LOGIN#${issuer}#${subject}"]`
+  - Allows, as every limit here does, the use of: live
   - `${issuer}` is the claim `iss` of the login token, which the API has checked
   - `${subject}` is the claim `sub` of the login token, which the API has checked
 - stored-files: Listing and reading the files of one of the caller's accounts, and nothing else
   - Allows, on files: `folder: mail/${account}`, `profile: read-only`
+  - Allows, as every limit here does, the use of: live
   - `${account}` is an id from the caller's own rows of main, which are read for each call: what follows `ACCT#` in the sort key, where the partition key is `LOGIN#${token.iss}#${token.sub}`
 
 ### clients (lambda)
 
 Connects to:
 
+- live (live-updates)
+  - Settings: `profile: address`
+  - Receives: `LIVE_CHANNELS`, `LIVE_HOST`, `LIVE_URL`
 - people (user-pool)
   - Settings: `apps: ["web","cli"]`
   - Receives: `PEOPLE_CLI_CLIENT_ID`, `PEOPLE_CLI_SCOPES`, `PEOPLE_ISSUER`, `PEOPLE_LOGIN_URL`, `PEOPLE_WEB_CLIENT_ID`, `PEOPLE_WEB_SCOPES`
@@ -869,6 +918,9 @@ Connects to:
 - files (s3-bucket)
   - Settings: `folder: mail`, `profile: read-only`
   - Receives: `FILES_BUCKET_ARN`, `FILES_BUCKET_NAME`
+- live (live-updates)
+  - Settings: `profile: send`
+  - Receives: `LIVE_CHANNELS`, `LIVE_HOST`, `LIVE_URL`
 - main (dynamodb-table)
   - Settings: `profile: read-only`, `rows: ["ADDR#*"]`
   - Receives: `MAIN_TABLE_ARN`, `MAIN_TABLE_NAME`
@@ -882,15 +934,30 @@ invocation, and never those of its role, which can do all of the above:
 - directory: Who owns which address, and what each type registered, and nothing else. Neither is an account's
   - Allows, on main: `profile: read-only`, `rows: ["ADDR#*"]`
   - Allows, on main: `profile: read-only`, `rows: ["MODULES"]`
+  - Allows, as every limit here does, the use of: live
 - manifests: What each type registered, to read and write, and nothing else
   - Allows, on main: `profile: read-write`, `rows: ["MODULES"]`
-- one-account: The rows of the account that the call names, and adding files to it
+  - Allows, as every limit here does, the use of: live
+- new-files: Adding files to the account that the call names, and changing or reading none
   - Allows, on files: `folder: mail/${account}`, `profile: add-only`
-  - Allows, on main: `profile: read-write`, `rows: ["A#${account}#*"]`
+  - Allows, as every limit here does, the use of: live
   - `${account}` is the field `acct` of the function's input, as its caller sends it
-- stored-files: Listing and reading the files of the account that the call names
+- one-account: The rows of the account that the call names, and listing and reading its files
   - Allows, on files: `folder: mail/${account}`, `profile: read-only`
+  - Allows, on main: `profile: read-write`, `rows: ["A#${account}#*"]`
+  - Allows, as every limit here does, the use of: live
   - `${account}` is the field `acct` of the function's input, as its caller sends it
+
+### live (live-updates)
+
+Connected from:
+
+- api (lambda)
+  - Settings: `profile: send`
+- clients (lambda)
+  - Settings: `profile: address`
+- ingest (lambda)
+  - Settings: `profile: send`
 
 ### made-up-rows (lambda)
 
@@ -922,6 +989,23 @@ Connected from:
   - Settings: `profile: read-write`, `rows: ["A#*","MODULES"]`
 - made-up-rows (lambda)
   - Settings: `profile: read-write`, `rows: ["LOGIN#*","USER#madeupuser","A#madeup1#STATE","A#madeup2#STATE","A#madeup1#OWN","A#madeup2#OWN","ADDR#madeup#*"]`
+- may-listen (lambda)
+  - Settings: `profile: read-only`, `rows: ["LOGIN#*"]`
+
+### may-listen (lambda)
+
+Connects to:
+
+- main (dynamodb-table)
+  - Settings: `profile: read-only`, `rows: ["LOGIN#*"]`
+  - Receives: `MAIN_TABLE_ARN`, `MAIN_TABLE_NAME`
+
+Limits. The function's code gets AWS credentials only by these, for the caller of each
+invocation, and never those of its role, which can do all of the above:
+
+- own-accounts: Nothing that there is. It is here for the list of the caller's own accounts
+  - Allows, on main: `profile: read-only`, `rows: ["LOGIN#${account}#*"]`
+  - `${account}` is an id from the caller's own rows of main, which are read for each call: what follows `ACCT#` in the sort key, where the partition key is `LOGIN#${token.iss}#${token.sub}`
 
 ### people (user-pool)
 

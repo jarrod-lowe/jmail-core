@@ -12,7 +12,7 @@ import (
 )
 
 func TestEditingARowInPlaceChangesNothingElse(t *testing.T) {
-	c := New(dynamodb.NewFromConfig(dynamotest.NewTable(t, dynamotest.Faults{}).Config()), tableName, "a1")
+	c := New(dynamodb.NewFromConfig(dynamotest.NewTable(t, dynamotest.Faults{}).Config()), tableName, "a1", Nobody)
 	full := func() rows.Item {
 		i := item("P", "x")
 		i["list"] = &types.AttributeValueMemberL{Value: []types.AttributeValue{rows.Text("was")}}

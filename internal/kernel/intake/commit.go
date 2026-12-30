@@ -58,19 +58,16 @@ type Committed struct {
 
 // Commit stores a message of the type that registered with this manifest, in the thread and the place that the rules
 // decide. The envelope must have come through contract.ParseEnvelope. A delivery that core has seen changes nothing. Another
-// delivery of a message that is there adds its addresses.
-//
-// The credentials of reading are for listing and reading the account's files, and are used for nothing else. Those that
-// New got are never used for that.
+// delivery of a message that is there adds its addresses. The listeners hear of the message's thread if anything changed.
 //
 // Whatever goes wrong, it can be called again. An error other than ErrNoAccount, ErrPrepareAgain and an InvalidError may
 // come after the message was stored.
-func (i *Intake) Commit(ctx context.Context, reading aws.Config, of contract.Manifest, e contract.Envelope) (Committed, error) {
+func (i *Intake) Commit(ctx context.Context, listeners commit.Listeners, of contract.Manifest, e contract.Envelope) (Committed, error) {
 	if err := storable(e); err != nil {
 		return Committed{}, err
 	}
 	d := delivery{
-		Intake: i, reader: s3.NewFromConfig(reading), kind: of.Type, audience: of.Audience,
+		Intake: i, kind: of.Type, audience: of.Audience,
 		message: MessageID(i.account, of.Type, e.DedupeKey), envelope: e,
 	}
 	// Before the message, as a commit removes this when it adds that. The other way round, neither might be there.
@@ -97,7 +94,7 @@ func (i *Intake) Commit(ctx context.Context, reading aws.Config, of contract.Man
 		return Committed{}, err
 	}
 	committed := Committed{MessageID: d.message}
-	err = commit.New(i.dynamo, i.table, i.account).Do(ctx, func(ctx context.Context, tx *commit.Tx) error {
+	err = commit.New(i.dynamo, i.table, i.account, listeners).Do(ctx, func(ctx context.Context, tx *commit.Tx) error {
 		var err error
 		committed.ThreadID, err = d.decide(ctx, tx)
 		return err
@@ -125,7 +122,6 @@ func storable(e contract.Envelope) error {
 // delivery is one delivery of a message.
 type delivery struct {
 	*Intake
-	reader   *s3.Client // the only one that lists and reads files
 	kind     string
 	audience contract.Audience // the type's
 	message  string
@@ -244,7 +240,7 @@ func (d *delivery) keepEnvelope(ctx context.Context) error {
 	hash := sha256.Sum256(data)
 	d.kept = envelopeFile + hex.EncodeToString(hash[:])
 	for try := 1; ; try++ {
-		_, err = d.Intake.files.PutObject(ctx, &s3.PutObjectInput{
+		_, err = d.adder.PutObject(ctx, &s3.PutObjectInput{
 			Bucket: &d.bucket, Key: aws.String(files.OfMessage(d.account, d.message) + d.kept), Body: bytes.NewReader(data),
 			ContentType: aws.String("application/json"), IfNoneMatch: aws.String("*"),
 			ChecksumSHA256: aws.String(base64.StdEncoding.EncodeToString(hash[:])),

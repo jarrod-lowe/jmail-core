@@ -45,7 +45,7 @@ func (h *Handler) ModifyThreads(
 		return nil, err
 	}
 
-	results, err := modify.New(dynamodb.NewFromConfig(config), h.table, request.Acct, user.ID).
+	results, err := modify.New(dynamodb.NewFromConfig(config), h.table, request.Acct, user.ID, h.listeners(config)).
 		Do(ctx, request.IdempotencyKey, changes)
 	switch {
 	case errors.Is(err, modify.ErrKeyUsed):

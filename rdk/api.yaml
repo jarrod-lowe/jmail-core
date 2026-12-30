@@ -8,6 +8,7 @@ connections:
     - { profile: read-only, rows: ["LOGIN#*", "MODULES"] }
   files:
     - { profile: read-only, folder: mail }
+  live: [{ profile: send }] # AWS can't hold this to one account, so the code has to name the right one
 limits:
   # It has no value of the caller's, as this is the same for everyone: nothing in it is private.
   manifests:
@@ -31,7 +32,7 @@ limits:
         sort: "ACCT#${account}"
     allow:
       main: [{ profile: read-write, rows: ["A#${account}#*"] }]
-  # Apart from one-account, as in ingest, so that each call gets credentials only for what it reads.
+  # Apart from one-account, so that each call gets credentials only for what it reads.
   stored-files:
     description: Listing and reading the files of one of the caller's accounts, and nothing else
     values:

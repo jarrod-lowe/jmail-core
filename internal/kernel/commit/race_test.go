@@ -68,7 +68,7 @@ func race(t *testing.T, config aws.Config, table string) {
 	for w := range workers {
 		random := rand.New(rand.NewPCG(seed, uint64(w)))
 		group.Go(func() {
-			c := New(client, table, "a1")
+			c := New(client, table, "a1", Nobody)
 			if w == 0 { // gives up at the first conflict, so that there are some that did
 				c.wait = func(context.Context, int) error { return ErrConflict }
 			}
