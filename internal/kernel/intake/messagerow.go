@@ -9,6 +9,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/jarrod-lowe/jmail-core/contract"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
@@ -152,6 +153,10 @@ func (d *delivery) threadRow(key rows.Item, contentRev string) rows.Item {
 	key["count"] = rows.Number(1)
 	key["types"] = &types.AttributeValueMemberM{Value: rows.Item{d.kind: rows.Number(1)}}
 	key["contentRev"] = rows.Text(contentRev)
+	// REMOVE IN STEP 5.3 of docs/design/IMPLEMENTATION-PLAN.md, when rules choose the place. Until then every message
+	// goes in the inbox: one that is suspect, so that it isn't hidden, and one of the account's own.
+	place := lists.Inbox
+	key[lists.Labels] = &types.AttributeValueMemberM{Value: rows.Item{place: lists.Entry("core", d.now().UnixMilli())}}
 	return key
 }
 

@@ -106,6 +106,20 @@ func ThreadKey(account, thread string) Item {
 	return Item{PK: Text(threadPartition(account, thread)), SK: Text("META")}
 }
 
+// ThreadInList is the key of the row that puts a thread in a list, which is any label. A list's threads sort by the time
+// of their last message.
+func ThreadInList(account, list, thread string, lastAt time.Time) Item {
+	return Item{
+		PK: Text("A#" + account + "#L#" + list), SK: Text(fmt.Sprintf("%015d#%s", lastAt.UnixMilli(), thread)),
+	}
+}
+
+// MonthKey is the key of the row with what one month of a list adds up to. Months are in UTC, whatever the account's
+// time zone, so that a client and core agree on them.
+func MonthKey(account, list string, at time.Time) Item {
+	return Item{PK: Text("A#" + account + "#MONTH#" + list), SK: Text(at.UTC().Format("2006-01"))}
+}
+
 // PrepKey is the key of the row that says which files were promised for a message.
 func PrepKey(account, message string) Item {
 	return Item{PK: Text("A#" + account + "#PREP"), SK: Text(message)}
