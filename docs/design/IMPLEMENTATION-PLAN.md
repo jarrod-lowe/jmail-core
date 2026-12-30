@@ -181,7 +181,7 @@ hybrid](ARCHITECTURE-CANDIDATES.md#two-hybrids-are-worth-keeping-in-view), befor
 | --- | --- | --- | --- |
 | 2.1 🔑 | core | User pool, managed login and app client, with [every setting in SECURITY.md](architecture/SECURITY.md#sessions). The app client is for the command line, so it returns to `localhost` | Someone made by hand can add a passkey and log in. **Done (2026-12-30)** |
 | 2.2 🔑 | core | [A way for the tests to log in](RDK-REQUIREMENTS.md#the-test-login) with no person there | The tests after a deploy get a token with our scope. It reaches nothing in prod, as rdk makes no test login there. **Done (2026-12-30)** |
-| 2.3 | core | `/v1/*` needs a login token with jmail's own scope. The tests after each deploy, `make cold-start`, and how `make sample` reads the list, now log in this way. It adds a second test login, with a scope that no call uses, and real calls replace 2.2's check of the token | No token, an ID token and a token without the scope are each refused |
+| 2.3 | core | `/v1/*` needs a login token with jmail's own scope. The tests after each deploy, `make cold-start`, and how `make sample` reads the list, now log in this way. It adds a second test login, with a scope that no call uses, and real calls replace 2.2's check of the token | No token, an ID token and a token without the scope are each refused. **Done (2026-12-30)** |
 | 2.4 | core | Rows for users, logins and memberships. The operator command that creates a user and links an issuer and `sub`. `startup` reads them | Startup names the user and account. A valid login with no rows gets `forbidden`. A test login shows this in test, as prod has none |
 | 2.5 | core | The `jmail` command: `jmail login` opens Cognito's page in a browser, using a maintained OAuth library. `jmail call GET '/threads?list=inbox'` calls anything and prints the reply | You drive the API as yourself. No token is printed or left readable by others. **`jmail login` and `jmail logout` are done (2026-12-30):** the owner used both with the real login pages. **`jmail call` is written (2026-12-30),** but not yet tried with a real account, which waits for 2.4 |
 | 2.6 | core | The OpenAPI document, starting with `startup` and the errors. Tests check replies against it | A reply that doesn't match fails CI. **Done (2026-12-30)** |
@@ -194,6 +194,13 @@ and matches. The owner was added by hand, saved a passkey and logged in again wi
   [people.yaml](../../rdk/people.yaml) and in [`cmd/jmail`](../../cmd/jmail/cognito.go), which have to agree.
 - **A login lasts 30 days,** which is rdk's default.
 - **The login address is Cognito's own.** Moving to a domain name of our own means that everyone adds their passkeys again.
+
+**2.3 is proved** (2026-12-30). The tests after a deploy show that no token gets a 401, and one without the scope a 403,
+both from AWS. No test login gives an ID token, so the owner tried their own by hand: AWS refused it, and let their access
+token through. `make sample` and `make cold-start` have run with the test login.
+
+**For 2.4:** neither test login shows a valid login with no rows. `tester` has rows, and AWS refuses `outsider` before core
+sees it. So that needs a third, with the scope `api`.
 
 One general `jmail call` is enough for the whole plan, so no later goal needs work on the command.
 
@@ -228,7 +235,7 @@ any of the email work. The email and `ses-mail` PRs can go on beside core's.
 | 3.6 | core | `messages:commit`: stores the envelope, then the message, a thread of its own and the log row | The same delivery sent twice, or killed at any step, leaves one message. **Done (2026-12-30)** |
 | 3.7 | core | Commits also write the list rows (`inbox`, `all`, `unread`) and each month's totals. `startup` and `GET /threads` read them | Newest first, one page, with the right unread count. **Done (2026-12-30)** |
 | 3.8 | core | `typekit`, also a tagged module: the signed client. `make sample` sends a sample message through it | **It comes back from `GET /threads`**. **Done (2026-12-30)** |
-| 3.9 | core | [Registration](architecture/TYPE-CONTRACT.md#1-registration): core takes a type's manifest, and `typekit` sends it. `startup` lists the types, and `GET /v1/words` gives their [words and core's](architecture/PROTOCOL.md#languages) | A bad manifest is refused, and the last good one stays. So is an incomplete `en`, or a changed `audience`. `contract` finds the first two in CI. **All built (2026-12-30).** `startup`'s types and `GET /v1/words` are still to be tried in AWS |
+| 3.9 | core | [Registration](architecture/TYPE-CONTRACT.md#1-registration): core takes a type's manifest, and `typekit` sends it. `startup` lists the types, and `GET /v1/words` gives their [words and core's](architecture/PROTOCOL.md#languages) | A bad manifest is refused, and the last good one stays. So is an incomplete `en`, or a changed `audience`. `contract` finds the first two in CI. **Done (2026-12-30)** |
 | 3.10 🔑 | email | New repo: an rdk project with nothing in it, with the same checks as core | An empty apply succeeds |
 | 3.11 🔑 | email | The queue `received`, its dead-letter queue and alarm, and a `receive` that always fails. Publishes the queue's address. **Done (2026-12-30),** alarm included. It doesn't publish `receive`'s role: `ses-mail` [works out the name](architecture/SES-MAIL-CHANGES.md#3-an-endpoint-for-the-raw-email) | A hand-made event ends in the dead-letter queue (**it does**), and the alarm reaches you (**it does**, through Pushover) |
 | 3.12 | `ses-mail` | [Changes 3 and 4](architecture/SES-MAIL-CHANGES.md): the raw-email endpoint and its published address. Off unless an environment names its jmail, as it does for JMAP today. **Done (2026-12-30)** in test. Prod's comes with 3.22 | A link opens that one email. Any role but `receive` is refused (**both are so**, with a stand-in for `receive` until 3.18). **`ses-mail` prod still deploys, with it off** (its plan shows no changes) |
