@@ -466,12 +466,13 @@ joined it already, that is the one. So the same rule can act on that thread. It 
 The first `joinThread` that can be done wins. **One that can't isn't a choice.** It can't when:
 
 - **The thread you picked is being deleted, or gone.** If it was merged, the message goes to the one it was merged into.
-- **The thread is in `spam`,** unless [everything in it is from this same verified
-  sender](DATA-MODEL.md#trash-spam-and-new-mail).
 - **The message is `suspect`,** whatever became of "Suspect mail". It can only start a thread of its own.
 - **The thread has [20 open messages](ORGANISING.md#messages-to-be-done),** and this would be another.
 
-**For a message of yours, those about `spam` and `suspect` don't apply,** as they are there to keep strangers out.
+**A thread in `spam` can be joined like any other** (the owner, 2026-12-31). That core refused it is superseded. "More spam"
+looks at [who all its mail is from](DATA-MODEL.md#trash-spam-and-new-mail) first, and "Join" never finds one.
+
+**For a message of yours, the one about `suspect` doesn't apply,** as it is there to keep strangers out.
 
 **A rule may join mail to a thread without checking who sent it** (the owner, 2026-12-29), and [that has a
 danger](#what-core-doesnt-stop). A careful one has `if message.from is` or `if contacts.labels contains` above its
@@ -748,8 +749,8 @@ Mail in `trash` and `spam` is deleted unseen by ["Emptying"](#the-starting-rules
 - **Blocking a sender is putting the label "Blocked" on them** in [your contacts](ORGANISING.md#contacts), or on a whole
   domain (the owner, 2026-12-29). A new account starts with that label, an ordinary one, and with the rule "Blocked
   senders". It goes by `message.claimedFrom`, as forging a blocked address shouldn't get through.
-- **A thread they put in `spam` has the same [protections](DATA-MODEL.md#trash-spam-and-new-mail)** as any other:
-  somebody else's message can't join it.
+- **With the starting rules, somebody else's message [doesn't join](DATA-MODEL.md#trash-spam-and-new-mail) a thread they put
+  in `spam`.**
 - **Core saves such a rule like any other.** [The preview](#making-one) gives what it matches, and when that would be
   deleted. `GET /rules` gives how many threads each rule has put there that aren't deleted yet.
 
@@ -867,7 +868,8 @@ stops these:
   something arrives.
 - **A rule for `thread.moved` that deletes.** If another moves whole threads for an email, that email deletes a thread.
 - **A rule that joins mail to a thread without [checking who sent it](#joining-a-thread).** Anybody who writes what it
-  looks for is then in that thread, beside the real mail, and whatever else the rule says is done to it.
+  looks for is then in that thread, beside the real mail, and whatever else the rule says is done to it. **If the thread is in
+  `spam`, so is that mail, and you may never see it** (the owner, 2026-12-31).
 - **A rule that deletes by place, below "Its time".** It would delete what was just moved to `trash`, as `next` is
   gone by then. So "Emptying" goes first (the owner, 2026-12-29).
 - **Turning off, deleting or moving a rule that others need,** as with ["Blocked senders"](#the-starting-rules).
@@ -1018,6 +1020,7 @@ reading](#how-rules-are-shown-here):
 | [Doubtful mail](#doubtful-mail), **turned off** | `run` email; `if` `email.scan` is `["unsure", "unchecked"]`; `joinThread thread=new`; `moveThread thread=joinThread.thread place=spam`; `stop` |
 | [Spam check](#spam-check), later | `run` message; `if` `message.type` is email; `run` contacts, `email=message.from`; `if` `contacts.id` missing; `run` spam; `if` `spam.score` atLeast 90; `joinThread thread=new`; `moveThread thread=joinThread.thread place=spam`; `stop` |
 | Replies to you | `run` findThread; `if` `findThread.youWrote` is true; `joinThread thread=findThread.thread` |
+| More spam | `run` message; `run` findThread; `run` thread, `thread=findThread.inSpam`; `if` `thread.onlyFrom` is `message.from`; `joinThread thread=findThread.inSpam` |
 | Join | `run` findThread; `if` `findThread.thread` exists; `joinThread thread=findThread.thread` |
 | Answers | `run` message; `run` thread, `thread=message.thread`; `if` `thread.place` is `["listen", "desk", "think", "day"]`; `if` `message.automatic` isNot true; `moveThread thread=message.thread place=now` |
 | Back again | `run` message; `run` thread, `thread=message.thread`; `if` `thread.place` is `["archive", "trash"]`; `moveThread thread=message.thread place=inbox` |
@@ -1051,6 +1054,7 @@ reading](#how-rules-are-shown-here):
 - **"Join":** each message that no other rule joins gets [a thread of its own](#after-everything), in `inbox`. It is
   in none until the list is over, so a rule that acts on `message.thread` does nothing for it. It isn't summarised,
   but still notifies.
+- **"More spam":** more mail in a thread that you put in `spam` starts one of its own, in `inbox`.
 - **"Suspect mail":** forged mail is in `inbox`, and is summarised like the rest. It still [joins
   nothing](#joining-a-thread).
 - **"Spam check":** spam may join a real thread by a reply header.

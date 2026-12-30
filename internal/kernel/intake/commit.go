@@ -309,8 +309,8 @@ func (d *delivery) addMessage(ctx context.Context, tx *commit.Tx) (string, error
 		return "", err
 	}
 	message[threadBy] = rows.Text(p.threadBy)
-	if p.other != "" && thread == p.found {
-		message[alsoIn] = rows.Text(p.other)
+	if p.found != nil && p.found.Other != "" && thread == p.found.Thread {
+		message[alsoIn] = rows.Text(p.found.Other)
 	}
 	after := maps.Clone(before)
 	if isNew {

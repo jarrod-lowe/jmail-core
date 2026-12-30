@@ -461,20 +461,19 @@ hasn't moved, and doing both again does no harm.
 only if it and the message that reserved it share a participant besides the account's own addresses, which are those it
 holds and those that either was delivered to. The price is that two people who each answer only the account, about
 something core never saw, are in two threads (the owner, 2026-12-31). Of the stored message, only the participants [in
-its row](DATA-MODEL.md#commits) count: the first 100, its senders first. And a thread in spam takes a new message only
-[from the same verified sender](DATA-MODEL.md#trash-spam-and-new-mail).
+its row](DATA-MODEL.md#commits) count: the first 100, its senders first. And a thread in spam is never the `thread` that
+this finds.
 
-A key that leads to a thread being purged counts as absent. So does one that leads to a thread in spam, unless this
-message [may join it](DATA-MODEL.md#trash-spam-and-new-mail), and the next key is tried. In a weak key, only that
-thread's entry does.
+A key that leads to a thread being purged or in spam counts as absent, and the next key is tried. In a weak key, only that
+thread's entry does. **If no key leads to a thread that counts, `findThread` also gives the first one in spam, as `inSpam`**
+(the owner, 2026-12-31). [A rule](DATA-MODEL.md#trash-spam-and-new-mail) decides whether to join that.
 
 If the keys lead to two threads, the first wins and core records a merge candidate, unless a rule of the user's chose
 the thread. It is `alsoIn`, in the row of the message. Acting on it is the later merge feature. **Until then two threads
 that are both there stay apart** (the owner, 2026-12-31). So if each message names only the one before it, three of them
 can make two threads. If each names all of them, as replies to email mostly do, they make one in any order.
 
-**Built so far** (5.3), in `internal/kernel/threading`: all of this but `wantedThread`, and which messages may join a
-thread in spam (5.4): until then none may.
+**Built so far** (5.4), in `internal/kernel/threading`: all of this but `wantedThread`.
 
 ## 3. Events from core
 

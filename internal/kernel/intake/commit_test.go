@@ -293,7 +293,8 @@ func TestCommitStoresAMessage(t *testing.T) {
 			same(t, "the thread", item, rows.Item{
 				rows.PK: rows.Text("A#a1#T#" + got.ThreadID), rows.SK: rows.Text("META"), rows.Rev: rows.Text(rev), "contentRev": rows.Text(rev),
 				"subject": rows.Text("A title"), "preview": rows.Text("A preview"), "unread": boolean(true), "count": rows.Number(1),
-				"first": rows.Text("001798589700123#" + got.MessageID), "last": rows.Text("001798589700123#" + got.MessageID),
+				"onlyFrom": mapValue(rows.Item{"kind": rows.Text("madeup"), "value": rows.Text("someone@madeup.example")}),
+				"first":    rows.Text("001798589700123#" + got.MessageID), "last": rows.Text("001798589700123#" + got.MessageID),
 				"lastIn": rows.Text("001798589700123#" + got.MessageID), "lastAt": rows.Number(1798589700123), "types": mapValue(rows.Item{"madeup": rows.Number(1)}),
 				"labels": mapValue(rows.Item{"inbox": mapValue(rows.Item{"by": rows.Text("core"), "at": rows.Number(now.UnixMilli())})}),
 				"people": listOf([]types.AttributeValue{mapValue(rows.Item{

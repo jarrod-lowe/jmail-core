@@ -144,6 +144,30 @@ const (
 // youWrote is in the row of a thread in which the account has written to somebody.
 const youWrote = "youWrote"
 
+// onlyFrom is in the row of a thread if everything that came in is from one address, and that is sure: the address. If a
+// message came in and there is none, that isn't so, or the thread is from before step 5.4.
+const onlyFrom = "onlyFrom"
+
+// sender is the address that the message is from, if its type vouches for it.
+func (d *delivery) sender() (contract.Address, bool) {
+	var senders []contract.Address
+	for _, p := range d.envelope.Participants {
+		if p.Role == contract.RoleFrom {
+			senders = append(senders, p.Address)
+		}
+	}
+	if d.envelope.SenderVerified != contract.VerifiedYes || len(senders) != 1 {
+		return contract.Address{}, false
+	}
+	return senders[0], true
+}
+
+// addressOf reads an address in a thread's row. It has more than these in some places.
+func addressOf(value types.AttributeValue) contract.Address {
+	address := fields(value)
+	return contract.Address{Kind: text(address["kind"]), Value: text(address["value"])}
+}
+
 // addTo changes a thread's row to have this message too. The row comes out the same whichever message came first. It
 // mustn't change what is inside a value, as the row from before has that too.
 func (d *delivery) addTo(thread rows.Item, contentRev string) {
@@ -166,6 +190,15 @@ func (d *delivery) addTo(thread rows.Item, contentRev string) {
 		people = newestPeople(append(d.people(at), people...))
 	}
 	thread["people"] = listOf(people)
+	if in {
+		from, sure := d.sender()
+		switch {
+		case !sure || thread[lastIn] != nil && addressOf(thread[onlyFrom]) != from:
+			delete(thread, onlyFrom)
+		default:
+			thread[onlyFrom] = mapValue(rows.Item{"kind": rows.Text(from.Kind), "value": rows.Text(from.Value)})
+		}
+	}
 	if in && at > text(thread[lastIn]) {
 		thread[lastIn], thread["unread"] = rows.Text(at), &types.AttributeValueMemberBOOL{Value: true}
 	}
@@ -209,8 +242,7 @@ func newestPeople(people []types.AttributeValue) []types.AttributeValue {
 	})
 	had := map[contract.Address]bool{}
 	people = slices.DeleteFunc(people, func(v types.AttributeValue) bool {
-		person := fields(v)
-		address := contract.Address{Kind: text(person["kind"]), Value: text(person["value"])}
+		address := addressOf(v)
 		twice := had[address]
 		had[address] = true
 		return twice
