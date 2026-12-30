@@ -9,3 +9,5 @@ aws:
 environments:
   test:
     region: ap-southeast-2
+    # Alarms go to the owner's Pushover, through the topic that ses-mail's alarms use, in another account.
+    alarm_topic: "arn:aws:sns:ap-southeast-2:453430506965:Pushover"
