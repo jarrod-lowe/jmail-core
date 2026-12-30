@@ -1,0 +1,25 @@
+[
+  {"id": "no-thread", "when": "message.arrives", "name": "No thread yet",
+    "description": "Nothing above joined the message to a thread, so it starts one.",
+    "steps": [
+      {"run": "message", "args": {"message": {"ref": "trigger.message"}}},
+      {"if": ["message.thread", "missing"]},
+      {"do": "joinThread", "args": {"message": {"ref": "trigger.message"}, "thread": {"id": "new"}}}
+    ]},
+  {"id": "no-place", "when": "message.arrives", "name": "No place yet",
+    "description": "It is in a new thread, and nothing above gave that a place.",
+    "steps": [
+      {"run": "message", "args": {"message": {"ref": "trigger.message"}}},
+      {"run": "thread", "args": {"thread": {"ref": "message.thread"}}},
+      {"if": ["thread.place", "missing"]},
+      {"do": "moveThread", "args": {"thread": {"ref": "message.thread"}, "place": {"id": "inbox"}}}
+    ]},
+  {"id": "not-left-in-trash", "when": "message.arrives", "name": "Not left in Trash",
+    "description": "New mail joined a thread in trash, and nothing above chose a place for it. Left there, it would be deleted unseen. A rule that chose trash for this message has already won.",
+    "steps": [
+      {"run": "message", "args": {"message": {"ref": "trigger.message"}}},
+      {"run": "thread", "args": {"thread": {"ref": "message.thread"}}},
+      {"if": ["thread.place", "is", [{"id": "trash"}]]},
+      {"do": "moveThread", "args": {"thread": {"ref": "message.thread"}, "place": {"id": "inbox"}}}
+    ]}
+]
