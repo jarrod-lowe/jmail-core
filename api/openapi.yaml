@@ -424,7 +424,7 @@ components:
       in: header
       required: true
       description: |
-        The client makes it up, by chance, for each new request, and sends the same one to repeat it. It is kept apart for
+        The client makes up a random one for each new request, and sends the same one to repeat it. It is kept apart for
         each account
       schema: { type: string, maxLength: 255, pattern: "^[!-~]{1,255}$" }
       example: 01981c4e-7a55-7c1e-9f0e-2f6b8a3f5d10
