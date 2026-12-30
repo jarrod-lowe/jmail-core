@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
@@ -31,6 +32,8 @@ type placing struct {
 	place  string           // the one that its thread is in, once it has one
 	// The rules that decided, or core.
 	threadBy, placeBy string
+	read              bool // whether the message is
+	readBy            string
 }
 
 // modules are what a rule can run, and actions what it can do. "Built-in modules" in MODULES.md and "Actions" in RULES.md
@@ -40,27 +43,84 @@ var (
 		"message": (*placing).ofMessage, "findThread": (*placing).findThread, "thread": (*placing).ofThread,
 	}
 	actions = map[string]func(p *placing, ctx context.Context, by string, args rules.Values) (rules.Values, error){
-		"joinThread": (*placing).join, "moveThread": (*placing).move,
+		"joinThread": (*placing).join, "moveThread": (*placing).move, "setMessage": (*placing).set,
 	}
 )
 
 // placed runs the rules. Whatever they do, the message has a thread after it, and that a place.
 func (d *delivery) placed(ctx context.Context, tx *commit.Tx, finder *threading.Finder) (*placing, error) {
-	p := &placing{delivery: d, tx: tx, finder: finder, fresh: strings.ToLower(rand.Text())}
-	if d.envelope.Direction == contract.DirectionIn { // the rules for one of the account's own come in step 11.7
-		if _, err := p.run(ctx, rules.Starting, ""); err != nil {
-			return nil, err
-		}
-	}
-	crashed, err := p.run(ctx, rules.After, lists.ByCore)
+	own := d.envelope.Direction == contract.DirectionOut
+	p := &placing{delivery: d, tx: tx, finder: finder, fresh: strings.ToLower(rand.Text()), read: own}
+	crashed, err := p.runAll(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if crashed {
+		p.read = own
 	}
 	if crashed || p.thread == "" || p.place == "" {
 		p.thread, p.threadBy = p.fresh, lists.ByCore
 		p.place, p.placeBy = labels.Inbox, lists.ByCore
 	}
 	return p, nil
+}
+
+// PlaceAgain gives a thread's row with the thread where these messages take it, as though they had come in just now, in
+// this order. Somebody moved the thread, and hadn't seen them. "Moving a thread that has just changed" in ORGANISING.md
+// says why. The rules decide only about its place, and the change must have read the thread's row. The messages are the parts
+// of their rows in PlaceAgainNeeds.
+func PlaceAgain(ctx context.Context, tx *commit.Tx, account, id string, thread rows.Item, messages []rows.Item, at int64) (rows.Item, error) {
+	for _, message := range messages {
+		d := &delivery{
+			Intake: &Intake{account: account}, message: strings.TrimPrefix(text(message[rows.PK]), rows.MessagePartition(account, "")),
+			envelope: envelopeOf(message),
+		}
+		was := lists.Place(thread)
+		p := &placing{delivery: d, tx: tx, found: &threading.Found{Thread: id}, thread: id, place: was}
+		crashed, err := p.runAll(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if crashed {
+			p.place, p.placeBy = labels.Inbox, lists.ByCore
+		}
+		if p.place != was {
+			thread = lists.Move(thread, p.place, p.placeBy, at)
+		}
+	}
+	return thread, nil
+}
+
+// PlaceAgainNeeds are the parts of a message's row that the modules of rules need.
+var PlaceAgainNeeds = []string{rows.PK, "direction", "participants", "senderVerified", "variables"}
+
+// envelopeOf gives what those parts have of a message's envelope.
+func envelopeOf(message rows.Item) contract.Envelope {
+	e := contract.Envelope{
+		Direction: contract.Direction(text(message["direction"])), SenderVerified: contract.Verified(text(message["senderVerified"])),
+		Variables: map[string]any{},
+	}
+	for _, p := range list(message["participants"]) { // the senders are first, so a cut list has them
+		e.Participants = append(e.Participants, contract.Participant{
+			Role: contract.Role(text(fields(p)["role"])), Address: addressOf(fields(p)["address"]),
+		})
+	}
+	for name, value := range fields(message["variables"]) {
+		if yes, ok := value.(*types.AttributeValueMemberBOOL); ok { // no module gives any other yet
+			e.Variables[name] = yes.Value
+		}
+	}
+	return e
+}
+
+// runAll runs the starting rules, and core's own after them. It says whether those crashed.
+func (p *placing) runAll(ctx context.Context) (crashed bool, err error) {
+	if p.envelope.Direction == contract.DirectionIn { // the rules for one of the account's own come in step 11.7
+		if _, err := p.run(ctx, rules.Starting, ""); err != nil {
+			return false, err
+		}
+	}
+	return p.run(ctx, rules.After, lists.ByCore)
 }
 
 // run runs a list of rules. What they decide is by each rule, or by this. If the code crashes, what they had decided
@@ -95,7 +155,7 @@ func (p *placing) run(ctx context.Context, list []rules.Rule, by string) (crashe
 
 // ofMessage gives what every message has, of whatever type.
 func (p *placing) ofMessage(context.Context, rules.Values) (rules.Values, error) {
-	values := rules.Values{}
+	values := rules.Values{"incoming": p.envelope.Direction == contract.DirectionIn}
 	for _, name := range []string{contract.VariableSuspect, contract.VariableAutomatic} {
 		if yes, ok := p.envelope.Variables[name].(bool); ok {
 			values[name] = yes
@@ -182,6 +242,18 @@ func (p *placing) move(_ context.Context, by string, args rules.Values) (rules.V
 	place := idOf(args["place"])
 	if p.placeBy == "" && p.thread != "" && idOf(args["thread"]) == p.thread && labels.IsPlace(place) {
 		p.place, p.placeBy = place, by
+	}
+	return nil, nil
+}
+
+// set marks the message read or unread, unless a rule above did. Later steps add other fields.
+func (p *placing) set(_ context.Context, by string, args rules.Values) (rules.Values, error) {
+	read, ok := args["read"].(bool)
+	if !ok {
+		return nil, rules.ErrUnknown
+	}
+	if p.readBy == "" && idOf(args["message"]) == p.message {
+		p.read, p.readBy = read, by
 	}
 	return nil, nil
 }

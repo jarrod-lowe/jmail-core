@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
@@ -407,6 +408,74 @@ func TestWhatNoRuleCanDo(t *testing.T) {
 	}
 }
 
+func marks(read bool) rules.Step {
+	return rules.Step{Do: "setMessage", Args: map[string]any{"message": ref("trigger.message"), "read": read}}
+}
+
+// isRead checks whether a message is read, and whether its thread is.
+func (w *world) isRead(stored Committed, message, thread bool) {
+	w.Helper()
+	for _, row := range w.rows("M#" + stored.MessageID) {
+		same(w.T, "whether the message is read", rows.Item{"read": row["read"]}, rows.Item{"read": boolean(message)})
+	}
+	same(w.T, "whether the thread is unread", rows.Item{"unread": w.rowOf(stored.ThreadID)["unread"]}, rows.Item{"unread": boolean(!thread)})
+}
+
+// A message that comes late is one that nobody has seen, whatever its time.
+func TestTheRuleNewMailIsUnread(t *testing.T) {
+	w := newWorld(t)
+	_, first := w.stores(said(t, 1, "ana"))
+	w.isRead(first, false, false)
+	row := w.rowOf(first.ThreadID)
+	row["unread"] = boolean(false)
+	w.put(row)
+	late := said(t, 0, "ben")
+	late.envelope.Threading.Weak = nil
+	_, got := w.stores(late)
+	if got.ThreadID != first.ThreadID {
+		t.Fatal("it is in another thread")
+	}
+	w.isRead(got, false, false)
+
+	mine := said(t, 2, "me")
+	mine.envelope.Direction = contract.DirectionOut
+	_, own := w.stores(mine)
+	w.isRead(own, true, true)
+}
+
+// A rule can mark mail read. That never hides something else that is unread, and the first rule to choose decides.
+func TestARuleThatMarksRead(t *testing.T) {
+	w := newWorld(t)
+	was := rules.Starting
+	alone, unread := rules.Rule{ID: "r", Steps: []rules.Step{marks(true), marks(false)}}, said(t, 1, "ana")
+	with(t, &rules.Starting, append([]rules.Rule{alone}, was...)...)
+	_, first := w.stores(said(t, 0, "ana"))
+	w.isRead(first, true, true)
+
+	rules.Starting = was
+	_, second := w.stores(unread)
+	if second.ThreadID != first.ThreadID {
+		t.Fatal("it is in another thread")
+	}
+	w.isRead(second, false, false)
+	newest := text(w.rowOf(first.ThreadID)[lastIn])
+
+	rules.Starting = append([]rules.Rule{alone}, was...)
+	_, third := w.stores(said(t, 2, "ana"))
+	w.isRead(third, true, false)
+	if after := w.rowOf(first.ThreadID); text(after[lastIn]) != newest || w.number(after[arrived]).Int64() != 3 {
+		t.Error("the thread's read state is no longer that of the unread message, or the read one has no number")
+	}
+
+	rules.Starting = append([]rules.Rule{{ID: "other", Steps: []rules.Step{
+		{Do: "setMessage", Args: map[string]any{"message": id(first.MessageID), "read": true}},
+		{Do: "setMessage", Args: map[string]any{"message": ref("trigger.message"), "read": "yes"}},
+		marks(true),
+	}}}, was...)
+	_, fourth := w.stores(said(t, 3, "ana"))
+	w.isRead(fourth, false, false) // another message isn't the rule's, and what it doesn't know ends it
+}
+
 // Mail that a rule starts a thread in spam with has no keys either, though its type didn't suspect it.
 func TestSpamByARuleHasNoKeys(t *testing.T) {
 	w := newWorld(t)
@@ -448,10 +517,35 @@ func TestTheRulesCrash(t *testing.T) {
 			if (got.ThreadID == first.ThreadID) != c.sameThread {
 				t.Errorf("whether it joined isn't %t", c.sameThread)
 			}
+			w.isRead(got, false, false)
 			if text(row[threadBy]) != c.thread || lists.Place(w.rowOf(got.ThreadID)) != "inbox" {
 				t.Error("it isn't in the inbox, or its thread was chosen by something else")
 			}
 		})
+	}
+}
+
+// A thread that somebody moves, with mail that they hadn't seen, is then where it is seen too.
+func TestTheRulesCrashOnAMove(t *testing.T) {
+	modules["crash"] = func(*placing, context.Context, rules.Values) (rules.Values, error) { panic("made up") }
+	defer delete(modules, "crash")
+	with(t, &rules.After, rules.Rule{ID: "crash", Steps: []rules.Step{{Run: "crash"}}})
+	w := newWorld(t)
+	row, stored := w.stores(said(t, 0, "ana"))
+	client := dynamodb.NewFromConfig(w.aws.Config())
+	err := commit.New(client, "main", "a1", commit.Nobody).Do(t.Context(), func(ctx context.Context, tx *commit.Tx) error {
+		thread, err := get(ctx, tx, rows.ThreadKey("a1", stored.ThreadID))
+		if err != nil {
+			return err
+		}
+		after, err := PlaceAgain(ctx, tx, "a1", stored.ThreadID, lists.Move(thread, "archive", lists.ByYou, 1), []rows.Item{row}, 2)
+		if place := lists.Place(after); err == nil && place != "inbox" {
+			t.Errorf("it is in %s", place)
+		}
+		return err
+	})
+	if err != nil {
+		t.Error(err)
 	}
 }
 

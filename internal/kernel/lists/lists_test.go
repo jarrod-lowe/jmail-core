@@ -78,3 +78,15 @@ func TestFingerprint(t *testing.T) {
 		t.Errorf("the fingerprint is %#x", got)
 	}
 }
+
+func TestArrived(t *testing.T) {
+	if n := Arrived(rows.Item{"count": rows.Number(3), "arrived": rows.Number(0)}); n != 0 {
+		t.Errorf("the thread's number is %d", n)
+	}
+	if n := Arrived(rows.Item{"count": rows.Number(3)}); n != 3 {
+		t.Errorf("without one it is %d", n)
+	}
+	if n := Arrived(nil); n != 0 {
+		t.Errorf("that of no thread is %d", n)
+	}
+}

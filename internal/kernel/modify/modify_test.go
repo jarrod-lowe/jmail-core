@@ -138,14 +138,18 @@ func (w *world) said(conversation string, direction contract.Direction, at time.
 // this makes one that came in into that.
 func (w *world) answered(conversation, thread string, at time.Time) {
 	w.Helper()
-	newest := w.row(rows.ThreadKey(w.account, thread))["lastIn"]
+	before := w.row(rows.ThreadKey(w.account, thread))
 	stored := w.said(conversation, in, at)
 	if stored.ThreadID != thread {
 		w.Fatal("the answer isn't in the thread")
 	}
-	w.Change(stored.MessageID, func(row rows.Item) { row["direction"], row["read"] = rows.Text(string(out)), yes(true) })
+	w.Change(stored.MessageID, func(row rows.Item) {
+		row["direction"], row["read"] = rows.Text(string(out)), yes(true)
+		delete(row, arrived)
+	})
+	w.put(rows.MessageInThread(w.account, thread, stored.MessageID, at))
 	row := w.row(rows.ThreadKey(w.account, thread))
-	row["lastIn"] = newest
+	row[lastIn], row[arrived], row["unread"] = before[lastIn], before[arrived], before["unread"]
 	w.put(row)
 }
 

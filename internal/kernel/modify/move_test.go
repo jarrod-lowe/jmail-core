@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"slices"
 	"strconv"
@@ -18,7 +19,6 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/intake"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
-	"github.com/jarrod-lowe/jmail-core/internal/kernel/rules"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
@@ -92,38 +92,228 @@ func TestAMoveIsLogged(t *testing.T) {
 	})
 }
 
-// A thread with a message that the person doesn't know of stays, and the others move. A repeat says so again.
-func TestAMoveThatCrossesAMessage(t *testing.T) {
+// A thread with a message that the person doesn't know of doesn't go to trash or spam, and the others do. A repeat says so
+// again.
+func TestAMoveToTrashThatCrossesAMessage(t *testing.T) {
 	everywhere(t, dynamotest.Faults{}, func(t *testing.T, w *world) {
 		id, other := w.said("c", in, start).ThreadID, w.said("d", in, start).ThreadID
 		w.said("c", in, start.Add(time.Millisecond))
 		before := w.row(rows.ThreadKey(w.account, id))
-		changes := []Change{
-			{Thread: id, Place: "archive", Seen: start}, {Thread: other, Place: "archive", Seen: start},
-			{Thread: "nosuchthread", Place: "archive", Seen: start},
-		}
-		for _, what := range []string{"first", "repeat"} {
-			got := w.do("k1", changes...)
-			if !got[0].Conflict || got[0].Thread == nil || got[0].Thread.Place != "inbox" || got[0].Thread.Rev != text(before[rows.Rev]) {
-				t.Errorf("%s: the result for the one with a new message is %+v", what, got[0])
+		for i, place := range []string{"trash", "spam"} {
+			changes := []Change{
+				{Thread: id, Place: place, Seen: start}, {Thread: other, Place: place, Seen: start},
+				{Thread: "nosuchthread", Place: place, Seen: start},
 			}
-			if got[1].Conflict || got[1].Thread == nil || got[1].Thread.Place != "archive" {
-				t.Errorf("%s: the result for the other is %+v", what, got[1])
-			}
-			if got[2] != (Result{}) {
-				t.Errorf("%s: the result for no thread is %+v", what, got[2])
+			for _, what := range []string{"first", "repeat"} {
+				got := w.do("k"+strconv.Itoa(i), changes...)
+				if !got[0].Conflict || got[0].Thread == nil || got[0].Thread.Place != "inbox" || got[0].Thread.Rev != text(before[rows.Rev]) {
+					t.Errorf("%s: the result for the one with a new message is %+v", what, got[0])
+				}
+				if got[1].Conflict || got[1].Thread == nil || got[1].Thread.Place != place {
+					t.Errorf("%s: the result for the other is %+v", what, got[1])
+				}
+				if got[2] != (Result{}) {
+					t.Errorf("%s: the result for no thread is %+v", what, got[2])
+				}
 			}
 		}
 		w.check(2, id, other)
-		if got := w.do("k2", Change{Thread: id, Place: "inbox", Seen: start})[0]; got.Conflict {
-			t.Error("it can't stay where it is")
-		}
 
 		// A message of the account's own hides nothing.
 		w.answered("c", id, start.Add(time.Hour))
-		w.one("k3", Change{Thread: id, Place: "archive", Seen: start.Add(time.Millisecond)})
+		w.one("k3", Change{Thread: id, Place: "trash", Seen: start.Add(time.Millisecond)})
 		w.check(2, id, other)
 	})
+}
+
+// arrives stores a message that came in to the conversation, from an address that is sure.
+func (w *world) arrives(conversation string, at time.Time, automatic bool) intake.Committed {
+	w.Helper()
+	return w.Store(contract.Content{Display: contract.Display{Text: "Hello"}, Text: contract.Text{Body: "Hello", Full: "Hello"}},
+		func(e *contract.Envelope, _ *[]intake.File) {
+			e.SortAt, e.SenderVerified, e.Variables = at, contract.VerifiedYes, map[string]any{contract.VariableAutomatic: automatic}
+			e.Threading = contract.Threading{Own: e.DedupeKey, Joins: []string{conversation}}
+			e.Participants = []contract.Participant{{Role: contract.RoleFrom, Address: contract.Address{Kind: "madeup", Value: "ana@madeup.example"}}}
+		})
+}
+
+// Half of the done-when of step 5.4: the thread ends where it would be if what the person hadn't seen had come after the
+// move.
+func TestAMoveRunsTheRulesForWhatWasNotSeen(t *testing.T) {
+	for name, c := range map[string]struct {
+		place         string
+		unseen        []bool // whether each is automatic
+		to, by, moved string
+	}{
+		"archive":               {"archive", []bool{false}, "inbox", "back-again", "archive"},
+		"archive, automatic":    {"archive", []bool{true}, "inbox", "back-again", "archive"},
+		"desk":                  {"desk", []bool{false}, "now", "answers", "desk"},
+		"desk, automatic":       {"desk", []bool{true}, "desk", "you", "inbox"},
+		"desk, automatic first": {"desk", []bool{true, false}, "now", "answers", "desk"},
+		"desk, automatic last":  {"desk", []bool{false, true}, "now", "answers", "desk"},
+		"now":                   {"now", []bool{false}, "now", "you", "inbox"},
+	} {
+		for _, old := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, old way %t", name, old), func(t *testing.T) {
+				everywhere(t, dynamotest.Faults{Conflict: 0.05}, func(t *testing.T, w *world) {
+					id := w.arrives("c", start, false).ThreadID
+					change := Change{Thread: id, Place: c.place, Seen: start}
+					if !old {
+						change = Change{Thread: id, Place: c.place, Arrived: new(int64(1))}
+					}
+					for i, automatic := range c.unseen {
+						w.arrives("c", start.Add(time.Duration(i+1)*time.Minute), automatic)
+					}
+					for _, what := range []string{"first", "repeat"} {
+						got := w.one("k1", change)
+						if got.Place != c.to || len(got.Labels) != 1 || got.Labels[0].By != c.by || got.Labels[0].From != c.moved || !got.Unread {
+							t.Errorf("%s: the thread is in %s, unread %t, with %+v", what, got.Place, got.Unread, got.Labels)
+						}
+					}
+					if n := len(w.changesOf()); n != 1 {
+						t.Errorf("there are %d changes, not 1", n)
+					}
+					w.check(1, id)
+				})
+			})
+		}
+	}
+}
+
+// The two gaps that the time of a message left: one of the same millisecond, and one that core got late.
+func TestAMessageWithATimeThatWasSeen(t *testing.T) {
+	for name, at := range map[string]time.Time{"the same": start, "earlier": start.Add(-time.Hour)} {
+		t.Run(name, func(t *testing.T) {
+			everywhere(t, dynamotest.Faults{}, func(t *testing.T, w *world) {
+				first := w.arrives("c", start, false)
+				id := first.ThreadID
+				shown := w.one("k0", Change{Thread: id})
+				if shown.Arrived != 1 {
+					t.Fatalf("the thread's number is %d", shown.Arrived)
+				}
+				w.one("k1", Change{Thread: id, Read: true, Arrived: &shown.Arrived})
+				w.check(0, id)
+				unseen := w.arrives("c", at, false)
+				w.check(1, id)
+
+				// Marking read again what was seen leaves the other unread.
+				if got := w.one("k2", Change{Thread: id, Read: true, Arrived: &shown.Arrived}); !got.Unread || got.Arrived != 2 || w.isRead(unseen.MessageID) {
+					t.Errorf("the thread is %+v", got)
+				}
+				if got := w.do("k3", Change{Thread: id, Place: "trash", Arrived: &shown.Arrived})[0]; !got.Conflict {
+					t.Error("it is in the trash")
+				}
+				if got := w.one("k4", Change{Thread: id, Place: "archive", Arrived: &shown.Arrived}); got.Place != "inbox" {
+					t.Errorf("it is in %s", got.Place)
+				}
+				if got := w.one("k5", Change{Thread: id, Read: true, Arrived: new(int64(2))}); got.Unread || !w.isRead(unseen.MessageID) {
+					t.Error("it isn't read, though it was seen")
+				}
+				w.check(0, id)
+			})
+		})
+	}
+}
+
+// Marking read marks the last to come of those that were seen, whatever their times.
+func TestTheLastThatWasSeen(t *testing.T) {
+	everywhere(t, dynamotest.Faults{}, func(t *testing.T, w *world) {
+		w.arrives("c", start.Add(time.Hour), false)
+		late := w.arrives("c", start, false)
+		w.arrives("c", start.Add(2*time.Hour), false)
+		w.one("k1", Change{Thread: late.ThreadID, Read: true, Arrived: new(int64(2))})
+		if !w.isRead(late.MessageID) || len(w.changesOf()) != 1 {
+			t.Error("it is another that is read")
+		}
+		w.check(1, late.ThreadID)
+	})
+}
+
+// Threads from before messages had numbers go on, with what they had before counted as seen.
+func TestAThreadFromBeforeNumbers(t *testing.T) {
+	everywhere(t, dynamotest.Faults{}, func(t *testing.T, w *world) {
+		first := w.arrives("c", start, false)
+		second := w.arrives("c", start.Add(time.Minute), false)
+		id := first.ThreadID
+		for i, m := range []intake.Committed{first, second} {
+			w.Change(m.MessageID, func(row rows.Item) { delete(row, arrived) })
+			w.put(rowWithRev(rows.MessageInThread(w.account, id, m.MessageID, start.Add(time.Duration(i)*time.Minute))))
+		}
+		row := w.row(rows.ThreadKey(w.account, id))
+		delete(row, arrived)
+		w.put(row)
+
+		shown := w.one("k1", Change{Thread: id})
+		if shown.Arrived != 2 {
+			t.Fatalf("its number is %d, not how many messages it has", shown.Arrived)
+		}
+		third := w.arrives("c", start.Add(2*time.Minute), false)
+		if got := w.one("k2", Change{Thread: id, Read: true, Arrived: &shown.Arrived}); !got.Unread || got.Arrived != 3 {
+			t.Errorf("the thread is %+v", got)
+		}
+		if w.isRead(first.MessageID) || !w.isRead(second.MessageID) || w.isRead(third.MessageID) {
+			t.Error("it isn't the newest that was seen that is read, and only that")
+		}
+		if got := w.one("k3", Change{Thread: id, Place: "archive", Arrived: &shown.Arrived}); got.Place != "inbox" {
+			t.Errorf("it is in %s", got.Place)
+		}
+		if got := w.one("k4", Change{Thread: id, Place: "archive", Arrived: new(int64(3))}); got.Place != "archive" {
+			t.Errorf("it is in %s, though everything was seen", got.Place)
+		}
+		w.check(1, id)
+	})
+}
+
+func rowWithRev(row rows.Item) rows.Item {
+	row[rows.Rev] = rows.Text("made up")
+	return row
+}
+
+// Out of spam with mail that wasn't seen, the thread is found again, as after any other move out of it.
+func TestOutOfSpamWithWhatWasNotSeen(t *testing.T) {
+	everywhere(t, dynamotest.Faults{}, func(t *testing.T, w *world) {
+		id := w.arrives("c", start, false).ThreadID
+		w.one("k1", Change{Thread: id, Place: "spam", Arrived: new(int64(1))})
+		if more := w.arrives("c", start.Add(time.Minute), false); more.ThreadID != id {
+			t.Fatal("more from the same sender started a thread")
+		}
+		if got := w.one("k2", Change{Thread: id, Place: "archive", Arrived: new(int64(1))}); got.Place != "inbox" {
+			t.Errorf("it is in %s", got.Place)
+		}
+		if next := w.arrives("c", start.Add(2*time.Minute), false); next.ThreadID != id {
+			t.Error("the conversation goes on elsewhere")
+		}
+		w.check(1, id)
+	})
+}
+
+// With more than the most, the thread stays where it is, and no key is pointed.
+func TestTooMuchThatWasNotSeen(t *testing.T) {
+	w := newWorld(t, "a1", dynamotest.NewTable(t, dynamotest.Faults{}))
+	id := w.told(start, true, "a", "z").ThreadID
+	message := w.row(rows.MessageKey("a1", w.membersOf(id)[0]))
+	for n := range maxUnseen {
+		name := "m" + strconv.Itoa(n)
+		maps.Copy(message, rows.MessageKey("a1", name))
+		message[arrived] = rows.Number(int64(n + 2))
+		w.put(message)
+		member := rowWithRev(rows.MessageInThread("a1", id, name, start.Add(time.Duration(n)*time.Minute)))
+		member[arrived] = message[arrived]
+		w.put(member)
+	}
+	thread := w.row(rows.ThreadKey("a1", id))
+	thread[arrived] = rows.Number(maxUnseen + 1)
+	w.put(thread)
+	if got := w.do("k1", Change{Thread: id, Place: "now", Arrived: new(int64(0))})[0]; !got.Conflict || got.Thread.Place != "spam" {
+		t.Error("the thread moved")
+	}
+	if n := len(w.keys()); n != 0 {
+		t.Errorf("there are %d keys", n)
+	}
+	// One fewer will do. They are suspect, so the rules put the thread back.
+	if got := w.do("k2", Change{Thread: id, Place: "now", Arrived: new(int64(1))})[0]; got.Conflict || got.Thread.Labels[0].By != "suspect-mail" {
+		t.Errorf("the result is %+v", got)
+	}
 }
 
 // A repeat that comes after another move must not undo that.
@@ -154,6 +344,17 @@ func TestTheHashOfAMark(t *testing.T) {
 	// It is the SHA-256 of {"Call":"threads:modify","Threads":[{"Thread":"t1","Read":true,"Seen":5},{"Thread":"t2","Read":false,"Seen":0}]}
 	if err != nil || hex.EncodeToString(hash) != "bf394b976bc5ae4b306cf2aba038939ea3a4640c551a2086fc09471d12728f5f" {
 		t.Errorf("the hash is %x: %v", hash, err)
+	}
+	// The number is part of it, and then the time isn't, as it counts for nothing.
+	numbered := func(n int64, seen time.Time) string {
+		hash, err := hashOf([]Change{{Thread: "t1", Read: true, Arrived: &n, Seen: seen}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return hex.EncodeToString(hash)
+	}
+	if numbered(1, start) != numbered(1, time.Time{}) || numbered(1, start) == numbered(2, start) || numbered(0, start) == numbered(1, start) {
+		t.Error("the hash doesn't go by the number alone")
 	}
 }
 
@@ -280,26 +481,6 @@ func TestOutOfSpamAThreadTakesNoReservedKey(t *testing.T) {
 			t.Error("the key doesn't lead to the thread of the answer")
 		}
 		w.check(2, id, other)
-	})
-}
-
-// No key is pointed for a move that isn't made.
-func TestNoKeysForAMoveThatIsNotMade(t *testing.T) {
-	was := rules.Starting
-	rules.Starting = nil // so that a suspect message starts in the inbox, and its thread can leave there with no keys
-	defer func() { rules.Starting = was }()
-	everywhere(t, dynamotest.Faults{}, func(t *testing.T, w *world) {
-		id := w.told(start, true, "a", "z").ThreadID
-		w.one("k1", Change{Thread: id, Place: "archive", Seen: start})
-		w.one("k2", Change{Thread: id, Place: "spam", Seen: start})
-		if got := w.do("k3", Change{Thread: id, Place: "now", Seen: start.Add(-time.Second)})[0]; !got.Conflict {
-			t.Error("the move isn't refused")
-		}
-		w.one("k1", Change{Thread: id, Place: "archive", Seen: start}) // a repeat
-		w.one("k4", Change{Thread: id, Place: "trash", Seen: start})
-		if n := len(w.keys()); n != 0 {
-			t.Errorf("there are %d keys", n)
-		}
 	})
 }
 

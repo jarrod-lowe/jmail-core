@@ -22,10 +22,11 @@ type modifiedThreads struct {
 	Threads []struct {
 		ID     string `json:"id"`
 		Thread *struct {
-			Rev    string `json:"rev"`
-			Unread bool   `json:"unread"`
-			Place  string `json:"place"`
-			Labels []struct {
+			Rev     string `json:"rev"`
+			Unread  bool   `json:"unread"`
+			Arrived int64  `json:"arrived"`
+			Place   string `json:"place"`
+			Labels  []struct {
 				ID   string `json:"id"`
 				By   string `json:"by"`
 				From string `json:"from"`
@@ -114,7 +115,25 @@ func TestCoreModifyThreadsMarksReadOnce(t *testing.T) {
 	}
 }
 
-// lastAtOf is what a client says that it has seen of a thread.
+// arrivedOf is what a client says that it has seen of a thread.
+func arrivedOf(t *testing.T, thread string) int64 {
+	t.Helper()
+	reply := getThread(t, madeup.Account, thread)
+	if reply.Status != http.StatusOK {
+		t.Fatalf("the status of getThread is %d, not 200", reply.Status)
+	}
+	var got struct {
+		Thread struct {
+			Arrived int64 `json:"arrived"`
+		} `json:"thread"`
+	}
+	reply.JSON(&got)
+	return got.Thread.Arrived
+}
+
+// lastAtOf is the old way of saying it, which core takes until the web app has changed. These tests use both.
+//
+// It is what a client says that it has seen of a thread.
 func lastAtOf(t *testing.T, thread string) string {
 	t.Helper()
 	reply := getThread(t, madeup.Account, thread)
@@ -169,8 +188,8 @@ func TestCoreModifyThreadsMovesAndPutsBack(t *testing.T) {
 			t.Errorf("the thread is still in the list of %s, or isn't back in the inbox's", place)
 		}
 	}
-	// Somebody who hasn't seen its message can't move it.
-	move("archive", "2026-01-01T00:00:00Z", "conflict", "inbox", "spam")
+	// Somebody who hasn't seen its message can't put it where nobody looks.
+	move("trash", "2026-01-01T00:00:00Z", "conflict", "inbox", "spam")
 }
 
 func TestCoreModifyThreadsToNoPlace(t *testing.T) {

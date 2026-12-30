@@ -436,11 +436,12 @@ and not a new action.
 
 | Field | May be | If several rules set it | By hand |
 | --- | --- | --- | --- |
-| `read` | `true` | Any is enough | Marking it unread stands |
+| `read` | `true`, or `false` | The first decides. Until 2026-12-31 it was to be only `true`, and any was enough | Marking it unread stands |
 | `senderKind` | A [kind of sender](ORGANISING.md#who-sent-it-and-what-its-about), such as `"person"` | The first decides | Can't be set by hand, only by a rule |
 
 - **`read` never hides something else unread.** A thread's read state [passes over](DATA-MODEL.md#read-state) a
   message that a rule marked read, so a friend's unread email in the same thread still shows.
+- **So far** (5.4), only `read` is built.
 - **`senderKind` replaces the type's guess,** so a wrong one is put right for everything from an address.
 
 ### Joining a thread
@@ -880,8 +881,8 @@ stops these:
 
 ### After everything
 
-**Three last rules always run for a message that arrives, or that you save or send, whatever the others did** (the
-owner, 2026-12-28; the third is proposed). They are core's own, and the only rules you can't change:
+**Four last rules always run for a message that arrives, or that you save or send, whatever the others did** (the
+owner, 2026-12-28 and, for the fourth, 2026-12-31; the third is proposed). They are core's own, and the only rules you can't change:
 
 ```text
 rule no-thread "No thread yet"
@@ -900,6 +901,11 @@ rule not-left-in-trash "Not left in Trash"
   run thread thread=message.thread
   if thread.place is trash
   moveThread thread=message.thread place=inbox
+
+rule new-mail-is-unread "New mail is unread"
+  run message message=trigger.message
+  if message.incoming is true
+  setMessage message=trigger.message read=false
 ```
 
 - **They are real rules, and this is exactly what runs.** `message.thread` is there once a rule has joined the
@@ -912,7 +918,9 @@ rule not-left-in-trash "Not left in Trash"
   in a thread that is in `trash`. A rule that chose `trash` for this message still wins, as the first to choose. Mail
   brought out this way sends no notification.
 - **Below them is a safety net in core's code.** If the handler itself fails, core stores the message in a new thread,
-  in `inbox`.
+  in `inbox`, unread.
+- **They run again, with the starting rules, for mail that somebody hadn't seen when they [moved its
+  thread](ORGANISING.md#moving-a-thread-that-has-just-changed).** Then only a place that they choose counts.
 
 ## When something fails
 

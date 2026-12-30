@@ -60,6 +60,6 @@ func listed(t lists.Thread) api.ListedThread {
 	}
 	return api.ListedThread{
 		Id: t.ID, Rev: t.Rev, Subject: t.Subject, People: people, Preview: t.Preview, Unread: t.Unread,
-		LastAt: t.LastAt, Count: t.Count, Types: types, Place: t.Place, Labels: on,
+		LastAt: t.LastAt, Count: t.Count, Types: types, Place: t.Place, Labels: on, Arrived: t.Arrived,
 	}
 }
