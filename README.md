@@ -6,15 +6,15 @@ that receives and sends the mail, hands over.
 
 ## Status (2026-12-30)
 
-**Goal 2 of the [implementation plan](docs/design/IMPLEMENTATION-PLAN.md) is being built,** with
+**Goal 3 of the [implementation plan](docs/design/IMPLEMENTATION-PLAN.md) is being built,** with
 [rdk](https://github.com/jarrod-lowe/rdk) and one environment, `test`. So far there is a table, a
 user pool that people can log in to, and an API whose calls for clients take those logins: `GET /v1/startup`, the list of
-an account's newest threads, and `GET /v1/words`, which has the words of core and of the types in one language. There are
-only made-up accounts, each read with credentials that reach no other, and no real mail.
-The [`jmail` command](#the-jmail-command) logs in and out, and can't call the API yet.
+an account's newest threads, and `GET /v1/words`, which has the words of core and of the types in one language. Each
+account is read with credentials that reach no other. There is one real person, and the rest is made up.
+The [`jmail` command](#the-jmail-command) logs in and calls the API as that person.
 A message type can register, ask which account owns an address, and store a message with its files. The operator can
-claim an address for an account. It publishes the addresses of the API and the login pages, for the other repositories
-to find.
+make a user with an account, and claim an address for an account. It publishes the addresses of the API and the login
+pages, for the other repositories to find.
 
 - **Done:** the concept, four candidate architectures, the detailed architecture, and three spikes. The one that
   tested search and the one that chose the summary model have both been torn down. The third runs the design for
@@ -27,7 +27,8 @@ to find.
   about it, is in [`jmail-web`](https://github.com/jarrod-lowe/jmail-web).
 - **Next, in order:**
   1. Carry on with the [implementation plan](docs/design/IMPLEMENTATION-PLAN.md), whose decisions are all made. Its
-     first goal is done: the [cold start](docs/design/COLD-START.md) is quick enough. Goal 2, logging in, is next.
+     first goal is done: the [cold start](docs/design/COLD-START.md) is quick enough. Goal 2 is
+     done but for replacing a lost login (2.8), which comes before prod.
   2. **`ses-mail` changes too.** jmail can't receive mail until it does. The
      [list, with scope and status](docs/design/architecture/SES-MAIL-CHANGES.md), is part of 0.1.
 
