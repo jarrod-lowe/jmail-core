@@ -151,6 +151,36 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "429": { $ref: "#/components/responses/TooMany" }
         "500": { $ref: "#/components/responses/Failed" }
+  # Accepted, as for addresses:resolve.
+  /v1/accounts/{acct}/files:link:
+    x-lint-ignore: paths-kebab-case
+    parameters: [{ $ref: "#/components/parameters/Account" }]
+    post:
+      operationId: linkFiles
+      security: [{ login: [api] }]
+      tags: [client]
+      summary: Gives links to download files of messages
+      description: |
+        Whoever has a link can download that file until `expiresAt`, with no login. A file that isn't there, or whose message
+        isn't, has a `problem` in its result and the others still get their links. An account that isn't the caller's gets a
+        404.
+
+        PNG, JPEG, GIF, WebP and PDF open in a browser. It saves anything else, SVG and HTML too.
+      requestBody:
+        required: true
+        description: The files
+        content: { application/json: { schema: { $ref: "#/components/schemas/WantedFiles" } } }
+      responses:
+        "200":
+          description: A result for each file
+          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
+          content: { application/json: { schema: { $ref: "#/components/schemas/FileLinks" } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/NoLogin" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
+        "500": { $ref: "#/components/responses/Failed" }
   /sys/v1/checks/limits:
     get:
       operationId: checkLimits
@@ -296,7 +326,7 @@ paths:
       operationId: commitMessage
       x-rdk-function: ingest
       tags: [type]
-      summary: Stores a message whose files are uploaded, in a thread of its own
+      summary: Stores a message whose files are uploaded, and joins it to its thread
       description: |
         Prepare the message and upload its files first. A 409 with no `fields` means that a file is missing, or isn't one
         that was promised last: start again with messages:prepare. A 409 that names `type` in the path means that the type
@@ -846,6 +876,69 @@ components:
       enum: [allowed, refused, failed]
       description: Failed is an error that is not a refusal, so it proves nothing
       examples: [refused]
+    WantedFiles:
+      type: object
+      description: The files to link to
+      additionalProperties: false
+      required: [files]
+      properties:
+        files:
+          type: array
+          description: Each by its message and its ID there
+          minItems: 1
+          maxItems: 50
+          items: { $ref: "#/components/schemas/WantedFile" }
+          examples: [[{ message: mfrggzdfmztwq2lknnwg23tpob, file: raw }]]
+    WantedFile:
+      type: object
+      description: A file of a message
+      additionalProperties: false
+      required: [message, file]
+      properties:
+        message:
+          type: string
+          description: The message that the file belongs to
+          maxLength: 26
+          pattern: "^[a-z2-7]{26}$"
+          examples: [mfrggzdfmztwq2lknnwg23tpob]
+        file:
+          type: string
+          description: The ID that the message gives the file
+          maxLength: 64
+          pattern: "^[A-Za-z0-9_-]{1,64}$"
+          examples: [raw]
+    FileLinks:
+      type: object
+      description: What became of each file that was asked for
+      required: [files, expiresAt]
+      properties:
+        files:
+          type: array
+          description: One for each, in the order that they were given
+          items: { $ref: "#/components/schemas/FileLink" }
+          examples: [[{ message: mfrggzdfmztwq2lknnwg23tpob, file: raw, url: "https://files.example/raw" }]]
+        expiresAt:
+          type: string
+          format: date-time
+          description: Until when the links work. After that, make the same call again
+          examples: ["2026-12-30T00:10:00Z"]
+    FileLink:
+      type: object
+      description: A link to a file, or why there is none. It has either `url` or `problem`
+      required: [message, file]
+      properties:
+        message: { type: string, description: 'The message, as it was asked for', pattern: "^[a-z2-7]{26}$", examples: [mfrggzdfmztwq2lknnwg23tpob] }
+        file: { type: string, description: 'The file, as it was asked for', pattern: "^[A-Za-z0-9_-]{1,64}$", examples: [raw] }
+        url:
+          type: string
+          format: uri
+          description: Where to GET the file. It is another one each time, so keep files by their IDs
+          examples: ["https://files.example/raw"]
+        problem:
+          type: string
+          description: There is no such file, or no such message
+          enum: [notFound]
+          examples: [notFound]
     Candidates:
       type: object
       description: Addresses that may have an owner

@@ -216,6 +216,12 @@
           "authorization": "AWS_IAM",
           "function": "ingest"
         },
+        "POST /v1/accounts/{acct}/files:link": {
+          "authorization": "JWT",
+          "function": "api",
+          "pool": "people",
+          "scope": "${module.people.scopes[\"api\"]}"
+        },
         "PUT /sys/v1/checks/accounts/{acct}/limits": {
           "authorization": "AWS_IAM",
           "function": "ingest"

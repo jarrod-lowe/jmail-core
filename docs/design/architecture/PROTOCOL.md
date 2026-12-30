@@ -62,8 +62,9 @@ All under `/v1/accounts/{acct}` except the first five.
 - **A thread that isn't there, and one in an account that isn't yours, get the same `notFound`.** So do messages, and any
   version of a body but the one that the message has now.
 - **A thread's messages say what they have, and a body what was written.** `participants`, `deliveredTo` and `files` are the
-  first 100 of each, with a count of all the participants and files. Nothing gives the rest of the files yet. A body has the
-  text, the safe HTML and the type's `detail`, but not the version of the text for search and summaries.
+  first 100 of each, with a count of all the participants and files. Nothing lists the rest of the files yet, but
+  [a link](#files) to one works. A body has the text, the safe HTML and the type's `detail`, but not the version of the text
+  for search and summaries.
 - **A reply has to fit in what AWS lets a function send,** which is 6 MB, counted after the reply is written twice as JSON. A
   thread takes at most 3 MB of that, so that it is quick at 256 MB of memory (about a third of a second to build, estimated
   from a measurement on another machine, 2026-12-31). A body that there is no room for is marked `leftOut`, and a client asks
@@ -98,7 +99,10 @@ owner, 2026-12-30). So a client needn't be in core's AWS account, or use AWS at 
 - **It has a low limit on requests, of its own,** so a flood of them can't use up the limit for everyone else.
 - **Fields may be added, and none changes its meaning.** When an address changes, the old one keeps working until clients
   have moved, as one may have saved the answer.
-- **The API's address mustn't change,** so it is a name under our own domain.
+- **The API's address mustn't change,** so it is to be a name under our own domain. Until 10.10 it is the one that AWS gave,
+  while the owner is the only user (the owner, 2026-12-31).
+- **At first there is no `files` or `live`.** The first web app doesn't need `files`, as it has to allow pictures from any
+  address.
 
 ## Message types
 
@@ -268,10 +272,16 @@ Claiming an address for an account is an operator command in 0.1.
 
 ## Files
 
-- **Download:** `api` checks the message still exists, then signs an S3 link with the account's
-  scoped credentials. It lasts about 10 minutes. A link dies with the credentials that signed it, so
-  they are renewed while 15 minutes remain. Links differ each time, so clients cache files by
-  file ID. Everything but images and PDFs is forced to download.
+- **Download:** `POST /files:link` takes up to 50 files, each by its message and its ID there. `api` checks that the message
+  still exists and has the file, then signs an S3 link with the account's scoped credentials. **There is a result for each,
+  in the same order:** a `url`, or a `problem` that is `notFound`. The rest still get their links.
+- **A link lasts 10 minutes,** or less if the credentials that signed it end sooner, as it dies with them. rdk renews those
+  only a minute before they end, so go by the reply's `expiresAt`. Links differ each time, so clients cache files by
+  message and file ID.
+- **PNG, JPEG, GIF, WebP and PDF may open in place. Everything else is forced to download,** SVG and HTML too, as they can
+  run scripts (the owner, 2026-12-31). A picture in a page shows either way. A file with no name is called by its ID.
+- **Any file of a message can be linked to,** the original and those past the 100 that the message lists too. Only
+  `content.json` can't, as [its own call](#calls) gives what is for clients.
 - **Upload:** `api` checks quota and returns a presigned PUT, or parts for a large file, into
   `staging`, with the size and checksum signed. The file is copied to `files` when a message uses
   it.

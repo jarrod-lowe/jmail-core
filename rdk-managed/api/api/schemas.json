@@ -242,6 +242,90 @@
       ],
       "type": "object"
     },
+    "reply.LinkFiles200": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.FileLinks"
+        },
+        "CacheControl": {
+          "enum": [
+            "no-store"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "CacheControl",
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.LinkFiles400": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.LinkFiles401": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.LinkFiles403": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.LinkFiles404": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.LinkFiles429": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.LinkFiles500": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
     "reply.ListThreads200": {
       "properties": {
         "Body": {
@@ -504,6 +588,23 @@
       ],
       "type": "object"
     },
+    "request.LinkFiles": {
+      "properties": {
+        "Acct": {
+          "maxLength": 64,
+          "pattern": "^[a-z0-9]{1,64}$",
+          "type": "string"
+        },
+        "Body": {
+          "$ref": "#/$defs/schema.WantedFiles"
+        }
+      },
+      "required": [
+        "Acct",
+        "Body"
+      ],
+      "type": "object"
+    },
     "request.ListThreads": {
       "properties": {
         "Acct": {
@@ -668,6 +769,52 @@
       "required": [
         "in",
         "name"
+      ],
+      "type": "object"
+    },
+    "schema.FileLink": {
+      "properties": {
+        "file": {
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "type": "string"
+        },
+        "message": {
+          "pattern": "^[a-z2-7]{26}$",
+          "type": "string"
+        },
+        "problem": {
+          "enum": [
+            "notFound"
+          ],
+          "type": "string"
+        },
+        "url": {
+          "format": "uri",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message",
+        "file"
+      ],
+      "type": "object"
+    },
+    "schema.FileLinks": {
+      "properties": {
+        "expiresAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "files": {
+          "items": {
+            "$ref": "#/$defs/schema.FileLink"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "files",
+        "expiresAt"
       ],
       "type": "object"
     },
@@ -1157,6 +1304,43 @@
       "required": [
         "id",
         "name"
+      ],
+      "type": "object"
+    },
+    "schema.WantedFile": {
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "type": "string"
+        },
+        "message": {
+          "maxLength": 26,
+          "pattern": "^[a-z2-7]{26}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message",
+        "file"
+      ],
+      "type": "object"
+    },
+    "schema.WantedFiles": {
+      "additionalProperties": false,
+      "properties": {
+        "files": {
+          "items": {
+            "$ref": "#/$defs/schema.WantedFile"
+          },
+          "maxItems": 50,
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "files"
       ],
       "type": "object"
     },

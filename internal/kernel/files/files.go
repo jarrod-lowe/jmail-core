@@ -11,7 +11,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/smithy-go"
 	"github.com/jarrod-lowe/jmail-core/contract"
@@ -56,6 +58,20 @@ func ReadContent(ctx context.Context, client *s3.Client, bucket, name string) ([
 		return nil, ErrNotContent
 	}
 	return content, nil
+}
+
+// LinksEnd is when links that are signed from now on, to last so long, stop working. They die with the credentials that
+// sign them.
+func LinksEnd(ctx context.Context, signer aws.CredentialsProvider, now time.Time, last time.Duration) (time.Time, error) {
+	credentials, err := signer.Retrieve(ctx)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("get the credentials that sign links: %w", err)
+	}
+	end := now.Add(last)
+	if credentials.CanExpire && credentials.Expires.Before(end) {
+		end = credentials.Expires
+	}
+	return end.UTC().Truncate(time.Second), nil
 }
 
 // Code is what S3 calls an error, or nothing if it didn't answer.

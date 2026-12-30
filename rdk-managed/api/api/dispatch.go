@@ -39,6 +39,31 @@ func New(calls Calls, reader *limits.Reader[events.APIGatewayV2HTTPRequest]) (*h
 				return reply.replyCheckLimits(), nil
 			},
 		},
+		"POST /v1/accounts/{acct}/files:link": {
+			Name:  "linkFiles",
+			Auth:  httpapi.Token,
+			Scope: "jmail-core/api",
+			Parameters: []httpapi.Parameter{
+				{Name: "acct", In: "path", Field: "Acct"},
+			},
+			Body:    &httpapi.Body{ContentType: "application/json", MaxBytes: 763358},
+			Request: "request.LinkFiles",
+			Call: func(ctx context.Context, in *httpapi.Input) (httpapi.Reply, error) {
+				var request LinkFilesRequest
+				if err := in.Decode(&request); err != nil {
+					return httpapi.Reply{}, err
+				}
+				request.Caller = in.Login
+				reply, err := calls.LinkFiles(ctx, request, in.Limits.(limits.Limits))
+				if err != nil {
+					return httpapi.Reply{}, err
+				}
+				if reply == nil {
+					return httpapi.Reply{}, errors.New("the method returned neither a reply nor an error")
+				}
+				return reply.replyLinkFiles(), nil
+			},
+		},
 		"GET /v1/accounts/{acct}/messages/{message}/content/{version}": {
 			Name:  "getContent",
 			Auth:  httpapi.Token,

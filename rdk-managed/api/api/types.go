@@ -108,6 +108,40 @@ const (
 	ErrorFieldInBody   ErrorFieldIn = "body"
 )
 
+// FileLink is components.schemas.FileLink in the API's document.
+//
+// A link to a file, or why there is none. It has either `url` or `problem`
+type FileLink struct {
+	// The message, as it was asked for
+	Message string `json:"message"`
+	// The file, as it was asked for
+	File string `json:"file"`
+	// Where to GET the file. It is another one each time, so keep files by their IDs
+	Url *string `json:"url,omitzero"`
+	// There is no such file, or no such message
+	Problem *FileLinkProblem `json:"problem,omitzero"`
+}
+
+// FileLinkProblem is components.schemas.FileLink.properties.problem in the API's document.
+//
+// There is no such file, or no such message
+type FileLinkProblem string
+
+// The values of FileLinkProblem.
+const (
+	FileLinkProblemNotFound FileLinkProblem = "notFound"
+)
+
+// FileLinks is components.schemas.FileLinks in the API's document.
+//
+// What became of each file that was asked for
+type FileLinks struct {
+	// One for each, in the order that they were given
+	Files []FileLink `json:"files"`
+	// Until when the links work. After that, make the same call again
+	ExpiresAt time.Time `json:"expiresAt"`
+}
+
 // GetContent200CacheControl is components.headers.NoStore.schema in the API's document.
 type GetContent200CacheControl string
 
@@ -145,6 +179,14 @@ type LimitChecks struct {
 	Scan             Outcome `json:"scan"`
 	OtherMembership  Outcome `json:"otherMembership"`
 }
+
+// LinkFiles200CacheControl is components.headers.NoStore.schema in the API's document.
+type LinkFiles200CacheControl string
+
+// The values of LinkFiles200CacheControl.
+const (
+	LinkFiles200CacheControlNoStore LinkFiles200CacheControl = "no-store"
+)
 
 // ListThreadsList is paths["/v1/accounts/{acct}/threads"].get.parameters[0].schema in the API's document.
 type ListThreadsList string
@@ -427,6 +469,24 @@ type User struct {
 	Id string `json:"id"`
 	// What the user is called
 	Name string `json:"name"`
+}
+
+// WantedFile is components.schemas.WantedFile in the API's document.
+//
+// A file of a message
+type WantedFile struct {
+	// The message that the file belongs to
+	Message string `json:"message"`
+	// The ID that the message gives the file
+	File string `json:"file"`
+}
+
+// WantedFiles is components.schemas.WantedFiles in the API's document.
+//
+// The files to link to
+type WantedFiles struct {
+	// Each by its message and its ID there
+	Files []WantedFile `json:"files"`
 }
 
 // Words is components.schemas.Words in the API's document.

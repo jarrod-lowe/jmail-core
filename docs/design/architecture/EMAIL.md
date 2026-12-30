@@ -110,7 +110,7 @@ way the message is marked `truncated` (the owner, 2026-12-30).
   - Outlook's `winmail.dat` stays one file, and [opening it is for later](../IMPLEMENTATION-PLAN.md#later).
 - **Links** may be `http`, `https` or `mailto` only, unsubscribe links included. SVG is never inline.
 - **The sanitiser must be safe on its own,** as core can't make a client do more. A careful client adds a second
-  defence: a frame whose sandbox allows neither scripts nor same-origin, with a policy that blocks remote loads the
+  defence: a frame whose sandbox never allows scripts, with a policy that blocks remote loads the
   sanitiser missed, such as a CSS `url()`.
 - **Text for search and summaries:** two versions, with and without quoted replies and signatures, and [both are always
   kept](TYPE-CONTRACT.md#contentjson). The owner agreed on 2026-12-30 that:

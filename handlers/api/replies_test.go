@@ -22,6 +22,7 @@ func TestEveryCallsReply(t *testing.T) {
 		"getThread":   sendTo(t, newReader(t, w), getThread, map[string]string{"acct": "a1", "thread": stored.ThreadID}, "content=auto", claims()),
 		"getContent": sendTo(t, newReader(t, w), getContent,
 			map[string]string{"acct": "a1", "message": stored.MessageID, "version": version}, "", claims()),
+		"linkFiles":   link(t, newReader(t, w), "a1", [2]string{stored.MessageID, "raw"}, [2]string{stored.MessageID, "p1"}),
 		"checkLimits": send(t, caller, getCheckLimits, claims()),
 	})
 }
@@ -29,7 +30,7 @@ func TestEveryCallsReply(t *testing.T) {
 // rdk asks the handler for the body of each error that no method answered.
 func TestEveryCallsErrors(t *testing.T) {
 	handler := newHandler(t)
-	for _, operation := range []string{"startup", "words", "listThreads", "getThread", "getContent", "checkLimits"} {
+	for _, operation := range []string{"startup", "words", "listThreads", "getThread", "getContent", "linkFiles", "checkLimits"} {
 		for _, status := range []int{http.StatusBadRequest, http.StatusForbidden, http.StatusInternalServerError} {
 			apitest.Check(t, operation, errorReply(t, handler, status))
 		}
