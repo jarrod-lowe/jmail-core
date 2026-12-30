@@ -254,7 +254,8 @@ neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-even
 
 - **Per-account credentials, for `api`.** For each request, rdk's code reads the caller's memberships with the function's
   role. It then calls STS `GetScopedCredentials` (Sydney's endpoint) for credentials limited to one of those accounts: its DynamoDB
-  keys, and later its [S3 prefixes](DATA-MODEL.md#names-in-files) and vector index. They are cached until a minute before
+  keys, or [its folder of files](DATA-MODEL.md#names-in-files), which it can only read, and later its vector index. Rows and
+  files take credentials of their own, so a call that needs no file can't reach one. They are cached until a minute before
   they expire. **Core's own code never has the role's credentials,** so a mistake in it can't reach an account that the
   caller isn't in. It guards against bugs, not against a compromised Lambda. Other credentials, the same for every caller,
   read what each type registered, for `startup` and `words`, and reach nothing else. A third kind can only read the rows of
@@ -267,8 +268,9 @@ neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-even
   says so. (**This supersedes the exception of 2026-12-30**, when its code had its role's own credentials, which reach
   every account's rows and files.)
 - **Two checks prove it after each deploy.** `GET /sys/v1/checks/limits` has `api` use one account's credentials to try
-  another account's rows, directory rows and a scan. `PUT /sys/v1/checks/accounts/{acct}/limits` has `ingest` try another
-  account's rows and files, and directory rows. AWS has to refuse each. The accounts are made up, and `made-up-rows`, a
+  another account's rows and files, directory rows and a scan. `PUT /sys/v1/checks/accounts/{acct}/limits` has `ingest` try another
+  account's rows and files, and directory rows. AWS has to refuse each. The second also puts the file there that both try to
+  read, as `api` can write none. The accounts are made up, and `made-up-rows`, a
   function that can write nothing else, writes them. The tests don't use them in prod.
 - **The first of those checks takes a login, as `api`'s other calls do.** rdk gives a function one kind of caller, and it
   is `api`'s own credentials that it has to try. Anyone logged in may call it, and it says only how each try ended.

@@ -3,8 +3,10 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"slices"
 	"strings"
@@ -81,6 +83,37 @@ func (m *member) OneAccount(_ context.Context, id string) (aws.Config, error) {
 	return server.Config(), nil
 }
 
+// StoredFiles reach the files of that account only, and every account has every file.
+func (m *member) StoredFiles(_ context.Context, id string) (aws.Config, error) {
+	if !m.open && !slices.Contains(m.accounts, id) {
+		return aws.Config{}, limits.ErrRefused
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		folder, listing := "mail/"+id+"/", r.URL.Query().Get("list-type") == "2"
+		mine := strings.HasPrefix(r.URL.Path, "/made-up-files/"+folder)
+		if listing {
+			mine = strings.HasPrefix(r.URL.Query().Get("prefix"), folder)
+		}
+		w.Header().Set("Content-Type", "application/xml")
+		switch {
+		case m.broken:
+			w.WriteHeader(http.StatusInternalServerError)
+		case !m.open && !mine:
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = io.WriteString(w, "<Error><Code>AccessDenied</Code></Error>")
+		case listing:
+			_, _ = io.WriteString(w, "<ListBucketResult></ListBucketResult>")
+		}
+	}))
+	m.t.Cleanup(server.Close)
+	return aws.Config{
+		Region: "ap-southeast-2", BaseEndpoint: &server.URL, RetryMaxAttempts: 1,
+		Credentials: aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) {
+			return aws.Credentials{AccessKeyID: "made-up", SecretAccessKey: "made-up"}, nil
+		}),
+	}, nil
+}
+
 func (m *member) Manifests(context.Context) (aws.Config, error) {
 	return dynamotest.New(m.t, func(r dynamotest.Request) (int, string) {
 		if m.broken || r.Operation != "Query" || partition(r) != "MODULES" {
@@ -142,6 +175,7 @@ func partition(r dynamotest.Request) string {
 func newHandler(t *testing.T) *Handler {
 	t.Helper()
 	t.Setenv("MAIN_TABLE_NAME", "jmail-core-test-main")
+	t.Setenv("FILES_BUCKET_NAME", "made-up-files")
 	handler, err := New(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -281,15 +315,15 @@ func TestCheckLimits(t *testing.T) {
 	}{
 		"the limit holds": {
 			&member{accounts: []string{"a1"}},
-			calls.LimitChecks{OwnRows: allowed, OtherAccount: refused, Directory: refused, Scan: refused, OtherMembership: refused},
+			calls.LimitChecks{OwnRows: allowed, OwnFilesListed: allowed, OtherFileRead: refused, OtherFilesListed: refused, OtherAccount: refused, Directory: refused, Scan: refused, OtherMembership: refused},
 		},
 		"the limit lets everything through": {
 			&member{accounts: []string{"a1"}, open: true},
-			calls.LimitChecks{OwnRows: allowed, OtherAccount: allowed, Directory: allowed, Scan: allowed, OtherMembership: allowed},
+			calls.LimitChecks{OwnRows: allowed, OwnFilesListed: allowed, OtherFileRead: allowed, OtherFilesListed: allowed, OtherAccount: allowed, Directory: allowed, Scan: allowed, OtherMembership: allowed},
 		},
 		"an error of another kind is not a refusal": {
 			&member{accounts: []string{"a1"}, broken: true},
-			calls.LimitChecks{OwnRows: failed, OtherAccount: failed, Directory: failed, Scan: failed, OtherMembership: refused},
+			calls.LimitChecks{OwnRows: failed, OwnFilesListed: failed, OtherFileRead: failed, OtherFilesListed: failed, OtherAccount: failed, Directory: failed, Scan: failed, OtherMembership: refused},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -39,6 +39,32 @@ func New(calls Calls, reader *limits.Reader[events.APIGatewayV2HTTPRequest]) (*h
 				return reply.replyCheckLimits(), nil
 			},
 		},
+		"GET /v1/accounts/{acct}/messages/{message}/content/{version}": {
+			Name:  "getContent",
+			Auth:  httpapi.Token,
+			Scope: "jmail-core/api",
+			Parameters: []httpapi.Parameter{
+				{Name: "acct", In: "path", Field: "Acct"},
+				{Name: "message", In: "path", Field: "Message"},
+				{Name: "version", In: "path", Field: "Version"},
+			},
+			Request: "request.GetContent",
+			Call: func(ctx context.Context, in *httpapi.Input) (httpapi.Reply, error) {
+				var request GetContentRequest
+				if err := in.Decode(&request); err != nil {
+					return httpapi.Reply{}, err
+				}
+				request.Caller = in.Login
+				reply, err := calls.GetContent(ctx, request, in.Limits.(limits.Limits))
+				if err != nil {
+					return httpapi.Reply{}, err
+				}
+				if reply == nil {
+					return httpapi.Reply{}, errors.New("the method returned neither a reply nor an error")
+				}
+				return reply.replyGetContent(), nil
+			},
+		},
 		"GET /v1/accounts/{acct}/threads": {
 			Name:  "listThreads",
 			Auth:  httpapi.Token,
@@ -62,6 +88,32 @@ func New(calls Calls, reader *limits.Reader[events.APIGatewayV2HTTPRequest]) (*h
 					return httpapi.Reply{}, errors.New("the method returned neither a reply nor an error")
 				}
 				return reply.replyListThreads(), nil
+			},
+		},
+		"GET /v1/accounts/{acct}/threads/{thread}": {
+			Name:  "getThread",
+			Auth:  httpapi.Token,
+			Scope: "jmail-core/api",
+			Parameters: []httpapi.Parameter{
+				{Name: "acct", In: "path", Field: "Acct"},
+				{Name: "thread", In: "path", Field: "Thread"},
+				{Name: "content", In: "query", Field: "Content"},
+			},
+			Request: "request.GetThread",
+			Call: func(ctx context.Context, in *httpapi.Input) (httpapi.Reply, error) {
+				var request GetThreadRequest
+				if err := in.Decode(&request); err != nil {
+					return httpapi.Reply{}, err
+				}
+				request.Caller = in.Login
+				reply, err := calls.GetThread(ctx, request, in.Limits.(limits.Limits))
+				if err != nil {
+					return httpapi.Reply{}, err
+				}
+				if reply == nil {
+					return httpapi.Reply{}, errors.New("the method returned neither a reply nor an error")
+				}
+				return reply.replyGetThread(), nil
 			},
 		},
 		"GET /v1/startup": {

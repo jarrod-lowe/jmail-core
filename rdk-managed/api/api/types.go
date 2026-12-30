@@ -3,6 +3,7 @@
 package api
 
 import (
+	"encoding/json"
 	"time"
 )
 
@@ -25,6 +26,24 @@ type Account struct {
 	Language string      `json:"language"`
 	Totals   PlaceTotals `json:"totals"`
 	Inbox    ThreadPage  `json:"inbox"`
+}
+
+// Body is components.schemas.Body in the API's document.
+//
+// What a message says
+type Body struct {
+	// As plain text. It may be empty
+	Text string `json:"text"`
+	// As HTML that its type has made safe, if it has any. Its pictures are named by the IDs of files in `data-file`, and by
+	// their addresses in `data-remote-src`
+	Html *string `json:"html,omitzero"`
+	// More of it, for a client that knows the type. Its form is what `detailSchema` names. Core never reads it
+	Detail map[string]json.RawMessage `json:"detail,omitzero"`
+	// Which version of the type's own schema `detail` follows. Left out if there is no `detail`
+	DetailSchema *string `json:"detailSchema,omitzero"`
+	// True if it was too long for a reply, so the HTML was left out, and maybe the end of the text. Otherwise there is no
+	// such field
+	Cut *bool `json:"cut,omitzero"`
 }
 
 // ClientPhrase is components.schemas.ClientPhrase in the API's document.
@@ -89,15 +108,42 @@ const (
 	ErrorFieldInBody   ErrorFieldIn = "body"
 )
 
+// GetContent200CacheControl is components.headers.NoStore.schema in the API's document.
+type GetContent200CacheControl string
+
+// The values of GetContent200CacheControl.
+const (
+	GetContent200CacheControlNoStore GetContent200CacheControl = "no-store"
+)
+
+// GetThread200CacheControl is components.headers.NoStore.schema in the API's document.
+type GetThread200CacheControl string
+
+// The values of GetThread200CacheControl.
+const (
+	GetThread200CacheControlNoStore GetThread200CacheControl = "no-store"
+)
+
+// GetThreadContent is paths["/v1/accounts/{acct}/threads/{thread}"].get.parameters[0].schema in the API's document.
+type GetThreadContent string
+
+// The values of GetThreadContent.
+const (
+	GetThreadContentAuto GetThreadContent = "auto"
+)
+
 // LimitChecks is components.schemas.LimitChecks in the API's document.
 //
-// How each try to pass the limits ended. Only ownRows should be allowed
+// How each try to pass the limits ended. Only ownRows and ownFilesListed should be allowed
 type LimitChecks struct {
-	OwnRows         Outcome `json:"ownRows"`
-	OtherAccount    Outcome `json:"otherAccount"`
-	Directory       Outcome `json:"directory"`
-	Scan            Outcome `json:"scan"`
-	OtherMembership Outcome `json:"otherMembership"`
+	OwnRows          Outcome `json:"ownRows"`
+	OwnFilesListed   Outcome `json:"ownFilesListed"`
+	OtherFileRead    Outcome `json:"otherFileRead"`
+	OtherFilesListed Outcome `json:"otherFilesListed"`
+	OtherAccount     Outcome `json:"otherAccount"`
+	Directory        Outcome `json:"directory"`
+	Scan             Outcome `json:"scan"`
+	OtherMembership  Outcome `json:"otherMembership"`
 }
 
 // ListThreadsList is paths["/v1/accounts/{acct}/threads"].get.parameters[0].schema in the API's document.
@@ -135,6 +181,138 @@ type ListedThread struct {
 	// The ID of the place that it is in. There may be new ones
 	Place string `json:"place"`
 }
+
+// Message is components.schemas.Message in the API's document.
+//
+// A message of any type
+type Message struct {
+	// What to ask for it by
+	Id string `json:"id"`
+	// The name of its type
+	Type string `json:"type"`
+	// Whether it came to the account or was sent from it
+	Direction MessageDirection `json:"direction"`
+	// When it reached us or was sent, in UTC
+	SortAt time.Time `json:"sortAt"`
+	// Its subject. It may be empty
+	Title string `json:"title"`
+	// Who it is from and to, those it is from first. No more than the first 100
+	Participants []MessageParticipant `json:"participants"`
+	// How many there are in all
+	ParticipantCount int64 `json:"participantCount"`
+	// The account's addresses that it was for. No more than the first 100
+	DeliveredTo []string `json:"deliveredTo"`
+	// Whether it is read
+	Read bool `json:"read"`
+	// Whether its type can vouch for who it says it is from
+	SenderVerified MessageSenderVerified `json:"senderVerified"`
+	// Its type thinks that it is forged or spam
+	Suspect bool `json:"suspect"`
+	// Something of it was cut to fit a limit when it was stored
+	Truncated bool `json:"truncated"`
+	// Not all of it could be read when it was stored
+	Lossy bool `json:"lossy"`
+	// Its files. No more than the first 100
+	Files []MessageFile `json:"files"`
+	// How many files it has in all
+	FileCount int64          `json:"fileCount"`
+	Content   MessageContent `json:"content"`
+}
+
+// MessageContent is components.schemas.MessageContent in the API's document.
+//
+// What a message says, or what to ask for it with
+type MessageContent struct {
+	// Which version the message has now. It changes if the content is replaced
+	Version string `json:"version"`
+	Body    *Body  `json:"body,omitzero"`
+	// True if the body would have come with the thread, but there was no room for it. Ask for it by itself. Otherwise there
+	// is no such field
+	LeftOut *bool `json:"leftOut,omitzero"`
+}
+
+// MessageDirection is components.schemas.Message.properties.direction in the API's document.
+//
+// Whether it came to the account or was sent from it
+type MessageDirection string
+
+// The values of MessageDirection.
+const (
+	MessageDirectionIn  MessageDirection = "in"
+	MessageDirectionOut MessageDirection = "out"
+)
+
+// MessageFile is components.schemas.MessageFile in the API's document.
+//
+// One of a message's files
+type MessageFile struct {
+	// The ID that the HTML names it by
+	Id string `json:"id"`
+	// What it is to the message. `raw` is the original, `inline` a picture that the HTML shows, and `body` a part too
+	// long for the content
+	Role MessageFileRole `json:"role"`
+	// What it is called. Left out if it has no name
+	Name *string `json:"name,omitzero"`
+	// What its type says that it is
+	MediaType string `json:"mediaType"`
+	// The charset of a text, if it is known
+	Charset *string `json:"charset,omitzero"`
+	// Its bytes
+	Size int64 `json:"size"`
+}
+
+// MessageFileRole is components.schemas.MessageFile.properties.role in the API's document.
+//
+// What it is to the message. `raw` is the original, `inline` a picture that the HTML shows, and `body` a part too
+// long for the content
+type MessageFileRole string
+
+// The values of MessageFileRole.
+const (
+	MessageFileRoleRaw        MessageFileRole = "raw"
+	MessageFileRoleAttachment MessageFileRole = "attachment"
+	MessageFileRoleInline     MessageFileRole = "inline"
+	MessageFileRoleBody       MessageFileRole = "body"
+)
+
+// MessageParticipant is components.schemas.MessageParticipant in the API's document.
+//
+// Somebody who wrote a message, or who it went to
+type MessageParticipant struct {
+	// What they are to the message
+	Role MessageParticipantRole `json:"role"`
+	// The kind of address that they have
+	Kind string `json:"kind"`
+	// Their address
+	Value string `json:"value"`
+	// What the message calls them. Left out if it gives no name
+	Name *string `json:"name,omitzero"`
+}
+
+// MessageParticipantRole is components.schemas.MessageParticipant.properties.role in the API's document.
+//
+// What they are to the message
+type MessageParticipantRole string
+
+// The values of MessageParticipantRole.
+const (
+	MessageParticipantRoleFrom MessageParticipantRole = "from"
+	MessageParticipantRoleTo   MessageParticipantRole = "to"
+	MessageParticipantRoleCc   MessageParticipantRole = "cc"
+	MessageParticipantRoleBcc  MessageParticipantRole = "bcc"
+)
+
+// MessageSenderVerified is components.schemas.Message.properties.senderVerified in the API's document.
+//
+// Whether its type can vouch for who it says it is from
+type MessageSenderVerified string
+
+// The values of MessageSenderVerified.
+const (
+	MessageSenderVerifiedYes     MessageSenderVerified = "yes"
+	MessageSenderVerifiedNo      MessageSenderVerified = "no"
+	MessageSenderVerifiedUnknown MessageSenderVerified = "unknown"
+)
 
 // MessageType is components.schemas.MessageType in the API's document.
 //
@@ -183,6 +361,17 @@ type Person struct {
 // How many threads there are in places. More places may be added
 type PlaceTotals struct {
 	Inbox Totals `json:"inbox"`
+}
+
+// ReadThread is components.schemas.ReadThread in the API's document.
+//
+// A thread and its newest messages
+type ReadThread struct {
+	Thread ListedThread `json:"thread"`
+	// The newest is first
+	Messages []Message `json:"messages"`
+	// Whether the thread has older messages than these
+	More bool `json:"more"`
 }
 
 // Startup is components.schemas.Startup in the API's document.

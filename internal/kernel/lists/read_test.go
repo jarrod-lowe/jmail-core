@@ -193,7 +193,7 @@ func TestThreadsThatDynamoDBLeavesForLater(t *testing.T) {
 	}
 
 	never := []map[string]any{list}
-	for range batchTries {
+	for range 10 { // more than it tries
 		never = append(never, wire{"Responses": wire{}, "UnprocessedKeys": later("b")})
 	}
 	client, _ = inOrder(t, never...)

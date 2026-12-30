@@ -27,6 +27,8 @@ type Limits interface {
 	OneAccount(ctx context.Context, id string) (aws.Config, error)
 	// OwnLogin is the limit own-login: The rows of the caller's own login, to read, and nothing else. They say which user it is
 	OwnLogin(ctx context.Context) (aws.Config, error)
+	// StoredFiles is the limit stored-files: Listing and reading the files of one of the caller's accounts, and nothing else
+	StoredFiles(ctx context.Context, id string) (aws.Config, error)
 	// Accounts are the ids that the caller has for ${account}, sorted, from the caller's own rows of
 	// main. They were read for this invocation. There can be none.
 	Accounts() []string
@@ -65,6 +67,14 @@ var limitOwnLogin = lambdalimits.Limit{
 	},
 }
 
+var limitStoredFiles = lambdalimits.Limit{
+	Name:   "stored-files",
+	Policy: `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"s3:GetObject","Resource":"${env:FILES_BUCKET_ARN}/mail/${account}/*"},{"Effect":"Allow","Action":"s3:ListBucket","Resource":"${env:FILES_BUCKET_ARN}","Condition":{"StringLike":{"s3:prefix":"mail/${account}/*"}}}]}`,
+	Values: []lambdalimits.Value{
+		lambdalimits.RowID("account"),
+	},
+}
+
 // rowsAccounts is where the ids of a caller are.
 var rowsAccounts = lambdalimits.Rows{
 	Table:        "MAIN_TABLE_NAME",
@@ -81,10 +91,11 @@ var rowsAccounts = lambdalimits.Rows{
 
 // Reader finds out who the caller is. It is for the generated main, which makes it once.
 type Reader[In any] struct {
-	rowsAccounts    *lambdalimits.RowReader[In]
-	limitManifests  *lambdalimits.Limiter[In]
-	limitOneAccount *lambdalimits.RowLimiter[In]
-	limitOwnLogin   *lambdalimits.Limiter[In]
+	rowsAccounts     *lambdalimits.RowReader[In]
+	limitManifests   *lambdalimits.Limiter[In]
+	limitOneAccount  *lambdalimits.RowLimiter[In]
+	limitOwnLogin    *lambdalimits.Limiter[In]
+	limitStoredFiles *lambdalimits.RowLimiter[In]
 }
 
 // New checks the limits, and makes the Reader.
@@ -101,6 +112,9 @@ func New[In any]() (*Reader[In], error) {
 		return nil, err
 	}
 	if r.limitOwnLogin, err = lambdalimits.New[In](limitOwnLogin); err != nil {
+		return nil, err
+	}
+	if r.limitStoredFiles, err = lambdalimits.NewByRow(limitStoredFiles, r.rowsAccounts); err != nil {
 		return nil, err
 	}
 	return &r, nil
@@ -123,6 +137,9 @@ func (r *Reader[In]) Read(ctx context.Context, in In) (Limits, error) {
 	if c.limitOneAccount, err = r.limitOneAccount.Read(ctx, in, c.rowsAccounts); err != nil {
 		return nil, err
 	}
+	if c.limitStoredFiles, err = r.limitStoredFiles.Read(ctx, in, c.rowsAccounts); err != nil {
+		return nil, err
+	}
 	return c, nil
 }
 
@@ -140,14 +157,18 @@ func Check[In any]() error {
 	if err := lambdalimits.Check[In](limitOwnLogin); err != nil {
 		return err
 	}
+	if err := lambdalimits.Check[In](limitStoredFiles); err != nil {
+		return err
+	}
 	return nil
 }
 
 type caller struct {
-	rowsAccounts    *lambdalimits.IDs
-	limitManifests  *lambdalimits.Caller
-	limitOneAccount *lambdalimits.RowCaller
-	limitOwnLogin   *lambdalimits.Caller
+	rowsAccounts     *lambdalimits.IDs
+	limitManifests   *lambdalimits.Caller
+	limitOneAccount  *lambdalimits.RowCaller
+	limitOwnLogin    *lambdalimits.Caller
+	limitStoredFiles *lambdalimits.RowCaller
 }
 
 func (c caller) Manifests(ctx context.Context) (aws.Config, error) {
@@ -159,5 +180,9 @@ func (c caller) OneAccount(ctx context.Context, id string) (aws.Config, error) {
 }
 
 func (c caller) OwnLogin(ctx context.Context) (aws.Config, error) { return c.limitOwnLogin.Config(ctx) }
+
+func (c caller) StoredFiles(ctx context.Context, id string) (aws.Config, error) {
+	return c.limitStoredFiles.Config(ctx, id)
+}
 
 func (c caller) Accounts() []string { return c.rowsAccounts.List() }

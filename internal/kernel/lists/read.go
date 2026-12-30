@@ -3,7 +3,6 @@ package lists
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -16,11 +15,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
-const (
-	pageSize   = 50
-	batchTries = 5
-	batchWait  = 20 * time.Millisecond // before the second try. It doubles each time
-)
+const pageSize = 50
 
 // Page is the newest threads of a list.
 type Page struct {
@@ -43,8 +38,8 @@ type Thread struct {
 // Person is somebody in a thread. The name can be missing.
 type Person struct{ Kind, Value, Name string }
 
-// shown are the parts of a thread's row that Thread needs.
-var shown = []string{rows.PK, rows.Rev, "subject", "preview", "people", "unread", "lastAt", "count", "types", Labels}
+// Shown are the parts of a thread's row that Show needs.
+var Shown = []string{rows.PK, rows.Rev, "subject", "preview", "people", "unread", "lastAt", "count", "types", Labels}
 
 // Newest reads the first page of a list. It reads which threads those are, and then the threads. If one changes between
 // the two, it is given as it is now, in its new position. It is left out if it isn't in the list any more, so a page can
@@ -64,21 +59,22 @@ func Newest(ctx context.Context, client *dynamodb.Client, table, account, list s
 	found := reply.Items[:min(len(reply.Items), pageSize)]
 	page := Page{Threads: make([]Thread, 0, len(found)), More: len(reply.Items) > pageSize}
 	var ids []string
+	var keys []rows.Item
 	for _, item := range found {
 		_, id, _ := strings.Cut(text(item[rows.SK]), "#")
 		if !slices.Contains(ids, id) { // a query can see a thread both where it was and where it is now
-			ids = append(ids, id)
+			ids, keys = append(ids, id), append(keys, rows.ThreadKey(account, id))
 		}
 	}
-	threads, err := readThreads(ctx, client, table, account, ids)
+	threads, err := rows.ReadBatch(ctx, client, table, keys, Shown)
 	if err != nil {
-		return Page{}, err
+		return Page{}, fmt.Errorf("a list's threads: %w", err)
 	}
 	for _, row := range threads {
 		if !slices.Contains(of(row), list) {
 			continue
 		}
-		thread, err := show(account, row)
+		thread, err := Show(account, row)
 		if err != nil {
 			return Page{}, err
 		}
@@ -90,47 +86,8 @@ func Newest(ctx context.Context, client *dynamodb.Client, table, account, list s
 	return page, nil
 }
 
-// readThreads reads the rows of up to 100 threads, in no order. One that isn't there is left out.
-func readThreads(ctx context.Context, client *dynamodb.Client, table, account string, ids []string) ([]rows.Item, error) {
-	if len(ids) == 0 {
-		return nil, nil
-	}
-	ask := types.KeysAndAttributes{ConsistentRead: aws.Bool(true), ExpressionAttributeNames: map[string]string{}}
-	var parts []string
-	for i, name := range shown { // some of the names are DynamoDB's own words
-		part := "#n" + strconv.Itoa(i)
-		ask.ExpressionAttributeNames[part] = name
-		parts = append(parts, part)
-	}
-	ask.ProjectionExpression = aws.String(strings.Join(parts, ", "))
-	for _, id := range ids {
-		ask.Keys = append(ask.Keys, rows.ThreadKey(account, id))
-	}
-	var threads []rows.Item
-	left := map[string]types.KeysAndAttributes{table: ask}
-	for try := range batchTries {
-		if try > 0 {
-			select {
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			case <-time.After(batchWait << (try - 1)):
-			}
-		}
-		reply, err := client.BatchGetItem(ctx, &dynamodb.BatchGetItemInput{RequestItems: left})
-		if err != nil {
-			return nil, fmt.Errorf("read a list's threads: %w", err)
-		}
-		for _, found := range reply.Responses {
-			threads = append(threads, found...)
-		}
-		if left = reply.UnprocessedKeys; len(left) == 0 {
-			return threads, nil
-		}
-	}
-	return nil, errors.New("read a list's threads: DynamoDB kept leaving some out")
-}
-
-func show(account string, row rows.Item) (Thread, error) {
+// Show gives what a list shows of a thread, from the parts of its row in Shown.
+func Show(account string, row rows.Item) (Thread, error) {
 	at, err := lastAt(row)
 	if err != nil {
 		return Thread{}, err

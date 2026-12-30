@@ -25,4 +25,7 @@ const (
 	// OtherAddress is one that OtherAccount owns: the pattern that a type asks about when nobody owns the
 	// exact address.
 	OtherAddress = "*@madeup.example"
+	// CheckFile is the file that the checks of the limits try to read, in the folder of an account's files. The one for
+	// ingest adds it, and the one for api only tries to read it.
+	CheckFile = "limits-check/file"
 )

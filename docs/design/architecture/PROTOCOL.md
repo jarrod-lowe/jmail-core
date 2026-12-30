@@ -17,8 +17,8 @@ All under `/v1/accounts/{acct}` except the first five.
 | `POST /v1/invites:accept` | First login only: takes the invite code |
 | `PATCH`, `DELETE /v1/app-settings` | Changes some of [this app's settings](#settings-for-each-app), or clears them all |
 | `GET /threads?list=&before=&at=&fields=` | A page of any [label](ORGANISING.md#labels), places included, newest first. `at` is a date or a position |
-| `GET /threads/{id}?fields=&content=` | The thread and its messages, newest first, 50 at a time with a cursor. `content=auto` includes the bodies of unread messages and the latest, up to 5 |
-| `GET /messages/{id}/content/{version}` | One body. A version never changes, so a client fetches it once |
+| `GET /threads/{id}?fields=&content=` | The thread and its messages, newest first, 50 at a time with a cursor. `content=auto` includes the bodies of the latest message and the newest unread ones, up to 5 in all |
+| `GET /messages/{id}/content/{version}` | One body. A version never changes, so a client fetches it once. Only the one that the message has now is there |
 | `POST /threads:modify` | Labels to put on and take off, [`timer`](RULES.md#timers) with `at` and perhaps `next`, or none to clear it, read, "still wanted", ["later"](CLIENT-NEEDS.md#left-for-later) on up to 100 threads. **Putting on a place is a move,** and says [what the client had seen](ORGANISING.md#moving-a-thread-that-has-just-changed). **[It cancels the thread's timer](RULES.md#moving-a-thread-cancels-its-timer), unless the same call sets one.** So an undo sends back both the place and the timer. A result for each |
 | `POST /messages:modify` | Read state of single messages, and [`done`](ORGANISING.md#messages-to-be-done) on one of a type with `untilDone`. Core records who and when, and a message comes back with `done` as `by`, which is `you` or a rule's ID, and `at` |
 | `POST /threads:delete` | [Delete for good](DATA-MODEL.md#deleting-for-good) |
@@ -54,9 +54,22 @@ All under `/v1/accounts/{acct}` except the first five.
   see its own edit.
 - **So far** (3.7), `GET /threads` takes only `list`, which has to be `inbox`, `all` or `unread`, and gives the newest 50
   and whether there are `more`. Older pages and the other labels come in 5.7, and `fields` when a client needs it (the
-  owner, 2026-12-30). Startup gives who the caller is, by ID and name (2.4), and each account's name,
+  owner, 2026-12-30). `GET /threads/{id}` (4.1) takes only `content`, and gives the newest 50 messages and whether there are
+  `more`. Older ones come in 5.7 too. Startup gives who the caller is, by ID and name (2.4), and each account's name,
   language, the total and unread count of its inbox, and the first page of that. It also gives [the types](#message-types),
   and which [words](#languages) there are (3.9).
+- **Reading a thread doesn't mark it as read.** Only a client knows whether somebody has looked at it.
+- **A thread that isn't there, and one in an account that isn't yours, get the same `notFound`.** So do messages, and any
+  version of a body but the one that the message has now.
+- **A thread's messages say what they have, and a body what was written.** `participants`, `deliveredTo` and `files` are the
+  first 100 of each, with a count of all the participants and files. Nothing gives the rest of the files yet. A body has the
+  text, the safe HTML and the type's `detail`, but not the version of the text for search and summaries.
+- **A reply has to fit in what AWS lets a function send,** which is 6 MB, counted after the reply is written twice as JSON. A
+  thread takes at most 3 MB of that, so that it is quick at 256 MB of memory (about a third of a second to build, estimated
+  from a measurement on another machine, 2026-12-31). A body that there is no room for is marked `leftOut`, and a client asks
+  for it by itself. If even the messages alone don't fit, there are fewer, and `more` is true. A single body may take the
+  whole 6 MB. The largest that core stores can take more, if it is nearly all characters such as `<`. Then the HTML goes, and
+  after it the end of the text, and `cut` is true.
 - **A list gives each thread as it is now.** If one changes while core reads the list, it is in its new position, or
   left out if it has gone from the list. So a page can have fewer than 50 while there are more.
 - **A generic client can handle any type** from the common fields and `display`. A client that knows
@@ -222,7 +235,8 @@ startup says the oldest version supported.
 ## Caching
 
 Bodies: `no-store`, as the app keeps them itself, by version, where
-[logging out can wipe them](SECURITY.md#sessions). Threads and lists: `private, no-cache` with an
+[logging out can wipe them](SECURITY.md#sessions). A thread is `no-store` as well (4.1), since it may have bodies in it.
+**The rest isn't built.** Lists: `private, no-cache` with an
 `ETag` made from `rev`, so an unchanged screen costs a `304`. Nothing private is cached at an
 edge.
 

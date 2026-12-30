@@ -21,6 +21,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/files"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
@@ -93,15 +94,6 @@ func MessageID(account, kind, dedupeKey string) string {
 	}
 	return strings.ToLower(base32.StdEncoding.EncodeToString(hash.Sum(nil)))[:idLength]
 }
-
-// fileName is a file's name in the bucket. It has the whole hash: a type takes an upload that is refused, because the
-// name is taken, for a success. With part of the hash, a sender could make two files with one name.
-func (i *Intake) fileName(message string, f File) string {
-	return i.folder(message) + f.ID + "-" + f.SHA256
-}
-
-// folder is what the names of all a message's files start with.
-func (i *Intake) folder(message string) string { return "mail/" + i.account + "/" + message + "/" }
 
 // Prepare gives the message its ID, notes which files were promised, and signs a link for each. A repeat is harmless.
 // If the message is stored already, it only says so.
@@ -209,7 +201,7 @@ func (i *Intake) upload(ctx context.Context, message string, f File) (Upload, er
 		return Upload{}, errors.New("the hash of a file isn't hex")
 	}
 	link, err := i.links.PresignPutObject(ctx, &s3.PutObjectInput{
-		Bucket: &i.bucket, Key: aws.String(i.fileName(message, f)),
+		Bucket: &i.bucket, Key: aws.String(files.Name(i.account, message, f.ID, f.SHA256)),
 		ContentLength: &f.Size, ContentType: aws.String(f.contentType()), IfNoneMatch: aws.String("*"),
 		ChecksumSHA256: aws.String(base64.StdEncoding.EncodeToString(hash)),
 	}, s3.WithPresignExpires(linksLast))

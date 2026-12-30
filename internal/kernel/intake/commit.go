@@ -2,7 +2,6 @@ package intake
 
 import (
 	"bytes"
-	"compress/gzip"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -11,7 +10,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"math"
 	"reflect"
@@ -24,9 +22,9 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
-	"github.com/aws/smithy-go"
 	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/files"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/threading"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
@@ -40,8 +38,6 @@ const (
 	putWait         = 100 * time.Millisecond
 
 	contentRole = "content"
-	// maxZipped is more than gzip can make of the largest content.json, however badly it does.
-	maxZipped = contract.MaxContentBytes + 100_000
 )
 
 // ErrPrepareAgain is the error when the files aren't there, or aren't those that were promised last. The type has to
@@ -65,17 +61,17 @@ type Committed struct {
 // one. The envelope must have come through contract.ParseEnvelope. A delivery that core has seen changes nothing. Another
 // delivery of a message that is there adds its addresses.
 //
-// The credentials of files are for listing and reading the account's files, and are used for nothing else. Those that
+// The credentials of reading are for listing and reading the account's files, and are used for nothing else. Those that
 // New got are never used for that.
 //
 // Whatever goes wrong, it can be called again. An error other than ErrNoAccount, ErrPrepareAgain and an InvalidError may
 // come after the message was stored.
-func (i *Intake) Commit(ctx context.Context, files aws.Config, of contract.Manifest, e contract.Envelope) (Committed, error) {
+func (i *Intake) Commit(ctx context.Context, reading aws.Config, of contract.Manifest, e contract.Envelope) (Committed, error) {
 	if err := storable(e); err != nil {
 		return Committed{}, err
 	}
 	d := delivery{
-		Intake: i, reader: s3.NewFromConfig(files), kind: of.Type, audience: of.Audience,
+		Intake: i, reader: s3.NewFromConfig(reading), kind: of.Type, audience: of.Audience,
 		message: MessageID(i.account, of.Type, e.DedupeKey), envelope: e,
 	}
 	// Before the message, as a commit removes this when it adds that. The other way round, neither might be there.
@@ -163,19 +159,19 @@ func (d *delivery) checkFiles(ctx context.Context) error {
 	}
 	there := map[string]int64{}
 	pages := s3.NewListObjectsV2Paginator(d.reader, &s3.ListObjectsV2Input{
-		Bucket: &d.bucket, Prefix: aws.String(d.folder(d.message)),
+		Bucket: &d.bucket, Prefix: aws.String(files.OfMessage(d.account, d.message)),
 	})
 	for pages.HasMorePages() {
 		page, err := pages.NextPage(ctx)
 		if err != nil {
-			return s3Error("list a message's files", err)
+			return files.Error("list a message's files", err)
 		}
 		for _, object := range page.Contents {
 			there[aws.ToString(object.Key)] = aws.ToInt64(object.Size)
 		}
 	}
 	for _, f := range d.files {
-		if size, ok := there[d.fileName(d.message, f)]; !ok || size != f.Size {
+		if size, ok := there[files.Name(d.account, d.message, f.ID, f.SHA256)]; !ok || size != f.Size {
 			return ErrPrepareAgain
 		}
 	}
@@ -202,26 +198,15 @@ func match(e contract.Envelope, promised []File) (content File, ok bool) {
 
 func (d *delivery) checkContent(ctx context.Context, f File) error {
 	invalid := &InvalidError{Path: "/content"}
-	if f.Size > maxZipped {
+	if f.Size > files.MaxZipped {
 		return invalid
 	}
-	object, err := d.reader.GetObject(ctx, &s3.GetObjectInput{Bucket: &d.bucket, Key: aws.String(d.fileName(d.message, f))})
-	if err != nil {
-		return s3Error("read content.json", err)
-	}
-	defer func() { _ = object.Body.Close() }()
-	// All of it first, so that a broken connection isn't taken for a broken file.
-	zipped, err := io.ReadAll(io.LimitReader(object.Body, maxZipped+1))
-	if err != nil {
-		return s3Error("read content.json", err)
-	}
-	unzip, err := gzip.NewReader(bytes.NewReader(zipped))
-	if err != nil {
+	content, err := files.ReadContent(ctx, d.reader, d.bucket, files.Name(d.account, d.message, f.ID, f.SHA256))
+	if errors.Is(err, files.ErrNotContent) {
 		return invalid
 	}
-	content, err := io.ReadAll(io.LimitReader(unzip, contract.MaxContentBytes+1))
 	if err != nil {
-		return invalid
+		return err
 	}
 	if _, err := contract.ParseContent(content); err != nil {
 		return invalid
@@ -261,16 +246,16 @@ func (d *delivery) keepEnvelope(ctx context.Context) error {
 	d.kept = envelopeFile + hex.EncodeToString(hash[:])
 	for try := 1; ; try++ {
 		_, err = d.Intake.files.PutObject(ctx, &s3.PutObjectInput{
-			Bucket: &d.bucket, Key: aws.String(d.folder(d.message) + d.kept), Body: bytes.NewReader(data),
+			Bucket: &d.bucket, Key: aws.String(files.OfMessage(d.account, d.message) + d.kept), Body: bytes.NewReader(data),
 			ContentType: aws.String("application/json"), IfNoneMatch: aws.String("*"),
 			ChecksumSHA256: aws.String(base64.StdEncoding.EncodeToString(hash[:])),
 		})
-		if err == nil || errorCode(err) == "PreconditionFailed" { // it is there already
+		if err == nil || files.Code(err) == "PreconditionFailed" { // it is there already
 			return nil
 		}
 		// S3 says this while another upload of the same name is under way, which may yet fail.
-		if errorCode(err) != "ConditionalRequestConflict" || try == putTries {
-			return s3Error("store the envelope", err)
+		if files.Code(err) != "ConditionalRequestConflict" || try == putTries {
+			return files.Error("store the envelope", err)
 		}
 		select {
 		case <-ctx.Done():
@@ -278,25 +263,6 @@ func (d *delivery) keepEnvelope(ctx context.Context) error {
 		case <-time.After(putWait):
 		}
 	}
-}
-
-func errorCode(err error) string {
-	var refused smithy.APIError
-	if errors.As(err, &refused) {
-		return refused.ErrorCode()
-	}
-	return ""
-}
-
-// s3Error leaves out the text of an error, which can have a file's name in it.
-func s3Error(doing string, err error) error {
-	if code := errorCode(err); code != "" {
-		return fmt.Errorf("%s: S3 answered %s", doing, code)
-	}
-	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
-		return fmt.Errorf("%s: there was no time left", doing)
-	}
-	return fmt.Errorf("%s: S3 didn't answer", doing)
 }
 
 // decide is one attempt at the transaction. It gives the message's thread.
