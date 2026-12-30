@@ -364,6 +364,18 @@ func TestCognitoMayKeepTheToken(t *testing.T) {
 	w.store.only(t, oldToken)
 }
 
+// fullDisk takes nothing.
+type fullDisk struct{}
+
+func (fullDisk) Write([]byte) (int, error) { return 0, errMadeUp }
+
+// The API did it, but the person never saw the reply. Only the same key can get it again.
+func TestTheReplyCannotBeWritten(t *testing.T) {
+	w := newCallWorld(t)
+	err := run(t.Context(), []string{"call", "POST", "/v1/things"}, fullDisk{}, w.outside)
+	failsWith(t, err, errMadeUp.Error(), "-idempotency-key ")
+}
+
 func TestTheNewTokenCannotBeSaved(t *testing.T) {
 	for name, tc := range map[string]struct {
 		spoil func(*memory)

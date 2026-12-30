@@ -76,7 +76,7 @@ func (o outside) call(ctx context.Context, env string, words []string, options c
 		return r.howToRepeat(err)
 	}
 	if err := o.printReply(out, answer.body); err != nil {
-		return err
+		return r.howToRepeat(fmt.Errorf("the reply couldn't be written: %w", err))
 	}
 	err = answer.failure()
 	if answer.status >= http.StatusInternalServerError {
