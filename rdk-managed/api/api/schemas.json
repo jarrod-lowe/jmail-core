@@ -986,6 +986,12 @@
           "pattern": "^[a-z2-7]{26,}$",
           "type": "string"
         },
+        "labels": {
+          "items": {
+            "$ref": "#/$defs/schema.ThreadLabel"
+          },
+          "type": "array"
+        },
         "lastAt": {
           "format": "date-time",
           "type": "string"
@@ -1031,7 +1037,8 @@
         "lastAt",
         "count",
         "types",
-        "place"
+        "place",
+        "labels"
       ],
       "type": "object"
     },
@@ -1263,7 +1270,8 @@
         },
         "problem": {
           "enum": [
-            "notFound"
+            "notFound",
+            "conflict"
           ],
           "type": "string"
         },
@@ -1389,6 +1397,11 @@
           "pattern": "^[a-z2-7]{26,}$",
           "type": "string"
         },
+        "place": {
+          "maxLength": 32,
+          "pattern": "^[a-z][a-zA-Z0-9]*$",
+          "type": "string"
+        },
         "read": {
           "type": "boolean"
         },
@@ -1400,8 +1413,7 @@
         }
       },
       "required": [
-        "id",
-        "read"
+        "id"
       ],
       "type": "object"
     },
@@ -1419,6 +1431,32 @@
       },
       "required": [
         "threads"
+      ],
+      "type": "object"
+    },
+    "schema.ThreadLabel": {
+      "properties": {
+        "at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "by": {
+          "pattern": "^[a-z][a-zA-Z0-9]*$",
+          "type": "string"
+        },
+        "from": {
+          "pattern": "^[a-z][a-zA-Z0-9]*$",
+          "type": "string"
+        },
+        "id": {
+          "pattern": "^[a-z][a-zA-Z0-9]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "by",
+        "at"
       ],
       "type": "object"
     },

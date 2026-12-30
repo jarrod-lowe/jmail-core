@@ -222,6 +222,9 @@ type ListedThread struct {
 	Types []TypeCount `json:"types"`
 	// The ID of the place that it is in. There may be new ones
 	Place string `json:"place"`
+	// The labels that are on it, in the order of their IDs. Its place is one of them. `all` and `unread` aren't, as they
+	// are worked out
+	Labels []ThreadLabel `json:"labels"`
 }
 
 // Message is components.schemas.Message in the API's document.
@@ -376,23 +379,26 @@ type MessageType struct {
 
 // ModifiedThread is components.schemas.ModifiedThread in the API's document.
 //
-// A thread after the change, or why there is none. It has either `thread` or `problem`
+// A thread as it is now, and why if it didn't change
 type ModifiedThread struct {
 	// The thread, as it was asked for
 	Id     string        `json:"id"`
 	Thread *ListedThread `json:"thread,omitzero"`
-	// There is no such thread
+	// `notFound` means that there is no such thread, and then there is no `thread` either. `conflict` means that it didn't
+	// move, as a newer message had come in than the client knew of
 	Problem *ModifiedThreadProblem `json:"problem,omitzero"`
 }
 
 // ModifiedThreadProblem is components.schemas.ModifiedThread.properties.problem in the API's document.
 //
-// There is no such thread
+// `notFound` means that there is no such thread, and then there is no `thread` either. `conflict` means that it didn't
+// move, as a newer message had come in than the client knew of
 type ModifiedThreadProblem string
 
 // The values of ModifiedThreadProblem.
 const (
 	ModifiedThreadProblemNotFound ModifiedThreadProblem = "notFound"
+	ModifiedThreadProblemConflict ModifiedThreadProblem = "conflict"
 )
 
 // ModifiedThreads is components.schemas.ModifiedThreads in the API's document.
@@ -466,15 +472,18 @@ type Startup struct {
 
 // ThreadChange is components.schemas.ThreadChange in the API's document.
 //
-// A change to one thread
+// A change to one thread. It has either `place` or `read`
 type ThreadChange struct {
 	// The thread to change
 	Id string `json:"id"`
+	// The ID of the place to move it to: `inbox`, `now`, `listen`, `desk`, `think`, `archive`, `trash` or `spam`. Nothing
+	// can be moved to `day` yet
+	Place *string `json:"place,omitzero"`
 	// Whether to mark it read or unread
-	Read bool `json:"read"`
-	// The `lastAt` of the thread as the client has it. Marking read needs it, and otherwise it counts for nothing. If a
-	// newer message has come in since, that one stays as it is, and so does the thread. The newest one that came in by
-	// then is marked read
+	Read *bool `json:"read,omitzero"`
+	// The `lastAt` of the thread as the client has it. Moving it needs this, and so does marking it read. Otherwise it
+	// counts for nothing. If a newer message has come in since, the thread doesn't move. Or if it was to be marked read,
+	// that message stays as it is, and so does the thread, and the newest one that came in by then is marked read
 	Seen *time.Time `json:"seen,omitzero"`
 }
 
@@ -484,6 +493,21 @@ type ThreadChange struct {
 type ThreadChanges struct {
 	// Each thread once
 	Threads []ThreadChange `json:"threads"`
+}
+
+// ThreadLabel is components.schemas.ThreadLabel in the API's document.
+//
+// A label that is on a thread, and how it got there
+type ThreadLabel struct {
+	// The label's ID
+	Id string `json:"id"`
+	// Who put it on. `you` is anybody with access to the account, and `core` is this service itself. There may be others,
+	// such as a rule
+	By string `json:"by"`
+	// When it was put on, in UTC
+	At time.Time `json:"at"`
+	// For its place, the ID of the one before. Its first place has none
+	From *string `json:"from,omitzero"`
 }
 
 // ThreadPage is components.schemas.ThreadPage in the API's document.

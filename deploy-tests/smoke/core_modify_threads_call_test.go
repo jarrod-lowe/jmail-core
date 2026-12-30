@@ -24,6 +24,12 @@ type modifiedThreads struct {
 		Thread *struct {
 			Rev    string `json:"rev"`
 			Unread bool   `json:"unread"`
+			Place  string `json:"place"`
+			Labels []struct {
+				ID   string `json:"id"`
+				By   string `json:"by"`
+				From string `json:"from"`
+			} `json:"labels"`
 		} `json:"thread"`
 		Problem string `json:"problem"`
 	} `json:"threads"`
@@ -65,12 +71,7 @@ func isNow(t *testing.T, reply *deploytest.Reply, unread bool) string {
 // The done-when of step 5.1: sent twice, at once and later, it changes things once, and the reply gives the new state.
 func TestCoreModifyThreadsMarksReadOnce(t *testing.T) {
 	stored := storeMessage(t)
-	var got struct {
-		Thread struct {
-			LastAt string `json:"lastAt"`
-		} `json:"thread"`
-	}
-	getThread(t, madeup.Account, stored.ThreadID).JSON(&got)
+	lastAt := lastAtOf(t, stored.ThreadID)
 	before := startup(t).Accounts[0].Totals.Inbox
 	unreadIs := func(when string, want int) {
 		t.Helper()
@@ -78,7 +79,7 @@ func TestCoreModifyThreadsMarksReadOnce(t *testing.T) {
 			t.Errorf("%s: the total changed by %d, and the unread is off by %d", when, now.Total-before.Total, now.Unread-want)
 		}
 	}
-	read := map[string]any{"id": stored.ThreadID, "read": true, "seen": got.Thread.LastAt}
+	read := map[string]any{"id": stored.ThreadID, "read": true, "seen": lastAt}
 	unread := map[string]any{"id": stored.ThreadID, "read": false}
 
 	key := rand.Text()
@@ -110,6 +111,66 @@ func TestCoreModifyThreadsMarksReadOnce(t *testing.T) {
 	reply := modifyThreads(t, madeup.Account, key, unread)
 	if reply.Status != http.StatusConflict {
 		t.Errorf("the key with another request: the status is %d, not 409", reply.Status)
+	}
+}
+
+// lastAtOf is what a client says that it has seen of a thread.
+func lastAtOf(t *testing.T, thread string) string {
+	t.Helper()
+	reply := getThread(t, madeup.Account, thread)
+	if reply.Status != http.StatusOK {
+		t.Fatalf("the status of getThread is %d, not 200", reply.Status)
+	}
+	var got struct {
+		Thread struct {
+			LastAt string `json:"lastAt"`
+		} `json:"thread"`
+	}
+	reply.JSON(&got)
+	return got.Thread.LastAt
+}
+
+// Each move can be reversed, with what the reply says. The inbox's totals go by where the thread is.
+func TestCoreModifyThreadsMovesAndPutsBack(t *testing.T) {
+	stored := storeMessage(t)
+	seen := lastAtOf(t, stored.ThreadID)
+	before := startup(t).Accounts[0].Totals.Inbox
+	move := func(place, seen, problem, wantPlace, wantFrom string) {
+		t.Helper()
+		reply := modifyThreads(t, madeup.Account, rand.Text(), map[string]any{"id": stored.ThreadID, "place": place, "seen": seen})
+		var got modifiedThreads
+		reply.JSON(&got)
+		if reply.Status != http.StatusOK || len(got.Threads) != 1 || got.Threads[0].Thread == nil || got.Threads[0].Problem != problem {
+			t.Fatalf("to %s: the status is %d, or it isn't the thread, or its problem isn't %q", place, reply.Status, problem)
+		}
+		thread := got.Threads[0].Thread
+		if thread.Place != wantPlace || len(thread.Labels) != 1 || thread.Labels[0].ID != wantPlace || thread.Labels[0].By != "you" || thread.Labels[0].From != wantFrom {
+			t.Errorf("to %s: the thread isn't in %s, by you, from %s", place, wantPlace, wantFrom)
+		}
+		total := before
+		if wantPlace != "inbox" {
+			total.Total--
+			total.Unread--
+		}
+		if now := startup(t).Accounts[0].Totals.Inbox; now != total {
+			t.Errorf("to %s: the inbox's total is off by %d, and its unread by %d", place, now.Total-total.Total, now.Unread-total.Unread)
+		}
+	}
+	for _, place := range []string{"archive", "trash", "spam"} {
+		move(place, seen, "", place, "inbox")
+		move("inbox", seen, "", "inbox", place)
+	}
+	// Somebody who hasn't seen its message can't move it.
+	move("archive", "2026-01-01T00:00:00Z", "conflict", "inbox", "spam")
+}
+
+func TestCoreModifyThreadsToNoPlace(t *testing.T) {
+	beMember(t)
+	for _, place := range []string{"nowhere", "unread", "day"} {
+		change := map[string]any{"id": noThread, "place": place, "seen": "2026-01-01T00:00:00Z"}
+		if reply := modifyThreads(t, madeup.Account, rand.Text(), change); reply.Status != http.StatusBadRequest {
+			t.Errorf("%s: the status is %d, not 400", place, reply.Status)
+		}
 	}
 }
 

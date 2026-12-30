@@ -159,17 +159,23 @@ paths:
       operationId: modifyThreads
       security: [{ login: [api] }]
       tags: [client]
-      summary: Marks threads read or unread
+      summary: Moves threads, or marks them read or unread
       description: |
-        A thread is unread if the newest message that came in is, so that is the message this marks. Its other messages stay
-        as they are, and so does a thread that no message came to. The reply gives each thread as it is now, which may not be
+        Each thread has either `place`, to move it there, or `read`. The reply gives each one as it is now, which may not be
         as asked.
 
-        The changes to all the threads are saved together, or none is. A thread that isn't there has a `problem` in its result,
-        and the others still change. An account that isn't the caller's gets a 404.
+        A thread is in one place at a time. To undo a move, move it back to where it was, which is `from` in its new place's
+        label. A thread that is in the place already stays as it is.
 
-        For 24 hours, a repeat with the same `Idempotency-Key` changes nothing, and gives the threads as they are then. After
-        an error in the 500s, or no answer, the change may have been made: send it again with the same key.
+        A thread is unread if the newest message that came in is, so that is the message that `read` marks. Its other messages
+        stay as they are, and so does a thread that no message came to.
+
+        The changes to all the threads are saved together, or none is. If a thread isn't there, or can't move because a newer
+        message has come in, its result has a `problem`, and the others still change. An account that isn't the caller's gets
+        a 404.
+
+        For 24 hours, a repeat with the same `Idempotency-Key` changes nothing, and gives the same result for each thread,
+        with the thread as it is then. After an error in the 500s, or no answer, the change may have been made: send it again with the same key.
 
         A 409 that names `Idempotency-Key` means that the key was used for another request. A 409 with no `fields` means that
         other changes kept getting in the way, and nothing was changed: try again.
@@ -654,7 +660,7 @@ components:
     ListedThread:
       type: object
       description: What a list shows of a thread
-      required: [id, rev, subject, people, preview, unread, lastAt, count, types, place]
+      required: [id, rev, subject, people, preview, unread, lastAt, count, types, place, labels]
       properties:
         id: { type: string, description: The thread's ID, pattern: "^[a-z2-7]{26,}$", examples: [mfrggzdfmztwq2lknnwg23tpob] }
         rev:
@@ -691,6 +697,32 @@ components:
         place:
           type: string
           description: The ID of the place that it is in. There may be new ones
+          pattern: "^[a-z][a-zA-Z0-9]*$"
+          examples: [inbox]
+        labels:
+          type: array
+          description: |
+            The labels that are on it, in the order of their IDs. Its place is one of them. `all` and `unread` aren't, as they
+            are worked out
+          items: { $ref: "#/components/schemas/ThreadLabel" }
+          examples: [[{ id: archive, by: you, at: "2026-12-30T00:15:00.123Z", from: inbox }]]
+    ThreadLabel:
+      type: object
+      description: A label that is on a thread, and how it got there
+      required: [id, by, at]
+      properties:
+        id: { type: string, description: The label's ID, pattern: "^[a-z][a-zA-Z0-9]*$", examples: [archive] }
+        by:
+          type: string
+          description: |
+            Who put it on. `you` is anybody with access to the account, and `core` is this service itself. There may be others,
+            such as a rule
+          pattern: "^[a-z][a-zA-Z0-9]*$"
+          examples: [you]
+        at: { type: string, format: date-time, description: 'When it was put on, in UTC', examples: ["2026-12-30T00:15:00.123Z"] }
+        from:
+          type: string
+          description: For its place, the ID of the one before. Its first place has none
           pattern: "^[a-z][a-zA-Z0-9]*$"
           examples: [inbox]
     TypeCount:
@@ -939,19 +971,27 @@ components:
           examples: [[{ id: mfrggzdfmztwq2lknnwg23tpob, read: true, seen: "2026-12-30T00:15:00.123Z" }]]
     ThreadChange:
       type: object
-      description: A change to one thread
+      description: A change to one thread. It has either `place` or `read`
       additionalProperties: false
-      required: [id, read]
+      required: [id]
       properties:
         id: { type: string, description: The thread to change, maxLength: 64, pattern: "^[a-z2-7]{26,}$", examples: [mfrggzdfmztwq2lknnwg23tpob] }
+        place:
+          type: string
+          description: |
+            The ID of the place to move it to: `inbox`, `now`, `listen`, `desk`, `think`, `archive`, `trash` or `spam`. Nothing
+            can be moved to `day` yet
+          maxLength: 32
+          pattern: "^[a-z][a-zA-Z0-9]*$"
+          examples: [archive]
         read: { type: boolean, description: Whether to mark it read or unread, examples: [true] }
         seen:
           type: string
           format: date-time
           description: |
-            The `lastAt` of the thread as the client has it. Marking read needs it, and otherwise it counts for nothing. If a
-            newer message has come in since, that one stays as it is, and so does the thread. The newest one that came in by
-            then is marked read
+            The `lastAt` of the thread as the client has it. Moving it needs this, and so does marking it read. Otherwise it
+            counts for nothing. If a newer message has come in since, the thread doesn't move. Or if it was to be marked read,
+            that message stays as it is, and so does the thread, and the newest one that came in by then is marked read
           maxLength: 30
           pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?Z$"
           examples: ["2026-12-30T00:15:00.123Z"]
@@ -968,15 +1008,17 @@ components:
           examples: [[{ id: mfrggzdfmztwq2lknnwg23tpob, problem: notFound }]]
     ModifiedThread:
       type: object
-      description: A thread after the change, or why there is none. It has either `thread` or `problem`
+      description: A thread as it is now, and why if it didn't change
       required: [id]
       properties:
         id: { type: string, description: 'The thread, as it was asked for', pattern: "^[a-z2-7]{26,}$", examples: [mfrggzdfmztwq2lknnwg23tpob] }
         thread: { $ref: "#/components/schemas/ListedThread" }
         problem:
           type: string
-          description: There is no such thread
-          enum: [notFound]
+          description: |
+            `notFound` means that there is no such thread, and then there is no `thread` either. `conflict` means that it didn't
+            move, as a newer message had come in than the client knew of
+          enum: [notFound, conflict]
           examples: [notFound]
     WantedFiles:
       type: object

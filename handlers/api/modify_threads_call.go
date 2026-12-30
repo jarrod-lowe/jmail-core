@@ -8,6 +8,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/modify"
 	"github.com/jarrod-lowe/jmail-core/internal/users"
 	api "github.com/jarrod-lowe/jmail-core/rdk-managed/api/api"
@@ -44,7 +45,7 @@ func (h *Handler) ModifyThreads(
 		return nil, err
 	}
 
-	threads, err := modify.New(dynamodb.NewFromConfig(config), h.table, request.Acct, user.ID).
+	results, err := modify.New(dynamodb.NewFromConfig(config), h.table, request.Acct, user.ID).
 		Do(ctx, request.IdempotencyKey, changes)
 	switch {
 	case errors.Is(err, modify.ErrKeyUsed):
@@ -54,14 +55,17 @@ func (h *Handler) ModifyThreads(
 	case err != nil:
 		return nil, err
 	}
-	reply := api.ModifiedThreads{Threads: make([]api.ModifiedThread, len(threads))}
-	for i, t := range threads {
+	reply := api.ModifiedThreads{Threads: make([]api.ModifiedThread, len(results))}
+	for i, r := range results {
 		reply.Threads[i].Id = changes[i].Thread
-		if t == nil {
+		switch {
+		case r.Thread == nil:
 			reply.Threads[i].Problem = new(api.ModifiedThreadProblemNotFound)
 			continue
+		case r.Conflict:
+			reply.Threads[i].Problem = new(api.ModifiedThreadProblemConflict)
 		}
-		reply.Threads[i].Thread = new(listed(*t))
+		reply.Threads[i].Thread = new(listed(*r.Thread))
 	}
 	return api.ModifyThreads200{CacheControl: api.ModifyThreads200CacheControlNoStore, Body: reply}, nil
 }
@@ -70,14 +74,27 @@ func (h *Handler) ModifyThreads(
 func changesIn(threads []api.ThreadChange) (changes []modify.Change, wrong []api.ErrorField) {
 	had := map[string]bool{}
 	for i, t := range threads {
-		change := modify.Change{Thread: t.Id, Read: t.Read}
+		is := func(name string) {
+			wrong = append(wrong, api.ErrorField{In: api.ErrorFieldInBody, Name: fmt.Sprintf("/threads/%d%s", i, name)})
+		}
+		change := modify.Change{Thread: t.Id}
+		switch {
+		case (t.Place == nil) == (t.Read == nil):
+			is("") // it has both, or neither
+		case t.Read != nil:
+			change.Read = *t.Read
+		case labels.IsPlaceByHand(*t.Place):
+			change.Place = *t.Place
+		default:
+			is("/place")
+		}
 		if t.Seen != nil {
 			change.Seen = *t.Seen
-		} else if t.Read {
-			wrong = append(wrong, api.ErrorField{In: api.ErrorFieldInBody, Name: fmt.Sprintf("/threads/%d/seen", i)})
+		} else if change.Read || change.Place != "" {
+			is("/seen")
 		}
 		if had[t.Id] {
-			wrong = append(wrong, api.ErrorField{In: api.ErrorFieldInBody, Name: fmt.Sprintf("/threads/%d/id", i)})
+			is("/id")
 		}
 		had[t.Id] = true
 		changes = append(changes, change)

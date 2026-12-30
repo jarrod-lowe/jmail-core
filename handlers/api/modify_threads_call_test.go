@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jarrod-lowe/jmail-core/internal/apitest"
 	"github.com/jarrod-lowe/jmail-core/internal/dynamotest"
@@ -34,6 +36,10 @@ func markRead(thread string) string {
 
 func markUnread(thread string) string {
 	return fmt.Sprintf(`{"threads":[{"id":%q,"read":false}]}`, thread)
+}
+
+func moveTo(thread, place string) string {
+	return fmt.Sprintf(`{"threads":[{"id":%q,"place":%q,"seen":%q}]}`, thread, place, storedAt)
 }
 
 func TestModifyThreads(t *testing.T) {
@@ -84,7 +90,12 @@ func TestModifyThreadsRefusesWhatIsWrong(t *testing.T) {
 		"a key too long":  {strings.Repeat("k", 256), good, `{"in":"header","name":"Idempotency-Key"}`},
 		"a space in it":   {"a b", good, `{"in":"header","name":"Idempotency-Key"}`},
 		"no seen":         {"k", `{"threads":[{"id":"` + madeUpThread + `","read":true}]}`, `{"in":"body","name":"/threads/0/seen"}`},
-		"no read":         {"k", `{"threads":[{"id":"` + madeUpThread + `"}]}`, `/threads/0/read`},
+		"no change":       {"k", `{"threads":[{"id":"` + madeUpThread + `"}]}`, `{"in":"body","name":"/threads/0"}`},
+		"two changes":     {"k", `{"threads":[{"id":"` + madeUpThread + `","read":false,"place":"now"}]}`, `{"in":"body","name":"/threads/0"}`},
+		"no seen to move": {"k", `{"threads":[{"id":"` + madeUpThread + `","place":"now"}]}`, `{"in":"body","name":"/threads/0/seen"}`},
+		"no such place":   {"k", moveTo(madeUpThread, "nowhere"), `{"in":"body","name":"/threads/0/place"}`},
+		"a list":          {"k", moveTo(madeUpThread, "unread"), `{"in":"body","name":"/threads/0/place"}`},
+		"it needs a day":  {"k", moveTo(madeUpThread, "day"), `{"in":"body","name":"/threads/0/place"}`},
 		"a thread twice":  {"k", `{"threads":[` + ids[0] + `,` + ids[1] + `,` + ids[0] + `]}`, `{"in":"body","name":"/threads/2/id"}`},
 		"no threads":      {"k", `{"threads":[]}`, `/threads`},
 		"eleven threads":  {"k", `{"threads":[` + strings.Join(ids, ",") + `]}`, `/threads`},
@@ -143,5 +154,33 @@ func TestModifyThreadsOfALoginThatIsNobodys(t *testing.T) {
 	}
 	if !threadOf(t, w, id, "").Thread.Unread {
 		t.Error("the thread changed")
+	}
+}
+
+func TestModifyThreadsMovesThem(t *testing.T) {
+	w := threadstest.New(t, "a1")
+	id := w.Store(saying("Hello", ""), nil).ThreadID
+	move := func(key, body string) calls.ModifiedThread {
+		t.Helper()
+		reply := change(t, newReader(t, w), "a1", key, body)
+		var got calls.ModifiedThreads
+		if err := json.Unmarshal([]byte(reply.Body), &got); err != nil || reply.Status != http.StatusOK || len(got.Threads) != 1 || got.Threads[0].Thread == nil {
+			t.Fatalf("the reply is %d %s", reply.Status, reply.Body)
+		}
+		return got.Threads[0]
+	}
+	moved := move("k1", moveTo(id, "archive"))
+	if moved.Problem != nil || moved.Thread.Place != "archive" || len(moved.Thread.Labels) != 1 {
+		t.Fatalf("the result is %+v", moved)
+	}
+	if l := moved.Thread.Labels[0]; l.Id != "archive" || l.By != "you" || l.From == nil || *l.From != "inbox" || time.Since(l.At).Abs() > time.Minute {
+		t.Errorf("its label is %+v", l)
+	}
+	if now := threadOf(t, w, id, "").Thread; !reflect.DeepEqual(now, *moved.Thread) {
+		t.Errorf("the thread is %+v, not as the reply says", now)
+	}
+	old := move("k2", strings.Replace(moveTo(id, "trash"), storedAt, "2026-12-30T00:15:00.122Z", 1))
+	if old.Problem == nil || *old.Problem != calls.ModifiedThreadProblemConflict || old.Thread.Place != "archive" {
+		t.Errorf("the result of a move that crosses a message is %+v", old)
 	}
 }

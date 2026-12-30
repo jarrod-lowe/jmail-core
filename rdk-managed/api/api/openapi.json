@@ -1038,6 +1038,23 @@
             "pattern": "^[a-z2-7]{26,}$",
             "type": "string"
           },
+          "labels": {
+            "description": "The labels that are on it, in the order of their IDs. Its place is one of them. `all` and `unread` aren't, as they\nare worked out\n",
+            "examples": [
+              [
+                {
+                  "at": "2026-12-30T00:15:00.123Z",
+                  "by": "you",
+                  "from": "inbox",
+                  "id": "archive"
+                }
+              ]
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ThreadLabel"
+            },
+            "type": "array"
+          },
           "lastAt": {
             "description": "When its latest message reached us or was sent, in UTC",
             "examples": [
@@ -1126,7 +1143,8 @@
           "lastAt",
           "count",
           "types",
-          "place"
+          "place",
+          "labels"
         ],
         "type": "object"
       },
@@ -1614,7 +1632,7 @@
         "type": "object"
       },
       "ModifiedThread": {
-        "description": "A thread after the change, or why there is none. It has either `thread` or `problem`",
+        "description": "A thread as it is now, and why if it didn't change",
         "properties": {
           "id": {
             "description": "The thread, as it was asked for",
@@ -1625,9 +1643,10 @@
             "type": "string"
           },
           "problem": {
-            "description": "There is no such thread",
+            "description": "`notFound` means that there is no such thread, and then there is no `thread` either. `conflict` means that it didn't\nmove, as a newer message had come in than the client knew of\n",
             "enum": [
-              "notFound"
+              "notFound",
+              "conflict"
             ],
             "examples": [
               "notFound"
@@ -2095,7 +2114,7 @@
       },
       "ThreadChange": {
         "additionalProperties": false,
-        "description": "A change to one thread",
+        "description": "A change to one thread. It has either `place` or `read`",
         "properties": {
           "id": {
             "description": "The thread to change",
@@ -2106,6 +2125,15 @@
             "pattern": "^[a-z2-7]{26,}$",
             "type": "string"
           },
+          "place": {
+            "description": "The ID of the place to move it to: `inbox`, `now`, `listen`, `desk`, `think`, `archive`, `trash` or `spam`. Nothing\ncan be moved to `day` yet\n",
+            "examples": [
+              "archive"
+            ],
+            "maxLength": 32,
+            "pattern": "^[a-z][a-zA-Z0-9]*$",
+            "type": "string"
+          },
           "read": {
             "description": "Whether to mark it read or unread",
             "examples": [
@@ -2114,7 +2142,7 @@
             "type": "boolean"
           },
           "seen": {
-            "description": "The `lastAt` of the thread as the client has it. Marking read needs it, and otherwise it counts for nothing. If a\nnewer message has come in since, that one stays as it is, and so does the thread. The newest one that came in by\nthen is marked read\n",
+            "description": "The `lastAt` of the thread as the client has it. Moving it needs this, and so does marking it read. Otherwise it\ncounts for nothing. If a newer message has come in since, the thread doesn't move. Or if it was to be marked read,\nthat message stays as it is, and so does the thread, and the newest one that came in by then is marked read\n",
             "examples": [
               "2026-12-30T00:15:00.123Z"
             ],
@@ -2125,8 +2153,7 @@
           }
         },
         "required": [
-          "id",
-          "read"
+          "id"
         ],
         "type": "object"
       },
@@ -2166,6 +2193,49 @@
         "maxLength": 1000,
         "minLength": 1,
         "type": "string"
+      },
+      "ThreadLabel": {
+        "description": "A label that is on a thread, and how it got there",
+        "properties": {
+          "at": {
+            "description": "When it was put on, in UTC",
+            "examples": [
+              "2026-12-30T00:15:00.123Z"
+            ],
+            "format": "date-time",
+            "type": "string"
+          },
+          "by": {
+            "description": "Who put it on. `you` is anybody with access to the account, and `core` is this service itself. There may be others,\nsuch as a rule\n",
+            "examples": [
+              "you"
+            ],
+            "pattern": "^[a-z][a-zA-Z0-9]*$",
+            "type": "string"
+          },
+          "from": {
+            "description": "For its place, the ID of the one before. Its first place has none",
+            "examples": [
+              "inbox"
+            ],
+            "pattern": "^[a-z][a-zA-Z0-9]*$",
+            "type": "string"
+          },
+          "id": {
+            "description": "The label's ID",
+            "examples": [
+              "archive"
+            ],
+            "pattern": "^[a-z][a-zA-Z0-9]*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "by",
+          "at"
+        ],
+        "type": "object"
       },
       "ThreadPage": {
         "description": "The newest threads of a list",
@@ -3183,7 +3253,7 @@
         }
       ],
       "post": {
-        "description": "A thread is unread if the newest message that came in is, so that is the message this marks. Its other messages stay\nas they are, and so does a thread that no message came to. The reply gives each thread as it is now, which may not be\nas asked.\n\nThe changes to all the threads are saved together, or none is. A thread that isn't there has a `problem` in its result,\nand the others still change. An account that isn't the caller's gets a 404.\n\nFor 24 hours, a repeat with the same `Idempotency-Key` changes nothing, and gives the threads as they are then. After\nan error in the 500s, or no answer, the change may have been made: send it again with the same key.\n\nA 409 that names `Idempotency-Key` means that the key was used for another request. A 409 with no `fields` means that\nother changes kept getting in the way, and nothing was changed: try again.\n",
+        "description": "Each thread has either `place`, to move it there, or `read`. The reply gives each one as it is now, which may not be\nas asked.\n\nA thread is in one place at a time. To undo a move, move it back to where it was, which is `from` in its new place's\nlabel. A thread that is in the place already stays as it is.\n\nA thread is unread if the newest message that came in is, so that is the message that `read` marks. Its other messages\nstay as they are, and so does a thread that no message came to.\n\nThe changes to all the threads are saved together, or none is. If a thread isn't there, or can't move because a newer\nmessage has come in, its result has a `problem`, and the others still change. An account that isn't the caller's gets\na 404.\n\nFor 24 hours, a repeat with the same `Idempotency-Key` changes nothing, and gives the same result for each thread,\nwith the thread as it is then. After an error in the 500s, or no answer, the change may have been made: send it again with the same key.\n\nA 409 that names `Idempotency-Key` means that the key was used for another request. A 409 with no `fields` means that\nother changes kept getting in the way, and nothing was changed: try again.\n",
         "operationId": "modifyThreads",
         "parameters": [
           {
@@ -3246,7 +3316,7 @@
             ]
           }
         ],
-        "summary": "Marks threads read or unread",
+        "summary": "Moves threads, or marks them read or unread",
         "tags": [
           "client"
         ]

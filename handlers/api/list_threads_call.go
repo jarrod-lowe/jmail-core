@@ -48,8 +48,12 @@ func listed(t lists.Thread) api.ListedThread {
 	for _, name := range slices.Sorted(maps.Keys(t.Types)) {
 		types = append(types, api.TypeCount{Type: name, Count: t.Types[name]})
 	}
+	labels := make([]api.ThreadLabel, len(t.Labels))
+	for i, l := range t.Labels {
+		labels[i] = api.ThreadLabel{Id: l.ID, By: l.By, At: l.At, From: unlessEmpty(l.From)}
+	}
 	return api.ListedThread{
 		Id: t.ID, Rev: t.Rev, Subject: t.Subject, People: people, Preview: t.Preview, Unread: t.Unread,
-		LastAt: t.LastAt, Count: t.Count, Types: types, Place: t.Place,
+		LastAt: t.LastAt, Count: t.Count, Types: types, Place: t.Place, Labels: labels,
 	}
 }
