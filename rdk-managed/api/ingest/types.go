@@ -7,6 +7,14 @@ import (
 	"time"
 )
 
+// AWSRefusal is components.schemas.AWSRefusal in the API's document.
+//
+// What AWS says when it refuses a request itself. It isn't core's, so it isn't an Error
+type AWSRefusal struct {
+	// Go by the status and not by this
+	Message string `json:"message"`
+}
+
 // About is components.schemas.About in the API's document.
 //
 // For a notification, the thing it is about and how that stands. A stranger can write all of it
@@ -56,8 +64,8 @@ type AccountLimitChecks struct {
 //
 // An address of any kind
 type Address struct {
-	Kind  string `json:"kind"`
-	Value string `json:"value"`
+	Kind  string       `json:"kind"`
+	Value AddressValue `json:"value"`
 }
 
 // AddressValue is components.schemas.AddressValue in the API's document.
@@ -243,7 +251,7 @@ const (
 type ErrorField struct {
 	// The part of the request that it is in
 	In ErrorFieldIn `json:"in"`
-	// The name of the parameter, or the place in the body, such as /labels/0
+	// The name of the parameter, or the place in the body, such as /labels/0. It is empty for the whole body
 	Name string `json:"name"`
 }
 
@@ -310,12 +318,20 @@ type Owner struct {
 // Somebody that a message is from or to
 type Participant struct {
 	// Their part in it
-	Role    ParticipantRole `json:"role"`
-	Address Address         `json:"address"`
+	Role    ParticipantRole    `json:"role"`
+	Address ParticipantAddress `json:"address"`
 	// Their name as the message gives it
 	Name *string `json:"name,omitzero"`
 	// Only on from. The address's domain and each one above it that has the same owner, nearest first
 	Domains []string `json:"domains,omitzero"`
+}
+
+// ParticipantAddress is components.schemas.ParticipantAddress in the API's document.
+//
+// Somebody's address
+type ParticipantAddress struct {
+	Kind  string       `json:"kind"`
+	Value AddressValue `json:"value"`
 }
 
 // ParticipantRole is components.schemas.Participant.properties.role in the API's document.
@@ -406,8 +422,7 @@ type Threading struct {
 //
 // How to upload one file. S3 answers 412 if it is there already, which is as good as a success
 type Upload struct {
-	// The file's ID
-	Id string `json:"id"`
+	Id FileId `json:"id"`
 	// Where to PUT the file. Whoever has it can upload the file
 	Url string `json:"url"`
 	// The headers to send, all of them and exactly as they are

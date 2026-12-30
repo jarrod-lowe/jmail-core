@@ -28,6 +28,7 @@ type Client struct {
 	url      string
 	unsigned bool
 	once     bool
+	login    *Login
 }
 
 // NewClient is a client for the API whose address is in a variable. It skips the test when
@@ -37,15 +38,24 @@ func NewClient(t testing.TB, variable string) Client {
 	return Client{t: t, url: strings.TrimSuffix(value(t, variable), "/")}
 }
 
-// Unsigned is a client whose requests are not signed, so AWS has to refuse them.
+// Unsigned is a client whose requests are not signed and have no login token, so AWS has to
+// refuse them.
 func (c Client) Unsigned() Client {
 	c.unsigned = true
 	return c
 }
 
+// LoggedInAs is a client that sends a token of a test login with each call that takes one. It
+// signs the others as before.
+func (c Client) LoggedInAs(login Login) Client {
+	c.login = &login
+	return c
+}
+
 // WithoutRetry is a client that takes AWS's first answer. The others send a request again for
 // up to two minutes while AWS itself refuses it, as leave that was just given takes a while
-// to count. Use this one for a signed request that AWS should refuse.
+// to count. Use this one for a signed request that AWS should refuse, or one with the token of
+// a login that lacks the scope.
 func (c Client) WithoutRetry() Client {
 	c.once = true
 	return c
@@ -64,6 +74,8 @@ type Request struct {
 	Body any
 	// ContentType is the body's, unless Header has one.
 	ContentType string
+	// Login says that the call takes a login token, and not a signature.
+	Login bool
 }
 
 // timeout is a little more than the longest that API Gateway lets a function take.
@@ -86,14 +98,24 @@ func (c Client) Send(r Request) *Reply {
 	if err != nil {
 		c.t.Fatalf("%s: cannot write the body as JSON: %v", r.Call, err)
 	}
+	if r.Login && !c.unsigned && c.login == nil {
+		c.t.Fatalf("%s: the call takes a login token: use the client's LoggedInAs, with one of the test logins that the definition connects to, or Unsigned", r.Call)
+	}
 	ctx := c.t.Context()
 	for again := false; ; again = true {
-		reply, err := c.send(ctx, r, path, body)
+		token := ""
+		if r.Login && !c.unsigned {
+			// Each time, as it could be a new one by now.
+			if token, err = c.login.token(ctx, c.t.Logf); err != nil {
+				c.t.Fatalf("%s: %v", r.Call, err)
+			}
+		}
+		reply, err := c.send(ctx, r, path, body, token)
 		if err != nil {
 			c.t.Fatalf("%s: no answer to %s %s: %v", r.Call, r.Method, r.Path, err)
 		}
 		reply.t, reply.retried = c.t, again
-		if c.unsigned || c.once || !reply.fromAWS(http.StatusForbidden) {
+		if c.unsigned || c.once || !reply.refused() {
 			return reply
 		}
 		if !again {
@@ -105,7 +127,7 @@ func (c Client) Send(r Request) *Reply {
 	}
 }
 
-func (c Client) send(ctx context.Context, r Request, path string, body []byte) (*Reply, error) {
+func (c Client) send(ctx context.Context, r Request, path string, body []byte, token string) (*Reply, error) {
 	address := c.url + path
 	if len(r.Query) > 0 {
 		// A signature is over %20, and a + for a space can be read as either.
@@ -123,7 +145,11 @@ func (c Client) send(ctx context.Context, r Request, path string, body []byte) (
 	if r.Body != nil && r.ContentType != "" && request.Header.Get("Content-Type") == "" {
 		request.Header.Set("Content-Type", r.ContentType)
 	}
-	if !c.unsigned {
+	switch {
+	case c.unsigned:
+	case r.Login:
+		request.Header.Set("Authorization", "Bearer "+token)
+	default:
 		if err := sign(ctx, request, body); err != nil {
 			return nil, err
 		}
@@ -138,7 +164,7 @@ func (c Client) send(ctx context.Context, r Request, path string, body []byte) (
 		return nil, fmt.Errorf("reading the answer: %w", err)
 	}
 	return &Reply{Status: answer.StatusCode, Header: answer.Header, Body: content,
-		call: r.Call, head: r.Method == http.MethodHead, unsigned: c.unsigned}, nil
+		call: r.Call, head: r.Method == http.MethodHead, unsigned: c.unsigned, login: r.Login}, nil
 }
 
 // path is the request's path with its variables filled in.

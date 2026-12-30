@@ -20,7 +20,7 @@ func (h *Handler) ResolveAddresses(
 	}
 	candidates := make([]addresses.Address, len(request.Body.Addresses))
 	for i, a := range request.Body.Addresses {
-		candidates[i] = addresses.Address{Kind: a.Kind, Value: a.Value}
+		candidates[i] = addresses.Address{Kind: a.Kind, Value: string(a.Value)}
 	}
 	account, err := addresses.Owner(ctx, dynamodb.NewFromConfig(config), h.table, candidates)
 	if err != nil {

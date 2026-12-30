@@ -52,6 +52,17 @@
       ],
       "type": "object"
     },
+    "reply.CheckAccountLimits429": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
     "reply.CheckAccountLimits500": {
       "properties": {
         "Body": {
@@ -118,6 +129,17 @@
       ],
       "type": "object"
     },
+    "reply.CommitMessage429": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
     "reply.CommitMessage500": {
       "properties": {
         "Body": {
@@ -173,6 +195,17 @@
       ],
       "type": "object"
     },
+    "reply.PrepareMessage429": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
     "reply.PrepareMessage500": {
       "properties": {
         "Body": {
@@ -210,6 +243,17 @@
       "properties": {
         "Body": {
           "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ResolveAddresses429": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
         }
       },
       "required": [
@@ -304,6 +348,17 @@
       ],
       "type": "object"
     },
+    "schema.AWSRefusal": {
+      "properties": {
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "type": "object"
+    },
     "schema.About": {
       "properties": {
         "key": {
@@ -390,6 +445,7 @@
       "type": "object"
     },
     "schema.Address": {
+      "additionalProperties": false,
       "properties": {
         "kind": {
           "maxLength": 32,
@@ -397,9 +453,7 @@
           "type": "string"
         },
         "value": {
-          "maxLength": 1000,
-          "minLength": 1,
-          "type": "string"
+          "$ref": "#/$defs/schema.AddressValue"
         }
       },
       "required": [
@@ -414,6 +468,7 @@
       "type": "string"
     },
     "schema.Candidates": {
+      "additionalProperties": false,
       "properties": {
         "addresses": {
           "items": {
@@ -432,9 +487,11 @@
     "schema.Committed": {
       "properties": {
         "messageId": {
+          "pattern": "^[a-z2-7]{26}$",
           "type": "string"
         },
         "threadId": {
+          "pattern": "^[a-z2-7]{26,}$",
           "type": "string"
         }
       },
@@ -660,6 +717,7 @@
     "schema.Header": {
       "properties": {
         "name": {
+          "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$",
           "type": "string"
         },
         "value": {
@@ -698,6 +756,7 @@
     "schema.Owner": {
       "properties": {
         "account": {
+          "pattern": "^[a-z0-9]{1,64}$",
           "type": "string"
         }
       },
@@ -706,7 +765,7 @@
     "schema.Participant": {
       "properties": {
         "address": {
-          "$ref": "#/$defs/schema.Address"
+          "$ref": "#/$defs/schema.ParticipantAddress"
         },
         "domains": {
           "items": {
@@ -737,7 +796,25 @@
       ],
       "type": "object"
     },
+    "schema.ParticipantAddress": {
+      "properties": {
+        "kind": {
+          "maxLength": 32,
+          "pattern": "^[a-z][a-zA-Z0-9]{0,31}$",
+          "type": "string"
+        },
+        "value": {
+          "$ref": "#/$defs/schema.AddressValue"
+        }
+      },
+      "required": [
+        "kind",
+        "value"
+      ],
+      "type": "object"
+    },
     "schema.Preparation": {
+      "additionalProperties": false,
       "properties": {
         "dedupeKey": {
           "maxLength": 512,
@@ -769,6 +846,7 @@
           "type": "string"
         },
         "messageId": {
+          "pattern": "^[a-z2-7]{26}$",
           "type": "string"
         },
         "uploads": {
@@ -785,6 +863,7 @@
       "type": "object"
     },
     "schema.PreparedFile": {
+      "additionalProperties": false,
       "properties": {
         "charset": {
           "maxLength": 40,
@@ -864,9 +943,10 @@
           "type": "array"
         },
         "id": {
-          "type": "string"
+          "$ref": "#/$defs/schema.FileId"
         },
         "url": {
+          "format": "uri",
           "type": "string"
         }
       },

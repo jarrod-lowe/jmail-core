@@ -65,6 +65,14 @@ func TestPrepareMessage(t *testing.T) {
 			found(settings), "a1", preparation(fileJSON("a", "a/b"), fileJSON("b", "a/b"), fileJSON("a", "a/b")),
 			http.StatusBadRequest, `{"error":{"fields":[{"in":"body","name":"/files/2/id"}],"kind":"invalidRequest"}}`,
 		},
+		"a field that there isn't": {
+			found(settings), "a1", strings.Replace(good, "{", `{"extra":1,`, 1),
+			http.StatusBadRequest, `{"error":{"kind":"invalidRequest","fields":[{"in":"body","name":""}]}}`,
+		},
+		"a field that a file hasn't": {
+			found(settings), "a1", preparation(strings.Replace(fileJSON("a", "a/b"), "{", `{"name":"a",`, 1)),
+			http.StatusBadRequest, `{"error":{"kind":"invalidRequest","fields":[{"in":"body","name":"/files/0"}]}}`,
+		},
 		"a media type that could end its header": {
 			found(settings), "a1", preparation(fileJSON("a", "a/b\r\nx: y")),
 			http.StatusBadRequest, `{"error":{"kind":"invalidRequest","fields":[{"in":"body","name":"/files/0/mediaType"}]}}`,

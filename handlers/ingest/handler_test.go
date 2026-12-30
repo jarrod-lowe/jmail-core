@@ -77,6 +77,14 @@ func TestResolveAddresses(t *testing.T) {
 			owned, `{"addresses":[]}`,
 			http.StatusBadRequest, `{"error":{"kind":"invalidRequest","fields":[{"in":"body","name":"/addresses"}]}}`,
 		},
+		"a field that there isn't": {
+			owned, `{"addresses":[{"kind":"madeup","value":"b"}],"extra":1}`,
+			http.StatusBadRequest, `{"error":{"kind":"invalidRequest","fields":[{"in":"body","name":""}]}}`,
+		},
+		"a field that an address hasn't": {
+			owned, `{"addresses":[{"kind":"madeup","value":"b","name":"B"}]}`,
+			http.StatusBadRequest, `{"error":{"kind":"invalidRequest","fields":[{"in":"body","name":"/addresses/0"}]}}`,
+		},
 		"the table can't be read": {
 			broken, `{"addresses":[{"kind":"madeup","value":"a"}]}`,
 			http.StatusInternalServerError, `{"error":{"kind":"serverFail"}}`,

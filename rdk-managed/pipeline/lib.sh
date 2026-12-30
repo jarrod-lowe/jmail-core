@@ -560,6 +560,41 @@ require_deployment() {
     die "the deployment $deployment_name has a missing or malformed state_profile: run rdk apply and commit the result"
 }
 
+# choose_deployment <wanted> is require_deployment for a laptop, where nothing says which
+# repository this is: the one deployment that there is, or the one that --deployment names.
+choose_deployment() {
+  local wanted=$1 root file found count=0 all=''
+  root=$(cd "$pipeline_dir/../deployments" 2>/dev/null && pwd) || stop "there is no deployment in rdk-managed/deployments: add a deployment file and run rdk apply"
+  while IFS= read -r file; do
+    [ -n "$file" ] || continue
+    file=${file#"$root"/}
+    file=${file%.json}
+    if [ -z "$wanted" ] || [ "$file" = "$wanted" ]; then
+      count=$((count + 1))
+      found=$file
+    fi
+    all="$all${all:+, }$file"
+  done < <(find "$root" -mindepth 3 -maxdepth 3 -type f -name '*.json' | LC_ALL=C sort)
+  case $count in
+    0) stop "there is no deployment${wanted:+ $wanted} in rdk-managed/deployments${all:+: there is $all}" ;;
+    1) ;;
+    *) stop "there is more than one deployment: name one with --deployment. There is $all" ;;
+  esac
+  deployment_json=$root/$found.json
+  deployment_name=$found
+  jq -e 'type == "object"' "$deployment_json" >/dev/null 2>&1 || stop "the deployment $found is not a JSON object: run rdk apply"
+}
+
+# require_own_login <environment> stops unless the AWS login that is active is for the
+# environment's account.
+require_own_login() {
+  local have
+  need aws
+  have=$(aws sts get-caller-identity --query Account --output text) ||
+    stop "there is no AWS login that works: log in to the environment's account, and set AWS_PROFILE if your tools need it"
+  [ "$have" = "$(deploy_get "$1" account)" ] || stop "your AWS login is for another account than the environment $1's: log in to that one, or set AWS_PROFILE"
+}
+
 # deployment_str <key> prints a top-level string of the deployment's JSON.
 deployment_str() {
   jq -er --arg k "$1" '.[$k] | select(type == "string")' "$deployment_json"
