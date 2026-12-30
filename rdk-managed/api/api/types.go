@@ -6,12 +6,20 @@ import (
 	"time"
 )
 
+// AWSRefusal is components.schemas.AWSRefusal in the API's document.
+//
+// What AWS says when it refuses a request itself. It isn't core's, so it isn't an Error
+type AWSRefusal struct {
+	// Go by the status and not by this
+	Message string `json:"message"`
+}
+
 // Account is components.schemas.Account in the API's document.
 //
 // An account that the caller is a member of
 type Account struct {
 	Id string `json:"id"`
-	// The language that the account's owner chose
+	// The language that the account's owner chose, as a tag of BCP 47
 	Language string      `json:"language"`
 	Totals   PlaceTotals `json:"totals"`
 	Inbox    ThreadPage  `json:"inbox"`
@@ -57,7 +65,7 @@ const (
 type ErrorField struct {
 	// The part of the request that it is in
 	In ErrorFieldIn `json:"in"`
-	// The name of the parameter, or the place in the body, such as /labels/0
+	// The name of the parameter, or the place in the body, such as /labels/0. It is empty for the whole body
 	Name string `json:"name"`
 }
 

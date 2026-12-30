@@ -36,7 +36,7 @@ type CheckLimitsRequest struct {
 	Caller httpapi.Caller `json:"-"`
 }
 
-// CheckLimitsReply is an answer to GET /sys/v1/checks/limits: CheckLimits200, CheckLimits400, CheckLimits403 or CheckLimits500.
+// CheckLimitsReply is an answer to GET /sys/v1/checks/limits: CheckLimits200, CheckLimits400, CheckLimits403, CheckLimits429 or CheckLimits500.
 type CheckLimitsReply interface {
 	replyCheckLimits() httpapi.Reply
 }
@@ -86,6 +86,21 @@ func (r CheckLimits403) replyCheckLimits() httpapi.Reply {
 	}
 }
 
+// CheckLimits429 is the answer 429 to GET /sys/v1/checks/limits.
+//
+// There are too many requests, so AWS refused this one before it reached core. Try again later
+type CheckLimits429 struct {
+	Body AWSRefusal
+}
+
+func (r CheckLimits429) replyCheckLimits() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CheckLimits429",
+		Status:      429,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
 // CheckLimits500 is the answer 500 to GET /sys/v1/checks/limits.
 //
 // Core failed. The kind is `serverFail`
@@ -110,7 +125,7 @@ type ListThreadsRequest struct {
 	List ListThreadsList
 }
 
-// ListThreadsReply is an answer to GET /v1/accounts/{acct}/threads: ListThreads200, ListThreads400, ListThreads403, ListThreads404 or ListThreads500.
+// ListThreadsReply is an answer to GET /v1/accounts/{acct}/threads: ListThreads200, ListThreads400, ListThreads403, ListThreads404, ListThreads429 or ListThreads500.
 type ListThreadsReply interface {
 	replyListThreads() httpapi.Reply
 }
@@ -175,6 +190,21 @@ func (r ListThreads404) replyListThreads() httpapi.Reply {
 	}
 }
 
+// ListThreads429 is the answer 429 to GET /v1/accounts/{acct}/threads.
+//
+// There are too many requests, so AWS refused this one before it reached core. Try again later
+type ListThreads429 struct {
+	Body AWSRefusal
+}
+
+func (r ListThreads429) replyListThreads() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ListThreads429",
+		Status:      429,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
 // ListThreads500 is the answer 500 to GET /v1/accounts/{acct}/threads.
 //
 // Core failed. The kind is `serverFail`
@@ -195,7 +225,7 @@ type StartupRequest struct {
 	Caller httpapi.Caller `json:"-"`
 }
 
-// StartupReply is an answer to GET /v1/startup: Startup200, Startup400, Startup403 or Startup500.
+// StartupReply is an answer to GET /v1/startup: Startup200, Startup400, Startup403, Startup429 or Startup500.
 type StartupReply interface {
 	replyStartup() httpapi.Reply
 }
@@ -241,6 +271,21 @@ func (r Startup403) replyStartup() httpapi.Reply {
 	return httpapi.Reply{
 		Schema:      "reply.Startup403",
 		Status:      403,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// Startup429 is the answer 429 to GET /v1/startup.
+//
+// There are too many requests, so AWS refused this one before it reached core. Try again later
+type Startup429 struct {
+	Body AWSRefusal
+}
+
+func (r Startup429) replyStartup() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.Startup429",
+		Status:      429,
 		ContentType: "application/json", Body: r.Body,
 	}
 }

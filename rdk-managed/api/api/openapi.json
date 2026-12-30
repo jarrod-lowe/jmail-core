@@ -1,0 +1,1816 @@
+{
+  "components": {
+    "parameters": {
+      "Account": {
+        "description": "The ID of the account that the call is for",
+        "example": "madeup1",
+        "in": "path",
+        "name": "acct",
+        "required": true,
+        "schema": {
+          "maxLength": 64,
+          "pattern": "^[a-z0-9]{1,64}$",
+          "type": "string"
+        }
+      },
+      "Type": {
+        "description": "The caller's type of message",
+        "example": "madeup",
+        "in": "path",
+        "name": "type",
+        "required": true,
+        "schema": {
+          "maxLength": 32,
+          "pattern": "^[a-z][a-zA-Z0-9]{0,31}$",
+          "type": "string"
+        }
+      }
+    },
+    "responses": {
+      "Conflict": {
+        "content": {
+          "application/json": {
+            "example": {
+              "error": {
+                "kind": "conflict"
+              }
+            },
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "description": "Things are not as the request takes them to be. The kind is `conflict`"
+      },
+      "Failed": {
+        "content": {
+          "application/json": {
+            "example": {
+              "error": {
+                "kind": "serverFail"
+              }
+            },
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "description": "Core failed. The kind is `serverFail`"
+      },
+      "Forbidden": {
+        "content": {
+          "application/json": {
+            "example": {
+              "error": {
+                "kind": "forbidden"
+              }
+            },
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "description": "The caller may not make this call, or has no account and the call needs one. The kind is `forbidden`"
+      },
+      "InvalidRequest": {
+        "content": {
+          "application/json": {
+            "example": {
+              "error": {
+                "fields": [
+                  {
+                    "in": "body",
+                    "name": "/addresses/0/kind"
+                  }
+                ],
+                "kind": "invalidRequest"
+              }
+            },
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "description": "The request is not what this document says. The kind is `invalidRequest`"
+      },
+      "NotFound": {
+        "content": {
+          "application/json": {
+            "example": {
+              "error": {
+                "kind": "notFound"
+              }
+            },
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "description": "There is no such account, or the caller may not know that there is. The kind is `notFound`"
+      },
+      "TooMany": {
+        "content": {
+          "application/json": {
+            "example": {
+              "message": "Too Many Requests"
+            },
+            "schema": {
+              "$ref": "#/components/schemas/AWSRefusal"
+            }
+          }
+        },
+        "description": "There are too many requests, so AWS refused this one before it reached core. Try again later"
+      }
+    },
+    "schemas": {
+      "AWSRefusal": {
+        "description": "What AWS says when it refuses a request itself. It isn't core's, so it isn't an Error",
+        "properties": {
+          "message": {
+            "description": "Go by the status and not by this",
+            "examples": [
+              "Too Many Requests"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "type": "object"
+      },
+      "About": {
+        "description": "For a notification, the thing it is about and how that stands. A stranger can write all of it",
+        "properties": {
+          "key": {
+            "description": "Identifies the thing",
+            "examples": [
+              "made-up-thing"
+            ],
+            "maxLength": 1000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "link": {
+            "description": "Where to see it",
+            "examples": [
+              "https://madeup.example/thing"
+            ],
+            "maxLength": 2048,
+            "pattern": "^https://[!-~]+$",
+            "type": "string"
+          },
+          "name": {
+            "description": "Its name",
+            "examples": [
+              "A thing"
+            ],
+            "maxLength": 500,
+            "minLength": 1,
+            "type": "string"
+          },
+          "says": {
+            "description": "The sender's own words for the state",
+            "examples": [
+              "Passed"
+            ],
+            "maxLength": 200,
+            "type": "string"
+          },
+          "state": {
+            "description": "How it stands",
+            "enum": [
+              "good",
+              "bad",
+              "waiting",
+              "none"
+            ],
+            "examples": [
+              "good"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "state"
+        ],
+        "type": "object"
+      },
+      "Account": {
+        "description": "An account that the caller is a member of",
+        "properties": {
+          "id": {
+            "examples": [
+              "madeup1"
+            ],
+            "pattern": "^[a-z0-9]{1,64}$",
+            "type": "string"
+          },
+          "inbox": {
+            "$ref": "#/components/schemas/ThreadPage"
+          },
+          "language": {
+            "description": "The language that the account's owner chose, as a tag of BCP 47",
+            "examples": [
+              "en"
+            ],
+            "pattern": "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$",
+            "type": "string"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/PlaceTotals"
+          }
+        },
+        "required": [
+          "id",
+          "language",
+          "totals",
+          "inbox"
+        ],
+        "type": "object"
+      },
+      "AccountLimitChecks": {
+        "description": "How each try ended, of what a call for one account might do by mistake. Only the first four should be allowed\n",
+        "properties": {
+          "addressOwner": {
+            "$ref": "#/components/schemas/Outcome"
+          },
+          "directory": {
+            "$ref": "#/components/schemas/Outcome"
+          },
+          "otherFileAdded": {
+            "$ref": "#/components/schemas/Outcome"
+          },
+          "otherFileRead": {
+            "$ref": "#/components/schemas/Outcome"
+          },
+          "otherFilesListed": {
+            "$ref": "#/components/schemas/Outcome"
+          },
+          "otherRows": {
+            "$ref": "#/components/schemas/Outcome"
+          },
+          "ownFileAdded": {
+            "$ref": "#/components/schemas/Outcome"
+          },
+          "ownFileRead": {
+            "$ref": "#/components/schemas/Outcome"
+          },
+          "ownRows": {
+            "$ref": "#/components/schemas/Outcome"
+          },
+          "rowsByDirectory": {
+            "$ref": "#/components/schemas/Outcome"
+          }
+        },
+        "required": [
+          "ownRows",
+          "ownFileAdded",
+          "ownFileRead",
+          "addressOwner",
+          "otherRows",
+          "otherFileAdded",
+          "otherFileRead",
+          "otherFilesListed",
+          "directory",
+          "rowsByDirectory"
+        ],
+        "type": "object"
+      },
+      "Address": {
+        "additionalProperties": false,
+        "description": "An address of any kind",
+        "properties": {
+          "kind": {
+            "examples": [
+              "madeup"
+            ],
+            "maxLength": 32,
+            "pattern": "^[a-z][a-zA-Z0-9]{0,31}$",
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/components/schemas/AddressValue"
+          }
+        },
+        "required": [
+          "kind",
+          "value"
+        ],
+        "type": "object"
+      },
+      "AddressValue": {
+        "description": "An address without its kind",
+        "examples": [
+          "someone@madeup.example"
+        ],
+        "maxLength": 1000,
+        "minLength": 1,
+        "type": "string"
+      },
+      "Candidates": {
+        "additionalProperties": false,
+        "description": "Addresses that may have an owner",
+        "properties": {
+          "addresses": {
+            "description": "In order of preference",
+            "examples": [
+              [
+                {
+                  "kind": "madeup",
+                  "value": "someone@madeup.example"
+                }
+              ]
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Address"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "addresses"
+        ],
+        "type": "object"
+      },
+      "Committed": {
+        "description": "Where core has put a message",
+        "properties": {
+          "messageId": {
+            "description": "The ID of the message that is now stored",
+            "examples": [
+              "mfrggzdfmztwq2lknnwg23tpob"
+            ],
+            "pattern": "^[a-z2-7]{26}$",
+            "type": "string"
+          },
+          "threadId": {
+            "description": "The ID of the thread that it is in",
+            "examples": [
+              "k5xw6ytfmf3gs3lqnr2w4zjsob"
+            ],
+            "pattern": "^[a-z2-7]{26,}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "messageId",
+          "threadId"
+        ],
+        "type": "object"
+      },
+      "ContentRef": {
+        "description": "The file that is content.json",
+        "properties": {
+          "file": {
+            "$ref": "#/components/schemas/FileId"
+          },
+          "sha256": {
+            "description": "The hash of the file as it is stored, so gzipped, in lowercase hex",
+            "examples": [
+              "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+            ],
+            "maxLength": 64,
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "sha256"
+        ],
+        "type": "object"
+      },
+      "Envelope": {
+        "description": "What a type tells core about one message. At most 1,000,000 bytes. Unknown fields are ignored",
+        "properties": {
+          "about": {
+            "$ref": "#/components/schemas/About"
+          },
+          "content": {
+            "$ref": "#/components/schemas/ContentRef"
+          },
+          "contractVersion": {
+            "const": 1,
+            "description": "The version of the contract",
+            "examples": [
+              1
+            ],
+            "type": "integer"
+          },
+          "dedupeKey": {
+            "description": "Identifies the message, as it did in messages:prepare. The same key always gives the same message ID",
+            "examples": [
+              "made-up-1"
+            ],
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "deliveredTo": {
+            "description": "The addresses of the account that this delivery was for",
+            "examples": [
+              [
+                "someone@madeup.example"
+              ]
+            ],
+            "items": {
+              "$ref": "#/components/schemas/AddressValue"
+            },
+            "maxItems": 100,
+            "type": "array"
+          },
+          "deliveryId": {
+            "description": "Identifies this delivery of the message. A retry has the same one",
+            "examples": [
+              "made-up-delivery-1"
+            ],
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "direction": {
+            "description": "Whether the message came to the account or was sent from it",
+            "enum": [
+              "in",
+              "out"
+            ],
+            "examples": [
+              "in"
+            ],
+            "type": "string"
+          },
+          "files": {
+            "description": "The message's files, but not its content.json, which is in content. No two have the same ID",
+            "examples": [
+              [
+                {
+                  "id": "raw",
+                  "role": "raw"
+                }
+              ]
+            ],
+            "items": {
+              "$ref": "#/components/schemas/EnvelopeFile"
+            },
+            "maxItems": 1000,
+            "type": "array"
+          },
+          "hints": {
+            "$ref": "#/components/schemas/Hints"
+          },
+          "participants": {
+            "description": "Who it is from and to",
+            "examples": [
+              [
+                {
+                  "address": {
+                    "kind": "madeup",
+                    "value": "someone@madeup.example"
+                  },
+                  "role": "from"
+                }
+              ]
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Participant"
+            },
+            "maxItems": 1000,
+            "type": "array"
+          },
+          "preview": {
+            "description": "How it starts",
+            "examples": [
+              "This is made up."
+            ],
+            "maxLength": 500,
+            "type": "string"
+          },
+          "senderKind": {
+            "description": "A guess at what sort of sender it is. Left out means unknown",
+            "enum": [
+              "person",
+              "organisation",
+              "bulk",
+              "notification",
+              "unknown"
+            ],
+            "examples": [
+              "person"
+            ],
+            "type": "string"
+          },
+          "senderVerified": {
+            "description": "Whether the type can vouch for the from address",
+            "enum": [
+              "yes",
+              "no",
+              "unknown"
+            ],
+            "examples": [
+              "yes"
+            ],
+            "type": "string"
+          },
+          "sortAt": {
+            "description": "When the message reached us, in UTC. Not a date that the sender wrote, and not before 1970",
+            "examples": [
+              "2026-12-30T00:15:00Z"
+            ],
+            "format": "date-time",
+            "maxLength": 30,
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?Z$",
+            "type": "string"
+          },
+          "threading": {
+            "$ref": "#/components/schemas/Threading"
+          },
+          "title": {
+            "description": "Its subject",
+            "examples": [
+              "Made up"
+            ],
+            "maxLength": 1000,
+            "type": "string"
+          },
+          "variables": {
+            "additionalProperties": true,
+            "description": "What the type found, for rules to match. Each value is a string of up to 500 characters, a boolean or a number\nthat is 0 or from 1e-130 to 1e125 in size. Each name is a small letter, then up to 63 letters, digits or `_`.\nEvery type has `suspect` and `automatic`, which are booleans, and at most 20 of its own.\n",
+            "examples": [
+              {
+                "automatic": false,
+                "suspect": false
+              }
+            ],
+            "maxProperties": 22,
+            "type": "object"
+          }
+        },
+        "required": [
+          "contractVersion",
+          "dedupeKey",
+          "deliveryId",
+          "direction",
+          "sortAt",
+          "senderVerified",
+          "content"
+        ],
+        "type": "object"
+      },
+      "EnvelopeFile": {
+        "description": "One of a message's files, which was promised in messages:prepare",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/FileId"
+          },
+          "name": {
+            "description": "What the file is called",
+            "examples": [
+              "made-up.txt"
+            ],
+            "maxLength": 500,
+            "type": "string"
+          },
+          "role": {
+            "description": "What it is to the message. `raw` is the original, `inline` a picture that the HTML shows, and `body` a part too\nlong for content.json\n",
+            "enum": [
+              "raw",
+              "attachment",
+              "inline",
+              "body"
+            ],
+            "examples": [
+              "raw"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "role"
+        ],
+        "type": "object"
+      },
+      "Error": {
+        "description": "Every error that core answers with. It has codes and data, and never sentences",
+        "properties": {
+          "error": {
+            "examples": [
+              {
+                "kind": "forbidden"
+              }
+            ],
+            "properties": {
+              "fields": {
+                "description": "The places that were wrong, if it is known which",
+                "examples": [
+                  [
+                    {
+                      "in": "query",
+                      "name": "limit"
+                    }
+                  ]
+                ],
+                "items": {
+                  "$ref": "#/components/schemas/ErrorField"
+                },
+                "type": "array"
+              },
+              "kind": {
+                "description": "What went wrong. There will be no new kinds in /v1",
+                "enum": [
+                  "invalidRequest",
+                  "unauthenticated",
+                  "loginTooOld",
+                  "forbidden",
+                  "notFound",
+                  "conflict",
+                  "overQuota",
+                  "rateLimited",
+                  "unsupportedVersion",
+                  "serverFail"
+                ],
+                "examples": [
+                  "invalidRequest"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "type": "object"
+      },
+      "ErrorField": {
+        "description": "The place of a value that was wrong",
+        "properties": {
+          "in": {
+            "description": "The part of the request that it is in",
+            "enum": [
+              "path",
+              "query",
+              "header",
+              "body"
+            ],
+            "examples": [
+              "query"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "The name of the parameter, or the place in the body, such as /labels/0. It is empty for the whole body",
+            "examples": [
+              "limit"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "in",
+          "name"
+        ],
+        "type": "object"
+      },
+      "FileId": {
+        "description": "The type's own name for a file",
+        "examples": [
+          "raw"
+        ],
+        "maxLength": 64,
+        "pattern": "^[A-Za-z0-9_-]+$",
+        "type": "string"
+      },
+      "Header": {
+        "description": "One header of a request",
+        "properties": {
+          "name": {
+            "examples": [
+              "If-None-Match"
+            ],
+            "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$",
+            "type": "string"
+          },
+          "value": {
+            "examples": [
+              "*"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "value"
+        ],
+        "type": "object"
+      },
+      "Hints": {
+        "description": "What may be wrong with the message as it is stored",
+        "properties": {
+          "canary": {
+            "description": "The ID of a test message to look it up by",
+            "examples": [
+              "made-up-test"
+            ],
+            "maxLength": 200,
+            "type": "string"
+          },
+          "lossy": {
+            "description": "It could not all be read",
+            "examples": [
+              false
+            ],
+            "type": "boolean"
+          },
+          "truncated": {
+            "description": "Something was cut to fit a limit",
+            "examples": [
+              false
+            ],
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "LimitChecks": {
+        "description": "How each try to pass the limits ended. Only ownRows should be allowed",
+        "properties": {
+          "directory": {
+            "$ref": "#/components/schemas/Outcome"
+          },
+          "otherAccount": {
+            "$ref": "#/components/schemas/Outcome"
+          },
+          "otherMembership": {
+            "$ref": "#/components/schemas/Outcome"
+          },
+          "ownRows": {
+            "$ref": "#/components/schemas/Outcome"
+          },
+          "scan": {
+            "$ref": "#/components/schemas/Outcome"
+          }
+        },
+        "required": [
+          "ownRows",
+          "otherAccount",
+          "directory",
+          "scan",
+          "otherMembership"
+        ],
+        "type": "object"
+      },
+      "ListedThread": {
+        "description": "What a list shows of a thread",
+        "properties": {
+          "count": {
+            "description": "How many messages it has",
+            "examples": [
+              1
+            ],
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "id": {
+            "description": "The thread's ID",
+            "examples": [
+              "mfrggzdfmztwq2lknnwg23tpob"
+            ],
+            "pattern": "^[a-z2-7]{26,}$",
+            "type": "string"
+          },
+          "lastAt": {
+            "description": "When its latest message reached us or was sent, in UTC",
+            "examples": [
+              "2026-12-30T00:15:00.123Z"
+            ],
+            "format": "date-time",
+            "type": "string"
+          },
+          "people": {
+            "description": "Who wrote its messages, or who they went to if they are from the account. Not always all of them",
+            "examples": [
+              [
+                {
+                  "kind": "madeup",
+                  "name": "Someone",
+                  "value": "someone@madeup.example"
+                }
+              ]
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Person"
+            },
+            "maxItems": 5,
+            "type": "array"
+          },
+          "place": {
+            "description": "The ID of the place that it is in. There may be new ones",
+            "examples": [
+              "inbox"
+            ],
+            "pattern": "^[a-z][a-zA-Z0-9]*$",
+            "type": "string"
+          },
+          "preview": {
+            "description": "How a message starts. It may be empty",
+            "examples": [
+              "This is made up."
+            ],
+            "type": "string"
+          },
+          "rev": {
+            "description": "A stamp that changes whenever anything about the thread or its messages does. Only compare it",
+            "examples": [
+              "KRUGS4ZANFZSA3LBMRSSA5LQEE"
+            ],
+            "pattern": "^[A-Z2-7]{26,}$",
+            "type": "string"
+          },
+          "subject": {
+            "description": "It may be empty",
+            "examples": [
+              "Made up"
+            ],
+            "type": "string"
+          },
+          "types": {
+            "description": "How many messages of each type it has, in the order of the types' names",
+            "examples": [
+              [
+                {
+                  "count": 1,
+                  "type": "madeup"
+                }
+              ]
+            ],
+            "items": {
+              "$ref": "#/components/schemas/TypeCount"
+            },
+            "type": "array"
+          },
+          "unread": {
+            "description": "Whether the thread is unread",
+            "examples": [
+              true
+            ],
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "rev",
+          "subject",
+          "people",
+          "preview",
+          "unread",
+          "lastAt",
+          "count",
+          "types",
+          "place"
+        ],
+        "type": "object"
+      },
+      "Outcome": {
+        "description": "Failed is an error that is not a refusal, so it proves nothing",
+        "enum": [
+          "allowed",
+          "refused",
+          "failed"
+        ],
+        "examples": [
+          "refused"
+        ],
+        "type": "string"
+      },
+      "Owner": {
+        "description": "The account that owns an address",
+        "properties": {
+          "account": {
+            "description": "Its ID. Left out if nobody owns any of the addresses",
+            "examples": [
+              "madeup1"
+            ],
+            "pattern": "^[a-z0-9]{1,64}$",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "Participant": {
+        "description": "Somebody that a message is from or to",
+        "properties": {
+          "address": {
+            "$ref": "#/components/schemas/ParticipantAddress"
+          },
+          "domains": {
+            "description": "Only on from. The address's domain and each one above it that has the same owner, nearest first",
+            "examples": [
+              [
+                "madeup.example"
+              ]
+            ],
+            "items": {
+              "maxLength": 253,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 127,
+            "type": "array"
+          },
+          "name": {
+            "description": "Their name as the message gives it",
+            "examples": [
+              "Someone"
+            ],
+            "maxLength": 500,
+            "type": "string"
+          },
+          "role": {
+            "description": "Their part in it",
+            "enum": [
+              "from",
+              "to",
+              "cc",
+              "bcc"
+            ],
+            "examples": [
+              "from"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "address"
+        ],
+        "type": "object"
+      },
+      "ParticipantAddress": {
+        "description": "Somebody's address",
+        "properties": {
+          "kind": {
+            "examples": [
+              "madeup"
+            ],
+            "maxLength": 32,
+            "pattern": "^[a-z][a-zA-Z0-9]{0,31}$",
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/components/schemas/AddressValue"
+          }
+        },
+        "required": [
+          "kind",
+          "value"
+        ],
+        "type": "object"
+      },
+      "Person": {
+        "description": "Somebody in a thread",
+        "properties": {
+          "kind": {
+            "description": "The kind of address",
+            "examples": [
+              "madeup"
+            ],
+            "pattern": "^[a-z][a-zA-Z0-9]{0,31}$",
+            "type": "string"
+          },
+          "name": {
+            "description": "The name that came with it. Left out if there was none",
+            "examples": [
+              "Someone"
+            ],
+            "type": "string"
+          },
+          "value": {
+            "description": "The address",
+            "examples": [
+              "someone@madeup.example"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "value"
+        ],
+        "type": "object"
+      },
+      "PlaceTotals": {
+        "description": "How many threads there are in places. More places may be added",
+        "properties": {
+          "inbox": {
+            "$ref": "#/components/schemas/Totals"
+          }
+        },
+        "required": [
+          "inbox"
+        ],
+        "type": "object"
+      },
+      "Preparation": {
+        "additionalProperties": false,
+        "description": "A message that a type is about to store",
+        "properties": {
+          "dedupeKey": {
+            "description": "Identifies the message, as in its envelope. The same key always gives the same message ID",
+            "examples": [
+              "made-up-1"
+            ],
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "files": {
+            "description": "Every file of the message, its content.json among them. No two have the same ID",
+            "examples": [
+              [
+                {
+                  "id": "content",
+                  "mediaType": "application/json",
+                  "role": "content",
+                  "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+                  "size": 3
+                }
+              ]
+            ],
+            "items": {
+              "$ref": "#/components/schemas/PreparedFile"
+            },
+            "maxItems": 1001,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "dedupeKey",
+          "files"
+        ],
+        "type": "object"
+      },
+      "Prepared": {
+        "description": "Where a message stands, and what to upload",
+        "properties": {
+          "exists": {
+            "description": "Whether core has stored the message already. Then there are no links",
+            "examples": [
+              false
+            ],
+            "type": "boolean"
+          },
+          "expiresAt": {
+            "description": "When the links stop working. Ask again for new ones",
+            "examples": [
+              "2026-12-30T00:15:00Z"
+            ],
+            "format": "date-time",
+            "type": "string"
+          },
+          "messageId": {
+            "description": "The message's ID",
+            "examples": [
+              "mfrggzdfmztwq2lknnwg23tpob"
+            ],
+            "pattern": "^[a-z2-7]{26}$",
+            "type": "string"
+          },
+          "uploads": {
+            "description": "One for each file, in the order that they were given",
+            "examples": [
+              [
+                {
+                  "headers": [
+                    {
+                      "name": "If-None-Match",
+                      "value": "*"
+                    }
+                  ],
+                  "id": "content",
+                  "url": "https://files.example/content"
+                }
+              ]
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Upload"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "messageId",
+          "exists"
+        ],
+        "type": "object"
+      },
+      "PreparedFile": {
+        "additionalProperties": false,
+        "description": "A file that will be uploaded. The upload has to be exactly this",
+        "properties": {
+          "charset": {
+            "description": "The charset of a text, if the type knows it. S3 gives the file with it, so that it can be read",
+            "examples": [
+              "utf-8"
+            ],
+            "maxLength": 40,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.+-]{0,39}$",
+            "type": "string"
+          },
+          "id": {
+            "description": "The type's own name for it",
+            "examples": [
+              "content"
+            ],
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "type": "string"
+          },
+          "mediaType": {
+            "description": "Without parameters. A charset goes in `charset`",
+            "examples": [
+              "application/json"
+            ],
+            "maxLength": 127,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*$",
+            "type": "string"
+          },
+          "role": {
+            "description": "What it is to the message. The role `content` is for content.json, and the rest are the envelope's",
+            "enum": [
+              "raw",
+              "attachment",
+              "inline",
+              "body",
+              "content"
+            ],
+            "examples": [
+              "content"
+            ],
+            "type": "string"
+          },
+          "sha256": {
+            "description": "The hash of the file as it is uploaded, in lowercase hex",
+            "examples": [
+              "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+            ],
+            "maxLength": 64,
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "size": {
+            "description": "Its bytes, as it is uploaded. The most is 5 GB, which is all that S3 takes in one upload",
+            "examples": [
+              3
+            ],
+            "format": "int64",
+            "maximum": 5368709120,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "role",
+          "size",
+          "sha256",
+          "mediaType"
+        ],
+        "type": "object"
+      },
+      "Startup": {
+        "description": "What a client needs to open",
+        "properties": {
+          "accounts": {
+            "examples": [
+              [
+                {
+                  "id": "madeup1",
+                  "inbox": {
+                    "more": false,
+                    "threads": []
+                  },
+                  "language": "en",
+                  "totals": {
+                    "inbox": {
+                      "total": 0,
+                      "unread": 0
+                    }
+                  }
+                }
+              ]
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Account"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "accounts"
+        ],
+        "type": "object"
+      },
+      "ThreadKey": {
+        "description": "A key that a message's thread is found by",
+        "examples": [
+          "made-up-1"
+        ],
+        "maxLength": 1000,
+        "minLength": 1,
+        "type": "string"
+      },
+      "ThreadPage": {
+        "description": "The newest threads of a list",
+        "properties": {
+          "more": {
+            "description": "Whether the list has older threads than these",
+            "examples": [
+              false
+            ],
+            "type": "boolean"
+          },
+          "threads": {
+            "description": "The one with the latest message is first",
+            "examples": [
+              []
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ListedThread"
+            },
+            "maxItems": 50,
+            "type": "array"
+          }
+        },
+        "required": [
+          "threads",
+          "more"
+        ],
+        "type": "object"
+      },
+      "Threading": {
+        "description": "The keys that core finds the thread by. They are opaque, and separate for each type. At most 12 in all",
+        "properties": {
+          "joins": {
+            "description": "Keys of other messages, in order. The first that leads to a thread wins",
+            "examples": [
+              [
+                "made-up-0"
+              ]
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ThreadKey"
+            },
+            "maxItems": 10,
+            "type": "array"
+          },
+          "own": {
+            "$ref": "#/components/schemas/ThreadKey"
+          },
+          "weak": {
+            "$ref": "#/components/schemas/WeakKey"
+          }
+        },
+        "type": "object"
+      },
+      "Totals": {
+        "description": "How many threads a list has",
+        "properties": {
+          "total": {
+            "description": "All of them",
+            "examples": [
+              2
+            ],
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "unread": {
+            "description": "Those that are unread",
+            "examples": [
+              1
+            ],
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "unread"
+        ],
+        "type": "object"
+      },
+      "TypeCount": {
+        "description": "How many messages a thread has of one type",
+        "properties": {
+          "count": {
+            "description": "How many there are",
+            "examples": [
+              1
+            ],
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "type": {
+            "description": "The type's name",
+            "examples": [
+              "madeup"
+            ],
+            "pattern": "^[a-z][a-zA-Z0-9]{0,31}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "count"
+        ],
+        "type": "object"
+      },
+      "Upload": {
+        "description": "How to upload one file. S3 answers 412 if it is there already, which is as good as a success",
+        "properties": {
+          "headers": {
+            "description": "The headers to send, all of them and exactly as they are",
+            "examples": [
+              [
+                {
+                  "name": "If-None-Match",
+                  "value": "*"
+                }
+              ]
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Header"
+            },
+            "type": "array"
+          },
+          "id": {
+            "$ref": "#/components/schemas/FileId"
+          },
+          "url": {
+            "description": "Where to PUT the file. Whoever has it can upload the file",
+            "examples": [
+              "https://files.example/content"
+            ],
+            "format": "uri",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "url",
+          "headers"
+        ],
+        "type": "object"
+      },
+      "WeakKey": {
+        "description": "A key that unrelated threads may share. Every message registers it, and only one with search looks it up",
+        "properties": {
+          "key": {
+            "$ref": "#/components/schemas/ThreadKey"
+          },
+          "search": {
+            "description": "Whether to look it up",
+            "examples": [
+              false
+            ],
+            "type": "boolean"
+          },
+          "sharedParticipant": {
+            "description": "Whether the two must share a participant",
+            "examples": [
+              true
+            ],
+            "type": "boolean"
+          },
+          "withinDays": {
+            "description": "How old a thread it may find",
+            "examples": [
+              30
+            ],
+            "maximum": 365,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "withinDays"
+        ],
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "aws": {
+        "description": "A request signed with the credentials of an AWS role",
+        "scheme": "aws4-hmac-sha256",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "contact": {
+      "name": "jmail",
+      "url": "https://github.com/jarrod-lowe/jmail-core"
+    },
+    "description": "The API that every client of jmail uses. Paths under `/v1` are for clients, and those under `/sys/v1` are for\njmail's own parts.\n\nAWS answers some requests itself, before they reach core: 403 if the request is unsigned or not allowed, 404 if\nthere is no such route, and 429 if there are too many. All three have the body of a 429 below, and no `error`, so\nthen go by the status.\n",
+    "title": "jmail core",
+    "version": "1"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/sys/v1/checks/accounts/{acct}/limits": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Account"
+        }
+      ],
+      "put": {
+        "description": "It is only for the two made-up accounts, and tries to reach the one that the path doesn't name. It adds a small\nfile to the one that it does, the first time, for the check of the other to try to read. So call it for both\nbefore you believe a refusal.\n",
+        "operationId": "checkAccountLimits",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountLimitChecks"
+                }
+              }
+            },
+            "description": "How each try to reach the other account ended. It never has anything of what was read"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          }
+        },
+        "summary": "Tries to reach what a type's call for one account must not, and says how each try ended",
+        "tags": [
+          "check"
+        ]
+      }
+    },
+    "/sys/v1/checks/limits": {
+      "get": {
+        "description": "It takes the credentials for the first of the caller's accounts. A caller who has none gets a 403.",
+        "operationId": "checkLimits",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LimitChecks"
+                }
+              }
+            },
+            "description": "How each try ended. It never has anything of what was read"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          }
+        },
+        "summary": "Tries to reach what credentials for one account must not, and says how each try ended",
+        "tags": [
+          "check"
+        ]
+      }
+    },
+    "/sys/v1/checks/made-up-rows": {
+      "put": {
+        "description": "A repeat changes nothing.",
+        "operationId": "putMadeUpRows",
+        "responses": {
+          "204": {
+            "description": "They are there"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          }
+        },
+        "summary": "Writes two made-up accounts with an address each, and makes the caller a member of the first",
+        "tags": [
+          "check"
+        ]
+      }
+    },
+    "/sys/v1/types/{type}/accounts/{acct}/messages:commit": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Type"
+        },
+        {
+          "$ref": "#/components/parameters/Account"
+        }
+      ],
+      "post": {
+        "description": "Prepare the message and upload its files first. A 409 means that a file is missing, or isn't one that was\npromised last: start again with messages:prepare. A 400 for `/content` means that content.json isn't as the\ncontract says.\n\nA repeat of a delivery changes nothing, and gets the same reply. Another delivery of a message that core has adds\nthe addresses that it was for.\n",
+        "operationId": "commitMessage",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Envelope"
+              }
+            }
+          },
+          "description": "What the type tells core about the message",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Committed"
+                }
+              }
+            },
+            "description": "Core has the message, and won't lose it"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          }
+        },
+        "summary": "Stores a message whose files are uploaded, in a thread of its own",
+        "tags": [
+          "type"
+        ]
+      }
+    },
+    "/sys/v1/types/{type}/accounts/{acct}/messages:prepare": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Type"
+        },
+        {
+          "$ref": "#/components/parameters/Account"
+        }
+      ],
+      "post": {
+        "description": "A repeat gives the same ID and new links. Files that are already there stay as they are. A message that core\nhas stored already gets no links, as there is nothing left to upload.\n",
+        "operationId": "prepareMessage",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Preparation"
+              }
+            }
+          },
+          "description": "What identifies the message, and its files",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Prepared"
+                }
+              }
+            },
+            "description": "The message's ID, and the links unless core has the message already"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          }
+        },
+        "summary": "Gives a message its ID, and a link to upload each of its files",
+        "tags": [
+          "type"
+        ]
+      }
+    },
+    "/sys/v1/types/{type}/addresses:resolve": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Type"
+        }
+      ],
+      "post": {
+        "description": "Addresses are compared exactly as they are given.",
+        "operationId": "resolveAddresses",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Candidates"
+              }
+            }
+          },
+          "description": "The addresses to look for",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Owner"
+                }
+              }
+            },
+            "description": "The account, or nothing if nobody owns any of them"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          }
+        },
+        "summary": "Finds the account that owns the first of some addresses that anybody owns",
+        "tags": [
+          "type"
+        ]
+      }
+    },
+    "/v1/accounts/{acct}/threads": {
+      "get": {
+        "description": "Gives up to 50, the one with the latest message first. An account that isn't the caller's gets a 404.",
+        "operationId": "listThreads",
+        "parameters": [
+          {
+            "description": "Which list. `all` is everything but trash and spam",
+            "example": "inbox",
+            "in": "query",
+            "name": "list",
+            "required": true,
+            "schema": {
+              "enum": [
+                "inbox",
+                "all",
+                "unread"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadPage"
+                }
+              }
+            },
+            "description": "The threads, each as it is now"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          }
+        },
+        "summary": "Lists the newest threads of the inbox, of everything or of what is unread",
+        "tags": [
+          "client"
+        ]
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Account"
+        }
+      ]
+    },
+    "/v1/startup": {
+      "get": {
+        "description": "Gives each account that the caller is a member of, with the first page of its inbox. A caller who has none gets a\n403.\n",
+        "operationId": "startup",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Startup"
+                }
+              }
+            },
+            "description": "The caller's accounts"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          }
+        },
+        "summary": "What a client needs to open, in one call",
+        "tags": [
+          "client"
+        ]
+      }
+    }
+  },
+  "security": [
+    {
+      "aws": []
+    }
+  ],
+  "tags": [
+    {
+      "description": "Calls that only the tests after a deployment make",
+      "name": "check"
+    },
+    {
+      "description": "Calls that a client makes",
+      "name": "client"
+    },
+    {
+      "description": "Calls that a type of message makes",
+      "name": "type"
+    }
+  ]
+}

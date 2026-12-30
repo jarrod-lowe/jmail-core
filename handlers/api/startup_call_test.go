@@ -46,14 +46,14 @@ func (m *member) OneAccount(_ context.Context, id string) (aws.Config, error) {
 			return http.StatusOK, `{"Item":{"PK":{"S":"x"},"SK":{"S":"META"},"language":{"S":"en"}}}`
 		}
 		if r.Operation == "BatchGetItem" {
-			return http.StatusOK, `{"Responses":{"jmail-core-test-main":[{"PK":{"S":"A#` + id + `#T#t1"},"rev":{"S":"r1"},
+			return http.StatusOK, `{"Responses":{"jmail-core-test-main":[{"PK":{"S":"A#` + id + `#T#` + madeUpThread + `"},"rev":{"S":"` + madeUpRev + `"},
 				"subject":{"S":"Made up"},"preview":{"S":"This is"},"unread":{"BOOL":true},"lastAt":{"N":"1798589700123"},"count":{"N":"3"},
 				"types":{"M":{"madeup":{"N":"1"},"a":{"N":"2"}}},"labels":{"M":{"inbox":{"M":{}}}},
 				"people":{"L":[{"M":{"kind":{"S":"madeup"},"value":{"S":"a"},"name":{"S":"A"}}},{"M":{"kind":{"S":"madeup"},"value":{"S":"b"}}}]}
 			}]},"UnprocessedKeys":{}}`
 		}
 		if strings.HasPrefix(partition(r), "A#"+id+"#L#") {
-			return http.StatusOK, `{"Items":[{"PK":{"S":"x"},"SK":{"S":"001798589700123#t1"}}],"Count":1}`
+			return http.StatusOK, `{"Items":[{"PK":{"S":"x"},"SK":{"S":"001798589700123#` + madeUpThread + `"}}],"Count":1}`
 		}
 		if strings.HasPrefix(partition(r), "A#"+id+"#MONTH#") {
 			return http.StatusOK, `{"Items":[{"total":{"N":"3"},"unread":{"N":"2"}}],"Count":1}`
@@ -124,15 +124,20 @@ func TestStartupGivesEachAccountWithItsOwnCredentials(t *testing.T) {
 		}
 		slices.Sort(asked) // some are side by side
 		prefix := "A#" + id + "#"
-		if want := []string{prefix + "L#inbox", prefix + "MONTH#inbox", prefix + "STATE", prefix + "T#t1"}; !slices.Equal(asked, want) {
+		if want := []string{prefix + "L#inbox", prefix + "MONTH#inbox", prefix + "STATE", prefix + "T#" + madeUpThread}; !slices.Equal(asked, want) {
 			t.Errorf("the credentials for %s were used for %q", id, asked)
 		}
 	}
 }
 
+const (
+	madeUpThread = "mfrggzdfmztwq2lknnwg23tpob"
+	madeUpRev    = "KRUGS4ZANFZSA3LBMRSSA5LQEE"
+)
+
 // onePage is what a client gets of the thread that member has in each account.
 var onePage = calls.ThreadPage{Threads: []calls.ListedThread{{
-	Id: "t1", Rev: "r1", Subject: "Made up", Preview: "This is", Unread: true, Count: 3, Place: "inbox",
+	Id: madeUpThread, Rev: madeUpRev, Subject: "Made up", Preview: "This is", Unread: true, Count: 3, Place: "inbox",
 	LastAt: time.Date(2026, 12, 30, 0, 15, 0, 123e6, time.UTC), Types: []calls.TypeCount{{Type: "a", Count: 2}, {Type: "madeup", Count: 1}},
 	People: []calls.Person{{Kind: "madeup", Value: "a", Name: aws.String("A")}, {Kind: "madeup", Value: "b"}},
 }}}

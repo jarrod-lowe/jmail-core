@@ -38,3 +38,17 @@ variable "deletion_protection" {
   default     = true
   description = "Whether AWS refuses to delete the pool."
 }
+
+variable "test_logins" {
+  type = map(object({
+    scopes = list(string)
+  }))
+  default     = {}
+  description = "The logins for the tests that run after a deployment, by name: the scopes that the tokens of each have."
+}
+
+variable "allow_test_logins" {
+  type        = bool
+  default     = false
+  description = "Whether the pool has its test logins in this environment. rdk always says, from the type of the environment and the policies."
+}

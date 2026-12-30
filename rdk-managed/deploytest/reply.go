@@ -16,12 +16,14 @@ type Reply struct {
 	call     string
 	head     bool
 	unsigned bool
+	login    bool // the call takes a login token
 	retried  bool
 }
 
 // words is what an HTTP API of AWS's says when it answers by itself, as {"message": "..."}
 // and nothing else. A function that answers with exactly the same cannot be told from it.
 var words = map[int]string{
+	http.StatusUnauthorized:    "Unauthorized",
 	http.StatusForbidden:       "Forbidden",
 	http.StatusNotFound:        "Not Found",
 	http.StatusTooManyRequests: "Too Many Requests",
@@ -40,6 +42,13 @@ func (r *Reply) fromAWS(status int) bool {
 	return json.Unmarshal(r.Body, &body) == nil && len(body) == 1 && body["message"] == words[status]
 }
 
+// refused reports whether AWS refused the request by itself. For a call that takes a login
+// token it says Unauthorized if there is none that it takes, and Forbidden if the token lacks
+// the scope. For any other, only Forbidden is AWS's.
+func (r *Reply) refused() bool {
+	return r.fromAWS(http.StatusForbidden) || r.login && r.fromAWS(http.StatusUnauthorized)
+}
+
 // Answered fails the test unless the request got past AWS, and the function did not fail. Any
 // other answer of the function's passes: a 404 of its own, or the 501 of a call that is not
 // written yet. The messages do not show the answer's body, as anyone may be able to read
@@ -47,6 +56,12 @@ func (r *Reply) fromAWS(status int) bool {
 func (r *Reply) Answered() {
 	r.t.Helper()
 	switch {
+	case r.refused() && r.login && r.unsigned:
+		r.t.Fatalf("%s: AWS refused the request, as it has no login token", r.call)
+	case r.refused() && r.login && r.Status == http.StatusForbidden:
+		r.t.Fatalf("%s: AWS refused the request, as the test login does not have the call's scope", r.call)
+	case r.refused() && r.login:
+		r.t.Fatalf("%s: AWS does not take the token of the test login: the API may not be deployed as the user pool is", r.call)
 	case r.fromAWS(http.StatusForbidden) && r.unsigned:
 		r.t.Fatalf("%s: AWS refused the request, as it is not signed", r.call)
 	case r.fromAWS(http.StatusForbidden) && r.retried:
@@ -66,7 +81,7 @@ func (r *Reply) Answered() {
 // got it.
 func (r *Reply) Refused() {
 	r.t.Helper()
-	if !r.fromAWS(http.StatusForbidden) {
+	if !r.refused() {
 		r.t.Fatalf("%s: the status is %d, and AWS should have refused the request before the function got it", r.call, r.Status)
 	}
 }

@@ -25,7 +25,7 @@ type PutMadeUpRowsRequest struct {
 	Caller httpapi.Caller `json:"-"`
 }
 
-// PutMadeUpRowsReply is an answer to PUT /sys/v1/checks/made-up-rows: PutMadeUpRows204, PutMadeUpRows400, PutMadeUpRows403 or PutMadeUpRows500.
+// PutMadeUpRowsReply is an answer to PUT /sys/v1/checks/made-up-rows: PutMadeUpRows204, PutMadeUpRows400, PutMadeUpRows403, PutMadeUpRows429 or PutMadeUpRows500.
 type PutMadeUpRowsReply interface {
 	replyPutMadeUpRows() httpapi.Reply
 }
@@ -69,6 +69,21 @@ func (r PutMadeUpRows403) replyPutMadeUpRows() httpapi.Reply {
 	return httpapi.Reply{
 		Schema:      "reply.PutMadeUpRows403",
 		Status:      403,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// PutMadeUpRows429 is the answer 429 to PUT /sys/v1/checks/made-up-rows.
+//
+// There are too many requests, so AWS refused this one before it reached core. Try again later
+type PutMadeUpRows429 struct {
+	Body AWSRefusal
+}
+
+func (r PutMadeUpRows429) replyPutMadeUpRows() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.PutMadeUpRows429",
+		Status:      429,
 		ContentType: "application/json", Body: r.Body,
 	}
 }

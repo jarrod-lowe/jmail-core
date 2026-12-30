@@ -95,6 +95,13 @@ func TestCommitMessage(t *testing.T) {
 			madeUpContent, "a1", "", http.StatusOK,
 			`{"messageId":"` + intake.MessageID("a1", "madeup", "k") + `","threadId":"`,
 		},
+		// So that a type can use a newer contract than core's.
+		"fields that core doesn't know": {
+			madeUpContent, "a1", `,"extra":1,"participants":[{"role":"from","address":{"kind":"madeup","value":"a","extra":1},"extra":1}],` +
+				`"threading":{"own":"o","weak":{"key":"w","withinDays":1,"extra":1},"extra":1},"hints":{"extra":1},` +
+				`"about":{"key":"k","name":"n","state":"good","extra":1}`, http.StatusOK,
+			`{"messageId":"` + intake.MessageID("a1", "madeup", "k") + `","threadId":"`,
+		},
 		"no such account":    {madeUpContent, "a2", "", http.StatusNotFound, `{"error":{"kind":"notFound"}}`},
 		"a file not there":   {madeUpContent, "a1", `,"files":[{"id":"raw","role":"raw"}]`, http.StatusConflict, missing},
 		"a bad content.json": {`{}`, "a1", "", http.StatusBadRequest, invalid("/content")},
