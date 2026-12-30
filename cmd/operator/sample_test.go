@@ -50,11 +50,11 @@ func samplesWorld(
 	t.Cleanup(api.Close)
 	world := fakelogin.New(t)
 	world.Parameters["/published/test/jmail-core/api/url"] = api.URL + "/"
-	return core, world, outside{func(context.Context, string) (aws.Config, error) {
+	return core, world, outside{connect: func(context.Context, string) (aws.Config, error) {
 		cfg := core.Config()
 		cfg.BaseEndpoint = world.Config().BaseEndpoint
 		return cfg, nil
-	}, world.Login}
+	}, testLogin: world.Login}
 }
 
 func inbox(core *fakecore.Core, w http.ResponseWriter) {

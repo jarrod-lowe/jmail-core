@@ -240,7 +240,7 @@ any of the email work. The email and `ses-mail` PRs can go on beside core's.
 | 3.18 | email | `receive` registers the type when it starts, fetches the email, and stores the raw file and headers | **An email to a test address comes back from the API.** One that can't be parsed is stored too |
 | 3.19 | email | Body text and the preview, with charsets and the rest of the [limits](architecture/EMAIL.md#limits-on-hostile-email). As a library first, which can come before 3.18 | The library handles the old repo's samples and a fuzz test. **Still to do after 3.18:** `receive` uses it, and the list shows a preview |
 | 3.20 | email | Spam and `senderVerified`, from SES's verdicts. As a library first, which can come before 3.18 | The library does as [EMAIL.md](architecture/EMAIL.md#what-email-supplies) says. **Still to do after 3.18:** `receive` uses it for `senderVerified` and `suspect`. Its `scan` waits for 6.13 |
-| 3.21 | core | `make reset`, with a dry run. Refuses prod | Test is empty and still works |
+| 3.21 | core | `make reset`, with a dry run. Refuses prod | Test is empty and still works. **Built (2026-12-30),** and still to be tried in AWS |
 | 3.22 🔑 | core, email | A `prod` environment. One PR in each, in that order | A merge deploys test, runs its tests, then deploys prod. Test's `receive` is refused by prod's API |
 
 **3.2 is built with 3.3** (2026-12-30). The tests after the deployment showed that the first claimed candidate wins, in
