@@ -681,7 +681,7 @@ type ModifyThreadsRequest struct {
 	Caller httpapi.Login `json:"-"`
 	// The ID of the account that the call is for
 	Acct string
-	// The client makes it up, by chance, for each new request, and sends the same one to repeat it. It is kept apart for
+	// The client makes up a random one for each new request, and sends the same one to repeat it. It is kept apart for
 	// each account
 	IdempotencyKey string
 	// What to change
