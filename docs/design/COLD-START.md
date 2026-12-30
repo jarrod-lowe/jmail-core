@@ -22,9 +22,9 @@ the median was 1,826. One more call reached a warm instance, so that run gives n
 own: **the slowest of 20 cold calls took 2,383 ms, which meets the target.** The median was 2,142, about 300 more than in the
 run before. One run can't say how much of that is the new read.
 
-**Not measured since:** `api` can also read files (4.1, built 2026-12-31), so its program has the S3 client in it. Startup makes
-no use of that, but a bigger program may start more slowly. The one cold call of the tests after its two deployments took 2,115 ms,
-and then 2,400. That includes the network, and is no measurement: run `make cold-start` for one.
+**And since `api` can also read files** (4.1, so its program has the S3 client in it), on rdk v0.5.14, 2026-12-31:
+**the slowest of 20 cold calls took 2,288 ms, which meets the target.** The median was 1,906, so the bigger program hasn't made
+startup slower by more than one run differs from the next. The function used 100 MB at most.
 
 ## The first measurement (2026-12-30)
 
