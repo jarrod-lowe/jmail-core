@@ -76,6 +76,8 @@ that a pull request gets.
   function while it runs, so ask the owner first.
 - [contract/](contract/README.md): what core and a message type agree on, as JSON Schemas and Go types. A Go module of
   its own, which the type repos use.
+- [typekit/](typekit/README.md): how a message type calls core. Also a Go module of its own. `make sample ENV=test` sends
+  a made-up message with it, which stays there, so ask the owner first.
 - [rdk-managed/](rdk-managed/README.md): made by rdk. Never edit it.
 
 The rest is for spikes, in Python, and none of that is a base for production. The tests need no

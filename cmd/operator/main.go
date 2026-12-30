@@ -1,8 +1,9 @@
 // The command operator does what only the operator may, with their own AWS login:
 //
 //	make claim-address ENV=test ACCOUNT=<account> KIND=<kind of address> ADDRESS=<address>
+//	make sample ENV=test
 //
-// It never prints the address, or what AWS says when something fails, as the text can have the account and the
+// It never prints an address, or what AWS says when something fails, as the text can have the account and the
 // role in it.
 package main
 
@@ -49,15 +50,24 @@ func explain(err error) string {
 type connector func(ctx context.Context, env string) (aws.Config, error)
 
 func run(ctx context.Context, args []string, out io.Writer, connect connector) error {
-	if len(args) == 0 || args[0] != "claim-address" {
-		return errors.New("the only command is claim-address")
+	if len(args) > 0 {
+		switch args[0] {
+		case "claim-address":
+			return claimAddress(ctx, args[1:], out, connect)
+		case "sample":
+			return sample(ctx, args[1:], out, connect)
+		}
 	}
-	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
+	return errors.New("the commands are claim-address and sample")
+}
+
+func claimAddress(ctx context.Context, args []string, out io.Writer, connect connector) error {
+	flags := flag.NewFlagSet("claim-address", flag.ContinueOnError)
 	env := flags.String("env", "", "the environment")
 	account := flags.String("account", "", "the account that gets the address")
 	kind := flags.String("kind", "", "the kind of address")
 	value := flags.String("address", "", "the address, exactly as its type of message gives it to core")
-	if err := flags.Parse(args[1:]); err != nil {
+	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	claim := addresses.Claim{Address: addresses.Address{Kind: *kind, Value: *value}, Account: *account}
