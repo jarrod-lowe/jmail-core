@@ -75,6 +75,19 @@ long for `content.json`, and `content.json` itself.
     adds them back, filtered.
   - **HTML past [a limit](#limits-on-hostile-email) isn't cut but left out,** and the text is shown.
   - Tracking pictures aren't told apart from others, so they load if the user asks for the email's pictures.
+- **Attachments and pictures** become files, each with its name, type and SHA-256. The owner agreed on 2026-12-30 that:
+  - A picture is `inline` only if it is a PNG, JPEG, GIF or WebP, by its content and not its label, and the HTML that
+    we give shows it. Every other picture is an `attachment`, SVG included.
+  - Other versions of the email's text aren't files, but a calendar invite is, once if its copies are the same. The
+    signature of a signed email isn't one either. `raw` has them all.
+  - A text with a file name that is shown in the email is also a file.
+  - A type that is missing, broken or as vague as `application/octet-stream` is worked out from the content, with
+    [mimetype](https://github.com/gabriel-vasile/mimetype). Any other stays as the sender wrote it, but a client can't
+    trust it.
+  - A file that came with no name has none, and the client words that. An attached email is named after its subject.
+    Folders and invisible characters are removed from names. Two files may have the same one.
+  - A damaged file is kept as far as it could be read, and the email is marked `lossy`.
+  - Outlook's `winmail.dat` stays one file, and [opening it is for later](../IMPLEMENTATION-PLAN.md#later).
 - **Links** may be `http`, `https` or `mailto` only, unsubscribe links included. SVG is never inline.
 - **The sanitiser must be safe on its own,** as core can't make a client do more. A careful client adds a second
   defence: a frame whose sandbox allows neither scripts nor same-origin, with a policy that blocks remote loads the
