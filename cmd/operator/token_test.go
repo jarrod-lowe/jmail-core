@@ -12,7 +12,7 @@ import (
 
 func TestTestToken(t *testing.T) {
 	world := fakelogin.New(t)
-	o := outside{func(context.Context, string) (aws.Config, error) { return world.Config(), nil }, world.Login}
+	o := outside{connect: func(context.Context, string) (aws.Config, error) { return world.Config(), nil }, testLogin: world.Login}
 	var out strings.Builder
 	if err := run(t.Context(), []string{"test-token", "-env", "test"}, &out, o); err != nil {
 		t.Fatal(err)

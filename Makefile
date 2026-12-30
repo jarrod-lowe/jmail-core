@@ -38,3 +38,12 @@ claim-address:
 sample: export SAMPLE_ENV = $(value ENV)
 sample:
 	@go run ./cmd/operator sample -env "$$SAMPLE_ENV"
+
+# Deletes core's messages in test, and all else but who has which account and address, with the login of AWS_PROFILE. It
+# counts first, and asks. With DRY_RUN=1 it only counts:
+#   make reset ENV=test DRY_RUN=1
+.PHONY: reset
+reset: export RESET_ENV = $(value ENV)
+reset: export RESET_DRY_RUN = $(value DRY_RUN)
+reset:
+	@go run ./cmd/operator reset -env "$$RESET_ENV" -dry-run "$$RESET_DRY_RUN"

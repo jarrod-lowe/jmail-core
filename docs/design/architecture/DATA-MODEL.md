@@ -432,6 +432,35 @@ row, and recalculates both thread rows. A merge repeats that in pieces of about 
 losing thread's row becomes a pointer to the winner first, so links and new replies already go to
 the right place. Search needs no change, as vectors don't hold the thread.
 
+## Emptying test
+
+`make reset ENV=test` empties core in test, and refuses any other environment. It counts first, and deletes nothing until
+the operator types `test`. With `DRY_RUN=1` it only counts. It scans the table, for keys only, as it runs with the
+operator's own login and not as a Lambda.
+
+**It keeps who has which account and address,** and nothing else:
+
+| PK | SK |
+| --- | --- |
+| `LOGIN#…` | `META`, `ACCT#…` |
+| `USER#…` | `META`, `ACCT#…`, `LOGIN#…` |
+| `ACCTS`, `DIRLOG` | Any |
+| `ADDR#…` | `META` |
+| `A#<acct>#STATE` | `META` |
+| `A#<acct>#OWN` | Any |
+
+- **A new kind of row goes too, unless it is added to the list,** here and in
+  [the code](../../../internal/reset/kinds.go).
+- **Every file goes, with its old versions,** the copies of `DIRLOG` rows under `directory/` among them. The logins in
+  Cognito stay. Once Object Lock is on, this will need the right to bypass it.
+- **It goes on until a whole pass finds nothing,** as mail can arrive meanwhile. If it is stopped, running it again
+  carries on.
+- **Mail that waits in `jmail-email`'s queues can still arrive afterwards.** A reset doesn't touch another repo's storage.
+- **It refills nothing.** `ses-mail` has [a command that sends stored events
+  again](SES-MAIL-CHANGES.md#8-send-stored-events-again).
+- **Types register again by themselves,** when they next start or send a message. Until then core doesn't know them, so
+  **a type can change its `audience` in test after a reset.**
+
 ## Backup, restore and export
 
 - Point-in-time recovery on the table, 7 days. A restore makes a new table, so its name is a

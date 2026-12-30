@@ -3,6 +3,7 @@
 //	make create-user ENV=test NAME=<name> EMAIL=<the address they log in with>
 //	make claim-address ENV=test ACCOUNT=<account> KIND=<kind of address> ADDRESS=<address>
 //	make sample ENV=test
+//	make reset ENV=test DRY_RUN=1
 //
 // Its command test-token is for tools/cold-start. It never prints an address, or what AWS says when something fails, as
 // the text can have the account and the role in it.
@@ -35,7 +36,7 @@ import (
 func main() {
 	// So that a command that is stopped can still tidy up.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
-	err := run(ctx, os.Args[1:], os.Stdout, outside{login, testlogin.New})
+	err := run(ctx, os.Args[1:], os.Stdout, outside{login, testlogin.New, filesBucket, os.Stdin})
 	stopped := ctx.Err() != nil
 	stop()
 	switch {
@@ -67,6 +68,8 @@ type connector func(ctx context.Context, env string) (aws.Config, error)
 type outside struct {
 	connect   connector
 	testLogin func(aws.Config) testlogin.Login
+	bucket    func(env string) (string, error) // the name of the bucket for files
+	in        io.Reader                        // what the operator types
 }
 
 func run(ctx context.Context, args []string, out io.Writer, o outside) error {
@@ -76,13 +79,15 @@ func run(ctx context.Context, args []string, out io.Writer, o outside) error {
 			return createUser(ctx, args[1:], out, o.connect)
 		case "claim-address":
 			return claimAddress(ctx, args[1:], out, o.connect)
+		case "reset":
+			return resetCore(ctx, args[1:], out, o)
 		case "sample":
 			return sample(ctx, args[1:], out, o)
 		case "test-token":
 			return testToken(ctx, args[1:], out, o)
 		}
 	}
-	return errors.New("the commands are create-user, claim-address, sample and test-token")
+	return errors.New("the commands are create-user, claim-address, reset, sample and test-token")
 }
 
 func claimAddress(ctx context.Context, args []string, out io.Writer, connect connector) error {
@@ -140,21 +145,30 @@ func check(c addresses.Claim) error {
 
 const deployment = "rdk-managed/deployments/github.com/jarrod-lowe/jmail-core.json"
 
-// login uses the operator's own login, and refuses one that is for another AWS account.
-func login(ctx context.Context, env string) (aws.Config, error) {
+// place is the AWS account and the Region of an environment.
+type place struct{ Account, Region string }
+
+func deployedTo(env string) (place, error) {
 	file, err := os.ReadFile(deployment)
 	if err != nil {
-		return aws.Config{}, err
+		return place{}, err
 	}
-	var deployed struct {
-		Environments map[string]struct{ Account, Region string }
-	}
+	var deployed struct{ Environments map[string]place }
 	if err := json.Unmarshal(file, &deployed); err != nil {
-		return aws.Config{}, err
+		return place{}, err
 	}
 	want, ok := deployed.Environments[env]
 	if !ok {
-		return aws.Config{}, errors.New("ENV must be an environment that there is, such as test")
+		return place{}, errors.New("ENV must be an environment that there is, such as test")
+	}
+	return want, nil
+}
+
+// login uses the operator's own login, and refuses one that is for another AWS account.
+func login(ctx context.Context, env string) (aws.Config, error) {
+	want, err := deployedTo(env)
+	if err != nil {
+		return aws.Config{}, err
 	}
 	cfg, err := config.LoadDefaultConfig(ctx, config.WithRegion(want.Region))
 	if err != nil {

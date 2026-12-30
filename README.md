@@ -67,7 +67,8 @@ that a pull request gets.
 - [handlers/](handlers/): the code of each function.
 - [cmd/jmail/](cmd/jmail/): the [`jmail` command](#the-jmail-command).
 - [cmd/operator/](cmd/operator/): what only the operator may do, such as `make create-user` and
-  `make claim-address`. It writes to AWS, so ask the owner first.
+  `make claim-address`. It writes to AWS, so ask the owner first. `make reset ENV=test` deletes core's messages in test,
+  and [nearly all else](docs/design/architecture/DATA-MODEL.md#emptying-test). With `DRY_RUN=1` it only counts.
 - [internal/](internal/): what the functions share, such as the keys of rows, and the
   [commit helper](internal/kernel/commit/commit.go).
 - [internal/apitest/](internal/apitest/apitest.go): checks a reply against the API's document, for tests. A new call needs
