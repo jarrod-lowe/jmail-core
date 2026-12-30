@@ -53,7 +53,7 @@ func (h *Handler) PrepareMessage(
 		for _, name := range slices.Sorted(maps.Keys(u.Headers)) {
 			headers = append(headers, api.Header{Name: name, Value: u.Headers[name]})
 		}
-		body.Uploads = append(body.Uploads, api.Upload{Id: u.ID, Url: u.URL, Headers: headers})
+		body.Uploads = append(body.Uploads, api.Upload{Id: api.FileId(u.ID), Url: u.URL, Headers: headers})
 	}
 	return api.PrepareMessage200{Body: body}, nil
 }

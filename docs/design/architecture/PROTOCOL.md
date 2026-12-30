@@ -11,7 +11,7 @@ All under `/v1/accounts/{acct}` except the first five.
 
 | Call | Does |
 | --- | --- |
-| `GET /v1/clients/{name}` | [How that client connects](#how-a-client-connects). **The only call that needs no login** |
+| `GET /v1/clients/{name}` | [How that client connects](#how-a-client-connects). **It needs no login,** and only `GET /openapi.json`, the API's own document, is like it |
 | `GET /v1/startup` | User, accounts and [their addresses](CLIENT-NEEDS.md#your-own-addresses), [totals for each place](CLIENT-NEEDS.md#totals-for-each-place), [this app's settings](#settings-for-each-app), message types, features, limits, [labels](ORGANISING.md#labels) with what each says about itself, first inbox page, this month's list for the inbox, live-update channel, protocol range |
 | `GET /v1/words?lang=` | Every phrase from core and the types, [in one language](#languages) |
 | `POST /v1/invites:accept` | First login only: takes the invite code |
@@ -176,7 +176,8 @@ and data, and never sentences:
 { "error": { "kind": "invalidRequest", "fields": [{ "in": "query", "name": "limit" }] } }
 ```
 
-`in` is `path`, `query`, `header` or `body`. In a body, `name` is the place, such as `/labels/0`. The statuses so far:
+`in` is `path`, `query`, `header` or `body`. In a body, `name` is the place, such as `/labels/0`, and is
+empty for the whole body. The statuses so far:
 
 | Status | `kind` |
 | --- | --- |
@@ -188,11 +189,15 @@ and data, and never sentences:
 
 **AWS answers some requests itself,** before they reach core: 403 if the request is unsigned or not allowed, 404 if
 there is no such route, and 429 if there are too many. Those have another shape, `{"message": "..."}`, so a client goes
-by the status when there is no `error`.
+by the status when there is no `error`. So far core itself never sends a 429.
+
+**A field that core doesn't know is a 400,** so that a mistake in a name shows (the owner, 2026-12-30). `name` is the
+place that has the field. The exception is [the envelope](TYPE-CONTRACT.md#compatibility), where core ignores it.
 
 ## Versions
 
-`/v1` only gains optional things, never a new error kind. A breaking change is `/v2`, with `/v1`
+`/v1` only gains optional things, never a new error kind. So a client ignores a field of a reply that it doesn't know,
+and doesn't send a new field before core takes it. A breaking change is `/v2`, with `/v1`
 kept as a translating package until logs show nobody uses it. Clients send `Client-Version`, and
 startup says the oldest version supported.
 

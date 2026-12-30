@@ -7,6 +7,10 @@ terraform {
   }
 }
 
+locals {
+  document_path = "/openapi.json"
+}
+
 resource "aws_apigatewayv2_api" "this" {
   name          = var.name
   description   = var.description
@@ -17,7 +21,8 @@ resource "aws_apigatewayv2_api" "this" {
   # variables, as Terraform checks those when it destroys, too.
   lifecycle {
     # A role signs the request, or a login token has one scope: AWS would let in an ID token,
-    # which has no scope, if a route asked for none.
+    # which has no scope, if a route asked for none. The one open route is not among these: see
+    # aws_apigatewayv2_route.document.
     precondition {
       condition = alltrue([for r in var.routes : (
         r.authorization == "AWS_IAM" ? r.pool == null && r.scope == null :
@@ -25,6 +30,11 @@ resource "aws_apigatewayv2_api" "this" {
         false
       )])
       error_message = "Every call needs a check of who makes it, and one has none that rdk knows, or only a part of one. This is a fault in rdk, so please report it."
+    }
+
+    precondition {
+      condition     = !anytrue([for key in ["GET", "ANY"] : contains(keys(var.routes), "${key} ${local.document_path}")])
+      error_message = "A call has the path where the API answers with its own document. This is a fault in rdk, so please report it."
     }
 
     precondition {
@@ -51,7 +61,8 @@ resource "aws_apigatewayv2_integration" "this" {
 }
 
 # What checks a login token: its signature, that this user pool issued it to one of these
-# clients, and that it has not expired. Each route asks for its scope.
+# clients, and that it has not expired. Each route asks for its scope. The logins for tests
+# are clients too: the pool has none where they are off.
 resource "aws_apigatewayv2_authorizer" "this" {
   for_each = var.pools
 
@@ -62,7 +73,7 @@ resource "aws_apigatewayv2_authorizer" "this" {
 
   jwt_configuration {
     issuer   = each.value.issuer
-    audience = values(each.value.client_ids)
+    audience = concat(values(each.value.client_ids), values(each.value.test_client_ids))
   }
 
   # AWS refuses to delete one that a route still uses. So when no call takes a login token any
@@ -71,7 +82,7 @@ resource "aws_apigatewayv2_authorizer" "this" {
     create_before_destroy = true
 
     precondition {
-      condition     = startswith(each.value.issuer, "https://") && length(each.value.client_ids) > 0 && alltrue([for id in values(each.value.client_ids) : try(length(id) > 0, false)])
+      condition     = startswith(each.value.issuer, "https://") && length(each.value.client_ids) > 0 && alltrue([for id in concat(values(each.value.client_ids), values(each.value.test_client_ids)) : try(length(id) > 0, false)])
       error_message = "A check of login tokens needs the pool that issues them and the clients that they are for. This is a fault in rdk, so please report it."
     }
   }
@@ -86,6 +97,16 @@ resource "aws_apigatewayv2_route" "this" {
   authorization_type   = each.value.authorization
   authorizer_id        = each.value.pool == null ? null : aws_apigatewayv2_authorizer.this[each.value.pool].id
   authorization_scopes = each.value.scope == null ? null : [each.value.scope]
+}
+
+# The one route that anyone can call: the API's own document, which rdk's code in the function
+# answers with before any of the project's. Nothing in it comes from the project's definitions but
+# which function that is, so no input of this module can open another route.
+resource "aws_apigatewayv2_route" "document" {
+  api_id             = aws_apigatewayv2_api.this.id
+  route_key          = "GET ${local.document_path}"
+  target             = "integrations/${aws_apigatewayv2_integration.this[var.document_function].id}"
+  authorization_type = "NONE"
 }
 
 # This API may call the function, and no other may. It covers every call of the API: which
@@ -159,6 +180,15 @@ resource "aws_apigatewayv2_stage" "this" {
     throttling_burst_limit = var.burst
   }
 
+  # Anyone can send requests for the document, so it has a limit of its own, and they do not use up
+  # the one above. AWS refuses settings for a route that is not there, so the route comes first, and
+  # goes after the stage.
+  route_settings {
+    route_key              = aws_apigatewayv2_route.document.route_key
+    throttling_rate_limit  = 1
+    throttling_burst_limit = 10
+  }
+
   # Nothing here holds the path, the query or a header as they were sent, nor the text of an
   # error, which can have the path in it: they may be personal or secret. routeKey is the call
   # as the OpenAPI document writes it, such as GET /threads/{id}. sub and client are from a
@@ -180,7 +210,7 @@ resource "aws_apigatewayv2_stage" "this" {
   }
 
   # So the API answers nothing until every call is there and may reach its function.
-  depends_on = [aws_apigatewayv2_route.this, aws_lambda_permission.this, aws_cloudwatch_log_resource_policy.this]
+  depends_on = [aws_apigatewayv2_route.this, aws_apigatewayv2_route.document, aws_lambda_permission.this, aws_cloudwatch_log_resource_policy.this]
 }
 
 # AWS counts the answers of the whole API, with those that it gave itself, as when a function failed.

@@ -13,7 +13,7 @@ owns which address, the deploy roles, and not losing anything.
 | --- | --- |
 | Someone sending hostile email | [Parsing limits](EMAIL.md#limits-on-hostile-email), the sanitiser and sandboxed frame, SES's sender checks, the [spam rule](DATA-MODEL.md#trash-spam-and-new-mail) |
 | A forged or unverified sender, by way of a careless rule | A rule that goes by the subject, the text or `message.claimedFrom` acts on anybody's mail. So a stranger could [put mail in one of your threads](RULES.md#joining-a-thread), and have that thread archived, trashed or marked as spam unread. **Core doesn't stop it** (the owner, 2026-12-29). They can't join a thread in spam, tag one, or delete anything but their own message. `suspect` mail joins nothing. A thread that is trashed can be taken out for 30 days with the starting rules, and brought back for 7 more. With a rule that [deletes what moves](RULES.md#what-core-doesnt-stop), only the 7 |
-| Someone on the internet with no login | The JWT check on every call but [one, which holds nothing private](PROTOCOL.md#how-a-client-connects), invite-only accounts, throttling |
+| Someone on the internet with no login | The JWT check on every call but two, which hold nothing private: [what a client connects to](PROTOCOL.md#how-a-client-connects), and `GET /openapi.json`, which is the API's own document. Invite-only accounts, throttling |
 | A logged-in user after another account | Membership on every request, then credentials limited to one account |
 | Someone with a stolen token or device | [Sessions](#sessions), and [decision A](#decisions) |
 | A compromised type Lambda | [A role for each function](#a-role-for-each-function) |

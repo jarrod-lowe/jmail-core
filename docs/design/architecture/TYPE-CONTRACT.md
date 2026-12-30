@@ -464,7 +464,8 @@ A type with `"settings": true` gets one JSON document for each account, at most 
 
 ## Compatibility
 
-- Within `contractVersion` 1, only optional fields are added. Unknown fields are ignored.
+- Within `contractVersion` 1, only optional fields are added. Unknown fields are ignored, in the envelope and in
+  `content.json`. In every other request they [get a 400](PROTOCOL.md#errors).
 - Core accepts versions N and N−1.
 - `typekit` holds a fake core server that enforces the schemas, so a type's tests run on a laptop.
 - CI compares Go signatures **and** the JSON Schemas with the last tag. The old check covered
