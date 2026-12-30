@@ -1,11 +1,13 @@
-// The command jmail logs a person in to jmail, and out:
+// The command jmail logs a person in to jmail, and out, and calls jmail's API as that person:
 //
 //	jmail login
+//	jmail call GET '/threads?list=inbox'
 //	jmail logout
 //
 // The login itself happens on Cognito's pages, in the browser. The command keeps only the refresh token, in the
-// computer's own password store. It never prints a token, or what Cognito or AWS says when something fails, beyond
-// the name of the error and what Cognito tells the browser.
+// computer's own password store. Each call swaps it for an access token, which is kept nowhere, and for the refresh
+// token of the next call. It never prints a token, or what Cognito or AWS says when something fails, beyond the name of
+// the error and what Cognito tells the browser. What the API replies is printed whole.
 package main
 
 import (
@@ -21,6 +23,7 @@ import (
 	"os/signal"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -34,9 +37,20 @@ import (
 const usage = `usage:
   jmail login [-env <environment>] [-refresh-addresses]
   jmail logout [-env <environment>]
+  jmail call <method> <path> [-env <environment>] [-account <id>] [-body <data>] [-idempotency-key <key>]
 
-The environment is test, unless you name another. The first login asks AWS where the login pages are, with
-AWS_PROFILE, and saves that. -refresh-addresses asks again.`
+The environment is test, unless you name another. The first login asks AWS where the login pages and the API are, with
+AWS_PROFILE, and saves that. -refresh-addresses asks again.
+
+call sends one request to the API as you, and prints the reply:
+  jmail call GET /v1/startup
+  jmail call GET '/threads?list=inbox'
+  jmail call POST /threads:modify -body @change.json
+
+A path that starts with /v1/ or /sys/ is used as it is. Any other gets /v1/accounts/<id> before it, and -account is
+only needed if you have several. The body is JSON: as text, in a @file, or in @- for the standard input. Each POST gets
+an idempotency key. If no answer comes, the command says how to repeat it with the same key, so that nothing is done
+twice.`
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -50,6 +64,9 @@ func main() {
 		open:       openBrowser,
 		loginLimit: 5 * time.Minute,
 		doneWait:   15 * time.Second,
+		lockLimit:  30 * time.Second,
+		stdin:      os.Stdin,
+		terminal:   isTerminal,
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", explain(err))
@@ -73,43 +90,70 @@ type outside struct {
 	passwords  passwords
 	aws        func(context.Context) (aws.Config, error)
 	configDir  func() (string, error)
-	transport  http.RoundTripper // to Cognito
+	transport  http.RoundTripper // to Cognito and the API
 	listen     func() ([]net.Listener, error)
 	open       func(link string) error
 	loginLimit time.Duration // for the person to log in
 	doneWait   time.Duration // for the browser to log out of Cognito after that
+	lockLimit  time.Duration // for another jmail command to finish with the login
+	stdin      io.Reader
+	terminal   func(io.Writer) bool // whether a person sees the output
 }
 
 // The name becomes part of a path and of the names of parameters.
 var envName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 
 func run(ctx context.Context, args []string, out io.Writer, o outside) error {
-	if len(args) == 0 || args[0] != "login" && args[0] != "logout" {
+	if len(args) == 0 || !slices.Contains([]string{"login", "logout", "call"}, args[0]) {
 		return errors.New(usage)
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	env := flags.String("env", "test", "the environment")
 	refresh := false
-	if args[0] == "login" {
-		flags.BoolVar(&refresh, "refresh-addresses", false, "ask AWS again where the login pages are")
+	var options callOptions
+	wanted := 0 // words that aren't options
+	switch args[0] {
+	case "login":
+		flags.BoolVar(&refresh, "refresh-addresses", false, "ask AWS again for the addresses")
+	case "call":
+		options.add(flags)
+		wanted = 2
 	}
-	if err := flags.Parse(args[1:]); errors.Is(err, flag.ErrHelp) {
+	words, err := parse(flags, args[1:])
+	if errors.Is(err, flag.ErrHelp) {
 		fmt.Fprintln(out, usage)
 		return nil
 	} else if err != nil {
 		return fmt.Errorf("%w\n%s", err, usage)
 	}
-	if flags.NArg() > 0 {
+	if len(words) != wanted {
 		return errors.New(usage)
 	}
 	if !envName.MatchString(*env) {
 		return errors.New("-env must be the name of an environment, such as test")
 	}
-	if args[0] == "login" {
+	switch args[0] {
+	case "login":
 		return o.login(ctx, *env, refresh, out)
+	case "logout":
+		return o.logout(ctx, *env, out)
 	}
-	return o.logout(ctx, *env, out)
+	return o.call(ctx, *env, words, options, out)
+}
+
+// parse reads options wherever they are, and gives the other words. Go's own parsing stops at the first of those.
+func parse(flags *flag.FlagSet, args []string) (words []string, err error) {
+	for {
+		if err := flags.Parse(args); err != nil {
+			return nil, err
+		}
+		if flags.NArg() == 0 {
+			return words, nil
+		}
+		words = append(words, flags.Arg(0))
+		args = flags.Args()[1:]
+	}
 }
 
 // region is where jmail is. The command runs from any folder, so it can't read that from rdk's files.

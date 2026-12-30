@@ -16,7 +16,7 @@ func TestWrongInput(t *testing.T) {
 		says string
 	}{
 		"no command":           {nil, "usage"},
-		"another command":      {[]string{"call"}, "usage"},
+		"another command":      {[]string{"other"}, "usage"},
 		"an unknown option":    {[]string{"login", "-other"}, "-other"},
 		"refresh for logout":   {[]string{"logout", "-refresh-addresses"}, "-refresh-addresses"},
 		"another word":         {[]string{"login", "test"}, "usage"},
@@ -54,7 +54,7 @@ func TestAddressesAreSaved(t *testing.T) {
 	if w.awsCalls != 1 {
 		t.Errorf("AWS was asked %d times", w.awsCalls)
 	}
-	contains(t, w.savedAddresses(), w.cognito.URL, madeUpClient)
+	contains(t, w.savedAddresses(), w.cognito.URL, madeUpClient, w.api.URL)
 	if runtime.GOOS == "windows" {
 		return
 	}
@@ -67,7 +67,7 @@ func TestAddressesAreSaved(t *testing.T) {
 			t.Errorf("the mode of %s is %v", path, info.Mode())
 		}
 	}
-	if left, err := os.ReadDir(filepath.Dir(w.file())); err != nil || len(left) != 1 {
+	if left, err := os.ReadDir(filepath.Dir(w.file())); err != nil || len(left) != 2 { // the other is the lock
 		t.Errorf("the directory has %v, %v", left, err)
 	}
 }
@@ -76,6 +76,7 @@ func TestAddressesThatCannotBeRead(t *testing.T) {
 	for name, content := range map[string]string{
 		"empty": "", "not JSON": "{", "no client": `{"loginUrl":"https://madeup.example"}`,
 		"not https": `{"loginUrl":"http://madeup.example","cliClientId":"a"}`,
+		"a bad API": `{"loginUrl":"https://madeup.example","cliClientId":"a","apiUrl":"https://madeup.example/path"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
@@ -143,8 +144,10 @@ func TestAWSHasNoGoodAddresses(t *testing.T) {
 		says      []string
 	}{
 		"denied":    {nil, []string{"AWS answered AccessDeniedException", "AWS_PROFILE"}},
-		"none":      {map[string]string{}, []string{"no login addresses", "test", "AWS_PROFILE"}},
-		"not https": {map[string]string{loginURLName("test"): "http://madeup.example", clientIDName("test"): "a"}, []string{"not a web address"}},
+		"none":      {map[string]string{}, []string{"doesn't have all", "test", "AWS_PROFILE"}},
+		"no API":    {map[string]string{loginURLName("test"): "https://madeup.example", clientIDName("test"): "a"}, []string{"doesn't have all"}},
+		"a bad API": {map[string]string{loginURLName("test"): "https://madeup.example", clientIDName("test"): "a", apiURLName("test"): "http://madeup.example"}, []string{"API", "not a web address"}},
+		"not https": {map[string]string{loginURLName("test"): "http://madeup.example", clientIDName("test"): "a", apiURLName("test"): "https://madeup.example"}, []string{"login pages", "not a web address"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
@@ -157,6 +160,39 @@ func TestAWSHasNoGoodAddresses(t *testing.T) {
 			if _, err := os.Stat(w.file()); err == nil || w.opened != 0 {
 				t.Error("it went on")
 			}
+		})
+	}
+}
+
+// The first version saved no address of the API, and logging in and out doesn't need it.
+func TestAddressesOfTheFirstVersion(t *testing.T) {
+	w := newWorld(t)
+	w.saveAddresses(w.cognito.URL, madeUpClient)
+	for _, command := range []string{"login", "logout"} {
+		if _, err := w.run(t.Context(), command); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if w.awsCalls != 0 {
+		t.Error("it asked AWS")
+	}
+}
+
+// If only the API's address is new, the login from before still belongs to the login addresses. So the new one is
+// saved at once, and stays if the login fails.
+func TestOnlyTheAPIAddressIsNew(t *testing.T) {
+	for name, before := range map[string]string{"changed": "https://old.example", "missing": ""} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			if err := writeAddresses(w.file(), addresses{LoginURL: w.cognito.URL, ClientID: madeUpClient, APIURL: before}); err != nil {
+				t.Fatal(err)
+			}
+			w.store.saved["jmail/test"] = oldToken
+			w.store.full = errMadeUp
+			_, err := w.run(t.Context(), "login", "-refresh-addresses")
+			failsWith(t, err, "couldn't be saved")
+			contains(t, w.savedAddresses(), w.api.URL)
+			w.store.only(t, oldToken)
 		})
 	}
 }
@@ -179,6 +215,9 @@ func TestLoginURLs(t *testing.T) {
 	} {
 		if err := (addresses{LoginURL: address, ClientID: "a"}).check(); (err == nil) != good {
 			t.Errorf("%q gives %v", address, err)
+		}
+		if err := (addresses{LoginURL: "https://madeup.example", ClientID: "a", APIURL: address}).check(); (err == nil) != good {
+			t.Errorf("for the API, %q gives %v", address, err)
 		}
 	}
 }
