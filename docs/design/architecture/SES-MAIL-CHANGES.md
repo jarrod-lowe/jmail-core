@@ -9,7 +9,7 @@ Checked against `ses-mail`'s `main` branch of 2026-12-22.
 | | Change | Needed | Status |
 | --- | --- | --- | --- |
 | [1](#1-a-deliver-to-jmail-action) | A `deliver-to-jmail` action | Before the first email | **Live** in test and prod since 2026-12-30 ([ses-mail PR 8](https://github.com/jarrod-lowe/ses-mail/pull/8)), turned on in test only |
-| [2](#2-a-rule-to-jmails-queue) | A rule to jmail's queue | Before the first email | Not started |
+| [2](#2-a-rule-to-jmails-queue) | A rule to jmail's queue | Before the first email | **Live** in test since 2026-12-30 ([ses-mail PR 9](https://github.com/jarrod-lowe/ses-mail/pull/9)). Prod gets its rule in step 3.22 |
 | [3](#3-an-endpoint-for-the-raw-email) | An endpoint for the raw email | Before the first email | Not started |
 | [4](#4-published-addresses) | Published addresses | Before the first email | Not started |
 | [5](#5-retry-for-24-hours) | Retry for 24 hours, with a dead-letter queue and alarm | Before anyone relies on jmail | Not started |
@@ -55,6 +55,13 @@ jmail. The [implementation plan](../IMPLEMENTATION-PLAN.md) has the steps.
   No bucket or key, which are `ses-mail`'s business. No subject or headers, so no queue holds mail
   content. The rest of the router's event carries both, so the target must pass on only the block.
 - **Done when:** an email to a test address puts exactly those fields on the queue.
+- **Status:** done in test, and tried with real emails. One to an address with both actions reached Gmail and the
+  queue, with exactly those fields. One to an address that only goes to Gmail reached only Gmail.
+  - The rule exists only where `jmail_deployment` is set, so nothing changed in prod.
+  - The target has no role, so `jmail-email`'s queue policy alone decides what gets in.
+  - `ses-mail` reads the queue's address when it deploys. If that jmail environment is removed, `ses-mail`'s
+    deploys fail until the setting is turned off.
+  - It has [change 5](#5-retry-for-24-hours)'s retries, but not its dead-letter queue or alarm.
 
 ## 3. An endpoint for the raw email
 
@@ -86,6 +93,8 @@ jmail. The [implementation plan](../IMPLEMENTATION-PLAN.md) has the steps.
 - **Scope:** on the new jmail target only: events kept for 24 hours and up to 185 attempts, which are
   EventBridge's own limits. A dead-letter queue that `ses-mail` owns, kept 14 days. An alarm on any message in
   it, and a written way to send them on again. Sending one twice is harmless, as core recognises it.
+- **Status:** the retries are set, with change 2. The dead-letter queue and alarm aren't started. Until then an event that
+  the queue refuses is lost to jmail, though [change 8](#8-send-stored-events-again) still has its fields.
 - **To check:** what EventBridge puts in a dead-letter queue. If it is the router's full event, that
   queue holds subjects and addresses, and needs matching care.
 - **Optional:** the Gmail and bounce targets have the same short limit.
