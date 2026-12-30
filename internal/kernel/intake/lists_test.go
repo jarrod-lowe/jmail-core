@@ -170,10 +170,10 @@ func TestTheTotalsAreRight(t *testing.T) {
 			again := m.envelope
 			again.DeliveryID = "d" + strconv.Itoa(delivery)
 			group.Go(func() {
-				i := New(w.aws.Config(), "main", "files", "a1")
+				i := New(w.aws.Config(), adding(w.aws.Config()), "main", "files", "a1")
 				var err error
 				for range 50 { // as the type would, after losing to the others every time
-					if _, err = i.Commit(t.Context(), reading(w.aws.Config()), madeUpType, again); err == nil || errors.Is(err, ErrPrepareAgain) {
+					if _, err = i.Commit(t.Context(), madeUpType, again); err == nil || errors.Is(err, ErrPrepareAgain) {
 						break
 					}
 				}

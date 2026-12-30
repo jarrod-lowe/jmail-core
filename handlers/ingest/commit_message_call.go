@@ -41,12 +41,12 @@ func (h *Handler) CommitMessage(
 	if err != nil {
 		return nil, err
 	}
-	stored, err := caller.StoredFiles(ctx)
+	adding, err := caller.NewFiles(ctx)
 	if err != nil {
 		return nil, err
 	}
-	committed, err := intake.New(config, h.table, h.bucket, request.Acct).
-		Commit(ctx, stored, manifest, envelope)
+	committed, err := intake.New(config, adding, h.table, h.bucket, request.Acct).
+		Commit(ctx, manifest, envelope)
 	var invalid *intake.InvalidError
 	switch {
 	case errors.As(err, &invalid):

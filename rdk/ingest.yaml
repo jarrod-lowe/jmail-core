@@ -21,16 +21,16 @@ limits:
     description: What each type registered, to read and write, and nothing else
     allow:
       main: [{ profile: read-write, rows: ["MODULES"] }]
-  # AWS takes 2,048 characters for the policy of one limit, which is too little for all that an account needs.
-  # So one-account has no room for MODULES either.
+  # AWS takes 2,048 characters for the policy of one limit, which is too little for all that an account needs. So adding
+  # files is apart, and one-account has no room for MODULES either.
   one-account:
-    description: The rows of the account that the call names, and adding files to it
+    description: The rows of the account that the call names, and listing and reading its files
     values: { account: { from: path.acct } }
     allow:
       main: [{ profile: read-write, rows: ["A#${account}#*"] }]
-      files: [{ profile: add-only, folder: "mail/${account}" }]
-  stored-files:
-    description: Listing and reading the files of the account that the call names
+      files: [{ profile: read-only, folder: "mail/${account}" }]
+  new-files:
+    description: Adding files to the account that the call names, and changing or reading none
     values: { account: { from: path.acct } }
     allow:
-      files: [{ profile: read-only, folder: "mail/${account}" }]
+      files: [{ profile: add-only, folder: "mail/${account}" }]

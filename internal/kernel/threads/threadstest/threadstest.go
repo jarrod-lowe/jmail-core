@@ -94,7 +94,7 @@ func (w *World) Store(content contract.Content, change func(*contract.Envelope, 
 		e.Files = append(e.Files, contract.File{ID: f.ID, Role: contract.FileRole(f.Role), Name: name})
 	}
 	w.stored++
-	in := intake.New(w.Config, Table, Bucket, w.account)
+	in := intake.New(w.Config, w.Config, Table, Bucket, w.account)
 	prepared, err := in.Prepare(w.t.Context(), "madeup", e.DedupeKey, files)
 	w.must(err)
 	for _, u := range prepared.Uploads {
@@ -110,9 +110,9 @@ func (w *World) Store(content contract.Content, change func(*contract.Envelope, 
 			w.t.Fatalf("the upload's status is %d", reply.StatusCode)
 		}
 	}
-	committed, err := in.Commit(w.t.Context(), w.Config, madeuptype.Manifest("madeup"), e)
+	committed, err := in.Commit(w.t.Context(), madeuptype.Manifest("madeup"), e)
 	for try := 0; errors.Is(err, commit.ErrConflict) && try < 50; try++ { // as the type would, after losing to others every time
-		committed, err = in.Commit(w.t.Context(), w.Config, madeuptype.Manifest("madeup"), e)
+		committed, err = in.Commit(w.t.Context(), madeuptype.Manifest("madeup"), e)
 	}
 	w.must(err)
 	return committed

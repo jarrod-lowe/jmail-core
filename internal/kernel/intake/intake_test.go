@@ -37,7 +37,7 @@ func answers(found ...string) dynamotest.Answer {
 }
 
 func intake(config aws.Config) *Intake {
-	i := New(config, "main", "files", "a1")
+	i := New(config, adding(config), "main", "files", "a1")
 	i.now = func() time.Time { return now }
 	return i
 }
@@ -202,10 +202,13 @@ func TestPrepareFails(t *testing.T) {
 func TestLinksEndWithTheCredentials(t *testing.T) {
 	config := dynamotest.New(t, answers(settings)).Config()
 	expires := now.Add(5 * time.Minute)
-	config.Credentials = aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) {
-		return aws.Credentials{AccessKeyID: "made-up", SecretAccessKey: "made-up", CanExpire: true, Expires: expires}, nil
+	adder := config
+	adder.Credentials = aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) {
+		return aws.Credentials{AccessKeyID: "adder", SecretAccessKey: "made-up", CanExpire: true, Expires: expires}, nil
 	})
-	got, err := intake(config).Prepare(t.Context(), "madeup", "key", []File{file("raw")})
+	i := New(config, adder, "main", "files", "a1")
+	i.now = func() time.Time { return now }
+	got, err := i.Prepare(t.Context(), "madeup", "key", []File{file("raw")})
 	if err != nil {
 		t.Fatal(err)
 	}

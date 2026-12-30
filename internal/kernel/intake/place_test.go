@@ -353,7 +353,7 @@ func TestARuleThatCannotRead(t *testing.T) {
 	w := newWorld(t)
 	m := said(t, 0, "ana")
 	w.upload(m)
-	if _, err := w.intake.Commit(t.Context(), reading(w.aws.Config()), madeUpType, m.envelope); !errors.Is(err, failed) {
+	if _, err := w.intake.Commit(t.Context(), madeUpType, m.envelope); !errors.Is(err, failed) {
 		t.Errorf("the error is %v", err)
 	}
 	if n := len(w.rows("T#")); n != 0 {

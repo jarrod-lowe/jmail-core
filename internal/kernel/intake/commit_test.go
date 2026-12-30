@@ -46,10 +46,10 @@ func newWorld(t *testing.T) *world {
 	return w
 }
 
-// reading is the config with the credentials that may only list and read files.
-func reading(config aws.Config) aws.Config {
+// adding is the config with the credentials that may only add files.
+func adding(config aws.Config) aws.Config {
 	config.Credentials = aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) {
-		return aws.Credentials{AccessKeyID: "reader", SecretAccessKey: "made-up"}, nil
+		return aws.Credentials{AccessKeyID: "adder", SecretAccessKey: "made-up"}, nil
 	})
 	return config
 }
@@ -66,11 +66,11 @@ func signedBy(t *testing.T, key string, next http.Handler) http.Handler {
 	})
 }
 
-// byUse wants the reader's credentials for what lists and reads files, and the others for what adds them. Every test
+// byUse wants the adder's credentials for what adds files, and the others for what lists and reads them. Every test
 // that commits goes through it.
 func byUse(t *testing.T, bucket http.Handler) http.Handler {
 	t.Helper()
-	read, add := signedBy(t, "reader", bucket), signedBy(t, "made-up", bucket)
+	read, add := signedBy(t, "made-up", bucket), signedBy(t, "adder", bucket)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
 			read.ServeHTTP(w, r)
@@ -201,7 +201,7 @@ func (w *world) upload(m *message, except ...string) {
 
 func (w *world) commit(m *message) Committed {
 	w.Helper()
-	got, err := w.intake.Commit(w.Context(), reading(w.aws.Config()), madeUpType, m.envelope)
+	got, err := w.intake.Commit(w.Context(), madeUpType, m.envelope)
 	w.must(err)
 	if got.MessageID != MessageID("a1", "madeup", m.envelope.DedupeKey) || got.ThreadID == "" {
 		w.Fatalf("the answer is %+v", got)
@@ -490,7 +490,7 @@ func TestTheFilesMustBeAsPromised(t *testing.T) {
 			w := newWorld(t)
 			m := newMessage(t)
 			change(w, m)
-			if _, err := w.intake.Commit(t.Context(), reading(w.aws.Config()), madeUpType, m.envelope); !errors.Is(err, ErrPrepareAgain) {
+			if _, err := w.intake.Commit(t.Context(), madeUpType, m.envelope); !errors.Is(err, ErrPrepareAgain) {
 				t.Fatalf("the error is %v", err)
 			}
 			if len(w.rows("M#")) != 0 {
@@ -530,7 +530,7 @@ func TestPreparedAgainMeanwhile(t *testing.T) {
 				}
 				return awstest.None
 			})
-			got, commitErr := w.intake.Commit(t.Context(), reading(w.aws.Config()), madeUpType, m.envelope)
+			got, commitErr := w.intake.Commit(t.Context(), madeUpType, m.envelope)
 			w.must(err)
 			if !others {
 				w.must(commitErr)
@@ -562,7 +562,7 @@ func TestContentMustBeGood(t *testing.T) {
 			m.add("raw", contract.FileRaw, []byte("made up"))
 			m.content(data)
 			w.upload(m)
-			_, err := w.intake.Commit(t.Context(), reading(w.aws.Config()), madeUpType, m.envelope)
+			_, err := w.intake.Commit(t.Context(), madeUpType, m.envelope)
 			var invalid *InvalidError
 			if !errors.As(err, &invalid) || invalid.Path != "/content" {
 				t.Errorf("the error is %v", err)
@@ -617,7 +617,7 @@ func TestTheEnvelopeIsBeingStored(t *testing.T) {
 				w.bucket.ServeHTTP(reply, r)
 			})
 			config := awstest.New(t, w.table, busy).Config()
-			got, err := intake(config).Commit(t.Context(), reading(config), madeUpType, m.envelope)
+			got, err := intake(config).Commit(t.Context(), madeUpType, m.envelope)
 			if tc.fails {
 				if err == nil || len(w.rows("M#")) != 0 {
 					t.Errorf("the error is %v, and there are %d messages", err, len(w.rows("M#")))
@@ -632,8 +632,8 @@ func TestTheEnvelopeIsBeingStored(t *testing.T) {
 
 func TestCommitForNoAccount(t *testing.T) {
 	w := newWorld(t)
-	i := New(w.aws.Config(), "main", "files", "a2")
-	if _, err := i.Commit(t.Context(), reading(w.aws.Config()), madeUpType, newMessage(t).envelope); !errors.Is(err, ErrNoAccount) {
+	i := New(w.aws.Config(), adding(w.aws.Config()), "main", "files", "a2")
+	if _, err := i.Commit(t.Context(), madeUpType, newMessage(t).envelope); !errors.Is(err, ErrNoAccount) {
 		t.Errorf("the error is %v", err)
 	}
 }
@@ -662,7 +662,7 @@ func TestKilledAtEveryStep(t *testing.T) {
 					}
 					return awstest.None
 				})
-				_, err := w.intake.Commit(t.Context(), reading(w.aws.Config()), madeUpType, m.envelope)
+				_, err := w.intake.Commit(t.Context(), madeUpType, m.envelope)
 				if errors.Is(err, ErrPrepareAgain) {
 					t.Fatal("a broken connection was taken for a missing file")
 				}
@@ -701,9 +701,9 @@ func TestManyAtOnce(t *testing.T) {
 				m.envelope.DeliveryID = "d" + strconv.Itoa(n%deliveries)
 				m.envelope.DeliveredTo = []string{strconv.Itoa(n%deliveries) + "@madeup.example"}
 				group.Go(func() {
-					i := New(w.aws.Config(), "main", "files", "a1")
+					i := New(w.aws.Config(), adding(w.aws.Config()), "main", "files", "a1")
 					for range 20 { // as the type would, after losing to the others every time
-						if got[n], errs[n] = i.Commit(t.Context(), reading(w.aws.Config()), madeUpType, m.envelope); errs[n] == nil || errors.Is(errs[n], ErrPrepareAgain) {
+						if got[n], errs[n] = i.Commit(t.Context(), madeUpType, m.envelope); errs[n] == nil || errors.Is(errs[n], ErrPrepareAgain) {
 							return
 						}
 					}
@@ -767,7 +767,7 @@ func TestTheBiggestMessageFits(t *testing.T) {
 	}
 	m.content([]byte("made up"))
 
-	d := delivery{Intake: New(aws.Config{}, "main", "files", "a1"), kind: strings.Repeat("t", 64), audience: contract.AudienceParticipants, message: strings.Repeat("m", 26), envelope: *e, files: m.files}
+	d := delivery{Intake: New(aws.Config{}, aws.Config{}, "main", "files", "a1"), kind: strings.Repeat("t", 64), audience: contract.AudienceParticipants, message: strings.Repeat("m", 26), envelope: *e, files: m.files}
 	d.kept = envelopeFile + hash
 	row, err := d.messageRow(strings.Repeat("t", 26))
 	if err != nil {

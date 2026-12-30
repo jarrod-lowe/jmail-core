@@ -46,7 +46,7 @@ func uploaded(t *testing.T, content string) (config aws.Config, contentHash stri
 	if reply := sendWith(t, putManifest, config, "a1", manifestJSON(t, nil)); reply.Status != http.StatusNoContent {
 		t.Fatalf("the type isn't registered: %s", reply.Body)
 	}
-	prepared, err := intake.New(config, "main", "files", "a1").Prepare(t.Context(), "madeup", "k", []intake.File{{
+	prepared, err := intake.New(config, config, "main", "files", "a1").Prepare(t.Context(), "madeup", "k", []intake.File{{
 		ID: "content", Role: "content", Size: int64(zipped.Len()), SHA256: contentHash, MediaType: "application/json",
 	}})
 	if err != nil {

@@ -74,10 +74,10 @@ func TestCheckAccountLimits(t *testing.T) {
 	}{
 		"the limits hold": {},
 		"one-account is broken": {
-			"one-account", []string{"otherRows", "otherFileAdded", "directory"},
+			"one-account", []string{"otherRows", "otherFileRead", "otherFilesListed", "directory"},
 		},
-		"stored-files is broken": {"stored-files", []string{"otherFileRead", "otherFilesListed"}},
-		"directory is broken":    {"directory", []string{"rowsByDirectory"}},
+		"new-files is broken": {"new-files", []string{"otherFileAdded"}},
+		"directory is broken": {"directory", []string{"rowsByDirectory"}},
 	} {
 		for _, account := range []string{madeup.Account, madeup.OtherAccount} {
 			t.Run(name+", for "+account, func(t *testing.T) {
@@ -134,7 +134,7 @@ func TestCheckAccountLimitsWhenAWSFails(t *testing.T) {
 		return http.StatusInternalServerError, `{"__type":"InternalServerError"}`
 	}).Config()
 	got := outcomes(t, sendAs(t, &limited{t: t, aws: config, account: madeup.Account, broken: "one-account"}, checkLimits, madeup.Account, ""))
-	for _, try := range []string{"ownRows", "otherRows", "directory", "ownFileAdded", "otherFileAdded"} {
+	for _, try := range []string{"ownRows", "otherRows", "directory", "ownFileRead", "otherFileRead", "otherFilesListed"} {
 		if got[try] != "failed" {
 			t.Errorf("%s is %q", try, got[try])
 		}
@@ -149,8 +149,8 @@ func TestEachCallNeedsItsLimits(t *testing.T) {
 		commit: envelope(contentHash, ""), checkLimits: "",
 	}
 	for route, needed := range map[string][]string{
-		resolve: {"directory"}, prepare: {"one-account"}, commit: {"one-account", "stored-files"},
-		checkLimits: {"directory", "one-account", "stored-files"},
+		resolve: {"directory"}, prepare: {"one-account", "new-files"}, commit: {"one-account", "new-files"},
+		checkLimits: {"directory", "one-account", "new-files"},
 	} {
 		for _, missing := range needed {
 			account := "a1"

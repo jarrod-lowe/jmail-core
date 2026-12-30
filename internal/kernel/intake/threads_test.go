@@ -293,11 +293,11 @@ func TestConversationsAllAtOnce(t *testing.T) {
 			}
 			w.upload(m)
 			group.Go(func() {
-				i := New(w.aws.Config(), "main", "files", "a1")
+				i := New(w.aws.Config(), adding(w.aws.Config()), "main", "files", "a1")
 				var err error
 				for range 50 { // as the type would, after losing to the others every time
 					var got Committed
-					if got, err = i.Commit(t.Context(), reading(w.aws.Config()), madeUpType, m.envelope); err == nil || errors.Is(err, ErrPrepareAgain) {
+					if got, err = i.Commit(t.Context(), madeUpType, m.envelope); err == nil || errors.Is(err, ErrPrepareAgain) {
 						ids[c][n] = got.ThreadID
 						break
 					}

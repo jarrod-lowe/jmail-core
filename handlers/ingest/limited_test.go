@@ -44,13 +44,7 @@ func (l *limited) OneAccount(context.Context) (aws.Config, error) {
 		if operation(r) != "" {
 			return partitionsStart(body, "A#"+l.account+"#")
 		}
-		return r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/files/mail/"+l.account+"/")
-	})
-}
-
-func (l *limited) StoredFiles(context.Context) (aws.Config, error) {
-	return l.only("stored-files", func(r *http.Request, _ []byte) bool {
-		if operation(r) != "" || r.Method != http.MethodGet {
+		if r.Method != http.MethodGet {
 			return false
 		}
 		folder := "mail/" + l.account + "/"
@@ -58,6 +52,12 @@ func (l *limited) StoredFiles(context.Context) (aws.Config, error) {
 			return strings.HasPrefix(r.URL.Query().Get("prefix"), folder)
 		}
 		return strings.HasPrefix(r.URL.Path, "/files/"+folder)
+	})
+}
+
+func (l *limited) NewFiles(context.Context) (aws.Config, error) {
+	return l.only("new-files", func(r *http.Request, _ []byte) bool {
+		return operation(r) == "" && r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/files/mail/"+l.account+"/")
 	})
 }
 
