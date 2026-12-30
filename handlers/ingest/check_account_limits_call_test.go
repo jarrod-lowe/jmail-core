@@ -146,10 +146,10 @@ func TestEachCallNeedsItsLimits(t *testing.T) {
 	config, contentHash := uploaded(t, madeUpContent)
 	bodies := map[string]string{
 		resolve: `{"addresses":[{"kind":"madeup","value":"a"}]}`, prepare: preparation(fileJSON("raw", "text/plain")),
-		commit: envelope(contentHash, ""), checkLimits: "",
+		postCommit: envelope(contentHash, ""), checkLimits: "",
 	}
 	for route, needed := range map[string][]string{
-		resolve: {"directory"}, prepare: {"one-account", "new-files"}, commit: {"one-account", "new-files"},
+		resolve: {"directory"}, prepare: {"one-account", "new-files"}, postCommit: {"one-account", "new-files"},
 		checkLimits: {"directory", "one-account", "new-files"},
 	} {
 		for _, missing := range needed {

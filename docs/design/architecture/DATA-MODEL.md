@@ -159,7 +159,9 @@ Every change a client can see goes through one helper.
    - **Absent: it still doesn't exist.** Otherwise two messages could each start a thread under the
      same key.
 3. On a conflict, start again from step 1 after a short random wait, up to 8 times.
-4. Publish the nudge. If that fails, carry on.
+4. Publish [the nudge](PROTOCOL.md#live-updates), with the `threads` of the `LOG` row, and wait a second at most. If that
+   fails, log it and carry on. The helper does this itself, and can't be made without something to tell, so no change can
+   forget it. A test or a tool that tells nobody has to say so.
 
 **`rev` is a random stamp, not a counter.** It is only ever compared for equality. A counter could
 repeat a value after a restore from backup, and a stamp can't. A thread's `rev` changes whenever

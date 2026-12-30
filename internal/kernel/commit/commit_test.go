@@ -35,7 +35,7 @@ func quick(config aws.Config) aws.Config {
 
 // committer makes one that notes its waits and doesn't wait.
 func committer(server *dynamotest.Server) (c *Committer, waits *[]int) {
-	c = New(dynamodb.NewFromConfig(quick(server.Config())), tableName, "a1")
+	c = New(dynamodb.NewFromConfig(quick(server.Config())), tableName, "a1", Nobody)
 	waits = &[]int{}
 	c.wait = func(_ context.Context, restart int) error {
 		*waits = append(*waits, restart)

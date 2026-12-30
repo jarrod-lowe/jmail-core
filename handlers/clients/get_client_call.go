@@ -20,6 +20,6 @@ func (h *Handler) GetClient(_ context.Context, request api.GetClientRequest) (ap
 		return api.GetClient404{Body: api.Error{Error: api.ErrorError{Kind: api.ErrorErrorKindNotFound}}}, nil
 	}
 	return api.GetClient200{Body: api.ClientConnection{
-		Client: request.Name, Api: "https://" + strings.ToLower(*request.Host), Login: login,
+		Client: request.Name, Api: "https://" + strings.ToLower(*request.Host), Login: login, Live: h.live,
 	}}, nil
 }

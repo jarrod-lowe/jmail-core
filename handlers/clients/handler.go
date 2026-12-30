@@ -15,6 +15,7 @@ import (
 // Handler is the code behind the clients function.
 type Handler struct {
 	logins map[string]api.ClientConnectionLogin // by the client's name
+	live   api.ClientConnectionLive
 }
 
 // These are the names of the variables that rdk gives the function, for the clients that rdk/clients.yaml lists.
@@ -23,7 +24,7 @@ const (
 	idSuffix = "_CLIENT_ID"
 )
 
-// New runs once per cold start. It refuses to start if any of a login's details is missing, so a client never gets
+// New runs once per cold start. It refuses to start if any of a login's details is missing, or the address of live updates, so a client never gets
 // half an answer.
 func New(context.Context) (*Handler, error) {
 	issuer, err := variable(prefix + "ISSUER")
@@ -35,6 +36,12 @@ func New(context.Context) (*Handler, error) {
 		return nil, err
 	}
 	h := &Handler{logins: map[string]api.ClientConnectionLogin{}}
+	if h.live.Url, err = variable("LIVE_URL"); err != nil {
+		return nil, err
+	}
+	if h.live.Host, err = variable("LIVE_HOST"); err != nil {
+		return nil, err
+	}
 	for _, set := range os.Environ() {
 		name, _, _ := strings.Cut(set, "=")
 		client, isID := strings.CutSuffix(name, idSuffix)

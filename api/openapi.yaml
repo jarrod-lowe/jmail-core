@@ -537,7 +537,7 @@ components:
     ClientConnection:
       type: object
       description: How one client connects
-      required: [client, api, login]
+      required: [client, api, login, live]
       properties:
         client:
           type: string
@@ -549,6 +549,34 @@ components:
           format: uri
           description: The API's address, with nothing after the host. It is the one that this call was made to
           examples: [https://api.madeup.example]
+        live:
+          type: object
+          description: |
+            Where to hear at once which threads of an account changed. It is AWS's AppSync Events, and
+            https://docs.aws.amazon.com/appsync/latest/eventapi/event-api-websocket-protocol.html has its messages. Connect
+            with two subprotocols: `aws-appsync-event-ws`, and `header-` with `{"host":"<host>","Authorization":"<token>"}` after
+            it, in base64url without padding. The token is an access token with the scope `api`. Give the same two fields
+            again, as `authorization`, for each channel.
+
+            Listen to each account's `liveChannel`, as startup gives it. Each message is `{"threads":["<id>"]}`, with the IDs
+            of the threads that changed and nothing else, so fetch those again. More fields may come. A message can be lost,
+            come twice or come out of order. So fetch what you show each time that you have connected and listen, and again
+            after a while without a connection. AWS ends a connection after 24 hours at most. Close it when the person logs out
+          required: [url, host]
+          properties:
+            url:
+              type: string
+              format: uri
+              description: Where to connect, over a WebSocket. Use all of it as it is
+              pattern: "^wss://"
+              examples: ["wss://live.madeup.example/event/realtime"]
+            host:
+              type: string
+              description: The `host` that goes with the token
+              pattern: "^[A-Za-z0-9.-]+$"
+              examples: [events.madeup.example]
+          examples:
+            - { url: "wss://live.madeup.example/event/realtime", host: events.madeup.example }
         login:
           type: object
           description: How to log somebody in, with OAuth's code flow and PKCE
@@ -581,6 +609,7 @@ components:
         - client: web
           api: https://api.madeup.example
           login: { issuer: "https://issuer.madeup.example/pool", pages: "https://login.madeup.example", clientId: 1example23456789, scopes: [openid, jmail-core/api] }
+          live: { url: "wss://live.madeup.example/event/realtime", host: events.madeup.example }
     Startup:
       type: object
       description: What a client needs to open
@@ -590,7 +619,7 @@ components:
         accounts:
           type: array
           items: { $ref: "#/components/schemas/Account" }
-          examples: [[{ id: madeup1, name: Made up, language: en, totals: { inbox: { total: 0, unread: 0 } }, inbox: { threads: [], more: false } }]]
+          examples: [[{ id: madeup1, name: Made up, language: en, liveChannel: /madeup-live/changes/madeup1, totals: { inbox: { total: 0, unread: 0 } }, inbox: { threads: [], more: false } }]]
         places:
           type: array
           description: Every place that a thread can be in, which are the same for each account, in their `order`
@@ -727,7 +756,7 @@ components:
     Account:
       type: object
       description: An account that the caller is a member of
-      required: [id, name, language, totals, inbox]
+      required: [id, name, language, totals, inbox, liveChannel]
       properties:
         id: { type: string, pattern: "^[a-z0-9]{1,64}$", examples: [madeup1] }
         # Accepted: a person wrote it.
@@ -745,6 +774,13 @@ components:
           examples: [en]
         totals: { $ref: "#/components/schemas/PlaceTotals" }
         inbox: { $ref: "#/components/schemas/ThreadPage" }
+        liveChannel:
+          type: string
+          description: |
+            The whole name of the channel that says which of the account's threads changed. Listen to it at the address that
+            getClient gives as `live`. Use it as it is, and take it from each new startup, as it can change
+          pattern: "^/[A-Za-z0-9/-]+$"
+          examples: [/madeup-live/changes/madeup1]
     PlaceTotals:
       type: object
       description: How many threads there are in places. More places may be added

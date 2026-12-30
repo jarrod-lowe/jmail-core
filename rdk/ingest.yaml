@@ -9,6 +9,7 @@ connections:
   files:
     - { profile: add-only, folder: mail }
     - { profile: read-only, folder: mail } # to check that a message's files are there, before it is stored
+  live: [{ profile: send }] # as for api
 limits:
   directory:
     description: Who owns which address, and what each type registered, and nothing else. Neither is an account's
@@ -22,7 +23,7 @@ limits:
     allow:
       main: [{ profile: read-write, rows: ["MODULES"] }]
   # AWS takes 2,048 characters for the policy of one limit, which is too little for all that an account needs. So adding
-  # files is apart, and one-account has no room for MODULES either.
+  # files is apart, and one-account has no room for MODULES either. rdk adds to each limit that it may send to live.
   one-account:
     description: The rows of the account that the call names, and listing and reading its files
     values: { account: { from: path.acct } }

@@ -23,6 +23,8 @@ import (
 	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/awstest"
 	"github.com/jarrod-lowe/jmail-core/internal/dynamotest"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit/committest"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/files"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
@@ -35,11 +37,12 @@ type world struct {
 	table  *dynamotest.Table
 	bucket *awstest.Bucket
 	intake *Intake
+	heard  *committest.Heard
 }
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	w := &world{T: t, table: dynamotest.NewTable(t, dynamotest.Faults{}), bucket: awstest.NewBucket()}
+	w := &world{T: t, table: dynamotest.NewTable(t, dynamotest.Faults{}), bucket: awstest.NewBucket(), heard: &committest.Heard{}}
 	w.aws = awstest.New(t, signedBy(t, "made-up", w.table), byUse(t, w.bucket))
 	w.intake = intake(w.aws.Config())
 	w.put(rows.SettingsItem("a1", rows.Settings{Language: "en"}))
@@ -201,7 +204,7 @@ func (w *world) upload(m *message, except ...string) {
 
 func (w *world) commit(m *message) Committed {
 	w.Helper()
-	got, err := w.intake.Commit(w.Context(), madeUpType, m.envelope)
+	got, err := w.intake.Commit(w.Context(), w.heard, madeUpType, m.envelope)
 	w.must(err)
 	if got.MessageID != MessageID("a1", "madeup", m.envelope.DedupeKey) || got.ThreadID == "" {
 		w.Fatalf("the answer is %+v", got)
@@ -490,7 +493,7 @@ func TestTheFilesMustBeAsPromised(t *testing.T) {
 			w := newWorld(t)
 			m := newMessage(t)
 			change(w, m)
-			if _, err := w.intake.Commit(t.Context(), madeUpType, m.envelope); !errors.Is(err, ErrPrepareAgain) {
+			if _, err := w.intake.Commit(t.Context(), commit.Nobody, madeUpType, m.envelope); !errors.Is(err, ErrPrepareAgain) {
 				t.Fatalf("the error is %v", err)
 			}
 			if len(w.rows("M#")) != 0 {
@@ -530,7 +533,7 @@ func TestPreparedAgainMeanwhile(t *testing.T) {
 				}
 				return awstest.None
 			})
-			got, commitErr := w.intake.Commit(t.Context(), madeUpType, m.envelope)
+			got, commitErr := w.intake.Commit(t.Context(), commit.Nobody, madeUpType, m.envelope)
 			w.must(err)
 			if !others {
 				w.must(commitErr)
@@ -562,7 +565,7 @@ func TestContentMustBeGood(t *testing.T) {
 			m.add("raw", contract.FileRaw, []byte("made up"))
 			m.content(data)
 			w.upload(m)
-			_, err := w.intake.Commit(t.Context(), madeUpType, m.envelope)
+			_, err := w.intake.Commit(t.Context(), commit.Nobody, madeUpType, m.envelope)
 			var invalid *InvalidError
 			if !errors.As(err, &invalid) || invalid.Path != "/content" {
 				t.Errorf("the error is %v", err)
@@ -617,7 +620,7 @@ func TestTheEnvelopeIsBeingStored(t *testing.T) {
 				w.bucket.ServeHTTP(reply, r)
 			})
 			config := awstest.New(t, w.table, busy).Config()
-			got, err := intake(config).Commit(t.Context(), madeUpType, m.envelope)
+			got, err := intake(config).Commit(t.Context(), commit.Nobody, madeUpType, m.envelope)
 			if tc.fails {
 				if err == nil || len(w.rows("M#")) != 0 {
 					t.Errorf("the error is %v, and there are %d messages", err, len(w.rows("M#")))
@@ -633,7 +636,7 @@ func TestTheEnvelopeIsBeingStored(t *testing.T) {
 func TestCommitForNoAccount(t *testing.T) {
 	w := newWorld(t)
 	i := New(w.aws.Config(), adding(w.aws.Config()), "main", "files", "a2")
-	if _, err := i.Commit(t.Context(), madeUpType, newMessage(t).envelope); !errors.Is(err, ErrNoAccount) {
+	if _, err := i.Commit(t.Context(), commit.Nobody, madeUpType, newMessage(t).envelope); !errors.Is(err, ErrNoAccount) {
 		t.Errorf("the error is %v", err)
 	}
 }
@@ -662,7 +665,7 @@ func TestKilledAtEveryStep(t *testing.T) {
 					}
 					return awstest.None
 				})
-				_, err := w.intake.Commit(t.Context(), madeUpType, m.envelope)
+				_, err := w.intake.Commit(t.Context(), commit.Nobody, madeUpType, m.envelope)
 				if errors.Is(err, ErrPrepareAgain) {
 					t.Fatal("a broken connection was taken for a missing file")
 				}
@@ -703,7 +706,7 @@ func TestManyAtOnce(t *testing.T) {
 				group.Go(func() {
 					i := New(w.aws.Config(), adding(w.aws.Config()), "main", "files", "a1")
 					for range 20 { // as the type would, after losing to the others every time
-						if got[n], errs[n] = i.Commit(t.Context(), madeUpType, m.envelope); errs[n] == nil || errors.Is(errs[n], ErrPrepareAgain) {
+						if got[n], errs[n] = i.Commit(t.Context(), commit.Nobody, madeUpType, m.envelope); errs[n] == nil || errors.Is(errs[n], ErrPrepareAgain) {
 							return
 						}
 					}

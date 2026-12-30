@@ -15,16 +15,18 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/jarrod-lowe/jmail-core/internal/dynamotest"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit/committest"
 )
 
 // limited is a caller whose credentials reach only what the limits in rdk/ingest.yaml say, as AWS would have it. So a
 // call that uses the wrong ones fails its test.
 type limited struct {
 	t       *testing.T
-	aws     aws.Config // the stand-in for AWS
-	account string     // in the call's path
-	broken  string     // the limit that lets everything through, or none
-	missing string     // the limit that gives no credentials, or none
+	aws     aws.Config        // the stand-in for AWS
+	account string            // in the call's path
+	broken  string            // the limit that lets everything through, or none
+	missing string            // the limit that gives no credentials, or none
+	heard   *committest.Heard // what the listeners hear, if a test wants to know
 }
 
 func (l *limited) Directory(context.Context) (aws.Config, error) {

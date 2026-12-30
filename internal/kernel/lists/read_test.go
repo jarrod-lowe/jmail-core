@@ -41,7 +41,7 @@ func full(id string, at time.Time, unread bool, labels ...string) rows.Item {
 func store(t *testing.T, client *dynamodb.Client, id string, row rows.Item) string {
 	t.Helper()
 	rev := ""
-	err := commit.New(client, "main", "a1").Do(t.Context(), func(ctx context.Context, tx *commit.Tx) error {
+	err := commit.New(client, "main", "a1", commit.Nobody).Do(t.Context(), func(ctx context.Context, tx *commit.Tx) error {
 		key := rows.ThreadKey("a1", id)
 		before, err := tx.Get(ctx, text(key[rows.PK]), text(key[rows.SK]))
 		if err != nil {

@@ -19,11 +19,12 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/apitest"
 	"github.com/jarrod-lowe/jmail-core/internal/awstest"
 	"github.com/jarrod-lowe/jmail-core/internal/dynamotest"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit/committest"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/intake"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
-const commit = "POST /sys/v1/types/{type}/accounts/{acct}/messages:commit"
+const postCommit = "POST /sys/v1/types/{type}/accounts/{acct}/messages:commit"
 
 // uploaded is AWS with the made-up type registered, the account a1, and a message whose only file is there: this
 // content.json. It gives the file's hash too.
@@ -81,7 +82,7 @@ func envelope(contentHash, more string) string {
 func committed(t *testing.T) apitest.Reply {
 	t.Helper()
 	config, contentHash := uploaded(t, madeUpContent)
-	return sendWith(t, commit, config, "a1", envelope(contentHash, `,"variables":{"suspect":true,"own":1}`))
+	return sendWith(t, postCommit, config, "a1", envelope(contentHash, `,"variables":{"suspect":true,"own":1}`))
 }
 
 func TestCommitMessage(t *testing.T) {
@@ -125,7 +126,7 @@ func TestCommitMessage(t *testing.T) {
 			if strings.Contains(tc.more, "sortAt") {
 				body = strings.Replace(body, `"sortAt":"2026-12-30T00:15:00Z",`, "", 1)
 			}
-			reply := sendWith(t, commit, config, tc.account, body)
+			reply := sendWith(t, postCommit, config, tc.account, body)
 			if reply.Status != tc.status || !strings.HasPrefix(reply.Body, tc.want) {
 				t.Errorf("the reply is %d %s", reply.Status, reply.Body)
 			}
@@ -134,9 +135,22 @@ func TestCommitMessage(t *testing.T) {
 	}
 }
 
+func TestCommitMessageTellsTheListeners(t *testing.T) {
+	config, contentHash := uploaded(t, madeUpContent)
+	caller := &limited{t: t, aws: config, account: "a1", heard: &committest.Heard{}}
+	var got struct{ ThreadID string }
+	reply := sendAs(t, caller, postCommit, "a1", envelope(contentHash, ""))
+	if err := json.Unmarshal([]byte(reply.Body), &got); err != nil || got.ThreadID == "" {
+		t.Fatalf("the reply is %d %s", reply.Status, reply.Body)
+	}
+	caller.heard.Expect(t, "a new message", "a1/"+got.ThreadID)
+	sendAs(t, caller, postCommit, "a1", envelope(contentHash, ""))
+	caller.heard.Expect(t, "a repeat")
+}
+
 func TestCommitMessageWhenAWSFails(t *testing.T) {
 	denied := func(dynamotest.Request) (int, string) { return dynamotest.Denied() }
-	reply := send(t, commit, denied, envelope(strings.Repeat("a", 64), ""))
+	reply := send(t, postCommit, denied, envelope(strings.Repeat("a", 64), ""))
 	if reply.Status != http.StatusInternalServerError {
 		t.Errorf("the status is %d", reply.Status)
 	}
@@ -145,7 +159,7 @@ func TestCommitMessageWhenAWSFails(t *testing.T) {
 
 // It isn't the conflict that means that the type should prepare the message again.
 func TestCommitMessageOfATypeThatIsNotRegistered(t *testing.T) {
-	reply := send(t, commit, func(dynamotest.Request) (int, string) { return http.StatusOK, `{}` }, envelope(strings.Repeat("a", 64), ""))
+	reply := send(t, postCommit, func(dynamotest.Request) (int, string) { return http.StatusOK, `{}` }, envelope(strings.Repeat("a", 64), ""))
 	if reply.Status != http.StatusConflict || reply.Body != `{"error":{"fields":[{"in":"path","name":"type"}],"kind":"conflict"}}` {
 		t.Errorf("the reply is %d %s", reply.Status, reply.Body)
 	}
@@ -154,7 +168,7 @@ func TestCommitMessageOfATypeThatIsNotRegistered(t *testing.T) {
 
 func TestAMessageKeepsItsAudience(t *testing.T) {
 	config, contentHash := uploaded(t, madeUpContent)
-	if reply := sendWith(t, commit, config, "a1", envelope(contentHash, "")); reply.Status != http.StatusOK {
+	if reply := sendWith(t, postCommit, config, "a1", envelope(contentHash, "")); reply.Status != http.StatusOK {
 		t.Fatalf("the reply is %d %s", reply.Status, reply.Body)
 	}
 	reply, err := dynamodb.NewFromConfig(config).GetItem(t.Context(), &dynamodb.GetItemInput{
@@ -175,7 +189,7 @@ func TestTheBiggestEnvelopeIsTaken(t *testing.T) {
 	if len(body) < 900_000 || len(body) > contract.MaxEnvelopeBytes {
 		t.Fatalf("the envelope has %d bytes", len(body))
 	}
-	if reply := sendWith(t, commit, config, "a1", body); reply.Status != http.StatusOK {
+	if reply := sendWith(t, postCommit, config, "a1", body); reply.Status != http.StatusOK {
 		t.Errorf("the reply is %d %s", reply.Status, reply.Body)
 	}
 	if most := apitest.Route(t, "ingest", "commitMessage", (&Handler{}).CommitMessage).Body.MaxBytes; most <= contract.MaxEnvelopeBytes {

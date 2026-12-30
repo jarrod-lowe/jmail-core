@@ -8,6 +8,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
+	"github.com/jarrod-lowe/jmail-core/internal/listeners"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 	"github.com/jarrod-lowe/jmail-core/internal/users"
 	api "github.com/jarrod-lowe/jmail-core/rdk-managed/api/api"
@@ -122,6 +123,7 @@ func (h *Handler) account(ctx context.Context, id string, caller limits.Limits) 
 	}
 	return api.Account{
 		Id: id, Name: settings.Name, Language: settings.Language, Inbox: threadPage(inbox),
-		Totals: api.PlaceTotals{Inbox: api.Totals{Total: totals.Total, Unread: totals.Unread}},
+		LiveChannel: listeners.Channel(h.channels, id),
+		Totals:      api.PlaceTotals{Inbox: api.Totals{Total: totals.Total, Unread: totals.Unread}},
 	}, nil
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/awstest"
 	"github.com/jarrod-lowe/jmail-core/internal/dynamotest"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
@@ -297,7 +298,7 @@ func TestConversationsAllAtOnce(t *testing.T) {
 				var err error
 				for range 50 { // as the type would, after losing to the others every time
 					var got Committed
-					if got, err = i.Commit(t.Context(), madeUpType, m.envelope); err == nil || errors.Is(err, ErrPrepareAgain) {
+					if got, err = i.Commit(t.Context(), commit.Nobody, madeUpType, m.envelope); err == nil || errors.Is(err, ErrPrepareAgain) {
 						ids[c][n] = got.ThreadID
 						break
 					}

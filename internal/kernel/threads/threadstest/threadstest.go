@@ -110,9 +110,9 @@ func (w *World) Store(content contract.Content, change func(*contract.Envelope, 
 			w.t.Fatalf("the upload's status is %d", reply.StatusCode)
 		}
 	}
-	committed, err := in.Commit(w.t.Context(), madeuptype.Manifest("madeup"), e)
+	committed, err := in.Commit(w.t.Context(), commit.Nobody, madeuptype.Manifest("madeup"), e)
 	for try := 0; errors.Is(err, commit.ErrConflict) && try < 50; try++ { // as the type would, after losing to others every time
-		committed, err = in.Commit(w.t.Context(), madeuptype.Manifest("madeup"), e)
+		committed, err = in.Commit(w.t.Context(), commit.Nobody, madeuptype.Manifest("madeup"), e)
 	}
 	w.must(err)
 	return committed

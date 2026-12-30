@@ -58,11 +58,11 @@ type Committed struct {
 
 // Commit stores a message of the type that registered with this manifest, in the thread and the place that the rules
 // decide. The envelope must have come through contract.ParseEnvelope. A delivery that core has seen changes nothing. Another
-// delivery of a message that is there adds its addresses.
+// delivery of a message that is there adds its addresses. The listeners hear of the message's thread if anything changed.
 //
 // Whatever goes wrong, it can be called again. An error other than ErrNoAccount, ErrPrepareAgain and an InvalidError may
 // come after the message was stored.
-func (i *Intake) Commit(ctx context.Context, of contract.Manifest, e contract.Envelope) (Committed, error) {
+func (i *Intake) Commit(ctx context.Context, listeners commit.Listeners, of contract.Manifest, e contract.Envelope) (Committed, error) {
 	if err := storable(e); err != nil {
 		return Committed{}, err
 	}
@@ -94,7 +94,7 @@ func (i *Intake) Commit(ctx context.Context, of contract.Manifest, e contract.En
 		return Committed{}, err
 	}
 	committed := Committed{MessageID: d.message}
-	err = commit.New(i.dynamo, i.table, i.account).Do(ctx, func(ctx context.Context, tx *commit.Tx) error {
+	err = commit.New(i.dynamo, i.table, i.account, listeners).Do(ctx, func(ctx context.Context, tx *commit.Tx) error {
 		var err error
 		committed.ThreadID, err = d.decide(ctx, tx)
 		return err

@@ -46,7 +46,7 @@ func (h *Handler) CommitMessage(
 		return nil, err
 	}
 	committed, err := intake.New(config, adding, h.table, h.bucket, request.Acct).
-		Commit(ctx, manifest, envelope)
+		Commit(ctx, h.listeners(config), manifest, envelope)
 	var invalid *intake.InvalidError
 	switch {
 	case errors.As(err, &invalid):
