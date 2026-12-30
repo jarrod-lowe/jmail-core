@@ -89,10 +89,19 @@ way the message is marked `truncated` (the owner, 2026-12-30).
     [tdewolff/parse](https://github.com/tdewolff/parse), as a short, hostile `style` keeps bluemonday's own busy for a
     minute.
   - **Styles on an element are kept,** less what could load something or cover the rest of the page. Background
-    pictures go and background colours stay.
-  - **Style sheets (`<style>`) are dropped for now.** They hold the phone layout and dark mode: without them, 13 of 21
-    public newsletter templates were too wide for a phone. [Plan step 4.8](../IMPLEMENTATION-PLAN.md#goal-4-read-an-email)
-    adds them back, filtered.
+    pictures go and background colours stay. Negative numbers go too, except in letter spacing, down to -2px (the
+    owner, 2026-12-31).
+  - **Style sheets (`<style>`) are kept, filtered** (the owner, 2026-12-31), as they hold the phone layout and dark mode:
+    - tdewolff/parse reads them. Only plain rules and `@media` stay, with the same styles as an element may have, so
+      nothing in them can load anything. They keep `!important`, which phone layouts need and elements still lose.
+    - The browser confines them to their email, with CSS's `@scope`. A browser from before December 2025 may not know
+      it, and then ignores the sheet.
+    - Classes and IDs get a prefix, so that an email can't use the client's own.
+    - One that is too big, can't be read, or would keep the reader's browser too busy is left out. The email is shown
+      without it, and isn't marked `truncated`, as none of its content is lost.
+    - Email stored before this gets its style sheets when it is refilled.
+    - No library does the filtering well enough. The only Go one found,
+      [htmlpolicy](https://gitlab.com/grepular/htmlpolicy), is AGPL, seven months old and before version 1.
   - **HTML past [a limit](#limits-on-hostile-email) isn't cut but left out,** and the text is shown.
   - Tracking pictures aren't told apart from others, so they load if the user asks for the email's pictures.
 - **Attachments and pictures** become files, each with its name, type and SHA-256. The owner agreed on 2026-12-30 that:

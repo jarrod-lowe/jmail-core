@@ -408,6 +408,18 @@ has a `src` that points outside it. A client shows a picture by giving the `img`
 An `img` with none of these is a picture that couldn't be found or isn't allowed. The type removes these two attributes
 from what a sender wrote, so they are always its own.
 
+#### Style sheets in `html`
+
+`html` may hold `<style>` elements (the owner, 2026-12-31). The type makes sure that they load nothing, and that their
+rules reach nothing but their own message, with `@scope`. What a client should know:
+
+- **`@media` goes by the window or frame that the message is in,** not by how wide the message is shown. In a narrow part
+  of a wide window, it takes a frame to get the phone layout.
+- **Dark mode goes by the device's setting,** and many messages have none. One that has may count on the client for the
+  default colours of text and background.
+- **Some messages were written for an older kind of page,** and can have gaps of a few pixels under pictures.
+- A client with a content security policy has to allow styles in the page, as it does for those on elements.
+
 **Core never interprets `detail`.** If core needs something from it, that becomes an envelope field for every
 type.
 
