@@ -12,7 +12,7 @@ Checked against `ses-mail`'s `main` branch of 2026-12-22.
 | [2](#2-a-rule-to-jmails-queue) | A rule to jmail's queue | Before the first email | **Live** in test since 2026-12-30 ([ses-mail PR 9](https://github.com/jarrod-lowe/ses-mail/pull/9)). Prod gets its rule in step 3.22 |
 | [3](#3-an-endpoint-for-the-raw-email) | An endpoint for the raw email | Before the first email | Not started |
 | [4](#4-published-addresses) | Published addresses | Before the first email | Not started |
-| [5](#5-retry-for-24-hours) | Retry for 24 hours, with a dead-letter queue and alarm | Before anyone relies on jmail | Not started |
+| [5](#5-retry-for-24-hours) | Retry for 24 hours, with a dead-letter queue and alarm | Before anyone relies on jmail | **Live** in test since 2026-12-30 ([ses-mail PR 10](https://github.com/jarrod-lowe/ses-mail/pull/10)). Prod gets it with its rule, in step 3.22 |
 | [6](#6-stop-hiding-errors) | Stop hiding errors | Before anyone relies on jmail | **Live** in test and prod since 2026-12-27 ([ses-mail PR 5](https://github.com/jarrod-lowe/ses-mail/pull/5)), and tried in test on 2026-12-30 |
 | [7](#7-the-canary-checks-jmail) | The canary checks jmail | Before anyone relies on jmail | Not started |
 | [8](#8-send-stored-events-again) | Keep each event for 90 days, and send them again on request | Before the first email, as only email from then on can be sent again | **First half live** in test and prod since 2026-12-30 ([ses-mail PR 7](https://github.com/jarrod-lowe/ses-mail/pull/7)). The command isn't started |
@@ -61,7 +61,7 @@ jmail. The [implementation plan](../IMPLEMENTATION-PLAN.md) has the steps.
   - The target has no role, so `jmail-email`'s queue policy alone decides what gets in.
   - `ses-mail` reads the queue's address when it deploys. If that jmail environment is removed, `ses-mail`'s
     deploys fail until the setting is turned off.
-  - It has [change 5](#5-retry-for-24-hours)'s retries, but not its dead-letter queue or alarm.
+  - What happens to an event that can't be delivered is [change 5](#5-retry-for-24-hours).
 
 ## 3. An endpoint for the raw email
 
@@ -93,11 +93,22 @@ jmail. The [implementation plan](../IMPLEMENTATION-PLAN.md) has the steps.
 - **Scope:** on the new jmail target only: events kept for 24 hours and up to 185 attempts, which are
   EventBridge's own limits. A dead-letter queue that `ses-mail` owns, kept 14 days. An alarm on any message in
   it, and a written way to send them on again. Sending one twice is harmless, as core recognises it.
-- **Status:** the retries are set, with change 2. The dead-letter queue and alarm aren't started. Until then an event that
-  the queue refuses is lost to jmail, though [change 8](#8-send-stored-events-again) still has its fields.
-- **To check:** what EventBridge puts in a dead-letter queue. If it is the router's full event, that
-  queue holds subjects and addresses, and needs matching care.
-- **Optional:** the Gmail and bounce targets have the same short limit.
+- **Status:** done in test, and tried with real emails. With the permission to jmail's queue removed, an email still
+  reached Gmail, its event went to the dead-letter queue, and a temporary copy of the first alarm fired. With the
+  permission restored, `ses-mail`'s script resent the event and it arrived unchanged.
+  - **A refusal isn't retried.** EventBridge puts an event straight in the dead-letter queue when permission is refused or
+    the queue is missing. The 24 hours is only for passing faults. So email missed that way arrives only once
+    someone resends it.
+  - **Resending is by hand,** with a script, within 14 days, as `ses-mail`'s
+    [operations page](https://github.com/jarrod-lowe/ses-mail/blob/main/docs/OPERATIONS.md#resending-events-to-jmail)
+    says. It sends straight to jmail's queue, so Gmail and the kept events aren't touched.
+  - **No subjects are held.** EventBridge puts only the `jmail` block in the dead-letter queue. It does hold recipient
+    addresses. AWS doesn't document this; it was seen in test.
+  - **Three alarms,** which only prod will have, as monitoring is off in test: any message, a message there for 7 days, and
+    EventBridge failing to write to the queue. The last two haven't been tried.
+- **Optional:** the bounce target still gives up after 2 retries or 1 hour, and its dead-letter queue doesn't let
+  EventBridge write to it. The owner left that out of this change (2026-12-30). The Gmail target already
+  retries for 24 hours.
 - **Done when:** with permission to the queue removed and then restored, the email still arrives, and a
   message in the dead-letter queue raises the alarm.
 
