@@ -278,14 +278,18 @@ func (s *Stores) remove(w http.ResponseWriter, r *http.Request) {
 		if o.VersionID == "" {
 			s.t.Error("a deletion has no version ID, so it would only add a delete marker")
 		}
-		if i == 0 && s.Refusal != "" {
-			failed = fmt.Sprintf("<Error><Key>%s</Key><VersionId>%s</VersionId><Code>%s</Code><Message>No, %s</Message></Error>",
-				o.Key, o.VersionID, s.Refusal, o.Key)
-			continue
-		}
-		s.versions = slices.DeleteFunc(s.versions, func(v version) bool {
+		at := slices.IndexFunc(s.versions, func(v version) bool {
 			return v.name == o.Key && strconv.Itoa(v.number) == o.VersionID
 		})
+		switch {
+		case at < 0: // S3 says that it is gone, and so it is
+		case i == 0 && s.Refusal != "":
+			v := s.versions[at]
+			failed = fmt.Sprintf("<Error><Key>%s</Key><VersionId>%d</VersionId><Code>%s</Code><Message>No, %s</Message></Error>",
+				v.name, v.number, s.Refusal, v.name)
+		default:
+			s.versions = slices.Delete(s.versions, at, at+1)
+		}
 	}
 	_, _ = fmt.Fprintf(w, "<DeleteResult>%s</DeleteResult>", failed)
 }
