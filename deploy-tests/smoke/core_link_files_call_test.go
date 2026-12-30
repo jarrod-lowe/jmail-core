@@ -59,10 +59,7 @@ func TestCoreLinkFilesDownloadsAFile(t *testing.T) {
 	if err != nil {
 		t.Fatal("the link isn't a link")
 	}
-	file, err := (&http.Client{Timeout: 30 * time.Second}).Do(request)
-	if err != nil {
-		t.Fatal("S3 didn't answer")
-	}
+	file := askS3(t, request)
 	defer func() { _ = file.Body.Close() }()
 	data, err := io.ReadAll(file.Body)
 	if err != nil || file.StatusCode != http.StatusOK || string(data) != upload {
