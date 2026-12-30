@@ -37,7 +37,8 @@ func TestEveryErrorFitsTheDocument(t *testing.T) {
 		return schemas["schema.Error"].Validate(value) == nil
 	}
 	for _, status := range []int{
-		http.StatusBadRequest, http.StatusForbidden, http.StatusNotFound, http.StatusInternalServerError, http.StatusNotImplemented,
+		http.StatusBadRequest, http.StatusForbidden, http.StatusNotFound, http.StatusConflict,
+		http.StatusInternalServerError, http.StatusNotImplemented,
 	} {
 		if !fits(Reply(httpapi.Problem{Status: status, Fields: fields}).Body) {
 			t.Errorf("the body for the status %d is not what the document says", status)

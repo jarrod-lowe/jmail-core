@@ -32,7 +32,7 @@ import (
 )
 
 const (
-	rev       = "rev"
+	rev       = rows.Rev
 	restarts  = 8
 	firstWait = 25 * time.Millisecond // the most before the first restart. It doubles each time
 	longest   = time.Second

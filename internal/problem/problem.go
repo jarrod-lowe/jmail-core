@@ -42,6 +42,8 @@ func Kind(status int) string {
 		return "forbidden"
 	case http.StatusNotFound:
 		return "notFound"
+	case http.StatusConflict:
+		return "conflict"
 	default:
 		return "serverFail"
 	}

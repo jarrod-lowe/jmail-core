@@ -26,10 +26,12 @@ type prepared struct {
 	MessageID string `json:"messageId"`
 	Exists    bool   `json:"exists"`
 	ExpiresAt time.Time
-	Uploads   []struct {
-		ID, URL string
-		Headers []struct{ Name, Value string }
-	}
+	Uploads   []uploadLink
+}
+
+type uploadLink struct {
+	ID, URL string
+	Headers []struct{ Name, Value string }
 }
 
 // prepareRequest is for a message with one file, which has what upload says.
@@ -59,15 +61,15 @@ func prepareMessage(t *testing.T, dedupeKey string) prepared {
 	return got
 }
 
-// put uploads this by the message's link, and gives the status. It never shows the link, as anyone can read the
+// put uploads this by a link, and gives the status. It never shows the link, as anyone can read the
 // pipeline's log, and whoever has the link can use it.
-func put(t *testing.T, to prepared, body string) int {
+func put(t *testing.T, to uploadLink, body string) int {
 	t.Helper()
-	request, err := http.NewRequestWithContext(t.Context(), http.MethodPut, to.Uploads[0].URL, strings.NewReader(body))
+	request, err := http.NewRequestWithContext(t.Context(), http.MethodPut, to.URL, strings.NewReader(body))
 	if err != nil {
 		t.Fatal("the link isn't a link")
 	}
-	for _, h := range to.Uploads[0].Headers {
+	for _, h := range to.Headers {
 		if h.Name != "Content-Length" { // Go sends the length of what there is
 			request.Header.Set(h.Name, h.Value)
 		}
@@ -94,7 +96,7 @@ func TestCorePrepareMessageLinksTakeOnlyThatFile(t *testing.T) {
 		{"as promised", upload, http.StatusOK},
 		{"as promised, but there already", upload, http.StatusPreconditionFailed},
 	} {
-		if status := put(t, to, tc.body); status != tc.status {
+		if status := put(t, to.Uploads[0], tc.body); status != tc.status {
 			t.Errorf("%s: S3's status is %d, not %d", tc.name, status, tc.status)
 		}
 	}

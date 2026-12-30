@@ -9,9 +9,10 @@ that receives and sends the mail, hands over.
 **Goal 2 of the [implementation plan](docs/design/IMPLEMENTATION-PLAN.md) is being built,** with
 [rdk](https://github.com/jarrod-lowe/rdk) and one environment, `test`. So far there is a table, a
 user pool that people can log in to, and an API with one real call, `GET /v1/startup`. The API doesn't take those logins
-yet. That call reads made-up accounts, each with credentials that reach no other. It can't hold or show any mail.
+yet. That call reads made-up accounts, each with credentials that reach no other. It can't show any mail.
 The [`jmail` command](#the-jmail-command) logs in and out, and can't call the API yet.
-A message type can ask which account owns an address, and the operator can claim one for an account.
+A message type can ask which account owns an address, and store a message with its files. The operator can claim an
+address for an account.
 It publishes the addresses of the API and the login pages, for the other repositories to find.
 
 - **Done:** the concept, four candidate architectures, the detailed architecture, and three spikes. The one that

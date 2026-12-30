@@ -39,4 +39,10 @@ func (h *Handler) directory() *dynamodb.Client { return dynamodb.NewFromConfig(h
 
 // forAccount is the config for one account's rows and files. Everything about an account must use it. For now it is
 // the function's own, which reaches every account: see rdk/ingest.yaml. This is the place to limit it.
+//
+// It is for rows and for adding files. What reads files uses filesOf. There are two because each will have a limit of
+// its own, and AWS takes only 2,048 characters for the policy of one, which is too little for all of it.
 func (h *Handler) forAccount(string) aws.Config { return h.config }
+
+// filesOf is the config for listing and reading one account's files, and for nothing else.
+func (h *Handler) filesOf(string) aws.Config { return h.config }

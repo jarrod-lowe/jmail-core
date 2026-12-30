@@ -142,6 +142,10 @@
           "authorization": "AWS_IAM",
           "function": "api"
         },
+        "POST /sys/v1/types/{type}/accounts/{acct}/messages:commit": {
+          "authorization": "AWS_IAM",
+          "function": "ingest"
+        },
         "POST /sys/v1/types/{type}/accounts/{acct}/messages:prepare": {
           "authorization": "AWS_IAM",
           "function": "ingest"
@@ -219,6 +223,33 @@
           "effect": "Allow",
           "resources": [
             "${module.files.arn}/mail/*"
+          ]
+        },
+        {
+          "actions": [
+            "s3:GetObject"
+          ],
+          "effect": "Allow",
+          "resources": [
+            "${module.files.arn}/mail/*"
+          ]
+        },
+        {
+          "actions": [
+            "s3:ListBucket"
+          ],
+          "conditions": [
+            {
+              "test": "StringLike",
+              "values": [
+                "mail/*"
+              ],
+              "variable": "s3:prefix"
+            }
+          ],
+          "effect": "Allow",
+          "resources": [
+            "${module.files.arn}"
           ]
         },
         {
@@ -435,6 +466,7 @@
             "${module.core.execution_arn}/$default/OPTIONS/v1/*",
             "${module.core.execution_arn}/$default/PATCH/sys/v1/types/*/*",
             "${module.core.execution_arn}/$default/PATCH/v1/*",
+            "${module.core.execution_arn}/$default/POST/sys/v1/types/*/accounts/*/messages:commit",
             "${module.core.execution_arn}/$default/POST/sys/v1/types/*/accounts/*/messages:prepare",
             "${module.core.execution_arn}/$default/POST/sys/v1/types/*/addresses:resolve",
             "${module.core.execution_arn}/$default/POST/sys/v1/types/*/*",

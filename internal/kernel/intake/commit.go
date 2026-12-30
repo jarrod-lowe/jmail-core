@@ -1,0 +1,412 @@
+package intake
+
+import (
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/smithy-go"
+	"github.com/jarrod-lowe/jmail-core/contract"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
+	"github.com/jarrod-lowe/jmail-core/internal/rows"
+)
+
+const (
+	// envelopeFile is what the names of stored envelopes start with. The ID of a type's file can't have a dot in it.
+	envelopeFile    = ".envelope-"
+	envelopeVersion = 1
+	putTries        = 5
+	putWait         = 100 * time.Millisecond
+
+	contentRole = "content"
+	// maxZipped is more than gzip can make of the largest content.json, however badly it does.
+	maxZipped = contract.MaxContentBytes + 100_000
+)
+
+// ErrPrepareAgain is the error when the files aren't there, or aren't those that were promised last. The type has to
+// prepare the message again.
+var ErrPrepareAgain = errors.New("the message's files aren't as promised")
+
+// InvalidError is the error for an envelope that core can never store. Trying again won't help.
+type InvalidError struct {
+	Path string // of what is wrong, as in a contract.Error
+}
+
+func (e *InvalidError) Error() string { return "the envelope can't be stored: " + e.Path }
+
+// Committed is where a message is.
+type Committed struct {
+	MessageID string
+	ThreadID  string
+}
+
+// Commit stores a message of this kind, in a thread of its own. The envelope must have come through
+// contract.ParseEnvelope. A delivery that core has seen changes nothing. Another delivery of a message that is there
+// adds its addresses.
+//
+// The credentials of files are for listing and reading the account's files, and are used for nothing else. Those that
+// New got are never used for that.
+//
+// Whatever goes wrong, it can be called again. An error other than ErrNoAccount, ErrPrepareAgain and an InvalidError may
+// come after the message was stored.
+func (i *Intake) Commit(ctx context.Context, files aws.Config, kind string, e contract.Envelope) (Committed, error) {
+	if err := storable(e); err != nil {
+		return Committed{}, err
+	}
+	d := delivery{
+		Intake: i, reader: s3.NewFromConfig(files), kind: kind, message: MessageID(i.account, kind, e.DedupeKey), envelope: e,
+	}
+	// Before the message, as a commit removes this when it adds that. The other way round, neither might be there.
+	var err error
+	if d.promised, err = i.promised(ctx, d.message); err != nil {
+		return Committed{}, err
+	}
+	stored, err := i.stored(ctx, d.message)
+	if err != nil {
+		return Committed{}, err
+	}
+	switch {
+	case stored == nil:
+		if err := d.checkFiles(ctx); err != nil {
+			return Committed{}, err
+		}
+	case seen(stored, e.DeliveryID):
+		return Committed{MessageID: d.message, ThreadID: text(stored[threadID])}, nil
+	default:
+		d.promised, d.files = nil, nil
+	}
+	// Before the transaction, so that no message can be there that couldn't be stored again after a restore.
+	if err := d.keepEnvelope(ctx); err != nil {
+		return Committed{}, err
+	}
+	committed := Committed{MessageID: d.message}
+	err = commit.New(i.dynamo, i.table, i.account).Do(ctx, func(ctx context.Context, tx *commit.Tx) error {
+		var err error
+		committed.ThreadID, err = d.decide(ctx, tx)
+		return err
+	})
+	if err != nil {
+		return Committed{}, err
+	}
+	return committed, nil
+}
+
+// storable finds what the contract allows and core's rows can't hold.
+func storable(e contract.Envelope) error {
+	if e.SortAt.UnixMilli() < 0 {
+		return &InvalidError{Path: "/sortAt"}
+	}
+	for _, value := range e.Variables {
+		// DynamoDB's numbers go from 1e-130 to just under 1e126.
+		if n, ok := value.(float64); ok && n != 0 && (math.Abs(n) < 1e-130 || math.Abs(n) > 1e125) {
+			return &InvalidError{Path: "/variables"}
+		}
+	}
+	return nil
+}
+
+// delivery is one delivery of a message.
+type delivery struct {
+	*Intake
+	reader   *s3.Client // the only one that lists and reads files
+	kind     string
+	message  string
+	envelope contract.Envelope
+	promised rows.Item // the row of what was promised. It is nil if the message is there already
+	files    []File    // what that row says
+	kept     string    // the name of the stored envelope, without its folder
+}
+
+// promised reads which files were promised for a message, or gives nil.
+func (i *Intake) promised(ctx context.Context, message string) (rows.Item, error) {
+	reply, err := i.dynamo.GetItem(ctx, &dynamodb.GetItemInput{
+		TableName: &i.table, Key: rows.PrepKey(i.account, message), ConsistentRead: aws.Bool(true),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("read which files were promised: %w", err)
+	}
+	return reply.Item, nil
+}
+
+// checkFiles makes sure that every file of a new message is there, and that content.json is what it should be.
+func (d *delivery) checkFiles(ctx context.Context) error {
+	if d.promised[rows.Rev] == nil { // there is no row, or it is from before rows had one
+		return ErrPrepareAgain
+	}
+	d.files = promisedFiles(d.promised)
+	content, ok := match(d.envelope, d.files)
+	if !ok {
+		return ErrPrepareAgain
+	}
+	there := map[string]int64{}
+	pages := s3.NewListObjectsV2Paginator(d.reader, &s3.ListObjectsV2Input{
+		Bucket: &d.bucket, Prefix: aws.String(d.folder(d.message)),
+	})
+	for pages.HasMorePages() {
+		page, err := pages.NextPage(ctx)
+		if err != nil {
+			return s3Error("list a message's files", err)
+		}
+		for _, object := range page.Contents {
+			there[aws.ToString(object.Key)] = aws.ToInt64(object.Size)
+		}
+	}
+	for _, f := range d.files {
+		if size, ok := there[d.fileName(d.message, f)]; !ok || size != f.Size {
+			return ErrPrepareAgain
+		}
+	}
+	return d.checkContent(ctx, content)
+}
+
+// match finds content.json among the promised files. It isn't ok unless the envelope has exactly those files.
+func match(e contract.Envelope, promised []File) (content File, ok bool) {
+	if len(promised) != len(e.Files)+1 {
+		return File{}, false
+	}
+	byID := make(map[string]File, len(promised))
+	for _, f := range promised {
+		byID[f.ID] = f
+	}
+	for _, f := range e.Files {
+		if byID[f.ID].Role != string(f.Role) {
+			return File{}, false
+		}
+	}
+	content = byID[e.Content.File]
+	return content, content.Role == contentRole && content.SHA256 == e.Content.SHA256
+}
+
+func (d *delivery) checkContent(ctx context.Context, f File) error {
+	invalid := &InvalidError{Path: "/content"}
+	if f.Size > maxZipped {
+		return invalid
+	}
+	object, err := d.reader.GetObject(ctx, &s3.GetObjectInput{Bucket: &d.bucket, Key: aws.String(d.fileName(d.message, f))})
+	if err != nil {
+		return s3Error("read content.json", err)
+	}
+	defer func() { _ = object.Body.Close() }()
+	// All of it first, so that a broken connection isn't taken for a broken file.
+	zipped, err := io.ReadAll(io.LimitReader(object.Body, maxZipped+1))
+	if err != nil {
+		return s3Error("read content.json", err)
+	}
+	unzip, err := gzip.NewReader(bytes.NewReader(zipped))
+	if err != nil {
+		return invalid
+	}
+	content, err := io.ReadAll(io.LimitReader(unzip, contract.MaxContentBytes+1))
+	if err != nil {
+		return invalid
+	}
+	if _, err := contract.ParseContent(content); err != nil {
+		return invalid
+	}
+	return nil
+}
+
+// keptEnvelope is the file with the envelope. With the message's other files, it is all that is needed to store the
+// message again.
+type keptEnvelope struct {
+	Version  int               `json:"version"`
+	Type     string            `json:"type"`
+	Envelope contract.Envelope `json:"envelope"`
+	Files    []keptFile        `json:"files,omitempty"` // only for a message's first delivery
+}
+
+type keptFile struct {
+	ID        string `json:"id"`
+	Role      string `json:"role"`
+	Size      int64  `json:"size"`
+	SHA256    string `json:"sha256"`
+	MediaType string `json:"mediaType"`
+	Charset   string `json:"charset,omitempty"`
+}
+
+// keepEnvelope stores the envelope as a file of the message. A retry has the same name, and finds it there.
+func (d *delivery) keepEnvelope(ctx context.Context) error {
+	kept := keptEnvelope{Version: envelopeVersion, Type: d.kind, Envelope: d.envelope}
+	for _, f := range d.files {
+		kept.Files = append(kept.Files, keptFile(f))
+	}
+	data, err := json.Marshal(kept, json.Deterministic(true))
+	if err != nil {
+		return errors.New("write the envelope as JSON") // the cause could have a value in it
+	}
+	hash := sha256.Sum256(data)
+	d.kept = envelopeFile + hex.EncodeToString(hash[:])
+	for try := 1; ; try++ {
+		_, err = d.Intake.files.PutObject(ctx, &s3.PutObjectInput{
+			Bucket: &d.bucket, Key: aws.String(d.folder(d.message) + d.kept), Body: bytes.NewReader(data),
+			ContentType: aws.String("application/json"), IfNoneMatch: aws.String("*"),
+			ChecksumSHA256: aws.String(base64.StdEncoding.EncodeToString(hash[:])),
+		})
+		if err == nil || errorCode(err) == "PreconditionFailed" { // it is there already
+			return nil
+		}
+		// S3 says this while another upload of the same name is under way, which may yet fail.
+		if errorCode(err) != "ConditionalRequestConflict" || try == putTries {
+			return s3Error("store the envelope", err)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(putWait):
+		}
+	}
+}
+
+func errorCode(err error) string {
+	var refused smithy.APIError
+	if errors.As(err, &refused) {
+		return refused.ErrorCode()
+	}
+	return ""
+}
+
+// s3Error leaves out the text of an error, which can have a file's name in it.
+func s3Error(doing string, err error) error {
+	if code := errorCode(err); code != "" {
+		return fmt.Errorf("%s: S3 answered %s", doing, code)
+	}
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return fmt.Errorf("%s: there was no time left", doing)
+	}
+	return fmt.Errorf("%s: S3 didn't answer", doing)
+}
+
+// decide is one attempt at the transaction. It gives the message's thread.
+func (d *delivery) decide(ctx context.Context, tx *commit.Tx) (string, error) {
+	var promised rows.Item
+	if d.promised != nil { // before the message, as in Commit
+		var err error
+		if promised, err = get(ctx, tx, rows.PrepKey(d.account, d.message)); err != nil {
+			return "", err
+		}
+	}
+	message, err := get(ctx, tx, rows.MessageKey(d.account, d.message))
+	if err != nil {
+		return "", err
+	}
+	if message != nil {
+		return d.addDelivery(ctx, tx, message)
+	}
+	// Another prepare may have promised other files since they were checked.
+	if promised == nil || !reflect.DeepEqual(promised["files"], d.promised["files"]) {
+		return "", ErrPrepareAgain
+	}
+	return d.addMessage(ctx, tx)
+}
+
+func (d *delivery) addMessage(ctx context.Context, tx *commit.Tx) (string, error) {
+	thread := strings.ToLower(rand.Text())
+	key := rows.ThreadKey(d.account, thread)
+	if taken, err := get(ctx, tx, key); err != nil || taken != nil {
+		return "", errOr(err, "a new thread's ID is taken")
+	}
+	message, err := d.messageRow(thread)
+	if err != nil {
+		return "", err
+	}
+	tx.Put(message)
+	tx.Put(d.threadRow(key, tx.Rev()))
+	tx.PutUnread(rows.MessageInThread(d.account, thread, d.message, d.envelope.SortAt)) // it is as the message's row says
+	prep := rows.PrepKey(d.account, d.message)
+	tx.Delete(text(prep[rows.PK]), text(prep[rows.SK]))
+	d.log(tx, thread, &types.AttributeValueMemberM{Value: rows.Item{
+		"name": rows.Text("message.stored"), "type": rows.Text(d.kind),
+		"messageId": rows.Text(d.message), "threadId": rows.Text(thread),
+	}})
+	return thread, nil
+}
+
+// addDelivery notes another delivery of a message that is there. It changes nothing if core has seen the delivery.
+func (d *delivery) addDelivery(ctx context.Context, tx *commit.Tx, message rows.Item) (string, error) {
+	id := text(message[threadID])
+	if seen(message, d.envelope.DeliveryID) {
+		return id, nil
+	}
+	// What a client has of the thread is out of date, so the thread's row needs a new rev too.
+	thread, err := get(ctx, tx, rows.ThreadKey(d.account, id))
+	if err != nil || thread == nil {
+		return "", errOr(err, "a message's thread isn't there")
+	}
+	deliveries := append(list(message[deliveryIDs]), rows.Text(d.envelope.DeliveryID))
+	message[deliveryIDs] = listOf(deliveries[max(0, len(deliveries)-maxDeliveries):])
+	setDeliveredTo(message, append(list(message[deliveredTo]), texts(d.envelope.DeliveredTo)...))
+	tx.Put(message)
+	tx.Put(thread)
+	d.log(tx, id)
+	return id, nil
+}
+
+// log has IDs only, as it goes to others.
+func (d *delivery) log(tx *commit.Tx, thread string, events ...types.AttributeValue) {
+	tx.Log(rows.Item{
+		"at": rows.Number(d.now().UnixMilli()), "who": rows.Text("type#" + d.kind),
+		"messages": listOf([]types.AttributeValue{rows.Text(d.message)}),
+		"threads":  listOf([]types.AttributeValue{rows.Text(thread)}),
+		"events":   listOf(events),
+	})
+}
+
+func get(ctx context.Context, tx *commit.Tx, key rows.Item) (rows.Item, error) {
+	return tx.Get(ctx, text(key[rows.PK]), text(key[rows.SK]))
+}
+
+// errOr is err, or an error that says this if there is none.
+func errOr(err error, otherwise string) error {
+	if err != nil {
+		return err
+	}
+	return errors.New(otherwise)
+}
+
+// seen says whether core has had this delivery of the message.
+func seen(message rows.Item, id string) bool {
+	return slices.ContainsFunc(list(message[deliveryIDs]), func(v types.AttributeValue) bool { return text(v) == id })
+}
+
+// promisedFiles reads what prepRow wrote.
+func promisedFiles(prep rows.Item) []File {
+	var files []File
+	for _, value := range list(prep["files"]) {
+		f, ok := value.(*types.AttributeValueMemberM)
+		if !ok {
+			continue // the envelope's files don't match then
+		}
+		size, _ := f.Value["size"].(*types.AttributeValueMemberN)
+		hash, _ := f.Value["hash"].(*types.AttributeValueMemberB)
+		if size == nil || hash == nil {
+			continue
+		}
+		n, err := strconv.ParseInt(size.Value, 10, 64)
+		if err != nil {
+			continue
+		}
+		files = append(files, File{
+			ID: text(f.Value["id"]), Role: text(f.Value["role"]), Size: n, SHA256: hex.EncodeToString(hash.Value),
+			MediaType: text(f.Value["mediaType"]), Charset: text(f.Value["charset"]),
+		})
+	}
+	return files
+}

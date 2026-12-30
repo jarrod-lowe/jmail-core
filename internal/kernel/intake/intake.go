@@ -1,11 +1,12 @@
-// Package intake takes in messages from their types. "Intake calls" in TYPE-CONTRACT.md describes it. So far it
-// prepares a message: it gives the message its ID, and links to upload its files.
+// Package intake takes in messages from their types. "Intake calls" in TYPE-CONTRACT.md describes it. It
+// prepares a message, which gives it an ID and links to upload its files, and then commits it, which stores it.
 //
 // Its errors never hold the dedupe key, a link or anything else of a message, so they can be logged.
 package intake
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base32"
 	"encoding/base64"
@@ -69,15 +70,17 @@ type Intake struct {
 	table, bucket, account string
 	credentials            aws.CredentialsProvider
 	dynamo                 *dynamodb.Client
+	files                  *s3.Client
 	links                  *s3.PresignClient
 	now                    func() time.Time
 }
 
 // New makes an Intake. The config's credentials are what limit it to the account.
 func New(config aws.Config, table, bucket, account string) *Intake {
+	files := s3.NewFromConfig(config)
 	return &Intake{
 		table: table, bucket: bucket, account: account, credentials: config.Credentials,
-		dynamo: dynamodb.NewFromConfig(config), links: s3.NewPresignClient(s3.NewFromConfig(config)), now: time.Now,
+		dynamo: dynamodb.NewFromConfig(config), files: files, links: s3.NewPresignClient(files), now: time.Now,
 	}
 }
 
@@ -94,16 +97,22 @@ func MessageID(account, kind, dedupeKey string) string {
 // fileName is a file's name in the bucket. It has the whole hash: a type takes an upload that is refused, because the
 // name is taken, for a success. With part of the hash, a sender could make two files with one name.
 func (i *Intake) fileName(message string, f File) string {
-	return "mail/" + i.account + "/" + message + "/" + f.ID + "-" + f.SHA256
+	return i.folder(message) + f.ID + "-" + f.SHA256
 }
+
+// folder is what the names of all a message's files start with.
+func (i *Intake) folder(message string) string { return "mail/" + i.account + "/" + message + "/" }
 
 // Prepare gives the message its ID, notes which files were promised, and signs a link for each. A repeat is harmless.
 // If the message is stored already, it only says so.
 func (i *Intake) Prepare(ctx context.Context, kind, dedupeKey string, files []File) (Prepared, error) {
 	prepared := Prepared{MessageID: MessageID(i.account, kind, dedupeKey)}
-	var err error
-	if prepared.Exists, err = i.stored(ctx, prepared.MessageID); err != nil || prepared.Exists {
-		return prepared, err
+	stored, err := i.stored(ctx, prepared.MessageID)
+	if err != nil {
+		return Prepared{}, err
+	}
+	if prepared.Exists = stored != nil; prepared.Exists {
+		return prepared, nil
 	}
 	now := i.now()
 	row, err := prepRow(i.account, prepared.MessageID, now, files)
@@ -127,29 +136,31 @@ func (i *Intake) Prepare(ctx context.Context, kind, dedupeKey string, files []Fi
 	return prepared, nil
 }
 
-// stored says whether the message is there, and fails with ErrNoAccount if the account isn't.
-func (i *Intake) stored(ctx context.Context, message string) (bool, error) {
+// stored gives the message's row, or nil if there is none, and fails with ErrNoAccount if the account isn't there. The
+// row has only its key and what says how it was delivered.
+func (i *Intake) stored(ctx context.Context, message string) (rows.Item, error) {
 	reply, err := i.dynamo.BatchGetItem(ctx, &dynamodb.BatchGetItemInput{RequestItems: map[string]types.KeysAndAttributes{
 		i.table: {
 			Keys:                 []rows.Item{rows.SettingsKey(i.account), rows.MessageKey(i.account, message)},
 			ConsistentRead:       aws.Bool(true),
-			ProjectionExpression: aws.String(rows.PK),
+			ProjectionExpression: aws.String("#pk, #thread, #deliveries"),
+			ExpressionAttributeNames: map[string]string{
+				"#pk": rows.PK, "#thread": threadID, "#deliveries": deliveryIDs,
+			},
 		},
 	}})
 	if err != nil {
-		return false, fmt.Errorf("read the account and the message: %w", err)
+		return nil, fmt.Errorf("read the account and the message: %w", err)
 	}
 	if len(reply.UnprocessedKeys) > 0 {
-		return false, errors.New("DynamoDB didn't read both the account and the message") // the type tries again
+		return nil, errors.New("DynamoDB didn't read both the account and the message") // the type tries again
 	}
-	found := map[string]bool{}
+	found := map[string]rows.Item{}
 	for _, item := range reply.Responses[i.table] {
-		if key, ok := item[rows.PK].(*types.AttributeValueMemberS); ok {
-			found[key.Value] = true
-		}
+		found[text(item[rows.PK])] = item
 	}
-	if !found[rows.StatePartition(i.account)] {
-		return false, ErrNoAccount
+	if found[rows.StatePartition(i.account)] == nil {
+		return nil, ErrNoAccount
 	}
 	return found[rows.MessagePartition(i.account, message)], nil
 }
@@ -164,7 +175,7 @@ func prepRow(account, message string, at time.Time, files []File) (rows.Item, er
 		}
 		promised := rows.Item{
 			"id": rows.Text(f.ID), "role": rows.Text(f.Role), "mediaType": rows.Text(f.MediaType),
-			"size": number(f.Size), "hash": &types.AttributeValueMemberB{Value: hash},
+			"size": rows.Number(f.Size), "hash": &types.AttributeValueMemberB{Value: hash},
 		}
 		if f.Charset != "" {
 			promised["charset"] = rows.Text(f.Charset)
@@ -172,13 +183,10 @@ func prepRow(account, message string, at time.Time, files []File) (rows.Item, er
 		list = append(list, &types.AttributeValueMemberM{Value: promised})
 	}
 	item := rows.PrepKey(account, message)
-	item["at"] = number(at.Unix())
+	item["at"] = rows.Number(at.Unix())
+	item[rows.Rev] = rows.Text(rand.Text()) // so that a commit can tell if the list has changed
 	item["files"] = &types.AttributeValueMemberL{Value: list}
 	return item, nil
-}
-
-func number(n int64) types.AttributeValue {
-	return &types.AttributeValueMemberN{Value: strconv.FormatInt(n, 10)}
 }
 
 // expiry is when links that are signed from now on stop working. They die with the credentials that sign them.
