@@ -998,6 +998,7 @@ reading](#how-rules-are-shown-here):
 | --- | --- |
 | Suspect mail | `run` message; `if` `message.suspect` is true; `joinThread thread=new`; `moveThread thread=joinThread.thread place=spam`; `stop` |
 | Blocked senders | `run` message; `run` contacts, `email=message.claimedFrom`; `if` `contacts.labels` contains Blocked; `joinThread thread=new`; `moveThread thread=joinThread.thread place=spam`; `stop` |
+| [Doubtful mail](#doubtful-mail), **turned off** | `run` email; `if` `email.scan` is `["unsure", "unchecked"]`; `joinThread thread=new`; `moveThread thread=joinThread.thread place=spam`; `stop` |
 | [Spam check](#spam-check), later | `run` message; `if` `message.type` is email; `run` contacts, `email=message.from`; `if` `contacts.id` missing; `run` spam; `if` `spam.score` atLeast 90; `joinThread thread=new`; `moveThread thread=joinThread.thread place=spam`; `stop` |
 | Replies to you | `run` findThread; `if` `findThread.youWrote` is true; `joinThread thread=findThread.thread` |
 | Join | `run` findThread; `if` `findThread.thread` exists; `joinThread thread=findThread.thread` |
@@ -1041,11 +1042,11 @@ reading](#how-rules-are-shown-here):
 - **"Its time":** a thread in `day`, or any with a timer, stays where it is.
 - **"Out of Spam":** when you answer something in `spam`, the thread stays there, and is deleted with your answer in it.
 
-**The order matters too,** and core refuses none of these: a rule that joins above "Blocked senders" or "Spam check",
-as spam can then take a real thread to `spam` with it; a `stop` above "Back again", as an answer can then stay
-unannounced in `archive` or a waiting place; a rule that moves, below "Notify", or below "Keep for 30 days"; a rule
-that acts on `message.thread`, above "Join"; a `stop` above a rule that says `summariser=none`, as nothing it stops is
-summarised; and one above "Where you wrote it", unless its rule chooses a thread.
+**The order matters too,** and core refuses none of these: a rule that joins above "Blocked senders", "Doubtful mail"
+or "Spam check", as spam can then take a real thread to `spam` with it; a `stop` above "Back again", as an answer can
+then stay unannounced in `archive` or a waiting place; a rule that moves, below "Notify", or below "Keep for 30 days";
+a rule that acts on `message.thread`, above "Join"; a `stop` above a rule that says `summariser=none`, as nothing it
+stops is summarised; and one above "Where you wrote it", unless its rule chooses a thread.
 
 ### When starting rules change
 
@@ -1070,6 +1071,18 @@ changed, and takes an answer** (the owner, 2026-12-29). The rest is proposed:
 - **`security: true` changes nothing in the account either.** Startup says if one is waiting for an answer, and core
   can't make sure that anybody sees it. So what must be safe for everyone goes in [core](#what-core-makes-sure-of), and
   not in a rule.
+
+### Doubtful mail
+
+SES scans each email for spam and viruses, and sometimes can't tell, or can't scan it. `ses-mail` lets that mail
+through.
+
+- **A rule decides what becomes of it, not the email code** (the owner, 2026-12-30), which only [says what SES
+  found](EMAIL.md#what-email-supplies), in `email.scan`. Any other rule can use it too, to label such mail, say.
+- **It is in a new account, but turned off** (the owner, 2026-12-30), so such mail arrives like any other. No other
+  starting rule is. How often SES isn't sure isn't known, and turned on it could hide real mail.
+- **To check before it is built:** how often that is, by counts only, from the results that `ses-mail` [keeps for each
+  email](SES-MAIL-CHANGES.md#8-send-stored-events-again).
 
 ### Spam check
 

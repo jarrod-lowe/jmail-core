@@ -8,7 +8,7 @@ Checked against `ses-mail`'s `main` branch of 2026-12-22.
 
 | | Change | Needed | Status |
 | --- | --- | --- | --- |
-| [1](#1-a-deliver-to-jmail-action) | A `deliver-to-jmail` action | Before the first email | Not started |
+| [1](#1-a-deliver-to-jmail-action) | A `deliver-to-jmail` action | Before the first email | **Live** in test and prod since 2026-12-30 ([ses-mail PR 8](https://github.com/jarrod-lowe/ses-mail/pull/8)), turned on in test only |
 | [2](#2-a-rule-to-jmails-queue) | A rule to jmail's queue | Before the first email | Not started |
 | [3](#3-an-endpoint-for-the-raw-email) | An endpoint for the raw email | Before the first email | Not started |
 | [4](#4-published-addresses) | Published addresses | Before the first email | Not started |
@@ -32,6 +32,14 @@ jmail. The [implementation plan](../IMPLEMENTATION-PLAN.md) has the steps.
   rule holds no account or mailbox, as core knows who owns an address.
 - **Take care:** deploy this before writing any routing rule that uses it.
 - **Done when:** a rule with both `forward-to-gmail` and `deliver-to-jmail` triggers both.
+- **Status:** done, and tried in test with real emails. Three things were settled with the owner (2026-12-30):
+  - When a rule asks for jmail, the router adds a `jmail` block to its event, holding only the fields that
+    [change 2](#2-a-rule-to-jmails-queue) lists.
+  - The `ses-mail` setting `jmail_deployment` names the environment's jmail, and is off by default. While it is off, the
+    action is skipped, and a rule with nothing else fails into the router's dead-letter queue.
+  - A field that is missing is sent as `null`, so that jmail never holds up Gmail. `receive` must refuse such an
+    event, so that it is set aside with an alarm.
+- **A test address is ready:** `jmail-test`, in test's own mail domain, has both actions.
 
 ## 2. A rule to jmail's queue
 
@@ -40,11 +48,12 @@ jmail. The [implementation plan](../IMPLEMENTATION-PLAN.md) has the steps.
   queue and its policy, and publishes its address at `/published/<env>/jmail-email/received/arn`.
 - **The rule's name is agreed:** in test, the queue lets in only the rule `ses-mail-route-to-jmail-test` on the bus
   `ses-mail-email-routing-test`. The rule doesn't have to exist first. Prod's is added with prod, in step 3.22.
-- **The event:** version, SES message ID, recipients, time received, SES's own results for
+- **The event:** the `jmail` block of the router's event, and nothing else. It holds the version, SES message ID,
+  recipients (only the addresses whose rule asks for jmail), time received, SES's own results for
   SPF, DKIM, DMARC, spam and virus, the DMARC policy, and the canary ID if there is one. jmail can't get
   those results safely from the email itself, as a sender can forge the header.
   No bucket or key, which are `ses-mail`'s business. No subject or headers, so no queue holds mail
-  content. The router's own event carries both, so the target must pass on only these fields.
+  content. The rest of the router's event carries both, so the target must pass on only the block.
 - **Done when:** an email to a test address puts exactly those fields on the queue.
 
 ## 3. An endpoint for the raw email
@@ -122,9 +131,9 @@ jmail. The [implementation plan](../IMPLEMENTATION-PLAN.md) has the steps.
 
 - **Why:** while jmail is being built its data may be wiped. The stored email alone isn't enough to refill it,
   as it doesn't record SES's results or the full list of recipients.
-- **Scope:** keep the fields of [the event](#2-a-rule-to-jmails-queue) for each email, for 90 days, as long as
-  the raw email. A command sends the last N days of them to jmail again, only for email whose rule has
-  `deliver-to-jmail` now.
+- **Scope:** keep the fields of [the event](#2-a-rule-to-jmails-queue), but with every recipient, for each email,
+  for 90 days, as long as the raw email. A command sends the last N days of them to jmail again, only for email whose rule has
+  `deliver-to-jmail` now, and only for the recipients whose rule does.
 - **Status:** events are kept for every email handled from about 10:39 on 2026-12-30 (NZDT). They are JSON objects
   in `ses-mail`'s own bucket, in the shape its
   [architecture page](https://github.com/jarrod-lowe/ses-mail/blob/main/docs/ARCHITECTURE.md#event-keeper-lambda)
