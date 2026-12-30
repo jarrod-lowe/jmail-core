@@ -65,8 +65,9 @@ type Finder struct {
 	lives          map[string]bool // whether the keys that lead to each thread count
 	own            []string        // the addresses that the account holds, once they were needed
 	ownRead        bool
-	again          bool // the message isn't a new one, and takes no key from another thread
-	pointed        bool // it has written the row of a key
+	again          bool   // the message isn't a new one, and takes no key from another thread
+	pointed        bool   // it has written the row of a key
+	inSpam         string // the first thread in spam that a key led to
 }
 
 // New makes a Finder for one message. The client's credentials are what limit it to the account.
@@ -74,10 +75,27 @@ func New(client *dynamodb.Client, table, account string, tx *commit.Tx, message 
 	return &Finder{client: client, table: table, account: account, tx: tx, message: message, lives: map[string]bool{}}
 }
 
-// Find gives the thread that the message's keys lead to, or nothing if it needs a new one. If the keys lead to another
-// thread as well, it gives that too, so that somebody can merge them later. The change has read the row of the first,
-// and not that of the other.
-func (f *Finder) Find(ctx context.Context) (thread, other string, err error) {
+// Found is where a message's keys lead. Any of these can be missing.
+type Found struct {
+	Thread string // it isn't in spam. If there is none, the message needs a new one
+	Other  string // another that isn't in spam, so that somebody can merge them later. The change hasn't read its row
+	InSpam string // one in spam, only if there is no Thread
+}
+
+// Find gives the thread that the message's keys lead to. Those that lead to one in spam only count if none leads to another.
+func (f *Finder) Find(ctx context.Context) (Found, error) {
+	thread, other, err := f.find(ctx)
+	if err != nil {
+		return Found{}, err
+	}
+	found := Found{Thread: thread, Other: other}
+	if thread == "" {
+		found.InSpam = f.inSpam
+	}
+	return found, nil
+}
+
+func (f *Finder) find(ctx context.Context) (thread, other string, err error) {
 	e := f.message.Envelope
 	// A message from the account is put where its writer asks, and never where its keys lead.
 	if e.Direction != contract.DirectionIn || f.message.suspect() {
@@ -114,8 +132,9 @@ func (f *Finder) Find(ctx context.Context) (thread, other string, err error) {
 	return thread, "", err
 }
 
-// MayJoin says whether the message may join a thread that has this row. No rule can change that.
-func (f *Finder) MayJoin(thread rows.Item) bool { return !f.message.suspect() && isLive(thread) }
+// MayJoin says whether the message may join a thread that has this row. No rule can change that. Which mail joins a thread
+// in spam is for the rules (the owner, 2026-12-31).
+func (f *Finder) MayJoin(thread rows.Item) bool { return !f.message.suspect() && isThere(thread) }
 
 // follow gives the thread that a strong key leads to, which may have gone, or nothing.
 func (f *Finder) follow(ctx context.Context, key string) (string, error) {
@@ -241,6 +260,9 @@ func (f *Finder) choose(ctx context.Context, thread string) (string, error) {
 		return "", err
 	}
 	if f.lives[thread] = isLive(row); !f.lives[thread] {
+		if f.inSpam == "" && isThere(row) {
+			f.inSpam = thread
+		}
 		return "", nil
 	}
 	return thread, nil
@@ -266,7 +288,7 @@ func (f *Finder) live(ctx context.Context, thread string) (bool, error) {
 const purging = "purging"
 
 // isLive says whether keys that lead to a thread count. Those of one in spam don't, so that nobody can hide real mail by
-// getting a thread marked as spam first. Step 5.4 lets in a message from the same verified sender.
+// getting a thread marked as spam first. A rule can still join a message to one.
 func isLive(thread rows.Item) bool { return isThere(thread) && lists.Place(thread) != labels.Spam }
 
 func isThere(thread rows.Item) bool { return len(thread) > 0 && thread[purging] == nil }

@@ -15,6 +15,15 @@
       {"if": ["findThread.youWrote", "is", [true]]},
       {"do": "joinThread", "args": {"message": {"ref": "trigger.message"}, "thread": {"ref": "findThread.thread"}}}
     ]},
+  {"id": "more-spam", "when": "message.arrives", "name": "More spam",
+    "description": "More from somebody whose thread you put in spam stays there, and doesn't start again in your inbox. Only if all the mail in that thread is surely from one address, and this is too. So nobody can hide somebody else's mail there.",
+    "steps": [
+      {"run": "message", "args": {"message": {"ref": "trigger.message"}}},
+      {"run": "findThread", "args": {"message": {"ref": "trigger.message"}}},
+      {"run": "thread", "args": {"thread": {"ref": "findThread.inSpam"}}},
+      {"if": ["thread.onlyFrom", "is", [{"ref": "message.from"}]]},
+      {"do": "joinThread", "args": {"message": {"ref": "trigger.message"}, "thread": {"ref": "findThread.inSpam"}}}
+    ]},
   {"id": "join", "when": "message.arrives", "name": "Join",
     "description": "Ordinary replies, and anything else in a thread of its own. Below your rules that join, so theirs is the first choice of thread.",
     "steps": [

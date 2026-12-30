@@ -34,6 +34,7 @@ type world struct {
 	*testing.T
 	client *dynamodb.Client
 	count  int
+	inSpam string // the thread in spam that the last message's keys led to
 }
 
 func newWorld(t *testing.T) *world {
@@ -82,10 +83,15 @@ func (w *world) store(kind string, e contract.Envelope) place {
 	var got place
 	err := commit.New(w.client, "main", "a1").Do(w.Context(), func(ctx context.Context, tx *commit.Tx) error {
 		finder := New(w.client, "main", "a1", tx, Message{ID: id, Type: kind, Envelope: e})
-		var err error
-		if got.thread, got.other, err = finder.Find(ctx); err != nil {
+		found, err := finder.Find(ctx)
+		if err != nil {
 			return err
 		}
+		got = place{found.Thread, found.Other}
+		if found.InSpam != "" && got.thread != "" {
+			w.Error("it gives a thread in spam as well as another")
+		}
+		w.inSpam = found.InSpam
 		if got.thread == "" {
 			got.thread = "t" + n
 			tx.PutUnread(rows.ThreadKey("a1", got.thread))
@@ -311,11 +317,55 @@ func TestAThreadThatIsGone(t *testing.T) {
 			reply := weak(ana, 0)
 			reply.Threading.Own, reply.Threading.Joins = "b", []string{"a", "z"}
 			w.check("a reply", w.store("madeup", reply), place{"t2", ""})
+			if want := name == "in spam"; (w.inSpam == "t1") != want || !want && w.inSpam != "" {
+				t.Errorf("the thread in spam is %q", w.inSpam)
+			}
 			// Its keys lead to the new thread now.
 			w.check("another to the first", w.store("madeup", mail(ana, own("c", "a"))), place{"t2", ""})
 			w.check("another to the one before", w.store("madeup", mail(ana, own("z"))), place{"t2", ""})
 		})
 	}
+}
+
+// The checks on what a stranger's keys lead to hold for a thread in spam too.
+func TestWhichThreadInSpam(t *testing.T) {
+	spam := func(w *world, thread string) {
+		w.put(lists.Move(rows.Item{
+			rows.PK: rows.ThreadKey("a1", thread)[rows.PK], rows.SK: rows.Text("META"), rows.Rev: rows.Text("r"),
+		}, labels.Spam, lists.ByYou, 1))
+	}
+	for name, c := range map[string]struct {
+		first, next contract.Envelope
+		want        string
+	}{
+		"a key":                         {mail(ana, own("a")), mail(ben, own("b", "a")), "t1"},
+		"a reserved key, and a shared":  {mail(ana, own("b", "a"), ben), mail(ben, own("a")), "t1"},
+		"a reserved key, and no shared": {mail(ana, own("b", "a")), mail(ben, own("a")), ""},
+		"a weak key":                    {weak(ana, 0), weak(ana, 1), "t1"},
+		"a weak key, too late":          {weak(ana, 0), weak(ana, 31), ""},
+		"none":                          {mail(ana, own("a")), mail(ana, own("b")), ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.store("madeup", c.first)
+			spam(w, "t1")
+			w.check("the next", w.store("madeup", c.next), place{"t2", ""})
+			if w.inSpam != c.want {
+				t.Errorf("the thread in spam is %q, not %q", w.inSpam, c.want)
+			}
+		})
+	}
+	w := newWorld(t)
+	w.store("madeup", mail(ana, own("a")))
+	w.store("madeup", mail(ana, own("b")))
+	w.store("madeup", mail(ana, own("c")))
+	spam(w, "t1")
+	spam(w, "t2")
+	w.store("madeup", mail(ana, own("d", "b", "a")))
+	if w.inSpam != "t2" {
+		t.Errorf("of two in spam it is %q, not the first", w.inSpam)
+	}
+	w.check("one that leads to one in neither", w.store("madeup", mail(ana, own("e", "a", "c"))), place{"t4", "t3"})
 }
 
 func TestErrorsHoldNoKeyOrAddress(t *testing.T) {
@@ -331,7 +381,7 @@ func TestErrorsHoldNoKeyOrAddress(t *testing.T) {
 				return http.StatusOK, row
 			}).Config())
 			err := commit.New(client, "main", "a1").Do(t.Context(), func(ctx context.Context, tx *commit.Tx) error {
-				_, _, err := New(client, "main", "a1", tx, Message{ID: "m2", Type: "madeup", Envelope: mail(ana, own("secret"))}).Find(ctx)
+				_, err := New(client, "main", "a1", tx, Message{ID: "m2", Type: "madeup", Envelope: mail(ana, own("secret"))}).Find(ctx)
 				return err
 			})
 			if err == nil || strings.Contains(err.Error(), "secret") || strings.Contains(err.Error(), "@") {

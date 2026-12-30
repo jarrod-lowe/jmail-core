@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
@@ -185,16 +186,115 @@ func (w *world) isInAsBefore(thread, place, from string) {
 	}
 }
 
-func TestMailThatWouldJoinAThreadInSpam(t *testing.T) {
+// unverified is a message whose type can't vouch for who sent it.
+func unverified(m *message) *message {
+	m.envelope.SenderVerified = contract.VerifiedUnknown
+	return m
+}
+
+// Only more from the one sender of a thread in spam joins it. So nobody can hide somebody else's mail there.
+func TestTheRuleMoreSpam(t *testing.T) {
+	others := func(m *message) *message {
+		m.envelope.Participants = append(m.envelope.Participants, someone(contract.RoleFrom, "ben"))
+		return m
+	}
+	mine := said(t, 1, "me")
+	mine.envelope.Direction = contract.DirectionOut
+	mine.envelope.Threading.Joins = nil
+	for name, c := range map[string]struct {
+		there []*message // all in one thread, which is then put in spam
+		next  *message
+		joins bool
+	}{
+		"from the same sender":            {[]*message{said(t, 0, "ana")}, said(t, 1, "ana"), true},
+		"another one":                     {[]*message{said(t, 0, "ana"), said(t, 1, "ana")}, said(t, 2, "ana"), true},
+		"from somebody else":              {[]*message{said(t, 0, "ana")}, said(t, 1, "ben"), false},
+		"maybe not from them":             {[]*message{said(t, 0, "ana")}, unverified(said(t, 1, "ana")), false},
+		"from them and another":           {[]*message{said(t, 0, "ana")}, others(said(t, 1, "ana")), false},
+		"the first may not be from them":  {[]*message{unverified(said(t, 0, "ana"))}, said(t, 1, "ana"), false},
+		"a later one may not be":          {[]*message{said(t, 0, "ana"), unverified(said(t, 1, "ana"))}, said(t, 2, "ana"), false},
+		"somebody else is in it":          {[]*message{said(t, 0, "ana"), said(t, 1, "ben")}, said(t, 2, "ana"), false},
+		"somebody else came first":        {[]*message{said(t, 1, "ben"), said(t, 0, "ana")}, said(t, 2, "ana"), false},
+		"what you wrote there is no mail": {[]*message{mine, said(t, 2, "ana")}, said(t, 3, "ana"), true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			var there Committed
+			for i, m := range c.there {
+				_, got := w.stores(m)
+				if i > 0 && got.ThreadID != there.ThreadID {
+					t.Fatal("there are two threads")
+				}
+				there = got
+			}
+			w.movedTo(there.ThreadID, "spam")
+			row, got := w.stores(c.next)
+			if (got.ThreadID == there.ThreadID) != c.joins {
+				t.Fatalf("whether it joined isn't %t", c.joins)
+			}
+			if c.joins {
+				decided(t, row, "more-spam", "")
+				w.isInAsBefore(got.ThreadID, "spam", "inbox")
+				if unread, _ := w.rowOf(got.ThreadID)["unread"].(*types.AttributeValueMemberBOOL); unread == nil || !unread.Value {
+					t.Error("the thread is read")
+				}
+				return
+			}
+			decided(t, row, "join", "core")
+			w.isIn(got.ThreadID, "inbox", "core", "")
+			// The conversation goes on in the new thread, whoever writes next.
+			for n, from := range []string{"ana", "ben"} {
+				m := said(t, 5+n, from)
+				m.envelope.Threading.Joins = []string{c.next.envelope.Threading.Own, "k0"}
+				if _, after := w.stores(m); after.ThreadID != got.ThreadID {
+					t.Errorf("the next one, from %s, is in another thread", from)
+				}
+			}
+		})
+	}
+}
+
+// Addresses of two kinds can have the same text, and be two people's.
+func TestMoreSpamFromAnotherKindOfAddress(t *testing.T) {
 	w := newWorld(t)
 	_, first := w.stores(said(t, 0, "ana"))
 	w.movedTo(first.ThreadID, "spam")
-	row, got := w.stores(said(t, 1, "ana"))
-	if got.ThreadID == first.ThreadID {
+	next := said(t, 1, "ana")
+	next.envelope.Participants[0].Address.Kind = "other"
+	if _, got := w.stores(next); got.ThreadID == first.ThreadID {
 		t.Error("it joined the thread in spam")
 	}
-	decided(t, row, "join", "core")
-	w.isIn(got.ThreadID, "inbox", "core", "")
+}
+
+// Somebody else's mail joins a thread that isn't in spam, if its keys lead to one of each.
+func TestAThreadInSpamIsTheLastChoice(t *testing.T) {
+	w := newWorld(t)
+	_, spam := w.stores(said(t, 0, "ana"))
+	w.movedTo(spam.ThreadID, "spam")
+	other := said(t, 1, "ana")
+	other.envelope.Threading.Joins = nil
+	_, live := w.stores(other)
+	last := said(t, 2, "ana")
+	last.envelope.Threading.Joins = []string{"k0", "k1"}
+	row, got := w.stores(last)
+	if got.ThreadID != live.ThreadID {
+		t.Error("it isn't in the thread in the inbox")
+	}
+	decided(t, row, "join", "")
+}
+
+// A thread from before core kept whom its mail is from takes none in spam.
+func TestAnOlderThreadInSpam(t *testing.T) {
+	w := newWorld(t)
+	_, first := w.stores(said(t, 0, "ana"))
+	row := w.rowOf(first.ThreadID)
+	delete(row, onlyFrom)
+	w.put(row)
+	_, again := w.stores(said(t, 1, "ana"))
+	w.movedTo(again.ThreadID, "spam")
+	if _, got := w.stores(said(t, 2, "ana")); got.ThreadID == first.ThreadID {
+		t.Error("it joined the thread in spam")
+	}
 }
 
 // Core's own rules run whatever the others did, and each does what its name says.
@@ -246,7 +346,9 @@ func TestWhatNoRuleCanDo(t *testing.T) {
 		"join a thread": {"inbox", false, func(there string) []rules.Step { return []rules.Step{join(id(there))} }, true, "r", "inbox", ""},
 		"suspect mail joins one": {"inbox", true, func(there string) []rules.Step { return []rules.Step{join(id(there))} },
 			false, "core", "inbox", "core"},
-		"join one in spam": {"spam", false, func(there string) []rules.Step { return []rules.Step{join(id(there))} },
+		// This is no safety check: a rule may (the owner, 2026-12-31).
+		"join one in spam": {"spam", false, func(there string) []rules.Step { return []rules.Step{join(id(there))} }, true, "r", "spam", ""},
+		"suspect mail joins one in spam": {"spam", true, func(there string) []rules.Step { return []rules.Step{join(id(there))} },
 			false, "core", "inbox", "core"},
 		"join one that isn't there": {"inbox", false, func(string) []rules.Step { return []rules.Step{join(id("gone"))} },
 			false, "core", "inbox", "core"},
@@ -315,7 +417,7 @@ func TestTheRulesCrash(t *testing.T) {
 	modules["crash"] = func(*placing, context.Context, rules.Values) (rules.Values, error) { panic("made up") }
 	defer delete(modules, "crash")
 	crash := rules.Rule{ID: "crash", Steps: []rules.Step{{Run: "crash"}}}
-	joins := rules.Starting[2]
+	joins := rules.Starting[slices.IndexFunc(rules.Starting, func(r rules.Rule) bool { return r.ID == "join" })]
 	broken := rules.Rule{ID: "broken", Steps: []rules.Step{{Run: "nothing"}}}
 	for name, c := range map[string]struct {
 		starting, after []rules.Rule

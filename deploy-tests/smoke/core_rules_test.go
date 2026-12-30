@@ -19,6 +19,12 @@ import (
 // arrives stores a message with these variables, whose keys are its own and that of the one that it answers.
 func arrives(t *testing.T, own, answers string, at time.Time, variables map[string]any) committed {
 	t.Helper()
+	return arrivesFrom(t, madeup.Address, "yes", own, answers, at, variables)
+}
+
+// arrivesFrom is the same from this address, which may be verified.
+func arrivesFrom(t *testing.T, from, verified, own, answers string, at time.Time, variables map[string]any) committed {
+	t.Helper()
 	m := newMessage(t)
 	m.uploadAll(t, "")
 	request := m.request(madeup.Account, "d1")
@@ -28,6 +34,8 @@ func arrives(t *testing.T, own, answers string, at time.Time, variables map[stri
 	}
 	body := request.Body.(map[string]any)
 	body["sortAt"], body["variables"] = at.Format(time.RFC3339Nano), variables
+	body["senderVerified"] = verified
+	body["participants"] = []any{map[string]any{"role": "from", "address": map[string]any{"kind": madeup.AddressKind, "value": from}}}
 	body["threading"] = map[string]any{"own": own, "joins": joins}
 	return storedAt(t, smoke.Core(t).CommitMessage(request))
 }
@@ -82,5 +90,29 @@ func TestCoreRulesPutSuspectMailInSpam(t *testing.T) {
 	isPlaced(t, stored.ThreadID, "spam", "suspect-mail", "")
 	if inList(t, "inbox", stored.ThreadID) || !inList(t, "spam", stored.ThreadID) {
 		t.Error("the thread is in the inbox's list, or not in that of spam")
+	}
+}
+
+// Half of the done-when of step 5.4: nobody's mail is hidden because somebody else's thread is in spam.
+func TestCoreRulesKeepOnlyMoreOfTheSameInSpam(t *testing.T) {
+	beMember(t)
+	beType(t)
+	prefix, sent, plain := "made-up-"+rand.Text(), time.Now().UTC(), map[string]any{"suspect": false}
+	first := arrives(t, prefix+"-1", "", sent, plain)
+	move := map[string]any{"id": first.ThreadID, "place": "spam", "seen": lastAtOf(t, first.ThreadID)}
+	if reply := modifyThreads(t, madeup.Account, rand.Text(), move); reply.Status != http.StatusOK {
+		t.Fatalf("the status of the move is %d, not 200", reply.Status)
+	}
+	if again := arrives(t, prefix+"-2", prefix+"-1", sent.Add(time.Second), plain); again.ThreadID != first.ThreadID {
+		t.Error("more from the same sender isn't in the thread in spam")
+	}
+	isPlaced(t, first.ThreadID, "spam", "you", "inbox")
+	forged := arrivesFrom(t, madeup.Address, "no", prefix+"-3", prefix+"-1", sent.Add(2*time.Second), plain)
+	other := arrivesFrom(t, "someone-else@madeup.example", "yes", prefix+"-4", prefix+"-1", sent.Add(3*time.Second), plain)
+	for _, stored := range []committed{forged, other} {
+		if stored.ThreadID == first.ThreadID {
+			t.Error("mail that may be somebody else's is in the thread in spam")
+		}
+		isPlaced(t, stored.ThreadID, "inbox", "core", "")
 	}
 }

@@ -93,7 +93,7 @@ role. Nothing reads them.
 
 | PK (after `A#<acct>#`) | SK | |
 | --- | --- | --- |
-| `T#<thread>` | `META` | Subject, people shown, preview, summary with [which summariser made it](RULES.md#summaries), its language and which messages it was made from, [labels](ORGANISING.md#labels), its place among them, each with who put it on and when; its [timer](RULES.md#timers), with `at`, `next` and who set it; its [tags](RULES.md#tags), up to 50; labels taken off by hand; [`open`](ORGANISING.md#messages-to-be-done), and the last message [each rule added](RULES.md#adding-a-message); `senderKind` and `about`, `unread`, `lastAt`, `count`, `types` (how many of each), `purging`, `contentRev`, `rev` |
+| `T#<thread>` | `META` | Subject, people shown, preview, summary with [which summariser made it](RULES.md#summaries), its language and which messages it was made from, [labels](ORGANISING.md#labels), its place among them, each with who put it on and when; its [timer](RULES.md#timers), with `at`, `next` and who set it; its [tags](RULES.md#tags), up to 50; labels taken off by hand; [`open`](ORGANISING.md#messages-to-be-done), and the last message [each rule added](RULES.md#adding-a-message); `senderKind` and `about`, [`onlyFrom`](#trash-spam-and-new-mail), `unread`, `lastAt`, `count`, `types` (how many of each), `purging`, `contentRev`, `rev` |
 | `T#<thread>` | `M#<sortAt>#<msg>` | Membership. The time has 15 digits here |
 | `M#<msg>` | `META` | Envelope fields, `variables` among them, [what modules gave](MODULES.md#keeping-results) with the questions and answers (up to 40 KB), the type's `audience` and `untilDone` when committed, whether [its rules are still to run](RULES.md#after-you-save-or-send), read state, thread, for one of yours [`wantedThread` and `answers`](CLIENT-NEEDS.md#which-thread-a-message-of-yours-goes-in), and while it is leaving [what the rules chose when you pressed Send](RULES.md#before-a-message-goes), file list, content in use, vector count, the last 20 `deliveryId`s, [what the rules decided](RULES.md#actions) and which rule for each, [`done`](ORGANISING.md#messages-to-be-done) with who (you or a rule's ID) and when, the rule that wrote it if one did, for a private message how many times it has been saved, `rev` |
 | `M#<msg>` | `INDEX` | What has been indexed, and when |
@@ -379,16 +379,19 @@ A new message brings a thread back from archive or trash ([decision 8](README.md
 [starting rule](RULES.md#the-starting-rules) "Back again". Without that rule, new mail stays in the archive, but ["Not
 left in Trash"](RULES.md#after-everything) still brings it out of trash.
 
-**Spam is dealt with at the top of [the list](RULES.md#the-starting-rules), unless you change the order. These hold
-whatever the rules say:**
+**Spam is dealt with at the top of [the list](RULES.md#the-starting-rules), unless you change the order.** Whatever the
+rules say, a [`suspect`](TYPE-CONTRACT.md#variables) message starts a thread of its own, and [no keys point to
+it](TYPE-CONTRACT.md#how-core-finds-the-thread). "Suspect mail" puts that thread in spam.
 
-| A new message | Then |
-| --- | --- |
-| Is [`suspect`](TYPE-CONTRACT.md#variables) | It starts a thread of its own, and [no keys point to it](TYPE-CONTRACT.md#how-core-finds-the-thread). "Suspect mail" puts that thread in spam |
-| Would join a thread in spam | Core decides, whichever rule asked. If **every** incoming message in the thread is verified and from one address, and this one is too, it stays in spam, unread. Otherwise [that isn't a choice of thread](RULES.md#joining-a-thread), and unless another rule has one the message starts its own, so nobody can hide real mail by getting a thread marked as spam first |
+**What joins a thread in spam is for the rules** (the owner, 2026-12-31). This replaces a check in core that no rule could
+weaken. The starting rule "More spam" does what that check was to do: if **every** incoming message in the thread is
+verified and from one address, and this one is too, it joins, and stays in spam, unread. "Join" takes any other to a thread
+that isn't in spam, or to a new one, which takes over the conversation's keys. So nobody can hide real mail by getting a
+thread marked as spam first, unless [a rule of yours lets them](RULES.md#what-core-doesnt-stop).
 
-**So far** (5.3), a thread in `spam` takes no new message at all, until 5.4. The message starts its
-own, and takes over the conversation's keys (the owner, 2026-12-31).
+- **The thread's row has that one address in `onlyFrom`,** and has none once that stops being so, for good. Your own
+  messages don't count. A thread with mail from before 5.4 has none, so nothing joins it in spam.
+- **If you put a friend's thread in spam by mistake,** what they write in it goes there too, until you move it out.
 
 **Writing in a thread in trash brings it back,** by ["Not left in Trash"](RULES.md#after-everything) too. Out of spam,
 a [starting rule](RULES.md#the-starting-rules) does it, and only for mail you send (proposed).

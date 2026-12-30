@@ -148,7 +148,7 @@ func TestTheRulesOfCore(t *testing.T) {
 			t.Errorf("the rule %s is for %s, which nothing runs", r.ID, r.When)
 		}
 	}
-	if len(Starting) != 5 || len(After) != 3 {
+	if len(Starting) != 6 || len(After) != 3 {
 		t.Errorf("there are %d and %d rules", len(Starting), len(After))
 	}
 }

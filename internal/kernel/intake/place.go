@@ -26,9 +26,9 @@ type placing struct {
 	finder *threading.Finder
 	fresh  string // the ID of a new thread, if the message starts one
 
-	found, other string // where the message's keys lead, once a rule asked
-	thread       string // the one that the message is in, once a rule joined it to one
-	place        string // the one that its thread is in, once it has one
+	found  *threading.Found // where the message's keys lead, once a rule asked
+	thread string           // the one that the message is in, once a rule joined it to one
+	place  string           // the one that its thread is in, once it has one
 	// The rules that decided, or core.
 	threadBy, placeBy string
 }
@@ -101,44 +101,59 @@ func (p *placing) ofMessage(context.Context, rules.Values) (rules.Values, error)
 			values[name] = yes
 		}
 	}
+	if from, sure := p.sender(); sure {
+		values["from"] = from.Value
+	}
 	if p.thread != "" {
 		values["thread"] = rules.ID(p.thread)
 	}
 	return values, nil
 }
 
-// findThread gives the best thread for the message, or a new one, and whether the account has written in it.
+// findThread gives the best thread for the message, or a new one, and whether the account has written in it. With a new one
+// it gives the thread in spam that the message's keys lead to, if they do.
 func (p *placing) findThread(ctx context.Context, _ rules.Values) (rules.Values, error) {
-	if p.found == "" {
-		var err error
-		if p.found, p.other, err = p.finder.Find(ctx); err != nil {
-			return nil, err
-		}
-		if p.found == "" {
-			p.found = p.fresh
-		}
-	}
-	row, err := get(ctx, p.tx, rows.ThreadKey(p.account, p.found))
-	if err != nil {
-		return nil, err
-	}
-	return rules.Values{"thread": rules.ID(p.found), "youWrote": row[youWrote] != nil}, nil
-}
-
-// ofThread gives how a thread is, as the rules so far have left it. A new one has no place.
-func (p *placing) ofThread(ctx context.Context, args rules.Values) (rules.Values, error) {
-	place := p.place
-	if thread := idOf(args["thread"]); thread != p.thread {
-		row, err := get(ctx, p.tx, rows.ThreadKey(p.account, thread))
+	if p.found == nil {
+		found, err := p.finder.Find(ctx)
 		if err != nil {
 			return nil, err
 		}
-		place = lists.Place(row)
+		p.found = &found
 	}
-	if place == "" {
-		return nil, nil
+	if p.found.Thread == "" {
+		values := rules.Values{"thread": rules.ID(p.fresh), "youWrote": false}
+		if p.found.InSpam != "" {
+			values["inSpam"] = rules.ID(p.found.InSpam)
+		}
+		return values, nil
 	}
-	return rules.Values{"place": rules.ID(place)}, nil
+	row, err := get(ctx, p.tx, rows.ThreadKey(p.account, p.found.Thread))
+	if err != nil {
+		return nil, err
+	}
+	return rules.Values{"thread": rules.ID(p.found.Thread), "youWrote": row[youWrote] != nil}, nil
+}
+
+// ofThread gives how a thread is, as the rules so far have left it, and who all its mail is from if that is sure and one
+// address, this message aside. A new one has neither.
+func (p *placing) ofThread(ctx context.Context, args rules.Values) (rules.Values, error) {
+	thread := idOf(args["thread"])
+	row, err := get(ctx, p.tx, rows.ThreadKey(p.account, thread))
+	if err != nil {
+		return nil, err
+	}
+	values, place := rules.Values{}, lists.Place(row)
+	if thread == p.thread {
+		place = p.place
+	}
+	if place != "" {
+		values["place"] = rules.ID(place)
+	}
+	// Two kinds of address can have the same text, and a rule compares only that.
+	if from, _ := p.sender(); row[onlyFrom] != nil && addressOf(row[onlyFrom]).Kind == from.Kind {
+		values["onlyFrom"] = addressOf(row[onlyFrom]).Value
+	}
+	return values, nil
 }
 
 // join puts the message in a thread, if it is in none yet. It gives the one that it is in.
