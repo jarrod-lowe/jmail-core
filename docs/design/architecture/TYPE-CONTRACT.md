@@ -2,9 +2,9 @@
 
 A type repo and core meet in three places, and nowhere else.
 
-**For the envelope and `content.json`, the source of truth is the JSON Schemas in the [`contract`
+**For the manifest, the envelope and `content.json`, the source of truth is the JSON Schemas in the [`contract`
 module](../../../contract/README.md).** This page explains them. The other shapes here are still only the design, until
-`contract` has them too.
+`contract` has them too. So are some [fields of the manifest](#fields-that-come-later).
 
 | | Direction | Through |
 | --- | --- | --- |
@@ -40,8 +40,10 @@ sends it.
   If there has never been a good one, core refuses the type's messages, and they wait in the queue.
 - **Sending the same one again changes nothing.**
 
-Core's Lambdas re-read the stored manifests every 5 minutes. `ingest` also reads the type's again before it drops a
-[variable](#variables) that it doesn't know, as its copy may be older than the message.
+**Core keeps no copy of a manifest in memory.** `ingest` reads the type's from the table for each `prepare` and
+`commit`, and gets the latest (2026-12-30). So a new manifest counts from the next call on. (**This supersedes**
+re-reading them all every 5 minutes, with an extra read before core drops a [variable](#variables) that it doesn't
+know.)
 
 ```json
 {
@@ -52,13 +54,40 @@ Core's Lambdas re-read the stored manifests every 5 minutes. `ingest` also reads
   "audience": "participants",
   "addressKinds": ["email"],
   "detailSchema": "email/1",
+  "summarise": true,
+  "words": {
+    "en": {
+      "name": "Email",
+      "count": "{count, plural, one {# email} other {# emails}}"
+    }
+  }
+}
+```
+
+**That is all that a manifest can have now.** Only `addressKinds` and `detailSchema` may be left out: `addressKinds` for a
+type with no addresses. **Unknown fields are refused, at every level,** and so are unknown phrases, or a misspelt one
+would pass. So core must know a new field before any type sends it.
+
+**The request is the manifest, and the answer is 204 with no body.** If core refuses it, the answer names the place:
+
+| Status, `kind` | When | `fields` |
+| --- | --- | --- |
+| 400 `invalidRequest` | It breaks the contract. Or its `type` isn't the one in the path, so that a type can't register as another | The place in the manifest, such as `/words/en/count` or `/type` |
+| 409 `conflict` | The type is registered with another `audience` | `/audience` in the body |
+
+### Fields that come later
+
+These are still only the design. Each is added to `contract` with the step that needs it, so a manifest that has one
+now is refused. For email they are as below. `sends` and `untilDone`, in the table after it, are for other types.
+
+```json
+{
   "compose": {
     "finish": "send",
     "subject": true, "html": true, "roles": ["to", "cc", "bcc"], "maxBytes": 40000000
   },
   "actions": ["send"],
   "settings": false,
-  "summarise": true,
   "variables": [
     { "key": "list", "kind": "text" },
     { "key": "reason", "kind": "choice", "values": ["ci_activity", "review_requested"] },
@@ -66,8 +95,6 @@ Core's Lambdas re-read the stored manifests every 5 minutes. `ingest` also reads
   ],
   "words": {
     "en": {
-      "name": "Email",
-      "count": "{count, plural, one {# email} other {# emails}}",
       "create": "Write an email",
       "finish": "Send email",
       "replyTo": "Reply by email to {name}",
@@ -87,6 +114,8 @@ Core's Lambdas re-read the stored manifests every 5 minutes. `ingest` also reads
 }
 ```
 
+### What the fields say
+
 Core passes the public parts to clients at startup: everything above except `contractVersion`, `detailSchema`,
 `summarise` and `words`, which has [its own call](PROTOCOL.md#languages). **A client names no type either.** The
 manifest says enough to handle any type, so a new one needs no client release. A client may do more with a `detail` it
@@ -94,13 +123,13 @@ knows.
 
 | Field | Says | A value that a client doesn't know means |
 | --- | --- | --- |
-| `icon` | The name of a picture, from a list in `contract` | Nothing |
+| `icon` | The name of a picture, from a list in `contract`: `envelope` or `message` for now | Nothing |
 | `tone` | What the message means, from a list in `contract`: `plain` or `private` for now | `plain` |
 | `audience` | Who can ever see it: `participants`, or `account` for [private types](#private-types) | `account` |
-| `compose` | That a user can create one, and what the form needs. Absent for a type that can't, such as RSS, and for email until 0.3 | – |
-| `compose.finish` | `send`: the type carries out a `send` action. `save`: [core stores it](#types-that-only-save) | That client can't create one |
-| `sends` | `true` if saving one leads to something being sent. A [rule can't add one](RULES.md#later-sending). Absent means `true`, unless the type is private and saves | – |
-| `untilDone` | `true` if a message is [on its thread's row until it is done](ORGANISING.md#messages-to-be-done). Only for a private type that saves | An ordinary message |
+| `compose` (later) | That a user can create one, and what the form needs. Absent for a type that can't, such as RSS, and for email until 0.3 | – |
+| `compose.finish` (later) | `send`: the type carries out a `send` action. `save`: [core stores it](#types-that-only-save) | That client can't create one |
+| `sends` (later) | `true` if saving one leads to something being sent. A [rule can't add one](RULES.md#later-sending). Absent means `true`, unless the type is private and saves | – |
+| `untilDone` (later) | `true` if a message is [on its thread's row until it is done](ORGANISING.md#messages-to-be-done). Only for a private type that saves | An ordinary message |
 
 - **`summarise`** says whether the type's messages have text worth summarising. Core's [starting rule
   "Summarise"](RULES.md#the-starting-rules) reads it, as core names no type, and [other rules](RULES.md#summaries) can
@@ -149,14 +178,20 @@ with the service it belongs to, and no two repos have to change together.
 
 - **A client asks for one language** and gets [every service's words in it](PROTOCOL.md#languages). It
   never receives the whole set.
-- **`words` is keyed by language tag** (BCP 47, such as `en`, `mi` or `pt-BR`). `en` is required and must be
-  complete, or registration fails. Any other language may leave phrases out.
+- **`words` is keyed by language tag** (BCP 47, such as `en`, `mi` or `pt-BR`): a language, and maybe a script and a
+  region. Only the canonical form is taken, so `en-us` is refused, as `en-US` would be the same language twice.
+- **`en` is required and must be complete,** or registration fails. Any other language may leave phrases out. A type's
+  phrases are `name` and `count` for now. The fields that come later add more.
 - **Core fills the gaps, phrase by phrase:** the language asked for, then the same without its region, then
   `en`. Services will gain languages at different times, so a screen may be mixed for a while.
 - **Whole phrases, never pieces.** "Reply by email to {name}" is one phrase. It can't be built from "Reply by" and a
   type's name, as word order, gender and plurals differ between languages.
 - **Placeholders and plurals use ICU MessageFormat,** as libraries exist for every platform we might use.
-  `contract` lists each phrase's placeholders. Registration fails if a translation adds or drops one.
+  `contract` lists each phrase's placeholders. Registration fails if a phrase, in any language, adds or drops one. Only
+  `{name}` and `{name, plural, …}` are used, so that every client can fill in every phrase.
+- **A plural uses only the options that its language has,** and always `other`. A number such as `=1` can be used in any
+  language. CLDR, where the library's rules come from, has none for some languages, Māori among them. There only
+  `other` and numbers are allowed: `{count, plural, =1 {…} other {…}}`.
 - **Phrases are plain text.** A client never treats them, or what fills them, as HTML.
 
 ### Private types
@@ -205,7 +240,10 @@ All repeatable. A type keeps its source item until `commit` succeeds. A type in 
 | `POST …/messages:lookup` | Finds a message by address and canary ID, among the newest at that address, with its labels. For [`ses-mail`'s canary](SES-MAIL-CHANGES.md#7-the-canary-checks-jmail), which needs no knowledge of email's thread keys |
 
 **Errors:** `invalidRequest` (don't retry: set it aside), `notFound`, `conflict` (start again from `prepare`) and
-`serverFail` (retry). An account over quota still accepts incoming messages, and raises an alarm.
+`serverFail` (retry). **For a type that isn't [registered](#1-registration),** `prepare` and `commit` answer `conflict`
+with `"fields": [{ "in": "path", "name": "type" }]`: register, then start again. No other `conflict` of theirs has
+`fields`. `addresses:resolve` answers any type. An account over quota still accepts incoming messages, and raises an
+alarm.
 
 ### Looking up an address
 
@@ -263,8 +301,8 @@ The request is [the envelope](#the-envelope). The answer, once core has the mess
   over 1e125 in size.
 - **An account that doesn't exist is `notFound`.**
 - **It is safe to repeat at any time,** as after a lost answer. A repeat gets the same answer.
-- **For now each message starts a thread,** and core doesn't check that [the type is registered](#1-registration) or that
-  the message was purged. Those come in steps 4.4, 3.9 and 9.3 of the [plan](../IMPLEMENTATION-PLAN.md).
+- **For now each message starts a thread,** and core doesn't check that the message was purged. Those come in steps 4.4
+  and 9.3 of the [plan](../IMPLEMENTATION-PLAN.md).
 
 ### Message ID and duplicates
 
@@ -467,7 +505,7 @@ A type with `"settings": true` gets one JSON document for each account, at most 
 ## Compatibility
 
 - Within `contractVersion` 1, only optional fields are added. Unknown fields are ignored, in the envelope and in
-  `content.json`. In every other request they [get a 400](PROTOCOL.md#errors).
+  `content.json`. In every other request, a manifest too, they [get a 400](PROTOCOL.md#errors).
 - Core accepts versions N and N−1.
 - [`typekit`](../../../typekit/README.md#tests) holds a fake core server that enforces the schemas, so a type's tests run
   on a laptop.

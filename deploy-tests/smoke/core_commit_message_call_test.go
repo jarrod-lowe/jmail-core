@@ -55,7 +55,7 @@ func (m madeUpMessage) uploadAll(t *testing.T, except string) {
 		})
 	}
 	reply := smoke.Core(t).PrepareMessage(smoke.CorePrepareMessageRequest{
-		Type: "madeup", Acct: madeup.Account, Body: map[string]any{"dedupeKey": m.key, "files": files},
+		Type: madeUpType, Acct: madeup.Account, Body: map[string]any{"dedupeKey": m.key, "files": files},
 	})
 	reply.Answered()
 	fits(t, "prepareMessage", reply)
@@ -78,7 +78,7 @@ func (m madeUpMessage) uploadAll(t *testing.T, except string) {
 }
 
 func (m madeUpMessage) request(account, delivery string) smoke.CoreCommitMessageRequest {
-	return smoke.CoreCommitMessageRequest{Type: "madeup", Acct: account, Body: map[string]any{
+	return smoke.CoreCommitMessageRequest{Type: madeUpType, Acct: account, Body: map[string]any{
 		"contractVersion": 1, "dedupeKey": m.key, "deliveryId": delivery, "direction": "in",
 		"sortAt": time.Now().UTC().Format(time.RFC3339Nano), "senderVerified": "unknown", "title": "Made up",
 		"participants": []any{map[string]any{"role": "from", "address": map[string]any{"kind": madeup.AddressKind, "value": madeup.Address}}},
@@ -109,7 +109,7 @@ func storedAt(t *testing.T, reply *deploytest.Reply) committed {
 }
 
 func TestCoreCommitMessageOnce(t *testing.T) {
-	beMember(t) // which makes sure that the account is there
+	beType(t) // which makes sure that the type and the account are there
 	m := newMessage(t)
 	m.uploadAll(t, "")
 	first := storedAt(t, smoke.Core(t).CommitMessage(m.request(madeup.Account, "d1")))
@@ -137,7 +137,7 @@ func TestCoreCommitMessageOnce(t *testing.T) {
 
 // The same delivery, several times at once, is one message. This is how DynamoDB's real conflicts are tried.
 func TestCoreCommitMessageManyAtOnce(t *testing.T) {
-	beMember(t)
+	beType(t)
 	m := newMessage(t)
 	m.uploadAll(t, "")
 	request := m.request(madeup.Account, "d1")
@@ -160,7 +160,7 @@ func TestCoreCommitMessageManyAtOnce(t *testing.T) {
 }
 
 func TestCoreCommitMessageNeedsItsFiles(t *testing.T) {
-	beMember(t)
+	beType(t)
 	m := newMessage(t)
 	m.uploadAll(t, "raw")
 	reply := smoke.Core(t).CommitMessage(m.request(madeup.Account, "d1"))
@@ -174,6 +174,7 @@ func TestCoreCommitMessageNeedsItsFiles(t *testing.T) {
 }
 
 func TestCoreCommitMessageForNoAccount(t *testing.T) {
+	beType(t)
 	reply := smoke.Core(t).CommitMessage(newMessage(t).request("madeup0", "d1"))
 	reply.Answered()
 	fits(t, "commitMessage", reply)

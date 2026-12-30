@@ -293,6 +293,74 @@ type Hints struct {
 	Canary *string `json:"canary,omitzero"`
 }
 
+// Manifest is components.schemas.Manifest in the API's document.
+//
+// What a type of message says about itself. At most 256,000 bytes
+type Manifest struct {
+	// The name of the type that registers
+	Type string `json:"type"`
+	// The version of the contract that it follows
+	ContractVersion ManifestContractVersion `json:"contractVersion"`
+	// The name of a picture. Each client draws its own
+	Icon ManifestIcon `json:"icon"`
+	// What a message of the type means
+	Tone ManifestTone `json:"tone"`
+	// Who can ever see a message: those in it, or only those with access to the account. It can never change
+	Audience ManifestAudience `json:"audience"`
+	// The kinds of address that the type's messages have. Left out for a type with none
+	AddressKinds []string `json:"addressKinds,omitzero"`
+	// Which version of the type's own schema the detail in content.json follows
+	DetailSchema *string `json:"detailSchema,omitzero"`
+	// Whether the messages have text worth summarising
+	Summarise bool `json:"summarise"`
+	// What a person reads, by language: a tag of BCP 47 in its canonical form, with a language, and maybe a script and a
+	// region. `en` has to be there, with every phrase. Another language may leave some out.
+	Words map[string]Phrases `json:"words"`
+}
+
+// ManifestAudience is components.schemas.Manifest.properties.audience in the API's document.
+//
+// Who can ever see a message: those in it, or only those with access to the account. It can never change
+type ManifestAudience string
+
+// The values of ManifestAudience.
+const (
+	ManifestAudienceParticipants ManifestAudience = "participants"
+	ManifestAudienceAccount      ManifestAudience = "account"
+)
+
+// ManifestContractVersion is components.schemas.Manifest.properties.contractVersion in the API's document.
+//
+// The version of the contract that it follows
+type ManifestContractVersion int64
+
+// The values of ManifestContractVersion.
+const (
+	ManifestContractVersion1 ManifestContractVersion = 1
+)
+
+// ManifestIcon is components.schemas.Manifest.properties.icon in the API's document.
+//
+// The name of a picture. Each client draws its own
+type ManifestIcon string
+
+// The values of ManifestIcon.
+const (
+	ManifestIconEnvelope ManifestIcon = "envelope"
+	ManifestIconMessage  ManifestIcon = "message"
+)
+
+// ManifestTone is components.schemas.Manifest.properties.tone in the API's document.
+//
+// What a message of the type means
+type ManifestTone string
+
+// The values of ManifestTone.
+const (
+	ManifestTonePlain   ManifestTone = "plain"
+	ManifestTonePrivate ManifestTone = "private"
+)
+
 // Outcome is components.schemas.Outcome in the API's document.
 //
 // Failed is an error that is not a refusal, so it proves nothing
@@ -346,6 +414,20 @@ const (
 	ParticipantRoleCc   ParticipantRole = "cc"
 	ParticipantRoleBcc  ParticipantRole = "bcc"
 )
+
+// Phrase is components.schemas.Phrase in the API's document.
+//
+// Plain text in ICU MessageFormat. `name` is what the type is called. `count` is how many messages there are, with
+// the plural `count`
+type Phrase string
+
+// Phrases is components.schemas.Phrases in the API's document.
+//
+// A type's words in one language
+type Phrases struct {
+	Name  *Phrase `json:"name,omitzero"`
+	Count *Phrase `json:"count,omitzero"`
+}
 
 // Preparation is components.schemas.Preparation in the API's document.
 //

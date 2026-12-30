@@ -20,7 +20,8 @@ func TestTypesMatchSchemas(t *testing.T) {
 	c := comparer{t, stringConstants(t)}
 	c.compare("envelope", reflect.TypeFor[Envelope](), envelopeSchema, envelopeSchema)
 	c.compare("content", reflect.TypeFor[Content](), contentSchema, contentSchema)
-	for _, s := range []*schema{envelopeSchema, contentSchema} {
+	c.compare("manifest", reflect.TypeFor[Manifest](), manifestSchema, manifestSchema)
+	for _, s := range []*schema{envelopeSchema, contentSchema, manifestSchema} {
 		if v := s.Properties["contractVersion"].Const; v == nil || *v != Version {
 			t.Errorf("%s: contractVersion is not Version, %d", s.Title, Version)
 		}
@@ -53,12 +54,19 @@ func (c comparer) compare(path string, typ reflect.Type, s, root *schema) {
 	switch s.Type[0] {
 	case "object":
 		switch {
-		case s.AdditionalProperties != nil:
-			is(typ == reflect.TypeFor[map[string]any]())
-		case s.Properties == nil:
+		case s.AdditionalProperties == nil && s.Properties == nil:
 			is(typ == reflect.TypeFor[jsontext.Value]())
 		case typ.Kind() == reflect.Struct:
 			c.compareFields(path, typ, s, root)
+		case typ == reflect.TypeFor[map[string]any]():
+			is(s.AdditionalProperties != nil)
+		case typ.Kind() == reflect.Map && s.AdditionalProperties != nil:
+			if other := s.AdditionalProperties.schema; other != nil {
+				c.compare(path+".*", typ.Elem(), other, root)
+			}
+			for name, property := range s.Properties {
+				c.compare(path+"."+name, typ.Elem(), property, root)
+			}
 		default:
 			is(false)
 		}
@@ -117,12 +125,16 @@ func (c comparer) compareFields(path string, typ reflect.Type, s, root *schema) 
 // stringConstants gives the values of the constants of each named type, sorted.
 func stringConstants(t *testing.T) map[string][]string {
 	t.Helper()
-	file, err := parser.ParseFile(token.NewFileSet(), "contract.go", nil, 0)
-	if err != nil {
-		t.Fatal(err)
+	var decls []ast.Decl
+	for _, name := range []string{"contract.go", "manifest.go"} {
+		file, err := parser.ParseFile(token.NewFileSet(), name, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		decls = append(decls, file.Decls...)
 	}
 	found := map[string][]string{}
-	for _, decl := range file.Decls {
+	for _, decl := range decls {
 		group, ok := decl.(*ast.GenDecl)
 		if !ok || group.Tok != token.CONST {
 			continue
@@ -145,7 +157,7 @@ func stringConstants(t *testing.T) map[string][]string {
 }
 
 func TestSchemasAreGivenAsCopies(t *testing.T) {
-	for _, give := range []func() []byte{EnvelopeSchema, ContentSchema} {
+	for _, give := range []func() []byte{EnvelopeSchema, ContentSchema, ManifestSchema} {
 		give()[0] = 'x'
 		if give()[0] != '{' {
 			t.Error("a caller can change the schema")
@@ -159,7 +171,11 @@ func TestLoadRefusesWhatItCannotCheck(t *testing.T) {
 		"unknown keyword":         `{"type": "string", "contentEncoding": "base64"}`,
 		"unknown keyword, deeper": `{"properties": {"a": {"items": {"not": {}}}}}`,
 		"unknown keyword in defs": `{"$defs": {"a": {"minItems": 1}}}`,
-		"schema that is a yes/no": `{"additionalProperties": false}`,
+		"schema that is a no":     `{"items": false}`,
+		"schema that is a yes":    `{"additionalProperties": true}`,
+		"unknown keyword, others": `{"additionalProperties": {"not": {}}}`,
+		"ref to nothing, others":  `{"additionalProperties": {"$ref": "#/$defs/none"}}`,
+		"required, not in ref":    `{"$ref": "#/$defs/a", "$defs": {"a": {}}, "required": ["b"]}`,
 		"schema that is null":     `{"properties": {"a": null}}`,
 		"unknown type":            `{"type": "text"}`,
 		"unknown format":          `{"format": "uri"}`,

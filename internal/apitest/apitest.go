@@ -86,8 +86,9 @@ func read(raw []byte) (*document, error) {
 	}
 	var errs []error
 	if d.validator, errs = validator.NewValidator(parsed, config.WithStrictMode(),
-		// A signature's, and an envelope's variables, whose names are the type's own.
-		config.WithStrictIgnoredHeadersExtra("X-Amz-Date", "X-Amz-Security-Token"), config.WithStrictIgnorePaths("$.body.variables.*"),
+		// A signature's, and what has names that aren't in the document: a type's own variables, and the languages of words.
+		config.WithStrictIgnoredHeadersExtra("X-Amz-Date", "X-Amz-Security-Token"),
+		config.WithStrictIgnorePaths("$.body.variables.*", "$.body.words.*"),
 	); len(errs) > 0 {
 		return nil, fmt.Errorf("the API's document: %w", errs[0])
 	}

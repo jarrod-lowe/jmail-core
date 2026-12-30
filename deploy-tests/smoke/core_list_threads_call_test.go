@@ -59,7 +59,7 @@ func startup(t *testing.T) startupReply {
 }
 
 func TestCoreListThreadsHasANewMessageFirst(t *testing.T) {
-	beMember(t)
+	beType(t)
 	before := startup(t).Accounts[0].Totals.Inbox
 	m := newMessage(t)
 	m.uploadAll(t, "")

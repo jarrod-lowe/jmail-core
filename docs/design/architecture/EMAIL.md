@@ -92,9 +92,27 @@ long for `content.json`, and `content.json` itself.
 - **The sanitiser must be safe on its own,** as core can't make a client do more. A careful client adds a second
   defence: a frame whose sandbox allows neither scripts nor same-origin, with a policy that blocks remote loads the
   sanitiser missed, such as a CSS `url()`.
-- **Text for search and summaries:** two versions, with and without quoted replies and signatures.
-  Text a person can't see is removed from both. The rules are in `spikes/summary/`, which is a
-  record to learn from, not code to import.
+- **Text for search and summaries:** two versions, with and without quoted replies and signatures, and [both are always
+  kept](TYPE-CONTRACT.md#contentjson). The owner agreed on 2026-12-30 that:
+  - **Text a person can't see is removed from both,** and from the preview: what is invisible, tiny, off the screen or
+    the colour of its background, whether an element or a style sheet says so.
+    [go-premailer](https://github.com/vanng822/go-premailer) finds what the style sheets apply to, and
+    [csscolorparser](https://github.com/mazznoer/csscolorparser) reads colours. Where it can't tell, the text stays.
+    The rules come from [`spikes/summary/`](../../../spikes/summary/README.md#hidden-instructions), which is a
+    record to learn from, not code to import. Unlike there, text that only Outlook hides stays, as newsletters do that
+    to buttons.
+  - **The short version loses only what a reply quotes.** Forwarded text stays, and so do answers written between
+    quoted lines. Outlook writes a reply and a forward the same way, so there the subject decides (`FW:` or `Fwd:`).
+  - **If it isn't clear, the quote stays,** as losing real text is worse. If nothing would be left, the short version is
+    the same as the full one.
+  - **Signatures go only if they are marked:** by a `--` line, by the mail program in the HTML, or as "Sent from my
+    iPhone". Any other is guesswork.
+  - **The rules for quotes are our own,** as no Go library was good enough: all three that were tried cut newsletters
+    short, and none has had a release since 2023. In HTML they go by the marks of Gmail, Outlook, Apple Mail,
+    Thunderbird and Yahoo. In plain text, by `>` lines with the line above them that says who wrote it, in any language,
+    and by Outlook's From, Sent, To and Subject lines, in English and only in a reply, as bookings have such lines too.
+  - An answer typed below Outlook's header is lost from the short version, as nothing there tells it from the quote. The
+    full version has it.
 - **A better parser later:** run the raw files through it again and replace the content with
   `PUT …/content`. Core then re-indexes and re-summarises.
 

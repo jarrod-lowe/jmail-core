@@ -29,17 +29,21 @@ var client = &http.Client{
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
-// post makes a signed call to core, and reads the reply.
-func (c *Client) post(ctx context.Context, call Call, path string, body, reply any) error {
+// ask makes a signed call to core, and reads the reply. If reply is nil, there should be none.
+func (c *Client) ask(ctx context.Context, call Call, method, path string, body, reply any) error {
 	data, err := json.Marshal(body)
 	if err != nil {
 		return &Error{Call: CallCheck, what: "the request can't be written as JSON"} // the cause could have a value in it
+	}
+	want := http.StatusOK
+	if reply == nil {
+		want = http.StatusNoContent
 	}
 	hash := sha256.Sum256(data)
 	return c.try(ctx, call, func() error {
 		ctx, cancel := context.WithTimeout(ctx, coreTimeout)
 		defer cancel()
-		request, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url+"/sys/v1/types/"+c.kind+path, bytes.NewReader(data))
+		request, err := http.NewRequestWithContext(ctx, method, c.url+"/sys/v1/types/"+c.kind+path, bytes.NewReader(data))
 		if err != nil {
 			return &Error{Call: CallCheck, what: "the request can't be made"}
 		}
@@ -56,8 +60,11 @@ func (c *Client) post(ctx context.Context, call Call, path string, body, reply a
 		if err != nil {
 			return err
 		}
-		if status != http.StatusOK {
+		if status != want {
 			return refusal(call, status, answer)
+		}
+		if reply == nil {
+			return nil
 		}
 		if err := json.Unmarshal(answer, reply); err != nil {
 			return &Error{Call: call, what: "core's answer can't be read"}

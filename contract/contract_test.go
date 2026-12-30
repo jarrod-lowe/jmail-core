@@ -25,6 +25,10 @@ var parsers = map[string]func(t *testing.T, data []byte) error{
 		c, err := ParseContent(data)
 		return again(t, c, err, Content.Validate, ParseContent)
 	},
+	"manifest": func(t *testing.T, data []byte) error {
+		m, err := ParseManifest(data)
+		return again(t, m, err, Manifest.Validate, ParseManifest)
+	},
 }
 
 func again[T any](t *testing.T, v T, err error, validate func(T) error, parse func([]byte) (T, error)) error {
@@ -278,13 +282,19 @@ func TestSize(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	envelope, content = fill(envelope, 1_000_000), fill(content, 1_000_000)
+	manifest := samples(t, "manifest/good")["minimal"]
+	envelope, content, manifest = fill(envelope, 1_000_000), fill(content, 1_000_000), fill(manifest, 256_000)
 	if _, err := ParseEnvelope(envelope); err != nil {
 		t.Error(err)
 	}
 	if _, err := ParseContent(content); err != nil {
 		t.Error(err)
 	}
+	if _, err := ParseManifest(manifest); err != nil {
+		t.Error(err)
+	}
+	_, err = ParseManifest(append(manifest, ' '))
+	wantError(t, err, "", "at most 256000 bytes")
 	_, err = ParseEnvelope(append(envelope, ' '))
 	wantError(t, err, "", "at most 1000000 bytes")
 	_, err = ParseContent(append(content, ' '))

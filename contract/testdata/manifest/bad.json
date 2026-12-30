@@ -1,0 +1,245 @@
+{
+  "missing-type": {
+    "path": "",
+    "rule": "required type"
+  },
+  "missing-contractversion": {
+    "path": "",
+    "rule": "required contractVersion"
+  },
+  "missing-icon": {
+    "path": "",
+    "rule": "required icon"
+  },
+  "missing-tone": {
+    "path": "",
+    "rule": "required tone"
+  },
+  "missing-audience": {
+    "path": "",
+    "rule": "required audience"
+  },
+  "missing-summarise": {
+    "path": "",
+    "rule": "required summarise"
+  },
+  "missing-words": {
+    "path": "",
+    "rule": "required words"
+  },
+  "version-2": {
+    "path": "/contractVersion",
+    "rule": "const 1"
+  },
+  "type-capital": {
+    "path": "/type",
+    "rule": "pattern ^[a-z][a-zA-Z0-9]{0,31}$"
+  },
+  "icon": {
+    "path": "/icon",
+    "rule": "enum envelope, message"
+  },
+  "tone": {
+    "path": "/tone",
+    "rule": "enum plain, private"
+  },
+  "audience": {
+    "path": "/audience",
+    "rule": "enum participants, account"
+  },
+  "summarise-text": {
+    "path": "/summarise",
+    "rule": "type boolean"
+  },
+  "address-kind": {
+    "path": "/addressKinds/0",
+    "rule": "pattern ^[a-z][a-zA-Z0-9]{0,31}$"
+  },
+  "detail-schema-no-version": {
+    "path": "/detailSchema",
+    "rule": "pattern ^[a-z][a-z0-9-]*/[1-9][0-9]*$"
+  },
+  "unknown-field": {
+    "path": "",
+    "rule": "additionalProperties false: only addressKinds, audience, contractVersion, detailSchema, icon, summarise, tone, type, words"
+  },
+  "field-of-a-later-step": {
+    "path": "",
+    "rule": "additionalProperties false: only addressKinds, audience, contractVersion, detailSchema, icon, summarise, tone, type, words"
+  },
+  "unknown-phrase": {
+    "path": "/words/en",
+    "rule": "additionalProperties false: only count, name"
+  },
+  "unknown-phrase-other-language": {
+    "path": "/words/mi",
+    "rule": "additionalProperties false: only count, name"
+  },
+  "no-en": {
+    "path": "/words",
+    "rule": "required en"
+  },
+  "en-no-count": {
+    "path": "/words/en",
+    "rule": "required count"
+  },
+  "en-no-name": {
+    "path": "/words/en",
+    "rule": "required name"
+  },
+  "phrase-empty": {
+    "path": "/words/en/name",
+    "rule": "minLength 1"
+  },
+  "phrase-list": {
+    "path": "/words/en/name",
+    "rule": "type string"
+  },
+  "language-lowercase-region": {
+    "path": "/words",
+    "rule": "propertyNames pattern ^[a-z]{2,3}(-[A-Z][a-z]{3})?(-([A-Z]{2}|[0-9]{3}))?$"
+  },
+  "language-underscore": {
+    "path": "/words",
+    "rule": "propertyNames pattern ^[a-z]{2,3}(-[A-Z][a-z]{3})?(-([A-Z]{2}|[0-9]{3}))?$"
+  },
+  "language-old-tag": {
+    "path": "/words/iw",
+    "rule": "a known language, in the canonical form of its tag (BCP 47)",
+    "beyondSchema": true
+  },
+  "language-three-letters": {
+    "path": "/words/eng",
+    "rule": "a known language, in the canonical form of its tag (BCP 47)",
+    "beyondSchema": true
+  },
+  "language-unknown": {
+    "path": "/words/xx",
+    "rule": "a known language, in the canonical form of its tag (BCP 47)",
+    "beyondSchema": true
+  },
+  "language-none": {
+    "path": "/words/und",
+    "rule": "a known language, in the canonical form of its tag (BCP 47)",
+    "beyondSchema": true
+  },
+  "region-unknown": {
+    "path": "/words/en-YY",
+    "rule": "a known language, in the canonical form of its tag (BCP 47)",
+    "beyondSchema": true
+  },
+  "phrase-blank": {
+    "path": "/words/en/name",
+    "rule": "text that is not blank, also in each option of a plural",
+    "beyondSchema": true
+  },
+  "plural-option-blank": {
+    "path": "/words/en/count",
+    "rule": "text that is not blank, also in each option of a plural",
+    "beyondSchema": true
+  },
+  "count-no-placeholder": {
+    "path": "/words/en/count",
+    "rule": "placeholders {count, plural}",
+    "beyondSchema": true
+  },
+  "count-not-plural": {
+    "path": "/words/en/count",
+    "rule": "placeholders {count, plural}",
+    "beyondSchema": true
+  },
+  "count-quoted": {
+    "path": "/words/en/count",
+    "rule": "placeholders {count, plural}",
+    "beyondSchema": true
+  },
+  "count-other-placeholder": {
+    "path": "/words/en/count",
+    "rule": "placeholders {count, plural}",
+    "beyondSchema": true
+  },
+  "count-other-name": {
+    "path": "/words/en/count",
+    "rule": "placeholders {count, plural}",
+    "beyondSchema": true
+  },
+  "name-placeholder": {
+    "path": "/words/en/name",
+    "rule": "placeholders none",
+    "beyondSchema": true
+  },
+  "translation-drops-placeholder": {
+    "path": "/words/mi/count",
+    "rule": "placeholders {count, plural}",
+    "beyondSchema": true
+  },
+  "translation-adds-placeholder": {
+    "path": "/words/mi/name",
+    "rule": "placeholders none",
+    "beyondSchema": true
+  },
+  "count-number": {
+    "path": "/words/en/count",
+    "rule": "only {name} and {name, plural, …}, no other ICU arguments",
+    "beyondSchema": true
+  },
+  "count-select": {
+    "path": "/words/en/count",
+    "rule": "only {name} and {name, plural, …}, no other ICU arguments",
+    "beyondSchema": true
+  },
+  "count-ordinal": {
+    "path": "/words/en/count",
+    "rule": "only {name} and {name, plural, …}, no other ICU arguments",
+    "beyondSchema": true
+  },
+  "count-offset": {
+    "path": "/words/en/count",
+    "rule": "only {name} and {name, plural, …}, no other ICU arguments",
+    "beyondSchema": true
+  },
+  "plural-not-of-language": {
+    "path": "/words/en/count",
+    "rule": "plural options one, other, or a number such as =1",
+    "beyondSchema": true
+  },
+  "plural-no-rules": {
+    "path": "/words/mi/count",
+    "rule": "plural options other, or a number such as =1",
+    "beyondSchema": true
+  },
+  "plural-no-other": {
+    "path": "/words/en/count",
+    "rule": "ICU MessageFormat: missing the mandatory 'other' option",
+    "beyondSchema": true
+  },
+  "plural-option-twice": {
+    "path": "/words/en/count",
+    "rule": "ICU MessageFormat: duplicate option",
+    "beyondSchema": true
+  },
+  "phrase-not-closed": {
+    "path": "/words/en/name",
+    "rule": "ICU MessageFormat: unexpected EOF",
+    "beyondSchema": true
+  },
+  "phrase-closes-nothing": {
+    "path": "/words/en/name",
+    "rule": "ICU MessageFormat: unexpected token",
+    "beyondSchema": true
+  },
+  "quote-not-closed": {
+    "path": "/words/en/name",
+    "rule": "ICU MessageFormat: unclosed quote",
+    "beyondSchema": true
+  },
+  "not-an-object": {
+    "path": "",
+    "rule": "type object"
+  },
+  "name-twice": {
+    "path": "",
+    "rule": "not JSON: a name is there twice",
+    "beyondSchema": true
+  }
+}

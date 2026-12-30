@@ -18,6 +18,7 @@ func dispatcher(t *testing.T, caller limits.Limits) *httpapi.Dispatcher {
 	account := httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"}
 	return apitest.Dispatcher(t, "ingest", h, map[string]httpapi.Route{
 		resolve:     apitest.Route(t, "ingest", "resolveAddresses", h.ResolveAddresses, kind),
+		putManifest: apitest.Route(t, "ingest", "putManifest", h.PutManifest, kind),
 		prepare:     apitest.Route(t, "ingest", "prepareMessage", h.PrepareMessage, kind, account),
 		commit:      apitest.Route(t, "ingest", "commitMessage", h.CommitMessage, kind, account),
 		checkLimits: apitest.Route(t, "ingest", "checkAccountLimits", h.CheckAccountLimits, account),

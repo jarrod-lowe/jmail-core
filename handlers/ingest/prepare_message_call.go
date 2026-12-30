@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/intake"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/registry"
 	api "github.com/jarrod-lowe/jmail-core/rdk-managed/api/ingest"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/lambda/ingest/limits"
 )
@@ -31,6 +32,13 @@ func (h *Handler) PrepareMessage(
 		if f.Charset != nil {
 			files[i].Charset = *f.Charset
 		}
+	}
+	_, err := h.manifestOf(ctx, request.Type, caller)
+	if errors.Is(err, registry.ErrNotRegistered) {
+		return api.PrepareMessage409{Body: notRegistered()}, nil
+	}
+	if err != nil {
+		return nil, err
 	}
 	config, err := caller.OneAccount(ctx)
 	if err != nil {

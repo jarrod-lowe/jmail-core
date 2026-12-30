@@ -17,14 +17,15 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/madeup"
+	"github.com/jarrod-lowe/jmail-core/internal/madeup/madeuptype"
 	"github.com/jarrod-lowe/jmail-core/internal/testlogin"
 	"github.com/jarrod-lowe/jmail-core/typekit"
 )
 
 const sampleType = "sample" // a made-up type of message
 
-// sample sends a new made-up message to the first made-up account, as a message type does, and looks for it with GET
-// /threads, which takes a login: the one for tests. The message stays there.
+// sample does what a message type does: it registers, and sends a new made-up message, to the first made-up account.
+// Then it looks for that with GET /threads, which takes a login: the one for tests. The message stays there.
 func sample(ctx context.Context, args []string, out io.Writer, o outside) error {
 	flags := flag.NewFlagSet("sample", flag.ContinueOnError)
 	env := flags.String("env", "", "the environment, which can only be test")
@@ -56,6 +57,9 @@ func sample(ctx context.Context, args []string, out io.Writer, o outside) error 
 	}
 	client, err := typekit.New(api.url, sampleType, cfg)
 	if err != nil {
+		return err
+	}
+	if err := client.Register(ctx, madeuptype.Manifest(sampleType)); err != nil {
 		return err
 	}
 	stored, err := client.Store(ctx, madeup.Account, sampleMessage(time.Now()))

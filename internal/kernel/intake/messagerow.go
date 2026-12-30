@@ -60,6 +60,7 @@ func (d *delivery) messageRow(thread string) (rows.Item, error) {
 		}
 	}
 	item["type"] = rows.Text(d.kind)
+	item["audience"] = rows.Text(string(d.audience)) // here, so that whatever the type registers later doesn't change it
 	item[threadID] = rows.Text(thread)
 	item["read"] = &types.AttributeValueMemberBOOL{Value: e.Direction == contract.DirectionOut}
 	item[deliveryIDs] = listOf([]types.AttributeValue{rows.Text(e.DeliveryID)})

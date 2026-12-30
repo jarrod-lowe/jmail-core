@@ -39,23 +39,15 @@ func Route[Request, Reply, Limits any](
 	t testing.TB, function, name string, method func(context.Context, Request, Limits) (Reply, error), parameters ...httpapi.Parameter,
 ) httpapi.Route {
 	t.Helper()
-	_, code, found := strings.Cut(generatedFile(t, function, "dispatch.go"), strconv.Quote(name)+",\n")
-	if !found {
-		t.Fatalf("rdk has no call %s", name)
-	}
-	code, _, _ = strings.Cut(code, "Call: ")
+	code := generatedRoute(t, function, name)
 	r := httpapi.Route{
 		Name: name, Auth: httpapi.IAM, Request: "request." + strings.ToUpper(name[:1]) + name[1:], Parameters: parameters,
 	}
 	if of := scope.FindStringSubmatch(code); of != nil {
 		r.Auth, r.Scope = httpapi.Token, of[1]
 	}
-	if most := bodyLimit.FindStringSubmatch(code); most != nil {
-		bytes, err := strconv.Atoi(most[1])
-		if err != nil {
-			t.Fatal(err)
-		}
-		r.Body = &httpapi.Body{ContentType: "application/json", MaxBytes: bytes}
+	if most := MaxBytes(t, function, name); most > 0 {
+		r.Body = &httpapi.Body{ContentType: "application/json", MaxBytes: most}
 	}
 	r.Call = func(ctx context.Context, in *httpapi.Input) (httpapi.Reply, error) {
 		var request Request
@@ -78,6 +70,31 @@ func Route[Request, Reply, Limits any](
 		return out, nil
 	}
 	return r
+}
+
+// MaxBytes is the biggest body that rdk takes for a call, or 0 if the call has none.
+func MaxBytes(t testing.TB, function, name string) int {
+	t.Helper()
+	most := bodyLimit.FindStringSubmatch(generatedRoute(t, function, name))
+	if most == nil {
+		return 0
+	}
+	bytes, err := strconv.Atoi(most[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return bytes
+}
+
+// generatedRoute is what rdk's code says of a call, before how it runs it.
+func generatedRoute(t testing.TB, function, name string) string {
+	t.Helper()
+	_, code, found := strings.Cut(generatedFile(t, function, "dispatch.go"), strconv.Quote(name)+",\n")
+	if !found {
+		t.Fatalf("rdk has no call %s", name)
+	}
+	code, _, _ = strings.Cut(code, "Call: ")
+	return code
 }
 
 func generatedFile(t testing.TB, function, name string) string {

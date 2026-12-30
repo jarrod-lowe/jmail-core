@@ -19,9 +19,12 @@ import (
 //
 // It is an interface so that a test of the handler can have its own.
 type Limits interface {
-	// Directory is the limit directory: Who owns which address, and nothing else. For a call that comes before the account is known
+	// Directory is the limit directory: Who owns which address, and what each type registered, and nothing else. Neither is an account's
 	// It is the same for every caller.
 	Directory(ctx context.Context) (aws.Config, error)
+	// Manifests is the limit manifests: What each type registered, to read and write, and nothing else
+	// It is the same for every caller.
+	Manifests(ctx context.Context) (aws.Config, error)
 	// OneAccount is the limit one-account: The rows of the account that the call names, and adding files to it
 	// It is for the {acct} in the call's path, which the caller chooses. For a call without one, it gives
 	// an error.
@@ -40,7 +43,13 @@ type Handler[In, Out any] interface {
 
 var limitDirectory = lambdalimits.Limit{
 	Name:   "directory",
-	Policy: `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["dynamodb:BatchGetItem","dynamodb:ConditionCheckItem","dynamodb:GetItem","dynamodb:Query"],"Resource":"${env:MAIN_TABLE_ARN}","Condition":{"ForAllValues:StringLike":{"dynamodb:LeadingKeys":"ADDR#*"},"Null":{"dynamodb:LeadingKeys":"false"}}}]}`,
+	Policy: `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["dynamodb:BatchGetItem","dynamodb:ConditionCheckItem","dynamodb:GetItem","dynamodb:Query"],"Resource":"${env:MAIN_TABLE_ARN}","Condition":{"ForAllValues:StringLike":{"dynamodb:LeadingKeys":"ADDR#*"},"Null":{"dynamodb:LeadingKeys":"false"}}},{"Effect":"Allow","Action":["dynamodb:BatchGetItem","dynamodb:ConditionCheckItem","dynamodb:GetItem","dynamodb:Query"],"Resource":"${env:MAIN_TABLE_ARN}","Condition":{"ForAllValues:StringLike":{"dynamodb:LeadingKeys":"MODULES"},"Null":{"dynamodb:LeadingKeys":"false"}}}]}`,
+	Values: []lambdalimits.Value{},
+}
+
+var limitManifests = lambdalimits.Limit{
+	Name:   "manifests",
+	Policy: `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["dynamodb:BatchGetItem","dynamodb:ConditionCheckItem","dynamodb:GetItem","dynamodb:Query","dynamodb:BatchWriteItem","dynamodb:DeleteItem","dynamodb:PutItem","dynamodb:UpdateItem"],"Resource":"${env:MAIN_TABLE_ARN}","Condition":{"ForAllValues:StringLike":{"dynamodb:LeadingKeys":"MODULES"},"Null":{"dynamodb:LeadingKeys":"false"}}}]}`,
 	Values: []lambdalimits.Value{},
 }
 
@@ -63,6 +72,7 @@ var limitStoredFiles = lambdalimits.Limit{
 // Reader finds out who the caller is. It is for the generated main, which makes it once.
 type Reader[In any] struct {
 	limitDirectory   *lambdalimits.Limiter[In]
+	limitManifests   *lambdalimits.Limiter[In]
 	limitOneAccount  *lambdalimits.Limiter[In]
 	limitStoredFiles *lambdalimits.Limiter[In]
 }
@@ -72,6 +82,9 @@ func New[In any]() (*Reader[In], error) {
 	var r Reader[In]
 	var err error
 	if r.limitDirectory, err = lambdalimits.New[In](limitDirectory); err != nil {
+		return nil, err
+	}
+	if r.limitManifests, err = lambdalimits.New[In](limitManifests); err != nil {
 		return nil, err
 	}
 	if r.limitOneAccount, err = lambdalimits.New[In](limitOneAccount); err != nil {
@@ -91,6 +104,9 @@ func (r *Reader[In]) Read(ctx context.Context, in In) (Limits, error) {
 	if c.limitDirectory, err = r.limitDirectory.Read(ctx, in); err != nil {
 		return nil, err
 	}
+	if c.limitManifests, err = r.limitManifests.Read(ctx, in); err != nil {
+		return nil, err
+	}
 	if c.limitOneAccount, err = r.limitOneAccount.Read(ctx, in); err != nil {
 		return nil, err
 	}
@@ -105,6 +121,9 @@ func Check[In any]() error {
 	if err := lambdalimits.Check[In](limitDirectory); err != nil {
 		return err
 	}
+	if err := lambdalimits.Check[In](limitManifests); err != nil {
+		return err
+	}
 	if err := lambdalimits.Check[In](limitOneAccount); err != nil {
 		return err
 	}
@@ -116,12 +135,17 @@ func Check[In any]() error {
 
 type caller struct {
 	limitDirectory   *lambdalimits.Caller
+	limitManifests   *lambdalimits.Caller
 	limitOneAccount  *lambdalimits.Caller
 	limitStoredFiles *lambdalimits.Caller
 }
 
 func (c caller) Directory(ctx context.Context) (aws.Config, error) {
 	return c.limitDirectory.Config(ctx)
+}
+
+func (c caller) Manifests(ctx context.Context) (aws.Config, error) {
+	return c.limitManifests.Config(ctx)
 }
 
 func (c caller) OneAccount(ctx context.Context) (aws.Config, error) {

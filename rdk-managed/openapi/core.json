@@ -121,6 +121,27 @@
         },
         "description": "There is no such account, or the caller may not know that there is. The kind is `notFound`"
       },
+      "NotRegistered": {
+        "content": {
+          "application/json": {
+            "example": {
+              "error": {
+                "fields": [
+                  {
+                    "in": "path",
+                    "name": "type"
+                  }
+                ],
+                "kind": "conflict"
+              }
+            },
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "description": "The type isn't registered. The kind is `conflict`"
+      },
       "TooMany": {
         "content": {
           "application/json": {
@@ -894,6 +915,118 @@
         ],
         "type": "object"
       },
+      "Manifest": {
+        "additionalProperties": false,
+        "description": "What a type of message says about itself. At most 256,000 bytes",
+        "properties": {
+          "addressKinds": {
+            "description": "The kinds of address that the type's messages have. Left out for a type with none",
+            "examples": [
+              [
+                "madeup"
+              ]
+            ],
+            "items": {
+              "maxLength": 32,
+              "pattern": "^[a-z][a-zA-Z0-9]{0,31}$",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
+          "audience": {
+            "description": "Who can ever see a message: those in it, or only those with access to the account. It can never change\n",
+            "enum": [
+              "participants",
+              "account"
+            ],
+            "examples": [
+              "participants"
+            ],
+            "type": "string"
+          },
+          "contractVersion": {
+            "const": 1,
+            "description": "The version of the contract that it follows",
+            "examples": [
+              1
+            ],
+            "type": "integer"
+          },
+          "detailSchema": {
+            "description": "Which version of the type's own schema the detail in content.json follows",
+            "examples": [
+              "madeup/1"
+            ],
+            "maxLength": 64,
+            "pattern": "^[a-z][a-z0-9-]*/[1-9][0-9]*$",
+            "type": "string"
+          },
+          "icon": {
+            "description": "The name of a picture. Each client draws its own",
+            "enum": [
+              "envelope",
+              "message"
+            ],
+            "examples": [
+              "message"
+            ],
+            "type": "string"
+          },
+          "summarise": {
+            "description": "Whether the messages have text worth summarising",
+            "examples": [
+              true
+            ],
+            "type": "boolean"
+          },
+          "tone": {
+            "description": "What a message of the type means",
+            "enum": [
+              "plain",
+              "private"
+            ],
+            "examples": [
+              "plain"
+            ],
+            "type": "string"
+          },
+          "type": {
+            "description": "The name of the type that registers",
+            "examples": [
+              "madeup"
+            ],
+            "maxLength": 32,
+            "pattern": "^[a-z][a-zA-Z0-9]{0,31}$",
+            "type": "string"
+          },
+          "words": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Phrases"
+            },
+            "description": "What a person reads, by language: a tag of BCP 47 in its canonical form, with a language, and maybe a script and a\nregion. `en` has to be there, with every phrase. Another language may leave some out.\n",
+            "examples": [
+              {
+                "en": {
+                  "count": "{count, plural, one {# made-up message} other {# made-up messages}}",
+                  "name": "Made up"
+                }
+              }
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "type",
+          "contractVersion",
+          "icon",
+          "tone",
+          "audience",
+          "summarise",
+          "words"
+        ],
+        "type": "object"
+      },
       "Outcome": {
         "description": "Failed is an error that is not a refusal, so it proves nothing",
         "enum": [
@@ -1020,6 +1153,28 @@
           "kind",
           "value"
         ],
+        "type": "object"
+      },
+      "Phrase": {
+        "description": "Plain text in ICU MessageFormat. `name` is what the type is called. `count` is how many messages there are, with\nthe plural `count`\n",
+        "examples": [
+          "Made up"
+        ],
+        "maxLength": 1000,
+        "minLength": 1,
+        "type": "string"
+      },
+      "Phrases": {
+        "additionalProperties": false,
+        "description": "A type's words in one language",
+        "properties": {
+          "count": {
+            "$ref": "#/components/schemas/Phrase"
+          },
+          "name": {
+            "$ref": "#/components/schemas/Phrase"
+          }
+        },
         "type": "object"
       },
       "PlaceTotals": {
@@ -1583,7 +1738,7 @@
         }
       ],
       "post": {
-        "description": "Prepare the message and upload its files first. A 409 means that a file is missing, or isn't one that was\npromised last: start again with messages:prepare. A 400 for `/content` means that content.json isn't as the\ncontract says.\n\nA repeat of a delivery changes nothing, and gets the same reply. Another delivery of a message that core has adds\nthe addresses that it was for.\n",
+        "description": "Prepare the message and upload its files first. A 409 with no `fields` means that a file is missing, or isn't one\nthat was promised last: start again with messages:prepare. A 409 that names `type` in the path means that the type\nisn't registered. A 400 for `/content` means that content.json isn't as the contract says.\n\nA repeat of a delivery changes nothing, and gets the same reply. Another delivery of a message that core has adds\nthe addresses that it was for.\n",
         "operationId": "commitMessage",
         "requestBody": {
           "content": {
@@ -1642,7 +1797,7 @@
         }
       ],
       "post": {
-        "description": "A repeat gives the same ID and new links. Files that are already there stay as they are. A message that core\nhas stored already gets no links, as there is nothing left to upload.\n",
+        "description": "A repeat gives the same ID and new links. Files that are already there stay as they are. A message that core\nhas stored already gets no links, as there is nothing left to upload.\n\nA 409 means that the type isn't registered.\n",
         "operationId": "prepareMessage",
         "requestBody": {
           "content": {
@@ -1674,6 +1829,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/NotRegistered"
           },
           "429": {
             "$ref": "#/components/responses/TooMany"
@@ -1733,6 +1891,70 @@
           }
         },
         "summary": "Finds the account that owns the first of some addresses that anybody owns",
+        "tags": [
+          "type"
+        ]
+      }
+    },
+    "/sys/v1/types/{type}/manifest": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Type"
+        }
+      ],
+      "put": {
+        "description": "Core takes no message of a type that isn't registered. A type sends this whenever a function of its own starts, as\nthe same manifest again changes nothing, and a new one takes the place of the last. If core refuses one, the last\ngood one stays.\n\nA 400 names the place that is wrong. A 409 means that the type is registered with another `audience`, which can\nnever change.\n",
+        "operationId": "putManifest",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Manifest"
+              }
+            }
+          },
+          "description": "The manifest. Its `type` is the one in the path",
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The type is registered with this manifest"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": {
+                    "fields": [
+                      {
+                        "in": "body",
+                        "name": "/audience"
+                      }
+                    ],
+                    "kind": "conflict"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The type is registered with another audience. The kind is `conflict`"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          }
+        },
+        "summary": "Registers a type, with what it says about itself",
         "tags": [
           "type"
         ]

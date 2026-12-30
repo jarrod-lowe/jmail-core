@@ -11,9 +11,9 @@ that receives and sends the mail, hands over.
 user pool that people can log in to, and an API with one real call, `GET /v1/startup`. The API doesn't take those logins
 yet. That call reads made-up accounts, each with credentials that reach no other. It can't show any mail.
 The [`jmail` command](#the-jmail-command) logs in and out, and can't call the API yet.
-A message type can ask which account owns an address, and store a message with its files. The operator can claim an
-address for an account.
-It publishes the addresses of the API and the login pages, for the other repositories to find.
+A message type can register, ask which account owns an address, and store a message with its files. The operator can
+claim an address for an account. It publishes the addresses of the API and the login pages, for the other repositories
+to find.
 
 - **Done:** the concept, four candidate architectures, the detailed architecture, and three spikes. The one that
   tested search and the one that chose the summary model have both been torn down. The third runs the design for
@@ -79,8 +79,8 @@ that a pull request gets.
   function while it runs, so ask the owner first.
 - [contract/](contract/README.md): what core and a message type agree on, as JSON Schemas and Go types. A Go module of
   its own, which the type repos use.
-- [typekit/](typekit/README.md): how a message type calls core. Also a Go module of its own. `make sample ENV=test` sends
-  a made-up message with it, which stays there, so ask the owner first.
+- [typekit/](typekit/README.md): how a message type calls core. Also a Go module of its own. `make sample ENV=test`
+  registers a made-up type and sends a made-up message with it, which both stay there, so ask the owner first.
 - [rdk-managed/](rdk-managed/README.md): made by rdk. Never edit it.
 
 The rest is for spikes, in Python, and none of that is a base for production. The tests need no

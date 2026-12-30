@@ -25,8 +25,8 @@ import (
 
 const commit = "POST /sys/v1/types/{type}/accounts/{acct}/messages:commit"
 
-// uploaded is AWS with the account a1, and a message whose only file is there: this content.json. It gives the file's
-// hash too.
+// uploaded is AWS with the made-up type registered, the account a1, and a message whose only file is there: this
+// content.json. It gives the file's hash too.
 func uploaded(t *testing.T, content string) (config aws.Config, contentHash string) {
 	t.Helper()
 	var zipped bytes.Buffer
@@ -42,6 +42,9 @@ func uploaded(t *testing.T, content string) (config aws.Config, contentHash stri
 		TableName: aws.String("main"), Item: rows.SettingsItem("a1", rows.Settings{Language: "en"}),
 	}); err != nil {
 		t.Fatal(err)
+	}
+	if reply := sendWith(t, putManifest, config, "a1", manifestJSON(t, nil)); reply.Status != http.StatusNoContent {
+		t.Fatalf("the type isn't registered: %s", reply.Body)
 	}
 	prepared, err := intake.New(config, "main", "files", "a1").Prepare(t.Context(), "madeup", "k", []intake.File{{
 		ID: "content", Role: "content", Size: int64(zipped.Len()), SHA256: contentHash, MediaType: "application/json",
@@ -140,6 +143,28 @@ func TestCommitMessageWhenAWSFails(t *testing.T) {
 	apitest.Check(t, "commitMessage", reply)
 }
 
+// It isn't the conflict that means that the type should prepare the message again.
+func TestCommitMessageOfATypeThatIsNotRegistered(t *testing.T) {
+	reply := send(t, commit, func(dynamotest.Request) (int, string) { return http.StatusOK, `{}` }, envelope(strings.Repeat("a", 64), ""))
+	if reply.Status != http.StatusConflict || reply.Body != `{"error":{"fields":[{"in":"path","name":"type"}],"kind":"conflict"}}` {
+		t.Errorf("the reply is %d %s", reply.Status, reply.Body)
+	}
+	apitest.Check(t, "commitMessage", reply)
+}
+
+func TestAMessageKeepsItsAudience(t *testing.T) {
+	config, contentHash := uploaded(t, madeUpContent)
+	if reply := sendWith(t, commit, config, "a1", envelope(contentHash, "")); reply.Status != http.StatusOK {
+		t.Fatalf("the reply is %d %s", reply.Status, reply.Body)
+	}
+	reply, err := dynamodb.NewFromConfig(config).GetItem(t.Context(), &dynamodb.GetItemInput{
+		TableName: aws.String("main"), Key: rows.MessageKey("a1", intake.MessageID("a1", "madeup", "k")), ConsistentRead: aws.Bool(true),
+	})
+	if err != nil || !reflect.DeepEqual(reply.Item["audience"], rows.Text("participants")) {
+		t.Errorf("the audience is %v, with the error %v", reply.Item["audience"], err)
+	}
+}
+
 // rdk refuses a body over a size that it works out from the patterns in the document. It mustn't be under the contract's.
 // The characters are ones that Go's older JSON package writes in 6 bytes, which mustn't count.
 func TestTheBiggestEnvelopeIsTaken(t *testing.T) {
@@ -160,30 +185,42 @@ func TestTheBiggestEnvelopeIsTaken(t *testing.T) {
 
 // The API's document has the contract's envelope written out again, as rdk reads one document only.
 func TestTheDocumentHasTheContractsEnvelope(t *testing.T) {
+	sameSchema(t, "Envelope", contract.EnvelopeSchema(), func(want map[string]any) {
+		// What rdk can't check. TestCommitMessage shows that core's code does.
+		without(t, want, "variables", "propertyNames", "properties")["additionalProperties"] = map[string]any{}
+	})
+}
+
+// sameSchema fails the test unless the API's document has the contract's schema, once that is changed.
+func sameSchema(t *testing.T, name string, contracts []byte, change func(want map[string]any)) {
+	t.Helper()
 	raw, err := os.ReadFile("../../rdk-managed/api/ingest/schemas.json") // rdk makes it from api/openapi.yaml
 	if err != nil {
 		t.Fatal(err)
 	}
-	theirs, ours := parse(t, contract.EnvelopeSchema()), parse(t, raw)
+	theirs, ours := parse(t, contracts), parse(t, raw)
 	defs := ours["$defs"].(map[string]any)
 	want := plain(theirs, theirs["$defs"].(map[string]any)).(map[string]any)
-	got := plain(defs["schema.Envelope"], defs).(map[string]any)
-
-	// What rdk can't check. TestCommitMessage shows that core's code does.
-	variables := want["properties"].(map[string]any)["variables"].(map[string]any)
-	for _, rule := range []string{"propertyNames", "properties"} {
-		if variables[rule] == nil {
-			t.Errorf("the contract has no %s for variables, so this test needs a change", rule)
-		}
-		delete(variables, rule)
-	}
-	variables["additionalProperties"] = map[string]any{}
-
+	got := plain(defs["schema."+name], defs).(map[string]any)
+	change(want)
 	if !reflect.DeepEqual(got, want) {
 		g, _ := json.Marshal(got)
 		w, _ := json.Marshal(want)
 		t.Errorf("the document has\n%s, and the contract\n%s", g, w)
 	}
+}
+
+// without takes these rules away from a field of a schema, and gives the rest.
+func without(t *testing.T, schema map[string]any, field string, rules ...string) map[string]any {
+	t.Helper()
+	of := schema["properties"].(map[string]any)[field].(map[string]any)
+	for _, rule := range rules {
+		if of[rule] == nil {
+			t.Errorf("the contract has no %s for %s, so this test needs a change", rule, field)
+		}
+		delete(of, rule)
+	}
+	return of
 }
 
 func parse(t *testing.T, raw []byte) map[string]any {

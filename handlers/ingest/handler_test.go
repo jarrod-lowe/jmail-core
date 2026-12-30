@@ -102,6 +102,7 @@ func TestEveryCallsReply(t *testing.T) {
 	owned := func(dynamotest.Request) (int, string) { return http.StatusOK, `{"Item":{"account":{"S":"a1"}}}` }
 	apitest.EveryCall(t, "ingest", map[string]apitest.Reply{
 		"resolveAddresses":   send(t, resolve, owned, `{"addresses":[{"kind":"madeup","value":"a"}]}`),
+		"putManifest":        registered(t),
 		"prepareMessage":     send(t, prepare, found("A#a1#STATE"), preparation(fileJSON("raw", "text/plain"))),
 		"commitMessage":      committed(t),
 		"checkAccountLimits": checked(t, madeup.Account, nil),

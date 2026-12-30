@@ -14,6 +14,7 @@ import (
 
 	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/apitest"
+	"github.com/jarrod-lowe/jmail-core/internal/madeup/madeuptype"
 	"github.com/jarrod-lowe/jmail-core/typekit"
 	"github.com/jarrod-lowe/jmail-core/typekit/fakecore"
 )
@@ -33,7 +34,8 @@ func between(t *testing.T, core *fakecore.Core) string {
 		},
 		ModifyResponse: func(reply *http.Response) error {
 			operation := map[string]string{
-				"addresses:resolve": "resolveAddresses", "messages:prepare": "prepareMessage", "messages:commit": "commitMessage",
+				"manifest": "putManifest", "addresses:resolve": "resolveAddresses", "messages:prepare": "prepareMessage",
+				"messages:commit": "commitMessage",
 			}[path.Base(reply.Request.URL.Path)]
 			if operation == "" {
 				return nil // an upload
@@ -75,6 +77,7 @@ func TestTypekitAndItsFakeCoreFitTheDocument(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	registerAndChange(t, client)
 	for _, address := range []contract.Address{owned, {Kind: "sample", Value: "nobody@sample.example"}} {
 		if _, _, err := client.Resolve(t.Context(), []contract.Address{address}); err != nil {
 			t.Error(err)
@@ -116,10 +119,36 @@ func TestTypekitAndItsFakeCoreFitTheDocument(t *testing.T) {
 	}
 }
 
+// registerAndChange registers the client's type, and has a changed audience refused.
+func registerAndChange(t *testing.T, client *typekit.Client) {
+	t.Helper()
+	if _, err := client.Store(t.Context(), "account1", typekit.Message{Envelope: contract.Envelope{
+		DedupeKey: "a", DeliveryID: "d1", Direction: contract.DirectionIn, SortAt: time.Now(), SenderVerified: contract.VerifiedNo,
+	}}); err == nil {
+		t.Error("it stored a message of a type that isn't registered")
+	}
+	m := madeuptype.Manifest("sample")
+	m.Audience = contract.AudienceAccount
+	if err := client.Register(t.Context(), m); err != nil {
+		t.Error(err)
+	}
+	m.Audience = contract.AudienceParticipants
+	if err := client.Register(t.Context(), m); err == nil {
+		t.Error("it took another audience")
+	}
+}
+
 // The fake core refuses the same requests as the document does.
 func TestTheFakeCoreRefusesWhatTheDocumentDoes(t *testing.T) {
 	core := fakecore.New(t)
 	core.AddAccount("account1")
+	registrar, err := typekit.New(core.URL, "sample", core.Config())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := registrar.Register(t.Context(), madeuptype.Manifest("sample")); err != nil {
+		t.Fatal(err)
+	}
 	send := func(t *testing.T, change func(*typekit.File)) error {
 		t.Helper()
 		var problems []string

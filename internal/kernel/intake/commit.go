@@ -59,21 +59,22 @@ type Committed struct {
 	ThreadID  string
 }
 
-// Commit stores a message of this kind, in a thread of its own. The envelope must have come through
-// contract.ParseEnvelope. A delivery that core has seen changes nothing. Another delivery of a message that is there
-// adds its addresses.
+// Commit stores a message of the type that registered with this manifest, in a thread of its own. The envelope must have
+// come through contract.ParseEnvelope. A delivery that core has seen changes nothing. Another delivery of a message that
+// is there adds its addresses.
 //
 // The credentials of files are for listing and reading the account's files, and are used for nothing else. Those that
 // New got are never used for that.
 //
 // Whatever goes wrong, it can be called again. An error other than ErrNoAccount, ErrPrepareAgain and an InvalidError may
 // come after the message was stored.
-func (i *Intake) Commit(ctx context.Context, files aws.Config, kind string, e contract.Envelope) (Committed, error) {
+func (i *Intake) Commit(ctx context.Context, files aws.Config, of contract.Manifest, e contract.Envelope) (Committed, error) {
 	if err := storable(e); err != nil {
 		return Committed{}, err
 	}
 	d := delivery{
-		Intake: i, reader: s3.NewFromConfig(files), kind: kind, message: MessageID(i.account, kind, e.DedupeKey), envelope: e,
+		Intake: i, reader: s3.NewFromConfig(files), kind: of.Type, audience: of.Audience,
+		message: MessageID(i.account, of.Type, e.DedupeKey), envelope: e,
 	}
 	// Before the message, as a commit removes this when it adds that. The other way round, neither might be there.
 	var err error
@@ -129,6 +130,7 @@ type delivery struct {
 	*Intake
 	reader   *s3.Client // the only one that lists and reads files
 	kind     string
+	audience contract.Audience // the type's
 	message  string
 	envelope contract.Envelope
 	promised rows.Item // the row of what was promised. It is nil if the message is there already

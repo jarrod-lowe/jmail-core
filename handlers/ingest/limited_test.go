@@ -29,7 +29,13 @@ type limited struct {
 
 func (l *limited) Directory(context.Context) (aws.Config, error) {
 	return l.only("directory", func(r *http.Request, body []byte) bool {
-		return operation(r) == "GetItem" && partitionsStart(body, "ADDR#")
+		return operation(r) == "GetItem" && (partitionsStart(body, "ADDR#") || partitionsStart(body, "MODULES"))
+	})
+}
+
+func (l *limited) Manifests(context.Context) (aws.Config, error) {
+	return l.only("manifests", func(r *http.Request, body []byte) bool {
+		return operation(r) != "" && partitionsStart(body, "MODULES")
 	})
 }
 
