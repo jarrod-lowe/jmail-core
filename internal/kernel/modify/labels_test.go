@@ -15,6 +15,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownlabels"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownrules"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/repeats"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/rules"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/threads/threadstest"
@@ -156,16 +157,24 @@ func TestByHandWinsOverRules(t *testing.T) {
 	put := func(action string) rules.Rule {
 		ref := func(name string) any { return map[string]any{"ref": name} }
 		message := map[string]any{"message": ref("trigger.message")}
-		return rules.Rule{ID: "r", Steps: []rules.Step{
+		return rules.Rule{ID: "r", When: ownrules.Arrives, Steps: []rules.Step{
 			{Run: "findThread", Args: message},
 			{Do: "joinThread", Args: map[string]any{"message": ref("trigger.message"), "thread": ref("findThread.thread")}},
 			{Do: action, Args: map[string]any{"thread": ref("joinThread.thread"), "label": map[string]any{"id": "flagged"}}},
 		}}
 	}
-	was := rules.Starting
-	defer func() { rules.Starting = was }()
-	rules.Starting = []rules.Rule{put("labelThread")}
 	w := newWorld(t, "a1", dynamotest.NewTable(t, dynamotest.Faults{}))
+	has := func(rule rules.Rule) {
+		t.Helper()
+		items, err := ownrules.Items(w.account, []ownrules.Rule{ownrules.Of(rule)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, item := range items {
+			w.put(rowWithRev(item))
+		}
+	}
+	has(put("labelThread"))
 	id := w.said("c", in, start).ThreadID
 	next := func(want ...string) {
 		t.Helper()
@@ -179,7 +188,7 @@ func TestByHandWinsOverRules(t *testing.T) {
 	w.one("k1", Change{Thread: id, TakeOff: []string{"flagged"}})
 	next()
 	w.one("k2", Change{Thread: id, PutOn: []string{"flagged"}})
-	rules.Starting = []rules.Rule{put("unlabelThread")}
+	has(put("unlabelThread"))
 	next("flagged")
 }
 

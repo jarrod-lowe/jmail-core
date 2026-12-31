@@ -13,6 +13,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownlabels"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownrules"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/rules"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/threading"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
@@ -26,7 +27,8 @@ type placing struct {
 	*delivery
 	tx     *commit.Tx
 	finder *threading.Finder
-	fresh  string // the ID of a new thread, if the message starts one
+	own    []rules.Rule // the account's rules, for a message that came in
+	fresh  string       // the ID of a new thread, if the message starts one
 
 	found  *threading.Found // where the message's keys lead, once a rule asked
 	thread string           // the one that the message is in, once a rule joined it to one
@@ -57,6 +59,12 @@ var (
 func (d *delivery) placed(ctx context.Context, tx *commit.Tx, finder *threading.Finder) (*placing, error) {
 	own := d.envelope.Direction == contract.DirectionOut
 	p := &placing{delivery: d, tx: tx, finder: finder, fresh: strings.ToLower(rand.Text()), read: own, labels: map[string]labelling{}}
+	if !own { // the rules for one of the account's own come in step 11.7
+		var err error
+		if p.own, err = ownrules.Running(ctx, tx, d.dynamo, d.table, d.account, ownrules.Arrives); err != nil {
+			return nil, err
+		}
+	}
 	crashed, err := p.runAll(ctx)
 	if err != nil {
 		return nil, err
@@ -73,17 +81,19 @@ func (d *delivery) placed(ctx context.Context, tx *commit.Tx, finder *threading.
 }
 
 // PlaceAgain gives a thread's row with the thread where these messages take it, as though they had come in just now, in
-// this order. Somebody moved the thread, and hadn't seen them. "Moving a thread that has just changed" in ORGANISING.md
-// says why. The rules decide only about its place, and the change must have read the thread's row. The messages are the parts
-// of their rows in PlaceAgainNeeds.
-func PlaceAgain(ctx context.Context, tx *commit.Tx, account, id string, thread rows.Item, messages []rows.Item, at int64) (rows.Item, error) {
+// this order, by these rules of the account. Somebody moved the thread, and hadn't seen them. "Moving a thread that has just
+// changed" in ORGANISING.md says why. The rules decide only about its place, and the change must have read the thread's row.
+// The messages are the parts of their rows in PlaceAgainNeeds.
+func PlaceAgain(
+	ctx context.Context, tx *commit.Tx, own []rules.Rule, account, id string, thread rows.Item, messages []rows.Item, at int64,
+) (rows.Item, error) {
 	for _, message := range messages {
 		d := &delivery{
 			Intake: &Intake{account: account}, message: strings.TrimPrefix(text(message[rows.PK]), rows.MessagePartition(account, "")),
 			envelope: envelopeOf(message),
 		}
 		was := lists.Place(thread)
-		p := &placing{delivery: d, tx: tx, found: &threading.Found{Thread: id}, thread: id, place: was, again: true,
+		p := &placing{delivery: d, tx: tx, own: own, found: &threading.Found{Thread: id}, thread: id, place: was, again: true,
 			cut: int64(len(list(message["participants"]))) < numberOf(message[participantCountName])}
 		crashed, err := p.runAll(ctx)
 		if err != nil {
@@ -123,10 +133,10 @@ func envelopeOf(message rows.Item) contract.Envelope {
 	return e
 }
 
-// runAll runs the starting rules, and core's own after them. It says whether those crashed.
+// runAll runs the account's rules, and core's own after them. It says whether those crashed.
 func (p *placing) runAll(ctx context.Context) (crashed bool, err error) {
-	if p.envelope.Direction == contract.DirectionIn { // the rules for one of the account's own come in step 11.7
-		if _, err := p.run(ctx, rules.Starting, ""); err != nil {
+	if p.envelope.Direction == contract.DirectionIn {
+		if _, err := p.run(ctx, p.own, ""); err != nil {
 			return false, err
 		}
 	}

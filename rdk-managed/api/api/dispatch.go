@@ -216,6 +216,30 @@ func New(calls Calls, reader *limits.Reader[events.APIGatewayV2HTTPRequest]) (*h
 				return reply.replyGetContent(), nil
 			},
 		},
+		"GET /v1/accounts/{acct}/rules": {
+			Name:  "listRules",
+			Auth:  httpapi.Token,
+			Scope: "jmail-core/api",
+			Parameters: []httpapi.Parameter{
+				{Name: "acct", In: "path", Field: "Acct"},
+			},
+			Request: "request.ListRules",
+			Call: func(ctx context.Context, in *httpapi.Input) (httpapi.Reply, error) {
+				var request ListRulesRequest
+				if err := in.Decode(&request); err != nil {
+					return httpapi.Reply{}, err
+				}
+				request.Caller = in.Login
+				reply, err := calls.ListRules(ctx, request, in.Limits.(limits.Limits))
+				if err != nil {
+					return httpapi.Reply{}, err
+				}
+				if reply == nil {
+					return httpapi.Reply{}, errors.New("the method returned neither a reply nor an error")
+				}
+				return reply.replyListRules(), nil
+			},
+		},
 		"GET /v1/accounts/{acct}/threads": {
 			Name:  "listThreads",
 			Auth:  httpapi.Token,

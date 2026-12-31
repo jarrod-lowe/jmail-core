@@ -33,6 +33,7 @@ func TestEveryCallsReply(t *testing.T) {
 		"renameLabel":  labelCall(t, labelled, patchLabel, made, "", `{"name":"Trips"}`),
 		"deleteLabel":  labelCall(t, labelled, removeLabel, made, "", ""),
 		"restoreLabel": labelCall(t, labelled, postRestore, "", "", `{"id":"`+made+`"}`),
+		"listRules":    rulesOf(t, labelled, "a1"),
 		"checkLimits":  send(t, caller, getCheckLimits, claims()),
 	})
 }
@@ -41,7 +42,7 @@ func TestEveryCallsReply(t *testing.T) {
 func TestEveryCallsErrors(t *testing.T) {
 	handler := newHandler(t)
 	for _, operation := range []string{"startup", "words", "listThreads", "getThread", "getContent", "linkFiles", "modifyThreads",
-		"listLabels", "createLabel", "renameLabel", "deleteLabel", "restoreLabel", "checkLimits",
+		"listLabels", "createLabel", "renameLabel", "deleteLabel", "restoreLabel", "listRules", "checkLimits",
 	} {
 		for _, status := range []int{http.StatusBadRequest, http.StatusForbidden, http.StatusInternalServerError} {
 			apitest.Check(t, operation, errorReply(t, handler, status))

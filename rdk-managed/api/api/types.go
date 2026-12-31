@@ -37,6 +37,16 @@ type Account struct {
 	LiveChannel string `json:"liveChannel"`
 }
 
+// AccountRules is components.schemas.AccountRules in the API's document.
+//
+// The rules of an account
+type AccountRules struct {
+	// One for each event, also if it has no rules
+	Lists []RuleList `json:"lists"`
+	// Core's own, in the order that they run
+	AfterEverything []Rule `json:"afterEverything"`
+}
+
 // Body is components.schemas.Body in the API's document.
 //
 // What a message says
@@ -571,6 +581,74 @@ type RestoredLabel struct {
 	Id   LabelId          `json:"id"`
 	Name *WantedLabelText `json:"name,omitzero"`
 }
+
+// Rule is components.schemas.Rule in the API's document.
+//
+// A rule, which is a list of steps that runs when something happens
+type Rule struct {
+	Id   RuleId      `json:"id"`
+	When RuleTrigger `json:"when"`
+	// What it is called, as plain text
+	Name string `json:"name"`
+	// Why it is there, as plain text, if anybody said. Nothing acts on it
+	Description *string `json:"description,omitzero"`
+	// Whether it runs
+	Enabled bool        `json:"enabled"`
+	From    *RuleSource `json:"from,omitzero"`
+	// In the order that they are read
+	Steps []RuleStep `json:"steps"`
+}
+
+// RuleId is components.schemas.RuleId in the API's document.
+//
+// The rule's ID, which never changes
+type RuleId string
+
+// RuleList is components.schemas.RuleList in the API's document.
+//
+// The rules that run on one event
+type RuleList struct {
+	When RuleTrigger `json:"when"`
+	// In the order that they run. The first to decide something wins
+	Rules []Rule `json:"rules"`
+}
+
+// RuleSource is components.schemas.RuleSource in the API's document.
+//
+// The starting rule that this one is a copy of
+type RuleSource struct {
+	Id RuleId `json:"id"`
+	// Which version of that rule it was copied from
+	Rev int64 `json:"rev"`
+	// Whether its steps were changed since
+	Edited bool `json:"edited"`
+}
+
+// RuleStep is components.schemas.RuleStep in the API's document.
+//
+// One step of a rule. It has exactly one of `run`, `if`, `do` and `stop`, and only `run` and `do` have `args`. Core checks
+// that, as a schema here can't say it
+type RuleStep struct {
+	// The module to ask, which gives values to the steps below it
+	Run *string `json:"run,omitzero"`
+	// What has to be so, or the rule ends here. First the name of a value, such as `findThread.thread`. Then how to compare it,
+	// such as `is` or `exists`. Then, unless that is `exists` or `missing`, a list of up to 20 values, any one of which is
+	// enough. Each is written as in `args`
+	If []json.RawMessage `json:"if,omitzero"`
+	// The action to take
+	Do *string `json:"do,omitzero"`
+	// Always true: no rule of the list below this one runs
+	Stop *bool `json:"stop,omitzero"`
+	// What the module or the action takes, by name. Each is a text, a number or a boolean, or an object. That is
+	// `{"ref": "findThread.thread"}` for a value from a step above or from the event, and `{"id": "inbox"}` for the ID of
+	// something that whoever made the rule picked
+	Args map[string]json.RawMessage `json:"args,omitzero"`
+}
+
+// RuleTrigger is components.schemas.RuleTrigger in the API's document.
+//
+// The event that the rule runs on. So far there is only `message.arrives`
+type RuleTrigger string
 
 // Startup is components.schemas.Startup in the API's document.
 //

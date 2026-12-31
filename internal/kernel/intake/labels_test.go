@@ -77,7 +77,7 @@ func logged(t *testing.T) *bytes.Buffer {
 func TestARuleLabelsANewThread(t *testing.T) {
 	w := newWorld(t)
 	label := w.makes(1)[0]
-	with(t, &rules.Starting, joining("r", putsOn(id(label)), putsOn(id("flagged"))))
+	w.has(joining("r", putsOn(id(label)), putsOn(id("flagged"))))
 	_, got := w.stores(said(t, 0, "ana"))
 	w.hasLabels(got.ThreadID, map[string]string{label: "r", "flagged": "r"})
 	if at := w.number(fields(fields(w.rowOf(got.ThreadID)["labels"])[label])["at"]).Int64(); at != now.UnixMilli() {
@@ -151,7 +151,7 @@ func TestWhatRulesCanDoWithLabels(t *testing.T) {
 				row = change(row)
 			}
 			w.put(row)
-			with(t, &rules.Starting, c.rules...)
+			w.has(c.rules...)
 			log := logged(t)
 			_, got := w.stores(said(t, 1, "ben"))
 			if got.ThreadID != first.ThreadID {
@@ -171,7 +171,7 @@ func TestWhatRulesCanDoWithLabels(t *testing.T) {
 // A rule before the message is in a thread has none to label.
 func TestALabelAboveTheJoin(t *testing.T) {
 	w := newWorld(t)
-	with(t, &rules.Starting, rules.Rule{ID: "r", Steps: []rules.Step{
+	w.has(rules.Rule{ID: "r", Steps: []rules.Step{
 		{Do: "labelThread", Args: map[string]any{"thread": id(""), "label": id("flagged")}},
 		{Do: "labelThread", Args: map[string]any{"thread": id("new"), "label": id("flagged")}},
 	}})
@@ -183,7 +183,7 @@ func TestALabelAboveTheJoin(t *testing.T) {
 func TestARuleSeesTheLabelsOfThoseAbove(t *testing.T) {
 	w := newWorld(t)
 	thread := map[string]any{"thread": ref("joinThread.thread")}
-	with(t, &rules.Starting, joining("r1", putsOn(id("flagged"))), joining("r2",
+	w.has(joining("r1", putsOn(id("flagged"))), joining("r2",
 		rules.Step{Run: "thread", Args: thread},
 		rules.Step{If: []any{"thread.labels", "contains", []any{id("flagged")}}},
 		rules.Step{Do: "moveThread", Args: map[string]any{"thread": ref("joinThread.thread"), "place": id("archive")}},
@@ -202,7 +202,7 @@ func TestTheMostLabelsByRules(t *testing.T) {
 	for _, one := range ids {
 		steps = append(steps, putsOn(id(one)))
 	}
-	with(t, &rules.Starting, joining("r", steps...))
+	w.has(joining("r", steps...))
 	log := logged(t)
 	_, got := w.stores(said(t, 0, "ana"))
 	want := map[string]string{"flagged": "r"}
@@ -213,14 +213,14 @@ func TestTheMostLabelsByRules(t *testing.T) {
 	if !strings.Contains(log.String(), "too many") || !strings.Contains(log.String(), ids[9]) {
 		t.Errorf("the log is %q", log)
 	}
-	with(t, &rules.Starting, joining("r", takesOff(id(ids[0])), putsOn(id(ids[9]))))
+	w.has(joining("r", takesOff(id(ids[0])), putsOn(id(ids[9]))))
 	had := len(w.table.Requests())
 	next := said(t, 1, "ana")
 	next.envelope.SortAt = next.envelope.SortAt.Add(40 * 24 * time.Hour) // in another month, for the most rows
 	w.stores(next)
 	delete(want, ids[0])
 	w.hasLabels(got.ThreadID, want)
-	if n := mostRows(w.table.Requests()[had:]); n > 57 { // 4 for each list, as "Commits" in DATA-MODEL.md says
+	if n := mostRows(w.table.Requests()[had:]); n > 58 { // 4 for each list, and one for the rules, as "Commits" in DATA-MODEL.md says
 		t.Errorf("the biggest transaction has %d rows", n)
 	}
 
@@ -243,7 +243,7 @@ func mostRows(requests []dynamotest.Request) (most int) {
 func TestALabelThatGoesWhileARuleUsesIt(t *testing.T) {
 	w := newWorld(t)
 	label := w.makes(1)[0]
-	with(t, &rules.Starting, joining("r", putsOn(id(label)), putsOn(id("flagged"))))
+	w.has(joining("r", putsOn(id(label)), putsOn(id("flagged"))))
 	armed, table := false, w.table
 	w.aws = awstest.New(t, signedBy(t, "made-up", dynamotest.New(t, func(r dynamotest.Request) (int, string) {
 		if armed && r.Operation == "TransactWriteItems" {
@@ -263,8 +263,8 @@ func TestALabelThatGoesWhileARuleUsesIt(t *testing.T) {
 // If the rules crash, the message is in a new thread with none.
 func TestNoLabelsAfterACrash(t *testing.T) {
 	w := newWorld(t)
-	with(t, &rules.Starting, joining("r", putsOn(id("flagged"))))
-	with(t, &rules.After)
+	w.has(joining("r", putsOn(id("flagged"))))
+	after(t)
 	_, got := w.stores(said(t, 0, "ana")) // core's own rules did nothing, so there is no place
 	w.hasLabels(got.ThreadID, nil)
 }
@@ -273,7 +273,7 @@ func TestNoLabelsAfterACrash(t *testing.T) {
 func TestAMoveLabelsNothing(t *testing.T) {
 	w := newWorld(t)
 	row, got := w.stores(said(t, 0, "ana"))
-	with(t, &rules.Starting, rules.Rule{ID: "r", Steps: []rules.Step{
+	w.has(rules.Rule{ID: "r", Steps: []rules.Step{
 		{Do: "labelThread", Args: map[string]any{"thread": id(got.ThreadID), "label": id("flagged")}},
 		{Do: "moveThread", Args: map[string]any{"thread": id(got.ThreadID), "place": id("now")}},
 	}})

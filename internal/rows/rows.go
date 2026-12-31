@@ -171,6 +171,20 @@ func LabelKey(account, label string) Item {
 	return Item{PK: Text(LabelsPartition(account)), SK: Text(label)}
 }
 
+// RulesPartition is the partition key of an account's rules.
+func RulesPartition(account string) string { return "A#" + account + "#RULES" }
+
+// RulesKey is the key of the row with the order of an account's rules. Every change to them writes it, so that two changes at
+// once conflict. There is none until the account has its rules.
+func RulesKey(account string) Item {
+	return Item{PK: Text(RulesPartition(account)), SK: Text("META")}
+}
+
+// RuleKey is the key of the row with a rule. Its ID is in small letters, so it is never META.
+func RuleKey(account, rule string) Item {
+	return Item{PK: Text(RulesPartition(account)), SK: Text(rule)}
+}
+
 // PrepKey is the key of the row that says which files were promised for a message.
 func PrepKey(account, message string) Item {
 	return Item{PK: Text("A#" + account + "#PREP"), SK: Text(message)}
