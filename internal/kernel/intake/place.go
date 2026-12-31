@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
@@ -13,6 +14,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
+	registered "github.com/jarrod-lowe/jmail-core/internal/kernel/modules"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownlabels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownrules"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/rules"
@@ -50,13 +52,19 @@ type placing struct {
 	looked            map[string]bool // the threads that rules looked at, less those that were free then
 }
 
-// modules are what a rule can run, and actions what it can do. "Built-in modules" in MODULES.md and "Actions" in RULES.md
-// describe them. All of these need all their arguments, so the engine has checked that those that the rule has are there.
-// The comment on each says which arguments it takes, and which values it gives.
+// modules are what a rule can run, by name, as the registry has them, and actions what it can do. "Built-in modules" in
+// MODULES.md and "Actions" in RULES.md describe them. All of these need all their arguments, so the engine has checked that
+// those that the rule has are there. The comment on each action says which arguments it takes, and which values it gives.
 var (
-	modules = map[string]func(*placing, context.Context, rules.Values) (rules.Values, error){
-		"message": (*placing).ofMessage, "findThread": (*placing).findThread, "thread": (*placing).ofThread,
-	}
+	modules = func() map[string]func(*placing, context.Context, rules.Values) (rules.Values, error) {
+		all := map[string]func(*placing, context.Context, rules.Values) (rules.Values, error){}
+		for _, m := range registered.All {
+			all[m.Module] = func(p *placing, ctx context.Context, args rules.Values) (rules.Values, error) {
+				return m.Run(p, ctx, args)
+			}
+		}
+		return all
+	}()
 	actions = map[string]func(p *placing, ctx context.Context, by string, args rules.Values) (rules.Values, error){
 		"joinThread": (*placing).join, "moveThread": (*placing).move, "setMessage": (*placing).set,
 		"labelThread": (*placing).putOn, "unlabelThread": (*placing).takeOff,
@@ -183,7 +191,7 @@ func (p *placing) run(ctx context.Context, list []rules.Rule, by string) (crashe
 		})
 }
 
-// ofMessage takes the message, and gives what every message has, of whatever type:
+// OfMessage takes the message, and gives what every message has, of whatever type:
 //   - incoming, suspect and automatic: true or false. The last two are missing if its type didn't say.
 //   - subject: text, which can be empty.
 //   - senderKind: what sort of sender it has, as a rule above or its type said, or unknown.
@@ -195,7 +203,7 @@ func (p *placing) run(ctx context.Context, list []rules.Rule, by string) (crashe
 //
 // Domains are missing if the type gave none. So are to and toCount when a move runs the rules again for a message with so many
 // participants that its row hasn't all.
-func (p *placing) ofMessage(context.Context, rules.Values) (rules.Values, error) {
+func (p *placing) OfMessage(context.Context, rules.Values) (rules.Values, error) {
 	values := rules.Values{"incoming": p.envelope.Direction == contract.DirectionIn, "subject": p.envelope.Title,
 		"senderKind": string(cmp.Or(p.senderKind, contract.SenderUnknown))}
 	for _, name := range []string{contract.VariableSuspect, contract.VariableAutomatic} {
@@ -243,11 +251,11 @@ func listFor(texts []string) []any {
 	return list
 }
 
-// findThread takes the message, and gives:
+// FindThread takes the message, and gives:
 //   - thread: the ID of the best thread for the message, or of a new one.
 //   - youWrote: whether the account has written in it.
 //   - inSpam: only with a new one, the ID of the thread in spam that the message's keys lead to, if they do.
-func (p *placing) findThread(ctx context.Context, _ rules.Values) (rules.Values, error) {
+func (p *placing) FindThread(ctx context.Context, _ rules.Values) (rules.Values, error) {
 	if p.found == nil {
 		found, err := p.finder.Find(ctx)
 		if err != nil {
@@ -293,7 +301,7 @@ func (p *placing) isFree(thread string) bool {
 	return thread == p.thread || thread == p.fresh || p.found != nil && (thread == p.found.Thread || thread == p.found.InSpam)
 }
 
-// ofThread takes a thread, and gives how it is, as the rules so far have left it. A thread that isn't there has none of these,
+// OfThread takes a thread, and gives how it is, as the rules so far have left it. A thread that isn't there has none of these,
 // and nor has one too many to look at:
 //   - id: its ID, to compare with that of a thread that somebody picked.
 //   - place: the ID of its place, once it has one.
@@ -301,7 +309,7 @@ func (p *placing) isFree(thread string) bool {
 //   - hasUnread: whether anything in it is unread, this message aside. When a move runs the rules again for messages that
 //     somebody hadn't seen, those count too, so that a rule that looks at this doesn't hide them.
 //   - onlyFrom: who all its mail is from, if that is sure and one address, this message aside.
-func (p *placing) ofThread(ctx context.Context, args rules.Values) (rules.Values, error) {
+func (p *placing) OfThread(ctx context.Context, args rules.Values) (rules.Values, error) {
 	thread := idOf(args["thread"])
 	if !p.mayLook(thread) {
 		slog.InfoContext(ctx, "the rules can't look at another thread, as they have looked at too many", "message", p.message, "thread", thread)
@@ -388,7 +396,7 @@ func (p *placing) move(_ context.Context, by string, args rules.Values) (rules.V
 func (p *placing) set(_ context.Context, by string, args rules.Values) (rules.Values, error) {
 	read, hasRead := args["read"].(bool)
 	kind, hasKind := args["senderKind"].(string)
-	wrong := args["read"] != nil && !hasRead || args["senderKind"] != nil && !ownrules.IsSenderKind(kind)
+	wrong := args["read"] != nil && !hasRead || args["senderKind"] != nil && !slices.Contains(registered.SenderKinds, kind)
 	if wrong || !hasRead && !hasKind {
 		return nil, rules.ErrUnknown
 	}

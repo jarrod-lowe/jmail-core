@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/modules/manifest"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/rules"
 )
 
@@ -160,6 +161,20 @@ func TestTheMistakesInSteps(t *testing.T) {
 		if got := mistakes(r); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: it gives %v, and not %v", name, got, c.want)
 		}
+	}
+}
+
+// A choice that one module gives can be used where another choice goes only if it can be nothing else.
+func TestAChoiceFromAModule(t *testing.T) {
+	ofModules["made-up"] = Does{Gives: named{
+		"some":  {Kind: manifest.Choice, Values: []string{"person", "bulk"}},
+		"other": {Kind: manifest.Choice, Values: []string{"person", "robot"}},
+	}}
+	defer delete(ofModules, "made-up")
+	set := `{"do":"setMessage","args":{"message":{"ref":"trigger.message"},"senderKind":{"ref":"made-up.`
+	r := Rule{ID: "a", When: Arrives, Name: "A", Steps: steps(t, `{"run":"made-up"},`+set+`some"}}},`+set+`other"}}},{"if":["made-up.other","is",["robot","bulk"]]}`)}
+	if got, want := mistakes(r), []Mistake{{"/steps/2/args/senderKind", wrongKind}, {"/steps/3/if/2/1", notThere}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("it gives %v, and not %v", got, want)
 	}
 }
 
