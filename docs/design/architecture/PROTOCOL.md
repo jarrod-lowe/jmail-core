@@ -53,6 +53,8 @@ All under `/v1/accounts/{acct}` except the first five.
   - **A repeat changes nothing, and gets the threads as they are now,** not the first reply again. So it can't undo what
     came between, and core keeps no copy of subjects and names.
   - After an error in the 500s, or no answer, the change may have been made. The client sends it again with the same key.
+    For many threads **some may be changed and others not** (5.5), also after a 409 with no `fields`. The same request then
+    does the rest, changes nothing twice, and gives a result for every thread.
   - **`POST /labels` is the same** (5.5). A repeat gets the label that the first made, as it is now, with `deleted` if it was
     deleted since. A request that was refused isn't remembered.
   - **`labels:restore` takes no key,** as it does nothing to a label that isn't deleted. `PATCH` and `DELETE` take none either.
@@ -69,19 +71,21 @@ All under `/v1/accounts/{acct}` except the first five.
   page can have fewer than 50, or none, and `more` still be true. A `before` that core couldn't have made is a 400, and one
   from another list only says where to start.
 - **So far**, `GET /threads` takes `list`, which has to be a place, `all` or `unread`, and `before`. Any other list is a 400.
-  Labels of your own come in part 2 of 5.5, `at` when a client needs to go to a date, and `fields` when one needs that (the owner,
+  Labels of your own come in part 3 of 5.5, `at` when a client needs to go to a date, and `fields` when one needs that (the owner,
   2026-12-30). `GET /threads/{id}` takes `content` and `before`. Startup gives who the caller is, by ID and name (2.4), and each account's name,
   language, [how many threads](CLIENT-NEEDS.md#totals-for-each-place) each place has and how many of them are unread (10.4),
   and the first page of its inbox. It also gives [the types](#message-types)
   and which [words](#languages) there are (3.9), and [the places](ORGANISING.md#places) (5.2). Of each account's own labels
   it gives the `id` and `name` (5.5), in the order of their names, and no counts, as those take a query for each label.
-- **So far** (5.2), `threads:modify` takes up to 10 threads, each once, with either `place`, to move it, or `read`. A place
+- **So far** (5.5), `threads:modify` takes up to 100 threads, each once, with `place`, to move it, or `read`, or both. A place
   has a field of its own, as a thread that core gives has, so nobody can ask for two or for none (the owner, 2026-12-31).
-  Labels to put on and take off get theirs in part 2 of 5.5. All the changes are saved together, or none is. A thread that isn't
+  Labels to put on and take off get theirs in part 3 of 5.5. **The change to one thread is saved whole or not at all,** but many
+  threads are saved [in several pieces](DATA-MODEL.md#commits). This replaces "all or none", which 5.2 had for its 10. A thread that isn't
   there has the `problem` `notFound` in its result, and one that [a newer message](ORGANISING.md#moving-a-thread-that-has-just-changed)
-  kept from moving has `conflict`. For each of the others the reply has all
+  kept from moving has `conflict`, and isn't marked either. For each of the others the reply has all
   that a list shows, as it may have changed in other ways since the client looked. If other changes keep getting in the way,
-  it is a 409 with no `fields`, and nothing has changed.
+  or there is no time for all the threads, it is a 409 with no `fields`.
+- **Live updates name the threads of each piece as it is saved,** so other devices can hear of a call of many threads more than once.
 - **Reading a thread doesn't mark it as read.** Only a client knows whether somebody has looked at it.
 - **A thread that isn't there, and one in an account that isn't yours, get the same `notFound`.** So do messages, and any
   version of a body but the one that the message has now.

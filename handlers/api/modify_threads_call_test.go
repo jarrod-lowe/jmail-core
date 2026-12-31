@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -99,32 +100,32 @@ func TestModifyThreadsTellsTheListeners(t *testing.T) {
 
 func TestModifyThreadsRefusesWhatIsWrong(t *testing.T) {
 	caller := newReader(t, threadstest.New(t, "a1"))
-	ids := make([]string, 11)
+	ids := make([]string, 101)
 	for i := range ids {
-		ids[i] = fmt.Sprintf(`{"id":"%s%c","read":false}`, strings.Repeat("a", 25), 'a'+i)
+		ids[i] = fmt.Sprintf(`{"id":"%s%c%c","read":false}`, strings.Repeat("a", 24), 'a'+i/26, 'a'+i%26)
 	}
-	most := `{"threads":[` + strings.Join(ids[:10], ",") + `]}`
-	if reply := change(t, caller, "a1", "k1", most); reply.Status != http.StatusOK {
-		t.Errorf("ten threads: the status is %d", reply.Status)
+	most := `{"threads":[` + strings.Join(ids[:100], ",") + `]}`
+	if reply := change(t, caller, "a1", "k1", most); reply.Status != http.StatusOK || strings.Count(reply.Body, `"notFound"`) != 100 {
+		t.Errorf("100 threads: the status is %d", reply.Status)
 	}
 	good := markUnread(madeUpThread)
 	for name, tc := range map[string]struct{ key, body, place string }{
-		"no key":         {"", good, `{"in":"header","name":"Idempotency-Key"}`},
-		"a key too long": {strings.Repeat("k", 256), good, `{"in":"header","name":"Idempotency-Key"}`},
-		"a space in it":  {"a b", good, `{"in":"header","name":"Idempotency-Key"}`},
-		"no number":      {"k", `{"threads":[{"id":"` + madeUpThread + `","read":true}]}`, `{"in":"body","name":"/threads/0/arrived"}`},
-		"no change":      {"k", `{"threads":[{"id":"` + madeUpThread + `"}]}`, `{"in":"body","name":"/threads/0"}`},
-		"two changes":    {"k", `{"threads":[{"id":"` + madeUpThread + `","read":false,"place":"now"}]}`, `{"in":"body","name":"/threads/0"}`},
-		"none to move":   {"k", `{"threads":[{"id":"` + madeUpThread + `","place":"now"}]}`, `{"in":"body","name":"/threads/0/arrived"}`},
-		"no such place":  {"k", moveTo(madeUpThread, "nowhere"), `{"in":"body","name":"/threads/0/place"}`},
-		"a list":         {"k", moveTo(madeUpThread, "unread"), `{"in":"body","name":"/threads/0/place"}`},
-		"it needs a day": {"k", moveTo(madeUpThread, "day"), `{"in":"body","name":"/threads/0/place"}`},
-		"a thread twice": {"k", `{"threads":[` + ids[0] + `,` + ids[1] + `,` + ids[0] + `]}`, `{"in":"body","name":"/threads/2/id"}`},
-		"no threads":     {"k", `{"threads":[]}`, `/threads`},
-		"eleven threads": {"k", `{"threads":[` + strings.Join(ids, ",") + `]}`, `/threads`},
-		"less than none": {"k", `{"threads":[{"id":"` + madeUpThread + `","read":true,"arrived":-1}]}`, `/threads/0/arrived`},
-		"the old way":    {"k", `{"threads":[{"id":"` + madeUpThread + `","read":true,"seen":"` + storedAt + `"}]}`, `{"in":"body","name":"/threads/0"}`},
-		"no such field":  {"k", `{"threads":[{"id":"` + madeUpThread + `","read":false,"flagged":true}]}`, `{"in":"body","name":"/threads/0"}`},
+		"no key":          {"", good, `{"in":"header","name":"Idempotency-Key"}`},
+		"a key too long":  {strings.Repeat("k", 256), good, `{"in":"header","name":"Idempotency-Key"}`},
+		"a space in it":   {"a b", good, `{"in":"header","name":"Idempotency-Key"}`},
+		"no number":       {"k", `{"threads":[{"id":"` + madeUpThread + `","read":true}]}`, `{"in":"body","name":"/threads/0/arrived"}`},
+		"no change":       {"k", `{"threads":[{"id":"` + madeUpThread + `"}]}`, `{"in":"body","name":"/threads/0"}`},
+		"both, with none": {"k", `{"threads":[{"id":"` + madeUpThread + `","read":false,"place":"now"}]}`, `{"in":"body","name":"/threads/0/arrived"}`},
+		"none to move":    {"k", `{"threads":[{"id":"` + madeUpThread + `","place":"now"}]}`, `{"in":"body","name":"/threads/0/arrived"}`},
+		"no such place":   {"k", moveTo(madeUpThread, "nowhere"), `{"in":"body","name":"/threads/0/place"}`},
+		"a list":          {"k", moveTo(madeUpThread, "unread"), `{"in":"body","name":"/threads/0/place"}`},
+		"it needs a day":  {"k", moveTo(madeUpThread, "day"), `{"in":"body","name":"/threads/0/place"}`},
+		"a thread twice":  {"k", `{"threads":[` + ids[0] + `,` + ids[1] + `,` + ids[0] + `]}`, `{"in":"body","name":"/threads/2/id"}`},
+		"no threads":      {"k", `{"threads":[]}`, `/threads`},
+		"101 threads":     {"k", `{"threads":[` + strings.Join(ids, ",") + `]}`, `/threads`},
+		"less than none":  {"k", `{"threads":[{"id":"` + madeUpThread + `","read":true,"arrived":-1}]}`, `/threads/0/arrived`},
+		"the old way":     {"k", `{"threads":[{"id":"` + madeUpThread + `","read":true,"seen":"` + storedAt + `"}]}`, `{"in":"body","name":"/threads/0"}`},
+		"no such field":   {"k", `{"threads":[{"id":"` + madeUpThread + `","read":false,"flagged":true}]}`, `{"in":"body","name":"/threads/0"}`},
 	} {
 		if reply := change(t, caller, "a1", tc.key, tc.body); reply.Status != http.StatusBadRequest || !strings.Contains(reply.Body, tc.place) {
 			t.Errorf("%s: the reply is %d %s", name, reply.Status, reply.Body)
@@ -203,8 +204,31 @@ func TestModifyThreadsMovesThem(t *testing.T) {
 	if now := threadOf(t, w, id, "").Thread; !reflect.DeepEqual(now, *moved.Thread) {
 		t.Errorf("the thread is %+v, not as the reply says", now)
 	}
+	both := move("k3", fmt.Sprintf(`{"threads":[{"id":%q,"place":"desk","read":true,"arrived":1}]}`, id))
+	if both.Problem != nil || both.Thread.Place != "desk" || both.Thread.Unread {
+		t.Errorf("moved and marked read, the thread is %+v", both.Thread)
+	}
+	move("k4", moveTo(id, "archive"))
 	old := move("k2", strings.Replace(moveTo(id, "trash"), `"arrived":1`, `"arrived":0`, 1))
 	if old.Problem == nil || *old.Problem != calls.ModifiedThreadProblemConflict || old.Thread.Place != "archive" {
 		t.Errorf("the result of a move that crosses a message is %+v", old)
+	}
+}
+
+// Some of the changes are saved, and there is no time for the rest. It isn't a failure, and the same request does the rest.
+func TestModifyThreadsThatRunsOutOfTime(t *testing.T) {
+	w := threadstest.New(t, "a1")
+	id := w.Store(saying("Hello", ""), nil).ThreadID
+	h := newHandler(t)
+	request := calls.ModifyThreadsRequest{Caller: asSubject().Caller, Acct: "a1", IdempotencyKey: "k1"}
+	request.Body.Threads = []calls.ThreadChange{{Id: id, Read: new(true), Arrived: new(int64(1))}}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	reply, err := h.ModifyThreads(ctx, request, newReader(t, w))
+	if got, ok := reply.(calls.ModifyThreads409); err != nil || !ok || got.Body.Error.Kind != calls.ErrorErrorKindConflict || got.Body.Error.Fields != nil {
+		t.Errorf("the reply is %#v, with the error %v", reply, err)
+	}
+	if reply, err := h.ModifyThreads(t.Context(), request, newReader(t, w)); err != nil || reply.(calls.ModifyThreads200).Body.Threads[0].Thread.Unread {
+		t.Errorf("sent again, the reply is %#v, with the error %v", reply, err)
 	}
 }

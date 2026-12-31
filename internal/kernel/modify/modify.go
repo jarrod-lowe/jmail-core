@@ -27,24 +27,40 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/repeats"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/threading"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
+	"golang.org/x/sync/errgroup"
 )
 
 const pageSize = 20
 
-// Change is what to do with one thread: to move it to a place, or if there is none, to mark it read or unread.
+const (
+	// atOnce is the most threads that are read together, and so the most in a transaction. A thread that changes needs 3 rows
+	// or more, so not many more would fit in it.
+	atOnce = 32
+	// sideBySide is how many threads have their keys pointed at them again at the same time.
+	sideBySide = 8
+	// enough is the time that there must be left to start on another piece. One has a transaction, a few reads, and up to a
+	// second to tell the listeners.
+	enough = 3 * time.Second
+)
+
+// ErrUnfinished is the error when the time was nearly up. Some of the changes may be saved, and the same request with the same
+// key does the rest.
+var ErrUnfinished = errors.New("there was no time for all the changes")
+
+// Change is what to do with one thread: to move it to a place, to mark it read or unread, or both.
 type Change struct {
 	Thread string
-	Place  string
-	Read   bool
-	// Arrived is the thread's lists.Arrived, as far as the person knew. So they haven't seen what has a higher number. Marking
-	// unread doesn't use it.
+	Place  string // empty if it isn't to move
+	Read   *bool  // nil if it isn't to be marked
+	// Arrived is the thread's lists.Arrived, as far as the person knew. So they haven't seen what has a higher number. Only
+	// marking unread doesn't use it.
 	Arrived int64
 }
 
 // Result is what became of one thread.
 type Result struct {
 	Thread   *lists.Thread // as it is now. It is nil if there is no such thread
-	Conflict bool          // it didn't move, as messages had come in that the person didn't know of
+	Conflict bool          // nothing of its change was made, as messages had come in that the person didn't know of
 }
 
 // Modifier changes the threads of one account.
@@ -61,32 +77,137 @@ func New(client *dynamodb.Client, table, account, user string, listeners commit.
 	return &Modifier{client: client, table: table, account: account, user: user, listeners: listeners, now: time.Now}
 }
 
-// Do makes all the changes, or none, less the moves that are a Conflict. No thread may be in it twice, and at most 10 fit
-// in a transaction: see "Commits" in DATA-MODEL.md.
+// Do makes the changes, less those that are a Conflict. No thread may be in it twice. It saves them in pieces, one transaction
+// after another, with as many threads in each as fit: see "Commits" in DATA-MODEL.md.
 //
-// The key is the client's own for the request. If this account had the same request with it in the last 24 hours, nothing
-// changes, and the results are the same with the threads as they are now. It fails with repeats.ErrKeyUsed if that was
-// another request, and with commit.ErrConflict if it lost to other changes every time. After any other error the changes may have
-// been made, and it can be called again.
+// The key is the client's own for the request. If this account had the same request with it in the last 24 hours, Do goes on
+// from where that got to. If that had finished, nothing changes. So a thread is never changed twice, and its result is the
+// same, with the thread as it is now. Do fails with repeats.ErrKeyUsed if the key came with another request. After any other
+// error some of the changes may have been made, and Do can be called again: with commit.ErrConflict it lost to other changes
+// every time, and with ErrUnfinished the context's time was nearly up.
 func (m *Modifier) Do(ctx context.Context, key string, changes []Change) ([]Result, error) {
 	request, err := hashOf(changes)
 	if err != nil {
 		return nil, err
 	}
-	if err := m.beforeMoves(ctx, key, request, changes); err != nil {
-		return nil, err
+	var at progress
+	if slices.ContainsFunc(changes, Change.comesOut) { // a repeat must not point keys again
+		if at, err = m.progressOf(ctx, key, request, len(changes)); err != nil {
+			return nil, err
+		}
 	}
-	var results []Result
-	err = commit.New(m.client, m.table, m.account, m.listeners).Do(ctx, func(ctx context.Context, tx *commit.Tx) error {
+	results := make([]*Result, len(changes))
+	for pointed := 0; at.done < len(changes); {
+		if end, ok := ctx.Deadline(); ok && time.Until(end) < enough {
+			return nil, ErrUnfinished
+		}
+		to := min(at.done+atOnce, len(changes))
+		if err := m.beforeMoves(ctx, changes[min(max(at.done, pointed), to):to]); err != nil {
+			return nil, err
+		}
+		pointed = to
+		next, saved, err := m.savePiece(ctx, key, request, changes, at.done, to)
+		if err != nil {
+			return nil, err
+		}
+		for i := range saved {
+			results[at.done+i] = &saved[i]
+		}
+		at = next
+	}
+	return m.all(ctx, changes, results, at)
+}
+
+// savePiece saves the next piece: as many as fit of the changes from one to another. It gives how far the request then is, and
+// the results of those that it saved. That is none if another send of the request had got further already.
+func (m *Modifier) savePiece(
+	ctx context.Context, key string, request []byte, changes []Change, from, to int,
+) (at progress, saved []Result, err error) {
+	err = commit.New(m.client, m.table, m.account, m.listeners).Do(ctx, func(ctx context.Context, tx *commit.Tx) (err error) {
 		a := attempt{Modifier: m, tx: tx}
-		var err error
-		results, err = a.decide(ctx, key, request, changes)
+		at, saved, err = a.piece(ctx, key, request, changes, from, to)
 		return err
 	})
+	return at, saved, err
+}
+
+// all gives every result. Those that this call didn't save are of threads that an earlier one did, so they are read.
+func (m *Modifier) all(ctx context.Context, changes []Change, known []*Result, at progress) ([]Result, error) {
+	results, index := make([]Result, len(changes)), map[string]int{}
+	var keys []rows.Item
+	for i, c := range changes {
+		if known[i] != nil {
+			results[i] = *known[i]
+			continue
+		}
+		index[rows.ThreadPartition(m.account, c.Thread)] = i
+		keys = append(keys, rows.ThreadKey(m.account, c.Thread))
+	}
+	found, err := rows.ReadBatch(ctx, m.client, m.table, keys, nil)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("the threads of a repeat: %w", err)
+	}
+	for _, row := range found {
+		i := index[text(row[rows.PK])]
+		shown, err := lists.Show(m.account, row)
+		if err != nil {
+			return nil, err
+		}
+		results[i] = Result{Thread: &shown, Conflict: slices.Contains(at.refused, changes[i].Thread)}
 	}
 	return results, nil
+}
+
+// progress is how far a request is. Its changes are made in their order.
+type progress struct {
+	done    int      // how many of its changes are made or refused
+	refused []string // the threads that were refused
+}
+
+// The names of these in the row of a request. There is no done in one that is finished, or that is from before step 5.5.
+const (
+	done      = "done"
+	conflicts = "conflicts"
+)
+
+// progressIn reads it from the row of a request, which has so many changes.
+func progressIn(row rows.Item, request []byte, now time.Time, changes int) (progress, error) {
+	repeat, err := repeats.Is(row, request, now)
+	if err != nil || !repeat {
+		return progress{}, err
+	}
+	at := progress{done: changes}
+	if row[done] != nil {
+		at.done = int(number(row[done]))
+	}
+	if list, ok := row[conflicts].(*types.AttributeValueMemberL); ok {
+		for _, thread := range list.Value {
+			at.refused = append(at.refused, text(thread))
+		}
+	}
+	return at, nil
+}
+
+func (at progress) row(account, key string, request []byte, now time.Time, changes int) rows.Item {
+	row := repeats.Row(account, key, request, now)
+	if at.done < changes {
+		row[done] = rows.Number(int64(at.done))
+	}
+	if len(at.refused) > 0 {
+		row[conflicts] = listOf(textsOf(at.refused))
+	}
+	return row
+}
+
+// progressOf reads it when no change relies on it.
+func (m *Modifier) progressOf(ctx context.Context, key string, request []byte, changes int) (progress, error) {
+	reply, err := m.client.GetItem(ctx, &dynamodb.GetItemInput{
+		TableName: &m.table, Key: rows.RequestKey(m.account, key), ConsistentRead: aws.Bool(true),
+	})
+	if err != nil {
+		return progress{}, fmt.Errorf("read whether a request is a repeat: %w", err)
+	}
+	return progressIn(reply.Item, request, m.now(), changes)
 }
 
 // hashOf is the same for two requests that ask for the same.
@@ -96,14 +217,16 @@ func hashOf(changes []Change) ([]byte, error) {
 		Place   string `json:",omitzero"`
 		Read    bool
 		Arrived int64
+		Unread  bool `json:",omitzero"` // to mark unread one that moves too. A move alone has no Read either
 	}
 	asked := struct {
 		Call    string // as a key is for all the calls of an account
 		Threads []change
 	}{Call: "threads:modify"}
 	for _, c := range changes {
-		one := change{Thread: c.Thread, Place: c.Place, Read: c.Read}
-		if c.Read || c.Place != "" {
+		one := change{Thread: c.Thread, Place: c.Place, Read: c.Read != nil && *c.Read}
+		one.Unread = c.Place != "" && c.Read != nil && !*c.Read
+		if one.Read || c.Place != "" {
 			one.Arrived = c.Arrived
 		}
 		asked.Threads = append(asked.Threads, one)
@@ -111,50 +234,42 @@ func hashOf(changes []Change) ([]byte, error) {
 	return repeats.Hash(asked)
 }
 
+// comesOut says whether the change can take a thread out of spam or trash.
+func (c Change) comesOut() bool { return c.Place != "" && !isHidden(c.Place) }
+
 // beforeMoves points the keys of threads that are to leave spam or trash at them again, so that replies find them. They
-// don't all fit in the transaction that moves the threads. It does nothing for a repeat.
-func (m *Modifier) beforeMoves(ctx context.Context, key string, request []byte, changes []Change) error {
-	changes = slices.DeleteFunc(slices.Clone(changes), func(c Change) bool { return c.Place == "" || isHidden(c.Place) })
-	if len(changes) == 0 {
-		return nil
-	}
-	reply, err := m.client.GetItem(ctx, &dynamodb.GetItemInput{
-		TableName: &m.table, Key: rows.RequestKey(m.account, key), ConsistentRead: aws.Bool(true),
-	})
-	if err != nil {
-		return fmt.Errorf("read whether a request is a repeat: %w", err)
-	}
-	if repeat, err := repeats.Is(reply.Item, request, m.now()); err != nil || repeat {
-		return err
-	}
-	keys := make([]rows.Item, len(changes))
+// don't all fit in the transaction that moves the threads. It is for changes that aren't made yet.
+func (m *Modifier) beforeMoves(ctx context.Context, changes []Change) error {
+	var keys []rows.Item
 	moves := map[string]Change{} // by the partition of the thread
-	for i, c := range changes {
-		keys[i] = rows.ThreadKey(m.account, c.Thread)
-		moves[rows.ThreadPartition(m.account, c.Thread)] = c
+	for _, c := range changes {
+		if c.comesOut() {
+			keys = append(keys, rows.ThreadKey(m.account, c.Thread))
+			moves[rows.ThreadPartition(m.account, c.Thread)] = c
+		}
 	}
 	threads, err := rows.ReadBatch(ctx, m.client, m.table, keys, []string{rows.PK, lists.Labels, arrived, "count"})
 	if err != nil {
 		return fmt.Errorf("the threads to move: %w", err)
 	}
+	group, ctx := errgroup.WithContext(ctx)
+	group.SetLimit(sideBySide)
 	for _, row := range threads {
-		c := moves[text(row[rows.PK])]
 		ready := func(thread rows.Item) bool { return isHidden(lists.Place(thread)) }
 		if !ready(row) {
 			continue
 		}
-		if _, tooMany, err := m.unseen(ctx, c, row); err != nil {
-			return err
-		} else if tooMany { // so it won't move
-			continue
-		}
-		// It changes only keys, which no client sees, so its log names no thread.
-		err := threading.PointAgain(ctx, m.client, m.table, m.account, c.Thread, ready, func() rows.Item { return m.log(nil, nil) }, m.listeners)
-		if err != nil {
-			return err
-		}
+		c := moves[text(row[rows.PK])]
+		group.Go(func() error {
+			if _, tooMany, err := m.unseen(ctx, c, row); err != nil || tooMany { // if there are too many, it won't move
+				return err
+			}
+			// It changes only keys, which no client sees, so its log names no thread.
+			return threading.PointAgain(
+				ctx, m.client, m.table, m.account, c.Thread, ready, func() rows.Item { return m.log(nil, nil) }, m.listeners)
+		})
 	}
-	return nil
+	return group.Wait()
 }
 
 // isHidden says whether a place is one where people don't look for mail that they want.
@@ -175,72 +290,112 @@ type attempt struct {
 	messages, threads []types.AttributeValue // the IDs of those that it changes
 }
 
-func (a *attempt) decide(ctx context.Context, key string, request []byte, changes []Change) ([]Result, error) {
+// piece makes as many as fit of the changes from one to another, in their order. It makes none if the request isn't as far as
+// from, as another send of it is ahead, or as its row has gone.
+func (a *attempt) piece(ctx context.Context, key string, request []byte, changes []Change, from, to int) (progress, []Result, error) {
 	before, err := a.get(ctx, rows.RequestKey(a.account, key))
 	if err != nil {
-		return nil, err
+		return progress{}, nil, err
 	}
-	repeat, err := repeats.Is(before, request, a.now())
-	if err != nil {
-		return nil, err
+	at, err := progressIn(before, request, a.now(), len(changes))
+	if err != nil || at.done != from {
+		return at, nil, err
 	}
-	results := make([]Result, len(changes))
-	var refused []types.AttributeValue // the threads that didn't move
-	for i, c := range changes {
-		row, err := a.get(ctx, rows.ThreadKey(a.account, c.Thread))
+	if err := a.fetch(ctx, changes[from:to]); err != nil {
+		return progress{}, nil, err
+	}
+	var results []Result
+	for _, c := range changes[from:to] {
+		var result Result
+		messages, threads := len(a.messages), len(a.threads)
+		fits, err := a.tx.Try(func() (err error) {
+			result, err = a.one(ctx, c)
+			return err
+		})
 		if err != nil {
-			return nil, err
+			return progress{}, nil, err
 		}
-		switch {
-		case row == nil:
-			continue
-		case repeat:
-			results[i].Conflict = wasRefused(before, c.Thread)
-		case c.Place != "":
-			row, results[i].Conflict, err = a.move(ctx, c, row)
-		default:
-			row, err = a.mark(ctx, c, row)
+		if !fits {
+			a.messages, a.threads = a.messages[:messages], a.threads[:threads]
+			break
 		}
-		if err != nil {
-			return nil, err
+		results = append(results, result)
+		if result.Conflict {
+			at.refused = append(at.refused, c.Thread)
 		}
-		if results[i].Conflict {
-			refused = append(refused, rows.Text(c.Thread))
-		}
-		shown, err := lists.Show(a.account, row)
-		if err != nil {
-			return nil, err
-		}
-		results[i].Thread = &shown
 	}
-	if repeat {
-		return results, nil
+	if len(results) == 0 {
+		return progress{}, nil, errors.New("the change to one thread doesn't fit in a transaction")
 	}
+	at.done += len(results)
 	// The key is kept even if nothing changes. A repeat could come after another change, and undo that.
-	kept := repeats.Row(a.account, key, request, a.now())
-	if refused != nil {
-		kept[conflicts] = listOf(refused)
-	}
-	a.tx.Put(kept)
+	a.tx.Put(at.row(a.account, key, request, a.now(), len(changes)))
 	a.tx.Log(a.log(a.messages, a.threads))
-	return results, nil
+	return at, results, nil
 }
 
-// conflicts is, in the row of a request, the IDs of the threads that didn't move.
-const conflicts = "conflicts"
-
-func wasRefused(request rows.Item, thread string) bool {
-	list, _ := request[conflicts].(*types.AttributeValueMemberL)
-	return list != nil && slices.ContainsFunc(list.Value, func(v types.AttributeValue) bool { return text(v) == thread })
+// fetch reads what the changes are most likely to need: the threads, and the newest message of each to be marked.
+func (a *attempt) fetch(ctx context.Context, changes []Change) error {
+	keys := make([]rows.Item, len(changes))
+	for i, c := range changes {
+		keys[i] = rows.ThreadKey(a.account, c.Thread)
+	}
+	if err := a.tx.Fetch(ctx, keys); err != nil {
+		return err
+	}
+	keys = nil
+	for _, c := range changes {
+		if c.Read == nil {
+			continue
+		}
+		thread := a.tx.Fetched(rows.ThreadKey(a.account, c.Thread))
+		if newest := text(thread[lastIn]); newest != "" {
+			message, err := messageAt(newest)
+			if err != nil {
+				return err
+			}
+			keys = append(keys, rows.MessageKey(a.account, message))
+		}
+	}
+	return a.tx.Fetch(ctx, keys)
 }
 
-// move moves the thread, and gives its row as it then is. If messages have come in that the person didn't know of, they
+// one makes the change to one thread, all of it or nothing.
+func (a *attempt) one(ctx context.Context, c Change) (Result, error) {
+	thread, err := a.get(ctx, rows.ThreadKey(a.account, c.Thread))
+	if err != nil || thread == nil {
+		return Result{}, err
+	}
+	after, moved, marked := thread, false, false
+	if c.Place != "" && c.Place != lists.Place(thread) {
+		var refused bool
+		if after, refused, err = a.move(ctx, c, thread); err != nil {
+			return Result{}, err
+		}
+		if refused {
+			shown, err := lists.Show(a.account, thread)
+			return Result{Thread: &shown, Conflict: true}, err
+		}
+		moved = true
+	}
+	if c.Read != nil {
+		if after, marked, err = a.mark(ctx, c, after); err != nil {
+			return Result{}, err
+		}
+	}
+	if moved || marked {
+		if err := a.save(c.Thread, thread, after); err != nil {
+			return Result{}, err
+		}
+	}
+	shown, err := lists.Show(a.account, after)
+	return Result{Thread: &shown}, err
+}
+
+// move gives the thread's row as it is after the move to another place. If messages have come in that the person didn't know of, they
 // would never see them. So the rules then run for those, as though they had come just after the move, and the thread can end
 // up somewhere else. In trash and spam no rule would bring it back, so that move is refused.
 func (a *attempt) move(ctx context.Context, c Change, thread rows.Item) (after rows.Item, refused bool, err error) {
-	if lists.Place(thread) == c.Place {
-		return thread, false, nil
-	}
 	unseen, tooMany, err := a.unseen(ctx, c, thread)
 	if err != nil {
 		return nil, false, err
@@ -250,10 +405,6 @@ func (a *attempt) move(ctx context.Context, c Change, thread rows.Item) (after r
 	}
 	now := a.now().UnixMilli()
 	after, err = intake.PlaceAgain(ctx, a.tx, a.account, c.Thread, lists.Move(thread, c.Place, lists.ByYou, now), unseen, now)
-	if err != nil {
-		return nil, false, err
-	}
-	after, err = a.save(c.Thread, thread, after)
 	return after, false, err
 }
 
@@ -347,53 +498,51 @@ const (
 )
 
 // save writes the thread's row, and those of its lists.
-func (a *attempt) save(id string, before, after rows.Item) (rows.Item, error) {
+func (a *attempt) save(id string, before, after rows.Item) error {
 	after[rows.Rev] = rows.Text(a.tx.Rev()) // as Put writes it. It says that a message of the thread changed, too
 	a.tx.Put(after)
-	if err := lists.Update(a.tx, a.account, id, before, after); err != nil {
-		return nil, err
-	}
 	a.threads = append(a.threads, rows.Text(id))
-	return after, nil
+	return lists.Update(a.tx, a.account, id, before, after)
 }
 
-// mark marks the thread read or unread, and gives its row as it then is.
-func (a *attempt) mark(ctx context.Context, c Change, thread rows.Item) (rows.Item, error) {
-	newest := text(thread[lastIn])
+// mark marks a message, so that the thread is read or unread, and gives the thread's row as it then is. It says whether
+// anything changes: a message can without its thread.
+func (a *attempt) mark(ctx context.Context, c Change, thread rows.Item) (after rows.Item, changes bool, err error) {
+	newest, read := text(thread[lastIn]), *c.Read
 	if newest == "" { // nothing came in, so the thread can't be unread
-		return thread, nil
+		return thread, false, nil
 	}
 	message, err := messageAt(newest)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	row, err := a.get(ctx, rows.MessageKey(a.account, message))
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	isNewest := !c.Read || c.knows(member{number: number(row[arrived])})
+	isNewest := !read || c.knows(member{number: number(row[arrived])})
 	if !isNewest {
 		if message, err = a.newestSeen(ctx, c); err != nil || message == "" {
-			return thread, err
+			return thread, false, err
 		}
 		if row, err = a.get(ctx, rows.MessageKey(a.account, message)); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 	}
 	if row == nil || text(row["thread"]) != c.Thread {
-		return nil, errors.New("a thread's message isn't there, or is in another")
+		return nil, false, errors.New("a thread's message isn't there, or is in another")
 	}
-	after := maps.Clone(thread)
+	after = maps.Clone(thread)
 	if isNewest {
-		after["unread"] = yes(!c.Read)
+		after["unread"] = yes(!read)
 	}
-	if is(row["read"]) == c.Read && is(after["unread"]) == is(thread["unread"]) {
-		return thread, nil
+	if is(row["read"]) == read && is(after["unread"]) == is(thread["unread"]) {
+		return thread, false, nil
 	}
-	row["read"] = yes(c.Read)
+	row["read"] = yes(read)
 	a.tx.Put(row)
 	a.messages = append(a.messages, rows.Text(message))
-	return a.save(c.Thread, thread, after)
+	return after, true, nil
 }
 
 // newestSeen is the last message to come in of those that the person knew of, or none.
@@ -432,6 +581,14 @@ func messageAt(position string) (string, error) {
 		return "", errors.New("the position of a message isn't one")
 	}
 	return message, nil
+}
+
+func textsOf(ids []string) []types.AttributeValue {
+	values := make([]types.AttributeValue, len(ids))
+	for i, id := range ids {
+		values[i] = rows.Text(id)
+	}
+	return values
 }
 
 func listOf(values []types.AttributeValue) types.AttributeValue {

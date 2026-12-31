@@ -13,7 +13,7 @@ func TestTheListenersHearWhichThreadsChanged(t *testing.T) {
 		second := w.said("two", in, start).ThreadID
 		name := func(thread string) string { return w.account + "/" + thread }
 		read := []Change{
-			{Thread: first, Read: true, Arrived: 1}, {Thread: "missing"}, {Thread: second, Read: true, Arrived: 1},
+			{Thread: first, Read: new(true), Arrived: 1}, {Thread: "missing", Read: new(false)}, {Thread: second, Read: new(true), Arrived: 1},
 		}
 		w.do("k1", read...)
 		w.heard.Expect(t, "two marked as read", name(first), name(second))
@@ -22,7 +22,7 @@ func TestTheListenersHearWhichThreadsChanged(t *testing.T) {
 		w.do("k2", read...)
 		w.heard.Expect(t, "two that are read already")
 
-		w.do("k3", Change{Thread: first, Place: "spam", Arrived: 1}, Change{Thread: second, Read: false})
+		w.do("k3", Change{Thread: first, Place: "spam", Arrived: 1}, Change{Thread: second, Read: new(false)})
 		w.heard.Expect(t, "one moved and one marked as unread", name(first), name(second))
 		w.do("k4", Change{Thread: first, Place: "inbox", Arrived: 1}) // which points its keys at it first
 		w.heard.Expect(t, "one moved out of spam", name(first))

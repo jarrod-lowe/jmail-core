@@ -1947,7 +1947,7 @@
           "items": {
             "$ref": "#/$defs/schema.ModifiedThread"
           },
-          "maxItems": 10,
+          "maxItems": 100,
           "type": "array"
         }
       },
@@ -2154,7 +2154,7 @@
           "items": {
             "$ref": "#/$defs/schema.ThreadChange"
           },
-          "maxItems": 10,
+          "maxItems": 100,
           "minItems": 1,
           "type": "array"
         }

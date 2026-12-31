@@ -10,7 +10,8 @@
 //     saved, but an error that decide returns is passed on without checking.
 //   - It doesn't make sure that clients hear of a change. It tells the Listeners once, for a second at most, and a
 //     client that heard nothing finds out when it next looks. So a change never fails because of that.
-//   - It doesn't count or split. DynamoDB refuses more than 100 rows, those only read included, or 4 MB.
+//   - It doesn't split a change. DynamoDB refuses more than 100 rows, those only read included, or 4 MB. Whoever has
+//     more to change makes several, and Try says how much fits in each.
 //
 // After a change went through, Do gives the Listeners the IDs of the threads that it changed: those in the field "threads"
 // of what Log got. So every change is sent, with no more work for whoever makes it. One that names labels in the field
@@ -45,6 +46,8 @@ const (
 	longest   = time.Second
 	logKept   = 30 * 24 * time.Hour
 	tellFor   = time.Second // the most that a call waits for the Listeners
+	maxRows   = 100         // in a transaction, as DynamoDB says
+	maxBytes  = 3_500_000   // the same, less some, as DynamoDB's limit is 4 MB and size is only about right
 
 	threads = "threads" // in what Log gets, the IDs of the threads that changed
 	labels  = "labels"  // the same for the account's own labels
@@ -94,7 +97,7 @@ func (c *Committer) Do(ctx context.Context, decide func(context.Context, *Tx) er
 		return errors.New("a Committer has no Listeners: commit.Nobody is for when that is on purpose")
 	}
 	for restart := 0; ; restart++ {
-		tx := &Tx{c: c, rev: rand.Text(), rows: map[key]*row{}}
+		tx := &Tx{c: c, rev: rand.Text(), fetched: map[key]rows.Item{}, rows: map[key]*row{}}
 		if err := decide(ctx, tx); err != nil {
 			return err
 		}
@@ -168,11 +171,12 @@ func wait(ctx context.Context, restart int) error {
 // A mistake in how it is used, or a read that failed, makes Do return an error and save nothing, even
 // if decide carries on. The errors never give a row's key, as it can hold an address.
 type Tx struct {
-	c      *Committer
-	rev    string
-	rows   map[key]*row
-	order  []key
-	logged bool
+	c       *Committer
+	rev     string
+	fetched map[key]rows.Item // what Fetch read, and nil for a row that isn't there
+	rows    map[key]*row
+	order   []key
+	logged  bool
 	// threads are the IDs of those that the log says changed, for the listeners.
 	threads []string
 	labels  bool // whether the log names any label
@@ -209,22 +213,115 @@ func (tx *Tx) Get(ctx context.Context, pk, sk string) (rows.Item, error) {
 	if r.read {
 		return copyItem(r.found), nil
 	}
-	reply, err := tx.c.client.GetItem(ctx, &dynamodb.GetItemInput{
-		TableName:      &tx.c.table,
-		Key:            rows.Item{rows.PK: rows.Text(pk), rows.SK: rows.Text(sk)},
-		ConsistentRead: aws.Bool(true),
-	})
-	if err != nil {
-		return nil, tx.fail(fmt.Errorf("read a row for a change: %w", err))
+	found, had := tx.fetched[key{pk, sk}]
+	if !had {
+		reply, err := tx.c.client.GetItem(ctx, &dynamodb.GetItemInput{
+			TableName:      &tx.c.table,
+			Key:            rows.Item{rows.PK: rows.Text(pk), rows.SK: rows.Text(sk)},
+			ConsistentRead: aws.Bool(true),
+		})
+		if err != nil {
+			return nil, tx.fail(fmt.Errorf("read a row for a change: %w", err))
+		}
+		found = reply.Item
 	}
-	if len(reply.Item) > 0 {
-		if _, ok := reply.Item[rev].(*types.AttributeValueMemberS); !ok {
+	if len(found) > 0 {
+		if _, ok := found[rev].(*types.AttributeValueMemberS); !ok {
 			return nil, tx.fail(errors.New("a row has no rev, so a change can't rely on it"))
 		}
-		r.found = reply.Item
+		r.found = found
 	}
 	r.read = true
 	return copyItem(r.found), nil
+}
+
+// Fetch reads up to 100 rows at once, so that Get needs no read of its own for them. The change relies only on those that
+// Get then gives. The rows are as they were at the time of the Fetch, so a query that has to come after the read of a row
+// has to come after this.
+func (tx *Tx) Fetch(ctx context.Context, keys []rows.Item) error {
+	wanted := map[key]rows.Item{}
+	for _, k := range keys {
+		at, err := keyOf(k)
+		if err != nil {
+			return tx.fail(err)
+		}
+		if _, had := tx.fetched[at]; !had {
+			wanted[at] = k
+		}
+	}
+	found, err := rows.ReadBatch(ctx, tx.c.client, tx.c.table, slices.Collect(maps.Values(wanted)), nil)
+	if err != nil {
+		return tx.fail(fmt.Errorf("rows for a change: %w", err))
+	}
+	for at := range wanted {
+		tx.fetched[at] = nil
+	}
+	for _, row := range found {
+		at, err := keyOf(row)
+		if err != nil {
+			return tx.fail(err)
+		}
+		tx.fetched[at] = row
+	}
+	return nil
+}
+
+// Fetched is a row as Fetch read it, or nil. It is only to say what else to fetch, as the change doesn't rely on it.
+func (tx *Tx) Fetched(k rows.Item) rows.Item {
+	at, err := keyOf(k)
+	if err != nil {
+		_ = tx.fail(err)
+	}
+	return copyItem(tx.fetched[at])
+}
+
+// Try does a part of the change, if it fits in a transaction with what there is already and the log. If not, the change is
+// as though it hadn't been tried, and doesn't rely on what the part read. The part can't be the log.
+func (tx *Tx) Try(part func() error) (fits bool, err error) {
+	order, had := len(tx.order), make(map[key]*row, len(tx.rows))
+	for k, r := range tx.rows {
+		was := *r
+		was.add = maps.Clone(r.add)
+		had[k] = &was
+	}
+	if err := part(); err != nil {
+		return false, err
+	}
+	bytes := 0
+	for _, r := range tx.rows {
+		bytes += max(size(r.found), size(r.put))
+	}
+	if len(tx.rows) < maxRows && bytes <= maxBytes { // less than, as the log is a row too
+		return true, nil
+	}
+	tx.order, tx.rows = tx.order[:order], had
+	return false, nil
+}
+
+// size is about how many bytes a row has, as DynamoDB counts them.
+func size(item rows.Item) (bytes int) {
+	for name, value := range item {
+		bytes += len(name) + sizeOf(value)
+	}
+	return bytes
+}
+
+func sizeOf(value types.AttributeValue) (bytes int) {
+	switch v := value.(type) {
+	case *types.AttributeValueMemberS:
+		return len(v.Value)
+	case *types.AttributeValueMemberB:
+		return len(v.Value)
+	case *types.AttributeValueMemberM:
+		return 3 + len(v.Value) + size(v.Value)
+	case *types.AttributeValueMemberL:
+		for _, one := range v.Value {
+			bytes += 1 + sizeOf(one)
+		}
+		return 3 + bytes
+	default: // a number has at most 21, and core has no sets
+		return 21
+	}
 }
 
 // Put writes a whole row that Get has read, or found absent. The last write to a row counts.
@@ -281,15 +378,23 @@ func (tx *Tx) Log(fields rows.Item) {
 }
 
 func (tx *Tx) replace(item rows.Item, needsRead bool) {
+	at, err := keyOf(item)
+	if err != nil {
+		_ = tx.fail(err)
+		return
+	}
+	r := tx.set(at, put, needsRead)
+	r.put = copyItem(item)
+	r.put[rev] = rows.Text(tx.rev)
+}
+
+func keyOf(item rows.Item) (key, error) {
 	pk, ok1 := item[rows.PK].(*types.AttributeValueMemberS)
 	sk, ok2 := item[rows.SK].(*types.AttributeValueMemberS)
 	if !ok1 || !ok2 {
-		_ = tx.fail(errors.New("a change writes a row that has no key"))
-		return
+		return key{}, errors.New("a change has a row with no key")
 	}
-	r := tx.set(key{pk.Value, sk.Value}, put, needsRead)
-	r.put = copyItem(item)
-	r.put[rev] = rows.Text(tx.rev)
+	return key{pk.Value, sk.Value}, nil
 }
 
 func (tx *Tx) set(k key, w write, needsRead bool) *row {

@@ -302,7 +302,7 @@ func TestMarkingReadAndUnread(t *testing.T) {
 		w.check(1, id)
 		before := w.row(rows.ThreadKey(w.account, id))
 
-		got := w.one("k1", Change{Thread: id, Read: true, Arrived: 2})
+		got := w.one("k1", Change{Thread: id, Read: new(true), Arrived: 2})
 		after := w.row(rows.ThreadKey(w.account, id))
 		if got.Unread || got.ID != id || got.Rev != text(after[rows.Rev]) || got.Rev == text(before[rows.Rev]) || got.Count != 3 || got.Place != "inbox" {
 			t.Errorf("the reply is %+v", got)
@@ -315,7 +315,7 @@ func TestMarkingReadAndUnread(t *testing.T) {
 		}
 		w.check(0, id)
 
-		if got := w.one("k2", Change{Thread: id}); !got.Unread {
+		if got := w.one("k2", Change{Thread: id, Read: new(false)}); !got.Unread {
 			t.Error("the reply says it is read")
 		}
 		if w.isRead(newer.MessageID) {
@@ -340,9 +340,9 @@ func TestMarkingReadAndUnread(t *testing.T) {
 func TestARepeatChangesNothing(t *testing.T) {
 	everywhere(t, dynamotest.Faults{}, func(t *testing.T, w *world) {
 		id := w.said("c", in, start).ThreadID
-		read := Change{Thread: id, Read: true, Arrived: 1}
+		read := Change{Thread: id, Read: new(true), Arrived: 1}
 		w.one("k1", read)
-		w.one("k2", Change{Thread: id})
+		w.one("k2", Change{Thread: id, Read: new(false)})
 		before := w.row(rows.ThreadKey(w.account, id))
 		if got := w.one("k1", read); !got.Unread || got.Rev != text(before[rows.Rev]) {
 			t.Error("the repeat changed the thread, or doesn't give it as it is now")
@@ -359,11 +359,11 @@ func TestARepeatOfWhatWasSoAlready(t *testing.T) {
 	everywhere(t, dynamotest.Faults{}, func(t *testing.T, w *world) {
 		id := w.said("c", in, start).ThreadID
 		before := w.row(rows.ThreadKey(w.account, id))
-		if got := w.one("k1", Change{Thread: id}); !got.Unread || got.Rev != text(before[rows.Rev]) {
+		if got := w.one("k1", Change{Thread: id, Read: new(false)}); !got.Unread || got.Rev != text(before[rows.Rev]) {
 			t.Error("the thread changed, though it was unread")
 		}
-		w.one("k2", Change{Thread: id, Read: true, Arrived: 1})
-		if got := w.one("k1", Change{Thread: id}); got.Unread {
+		w.one("k2", Change{Thread: id, Read: new(true), Arrived: 1})
+		if got := w.one("k1", Change{Thread: id, Read: new(false)}); got.Unread {
 			t.Error("the repeat undid another change")
 		}
 		w.check(0, id)
@@ -379,7 +379,7 @@ func TestRepeatsAtOnce(t *testing.T) {
 			var group sync.WaitGroup
 			for i := range revs {
 				group.Go(func() {
-					results, err := w.modifier().Do(t.Context(), key, []Change{{Thread: id, Read: read, Arrived: 1}})
+					results, err := w.modifier().Do(t.Context(), key, []Change{{Thread: id, Read: &read, Arrived: 1}})
 					if err != nil || results[0].Thread == nil || results[0].Thread.Unread == read {
 						t.Errorf("a repeat failed, or the thread isn't as asked: %v", err)
 						return
@@ -404,12 +404,12 @@ func TestRepeatsAtOnce(t *testing.T) {
 func TestAKeyOfAnotherRequest(t *testing.T) {
 	everywhere(t, dynamotest.Faults{}, func(t *testing.T, w *world) {
 		id := w.said("c", in, start).ThreadID
-		w.one("k1", Change{Thread: id, Read: true, Arrived: 1})
+		w.one("k1", Change{Thread: id, Read: new(true), Arrived: 1})
 		for name, changes := range map[string][]Change{
-			"unread":         {{Thread: id}},
-			"another seen":   {{Thread: id, Read: true, Arrived: 2}},
-			"another thread": {{Thread: "other", Read: true, Arrived: 1}},
-			"more threads":   {{Thread: id, Read: true, Arrived: 1}, {Thread: "other"}},
+			"unread":         {{Thread: id, Read: new(false)}},
+			"another seen":   {{Thread: id, Read: new(true), Arrived: 2}},
+			"another thread": {{Thread: "other", Read: new(true), Arrived: 1}},
+			"more threads":   {{Thread: id, Read: new(true), Arrived: 1}, {Thread: "other", Read: new(false)}},
 		} {
 			if _, err := w.modifier().Do(t.Context(), "k1", changes); !errors.Is(err, repeats.ErrKeyUsed) {
 				t.Errorf("%s: the error is %v", name, err)
@@ -420,7 +420,7 @@ func TestAKeyOfAnotherRequest(t *testing.T) {
 		// A day later the key is free, though DynamoDB hasn't removed its row.
 		m := w.modifier()
 		m.now = func() time.Time { return time.Now().Add(repeats.Kept + time.Second) }
-		if results, err := m.Do(t.Context(), "k1", []Change{{Thread: id}}); err != nil || !results[0].Thread.Unread {
+		if results, err := m.Do(t.Context(), "k1", []Change{{Thread: id, Read: new(false)}}); err != nil || !results[0].Thread.Unread {
 			t.Errorf("the key isn't free after a day: %v", err)
 		}
 		w.check(1, id)
@@ -431,7 +431,7 @@ func TestAKeyOfAnotherRequest(t *testing.T) {
 func TestWhatIsRemembered(t *testing.T) {
 	w := newWorld(t, "a1", dynamotest.NewTable(t, dynamotest.Faults{}))
 	id := w.said("c", in, start).ThreadID
-	w.one("k1", Change{Thread: id, Read: true, Arrived: 1})
+	w.one("k1", Change{Thread: id, Read: new(true), Arrived: 1})
 	row := w.row(rows.RequestKey("a1", "k1"))
 	if len(row) != 5 || row["request"] == nil || row[rows.Rev] == nil {
 		t.Errorf("the row has %d fields, not its key, the request's hash, rev and ttl", len(row))
@@ -462,7 +462,7 @@ func TestAMessageThatCameMeanwhile(t *testing.T) {
 				id := unseen.ThreadID
 				before := w.row(rows.ThreadKey(w.account, id))
 
-				got := w.one("k1", Change{Thread: id, Read: true, Arrived: 2})
+				got := w.one("k1", Change{Thread: id, Read: new(true), Arrived: 2})
 				if !got.Unread || got.Rev == text(before[rows.Rev]) {
 					t.Error("the thread is read, or its rev is the same though a message changed")
 				}
@@ -471,7 +471,7 @@ func TestAMessageThatCameMeanwhile(t *testing.T) {
 				}
 				w.check(1, id)
 
-				if got := w.one("k2", Change{Thread: id, Read: true, Arrived: 3}); got.Unread {
+				if got := w.one("k2", Change{Thread: id, Read: new(true), Arrived: 3}); got.Unread {
 					t.Error("the thread is unread, though everything was seen")
 				}
 				w.check(0, id)
@@ -486,7 +486,7 @@ func TestNothingThatCameWasSeen(t *testing.T) {
 		w.said("c", out, start)
 		id := w.said("c", in, start.Add(time.Hour)).ThreadID
 		before := w.row(rows.ThreadKey(w.account, id))
-		if got := w.one("k1", Change{Thread: id, Read: true, Arrived: 0}); !got.Unread || got.Rev != text(before[rows.Rev]) {
+		if got := w.one("k1", Change{Thread: id, Read: new(true), Arrived: 0}); !got.Unread || got.Rev != text(before[rows.Rev]) {
 			t.Error("the thread changed")
 		}
 		w.check(1, id)
@@ -498,8 +498,8 @@ func TestAThreadThatIsReadStaysRead(t *testing.T) {
 	everywhere(t, dynamotest.Faults{}, func(t *testing.T, w *world) {
 		seen := w.said("c", in, start)
 		id := w.said("c", in, start.Add(time.Hour)).ThreadID
-		w.one("k1", Change{Thread: id, Read: true, Arrived: 2})
-		if got := w.one("k2", Change{Thread: id, Read: true, Arrived: 1}); got.Unread || !w.isRead(seen.MessageID) {
+		w.one("k1", Change{Thread: id, Read: new(true), Arrived: 2})
+		if got := w.one("k2", Change{Thread: id, Read: new(true), Arrived: 1}); got.Unread || !w.isRead(seen.MessageID) {
 			t.Error("the thread is unread, or the message that was seen is")
 		}
 		w.check(0, id)
@@ -509,7 +509,7 @@ func TestAThreadThatIsReadStaysRead(t *testing.T) {
 func TestAThreadThatNothingCameTo(t *testing.T) {
 	everywhere(t, dynamotest.Faults{}, func(t *testing.T, w *world) {
 		id := w.said("c", out, start).ThreadID
-		for i, c := range []Change{{Thread: id}, {Thread: id, Read: true, Arrived: 1}} {
+		for i, c := range []Change{{Thread: id, Read: new(false)}, {Thread: id, Read: new(true), Arrived: 1}} {
 			if w.one("k"+strconv.Itoa(i), c).Unread {
 				t.Error("the thread is unread")
 			}
@@ -525,7 +525,7 @@ func TestAThreadFromBeforePositions(t *testing.T) {
 	row := w.row(rows.ThreadKey("a1", id))
 	delete(row, "lastIn")
 	w.put(row)
-	if got := w.one("k1", Change{Thread: id, Read: true, Arrived: 1}); !got.Unread {
+	if got := w.one("k1", Change{Thread: id, Read: new(true), Arrived: 1}); !got.Unread {
 		t.Error("the thread is read")
 	}
 }
@@ -533,7 +533,7 @@ func TestAThreadFromBeforePositions(t *testing.T) {
 func TestAThreadThatIsNotThere(t *testing.T) {
 	everywhere(t, dynamotest.Faults{}, func(t *testing.T, w *world) {
 		id := w.said("c", in, start).ThreadID
-		changes := []Change{{Thread: "nosuchthread", Read: true, Arrived: 1}, {Thread: id, Read: true, Arrived: 1}}
+		changes := []Change{{Thread: "nosuchthread", Read: new(true), Arrived: 1}, {Thread: id, Read: new(true), Arrived: 1}}
 		for _, what := range []string{"first", "repeat"} {
 			got := w.do("k1", changes...)
 			if got[0].Thread != nil || got[1].Thread == nil || got[1].Thread.Unread {
@@ -564,7 +564,7 @@ func TestTheMostThreadsFitInATransaction(t *testing.T) {
 		at := time.Date(2026, time.Month(n+1), 1, 0, 0, 0, 0, time.UTC)
 		id := w.said("c"+strconv.Itoa(n), in, at).ThreadID
 		ids = append(ids, id)
-		changes = append(changes, Change{Thread: id, Read: true, Arrived: 1})
+		changes = append(changes, Change{Thread: id, Read: new(true), Arrived: 1})
 	}
 	had := len(table.Requests())
 	for i, got := range w.do("k1", changes...) {
@@ -590,7 +590,7 @@ func TestLosingEveryTime(t *testing.T) {
 	}))
 	id := w.said("c", in, start).ThreadID
 	lose = true
-	if _, err := w.modifier().Do(t.Context(), "k1", []Change{{Thread: id, Read: true, Arrived: 1}}); !errors.Is(err, commit.ErrConflict) {
+	if _, err := w.modifier().Do(t.Context(), "k1", []Change{{Thread: id, Read: new(true), Arrived: 1}}); !errors.Is(err, commit.ErrConflict) {
 		t.Errorf("the error is %v", err)
 	}
 	w.check(1, id)
@@ -610,7 +610,7 @@ func TestMarkingWhileMessagesArrive(t *testing.T) {
 						return
 					default:
 					}
-					changes := []Change{{Thread: first, Read: n%3 != 0, Arrived: 1}, {Thread: second, Read: n%2 == 0, Arrived: 1}}
+					changes := []Change{{Thread: first, Read: new(n%3 != 0), Arrived: 1}, {Thread: second, Read: new(n%2 == 0), Arrived: 1}}
 					key := fmt.Sprintf("p%d-%d", person, n)
 					if _, err := w.modifier().Do(t.Context(), key, changes); err != nil && !errors.Is(err, commit.ErrConflict) {
 						t.Error(err)
@@ -639,7 +639,7 @@ func TestItsErrorsSayNothingOfAMessage(t *testing.T) {
 	w := newWorld(t, "a1", dynamotest.NewTable(t, dynamotest.Faults{}))
 	stored := w.said("c", in, start)
 	w.Change(stored.MessageID, func(row rows.Item) { row["thread"] = rows.Text("elsewhere") })
-	_, err := w.modifier().Do(t.Context(), "k1", []Change{{Thread: stored.ThreadID, Read: true, Arrived: 1}})
+	_, err := w.modifier().Do(t.Context(), "k1", []Change{{Thread: stored.ThreadID, Read: new(true), Arrived: 1}})
 	if err == nil || strings.Contains(err.Error(), stored.ThreadID) || strings.Contains(err.Error(), stored.MessageID) {
 		t.Errorf("the error is %v", err)
 	}
