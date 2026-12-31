@@ -18,18 +18,22 @@ const (
 	batchWait  = 20 * time.Millisecond // before the second try. It doubles each time
 )
 
-// ReadBatch reads these parts of up to 100 rows, in no order. A row that isn't there is left out.
+// ReadBatch reads these parts of up to 100 rows, in no order, or the whole rows if it gets no names. A row that isn't there is
+// left out.
 func ReadBatch(ctx context.Context, client *dynamodb.Client, table string, keys []Item, names []string) ([]Item, error) {
 	if len(keys) == 0 {
 		return nil, nil
 	}
-	ask := types.KeysAndAttributes{Keys: keys, ConsistentRead: aws.Bool(true), ExpressionAttributeNames: map[string]string{}}
-	parts := make([]string, len(names))
-	for i, name := range names { // some of the names are DynamoDB's own words
-		parts[i] = "#n" + strconv.Itoa(i)
-		ask.ExpressionAttributeNames[parts[i]] = name
+	ask := types.KeysAndAttributes{Keys: keys, ConsistentRead: aws.Bool(true)}
+	if len(names) > 0 {
+		ask.ExpressionAttributeNames = map[string]string{}
+		parts := make([]string, len(names))
+		for i, name := range names { // some of the names are DynamoDB's own words
+			parts[i] = "#n" + strconv.Itoa(i)
+			ask.ExpressionAttributeNames[parts[i]] = name
+		}
+		ask.ProjectionExpression = aws.String(strings.Join(parts, ", "))
 	}
-	ask.ProjectionExpression = aws.String(strings.Join(parts, ", "))
 	var found []Item
 	left := map[string]types.KeysAndAttributes{table: ask}
 	for try := range batchTries {
