@@ -63,8 +63,12 @@ A client can then always answer "why is this here?" and "since when?".
   **Until 6.5 there is no such job** (the owner, 2026-12-31): a deleted label is hidden at once, stays on its threads, where
   it still takes one of the 9, and can always be restored.
 
-**So far** (5.5, part 1), a client can list, make, rename, delete and restore labels of your own. Nothing puts one on a thread
-yet, so their counts are 0, and there is no `flagged`.
+**So far** (5.5), a client can list, make, rename, delete and restore labels of your own, and put them and `flagged`
+on threads and take them off, [up to 100 threads in a call](PROTOCOL.md#calls). **In trash and spam a thread keeps its
+labels, but is only in the list of that place,** as with `all` (the owner, 2026-12-31). It is back in the others when
+it leaves. A new message in a thread leaves its labels as they are.
+
+**No rule can put a label on yet.** So nothing remembers that you took one off, and that comes with the rules that can (6).
 
 ### Labels are in the search index
 
@@ -114,10 +118,11 @@ does its timer, unless one is set with the move.** [Why, and in full](RULES.md#m
 
 The last two are the user's answers, so nothing else can give them.
 
-**So far** (5.2), a person can move a thread to any place but `day`, which is refused until there are timers (6.12). An
-entry has `by`, `at` and `from`, and each thread that core gives a client has them, in `labels`. To undo a move, a client
-moves the thread to `from`. The data file is `internal/kernel/labels/labels.json`. It has only the labels that something
-uses yet, and of each only `set`, `needsTimer`, `icon`, `tab`, and `counted` if startup [counts its threads](CLIENT-NEEDS.md#totals-for-each-place).
+**So far** (5.2), a person can move a thread to any place but `day`, which is refused until there are timers (6.12).
+An entry has `by`, `at` and `from`, and each thread that core gives a client has them, in `labels`. To undo a move, a
+client moves the thread to `from`. The data file is `internal/kernel/labels/labels.json`. It has only the labels that
+something uses yet, and of each only `set`, `needsTimer`, `icon`, `tab`, `byHand` if a person can put it on
+(`flagged`), and `counted` if startup [counts its threads](CLIENT-NEEDS.md#totals-for-each-place).
 
 **Startup gives the places once,** as they are the same for every account: `id`, `icon`, `tab` if it has one, `order`, and
 `canMoveTo`, which is false for `day` until there are timers. `order` is the place's position in the data file. The

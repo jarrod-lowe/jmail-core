@@ -235,7 +235,7 @@ func (tx *Tx) Get(ctx context.Context, pk, sk string) (rows.Item, error) {
 	return copyItem(r.found), nil
 }
 
-// Fetch reads up to 100 rows at once, so that Get needs no read of its own for them. The change relies only on those that
+// Fetch reads rows together, a hundred at a time, so that Get needs no read of its own for them. The change relies only on those that
 // Get then gives. The rows are as they were at the time of the Fetch, so a query that has to come after the read of a row
 // has to come after this.
 func (tx *Tx) Fetch(ctx context.Context, keys []rows.Item) error {
@@ -249,9 +249,13 @@ func (tx *Tx) Fetch(ctx context.Context, keys []rows.Item) error {
 			wanted[at] = k
 		}
 	}
-	found, err := rows.ReadBatch(ctx, tx.c.client, tx.c.table, slices.Collect(maps.Values(wanted)), nil)
-	if err != nil {
-		return tx.fail(fmt.Errorf("rows for a change: %w", err))
+	var found []rows.Item
+	for some := range slices.Chunk(slices.Collect(maps.Values(wanted)), rows.MaxBatch) {
+		page, err := rows.ReadBatch(ctx, tx.c.client, tx.c.table, some, nil)
+		if err != nil {
+			return tx.fail(fmt.Errorf("rows for a change: %w", err))
+		}
+		found = append(found, page...)
 	}
 	for at := range wanted {
 		tx.fetched[at] = nil

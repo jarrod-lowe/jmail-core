@@ -26,6 +26,7 @@ type Label struct {
 	ID         string `json:"id"`
 	Set        string `json:"set"`        // a thread has exactly one label from a set. Most labels are in none
 	NeedsTimer bool   `json:"needsTimer"` // by hand, it can only be put on with a timer
+	ByHand     bool   `json:"byHand"`     // a person can put it on a thread and take it off. A thread is moved to a place instead
 	Counted    bool   `json:"counted"`    // startup says how many threads it has. Those that only grow would cost ever more
 	// These are suggestions for a client. Core does nothing with them but pass them on.
 	Icon string `json:"icon"`
@@ -49,6 +50,12 @@ func mustRead(data []byte) []Label {
 // Is says whether there is such a label.
 func Is(id string) bool {
 	return slices.ContainsFunc(BuiltIn, func(l Label) bool { return l.ID == id })
+}
+
+// IsByHand says whether a person can put a label on a thread, and take it off. It isn't so for a place, as a thread is moved
+// to one, nor for what core works out.
+func IsByHand(id string) bool {
+	return slices.ContainsFunc(BuiltIn, func(l Label) bool { return l.ID == id && l.ByHand })
 }
 
 // Counted are the IDs of the labels that startup counts the threads of, in the same order.

@@ -61,6 +61,17 @@ func TestThePlaces(t *testing.T) {
 	}
 }
 
+func TestWhatIsPutOnByHand(t *testing.T) {
+	for _, l := range BuiltIn {
+		if IsByHand(l.ID) != (l.ID == "flagged") || l.ByHand && l.Set != "" {
+			t.Errorf("whether %s is put on by hand is wrong", l.ID)
+		}
+	}
+	if IsByHand("nowhere") {
+		t.Error("a label that isn't there can be put on")
+	}
+}
+
 func TestCounted(t *testing.T) {
 	if want := []string{"inbox", "now", "listen", "desk", "think", "day", "unread"}; !slices.Equal(Counted(), want) {
 		t.Errorf("the ones counted are %q", Counted())
