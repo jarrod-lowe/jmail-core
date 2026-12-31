@@ -497,7 +497,10 @@ operator's own login and not as a Lambda.
 - **It goes on until a whole pass finds nothing,** as mail can arrive meanwhile. If it is stopped, running it again
   carries on.
 - **Mail that waits in `jmail-email`'s queues can still arrive afterwards.** A reset doesn't touch another repo's storage.
-- **It refills nothing.** `ses-mail` has [a command that sends stored events
+- **It stores one message again,** the made-up one that [`jmail-web`'s browser
+  test](../IMPLEMENTATION-PLAN.md#the-browser-tests-account) opens. If that fails, the reset has still worked, and core's
+  next deployment stores it.
+- **It refills nothing else.** `ses-mail` has [a command that sends stored events
   again](SES-MAIL-CHANGES.md#8-send-stored-events-again).
 - **Types register again by themselves,** when they next start or send a message. Until then core doesn't know them, so
   **a type can change its `audience` in test after a reset.**
