@@ -250,6 +250,12 @@
           "pool": "people",
           "scope": "${module.people.scopes[\"api\"]}"
         },
+        "GET /v1/accounts/{acct}/rules": {
+          "authorization": "JWT",
+          "function": "api",
+          "pool": "people",
+          "scope": "${module.people.scopes[\"api\"]}"
+        },
         "GET /v1/accounts/{acct}/threads": {
           "authorization": "JWT",
           "function": "api",

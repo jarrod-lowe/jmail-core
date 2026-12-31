@@ -89,10 +89,12 @@ func read(raw []byte) (*document, error) {
 	var errs []error
 	if d.validator, errs = validator.NewValidator(parsed, config.WithStrictMode(),
 		// A signature's, and what has names that aren't in the document: a type's own variables, the languages of words, and
-		// in the reply of /v1/words the phrases and the types. So has all that is in a body's detail, which is the type's.
+		// in the reply of /v1/words the phrases and the types. So has all that is in a body's detail, which is the type's, and the
+		// args of a rule's step.
 		config.WithStrictIgnoredHeadersExtra("X-Amz-Date", "X-Amz-Security-Token"),
 		config.WithStrictIgnorePaths("$.body.variables.*", "$.body.words.*", "$.body.core['*.*']", "$.body.types.*", "$.body.types.*.*",
-			"$.body.detail.**", "$.body.messages[*].content.body.detail.**"),
+			"$.body.detail.**", "$.body.messages[*].content.body.detail.**",
+			"$.body.lists[*].rules[*].steps[*].args.**", "$.body.afterEverything[*].steps[*].args.**"),
 	); len(errs) > 0 {
 		return nil, fmt.Errorf("the API's document: %w", errs[0])
 	}

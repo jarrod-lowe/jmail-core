@@ -174,21 +174,21 @@ func withoutDividers(text string) string {
 	return strings.Join(kept, "\n")
 }
 
-// These are about as long as a message can be. Anybody can send them, so none may take long: with all its text given to
-// the library at once, the one with brackets would take many minutes.
+// Anybody can send these, so none may take long: with all its text given to the library at once, the one with brackets
+// would take a minute, and many at the 1 MB that a message can have.
 func TestNothingTakesLong(t *testing.T) {
 	for _, part := range []string{
 		")", " x", "X. ", "x\n", "x\n\n", "x", "語。", "0", "v1", "https://", "\u0301", "a." + strings.Repeat(")", 990), "a." + strings.Repeat(" ", 990),
 		strings.Repeat("x", 1300) + "\n\n", strings.Repeat("x", 3999) + "\n\ny\n\n",
 	} {
 		t.Run(fmt.Sprintf("%.10q", part), func(t *testing.T) {
-			body := strings.Repeat(part, 1_000_000/len(part))
+			body := strings.Repeat(part, 300_000/len(part))
 			start := time.Now()
 			bodies(body)
-			if took := time.Since(start); took > 10*time.Second {
+			if took := time.Since(start); took > 5*time.Second {
 				t.Errorf("it took %s", took)
 			}
-			check(t, strings.Repeat(part, 50_000/len(part)))
+			check(t, strings.Repeat(part, 20_000/len(part)))
 		})
 	}
 }

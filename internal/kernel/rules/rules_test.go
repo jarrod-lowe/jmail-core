@@ -138,8 +138,14 @@ func TestAnErrorEndsTheList(t *testing.T) {
 }
 
 func TestTheRulesOfCore(t *testing.T) {
-	ids := map[string]bool{}
-	for _, r := range slices.Concat(Starting, After) {
+	ids, all := map[string]bool{}, slices.Clone(After)
+	for _, r := range Starting {
+		all = append(all, r.Rule)
+		if r.Rev < 1 {
+			t.Errorf("the starting rule %s has no rev", r.ID)
+		}
+	}
+	for _, r := range all {
 		if ids[r.ID] || r.ID == "" || r.ID == "you" || r.ID == "core" || r.Name == "" || r.Description == "" || len(r.Steps) == 0 {
 			t.Errorf("the rule %q lacks something, or its ID is taken", r.ID)
 		}
