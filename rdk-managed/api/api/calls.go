@@ -83,7 +83,7 @@ type Calls interface {
 	// ListRules answers GET /v1/accounts/{acct}/rules.
 	//
 	// Gives a list for each event that rules run on, in the order that they run, with the rules that are off. An account has
-	// a copy of core's starting rules, and `from` says which one each is a copy of. One with a `problem` doesn't run.
+	// a copy of core's default rules, and `from` says which one each is a copy of. One with a `problem` doesn't run.
 	//
 	// `afterEverything` has core's own rules, which run after the others, whatever those did. They can't be changed, and are
 	// the same for every account. An account that isn't the caller's gets a 404.
@@ -96,6 +96,8 @@ type Calls interface {
 	//
 	// A 400 says everything that is wrong with the rule: `name` is the place, such as `/steps/2/args/place`, and `why` is a
 	// code. A rule that is off is checked too.
+	//
+	// With `from`, the rule is a copy of that default rule. Its `id` can be another one, as that may be taken.
 	//
 	// For 24 hours, a repeat with the same `Idempotency-Key` adds no other rule, and gives the one that was made, as it is
 	// then. If that was deleted since, it gets a 404. After an error in the 500s, or no answer, the rule may have been made:
@@ -110,7 +112,7 @@ type Calls interface {
 	// DeleteRule answers DELETE /v1/accounts/{acct}/rules/{rule}.
 	//
 	// Nothing keeps it, so the answer has all of it. To add it again, send that to createRule without `from` and `problem`, and
-	// with a `position`. It is then a rule like any other, and no copy of a starting rule. What it did to messages and threads
+	// with a `position`. It is then no copy of a default rule, unless it has a `from` as createRule takes it. What it did to messages and threads
 	// stays.
 	//
 	// A rule that isn't there gets a 404, and so does one of `afterEverything`, and an account that isn't the caller's. So does
@@ -122,6 +124,9 @@ type Calls interface {
 	// What isn't given stays as it is, and `id` and `when` can't change. If `steps` is given, or the rule is turned on, all of
 	// it is checked as a new one is, as something that it needs may have gone. A 400 is as for createRule. A repeat changes
 	// nothing.
+	//
+	// To take a new version of a default rule, send its steps with `from`. To keep the steps as they are, and only record that
+	// they were compared with that version, send `from` alone.
 	//
 	// It changes only what happens from then on. A rule that isn't there gets a 404, and so does one of `afterEverything`, and
 	// an account that isn't the caller's. A 409 means that other changes kept getting in the way, and nothing was changed:
@@ -177,6 +182,17 @@ type Calls interface {
 	// A 409 that names `Idempotency-Key` means that the key was used for another request. A 409 with no `fields` means that
 	// other changes kept getting in the way, or that there was no time for all the threads.
 	ModifyThreads(ctx context.Context, request ModifyThreadsRequest, caller limits.Limits) (ModifyThreadsReply, error)
+
+	// ListDefaultRules answers GET /v1/default-rules.
+	//
+	// They are the same for everyone, and are what the accounts' copies were made from. A release may change them or add to them,
+	// and that changes no account's rules. Startup gives the `version`, so a client asks again only if that has changed.
+	//
+	// To see what is new for an account, compare these with its own from listRules, by the `id` and `rev` in `from`. To add one
+	// or update a copy, use createRule or changeRule, with `from`.
+	//
+	// Any login may ask, also one with no account.
+	ListDefaultRules(ctx context.Context, request ListDefaultRulesRequest, caller limits.Limits) (ListDefaultRulesReply, error)
 
 	// Startup answers GET /v1/startup.
 	//
@@ -2116,6 +2132,106 @@ type ModifyThreads500 struct {
 func (r ModifyThreads500) replyModifyThreads() httpapi.Reply {
 	return httpapi.Reply{
 		Schema:      "reply.ModifyThreads500",
+		Status:      500,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ListDefaultRulesRequest is a request to GET /v1/default-rules, checked against the API's document.
+type ListDefaultRulesRequest struct {
+	Caller httpapi.Login `json:"-"`
+}
+
+// ListDefaultRulesReply is an answer to GET /v1/default-rules: ListDefaultRules200, ListDefaultRules400, ListDefaultRules401, ListDefaultRules403, ListDefaultRules429 or ListDefaultRules500.
+type ListDefaultRulesReply interface {
+	replyListDefaultRules() httpapi.Reply
+}
+
+// ListDefaultRules200 is the answer 200 to GET /v1/default-rules.
+//
+// The default rules
+type ListDefaultRules200 struct {
+	Body DefaultRules
+}
+
+func (r ListDefaultRules200) replyListDefaultRules() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ListDefaultRules200",
+		Status:      200,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ListDefaultRules400 is the answer 400 to GET /v1/default-rules.
+//
+// The request is not what this document says. The kind is `invalidRequest`
+type ListDefaultRules400 struct {
+	Body Error
+}
+
+func (r ListDefaultRules400) replyListDefaultRules() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ListDefaultRules400",
+		Status:      400,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ListDefaultRules401 is the answer 401 to GET /v1/default-rules.
+//
+// There is no login token, or it has expired or isn't ours, so AWS refused the request before it reached core
+type ListDefaultRules401 struct {
+	Body AWSRefusal
+}
+
+func (r ListDefaultRules401) replyListDefaultRules() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ListDefaultRules401",
+		Status:      401,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ListDefaultRules403 is the answer 403 to GET /v1/default-rules.
+//
+// The caller may not make this call, or has no account and the call needs one. The kind is `forbidden`
+type ListDefaultRules403 struct {
+	Body Error
+}
+
+func (r ListDefaultRules403) replyListDefaultRules() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ListDefaultRules403",
+		Status:      403,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ListDefaultRules429 is the answer 429 to GET /v1/default-rules.
+//
+// There are too many requests, so AWS refused this one before it reached core. Try again later
+type ListDefaultRules429 struct {
+	Body AWSRefusal
+}
+
+func (r ListDefaultRules429) replyListDefaultRules() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ListDefaultRules429",
+		Status:      429,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ListDefaultRules500 is the answer 500 to GET /v1/default-rules.
+//
+// Core failed. The kind is `serverFail`
+type ListDefaultRules500 struct {
+	Body Error
+}
+
+func (r ListDefaultRules500) replyListDefaultRules() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ListDefaultRules500",
 		Status:      500,
 		ContentType: "application/json", Body: r.Body,
 	}

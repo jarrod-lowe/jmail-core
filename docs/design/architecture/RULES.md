@@ -84,8 +84,8 @@ up to 500 characters, never translated, and nothing acts on it.
 **Any rule can be turned off, with `"enabled": false`** (the owner, 2026-12-29). It is optional, and a rule without it
 is on. [What off means](#turning-a-rule-off).
 
-**`from` is on a copy of a [starting rule](#when-starting-rules-change),** and says which. Core writes it, and nothing
-that runs rules reads it. `edited` is true once its steps were changed, and nothing else changes that.
+**`from` is on a copy of a [starting rule](#when-starting-rules-change),** and says which, and its `rev`. A client can set those
+two, and core works out `edited`: whether the steps differ from that version's. Nothing that runs rules reads any of it.
 
 **Every argument is named for what it holds, and there are exactly three ways to write a value** (the owner,
 2026-12-28):
@@ -356,6 +356,7 @@ Agreed with the owner on 2026-12-31:
   never change. An empty `description` removes it.
 - **Deleting has no undo, but the answer has the whole rule.** To add it again, send that without `from` and `problem`, and with
   a `position`. It is then a rule like any other, and no copy of a starting rule.
+- **A rule that is added or changed can say with `from` which starting rule it matches** (6.23), as [below](#when-starting-rules-change).
 - **A rule for an event that doesn't run yet is refused,** as nobody would see that it does nothing.
 - **A mistake is answered with its place and a code,** such as `/steps/2/args/place` and `notThere`, and all the mistakes of a
   rule at once. [The codes](PROTOCOL.md#errors) are for a client to put in its own words.
@@ -912,8 +913,7 @@ stops these:
   gone by then. So "Emptying" goes first (the owner, 2026-12-29).
 - **Turning off, deleting or moving a rule that others need,** as with ["Blocked senders"](#the-starting-rules).
 - **A rule that trusts `message.claimedFrom`** for something that matters.
-- **A new starting rule that closes a hole, and that nobody has taken.** [Core only says that it is
-  there](#when-starting-rules-change).
+- **A new starting rule that closes a hole, and that nobody has taken.** [Core only lists it](#when-starting-rules-change).
 - **Spending money on mail already here,** on summaries or plugin runs.
 
 ### After everything
@@ -1135,27 +1135,38 @@ stops is summarised; and one above "Where you wrote it", unless its rule chooses
 
 ### When starting rules change
 
-**A release may change a starting rule or add one. Nothing in an account changes by itself: core says what is new or
-changed, and takes an answer** (the owner, 2026-12-29). The rest is proposed:
+**A release may change a starting rule or add one. Nothing in an account changes by itself** (the owner, 2026-12-29). **Core
+lists the starting rules as they are now, with a version for all of them and one for each, and a client decides what to do about
+it** (the owner, 2026-12-31). Built in 6.23. The API calls them the default rules.
 
-- **Each starting rule has an ID, a `rev`,** and a line in every language on what changed. One that closes a security
-  hole has `security: true`. A copy keeps `from`: that
-  ID, the `rev` you have or have answered about, and `edited`, set by a change to its steps, but not to its name,
-  description, order or `enabled`.
-- **[`RULES` `META`](DATA-MODEL.md#account-rows-settings-log-and-jobs) holds the IDs of the starting rules this
-  account has been given or has answered.** Any other is new. A new account starts with all of them.
+- **`GET /v1/default-rules` gives them all,** in the order that a new account has them. They are the same for everyone, so any
+  login may ask.
+- **The `version` of them all is a hash,** so it changes with anything about them. Startup gives it too, so a client knows when to
+  look again.
+- **Each has a `rev`, which goes up only when its steps change,** and not for another name or description. A test fails if the
+  steps change and it doesn't.
+- **A client compares them with the account's own rules,** by the `id` and `rev` in `from`. One that no rule is `from` is new, or
+  was deleted. One with a higher `rev` has changed.
+- **It answers with the calls that [add and change rules](#adding-changing-and-deleting-a-rule),** which take a `from` with the
+  `id` and `rev`:
 
-| `GET /rules:starting` gives | An answer of `take` | An answer of `leave` |
-| --- | --- | --- |
-| Changed: the old one, the new one, your copy, and whether you edited it | Replaces the steps, name and description, and keeps its place and `enabled` | Only moves `from.rev` on |
-| New: the rule, and where the file has it | Adds it there | Only records its ID as answered |
+| To | Send |
+| --- | --- |
+| Take a new version | A change with its steps and `from`. It keeps its place, and stays off if it was |
+| Keep your steps | A change with only `from`. If they aren't those of the new version, it is `edited` from then on |
+| Add one, or put one back that you deleted | A new rule with its steps, `from` and a `position`. Its own ID can be another, if a rule of yours has that one |
 
-- **Each ID is answered on its own,** and stays new or changed until it is.
-- **One you deleted isn't new,** as its ID is still there, but `take` puts any starting rule back at any time. "Blocked
-  senders" brings its label back too.
-- **`security: true` changes nothing in the account either.** Startup says if one is waiting for an answer, and core
-  can't make sure that anybody sees it. So what must be safe for everyone goes in [core](#what-core-makes-sure-of), and
-  not in a rule.
+- **Core refuses a `rev` that isn't the one there is now,** with `notCurrent`, as somebody may be looking at an old list. It checks
+  nothing else about `from`, but that there is such a starting rule.
+- **`edited` is worked out from the steps,** so it goes away if they are put back. Core keeps no old versions, so if a rule
+  that is `from` one of those gets other steps, it is `edited`.
+- **Core doesn't remember which new ones you didn't want.** A client can, in [its own
+  settings](PROTOCOL.md#settings-for-each-app), but another app then offers them again.
+- **If a release drops a starting rule, your copy stays.**
+
+**This supersedes what was proposed here before** (the owner, 2026-12-31): the call `rules:starting`, the answers `take` and
+`leave` for each rule, the IDs that an account had been given or had answered, a line on what each version changed, the old
+version beside the new one, and `security: true`.
 
 ### Doubtful mail
 

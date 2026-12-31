@@ -36,6 +36,7 @@ const (
 	missing           = "missing"
 	needsReference    = "needsReference"
 	needsTimer        = "needsTimer"
+	notCurrent        = "notCurrent"
 	notThere          = "notThere"
 	onlyFirstCounts   = "onlyFirstCounts"
 	reserved          = "reserved"

@@ -44,6 +44,13 @@ func wantedSteps(sent api.RuleSteps) ([]ownrules.Step, error) {
 	return steps, nil
 }
 
+func wantedSource(sent *api.WantedRuleSource) *ownrules.From {
+	if sent == nil {
+		return nil
+	}
+	return &ownrules.From{ID: string(sent.Id), Rev: int(sent.Rev)}
+}
+
 func wantedPosition(sent api.RulePosition) ownrules.Position {
 	var to ownrules.Position
 	switch {

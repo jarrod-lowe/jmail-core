@@ -15,7 +15,6 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/dynamotest"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/repeats"
-	"github.com/jarrod-lowe/jmail-core/internal/kernel/rules"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
@@ -141,8 +140,8 @@ func TestChangingARule(t *testing.T) {
 	if r.Description != "" || !r.IsOn() || !r.From.Edited || len(r.Steps) != 1 {
 		t.Errorf("it is %+v", r)
 	}
-	if r = w.changes("join", Change{Steps: before.Steps}); !r.From.Edited {
-		t.Error("the edit was forgotten")
+	if r = w.changes("join", Change{Steps: before.Steps}); r.From.Edited {
+		t.Error("it is still edited, with the steps that it had at first")
 	}
 	_, err := w.changer().Change(t.Context(), "join", Change{Name: &none, Steps: steps(t, `{"run":"a"}`)})
 	refused(t, "a change", err, Mistake{"/name", empty}, Mistake{"/steps/0/run", unknownModule})
@@ -176,12 +175,8 @@ func TestDeletingRules(t *testing.T) {
 	if ids, _ := w.runs(); len(ids) != 0 {
 		t.Errorf("those that run are %q", ids)
 	}
-	stored := w.stored()
-	if len(stored) != 1 {
+	if stored := w.stored(); len(stored) != 1 {
 		t.Fatalf("there are %d rows", len(stored))
-	}
-	if list, _ := stored[0][given].(*types.AttributeValueMemberL); list == nil || len(list.Value) != len(rules.Starting) {
-		t.Error("it is forgotten which starting rules the account had")
 	}
 }
 

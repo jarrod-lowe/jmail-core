@@ -758,6 +758,72 @@
       ],
       "type": "object"
     },
+    "reply.ListDefaultRules200": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.DefaultRules"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ListDefaultRules400": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ListDefaultRules401": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ListDefaultRules403": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ListDefaultRules429": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ListDefaultRules500": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
     "reply.ListLabels200": {
       "properties": {
         "Body": {
@@ -1574,6 +1640,9 @@
       ],
       "type": "object"
     },
+    "request.ListDefaultRules": {
+      "type": "object"
+    },
     "request.ListLabels": {
       "properties": {
         "Acct": {
@@ -1816,6 +1885,91 @@
     "schema.ClientPhrase": {
       "minLength": 1,
       "type": "string"
+    },
+    "schema.DefaultRule": {
+      "properties": {
+        "description": {
+          "$ref": "#/$defs/schema.RuleDescription"
+        },
+        "id": {
+          "$ref": "#/$defs/schema.RuleId"
+        },
+        "name": {
+          "$ref": "#/$defs/schema.RuleName"
+        },
+        "rev": {
+          "$ref": "#/$defs/int64",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "steps": {
+          "$ref": "#/$defs/schema.RuleSteps"
+        },
+        "when": {
+          "$ref": "#/$defs/schema.RuleTrigger"
+        }
+      },
+      "required": [
+        "id",
+        "rev",
+        "when",
+        "name",
+        "steps"
+      ],
+      "type": "object"
+    },
+    "schema.DefaultRuleList": {
+      "properties": {
+        "rules": {
+          "items": {
+            "$ref": "#/$defs/schema.DefaultRule"
+          },
+          "maxItems": 200,
+          "type": "array"
+        },
+        "when": {
+          "$ref": "#/$defs/schema.RuleTrigger"
+        }
+      },
+      "required": [
+        "when",
+        "rules"
+      ],
+      "type": "object"
+    },
+    "schema.DefaultRules": {
+      "properties": {
+        "lists": {
+          "items": {
+            "$ref": "#/$defs/schema.DefaultRuleList"
+          },
+          "maxItems": 5,
+          "type": "array"
+        },
+        "version": {
+          "$ref": "#/$defs/schema.DefaultRulesStamp"
+        }
+      },
+      "required": [
+        "version",
+        "lists"
+      ],
+      "type": "object"
+    },
+    "schema.DefaultRulesStamp": {
+      "pattern": "^[0-9a-f]{16}$",
+      "type": "string"
+    },
+    "schema.DefaultRulesVersion": {
+      "properties": {
+        "version": {
+          "$ref": "#/$defs/schema.DefaultRulesStamp"
+        }
+      },
+      "required": [
+        "version"
+      ],
+      "type": "object"
     },
     "schema.Error": {
       "properties": {
@@ -2430,6 +2584,9 @@
         "enabled": {
           "type": "boolean"
         },
+        "from": {
+          "$ref": "#/$defs/schema.WantedRuleSource"
+        },
         "id": {
           "$ref": "#/$defs/schema.RuleId"
         },
@@ -2618,6 +2775,9 @@
         "enabled": {
           "type": "boolean"
         },
+        "from": {
+          "$ref": "#/$defs/schema.WantedRuleSource"
+        },
         "name": {
           "$ref": "#/$defs/schema.RuleName"
         },
@@ -2759,6 +2919,9 @@
           },
           "type": "array"
         },
+        "defaultRules": {
+          "$ref": "#/$defs/schema.DefaultRulesVersion"
+        },
         "places": {
           "items": {
             "$ref": "#/$defs/schema.Place"
@@ -2783,7 +2946,8 @@
         "accounts",
         "places",
         "types",
-        "words"
+        "words",
+        "defaultRules"
       ],
       "type": "object"
     },
@@ -2998,6 +3162,25 @@
       "maxLength": 240,
       "minLength": 1,
       "type": "string"
+    },
+    "schema.WantedRuleSource": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/schema.RuleId"
+        },
+        "rev": {
+          "$ref": "#/$defs/int64",
+          "maximum": 1000000,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "rev"
+      ],
+      "type": "object"
     },
     "schema.Words": {
       "properties": {

@@ -849,6 +849,134 @@
         ],
         "type": "object"
       },
+      "DefaultRule": {
+        "description": "One of the default rules, with its version",
+        "properties": {
+          "description": {
+            "$ref": "#/components/schemas/RuleDescription"
+          },
+          "id": {
+            "$ref": "#/components/schemas/RuleId"
+          },
+          "name": {
+            "$ref": "#/components/schemas/RuleName"
+          },
+          "rev": {
+            "description": "Which version of the rule it is. It goes up when the steps change, and not for another name or description",
+            "examples": [
+              1
+            ],
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "steps": {
+            "$ref": "#/components/schemas/RuleSteps"
+          },
+          "when": {
+            "$ref": "#/components/schemas/RuleTrigger"
+          }
+        },
+        "required": [
+          "id",
+          "rev",
+          "when",
+          "name",
+          "steps"
+        ],
+        "type": "object"
+      },
+      "DefaultRuleList": {
+        "description": "The default rules that run on one event",
+        "properties": {
+          "rules": {
+            "description": "In the order that a new account has them",
+            "examples": [
+              [
+                {
+                  "description": "Ordinary replies.",
+                  "id": "join",
+                  "name": "Join",
+                  "rev": 1,
+                  "steps": [
+                    {
+                      "args": {
+                        "message": {
+                          "ref": "trigger.message"
+                        }
+                      },
+                      "run": "findThread"
+                    }
+                  ],
+                  "when": "message.arrives"
+                }
+              ]
+            ],
+            "items": {
+              "$ref": "#/components/schemas/DefaultRule"
+            },
+            "maxItems": 200,
+            "type": "array"
+          },
+          "when": {
+            "$ref": "#/components/schemas/RuleTrigger"
+          }
+        },
+        "required": [
+          "when",
+          "rules"
+        ],
+        "type": "object"
+      },
+      "DefaultRules": {
+        "description": "The rules that a new account starts with",
+        "properties": {
+          "lists": {
+            "description": "One for each event, also if it has no default rules",
+            "examples": [
+              [
+                {
+                  "rules": [],
+                  "when": "message.arrives"
+                }
+              ]
+            ],
+            "items": {
+              "$ref": "#/components/schemas/DefaultRuleList"
+            },
+            "maxItems": 5,
+            "type": "array"
+          },
+          "version": {
+            "$ref": "#/components/schemas/DefaultRulesStamp"
+          }
+        },
+        "required": [
+          "version",
+          "lists"
+        ],
+        "type": "object"
+      },
+      "DefaultRulesStamp": {
+        "description": "It changes whenever anything about a default rule does, their order too. Only compare it",
+        "examples": [
+          "ba7816bf8f01cfea"
+        ],
+        "pattern": "^[0-9a-f]{16}$",
+        "type": "string"
+      },
+      "DefaultRulesVersion": {
+        "description": "What a client needs to know of the default rules before it asks for them",
+        "properties": {
+          "version": {
+            "$ref": "#/components/schemas/DefaultRulesStamp"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "type": "object"
+      },
       "Envelope": {
         "description": "What a type tells core about one message. At most 1,000,000 bytes. Unknown fields are ignored",
         "properties": {
@@ -1139,7 +1267,7 @@
             "type": "string"
           },
           "why": {
-            "description": "What is wrong there, as a code. So far only the calls that save a rule give it, and not if the value is of another\nform than this document says. New ones may come, so a client needs an answer to one that it doesn't know:\n\n- `missing`: it has to be there, and `empty`: there has to be something in it\n- `malformed`: it isn't in one of the forms that there are\n- `tooLong` and `tooMany`: it is over a limit\n- `reserved`: the ID means something else to core, and `taken`: another rule has it\n- `unknownEvent`: no rules run on that event yet\n- `unknownModule`, `unknownAction`, `unknownComparison`: there is none of that name\n- `unknownArgument`: the module or the action doesn't take it\n- `unknownValue`: no step above gives a value of that name, and nor does the event\n- `wrongKind`: a value of that kind can't be there, or can't be compared like that\n- `notThere`: it is the ID of nothing that can be there. For a `position`, no other rule of the list has it\n- `needsReference`: it is an ID, and has to be a value that a step above or the event gives\n- `needsTimer`: nothing can be moved to that place without a timer, and no rule can set one yet\n- `afterStop`: nothing after a `stop` runs\n- `beforeAnyIf`: an action needs an `if` somewhere above it\n- `onlyFirstCounts`: the rule has that action already, and can do it only once\n",
+            "description": "What is wrong there, as a code. So far only the calls that save a rule give it, and not if the value is of another\nform than this document says. New ones may come, so a client needs an answer to one that it doesn't know:\n\n- `missing`: it has to be there, and `empty`: there has to be something in it\n- `malformed`: it isn't in one of the forms that there are\n- `tooLong` and `tooMany`: it is over a limit\n- `reserved`: the ID means something else to core, and `taken`: another rule has it\n- `unknownEvent`: no rules run on that event yet\n- `unknownModule`, `unknownAction`, `unknownComparison`: there is none of that name\n- `unknownArgument`: the module or the action doesn't take it\n- `unknownValue`: no step above gives a value of that name, and nor does the event\n- `wrongKind`: a value of that kind can't be there, or can't be compared like that\n- `notThere`: it is the ID of nothing that can be there. For a `position`, no other rule of the list has it. For a\n  `from`, no default rule has it\n- `notCurrent`: the default rule has another version now\n- `needsReference`: it is an ID, and has to be a value that a step above or the event gives\n- `needsTimer`: nothing can be moved to that place without a timer, and no rule can set one yet\n- `afterStop`: nothing after a `stop` runs\n- `beforeAnyIf`: an action needs an `if` somewhere above it\n- `onlyFirstCounts`: the rule has that action already, and can do it only once\n",
             "examples": [
               "unknownValue"
             ],
@@ -2204,6 +2332,9 @@
             ],
             "type": "boolean"
           },
+          "from": {
+            "$ref": "#/components/schemas/WantedRuleSource"
+          },
           "id": {
             "$ref": "#/components/schemas/RuleId"
           },
@@ -2734,6 +2865,9 @@
             ],
             "type": "boolean"
           },
+          "from": {
+            "$ref": "#/components/schemas/WantedRuleSource"
+          },
           "name": {
             "$ref": "#/components/schemas/RuleName"
           },
@@ -2841,10 +2975,10 @@
         "type": "object"
       },
       "RuleSource": {
-        "description": "The starting rule that this one is a copy of",
+        "description": "The default rule that this one is a copy of",
         "properties": {
           "edited": {
-            "description": "Whether its steps were changed since",
+            "description": "Whether its steps differ from that version's",
             "examples": [
               false
             ],
@@ -2854,7 +2988,7 @@
             "$ref": "#/components/schemas/RuleId"
           },
           "rev": {
-            "description": "Which version of that rule it was copied from",
+            "description": "Which version of that rule it was copied from, or last compared with",
             "examples": [
               1
             ],
@@ -3011,6 +3145,9 @@
             },
             "type": "array"
           },
+          "defaultRules": {
+            "$ref": "#/components/schemas/DefaultRulesVersion"
+          },
           "places": {
             "description": "Every place that a thread can be in, which are the same for each account, in their `order`",
             "examples": [
@@ -3067,7 +3204,8 @@
           "accounts",
           "places",
           "types",
-          "words"
+          "words",
+          "defaultRules"
         ],
         "type": "object"
       },
@@ -3469,6 +3607,30 @@
         "maxLength": 240,
         "minLength": 1,
         "type": "string"
+      },
+      "WantedRuleSource": {
+        "additionalProperties": false,
+        "description": "Says that the rule is a copy of this default rule, or was compared with it. Core works out from the steps whether it is\n`edited`\n",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/RuleId"
+          },
+          "rev": {
+            "description": "The version that listDefaultRules gives now. Any other is refused",
+            "examples": [
+              1
+            ],
+            "format": "int64",
+            "maximum": 1000000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "rev"
+        ],
+        "type": "object"
       },
       "WeakKey": {
         "description": "A key that unrelated threads may share. Every message registers it, and only one with search looks it up",
@@ -4433,7 +4595,7 @@
     },
     "/v1/accounts/{acct}/rules": {
       "get": {
-        "description": "Gives a list for each event that rules run on, in the order that they run, with the rules that are off. An account has\na copy of core's starting rules, and `from` says which one each is a copy of. One with a `problem` doesn't run.\n\n`afterEverything` has core's own rules, which run after the others, whatever those did. They can't be changed, and are\nthe same for every account. An account that isn't the caller's gets a 404.\n",
+        "description": "Gives a list for each event that rules run on, in the order that they run, with the rules that are off. An account has\na copy of core's default rules, and `from` says which one each is a copy of. One with a `problem` doesn't run.\n\n`afterEverything` has core's own rules, which run after the others, whatever those did. They can't be changed, and are\nthe same for every account. An account that isn't the caller's gets a 404.\n",
         "operationId": "listRules",
         "responses": {
           "200": {
@@ -4483,7 +4645,7 @@
         }
       ],
       "post": {
-        "description": "The client picks its `id`, which no other rule of the account has, and says with `position` where in the list of its\n`when` it goes. The rules that run from then on have it.\n\nA 400 says everything that is wrong with the rule: `name` is the place, such as `/steps/2/args/place`, and `why` is a\ncode. A rule that is off is checked too.\n\nFor 24 hours, a repeat with the same `Idempotency-Key` adds no other rule, and gives the one that was made, as it is\nthen. If that was deleted since, it gets a 404. After an error in the 500s, or no answer, the rule may have been made:\nsend it again with the same key.\n\nA 409 that names `/id` means that another rule has that ID, and one that names `Idempotency-Key` that the key was used\nfor another request. A 409 with the kind `conflict` and no `fields` means that other changes kept getting in the way,\nand nothing was changed: try again. A 409 with the kind `overQuota` means that the account has 200 rules, and can't have\nmore. An account that isn't the caller's gets a 404.\n",
+        "description": "The client picks its `id`, which no other rule of the account has, and says with `position` where in the list of its\n`when` it goes. The rules that run from then on have it.\n\nA 400 says everything that is wrong with the rule: `name` is the place, such as `/steps/2/args/place`, and `why` is a\ncode. A rule that is off is checked too.\n\nWith `from`, the rule is a copy of that default rule. Its `id` can be another one, as that may be taken.\n\nFor 24 hours, a repeat with the same `Idempotency-Key` adds no other rule, and gives the one that was made, as it is\nthen. If that was deleted since, it gets a 404. After an error in the 500s, or no answer, the rule may have been made:\nsend it again with the same key.\n\nA 409 that names `/id` means that another rule has that ID, and one that names `Idempotency-Key` that the key was used\nfor another request. A 409 with the kind `conflict` and no `fields` means that other changes kept getting in the way,\nand nothing was changed: try again. A 409 with the kind `overQuota` means that the account has 200 rules, and can't have\nmore. An account that isn't the caller's gets a 404.\n",
         "operationId": "createRule",
         "parameters": [
           {
@@ -4549,7 +4711,7 @@
     },
     "/v1/accounts/{acct}/rules/{rule}": {
       "delete": {
-        "description": "Nothing keeps it, so the answer has all of it. To add it again, send that to createRule without `from` and `problem`, and\nwith a `position`. It is then a rule like any other, and no copy of a starting rule. What it did to messages and threads\nstays.\n\nA rule that isn't there gets a 404, and so does one of `afterEverything`, and an account that isn't the caller's. So does\na repeat. A 409 means that other changes kept getting in the way, and nothing was changed: try again.\n",
+        "description": "Nothing keeps it, so the answer has all of it. To add it again, send that to createRule without `from` and `problem`, and\nwith a `position`. It is then no copy of a default rule, unless it has a `from` as createRule takes it. What it did to messages and threads\nstays.\n\nA rule that isn't there gets a 404, and so does one of `afterEverything`, and an account that isn't the caller's. So does\na repeat. A 409 means that other changes kept getting in the way, and nothing was changed: try again.\n",
         "operationId": "deleteRule",
         "responses": {
           "200": {
@@ -4605,7 +4767,7 @@
         }
       ],
       "patch": {
-        "description": "What isn't given stays as it is, and `id` and `when` can't change. If `steps` is given, or the rule is turned on, all of\nit is checked as a new one is, as something that it needs may have gone. A 400 is as for createRule. A repeat changes\nnothing.\n\nIt changes only what happens from then on. A rule that isn't there gets a 404, and so does one of `afterEverything`, and\nan account that isn't the caller's. A 409 means that other changes kept getting in the way, and nothing was changed:\ntry again.\n",
+        "description": "What isn't given stays as it is, and `id` and `when` can't change. If `steps` is given, or the rule is turned on, all of\nit is checked as a new one is, as something that it needs may have gone. A 400 is as for createRule. A repeat changes\nnothing.\n\nTo take a new version of a default rule, send its steps with `from`. To keep the steps as they are, and only record that\nthey were compared with that version, send `from` alone.\n\nIt changes only what happens from then on. A rule that isn't there gets a 404, and so does one of `afterEverything`, and\nan account that isn't the caller's. A 409 means that other changes kept getting in the way, and nothing was changed:\ntry again.\n",
         "operationId": "changeRule",
         "requestBody": {
           "content": {
@@ -4941,6 +5103,50 @@
         },
         "security": [],
         "summary": "How a client connects",
+        "tags": [
+          "client"
+        ]
+      }
+    },
+    "/v1/default-rules": {
+      "get": {
+        "description": "They are the same for everyone, and are what the accounts' copies were made from. A release may change them or add to them,\nand that changes no account's rules. Startup gives the `version`, so a client asks again only if that has changed.\n\nTo see what is new for an account, compare these with its own from listRules, by the `id` and `rev` in `from`. To add one\nor update a copy, use createRule or changeRule, with `from`.\n\nAny login may ask, also one with no account.\n",
+        "operationId": "listDefaultRules",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DefaultRules"
+                }
+              }
+            },
+            "description": "The default rules"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoLogin"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          }
+        },
+        "security": [
+          {
+            "login": [
+              "api"
+            ]
+          }
+        ],
+        "summary": "Lists the rules that a new account starts with",
         "tags": [
           "client"
         ]

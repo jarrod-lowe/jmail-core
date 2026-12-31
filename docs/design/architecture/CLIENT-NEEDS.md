@@ -58,7 +58,7 @@ what. **Designed** means another page says how. **Proposed** means it was missin
 | Archive a thread by rule after an hour, say, or bring it back on a date in the message, and know when | [Timers](RULES.md#timers) | Designed | 6 |
 | Add a next step or note by rule, or [finish one](RULES.md#finishing-messages), and know which rule did | [Adding a message](RULES.md#adding-a-message) | Designed | 11 |
 | List, edit, move, turn off and delete the rules of each trigger, and know which always run, and which jmail stopped and why | [Order](RULES.md#order-and-stop), [`enabled` and `problem`](RULES.md#turning-a-rule-off), [after everything](RULES.md#after-everything) | Built (6.14) for mail that arrives | 6, 9 |
-| Know which starting rules are new or changed, compare old and new, answer each, and put one back. Know which close a security hole | [`rules:starting`](RULES.md#when-starting-rules-change), with `security: true` | Designed | 6 |
+| Know which starting rules are new or changed, take or keep each, and put one back | [`GET /v1/default-rules`](RULES.md#when-starting-rules-change), its version in startup, and `from` when a rule is added or changed | Built (6.23) | 6 |
 | Give a rule a description, and know when no rule chose a message's thread | [The stored form](RULES.md#the-stored-form), [after everything](RULES.md#after-everything) | Designed | 6 |
 | Keep contacts, with labels and whole domains | [Contacts](ORGANISING.md#contacts) | Designed | 6 |
 | **Find** | | | |
