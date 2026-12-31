@@ -528,7 +528,7 @@ type CoreModifyThreadsRequest struct {
 
 // ModifyThreads sends POST /v1/accounts/{acct}/threads:modify. The call takes a login token of people with the scope api: see LoggedInAs.
 //
-// Each thread has either `place`, to move it there, or `read`. The reply gives each one as it is now, which may not be
+// Each thread has `place`, to move it there, or `read`, or both. The reply gives each one as it is now, which may not be
 // as asked.
 //
 // A thread is in one place at a time. To undo a move, move it back to where it was, which is `from` in its new place's
@@ -537,15 +537,18 @@ type CoreModifyThreadsRequest struct {
 // A thread is unread if the newest message that came in is, so that is the message that `read` marks. Its other messages
 // stay as they are, and so does a thread that no message came to.
 //
-// The changes to all the threads are saved together, or none is. If a thread isn't there, or can't move because a newer
-// message has come in, its result has a `problem`, and the others still change. An account that isn't the caller's gets
-// a 404.
+// If a thread isn't there, or can't move because a newer message has come in, its result has a `problem`, and nothing of
+// its change is made. The others still change. An account that isn't the caller's gets a 404.
 //
-// For 24 hours, a repeat with the same `Idempotency-Key` changes nothing, and gives the same result for each thread,
-// with the thread as it is then. After an error in the 500s, or no answer, the change may have been made: send it again with the same key.
+// The changes to one thread are saved together, but those to many threads in several steps. So after an error in the
+// 500s, no answer, or a 409 with no `fields`, some of them may be saved. Send the same request again with the same
+// `Idempotency-Key`: that does the rest, changes no thread twice, and gives a result for every thread.
+//
+// For 24 hours, a repeat of a request that was finished changes nothing, and gives the same result for each thread, with
+// the thread as it is then.
 //
 // A 409 that names `Idempotency-Key` means that the key was used for another request. A 409 with no `fields` means that
-// other changes kept getting in the way, and nothing was changed: try again.
+// other changes kept getting in the way, or that there was no time for all the threads.
 func (c CoreClient) ModifyThreads(request CoreModifyThreadsRequest) *deploytest.Reply {
 	return c.client.Send(deploytest.Request{
 		Call:   "modifyThreads",

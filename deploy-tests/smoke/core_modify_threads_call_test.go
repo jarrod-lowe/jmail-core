@@ -10,6 +10,7 @@ package smoke_test
 import (
 	"crypto/rand"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 
@@ -172,6 +173,56 @@ func TestCoreModifyThreadsMovesAndPutsBack(t *testing.T) {
 	}
 	// Somebody who hasn't seen its message can't put it where nobody looks.
 	move("trash", 0, "conflict", "inbox", "spam")
+}
+
+// The most threads in a call need several transactions. Only two of them are there, so that a run leaves little behind. They
+// are the first and the last, so they are in different transactions. Sent twice at once, no thread changes twice.
+func TestCoreModifyThreadsTakesAHundred(t *testing.T) {
+	first, last := storeMessage(t).ThreadID, storeMessage(t).ThreadID
+	before := startup(t).Accounts[0].Totals.Inbox
+	changes := make([]map[string]any, 100)
+	for i := range changes {
+		changes[i] = map[string]any{"id": strings.ToLower(rand.Text()), "place": "archive", "read": true, "arrived": 1}
+	}
+	changes[0]["id"], changes[0]["arrived"] = first, arrivedOf(t, first)
+	changes[99]["id"], changes[99]["arrived"] = last, arrivedOf(t, last)
+
+	key, client := rand.Text(), loggedIn(t)
+	replies := make([]*deploytest.Reply, 3)
+	var group sync.WaitGroup
+	for i := range 2 {
+		group.Go(func() { replies[i] = client.ModifyThreads(marking(madeup.Account, key, changes...)) })
+	}
+	group.Wait()
+	replies[2] = client.ModifyThreads(marking(madeup.Account, key, changes...))
+	var revs [3][2]string
+	for i, reply := range replies {
+		reply.Answered()
+		fits(t, "modifyThreads", reply)
+		var got modifiedThreads
+		reply.JSON(&got)
+		if reply.Status != http.StatusOK || len(got.Threads) != 100 {
+			t.Fatalf("the status is %d, or there aren't 100 results", reply.Status)
+		}
+		for n, result := range got.Threads {
+			if n > 0 && n < 99 {
+				if result.Problem != "notFound" || result.Thread != nil {
+					t.Fatal("a thread that isn't there has another result")
+				}
+				continue
+			}
+			if result.Problem != "" || result.Thread == nil || result.Thread.Place != "archive" || result.Thread.Unread {
+				t.Fatal("a thread isn't in the archive, and read")
+			}
+			revs[i][n/99] = result.Thread.Rev
+		}
+	}
+	if revs[0] != revs[1] || revs[0] != revs[2] {
+		t.Error("a thread changed twice")
+	}
+	if now := startup(t).Accounts[0].Totals.Inbox; now.Total != before.Total-2 || now.Unread != before.Unread-2 {
+		t.Errorf("the inbox lost %d threads, and %d unread ones, not 2", before.Total-now.Total, before.Unread-now.Unread)
+	}
 }
 
 func TestCoreModifyThreadsToNoPlace(t *testing.T) {

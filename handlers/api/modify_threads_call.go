@@ -42,7 +42,7 @@ func (h *Handler) ModifyThreads(
 	switch {
 	case errors.Is(err, repeats.ErrKeyUsed):
 		return api.ModifyThreads409{Body: conflict(api.ErrorField{In: api.ErrorFieldInHeader, Name: "Idempotency-Key"})}, nil
-	case errors.Is(err, commit.ErrConflict):
+	case errors.Is(err, commit.ErrConflict), errors.Is(err, modify.ErrUnfinished):
 		return api.ModifyThreads409{Body: conflict()}, nil
 	case err != nil:
 		return nil, err
@@ -88,20 +88,18 @@ func changesIn(threads []api.ThreadChange) (changes []modify.Change, wrong []api
 		is := func(name string) {
 			wrong = append(wrong, api.ErrorField{In: api.ErrorFieldInBody, Name: fmt.Sprintf("/threads/%d%s", i, name)})
 		}
-		change := modify.Change{Thread: t.Id}
-		switch {
-		case (t.Place == nil) == (t.Read == nil):
-			is("") // it has both, or neither
-		case t.Read != nil:
-			change.Read = *t.Read
-		case labels.IsPlaceByHand(*t.Place):
-			change.Place = *t.Place
-		default:
-			is("/place")
+		change := modify.Change{Thread: t.Id, Read: t.Read}
+		if t.Place == nil && t.Read == nil {
+			is("") // it asks for nothing
+		}
+		if t.Place != nil {
+			if change.Place = *t.Place; !labels.IsPlaceByHand(change.Place) {
+				is("/place")
+			}
 		}
 		if t.Arrived != nil {
 			change.Arrived = *t.Arrived
-		} else if change.Read || change.Place != "" {
+		} else if t.Place != nil || t.Read != nil && *t.Read {
 			is("/arrived")
 		}
 		if had[t.Id] {
