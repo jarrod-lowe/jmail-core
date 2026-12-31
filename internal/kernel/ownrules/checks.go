@@ -8,8 +8,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/modules"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/modules/manifest"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownlabels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/rules"
 )
@@ -55,77 +56,70 @@ const (
 	mostBytes   = 10_000 // of a rule as JSON, as the rules are read for each message that comes in
 )
 
-// Kind is what a value is, or what an argument takes.
-type Kind string
-
-// The kinds. An argument takes a value of its own kind, but for the two at the end, which no value has.
+// Those kinds that no module gives. An argument takes a value of its own kind, but for the last two.
 const (
-	Message Kind = "message"
-	Thread  Kind = "thread"
-	Place   Kind = "place"
-	Label   Kind = "label"
-	Labels  Kind = "labels" // a list of them
-	Text    Kind = "text"   // addresses too
-	Texts   Kind = "texts"  // a list of them
-	Number  Kind = "number"
-	YesNo   Kind = "yesNo"
-
-	SenderKind Kind = "senderKind" // one of a few texts, so it can be written, and compared only as a whole
-
-	ThreadToJoin  Kind = "threadToJoin"  // a thread, or a new one
-	PlaceToMoveTo Kind = "placeToMoveTo" // the ID of a place, and not a value, as that could be one that needs a timer
+	aLabel        manifest.Kind = "label"
+	threadToJoin  manifest.Kind = "threadToJoin"  // a thread, or a new one
+	placeToMoveTo manifest.Kind = "placeToMoveTo" // the ID of a place, and not a value, as that could be one that needs a timer
 )
 
-var holds = map[Kind]Kind{Labels: Label, Texts: Text} // what each list does
+var holds = map[manifest.Kind]manifest.Kind{manifest.Labels: aLabel, manifest.Texts: manifest.Text} // what each list does
+
+// named are what some arguments or values are, by name.
+type named map[string]manifest.Type
 
 // Does is what a module or an action takes and gives. It needs all that it Takes, and at least one of AnyOf, if it has those.
 type Does struct {
-	Takes, AnyOf, Gives map[string]Kind
+	Takes, AnyOf, Gives named
 }
 
-// Modules and Actions are those that there are. The package intake has their code, and a test there that these are right.
-var (
-	Modules = map[string]Does{
-		"message": {Takes: map[string]Kind{"message": Message}, Gives: map[string]Kind{
-			"incoming": YesNo, "suspect": YesNo, "automatic": YesNo, "senderKind": SenderKind, "subject": Text, "from": Text, "domains": Texts,
-			"claimedFrom": Text, "claimedDomains": Texts, "to": Texts, "toCount": Number, "thread": Thread,
-		}},
-		"findThread": {Takes: map[string]Kind{"message": Message}, Gives: map[string]Kind{
-			"thread": Thread, "inSpam": Thread, "youWrote": YesNo,
-		}},
-		"thread": {Takes: map[string]Kind{"thread": Thread}, Gives: map[string]Kind{
-			"id":    Thread,
-			"place": Place, "labels": Labels, "hasUnread": YesNo, "onlyFrom": Text,
-		}},
+// Actions are those that there are. The package intake has their code, and a test there that these are right.
+var Actions = map[string]Does{
+	"joinThread": {
+		Takes: named{"message": {Kind: manifest.Message}, "thread": {Kind: threadToJoin}}, Gives: named{"thread": {Kind: manifest.Thread}},
+	},
+	"moveThread":    {Takes: named{"thread": {Kind: manifest.Thread}, "place": {Kind: placeToMoveTo}}},
+	"labelThread":   {Takes: named{"thread": {Kind: manifest.Thread}, "label": {Kind: aLabel}}},
+	"unlabelThread": {Takes: named{"thread": {Kind: manifest.Thread}, "label": {Kind: aLabel}}},
+	"setMessage": {Takes: named{"message": {Kind: manifest.Message}}, AnyOf: named{
+		"read": {Kind: manifest.YesNo}, "senderKind": {Kind: manifest.Choice, Values: modules.SenderKinds},
+	}},
+}
+
+// events are what each trigger gives.
+var events = map[string]named{Arrives: {"message": {Kind: manifest.Message}}}
+
+// ofModules is what the manifest of each module says.
+var ofModules = func() map[string]Does {
+	all := map[string]Does{}
+	for _, m := range modules.All {
+		does := Does{Takes: named{}, Gives: named{}}
+		for _, arg := range m.Args {
+			does.Takes[arg.Key] = arg.Type
+		}
+		for _, v := range m.Variables {
+			does.Gives[v.Key] = v.Type
+		}
+		all[m.Module] = does
 	}
-	Actions = map[string]Does{
-		"joinThread": {
-			Takes: map[string]Kind{"message": Message, "thread": ThreadToJoin}, Gives: map[string]Kind{"thread": Thread},
-		},
-		"moveThread":    {Takes: map[string]Kind{"thread": Thread, "place": PlaceToMoveTo}},
-		"labelThread":   {Takes: map[string]Kind{"thread": Thread, "label": Label}},
-		"unlabelThread": {Takes: map[string]Kind{"thread": Thread, "label": Label}},
-		"setMessage":    {Takes: map[string]Kind{"message": Message}, AnyOf: map[string]Kind{"read": YesNo, "senderKind": SenderKind}},
-	}
-	// events are what each trigger gives.
-	events = map[string]map[string]Kind{Arrives: {"message": Message}}
-)
+	return all
+}()
 
 // comparisons say what each can compare: one value, or a list by what it holds.
-var comparisons = map[string]func(kind Kind, isList bool) bool{
+var comparisons = map[string]func(kind manifest.Kind, isList bool) bool{
 	"is": oneOnly, "isNot": oneOnly,
 	"contains": textOrList, "containsNot": textOrList,
 	"startsWith": texts, "endsWith": texts,
-	"atLeast": func(kind Kind, isList bool) bool { return kind == Number && !isList },
+	"atLeast": func(kind manifest.Kind, isList bool) bool { return kind == manifest.Number && !isList },
 }
 
-func oneOnly(_ Kind, isList bool) bool       { return !isList }
-func textOrList(kind Kind, isList bool) bool { return kind == Text || isList }
-func texts(kind Kind, _ bool) bool           { return kind == Text }
+func oneOnly(_ manifest.Kind, isList bool) bool       { return !isList }
+func textOrList(kind manifest.Kind, isList bool) bool { return kind == manifest.Text || isList }
+func texts(kind manifest.Kind, _ bool) bool           { return kind == manifest.Text }
 
 // checker looks for the mistakes in one rule.
 type checker struct {
-	gives map[string]map[string]Kind // the values that the steps so far give. One that is unknown itself has nil
+	gives map[string]named // the values that the steps so far give. One that is unknown itself has nil
 	found []Mistake
 }
 
@@ -151,7 +145,7 @@ func mistakes(r Rule) []Mistake {
 		c.add("/when", unknownEvent) // so nothing says what its steps can use
 		return c.found
 	}
-	c.gives = map[string]map[string]Kind{"trigger": event}
+	c.gives = map[string]named{"trigger": event}
 	c.steps(r.Steps)
 	return c.found
 }
@@ -172,7 +166,7 @@ func (c *checker) steps(steps []Step) {
 		}
 		switch {
 		case s.Run != "":
-			c.does(at, "run", s.Run, s.Args, Modules, unknownModule)
+			c.does(at, "run", s.Run, s.Args, ofModules, unknownModule)
 		case s.If != nil:
 			c.condition(at+"/if", s.If)
 		case s.Do != "":
@@ -223,7 +217,7 @@ func (c *checker) does(at, form, name string, args map[string]any, all map[strin
 	// Only the steps below can use what it gives, and not its own arguments.
 	c.gives[name] = what.Gives
 	if what.Gives == nil {
-		c.gives[name] = map[string]Kind{}
+		c.gives[name] = named{}
 	}
 }
 
@@ -239,24 +233,24 @@ func (c *checker) condition(at string, parts []any) {
 		c.add(at, malformed)
 		return
 	}
-	kind := c.kindOf(at+"/0", ref)
+	one := c.typeOf(at+"/0", ref)
 	if how == "exists" || how == "missing" {
 		if len(parts) > 2 {
 			c.add(at+"/2", malformed)
 		}
 		return
 	}
-	one, isList := holds[kind]
-	if !isList {
-		one = kind
+	item, isList := holds[one.Kind]
+	if isList {
+		one = manifest.Type{Kind: item}
 	}
 	can := comparisons[how]
 	switch {
 	case can == nil:
 		c.add(at+"/1", unknownComparison)
-	case kind != "" && !can(one, isList):
+	case one.Kind != "" && !can(one.Kind, isList):
 		c.add(at+"/1", wrongKind)
-		one = "" // so what is wrong is only said once
+		one = manifest.Type{} // so what is wrong is only said once
 	}
 	if len(parts) < 3 {
 		c.add(at+"/2", missing)
@@ -277,12 +271,12 @@ func (c *checker) condition(at string, parts []any) {
 }
 
 // value checks that what is written in a step is of the kind that is wanted there. If that isn't known, any will do.
-func (c *checker) value(at string, written any, wanted Kind) {
-	var got Kind
+func (c *checker) value(at string, written any, wanted manifest.Type) {
+	var got manifest.Type
 	switch v := written.(type) {
 	case string:
-		if wanted == SenderKind {
-			if !IsSenderKind(v) {
+		if wanted.Kind == manifest.Choice {
+			if !slices.Contains(wanted.Values, v) {
 				c.add(at, notThere)
 			}
 			return
@@ -290,11 +284,11 @@ func (c *checker) value(at string, written any, wanted Kind) {
 		if utf8.RuneCountInString(v) > longestText {
 			c.add(at, tooLong)
 		}
-		got = Text
+		got.Kind = manifest.Text
 	case float64:
-		got = Number
+		got.Kind = manifest.Number
 	case bool:
-		got = YesNo
+		got.Kind = manifest.YesNo
 	case map[string]any:
 		ref, isRef := v["ref"].(string)
 		id, isID := v["id"].(string)
@@ -303,43 +297,45 @@ func (c *checker) value(at string, written any, wanted Kind) {
 			c.add(at, malformed)
 			return
 		case isID:
-			c.id(at, id, wanted)
+			c.id(at, id, wanted.Kind)
 			return
 		}
-		if got = c.kindOf(at, ref); got == Thread && wanted == ThreadToJoin {
+		if got = c.typeOf(at, ref); got.Kind == manifest.Thread && wanted.Kind == threadToJoin {
 			return
 		}
 	default:
 		c.add(at, malformed)
 		return
 	}
-	if got != "" && wanted != "" && got != wanted {
+	// A choice can be used for another only if that has all that it can be.
+	other := func(value string) bool { return !slices.Contains(wanted.Values, value) }
+	if got.Kind != "" && wanted.Kind != "" && (got.Kind != wanted.Kind || slices.ContainsFunc(got.Values, other)) {
 		c.add(at, wrongKind)
 	}
 }
 
 // id checks the ID of something that whoever made the rule picked. It doesn't say what it is the ID of, so what is wanted does.
-func (c *checker) id(at, id string, wanted Kind) {
+func (c *checker) id(at, id string, wanted manifest.Kind) {
 	switch wanted {
 	case "":
-	case Message:
+	case manifest.Message:
 		c.add(at, needsReference)
-	case Thread, ThreadToJoin:
+	case manifest.Thread, threadToJoin:
 		// It isn't checked that the thread is there. If not, no message joins it, and the rules below decide.
-		if !isThreadID(id) && (wanted == Thread || id != "new") {
+		if !isThreadID(id) && (wanted == manifest.Thread || id != "new") {
 			c.add(at, malformed)
 		}
-	case Place:
+	case manifest.Place:
 		if !labels.IsPlace(id) {
 			c.add(at, notThere)
 		}
-	case PlaceToMoveTo:
+	case placeToMoveTo:
 		if !labels.IsPlace(id) {
 			c.add(at, notThere)
 		} else if !labels.IsPlaceByHand(id) { // no rule can set a timer until step 6.12
 			c.add(at, needsTimer)
 		}
-	case Label:
+	case aLabel:
 		if !labels.IsByHand(id) && !ownlabels.IsID(id) {
 			c.add(at, notThere)
 		}
@@ -348,30 +344,23 @@ func (c *checker) id(at, id string, wanted Kind) {
 	}
 }
 
-// IsSenderKind says whether this is one of the kinds of sender that there are.
-func IsSenderKind(kind string) bool {
-	return slices.Contains([]contract.SenderKind{
-		contract.SenderPerson, contract.SenderOrganisation, contract.SenderBulk, contract.SenderNotification, contract.SenderUnknown,
-	}, contract.SenderKind(kind))
-}
-
 // isThreadID says whether this is written as the ID of a thread is, which is rand.Text in small letters.
 func isThreadID(id string) bool {
 	return len(id) == 26 && strings.Trim(id, "abcdefghijklmnopqrstuvwxyz234567") == ""
 }
 
-// kindOf gives the kind of a value that a step above gives, or nothing if that can't be told.
-func (c *checker) kindOf(at, ref string) Kind {
+// typeOf gives what a value that a step above gives can be, or nothing if that can't be told.
+func (c *checker) typeOf(at, ref string) manifest.Type {
 	from, name, _ := strings.Cut(ref, ".")
 	values, above := c.gives[from]
 	if above && values == nil { // it is unknown itself, which was said there
-		return ""
+		return manifest.Type{}
 	}
-	kind := values[name]
-	if kind == "" {
+	is, given := values[name]
+	if !given {
 		c.add(at, unknownValue)
 	}
-	return kind
+	return is
 }
 
 func isThere(own map[string]ownlabels.Label, id string) bool {

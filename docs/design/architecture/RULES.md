@@ -14,7 +14,8 @@ couldn't prove is [at the end](#still-open). It is all proposed, except where it
 
 **Built so far** (5.3, and part of 6.14): the list for a message that arrives, with six of [its starting
 rules](#the-starting-rules), and the rules [after everything](#after-everything). The engine is
-`internal/kernel/rules/rules.go`, and the rules are in two data files beside it. The modules and the actions are in
+`internal/kernel/rules/rules.go`, and the rules are in two data files beside it. [The modules](MODULES.md#the-registry) are
+listed in `internal/kernel/modules`, and the actions are in
 `internal/kernel/intake/place.go`. An account's own rules are in `internal/kernel/ownrules`.
 
 **Each account runs its own copy of the starting rules** (the owner, 2026-12-31). This **supersedes** what the owner had
@@ -1025,7 +1026,8 @@ The handler relies on none of these to be safe. They catch mistakes. A rule is r
 - `addMessage` names a type that [sends, that others can see](#adding-a-message), or that core doesn't know.
 
 **So far** (6.14), these are checked, but for what isn't there to be used yet. `internal/kernel/ownrules/checks.go` has them,
-with a table of what each module and action takes and gives. A step that adds one adds it there, and a test fails until it does.
+with a table of what each action takes and gives. A step that adds one adds it there, and a test fails until it does. What each
+module takes and gives is in [its manifest](MODULES.md#the-registry). That it is in that table too is **superseded** (5.8).
 Until later steps:
 
 - `when` can only be `message.arrives`, and [`as`](#values) isn't known.
