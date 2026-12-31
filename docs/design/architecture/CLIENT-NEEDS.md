@@ -47,17 +47,17 @@ what. **Designed** means another page says how. **Proposed** means it was missin
 | Correct or delete a note, and undo saving one | `PATCH /messages/{id}`, `messages:delete` | [Proposed](#changing-and-deleting-a-note) | 11 |
 | **Labels and rules** | | | |
 | Put on, take off, make and rename labels | `/labels`, `threads:modify` | Built (5.5). `flagged` is one that every account has | 5 |
-| Undo deleting a label | `labels:restore` | [Built](#undoing-a-deleted-label) (5.5), but for what rules need | 5, 10 |
+| Undo deleting a label | `labels:restore` | [Built](#undoing-a-deleted-label) (5.5, and 6.14 for rules) | 5, 10 |
 | Build a rule from an email, with matches and near misses | [Rules](RULES.md#making-one) | Designed | 6 |
 | Say what a change to a rule would do before it is saved, such as how many threads would be deleted | [`rules:preview`](RULES.md#making-one) | Designed | 6, 9 |
 | Change how long mail stays in trash, spam or any other place | A rule, ["Keep for 30 days"](RULES.md#after-a-thread-moves) or one like it | Designed | 9 |
 | Block a sender, or a whole domain | The label "Blocked" [on the person](ORGANISING.md#contacts), like any other. [The rule](RULES.md#trash-and-spam) does the rest | Designed | 6 |
 | Leave mail out of summaries, or give it a summary of the user's own | [Summaries by rule](RULES.md#summaries) | Designed | 7 |
-| Archive, file or mark mail read by rule, and know which rule did it | [Your rules](RULES.md#when-your-rule-moves-a-thread) | Designed | 6 |
+| Archive, file or mark mail read by rule, and know which rule did it | [Your rules](RULES.md#when-your-rule-moves-a-thread) | Built (6.14) | 6 |
 | Send messages like one to a thread the user picks | [Joining a thread](RULES.md#joining-a-thread) | Designed | 6 |
 | Archive a thread by rule after an hour, say, or bring it back on a date in the message, and know when | [Timers](RULES.md#timers) | Designed | 6 |
 | Add a next step or note by rule, or [finish one](RULES.md#finishing-messages), and know which rule did | [Adding a message](RULES.md#adding-a-message) | Designed | 11 |
-| List, edit, move, turn off and delete the rules of each trigger, and know which always run, and which jmail stopped and why | [Order](RULES.md#order-and-stop), [`enabled` and `problem`](RULES.md#turning-a-rule-off), [after everything](RULES.md#after-everything) | Designed | 6, 9 |
+| List, edit, move, turn off and delete the rules of each trigger, and know which always run, and which jmail stopped and why | [Order](RULES.md#order-and-stop), [`enabled` and `problem`](RULES.md#turning-a-rule-off), [after everything](RULES.md#after-everything) | Built (6.14) for mail that arrives | 6, 9 |
 | Know which starting rules are new or changed, compare old and new, answer each, and put one back. Know which close a security hole | [`rules:starting`](RULES.md#when-starting-rules-change), with `security: true` | Designed | 6 |
 | Give a rule a description, and know when no rule chose a message's thread | [The stored form](RULES.md#the-stored-form), [after everything](RULES.md#after-everything) | Designed | 6 |
 | Keep contacts, with labels and whole domains | [Contacts](ORGANISING.md#contacts) | Designed | 6 |
@@ -136,7 +136,7 @@ because no thread or person has changed yet. A new label may take the name
 meanwhile. The restored one then needs another: the reply is a 409 that names `/name`, and the client asks for a name and
 sends it with the same call.
 
-**So far** (5.5) there are no rules of your own and no such job, which waits for 6.5 (the owner, 2026-12-31). Until then
+**So far** (6.14) rules stop and run again like that, and there is no such job, which waits for 6.5 (the owner, 2026-12-31). Until then
 restoring always works, however long ago the label was deleted.
 
 **Its rules run again too, but only those you hadn't [turned off](RULES.md#turning-a-rule-off) yourself.** Deleting the

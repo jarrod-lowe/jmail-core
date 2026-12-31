@@ -26,7 +26,8 @@ agreed earlier that day, that every account runs the rules in core's own file:
 - **Clearing an account's data clears its rules,** and the next message brings the starting ones back.
 - **A stored rule that can't be read is left out,** and logged with its ID. The rest still run, and the mail is stored.
 - **If the rules change while a message is being stored, core starts that message again,** with the new ones.
-- **Nobody can change a rule yet.** That is the rest of 6.14.
+- **Any of them can be added, changed, moved, turned off and deleted** (6.14 and 6.15), a starting rule too, with [three
+  calls](#adding-changing-and-deleting-a-rule).
 
 The owner also agreed on 2026-12-31 that until later steps need more:
 
@@ -84,7 +85,7 @@ up to 500 characters, never translated, and nothing acts on it.
 is on. [What off means](#turning-a-rule-off).
 
 **`from` is on a copy of a [starting rule](#when-starting-rules-change),** and says which. Core writes it, and nothing
-that runs rules reads it.
+that runs rules reads it. `edited` is true once its steps were changed, and nothing else changes that.
 
 **Every argument is named for what it holds, and there are exactly three ways to write a value** (the owner,
 2026-12-28):
@@ -339,7 +340,26 @@ gives a `problem` beside it, which is worked out each time and never stored:
 | `moduleOff`: it runs a plugin that is off, or was removed | It runs, and the plugin [gives nothing](MODULES.md#turning-a-plugin-off) |
 | `threadGone`: it joins a thread that was deleted | It runs, but [doesn't join](#joining-a-thread) |
 
+**So far there is only `labelDeleted`** (6.14). It is for any of your own labels that the rule names, in an `if` too. Such a rule
+can still be moved, called something else and turned off. It can't be turned on, or have its steps changed, while it names that
+label.
+
 So restoring a label brings back only the rules you hadn't turned off yourself.
+
+### Adding, changing and deleting a rule
+
+Agreed with the owner on 2026-12-31:
+
+- **A new rule must say where it goes,** as the order decides so much. `position` has exactly one of `before` and `after`, with
+  the ID of another rule in the list of its `when`, and `at`, which is `first` or `last`. The client picks the new rule's `id`.
+- **A change can have the `name`, `description`, `enabled`, `steps` and `position`,** each on its own or together. `id` and `when`
+  never change. An empty `description` removes it.
+- **Deleting has no undo, but the answer has the whole rule.** To add it again, send that without `from` and `problem`, and with
+  a `position`. It is then a rule like any other, and no copy of a starting rule.
+- **A rule for an event that doesn't run yet is refused,** as nobody would see that it does nothing.
+- **A mistake is answered with its place and a code,** such as `/steps/2/args/place` and `notThere`, and all the mistakes of a
+  rule at once. [The codes](PROTOCOL.md#errors) are for a client to put in its own words.
+- **The rules after everything can't be changed.** To these calls, there are none of those IDs.
 
 ## Values
 
@@ -977,6 +997,23 @@ The handler relies on none of these to be safe. They catch mistakes. A rule is r
 - its `text` isn't a literal, or has `{` or `}` in it, which are kept for [filling in values
   later](MODULES.md#later-patterns-of-your-own)
 - `addMessage` names a type that [sends, that others can see](#adding-a-message), or that core doesn't know.
+
+**So far** (6.14), these are checked, but for what isn't there to be used yet. `internal/kernel/ownrules/checks.go` has them,
+with a table of what each module and action takes and gives. A step that adds one adds it there, and a test fails until it does.
+Until later steps:
+
+- `when` can only be `message.arrives`, and [`as`](#values) isn't known.
+- `joinThread` takes a reference, or `new`. A thread that you picked is refused until 6.18, and so is comparing with one, or looking
+  at one.
+- `moveThread` takes the ID of any place but `day`, which needs a timer, until 6.12. A place by reference is refused, as that could
+  be `day`. Comparing with `day` is fine.
+- a label has to be one of yours that isn't deleted, or `flagged`.
+- every value in an `if` has to be of the kind that it is compared with, such as a number with a number. `contains` and
+  `containsNot` refuse empty text too, as no text ever has it for them.
+- a rule has at most 10,000 bytes as JSON, as each message that comes in reads them all.
+- the checks for tags, timers, adding and finishing messages, summaries, notifying, deleting and holding come with those.
+
+**A change that has no steps isn't checked again, but for its name and size,** unless it turns the rule on.
 
 **Limits:** 200 rules for an account, in all its lists; 20 steps in a rule; 20 values in an `if`; for one message,
 with the `thread.moved` list that follows, 10 different modules in each list that runs, 2 [threads looked

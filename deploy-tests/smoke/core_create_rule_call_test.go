@@ -66,18 +66,12 @@ func ruleIDs(t *testing.T) (ids []string) {
 	return ids
 }
 
-// withoutOurs deletes the rule if it is there, now and after the test, and gives the IDs of the others.
-func withoutOurs(t *testing.T) []string {
+// withoutOurs deletes the rule, if it is there. A test defers it too, and doesn't leave it to Cleanup, as calls fail by then.
+func withoutOurs(t *testing.T) {
 	t.Helper()
-	beMember(t)
-	remove := func() {
-		if reply := deleteRule(t, madeup.Account, ourRule); reply.Status != http.StatusOK && reply.Status != http.StatusNotFound {
-			t.Errorf("delete the rule: the status is %d", reply.Status)
-		}
+	if reply := deleteRule(t, madeup.Account, ourRule); reply.Status != http.StatusOK && reply.Status != http.StatusNotFound {
+		t.Errorf("delete the rule: the status is %d", reply.Status)
 	}
-	remove()
-	t.Cleanup(remove)
-	return ruleIDs(t)
 }
 
 // titled stores a message with this subject, which starts a thread.
@@ -92,8 +86,11 @@ func titled(t *testing.T, title string) committed {
 
 // A rule of the account's own files its mail, and stops when it is turned off or deleted.
 func TestCoreRulesOfItsOwn(t *testing.T) {
-	others := withoutOurs(t)
+	beMember(t)
 	beType(t)
+	withoutOurs(t)
+	defer withoutOurs(t)
+	others := ruleIDs(t)
 	title, key := "Made up "+rand.Text(), rand.Text()
 	for range 2 { // the second is a repeat
 		is(t, "add a rule", createRule(t, adding(madeup.Account, key, title, "archive")), http.StatusOK)
@@ -126,7 +123,9 @@ func TestCoreRulesOfItsOwn(t *testing.T) {
 }
 
 func TestCoreCreateRuleSaysWhatIsWrong(t *testing.T) {
+	beMember(t)
 	withoutOurs(t)
+	defer withoutOurs(t)
 	reply := createRule(t, adding(madeup.Account, rand.Text(), "a", "nowhere"))
 	is(t, "a place that isn't there", reply, http.StatusBadRequest)
 	var got struct {

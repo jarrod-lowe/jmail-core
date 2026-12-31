@@ -66,7 +66,7 @@ editor for the rules."** None of this waits for rdk. In this order:
 | | Step | What | Waits for |
 | --- | --- | --- | --- |
 | 1 | 6.14, part 1 | More for a rule to use, while rules still run from core's file: the rest of the [comparisons](architecture/RULES.md#conditions); in `message`, `subject`, `to`, `toCount`, `domains`, `claimedFrom` and `claimedDomains`; in `thread`, `labels` and `hasUnread` (from 6.19); `labelThread` and `unlabelThread`, with a label you took off staying off | |
-| 2 | 6.14, part 2 | Each account runs its own copy of the starting rules, which also says which one each is a copy of, and its `rev`. `GET /rules` | |
+| 2 | 6.14, part 2 | **Done.** Each account runs its own copy of the starting rules, which also says which one each is a copy of, and its `rev`. `GET /rules` | |
 | 3 | 6.14, part 3, with 6.15 | Adding, changing, ordering, turning off and deleting any rule, a starting rule included, with the checks when saving. Rules may move threads from the start | Parts 1 and 2 |
 | 4 | 6.23 | Being offered starting rules that are new or changed. It was to be last, but steps after this one add starting rules, and an account with its own copies would never get them | Part 3 |
 | 5 | 6.18 | Rules that join a thread you picked | Part 3 |
@@ -547,7 +547,7 @@ named web addresses (CORS), and a domain name for the API.
 | 10.3 🔑 | core | [Live updates](architecture/PROTOCOL.md#live-updates). **Moved up: straight after `jmail-web`'s Web 4** (the owner, 2026-12-31). It needn't wait for 10.2, as the web app can fetch startup again when told of a change. `jmail-web`'s [Web 7](https://github.com/jarrod-lowe/jmail-web/blob/main/docs/PLAN.md#the-steps) then listens, and removes its check every 30 seconds. **Done in test (2026-12-31)**: a move on one device showed on another at once, and a new email showed 22 seconds after it was sent from Gmail, against 41 before | A change on one device shows on another within seconds |
 | 10.4 | core | [Totals](architecture/CLIENT-NEEDS.md#totals-for-each-place) in startup. Your addresses moved to 12.4, as nothing needs them before sending (the owner, 2026-12-31). **Done in test (2026-12-31)** | Startup is still under 3 seconds cold |
 | 10.5 | core | [Left for later](architecture/CLIENT-NEEDS.md#left-for-later), and "still want this" | Both hold on another device |
-| 10.6 | core | [Undoing a deleted label](architecture/CLIENT-NEEDS.md#undoing-a-deleted-label): what 5.5 left, which is its rules, and people with the label | Every thread and rule has it back |
+| 10.6 | core | [Undoing a deleted label](architecture/CLIENT-NEEDS.md#undoing-a-deleted-label): what 5.5 and [6.14](#your-own-rules-first) left, which is people with the label | Every thread, rule and person has it back |
 | 10.7 🔑 | core | [Small pictures](architecture/CLIENT-NEEDS.md#small-pictures) | A hostile picture fails alone, and the original still opens |
 
 #### The web app's login client

@@ -23,6 +23,7 @@ func changeRule(t *testing.T, account, id string, change map[string]any) *deploy
 }
 
 func TestCoreChangeRuleThatIsNotThere(t *testing.T) {
+	beMember(t)
 	withoutOurs(t)
 	off := map[string]any{"enabled": false}
 	isNotFound(t, "no such rule", changeRule(t, madeup.Account, ourRule, off))

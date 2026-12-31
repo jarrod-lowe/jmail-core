@@ -29,7 +29,7 @@ All under `/v1/accounts/{acct}` except the first five.
 | `POST /uploads` | A checked upload link |
 | `GET`, `POST /labels`, `PATCH`, `DELETE /labels/{id}` | [Your own labels](ORGANISING.md#labels). `GET` also gives how many threads each is on, and how many of those are unread |
 | `POST /labels:restore` | [Undoes deleting a label](CLIENT-NEEDS.md#undoing-a-deleted-label). Its `id` is in the body, as AWS can't have `{id}:restore` in a path |
-| `GET`, `POST`, `PATCH`, `DELETE /rules` | [Rules](RULES.md#the-stored-form), with their steps and descriptions, in one list for [each trigger](RULES.md#order-and-stop). Each gives [`enabled`](RULES.md#turning-a-rule-off), a `problem` if something it needs has gone, and how many threads it put in `trash` or `spam` that are still there. With them, but not in a list, come [those that run after everything](RULES.md#after-everything). `POST /rules/{id}:apply` runs [the actions you name](RULES.md#making-one) over mail already here. **So far only `GET` is built,** without the `problem` or the number of threads |
+| `GET`, `POST`, `PATCH`, `DELETE /rules` | [Rules](RULES.md#the-stored-form), with their steps and descriptions, in one list for [each trigger](RULES.md#order-and-stop). Each gives [`enabled`](RULES.md#turning-a-rule-off), a `problem` if something it needs has gone, and how many threads it put in `trash` or `spam` that are still there. With them, but not in a list, come [those that run after everything](RULES.md#after-everything). `POST /rules/{id}:apply` runs [the actions you name](RULES.md#making-one) over mail already here. **So far** (6.14), `GET`, `POST`, `PATCH /rules/{id}` and `DELETE /rules/{id}` [are built](RULES.md#adding-changing-and-deleting-a-rule), without the number of threads, and `:apply` isn't |
 | `GET`, `POST /rules:starting` | [The starting rules](RULES.md#when-starting-rules-change), and which of them have changed or are new for this account, whether you edited yours, and what changed. `POST` answers one ID with `take` or `leave`. Startup says if any wait for an answer, and if one has `security: true` |
 | `GET /modules` | The [modules](MODULES.md) there are, with the values and arguments of each, and [which are off](MODULES.md#turning-a-plugin-off), for making rules |
 | `POST /rules:preview` | [What a new or changed rule would do](RULES.md#making-one): what it matches, its near misses, how many threads would be deleted or summarised, and later how many plugin runs it needs |
@@ -251,7 +251,32 @@ and data, and never sentences:
 ```
 
 `in` is `path`, `query`, `header` or `body`. In a body, `name` is the place, such as `/labels/0`, and is
-empty for the whole body. The statuses so far:
+empty for the whole body.
+
+**`why` says what is wrong there, as a code,** where the place alone doesn't. So far only the calls that save a rule give it, for
+each mistake in the rule at once: `{ "in": "body", "name": "/steps/2/args/place", "why": "notThere" }`. It isn't there if the
+request is of another form than the API document says. New codes may come, so a client needs something to say for one that it
+doesn't know.
+
+| `why` | |
+| --- | --- |
+| `missing`, `empty` | It has to be there, or there has to be something in it |
+| `malformed` | It isn't in one of the forms that there are |
+| `tooLong`, `tooMany` | It is over a limit |
+| `reserved`, `taken` | The ID means something else to core, or another rule has it. `taken` is a 409 |
+| `unknownEvent` | No rules run on that event yet |
+| `unknownModule`, `unknownAction`, `unknownComparison` | There is none of that name |
+| `unknownArgument` | The module or the action doesn't take it |
+| `unknownValue` | No step above gives a value of that name, and nor does the event |
+| `wrongKind` | A value of that kind can't be there, or can't be compared like that |
+| `notThere` | It is the ID of nothing that can be there. For a `position`, no other rule of the list has it |
+| `needsReference` | It is an ID, and has to be a value that a step above or the event gives |
+| `needsTimer` | Nothing can be moved to that place without a timer, and no rule can set one yet |
+| `afterStop` | Nothing after a `stop` runs |
+| `beforeAnyIf` | An action needs an `if` somewhere above it |
+| `onlyFirstCounts` | The rule has that action already, and can do it only once |
+
+The statuses so far:
 
 | Status | `kind` |
 | --- | --- |
