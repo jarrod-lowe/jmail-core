@@ -11,6 +11,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownrules"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/rules"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
@@ -37,7 +38,11 @@ func (w *world) again(thread, place string, messages ...rows.Item) (after rows.I
 		if err != nil {
 			return err
 		}
-		after, err = PlaceAgain(ctx, tx, "a1", thread, lists.Move(row, place, lists.ByYou, 1), messages, 2)
+		own, err := ownrules.Running(ctx, tx, client, "main", "a1", ownrules.Arrives)
+		if err != nil {
+			return err
+		}
+		after, err = PlaceAgain(ctx, tx, own, "a1", thread, lists.Move(row, place, lists.ByYou, 1), messages, 2)
 		return err
 	}))
 	return after
@@ -85,7 +90,7 @@ func TestWhatARuleKnowsOfAMessage(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
-			with(t, &rules.Starting)
+			w.has()
 			m := said(t, 0, "ana")
 			m.envelope.Participants = []contract.Participant{from, someone(contract.RoleTo, "me")}
 			c.change(&m.envelope)
@@ -115,7 +120,7 @@ func TestWhatARuleKnowsOfAMessage(t *testing.T) {
 // A row has only the first of very many, and an exception must not go by those alone.
 func TestAMessageToVeryMany(t *testing.T) {
 	w := newWorld(t)
-	with(t, &rules.Starting)
+	w.has()
 	m := said(t, 0, "ana")
 	for n := range 150 {
 		m.envelope.Participants = append(m.envelope.Participants, someone(contract.RoleCc, "p"+strconv.Itoa(n)))
@@ -136,8 +141,8 @@ func TestWhatARuleKnowsOfAThread(t *testing.T) {
 	w := newWorld(t)
 	got := gives(t, "thread")
 	message := map[string]any{"message": ref("trigger.message")}
-	with(t, &rules.After, rules.After[:2]...)
-	with(t, &rules.Starting, rules.Rule{ID: "r", Steps: []rules.Step{
+	after(t, rules.After[:2]...)
+	w.has(rules.Rule{ID: "r", Steps: []rules.Step{
 		{Run: "findThread", Args: message},
 		{Run: "thread", Args: map[string]any{"thread": ref("findThread.thread")}},
 		{Run: "thread", Args: map[string]any{"thread": id("gone")}},
@@ -167,7 +172,7 @@ func TestWhatARuleKnowsOfAThread(t *testing.T) {
 
 	// At a move, a message that somebody hadn't seen counts itself.
 	*got = nil
-	with(t, &rules.Starting, rules.Rule{ID: "r", Steps: []rules.Step{{Run: "thread", Args: map[string]any{"thread": id(first.ThreadID)}}}})
+	w.has(rules.Rule{ID: "r", Steps: []rules.Step{{Run: "thread", Args: map[string]any{"thread": id(first.ThreadID)}}}})
 	w.again(first.ThreadID, "inbox", needed(stored))
 	check(is)
 }

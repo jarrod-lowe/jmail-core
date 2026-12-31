@@ -24,7 +24,7 @@ func Core(t testing.TB) CoreClient {
 }
 
 // LoggedInAs is a client that sends a token of the test login with each call that takes one:
-// PutBrowserRows CheckLimits PutMadeUpRows LinkFiles ListLabels CreateLabel DeleteLabel RenameLabel RestoreLabel GetContent ListThreads GetThread ModifyThreads Startup Words. It signs any others.
+// PutBrowserRows CheckLimits PutMadeUpRows LinkFiles ListLabels CreateLabel DeleteLabel RenameLabel RestoreLabel GetContent ListRules ListThreads GetThread ModifyThreads Startup Words. It signs any others.
 func (c CoreClient) LoggedInAs(login deploytest.Login) CoreClient {
 	return CoreClient{c.client.LoggedInAs(login)}
 }
@@ -478,6 +478,34 @@ func (c CoreClient) GetContent(request CoreGetContentRequest) *deploytest.Reply 
 			"acct":    request.Acct,
 			"message": request.Message,
 			"version": request.Version,
+		},
+		Query:  request.Query,
+		Header: request.Header,
+		Login:  true,
+	})
+}
+
+// CoreListRulesRequest is a request for listRules.
+type CoreListRulesRequest struct {
+	Acct   string // {acct} in the path
+	Query  url.Values
+	Header http.Header
+}
+
+// ListRules sends GET /v1/accounts/{acct}/rules. The call takes a login token of people with the scope api: see LoggedInAs.
+//
+// Gives a list for each event that rules run on, in the order that they run, with the rules that are off. An account has
+// a copy of core's starting rules, and `from` says which one each is a copy of.
+//
+// `afterEverything` has core's own rules, which run after the others, whatever those did. They can't be changed, and are
+// the same for every account. An account that isn't the caller's gets a 404.
+func (c CoreClient) ListRules(request CoreListRulesRequest) *deploytest.Reply {
+	return c.client.Send(deploytest.Request{
+		Call:   "listRules",
+		Method: "GET",
+		Path:   "/v1/accounts/{acct}/rules",
+		Variables: map[string]string{
+			"acct": request.Acct,
 		},
 		Query:  request.Query,
 		Header: request.Header,

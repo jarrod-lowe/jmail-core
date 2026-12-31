@@ -80,6 +80,15 @@ type Calls interface {
 	// other gets a 404, and so does a message that isn't there, or an account that isn't the caller's.
 	GetContent(ctx context.Context, request GetContentRequest, caller limits.Limits) (GetContentReply, error)
 
+	// ListRules answers GET /v1/accounts/{acct}/rules.
+	//
+	// Gives a list for each event that rules run on, in the order that they run, with the rules that are off. An account has
+	// a copy of core's starting rules, and `from` says which one each is a copy of.
+	//
+	// `afterEverything` has core's own rules, which run after the others, whatever those did. They can't be changed, and are
+	// the same for every account. An account that isn't the caller's gets a 404.
+	ListRules(ctx context.Context, request ListRulesRequest, caller limits.Limits) (ListRulesReply, error)
+
 	// ListThreads answers GET /v1/accounts/{acct}/threads.
 	//
 	// Gives up to 50, the one with the latest message first, and with `before` the next ones. Reading on until `more` is
@@ -1150,6 +1159,123 @@ type GetContent500 struct {
 func (r GetContent500) replyGetContent() httpapi.Reply {
 	return httpapi.Reply{
 		Schema:      "reply.GetContent500",
+		Status:      500,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ListRulesRequest is a request to GET /v1/accounts/{acct}/rules, checked against the API's document.
+type ListRulesRequest struct {
+	Caller httpapi.Login `json:"-"`
+	// The ID of the account that the call is for
+	Acct string
+}
+
+// ListRulesReply is an answer to GET /v1/accounts/{acct}/rules: ListRules200, ListRules400, ListRules401, ListRules403, ListRules404, ListRules429 or ListRules500.
+type ListRulesReply interface {
+	replyListRules() httpapi.Reply
+}
+
+// ListRules200 is the answer 200 to GET /v1/accounts/{acct}/rules.
+//
+// The rules
+type ListRules200 struct {
+	Body AccountRules
+}
+
+func (r ListRules200) replyListRules() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ListRules200",
+		Status:      200,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ListRules400 is the answer 400 to GET /v1/accounts/{acct}/rules.
+//
+// The request is not what this document says. The kind is `invalidRequest`
+type ListRules400 struct {
+	Body Error
+}
+
+func (r ListRules400) replyListRules() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ListRules400",
+		Status:      400,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ListRules401 is the answer 401 to GET /v1/accounts/{acct}/rules.
+//
+// There is no login token, or it has expired or isn't ours, so AWS refused the request before it reached core
+type ListRules401 struct {
+	Body AWSRefusal
+}
+
+func (r ListRules401) replyListRules() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ListRules401",
+		Status:      401,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ListRules403 is the answer 403 to GET /v1/accounts/{acct}/rules.
+//
+// The caller may not make this call, or has no account and the call needs one. The kind is `forbidden`
+type ListRules403 struct {
+	Body Error
+}
+
+func (r ListRules403) replyListRules() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ListRules403",
+		Status:      403,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ListRules404 is the answer 404 to GET /v1/accounts/{acct}/rules.
+//
+// There is no such thing, or the caller may not know that there is. The kind is `notFound`
+type ListRules404 struct {
+	Body Error
+}
+
+func (r ListRules404) replyListRules() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ListRules404",
+		Status:      404,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ListRules429 is the answer 429 to GET /v1/accounts/{acct}/rules.
+//
+// There are too many requests, so AWS refused this one before it reached core. Try again later
+type ListRules429 struct {
+	Body AWSRefusal
+}
+
+func (r ListRules429) replyListRules() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ListRules429",
+		Status:      429,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ListRules500 is the answer 500 to GET /v1/accounts/{acct}/rules.
+//
+// Core failed. The kind is `serverFail`
+type ListRules500 struct {
+	Body Error
+}
+
+func (r ListRules500) replyListRules() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ListRules500",
 		Status:      500,
 		ContentType: "application/json", Body: r.Body,
 	}
