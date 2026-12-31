@@ -53,8 +53,37 @@ func TestPutOnAndTakeOff(t *testing.T) {
 	if out := Move(with, "inbox", "you", 6); !slices.Equal(of(out), []string{"all", "flagged", "inbox", "lb_1", "unread"}) {
 		t.Errorf("out of the trash the lists are %q", of(out))
 	}
-	if without := TakeOff(with, "lb_1"); Has(without, "lb_1") || !Has(without, "flagged") || !Has(with, "lb_1") {
+	if without := TakeOff(with, "lb_1", "r"); Has(without, "lb_1") || !Has(without, "flagged") || !Has(with, "lb_1") {
 		t.Error("it isn't off, or something else changed")
+	}
+}
+
+// Only what a person does by hand is remembered, until they put the label on again.
+func TestTakenOffByHand(t *testing.T) {
+	both := PutOn(PutOn(thread(true, "inbox"), "a", "r", 1), "b", "you", 1)
+	if IsByHand(both, "a") || !IsByHand(both, "b") || IsByHand(both, "c") {
+		t.Error("who put them on is wrong")
+	}
+	if off := TakeOff(both, "a", "r"); off[takenOff] != nil {
+		t.Error("what a rule took off is remembered")
+	}
+	one := TakeOff(both, "a", "you")
+	two := TakeOff(one, "b", "you")
+	if IsTakenOff(both, "a") || !IsTakenOff(one, "a") || IsTakenOff(one, "b") || !IsTakenOff(two, "a") || !IsTakenOff(two, "b") {
+		t.Error("what was taken off is wrong")
+	}
+	if again := TakeOff(PutOn(one, "a", "r", 2), "a", "you"); len(offIn(again)) != 1 {
+		t.Error("it is there twice")
+	}
+	if on := PutOn(two, "a", "r", 2); !IsTakenOff(on, "a") {
+		t.Error("a rule made it forget")
+	}
+	back := PutOn(two, "a", "you", 2)
+	if IsTakenOff(back, "a") || !IsTakenOff(back, "b") || !IsTakenOff(two, "a") {
+		t.Error("putting one on is wrong, or changed the row from before")
+	}
+	if none := PutOn(back, "b", "you", 2); none[takenOff] != nil {
+		t.Error("an empty list is left")
 	}
 }
 

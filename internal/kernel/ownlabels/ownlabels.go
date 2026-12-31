@@ -96,6 +96,16 @@ func Find(ctx context.Context, client *dynamodb.Client, table, account string, i
 	return labels, nil
 }
 
+// IsThere says whether there is such a label that isn't deleted. The change that asks doesn't rely on it.
+func IsThere(ctx context.Context, tx *commit.Tx, account, id string) (bool, error) {
+	key := rows.LabelKey(account, id)
+	if err := tx.Fetch(ctx, []rows.Item{key}); err != nil {
+		return false, err
+	}
+	row := tx.Fetched(key)
+	return row != nil && row[deleted] == nil, nil
+}
+
 // MustBeThere fails with ErrNone if there is no such label, or if it is deleted. The change that asks is saved only if
 // that is still so.
 func MustBeThere(ctx context.Context, tx *commit.Tx, account, id string) error {
