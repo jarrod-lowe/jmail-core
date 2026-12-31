@@ -457,8 +457,8 @@ does, trash and spam stay, and take up storage and the search index.
 4. **Drafts that ask for this thread aren't in it, so they stay,** and then ask for none. **For each message, `jobs`
    first writes its tombstone, which stays for 90 days.** Then it removes the message, in an order that can restart
    anywhere: its vectors; its address rows, and **only the keys and tags that still point to this thread** (a weak key
-   loses just this thread's entry, and its row goes only when no entry is left); every S3 version under its prefix in
-   `mail/`, bypassing the lock, with the stored envelope last; then its row, lowering the vector count in the same transaction
+   loses just this thread's entry, and its row goes only when no entry is left); every file under its prefix in
+   `mail/`, with the stored envelope last; then its row, lowering the vector count in the same transaction
    so that a repeat can't lower it twice. After the last message go people made automatically who have nothing left,
    then the thread row, with `message.purged`. **For one message that a rule deletes,** the steps are the same with
    the message row in place of the thread's, and the thread keeps its keys and tags. If the thread had counted it, as
@@ -474,8 +474,11 @@ thread, or in one of its own in the trash. Replies that came meanwhile stay in t
 search and sync all treat a `purging` thread as gone. A restore from backup may bring a waiting thread back into the
 trash, like any other recent change.
 
-Backups hold the deleted rows for up to 7 days, the accepted limit. So what is deleted is gone from everywhere in
-jmail within about 14 days. Vector counts are written before vectors and removed after them: a count that is too high
+Backups hold the deleted rows for up to 7 days, the accepted limit, and S3 keeps the old versions of the files for 7
+too. So what is deleted is gone from everywhere in jmail within about 14 days, except [a file that is still
+locked](#a-locked-file-goes-later).
+
+Vector counts are written before vectors and removed after them: a count that is too high
 is harmless, and one too low hides results. Replacing a message's content follows that order too: raise the count if
 there are more vectors than before, write the new ones, delete the leftovers, lower the count if there are fewer. The
 [keys](../SEARCH-DESIGN.md) are the same each time (`<message>#0` and on), so a new vector overwrites the old one, and
@@ -489,6 +492,19 @@ directory rows stay and its mail is still received, so an operator can undo it w
 marks its addresses closed, purges every thread, its vector index and its other directory rows, and sends
 `account.deleted`. **The address rows stay, marked closed**, so that its mail is refused and doesn't fall
 through to whoever owns `*@domain`. Only the operator can release one.
+
+### A locked file goes later
+
+**What matters is that there is a known time after which anything deleted is gone. A lock is a fine exception to it,**
+as a lock is there to say that nobody may delete the file yet (the owner, 2026-12-31).
+
+- **`jobs` deletes files the ordinary way.** S3 hides each one at once, and keeps it as an old version. No function can
+  delete a version, locked or not. That `jobs` bypasses the lock is superseded.
+- **The bucket removes old versions by itself,** by a rule on `mail/`: 7 days after the delete, or when the file's lock
+  ends if that is later. S3 can take a day or two more.
+- **So only new mail takes longer.** In prod a lock lasts 30 days from when the file was stored. Mail that is deleted
+  when it is more than about 16 days old goes within the usual 14 days, and anything newer about 30 days after it came.
+- Until then an administrator can still get the file back, and nobody can through jmail.
 
 ## Lists with several filters
 
