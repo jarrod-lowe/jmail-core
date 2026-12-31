@@ -309,6 +309,9 @@ func (d *delivery) addMessage(ctx context.Context, tx *commit.Tx) (string, error
 		return "", err
 	}
 	message[threadBy] = rows.Text(p.threadBy)
+	if p.senderKind != "" {
+		message["senderKind"] = rows.Text(string(p.senderKind))
+	}
 	message["read"] = &types.AttributeValueMemberBOOL{Value: p.read}
 	if p.found != nil && p.found.Other != "" && thread == p.found.Thread {
 		message[alsoIn] = rows.Text(p.found.Other)
