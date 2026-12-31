@@ -19,6 +19,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownlabels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/rules"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
@@ -45,7 +46,13 @@ type Rule struct {
 	Enabled     *bool  `json:"enabled,omitzero"` // only in one that was turned off, or on again
 	From        *From  `json:"from,omitzero"`    // only in a copy of a starting rule
 	Steps       []Step `json:"steps"`
+
+	// Problem says what jmail stops the rule for, if anything. It is worked out each time, and never stored.
+	Problem string `json:"-"`
 }
+
+// LabelDeleted is the Problem of a rule that names a label that is deleted or gone. Such a rule doesn't run.
+const LabelDeleted = "labelDeleted"
 
 // From says which starting rule a rule is a copy of.
 type From struct {
@@ -109,13 +116,33 @@ func Read(ctx context.Context, client *dynamodb.Client, table, account string) (
 		if meta != nil {
 			found = inOrder(ctx, meta, stored, when)
 		}
+		if err := withProblems(ctx, client, table, account, found); err != nil {
+			return nil, err
+		}
 		lists[i] = List{When: when, Rules: found}
 	}
 	return lists, nil
 }
 
-// Running gives the rules that are on, for one trigger, in the order that they run. The change that asks is saved only if they
-// are still the account's rules. If the account has no copy of the starting rules, that change makes it.
+// withProblems sets the Problem of each of these rules. It reads labels only if a rule names one.
+func withProblems(ctx context.Context, client *dynamodb.Client, table, account string, all []Rule) error {
+	own, err := ownlabels.Find(ctx, client, table, account, labelsIn(all...)...)
+	if err != nil {
+		return err
+	}
+	for i := range all {
+		if slices.ContainsFunc(labelsIn(all[i]), func(id string) bool { return !isThere(own, id) }) {
+			all[i].Problem = LabelDeleted
+		}
+	}
+	return nil
+}
+
+// Running gives the rules that are on and have no Problem, for one trigger, in the order that they run. The change that asks is
+// saved only if they are still the account's rules. If the account has no copy of the starting rules, that change makes it.
+//
+// It isn't checked again that the labels that they name are still there. If one is deleted or restored at the same moment, the
+// change is as if it had come just before that.
 func Running(
 	ctx context.Context, tx *commit.Tx, client *dynamodb.Client, table, account, when string,
 ) ([]rules.Rule, error) {
@@ -135,21 +162,23 @@ func Running(
 		for _, row := range copies[1:] {
 			tx.PutUnread(row)
 		}
-		return on(startingFor(when)), nil
+		return engines(startingFor(when)), nil
 	}
 	stored, err := read(ctx, client, table, account)
 	if err != nil {
 		return nil, err
 	}
-	return on(inOrder(ctx, meta, stored, when)), nil
+	found := slices.DeleteFunc(inOrder(ctx, meta, stored, when), func(r Rule) bool { return !r.IsOn() })
+	if err := withProblems(ctx, client, table, account, found); err != nil {
+		return nil, err
+	}
+	return engines(slices.DeleteFunc(found, func(r Rule) bool { return r.Problem != "" })), nil
 }
 
-func on(all []Rule) []rules.Rule {
-	var found []rules.Rule
-	for _, r := range all {
-		if r.IsOn() {
-			found = append(found, r.engines())
-		}
+func engines(all []Rule) []rules.Rule {
+	found := make([]rules.Rule, len(all))
+	for i, r := range all {
+		found[i] = r.engines()
 	}
 	return found
 }
@@ -173,12 +202,10 @@ func Items(account string, all []Rule) ([]rows.Item, error) {
 	meta, ids, copied := rows.RulesKey(account), map[string][]types.AttributeValue{}, []types.AttributeValue{}
 	items := []rows.Item{meta}
 	for _, r := range all {
-		data, err := json.Marshal(r, json.Deterministic(true))
+		item, err := rowOf(account, r)
 		if err != nil {
-			return nil, fmt.Errorf("the rule %s can't be written", r.ID) // the cause could have a part of it
+			return nil, err
 		}
-		item := rows.RuleKey(account, r.ID)
-		item[rule] = rows.Text(string(data))
 		items = append(items, item)
 		ids[r.When] = append(ids[r.When], rows.Text(r.ID))
 		if r.From != nil {
@@ -192,6 +219,17 @@ func Items(account string, all []Rule) ([]rows.Item, error) {
 	meta[order] = &types.AttributeValueMemberM{Value: lists}
 	meta[given] = &types.AttributeValueMemberL{Value: copied}
 	return items, nil
+}
+
+// rowOf is the row of a rule.
+func rowOf(account string, r Rule) (rows.Item, error) {
+	data, err := json.Marshal(r, json.Deterministic(true))
+	if err != nil {
+		return nil, fmt.Errorf("the rule %s can't be written", r.ID) // the cause could have a part of it
+	}
+	row := rows.RuleKey(account, r.ID)
+	row[rule] = rows.Text(string(data))
+	return row, nil
 }
 
 // read gives all rows of the account's rules.
