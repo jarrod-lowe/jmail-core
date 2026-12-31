@@ -54,6 +54,9 @@ func TestTheMistakesInSteps(t *testing.T) {
 		"an action first":     {asksMessage + `,{"do":"setMessage","args":{"message":{"ref":"trigger.message"},"read":true}}`, []Mistake{{"/steps/1/do", beforeAnyIf}}},
 		"a value from nobody": {`{"if":["order.number","exists"]}`, []Mistake{{"/steps/0/if/0", unknownValue}}},
 		"a value from below":  {ifIncoming + `,` + asksMessage, []Mistake{{"/steps/0/if/0", unknownValue}}},
+		"a step's own value": {asksMessage + `,` + ifIncoming +
+			`,{"do":"joinThread","args":{"message":{"ref":"trigger.message"},"thread":{"ref":"joinThread.thread"}}}`,
+			[]Mistake{{"/steps/2/args/thread", unknownValue}}},
 		"a value that isn't given": {above + `{"if":["message.type","exists"]},{"if":["message","exists"]},{"if":["trigger.thread","exists"]}`,
 			[]Mistake{{"/steps/3/if/0", unknownValue}, {"/steps/4/if/0", unknownValue}, {"/steps/5/if/0", unknownValue}}},
 		"a value from an action that gives none": {

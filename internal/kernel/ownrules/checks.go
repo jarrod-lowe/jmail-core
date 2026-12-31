@@ -205,13 +205,10 @@ func hasOneForm(s Step) bool {
 // does checks a step that runs a module or takes an action.
 func (c *checker) does(at, form, name string, args map[string]any, all map[string]Does, unknown string) {
 	what, there := all[name]
-	c.gives[name] = what.Gives
 	if !there {
+		c.gives[name] = nil
 		c.add(at+"/"+form, unknown)
 		return
-	}
-	if what.Gives == nil {
-		c.gives[name] = map[string]Kind{}
 	}
 	for _, arg := range slices.Sorted(maps.Keys(args)) {
 		place := at + "/args/" + strings.NewReplacer("~", "~0", "/", "~1").Replace(arg)
@@ -225,6 +222,11 @@ func (c *checker) does(at, form, name string, args map[string]any, all map[strin
 		if _, has := args[arg]; !has {
 			c.add(at+"/args/"+arg, missing)
 		}
+	}
+	// Only the steps below can use what it gives, and not its own arguments.
+	c.gives[name] = what.Gives
+	if what.Gives == nil {
+		c.gives[name] = map[string]Kind{}
 	}
 }
 
