@@ -633,7 +633,7 @@ page read a 401: the web app's own login is the first to send a real one.
 **Done when** the open app tells you about a message from a person. **Notifications come only while the app is open**
 (the owner, 2026-12-31). So the app shows them itself when [a live update](architecture/PROTOCOL.md#live-updates)
 comes, and core needs no push service, list of devices or signing key. The details are settled when this goal starts.
-What was designed before is [here](architecture/CLIENT-NEEDS.md#phone-notifications).
+[The earlier design](architecture/CLIENT-NEEDS.md#phone-notifications) used one.
 
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
