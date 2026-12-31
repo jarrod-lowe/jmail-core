@@ -439,7 +439,7 @@ Bedrock calls cost money, so the first one needs your approval.
 | --- | --- | --- | --- |
 | 6.1 🔑 | core | Stream → Pipe → bus → rule → `index` queue → `enrich` stub. The [`correlationId`](architecture/README.md#running-it) comes with it, in the API, `typekit` and the log | Storing a message counts one event, holding IDs only |
 | 6.2 🔑 | core | The vector bucket, and permission for the embedding model. Account setup creates the index, from Go | All ten fields, confirmed as `ENHANCED`. Credentials for another account are refused |
-| 6.3 | core | Splitting text into chunks, counted the same way by `ingest` and `enrich` | Matches [SEARCH-DESIGN.md](SEARCH-DESIGN.md) on made-up mail |
+| 6.3 | core | Splitting text into chunks, counted the same way by `ingest` and `enrich`. **Built (2026-12-31)** as [a library](../../internal/kernel/chunks/chunks.go) that nothing uses yet: `ingest` starts saving the counts with 6.4 | Matches [SEARCH-DESIGN.md](SEARCH-DESIGN.md) on made-up mail |
 | 6.4 | core | `enrich` embeds and stores | A new message is in the index within minutes |
 | 6.5 🔑 | core | The `jobs` Lambda and its daily sweep: finds messages not indexed, and queues them. It also clears abandoned uploads. `jobs` has its own input type, as three kinds of caller will use it. A one-off run covers everything, counting each message's chunks first | All mail from before 6.4 is indexed. Embedding cost is recorded for each account, with an alarm |
 | 6.6 | core | `POST /search` with text only | The [search spike's](spikes/SEARCH-SPIKE-STATUS.md) made-up questions score as they did |
@@ -628,15 +628,17 @@ page read a 401: the web app's own login is the first to send a real one.
 | 12.7 🔑 | email | [Unsubscribing](architecture/CLIENT-NEEDS.md#unsubscribing) | The Unsubscribe [check](architecture/README.md#checks-to-build-in) passes |
 | 12.8 | core | [Rules before a message goes](architecture/RULES.md#before-a-message-goes), with `sample`: the `message.preSend` list, `holdMessage`, "Send it" and "Forgotten attachment", and keeping what the rules ask for until the message goes. Also "Out of Spam". Needs 12.4, and comes before 12.5, so that no client learns to send without it | The checks for a [held message, and for what rules ask for before it goes](architecture/README.md#checks-to-build-in), pass |
 
-### Goal 13: phone notifications
+### Goal 13: notifications
 
-**Done when** your phone tells you about a message from a person. What it says is [set by the user for
-each device](architecture/CLIENT-NEEDS.md#phone-notifications).
+**Done when** the open app tells you about a message from a person. **Notifications come only while the app is open**
+(the owner, 2026-12-31). So the app shows them itself when [a live update](architecture/PROTOCOL.md#live-updates)
+comes, and core needs no push service, list of devices or signing key. The details are settled when this goal starts.
+[The earlier design](architecture/CLIENT-NEEDS.md#phone-notifications) used one.
 
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
-| 13.1 🔑 | core | Devices, the signing key, and `notify` | One notification for each message, and none after logging out |
-| 13.2 | core | [Rules that notify or don't](architecture/RULES.md#actions) | A device set to nothing stays silent whatever a rule says |
+| 13.1 | web | The open app shows a notification when a live update comes. It replaces a push service, devices and the signing key in core | One notification for each message, and none after logging out |
+| 13.2 | core | [Rules that notify or don't](architecture/RULES.md#actions) | The open app shows a notification for what a rule says, and none for the rest |
 
 ## Later
 

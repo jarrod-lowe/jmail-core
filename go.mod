@@ -13,6 +13,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/ssm v1.86.4
 	github.com/aws/aws-sdk-go-v2/service/sts v1.57.4
 	github.com/aws/smithy-go v1.33.0
+	github.com/clipperhouse/uax29/v2 v2.7.0
 	github.com/coder/websocket v1.8.17
 	github.com/jarrod-lowe/jmail-core/contract v0.2.0
 	github.com/jarrod-lowe/jmail-core/typekit v0.1.0

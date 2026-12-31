@@ -441,6 +441,8 @@ an action does, or where a value came from, and never by whose rule it is** (pro
   [label](ORGANISING.md#labels), nor one that was deleted or that you took off. It is skipped, and logged. **If the thread ends
   up in `spam`, no rule changes its labels.** When [a move runs the rules again](ORGANISING.md#moving-a-thread-that-has-just-changed),
   they decide only its place.
+- **Notifications come [only while the app is open](CLIENT-NEEDS.md#phone-notifications)** (the owner, 2026-12-31). What
+  `phone` and a device's settings then mean is settled in goal 13.
 - **`notify phone=true` also notifies about what a rule filed elsewhere,** and about a sender that "people only"
   leaves out. A device set to nothing stays silent, and nothing is ever sent for spam or for what is already read.
 
