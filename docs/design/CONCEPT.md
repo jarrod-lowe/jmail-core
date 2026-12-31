@@ -117,10 +117,11 @@ Later features, not designed for yet but not to be ruled out:
   later. So do moving a message to another thread, merging threads, and
   splitting one, so the model shouldn't rule those out.
 - **Read state is split between message and thread.** Each message has its own
-  read state. Reading a message part way through a thread doesn't make the
-  thread read, but reading the latest message does, and a new message arriving
-  makes the thread unread again. Exactly how that's modelled is left to the
-  design.
+  read state, and a thread is unread if any message that came in to it is
+  (2026-12-31). So reading one message doesn't make the thread read if another
+  is unread, and a new message arriving makes the thread unread again. This
+  replaces "reading the latest message does".
+  [How that's modelled](architecture/DATA-MODEL.md#read-state).
 - **Places and labels** (2026-12-27). A thread is in exactly one place, which says
   what you're doing with it: Inbox, Now, one of the waiting places, Archive, Trash
   or Spam. It can also have any number of labels, which say what it's about and are

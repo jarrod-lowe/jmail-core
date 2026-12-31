@@ -160,8 +160,8 @@ millisecond, and one that core got late, whose time is earlier than what the cli
 - **A [timer](RULES.md#timers) that a rule sets for an unseen message** counts too, from when that message arrived. If
   its time has passed, it comes within the hour.
 - **[`thread.moved`](RULES.md#after-a-thread-moves) runs once,** after all of that.
-- **Marking read marks only what was seen,** so the newer message and the thread stay unread. Of the messages that were
-  seen, the last one to arrive is marked read (the owner, 2026-12-31).
+- **Marking read marks only what was seen,** so the newer message and the thread stay unread. Every message that was
+  seen is marked read (the owner, 2026-12-31, in 5.6). Before, only the last of those to arrive was.
 - Moving to `spam` or `trash`, or deleting for good, is refused with `conflict` instead. So is any move with more than 100
   unseen messages (the owner, 2026-12-31).
 - **Undo works the same way,** as it is an ordinary change carrying `arrived`. It puts back the place and the timer
