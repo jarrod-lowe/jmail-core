@@ -412,6 +412,10 @@ paths:
         The client picks its `id`, which no other rule of the account has, and says with `position` where in the list of its
         `when` it goes. The rules that run from then on have it.
 
+        A rule that joins messages to a thread goes above `join`, as that gives every message a thread and the first to do so
+        counts. It usually goes below `replies-to-you`, so that answers to the account stay with what they answer. Nothing
+        checks that.
+
         A 400 says everything that is wrong with the rule: `name` is the place, such as `/steps/2/args/place`, and `why` is a
         code. A rule that is off is checked too.
 
@@ -1205,7 +1209,9 @@ components:
           description: |
             What the module or the action takes, by name. Each is a text, a number or a boolean, or an object. That is
             `{"ref": "findThread.thread"}` for a value from a step above or from the event, and `{"id": "inbox"}` for the ID of
-            something that whoever made the rule picked
+            something that whoever made the rule picked. A thread is usually a value from a step above. It can also be the ID of
+            one thread, for a rule that always means that one, and nothing checks that it is there. If it isn't, no message
+            joins it, and the rules below decide. For `joinThread`, the ID can be `new`: a thread of its own for each message
           maxProperties: 10
           # Accepted: rdk can't say that a value is one of several types, so core's code checks them.
           x-lint-ignore: owasp-no-additionalProperties

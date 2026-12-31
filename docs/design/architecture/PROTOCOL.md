@@ -261,7 +261,7 @@ doesn't know.
 | `why` | |
 | --- | --- |
 | `missing`, `empty` | It has to be there, or there has to be something in it |
-| `malformed` | It isn't in one of the forms that there are |
+| `malformed` | It isn't in one of the forms that there are, or isn't written as an ID of that kind is |
 | `tooLong`, `tooMany` | It is over a limit |
 | `reserved`, `taken` | The ID means something else to core, or another rule has it. `taken` is a 409 |
 | `unknownEvent` | No rules run on that event yet |
@@ -270,7 +270,7 @@ doesn't know.
 | `unknownValue` | No step above gives a value of that name, and nor does the event |
 | `wrongKind` | A value of that kind can't be there, or can't be compared like that |
 | `notThere` | It is the ID of nothing that can be there. For a `position`, no other rule of the list has it |
-| `needsReference` | It is an ID, and has to be a value that a step above or the event gives |
+| `needsReference` | It is the ID of a message, and has to be a value that a step above or the event gives |
 | `needsTimer` | Nothing can be moved to that place without a timer, and no rule can set one yet |
 
 The statuses so far:

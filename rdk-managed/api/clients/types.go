@@ -127,9 +127,6 @@ type ErrorField struct {
 	// - `notThere`: it is the ID of nothing that can be there. For a `position`, no other rule of the list has it
 	// - `needsReference`: it is an ID, and has to be a value that a step above or the event gives
 	// - `needsTimer`: nothing can be moved to that place without a timer, and no rule can set one yet
-	// - `afterStop`: nothing after a `stop` runs
-	// - `beforeAnyIf`: an action needs an `if` somewhere above it
-	// - `onlyFirstCounts`: the rule has that action already, and can do it only once
 	Why *string `json:"why,omitzero"`
 }
 

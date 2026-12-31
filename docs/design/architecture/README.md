@@ -421,7 +421,7 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | 25. What a parser found | Stored on the message, so it runs once (2026-12-27). [How](MODULES.md#keeping-results), as proposed |
 | 26. Sweep and Inbox | One place, `inbox`. Core suggests the name Sweep (2026-12-31) |
 | 27. No magic names | `run` is the only way a rule gets a value, and its name goes in front (2026-12-27). [How](RULES.md#values). What a trigger gives is the exception, by **49**. That your rules can't read the thread is **superseded by 33** |
-| 28. A thread you picked | A rule can put messages in one (2026-12-27). [How](RULES.md#joining-a-thread), as proposed: an answer to you stays with its conversation. That the sender must be verified is **superseded by 55** |
+| 28. A thread you picked | A rule can put messages in one (2026-12-27). [How](RULES.md#joining-a-thread), as proposed: an answer to you stays with its conversation. That the sender must be verified is **superseded by 55**. If the thread is gone, the rules below decide, and nothing marks the rule (2026-12-31) |
 | 29. Keeping messages together | Joining a thread that isn't there yet starts it (2026-12-28). How the thread is found is **superseded by 34** |
 | 30. Clearing up by rule | A rule can finish open messages a rule added, and archive a whole thread (2026-12-28). [Finishing](RULES.md#finishing-messages). That a rule must ask for the whole thread is **superseded by 55** |
 | 31. Time in rules | A date from the message may set the day a thread comes back, and archiving can be delayed (2026-12-28). **Proposed:** at most 60 days ahead unless the rule says otherwise. How a rule says so is **superseded by 58** |

@@ -69,7 +69,7 @@ editor for the rules."** None of this waits for rdk. In this order:
 | 2 | 6.14, part 2 | **Done.** Each account runs its own copy of the starting rules, which also says which one each is a copy of, and its `rev`. `GET /rules` | |
 | 3 | 6.14, part 3, with 6.15 | Adding, changing, ordering, turning off and deleting any rule, a starting rule included, with the checks when saving. Rules may move threads from the start | Parts 1 and 2 |
 | 4 | 6.23 | Being offered starting rules that are new or changed. It was to be last, but steps after this one add starting rules, and an account with its own copies would never get them | Part 3 |
-| 5 | 6.18 | Rules that join a thread you picked | Part 3 |
+| 5 | 6.18 | **Built.** Rules that join a thread you picked, and `thread.id` to compare with one | Part 3 |
 
 **Different people can build these at once,** if each keeps to its own part of the code:
 

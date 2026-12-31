@@ -90,6 +90,7 @@ var (
 			"thread": Thread, "inSpam": Thread, "youWrote": YesNo,
 		}},
 		"thread": {Takes: map[string]Kind{"thread": Thread}, Gives: map[string]Kind{
+			"id":    Thread,
 			"place": Place, "labels": Labels, "hasUnread": YesNo, "onlyFrom": Text,
 		}},
 	}
@@ -303,11 +304,12 @@ func (c *checker) value(at string, written any, wanted Kind) {
 func (c *checker) id(at, id string, wanted Kind) {
 	switch wanted {
 	case "":
-	case Message, Thread:
+	case Message:
 		c.add(at, needsReference)
-	case ThreadToJoin: // one that somebody picked comes in step 6.18
-		if id != "new" {
-			c.add(at, needsReference)
+	case Thread, ThreadToJoin:
+		// It isn't checked that the thread is there. If not, no message joins it, and the rules below decide.
+		if !isThreadID(id) && (wanted == Thread || id != "new") {
+			c.add(at, malformed)
 		}
 	case Place:
 		if !labels.IsPlace(id) {
@@ -326,6 +328,11 @@ func (c *checker) id(at, id string, wanted Kind) {
 	default:
 		c.add(at, wrongKind)
 	}
+}
+
+// isThreadID says whether this is written as the ID of a thread is, which is rand.Text in small letters.
+func isThreadID(id string) bool {
+	return len(id) == 26 && strings.Trim(id, "abcdefghijklmnopqrstuvwxyz234567") == ""
 }
 
 // kindOf gives the kind of a value that a step above gives, or nothing if that can't be told.

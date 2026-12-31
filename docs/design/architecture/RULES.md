@@ -338,7 +338,9 @@ gives a `problem` beside it, which is worked out each time and never stored:
 | --- | --- |
 | `labelDeleted`: it uses a label you deleted | Nothing. It counts as [broken](#when-something-fails) (proposed), so if it says `summariser=none`, text is still kept from the model |
 | `moduleOff`: it runs a plugin that is off, or was removed | It runs, and the plugin [gives nothing](MODULES.md#turning-a-plugin-off) |
-| `threadGone`: it joins a thread that was deleted | It runs, but [doesn't join](#joining-a-thread) |
+
+**There is no `threadGone`** (the owner, 2026-12-31), for a rule that joins a thread that was deleted. That is
+**superseded**: such a rule runs, [doesn't join](#joining-a-thread), and the rules below decide.
 
 **So far there is only `labelDeleted`** (6.14). It is for any of your own labels that the rule names, in an `if` too. Such a rule
 can still be added, changed and turned on, as [the checks](#checks-when-saving) don't look for the label. One that was never there
@@ -489,7 +491,7 @@ is one of:
 | | For |
 | --- | --- |
 | A module's thread, such as `findThread.thread` or `order.thread` | A reply finding its conversation, or everything about one order |
-| An ID, `th_…`, for **a thread you picked** when making the rule (the owner, 2026-12-27) | Every nightly backup report in one thread |
+| An ID, for **a thread you picked** when making the rule (the owner, 2026-12-27). Less usual, as most rules use what a module gave | Every nightly backup report in one thread |
 | `message.wantedThread` | A message of yours, where you wrote it |
 | `new` | Each of these in a thread of its own |
 
@@ -503,7 +505,8 @@ joined it already, that is the one. So the same rule can act on that thread. It 
 
 The first `joinThread` that can be done wins. **One that can't isn't a choice.** It can't when:
 
-- **The thread you picked is being deleted, or gone.** If it was merged, the message goes to the one it was merged into.
+- **The thread isn't there, or is being deleted.** Then the rules below decide, down to ["No thread yet"](#after-everything)
+  (the owner, 2026-12-31). If it was merged, the message goes to the one it was merged into.
 - **The message is `suspect`,** whatever became of "Suspect mail". It can only start a thread of its own.
 - **The thread has [20 open messages](ORGANISING.md#messages-to-be-done),** and this would be another.
 
@@ -519,14 +522,25 @@ danger](#what-core-doesnt-stop). A careful one has `if message.from is` or `if c
 
 For a thread you picked:
 
-- **An answer to you stays with its conversation,** as long as "Replies to you" is above the rule.
+- **The rule goes above "Join",** as that gives every message a thread. Below it, the rule never chooses one. Core takes a
+  rule in any position (the owner, 2026-12-31).
+- **An answer to you stays with its conversation,** as long as "Replies to you" is above the rule. So a rule that also moves
+  the thread looks first at whether the message is in the one you picked:
+
+  ```text
+  joinThread message=trigger.message thread=aaaaaaaaaaaaaaaaaaaaaaaaaa
+  run thread thread=joinThread.thread
+  if thread.id is aaaaaaaaaaaaaaaaaaaaaaaaaa
+  moveThread thread=thread.id place=archive
+  ```
+
 - **The message still registers its own [keys](TYPE-CONTRACT.md#how-core-finds-the-thread),** so replies to it land in
   the same thread. A key another thread already uses is left alone, and no merge is suggested.
 - **The place follows the usual rules.** In an archived thread, each report would bring it back to `inbox`. So the
   same rule usually moves it to `archive` as well. Without a summary of your own, each report also leads to a paid
   summary of the whole thread.
 - **There is no limit on how long a thread gets.** A commit costs the same however long it is.
-- **If the thread is deleted, the rule stays,** [marked](#turning-a-rule-off) as having nowhere to send mail.
+- **If the thread is deleted, the rule stays,** and no longer joins anything. Nothing marks it (the owner, 2026-12-31).
 - **It works for new mail only.** Moving what is already here needs [splitting and
   merging](DATA-MODEL.md#moving-merging-and-splitting), which come later.
 
@@ -1007,8 +1021,8 @@ with a table of what each module and action takes and gives. A step that adds on
 Until later steps:
 
 - `when` can only be `message.arrives`, and [`as`](#values) isn't known.
-- `joinThread` takes a reference, or `new`. A thread that you picked is refused until 6.18, and so is comparing with one, or looking
-  at one.
+- the ID of a thread only has to be written as one is, wherever a thread can go: in `joinThread`, which also takes `new`, in
+  the other actions, in `run thread` and in an `if` (6.18). It isn't checked that the thread is there.
 - `moveThread` takes the ID of any place but `day`, which needs a timer, until 6.12. A place by reference is refused, as that could
   be `day`. Comparing with `day` is fine.
 - `label` takes `flagged` or the ID of a label of your own. It isn't checked that it is there: if not, the rule has the `problem`
@@ -1021,7 +1035,7 @@ Until later steps:
 
 **Limits:** 200 rules for an account, in all its lists; 20 steps in a rule; 20 values in an `if`; for one message,
 with the `thread.moved` list that follows, 10 different modules in each list that runs, 2 [threads looked
-at](MODULES.md#looking-at-a-thread) besides its own, and in all, 4 tags asked about or set, 2 messages added and 2
+at](MODULES.md#looking-at-a-thread) besides its own and the one that `findThread` found, and in all, 4 tags asked about or set, 2 messages added and 2
 finished. Tags that were only asked about before sending don't count. All but the modules keep [the
 commit](DATA-MODEL.md#commits) within its limit.
 

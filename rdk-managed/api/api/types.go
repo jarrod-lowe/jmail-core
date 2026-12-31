@@ -127,9 +127,6 @@ type ErrorField struct {
 	// - `notThere`: it is the ID of nothing that can be there. For a `position`, no other rule of the list has it
 	// - `needsReference`: it is an ID, and has to be a value that a step above or the event gives
 	// - `needsTimer`: nothing can be moved to that place without a timer, and no rule can set one yet
-	// - `afterStop`: nothing after a `stop` runs
-	// - `beforeAnyIf`: an action needs an `if` somewhere above it
-	// - `onlyFirstCounts`: the rule has that action already, and can do it only once
 	Why *string `json:"why,omitzero"`
 }
 
@@ -626,7 +623,7 @@ type Rule struct {
 	// Whether it is turned on
 	Enabled bool `json:"enabled"`
 	// Why it doesn't run though it may be on, if there is a reason. So far that is only `labelDeleted`: it names a label that
-	// was deleted. It is worked out each time, so restoring the label is enough
+	// was deleted, or was never there. It is worked out each time, so restoring the label is enough
 	Problem *string     `json:"problem,omitzero"`
 	From    *RuleSource `json:"from,omitzero"`
 	Steps   RuleSteps   `json:"steps"`
@@ -717,7 +714,9 @@ type RuleStep struct {
 	Stop *bool `json:"stop,omitzero"`
 	// What the module or the action takes, by name. Each is a text, a number or a boolean, or an object. That is
 	// `{"ref": "findThread.thread"}` for a value from a step above or from the event, and `{"id": "inbox"}` for the ID of
-	// something that whoever made the rule picked
+	// something that whoever made the rule picked. A thread is usually a value from a step above. It can also be the ID of
+	// one thread, for a rule that always means that one, and nothing checks that it is there. If it isn't, no message
+	// joins it, and the rules below decide. For `joinThread`, the ID can be `new`: a thread of its own for each message
 	Args map[string]json.RawMessage `json:"args,omitzero"`
 }
 

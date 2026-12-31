@@ -22,6 +22,10 @@ import (
 // newThread is, in a rule, a thread that isn't there yet.
 const newThread = "new"
 
+// maxLooks is how many threads the rules can look at, besides the one that the message is in and the one that its keys lead
+// to. The change is saved only if each is still as it was, and there is room for these: see "Commits" in DATA-MODEL.md.
+const maxLooks = 2
+
 // placing is what the rules have decided so far about where a new message goes, in one attempt at the transaction.
 type placing struct {
 	*delivery
@@ -40,6 +44,7 @@ type placing struct {
 	again             bool // whether the message was there, and only its thread's place is to be decided
 	cut               bool // whether the message has more participants than the envelope here does
 	readBy            string
+	looked            map[string]bool // the threads that count towards maxLooks
 }
 
 // modules are what a rule can run, and actions what it can do. "Built-in modules" in MODULES.md and "Actions" in RULES.md
@@ -58,7 +63,8 @@ var (
 // placed runs the rules. Whatever they do, the message has a thread after it, and that a place.
 func (d *delivery) placed(ctx context.Context, tx *commit.Tx, finder *threading.Finder) (*placing, error) {
 	own := d.envelope.Direction == contract.DirectionOut
-	p := &placing{delivery: d, tx: tx, finder: finder, fresh: strings.ToLower(rand.Text()), read: own, labels: map[string]labelling{}}
+	p := &placing{delivery: d, tx: tx, finder: finder, fresh: strings.ToLower(rand.Text()), read: own,
+		labels: map[string]labelling{}, looked: map[string]bool{}}
 	if !own { // the rules for one of the account's own come in step 11.7
 		var err error
 		if p.own, err = ownrules.Running(ctx, tx, d.dynamo, d.table, d.account, ownrules.Arrives); err != nil {
@@ -87,13 +93,14 @@ func (d *delivery) placed(ctx context.Context, tx *commit.Tx, finder *threading.
 func PlaceAgain(
 	ctx context.Context, tx *commit.Tx, own []rules.Rule, account, id string, thread rows.Item, messages []rows.Item, at int64,
 ) (rows.Item, error) {
+	looked := map[string]bool{} // for all of these messages together, as they share a transaction
 	for _, message := range messages {
 		d := &delivery{
 			Intake: &Intake{account: account}, message: strings.TrimPrefix(text(message[rows.PK]), rows.MessagePartition(account, "")),
 			envelope: envelopeOf(message),
 		}
 		was := lists.Place(thread)
-		p := &placing{delivery: d, tx: tx, own: own, found: &threading.Found{Thread: id}, thread: id, place: was, again: true,
+		p := &placing{delivery: d, tx: tx, own: own, found: &threading.Found{Thread: id}, thread: id, place: was, again: true, looked: looked,
 			cut: int64(len(list(message["participants"]))) < numberOf(message[participantCountName])}
 		crashed, err := p.runAll(ctx)
 		if err != nil {
@@ -257,7 +264,22 @@ func (p *placing) findThread(ctx context.Context, _ rules.Values) (rules.Values,
 	return rules.Values{"thread": rules.ID(p.found.Thread), "youWrote": row[youWrote] != nil}, nil
 }
 
-// ofThread takes a thread, and gives how it is, as the rules so far have left it. A thread that isn't there has none of these:
+// mayLook says whether the rules can look at a thread, and counts it.
+func (p *placing) mayLook(thread string) bool {
+	if thread == p.thread || thread == p.fresh || p.looked[thread] ||
+		p.found != nil && (thread == p.found.Thread || thread == p.found.InSpam) {
+		return true
+	}
+	if len(p.looked) >= maxLooks {
+		return false
+	}
+	p.looked[thread] = true
+	return true
+}
+
+// ofThread takes a thread, and gives how it is, as the rules so far have left it. A thread that isn't there has none of these,
+// and nor has one too many to look at:
+//   - id: its ID, to compare with that of a thread that somebody picked.
 //   - place: the ID of its place, once it has one.
 //   - labels: a list of the IDs of its other labels, which can be empty.
 //   - hasUnread: whether anything in it is unread, this message aside. When a move runs the rules again for messages that
@@ -265,6 +287,10 @@ func (p *placing) findThread(ctx context.Context, _ rules.Values) (rules.Values,
 //   - onlyFrom: who all its mail is from, if that is sure and one address, this message aside.
 func (p *placing) ofThread(ctx context.Context, args rules.Values) (rules.Values, error) {
 	thread := idOf(args["thread"])
+	if !p.mayLook(thread) {
+		slog.InfoContext(ctx, "the rules can't look at another thread, as they have looked at too many", "message", p.message, "thread", thread)
+		return nil, nil
+	}
 	row, err := get(ctx, p.tx, rows.ThreadKey(p.account, thread))
 	if err != nil {
 		return nil, err
@@ -277,6 +303,7 @@ func (p *placing) ofThread(ctx context.Context, args rules.Values) (rules.Values
 		values["place"] = rules.ID(place)
 	}
 	if row != nil || thread == p.fresh {
+		values["id"] = rules.ID(thread)
 		on := []any{}
 		if thread == p.thread {
 			row = p.labelled(row) // as a rule sees it, even if the thread ends up in spam
@@ -297,23 +324,37 @@ func (p *placing) ofThread(ctx context.Context, args rules.Values) (rules.Values
 }
 
 // join takes message and thread, which can be the ID new. It puts the message in a thread, if it is in none yet. It gives
-// thread, the one that it is in.
+// thread, the one that it is in. If the thread isn't there, it does nothing, and a rule below can choose.
 func (p *placing) join(ctx context.Context, by string, args rules.Values) (rules.Values, error) {
 	if thread := idOf(args["thread"]); p.thread == "" {
 		if thread == newThread {
 			thread = p.fresh
 		}
-		row, err := get(ctx, p.tx, rows.ThreadKey(p.account, thread))
+		row, err := p.toJoin(ctx, thread)
 		if err != nil {
 			return nil, err
 		}
-		// No rule can make a message join one that core doesn't let it.
-		if thread != p.fresh && !p.finder.MayJoin(row) {
+		if thread != p.fresh && row == nil {
 			return nil, nil
 		}
 		p.thread, p.place, p.threadBy = thread, lists.Place(row), by
 	}
 	return rules.Values{"thread": rules.ID(p.thread)}, nil
+}
+
+// toJoin gives the row of a thread that the message may join, or nothing. No rule can make a message join one that core doesn't
+// let it. The change relies only on a thread that it can join. If not, a hundred rules that name threads that are gone would
+// leave no room for the message.
+func (p *placing) toJoin(ctx context.Context, thread string) (rows.Item, error) {
+	key := rows.ThreadKey(p.account, thread)
+	if err := p.tx.Fetch(ctx, []rows.Item{key}); err != nil || !p.finder.MayJoin(p.tx.Fetched(key)) {
+		return nil, err
+	}
+	row, err := get(ctx, p.tx, key)
+	if err != nil || !p.finder.MayJoin(row) { // a rule may have looked at it before it was there
+		return nil, err
+	}
+	return row, nil
 }
 
 // move takes thread and place. It puts the message's thread in the place, unless a rule above chose one.

@@ -1139,7 +1139,7 @@
             "type": "string"
           },
           "why": {
-            "description": "What is wrong there, as a code. So far only the calls that save a rule give it, and not if the value is of another\nform than this document says. New ones may come, so a client needs an answer to one that it doesn't know:\n\n- `missing`: it has to be there, and `empty`: there has to be something in it\n- `malformed`: it isn't in one of the forms that there are\n- `tooLong` and `tooMany`: it is over a limit\n- `reserved`: the ID means something else to core, and `taken`: another rule has it\n- `unknownEvent`: no rules run on that event yet\n- `unknownModule`, `unknownAction`, `unknownComparison`: there is none of that name\n- `unknownArgument`: the module or the action doesn't take it\n- `unknownValue`: no step above gives a value of that name, and nor does the event\n- `wrongKind`: a value of that kind can't be there, or can't be compared like that\n- `notThere`: it is the ID of nothing that can be there. For a `position`, no other rule of the list has it\n- `needsReference`: it is an ID, and has to be a value that a step above or the event gives\n- `needsTimer`: nothing can be moved to that place without a timer, and no rule can set one yet\n- `afterStop`: nothing after a `stop` runs\n- `beforeAnyIf`: an action needs an `if` somewhere above it\n- `onlyFirstCounts`: the rule has that action already, and can do it only once\n",
+            "description": "What is wrong there, as a code. So far only the calls that save a rule give it, and not if the value is of another\nform than this document says. New ones may come, so a client needs an answer to one that it doesn't know:\n\n- `missing`: it has to be there, and `empty`: there has to be something in it\n- `malformed`: it isn't in one of the forms that there are\n- `tooLong` and `tooMany`: it is over a limit\n- `reserved`: the ID means something else to core, and `taken`: another rule has it\n- `unknownEvent`: no rules run on that event yet\n- `unknownModule`, `unknownAction`, `unknownComparison`: there is none of that name\n- `unknownArgument`: the module or the action doesn't take it\n- `unknownValue`: no step above gives a value of that name, and nor does the event\n- `wrongKind`: a value of that kind can't be there, or can't be compared like that\n- `notThere`: it is the ID of nothing that can be there. For a `position`, no other rule of the list has it\n- `needsReference`: it is an ID, and has to be a value that a step above or the event gives\n- `needsTimer`: nothing can be moved to that place without a timer, and no rule can set one yet\n",
             "examples": [
               "unknownValue"
             ],
@@ -2695,7 +2695,7 @@
             "$ref": "#/components/schemas/RuleName"
           },
           "problem": {
-            "description": "Why it doesn't run though it may be on, if there is a reason. So far that is only `labelDeleted`: it names a label that\nwas deleted. It is worked out each time, so restoring the label is enough\n",
+            "description": "Why it doesn't run though it may be on, if there is a reason. So far that is only `labelDeleted`: it names a label that\nwas deleted, or was never there. It is worked out each time, so restoring the label is enough\n",
             "examples": [
               "labelDeleted"
             ],
@@ -2876,7 +2876,7 @@
         "properties": {
           "args": {
             "additionalProperties": true,
-            "description": "What the module or the action takes, by name. Each is a text, a number or a boolean, or an object. That is\n`{\"ref\": \"findThread.thread\"}` for a value from a step above or from the event, and `{\"id\": \"inbox\"}` for the ID of\nsomething that whoever made the rule picked\n",
+            "description": "What the module or the action takes, by name. Each is a text, a number or a boolean, or an object. That is\n`{\"ref\": \"findThread.thread\"}` for a value from a step above or from the event, and `{\"id\": \"inbox\"}` for the ID of\nsomething that whoever made the rule picked. A thread is usually a value from a step above. It can also be the ID of\none thread, for a rule that always means that one, and nothing checks that it is there. If it isn't, no message\njoins it, and the rules below decide. For `joinThread`, the ID can be `new`: a thread of its own for each message\n",
             "examples": [
               {
                 "message": {
@@ -4483,7 +4483,7 @@
         }
       ],
       "post": {
-        "description": "The client picks its `id`, which no other rule of the account has, and says with `position` where in the list of its\n`when` it goes. The rules that run from then on have it.\n\nA 400 says everything that is wrong with the rule: `name` is the place, such as `/steps/2/args/place`, and `why` is a\ncode. A rule that is off is checked too.\n\nFor 24 hours, a repeat with the same `Idempotency-Key` adds no other rule, and gives the one that was made, as it is\nthen. If that was deleted since, it gets a 404. After an error in the 500s, or no answer, the rule may have been made:\nsend it again with the same key.\n\nA 409 that names `/id` means that another rule has that ID, and one that names `Idempotency-Key` that the key was used\nfor another request. A 409 with the kind `conflict` and no `fields` means that other changes kept getting in the way,\nand nothing was changed: try again. A 409 with the kind `overQuota` means that the account has 200 rules, and can't have\nmore. An account that isn't the caller's gets a 404.\n",
+        "description": "The client picks its `id`, which no other rule of the account has, and says with `position` where in the list of its\n`when` it goes. The rules that run from then on have it.\n\nA rule that joins messages to a thread goes above `join`, as that gives every message a thread and the first to do so\ncounts. It usually goes below `replies-to-you`, so that answers to the account stay with what they answer. Nothing\nchecks that.\n\nA 400 says everything that is wrong with the rule: `name` is the place, such as `/steps/2/args/place`, and `why` is a\ncode. A rule that is off is checked too.\n\nFor 24 hours, a repeat with the same `Idempotency-Key` adds no other rule, and gives the one that was made, as it is\nthen. If that was deleted since, it gets a 404. After an error in the 500s, or no answer, the rule may have been made:\nsend it again with the same key.\n\nA 409 that names `/id` means that another rule has that ID, and one that names `Idempotency-Key` that the key was used\nfor another request. A 409 with the kind `conflict` and no `fields` means that other changes kept getting in the way,\nand nothing was changed: try again. A 409 with the kind `overQuota` means that the account has 200 rules, and can't have\nmore. An account that isn't the caller's gets a 404.\n",
         "operationId": "createRule",
         "parameters": [
           {
@@ -4605,7 +4605,7 @@
         }
       ],
       "patch": {
-        "description": "What isn't given stays as it is, and `id` and `when` can't change. If `steps` is given, or the rule is turned on, all of\nit is checked as a new one is, as something that it needs may have gone. A 400 is as for createRule. A repeat changes\nnothing.\n\nIt changes only what happens from then on. A rule that isn't there gets a 404, and so does one of `afterEverything`, and\nan account that isn't the caller's. A 409 means that other changes kept getting in the way, and nothing was changed:\ntry again.\n",
+        "description": "What isn't given stays as it is, and `id` and `when` can't change. If `steps` is given, or the rule is turned on, all of\nit is checked as a new one is, as core may check more than when it was saved. A 400 is as for createRule. A repeat changes\nnothing.\n\nIt changes only what happens from then on. A rule that isn't there gets a 404, and so does one of `afterEverything`, and\nan account that isn't the caller's. A 409 means that other changes kept getting in the way, and nothing was changed:\ntry again.\n",
         "operationId": "changeRule",
         "requestBody": {
           "content": {

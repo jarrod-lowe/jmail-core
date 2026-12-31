@@ -94,6 +94,10 @@ type Calls interface {
 	// The client picks its `id`, which no other rule of the account has, and says with `position` where in the list of its
 	// `when` it goes. The rules that run from then on have it.
 	//
+	// A rule that joins messages to a thread goes above `join`, as that gives every message a thread and the first to do so
+	// counts. It usually goes below `replies-to-you`, so that answers to the account stay with what they answer. Nothing
+	// checks that.
+	//
 	// A 400 says everything that is wrong with the rule: `name` is the place, such as `/steps/2/args/place`, and `why` is a
 	// code. A rule that is off is checked too.
 	//
@@ -120,7 +124,7 @@ type Calls interface {
 	// ChangeRule answers PATCH /v1/accounts/{acct}/rules/{rule}.
 	//
 	// What isn't given stays as it is, and `id` and `when` can't change. If `steps` is given, or the rule is turned on, all of
-	// it is checked as a new one is, as something that it needs may have gone. A 400 is as for createRule. A repeat changes
+	// it is checked as a new one is, as core may check more than when it was saved. A 400 is as for createRule. A repeat changes
 	// nothing.
 	//
 	// It changes only what happens from then on. A rule that isn't there gets a 404, and so does one of `afterEverything`, and
