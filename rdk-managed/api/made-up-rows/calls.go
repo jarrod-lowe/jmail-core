@@ -12,12 +12,115 @@ import (
 // Calls is what the Handler of the function made-up-rows has to have: a method for each call that
 // the API's document sends to it, and Problem.
 type Calls interface {
+	// PutBrowserRows answers PUT /sys/v1/checks/browser-rows.
+	//
+	// A repeat changes nothing. As for made-up-rows, a person gets a 403.
+	PutBrowserRows(ctx context.Context, request PutBrowserRowsRequest, caller limits.Limits) (PutBrowserRowsReply, error)
+
 	// PutMadeUpRows answers PUT /sys/v1/checks/made-up-rows.
 	//
 	// A repeat changes nothing. Only a login for tests may call it, and a person gets a 403.
 	PutMadeUpRows(ctx context.Context, request PutMadeUpRowsRequest, caller limits.Limits) (PutMadeUpRowsReply, error)
 
 	httpapi.Problems
+}
+
+// PutBrowserRowsRequest is a request to PUT /sys/v1/checks/browser-rows, checked against the API's document.
+type PutBrowserRowsRequest struct {
+	Caller httpapi.Login `json:"-"`
+}
+
+// PutBrowserRowsReply is an answer to PUT /sys/v1/checks/browser-rows: PutBrowserRows204, PutBrowserRows400, PutBrowserRows401, PutBrowserRows403, PutBrowserRows429 or PutBrowserRows500.
+type PutBrowserRowsReply interface {
+	replyPutBrowserRows() httpapi.Reply
+}
+
+// PutBrowserRows204 is the answer 204 to PUT /sys/v1/checks/browser-rows.
+//
+// It is there
+type PutBrowserRows204 struct {
+}
+
+func (r PutBrowserRows204) replyPutBrowserRows() httpapi.Reply {
+	return httpapi.Reply{
+		Schema: "reply.PutBrowserRows204",
+		Status: 204,
+	}
+}
+
+// PutBrowserRows400 is the answer 400 to PUT /sys/v1/checks/browser-rows.
+//
+// The request is not what this document says. The kind is `invalidRequest`
+type PutBrowserRows400 struct {
+	Body Error
+}
+
+func (r PutBrowserRows400) replyPutBrowserRows() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.PutBrowserRows400",
+		Status:      400,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// PutBrowserRows401 is the answer 401 to PUT /sys/v1/checks/browser-rows.
+//
+// There is no login token, or it has expired or isn't ours, so AWS refused the request before it reached core
+type PutBrowserRows401 struct {
+	Body AWSRefusal
+}
+
+func (r PutBrowserRows401) replyPutBrowserRows() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.PutBrowserRows401",
+		Status:      401,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// PutBrowserRows403 is the answer 403 to PUT /sys/v1/checks/browser-rows.
+//
+// The caller may not make this call, or has no account and the call needs one. The kind is `forbidden`
+type PutBrowserRows403 struct {
+	Body Error
+}
+
+func (r PutBrowserRows403) replyPutBrowserRows() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.PutBrowserRows403",
+		Status:      403,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// PutBrowserRows429 is the answer 429 to PUT /sys/v1/checks/browser-rows.
+//
+// There are too many requests, so AWS refused this one before it reached core. Try again later
+type PutBrowserRows429 struct {
+	Body AWSRefusal
+}
+
+func (r PutBrowserRows429) replyPutBrowserRows() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.PutBrowserRows429",
+		Status:      429,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// PutBrowserRows500 is the answer 500 to PUT /sys/v1/checks/browser-rows.
+//
+// Core failed. The kind is `serverFail`
+type PutBrowserRows500 struct {
+	Body Error
+}
+
+func (r PutBrowserRows500) replyPutBrowserRows() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.PutBrowserRows500",
+		Status:      500,
+		ContentType: "application/json", Body: r.Body,
+	}
 }
 
 // PutMadeUpRowsRequest is a request to PUT /sys/v1/checks/made-up-rows, checked against the API's document.

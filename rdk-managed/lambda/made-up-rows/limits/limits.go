@@ -19,6 +19,8 @@ import (
 //
 // It is an interface so that a test of the handler can have its own.
 type Limits interface {
+	// Browser is the limit browser: The caller's own login, and the made-up user and account of the browser tests, with its address
+	Browser(ctx context.Context) (aws.Config, error)
 	// MadeUp is the limit made-up: The caller's own login, the made-up user, and the made-up accounts with their addresses
 	MadeUp(ctx context.Context) (aws.Config, error)
 }
@@ -27,6 +29,15 @@ type Limits interface {
 // output types become In and Out.
 type Handler[In, Out any] interface {
 	Handle(ctx context.Context, in In, caller Limits) (Out, error)
+}
+
+var limitBrowser = lambdalimits.Limit{
+	Name:   "browser",
+	Policy: `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["dynamodb:BatchGetItem","dynamodb:ConditionCheckItem","dynamodb:GetItem","dynamodb:Query","dynamodb:BatchWriteItem","dynamodb:DeleteItem","dynamodb:PutItem","dynamodb:UpdateItem"],"Resource":"${env:MAIN_TABLE_ARN}","Condition":{"ForAllValues:StringLike":{"dynamodb:LeadingKeys":["A#madeup3#OWN","A#madeup3#STATE","ADDR#madeup#browser@madeup.example","LOGIN#${issuer}#${subject}","USER#madeupbrowser"]},"Null":{"dynamodb:LeadingKeys":"false"}}}]}`,
+	Values: []lambdalimits.Value{
+		lambdalimits.JWTClaim("issuer", "iss"),
+		lambdalimits.JWTClaim("subject", "sub"),
+	},
 }
 
 var limitMadeUp = lambdalimits.Limit{
@@ -40,13 +51,17 @@ var limitMadeUp = lambdalimits.Limit{
 
 // Reader finds out who the caller is. It is for the generated main, which makes it once.
 type Reader[In any] struct {
-	limitMadeUp *lambdalimits.Limiter[In]
+	limitBrowser *lambdalimits.Limiter[In]
+	limitMadeUp  *lambdalimits.Limiter[In]
 }
 
 // New checks the limits, and makes the Reader.
 func New[In any]() (*Reader[In], error) {
 	var r Reader[In]
 	var err error
+	if r.limitBrowser, err = lambdalimits.New[In](limitBrowser); err != nil {
+		return nil, err
+	}
 	if r.limitMadeUp, err = lambdalimits.New[In](limitMadeUp); err != nil {
 		return nil, err
 	}
@@ -58,6 +73,9 @@ func New[In any]() (*Reader[In], error) {
 func (r *Reader[In]) Read(ctx context.Context, in In) (Limits, error) {
 	var c caller
 	var err error
+	if c.limitBrowser, err = r.limitBrowser.Read(ctx, in); err != nil {
+		return nil, err
+	}
 	if c.limitMadeUp, err = r.limitMadeUp.Read(ctx, in); err != nil {
 		return nil, err
 	}
@@ -66,6 +84,9 @@ func (r *Reader[In]) Read(ctx context.Context, in In) (Limits, error) {
 
 // Check is what New checks, but for what only a deployed function has.
 func Check[In any]() error {
+	if err := lambdalimits.Check[In](limitBrowser); err != nil {
+		return err
+	}
 	if err := lambdalimits.Check[In](limitMadeUp); err != nil {
 		return err
 	}
@@ -73,7 +94,10 @@ func Check[In any]() error {
 }
 
 type caller struct {
-	limitMadeUp *lambdalimits.Caller
+	limitBrowser *lambdalimits.Caller
+	limitMadeUp  *lambdalimits.Caller
 }
+
+func (c caller) Browser(ctx context.Context) (aws.Config, error) { return c.limitBrowser.Config(ctx) }
 
 func (c caller) MadeUp(ctx context.Context) (aws.Config, error) { return c.limitMadeUp.Config(ctx) }

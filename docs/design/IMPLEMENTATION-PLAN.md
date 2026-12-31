@@ -531,6 +531,19 @@ Agreed with the owner on 2026-12-31, for 10.1. It is `web` in [people.yaml](../.
 Logging out of Cognito's page went back there too. Cognito refused other return addresses, on that site and elsewhere, and the
 scope `unused`.
 
+#### The browser test's account
+
+This is core's part of `jmail-web`'s [Web 6](https://github.com/jarrod-lowe/jmail-web/blob/main/docs/PLAN.md#the-steps), a
+browser test after each of its deployments. **Built, and not yet proved in test** (2026-12-31). Agreed with the owner:
+
+- **The test login `web` is only for that test,** and [people.yaml](../../rdk/people.yaml) lets `jmail-web` use it. Core's
+  tests use it too, to make its account. Two runs that need it at once wait for each other.
+- **It has a made-up account of its own** with [one message](../../internal/madeup/browsermail/browsermail.go), as the browser
+  test moves that and marks it unread. The words that the test looks for are in
+  [internal/madeup](../../internal/madeup/madeup.go).
+- **Core's tests after each deployment put both there,** and `make reset` stores the message again.
+- **A change in core that breaks the app shows only at `jmail-web`'s next deployment.** Enough for now (the owner).
+
 #### Calls from the web app
 
 Agreed with the owner on 2026-12-31, for 10.8:

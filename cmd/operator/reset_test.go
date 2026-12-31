@@ -2,14 +2,21 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io"
+	"net/http"
 	"os"
 	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/jarrod-lowe/jmail-core/contract"
+	"github.com/jarrod-lowe/jmail-core/internal/madeup"
+	"github.com/jarrod-lowe/jmail-core/internal/madeup/madeuptype"
 	"github.com/jarrod-lowe/jmail-core/internal/reset/fakestores"
+	"github.com/jarrod-lowe/jmail-core/typekit"
+	"github.com/jarrod-lowe/jmail-core/typekit/fakecore"
 )
 
 const madeUpBucket = "jmail-core-test-files-madeup"
@@ -17,6 +24,14 @@ const madeUpBucket = "jmail-core-test-files-madeup"
 // resetWorld has one row that is kept, three that aren't, and a file with an old version, with what the operator types.
 func resetWorld(t *testing.T, typed string) (*fakestores.Stores, outside) {
 	t.Helper()
+	fake, _, o := resetWorldWithCore(t, typed)
+	return fake, o
+}
+
+// resetWorldWithCore gives core too. Nobody owns an address in it.
+func resetWorldWithCore(t *testing.T, typed string) (*fakestores.Stores, *fakecore.Core, outside) {
+	t.Helper()
+	core := fakecore.New(t)
 	fake := fakestores.New(t)
 	fake.AddRow("ADDR#madeup#secret@madeup.example", "META")
 	fake.AddRow("A#secret1#M#secret2", "META")
@@ -24,10 +39,13 @@ func resetWorld(t *testing.T, typed string) (*fakestores.Stores, outside) {
 	fake.AddRow("SECRET#secret@madeup.example", "secret")
 	fake.AddFile("mail/secret1/secret2/raw")
 	fake.AddFile("mail/secret1/secret2/raw")
-	return fake, outside{
+	return fake, core, outside{
 		connect: func(context.Context, string) (aws.Config, error) { return fake.Config(), nil },
 		bucket:  func(string) (string, error) { return madeUpBucket, nil },
-		in:      strings.NewReader(typed),
+		typeClient: func(context.Context, aws.Config, string) (*typekit.Client, error) {
+			return typekit.New(core.URL, madeuptype.Sample, core.Config())
+		},
+		in: strings.NewReader(typed),
 	}
 }
 
@@ -55,7 +73,7 @@ func TestReset(t *testing.T) {
 			t.Fatal(err)
 		}
 		says(t, out.String(), "1  messages\n", "1  messages by address\n", "1  other\n", "1  files\n", "1  old versions of files\n",
-			"Rows that stay: 1", "Type test", "3 rows", "2 versions of files", "registers again by itself", "make sample ENV=test")
+			"Rows that stay: 1", "Type test", "3 rows", "2 versions of files", "registers again by itself", "make sample ENV=test", "no account yet")
 		if len(fake.Rows()) != 1 || fake.Versions() != 0 {
 			t.Errorf("%d rows and %d versions are left", len(fake.Rows()), fake.Versions())
 		}
@@ -71,6 +89,65 @@ func TestReset(t *testing.T) {
 		if strings.Contains(out.String(), "Type") {
 			t.Error("a second run asks, with nothing to remove")
 		}
+	}
+}
+
+// ownBrowserAddress makes the account of the browser tests, as far as storing their message goes.
+func ownBrowserAddress(core *fakecore.Core) {
+	core.Claim(madeup.BrowserAccount, contract.Address{Kind: madeup.AddressKind, Value: madeup.BrowserAddress})
+}
+
+func TestResetStoresTheBrowserMail(t *testing.T) {
+	fake, core, o := resetWorldWithCore(t, "test\n")
+	ownBrowserAddress(core)
+	fake.Before = func(string) {
+		if len(core.Messages()) > 0 {
+			t.Error("it was stored before the reset was over")
+		}
+	}
+	var out strings.Builder
+	if err := run(t.Context(), resetArgs("test", ""), &out, o); err != nil {
+		t.Fatal(err)
+	}
+	says(t, out.String(), "message is stored again")
+	if messages := core.Messages(); len(messages) != 1 || messages[0].Envelope.Title != madeup.BrowserSubject {
+		t.Errorf("the messages are %+v", messages)
+	}
+}
+
+func TestResetWithoutItsWordOrDryStoresNothing(t *testing.T) {
+	for typed, dryRun := range map[string]string{"test\n": "1", "no\n": ""} {
+		_, core, o := resetWorldWithCore(t, typed)
+		ownBrowserAddress(core)
+		_ = run(t.Context(), resetArgs("test", dryRun), &strings.Builder{}, o)
+		if len(core.Messages()) != 0 || core.Requests(typekit.CallResolve) != 0 {
+			t.Errorf("%q, %q: it asked core", typed, dryRun)
+		}
+	}
+}
+
+// The reset is over by then, and the operator has to know both.
+func TestResetSaysThatTheBrowserMailIsMissing(t *testing.T) {
+	fake, core, o := resetWorldWithCore(t, "test\n")
+	ownBrowserAddress(core)
+	core.Fail(typekit.CallCommit, http.StatusForbidden)
+	var out strings.Builder
+	err := run(t.Context(), resetArgs("test", ""), &out, o)
+	if err == nil {
+		t.Fatal("there is no error")
+	}
+	says(t, out.String(), "Removed: 3 rows")
+	says(t, explain(err), "the reset worked", "is missing", "next deployment puts it back")
+	if len(fake.Rows()) != 1 {
+		t.Error("the reset didn't work")
+	}
+
+	_, o = resetWorld(t, "test\n")
+	o.typeClient = func(context.Context, aws.Config, string) (*typekit.Client, error) {
+		return nil, errors.New("no address")
+	}
+	if err := run(t.Context(), resetArgs("test", ""), &strings.Builder{}, o); err == nil {
+		t.Error("there is no error without core's address")
 	}
 }
 
