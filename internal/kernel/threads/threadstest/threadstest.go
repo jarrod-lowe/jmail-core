@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -134,6 +135,30 @@ func (w *World) Join(thread string, messages ...string) {
 		w.Change(message, func(row rows.Item) { row["thread"] = rows.Text(thread) })
 		w.put(rows.MessageInThread(w.account, thread, message, At.Add(time.Duration(i)*time.Minute)))
 	}
+}
+
+// ID is a made-up ID that looks like one of core's. That of a greater number sorts later.
+func ID(n int) string {
+	return strings.Map(func(digit rune) rune { return digit - '0' + 'a' }, fmt.Sprintf("%026d", n))
+}
+
+// Copy puts another message in a thread, which says the same as this one. It costs much less than Store.
+func (w *World) Copy(message, id, thread string, at time.Time) {
+	w.t.Helper()
+	w.Change(message, func(row rows.Item) {
+		row[rows.PK] = rows.Text(rows.MessagePartition(w.account, id))
+		row["thread"], row["sortAt"] = rows.Text(thread), rows.Text(at.Format(time.RFC3339Nano))
+	})
+	w.put(rows.MessageInThread(w.account, thread, id, at))
+}
+
+// Remove removes a row.
+func (w *World) Remove(key rows.Item) {
+	w.t.Helper()
+	_, err := dynamodb.NewFromConfig(w.Config).TransactWriteItems(w.t.Context(), &dynamodb.TransactWriteItemsInput{
+		TransactItems: []types.TransactWriteItem{{Delete: &types.Delete{TableName: aws.String(Table), Key: key}}},
+	})
+	w.must(err)
 }
 
 // MarkRead marks a message as read.

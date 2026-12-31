@@ -15,6 +15,9 @@ const (
 	maxContentReply = 6_000_000
 )
 
+// maxNext is more than a cursor takes in a reply.
+const maxNext = 100
+
 // room is how many more bytes fit in a reply.
 type room int
 

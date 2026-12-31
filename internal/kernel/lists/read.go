@@ -18,10 +18,11 @@ import (
 
 const pageSize = 50
 
-// Page is the newest threads of a list.
+// Page is some threads of a list, one after the other.
 type Page struct {
 	Threads []Thread
-	More    bool // the list has older ones
+	More    bool   // the list has older ones
+	Next    string // the cursor of the page with those, if there are more
 }
 
 // Thread is what a list shows of a thread.
@@ -51,14 +52,19 @@ type Person struct{ Kind, Value, Name string }
 // Shown are the parts of a thread's row that Show needs.
 var Shown = []string{rows.PK, rows.Rev, "subject", "preview", "people", "unread", "lastAt", "count", "types", arrived, Labels}
 
-// Newest reads the first page of a list. It reads which threads those are, and then the threads. If one changes between
-// the two, it is given as it is now, in its new position. It is left out if it isn't in the list any more, so a page can
-// have fewer threads than it might.
-func Newest(ctx context.Context, client *dynamodb.Client, table, account, list string) (Page, error) {
+// Read reads a page of a list: the first one, or with a cursor the one that it is for. It reads which threads those are,
+// and then the threads. If one changes between the two, it is given as it is now, in its new position. It is left out if it
+// isn't in the list any more, so a page can have fewer threads than it might, and the cursor goes by what the list had.
+func Read(ctx context.Context, client *dynamodb.Client, table, account, list, before string) (Page, error) {
+	condition, values := rows.PK+" = :pk", rows.Item{":pk": rows.Text(rows.ListPartition(account, list))}
+	if before != "" {
+		condition += " AND " + rows.SK + " < :before"
+		values[":before"] = rows.Text(rows.FromCursor(before))
+	}
 	reply, err := client.Query(ctx, &dynamodb.QueryInput{
 		TableName:                 &table,
-		KeyConditionExpression:    aws.String(rows.PK + " = :pk"),
-		ExpressionAttributeValues: rows.Item{":pk": rows.Text(rows.ListPartition(account, list))},
+		KeyConditionExpression:    &condition,
+		ExpressionAttributeValues: values,
 		ScanIndexForward:          aws.Bool(false),
 		ConsistentRead:            aws.Bool(true),
 		Limit:                     aws.Int32(pageSize + 1), // one more, to know whether there are more
@@ -68,6 +74,9 @@ func Newest(ctx context.Context, client *dynamodb.Client, table, account, list s
 	}
 	found := reply.Items[:min(len(reply.Items), pageSize)]
 	page := Page{Threads: make([]Thread, 0, len(found)), More: len(reply.Items) > pageSize}
+	if page.More {
+		page.Next = rows.Cursor(text(found[pageSize-1][rows.SK]))
+	}
 	var ids []string
 	var keys []rows.Item
 	for _, item := range found {

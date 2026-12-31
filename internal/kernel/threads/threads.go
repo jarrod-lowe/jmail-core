@@ -31,11 +31,12 @@ const (
 // ErrNotFound is the error for a thread, a message or a version that isn't there.
 var ErrNotFound = errors.New("there is no such thing")
 
-// Thread is a thread with its newest messages.
+// Thread is a thread with some of its messages.
 type Thread struct {
 	lists.Thread
 	Messages []Message // the newest first
 	More     bool      // it has older ones
+	Next     string    // the cursor of the page with those, if there are more
 }
 
 // Message is what its row says of a message.
@@ -53,7 +54,11 @@ type Message struct {
 	Files                     []File // the first of them
 	FileCount                 int64
 	content                   File
+	position                  string
 }
+
+// Cursor is for the page of what comes after the message in its thread.
+func (m Message) Cursor() string { return rows.Cursor(m.position) }
 
 // Version is which version of its content the message has. It is the hash of the file.
 func (m Message) Version() string { return m.content.hash }
@@ -72,36 +77,28 @@ var shown = []string{
 	"senderVerified", "variables", "hints", "files", "fileCount", "content",
 }
 
-// Read reads a thread and its newest messages. It fails with ErrNotFound if there is no such thread.
-func Read(ctx context.Context, client *dynamodb.Client, table, account, thread string) (Thread, error) {
-	reply, err := client.Query(ctx, &dynamodb.QueryInput{
-		TableName:                 &table,
-		KeyConditionExpression:    aws.String(rows.PK + " = :pk"),
-		ExpressionAttributeValues: rows.Item{":pk": rows.Text(rows.ThreadPartition(account, thread))},
-		// Backwards, so the thread's own row comes first, as META is after every M#, and then the newest messages.
-		ScanIndexForward: aws.Bool(false),
-		ConsistentRead:   aws.Bool(true),
-		Limit:            aws.Int32(1 + pageSize + 1), // one more, to know whether there are more
-	})
-	if err != nil {
-		return Thread{}, fmt.Errorf("read a thread: %w", err)
-	}
-	if len(reply.Items) == 0 || text(reply.Items[0][rows.SK]) != text(rows.ThreadKey(account, thread)[rows.SK]) {
-		return Thread{}, ErrNotFound
-	}
-	shownThread, err := lists.Show(account, reply.Items[0])
+// Read reads a thread and a page of its messages: the newest, or with a cursor those that it is for. It fails with
+// ErrNotFound if there is no such thread.
+func Read(ctx context.Context, client *dynamodb.Client, table, account, thread, before string) (Thread, error) {
+	own, members, err := members(ctx, client, table, account, thread, before)
 	if err != nil {
 		return Thread{}, err
 	}
-	members := reply.Items[1:]
+	shownThread, err := lists.Show(account, own)
+	if err != nil {
+		return Thread{}, err
+	}
 	read := Thread{Thread: shownThread, More: len(members) > pageSize}
 	members = members[:min(len(members), pageSize)]
 
-	ids, keys := make([]string, len(members)), make([]rows.Item, len(members))
+	positions, ids, keys := make([]string, len(members)), make([]string, len(members)), make([]rows.Item, len(members))
 	for i, member := range members {
-		sort := text(member[rows.SK]) // M#<time>#<message>
-		ids[i] = sort[strings.LastIndex(sort, "#")+1:]
+		positions[i] = strings.TrimPrefix(text(member[rows.SK]), rows.InThread) // <time>#<message>
+		_, ids[i], _ = strings.Cut(positions[i], "#")
 		keys[i] = rows.MessageKey(account, ids[i])
+	}
+	if read.More {
+		read.Next = rows.Cursor(positions[pageSize-1])
 	}
 	found, err := rows.ReadBatch(ctx, client, table, keys, shown)
 	if err != nil {
@@ -111,7 +108,7 @@ func Read(ctx context.Context, client *dynamodb.Client, table, account, thread s
 	for _, row := range found {
 		byPartition[text(row[rows.PK])] = row
 	}
-	for _, id := range ids {
+	for i, id := range ids {
 		row := byPartition[rows.MessagePartition(account, id)]
 		if text(row["thread"]) != thread { // it has gone since the query, or is in another thread now
 			continue
@@ -120,17 +117,57 @@ func Read(ctx context.Context, client *dynamodb.Client, table, account, thread s
 		if err != nil {
 			return Thread{}, err
 		}
+		message.position = positions[i]
 		read.Messages = append(read.Messages, message)
 	}
 	return read, nil
 }
 
-// Opened is which messages of a thread a client needs the bodies of when somebody opens it: the latest, and then the
-// newest that are unread. It gives their places in the list, in that order.
-func Opened(messages []Message) []int {
+// members reads a thread's own row, and the rows that put the messages of a page in it, with one more if there are more.
+func members(
+	ctx context.Context, client *dynamodb.Client, table, account, thread, before string,
+) (own rows.Item, members []rows.Item, err error) {
+	query := &dynamodb.QueryInput{
+		TableName:                 &table,
+		KeyConditionExpression:    aws.String(rows.PK + " = :pk"),
+		ExpressionAttributeValues: rows.Item{":pk": rows.Text(rows.ThreadPartition(account, thread))},
+		// Backwards, so the thread's own row comes first, as META is after every M#, and then the newest messages.
+		ScanIndexForward: aws.Bool(false),
+		ConsistentRead:   aws.Bool(true),
+		Limit:            aws.Int32(1 + pageSize + 1), // one more, to know whether there are more
+	}
+	if before != "" { // the thread's own row isn't among these
+		found, err := rows.ReadBatch(ctx, client, table, []rows.Item{rows.ThreadKey(account, thread)}, lists.Shown)
+		if err != nil {
+			return nil, nil, fmt.Errorf("a thread's own row: %w", err)
+		}
+		if len(found) == 0 {
+			return nil, nil, ErrNotFound
+		}
+		own = found[0]
+		query.KeyConditionExpression = aws.String(rows.PK + " = :pk AND " + rows.SK + " < :before")
+		query.ExpressionAttributeValues[":before"] = rows.Text(rows.InThread + rows.FromCursor(before))
+		query.Limit = aws.Int32(pageSize + 1)
+	}
+	reply, err := client.Query(ctx, query)
+	if err != nil {
+		return nil, nil, fmt.Errorf("read a thread: %w", err)
+	}
+	if own != nil {
+		return own, reply.Items, nil
+	}
+	if len(reply.Items) == 0 || text(reply.Items[0][rows.SK]) != text(rows.ThreadKey(account, thread)[rows.SK]) {
+		return nil, nil, ErrNotFound
+	}
+	return reply.Items[0], reply.Items[1:], nil
+}
+
+// Opened is which messages of a page a client needs the bodies of when somebody opens it: the thread's latest, if the page
+// starts with that, and then the newest that are unread. It gives their places in the list, in that order.
+func Opened(messages []Message, withLatest bool) []int {
 	var opened []int
 	for i, m := range messages {
-		if (i == 0 || !m.Read) && len(opened) < maxBodies {
+		if (withLatest && i == 0 || !m.Read) && len(opened) < maxBodies {
 			opened = append(opened, i)
 		}
 	}

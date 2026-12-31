@@ -115,7 +115,7 @@ func (h *Handler) account(ctx context.Context, id string, caller limits.Limits) 
 		return err
 	})
 	group.Go(func() (err error) {
-		inbox, err = lists.Newest(ctx, client, h.table, id, labels.Inbox)
+		inbox, err = lists.Read(ctx, client, h.table, id, labels.Inbox, "")
 		return err
 	})
 	if err := group.Wait(); err != nil {

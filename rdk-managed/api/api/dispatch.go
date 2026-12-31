@@ -97,6 +97,7 @@ func New(calls Calls, reader *limits.Reader[events.APIGatewayV2HTTPRequest]) (*h
 			Parameters: []httpapi.Parameter{
 				{Name: "acct", In: "path", Field: "Acct"},
 				{Name: "list", In: "query", Field: "List"},
+				{Name: "before", In: "query", Field: "Before"},
 			},
 			Request: "request.ListThreads",
 			Call: func(ctx context.Context, in *httpapi.Input) (httpapi.Reply, error) {
@@ -123,6 +124,7 @@ func New(calls Calls, reader *limits.Reader[events.APIGatewayV2HTTPRequest]) (*h
 				{Name: "acct", In: "path", Field: "Acct"},
 				{Name: "thread", In: "path", Field: "Thread"},
 				{Name: "content", In: "query", Field: "Content"},
+				{Name: "before", In: "query", Field: "Before"},
 			},
 			Request: "request.GetThread",
 			Call: func(ctx context.Context, in *httpapi.Input) (httpapi.Reply, error) {

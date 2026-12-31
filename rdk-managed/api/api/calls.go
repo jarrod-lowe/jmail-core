@@ -35,14 +35,16 @@ type Calls interface {
 
 	// ListThreads answers GET /v1/accounts/{acct}/threads.
 	//
-	// Gives up to 50, the one with the latest message first. An account that isn't the caller's gets a 404, and a list that
-	// there isn't a 400.
+	// Gives up to 50, the one with the latest message first, and with `before` the next ones. Reading on until `more` is
+	// false gives each thread of the list once. A thread that gets a message meanwhile goes to the front, so the first page
+	// has it when it is asked for again. An account that isn't the caller's gets a 404, and a list that there isn't a 400.
 	ListThreads(ctx context.Context, request ListThreadsRequest, caller limits.Limits) (ListThreadsReply, error)
 
 	// GetThread answers GET /v1/accounts/{acct}/threads/{thread}.
 	//
-	// Gives up to 50 messages, the newest first. If they take too much room for one reply, there are fewer, and `more` is
-	// true. A thread that isn't there, and an account that isn't the caller's, get a 404.
+	// Gives up to 50 messages, the newest first, and with `before` the next ones. If they take too much room for one reply,
+	// there are fewer, and `more` is true. Reading on until `more` is false gives each message once, but for those that
+	// come in meanwhile. A thread that isn't there, and an account that isn't the caller's, get a 404.
 	//
 	// Reading a thread doesn't mark it as read.
 	GetThread(ctx context.Context, request GetThreadRequest, caller limits.Limits) (GetThreadReply, error)
@@ -444,6 +446,8 @@ type ListThreadsRequest struct {
 	Acct string
 	// Which list: the ID of a place, as startup gives them, or `all` or `unread`. Those two leave out trash and spam
 	List string
+	// The `next` of the page before, exactly as it came. Without it, the first page comes, which has the newest
+	Before *string
 }
 
 // ListThreadsReply is an answer to GET /v1/accounts/{acct}/threads: ListThreads200, ListThreads400, ListThreads401, ListThreads403, ListThreads404, ListThreads429 or ListThreads500.
@@ -563,9 +567,11 @@ type GetThreadRequest struct {
 	Acct string
 	// The ID of the thread
 	Thread string
-	// With `auto`, the latest message and the newest unread ones come with their bodies, up to 5 in all. Without it, no
-	// message does
+	// With `auto`, the latest message of the thread and the newest unread ones come with their bodies, up to 5 in all.
+	// With `before` too, the latest isn't there, so only unread ones do. Without `content`, no message does
 	Content *GetThreadContent
+	// The `next` of the page before, exactly as it came. Without it, the first page comes, which has the newest
+	Before *string
 }
 
 // GetThreadReply is an answer to GET /v1/accounts/{acct}/threads/{thread}: GetThread200, GetThread400, GetThread401, GetThread403, GetThread404, GetThread429 or GetThread500.

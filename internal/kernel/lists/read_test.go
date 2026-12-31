@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -66,7 +67,7 @@ func ids(page Page) string {
 	return strings.Join(all, " ")
 }
 
-func TestNewest(t *testing.T) {
+func TestRead(t *testing.T) {
 	table := dynamotest.NewTable(t, dynamotest.Faults{})
 	client := dynamodb.NewFromConfig(table.Config())
 	store(t, client, "old", full("old", newest.Add(-time.Hour), false, labels.Inbox))
@@ -74,7 +75,7 @@ func TestNewest(t *testing.T) {
 	rev := store(t, client, "new", full("new", newest, true, labels.Inbox, "l1"))
 
 	for list, want := range map[string]string{labels.Inbox: "new old", labels.All: "new old", labels.Unread: "new", labels.Trash: "bin", "none": ""} {
-		page, err := Newest(t.Context(), client, "main", "a1", list)
+		page, err := Read(t.Context(), client, "main", "a1", list, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -82,7 +83,7 @@ func TestNewest(t *testing.T) {
 			t.Errorf("%s has %q, and more is %v", list, ids(page), page.More)
 		}
 	}
-	page, err := Newest(t.Context(), client, "main", "a1", labels.Inbox)
+	page, err := Read(t.Context(), client, "main", "a1", labels.Inbox, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +96,7 @@ func TestNewest(t *testing.T) {
 	if !reflect.DeepEqual(page.Threads[0], want) {
 		t.Errorf("the thread is %+v", page.Threads[0])
 	}
-	if empty, err := Newest(t.Context(), client, "main", "a2", labels.Inbox); err != nil || len(empty.Threads) != 0 {
+	if empty, err := Read(t.Context(), client, "main", "a2", labels.Inbox, ""); err != nil || len(empty.Threads) != 0 {
 		t.Errorf("another account has %q: %v", ids(empty), err)
 	}
 }
@@ -105,16 +106,114 @@ func TestAPageHasFifty(t *testing.T) {
 	client := dynamodb.NewFromConfig(table.Config())
 	for n := range 51 {
 		if n == 50 {
-			if page, err := Newest(t.Context(), client, "main", "a1", labels.Inbox); err != nil || len(page.Threads) != 50 || page.More {
+			if page, err := Read(t.Context(), client, "main", "a1", labels.Inbox, ""); err != nil || len(page.Threads) != 50 || page.More {
 				t.Errorf("with 50, there are %d, and more is %v: %v", len(page.Threads), page.More, err)
 			}
 		}
 		id := fmt.Sprintf("t%02d", n)
 		store(t, client, id, full(id, newest.Add(time.Duration(n)*time.Second), false, labels.Inbox))
 	}
-	page, err := Newest(t.Context(), client, "main", "a1", labels.Inbox)
+	page, err := Read(t.Context(), client, "main", "a1", labels.Inbox, "")
 	if err != nil || len(page.Threads) != 50 || !page.More || page.Threads[0].ID != "t50" || page.Threads[49].ID != "t01" {
 		t.Errorf("with 51, they are %q, and more is %v: %v", ids(page), page.More, err)
+	}
+}
+
+// fill puts threads in the inbox without a commit for each, some at the same moment, and gives them with the newest first.
+func fill(t *testing.T, client *dynamodb.Client, count int) []string {
+	t.Helper()
+	all := make([]string, count)
+	put := func(item rows.Item) {
+		if _, err := client.PutItem(t.Context(), &dynamodb.PutItemInput{TableName: aws.String("main"), Item: item}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for n := range count {
+		id, at := fmt.Sprintf("t%05d", n), newest.Add(time.Duration(n/7)*time.Millisecond)
+		row := full(id, at, false, labels.Inbox)
+		row[rows.Rev] = rows.Text("r")
+		put(row)
+		put(rows.ThreadInList("a1", labels.Inbox, id, at))
+		all[count-1-n] = id
+	}
+	return all
+}
+
+// readAll reads a list to its end, and calls between after each page.
+func readAll(t *testing.T, client *dynamodb.Client, between func(page int)) []string {
+	t.Helper()
+	var all []string
+	before := ""
+	for n := 0; n == 0 || before != ""; n++ {
+		page, err := Read(t.Context(), client, "main", "a1", labels.Inbox, before)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if page.More != (page.Next != "") {
+			t.Fatalf("more is %v, and the cursor is %q", page.More, page.Next)
+		}
+		all = append(all, strings.Fields(ids(page))...)
+		before = page.Next
+		between(n)
+	}
+	return all
+}
+
+func TestReadToTheEnd(t *testing.T) {
+	client := dynamodb.NewFromConfig(dynamotest.NewTable(t, dynamotest.Faults{}).Config())
+	want := fill(t, client, 5000)
+	pages := 0
+	got := readAll(t, client, func(int) { pages++ })
+	if !slices.Equal(got, want) || pages != 100 {
+		t.Errorf("in %d pages it gives %d threads, or not each once and in order", pages, len(got))
+	}
+}
+
+// Those that stay where they are come once each, whatever happens to the others meanwhile.
+func TestReadToTheEndWhileThreadsMove(t *testing.T) {
+	client := dynamodb.NewFromConfig(dynamotest.NewTable(t, dynamotest.Faults{}).Config())
+	want := fill(t, client, 400)
+	moved := map[string]bool{}
+	got := readAll(t, client, func(page int) {
+		// Of each page, the last goes to another place, as does the first of the one after the next. New mail comes in to the
+		// one after that.
+		last, later := (page+1)*50-1, (page+2)*50
+		if later+1 >= len(want) {
+			return
+		}
+		for _, id := range []string{want[last], want[later]} {
+			moved[id] = true
+			store(t, client, id, full(id, newest, false, "archive"))
+		}
+		moved[want[later+1]] = true
+		store(t, client, want[later+1], full(want[later+1], newest.Add(time.Hour), true, labels.Inbox))
+	})
+	stayed := func(all []string) []string {
+		return slices.DeleteFunc(slices.Clone(all), func(id string) bool { return moved[id] })
+	}
+	if len(moved) == 0 || !slices.Equal(stayed(got), stayed(want)) {
+		t.Errorf("of %d threads that stayed, it gives %d, or not each once and in order", len(stayed(want)), len(stayed(got)))
+	}
+}
+
+// A page can have none of its threads left, and there are still more after it.
+func TestAPageWhoseThreadsHaveGone(t *testing.T) {
+	var found []wire
+	for n := range 51 {
+		found = append(found, listRow(fmt.Sprintf("t%02d", 50-n), newest))
+	}
+	client, server := inOrder(t, wire{"Items": found}, wire{"Responses": wire{"main": []wire{}}}, wire{"Items": []wire{}})
+	page, err := Read(t.Context(), client, "main", "a1", labels.Inbox, "")
+	if err != nil || len(page.Threads) != 0 || !page.More {
+		t.Fatalf("the page is %+v: %v", page, err)
+	}
+	if _, err := Read(t.Context(), client, "main", "a1", labels.Inbox, page.Next); err != nil {
+		t.Fatal(err)
+	}
+	asked := server.Requests()[2].Body["ExpressionAttributeValues"].(wire)
+	want := wire{":pk": wire{"S": "A#a1#L#inbox"}, ":before": found[49]["SK"]}
+	if !reflect.DeepEqual(asked, want) {
+		t.Errorf("it goes on with %v, not %v", asked, want)
 	}
 }
 
@@ -165,7 +264,7 @@ func TestThreadsThatChangeBetweenTheReads(t *testing.T) {
 			threadRow("again", newest.Add(time.Minute), labels.Inbox),
 		}}},
 	)
-	page, err := Newest(t.Context(), client, "main", "a1", labels.Inbox)
+	page, err := Read(t.Context(), client, "main", "a1", labels.Inbox, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +286,7 @@ func TestThreadsThatDynamoDBLeavesForLater(t *testing.T) {
 		wire{"Responses": wire{"main": []wire{threadRow("a", newest, labels.Inbox)}}, "UnprocessedKeys": later("b")},
 		wire{"Responses": wire{"main": []wire{threadRow("b", newest, labels.Inbox)}}},
 	)
-	if page, err := Newest(t.Context(), client, "main", "a1", labels.Inbox); err != nil || ids(page) != "b a" {
+	if page, err := Read(t.Context(), client, "main", "a1", labels.Inbox, ""); err != nil || ids(page) != "b a" {
 		t.Errorf("the threads are %q: %v", ids(page), err)
 	}
 	if n := len(server.Requests()); n != 3 {
@@ -199,7 +298,7 @@ func TestThreadsThatDynamoDBLeavesForLater(t *testing.T) {
 		never = append(never, wire{"Responses": wire{}, "UnprocessedKeys": later("b")})
 	}
 	client, _ = inOrder(t, never...)
-	if _, err := Newest(t.Context(), client, "main", "a1", labels.Inbox); err == nil {
+	if _, err := Read(t.Context(), client, "main", "a1", labels.Inbox, ""); err == nil {
 		t.Error("it gives a page with threads missing, and no error")
 	}
 }
@@ -236,7 +335,7 @@ func TestSumOfManyMonths(t *testing.T) {
 func TestReadsThatFail(t *testing.T) {
 	config := dynamotest.New(t, func(dynamotest.Request) (int, string) { return dynamotest.Denied() }).Config()
 	client := dynamodb.NewFromConfig(config, func(o *dynamodb.Options) { o.Retryer = aws.NopRetryer{} })
-	if _, err := Newest(t.Context(), client, "main", "a1", labels.Inbox); err == nil {
+	if _, err := Read(t.Context(), client, "main", "a1", labels.Inbox, ""); err == nil {
 		t.Error("there is a page, and no error")
 	}
 	if _, err := Sum(t.Context(), client, "main", "a1", labels.Inbox); err == nil {

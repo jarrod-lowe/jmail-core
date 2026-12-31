@@ -665,6 +665,11 @@
           "pattern": "^[a-z0-9]{1,64}$",
           "type": "string"
         },
+        "Before": {
+          "maxLength": 64,
+          "pattern": "^[0-9]{15}-[a-z2-7]{26,}$",
+          "type": "string"
+        },
         "Content": {
           "enum": [
             "auto"
@@ -705,6 +710,11 @@
         "Acct": {
           "maxLength": 64,
           "pattern": "^[a-z0-9]{1,64}$",
+          "type": "string"
+        },
+        "Before": {
+          "maxLength": 64,
+          "pattern": "^[0-9]{15}-[a-z2-7]{26,}$",
           "type": "string"
         },
         "List": {
@@ -1307,6 +1317,11 @@
       ],
       "type": "object"
     },
+    "schema.Next": {
+      "maxLength": 64,
+      "pattern": "^[0-9]{15}-[a-z2-7]{26,}$",
+      "type": "string"
+    },
     "schema.Outcome": {
       "enum": [
         "allowed",
@@ -1387,6 +1402,9 @@
         },
         "more": {
           "type": "boolean"
+        },
+        "next": {
+          "$ref": "#/$defs/schema.Next"
         },
         "thread": {
           "$ref": "#/$defs/schema.ListedThread"
@@ -1516,6 +1534,9 @@
       "properties": {
         "more": {
           "type": "boolean"
+        },
+        "next": {
+          "$ref": "#/$defs/schema.Next"
         },
         "threads": {
           "items": {
