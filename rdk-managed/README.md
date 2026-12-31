@@ -155,10 +155,37 @@ nothing is deployed yet, run `rdk apply --allow-renames`.
   - log group: `/jmail-core/test/core`
   - alarm for errors: `jmail-core-test-core-errors`
 
+### enrich
+
+- test
+  - function: `jmail-core-test-enrich`
+  - execution role: `jmail-core-test-enrich`
+  - log group: `/jmail-core/test/enrich`
+  - alarm for errors: `jmail-core-test-enrich-errors`
+
+### events
+
+- test
+  - event bus: `jmail-core-test-events`
+
 ### files
 
 - test
   - bucket: `jmail-core-test-files-{account}-{region}-an`
+
+### index
+
+- test
+  - queue: `jmail-core-test-index`
+  - set-aside queue: `jmail-core-test-index-set-aside`
+  - alarm for set-aside messages: `jmail-core-test-index-set-aside`
+  - alarm for messages that wait: `jmail-core-test-index-waiting`
+  - alarm for a stopped queue: `jmail-core-test-index-stopped`
+  - role that EventBridge delivers events with: `jmail-core-test-index-delivery`
+  - queue for the records of events that were not delivered: `jmail-core-test-index-undelivered`
+  - subscriber to events, entry 1: `jmail-core-test-index-events-0`
+  - alarm for events that were not delivered: `jmail-core-test-index-undelivered`
+  - alarm for events without even a record: `jmail-core-test-index-unrecorded`
 
 ### ingest
 
@@ -187,6 +214,15 @@ nothing is deployed yet, run `rdk apply --allow-renames`.
 
 - test
   - table: `jmail-core-test-main`
+  - relay for events: `jmail-core-test-main-relay`
+  - role of the relay for events: `jmail-core-test-main-relay`
+  - log group of the relay for events: `/jmail-core/test/main/relay`
+  - queue for events that wait: `jmail-core-test-main-waiting`
+  - queue for events that were not sent: `jmail-core-test-main-unsent`
+  - alarm for events that were not sent: `jmail-core-test-main-unsent`
+  - alarm for events that wait: `jmail-core-test-main-waiting`
+  - alarm for a relay that is behind: `jmail-core-test-main-behind`
+  - alarm for a relay that crashed: `jmail-core-test-main-relay-errors`
 
 ### may-listen
 
@@ -228,6 +264,7 @@ A policy in `rdk/` says what a size, or another name that a definition asks for,
 means in each type of environment, and what holds where a definition says nothing. A
 value in a definition comes before a default.
 
+- `index`: `retry.waits_seconds` is [10, 20, 30, 60] in every environment (retry `usual`, from `rdk/queues.yaml`, by a default)
 - `main`: `backup.days` is 7 in every environment (backup `a-week`, from `rdk/backups.yaml`, by a default)
 - `people`: `allow_test_logins` is true in every environment (rdk's default)
 
@@ -282,10 +319,110 @@ When each goes off:
 - `api`: `alarm.errors` is 1 in every environment (rdk's default)
 - `clients`: `alarm.errors` is 1 in every environment (rdk's default)
 - `core`: `alarm.errors` is 1 in every environment (rdk's default)
+- `enrich`: `alarm.errors` is 1 in every environment (rdk's default)
+- `index`: `alarm.set_aside` is 1 in every environment (rdk's default)
+- `index`: `alarm.oldest_minutes` is 15 in every environment (rdk's default)
+- `index`: `alarm.undelivered` is 1 in every environment (rdk's default)
+- `index`: `alarm.unrecorded` is 1 in every environment (rdk's default)
 - `ingest`: `alarm.errors` is 1 in every environment (rdk's default)
 - `live`: `alarm.errors` is 5 in every environment (rdk's default)
 - `made-up-rows`: `alarm.errors` is 1 in every environment (rdk's default)
+- `main`: `alarm.unsent` is 1 in every environment (rdk's default)
+- `main`: `alarm.waiting_minutes` is 15 in every environment (rdk's default)
+- `main`: `alarm.behind_minutes` is 15 in every environment (rdk's default)
+- `main`: `alarm.relay_errors` is 1 in every environment (rdk's default)
 - `may-listen`: `alarm.errors` is 1 in every environment (rdk's default)
+
+## Events of tables
+
+A table that sends events has a function of rdk's, the relay (`table-relay/`), which reads the table's stream. An
+event that the bus does not take waits in a queue whose name ends in `-waiting`, and the relay tries it again. Once
+its time is over it goes to the queue whose name ends in `-unsent`, for 14 days, and an alarm goes off. "Physical names"
+has the names of both.
+
+A message there with the attribute `reason` says why:
+
+- `bus-refused`: the bus did not take it in all that time. The relay's log has AWS's answers.
+- `too-large`: the event is over 1,000,000 bytes. The message only says where the change was in the stream.
+- `not-an-event`: something else put a message in the queue of waiting events.
+- Any other is of a change that the relay could not read. That is a mistake in rdk, and the message says only where it was.
+
+One without a reason crashed the relay many times. To send events again once the cause is fixed, an administrator
+moves the messages to the queue of waiting events. The relay takes them from there, with all of the tries again:
+
+```sh
+aws sqs start-message-move-task --source-arn <the unsent queue's ARN> --destination-arn <the waiting queue's ARN>
+```
+
+If the cause was a permission, wait some minutes after the change before you do this: AWS can go on refusing for that
+long, and an event with a short `retry_policy` then goes straight back.
+
+What cannot be sent comes back. Read such a message only if you may see the table's data, and then delete it.
+
+A change stays in the table's stream for 24 hours. **If the relay has not read it by then, it gives no event.**
+The two queues go with the table's last event, and with the table. So see that they are empty first.
+
+- `main` sends `message-stored` to `events`, for a row that is added
+
+## Events that queues get
+
+A queue that connects to an event bus has a subscriber there for each entry of the connection. AWS does the tests of
+its filter, and puts each event that passes in the queue, as the table's `reshape` wrote it. The function's code gets that
+as `m.Body`, and beside it `m.Event`, `m.Change`, `m.EventID` and `m.HappenedAt`. These four are empty in a message that was
+sent to the queue in any other way. An event can come twice, with the same `m.EventID`, and events can come in any order.
+
+A new subscriber gets the events from then on. AWS takes 24 changes of a filter in 24 hours.
+
+AWS compares numbers up to 9,007,199,254,740,992. A larger number, or one with more than about 16 digits, passes no
+number test, and nothing says so. Test it in the `refine` of the table's event, which compares all digits.
+
+AWS makes and deletes one subscriber of a bus at a time. The pipeline sees to that. If you run Terraform yourself for a
+change that takes a subscriber away and makes or changes another, add `-parallelism=1`. If AWS still says that the bus is being
+modified, run it again.
+
+### Events that were not delivered
+
+AWS tries for as long as the `retry_policy` says. Then it puts a record in the queue whose name ends in `-undelivered`, for 14
+days, and an alarm goes off. "Physical names" has its name. The record says why (`errorCode`), and has the ids of the
+events, and not what is in them. The bus still has the events themselves, until its retention ends.
+
+To send them again once the cause is fixed, an administrator makes a subscriber for only those events, and deletes it
+afterwards. In the SQS console, choose the queue, **Send and receive messages**, and **Poll for messages**. Then, with
+`busArn` and `subscriberArn` of a record, and a recent AWS CLI (2.44.10 has these commands):
+
+```sh
+bus=<busArn>
+subscriber=<subscriberArn>
+aws eventsv2 describe-subscriber --subscriber-arn "$subscriber" --query InvokeConfiguration --output json >invoke.json
+aws eventsv2 describe-subscriber --subscriber-arn "$subscriber" --query OnFailureConfiguration --output json >failure.json
+aws eventsv2 create-subscriber --name <the queue's name in AWS>-replay --event-bus-arn "$bus" --type UNORDERED \
+  --starting-position POINT_IN_TIME \
+  --point-in-time-configuration PointType=TIMESTAMP,StartingPoint=<before the first>,EndPoint=<after the last> \
+  --filter-configuration '{"Filters":[{"Scope":"SYSTEM_METADATA","Pattern":"{\"aws:EventId\":[\"<eventId>\",\"<eventId>\"]}"}]}' \
+  --invoke-configuration file://invoke.json --on-failure-configuration file://failure.json
+```
+
+- The ids and the times are in the record's `failedMessages`, as `eventId` and `timestamp`. Write a time as
+  `2026-12-31T01:00:00Z`. The last one has to be over.
+- The name has to be that one, as EventBridge may use the queue's role for no other. It is the queue's name, and not that of
+  the queue with the records.
+- A filter has room for about 100 ids. For more, do it again.
+- Events of two buses need a subscriber on each. The name can be the same.
+
+The events come within a minute or so. See that they are in the queue, or that the function's log has them. Then delete
+the subscriber, with the ARN that `create-subscriber` gave, and delete the records:
+
+```sh
+aws eventsv2 delete-subscriber --subscriber-arn <the new subscriber's ARN>
+```
+
+A second alarm is for events of which AWS could not even leave a record. Nothing says which those were. To find them,
+do the same with the time that the alarm is about, and with the filters of the subscriber (`describe-subscriber` has them)
+in place of the ids. Some of the events then come twice.
+
+The queue of records goes with the queue's last connection to a bus, and with the queue. So see that it is empty first.
+
+- `index` gets `message-stored` from `events`
 
 ## Bootstrap
 
@@ -823,6 +960,62 @@ it find them, and not call them.
 - Address api: of core
 - Address login: of people
 
+## Queues
+
+A queue with a function gives it each message, and a method of the function's Handler gets it. If the
+method returns an error, the message waits, and is tried again. The waits, and so the number of tries, are
+the policy's (`retry.waits_seconds`). After the last try the message goes to a second queue, whose name
+ends in `-set-aside`. The function's log says why, and never what is in the message. SQS deletes a
+message 14 days after it was sent, from either queue.
+
+A queue can have a delay (`delay.delay_seconds`), which each new message waits before its first try. A
+changed delay is only for messages that are sent after the change.
+
+To send set-aside messages back, once their cause is fixed, an administrator can:
+
+1. In the SQS console, choose the set-aside queue, and then **Start DLQ redrive**.
+2. Choose **Redrive to source queue(s)**, and then **Redrive messages**.
+
+Or with the AWS CLI, and the ARN of the set-aside queue:
+
+```sh
+aws sqs start-message-move-task --source-arn <the set-aside queue's ARN>
+```
+
+Each message then gets all its tries again. rdk's own roles can do neither.
+
+An administrator can also stop a queue, so that its messages wait, with AWS's own switch on its trigger:
+
+1. In the Lambda console, open the function, then **Configuration** and **Triggers**.
+2. Choose the trigger with the queue's name, and **Edit**.
+3. Switch it off, and save. To start the queue, switch it on again there.
+
+Or with the AWS CLI. The first command shows the trigger's ID, and `--enabled` starts the queue again:
+
+```sh
+aws lambda list-event-source-mappings --function-name <the function's name> --event-source-arn <the queue's ARN>
+aws lambda update-event-source-mapping --uuid <the trigger's ID> --no-enabled
+```
+
+The function may get messages for about 2 minutes more. No tries are used up, but SQS still deletes each
+message 14 days after it was sent. The queue stays stopped through deployments. An alarm goes off, and
+each plan says that the queue is stopped. A new trigger is switched on, so the queue starts again if
+you rename it, if you take its function away and put it back, or if somebody deletes the trigger.
+
+A deployment cannot delete a queue while it has deletion protection. To delete one, set
+`deletion_protection: false` and deploy, and then remove the definition and deploy again. All its messages
+go with it. To take the function away from a queue deletes its set-aside queue, so that needs the same first
+step. If you remove the definition without it, the deployment fails: both queues and their messages stay, but
+the function may not get them any more. Put the definition back, and deploy.
+
+### index Queue
+
+- Description: Messages that were stored, waiting to be made ready for search
+- Function: `enrich`
+- Method: `Index, for a Happened`
+- Events: message-stored from events
+- Connected from: nothing
+
 ## User pools
 
 People log in on Amazon Cognito's own pages, with their email address and a passkey, or a password and
@@ -929,6 +1122,22 @@ Published for other projects:
 - `api/arn`, by addresses
 - `api/url`, by addresses
 
+### enrich (lambda)
+
+Connected from:
+
+- index (queue)
+  - Settings: `message: { type: Happened }`
+
+### events (event-bus)
+
+Connected from:
+
+- index (queue)
+  - Settings: `events: ["message-stored"]`
+- main (dynamodb-table)
+  - Settings: `event: message-stored`, `filter: {"new":{"PK":[{"ends_with":"#LOG"}],"eventNames":[{"has_item":"message.stored"}]}}`, `on: ["added"]`, `reshape: {"account":"${new.account}","commit":"${new.commit}","correlationId":"${new.correlationId}","events":"${new.events}"}`
+
 ### files (s3-bucket)
 
 Connected from:
@@ -939,6 +1148,15 @@ Connected from:
   - Settings: `folder: mail`, `profile: add-only`
 - ingest (lambda)
   - Settings: `folder: mail`, `profile: read-only`
+
+### index (queue)
+
+Connects to:
+
+- enrich (lambda)
+  - Settings: `message: { type: Happened }`
+- events (event-bus)
+  - Settings: `events: ["message-stored"]`
 
 ### ingest (lambda)
 
@@ -1012,6 +1230,11 @@ invocation, and never those of its role, which can do all of the above:
   - `${subject}` is the claim `sub` of the login token, which the API has checked
 
 ### main (dynamodb-table)
+
+Connects to:
+
+- events (event-bus)
+  - Settings: `event: message-stored`, `filter: {"new":{"PK":[{"ends_with":"#LOG"}],"eventNames":[{"has_item":"message.stored"}]}}`, `on: ["added"]`, `reshape: {"account":"${new.account}","commit":"${new.commit}","correlationId":"${new.correlationId}","events":"${new.events}"}`
 
 Connected from:
 

@@ -1,0 +1,9 @@
+kind: policy/queue
+name: queues
+description: How often a message that failed is tried again
+retries:
+  usual:
+    # Five tries. In test they take 2 minutes instead of 81, so that a failure can be tried out.
+    waits_seconds: { default: [60, 300, 900, 3600], dev: [10, 20, 30, 60] }
+defaults:
+  retry: { default: usual }

@@ -1,0 +1,4 @@
+kind: lambda
+name: enrich
+description: Will make stored messages ready for search. So far it only logs their IDs
+memory_mb: 128

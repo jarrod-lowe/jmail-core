@@ -385,7 +385,7 @@ func TestTheLogOfAChange(t *testing.T) {
 		t.Fatalf("the log is %v, with the error %v", page, err)
 	}
 	row := page.Items[0]
-	if !reflect.DeepEqual(row["rules"], listOf("a")) || text(row["who"]) != "user#u1" || strings.Contains(fmt.Sprint(row), "Name") || len(row) != 10 {
+	if !reflect.DeepEqual(row["rules"], listOf("a")) || text(row["who"]) != "user#u1" || strings.Contains(fmt.Sprint(row), "Name") || len(row) != 12 {
 		t.Errorf("the log has %v", row)
 	}
 }

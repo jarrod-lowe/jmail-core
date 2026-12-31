@@ -76,7 +76,7 @@ compare totals. Core's tests after a deployment write them, and store the one me
 | PK (after `A#<acct>#`) | SK | |
 | --- | --- | --- |
 | `STATE` | `META`, `USAGE`, `SET#<type>` | Settings (so far the account's name and language), bytes stored, and type settings |
-| `LOG` | `<time-ordered ID>` | One row a commit: changed IDs, events, who, correlation. Feeds the event bus. Kept 30 days |
+| `LOG` | `<time-ordered ID>` | One row a commit: changed IDs, `events`, `who`. [The commit helper](#commits) adds `account`, `commit` (the same ID as `SK`) and, if there are events, `eventNames`, each of their names once. `correlationId` is there if it came from [a delivery](README.md#running-it). Feeds [the event bus](TYPE-CONTRACT.md#3-events-from-core). Kept 30 days. Rows from before 6.1 lack those four |
 | `LABELS` | `META`, `<label>` | A label you made: `name`, and when it was [`deleted`](CLIENT-NEEDS.md#undoing-a-deleted-label), if it was. [Built-in ones](ORGANISING.md#labels) are in core's release, not here. `META` has only a `rev`, which [changes with any label](#commits) |
 | `OWN` | `<kind>#<value>` | An address the account holds, the name to send as, whether it is the default |
 | `DEV` | `<device>` | **Superseded**, as [no push service is used](CLIENT-NEEDS.md#phone-notifications) (2026-12-31). Where to send [phone notifications](CLIENT-NEEDS.md#phone-notifications), which ones, and how much they say |
@@ -177,8 +177,12 @@ anything about it or its messages changes, and every label row of the thread car
 row says, and month rows, which are only added to. The thread's row must be read. DynamoDB's sums don't wrap at 64 bits,
 so whoever reads a [fingerprint](#sync) takes it modulo 2^64.
 
+**The helper adds to the `LOG` row what an event needs,** so that no change can get it wrong: the account, the row's own ID,
+and a plain list of the names in `events`. rdk's filter needs that list, as it can't look into a list of maps.
+
 **The helper refuses** a commit with no `LOG` row or with two, one that writes a row it neither read nor said it hadn't,
-and one that relies on a row with no `rev`. It has no queries, as a condition can't say that a list has no new row.
+one that relies on a row with no `rev`, and one with an event that has no name. It has no queries, as a condition can't say
+that a list has no new row.
 **So every change to an account's labels writes `LABELS` `META`** (5.5), and reads that before it queries the labels. Of two
 changes at once, one starts again and sees what the other did, so they can't make two labels of one name, or a 201st. That is
 4 rows: `META`, the label, the log, and the repeated request if it is a new label.

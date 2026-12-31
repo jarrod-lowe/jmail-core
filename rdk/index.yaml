@@ -1,0 +1,8 @@
+kind: queue
+name: index
+description: Messages that were stored, waiting to be made ready for search
+connections:
+  events:
+    - events: [message-stored]
+  enrich:
+    - message: { type: Happened }

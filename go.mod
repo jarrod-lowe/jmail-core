@@ -10,6 +10,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider v1.83.1
 	github.com/aws/aws-sdk-go-v2/service/dynamodb v1.76.4
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.117.1
+	github.com/aws/aws-sdk-go-v2/service/sqs v1.53.3
 	github.com/aws/aws-sdk-go-v2/service/ssm v1.86.4
 	github.com/aws/aws-sdk-go-v2/service/sts v1.57.4
 	github.com/aws/smithy-go v1.33.0
@@ -45,7 +46,6 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/internal/s3shared v1.20.15 // indirect
 	github.com/aws/aws-sdk-go-v2/service/signin v1.16.4 // indirect
 	github.com/aws/aws-sdk-go-v2/service/sns v1.48.3 // indirect
-	github.com/aws/aws-sdk-go-v2/service/sqs v1.53.3 // indirect
 	github.com/aws/aws-sdk-go-v2/service/sso v1.41.4 // indirect
 	github.com/aws/aws-sdk-go-v2/service/ssooidc v1.46.4 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect

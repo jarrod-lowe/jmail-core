@@ -158,7 +158,8 @@ func TestWhatRulesCanDoWithLabels(t *testing.T) {
 				t.Fatal("it is in another thread")
 			}
 			w.hasLabels(got.ThreadID, c.want)
-			if (c.skips == "") != (log.Len() == 0) || !strings.Contains(log.String(), c.skips) || strings.Contains(log.String(), "Title") {
+			// One line is always there: that the message was stored.
+			if (c.skips == "") != (strings.Count(log.String(), "\n") == 1) || !strings.Contains(log.String(), c.skips) || strings.Contains(log.String(), "Title") {
 				t.Errorf("the log is %q", log)
 			}
 			if spam := lists.Place(w.rowOf(got.ThreadID)) == "spam"; spam != c.inSpam {

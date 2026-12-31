@@ -1,3 +1,16 @@
 kind: dynamodb-table
 name: main
 description: Everything core stores as rows, in one table
+connections:
+  events:
+    # "Events from core" in docs/design/architecture/TYPE-CONTRACT.md explains it. IDs only, as it goes to others.
+    - event: message-stored
+      filter: # rows of the log that name it, which internal/kernel/commit writes
+        new:
+          PK: [{ ends_with: "#LOG" }]
+          eventNames: [{ has_item: message.stored }]
+      reshape:
+        account: ${new.account}
+        commit: ${new.commit}
+        correlationId: ${new.correlationId}
+        events: ${new.events}

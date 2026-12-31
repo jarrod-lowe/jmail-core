@@ -316,6 +316,9 @@ Clients treat it as opaque. Because it is fixed by the content, file names and r
 
 `commit` on a message that exists:
 
+- **`deliveryId` must hold nothing private,** such as an address, a name or a subject. It is the
+  [`correlationId`](README.md#running-it), so it goes in logs and events as it is. Core can't check that, as it is up to 256
+  characters of any text. A random ID that the source gave is best.
 - **A `deliveryId` seen before** (the last 20 are kept): a retry. Nothing changes, and the stored result
   is returned.
 - **New `deliveryId`:** a second real delivery. Core adds the delivered address. **No [rule](RULES.md) runs, whether
@@ -479,18 +482,25 @@ can make two threads. If each names all of them, as replies to email mostly do, 
 
 ## 3. Events from core
 
-On bus `jmail-core-<env>-events`, source `jmail.core`. A type adds a rule and a queue in its own stack.
+On bus `jmail-core-<env>-events`. A type is to have a queue in its own stack that takes the events it names. **rdk can't do
+that yet for another repo's queue,** so only core's own queues get events so far.
 
-**One bus event for each commit**, holding a list, because one stream row becomes one event:
+**One event for each thing that happened, by name** (the owner, 2027-01-01). On the bus a name has dashes, as in
+`message-stored`. A consumer asks for the names it wants. This **supersedes** one bus event for each commit, whatever was in it.
+
+**So far there is only `message-stored`** (6.1). The others below are added when something needs them. Its body:
 
 ```json
 { "account": "…", "commit": "…", "correlationId": "…",
   "events": [{ "name": "message.stored", "type": "email", "messageId": "…", "threadId": "…" }] }
 ```
 
-A rule matches on `detail.events.name`. The consumer then skips entries that aren't for it. IDs only.
+- **IDs only.** `commit` is the ID of the [log row](DATA-MODEL.md#keys), and `correlationId` is the
+  [`deliveryId`](#message-id-and-duplicates) of the delivery that the commit came from.
+- **`events` is all that the commit did.** The consumer skips entries that aren't for it, by their `name`.
+- **An event can come twice, and in any order.** A repeated delivery gives none, as it stores no message.
 
-| Event | Typical consumer |
+| Entry | Typical consumer |
 | --- | --- |
 | `account.created`, `account.deleted` | A type that keeps account data |
 | `type.settingsChanged` | RSS, to update its schedules |

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -143,6 +144,9 @@ func TestWritesGoThroughTogether(t *testing.T) {
 			logs++
 			if str(i, "event") == "tested" {
 				checkLog(t, i)
+				if i["eventNames"] != nil {
+					t.Error("a change with no events names some")
+				}
 			}
 			continue
 		}
@@ -167,6 +171,38 @@ func checkLog(t *testing.T, i rows.Item) {
 	must(t, err)
 	if left := time.Until(time.Unix(expires, 0)); left < 29*24*time.Hour || left > 30*24*time.Hour {
 		t.Errorf("the log row is kept for %v", left)
+	}
+	if str(i, "account") != "a1" || str(i, "commit") == "" || str(i, "commit") != str(i, rows.SK) {
+		t.Error("the log row doesn't say which change it is, or of which account")
+	}
+}
+
+func eventList(names ...string) types.AttributeValue {
+	list := &types.AttributeValueMemberL{Value: []types.AttributeValue{}}
+	for _, name := range names {
+		list.Value = append(list.Value, &types.AttributeValueMemberM{Value: rows.Item{"name": rows.Text(name)}})
+	}
+	return list
+}
+
+// The filter of the table's events can't look into the list of events, so their names are in a list of their own. Whoever
+// makes a change can't get those fields wrong.
+func TestTheLogNamesItsEvents(t *testing.T) {
+	table := dynamotest.NewTable(t, dynamotest.Faults{})
+	c, _ := committer(table.Server)
+	do(t, c, func(tx *Tx) {
+		tx.Log(rows.Item{"events": eventList("b", "a", "b"), "eventNames": rows.Text("x"), "account": rows.Text("x"), "commit": rows.Text("x")})
+	})
+	do(t, c, func(tx *Tx) { tx.Log(rows.Item{"events": eventList(), "is": rows.Text("without")}) })
+	for _, i := range scan(t, dynamodb.NewFromConfig(table.Config()), tableName) {
+		checkLog(t, i)
+		got, err := textsIn(i["eventNames"])
+		must(t, err)
+		if want := []string{"b", "a"}; str(i, "is") == "" && !slices.Equal(got, want) {
+			t.Errorf("the names are %v", got)
+		} else if str(i, "is") != "" && i["eventNames"] != nil {
+			t.Error("a change with no events names some")
+		}
 	}
 }
 
@@ -254,6 +290,8 @@ func TestMistakesSaveNothing(t *testing.T) {
 		"add and put":           func(tx *Tx) { tx.Add("P", "x", map[string]int64{"n": 1}); tx.PutUnread(item("P", "x")); tx.Log(nil) },
 		"delete and add":        func(tx *Tx) { tx.DeleteUnread("P", "x"); tx.Add("P", "x", map[string]int64{"n": 1}); tx.Log(nil) },
 		"add nothing":           func(tx *Tx) { tx.Add("P", "x", nil); tx.Log(nil) },
+		"events not in a list":  func(tx *Tx) { tx.Log(rows.Item{"events": rows.Text("a")}) },
+		"an event with no name": func(tx *Tx) { tx.Log(rows.Item{"events": eventList("")}) },
 		"no key":                func(tx *Tx) { tx.PutUnread(rows.Item{rows.PK: rows.Text("P")}); tx.Log(nil) },
 	} {
 		t.Run(name, func(t *testing.T) {

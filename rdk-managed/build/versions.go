@@ -10,6 +10,7 @@ var pinned = []pin{
 	{"github.com/aws/aws-sdk-go-v2", "v1.51.3"},
 	{"github.com/aws/aws-sdk-go-v2/config", "v1.34.4"},
 	{"github.com/aws/aws-sdk-go-v2/service/dynamodb", "v1.76.4"},
+	{"github.com/aws/aws-sdk-go-v2/service/sqs", "v1.53.3"},
 	{"github.com/aws/aws-sdk-go-v2/service/sts", "v1.57.4"},
 	{"github.com/aws/smithy-go", "v1.33.0"},
 	{"github.com/santhosh-tekuri/jsonschema/v6", "v6.0.3"},
