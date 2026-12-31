@@ -9,8 +9,10 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownlabels"
 	api "github.com/jarrod-lowe/jmail-core/rdk-managed/api/api"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/lambda/api/limits"
+	"golang.org/x/sync/errgroup"
 )
 
 // ListThreads answers GET /v1/accounts/{acct}/threads, with a page of one list. It has the same answer for
@@ -18,10 +20,9 @@ import (
 func (h *Handler) ListThreads(
 	ctx context.Context, request api.ListThreadsRequest, caller limits.Limits,
 ) (api.ListThreadsReply, error) {
-	if !labels.Is(request.List) {
-		return api.ListThreads400{Body: api.Error{Error: api.ErrorError{
-			Kind: api.ErrorErrorKindInvalidRequest, Fields: []api.ErrorField{{In: api.ErrorFieldInQuery, Name: "list"}},
-		}}}, nil
+	own := ownlabels.IsID(request.List)
+	if !own && !labels.Is(request.List) {
+		return api.ListThreads400{Body: invalid([]api.ErrorField{{In: api.ErrorFieldInQuery, Name: "list"}})}, nil
 	}
 	config, err := caller.OneAccount(ctx, request.Acct)
 	if errors.Is(err, limits.ErrRefused) {
@@ -30,8 +31,26 @@ func (h *Handler) ListThreads(
 	if err != nil {
 		return nil, err
 	}
-	page, err := lists.Read(ctx, dynamodb.NewFromConfig(config), h.table, request.Acct, request.List, orEmpty(request.Before))
-	if err != nil {
+	client := dynamodb.NewFromConfig(config)
+	var page lists.Page
+	group, ctx := errgroup.WithContext(ctx)
+	group.Go(func() (err error) {
+		page, err = lists.Read(ctx, client, h.table, request.Acct, request.List, orEmpty(request.Before))
+		return err
+	})
+	if own {
+		group.Go(func() error {
+			found, err := ownlabels.Find(ctx, client, h.table, request.Acct, request.List)
+			if label, ok := found[request.List]; err == nil && (!ok || !label.Deleted.IsZero()) {
+				err = ownlabels.ErrNone
+			}
+			return err
+		})
+	}
+	switch err := group.Wait(); {
+	case errors.Is(err, ownlabels.ErrNone):
+		return api.ListThreads404{Body: notFound()}, nil
+	case err != nil:
 		return nil, err
 	}
 	return api.ListThreads200{Body: threadPage(page)}, nil

@@ -9,6 +9,7 @@ import (
 
 	"github.com/jarrod-lowe/jmail-core/internal/apitest"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/threads/threadstest"
 	calls "github.com/jarrod-lowe/jmail-core/rdk-managed/api/api"
 )
 
@@ -43,6 +44,25 @@ func TestListThreadsOfAnUnknownList(t *testing.T) {
 	}
 	if len(caller.servers) != 0 {
 		t.Error("it reads the account's rows")
+	}
+}
+
+func TestListThreadsOfAnOwnLabel(t *testing.T) {
+	w := threadstest.New(t, "a1")
+	there, deleted := newLabel(t, w, "k1", "Travel"), newLabel(t, w, "k2", "Shops")
+	labelCall(t, w, removeLabel, deleted, "", "")
+	for list, want := range map[string]struct {
+		status int
+		body   string
+	}{
+		there: {http.StatusOK, `{"more":false,"threads":[]}`}, deleted: {http.StatusNotFound, noSuch},
+		"lb_" + strings.Repeat("a", 26): {http.StatusNotFound, noSuch}, "flagged": {http.StatusOK, `{"more":false,"threads":[]}`},
+	} {
+		reply := sendWith(t, newReader(t, w), getThreads, "list="+list, claims())
+		apitest.Check(t, "listThreads", reply)
+		if reply.Status != want.status || !sameJSON(t, reply.Body, want.body) {
+			t.Errorf("%s: the reply is %d %s", list, reply.Status, reply.Body)
+		}
 	}
 }
 

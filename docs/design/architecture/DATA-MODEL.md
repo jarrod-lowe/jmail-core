@@ -84,7 +84,7 @@ role. Nothing reads them.
 | `VEC` | `<yyyy-mm-dd>` | Vectors by day, for search windows |
 | `WAITING` | `<msg>` | A message in no thread yet: a draft, or one of yours whose [rules are still to run](RULES.md#after-you-save-or-send), with the thread it asks for and its `rev`. Few, so one query finds a thread's, and sync compares them all. Removed by the commit that gives it a thread |
 | `ACTION` | `<id>` | State of a requested action |
-| `IDEM` | `<key>` | A client's request that changed something, by its `Idempotency-Key`: a hash of what it asked for, and the `label` that it made, if it did. For `threads:modify`, `conflicts` has the threads it refused, and `done` how many of its changes are saved while some are left. Kept 24 hours |
+| `IDEM` | `<key>` | A client's request that changed something, by its `Idempotency-Key`: a hash of what it asked for, and the `label` that it made, if it did. For `threads:modify`, `conflicts` and `tooManyLabels` have the threads it refused, and `done` how many of its changes are saved while some are left. Kept 24 hours |
 | `PREP` | `<msg>` | Uploads promised for a message: when, and each file's ID, role, size, hash, media type and charset, which the commit reads. Each try gives it a new `rev`, so a commit notices if the list has changed. One row however many tries, with what the last one promised, removed by the commit. After 21 days, past the longest queue wait, a sweep deletes the files **only if the message row doesn't exist** |
 | `PURGE` | `<due>#<thread or msg>` | A [deletion](#deleting-for-good) under way: `waiting`, or `erasing` |
 | `AI` | `<yyyy-mm>` | Tokens and cost, for the alarm |
@@ -236,9 +236,17 @@ are done, written in the same transaction as each piece. A repeat resumes until 
 **So `threads:modify` works** (5.5), for up to 100 threads. It takes them in the order of the request:
 
 - **A piece has as many threads as fit,** by the rows that each one really needs. Marking a thread is 8: the thread, a
-  message, and a row and a month in each of 3 lists. Moving one is at most 9, and both at once 10. Threads of the same month
-  share the months' rows, which then leaves 4 to 6 for each. The key and the log are 2 more. So 100 threads take from 4
-  to 12 transactions. The helper undoes a thread that turns out not to fit, and the next piece begins with it.
+  message, and a row and a month in each of 3 lists. Moving one is at most 9, and both at once 10. Threads of the same
+  month share the months' rows, which then leaves 4 to 6 for each. Each label on a thread is 2 more, for its list. The
+  key and the log are 2 for the piece. So 100 threads with no labels take from 4 to 12 transactions, and more if they
+  have many. The most for one thread is 57, if all 9 of its labels are swapped for others while it is moved, marked
+  and flagged. The helper undoes a thread that turns out not to fit, and the next piece begins with it.
+- **A label that is put on is checked by its own row** in `LABELS`: that it is there and isn't deleted when the piece
+  is saved. That is one row for each label that the piece really puts on, however many threads get it, so one row for
+  the usual case. `LABELS` `META` would be one row for any number of labels. But it would need a read before the
+  labels', and would make the piece start again whenever any label changes. Taking one off needs no row, as nothing
+  removes a label's row yet. All the labels are looked at before the first piece too, so a request with a wrong one
+  changes nothing.
 - **At most 32 threads are read at a time,** in one call, and the messages to mark in another. A transaction can't hold many
   more, and a thread that was read too early is read again.
 - **The row of the key has `done`,** the number of threads that are changed or refused, until all are. A row with no `done` is of
@@ -274,9 +282,10 @@ worked out from the message, so that an ID is never used again after its thread 
 a message replayed after a restore gets a thread with a new ID. A repeated delivery writes the message, its thread,
 whose `rev` has to change, the thread's label rows and months, which carry that `rev`, and a log row with no events.
 
-**A thread's row has its `labels` as a map,** from each label to its [entry](ORGANISING.md#labels), and its place is one of
-them, whose entry also says where the thread was before (`from`). `unread` and `all` aren't in it, as they are worked out. A thread stored before 3.7 has no `labels` and is in no
-list. There are only made-up ones, in test.
+**A thread's row has its `labels` as a map,** from each label to its [entry](ORGANISING.md#labels), and its place is
+one of them, whose entry also says where the thread was before (`from`). `unread` and `all` aren't in it, as they are
+worked out. A thread is in the list of each label in it, but in trash or spam only in that place's (5.5). A thread
+stored before 3.7 has no `labels` and is in no list. There are only made-up ones, in test.
 
 **What a thread's row shows doesn't depend on which message came first** (the owner, 2026-12-31): the subject of the
 oldest, the preview of the newest, and the last 5 people who wrote to the account, the newest first. If nobody has, they

@@ -10,6 +10,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/modify"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownlabels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/repeats"
 	"github.com/jarrod-lowe/jmail-core/internal/users"
 	api "github.com/jarrod-lowe/jmail-core/rdk-managed/api/api"
@@ -25,7 +26,7 @@ func (h *Handler) ModifyThreads(
 ) (api.ModifyThreadsReply, error) {
 	changes, wrong := changesIn(request.Body.Threads)
 	if len(wrong) > 0 {
-		return api.ModifyThreads400{Body: api.Error{Error: api.ErrorError{Kind: api.ErrorErrorKindInvalidRequest, Fields: wrong}}}, nil
+		return api.ModifyThreads400{Body: invalid(wrong)}, nil
 	}
 	config, user, err := h.changing(ctx, request.Acct, request.Caller, caller)
 	switch {
@@ -39,7 +40,10 @@ func (h *Handler) ModifyThreads(
 
 	results, err := modify.New(dynamodb.NewFromConfig(config), h.table, request.Acct, user.ID, h.listeners(config)).
 		Do(ctx, request.IdempotencyKey, changes)
+	var noLabel *modify.LabelError
 	switch {
+	case errors.As(err, &noLabel):
+		return api.ModifyThreads400{Body: invalid(wrongLabels(noLabel))}, nil
 	case errors.Is(err, repeats.ErrKeyUsed):
 		return api.ModifyThreads409{Body: conflict(api.ErrorField{In: api.ErrorFieldInHeader, Name: "Idempotency-Key"})}, nil
 	case errors.Is(err, commit.ErrConflict), errors.Is(err, modify.ErrUnfinished):
@@ -56,6 +60,8 @@ func (h *Handler) ModifyThreads(
 			continue
 		case r.Conflict:
 			reply.Threads[i].Problem = new(api.ModifiedThreadProblemConflict)
+		case r.TooManyLabels:
+			reply.Threads[i].Problem = new(api.ModifiedThreadProblemTooManyLabels)
 		}
 		reply.Threads[i].Thread = new(listed(*r.Thread))
 	}
@@ -89,7 +95,8 @@ func changesIn(threads []api.ThreadChange) (changes []modify.Change, wrong []api
 			wrong = append(wrong, api.ErrorField{In: api.ErrorFieldInBody, Name: fmt.Sprintf("/threads/%d%s", i, name)})
 		}
 		change := modify.Change{Thread: t.Id, Read: t.Read}
-		if t.Place == nil && t.Read == nil {
+		change.PutOn, change.TakeOff = labelsIn(t.PutOn), labelsIn(t.TakeOff)
+		if t.Place == nil && t.Read == nil && change.PutOn == nil && change.TakeOff == nil {
 			is("") // it asks for nothing
 		}
 		if t.Place != nil {
@@ -105,10 +112,46 @@ func changesIn(threads []api.ThreadChange) (changes []modify.Change, wrong []api
 		if had[t.Id] {
 			is("/id")
 		}
+		named := map[string]bool{}
+		label := func(id, name string, n int) {
+			if named[id] || !labels.IsByHand(id) && !ownlabels.IsID(id) {
+				is(fmt.Sprintf("/%s/%d", name, n))
+			}
+			named[id] = true
+		}
+		for n, id := range change.PutOn {
+			label(id, "putOn", n)
+		}
+		for n, id := range change.TakeOff {
+			label(id, "takeOff", n)
+		}
 		had[t.Id] = true
 		changes = append(changes, change)
 	}
 	return changes, wrong
+}
+
+func labelsIn(ids []api.LabelOnThread) (found []string) {
+	for _, id := range ids {
+		found = append(found, string(id))
+	}
+	return found
+}
+
+// wrongLabels says where the request has the labels that there aren't.
+func wrongLabels(err *modify.LabelError) (wrong []api.ErrorField) {
+	for _, l := range err.Labels {
+		list := "takeOff"
+		if l.On {
+			list = "putOn"
+		}
+		wrong = append(wrong, api.ErrorField{In: api.ErrorFieldInBody, Name: fmt.Sprintf("/threads/%d/%s/%d", l.Change, list, l.Index)})
+	}
+	return wrong
+}
+
+func invalid(fields []api.ErrorField) api.Error {
+	return api.Error{Error: api.ErrorError{Kind: api.ErrorErrorKindInvalidRequest, Fields: fields}}
 }
 
 func conflict(fields ...api.ErrorField) api.Error {

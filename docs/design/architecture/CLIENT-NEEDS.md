@@ -46,7 +46,7 @@ what. **Designed** means another page says how. **Proposed** means it was missin
 | Add a note | `POST /messages` | Designed | 11 |
 | Correct or delete a note, and undo saving one | `PATCH /messages/{id}`, `messages:delete` | [Proposed](#changing-and-deleting-a-note) | 11 |
 | **Labels and rules** | | | |
-| Put on, take off, make and rename labels | `/labels`, `threads:modify` | Making, renaming and deleting are built (5.5). The rest is designed | 5 |
+| Put on, take off, make and rename labels | `/labels`, `threads:modify` | Built (5.5). `flagged` is one that every account has | 5 |
 | Undo deleting a label | `labels:restore` | [Built](#undoing-a-deleted-label) (5.5), but for what rules need | 5, 10 |
 | Build a rule from an email, with matches and near misses | [Rules](RULES.md#making-one) | Designed | 6 |
 | Say what a change to a rule would do before it is saved, such as how many threads would be deleted | [`rules:preview`](RULES.md#making-one) | Designed | 6, 9 |

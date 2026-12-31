@@ -70,21 +70,27 @@ All under `/v1/accounts/{acct}` except the first five.
   nothing after it come twice or be missed. A thread that gets a message goes to the front, where the first page has it. A
   page can have fewer than 50, or none, and `more` still be true. A `before` that core couldn't have made is a 400, and one
   from another list only says where to start.
-- **So far**, `GET /threads` takes `list`, which has to be a place, `all` or `unread`, and `before`. Any other list is a 400.
-  Labels of your own come in part 3 of 5.5, `at` when a client needs to go to a date, and `fields` when one needs that (the owner,
-  2026-12-30). `GET /threads/{id}` takes `content` and `before`. Startup gives who the caller is, by ID and name (2.4), and each account's name,
-  language, [how many threads](CLIENT-NEEDS.md#totals-for-each-place) each place has and how many of them are unread (10.4),
-  and the first page of its inbox. It also gives [the types](#message-types)
-  and which [words](#languages) there are (3.9), and [the places](ORGANISING.md#places) (5.2). Of each account's own labels
-  it gives the `id` and `name` (5.5), in the order of their names, and no counts, as those take a query for each label.
-- **So far** (5.5), `threads:modify` takes up to 100 threads, each once, with `place`, to move it, or `read`, or both. A place
-  has a field of its own, as a thread that core gives has, so nobody can ask for two or for none (the owner, 2026-12-31).
-  Labels to put on and take off get theirs in part 3 of 5.5. **The change to one thread is saved whole or not at all,** but many
-  threads are saved [in several pieces](DATA-MODEL.md#commits). This replaces "all or none", which 5.2 had for its 10. A thread that isn't
-  there has the `problem` `notFound` in its result, and one that [a newer message](ORGANISING.md#moving-a-thread-that-has-just-changed)
-  kept from moving has `conflict`, and isn't marked either. For each of the others the reply has all
-  that a list shows, as it may have changed in other ways since the client looked. If other changes keep getting in the way,
-  or there is no time for all the threads, it is a 409 with no `fields`.
+- **So far**, `GET /threads` takes `list`, which has to be a place, `flagged`, `all`, `unread` or the ID of a label of
+  your own (5.5), and `before`. A label of your own that isn't there or is deleted is a 404, and any other list a 400.
+  `at` comes when a client needs to go to a date, and `fields` when one needs that (the owner, 2026-12-30).
+  `GET /threads/{id}` takes `content` and `before`. Startup gives who the caller is, by ID and name (2.4), and each
+  account's name, language, [how many threads](CLIENT-NEEDS.md#totals-for-each-place) each place has and how many of
+  them are unread (10.4), and the first page of its inbox. It also gives [the types](#message-types) and which
+  [words](#languages) there are (3.9), and [the places](ORGANISING.md#places) (5.2). Of each account's own labels it
+  gives the `id` and `name` (5.5), in the order of their names, and no counts, as those take a query for each label.
+- **So far** (5.5), `threads:modify` takes up to 100 threads, each once, with at least one of `place`, to move it,
+  `read`, `putOn` and `takeOff`. A place has a field of its own, as a thread that core gives has, so nobody can ask
+  for two or for none (the owner, 2026-12-31). `putOn` and `takeOff` are lists of labels, by ID: your own, or
+  `flagged`. One twice, one in both, one that isn't there, one of core's that nobody can put on, and a deleted one in
+  `putOn` are each a 400 that names it, and nothing changes. **The change to one thread is saved whole or not at
+  all,** but many threads are saved [in several pieces](DATA-MODEL.md#commits). This replaces "all or none", which 5.2
+  had for its 10. A thread that isn't there has the `problem` `notFound` in its result, and one that [a newer
+  message](ORGANISING.md#moving-a-thread-that-has-just-changed) kept from moving has `conflict`. One that would have
+  more than 9 of your own labels has `tooManyLabels`. Neither is changed in any way. For each of the others the reply
+  has all that a list shows, as it may have changed in other ways since the client looked. If other changes keep
+  getting in the way, or there is no time for all the threads, it is a 409 with no `fields`.
+- **A thread can have the ID of a label that a client doesn't know,** such as one that is deleted, or a new one of
+  core's. The client leaves it out.
 - **Live updates name the threads of each piece as it is saved,** so other devices can hear of a call of many threads more than once.
 - **Reading a thread doesn't mark it as read.** Only a client knows whether somebody has looked at it.
 - **A thread that isn't there, and one in an account that isn't yours, get the same `notFound`.** So do messages, and any

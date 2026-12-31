@@ -10,6 +10,7 @@ package smoke_test
 import (
 	"crypto/rand"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -223,6 +224,63 @@ func TestCoreModifyThreadsTakesAHundred(t *testing.T) {
 	if now := startup(t).Accounts[0].Totals.Inbox; now.Total != before.Total-2 || now.Unread != before.Unread-2 {
 		t.Errorf("the inbox lost %d threads, and %d unread ones, not 2", before.Total-now.Total, before.Unread-now.Unread)
 	}
+}
+
+// A label and the flag go on a thread and come off, and the lists and counts go by that. In the trash the thread keeps them,
+// and isn't in their lists. It ends with neither, and the label is there as it was.
+func TestCoreModifyThreadsPutsLabelsOn(t *testing.T) {
+	one, two, _ := twoLabels(t)
+	stored := storeMessage(t)
+	arrived := arrivedOf(t, stored.ThreadID)
+	total := func() (int, int) {
+		t.Helper()
+		listed := labels(t)
+		i := slices.IndexFunc(listed, func(l label) bool { return l.ID == one.ID })
+		if i < 0 {
+			t.Fatal("the label isn't listed")
+		}
+		return listed[i].Total, listed[i].Unread
+	}
+	wasTotal, wasUnread := total()
+	change := func(what string, fields map[string]any, status, on, listed int) {
+		t.Helper()
+		fields["id"] = stored.ThreadID
+		reply := modifyThreads(t, madeup.Account, rand.Text(), fields)
+		is(t, what, reply, status)
+		if status == http.StatusOK {
+			var got modifiedThreads
+			reply.JSON(&got)
+			if len(got.Threads) != 1 || got.Threads[0].Thread == nil || got.Threads[0].Problem != "" {
+				t.Fatalf("%s: the thread isn't there, or didn't change", what)
+			}
+			if n := len(got.Threads[0].Thread.Labels) - 1; n != on { // less its place
+				t.Errorf("%s: the thread has %d labels, not %d", what, n, on)
+			}
+		}
+		for _, list := range []string{one.ID, "flagged"} {
+			if inList(t, list, stored.ThreadID) != (listed == 1) {
+				t.Errorf("%s: whether the list of a label has the thread isn't %t", what, listed == 1)
+			}
+		}
+		if now, unread := total(); now != wasTotal+listed || unread != wasUnread+listed {
+			t.Errorf("%s: the label has %d more threads, and %d more unread, not %d", what, now-wasTotal, unread-wasUnread, listed)
+		}
+	}
+	both := []string{one.ID, "flagged"}
+	defer func() { // it isn't a Cleanup, as no request can be made in one
+		off := map[string]any{"id": stored.ThreadID, "takeOff": both}
+		if reply := loggedIn(t).ModifyThreads(marking(madeup.Account, rand.Text(), off)); reply.Status != http.StatusOK {
+			t.Errorf("the labels are still on the thread: the status is %d", reply.Status)
+		}
+	}()
+	change("on", map[string]any{"putOn": both}, http.StatusOK, 2, 1)
+	change("on again, and another off", map[string]any{"putOn": both, "takeOff": []string{two.ID}}, http.StatusOK, 2, 1)
+	change("to the trash", map[string]any{"place": "trash", "arrived": arrived}, http.StatusOK, 2, 0)
+	change("back", map[string]any{"place": "inbox", "arrived": arrived}, http.StatusOK, 2, 1)
+	change("no such label", map[string]any{"putOn": []string{noLabel}}, http.StatusBadRequest, 0, 1)
+	change("a place", map[string]any{"putOn": []string{"desk"}}, http.StatusBadRequest, 0, 1)
+	change("off", map[string]any{"takeOff": both}, http.StatusOK, 0, 0)
+	isNotFound(t, "the list of no such label", loggedIn(t).ListThreads(listOf(madeup.Account, noLabel)))
 }
 
 func TestCoreModifyThreadsToNoPlace(t *testing.T) {
