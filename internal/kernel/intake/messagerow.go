@@ -154,16 +154,21 @@ const onlyFrom = "onlyFrom"
 
 // sender is the address that the message is from, if its type vouches for it.
 func (d *delivery) sender() (contract.Address, bool) {
-	var senders []contract.Address
-	for _, p := range d.envelope.Participants {
-		if p.Role == contract.RoleFrom {
-			senders = append(senders, p.Address)
-		}
-	}
+	senders := d.senders()
 	if d.envelope.SenderVerified != contract.VerifiedYes || len(senders) != 1 {
 		return contract.Address{}, false
 	}
-	return senders[0], true
+	return senders[0].Address, true
+}
+
+// senders are those whom the message says that it is from.
+func (d *delivery) senders() (senders []contract.Participant) {
+	for _, p := range d.envelope.Participants {
+		if p.Role == contract.RoleFrom {
+			senders = append(senders, p)
+		}
+	}
+	return senders
 }
 
 // addressOf reads an address in a thread's row. It has more than these in some places.
@@ -259,12 +264,17 @@ func newestPeople(people []types.AttributeValue) []types.AttributeValue {
 }
 
 func oneMore(value types.AttributeValue) types.AttributeValue {
+	return rows.Number(numberOf(value) + 1)
+}
+
+// numberOf is 0 if there is none.
+func numberOf(value types.AttributeValue) int64 {
 	n, _ := value.(*types.AttributeValueMemberN)
 	if n == nil {
-		return rows.Number(1)
+		return 0
 	}
-	was, _ := strconv.ParseInt(n.Value, 10, 64) // core wrote it
-	return rows.Number(was + 1)
+	is, _ := strconv.ParseInt(n.Value, 10, 64) // core wrote it
+	return is
 }
 
 func mapValue(item rows.Item) types.AttributeValue { return &types.AttributeValueMemberM{Value: item} }

@@ -12,15 +12,16 @@ or a rule instead.
 (the owner, 2026-12-28). [A spike](../../../spikes/rules/README.md) has run this design on invented mail. What it
 couldn't prove is [at the end](#still-open). It is all proposed, except where it names the owner.
 
-**Built so far** (5.3): the list for a message that arrives, with five of [its starting rules](#the-starting-rules), and
-the rules [after everything](#after-everything). The engine is `internal/kernel/rules/rules.go`, and the rules are in two
+**Built so far** (5.3, 5.4 and the start of 6.14): the list for a message that arrives, with six of [its starting
+rules](#the-starting-rules), and the rules [after everything](#after-everything). The engine is `internal/kernel/rules/rules.go`, and the rules are in two
 data files beside it. The modules and the actions are in `internal/kernel/intake/place.go`. The owner agreed on 2026-12-31
 that until later steps need more:
 
 - **Every account runs the rules in core's own file.** Nobody can change a rule yet, so copies would all be the same, and a
   corrected one would reach nobody. Step 6.14 gives each account its copy.
-- **There are only the parts that these rules use:** `is`, `isNot`, `exists` and `missing`, `joinThread` and `moveThread`.
-  Any other ends its rule, and is logged with the rule's ID.
+- **There are all the [comparisons](#conditions),** but only the actions `joinThread`, `moveThread` and `setMessage` with
+  `read`, and the modules `message`, `findThread` and `thread`. They don't give `type`, `text`, `hasFile`, `arrived`,
+  `canSummarise`, `isNew`, `hasOpen` or a timer yet. A step with anything unknown ends its rule, and is logged with the rule's ID.
 - **If the rules' code crashes, an error is logged,** and there is no alarm until step 8.5.
 - **The row of a message says which rule chose its thread, `threadBy`, and which its place, `placeBy`.** Each is `core` for a
   rule after everything. If its thread stayed where it was, there is no `placeBy`.
@@ -338,7 +339,7 @@ twice.
 - **A name belongs to its rule.** So moving or deleting one rule never breaks another.
 - **Each value has a kind,** which the [module's manifest](MODULES.md#the-manifest) gives: `text`, `choice`,
   `address`, `yesNo` (`true` or `false`), `number`, `date` (a day with no time), `time` (a moment), `type` (a message
-  type), a `message`, a reference to a `thread` or `place`, `labels`, a list of them, or `addresses`, a list too. **A
+  type), a `message`, a reference to a `thread` or `place`, `labels`, a list of them, or `addresses` or `texts`, lists too. **A
   `type` is an ID that core gives,** so it is compared with a constant, `{ "id": "email" }`.
 - **A value may be missing,** as when a message has no order number, or the module failed. An action with a missing
   value for any argument is skipped, and the rule goes on.
@@ -377,10 +378,11 @@ nests.
   An exception is one condition. "Except from Moana **and** about invoices" is a rule of its own above, with a `stop`.
 - **`containsNot` doesn't hold for a missing value, unlike `isNot`.** Otherwise "except Family" would act on Family's
   mail whenever the contacts couldn't be read. An empty list isn't missing. It doesn't hold
-  either if what it is compared with is missing, or if the value isn't text or a list.
+  either if what it is compared with is missing or is empty text, or if the value isn't text or a list.
+- **Empty text is never in a text, or at its start or end,** or such a rule would act on everything.
 - **`startsWith` and `endsWith` are for text** (the owner, 2026-12-29): the kinds `text`, `choice` and `address`, and
-  `addresses`, a list. Spaces at either end of the value are ignored. So `message.to endsWith "@club.example"` holds if
-  the message goes to anybody there. Write the `@`, as `"club.example"` alone is also the end of `evilclub.example`.
+  the lists `addresses` and `texts`. Spaces at either end are ignored, of the value and of what it is compared with. So
+  `message.to endsWith "@club.example"` holds if the message goes to anybody there. Write the `@`, as `"club.example"` alone is also the end of `evilclub.example`.
 - **An exception about the sender needs a verified one.** Without that, `message.from` is missing and `contacts` isn't
   called. So `contacts.id missing` and `message.from isNot` hold, even for your sister's real mail if her provider's
   checks fail. "Except Family" doesn't, and leaves that mail alone.
@@ -604,7 +606,7 @@ can hide or trash a whole conversation. A careful rule looks first:
 ```text
 rule newsletters "Newsletters"
   run message message=trigger.message
-  if message.domain is "news.example"
+  if message.domains contains "news.example"
   run thread thread=message.thread
   if thread.place isNot ["inbox", "now", "listen", "desk", "think", "day"]
   moveThread thread=message.thread place=archive
@@ -953,7 +955,7 @@ The handler relies on none of these to be safe. They catch mistakes. A rule is r
 - it moves a thread to `day` and sets no timer (proposed)
 - a list is compared with anything but `contains`, `containsNot`, `exists`, `missing`, `startsWith` or `endsWith`, or
   `atLeast` is given anything but a number
-- `startsWith` or `endsWith` is given a value that isn't text, a choice, an address or a list of addresses, or is
+- `startsWith` or `endsWith` is given a value that isn't text, a choice, an address or a list of addresses or texts, or is
   compared with anything but text, or with empty text, which every value starts with
 - it has an action before its first `if`
 - its action [isn't for its trigger](#order-and-stop)
