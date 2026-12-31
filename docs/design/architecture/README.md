@@ -180,7 +180,7 @@ All Go on `provided.al2023`, arm64, no VPC.
 | core | `may-listen` | AppSync Events, when somebody starts to listen | Decides [who hears of an account's changes](PROTOCOL.md#live-updates). It reads who has which account, and nothing else |
 | core | `ingest` | HTTP API `/sys/v1/*`, IAM | Apart from `api` so a bad `api` release can't stop mail |
 | core | `enrich` | SQS `index`, SQS `summarise` | Embeds, writes vectors, writes summaries |
-| core | `jobs` | SQS `jobs`, Scheduler, Step Functions | Purge, export, account setup, [rules for what you save](RULES.md#after-you-save-or-send), daily sweep. Alone holds the Object Lock bypass |
+| core | `jobs` | SQS `jobs`, Scheduler, Step Functions | Purge, export, account setup, [rules for what you save](RULES.md#after-you-save-or-send), daily sweep |
 | email | `receive` | SQS `received` | Parses, uploads, calls `ingest` |
 
 Seven: the five of the candidate, `clients` and `may-listen`. **0.3 adds `send` and `outcomes` to `jmail-email`.** RSS would bring one
@@ -458,6 +458,7 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | 62. Mail for a thread in spam | The rules decide what joins one, and not a check in core. The starting rule "More spam" lets in only more from the one verified sender (2026-12-31). [How](DATA-MODEL.md#trash-spam-and-new-mail) |
 | 63. What a client has seen | Messages that come in to a thread have numbers, and a client gives back the last one that it had, not a time (2026-12-31). [How](ORGANISING.md#moving-a-thread-that-has-just-changed) |
 | 64. Unread | Whatever comes in makes its thread unread, even with an earlier time than what was read. A rule says so, "New mail is unread" (2026-12-31). [How](DATA-MODEL.md#read-state) |
+| 65. Deleting locked files | No function does it. What you delete is gone after a known time, and a lock is an exception to that (2026-12-31). [How](DATA-MODEL.md#a-locked-file-goes-later). That `jobs` may bypass Object Lock is superseded |
 | Storage | [Invariant 2](#invariants) |
 
 ## Checks to build in
@@ -475,7 +476,7 @@ Each check has [the starting rules](RULES.md#the-starting-rules) unchanged, unle
 | `GetScopedCredentials` | Works in Sydney from the pinned Go SDK. First call timed |
 | Full-text index | Created with all ten fields and confirmed as `ENHANCED`. Terraform has no setting for it, so account setup creates it from Go |
 | Upload link into the locked bucket | Accepted with a signed SHA-256 checksum and `If-None-Match: *` |
-| Purge | Only tombstones left in DynamoDB, and nothing in any S3 version or vectors, with replies arriving and indexing under way throughout. No reply lost, and an old delivery sent again stays deleted |
+| Purge | Only tombstones left in DynamoDB, no vectors, and no files in S3 but old versions that [the bucket will remove](DATA-MODEL.md#a-locked-file-goes-later), with replies arriving and indexing under way throughout. No reply lost, and an old delivery sent again stays deleted |
 | Direct delete | Survives the event, the daily job and retries for 7 days, and an undo brings it back. The same for closing an account, with mail that came meanwhile |
 | Reply before original | One thread, whichever arrives first |
 | Mail for a thread in spam | More from its one verified sender joins it. Mail from anybody else, or that may be forged, is in a thread of its own in `inbox`, and so are the answers to it. The same if the thread has ever had mail from two addresses, or any that wasn't verified. With "More spam" off, all of it is in `inbox` |
