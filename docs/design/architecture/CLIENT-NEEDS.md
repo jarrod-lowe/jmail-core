@@ -23,7 +23,7 @@ what. **Designed** means another page says how. **Proposed** means it was missin
 | Have core's words, and the types', in one language | [`GET /v1/words`](PROTOCOL.md#languages) | Built | 3 |
 | Keep its own settings on every device | [App settings](PROTOCOL.md#settings-for-each-app) | Designed | 10 |
 | Follow changes made on another device, and work offline | `sync`, `threads:get`, live updates | Designed | 10 |
-| Notify a phone | Push | [Proposed](#phone-notifications) | 13 |
+| Notify a person, only while the app is open | Live updates | [To settle](#phone-notifications) | 13 |
 | **Sort new mail** | | | |
 | List what is new, with a summary | `GET /threads`, [summaries](README.md#background-work) | Designed | 3, 7 |
 | Tell a person from a shop or a machine, and what belongs together | [`senderKind` and `about`](ORGANISING.md#who-sent-it-and-what-its-about) | Designed | 5 |
@@ -234,6 +234,11 @@ An action of `jmail-email`, `unsubscribe`, which a message has only when the sen
   rule can.
 
 ### Phone notifications
+
+**Notifications come only while the app is open** (the owner, 2026-12-31), and the app shows them itself when [a live
+update](PROTOCOL.md#live-updates) comes. **So the push service, the `notify` Lambda, `/devices` and the signing key below
+are superseded.** The rules still say what to notify about. The rest is settled when
+[goal 13](../IMPLEMENTATION-PLAN.md#goal-13-notifications) starts.
 
 A new Lambda, `notify`, listens to the bus and uses Web Push. The [starting rules](RULES.md#the-starting-rules)
 "Notify" and "Notify when it's back" say which messages and threads count, and [others](RULES.md#actions) can say

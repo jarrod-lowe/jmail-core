@@ -82,7 +82,8 @@ Later features, not designed for yet but not to be ruled out:
 - Automatic rules that archive or flag messages as they arrive. Rules that label
   have [been designed](architecture/RULES.md) (2026-12-27).
 - Bulk import of existing history from Gmail. Its summaries are made up front (2026-12-26).
-- Push notifications to phones.
+- Push notifications to phones. **Decided:** notifications come only while the app is open, so there is no push
+  (2026-12-31).
 - Programmatic access for scripts or AI assistants, with scoped tokens.
 - Calendar invites in email.
 - AI help beyond summaries, such as sorting or prioritising.

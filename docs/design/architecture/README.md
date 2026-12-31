@@ -407,7 +407,7 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | 11. Places and labels | Two separate things. Labels are for narrowing searches, mostly put on by rules, and by hand when needed (2026-12-27). **Superseded inside core by 15.** People still see two things |
 | 12. Rules | The user picks which details to match and what each looks like (2026-12-27). [How](RULES.md#conditions). Extended by 16 and 17 |
 | 13. App settings | A separate store for each app, known from its login (2026-12-27). [How](PROTOCOL.md#settings-for-each-app) |
-| 14. Phone notifications | What they say is each user's choice, for each device (2026-12-27). [How](CLIENT-NEEDS.md#phone-notifications) |
+| 14. Phone notifications | What they say is each user's choice, for each device (2026-12-27). **That they come by push is superseded:** they come only while the app is open, which shows them itself (2026-12-31). [How](CLIENT-NEEDS.md#phone-notifications) |
 | 15. Places are labels | One concept in core. A place is a label that a thread has exactly one of, which core enforces (2026-12-27). [How](ORGANISING.md) |
 | 16. Default rules | What places, trash and spam do is in rules, not in special code. The safeguards stay in core (2026-12-27). [Which](RULES.md#the-starting-rules). **That they are special, and can't be removed, is superseded by 43** |
 | 17. What your own rules may do | Add labels, archive, and move to any other place, [trash and spam](RULES.md#trash-and-spam) included (2026-12-27). [How](RULES.md#when-your-rule-moves-a-thread). That they can't delete for good is **superseded by 53**, and that trash and spam are only for new threads by **55** |
@@ -546,6 +546,6 @@ Each check has [the starting rules](RULES.md#the-starting-rules) unchanged, unle
 | Plugins for rules: orders, builds, bills, spam checking | A repo each, with [one function that core calls](MODULES.md#plugins-from-other-repos) |
 | Rules that send, such as an automatic reply | Core: [a message of a type that sends](RULES.md#later-sending) |
 | Rules that act on more than an arriving message | [The rules](RULES.md) already have a **when**. They must not read summaries |
-| Phone notifications | A core consumer of the bus. [Proposed](CLIENT-NEEDS.md#phone-notifications) |
+| Notifications | The open app shows them, on [a live update](PROTOCOL.md#live-updates). [To settle](CLIENT-NEEDS.md#phone-notifications) |
 | Scripts and assistants | Scoped tokens on `/v1`, through a second authoriser |
 | Shared accounts | More membership rows. Read state is by account, so personal read state would need new rows |
