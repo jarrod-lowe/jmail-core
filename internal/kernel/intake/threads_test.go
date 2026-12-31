@@ -4,6 +4,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,11 +17,17 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/awstest"
 	"github.com/jarrod-lowe/jmail-core/internal/dynamotest"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
 func someone(role contract.Role, name string) contract.Participant {
 	return contract.Participant{Role: role, Name: name, Address: contract.Address{Kind: "madeup", Value: name + "@madeup.example"}}
+}
+
+// about is what the nth message of a conversation is about.
+func about(n int) *contract.About {
+	return &contract.About{Key: "thing", Name: "A thing", State: contract.StateBad, Says: "Try " + strconv.Itoa(n) + " failed", Link: "https://madeup.example/" + strconv.Itoa(n)}
 }
 
 // said is the nth message of a conversation, from this person to me and everybody else. It names all those before it.
@@ -31,6 +38,7 @@ func said(t *testing.T, n int, from string) *message {
 	e.DedupeKey, e.Title, e.Preview = "key"+strconv.Itoa(n), "Title "+strconv.Itoa(n), "Preview "+strconv.Itoa(n)
 	e.SortAt = time.Date(2026, 12, 31, 23, 58+n, 0, 0, time.UTC) // so the third is in the next month
 	e.Participants = []contract.Participant{someone(contract.RoleFrom, from), someone(contract.RoleTo, "me"), someone(contract.RoleTo, "list")}
+	e.SenderKind, e.About = contract.SenderNotification, about(n)
 	e.Threading = contract.Threading{Own: "k" + strconv.Itoa(n)}
 	for before := n - 1; before >= 0; before-- {
 		e.Threading.Joins = append(e.Threading.Joins, "k"+strconv.Itoa(before))
@@ -102,6 +110,12 @@ func TestAConversationIsOneThreadInAnyOrder(t *testing.T) {
 				"first": at(0), "last": at(3), "arrived": rows.Number(4), "lastAt": rows.Number(said(t, 3, "").envelope.SortAt.UnixMilli()),
 				"people": listOf([]types.AttributeValue{who("carl", 3), who("ana", 2), who("ben", 1)}),
 				"unread": boolean(true), "unreadNumbers": listOf([]types.AttributeValue{rows.Number(1), rows.Number(4)}), "count": rows.Number(4), "types": mapValue(rows.Item{"madeup": rows.Number(4)}),
+				"newestIn": mapValue(rows.Item{
+					"last": at(3), "senderKind": rows.Text("notification"), "about": mapValue(rows.Item{
+						"key": rows.Text("thing"), "name": rows.Text("A thing"), "state": rows.Text("bad"),
+						"says": rows.Text("Try 3 failed"), "link": rows.Text("https://madeup.example/3"),
+					}),
+				}),
 				"labels": mapValue(rows.Item{"inbox": mapValue(rows.Item{"by": rows.Text("core"), "at": rows.Number(now.UnixMilli())})}),
 			})
 			// Only these go by which came first.
@@ -196,6 +210,50 @@ func TestSuspectMailJoinsNothing(t *testing.T) {
 	}
 	if ids[0] == ids[1] || ids[1] == ids[2] || ids[0] == ids[2] {
 		t.Errorf("the threads are %v", ids)
+	}
+}
+
+// The thread says what its newest message that came in does, by its time, whichever is stored first.
+func TestAThreadSaysWhoItsNewestIsFrom(t *testing.T) {
+	nothing := func(e *contract.Envelope) { e.SenderKind, e.About = "", nil }
+	mine := func(e *contract.Envelope) { e.Direction = contract.DirectionOut }
+	for name, c := range map[string]struct {
+		change map[int]func(*contract.Envelope)
+		kind   contract.SenderKind
+		about  *contract.About
+	}{
+		"all say":                   {nil, contract.SenderNotification, about(2)},
+		"the newest says nothing":   {map[int]func(*contract.Envelope){2: nothing}, contract.SenderUnknown, nil},
+		"the newest is of a person": {map[int]func(*contract.Envelope){2: func(e *contract.Envelope) { e.SenderKind, e.About = contract.SenderPerson, nil }}, contract.SenderPerson, nil},
+		"an older says nothing":     {map[int]func(*contract.Envelope){1: nothing}, contract.SenderNotification, about(2)},
+		"the newest is mine":        {map[int]func(*contract.Envelope){2: mine}, contract.SenderNotification, about(1)},
+		"the first is mine":         {map[int]func(*contract.Envelope){0: mine}, contract.SenderNotification, about(2)},
+		"all are mine":              {map[int]func(*contract.Envelope){0: mine, 1: mine, 2: mine}, contract.SenderUnknown, nil},
+	} {
+		together := 0
+		for _, order := range orders(3) {
+			w := newWorld(t)
+			var thread string // of the second message. One of mine is only in it if it was there first
+			for _, n := range order {
+				m := said(t, n, "ana")
+				if change := c.change[n]; change != nil {
+					change(&m.envelope)
+				}
+				if _, got := w.stores(m); n == 1 {
+					thread = got.ThreadID
+				}
+			}
+			row := w.rowOf(thread)
+			if w.number(row["count"]).Int64() == 3 {
+				together++
+			}
+			if kind, is := lists.Sender(row[lists.NewestIn]); kind != c.kind || !reflect.DeepEqual(is, c.about) {
+				t.Errorf("%s, %v: it is of the kind %s, about %+v", name, order, kind, is)
+			}
+		}
+		if together == 0 && name != "all are mine" || together < 6 && !strings.HasSuffix(name, "mine") {
+			t.Errorf("%s: all three were in one thread only %d times", name, together)
+		}
 	}
 }
 

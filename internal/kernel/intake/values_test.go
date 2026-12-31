@@ -84,6 +84,10 @@ func TestWhatARuleKnowsOfAMessage(t *testing.T) {
 		"no domains": {func(e *contract.Envelope) { e.Participants[0].Domains = nil }, rules.Values{
 			"from": "ana@madeup.example", "claimedFrom": "ana@madeup.example", "to": []any{"me@madeup.example"}, "toCount": 1.0,
 		}},
+		"of a kind that nothing says": {func(e *contract.Envelope) { e.SenderKind = "" }, rules.Values{
+			"senderKind": "unknown", "from": "ana@madeup.example", "domains": domains, "claimedFrom": "ana@madeup.example", "claimedDomains": domains,
+			"to": []any{"me@madeup.example"}, "toCount": 1.0,
+		}},
 		"nobody and no subject": {func(e *contract.Envelope) { e.Participants, e.Title = nil, "" }, rules.Values{
 			"subject": "", "to": []any{}, "toCount": 0.0,
 		}},
@@ -97,7 +101,7 @@ func TestWhatARuleKnowsOfAMessage(t *testing.T) {
 			got := gives(t, "message")
 			check := func(when, thread string) {
 				t.Helper()
-				want := rules.Values{"subject": "Title 0", "incoming": true, "suspect": false}
+				want := rules.Values{"subject": "Title 0", "incoming": true, "suspect": false, "senderKind": "notification"}
 				maps.Copy(want, c.want)
 				if thread != "" {
 					want["thread"] = rules.ID(thread)
@@ -115,6 +119,23 @@ func TestWhatARuleKnowsOfAMessage(t *testing.T) {
 			check("at a move", stored.ThreadID)
 		})
 	}
+}
+
+// A move runs the rules again only for where the thread goes. They see the kind of sender that the message has by now.
+func TestAMoveLeavesTheKindOfSender(t *testing.T) {
+	w := newWorld(t)
+	w.has(append([]rules.Rule{{ID: "r", Steps: []rules.Step{sets(map[string]any{"senderKind": "person"})}}}, starting()...)...)
+	row, stored := w.stores(said(t, 0, "ana"))
+	was := w.rowOf(stored.ThreadID)
+	got := gives(t, "message")
+	w.has(rules.Rule{ID: "r", Steps: []rules.Step{
+		sets(map[string]any{"senderKind": "bulk", "read": true}), {Run: "message", Args: map[string]any{"message": ref("trigger.message")}},
+	}})
+	after := w.again(stored.ThreadID, "archive", needed(row))
+	if kind := (*got)[0]["senderKind"]; kind != "person" {
+		t.Errorf("a rule is told %v", kind)
+	}
+	same(t, "the thread", rows.Item{"newestIn": after[lists.NewestIn], "unread": after["unread"]}, rows.Item{"newestIn": was[lists.NewestIn], "unread": was["unread"]})
 }
 
 // A row has only the first of very many, and an exception must not go by those alone.

@@ -176,15 +176,25 @@ millisecond, and one that core got late, whose time is earlier than what the cli
 ## Who sent it, and what it's about
 
 A client may want to treat a friend, a shop and a build server differently, or put together several notifications
-about the same thing. A type gives core two things to make that possible, both in [the
-envelope](TYPE-CONTRACT.md#the-envelope):
+about the same thing. Core keeps two things about each message to make that possible. Its type can give both in [the
+envelope](TYPE-CONTRACT.md#the-envelope), and a rule can set them with [`setMessage`](RULES.md#setting-a-field-of-the-message):
 
 - **`senderKind`**: `person`, `organisation`, `bulk`, `notification` or `unknown`. It is a guess, so core never uses
-  it to decide where a thread goes. `unknown` may well be a person.
+  it to decide where a thread goes. A rule may, as [`message.senderKind`](MODULES.md#built-in-modules). `unknown` may well
+  be a person, and is what clients and rules get if nothing says.
 - **`about`**, for a notification: a `key` for the thing, its name, how it stands (`good`, `bad`, `waiting` or
   `none`, with the sender's own words for it), and one link.
 
-The thread row holds both, from its latest incoming message. Threads with the same `about.key` stay separate threads.
+**Only a module for a service knows that service's messages** (the owner, 2026-12-31), such as the later module `github`. A
+rule finds the emails that are from GitHub, runs that module, and sets what it gave. So no type, and nothing else in core,
+knows about GitHub. That a type such as [email](EMAIL.md#what-email-supplies) has a table of services is **superseded**.
+
+**The thread row holds both, from its newest incoming message.** The newest is by its time, as for the preview, so it
+doesn't matter which was stored first. If that one is about nothing, so is the thread, even if an older one was about
+something. Your own messages change nothing. Threads with the same `about.key` stay separate threads.
+
+**Clients get both, on a message and on a thread** (5.8). So far a rule can set `senderKind`, and `about` comes with the
+module `github`.
 
 **A stranger can write all of this.** Core takes only an `https` link, and fetches nothing from it. It can't make a
 client show which site the link goes to. The status is what the email said when it was sent, and may be out of date.

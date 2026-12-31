@@ -5,7 +5,10 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"maps"
+	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -568,6 +571,81 @@ func TestAMessageInAnUnreadThreadFromBeforeThis(t *testing.T) {
 	}
 }
 
+func sets(fields map[string]any) rules.Step {
+	args := map[string]any{"message": ref("trigger.message")}
+	maps.Copy(args, fields)
+	return rules.Step{Do: "setMessage", Args: args}
+}
+
+// The first rule to set each field decides about that one. Its kind of sender replaces the type's guess.
+func TestARuleThatSetsTheKindOfSender(t *testing.T) {
+	person, bulk, both := map[string]any{"senderKind": "person"}, map[string]any{"senderKind": "bulk"}, map[string]any{"read": true, "senderKind": "bulk"}
+	for name, c := range map[string]struct {
+		fields []map[string]any // one for each rule
+		kind   contract.SenderKind
+		read   bool
+	}{
+		"none":                     {nil, contract.SenderNotification, false},
+		"one":                      {[]map[string]any{person}, contract.SenderPerson, false},
+		"both at once":             {[]map[string]any{both}, contract.SenderBulk, true},
+		"the first counts":         {[]map[string]any{person, bulk}, contract.SenderPerson, false},
+		"each field by itself":     {[]map[string]any{person, both}, contract.SenderPerson, true},
+		"the other way round":      {[]map[string]any{{"read": false}, both}, contract.SenderBulk, false},
+		"unknown is a choice too":  {[]map[string]any{{"senderKind": "unknown"}, bulk}, contract.SenderUnknown, false},
+		"a kind that there isn't":  {[]map[string]any{{"read": true, "senderKind": "robot"}, bulk}, contract.SenderBulk, false},
+		"an ID is no kind":         {[]map[string]any{{"read": true, "senderKind": id("person")}}, contract.SenderNotification, false},
+		"a read that can't be":     {[]map[string]any{{"read": "yes", "senderKind": "person"}}, contract.SenderNotification, false},
+		"nothing to set":           {[]map[string]any{{}, person}, contract.SenderPerson, false},
+		"it isn't the rule's mail": {[]map[string]any{{"message": id("another"), "senderKind": "person"}}, contract.SenderNotification, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			var all []rules.Rule
+			for i, fields := range c.fields {
+				all = append(all, rules.Rule{ID: "r" + strconv.Itoa(i), Steps: []rules.Step{sets(fields)}})
+			}
+			w.has(append(all, starting()...)...)
+			row, got := w.stores(said(t, 0, "ana"))
+			w.isRead(got, c.read, c.read)
+			if kind, is := lists.Sender(mapValue(row)); kind != c.kind || !reflect.DeepEqual(is, about(0)) {
+				t.Errorf("the message is of the kind %s, about %+v", kind, is)
+			}
+			if kind, is := lists.Sender(w.rowOf(got.ThreadID)[lists.NewestIn]); kind != c.kind || !reflect.DeepEqual(is, about(0)) {
+				t.Errorf("the thread is of the kind %s, about %+v", kind, is)
+			}
+		})
+	}
+}
+
+// When a change has to start over, the rules see what the type said, and not what they set the time before.
+func TestTheKindOfSenderWhenACommitStartsOver(t *testing.T) {
+	w := newWorld(t)
+	was, kinds := modules["message"], []any{}
+	modules["message"] = func(p *placing, ctx context.Context, args rules.Values) (rules.Values, error) {
+		if len(kinds) == 0 { // the rules change meanwhile
+			_, err := w.ruleChanger().Change(ctx, "other", ownrules.Change{Name: new("Another name")})
+			w.must(err)
+		}
+		values, err := was(p, ctx, args)
+		kinds = append(kinds, values["senderKind"])
+		return values, err
+	}
+	defer func() { modules["message"] = was }()
+	message := map[string]any{"message": ref("trigger.message")}
+	w.hasStored(
+		ownrules.Rule{ID: "mine", When: ownrules.Arrives, Name: "Mine", Steps: []ownrules.Step{
+			{Run: "message", Args: message}, {If: []any{"message.senderKind", "is", []any{"notification"}}},
+			{Do: "setMessage", Args: map[string]any{"message": ref("trigger.message"), "senderKind": "person"}},
+		}},
+		ownrules.Rule{ID: "other", When: ownrules.Arrives, Name: "Other", Steps: []ownrules.Step{{Run: "message", Args: message}}},
+	)
+	row, _ := w.stores(said(t, 0, "ana"))
+	first := len(slices.DeleteFunc(slices.Clone(kinds), func(kind any) bool { return kind != "notification" }))
+	if first != 2 || text(row["senderKind"]) != "person" {
+		t.Errorf("the rules saw %v, and the kind is %s", kinds, text(row["senderKind"]))
+	}
+}
+
 // Mail that a rule starts a thread in spam with has no keys either, though its type didn't suspect it.
 func TestSpamByARuleHasNoKeys(t *testing.T) {
 	w := newWorld(t)
@@ -614,6 +692,20 @@ func TestTheRulesCrash(t *testing.T) {
 				t.Error("it isn't in the inbox, or its thread was chosen by something else")
 			}
 		})
+	}
+}
+
+// If core's own rules crash, nothing that the rules above them decided about the message counts.
+func TestACrashLeavesTheMessageAsItCame(t *testing.T) {
+	modules["crash"] = func(*placing, context.Context, rules.Values) (rules.Values, error) { panic("made up") }
+	defer delete(modules, "crash")
+	after(t, rules.Rule{ID: "crash", Steps: []rules.Step{{Run: "crash"}}})
+	w := newWorld(t)
+	w.has(rules.Rule{ID: "r", Steps: []rules.Step{sets(map[string]any{"read": true, "senderKind": "person"})}})
+	row, got := w.stores(said(t, 0, "ana"))
+	w.isRead(got, false, false)
+	if kind := text(row["senderKind"]); kind != "notification" {
+		t.Errorf("it is of the kind %s", kind)
 	}
 }
 

@@ -102,6 +102,7 @@ func shown(m threads.Message) api.Message {
 		Id: m.ID, Type: m.Type, Direction: api.MessageDirection(m.Direction), SortAt: m.SortAt, Title: m.Title,
 		Participants: make([]api.MessageParticipant, len(m.Participants)), ParticipantCount: m.ParticipantCount,
 		DeliveredTo: append([]string{}, m.DeliveredTo...), Read: m.Read, SenderVerified: api.MessageSenderVerified(m.SenderVerified),
+		SenderKind: api.SenderKind(m.SenderKind), About: aboutOf(m.About),
 		Suspect: m.Suspect, Truncated: m.Truncated, Lossy: m.Lossy, Files: make([]api.MessageFile, len(m.Files)),
 		FileCount: m.FileCount, Content: api.MessageContent{Version: m.Version()},
 	}

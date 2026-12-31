@@ -1267,7 +1267,7 @@
             "type": "string"
           },
           "why": {
-            "description": "What is wrong there, as a code. So far only the calls that save a rule give it, and not if the value is of another\nform than this document says. New ones may come, so a client needs an answer to one that it doesn't know:\n\n- `missing`: it has to be there, and `empty`: there has to be something in it\n- `malformed`: it isn't in one of the forms that there are\n- `tooLong` and `tooMany`: it is over a limit\n- `reserved`: the ID means something else to core, and `taken`: another rule has it\n- `unknownEvent`: no rules run on that event yet\n- `unknownModule`, `unknownAction`, `unknownComparison`: there is none of that name\n- `unknownArgument`: the module or the action doesn't take it\n- `unknownValue`: no step above gives a value of that name, and nor does the event\n- `wrongKind`: a value of that kind can't be there, or can't be compared like that\n- `notThere`: it is the ID of nothing that can be there. For a `position`, no other rule of the list has it. For a\n  `from`, no default rule has it\n- `notCurrent`: the default rule has another version now\n- `needsReference`: it is an ID, and has to be a value that a step above or the event gives\n- `needsTimer`: nothing can be moved to that place without a timer, and no rule can set one yet\n",
+            "description": "What is wrong there, as a code. So far only the calls that save a rule give it, and not if the value is of another\nform than this document says. New ones may come, so a client needs an answer to one that it doesn't know:\n\n- `missing`: it has to be there, and `empty`: there has to be something in it. `missing` at a step's `args` is for an\n  action that needs at least one of several\n- `malformed`: it isn't in one of the forms that there are\n- `tooLong` and `tooMany`: it is over a limit\n- `reserved`: the ID means something else to core, and `taken`: another rule has it\n- `unknownEvent`: no rules run on that event yet\n- `unknownModule`, `unknownAction`, `unknownComparison`: there is none of that name\n- `unknownArgument`: the module or the action doesn't take it\n- `unknownValue`: no step above gives a value of that name, and nor does the event\n- `wrongKind`: a value of that kind can't be there, or can't be compared like that\n- `notThere`: it is the ID of nothing that can be there, or a choice that there isn't. For a `position`, no other\n  rule of the list has it. For a `from`, no default rule has it\n- `notCurrent`: the default rule has another version now\n- `needsReference`: it is an ID, and has to be a value that a step above or the event gives\n- `needsTimer`: nothing can be moved to that place without a timer, and no rule can set one yet\n",
             "examples": [
               "unknownValue"
             ],
@@ -1628,6 +1628,9 @@
       "ListedThread": {
         "description": "What a list shows of a thread",
         "properties": {
+          "about": {
+            "$ref": "#/components/schemas/MessageAbout"
+          },
           "arrived": {
             "description": "Goes up by one for each message that comes in to it. To move it or mark it read, give this back, so that core knows\nwhich messages the client had. Use it for nothing else\n",
             "examples": [
@@ -1719,6 +1722,9 @@
             "pattern": "^[A-Z2-7]{26,}$",
             "type": "string"
           },
+          "senderKind": {
+            "$ref": "#/components/schemas/SenderKind"
+          },
           "subject": {
             "description": "It may be empty",
             "examples": [
@@ -1755,6 +1761,7 @@
           "subject",
           "people",
           "preview",
+          "senderKind",
           "unread",
           "lastAt",
           "count",
@@ -1880,6 +1887,9 @@
       "Message": {
         "description": "A message of any type",
         "properties": {
+          "about": {
+            "$ref": "#/components/schemas/MessageAbout"
+          },
           "content": {
             "$ref": "#/components/schemas/MessageContent"
           },
@@ -1983,6 +1993,9 @@
             ],
             "type": "boolean"
           },
+          "senderKind": {
+            "$ref": "#/components/schemas/SenderKind"
+          },
           "senderVerified": {
             "description": "Whether its type can vouch for who it says it is from",
             "enum": [
@@ -2044,12 +2057,66 @@
           "deliveredTo",
           "read",
           "senderVerified",
+          "senderKind",
           "suspect",
           "truncated",
           "lossy",
           "files",
           "fileCount",
           "content"
+        ],
+        "type": "object"
+      },
+      "MessageAbout": {
+        "description": "The thing that a notification is about, such as a build, and how that stood. Left out if nothing says. For a thread, it\nis that of the newest message that came in. A stranger can write all of it. It is as things were when the message was\nsent, and may be out of date\n",
+        "properties": {
+          "key": {
+            "description": "The same for each message about the same thing",
+            "examples": [
+              "made-up-thing"
+            ],
+            "type": "string"
+          },
+          "link": {
+            "description": "Where to see it, always with `https`. Left out if there is none. It can go to any site, and core fetches nothing from\nit\n",
+            "examples": [
+              "https://madeup.example/thing"
+            ],
+            "pattern": "^https://[!-~]+$",
+            "type": "string"
+          },
+          "name": {
+            "description": "What the thing is called",
+            "examples": [
+              "A thing"
+            ],
+            "type": "string"
+          },
+          "says": {
+            "description": "The sender's own words for the state. Left out if there are none",
+            "examples": [
+              "Passed"
+            ],
+            "type": "string"
+          },
+          "state": {
+            "description": "How it stood. `waiting` is for somebody or something, and `none` is for a thing that has no such state",
+            "enum": [
+              "good",
+              "bad",
+              "waiting",
+              "none"
+            ],
+            "examples": [
+              "good"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "state"
         ],
         "type": "object"
       },
@@ -3157,6 +3224,20 @@
         ],
         "maxLength": 40,
         "pattern": "^[a-z]+\\.[A-Za-z]+$",
+        "type": "string"
+      },
+      "SenderKind": {
+        "description": "What sort of sender a message has. It is a guess, by its type or by a rule, and `unknown` may well be a person. For a\nthread, it is that of the newest message that came in\n",
+        "enum": [
+          "person",
+          "organisation",
+          "bulk",
+          "notification",
+          "unknown"
+        ],
+        "examples": [
+          "person"
+        ],
         "type": "string"
       },
       "Startup": {

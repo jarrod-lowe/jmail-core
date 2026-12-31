@@ -37,6 +37,7 @@ func readFrom(t *testing.T, w *threadstest.World, thread, before string) (thread
 
 func TestReadGivesAMessageAsItIs(t *testing.T) {
 	w := threadstest.New(t, "a1")
+	about := &contract.About{Key: "k", Name: "A thing", State: contract.StateBad, Says: "Failed", Link: "https://madeup.example/1"}
 	stored := w.Store(saying("Hello"), func(e *contract.Envelope, files *[]intake.File) {
 		e.SenderVerified, e.Title = contract.VerifiedYes, "A title"
 		e.Participants = []contract.Participant{
@@ -46,6 +47,7 @@ func TestReadGivesAMessageAsItIs(t *testing.T) {
 		e.DeliveredTo = []string{"me"}
 		e.Variables = map[string]any{"suspect": true, "other": "x"}
 		e.Hints = contract.Hints{Truncated: true, Lossy: true}
+		e.SenderKind, e.About = contract.SenderNotification, about
 		f := threadstest.File("p1", "attachment")
 		f.Charset = "utf-8"
 		*files = append(*files, f)
@@ -57,7 +59,13 @@ func TestReadGivesAMessageAsItIs(t *testing.T) {
 	if thread.ID != stored.ThreadID || thread.Subject != "A title" || !thread.Unread || thread.Rev == "" || thread.More || len(thread.Messages) != 1 {
 		t.Fatalf("the thread is %+v", thread)
 	}
+	if thread.SenderKind != contract.SenderNotification || !reflect.DeepEqual(thread.About, about) {
+		t.Errorf("the thread is of the kind %s, about %+v", thread.SenderKind, thread.About)
+	}
 	got := thread.Messages[0]
+	if got.SenderKind != contract.SenderNotification || !reflect.DeepEqual(got.About, about) {
+		t.Errorf("the message is of the kind %s, about %+v", got.SenderKind, got.About)
+	}
 	version := got.Version()
 	if len(version) != 64 {
 		t.Errorf("the version is %q", version)

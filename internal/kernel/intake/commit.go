@@ -310,6 +310,9 @@ func (d *delivery) addMessage(ctx context.Context, tx *commit.Tx) (string, error
 		return "", err
 	}
 	message[threadBy] = rows.Text(p.threadBy)
+	if p.senderKind != "" {
+		message["senderKind"] = rows.Text(string(p.senderKind))
+	}
 	if p.found != nil && p.found.Other != "" && thread == p.found.Thread {
 		message[alsoIn] = rows.Text(p.found.Other)
 	}
@@ -337,6 +340,7 @@ func (d *delivery) addMessage(ctx context.Context, tx *commit.Tx) (string, error
 		message[arrived], member[arrived] = rows.Number(number), rows.Number(number)
 	}
 	tx.Put(message)
+	d.sentBy(after, message)
 	d.addTo(after, tx.Rev(), number, p.read)
 	tx.Put(after)
 	if err := lists.Update(tx, d.account, thread, before, after); err != nil {

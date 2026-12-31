@@ -42,7 +42,7 @@ func moves(place string) ownrules.Step {
 // kinds is what each kind of value in a rule is, as a module gives it.
 var kinds = map[ownrules.Kind]func(any) bool{
 	ownrules.Thread: isA[rules.ID], ownrules.Place: isA[rules.ID],
-	ownrules.Text: isA[string], ownrules.Number: isA[float64], ownrules.YesNo: isA[bool],
+	ownrules.Text: isA[string], ownrules.SenderKind: isA[string], ownrules.Number: isA[float64], ownrules.YesNo: isA[bool],
 	ownrules.Labels: isListOf[rules.ID], ownrules.Texts: isListOf[string],
 }
 

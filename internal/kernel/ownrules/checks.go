@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownlabels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/rules"
@@ -69,22 +70,24 @@ const (
 	Number  Kind = "number"
 	YesNo   Kind = "yesNo"
 
+	SenderKind Kind = "senderKind" // one of a few texts, so it can be written, and compared only as a whole
+
 	ThreadToJoin  Kind = "threadToJoin"  // a thread, or a new one
 	PlaceToMoveTo Kind = "placeToMoveTo" // the ID of a place, and not a value, as that could be one that needs a timer
 )
 
 var holds = map[Kind]Kind{Labels: Label, Texts: Text} // what each list does
 
-// Does is what a module or an action takes and gives. It needs all that it takes, so far.
+// Does is what a module or an action takes and gives. It needs all that it Takes, and at least one of AnyOf, if it has those.
 type Does struct {
-	Takes, Gives map[string]Kind
+	Takes, AnyOf, Gives map[string]Kind
 }
 
 // Modules and Actions are those that there are. The package intake has their code, and a test there that these are right.
 var (
 	Modules = map[string]Does{
 		"message": {Takes: map[string]Kind{"message": Message}, Gives: map[string]Kind{
-			"incoming": YesNo, "suspect": YesNo, "automatic": YesNo, "subject": Text, "from": Text, "domains": Texts,
+			"incoming": YesNo, "suspect": YesNo, "automatic": YesNo, "senderKind": SenderKind, "subject": Text, "from": Text, "domains": Texts,
 			"claimedFrom": Text, "claimedDomains": Texts, "to": Texts, "toCount": Number, "thread": Thread,
 		}},
 		"findThread": {Takes: map[string]Kind{"message": Message}, Gives: map[string]Kind{
@@ -102,7 +105,7 @@ var (
 		"moveThread":    {Takes: map[string]Kind{"thread": Thread, "place": PlaceToMoveTo}},
 		"labelThread":   {Takes: map[string]Kind{"thread": Thread, "label": Label}},
 		"unlabelThread": {Takes: map[string]Kind{"thread": Thread, "label": Label}},
-		"setMessage":    {Takes: map[string]Kind{"message": Message, "read": YesNo}},
+		"setMessage":    {Takes: map[string]Kind{"message": Message}, AnyOf: map[string]Kind{"read": YesNo, "senderKind": SenderKind}},
 	}
 	// events are what each trigger gives.
 	events = map[string]map[string]Kind{Arrives: {"message": Message}}
@@ -198,7 +201,11 @@ func (c *checker) does(at, form, name string, args map[string]any, all map[strin
 	}
 	for _, arg := range slices.Sorted(maps.Keys(args)) {
 		place := at + "/args/" + strings.NewReplacer("~", "~0", "/", "~1").Replace(arg)
-		if wanted, takes := what.Takes[arg]; takes {
+		wanted, takes := what.Takes[arg]
+		if !takes {
+			wanted, takes = what.AnyOf[arg]
+		}
+		if takes {
 			c.value(place, args[arg], wanted)
 		} else {
 			c.add(place, unknownArgument)
@@ -208,6 +215,10 @@ func (c *checker) does(at, form, name string, args map[string]any, all map[strin
 		if _, has := args[arg]; !has {
 			c.add(at+"/args/"+arg, missing)
 		}
+	}
+	isOne := func(arg string) bool { _, has := args[arg]; return has }
+	if len(what.AnyOf) > 0 && !slices.ContainsFunc(slices.Collect(maps.Keys(what.AnyOf)), isOne) {
+		c.add(at+"/args", missing)
 	}
 	// Only the steps below can use what it gives, and not its own arguments.
 	c.gives[name] = what.Gives
@@ -270,6 +281,12 @@ func (c *checker) value(at string, written any, wanted Kind) {
 	var got Kind
 	switch v := written.(type) {
 	case string:
+		if wanted == SenderKind {
+			if !IsSenderKind(v) {
+				c.add(at, notThere)
+			}
+			return
+		}
 		if utf8.RuneCountInString(v) > longestText {
 			c.add(at, tooLong)
 		}
@@ -329,6 +346,13 @@ func (c *checker) id(at, id string, wanted Kind) {
 	default:
 		c.add(at, wrongKind)
 	}
+}
+
+// IsSenderKind says whether this is one of the kinds of sender that there are.
+func IsSenderKind(kind string) bool {
+	return slices.Contains([]contract.SenderKind{
+		contract.SenderPerson, contract.SenderOrganisation, contract.SenderBulk, contract.SenderNotification, contract.SenderUnknown,
+	}, contract.SenderKind(kind))
 }
 
 // isThreadID says whether this is written as the ID of a thread is, which is rand.Text in small letters.

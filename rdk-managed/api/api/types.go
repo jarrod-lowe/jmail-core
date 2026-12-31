@@ -158,7 +158,8 @@ type ErrorField struct {
 	// What is wrong there, as a code. So far only the calls that save a rule give it, and not if the value is of another
 	// form than this document says. New ones may come, so a client needs an answer to one that it doesn't know:
 	//
-	// - `missing`: it has to be there, and `empty`: there has to be something in it
+	// - `missing`: it has to be there, and `empty`: there has to be something in it. `missing` at a step's `args` is for an
+	// action that needs at least one of several
 	// - `malformed`: it isn't in one of the forms that there are
 	// - `tooLong` and `tooMany`: it is over a limit
 	// - `reserved`: the ID means something else to core, and `taken`: another rule has it
@@ -167,8 +168,8 @@ type ErrorField struct {
 	// - `unknownArgument`: the module or the action doesn't take it
 	// - `unknownValue`: no step above gives a value of that name, and nor does the event
 	// - `wrongKind`: a value of that kind can't be there, or can't be compared like that
-	// - `notThere`: it is the ID of nothing that can be there. For a `position`, no other rule of the list has it. For a
-	// `from`, no default rule has it
+	// - `notThere`: it is the ID of nothing that can be there, or a choice that there isn't. For a `position`, no other
+	// rule of the list has it. For a `from`, no default rule has it
 	// - `notCurrent`: the default rule has another version now
 	// - `needsReference`: it is an ID, and has to be a value that a step above or the event gives
 	// - `needsTimer`: nothing can be moved to that place without a timer, and no rule can set one yet
@@ -345,7 +346,9 @@ type ListedThread struct {
 	// Who wrote its messages, or who they went to if they are from the account. Not always all of them
 	People []Person `json:"people"`
 	// How a message starts. It may be empty
-	Preview string `json:"preview"`
+	Preview    string        `json:"preview"`
+	SenderKind SenderKind    `json:"senderKind"`
+	About      *MessageAbout `json:"about,omitzero"`
 	// Whether the thread is unread
 	Unread bool `json:"unread"`
 	// When its latest message reached us or was sent, in UTC
@@ -388,6 +391,8 @@ type Message struct {
 	Read bool `json:"read"`
 	// Whether its type can vouch for who it says it is from
 	SenderVerified MessageSenderVerified `json:"senderVerified"`
+	SenderKind     SenderKind            `json:"senderKind"`
+	About          *MessageAbout         `json:"about,omitzero"`
 	// Its type thinks that it is forged or spam
 	Suspect bool `json:"suspect"`
 	// Something of it was cut to fit a limit when it was stored
@@ -400,6 +405,38 @@ type Message struct {
 	FileCount int64          `json:"fileCount"`
 	Content   MessageContent `json:"content"`
 }
+
+// MessageAbout is components.schemas.MessageAbout in the API's document.
+//
+// The thing that a notification is about, such as a build, and how that stood. Left out if nothing says. For a thread, it
+// is that of the newest message that came in. A stranger can write all of it. It is as things were when the message was
+// sent, and may be out of date
+type MessageAbout struct {
+	// The same for each message about the same thing
+	Key string `json:"key"`
+	// What the thing is called
+	Name string `json:"name"`
+	// How it stood. `waiting` is for somebody or something, and `none` is for a thing that has no such state
+	State MessageAboutState `json:"state"`
+	// The sender's own words for the state. Left out if there are none
+	Says *string `json:"says,omitzero"`
+	// Where to see it, always with `https`. Left out if there is none. It can go to any site, and core fetches nothing from
+	// it
+	Link *string `json:"link,omitzero"`
+}
+
+// MessageAboutState is components.schemas.MessageAbout.properties.state in the API's document.
+//
+// How it stood. `waiting` is for somebody or something, and `none` is for a thing that has no such state
+type MessageAboutState string
+
+// The values of MessageAboutState.
+const (
+	MessageAboutStateGood    MessageAboutState = "good"
+	MessageAboutStateBad     MessageAboutState = "bad"
+	MessageAboutStateWaiting MessageAboutState = "waiting"
+	MessageAboutStateNone    MessageAboutState = "none"
+)
 
 // MessageContent is components.schemas.MessageContent in the API's document.
 //
@@ -803,6 +840,21 @@ type RuleSteps []RuleStep
 //
 // The event that the rule runs on. So far there is only `message.arrives`
 type RuleTrigger string
+
+// SenderKind is components.schemas.SenderKind in the API's document.
+//
+// What sort of sender a message has. It is a guess, by its type or by a rule, and `unknown` may well be a person. For a
+// thread, it is that of the newest message that came in
+type SenderKind string
+
+// The values of SenderKind.
+const (
+	SenderKindPerson       SenderKind = "person"
+	SenderKindOrganisation SenderKind = "organisation"
+	SenderKindBulk         SenderKind = "bulk"
+	SenderKindNotification SenderKind = "notification"
+	SenderKindUnknown      SenderKind = "unknown"
+)
 
 // Startup is components.schemas.Startup in the API's document.
 //

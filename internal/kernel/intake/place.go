@@ -1,6 +1,7 @@
 package intake
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"fmt"
@@ -44,6 +45,8 @@ type placing struct {
 	again             bool // whether the message was there, and only its thread's place is to be decided
 	cut               bool // whether the message has more participants than the envelope here does
 	readBy            string
+	senderKind        contract.SenderKind // what the message's type said, or a rule. Empty if nothing did
+	senderKindBy      string
 	looked            map[string]bool // the threads that rules looked at, less those that were free then
 }
 
@@ -63,7 +66,7 @@ var (
 // placed runs the rules. Whatever they do, the message has a thread after it, and that a place.
 func (d *delivery) placed(ctx context.Context, tx *commit.Tx, finder *threading.Finder) (*placing, error) {
 	p := &placing{delivery: d, tx: tx, finder: finder, fresh: strings.ToLower(rand.Text()),
-		labels: map[string]labelling{}, looked: map[string]bool{}}
+		senderKind: d.envelope.SenderKind, labels: map[string]labelling{}, looked: map[string]bool{}}
 	if d.envelope.Direction == contract.DirectionIn { // the rules for one of the account's own come in step 11.7
 		var err error
 		if p.own, err = ownrules.Running(ctx, tx, d.dynamo, d.table, d.account, ownrules.Arrives); err != nil {
@@ -75,7 +78,7 @@ func (d *delivery) placed(ctx context.Context, tx *commit.Tx, finder *threading.
 		return nil, err
 	}
 	if crashed {
-		p.read = false
+		p.read, p.senderKind = false, d.envelope.SenderKind
 	}
 	if crashed || p.thread == "" || p.place == "" {
 		p.thread, p.threadBy = p.fresh, lists.ByCore
@@ -100,7 +103,8 @@ func PlaceAgain(
 		}
 		was := lists.Place(thread)
 		p := &placing{delivery: d, tx: tx, own: own, found: &threading.Found{Thread: id}, thread: id, place: was, again: true, looked: looked,
-			cut: int64(len(list(message["participants"]))) < numberOf(message[participantCountName])}
+			senderKind: d.envelope.SenderKind,
+			cut:        int64(len(list(message["participants"]))) < numberOf(message[participantCountName])}
 		crashed, err := p.runAll(ctx)
 		if err != nil {
 			return nil, err
@@ -116,13 +120,13 @@ func PlaceAgain(
 }
 
 // PlaceAgainNeeds are the parts of a message's row that the modules of rules need.
-var PlaceAgainNeeds = []string{rows.PK, "direction", "title", "participants", participantCountName, "senderVerified", "variables"}
+var PlaceAgainNeeds = []string{rows.PK, "direction", "title", "participants", participantCountName, "senderVerified", "senderKind", "variables"}
 
 // envelopeOf gives what those parts have of a message's envelope.
 func envelopeOf(message rows.Item) contract.Envelope {
 	e := contract.Envelope{
 		Direction: contract.Direction(text(message["direction"])), SenderVerified: contract.Verified(text(message["senderVerified"])),
-		Title: text(message["title"]), Variables: map[string]any{},
+		SenderKind: contract.SenderKind(text(message["senderKind"])), Title: text(message["title"]), Variables: map[string]any{},
 	}
 	for _, p := range list(message["participants"]) { // the senders are first, so a cut list has them
 		one := contract.Participant{Role: contract.Role(text(fields(p)["role"])), Address: addressOf(fields(p)["address"])}
@@ -182,6 +186,7 @@ func (p *placing) run(ctx context.Context, list []rules.Rule, by string) (crashe
 // ofMessage takes the message, and gives what every message has, of whatever type:
 //   - incoming, suspect and automatic: true or false. The last two are missing if its type didn't say.
 //   - subject: text, which can be empty.
+//   - senderKind: what sort of sender it has, as a rule above or its type said, or unknown.
 //   - from: the address of the sender, and domains: a list with the domain of that, and those above it that have the same
 //     owner. Only if it is sure who the sender is.
 //   - claimedFrom and claimedDomains: the same, of the first sender that the message names, whoever sent it.
@@ -191,7 +196,8 @@ func (p *placing) run(ctx context.Context, list []rules.Rule, by string) (crashe
 // Domains are missing if the type gave none. So are to and toCount when a move runs the rules again for a message with so many
 // participants that its row hasn't all.
 func (p *placing) ofMessage(context.Context, rules.Values) (rules.Values, error) {
-	values := rules.Values{"incoming": p.envelope.Direction == contract.DirectionIn, "subject": p.envelope.Title}
+	values := rules.Values{"incoming": p.envelope.Direction == contract.DirectionIn, "subject": p.envelope.Title,
+		"senderKind": string(cmp.Or(p.senderKind, contract.SenderUnknown))}
 	for _, name := range []string{contract.VariableSuspect, contract.VariableAutomatic} {
 		if yes, ok := p.envelope.Variables[name].(bool); ok {
 			values[name] = yes
@@ -376,15 +382,24 @@ func (p *placing) move(_ context.Context, by string, args rules.Values) (rules.V
 	return nil, nil
 }
 
-// set takes message and read, which is true or false. It marks the message read or unread, unless a rule above did. Later
-// steps add other fields.
+// set takes message, and at least one of these. It sets each of them that no rule above did, or none if anything is wrong.
+//   - read: true or false.
+//   - senderKind: one of those that there are.
 func (p *placing) set(_ context.Context, by string, args rules.Values) (rules.Values, error) {
-	read, ok := args["read"].(bool)
-	if !ok {
+	read, hasRead := args["read"].(bool)
+	kind, hasKind := args["senderKind"].(string)
+	wrong := args["read"] != nil && !hasRead || args["senderKind"] != nil && !ownrules.IsSenderKind(kind)
+	if wrong || !hasRead && !hasKind {
 		return nil, rules.ErrUnknown
 	}
-	if p.readBy == "" && idOf(args["message"]) == p.message {
+	if idOf(args["message"]) != p.message || p.again { // of one that is there, only its thread's place is to be decided
+		return nil, nil
+	}
+	if hasRead && p.readBy == "" {
 		p.read, p.readBy = read, by
+	}
+	if hasKind && p.senderKindBy == "" {
+		p.senderKind, p.senderKindBy = contract.SenderKind(kind), by
 	}
 	return nil, nil
 }

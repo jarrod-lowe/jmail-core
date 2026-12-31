@@ -43,6 +43,12 @@ func TestTheMistakesInSteps(t *testing.T) {
 			`,{"do":"joinThread","args":{"message":{"ref":"trigger.message"},"thread":{"id":"new"}}},` +
 			`{"do":"moveThread","args":{"thread":{"ref":"joinThread.thread"},"place":{"id":"spam"}}}`, nil},
 
+		"what setMessage sets": {asksMessage + `,{"do":"setMessage","args":{"message":{"ref":"trigger.message"},"senderKind":"person"}},` +
+			`{"do":"setMessage","args":{"message":{"ref":"trigger.message"},"read":false,"senderKind":"unknown"}},` +
+			`{"do":"setMessage","args":{"message":{"ref":"trigger.message"},"senderKind":{"ref":"message.senderKind"}}}`, nil},
+		"a kind of sender": {asksMessage + `,{"if":["message.senderKind","is",["organisation","bulk"]]},{"if":["message.senderKind","isNot",["notification"]]},` +
+			`{"if":["message.senderKind","exists"]}`, nil},
+
 		// These do nothing, or too much, but it is clear what they say. That is up to whoever makes the rule.
 		"an action before any if": {asksMessage + `,{"do":"setMessage","args":{"message":{"ref":"trigger.message"},"read":true}}`, nil},
 		"steps after a stop":      {`{"stop":true},` + asksMessage + `,` + ifIncoming, nil},
@@ -71,6 +77,27 @@ func TestTheMistakesInSteps(t *testing.T) {
 			[]Mistake{{"/steps/4/if/0", unknownValue}}},
 		"the arguments": {above + `{"do":"moveThread","args":{"a/b~":1,"thread":{"ref":"trigger.message"}}}`,
 			[]Mistake{{"/steps/3/args/a~1b~0", unknownArgument}, {"/steps/3/args/thread", wrongKind}, {"/steps/3/args/place", missing}}},
+		"nothing to set": {asksMessage + `,{"do":"setMessage","args":{"message":{"ref":"trigger.message"}}},` +
+			`{"do":"setMessage","args":{"message":{"ref":"trigger.message"},"about":"a"}},{"do":"setMessage"}`,
+			[]Mistake{
+				{"/steps/1/args", missing}, {"/steps/2/args/about", unknownArgument}, {"/steps/2/args", missing},
+				{"/steps/3/args/message", missing}, {"/steps/3/args", missing},
+			}},
+		"what can't be set": {asksMessage + `,{"do":"setMessage","args":{"message":{"ref":"trigger.message"},"read":"yes","senderKind":"robot"}},` +
+			`{"do":"setMessage","args":{"message":{"ref":"trigger.message"},"senderKind":"Person"}},` +
+			`{"do":"setMessage","args":{"message":{"ref":"trigger.message"},"senderKind":{"ref":"message.subject"}}},` +
+			`{"do":"setMessage","args":{"message":{"ref":"trigger.message"},"senderKind":{"id":"person"}}},` +
+			`{"do":"setMessage","args":{"message":{"ref":"trigger.message"},"senderKind":true}}`,
+			[]Mistake{
+				{"/steps/1/args/read", wrongKind}, {"/steps/1/args/senderKind", notThere}, {"/steps/2/args/senderKind", notThere},
+				{"/steps/3/args/senderKind", wrongKind}, {"/steps/4/args/senderKind", wrongKind}, {"/steps/5/args/senderKind", wrongKind},
+			}},
+		"what a kind of sender can't be compared with": {
+			asksMessage + `,{"if":["message.senderKind","is",["person","friend",{"ref":"message.subject"}]]},{"if":["message.senderKind","startsWith",["p"]]},` +
+				`{"if":["message.subject","is",[{"ref":"message.senderKind"}]]}`,
+			[]Mistake{
+				{"/steps/1/if/2/1", notThere}, {"/steps/1/if/2/2", wrongKind}, {"/steps/2/if/1", wrongKind}, {"/steps/3/if/2/0", wrongKind},
+			}},
 		"no arguments": {`{"run":"message"}`, []Mistake{{"/steps/0/args/message", missing}}},
 		"places that it can't move to": {above + `{"do":"moveThread","args":{"thread":{"ref":"message.thread"},"place":{"id":"day"}}}`,
 			[]Mistake{{"/steps/3/args/place", needsTimer}}},

@@ -2352,6 +2352,9 @@
     },
     "schema.ListedThread": {
       "properties": {
+        "about": {
+          "$ref": "#/$defs/schema.MessageAbout"
+        },
         "arrived": {
           "$ref": "#/$defs/int64",
           "minimum": 0,
@@ -2394,6 +2397,9 @@
           "pattern": "^[A-Z2-7]{26,}$",
           "type": "string"
         },
+        "senderKind": {
+          "$ref": "#/$defs/schema.SenderKind"
+        },
         "subject": {
           "type": "string"
         },
@@ -2413,6 +2419,7 @@
         "subject",
         "people",
         "preview",
+        "senderKind",
         "unread",
         "lastAt",
         "count",
@@ -2425,6 +2432,9 @@
     },
     "schema.Message": {
       "properties": {
+        "about": {
+          "$ref": "#/$defs/schema.MessageAbout"
+        },
         "content": {
           "$ref": "#/$defs/schema.MessageContent"
         },
@@ -2476,6 +2486,9 @@
         "read": {
           "type": "boolean"
         },
+        "senderKind": {
+          "$ref": "#/$defs/schema.SenderKind"
+        },
         "senderVerified": {
           "enum": [
             "yes",
@@ -2513,12 +2526,45 @@
         "deliveredTo",
         "read",
         "senderVerified",
+        "senderKind",
         "suspect",
         "truncated",
         "lossy",
         "files",
         "fileCount",
         "content"
+      ],
+      "type": "object"
+    },
+    "schema.MessageAbout": {
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "link": {
+          "pattern": "^https://[!-~]+$",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "says": {
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "good",
+            "bad",
+            "waiting",
+            "none"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "name",
+        "state"
       ],
       "type": "object"
     },
@@ -3067,6 +3113,16 @@
     "schema.RuleTrigger": {
       "maxLength": 40,
       "pattern": "^[a-z]+\\.[A-Za-z]+$",
+      "type": "string"
+    },
+    "schema.SenderKind": {
+      "enum": [
+        "person",
+        "organisation",
+        "bulk",
+        "notification",
+        "unknown"
+      ],
       "type": "string"
     },
     "schema.Startup": {

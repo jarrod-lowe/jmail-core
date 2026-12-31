@@ -108,7 +108,8 @@ All under `/v1/accounts/{acct}` except the first five.
   from a measurement on another machine, 2026-12-31). A body that there is no room for is marked `leftOut`, and a client asks
   for it by itself. If even the messages alone don't fit, there are fewer, and `more` is true. A single body may take the
   whole 6 MB. The largest that core stores can take more, if it is nearly all characters such as `<`. Then the HTML goes, and
-  after it the end of the text, and `cut` is true.
+  after it the end of the text, and `cut` is true. The 50 threads of a list take at most 4.6 MB, if all that strangers wrote
+  in them is as long as it can be, and such characters.
 - **A list gives each thread as it is now.** If one changes while core reads the list, it is in its new position, or
   left out if it has gone from the list. So a page can have fewer than 50 while there are more.
 - **A generic client can handle any type** from the common fields and `display`. A client that knows
@@ -264,7 +265,7 @@ doesn't know.
 
 | `why` | |
 | --- | --- |
-| `missing`, `empty` | It has to be there, or there has to be something in it |
+| `missing`, `empty` | It has to be there, or there has to be something in it. `missing` at a step's `args` is for an action that needs at least one of several |
 | `malformed` | It isn't in one of the forms that there are, or isn't written as an ID of that kind is |
 | `tooLong`, `tooMany` | It is over a limit |
 | `reserved`, `taken` | The ID means something else to core, or another rule has it. `taken` is a 409 |
@@ -273,7 +274,7 @@ doesn't know.
 | `unknownArgument` | The module or the action doesn't take it |
 | `unknownValue` | No step above gives a value of that name, and nor does the event |
 | `wrongKind` | A value of that kind can't be there, or can't be compared like that |
-| `notThere` | It is the ID of nothing that can be there. For a `position`, no other rule of the list has it. For a `from`, no starting rule has it |
+| `notThere` | It is the ID of nothing that can be there, or a choice that there isn't, such as a `senderKind`. For a `position`, no other rule of the list has it. For a `from`, no starting rule has it |
 | `notCurrent` | The starting rule has another version now |
 | `needsReference` | It is the ID of a message, and has to be a value that a step above or the event gives |
 | `needsTimer` | Nothing can be moved to that place without a timer, and no rule can set one yet |

@@ -20,6 +20,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/apitest"
 	"github.com/jarrod-lowe/jmail-core/internal/dynamotest"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/intake"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/threads/threadstest"
 	calls "github.com/jarrod-lowe/jmail-core/rdk-managed/api/api"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/lambda/api/limits"
@@ -132,6 +133,83 @@ func TestGetThreadWithItsText(t *testing.T) {
 	}
 	if m = threadOf(t, w, stored.ThreadID, "").Messages[0]; m.Content.Body != nil || m.Content.LeftOut != nil {
 		t.Error("the body comes without being asked for")
+	}
+}
+
+// A client is told who sent it and what it is about, on the message and on its thread, in each call that gives those.
+func TestWhoSentItAndWhatItIsAbout(t *testing.T) {
+	link := "https://madeup.example/thing"
+	for name, c := range map[string]struct {
+		kind  contract.SenderKind
+		about *contract.About
+		want  string
+	}{
+		"nothing says": {"", nil, `{"senderKind":"unknown"}`},
+		"a person":     {contract.SenderPerson, nil, `{"senderKind":"person"}`},
+		"with the least": {contract.SenderNotification, &contract.About{Key: "k", Name: "A thing", State: contract.StateNone},
+			`{"senderKind":"notification","about":{"key":"k","name":"A thing","state":"none"}}`},
+		"with everything": {contract.SenderNotification, &contract.About{Key: "k", Name: "A thing", State: contract.StateBad, Says: "Failed", Link: link},
+			`{"senderKind":"notification","about":{"key":"k","name":"A thing","state":"bad","says":"Failed","link":"` + link + `"}}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := threadstest.New(t, "a1")
+			stored := w.Store(saying("Hello", ""), func(e *contract.Envelope, _ *[]intake.File) { e.SenderKind, e.About = c.kind, c.about })
+			type sender struct {
+				SenderKind any `json:"senderKind"`
+				About      any `json:"about,omitempty"`
+			}
+			var thread struct {
+				Thread   sender
+				Messages []sender
+			}
+			var list struct{ Threads []sender }
+			for call, into := range map[string]any{"getThread": &thread, "listThreads": &list} {
+				route, path, query := getThread, map[string]string{"acct": "a1", "thread": stored.ThreadID}, ""
+				if call == "listThreads" {
+					route, path, query = getThreads, map[string]string{"acct": "a1"}, "list=inbox"
+				}
+				reply := sendTo(t, newReader(t, w), route, path, query, claims())
+				apitest.Check(t, call, reply)
+				if err := json.Unmarshal([]byte(reply.Body), into); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for where, got := range map[string][]sender{"thread": {thread.Thread}, "messages": thread.Messages, "list": list.Threads} {
+				if written, err := json.Marshal(got); err != nil || !sameJSON(t, string(written), "["+c.want+"]") {
+					t.Errorf("in the %s, it is %s: %v", where, written, err)
+				}
+			}
+		})
+	}
+}
+
+// longestThread has the longest of everything that a stranger can write in it, in characters that take the most room.
+func longestThread() lists.Thread {
+	long := func(n int) string { return strings.Repeat("<", n) }
+	thread := lists.Thread{
+		ID: madeUpThread, Rev: madeUpRev, Subject: long(1000), Preview: long(500), LastAt: threadstest.At, Place: "inbox",
+		SenderKind: contract.SenderOrganisation, Types: map[string]int64{},
+		About: &contract.About{Key: long(1000), Name: long(500), State: contract.StateWaiting, Says: long(200), Link: "https://" + long(2040)},
+	}
+	for range 5 {
+		thread.People = append(thread.People, lists.Person{Kind: strings.Repeat("k", 32), Value: long(1000), Name: long(500)})
+	}
+	for range 11 { // the most that a person or a rule can put on, and its place
+		thread.Labels = append(thread.Labels, lists.Label{ID: travel, By: strings.Repeat("r", 40), At: threadstest.At})
+	}
+	return thread
+}
+
+func TestAPageOfTheLongestThreadsFits(t *testing.T) {
+	thread := longestThread()
+	page := lists.Page{More: true, Next: "001798589700123-" + madeUpThread}
+	for range 50 {
+		page.Threads = append(page.Threads, thread)
+	}
+	size, about := sizeOf(threadPage(page)), sizeOf(aboutOf(thread.About))
+	t.Logf("AWS gets %d bytes, of which %d are what the threads are about", size, 50*about)
+	if size > maxContentReply {
+		t.Errorf("AWS gets %d bytes, and takes 6 MB", size)
 	}
 }
 

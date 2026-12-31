@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownlabels"
@@ -72,6 +73,13 @@ func threadPage(page lists.Page) api.ThreadPage {
 	return api.ThreadPage{Threads: threads, More: page.More, Next: nextPage(page.Next)}
 }
 
+func aboutOf(a *contract.About) *api.MessageAbout {
+	if a == nil {
+		return nil
+	}
+	return &api.MessageAbout{Key: a.Key, Name: a.Name, State: api.MessageAboutState(a.State), Says: unlessEmpty(a.Says), Link: unlessEmpty(a.Link)}
+}
+
 func listed(t lists.Thread) api.ListedThread {
 	people := make([]api.Person, len(t.People))
 	for i, p := range t.People {
@@ -87,6 +95,7 @@ func listed(t lists.Thread) api.ListedThread {
 	}
 	return api.ListedThread{
 		Id: t.ID, Rev: t.Rev, Subject: t.Subject, People: people, Preview: t.Preview, Unread: t.Unread,
+		SenderKind: api.SenderKind(t.SenderKind), About: aboutOf(t.About),
 		LastAt: t.LastAt, Count: t.Count, Types: types, Place: t.Place, Labels: on, Arrived: t.Arrived,
 	}
 }

@@ -57,13 +57,28 @@ days. A bare copy wouldn't do: once core has a message, a better try doesn't rep
 | `threading.weak` | `subject:` and the subject in lower case, without tags such as `[club]` at the start or words such as `Re:` and `Fwd:`, on every email that has one. `search` is set only for a reply, not a forward, that has neither header. 30 days, with a shared participant. The words are a short list of our own, as the Go libraries know only English ones. It can grow, and needn't be complete (the owner, 2026-12-31) |
 | `domains`, on `from` | From the part after the `@`, by `contract`'s list of public suffixes and shared hosts |
 | Address value | Lowercased, with an internationalised domain in its ASCII form. The `+tag` is kept |
-| `senderKind` | `notification` for a service in the same table as `variables.reason`. Otherwise `bulk` with `List-Unsubscribe`, `List-Id` or `Precedence: bulk`. Telling a `person` from an `organisation` is a guess from the address and name. **To check** how often it is right, by counts only |
-| `about` | For services in that table whose emails say it reliably, GitHub first. Left out otherwise |
-| `variables.automatic` | `true` for `Auto-Submitted` with any value but `no`, unless `senderKind` is `bulk` or `notification` |
-| `variables.list`, `variables.reason` | `list` from `List-Id`. `reason` from a small table of services that say why they wrote, starting with GitHub's `X-GitHub-Reason` header. **To check** against real GitHub email |
+| `senderKind` | [A guess from the headers and the address](#who-an-email-is-from): `bulk`, `organisation`, `person` or `unknown`. **Never `notification`** (the owner, 2026-12-31). **To check** how often it is right, by counts only |
+| `about` | **Always left out** (the owner, 2026-12-31). [A rule sets it](ORGANISING.md#who-sent-it-and-what-its-about), with a module for that service |
+| `variables.automatic` | Always `true` for `Auto-Submitted: auto-replied`. For any other value but `no`, `true` unless `senderKind` is `bulk` (the owner, 2026-12-31) |
+| `variables.list`, `variables.reason` | `list` from `List-Id`. `reason` from a small table of services that say why they wrote, starting with GitHub's `X-GitHub-Reason` header. **To check** against real GitHub email. **To settle** in 6.13: whether `reason` is still for email to give, now that only a module knows a service |
 | `variables.scan` | What SES's spam and virus checks say together. `virus` or `spam` if either failed, `virus` first. Otherwise `unchecked` if SES couldn't scan it, `unsure` if SES couldn't tell, or `clean`. The starting rule ["Doubtful mail"](RULES.md#doubtful-mail) reads it, and yours can too (the owner, 2026-12-30) |
 | `variables.suspect` | **`true` when DMARC failed and the sender's policy is `quarantine`** (the owner, 2026-12-26), **or for what `ses-mail` [should have dropped](SES-MAIL-CHANGES.md#what-doesnt-change)** (the owner, 2026-12-30): spam, a virus, or a DMARC failure when the policy is `reject`. Whatever the `From` header holds, so a strange one is no way round it. The starting rule "Suspect mail" then puts it in spam, and core [ignores its thread keys](TYPE-CONTRACT.md#how-core-finds-the-thread), so it can't pull a real thread into spam |
 | `detail` (`email/1`) | The message IDs, the sender's date, `Sender`, `Reply-To`, the mailing list, unsubscribe links and SES's results, as [its schema](https://github.com/jarrod-lowe/jmail-email/blob/main/internal/message/schemas/email-1.json) says. The MIME structure and calendar parts wait until something needs them (the owner, 2026-12-30) |
+
+### Who an email is from
+
+The owner agreed on 2026-12-31 that `senderKind` is the first of these that fits:
+
+| | When |
+| --- | --- |
+| `bulk` | It has `List-Unsubscribe` or `List-Id`, or its `Precedence` is `bulk` or `list`. With `Auto-Submitted: auto-replied`, `Precedence` alone isn't enough, as Gmail's holiday replies have both |
+| `organisation` | The address is one such as `no-reply@`, `info@` or `orders@` |
+| `person` | Any other address at a provider of personal mail |
+| `unknown` | Anything else |
+
+**Email knows about no service in particular.** What is a `notification`, and what it is `about`, is for [a rule with a module
+for that service](ORGANISING.md#who-sent-it-and-what-its-about), GitHub first. That email has a table of services for these is
+**superseded**, and so is guessing from a sender's name.
 
 **If SES's DMARC, spam or virus result is missing from the event,** the email is set aside, and not guessed at.
 

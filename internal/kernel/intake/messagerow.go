@@ -11,6 +11,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/jarrod-lowe/jmail-core/contract"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/unread"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
@@ -232,6 +233,18 @@ func (d *delivery) addTo(thread rows.Item, contentRev string, number int64, read
 	counts[d.kind] = oneMore(counts[d.kind])
 	thread["types"] = mapValue(counts)
 	thread["contentRev"] = rows.Text(contentRev)
+}
+
+// sentBy changes a thread's row to say who the message is from and what it is about, if it is the newest that came in. As in
+// addTo, that goes by its time, and not by which came first.
+func (d *delivery) sentBy(thread, message rows.Item) {
+	at := rows.Position(d.envelope.SortAt, d.message)
+	if d.envelope.Direction != contract.DirectionIn || at < text(fields(thread[lists.NewestIn])[last]) {
+		return
+	}
+	newest := lists.SenderOf(message)
+	newest[last] = rows.Text(at)
+	thread[lists.NewestIn] = mapValue(newest)
 }
 
 // people are the first few who wrote the message, or whom it went to if it is from the account, with its position.
