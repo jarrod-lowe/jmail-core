@@ -105,7 +105,7 @@ func TestRulesSayWhatIsWrong(t *testing.T) {
 	}
 	for name, c := range map[string]struct{ route, key, body, want string }{
 		"all at once": {postRule, "k", `{"id":"core","when":"message.arrives","name":" ","steps":[{"do":"moveThread","args":{"thread":{"id":"a"},"to":1}}],"position":{"after":"z"}}`,
-			`[{"in":"body","name":"/id","why":"reserved"},{"in":"body","name":"/name","why":"empty"},{"in":"body","name":"/steps/0/do","why":"beforeAnyIf"},` +
+			`[{"in":"body","name":"/id","why":"reserved"},{"in":"body","name":"/name","why":"empty"},` +
 				`{"in":"body","name":"/steps/0/args/thread","why":"needsReference"},{"in":"body","name":"/steps/0/args/to","why":"unknownArgument"},` +
 				`{"in":"body","name":"/steps/0/args/place","why":"missing"},{"in":"body","name":"/position/after","why":"notThere"}]`},
 		"another event": {postRule, "k", strings.Replace(with(`{"stop":true}`), "message.arrives", "thread.moved", 1), `[{"in":"body","name":"/when","why":"unknownEvent"}]`},

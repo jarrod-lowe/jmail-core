@@ -341,8 +341,8 @@ gives a `problem` beside it, which is worked out each time and never stored:
 | `threadGone`: it joins a thread that was deleted | It runs, but [doesn't join](#joining-a-thread) |
 
 **So far there is only `labelDeleted`** (6.14). It is for any of your own labels that the rule names, in an `if` too. Such a rule
-can still be moved, called something else and turned off. It can't be turned on, or have its steps changed, while it names that
-label.
+can still be added, changed and turned on, as [the checks](#checks-when-saving) don't look for the label. One that was never there
+is the same.
 
 So restoring a label brings back only the rules you hadn't turned off yourself.
 
@@ -975,10 +975,14 @@ that keeps failing.
 
 ## Checks when saving
 
+**They are about whether a rule is written correctly, and not about whether it makes sense:** "if the user wants to do something
+dumb, they can" (the owner, 2026-12-31). So a rule may act before its first `if`, have steps after a `stop`, do something twice
+where only the first counts, compare with empty text, or name a label that isn't there. Those were to be refused before.
+
 The handler relies on none of these to be safe. They catch mistakes. A rule is refused, on or
 [off](#turning-a-rule-off), if:
 
-- it doesn't fit [the schema](#the-stored-form), or has anything after a `stop`
+- it doesn't fit [the schema](#the-stored-form)
 - its ID is `you` or `core`, as [a label](ORGANISING.md#labels) says one of those, or a rule, put it there, or `true`
   or `false`, or that of a rule [after everything](#after-everything)
 - a value is given neither by a `run` or `joinThread` above it, in the same rule, nor by [its trigger](#order-and-stop)
@@ -991,10 +995,8 @@ The handler relies on none of these to be safe. They catch mistakes. A rule is r
 - a list is compared with anything but `contains`, `containsNot`, `exists`, `missing`, `startsWith` or `endsWith`, or
   `atLeast` is given anything but a number
 - `startsWith` or `endsWith` is given a value that isn't text, a choice, an address or a list of addresses or texts, or is
-  compared with anything but text, or with empty text, which every value starts with
-- it has an action before its first `if`
+  compared with anything but text
 - its action [isn't for its trigger](#order-and-stop)
-- it has two of an action where only the first counts
 - a tag's [`key`](#tags) isn't text written in the rule, starting with `my.`
 - its `text` isn't a literal, or has `{` or `}` in it, which are kept for [filling in values
   later](MODULES.md#later-patterns-of-your-own)
@@ -1009,9 +1011,9 @@ Until later steps:
   at one.
 - `moveThread` takes the ID of any place but `day`, which needs a timer, until 6.12. A place by reference is refused, as that could
   be `day`. Comparing with `day` is fine.
-- a label has to be one of yours that isn't deleted, or `flagged`.
-- every value in an `if` has to be of the kind that it is compared with, such as a number with a number. `contains` and
-  `containsNot` refuse empty text too, as no text ever has it for them.
+- `label` takes `flagged` or the ID of a label of your own. It isn't checked that it is there: if not, the rule has the `problem`
+  [`labelDeleted`](#turning-a-rule-off).
+- every value in an `if` has to be of the kind that it is compared with, such as a number with a number.
 - a rule has at most 10,000 bytes as JSON, as each message that comes in reads them all.
 - the checks for tags, timers, adding and finishing messages, summaries, notifying, deleting and holding come with those.
 

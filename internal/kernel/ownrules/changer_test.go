@@ -265,23 +265,21 @@ func TestARuleWithADeletedLabel(t *testing.T) {
 		t.Errorf("the lists are %+v, with the error %v", lists, err)
 	}
 
-	// It can be put right, but not saved or turned on with that.
+	// It can still be changed in any way.
 	name, off, on := "Other", false, true
 	if r := w.changes("a", Change{Name: &name, Enabled: &off, Position: &Position{At: Last}}); r.Problem != LabelDeleted {
 		t.Errorf("it is %+v", r)
 	}
-	gone := Mistake{"/steps/3/if/2/1", notThere}
-	_, err = w.changer().Change(t.Context(), "a", Change{Enabled: &on})
-	refused(t, "turning it on", err, gone)
-	_, err = w.changer().Change(t.Context(), "a", Change{Steps: steps(t, names)})
-	refused(t, "the same steps", err, gone)
+	if r := w.changes("a", Change{Enabled: &on, Steps: steps(t, names+`,{"stop":true}`)}); r.Problem != LabelDeleted || !r.IsOn() {
+		t.Errorf("turned on with other steps, it is %+v", r)
+	}
+	runs("it is turned on", "z")
 	for _, row := range w.stored() {
 		if strings.Contains(text(row[rule]), LabelDeleted) {
 			t.Error("the problem is stored")
 		}
 	}
 	w.label("lb_a", false)
-	w.changes("a", Change{Enabled: &on})
 	runs("it is restored", "z", "a")
 	w.label("lb_a", true)
 	if r, err := w.changer().Delete(t.Context(), "a"); err != nil || r.Problem != LabelDeleted {

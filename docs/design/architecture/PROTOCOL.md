@@ -272,9 +272,6 @@ doesn't know.
 | `notThere` | It is the ID of nothing that can be there. For a `position`, no other rule of the list has it |
 | `needsReference` | It is an ID, and has to be a value that a step above or the event gives |
 | `needsTimer` | Nothing can be moved to that place without a timer, and no rule can set one yet |
-| `afterStop` | Nothing after a `stop` runs |
-| `beforeAnyIf` | An action needs an `if` somewhere above it |
-| `onlyFirstCounts` | The rule has that action already, and can do it only once |
 
 The statuses so far:
 

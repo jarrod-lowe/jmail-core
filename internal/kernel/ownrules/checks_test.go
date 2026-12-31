@@ -5,9 +5,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownlabels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/rules"
 )
 
@@ -27,7 +25,6 @@ func steps(t *testing.T, written string) (found []Step) {
 }
 
 func TestTheMistakesInSteps(t *testing.T) {
-	own := map[string]ownlabels.Label{"lb_there": {ID: "lb_there"}, "lb_deleted": {ID: "lb_deleted", Deleted: time.Now()}}
 	list := func(n int) string { return "[" + strings.TrimSuffix(strings.Repeat(`"a",`, n), ",") + "]" }
 	for name, c := range map[string]struct {
 		written string
@@ -39,19 +36,28 @@ func TestTheMistakesInSteps(t *testing.T) {
 			`{"if":["message.subject","contains",["a"]]},{"if":["message.domains","containsNot",["a",{"ref":"message.from"}]]},` +
 			`{"if":["message.to","endsWith",["@a"]]},{"if":["message.subject","startsWith",["a"]]},` +
 			`{"if":["message.toCount","atLeast",[2]]},{"if":["thread.place","is",[{"id":"day"},{"ref":"thread.place"}]]},` +
-			`{"if":["thread.labels","contains",[{"id":"flagged"},{"id":"lb_there"}]]},` +
+			`{"if":["thread.labels","contains",[{"id":"flagged"},{"id":"lb_a"}]]},` +
 			`{"if":["message.thread","isNot",[{"ref":"message.thread"}]]},{"if":["thread.labels","exists"]},{"if":["message.from","missing"]}`, nil},
 		"joinThread gives a thread": {asksMessage + `,` + ifIncoming +
 			`,{"do":"joinThread","args":{"message":{"ref":"trigger.message"},"thread":{"id":"new"}}},` +
 			`{"do":"moveThread","args":{"thread":{"ref":"joinThread.thread"},"place":{"id":"spam"}}}`, nil},
 
+		// These do nothing, or too much, but it is clear what they say. That is up to whoever makes the rule.
+		"an action before any if": {asksMessage + `,{"do":"setMessage","args":{"message":{"ref":"trigger.message"},"read":true}}`, nil},
+		"steps after a stop":      {`{"stop":true},` + asksMessage + `,` + ifIncoming, nil},
+		"an action twice": {above + `{"do":"moveThread","args":{"thread":{"ref":"message.thread"},"place":{"id":"now"}}},` +
+			`{"do":"moveThread","args":{"thread":{"ref":"message.thread"},"place":{"id":"desk"}}}`, nil},
+		"a text that all have, and one that none has": {
+			above + `{"if":["message.subject","startsWith",[" "]]},{"if":["message.subject","contains",[""]]}`, nil},
+
+		"a text that is too long": {
+			above + `{"if":["message.subject","contains",["` + strings.Repeat("ā", 501) + `","` + strings.Repeat("ā", 500) + `"]]}`,
+			[]Mistake{{"/steps/3/if/2/0", tooLong}}},
 		"no form":             {`{}`, []Mistake{{"/steps/0", malformed}}},
 		"two forms":           {`{"run":"message","stop":true,"args":{"message":{"ref":"trigger.message"}}}`, []Mistake{{"/steps/0", malformed}}},
 		"a stop with args":    {`{"stop":true,"args":{"a":1}}`, []Mistake{{"/steps/0", malformed}}},
-		"after a stop":        {`{"stop":true},` + asksMessage + `,` + ifIncoming, []Mistake{{"/steps/1", afterStop}}},
 		"an unknown module":   {`{"run":"contacts","args":{"a":null}},{"if":["contacts.id","is",[{"id":"a"}]]}`, []Mistake{{"/steps/0/run", unknownModule}}},
 		"an unknown action":   {above + `{"do":"notify","args":{"phone":true}}`, []Mistake{{"/steps/3/do", unknownAction}}},
-		"an action first":     {asksMessage + `,{"do":"setMessage","args":{"message":{"ref":"trigger.message"},"read":true}}`, []Mistake{{"/steps/1/do", beforeAnyIf}}},
 		"a value from nobody": {`{"if":["order.number","exists"]}`, []Mistake{{"/steps/0/if/0", unknownValue}}},
 		"a value from below":  {ifIncoming + `,` + asksMessage, []Mistake{{"/steps/0/if/0", unknownValue}}},
 		"a step's own value": {asksMessage + `,` + ifIncoming +
@@ -65,10 +71,6 @@ func TestTheMistakesInSteps(t *testing.T) {
 		"the arguments": {above + `{"do":"moveThread","args":{"a/b~":1,"thread":{"ref":"trigger.message"}}}`,
 			[]Mistake{{"/steps/3/args/a~1b~0", unknownArgument}, {"/steps/3/args/thread", wrongKind}, {"/steps/3/args/place", missing}}},
 		"no arguments": {`{"run":"message"}`, []Mistake{{"/steps/0/args/message", missing}}},
-		"two places": {above + `{"do":"moveThread","args":{"thread":{"ref":"message.thread"},"place":{"id":"now"}}},` +
-			`{"do":"moveThread","args":{"thread":{"ref":"message.thread"},"place":{"id":"desk"}}}`, []Mistake{{"/steps/4/do", onlyFirstCounts}}},
-		"read and unread": {above + `{"do":"setMessage","args":{"message":{"ref":"trigger.message"},"read":true}},` +
-			`{"do":"setMessage","args":{"message":{"ref":"trigger.message"},"read":false}}`, []Mistake{{"/steps/4/do", onlyFirstCounts}}},
 		"places that it can't move to": {above + `{"do":"moveThread","args":{"thread":{"ref":"message.thread"},"place":{"id":"day"}}}`,
 			[]Mistake{{"/steps/3/args/place", needsTimer}}},
 		"a place that isn't there": {above + `{"do":"moveThread","args":{"thread":{"ref":"message.thread"},"place":{"id":"flagged"}}}`,
@@ -82,11 +84,11 @@ func TestTheMistakesInSteps(t *testing.T) {
 				{"/steps/3/args/thread", needsReference}, {"/steps/4/args/message", needsReference},
 				{"/steps/4/args/thread", needsReference}, {"/steps/5/args/thread", needsReference},
 			}},
-		"labels to put on and take off": {above + `{"do":"labelThread","args":{"thread":{"ref":"message.thread"},"label":{"id":"lb_there"}}},` +
+		"labels to put on and take off": {above + `{"do":"labelThread","args":{"thread":{"ref":"message.thread"},"label":{"id":"lb_a"}}},` +
 			`{"do":"labelThread","args":{"thread":{"ref":"message.thread"},"label":{"id":"flagged"}}},` +
-			`{"do":"unlabelThread","args":{"thread":{"ref":"message.thread"},"label":{"id":"lb_there"}}}`, nil},
+			`{"do":"unlabelThread","args":{"thread":{"ref":"message.thread"},"label":{"id":"lb_a"}}}`, nil},
 		"labels that a rule can't put on or take off": {above +
-			`{"do":"labelThread","args":{"thread":{"ref":"message.thread"},"label":{"id":"lb_deleted"}}},` +
+			`{"do":"labelThread","args":{"thread":{"ref":"message.thread"},"label":{"id":"spam"}}},` +
 			`{"do":"labelThread","args":{"thread":{"ref":"message.thread"},"label":{"id":"archive"}}},` +
 			`{"do":"unlabelThread","args":{"thread":{"ref":"message.thread"},"label":{"id":"unread"}}},` +
 			`{"do":"unlabelThread","args":{"thread":{"ref":"message.thread"},"label":{"ref":"thread.labels"}}}`,
@@ -114,20 +116,14 @@ func TestTheMistakesInSteps(t *testing.T) {
 				{"/steps/6/if/1", wrongKind}, {"/steps/7/if/1", wrongKind}, {"/steps/8/if/2/0", wrongKind},
 			}},
 		"IDs of other kinds": {
-			above + `{"if":["thread.place","is",[{"id":"lb_there"},"now",{"ref":"message.thread"}]]},{"if":["thread.labels","contains",[{"id":"now"},{"id":"unread"}]]}`,
+			above + `{"if":["thread.place","is",[{"id":"lb_a"},"now",{"ref":"message.thread"}]]},{"if":["thread.labels","contains",[{"id":"now"},{"id":"unread"}]]}`,
 			[]Mistake{
 				{"/steps/3/if/2/0", notThere}, {"/steps/3/if/2/1", wrongKind}, {"/steps/3/if/2/2", wrongKind},
 				{"/steps/4/if/2/0", notThere}, {"/steps/4/if/2/1", notThere},
 			}},
-		"labels that aren't there": {
-			above + `{"if":["thread.labels","containsNot",[{"id":"lb_deleted"},{"id":"lb_never"}]]}`,
-			[]Mistake{{"/steps/3/if/2/0", notThere}, {"/steps/3/if/2/1", notThere}}},
-		"text": {
-			above + `{"if":["message.subject","endsWith",[" "]]},{"if":["message.subject","contains",["","` + strings.Repeat("ā", 501) + `","` + strings.Repeat("ā", 500) + `"]]}`,
-			[]Mistake{{"/steps/3/if/2/0", empty}, {"/steps/4/if/2/0", empty}, {"/steps/4/if/2/1", tooLong}}},
 	} {
 		r := Rule{ID: "a", When: Arrives, Name: "A", Steps: steps(t, c.written)}
-		if got := mistakes(r, own); !reflect.DeepEqual(got, c.want) {
+		if got := mistakes(r); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: it gives %v, and not %v", name, got, c.want)
 		}
 	}
@@ -153,7 +149,7 @@ func TestTheMistakesOutsideTheSteps(t *testing.T) {
 	} {
 		r := good()
 		c.change(&r)
-		if got := mistakes(r, nil); !reflect.DeepEqual(got, c.want) {
+		if got := mistakes(r); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: it gives %v, and not %v", name, got, c.want)
 		}
 	}
@@ -161,7 +157,7 @@ func TestTheMistakesOutsideTheSteps(t *testing.T) {
 
 func TestTheStartingRulesHaveNoMistakes(t *testing.T) {
 	for _, r := range starting() {
-		if got := mistakes(r, nil); got != nil {
+		if got := mistakes(r); got != nil {
 			t.Errorf("%s has %v", r.ID, got)
 		}
 	}

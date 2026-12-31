@@ -448,7 +448,7 @@ paths:
       summary: Changes a rule, turns it on or off, or moves it in its list
       description: |
         What isn't given stays as it is, and `id` and `when` can't change. If `steps` is given, or the rule is turned on, all of
-        it is checked as a new one is, as something that it needs may have gone. A 400 is as for createRule. A repeat changes
+        it is checked as a new one is, as core may check more than when it was saved. A 400 is as for createRule. A repeat changes
         nothing.
 
         It changes only what happens from then on. A rule that isn't there gets a 404, and so does one of `afterEverything`, and
@@ -1233,7 +1233,7 @@ components:
           type: string
           description: |
             Why it doesn't run though it may be on, if there is a reason. So far that is only `labelDeleted`: it names a label that
-            was deleted. It is worked out each time, so restoring the label is enough
+            was deleted, or was never there. It is worked out each time, so restoring the label is enough
           maxLength: 40
           pattern: "^[a-z][A-Za-z]*$"
           examples: [labelDeleted]
@@ -2425,9 +2425,6 @@ components:
             - `notThere`: it is the ID of nothing that can be there. For a `position`, no other rule of the list has it
             - `needsReference`: it is an ID, and has to be a value that a step above or the event gives
             - `needsTimer`: nothing can be moved to that place without a timer, and no rule can set one yet
-            - `afterStop`: nothing after a `stop` runs
-            - `beforeAnyIf`: an action needs an `if` somewhere above it
-            - `onlyFirstCounts`: the rule has that action already, and can do it only once
           maxLength: 40
           pattern: "^[a-z][A-Za-z]*$"
           examples: [unknownValue]

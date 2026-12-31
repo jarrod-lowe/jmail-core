@@ -29,15 +29,12 @@ func (*Refused) Error() string { return "the rule has mistakes" }
 
 // The codes. A client has its own words for them.
 const (
-	afterStop         = "afterStop"
-	beforeAnyIf       = "beforeAnyIf"
 	empty             = "empty"
 	malformed         = "malformed"
 	missing           = "missing"
 	needsReference    = "needsReference"
 	needsTimer        = "needsTimer"
 	notThere          = "notThere"
-	onlyFirstCounts   = "onlyFirstCounts"
 	reserved          = "reserved"
 	tooLong           = "tooLong"
 	tooMany           = "tooMany"
@@ -80,7 +77,6 @@ var holds = map[Kind]Kind{Labels: Label, Texts: Text} // what each list does
 // Does is what a module or an action takes and gives. It needs all that it takes, so far.
 type Does struct {
 	Takes, Gives map[string]Kind
-	Once         bool // whether a rule can do it only once, as only the first counts
 }
 
 // Modules and Actions are those that there are. The package intake has their code, and a test there that these are right.
@@ -99,12 +95,12 @@ var (
 	}
 	Actions = map[string]Does{
 		"joinThread": {
-			Takes: map[string]Kind{"message": Message, "thread": ThreadToJoin}, Gives: map[string]Kind{"thread": Thread}, Once: true,
+			Takes: map[string]Kind{"message": Message, "thread": ThreadToJoin}, Gives: map[string]Kind{"thread": Thread},
 		},
-		"moveThread":    {Takes: map[string]Kind{"thread": Thread, "place": PlaceToMoveTo}, Once: true},
+		"moveThread":    {Takes: map[string]Kind{"thread": Thread, "place": PlaceToMoveTo}},
 		"labelThread":   {Takes: map[string]Kind{"thread": Thread, "label": Label}},
 		"unlabelThread": {Takes: map[string]Kind{"thread": Thread, "label": Label}},
-		"setMessage":    {Takes: map[string]Kind{"message": Message, "read": YesNo}, Once: true},
+		"setMessage":    {Takes: map[string]Kind{"message": Message, "read": YesNo}},
 	}
 	// events are what each trigger gives.
 	events = map[string]map[string]Kind{Arrives: {"message": Message}}
@@ -124,16 +120,16 @@ func texts(kind Kind, _ bool) bool           { return kind == Text }
 
 // checker looks for the mistakes in one rule.
 type checker struct {
-	labels map[string]ownlabels.Label // those of the account that the rule names, by their IDs
-	gives  map[string]map[string]Kind // the values that the steps so far give. One that is unknown itself has nil
-	found  []Mistake
+	gives map[string]map[string]Kind // the values that the steps so far give. One that is unknown itself has nil
+	found []Mistake
 }
 
 func (c *checker) add(at, why string) { c.found = append(c.found, Mistake{at, why}) }
 
-// mistakes gives all that is wrong with a rule that somebody wants to save. The labels are those that it names.
-func mistakes(r Rule, own map[string]ownlabels.Label) []Mistake {
-	c := &checker{labels: own}
+// mistakes gives all that is written wrongly in a rule. It leaves alone what is clear but does nothing, or too much, as that is
+// up to whoever makes the rule. A rule may also name a label that isn't there. It has a Problem then, and doesn't run.
+func mistakes(r Rule) []Mistake {
+	c := &checker{}
 	if isReserved(r.ID) {
 		c.add("/id", reserved)
 	}
@@ -163,12 +159,8 @@ func isReserved(id string) bool {
 }
 
 func (c *checker) steps(steps []Step) {
-	compared, done := false, map[string]bool{}
 	for i, s := range steps {
 		at := "/steps/" + strconv.Itoa(i)
-		if i > 0 && steps[i-1].Stop {
-			c.add(at, afterStop)
-		}
 		if !hasOneForm(s) {
 			c.add(at, malformed)
 			continue
@@ -178,15 +170,7 @@ func (c *checker) steps(steps []Step) {
 			c.does(at, "run", s.Run, s.Args, Modules, unknownModule)
 		case s.If != nil:
 			c.condition(at+"/if", s.If)
-			compared = true
 		case s.Do != "":
-			if !compared {
-				c.add(at+"/do", beforeAnyIf)
-			}
-			if done[s.Do] && Actions[s.Do].Once {
-				c.add(at+"/do", onlyFirstCounts)
-			}
-			done[s.Do] = true
 			c.does(at, "do", s.Do, s.Args, Actions, unknownAction)
 		}
 	}
@@ -275,23 +259,8 @@ func (c *checker) condition(at string, parts []any) {
 		c.add(at+"/2", tooMany)
 	}
 	for i, written := range with {
-		place := at + "/2/" + strconv.Itoa(i)
-		c.value(place, written, one)
-		if text, ok := written.(string); ok && isEmpty(how, text) {
-			c.add(place, empty)
-		}
+		c.value(at+"/2/"+strconv.Itoa(i), written, one)
 	}
-}
-
-// isEmpty says whether a text is never enough for a comparison, as every text has it in it.
-func isEmpty(how, text string) bool {
-	switch how {
-	case "contains", "containsNot":
-		return text == ""
-	case "startsWith", "endsWith": // they ignore the spaces around it
-		return strings.TrimSpace(text) == ""
-	}
-	return false
 }
 
 // value checks that what is written in a step is of the kind that is wanted there. If that isn't known, any will do.
@@ -351,7 +320,7 @@ func (c *checker) id(at, id string, wanted Kind) {
 			c.add(at, needsTimer)
 		}
 	case Label:
-		if !labels.IsByHand(id) && !isThere(c.labels, id) {
+		if !labels.IsByHand(id) && !ownlabels.IsID(id) {
 			c.add(at, notThere)
 		}
 	default:
