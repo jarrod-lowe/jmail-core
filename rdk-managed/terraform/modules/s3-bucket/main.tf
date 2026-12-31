@@ -111,6 +111,24 @@ resource "aws_s3_bucket_versioning" "this" {
   depends_on = [aws_s3_bucket_abac.this]
 }
 
+# Locks every new version of a file for some days. A plain delete still works, as it only puts a
+# marker in place of the file. S3 cannot turn this off again: to remove it only stops locking new
+# files, and the bucket can never pause its versions again.
+resource "aws_s3_bucket_object_lock_configuration" "this" {
+  count  = var.lock.mode == "disabled" ? 0 : 1
+  bucket = aws_s3_bucket.this.bucket
+
+  rule {
+    default_retention {
+      mode = upper(var.lock.mode)
+      days = var.lock.days
+    }
+  }
+
+  # S3 refuses it for a bucket without versions.
+  depends_on = [aws_s3_bucket_abac.this, aws_s3_bucket_versioning.this]
+}
+
 # What S3 does with files as they get older. The rules for old versions are there whatever
 # var.versions says: a bucket that had versions still has the old ones.
 resource "aws_s3_bucket_lifecycle_configuration" "this" {

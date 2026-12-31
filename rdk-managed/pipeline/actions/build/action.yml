@@ -8,6 +8,11 @@ runs:
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
         go-version-file: go.mod
+    - if: hashFiles('go.mod') == '' && hashFiles('rdk-managed/table-relay/go.mod') != ''
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: rdk-managed/table-relay/go.mod
+        cache-dependency-path: rdk-managed/table-relay/go.sum
     - name: Hook pre-build
       shell: bash
       env:

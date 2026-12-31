@@ -1,10 +1,13 @@
 // Command build compiles every Lambda that rdk generated into
-// .rdk/build/<name>.zip, ready for Terraform to deploy. rdk copies it, byte
+// .rdk/build/<name>.zip, ready for Terraform to deploy, and the relay of each
+// table that sends events (rdk-managed/table-relay). rdk copies it, byte
 // for byte, to rdk-managed/build/ on every apply, so edits made there are
 // lost; it is also a real package in rdk's own module so that it is compiled
 // and unit tested there. Run it from the repository root:
 //
 //	go run ./rdk-managed/build
+//
+// A repository without a go.mod runs its files: go run rdk-managed/build/*.go
 //
 // It uses only the standard library: the generated tree must add no build
 // dependency of its own, and being Go it needs no zip tool and runs anywhere.
@@ -107,6 +110,23 @@ func run(args []string, stdout, stderr io.Writer, r Runner) int {
 		fmt.Fprintf(stderr, "build: finding the Lambdas: %v\n", err)
 		return 1
 	}
+	tables, err := tableNames(root)
+	if err != nil {
+		fmt.Fprintf(stderr, "build: finding the tables that send events: %v\n", err)
+		return 1
+	}
+	if len(tables) > 0 {
+		if err := buildRelays(root, tables, r); err != nil {
+			fmt.Fprintf(stderr, "build: the relay for tables' events: %v\n", err)
+			return 1
+		}
+		for _, name := range tables {
+			fmt.Fprintf(stdout, "built .rdk/build/%s.zip\n", name)
+		}
+	}
+	if len(names) == 0 && len(tables) > 0 {
+		return 0
+	}
 	if len(names) == 0 {
 		// Nothing to do is not a failure: rdk-managed/ exists, it just has
 		// no kind: lambda definitions, so scripts can run this
@@ -135,8 +155,14 @@ func run(args []string, stdout, stderr io.Writer, r Runner) int {
 }
 
 // moduleRoot finds the directory of the go.mod that governs the current
-// directory.
+// directory. A repository whose only Go code is rdk's relay has none of its own,
+// and then a go.mod in a folder above is another project's: so that is looked at first.
 func moduleRoot(r Runner) (string, error) {
+	if here, err := os.Getwd(); err == nil && isDir(filepath.Join(here, relayDir)) {
+		if _, err := os.Stat(filepath.Join(here, "go.mod")); os.IsNotExist(err) {
+			return here, nil
+		}
+	}
 	out, err := r.Run("", toolEnv(), "env", "GOMOD")
 	if err != nil {
 		return "", fmt.Errorf("go env GOMOD: %w", err)
@@ -164,6 +190,66 @@ func lambdaNames(root string) ([]string, error) {
 		}
 	}
 	return names, nil
+}
+
+// The relay is a module of its own, and each table's settings for it are beside it.
+var (
+	relayDir    = filepath.Join("rdk-managed", "table-relay")
+	relayTables = filepath.Join(relayDir, "tables")
+)
+
+const settingsSuffix = ".json"
+
+func isDir(path string) bool {
+	fi, err := os.Stat(path)
+	return err == nil && fi.IsDir()
+}
+
+// tableNames is the tables that send events, by the files of their settings.
+func tableNames(root string) ([]string, error) {
+	ents, err := os.ReadDir(filepath.Join(root, relayTables))
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	var names []string
+	for _, e := range ents { // ReadDir sorts by name
+		if name, ok := strings.CutSuffix(e.Name(), settingsSuffix); ok && !e.IsDir() && !strings.HasPrefix(name, ".") {
+			names = append(names, name)
+		}
+	}
+	return names, err
+}
+
+// buildRelays compiles the relay once, and makes a zip for each table with it and the table's settings.
+func buildRelays(root string, tables []string, r Runner) error {
+	tmp, err := os.MkdirTemp("", "rdk-build-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	// Its go.mod can ask for a newer Go than the repository's own, and the pipeline's Go gets no other
+	// by itself.
+	env := append(buildEnv(), "GOTOOLCHAIN=auto")
+	relay, err := compile(filepath.Join(root, relayDir), env, r, filepath.Join(tmp, "bootstrap"), ".")
+	if err != nil {
+		return err
+	}
+	dir := filepath.Join(root, ".rdk", "build")
+	if err := ensureScratch(root, dir); err != nil {
+		return err
+	}
+	for _, name := range tables {
+		settings, err := os.ReadFile(filepath.Join(root, relayTables, name+settingsSuffix))
+		if err != nil {
+			return err
+		}
+		if err := writeFileAtomic(dir, name+".zip", func(w io.Writer) error {
+			return writeZip(w, zipped{"bootstrap", relay}, zipped{"settings.json", settings})
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // goGetCommand is the exact remedy for a go.mod that lacks the runtime's
@@ -320,17 +406,7 @@ func buildOne(root, name string, r Runner) error {
 
 	var files []zipped
 	for _, p := range all {
-		bin := filepath.Join(tmp, p.name)
-		out, err := r.Run(root, buildEnv(), "build", "-trimpath", "-buildvcs=false", "-tags", "lambda.norpc",
-			"-ldflags=-s -w -buildid=", "-o", bin, p.pkg)
-		if err != nil {
-			msg := "go build failed:\n" + strings.TrimSpace(err.Error())
-			if o := strings.TrimSpace(string(out)); o != "" {
-				msg += "\n" + o
-			}
-			return errors.New(msg)
-		}
-		data, err := os.ReadFile(bin)
+		data, err := compile(root, buildEnv(), r, filepath.Join(tmp, p.name), p.pkg)
 		if err != nil {
 			return err
 		}
@@ -342,6 +418,20 @@ func buildOne(root, name string, r Runner) error {
 		return err
 	}
 	return writeFileAtomic(dir, name+".zip", func(w io.Writer) error { return writeZip(w, files...) })
+}
+
+// compile builds one program for Lambda, and returns it.
+func compile(dir string, env []string, r Runner, bin, pkg string) ([]byte, error) {
+	out, err := r.Run(dir, env, "build", "-trimpath", "-buildvcs=false", "-tags", "lambda.norpc",
+		"-ldflags=-s -w -buildid=", "-o", bin, pkg)
+	if err != nil {
+		msg := "go build failed:\n" + strings.TrimSpace(err.Error())
+		if o := strings.TrimSpace(string(out)); o != "" {
+			msg += "\n" + o
+		}
+		return nil, errors.New(msg)
+	}
+	return os.ReadFile(bin)
 }
 
 // ensureScratch creates dir and, if .rdk lacks it, rdk's self-ignoring
@@ -391,7 +481,7 @@ type zipped struct {
 	data []byte
 }
 
-// writeZip writes a zip holding exactly these executables, that is a pure
+// writeZip writes a zip holding exactly these files, each executable, that is a pure
 // function of the bytes: fixed time, fixed mode, no wall clock. The same
 // binaries therefore always give the same archive (for one Go toolchain, whose
 // deflate output is stable), so Terraform sees no change on a rebuild.

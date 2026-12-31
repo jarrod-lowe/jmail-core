@@ -10,6 +10,18 @@ terraform {
 locals {
   document_path = "/openapi.json"
 
+  # The name of our own, if there is one, and none where the environment has no domain.
+  domain = var.domain_name == "" ? [] : [var.domain_name]
+
+  # The tag of what has no description. AWS takes only letters, digits, spaces and + - = . _ : / @ in
+  # a tag's value, and up to 256 characters. A description that it takes is the tag as it is. In any
+  # other, what it does not take is a space, and the end is cut. If that leaves nothing, the tag is the
+  # API's name.
+  purpose = can(regex("^[\\p{L}\\p{Z}\\p{N}_.:/=+@-]{0,256}$", var.description)) ? var.description : coalesce(
+    trimspace(regex("^.{0,256}", trimspace(replace(var.description, "/[^\\p{L}\\p{N}_.:/=+@-]+/", " ")))),
+    var.name,
+  )
+
   # What each call that anyone may make takes.
   open_limits = {
     for key, limits in var.open_routes : key => {
@@ -247,7 +259,8 @@ resource "aws_apigatewayv2_stage" "this" {
   # Nothing here holds the path, the query or a header as they were sent, nor the text of an
   # error, which can have the path in it: they may be personal or secret. routeKey is the call
   # as the OpenAPI document writes it, such as GET /threads/{id}. sub and client are from a
-  # login token that AWS has checked: the pool's ID for the person, and the app's.
+  # login token that AWS has checked: the pool's ID for the person, and the app's. domainName is the
+  # address that was called, AWS's or the API's own name: a request for another never gets here.
   access_log_settings {
     destination_arn = aws_cloudwatch_log_group.this.arn
     format = jsonencode({
@@ -261,11 +274,77 @@ resource "aws_apigatewayv2_stage" "this" {
       sub             = "$context.authorizer.claims.sub"
       client          = "$context.authorizer.claims.client_id"
       sourceIp        = "$context.identity.sourceIp"
+      domainName      = "$context.domainName"
     })
   }
 
   # So the API answers nothing until every call is there and may reach its function.
   depends_on = [aws_apigatewayv2_route.this, aws_apigatewayv2_route.document, aws_lambda_permission.this, aws_cloudwatch_log_resource_policy.this]
+}
+
+# A name of our own (DD-69). AWS's address stays beside it, with the same checks, limits and log, so that
+# adding a name breaks nobody's calls. The zone's module makes the records: domain_proof and
+# domain_address say which.
+#
+# AWS takes a certificate from the API's own Region only. The new one is there before the old one goes, as
+# AWS deletes none in use.
+resource "aws_acm_certificate" "name" {
+  count = length(local.domain)
+
+  domain_name       = var.domain_name
+  validation_method = "DNS"
+
+  tags = {
+    Purpose = local.purpose
+  }
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
+# This waits until AWS has seen the record, which takes some minutes.
+resource "aws_acm_certificate_validation" "name" {
+  count = length(local.domain)
+
+  certificate_arn         = aws_acm_certificate.name[0].arn
+  validation_record_fqdns = [var.domain_proved]
+
+  timeouts {
+    create = "30m"
+  }
+}
+
+# Another name is made before the old one goes. AWS's newer TLS policies are for REST APIs only.
+# It answers over IPv4 and IPv6, whatever AWS's own address does, which stays with IPv4.
+resource "aws_apigatewayv2_domain_name" "this" {
+  count = length(local.domain)
+
+  domain_name = var.domain_name
+
+  tags = {
+    Purpose = local.purpose
+  }
+
+  domain_name_configuration {
+    certificate_arn = aws_acm_certificate_validation.name[0].certificate_arn
+    endpoint_type   = "REGIONAL"
+    ip_address_type = "dualstack"
+    security_policy = "TLS_1_2"
+  }
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
+# The whole name leads to this API, with no path before those of its calls.
+resource "aws_apigatewayv2_api_mapping" "this" {
+  count = length(local.domain)
+
+  api_id      = aws_apigatewayv2_api.this.id
+  domain_name = aws_apigatewayv2_domain_name.this[0].id
+  stage       = aws_apigatewayv2_stage.this.name
 }
 
 # AWS counts the answers of the whole API, with those that it gave itself, as when a function failed.

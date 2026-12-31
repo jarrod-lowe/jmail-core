@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -156,7 +158,9 @@ func (c Client) send(ctx context.Context, r Request, path string, body []byte, t
 			return nil, err
 		}
 	}
-	answer, err := client.Do(request)
+	answer, err := reach(request, func(why error) {
+		c.t.Logf("%s: the API's name is not ready everywhere yet (%v), so nothing was sent. It is tried again for up to %s", r.Call, why, patience.limit)
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -167,6 +171,38 @@ func (c Client) send(ctx context.Context, r Request, path string, body []byte, t
 	}
 	return &Reply{Status: answer.StatusCode, Header: answer.Header, Body: content,
 		call: r.Call, head: r.Method == http.MethodHead, unsigned: c.unsigned, login: r.Login, open: r.Open}, nil
+}
+
+// reach sends a request, and again while it never gets as far as the API: a new name is in DNS and at
+// all of API Gateway's servers only after a while. Until then one can answer with a certificate for its own
+// name, and the next connection can find such a server after others were right (measured). This says why
+// once. Any other error is final, as the API could have got the request, and done what it asks.
+func reach(request *http.Request, say func(why error)) (*http.Response, error) {
+	for first := true; ; first = false {
+		answer, err := client.Do(request)
+		if err == nil || !neverSent(err) {
+			return answer, err
+		}
+		if first {
+			say(err)
+		}
+		if !patience.wait(request.Context()) {
+			return nil, fmt.Errorf("%w. The API's name may not be ready yet, as a new one takes a while: run the tests again in some minutes. If that does not help, see that its record and its certificate are right", err)
+		}
+		if request.GetBody != nil {
+			if request.Body, err = request.GetBody(); err != nil {
+				return nil, err
+			}
+		}
+	}
+}
+
+// neverSent reports whether a request failed before any of it was sent, as there is no such name, or as the
+// server's certificate is for another.
+func neverSent(err error) bool {
+	var name *net.DNSError
+	var certificate x509.HostnameError
+	return errors.As(err, &name) && name.IsNotFound || errors.As(err, &certificate)
 }
 
 // path is the request's path with its variables filled in.
@@ -243,7 +279,7 @@ func regionOf(host string) string {
 }
 
 // patience is shared by all tests of a run, so that a role which never gets its permissions
-// costs two minutes, and not two for each test.
+// costs two minutes, and not two for each test. So does a name that never gets ready.
 var patience = &waiter{limit: 2 * time.Minute, now: time.Now, sleep: sleep}
 
 type waiter struct {
@@ -252,7 +288,7 @@ type waiter struct {
 	sleep func(context.Context, time.Duration) error
 
 	mu    sync.Mutex
-	since time.Time // of the first request that was refused
+	since time.Time // of the first request that was refused, or never sent
 }
 
 const pause = 3 * time.Second

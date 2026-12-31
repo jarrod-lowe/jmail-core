@@ -1,0 +1,8 @@
+kind: policy/dynamodb-table
+name: backups
+description: How far back core's table can be restored
+backup:
+  a-week: # what is deleted for good can come back for as long, so it is no longer
+    days: { default: 7 }
+defaults:
+  backup: { default: a-week }

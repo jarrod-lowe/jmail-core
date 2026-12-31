@@ -4,7 +4,9 @@ Everything in this directory is deleted and rewritten by `rdk apply`.
 Edit the definitions in `rdk/` instead.
 
 If you have Lambdas, build them before deploying: run
-`go run ./rdk-managed/build` from anywhere in the module. The `build/`
+`go run ./rdk-managed/build` from anywhere in the module. In a repository
+without a `go.mod`, whose tables send events, run
+`go run rdk-managed/build/*.go` in its root instead. The `build/`
 directory holds the program's source files, and is generated too.
 
 ## Environments
@@ -208,6 +210,7 @@ nothing is deployed yet, run `rdk apply --allow-renames`.
   - read policy: `jmail-core-test-rdk-read`
   - deploy policy: `jmail-core-test-rdk-deploy`
   - web policy: `jmail-core-test-rdk-web`
+  - events policy: `jmail-core-test-rdk-events`
   - bootstrap stack: `jmail-core-test-rdk-bootstrap`
   - path of the roles it deploys: `/rdk/jmail-core/test/`
   - path of its SSM parameters: `/jmail-core/test/`
@@ -225,23 +228,33 @@ A policy in `rdk/` says what a size, or another name that a definition asks for,
 means in each type of environment, and what holds where a definition says nothing. A
 value in a definition comes before a default.
 
+- `main`: `backup.days` is 7 in every environment (backup `a-week`, from `rdk/backups.yaml`, by a default)
 - `people`: `allow_test_logins` is true in every environment (rdk's default)
 
 ## Alarms
 
 rdk makes these by itself, in every environment:
 
-- A queue with a function has one for messages that were set aside (`alarm.set_aside` is how many), and one
-  for a message that waits too long (`alarm.oldest_minutes`).
+- A queue with a function has one for messages that were set aside (`alarm.set_aside` is how many), one
+  for a message that waits too long (`alarm.oldest_minutes`), and one for a queue that is stopped, which has
+  no limit to set: it goes off when nothing has asked for messages for 10 minutes, or for 5 minutes more than the
+  function's timeout if that is longer.
 - A function has one for runs that crash, run out of time or return an error to AWS
   (`alarm.errors` is how many in 5 minutes). An error of your code behind an API or a queue is none of
   those: the API's alarm, or the queue's, is about that.
 - An API has one for its answers in the 500s (`alarm.errors` is how many in 5 minutes).
+- A schedule has one for starts that AWS could not make (`alarm.errors` is how many in 5 minutes). What a
+  function or a queue then does with the run has the alarm of that.
 - A CDN has one for its answers in the 500s (`alarm.errors` is how many within 5 minutes). AWS has the numbers
   of CDNs in one Region only, some minutes late. So a function of rdk's own reads them, once a minute for each CDN,
   and the alarm goes on for about 15 minutes after the last such answer. If it says INSUFFICIENT_DATA, that
   function does not answer, and nothing watches the CDN: its log says why. That is a message too. A site that nobody
   can reach sets nothing off, as it has no visits.
+- A table that sends events has four: for events that no bus took (`alarm.unsent`), for those that wait
+  (`alarm.waiting_minutes`), for a relay that is behind (`alarm.behind_minutes`) and for one that crashes
+  (`alarm.relay_errors`).
+- A queue that gets events from a bus has two: for records of events that did not reach it (`alarm.undelivered`), and for
+  events in 5 minutes that AWS could not leave a record of (`alarm.unrecorded`).
 
 An alarm sends one message when it goes off, and one when it is over, and nothing in between. So it
 says nothing new of a second message that is set aside, until that queue is empty again. When an alarm is
@@ -646,7 +659,7 @@ variables and no AWS credentials. The plan and apply hooks see
 number), `RDK_ACCOUNT_NAME` and `RDK_REGION`, and the job's AWS credentials
 are active: the plan role's, which is read-only, in `pre-plan`; the apply
 role's in `pre-apply` and `post-apply`. That one can also change this project's
-and environment's own Lambda functions, log groups, buckets, tables, queues, HTTP APIs, live updates and roles,
+and environment's own Lambda functions, log groups, buckets, vector buckets, tables, queues, HTTP APIs, live updates, event buses, schedules and roles,
 make and delete its secrets, but not read or replace their values, and
 nothing else: a hook that writes, say, an SSM parameter gets `AccessDenied`. So
 does one that creates a role without the environment's IAM path, permissions
@@ -737,8 +750,10 @@ instead, with an access token of the user pool that has the scope. **Anyone can 
 as open**, up to a limit of its own, and nobody is checked. `GET /openapi.json` is open too: it
 answers with the API's document without its `x-` keys, which `rdk-managed/openapi/<API>.json` has too.
 The log says for each request when, which call, the answer's status, how long it took, the role
-and its session, or the ID of the person and of the app, and the address it came from. It has no path or
-query as sent, and no token.
+and its session, or the ID of the person and of the app, the address it came from and the host name
+that it was sent to. It has no path or query as sent, and no token.
+
+An API with a domain name answers at AWS's own address too, which its functions use.
 
 ### core API
 
