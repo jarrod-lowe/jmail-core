@@ -122,6 +122,43 @@ func TestCoreRulesOfItsOwn(t *testing.T) {
 	}
 }
 
+// A rule puts mail in a thread that somebody picked, and looks whether it is there before it files it.
+func TestCoreRulesThatJoinAPickedThread(t *testing.T) {
+	beMember(t)
+	beType(t)
+	withoutOurs(t)
+	defer withoutOurs(t)
+	picked := titled(t, "Made up").ThreadID
+	title := "Made up " + rand.Text()
+	add := func(thread string) {
+		t.Helper()
+		request := adding(madeup.Account, rand.Text(), title, "archive")
+		request.Body = map[string]any{
+			"id": ourRule, "when": "message.arrives", "name": "Made up", "position": map[string]any{"at": "first"},
+			"steps": []any{
+				map[string]any{"run": "message", "args": map[string]any{"message": ref("trigger.message")}},
+				map[string]any{"if": []any{"message.subject", "is", []any{title}}},
+				map[string]any{"do": "joinThread", "args": map[string]any{"message": ref("trigger.message"), "thread": map[string]any{"id": thread}}},
+				map[string]any{"run": "thread", "args": map[string]any{"thread": ref("joinThread.thread")}},
+				map[string]any{"if": []any{"thread.id", "is", []any{map[string]any{"id": thread}}}},
+				map[string]any{"do": "moveThread", "args": map[string]any{"thread": ref("thread.id"), "place": map[string]any{"id": "archive"}}},
+			},
+		}
+		is(t, "add a rule", createRule(t, request), http.StatusOK)
+	}
+	add(picked)
+	for range 2 {
+		if got := titled(t, title).ThreadID; got != picked {
+			t.Errorf("it is in the thread %s, and not in %s", got, picked)
+		}
+	}
+	isPlaced(t, picked, "archive", ourRule, "inbox")
+
+	withoutOurs(t)
+	add("aaaaaaaaaaaaaaaaaaaaaaaaaa") // there is none, so the message starts one
+	isPlaced(t, titled(t, title).ThreadID, "inbox", "core", "")
+}
+
 func TestCoreCreateRuleSaysWhatIsWrong(t *testing.T) {
 	beMember(t)
 	withoutOurs(t)

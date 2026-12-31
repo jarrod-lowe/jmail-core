@@ -202,7 +202,7 @@ worst:
 | Vector count, usage, and `PREP` removed, or `WAITING` for one of yours | 3 |
 | A `DUE` row removed and another added, as a thread has [one timer](RULES.md#timers) | 2 |
 | [Tags](RULES.md#tags) asked about or set, at most 4: each row written, or checked | 4 |
-| Checks on [threads it looked at](MODULES.md#looking-at-a-thread) and didn't join | 2 |
+| Checks on [threads it looked at](MODULES.md#looking-at-a-thread) and didn't join. The one that `findThread` found isn't among them, and takes the one to spare | 2 |
 | **Always in the commit** | **89** |
 | Messages [added by rules](RULES.md#adding-a-message), at most 2: the message, its membership, a tombstone check and its `PREP` row removed, 4 each | 8 |
 | Open messages [finished by rules](RULES.md#finishing-messages), at most 2 | 2 |
@@ -216,7 +216,8 @@ there after are together at most 9. A label that a rule can't put on is looked u
 **It fits, with one to spare.** What the [`thread.moved`](RULES.md#after-a-thread-moves) rules do adds nothing to it.
 They share the message's limits, and only where things end up is saved: the same label and `DUE` rows. If one deletes
 the thread, a `PURGE` row is added, but its 15 lists need 2 rows each and not 4. For a message that a rule deletes, a
-`PURGE` row takes the place of its membership. For a message you send, the row of its `ACTION` takes the one to spare.
+`PURGE` row takes the place of its membership. For a message you send, the row of its `ACTION` takes the one to spare. For
+one that arrives, it is the thread that `findThread` found, if a rule put the message in another.
 Tags needed 3 more than the single key they replace, so a message may now lead to 2 added messages and not 3. Anything
 new in this commit must take the place of something else.
 

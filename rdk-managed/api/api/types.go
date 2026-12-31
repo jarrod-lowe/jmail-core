@@ -761,7 +761,9 @@ type RuleStep struct {
 	Stop *bool `json:"stop,omitzero"`
 	// What the module or the action takes, by name. Each is a text, a number or a boolean, or an object. That is
 	// `{"ref": "findThread.thread"}` for a value from a step above or from the event, and `{"id": "inbox"}` for the ID of
-	// something that whoever made the rule picked
+	// something that whoever made the rule picked. A thread is usually a value from a step above. It can also be the ID of
+	// one thread, for a rule that always means that one, and nothing checks that it is there. If it isn't, no message
+	// joins it, and the rules below decide. For `joinThread`, the ID can be `new`: a thread of its own for each message
 	Args map[string]json.RawMessage `json:"args,omitzero"`
 }
 

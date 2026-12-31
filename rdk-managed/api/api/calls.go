@@ -94,6 +94,10 @@ type Calls interface {
 	// The client picks its `id`, which no other rule of the account has, and says with `position` where in the list of its
 	// `when` it goes. The rules that run from then on have it.
 	//
+	// A rule that joins messages to a thread goes above `join`, as that gives every message a thread and the first to do so
+	// counts. It usually goes below `replies-to-you`, so that answers to the account stay with what they answer. Nothing
+	// checks that.
+	//
 	// A 400 says everything that is wrong with the rule: `name` is the place, such as `/steps/2/args/place`, and `why` is a
 	// code. A rule that is off is checked too.
 	//

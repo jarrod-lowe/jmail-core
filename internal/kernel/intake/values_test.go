@@ -159,13 +159,13 @@ func TestWhatARuleKnowsOfAThread(t *testing.T) {
 		*got = nil
 	}
 	_, first := w.stores(said(t, 0, "ana"))
-	check(rules.Values{"labels": []any{}, "hasUnread": false}, rules.Values{})
+	check(rules.Values{"id": (*got)[0]["id"], "labels": []any{}, "hasUnread": false}, rules.Values{})
 
 	row := w.rowOf(first.ThreadID)
 	row["unread"] = boolean(true)
 	w.put(lists.PutOn(lists.PutOn(row, "lb_b", lists.ByYou, 1), "flagged", lists.ByYou, 1))
 	stored, _ := w.stores(said(t, 1, "ben"))
-	is := rules.Values{"place": rules.ID("inbox"), "labels": []any{rules.ID("flagged"), rules.ID("lb_b")}, "hasUnread": true}
+	is := rules.Values{"id": rules.ID(first.ThreadID), "place": rules.ID("inbox"), "labels": []any{rules.ID("flagged"), rules.ID("lb_b")}, "hasUnread": true}
 	from := maps.Clone(is)
 	from["onlyFrom"] = "ana@madeup.example"
 	check(from, rules.Values{})

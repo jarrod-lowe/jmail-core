@@ -14,6 +14,7 @@ const (
 	asksThread  = `{"run":"thread","args":{"thread":{"ref":"message.thread"}}}`
 	ifIncoming  = `{"if":["message.incoming","is",[true]]}`
 	above       = asksMessage + `,` + asksThread + `,` + ifIncoming + `,` // so what comes after is step 3
+	picked      = `{"id":"mfrggzdfmztwq2lknnwg23tpob"}`
 )
 
 func steps(t *testing.T, written string) (found []Step) {
@@ -78,11 +79,17 @@ func TestTheMistakesInSteps(t *testing.T) {
 		"a place by reference": {above + `{"do":"moveThread","args":{"thread":{"ref":"message.thread"},"place":{"ref":"thread.place"}}}`,
 			[]Mistake{{"/steps/3/args/place", wrongKind}}},
 		"a thread that somebody picked": {
+			asksMessage + `,` + ifIncoming + `,{"do":"joinThread","args":{"message":{"ref":"trigger.message"},"thread":` + picked + `}},` +
+				`{"run":"thread","args":{"thread":{"ref":"joinThread.thread"}}},{"if":["thread.id","is",[` + picked + `]]},` +
+				`{"do":"moveThread","args":{"thread":` + picked + `,"place":{"id":"archive"}}},{"run":"thread","args":{"thread":` + picked + `}}`, nil},
+		"what isn't the ID of a thread": {
 			above + `{"do":"moveThread","args":{"thread":{"id":"new"},"place":{"id":"now"}}},` +
-				`{"do":"joinThread","args":{"message":{"id":"a"},"thread":{"id":"a"}}},{"run":"thread","args":{"thread":{"id":"a"}}}`,
+				`{"do":"joinThread","args":{"message":{"id":"a"},"thread":{"id":"a"}}},{"run":"thread","args":{"thread":{"id":"a"}}},` +
+				`{"if":["thread.id","is",[{"id":"AAAAAAAAAAAAAAAAAAAAAAAAAA"},"aaaaaaaaaaaaaaaaaaaaaaaaaa"]]}`,
 			[]Mistake{
-				{"/steps/3/args/thread", needsReference}, {"/steps/4/args/message", needsReference},
-				{"/steps/4/args/thread", needsReference}, {"/steps/5/args/thread", needsReference},
+				{"/steps/3/args/thread", malformed}, {"/steps/4/args/message", needsReference},
+				{"/steps/4/args/thread", malformed}, {"/steps/5/args/thread", malformed}, {"/steps/6/if/2/0", malformed},
+				{"/steps/6/if/2/1", wrongKind},
 			}},
 		"labels to put on and take off": {above + `{"do":"labelThread","args":{"thread":{"ref":"message.thread"},"label":{"id":"lb_a"}}},` +
 			`{"do":"labelThread","args":{"thread":{"ref":"message.thread"},"label":{"id":"flagged"}}},` +
