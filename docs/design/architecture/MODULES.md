@@ -10,7 +10,7 @@ spike](../../../spikes/rules/README.md) has run them, in memory only.
 
 | | Whose | Runs in | Examples |
 | --- | --- | --- | --- |
-| **Built in** | Core's | Core | `message`, `contacts`, `findThread`, `thread` |
+| **Built in** | Core's | Core | `message`, `contacts`, `findThread`, `thread`, [`github`](#github) |
 | **A type's own** | The type's repo | The type, before it calls core. [Its values come with the message](#a-message-types-own) | `email` |
 | **A plugin** | Its own repo, later | Its own Lambda, called by core | `order`, `build`, `bill`, `spam` |
 
@@ -18,8 +18,9 @@ spike](../../../spikes/rules/README.md) has run them, in memory only.
 
 **So far** (5.3) `message` gives `suspect`, `automatic`, `thread` and, since 5.8, `senderKind`. `findThread` gives all
 that it has below, and `thread` only `place`. They are functions in core, and read what they need with the commit, so
-that it checks what they read. The [questions and answers](#a-call-and-its-reply) and [keeping
-results](#keeping-results) wait for step 6.22, the first that needs them (the owner, 2026-12-31).
+that it checks what they read. [`github`](#github) gives all that it has below (5.8). The [questions and
+answers](#a-call-and-its-reply) wait for step 6.22, the first that needs them (the owner, 2026-12-31). That [keeping
+results](#keeping-results) waits for it too is **superseded**, as `github` needs that (5.8).
 
 ## The registry
 
@@ -33,8 +34,9 @@ that runs a module by name.
 - **`internal/kernel/modules/manifest` has the form of a manifest,** and needs nothing else of core's.
 - **`message`, `findThread` and `thread` have their manifests in the list, and their code in `internal/kernel/intake`,** as
   they read with the commit.
-- **A module that only works on what it is given has a package of its own** beside `manifest`. It needs none of core's
-  storage, and the entry in the list gives it its arguments.
+- **A module that only works on what it is given has a package of its own** beside `manifest`, as `github` has. It needs none
+  of core's storage. Core gives it the parts that its manifest [`reads`](#the-manifest), and [keeps what it
+  gave](#keeping-results).
 - **A module in another repo is for later.** It will send the same manifest, as [below](#the-manifest), and its entry will
   call its Lambda.
 
@@ -54,6 +56,35 @@ that runs a module by name.
   thread yet" needs to know whether a rule has joined the message, and "Notify" where the thread will be. In one rule, a
   value stays as its `run` found it. To see what a step below changed, `run` it again.
 - **For a message of yours, `findThread` gives a new thread.** Core doesn't look one up by its keys.
+
+| [`github`](#github) (5.8) | `message` | What an email from GitHub says: `kind`, `result`, `repo`, `workflow`, `branch` and `about` |
+
+### GitHub
+
+**The module `github` knows what GitHub's emails look like, and nothing else in core does** (the owner, 2026-12-31). It doesn't
+ask who sent the message, so a rule has to: the starting rule ["GitHub"](RULES.md#the-starting-rules) runs it for what is
+surely from `notifications@github.com`. **Any value that isn't sure is missing.**
+
+| Value | Is |
+| --- | --- |
+| `kind` | `build`, `pullRequest` or `issue` |
+| `result` | Of a build, `failed`, `cancelled` or `failedAtStartup`. Of the others, `merged` or `closed` |
+| `repo` | Such as `ana/site` |
+| `workflow`, `branch` | Of a build. One for a pull request has no `branch`, as the email doesn't say it |
+| `about` | [What it is about](ORGANISING.md#who-sent-it-and-what-its-about), for `setMessage` |
+
+- **A build is about that workflow on that branch,** or for that pull request, which it knows only by its title. So if the title
+  changes, it is about something else. Another attempt is about the same thing.
+- **A pull request or an issue is about its number,** whatever its title is by now.
+- **`about.state` is `bad` for a build that failed,** at startup too, `good` for a pull request that was merged, and `none` for
+  anything else. `about.says` has GitHub's own words, such as "Failed" or "Closed as not planned".
+- **Both a workflow and a branch can have " - " in them,** which is what the subject has between them. The first line of the text
+  says where the workflow ends. If it doesn't, and there are two ways, both are missing.
+- **Only `repo` is given for a build that worked, a discussion or a security alert.** A pull request that somebody asks you to
+  review is only a pull request, as nothing here says `waiting`.
+- **A stranger can write a title, a comment, or the name of a branch.** So a link is always made from what GitHub itself puts at
+  the two ends of the subject, or is that to a run in the same repository, less all that GitHub adds to it. What a comment says
+  is never a `result`.
 
 ### Looking at a thread
 
@@ -141,20 +172,25 @@ hash, so that it fits (proposed).
 | --- | --- |
 | `module` | Its name, which goes in front of its values. **Modules and types share one list of names,** and one already taken is refused. So are `my`, `trigger`, `joinThread`, and any that starts `my-` |
 | `version` | Goes up when its answers might change |
-| `args` | All that it gets. A rule may pass any value of the right kind. **A `message` or a `thread` lists in `reads` the parts it wants,** of what [`message` or `thread`](#built-in-modules) gives, and core sends only those. A file is too big for a call. One with `"needed": true` must be in the rule, or it can't be saved. **If its value is missing when the rule runs, the module isn't called and gives nothing,** which isn't a failure. Any other is then left out |
+| `args` | All that it gets. A rule may pass any value of the right kind. **A `message` or a `thread` lists in `reads` the parts it wants,** of what [`message` or `thread`](#built-in-modules) gives, and core sends only those. **One more can be asked for, `html`** (5.8): what a client can show, if the message has it. `message` gives rules no such value. A file is too big for a call. One with `"needed": true` must be in the rule, or it can't be saved. **If its value is missing when the rule runs, the module isn't called and gives nothing,** which isn't a failure. Any other is then left out |
 | `variables` | What it gives, at most 20. The same entries as [a type's](TYPE-CONTRACT.md#variables). Kinds are in [RULES.md](RULES.md#values) |
 | `call` | How core reaches it. Not for a type |
 | `words` | As for [a type](TYPE-CONTRACT.md#words-and-languages) |
 
 **So far** (5.8) core's own modules have `module`, `contractVersion`, `version`, `args` and `variables`, and:
 
-- **`reads`, `call` and `words` are left out,** as nothing uses them yet.
+- **`call` and `words` are left out,** as nothing uses them yet.
+- **`reads` is there for a module that gets no more than those parts of the message,** as `github` does. They can be `subject`,
+  `text`, which is without quotes and signatures, and `html`. The three that work inside core have none. Core has read the
+  message's `content.json` by then, to check it, so this reads nothing more. That `reads` is left out is **superseded**.
 - **Every one of the `args` has to be needed.** The engine doesn't call a module if the value for any of them is missing, so
   one that is then left out can't be had yet.
-- **The kinds are** `message`, `thread`, `place`, `labels`, `text`, `texts`, `number`, `yesNo` and `choice`. An address is a
+- **The kinds are** `message`, `thread`, `place`, `labels`, `text`, `texts`, `number`, `yesNo`, `choice` and `about`. An address is a
   `text` until something needs to tell them apart.
 - **A `choice` lists its `values`.** A rule can use it where another choice goes if that one has all of them, such as in
   `setMessage`.
+- **An `about` is [what a message is about](ORGANISING.md#who-sent-it-and-what-its-about),** in one value with all its parts. Only a
+  module can give one. A rule can pass it on, and compare it only with `exists` and `missing`.
 - **A name is a small letter and then up to 39 letters, digits or `-`,** as the API takes it. A `key` is the same without `-`.
 - Nothing checks yet that no type has the name of a module, as types have no values for rules until 6.13.
 
@@ -251,7 +287,7 @@ name one.
   asked about by every module.
 - **2 seconds in all for one message,** for every plugin and every round, runs again included. After that each counts as
   failed.
-- 1 MB a call, 4 KB a result, and 10 different modules a message. `text` is cut to 200 KB.
+- 1 MB a call, 4 KB a result, and 10 different modules a message. `text` is cut to 200 KB, and so is `html`.
 
 ## When a module fails
 
@@ -287,6 +323,18 @@ arguments, in any rule, uses that. A message or thread is the same if the parts 
 - **A new version of a module changes nothing already kept.** New mail uses it. When applying a rule to mail already
   here, you can ask for it.
 - They go when the message does, and an export leaves them out.
+
+**So far** (5.8) this is so for modules that only [read parts of the message](#the-manifest), which is `github`:
+
+- **It runs in the function that stores the message,** when a rule first asks. If the commit starts over, it doesn't run again.
+- **Kept on the message's row, in `modules`:** the module, its version and its values. A result may have 4 KB. The most that
+  `github` can give is under 3 KB, and one of real emails is about 0.5 KB.
+- **When [a move runs the rules again](ORGANISING.md#moving-a-thread-that-has-just-changed), they get what is kept,** and
+  nothing is read or run. If it isn't there, or is of another version, the module gives nothing.
+- **A failure is logged and not kept.** Such a move then finds nothing, which is the same.
+- **Left for later:** the arguments with their hash, as the only one is the message itself, whose parts don't change; questions
+  and answers; and keeping it in the stored envelope, as [core's own modules run again](DATA-MODEL.md#modules-and-tags-after-a-restore)
+  after a restore.
 
 **For mail already here,** a job runs what is missing, outside the 2 seconds. [The preview](RULES.md#making-one) gives
 how many runs, and the cost. The job starts when the call comes, and core doesn't check that anybody has seen the

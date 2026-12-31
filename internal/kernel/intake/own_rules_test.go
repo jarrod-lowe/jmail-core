@@ -45,6 +45,7 @@ func moves(place string) ownrules.Step {
 var kinds = map[manifest.Kind]func(any) bool{
 	manifest.Thread: isA[rules.ID], manifest.Place: isA[rules.ID],
 	manifest.Text: isA[string], manifest.Choice: isA[string], manifest.Number: isA[float64], manifest.YesNo: isA[bool],
+	manifest.About:  isA[contract.About],
 	manifest.Labels: isListOf[rules.ID], manifest.Texts: isListOf[string],
 }
 
@@ -92,6 +93,7 @@ func TestTheChecksKnowWhatThereIs(t *testing.T) {
 	w.stores(said(t, 1, "ana"))
 	w.movedTo(got.ThreadID, "spam")
 	w.stores(said(t, 2, "ben"))
+	w.stores(aBuild(t, 3))
 
 	for _, m := range registered.All {
 		name, all := m.Module, given[m.Module]

@@ -159,6 +159,41 @@ func TestCoreRulesThatJoinAPickedThread(t *testing.T) {
 	isPlaced(t, titled(t, title).ThreadID, "inbox", "core", "")
 }
 
+// The done-when of step 5.8: a rule with the module github says that a build failed, and which. The account's copy of the
+// starting rules can be from before there was one for that, so this adds the steps that matter.
+func TestCoreRulesSayWhatAMessageIsAbout(t *testing.T) {
+	beMember(t)
+	beType(t)
+	withoutOurs(t)
+	defer withoutOurs(t)
+	name := "CI - made-up-" + rand.Text()
+	title := "[made-up/site] Run failed: " + name + " (abc1234)"
+	request := adding(madeup.Account, rand.Text(), title, "inbox")
+	request.Body.(map[string]any)["steps"] = append(stepsFor(title, "inbox")[:2],
+		map[string]any{"do": "setMessage", "args": map[string]any{"message": ref("trigger.message"), "senderKind": "notification"}},
+		map[string]any{"run": "github", "args": map[string]any{"message": ref("trigger.message")}},
+		map[string]any{"do": "setMessage", "args": map[string]any{"message": ref("trigger.message"), "about": ref("github.about")}},
+	)
+	is(t, "add a rule", createRule(t, request), http.StatusOK)
+
+	reply := getThread(t, madeup.Account, titled(t, title).ThreadID)
+	is(t, "get the thread", reply, http.StatusOK)
+	type about struct{ Name, State, Says string }
+	type sender struct {
+		SenderKind string
+		About      about
+	}
+	var got struct {
+		Thread   sender
+		Messages []sender
+	}
+	reply.JSON(&got)
+	want := sender{"notification", about{name, "bad", "Failed"}}
+	if got.Thread != want || len(got.Messages) != 1 || got.Messages[0] != want {
+		t.Errorf("the reply says %+v", got)
+	}
+}
+
 func TestCoreCreateRuleSaysWhatIsWrong(t *testing.T) {
 	beMember(t)
 	withoutOurs(t)

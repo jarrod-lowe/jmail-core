@@ -77,7 +77,7 @@ The owner agreed on 2026-12-31 that `senderKind` is the first of these that fits
 | `unknown` | Anything else |
 
 **Email knows about no service in particular.** What is a `notification`, and what it is `about`, is for [a rule with a module
-for that service](ORGANISING.md#who-sent-it-and-what-its-about), GitHub first. That email has a table of services for these is
+for that service](ORGANISING.md#who-sent-it-and-what-its-about), and there is one for [GitHub](MODULES.md#github). That email has a table of services for these is
 **superseded**, and so is guessing from a sender's name.
 
 **If SES's DMARC, spam or virus result is missing from the event,** the email is set aside, and not guessed at.

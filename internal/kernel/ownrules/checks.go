@@ -83,6 +83,7 @@ var Actions = map[string]Does{
 	"unlabelThread": {Takes: named{"thread": {Kind: manifest.Thread}, "label": {Kind: aLabel}}},
 	"setMessage": {Takes: named{"message": {Kind: manifest.Message}}, AnyOf: named{
 		"read": {Kind: manifest.YesNo}, "senderKind": {Kind: manifest.Choice, Values: modules.SenderKinds},
+		"about": {Kind: manifest.About},
 	}},
 }
 
@@ -113,7 +114,7 @@ var comparisons = map[string]func(kind manifest.Kind, isList bool) bool{
 	"atLeast": func(kind manifest.Kind, isList bool) bool { return kind == manifest.Number && !isList },
 }
 
-func oneOnly(_ manifest.Kind, isList bool) bool       { return !isList }
+func oneOnly(kind manifest.Kind, isList bool) bool    { return !isList && kind != manifest.About }
 func textOrList(kind manifest.Kind, isList bool) bool { return kind == manifest.Text || isList }
 func texts(kind manifest.Kind, _ bool) bool           { return kind == manifest.Text }
 
