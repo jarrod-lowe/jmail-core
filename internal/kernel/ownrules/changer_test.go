@@ -86,20 +86,20 @@ func refused(t *testing.T, when string, err error, want ...Mistake) {
 func TestWhereARuleGoes(t *testing.T) {
 	w := newWorld(t, dynamotest.Faults{})
 	w.create("a", Position{Before: "join"}) // which makes the copy too
-	w.are("before one", "suspect-mail replies-to-you more-spam a join answers back-again")
-	if ids, _ := w.runs(); len(ids) != 7 {
+	w.are("before one", "suspect-mail github replies-to-you more-spam a join answers back-again")
+	if ids, _ := w.runs(); len(ids) != 8 {
 		t.Errorf("those that run are %q", ids)
 	}
 	w.create("b", Position{After: "back-again"})
 	w.create("c", Position{At: First})
 	w.create("d", Position{At: Last})
-	w.are("after, first and last", "c suspect-mail replies-to-you more-spam a join answers back-again b d")
+	w.are("after, first and last", "c suspect-mail github replies-to-you more-spam a join answers back-again b d")
 
 	w.changes("c", Change{Position: &Position{After: "d"}})
 	w.changes("d", Change{Position: &Position{At: First}})
 	w.changes("b", Change{Position: &Position{Before: "a"}})
 	w.changes("join", Change{Position: &Position{At: Last}})
-	w.are("moved", "d suspect-mail replies-to-you more-spam b a answers back-again c join")
+	w.are("moved", "d suspect-mail github replies-to-you more-spam b a answers back-again c join")
 
 	for name, c := range map[string]struct {
 		to Position
@@ -113,12 +113,12 @@ func TestWhereARuleGoes(t *testing.T) {
 	}
 	_, err := w.changer().Create(t.Context(), "k", Rule{ID: "you", When: Arrives, Name: "E", Steps: steps(t, `{}`)}, Position{Before: "z"})
 	refused(t, "all at once", err, Mistake{"/id", reserved}, Mistake{"/steps/0", malformed}, Mistake{"/position/before", notThere})
-	w.are("refused", "d suspect-mail replies-to-you more-spam b a answers back-again c join")
+	w.are("refused", "d suspect-mail github replies-to-you more-spam b a answers back-again c join")
 }
 
 func TestChangingARule(t *testing.T) {
 	w := newWorld(t, dynamotest.Faults{})
-	before := starting()[3]
+	before := starting()[4]
 	name, about, off, on := "Mine", "Why", false, true
 
 	w.changes("join", Change{Name: &before.Name, Enabled: &on, Steps: before.Steps, Position: &Position{Before: "answers"}})
@@ -130,8 +130,8 @@ func TestChangingARule(t *testing.T) {
 	if r.Name != name || r.Description != about || r.IsOn() || r.From.Edited {
 		t.Errorf("it is %+v", r)
 	}
-	w.are("changed", "suspect-mail replies-to-you more-spam answers back-again join")
-	if ids, _ := w.runs(); slices.Contains(ids, "join") || len(ids) != 5 {
+	w.are("changed", "suspect-mail github replies-to-you more-spam answers back-again join")
+	if ids, _ := w.runs(); slices.Contains(ids, "join") || len(ids) != 6 {
 		t.Errorf("those that run are %q", ids)
 	}
 
@@ -157,11 +157,11 @@ func TestChangingARule(t *testing.T) {
 
 func TestDeletingRules(t *testing.T) {
 	w := newWorld(t, dynamotest.Faults{})
-	want := starting()[3]
+	want := starting()[4]
 	if r, err := w.changer().Delete(t.Context(), "join"); err != nil || !reflect.DeepEqual(r, want) {
 		t.Errorf("it gives %+v, with the error %v", r, err)
 	}
-	w.are("one gone", "suspect-mail replies-to-you more-spam answers back-again")
+	w.are("one gone", "suspect-mail github replies-to-you more-spam answers back-again")
 	if _, err := w.changer().Delete(t.Context(), "join"); !errors.Is(err, ErrNone) {
 		t.Errorf("the second time gives %v", err)
 	}
@@ -199,7 +199,7 @@ func TestARepeatedRequestForARule(t *testing.T) {
 	if err != nil || again.ID != first.ID || again.Problem != LabelDeleted {
 		t.Errorf("a repeat gives %+v, with the error %v", again, err)
 	}
-	w.are("a repeat", "suspect-mail replies-to-you more-spam a answers back-again")
+	w.are("a repeat", "suspect-mail github replies-to-you more-spam a answers back-again")
 
 	if _, err := c.Create(t.Context(), "k", one, Position{At: Last}); !errors.Is(err, repeats.ErrKeyUsed) {
 		t.Errorf("the key with another position gives %v", err)
@@ -326,7 +326,7 @@ func TestTwoChangesAtOnce(t *testing.T) {
 	})
 	all.Wait()
 	ids := w.ids()
-	if len(ids) != 9 || slices.Contains(ids, "join") || len(w.stored()) != 10 {
+	if len(ids) != 10 || slices.Contains(ids, "join") || len(w.stored()) != 11 {
 		t.Errorf("the rules are %q", ids)
 	}
 }

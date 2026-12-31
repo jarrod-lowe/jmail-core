@@ -82,3 +82,31 @@ func TestARuleFromADefaultOne(t *testing.T) {
 		t.Errorf("a change of only that gives %d %s", reply.Status, reply.Body)
 	}
 }
+
+// An account from before there was a rule "GitHub" adds it just below "Suspect mail", as the list of default rules has it.
+func TestAddingADefaultRuleThatIsNew(t *testing.T) {
+	w := threadstest.New(t, "a1")
+	if reply := ruleCall(t, w, removeRule, "github", "", ""); reply.Status != http.StatusOK { // so the account has a copy without it
+		t.Fatalf("the reply is %d %s", reply.Status, reply.Body)
+	}
+	var wanted calls.DefaultRule
+	for _, r := range defaultRules(t, &member{t: t}).Lists[0].Rules {
+		if r.Id == "github" {
+			wanted = r
+		}
+	}
+	body, err := json.Marshal(map[string]any{
+		"id": wanted.Id, "when": wanted.When, "name": wanted.Name, "description": wanted.Description, "steps": wanted.Steps,
+		"from": map[string]any{"id": wanted.Id, "rev": wanted.Rev}, "position": map[string]any{"after": "suspect-mail"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply := ruleCall(t, w, postRule, "", "k", string(body))
+	if reply.Status != http.StatusOK || !strings.Contains(reply.Body, `"from":{"edited":false,"id":"github","rev":1}`) {
+		t.Errorf("the reply is %d %s", reply.Status, reply.Body)
+	}
+	if got := order(t, w); got != "suspect-mail github replies-to-you more-spam join answers back-again" {
+		t.Errorf("the rules are %s", got)
+	}
+}

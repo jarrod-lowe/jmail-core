@@ -8,6 +8,15 @@
       {"do": "moveThread", "args": {"thread": {"ref": "joinThread.thread"}, "place": {"id": "spam"}}},
       {"stop": true}
     ]},
+  {"id": "github", "rev": 1, "when": "message.arrives", "name": "GitHub",
+    "description": "Mail that is surely from GitHub is marked as a notification, with the build, pull request or issue that it is about, and whether that went well. It moves nothing, and the rules below go on.",
+    "steps": [
+      {"run": "message", "args": {"message": {"ref": "trigger.message"}}},
+      {"if": ["message.from", "is", ["notifications@github.com"]]},
+      {"do": "setMessage", "args": {"message": {"ref": "trigger.message"}, "senderKind": "notification"}},
+      {"run": "github", "args": {"message": {"ref": "trigger.message"}}},
+      {"do": "setMessage", "args": {"message": {"ref": "trigger.message"}, "about": {"ref": "github.about"}}}
+    ]},
   {"id": "replies-to-you", "rev": 1, "when": "message.arrives", "name": "Replies to you",
     "description": "An answer to something you wrote stays with that conversation, even if a rule of yours would have put it in another thread.",
     "steps": [
