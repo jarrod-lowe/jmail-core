@@ -95,6 +95,21 @@ Stage 1 averaged 1.15 chunks and 2.15 vectors a message (at most 22 chunks);
 stage 2a, 255,141 vectors for 122,972 messages. So 100 vectors is roughly 50
 messages.
 
+**In production** (built 2026-12-31, step 6.3 of the plan, in
+[`internal/kernel/chunks`](../../internal/kernel/chunks/chunks.go)) it is the same but for these, none of
+which has been measured. `ingest` and `enrich` will both use that code, so that the vector counts are right. Changing what
+it gives needs a new index for every account, and the vectors counted again.
+
+- **The body is `text.body` of [`content.json`](architecture/TYPE-CONTRACT.md#contentjson), as it is.** The message's
+  type has taken out the HTML, quotes and signatures already. The tested code would also drop all that follows a line
+  that starts with `From:`, and so the text of a forwarded email. Links, IDs and versions are cut as tested.
+- **A paragraph over 4,000 characters is cut** where a sentence ends, or else a word. As tested, it stayed whole, and
+  what came after the first 30,000 characters, or fewer if Titan refused it, wasn't embedded at all.
+- **4,000 is a firm limit**, not counting the blank lines between paragraphs. As tested, the repeated paragraphs could
+  take a chunk past it. Now those that don't fit with the next paragraph are left out.
+- **`To:` has the first 10 recipients, and the subject its first 1,000 characters.** They are in every chunk, and
+  1,000 recipients took about 26,000 characters. Filters on recipients aren't affected.
+
 The existing `jmap-service-email` indexer also adds a vector for a summary. The
 spike had no summaries, so whether one helps is unknown.
 

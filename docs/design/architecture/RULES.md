@@ -439,6 +439,8 @@ an action does, or where a value came from, and never by whose rule it is** (pro
 - **`labelThread`, `unlabelThread` and `moveThread` are one mechanism underneath,** as a place is a label. They have
   their own verbs because labels add up, and moving has options and guards. A rule can't put on a tenth
   [label](ORGANISING.md#labels). It is skipped, and logged.
+- **Notifications come [only while the app is open](CLIENT-NEEDS.md#phone-notifications)** (the owner, 2026-12-31). What
+  `phone` and a device's settings then mean is settled in goal 13.
 - **`notify phone=true` also notifies about what a rule filed elsewhere,** and about a sender that "people only"
   leaves out. A device set to nothing stays silent, and nothing is ever sent for spam or for what is already read.
 
