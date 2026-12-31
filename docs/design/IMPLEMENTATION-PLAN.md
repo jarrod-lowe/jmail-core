@@ -65,7 +65,7 @@ editor for the rules."** None of this waits for rdk. In this order:
 
 | | Step | What | Waits for |
 | --- | --- | --- | --- |
-| 1 | 6.14, part 1 | More for a rule to use, while rules still run from core's file: the rest of the [comparisons](architecture/RULES.md#conditions); in `message`, `subject`, `to`, `toCount`, `domains`, `claimedFrom` and `claimedDomains`; in `thread`, `labels` and `hasUnread` (from 6.19); `labelThread` and `unlabelThread`, with a label you took off staying off | |
+| 1 | 6.14, part 1 | **Done.** More for a rule to use, while rules still run from core's file: the rest of the [comparisons](architecture/RULES.md#conditions); in `message`, `subject`, `to`, `toCount`, `domains`, `claimedFrom` and `claimedDomains`; in `thread`, `labels` and `hasUnread` (from 6.19); `labelThread` and `unlabelThread`, with a label you took off staying off | |
 | 2 | 6.14, part 2 | **Done.** Each account runs its own copy of the starting rules, which also says which one each is a copy of, and its `rev`. `GET /rules` | |
 | 3 | 6.14, part 3, with 6.15 | Adding, changing, ordering, turning off and deleting any rule, a starting rule included, with the checks when saving. Rules may move threads from the start | Parts 1 and 2 |
 | 4 | 6.23 | Being offered starting rules that are new or changed. It was to be last, but steps after this one add starting rules, and an account with its own copies would never get them | Part 3 |
@@ -151,7 +151,7 @@ jmail would need. Today rdk has only `lambda` and `s3-bucket` that we can use.
 | 6 | Event bus, table-to-bus link, event rule, vector bucket, schedule | Table: stream. `lambda`: AI models |
 | 7 | – | Queue: delay, pausing |
 | 8 | Dashboard | Table: backups, protection, using a restored copy. `s3-bucket`: Object Lock |
-| 9 | State machine | `s3-bucket`: deleting locked files |
+| 9 | State machine | – |
 
 **Three rules for every kind:**
 
@@ -511,7 +511,7 @@ and a restore has been tried for real.
 | | Needed from rdk | What jmail needs it to do | Before |
 | --- | --- | --- | --- |
 | R30 | Kind: **state machine** | Step Functions: runs a function step by step, with retries and waits. Grants "start" | 9.2 |
-| R31 | `s3-bucket`: deleting locked files | A separate grant, that only `jobs` gets | 9.2 |
+| R31 | **Dropped** (2026-12-31), as [nothing deletes a locked file](architecture/DATA-MODEL.md#a-locked-file-goes-later) | – | – |
 
 R30 is a lot of rdk work for one goal. The alternative is for `jobs` to pass each next step to itself through
 its queue, which needs no new kind. Decide when goal 8 is under way.
@@ -519,7 +519,7 @@ its queue, which needs no new kind. Decide when goal 8 is under way.
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
 | 9.1 | core | [Deleting by rule](architecture/RULES.md#deleting-for-good): `deleteForGood` in every list, and the starting rules "Emptying" and "Keep for 30 days". For accounts that exist, both are new, to answer, and the second is applied to what is already in trash and spam | Trash, restore, trash again: the days count from the second time. The deleting by rule and after a thread moves [checks](architecture/README.md#checks-to-build-in) pass |
-| 9.2 🔑 | core | `jobs` queue, state machine and the permission, with a purge that only reports what it would delete | A week of reports looks right |
+| 9.2 🔑 | core | `jobs` queue and state machine, with a purge that only reports what it would delete. `files` keeps old versions under `mail/` for 7 days | A week of reports looks right |
 | 9.3 | core | The real purge | [Nothing left](architecture/README.md#checks-to-build-in) but tombstones, with replies arriving throughout |
 | 9.4 | core | `POST /threads:delete`: hidden at once, erased after 7 days, operator undo | Nothing is erased before day 7. An undo on day 6 works |
 | 9.5 🔑 | core | `exports` bucket, and `POST /exports`, with a limit on exports for each person from the start | The export opens in another mail program. An old login gets `loginTooOld`. Past the limit, another is refused with `rateLimited` |

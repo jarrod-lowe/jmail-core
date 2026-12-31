@@ -153,7 +153,7 @@ core's own code alone keeps accounts apart. A mistake in it could show somebody 
 So `receive`, which parses whatever strangers send, can add mail but can't read or rewrite any. **It can also replace
 email's manifest,** since a type [registers itself](TYPE-CONTRACT.md#1-registration) (2026-12-30). Someone who took it over
 could change email's words and settings, but never its `audience`, nor another type's manifest: AWS allows its role only
-email's path, and core takes only email's manifest there. In core, only `jobs` may bypass Object Lock, and only
+email's path, and core takes only email's manifest there. No function may bypass Object Lock. In core, only
 `ingest`, `jobs` and `api` may call a plugin, by functions named `<repo>-<env>-module`.
 
 ## Delivery

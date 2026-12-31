@@ -106,7 +106,7 @@ R29 is where a mistake could lose everything, so it needs a runbook and a real t
 | | What jmail needs | Done when | Before |
 | --- | --- | --- | --- |
 | R30 | **Long jobs in steps.** A job can run for days, wait, retry a step, and carry on after a failure. Its records hold no mail. **May not be needed:** jmail could do this with a queue. Decide during goal 8 | A job stopped halfway carries on from there | 9.2 |
-| R31 | **`s3-bucket`: deleting locked files.** One named function can be allowed to, and it is obvious which | That function can, and every other is refused | 9.2 |
+| R31 | **Dropped** (the owner, 2026-12-31): the point of a lock is that nothing may delete the file. [What jmail does](architecture/DATA-MODEL.md#a-locked-file-goes-later) needs only R13. It was "`s3-bucket`: deleting locked files", by one named function | – | – |
 
 ## Later
 
