@@ -13,12 +13,14 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/jarrod-lowe/jmail-core/internal/madeup/browsermail"
 	"github.com/jarrod-lowe/jmail-core/internal/reset"
 	"github.com/jarrod-lowe/jmail-core/internal/testlogin"
+	"github.com/jarrod-lowe/jmail-core/typekit"
 )
 
 // resetCore empties core's table and files in test, except for who has which account and address. It counts first, and
-// removes nothing until the operator types the environment's name.
+// removes nothing until the operator types the environment's name. At the end it stores the message of the browser tests.
 func resetCore(ctx context.Context, args []string, out io.Writer, o outside) error {
 	flags := flag.NewFlagSet("reset", flag.ContinueOnError)
 	env := flags.String("env", "", "the environment, which can only be test")
@@ -70,10 +72,32 @@ func resetCore(ctx context.Context, args []string, out io.Writer, o outside) err
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(out, `Removed: %d rows, and %d versions of files and delete markers.
+	fmt.Fprintf(out, `Removed: %d rows, and %d versions of files and delete markers.
 A type registers again by itself, when it next starts or sends a message.
 To see that core still works: make sample ENV=%s
 `, removed.RowCount(), removed.VersionCount(), *env)
+	return storeBrowserMail(ctx, out, func() (*typekit.Client, error) { return o.typeClient(ctx, cfg, *env) })
+}
+
+// storeBrowserMail stores the message that jmail-web's browser test opens. Else that test would fail until core's next
+// deployment, whose tests store it too.
+func storeBrowserMail(ctx context.Context, out io.Writer, connect func() (*typekit.Client, error)) error {
+	missing := func(err error) error {
+		return fmt.Errorf("the reset worked, but the browser tests' message is missing, and core's next deployment puts it back: %s", explain(err))
+	}
+	client, err := connect()
+	if err != nil {
+		return missing(err)
+	}
+	_, ok, err := browsermail.Store(ctx, client)
+	if err != nil {
+		return missing(err)
+	}
+	says := "The browser tests' message is stored again."
+	if !ok {
+		says = "The browser tests have no account yet, so their message isn't stored. Core's next deployment makes both."
+	}
+	_, err = fmt.Fprintln(out, says)
 	return err
 }
 

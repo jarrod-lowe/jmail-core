@@ -18,6 +18,27 @@ import (
 // An error is a mistake in rdk, as rdk has compiled the same schemas.
 func New(calls Calls, reader *limits.Reader[events.APIGatewayV2HTTPRequest]) (*httpapi.Dispatcher, error) {
 	return httpapi.New(calls, schemas, map[string]httpapi.Route{
+		"PUT /sys/v1/checks/browser-rows": {
+			Name:    "putBrowserRows",
+			Auth:    httpapi.Token,
+			Scope:   "jmail-core/api",
+			Request: "request.PutBrowserRows",
+			Call: func(ctx context.Context, in *httpapi.Input) (httpapi.Reply, error) {
+				var request PutBrowserRowsRequest
+				if err := in.Decode(&request); err != nil {
+					return httpapi.Reply{}, err
+				}
+				request.Caller = in.Login
+				reply, err := calls.PutBrowserRows(ctx, request, in.Limits.(limits.Limits))
+				if err != nil {
+					return httpapi.Reply{}, err
+				}
+				if reply == nil {
+					return httpapi.Reply{}, errors.New("the method returned neither a reply nor an error")
+				}
+				return reply.replyPutBrowserRows(), nil
+			},
+		},
 		"PUT /sys/v1/checks/made-up-rows": {
 			Name:    "putMadeUpRows",
 			Auth:    httpapi.Token,

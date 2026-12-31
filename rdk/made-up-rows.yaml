@@ -11,6 +11,9 @@ connections:
         - "A#madeup1#OWN"
         - "A#madeup2#OWN"
         - "ADDR#madeup#*"
+        - "USER#madeupbrowser"
+        - "A#madeup3#STATE"
+        - "A#madeup3#OWN"
 limits:
   made-up:
     description: The caller's own login, the made-up user, and the made-up accounts with their addresses
@@ -27,3 +30,16 @@ limits:
             - "A#madeup1#OWN"
             - "A#madeup2#OWN"
             - "ADDR#madeup#*"
+  browser: # apart, so that neither call can write the other's user or accounts
+    description: The caller's own login, and the made-up user and account of the browser tests, with its address
+    values:
+      issuer: { from: token.iss }
+      subject: { from: token.sub }
+    allow:
+      main:
+        - rows:
+            - "LOGIN#${issuer}#${subject}"
+            - "USER#madeupbrowser"
+            - "A#madeup3#STATE"
+            - "A#madeup3#OWN"
+            - "ADDR#madeup#browser@madeup.example"

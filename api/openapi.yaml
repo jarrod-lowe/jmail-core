@@ -463,6 +463,21 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "429": { $ref: "#/components/responses/TooMany" }
         "500": { $ref: "#/components/responses/Failed" }
+  /sys/v1/checks/browser-rows:
+    put:
+      operationId: putBrowserRows
+      x-rdk-function: made-up-rows
+      security: [{ login: [api] }]
+      tags: [check]
+      summary: Writes a made-up account of its own for the browser tests of a client, and makes the caller its only member
+      description: A repeat changes nothing. As for made-up-rows, a person gets a 403.
+      responses:
+        "204": { description: It is there }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/NoLogin" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooMany" }
+        "500": { $ref: "#/components/responses/Failed" }
   # Accepted: a name such as addresses:resolve is how jmail names an action on a thing.
   /sys/v1/types/{type}/addresses:resolve:
     x-lint-ignore: paths-kebab-case

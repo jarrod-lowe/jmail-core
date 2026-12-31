@@ -237,8 +237,10 @@ func progressIn(row rows.Item, request []byte, now time.Time, changes int) (prog
 		return progress{}, err
 	}
 	at := progress{done: changes}
-	if row[done] != nil {
-		at.done = int(number(row[done]))
+	if so, ok := row[done].(*types.AttributeValueMemberN); ok {
+		if at.done, err = strconv.Atoi(so.Value); err != nil {
+			return progress{}, fmt.Errorf("how far a request is: %w", err)
+		}
 	}
 	at.refused, at.full = textsIn(row[conflicts]), textsIn(row[full])
 	return at, nil
