@@ -61,14 +61,27 @@ terraform_advice=apply run_terraform -chdir="$tf" plan -input=false -no-color -l
 terraform -chdir="$tf" show -json "$plan" >"$plan_json"
 # All three, so that one run says all that is wrong.
 stopped=0
-"$here/check-records.sh" "$name" "$plan_json" "$deployment_vars" || stopped=1
+"$here/check-records.sh" "$name" "$plan_json" "$deployment_vars" apply || stopped=1
 "$here/check-dashboards.sh" "$name" "$plan_json" || stopped=1
 "$here/check-deletions.sh" "$name" "$plan_json" || stopped=1
 [ "$stopped" -eq 0 ] || exit 1
 settings_changes "$plan_json"
+# AWS makes and deletes one subscriber of an event bus at a time, and refuses the others. Where it only makes some, Terraform
+# does them in an order. Not where it deletes some beside another change, so then it does one thing at a time. That is also so
+# where subscribers and their bus all go. Terraform should have an order for that too, but nobody has tried it in AWS, and one at
+# a time is safe. It is slow: 47 things took 9 minutes to go.
+at_a_time=()
+if jq -e '[.resource_changes[]? | select(.change.actions != ["no-op"] and .change.actions != ["read"])
+    | (.type == "aws_cloudcontrolapi_resource" and (.change.before // .change.after // {}).type_name == "AWS::EventsV2::Subscriber") as $subscriber
+    | select($subscriber or .type == "aws_eventbridgev2_event_bus")
+    | $subscriber and (.change.actions | index("delete")) != null]
+  | length > 1 and any' "$plan_json" >/dev/null; then
+  echo "This deletes a subscriber of an event bus, and changes another or a bus. AWS takes one such change at a time, so Terraform makes all its changes one after another."
+  at_a_time=("-parallelism=1")
+fi
 # The plan holds the variables: Terraform does not take them again.
 applied=0
-run_terraform -chdir="$tf" apply -input=false -no-color -auto-approve -lock-timeout=10m "$plan" || applied=$?
+run_terraform -chdir="$tf" apply -input=false -no-color -auto-approve -lock-timeout=10m ${at_a_time[@]+"${at_a_time[@]}"} "$plan" || applied=$?
 # Also if Terraform failed: it may have made a test login first, and its secret is in the state.
 replaced=0
 "$here/replace-secrets.sh" "$name" || replaced=$?

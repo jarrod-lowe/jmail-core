@@ -77,6 +77,11 @@ Parameters:
   Description: The name of the policy of what the apply role may do for websites, which this stack creates.
   AllowedPattern: ^[A-Za-z0-9+=,.@_-]+$
   MaxLength: 128
+ EventsPolicyName:
+  Type: String
+  Description: The name of the policy of what the apply role may do for events, which this stack creates.
+  AllowedPattern: ^[A-Za-z0-9+=,.@_-]+$
+  MaxLength: 128
  DnsZoneArns:
   Type: CommaDelimitedList
   Description: The Route 53 zones in this account that this environment's names are in.
@@ -87,8 +92,8 @@ Parameters:
   AllowedPattern: ^[a-z0-9-]+(\.[a-z0-9-]+)+$
  DnsProofNames:
   Type: CommaDelimitedList
-  Description: Where the records that prove those names to AWS are, as _*.<name> for each.
-  AllowedPattern: ^_(\*|none)(\.[a-z0-9-]+){2,}$
+  Description: Where the records that prove those names to AWS are, as _, 32 ? and .<name> for each.
+  AllowedPattern: ^_(\?{32}|none)(\.[a-z0-9-]+){2,}$
  CertificateNames:
   Type: CommaDelimitedList
   Description: This environment's full names in every zone, for certificates.
@@ -358,6 +363,7 @@ Resources:
         Action:
         - acm:DescribeCertificate
         - acm:ListTagsForCertificate
+        - apigateway:GET
         - cloudfront:DescribeFunction
         - cloudfront:GetDistribution
         - cloudfront:GetFunction
@@ -366,6 +372,7 @@ Resources:
         - wafv2:ListTagsForResource
         Resource:
         - !Sub arn:${AWS::Partition}:acm:*:${AWS::AccountId}:certificate/*
+        - !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}::/domainnames/*
         - !Sub arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/*
         - !Sub arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:function/${Project}-${Environment}-*
         - !Sub arn:${AWS::Partition}:wafv2:*:${AWS::AccountId}:global/webacl/${Project}-${Environment}-*
@@ -408,7 +415,11 @@ Resources:
         - appsync:GetApi
         - appsync:GetChannelNamespace
         - appsync:ListTagsForResource
-        Resource: !Sub arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/*
+        - s3vectors:GetVectorBucket
+        - s3vectors:ListTagsForResource
+        Resource:
+        - !Sub arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/*
+        - !Sub arn:${AWS::Partition}:s3vectors:${AWS::Region}:${AWS::AccountId}:bucket/${Project}-${Environment}-*
         Condition:
          StringEqualsIfExists:
           aws:ResourceTag/rdk:project: !Sub ${Project}
@@ -420,6 +431,28 @@ Resources:
         - arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/*/datasources/${P}_${E}_*
         - P: !Join [_, !Split ["-", !Ref Project]]
           E: !Join [_, !Split ["-", !Ref Environment]]
+   - PolicyName: events
+     PolicyDocument:
+      Version: "2012-10-17"
+      Statement:
+      - Sid: ReadEvents
+        Effect: Allow
+        Action:
+        - events:DescribeEventBus
+        - events:DescribeSubscriber
+        - events:ListTagsForResource
+        - scheduler:GetSchedule
+        - scheduler:GetScheduleGroup
+        - scheduler:ListTagsForResource
+        Resource:
+        - !Sub arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:event-busv2/${Project}-${Environment}-*
+        - !Sub arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:subscriber/${Project}-${Environment}-*
+        - !Sub arn:${AWS::Partition}:scheduler:${AWS::Region}:${AWS::AccountId}:schedule-group/${Project}-${Environment}-*
+        - !Sub arn:${AWS::Partition}:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/${Project}-${Environment}-*/*
+        Condition:
+         StringEqualsIfExists:
+          aws:ResourceTag/rdk:project: !Sub ${Project}
+          aws:ResourceTag/rdk:environment: !Sub ${Environment}
    - PolicyName: published-addresses
      PolicyDocument:
       Version: "2012-10-17"
@@ -504,7 +537,11 @@ Resources:
       - appsync:GetApi
       - appsync:GetChannelNamespace
       - appsync:ListTagsForResource
-      Resource: !Sub arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/*
+      - s3vectors:GetVectorBucket
+      - s3vectors:ListTagsForResource
+      Resource:
+      - !Sub arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/*
+      - !Sub arn:${AWS::Partition}:s3vectors:${AWS::Region}:${AWS::AccountId}:bucket/${Project}-${Environment}-*
       Condition:
        StringEqualsIfExists:
         aws:ResourceTag/rdk:project: !Sub ${Project}
@@ -639,6 +676,7 @@ Resources:
       Action:
       - acm:DescribeCertificate
       - acm:ListTagsForCertificate
+      - apigateway:GET
       - cloudfront:DescribeFunction
       - cloudfront:GetDistribution
       - cloudfront:GetFunction
@@ -647,6 +685,7 @@ Resources:
       - wafv2:ListTagsForResource
       Resource:
       - !Sub arn:${AWS::Partition}:acm:*:${AWS::AccountId}:certificate/*
+      - !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}::/domainnames/*
       - !Sub arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/*
       - !Sub arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:function/${Project}-${Environment}-*
       - !Sub arn:${AWS::Partition}:wafv2:*:${AWS::AccountId}:global/webacl/${Project}-${Environment}-*
@@ -780,6 +819,100 @@ Resources:
       Action: sts:AssumeRole
       Resource: !Ref DnsWriteRoles
 
+ EventsPolicy:
+  Type: AWS::IAM::ManagedPolicy
+  Properties:
+   ManagedPolicyName: !Ref EventsPolicyName
+   Description: What the apply role of this environment may do for events.
+   PolicyDocument:
+    Version: "2012-10-17"
+    Statement:
+    - Sid: ReadEvents
+      Effect: Allow
+      Action:
+      - events:DescribeEventBus
+      - events:DescribeSubscriber
+      - events:ListTagsForResource
+      - scheduler:GetSchedule
+      - scheduler:GetScheduleGroup
+      - scheduler:ListTagsForResource
+      Resource:
+      - !Sub arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:event-busv2/${Project}-${Environment}-*
+      - !Sub arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:subscriber/${Project}-${Environment}-*
+      - !Sub arn:${AWS::Partition}:scheduler:${AWS::Region}:${AWS::AccountId}:schedule-group/${Project}-${Environment}-*
+      - !Sub arn:${AWS::Partition}:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/${Project}-${Environment}-*/*
+      Condition:
+       StringEqualsIfExists:
+        aws:ResourceTag/rdk:project: !Sub ${Project}
+        aws:ResourceTag/rdk:environment: !Sub ${Environment}
+    - Sid: CreateOwnEvents
+      Effect: Allow
+      Action:
+      - events:CreateEventBus
+      - events:CreateSubscriber
+      - events:TagResource
+      - scheduler:CreateScheduleGroup
+      - scheduler:TagResource
+      Resource:
+      - !Sub arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:event-busv2/${Project}-${Environment}-*
+      - !Sub arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:subscriber/${Project}-${Environment}-*
+      - !Sub arn:${AWS::Partition}:scheduler:${AWS::Region}:${AWS::AccountId}:schedule-group/${Project}-${Environment}-*
+      Condition:
+       StringEquals:
+        aws:RequestTag/rdk:project: !Sub ${Project}
+        aws:RequestTag/rdk:environment: !Sub ${Environment}
+       StringEqualsIfExists:
+        aws:ResourceTag/rdk:project: !Sub ${Project}
+        aws:ResourceTag/rdk:environment: !Sub ${Environment}
+    - Sid: ChangeOwnEvents
+      Effect: Allow
+      Action:
+      - events:CreateSubscriber
+      - events:DeleteSubscriber
+      - events:TagResource
+      - events:UntagResource
+      - events:UpdateEventBus
+      - events:UpdateSubscriber
+      - scheduler:DeleteScheduleGroup
+      - scheduler:TagResource
+      - scheduler:UntagResource
+      Resource:
+      - !Sub arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:event-busv2/${Project}-${Environment}-*
+      - !Sub arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:subscriber/${Project}-${Environment}-*
+      - !Sub arn:${AWS::Partition}:scheduler:${AWS::Region}:${AWS::AccountId}:schedule-group/${Project}-${Environment}-*
+      Condition:
+       StringEquals:
+        aws:ResourceTag/rdk:project: !Sub ${Project}
+        aws:ResourceTag/rdk:environment: !Sub ${Environment}
+    - Sid: ChangeOwnSchedules
+      Effect: Allow
+      Action:
+      - scheduler:CreateSchedule
+      - scheduler:DeleteSchedule
+      - scheduler:UpdateSchedule
+      Resource: !Sub arn:${AWS::Partition}:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/${Project}-${Environment}-*/*
+      Condition:
+       StringEqualsIfExists:
+        aws:ResourceTag/rdk:project: !Sub ${Project}
+        aws:ResourceTag/rdk:environment: !Sub ${Environment}
+    - Sid: DeleteOwnBuses
+      Effect: Allow
+      Action: events:DeleteEventBus
+      Resource: !Sub arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:event-busv2/${Project}-${Environment}-*
+      Condition:
+       StringEquals:
+        aws:ResourceTag/rdk:project: !Sub ${Project}
+        aws:ResourceTag/rdk:environment: !Sub ${Environment}
+        aws:ResourceTag/rdk:deletable: "true"
+    - Sid: BackUpOwnTables
+      Effect: Allow
+      Action: dynamodb:UpdateContinuousBackups
+      Resource: !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${Project}-${Environment}-*
+      Condition:
+       StringEquals:
+        aws:ResourceTag/rdk:project: !Sub ${Project}
+        aws:ResourceTag/rdk:environment: !Sub ${Environment}
+
  ApplyRole:
   Type: AWS::IAM::Role
   Properties:
@@ -800,6 +933,7 @@ Resources:
    - !Ref ReadPolicy
    - !Ref DeployPolicy
    - !Ref WebPolicy
+   - !Ref EventsPolicy
    Policies:
    - PolicyName: deploy-rdk
      PolicyDocument:
@@ -825,6 +959,10 @@ Resources:
         - lambda:*
         - logs:*
         - s3:*
+        - s3vectors:CreateVectorBucket
+        - s3vectors:DeleteVectorBucket
+        - s3vectors:TagResource
+        - s3vectors:UntagResource
         - iam:TagRole
         - iam:UntagRole
         - secretsmanager:CreateSecret
@@ -847,6 +985,7 @@ Resources:
         - !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${Project}-${Environment}-*
         - !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/${Project}/${Environment}/*
         - !Sub arn:${AWS::Partition}:s3:::${Project}-${Environment}-*
+        - !Sub arn:${AWS::Partition}:s3vectors:${AWS::Region}:${AWS::AccountId}:bucket/${Project}-${Environment}-*
         - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role${RolePath}${Project}-${Environment}-*
         - !Sub arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${Project}-${Environment}-*
         - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${ProjectPublishedPath}*
@@ -855,13 +994,23 @@ Resources:
          StringEquals:
           aws:ResourceTag/rdk:project: !Sub ${Project}
           aws:ResourceTag/rdk:environment: !Sub ${Environment}
+      - Sid: CreateApiNames
+        Effect: Allow
+        Action: apigateway:POST
+        Resource: !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}::/domainnames
+        Condition:
+         StringEquals:
+          aws:RequestTag/rdk:project: !Sub ${Project}
+          aws:RequestTag/rdk:environment: !Sub ${Environment}
       - Sid: ChangeOwnApis
         Effect: Allow
         Action:
         - apigateway:DELETE
         - apigateway:PATCH
         - apigateway:POST
-        Resource: !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}::/apis/*
+        Resource:
+        - !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}::/apis/*
+        - !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}::/domainnames/*
         Condition:
          ForAllValues:StringEquals:
           apigateway:Request/RouteAuthorizationType: [AWS_IAM, JWT, NONE]
@@ -908,7 +1057,7 @@ Resources:
         Resource: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role${RolePath}${Project}-${Environment}-*
         Condition:
          StringEquals:
-          iam:PassedToService: [appsync.amazonaws.com, lambda.amazonaws.com]
+          iam:PassedToService: [appsync.amazonaws.com, events.amazonaws.com, lambda.amazonaws.com, scheduler.amazonaws.com]
       - Sid: State
         Effect: Allow
         Action:
@@ -966,12 +1115,14 @@ Resources:
         - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${ReadPolicyName}
         - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${DeployPolicyName}
         - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${WebPolicyName}
+        - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${EventsPolicyName}
         - !Sub arn:${AWS::Partition}:cloudformation:*:${AWS::AccountId}:stack/*
       - Sid: Never
         Effect: Deny
         Action:
         - iam:*OpenIDConnectProvider*
         - iam:*PermissionsBoundary
+        - s3:BypassGovernanceRetention
         - s3:PutBucketTagging
         Resource: "*"
       - Sid: OwnMappingsOnly
@@ -1084,6 +1235,7 @@ Resources:
       Effect: Allow
       Action:
       - cloudwatch:GetMetricStatistics
+      - dynamodb:ListStreams
       - sts:GetScopedCredentials
       - xray:GetSamplingRules
       - xray:GetSamplingStatisticSummaries
@@ -1106,9 +1258,14 @@ Resources:
        StringEqualsIfExists:
         aws:ResourceTag/rdk:project: !Sub ${Project}
         aws:ResourceTag/rdk:environment: !Sub ${Environment}
-    - Sid: UseOwnTables
+    - Sid: UseOwnTagged
       Effect: Allow
       Action:
+      - bedrock:InvokeModel
+      - bedrock:InvokeModelWithResponseStream
+      - cognito-idp:AddUserPoolClientSecret
+      - cognito-idp:DeleteUserPoolClientSecret
+      - cognito-idp:ListUserPoolClientSecrets
       - dynamodb:BatchGetItem
       - dynamodb:BatchWriteItem
       - dynamodb:ConditionCheckItem
@@ -1117,24 +1274,42 @@ Resources:
       - dynamodb:PutItem
       - dynamodb:Query
       - dynamodb:UpdateItem
-      Resource: !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${Project}-${Environment}-*
-      Condition:
-       StringEquals:
-        aws:ResourceTag/rdk:project: !Sub ${Project}
-        aws:ResourceTag/rdk:environment: !Sub ${Environment}
-    - Sid: UseOwnQueues
-      Effect: Allow
-      Action:
+      - events:PutRawEvents
+      - lambda:InvokeFunction
       - sqs:ChangeMessageVisibility
       - sqs:DeleteMessage
       - sqs:GetQueueAttributes
       - sqs:ReceiveMessage
       - sqs:SendMessage
-      Resource: !Sub arn:${AWS::Partition}:sqs:${AWS::Region}:${AWS::AccountId}:${Project}-${Environment}-*
+      Resource:
+      - !Sub arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:application-inference-profile/*
+      - !Sub arn:${AWS::Partition}:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/*
+      - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${Project}-${Environment}-*
+      - !Sub arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:event-busv2/${Project}-${Environment}-*
+      - !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${Project}-${Environment}-*
+      - !Sub arn:${AWS::Partition}:sqs:${AWS::Region}:${AWS::AccountId}:${Project}-${Environment}-*
       Condition:
        StringEquals:
         aws:ResourceTag/rdk:project: !Sub ${Project}
         aws:ResourceTag/rdk:environment: !Sub ${Environment}
+    - Sid: UseOwnVectors
+      Effect: Allow
+      Action:
+      - s3vectors:CreateIndex
+      - s3vectors:DeleteIndex
+      - s3vectors:DeleteVectors
+      - s3vectors:GetIndex
+      - s3vectors:GetVectors
+      - s3vectors:ListIndexes
+      - s3vectors:ListVectors
+      - s3vectors:PutVectors
+      - s3vectors:QueryVectors
+      - s3vectors:UpdateMetadataConfiguration
+      Resource: !Sub arn:${AWS::Partition}:s3vectors:${AWS::Region}:${AWS::AccountId}:bucket/${Project}-${Environment}-*
+      Condition:
+       StringEquals:
+        s3vectors:VectorBucketTag/rdk:project: !Sub ${Project}
+        s3vectors:VectorBucketTag/rdk:environment: !Sub ${Environment}
     - Sid: ReadOwnSecrets
       Effect: Allow
       Action: secretsmanager:GetSecretValue
@@ -1144,16 +1319,13 @@ Resources:
         aws:ResourceTag/rdk:project: !Sub ${Project}
         aws:ResourceTag/rdk:environment: !Sub ${Environment}
         secretsmanager:VersionStage: [AWSCURRENT, AWSPREVIOUS]
-    - Sid: UseOwnModels
+    - Sid: ReadOwnStreams
       Effect: Allow
       Action:
-      - bedrock:InvokeModel
-      - bedrock:InvokeModelWithResponseStream
-      Resource: !Sub arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:application-inference-profile/*
-      Condition:
-       StringEquals:
-        aws:ResourceTag/rdk:project: !Sub ${Project}
-        aws:ResourceTag/rdk:environment: !Sub ${Environment}
+      - dynamodb:DescribeStream
+      - dynamodb:GetRecords
+      - dynamodb:GetShardIterator
+      Resource: !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${Project}-${Environment}-*/stream/*
     - Sid: ModelsBehindProfiles
       Effect: Allow
       Action:
@@ -1171,25 +1343,6 @@ Resources:
       Effect: Allow
       Action: appsync:EventPublish
       Resource: !Sub arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/*/channelNamespace/${Project}-${Environment}-*
-    - Sid: AskOwnFunctions
-      Effect: Allow
-      Action: lambda:InvokeFunction
-      Resource: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${Project}-${Environment}-*
-      Condition:
-       StringEquals:
-        aws:ResourceTag/rdk:project: !Sub ${Project}
-        aws:ResourceTag/rdk:environment: !Sub ${Environment}
-    - Sid: LogInTests
-      Effect: Allow
-      Action:
-      - cognito-idp:AddUserPoolClientSecret
-      - cognito-idp:DeleteUserPoolClientSecret
-      - cognito-idp:ListUserPoolClientSecrets
-      Resource: !Sub arn:${AWS::Partition}:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/*
-      Condition:
-       StringEquals:
-        aws:ResourceTag/rdk:project: !Sub ${Project}
-        aws:ResourceTag/rdk:environment: !Sub ${Environment}
     - Sid: LogInTestsElsewhere
       Effect: Allow
       Action:
@@ -1212,7 +1365,7 @@ Resources:
 
 Outputs:
  RolesVersion:
-  Value: "32"
+  Value: "39"
  DnsZoneIds:
   Value: !Ref DnsZoneIds
  PlanRoleArn:
@@ -1226,4 +1379,4 @@ Outputs:
  ProjectPublishedPath:
   Value: !Ref ProjectPublishedPath
  TemplateSha256:
-  Value: "fcd7b653de4863e9727730b0155b7a67938669ef8c68690e1563a2486c026373"
+  Value: "f6077dcaec01307fc32113ecb62440d02a895e633db2f1e56620b8a58cf58553"

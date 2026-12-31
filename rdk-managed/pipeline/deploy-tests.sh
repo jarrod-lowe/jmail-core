@@ -73,6 +73,8 @@ tests() {
   values=$(jq -er --arg n "$definition" '.[$n].values | to_entries[] | "\(.key)=\(.value)"' "$outputs") || return 1
   while IFS= read -r line; do export "${line?}"; done <<<"$values"
   export RDK_DEPLOY_TESTS=yes RDK_ENVIRONMENT=$name RDK_ENVIRONMENT_TYPE=$type
+  # What requests are signed for: an API's own name does not say it, and a person's own can be another.
+  export AWS_REGION=$region
   [ -z "$in_pipeline" ] || assume "$definition" rdk-deploy-tests
 
   # What a test prints can have text of the API's in it, and none of it is a command for GitHub.

@@ -224,10 +224,12 @@ names=$(printf '%s' "$stack_json" | jq -r --arg e "$name" --slurpfile d "$deploy
   ([.Stacks[0].Parameters[]? | {(.ParameterKey): .ParameterValue}] | add // {}) as $have
   | ($d[0].environments[$e].dns_zones // {} | to_entries) as $all
   | [$all[] | select(.value.type != "none") | .value] as $zones
-  | [$zones[] | select(.type == "route53") | .names[]] as $own
+  | [$zones[] | select(.type | IN("route53", "managed")) | .names[]] as $own
   | [$zones[] | select(.type == "by-role")] as $far
+  # How the pattern of the record that proves a name begins. bootstrap.sh has the same.
+  | ("_" + "?" * 32 + ".") as $proof
   | {
-      DnsNames: $own, DnsProofNames: [$own[] | "_*." + .], CertificateNames: [$zones[] | .names[]],
+      DnsNames: $own, DnsProofNames: [$own[] | $proof + .], CertificateNames: [$zones[] | .names[]],
       DnsReadRoles: [$far[] | .read_role], DnsWriteRoles: [$far[] | .write_role],
       DnsZoneIds: [$all[] | select(.value.type == "route53" and .value.zone_id != "" and .value.names != {}) | .key + "=" + .value.zone_id]
     } as $want
@@ -236,7 +238,7 @@ names=$(printf '%s' "$stack_json" | jq -r --arg e "$name" --slurpfile d "$deploy
     [$want | to_entries[] | .key as $k | (.value - values($k))[]] as $lack
   | [$want | to_entries[] | select(.key != "DnsZoneIds") | .key as $k | (values($k) - .value)[]] as $more
   # A name is said once, and not its proof too.
-  | [$lack, $more] | map(map(ltrimstr("_*.")) | unique | join(", ")) | .[]') ||
+  | [$lack, $more] | map(map(ltrimstr($proof)) | unique | join(", ")) | .[]') ||
   die "cannot compare the domain names of the roles stack $stack: unexpected output from the AWS CLI"
 {
   read -r names_lack || true
@@ -418,12 +420,12 @@ while [ "$job" = apply ] && [ "$#" -gt 1 ]; do
   shift 2
 done
 
-# The hash is the stack's own report of the template it was deployed from;
-# CloudFormation does not return a template as it was sent, so the text cannot
-# be compared. A stack from before the hash existed has no output, and is out of
-# date by definition. With another version the template differs, and the
-# message above has said so. So it does with permissions to add. With some to take
-# away the whole always differs, and the hash of the rest says whether that does.
+# The hash is the stack's own report of the template it was deployed from, so
+# nothing here depends on how CloudFormation returns a template's text. A stack
+# from before the hash existed has no output, and is out of date by definition.
+# With another version the template differs, and the message above has said so.
+# So it does with permissions to add. With some to take away the whole always
+# differs, and the hash of the rest says whether that does.
 # (A branch without permissions has no hash for the rest: it is all of the template.)
 deployed_hash=$(printf '%s' "$stack_json" | jq -r '[.Stacks[0].Outputs[]? | select(.OutputKey == "TemplateSha256") | .OutputValue][0] // ""') ||
   die "cannot read the outputs of the roles stack $stack: unexpected output from the AWS CLI"

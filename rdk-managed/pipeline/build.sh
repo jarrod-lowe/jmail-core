@@ -10,7 +10,8 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 cd "$repo_root"
 if [ -d rdk-managed/build ]; then
-  go run ./rdk-managed/build
+  # By its files, as a repository with no Go code of its own has no go.mod.
+  go run rdk-managed/build/*.go
 else
   echo "no Lambdas to build"
 fi

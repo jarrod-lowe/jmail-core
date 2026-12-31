@@ -39,6 +39,7 @@
         "DnsZoneArns": "arn:aws:route53:::hostedzone/NONE",
         "DnsZoneIds": "none",
         "Environment": "test",
+        "EventsPolicyName": "jmail-core-test-rdk-events",
         "ParameterPath": "/jmail-core/test/",
         "PlanRoleName": "jmail-core-test-rdk-plan",
         "Project": "jmail-core",

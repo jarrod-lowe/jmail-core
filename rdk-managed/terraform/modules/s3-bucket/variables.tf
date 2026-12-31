@@ -46,6 +46,15 @@ variable "storage" {
   description = "Where the bucket's files go from the first day: intelligent-tiering or glacier-instant."
 }
 
+variable "lock" {
+  type = object({
+    mode = optional(string, "disabled")
+    days = optional(number)
+  })
+  default     = {}
+  description = "How many days a new file cannot be deleted for good, and whether anybody can bypass that: disabled, governance or compliance."
+}
+
 variable "cdn_arn" {
   type        = string
   default     = null

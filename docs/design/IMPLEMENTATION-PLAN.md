@@ -500,7 +500,7 @@ and a restore has been tried for real.
 | 8.4 | `ses-mail` | [Change 7](architecture/SES-MAIL-CHANGES.md#7-the-canary-checks-jmail): the canary checks jmail | Stopping `receive` sets off the canary's alarm |
 | 8.5 🔑 | core, email | The rest of the alarms, one for [rules that crash](architecture/RULES.md#when-something-fails) among them, a dashboard, and `make redrive`. One PR in each | Each alarm has been made to go off once |
 | 8.6 | core, email | Reading a message back and replacing its content, and a command that parses stored email again. One PR in each | A better parser reaches email already stored |
-| 8.7 🔑 | core | Point-in-time recovery, deletion protection, and Object Lock for 30 days | A locked file can't be deleted. An upload link still works into the locked bucket |
+| 8.7 🔑 | core | Point-in-time recovery, deletion protection, and Object Lock for 30 days. **The recovery is on already, for 7 days,** in [backups.yaml](../../rdk/backups.yaml): rdk v0.5.18 turns it on for every table | A locked file can't be deleted. An upload link still works into the locked bucket |
 | 8.8 🔑 | core | A stub in `jobs` for the [repair job](architecture/DATA-MODEL.md#backup-restore-and-export), and the copies of ownership changes it needs | Ownership changes are copied out before the caller is told |
 | 8.9 | core | The repair job, in three PRs: ownership, then mail, then thread state | A restore to the middle of a burst of mail passes the parts of the [Restore check](architecture/README.md#checks-to-build-in) that exist by now. The rest come under rule 8 |
 

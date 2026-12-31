@@ -150,6 +150,10 @@ resource "aws_cognito_user_pool_domain" "own" {
   domain                = var.domain_name
   certificate_arn       = aws_acm_certificate_validation.login[0].certificate_arn
   managed_login_version = 2
+
+  # Cognito refuses login.example.com until example.com has an address, which can be a site of this same
+  # deployment. This waits for the records of the sites, and goes before them.
+  depends_on = [var.domain_after]
 }
 
 resource "aws_cognito_resource_server" "this" {

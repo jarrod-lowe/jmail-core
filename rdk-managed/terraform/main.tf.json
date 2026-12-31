@@ -642,6 +642,10 @@
       "zip_path": "${path.module}/../../.rdk/build/made-up-rows.zip"
     },
     "main": {
+      "backup": {
+        "days": 7
+      },
+      "buses": {},
       "description": "Everything core stores as rows, in one table",
       "expiry": "ttl",
       "name": "${replace(replace(var.names[\"main\"][\"name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",

@@ -13,6 +13,20 @@ variable "description" {
   description = "What this API is for."
 }
 
+variable "domain_name" {
+  type        = string
+  default     = ""
+  nullable    = false
+  description = "The full domain name for the API, or empty to use only AWS's own address, which always works."
+}
+
+variable "domain_proved" {
+  type        = string
+  default     = ""
+  nullable    = false
+  description = "The name of the record that proves the certificate for domain_name, from the module that makes it, so that the certificate is only waited for once the record is there."
+}
+
 variable "functions" {
   type        = map(string)
   description = "The ARN of each function that answers calls, by its name in the definitions."

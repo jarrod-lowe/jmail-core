@@ -17,6 +17,7 @@ locals {
   )
 
   on_demand = var.capacity.mode == "on-demand"
+  backups   = var.backup.days != "none"
 }
 
 # With no server_side_encryption, the key is one that AWS owns, which is free.
@@ -50,9 +51,19 @@ resource "aws_dynamodb_table" "this" {
     type = "S"
   }
 
+  # Both copies of each row that changes, for the relay. To turn the stream on or off does not
+  # replace the table.
+  stream_enabled   = local.sends == 1
+  stream_view_type = local.sends == 1 ? "NEW_AND_OLD_IMAGES" : null
+
   ttl {
     attribute_name = var.expiry
     enabled        = true
+  }
+
+  point_in_time_recovery {
+    enabled                 = local.backups
+    recovery_period_in_days = local.backups ? tonumber(var.backup.days) : null
   }
 
   tags = {
