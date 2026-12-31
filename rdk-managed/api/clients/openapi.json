@@ -1267,7 +1267,7 @@
             "type": "string"
           },
           "why": {
-            "description": "What is wrong there, as a code. So far only the calls that save a rule give it, and not if the value is of another\nform than this document says. New ones may come, so a client needs an answer to one that it doesn't know:\n\n- `missing`: it has to be there, and `empty`: there has to be something in it\n- `malformed`: it isn't in one of the forms that there are\n- `tooLong` and `tooMany`: it is over a limit\n- `reserved`: the ID means something else to core, and `taken`: another rule has it\n- `unknownEvent`: no rules run on that event yet\n- `unknownModule`, `unknownAction`, `unknownComparison`: there is none of that name\n- `unknownArgument`: the module or the action doesn't take it\n- `unknownValue`: no step above gives a value of that name, and nor does the event\n- `wrongKind`: a value of that kind can't be there, or can't be compared like that\n- `notThere`: it is the ID of nothing that can be there. For a `position`, no other rule of the list has it. For a\n  `from`, no default rule has it\n- `notCurrent`: the default rule has another version now\n- `needsReference`: it is an ID, and has to be a value that a step above or the event gives\n- `needsTimer`: nothing can be moved to that place without a timer, and no rule can set one yet\n- `afterStop`: nothing after a `stop` runs\n- `beforeAnyIf`: an action needs an `if` somewhere above it\n- `onlyFirstCounts`: the rule has that action already, and can do it only once\n",
+            "description": "What is wrong there, as a code. So far only the calls that save a rule give it, and not if the value is of another\nform than this document says. New ones may come, so a client needs an answer to one that it doesn't know:\n\n- `missing`: it has to be there, and `empty`: there has to be something in it\n- `malformed`: it isn't in one of the forms that there are\n- `tooLong` and `tooMany`: it is over a limit\n- `reserved`: the ID means something else to core, and `taken`: another rule has it\n- `unknownEvent`: no rules run on that event yet\n- `unknownModule`, `unknownAction`, `unknownComparison`: there is none of that name\n- `unknownArgument`: the module or the action doesn't take it\n- `unknownValue`: no step above gives a value of that name, and nor does the event\n- `wrongKind`: a value of that kind can't be there, or can't be compared like that\n- `notThere`: it is the ID of nothing that can be there. For a `position`, no other rule of the list has it. For a\n  `from`, no default rule has it\n- `notCurrent`: the default rule has another version now\n- `needsReference`: it is an ID, and has to be a value that a step above or the event gives\n- `needsTimer`: nothing can be moved to that place without a timer, and no rule can set one yet\n",
             "examples": [
               "unknownValue"
             ],
@@ -2826,7 +2826,7 @@
             "$ref": "#/components/schemas/RuleName"
           },
           "problem": {
-            "description": "Why it doesn't run though it may be on, if there is a reason. So far that is only `labelDeleted`: it names a label that\nwas deleted. It is worked out each time, so restoring the label is enough\n",
+            "description": "Why it doesn't run though it may be on, if there is a reason. So far that is only `labelDeleted`: it names a label that\nwas deleted, or was never there. It is worked out each time, so restoring the label is enough\n",
             "examples": [
               "labelDeleted"
             ],
@@ -4767,7 +4767,7 @@
         }
       ],
       "patch": {
-        "description": "What isn't given stays as it is, and `id` and `when` can't change. If `steps` is given, or the rule is turned on, all of\nit is checked as a new one is, as something that it needs may have gone. A 400 is as for createRule. A repeat changes\nnothing.\n\nTo take a new version of a default rule, send its steps with `from`. To keep the steps as they are, and only record that\nthey were compared with that version, send `from` alone.\n\nIt changes only what happens from then on. A rule that isn't there gets a 404, and so does one of `afterEverything`, and\nan account that isn't the caller's. A 409 means that other changes kept getting in the way, and nothing was changed:\ntry again.\n",
+        "description": "What isn't given stays as it is, and `id` and `when` can't change. If `steps` is given, or the rule is turned on, all of\nit is checked as a new one is, as core may check more than when it was saved. A 400 is as for createRule. A repeat changes\nnothing.\n\nTo take a new version of a default rule, send its steps with `from`. To keep the steps as they are, and only record that\nthey were compared with that version, send `from` alone.\n\nIt changes only what happens from then on. A rule that isn't there gets a 404, and so does one of `afterEverything`, and\nan account that isn't the caller's. A 409 means that other changes kept getting in the way, and nothing was changed:\ntry again.\n",
         "operationId": "changeRule",
         "requestBody": {
           "content": {

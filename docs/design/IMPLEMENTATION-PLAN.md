@@ -65,7 +65,7 @@ editor for the rules."** None of this waits for rdk. In this order:
 
 | | Step | What | Waits for |
 | --- | --- | --- | --- |
-| 1 | 6.14, part 1 | More for a rule to use, while rules still run from core's file: the rest of the [comparisons](architecture/RULES.md#conditions); in `message`, `subject`, `to`, `toCount`, `domains`, `claimedFrom` and `claimedDomains`; in `thread`, `labels` and `hasUnread` (from 6.19); `labelThread` and `unlabelThread`, with a label you took off staying off | |
+| 1 | 6.14, part 1 | **Done.** More for a rule to use, while rules still run from core's file: the rest of the [comparisons](architecture/RULES.md#conditions); in `message`, `subject`, `to`, `toCount`, `domains`, `claimedFrom` and `claimedDomains`; in `thread`, `labels` and `hasUnread` (from 6.19); `labelThread` and `unlabelThread`, with a label you took off staying off | |
 | 2 | 6.14, part 2 | **Done.** Each account runs its own copy of the starting rules, which also says which one each is a copy of, and its `rev`. `GET /rules` | |
 | 3 | 6.14, part 3, with 6.15 | Adding, changing, ordering, turning off and deleting any rule, a starting rule included, with the checks when saving. Rules may move threads from the start | Parts 1 and 2 |
 | 4 | 6.23 | **Built.** Seeing which starting rules are new or changed, and taking them. It was to be last, but steps after this one add starting rules, and an account with its own copies would never get them | Part 3 |

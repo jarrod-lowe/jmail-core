@@ -604,7 +604,7 @@ type CoreChangeRuleRequest struct {
 // ChangeRule sends PATCH /v1/accounts/{acct}/rules/{rule}. The call takes a login token of people with the scope api: see LoggedInAs.
 //
 // What isn't given stays as it is, and `id` and `when` can't change. If `steps` is given, or the rule is turned on, all of
-// it is checked as a new one is, as something that it needs may have gone. A 400 is as for createRule. A repeat changes
+// it is checked as a new one is, as core may check more than when it was saved. A 400 is as for createRule. A repeat changes
 // nothing.
 //
 // To take a new version of a default rule, send its steps with `from`. To keep the steps as they are, and only record that

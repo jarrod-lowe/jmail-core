@@ -172,9 +172,6 @@ type ErrorField struct {
 	// - `notCurrent`: the default rule has another version now
 	// - `needsReference`: it is an ID, and has to be a value that a step above or the event gives
 	// - `needsTimer`: nothing can be moved to that place without a timer, and no rule can set one yet
-	// - `afterStop`: nothing after a `stop` runs
-	// - `beforeAnyIf`: an action needs an `if` somewhere above it
-	// - `onlyFirstCounts`: the rule has that action already, and can do it only once
 	Why *string `json:"why,omitzero"`
 }
 
@@ -672,7 +669,7 @@ type Rule struct {
 	// Whether it is turned on
 	Enabled bool `json:"enabled"`
 	// Why it doesn't run though it may be on, if there is a reason. So far that is only `labelDeleted`: it names a label that
-	// was deleted. It is worked out each time, so restoring the label is enough
+	// was deleted, or was never there. It is worked out each time, so restoring the label is enough
 	Problem *string     `json:"problem,omitzero"`
 	From    *RuleSource `json:"from,omitzero"`
 	Steps   RuleSteps   `json:"steps"`

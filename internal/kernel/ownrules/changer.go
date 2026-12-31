@@ -11,7 +11,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
-	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownlabels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/repeats"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
@@ -88,10 +87,7 @@ func (c *Changer) Create(ctx context.Context, key string, r Rule, to Position) (
 		} else if repeat {
 			return a.find(r.ID)
 		}
-		found, err := a.check(ctx, r)
-		if err != nil {
-			return Rule{}, err
-		}
+		found := mistakes(r)
 		if r.From != nil {
 			found = append(found, sourceMistakes(r)...)
 			if r, err = compared(r); err != nil {
@@ -114,7 +110,8 @@ func (c *Changer) Create(ctx context.Context, key string, r Rule, to Position) (
 	})
 }
 
-// Change changes a rule. If its steps are given, or if it is turned on, all of it is checked, as what it needs may have gone.
+// Change changes a rule. If its steps are given, or if it is turned on, all of it is checked, as a release can check more
+// than the one that saved it.
 func (c *Changer) Change(ctx context.Context, id string, with Change) (Rule, error) {
 	return c.change(ctx, func(ctx context.Context, a *attempt) (Rule, error) {
 		r, err := a.find(id)
@@ -146,12 +143,9 @@ func (c *Changer) Change(ctx context.Context, id string, with Change) (Rule, err
 				return Rule{}, err
 			}
 		}
-		found, err := a.check(ctx, r)
-		if err != nil {
-			return Rule{}, err
-		}
+		found := mistakes(r)
 		if with.Steps == nil && (wasOn || !r.IsOn()) {
-			// A rule that names a deleted label can still be moved, called something else and turned off.
+			// Whatever is wrong with its steps, it can be moved, called something else and turned off.
 			found = slices.DeleteFunc(found, func(m Mistake) bool { return m.At != "" && m.At != "/name" })
 		}
 		if with.From != nil {
@@ -283,15 +277,6 @@ func (a *attempt) find(id string) (Rule, error) {
 
 // had says whether the account has a rule with that ID, even if it can't be read.
 func (a *attempt) had(id string) bool { return a.written[id] != nil }
-
-// check gives what is wrong with a rule.
-func (a *attempt) check(ctx context.Context, r Rule) ([]Mistake, error) {
-	own, err := ownlabels.Find(ctx, a.client, a.table, a.account, labelsIn(r)...)
-	if err != nil {
-		return nil, err
-	}
-	return mistakes(r, own), nil
-}
 
 // move puts a rule somewhere in its list, whether or not it was there. It says whether what it is to be beside is there.
 func (a *attempt) move(r Rule, to Position) bool {
