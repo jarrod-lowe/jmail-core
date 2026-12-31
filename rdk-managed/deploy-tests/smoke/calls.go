@@ -308,8 +308,9 @@ type CoreListThreadsRequest struct {
 
 // ListThreads sends GET /v1/accounts/{acct}/threads. The call takes a login token of people with the scope api: see LoggedInAs.
 //
-// Gives up to 50, the one with the latest message first. An account that isn't the caller's gets a 404, and a list that
-// there isn't a 400.
+// Gives up to 50, the one with the latest message first, and with `before` the next ones. Reading on until `more` is
+// false gives each thread of the list once. A thread that gets a message meanwhile goes to the front, so the first page
+// has it when it is asked for again. An account that isn't the caller's gets a 404, and a list that there isn't a 400.
 func (c CoreClient) ListThreads(request CoreListThreadsRequest) *deploytest.Reply {
 	return c.client.Send(deploytest.Request{
 		Call:   "listThreads",
@@ -334,8 +335,9 @@ type CoreGetThreadRequest struct {
 
 // GetThread sends GET /v1/accounts/{acct}/threads/{thread}. The call takes a login token of people with the scope api: see LoggedInAs.
 //
-// Gives up to 50 messages, the newest first. If they take too much room for one reply, there are fewer, and `more` is
-// true. A thread that isn't there, and an account that isn't the caller's, get a 404.
+// Gives up to 50 messages, the newest first, and with `before` the next ones. If they take too much room for one reply,
+// there are fewer, and `more` is true. Reading on until `more` is false gives each message once, but for those that
+// come in meanwhile. A thread that isn't there, and an account that isn't the caller's, get a 404.
 //
 // Reading a thread doesn't mark it as read.
 func (c CoreClient) GetThread(request CoreGetThreadRequest) *deploytest.Reply {

@@ -415,6 +415,12 @@ const (
 	ModifyThreads200CacheControlNoStore ModifyThreads200CacheControl = "no-store"
 )
 
+// Next is components.schemas.Next in the API's document.
+//
+// Where the next page starts, to give back as `before`. It is there only if `more` is true. Don't make one, or take
+// one apart
+type Next string
+
 // Outcome is components.schemas.Outcome in the API's document.
 //
 // Failed is an error that is not a refusal, so it proves nothing
@@ -467,13 +473,15 @@ type PlaceTotals struct {
 
 // ReadThread is components.schemas.ReadThread in the API's document.
 //
-// A thread and its newest messages
+// A thread and some of its messages, one after the other
 type ReadThread struct {
 	Thread ListedThread `json:"thread"`
 	// The newest is first
 	Messages []Message `json:"messages"`
-	// Whether the thread has older messages than these
-	More bool `json:"more"`
+	// Whether the thread has older messages than these. Go by this and not by how many there are, as a page can have
+	// fewer, or even none
+	More bool  `json:"more"`
+	Next *Next `json:"next,omitzero"`
 }
 
 // Startup is components.schemas.Startup in the API's document.
@@ -536,12 +544,14 @@ type ThreadLabel struct {
 
 // ThreadPage is components.schemas.ThreadPage in the API's document.
 //
-// The newest threads of a list
+// Some threads of a list, one after the other
 type ThreadPage struct {
 	// The one with the latest message is first
 	Threads []ListedThread `json:"threads"`
-	// Whether the list has older threads than these
-	More bool `json:"more"`
+	// Whether the list has older threads than these. Go by this and not by how many there are, as a page has fewer, or
+	// even none, if some left the list just then
+	More bool  `json:"more"`
+	Next *Next `json:"next,omitzero"`
 }
 
 // Totals is components.schemas.Totals in the API's document.

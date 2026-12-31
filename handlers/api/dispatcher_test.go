@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -77,9 +78,10 @@ func sendHeaders(
 		getStartup: apitest.Route(t, "api", "startup", h.Startup),
 		getWords:   apitest.Route(t, "api", "words", h.Words, httpapi.Parameter{Name: "lang", In: "query", Field: "Lang"}),
 		getThreads: apitest.Route(t, "api", "listThreads", h.ListThreads,
-			httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"}, httpapi.Parameter{Name: "list", In: "query", Field: "List"}),
+			httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"}, httpapi.Parameter{Name: "list", In: "query", Field: "List"}, httpapi.Parameter{Name: "before", In: "query", Field: "Before"}),
 		getThread: apitest.Route(t, "api", "getThread", h.GetThread, httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"},
-			httpapi.Parameter{Name: "thread", In: "path", Field: "Thread"}, httpapi.Parameter{Name: "content", In: "query", Field: "Content"}),
+			httpapi.Parameter{Name: "thread", In: "path", Field: "Thread"}, httpapi.Parameter{Name: "content", In: "query", Field: "Content"},
+			httpapi.Parameter{Name: "before", In: "query", Field: "Before"}),
 		getContent: apitest.Route(t, "api", "getContent", h.GetContent, httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"},
 			httpapi.Parameter{Name: "message", In: "path", Field: "Message"}, httpapi.Parameter{Name: "version", In: "path", Field: "Version"}),
 		postLinks: apitest.Route(t, "api", "linkFiles", h.LinkFiles, httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"}),
@@ -92,8 +94,15 @@ func sendHeaders(
 	if body != "" {
 		request.Headers["content-type"] = "application/json"
 	}
-	if name, value, ok := strings.Cut(query, "="); ok {
-		request.QueryStringParameters = map[string]string{name: value}
+	asked, err := url.ParseQuery(query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name := range asked {
+		if request.QueryStringParameters == nil {
+			request.QueryStringParameters = map[string]string{}
+		}
+		request.QueryStringParameters[name] = asked.Get(name)
 	}
 	request.RequestContext.HTTP.Method, _, _ = strings.Cut(route, " ")
 	if token != nil {

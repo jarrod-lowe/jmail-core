@@ -17,7 +17,7 @@ All under `/v1/accounts/{acct}` except the first five.
 | `POST /v1/invites:accept` | First login only: takes the invite code |
 | `PATCH`, `DELETE /v1/app-settings` | Changes some of [this app's settings](#settings-for-each-app), or clears them all |
 | `GET /threads?list=&before=&at=&fields=` | A page of any [label](ORGANISING.md#labels), places included, newest first. `at` is a date or a position |
-| `GET /threads/{id}?fields=&content=` | The thread and its messages, newest first, 50 at a time with a cursor. `content=auto` includes the bodies of the latest message and the newest unread ones, up to 5 in all |
+| `GET /threads/{id}?before=&fields=&content=` | The thread and its messages, newest first, 50 at a time. `content=auto` includes the bodies of the latest message and the newest unread ones, up to 5 in all. On an older page that is only unread ones |
 | `GET /messages/{id}/content/{version}` | One body. A version never changes, so a client fetches it once. Only the one that the message has now is there |
 | `POST /threads:modify` | Labels to put on and take off, [`timer`](RULES.md#timers) with `at` and perhaps `next`, or none to clear it, read, "still wanted", ["later"](CLIENT-NEEDS.md#left-for-later) on up to 100 threads. **Putting on a place is a move,** and says [what the client had seen](ORGANISING.md#moving-a-thread-that-has-just-changed), in `arrived`. **[It cancels the thread's timer](RULES.md#moving-a-thread-cancels-its-timer), unless the same call sets one.** So an undo sends back both the place and the timer. A result for each |
 | `POST /messages:modify` | Read state of single messages, and [`done`](ORGANISING.md#messages-to-be-done) on one of a type with `untilDone`. Core records who and when, and a message comes back with `done` as `by`, which is `you` or a rule's ID, and `at` |
@@ -58,10 +58,14 @@ All under `/v1/accounts/{acct}` except the first five.
   heard of, and a new place needs no client release.
 - **After a change,** the reply gives each thread's new state and `rev`, so the client needn't sync to
   see its own edit.
-- **So far** (5.2), `GET /threads` takes only `list`, which has to be a place, `all` or `unread`, and gives the newest 50
-  and whether there are `more`. Any other list is a 400. Older pages come in 5.7, labels
-  of your own in 5.5, and `fields` when a client needs it (the owner, 2026-12-30). `GET /threads/{id}` (4.1) takes only `content`, and gives the newest 50 messages and whether there are
-  `more`. Older ones come in 5.7 too. Startup gives who the caller is, by ID and name (2.4), and each account's name,
+- **Lists and long threads come a page at a time** (5.7), 50 on each. If there are `more`, the page has `next`, which the client
+  gives back as `before`. It says where the last thread or message on the page was, so what comes or goes meanwhile makes
+  nothing after it come twice or be missed. A thread that gets a message goes to the front, where the first page has it. A
+  page can have fewer than 50, or none, and `more` still be true. A `before` that core couldn't have made is a 400, and one
+  from another list only says where to start.
+- **So far**, `GET /threads` takes `list`, which has to be a place, `all` or `unread`, and `before`. Any other list is a 400.
+  Labels of your own come in 5.5, `at` when a client needs to go to a date, and `fields` when one needs that (the owner,
+  2026-12-30). `GET /threads/{id}` takes `content` and `before`. Startup gives who the caller is, by ID and name (2.4), and each account's name,
   language, the total and unread count of its inbox, and the first page of that. It also gives [the types](#message-types)
   and which [words](#languages) there are (3.9), and [the places](ORGANISING.md#places) (5.2).
 - **So far** (5.2), `threads:modify` takes up to 10 threads, each once, with either `place`, to move it, or `read`. A place
@@ -307,7 +311,7 @@ Claiming an address for an account is an operator command in 0.1.
 
 ## Live updates
 
-Built, and still to be tried in test (step 10.3). One AppSync Events channel for each account. After each commit core
+Done in test (step 10.3). One AppSync Events channel for each account. After each commit core
 publishes the IDs of the threads that changed, and nothing else: `{"threads":["…"]}`.
 
 - **Startup gives each account's `liveChannel`,** the whole name to listen to. A client uses it as it is, and takes it from

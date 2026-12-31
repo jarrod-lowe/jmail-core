@@ -122,15 +122,17 @@ func (t *Table) batch(r Request) (int, string) {
 // query answers a read of one partition, in order, up to the limit if there is one.
 func (t *Table) query(r Request) (int, string) {
 	values, _ := r.Body["ExpressionAttributeValues"].(row)
-	from, to, inRange := "", "", false
+	from, to, before, inRange := "", "", "", false
 	switch r.Body["KeyConditionExpression"] {
 	case "PK = :pk":
 	case "PK = :pk AND SK BETWEEN :from AND :to":
 		from, to, inRange = values[":from"].(row)["S"].(string), values[":to"].(row)["S"].(string), true
+	case "PK = :pk AND SK < :before":
+		before = values[":before"].(row)["S"].(string)
 	default:
 		return t.unknown(fmt.Sprintf("the query %v", r.Body))
 	}
-	if r.Body["ConsistentRead"] != true || !inRange && len(values) != 1 || r.Body["FilterExpression"] != nil {
+	if r.Body["ConsistentRead"] != true || !inRange && before == "" && len(values) != 1 || r.Body["FilterExpression"] != nil {
 		return t.unknown(fmt.Sprintf("the query %v", r.Body))
 	}
 	if inRange && from > to {
@@ -139,7 +141,7 @@ func (t *Table) query(r Request) (int, string) {
 	items := []row{}
 	for _, item := range t.rows {
 		sort := item["SK"].(row)["S"].(string)
-		if reflect.DeepEqual(item["PK"], values[":pk"]) && (!inRange || from <= sort && sort <= to) {
+		if reflect.DeepEqual(item["PK"], values[":pk"]) && (!inRange || from <= sort && sort <= to) && (before == "" || sort < before) {
 			items = append(items, item)
 		}
 	}

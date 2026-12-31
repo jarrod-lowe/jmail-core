@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/jarrod-lowe/jmail-core/internal/apitest"
@@ -42,6 +43,43 @@ func TestListThreadsOfAnUnknownList(t *testing.T) {
 	}
 	if len(caller.servers) != 0 {
 		t.Error("it reads the account's rows")
+	}
+}
+
+// A cursor only says where in the list that is asked for to go on.
+func TestListThreadsWithACursor(t *testing.T) {
+	caller := &member{t: t, accounts: []string{"a1"}}
+	reply := sendWith(t, caller, getThreads, "list=now&before=001798589700123-"+madeUpThread, claims())
+	apitest.Check(t, "listThreads", reply)
+	if reply.Status != http.StatusOK {
+		t.Fatalf("the status is %d", reply.Status)
+	}
+	want := map[string]any{":pk": map[string]any{"S": "A#a1#L#now"}, ":before": map[string]any{"S": "001798589700123#" + madeUpThread}}
+	if got := caller.servers["a1"].Requests()[0].Body["ExpressionAttributeValues"]; !reflect.DeepEqual(got, want) {
+		t.Errorf("it asks for %v", got)
+	}
+}
+
+func TestACursorThatCoreDidNotMake(t *testing.T) {
+	for name, route := range map[string]string{"listThreads": getThreads, "getThread": getThread} {
+		caller := &member{t: t, accounts: []string{"a1"}}
+		for _, cursor := range []string{
+			"", "x", "1-" + madeUpThread, "001798589700123", "001798589700123-", "001798589700123%23" + madeUpThread, "001798589700123-" + strings.ToUpper(madeUpThread),
+			"001798589700123-" + madeUpThread + "%23", "001798589700123-" + madeUpThread + "%0A", "001798589700123-" + strings.Repeat("a", 64),
+		} {
+			query := "before=" + cursor
+			if route == getThreads {
+				query += "&list=inbox"
+			}
+			reply := sendWith(t, caller, route, query, claims())
+			apitest.Check(t, name, reply)
+			if want := `{"error":{"fields":[{"in":"query","name":"before"}],"kind":"invalidRequest"}}`; reply.Status != http.StatusBadRequest || !sameJSON(t, reply.Body, want) {
+				t.Errorf("%s: for %q the status is %d, and the body %s", name, cursor, reply.Status, reply.Body)
+			}
+		}
+		if len(caller.servers) != 0 {
+			t.Error("it reads the account's rows")
+		}
 	}
 }
 

@@ -7,8 +7,10 @@ import (
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-lambda-go/events"
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -145,6 +147,31 @@ func TestGetThreadGivesTheBodiesThatAreNeeded(t *testing.T) {
 	}
 }
 
+// The latest message of the thread isn't on an older page, so a read one there has no body.
+func TestGetThreadGivesTheUnreadBodiesOfAnOlderPage(t *testing.T) {
+	w := threadstest.New(t, "a1")
+	first, second := w.Store(saying("0", ""), nil), w.Store(saying("1", ""), nil)
+	w.Join(first.ThreadID, first.MessageID, second.MessageID)
+	ids := []string{first.MessageID, second.MessageID}
+	for n := range 51 { // these have no files, so the test fails if it needs their bodies
+		id := threadstest.ID(n)
+		w.Copy(first.MessageID, id, first.ThreadID, threadstest.At.Add(time.Duration(n+2)*time.Minute))
+		ids = append(ids, id)
+	}
+	w.MarkRead(ids[2])
+	w.MarkRead(ids[0])
+	page := threadOf(t, w, first.ThreadID, "")
+	page = threadOf(t, w, first.ThreadID, "content=auto&before="+string(*page.Next))
+	if len(page.Messages) != 3 || page.More || page.Next != nil {
+		t.Fatalf("it gives %d messages, and more is %v", len(page.Messages), page.More)
+	}
+	for i, m := range page.Messages {
+		if hasBody := m.Content.Body != nil; hasBody != (i == 1) {
+			t.Errorf("whether message %d has a body is %v", i, hasBody)
+		}
+	}
+}
+
 // One that is too long doesn't keep out those after it.
 func TestGetThreadLeavesOutWhatDoesNotFit(t *testing.T) {
 	w := threadstest.New(t, "a1")
@@ -180,6 +207,25 @@ func TestGetThreadGivesFewerMessagesIfTheyAreHuge(t *testing.T) {
 	got := threadOf(t, w, first.ThreadID, "content=auto")
 	if n := len(got.Messages); n == 0 || n == 5 || !got.More || got.Messages[0].Id != ids[4] {
 		t.Errorf("it gives %d messages, and more is %v", n, got.More)
+	}
+
+	// The next page starts with the first one that didn't fit.
+	slices.Reverse(ids)
+	var all []string
+	for {
+		for _, m := range got.Messages {
+			all = append(all, m.Id)
+		}
+		if got.More != (got.Next != nil) {
+			t.Fatalf("more is %v, and the cursor is %v", got.More, got.Next)
+		}
+		if !got.More {
+			break
+		}
+		got = threadOf(t, w, first.ThreadID, "before="+string(*got.Next))
+	}
+	if !slices.Equal(all, ids) {
+		t.Errorf("all the pages have %q, not %q", all, ids)
 	}
 }
 

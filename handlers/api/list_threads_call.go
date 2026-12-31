@@ -13,7 +13,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/lambda/api/limits"
 )
 
-// ListThreads answers GET /v1/accounts/{acct}/threads, with the newest threads of one list. It has the same answer for
+// ListThreads answers GET /v1/accounts/{acct}/threads, with a page of one list. It has the same answer for
 // an account that isn't the caller's as for one that isn't there.
 func (h *Handler) ListThreads(
 	ctx context.Context, request api.ListThreadsRequest, caller limits.Limits,
@@ -30,11 +30,19 @@ func (h *Handler) ListThreads(
 	if err != nil {
 		return nil, err
 	}
-	page, err := lists.Newest(ctx, dynamodb.NewFromConfig(config), h.table, request.Acct, request.List)
+	page, err := lists.Read(ctx, dynamodb.NewFromConfig(config), h.table, request.Acct, request.List, orEmpty(request.Before))
 	if err != nil {
 		return nil, err
 	}
 	return api.ListThreads200{Body: threadPage(page)}, nil
+}
+
+// nextPage is a cursor as a client gets it, or nothing if there is no next page.
+func nextPage(cursor string) *api.Next {
+	if cursor == "" {
+		return nil
+	}
+	return new(api.Next(cursor))
 }
 
 func threadPage(page lists.Page) api.ThreadPage {
@@ -42,7 +50,7 @@ func threadPage(page lists.Page) api.ThreadPage {
 	for i, t := range page.Threads {
 		threads[i] = listed(t)
 	}
-	return api.ThreadPage{Threads: threads, More: page.More}
+	return api.ThreadPage{Threads: threads, More: page.More, Next: nextPage(page.Next)}
 }
 
 func listed(t lists.Thread) api.ListedThread {

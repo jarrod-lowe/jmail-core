@@ -88,6 +88,25 @@ func TestCoreGetThreadWithItsText(t *testing.T) {
 	isNotFound(t, "no such thread", getThread(t, madeup.Account, noThread))
 }
 
+func TestCoreGetThreadFromACursor(t *testing.T) {
+	stored := storeMessage(t)
+	for before, want := range map[string]int{sinceTheEnd: 1, sinceTheStart: 0} {
+		reply := loggedIn(t).GetThread(smoke.CoreGetThreadRequest{
+			Acct: madeup.Account, Thread: stored.ThreadID, Query: url.Values{"before": {before}},
+		})
+		reply.Answered()
+		fits(t, "getThread", reply)
+		if reply.Status != http.StatusOK {
+			t.Fatalf("the status is %d, not 200", reply.Status)
+		}
+		var got readThread
+		reply.JSON(&got)
+		if got.Thread.ID != stored.ThreadID || len(got.Messages) != want || got.More {
+			t.Errorf("before %s, it gives %d messages, not %d, or not the thread", before, len(got.Messages), want)
+		}
+	}
+}
+
 func TestCoreGetThreadNeedsOurLogin(t *testing.T) {
 	needsOurLogin(t, func(client smoke.CoreClient) *deploytest.Reply {
 		return client.GetThread(smoke.CoreGetThreadRequest{Acct: madeup.Account, Thread: noThread})

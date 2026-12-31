@@ -13,8 +13,8 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-// GetThread answers GET /v1/accounts/{acct}/threads/{thread}, with the thread, its newest messages and maybe the bodies of
-// some. It has the same answer for an account that isn't the caller's as for a thread that isn't there.
+// GetThread answers GET /v1/accounts/{acct}/threads/{thread}, with the thread, a page of its messages and maybe the bodies
+// of some. It has the same answer for an account that isn't the caller's as for a thread that isn't there.
 func (h *Handler) GetThread(
 	ctx context.Context, request api.GetThreadRequest, caller limits.Limits,
 ) (api.GetThreadReply, error) {
@@ -25,7 +25,7 @@ func (h *Handler) GetThread(
 	if err != nil {
 		return nil, err
 	}
-	thread, err := threads.Read(ctx, dynamodb.NewFromConfig(config), h.table, request.Acct, request.Thread)
+	thread, err := threads.Read(ctx, dynamodb.NewFromConfig(config), h.table, request.Acct, request.Thread, orEmpty(request.Before))
 	if errors.Is(err, threads.ErrNotFound) {
 		return api.GetThread404{Body: notFound()}, nil
 	}
@@ -34,30 +34,32 @@ func (h *Handler) GetThread(
 	}
 
 	space := room(maxThreadReply)
-	reply := api.ReadThread{Thread: listed(thread.Thread), Messages: []api.Message{}, More: thread.More}
+	reply := api.ReadThread{Thread: listed(thread.Thread), Messages: []api.Message{}, More: thread.More, Next: nextPage(thread.Next)}
 	space.take(reply)
-	for _, m := range thread.Messages {
+	space -= maxNext // it may still get a cursor
+	for i, m := range thread.Messages {
 		message := shown(m)
 		// The first always fits, as a row of DynamoDB's can't be that long.
 		if !space.take(message) && len(reply.Messages) > 0 {
-			reply.More = true
+			reply.More, reply.Next = true, nextPage(thread.Messages[i-1].Cursor())
 			break
 		}
 		reply.Messages = append(reply.Messages, message)
 	}
 	if request.Content != nil {
-		if err := h.addBodies(ctx, request.Acct, thread.Messages[:len(reply.Messages)], reply.Messages, space, caller); err != nil {
+		given := thread.Messages[:len(reply.Messages)]
+		opened := threads.Opened(given, request.Before == nil)
+		if err := h.addBodies(ctx, request.Acct, opened, given, reply.Messages, space, caller); err != nil {
 			return nil, err
 		}
 	}
 	return api.GetThread200{CacheControl: api.GetThread200CacheControlNoStore, Body: reply}, nil
 }
 
-// addBodies gives the messages that somebody who opens the thread sees first their bodies, as far as there is space.
+// addBodies gives these messages their bodies, as far as there is space.
 func (h *Handler) addBodies(
-	ctx context.Context, account string, from []threads.Message, to []api.Message, space room, caller limits.Limits,
+	ctx context.Context, account string, opened []int, from []threads.Message, to []api.Message, space room, caller limits.Limits,
 ) error {
-	opened := threads.Opened(from)
 	if len(opened) == 0 {
 		return nil
 	}
@@ -115,6 +117,13 @@ func shown(m threads.Message) api.Message {
 		}
 	}
 	return message
+}
+
+func orEmpty(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
 }
 
 func unlessEmpty(s string) *string {
