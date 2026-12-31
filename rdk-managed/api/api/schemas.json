@@ -781,6 +781,12 @@
     },
     "schema.Account": {
       "properties": {
+        "counts": {
+          "items": {
+            "$ref": "#/$defs/schema.ListCount"
+          },
+          "type": "array"
+        },
         "id": {
           "pattern": "^[a-z0-9]{1,64}$",
           "type": "string"
@@ -809,6 +815,7 @@
         "id",
         "name",
         "language",
+        "counts",
         "totals",
         "inbox",
         "liveChannel"
@@ -984,6 +991,31 @@
         "directory",
         "scan",
         "otherMembership"
+      ],
+      "type": "object"
+    },
+    "schema.ListCount": {
+      "properties": {
+        "list": {
+          "maxLength": 32,
+          "pattern": "^[a-z][a-zA-Z0-9]*$",
+          "type": "string"
+        },
+        "total": {
+          "$ref": "#/$defs/int64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unread": {
+          "$ref": "#/$defs/int64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "list",
+        "total",
+        "unread"
       ],
       "type": "object"
     },

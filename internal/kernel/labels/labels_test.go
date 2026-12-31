@@ -61,6 +61,12 @@ func TestThePlaces(t *testing.T) {
 	}
 }
 
+func TestCounted(t *testing.T) {
+	if want := []string{"inbox", "now", "listen", "desk", "think", "day", "unread"}; !slices.Equal(Counted(), want) {
+		t.Errorf("the ones counted are %q", Counted())
+	}
+}
+
 // A place that core treats like any other is only in the data, so that there can be a new one with no change to the code.
 func TestTheCodeNamesNoOtherPlace(t *testing.T) {
 	root := filepath.Join("..", "..", "..")

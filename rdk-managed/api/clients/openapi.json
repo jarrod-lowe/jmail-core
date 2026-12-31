@@ -305,6 +305,27 @@
       "Account": {
         "description": "An account that the caller is a member of",
         "properties": {
+          "counts": {
+            "description": "How many threads its lists have, each list once: `unread`, and every place but `archive`, `trash` and `spam`. There\nmay be new ones\n",
+            "examples": [
+              [
+                {
+                  "list": "inbox",
+                  "total": 2,
+                  "unread": 1
+                },
+                {
+                  "list": "unread",
+                  "total": 1,
+                  "unread": 1
+                }
+              ]
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ListCount"
+            },
+            "type": "array"
+          },
           "id": {
             "examples": [
               "madeup1"
@@ -348,6 +369,7 @@
           "id",
           "name",
           "language",
+          "counts",
           "totals",
           "inbox",
           "liveChannel"
@@ -1180,6 +1202,44 @@
           "directory",
           "scan",
           "otherMembership"
+        ],
+        "type": "object"
+      },
+      "ListCount": {
+        "description": "A list, and how many threads it has",
+        "properties": {
+          "list": {
+            "description": "Which list, as listThreads takes it",
+            "examples": [
+              "inbox"
+            ],
+            "maxLength": 32,
+            "pattern": "^[a-z][a-zA-Z0-9]*$",
+            "type": "string"
+          },
+          "total": {
+            "description": "All of them",
+            "examples": [
+              2
+            ],
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "unread": {
+            "description": "Those that are unread",
+            "examples": [
+              1
+            ],
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "list",
+          "total",
+          "unread"
         ],
         "type": "object"
       },
@@ -2074,7 +2134,8 @@
         "type": "object"
       },
       "PlaceTotals": {
-        "description": "How many threads there are in places. More places may be added",
+        "deprecated": true,
+        "description": "The old way to say what `counts` does, of one place",
         "properties": {
           "inbox": {
             "$ref": "#/components/schemas/Totals"
@@ -2295,6 +2356,13 @@
             "examples": [
               [
                 {
+                  "counts": [
+                    {
+                      "list": "inbox",
+                      "total": 0,
+                      "unread": 0
+                    }
+                  ],
                   "id": "madeup1",
                   "inbox": {
                     "more": false,
@@ -2573,7 +2641,7 @@
         "description": "How many threads a list has",
         "properties": {
           "total": {
-            "description": "All of them",
+            "description": "As in ListCount",
             "examples": [
               2
             ],
@@ -2582,7 +2650,7 @@
             "type": "integer"
           },
           "unread": {
-            "description": "Those that are unread",
+            "description": "The unread ones of those",
             "examples": [
               1
             ],
