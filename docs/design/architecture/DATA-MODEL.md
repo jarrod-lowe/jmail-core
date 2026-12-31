@@ -86,7 +86,7 @@ compare totals. Core's tests after a deployment write them, and store the one me
 | `VEC` | `<yyyy-mm-dd>` | Vectors by day, for search windows |
 | `WAITING` | `<msg>` | A message in no thread yet: a draft, or one of yours whose [rules are still to run](RULES.md#after-you-save-or-send), with the thread it asks for and its `rev`. Few, so one query finds a thread's, and sync compares them all. Removed by the commit that gives it a thread |
 | `ACTION` | `<id>` | State of a requested action |
-| `IDEM` | `<key>` | A client's request that changed something, by its `Idempotency-Key`: a hash of what it asked for, and the `label` that it made, if it did. Kept 24 hours |
+| `IDEM` | `<key>` | A client's request that changed something, by its `Idempotency-Key`: a hash of what it asked for, and the `label` that it made, if it did. For `threads:modify`, `conflicts` has the threads it refused, and `done` how many of its changes are saved while some are left. Kept 24 hours |
 | `PREP` | `<msg>` | Uploads promised for a message: when, and each file's ID, role, size, hash, media type and charset, which the commit reads. Each try gives it a new `rev`, so a commit notices if the list has changed. One row however many tries, with what the last one promised, removed by the commit. After 21 days, past the longest queue wait, a sweep deletes the files **only if the message row doesn't exist** |
 | `PURGE` | `<due>#<thread or msg>` | A [deletion](#deleting-for-good) under way: `waiting`, or `erasing` |
 | `AI` | `<yyyy-mm>` | Tokens and cost, for the alarm |
@@ -232,16 +232,30 @@ came to nothing is cleared away. The log row lists both messages, so it is index
 its lists 60, `DUE` 2, tags asked about 4, threads looked at 2. Its `thread.moved` rules are in that.
 
 A typical message is about 20 items. A bulk edit is split into transactions of about 15 threads, or fewer if their
-timers need more rows, each complete in itself. A client's `Idempotency-Key` becomes a row that says which pieces are
-saved, written in the same transaction as each. A repeat resumes until the row says complete.
+timers need more rows, each complete in itself. A client's `Idempotency-Key` becomes a row that says how many of its threads
+are done, written in the same transaction as each piece. A repeat resumes until the row says complete.
 
-**So far** (5.2), `threads:modify` takes at most 10 threads, in one transaction, so there are no pieces yet: the row has a
-hash of the request, and is there only if all of it was saved. That is at most 82 rows: 2 for the key and the log, and 8 for
-each thread, which are the thread, a message, and a row and a month in each of 3 lists. Moving is at most 92, as a thread
-has no message then, but leaves one list and joins another. Both at once would be 102, so each thread is either moved or
-marked (the owner, 2026-12-31). **More labels on a thread (5.5) need
-more rows, so then it has to be split.** A request that changes nothing keeps its key too, as its repeat could otherwise
-undo a later change. It says which threads it refused to move, so that the repeat does too. A row that has expired counts for nothing, as DynamoDB can take days to remove it.
+**So `threads:modify` works** (5.5), for up to 100 threads. It takes them in the order of the request:
+
+- **A piece has as many threads as fit,** by the rows that each one really needs. Marking a thread is 8: the thread, a
+  message, and a row and a month in each of 3 lists. Moving one is at most 9, and both at once 10. Threads of the same month
+  share the months' rows, which then leaves 4 to 6 for each. The key and the log are 2 more. So 100 threads take from 4
+  to 12 transactions. The helper undoes a thread that turns out not to fit, and the next piece begins with it.
+- **At most 32 threads are read at a time,** in one call, and the messages to mark in another. A transaction can't hold many
+  more, and a thread that was read too early is read again.
+- **The row of the key has `done`,** the number of threads that are changed or refused, until all are. A row with no `done` is of
+  a finished request, as all are from before 5.5. Of two sends at once, only one can save a piece, as both rely on that row.
+  The other sees that, and goes on with the next piece.
+- **[Pointing the keys](TYPE-CONTRACT.md#how-core-finds-the-thread) of threads that leave spam or trash** is done before the
+  piece that they are in, for 8 threads side by side. Done twice, it changes nothing the second time.
+- **It starts no piece with less than 3 seconds left** of the 10 that the function has, and answers with a 409 instead. The client sends
+  the request again, and that does the rest.
+- **How long 100 threads take isn't measured.** At the 300 ms that [one commit may take](PROTOCOL.md#speed), it is about 1 to 4
+  seconds.
+
+This replaces the 10 threads in one transaction of 5.2, each either moved or marked. A request that changes nothing keeps its key
+too, as its repeat could otherwise undo a later change. The row says which threads it refused to move, so that the repeat does
+too. One that has expired counts for nothing, as DynamoDB can take days to remove it.
 
 **Long lists stay in S3.** A row holds the first 100 participants, whoever it is from before the rest, the first 100
 files, and up to 100 addresses that it was delivered to. It holds fewer if they are very long: at most 140,000, 40,000

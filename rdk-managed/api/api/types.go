@@ -447,7 +447,7 @@ type ModifiedThread struct {
 	Thread *ListedThread `json:"thread,omitzero"`
 	// `notFound` means that there is no such thread, and then there is no `thread` either. `conflict` means that it didn't
 	// move, as messages had come in that the client didn't know of: any at all to move it to `trash` or `spam`, or more
-	// than 100
+	// than 100. With any `problem`, nothing of the thread's change was made
 	Problem *ModifiedThreadProblem `json:"problem,omitzero"`
 }
 
@@ -455,7 +455,7 @@ type ModifiedThread struct {
 //
 // `notFound` means that there is no such thread, and then there is no `thread` either. `conflict` means that it didn't
 // move, as messages had come in that the client didn't know of: any at all to move it to `trash` or `spam`, or more
-// than 100
+// than 100. With any `problem`, nothing of the thread's change was made
 type ModifiedThreadProblem string
 
 // The values of ModifiedThreadProblem.
@@ -579,7 +579,7 @@ type Startup struct {
 
 // ThreadChange is components.schemas.ThreadChange in the API's document.
 //
-// A change to one thread. It has either `place` or `read`
+// A change to one thread. It has `place` or `read`, or both
 type ThreadChange struct {
 	// The thread to change
 	Id string `json:"id"`

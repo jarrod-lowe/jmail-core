@@ -42,6 +42,13 @@ func PointAgain(
 		stop := false
 		err := commit.New(client, table, account, listeners).Do(ctx, func(ctx context.Context, tx *commit.Tx) error {
 			f := New(client, table, account, tx, Message{})
+			needs := []rows.Item{rows.ThreadKey(account, thread)}
+			for _, k := range some {
+				needs = append(needs, k.row(account))
+			}
+			if err := tx.Fetch(ctx, needs); err != nil {
+				return err
+			}
 			row, err := f.get(ctx, rows.ThreadKey(account, thread))
 			if err != nil {
 				return err
@@ -79,6 +86,14 @@ type pointer struct {
 	weak    bool
 	reserve bool // it is of a message that isn't among these
 	message Message
+}
+
+// row is the key of its row.
+func (p pointer) row(account string) rows.Item {
+	if p.weak {
+		return rows.WeakKey(account, p.message.Type, p.key)
+	}
+	return rows.StrongKey(account, p.message.Type, p.key)
 }
 
 // keysOf gives each key of a thread's newest messages once. A strong one is with the message whose own it is, if that is
