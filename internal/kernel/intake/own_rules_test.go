@@ -10,6 +10,8 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
+	registered "github.com/jarrod-lowe/jmail-core/internal/kernel/modules"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/modules/manifest"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownrules"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/rules"
 )
@@ -40,10 +42,10 @@ func moves(place string) ownrules.Step {
 }
 
 // kinds is what each kind of value in a rule is, as a module gives it.
-var kinds = map[ownrules.Kind]func(any) bool{
-	ownrules.Thread: isA[rules.ID], ownrules.Place: isA[rules.ID],
-	ownrules.Text: isA[string], ownrules.SenderKind: isA[string], ownrules.Number: isA[float64], ownrules.YesNo: isA[bool],
-	ownrules.Labels: isListOf[rules.ID], ownrules.Texts: isListOf[string],
+var kinds = map[manifest.Kind]func(any) bool{
+	manifest.Thread: isA[rules.ID], manifest.Place: isA[rules.ID],
+	manifest.Text: isA[string], manifest.Choice: isA[string], manifest.Number: isA[float64], manifest.YesNo: isA[bool],
+	manifest.Labels: isListOf[rules.ID], manifest.Texts: isListOf[string],
 }
 
 func isA[T any](value any) bool {
@@ -56,7 +58,7 @@ func isListOf[T any](value any) bool {
 	return ok && len(list) > 0 && !slices.ContainsFunc(list, func(one any) bool { return !isA[T](one) })
 }
 
-// What a rule may use when it is saved is what there is when it runs.
+// What a rule may use when it is saved is what there is when it runs: the modules give what their manifests say.
 func TestTheChecksKnowWhatThereIs(t *testing.T) {
 	same := func(what string, known, there []string) {
 		t.Helper()
@@ -66,7 +68,6 @@ func TestTheChecksKnowWhatThereIs(t *testing.T) {
 			t.Errorf("the %s are %q, and the checks know %q", what, there, known)
 		}
 	}
-	same("modules", slices.Collect(maps.Keys(ownrules.Modules)), slices.Collect(maps.Keys(modules)))
 	same("actions", slices.Collect(maps.Keys(ownrules.Actions)), slices.Collect(maps.Keys(actions)))
 
 	// Between them, these messages have every value.
@@ -92,7 +93,12 @@ func TestTheChecksKnowWhatThereIs(t *testing.T) {
 	w.movedTo(got.ThreadID, "spam")
 	w.stores(said(t, 2, "ben"))
 
-	for name, all := range given {
+	for _, m := range registered.All {
+		name, all := m.Module, given[m.Module]
+		says := map[string]manifest.Type{}
+		for _, v := range m.Variables {
+			says[v.Key] = v.Type
+		}
 		seen := rules.Values{}
 		for _, values := range *all {
 			for value, v := range values {
@@ -101,10 +107,13 @@ func TestTheChecksKnowWhatThereIs(t *testing.T) {
 				}
 			}
 		}
-		same("values of "+name, slices.Collect(maps.Keys(ownrules.Modules[name].Gives)), slices.Collect(maps.Keys(seen)))
+		same("values of "+name, slices.Collect(maps.Keys(says)), slices.Collect(maps.Keys(seen)))
 		for value, v := range seen {
-			if is := kinds[ownrules.Modules[name].Gives[value]]; is == nil || !is(v) {
-				t.Errorf("%s.%s is %T, and the checks have it as %s", name, value, v, ownrules.Modules[name].Gives[value])
+			if is := kinds[says[value].Kind]; is == nil || !is(v) {
+				t.Errorf("%s.%s is %T, and its manifest has it as %s", name, value, v, says[value].Kind)
+			}
+			if text, _ := v.(string); says[value].Kind == manifest.Choice && !slices.Contains(says[value].Values, text) {
+				t.Errorf("%s.%s is none of its choices", name, value)
 			}
 		}
 	}

@@ -21,6 +21,23 @@ that it has below, and `thread` only `place`. They are functions in core, and re
 that it checks what they read. The [questions and answers](#a-call-and-its-reply) and [keeping
 results](#keeping-results) wait for step 6.22, the first that needs them (the owner, 2026-12-31).
 
+## The registry
+
+**One list in core says which modules there are, each with [its manifest](#the-manifest)** (the owner, 2026-12-31). The same
+manifest is used to check a rule when it is saved, and to find the module when the rule runs. So the two can't differ. That
+each has a table of its own is **superseded**. [The engine](RULES.md) knows nothing of the list: core gives it a function
+that runs a module by name.
+
+- **`internal/kernel/modules` has the list.** A module that is wrong fails a test, and not a delivery: a name that two have
+  or that is taken, a kind that there isn't, or no code.
+- **`internal/kernel/modules/manifest` has the form of a manifest,** and needs nothing else of core's.
+- **`message`, `findThread` and `thread` have their manifests in the list, and their code in `internal/kernel/intake`,** as
+  they read with the commit.
+- **A module that only works on what it is given has a package of its own** beside `manifest`. It needs none of core's
+  storage, and the entry in the list gives it its arguments.
+- **A module in another repo is for later.** It will send the same manifest, as [below](#the-manifest), and its entry will
+  call its Lambda.
+
 ## Built-in modules
 
 | Module | Takes | Gives |
@@ -128,6 +145,18 @@ hash, so that it fits (proposed).
 | `variables` | What it gives, at most 20. The same entries as [a type's](TYPE-CONTRACT.md#variables). Kinds are in [RULES.md](RULES.md#values) |
 | `call` | How core reaches it. Not for a type |
 | `words` | As for [a type](TYPE-CONTRACT.md#words-and-languages) |
+
+**So far** (5.8) core's own modules have `module`, `contractVersion`, `version`, `args` and `variables`, and:
+
+- **`reads`, `call` and `words` are left out,** as nothing uses them yet.
+- **Every one of the `args` has to be needed.** The engine doesn't call a module if the value for any of them is missing, so
+  one that is then left out can't be had yet.
+- **The kinds are** `message`, `thread`, `place`, `labels`, `text`, `texts`, `number`, `yesNo` and `choice`. An address is a
+  `text` until something needs to tell them apart.
+- **A `choice` lists its `values`.** A rule can use it where another choice goes if that one has all of them, such as in
+  `setMessage`.
+- **A name is a small letter and then up to 39 letters, digits or `-`,** as the API takes it. A `key` is the same without `-`.
+- Nothing checks yet that no type has the name of a module, as types have no values for rules until 6.13.
 
 **There is one way to register anything.** (Only types can so far.) A type's manifest has these fields and more, and is
 sent, checked and kept [in the same way](TYPE-CONTRACT.md#1-registration). A plugin has a small function that only
