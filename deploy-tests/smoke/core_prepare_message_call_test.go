@@ -10,8 +10,10 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -74,14 +76,34 @@ func put(t *testing.T, to uploadLink, body string) int {
 			request.Header.Set(h.Name, h.Value)
 		}
 	}
-	reply, err := (&http.Client{Timeout: 30 * time.Second}).Do(request)
-	if err != nil {
-		t.Fatal("S3 didn't answer")
-	}
+	reply := askS3(t, request)
 	defer func() { _ = reply.Body.Close() }()
 	_, _ = io.Copy(io.Discard, reply.Body)
 	return reply.StatusCode
 }
+
+// askS3 sends a request made from a link, on a connection of its own. S3 closes a connection that has been idle for a few
+// seconds, and Go doesn't send a PUT again if that happens as it starts. If there is no answer, it says why, without
+// the link.
+func askS3(t *testing.T, request *http.Request) *http.Response {
+	t.Helper()
+	reply, err := (&http.Client{Timeout: 30 * time.Second, Transport: newConnections}).Do(request)
+	if err != nil {
+		var withLink *url.Error
+		if errors.As(err, &withLink) {
+			err = withLink.Err
+		}
+		t.Fatalf("S3 didn't answer: %v", err)
+	}
+	return reply
+}
+
+// newConnections never uses a connection twice, nor one that another test left open.
+var newConnections = func() http.RoundTripper {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.DisableKeepAlives = true
+	return transport
+}()
 
 // S3 takes exactly the file that was promised, and only once.
 func TestCorePrepareMessageLinksTakeOnlyThatFile(t *testing.T) {
