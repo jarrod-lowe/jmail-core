@@ -456,7 +456,7 @@ paths:
         try again.
       requestBody:
         required: true
-        description: What to change
+        description: What to change about the rule
         content: { application/json: { schema: { $ref: "#/components/schemas/RuleChange" } } }
       responses:
         "200":
@@ -1276,14 +1276,12 @@ components:
         position: { $ref: "#/components/schemas/RulePosition" }
     RuleChange:
       type: object
-      description: What to change about a rule. It has at least one of these
+      description: What to change about a rule. It has at least one of these. An empty description removes the one that there is
       additionalProperties: false
       minProperties: 1
       properties:
         name: { $ref: "#/components/schemas/RuleName" }
-        description:
-          description: An empty one removes it
-          $ref: "#/components/schemas/RuleDescription"
+        description: { $ref: "#/components/schemas/RuleDescription" }
         enabled: { type: boolean, description: Whether to turn it on or off, examples: [false] }
         steps: { $ref: "#/components/schemas/RuleSteps" }
         position: { $ref: "#/components/schemas/RulePosition" }

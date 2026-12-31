@@ -634,10 +634,9 @@ type Rule struct {
 
 // RuleChange is components.schemas.RuleChange in the API's document.
 //
-// What to change about a rule. It has at least one of these
+// What to change about a rule. It has at least one of these. An empty description removes the one that there is
 type RuleChange struct {
-	Name *RuleName `json:"name,omitzero"`
-	// An empty one removes it
+	Name        *RuleName        `json:"name,omitzero"`
 	Description *RuleDescription `json:"description,omitzero"`
 	// Whether to turn it on or off
 	Enabled  *bool         `json:"enabled,omitzero"`

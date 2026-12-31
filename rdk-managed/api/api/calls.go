@@ -1599,7 +1599,7 @@ type ChangeRuleRequest struct {
 	Acct string
 	// The ID of a rule
 	Rule string
-	// What to change
+	// What to change about the rule
 	Body RuleChange
 }
 

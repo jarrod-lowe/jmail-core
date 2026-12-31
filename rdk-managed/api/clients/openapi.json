@@ -2721,12 +2721,11 @@
       },
       "RuleChange": {
         "additionalProperties": false,
-        "description": "What to change about a rule. It has at least one of these",
+        "description": "What to change about a rule. It has at least one of these. An empty description removes the one that there is",
         "minProperties": 1,
         "properties": {
           "description": {
-            "$ref": "#/components/schemas/RuleDescription",
-            "description": "An empty one removes it"
+            "$ref": "#/components/schemas/RuleDescription"
           },
           "enabled": {
             "description": "Whether to turn it on or off",
@@ -4616,7 +4615,7 @@
               }
             }
           },
-          "description": "What to change",
+          "description": "What to change about the rule",
           "required": true
         },
         "responses": {

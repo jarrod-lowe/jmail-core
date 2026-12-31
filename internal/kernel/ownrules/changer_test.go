@@ -84,8 +84,6 @@ func refused(t *testing.T, when string, err error, want ...Mistake) {
 	}
 }
 
-const all = "suspect-mail replies-to-you more-spam join answers back-again"
-
 func TestWhereARuleGoes(t *testing.T) {
 	w := newWorld(t, dynamotest.Faults{})
 	w.create("a", Position{Before: "join"}) // which makes the copy too
