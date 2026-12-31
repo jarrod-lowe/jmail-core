@@ -26,7 +26,9 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownlabels"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownrules"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/repeats"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/rules"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/threading"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 	"golang.org/x/sync/errgroup"
@@ -351,6 +353,8 @@ type attempt struct {
 	*Modifier
 	tx                *commit.Tx
 	messages, threads []types.AttributeValue // the IDs of those that it changes
+	rules             []rules.Rule           // the account's, once hasRules
+	hasRules          bool
 }
 
 // piece makes as many as fit of the changes from one to another, in their order. It makes none if the request isn't as far as
@@ -516,8 +520,16 @@ func (a *attempt) move(ctx context.Context, c Change, thread rows.Item) (after r
 	if tooMany || len(unseen) > 0 && isHidden(c.Place) {
 		return thread, true, nil
 	}
+	// Read once, for all the threads of the piece. If the thread that they were read for then doesn't fit, the change no longer
+	// relies on them, but no other thread is tried after it either.
+	if len(unseen) > 0 && !a.hasRules {
+		if a.rules, err = ownrules.Running(ctx, a.tx, a.client, a.table, a.account, ownrules.Arrives); err != nil {
+			return nil, false, err
+		}
+		a.hasRules = true
+	}
 	now := a.now().UnixMilli()
-	after, err = intake.PlaceAgain(ctx, a.tx, a.account, c.Thread, lists.Move(thread, c.Place, lists.ByYou, now), unseen, now)
+	after, err = intake.PlaceAgain(ctx, a.tx, a.rules, a.account, c.Thread, lists.Move(thread, c.Place, lists.ByYou, now), unseen, now)
 	return after, false, err
 }
 

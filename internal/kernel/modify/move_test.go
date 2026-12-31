@@ -20,7 +20,9 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/intake"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownrules"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/repeats"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/rules"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
@@ -645,5 +647,51 @@ func TestAMessageAndAMoveAtOnce(t *testing.T) {
 				t.Errorf("the message is in %s", got)
 			}
 		}
+	})
+}
+
+// A move that crosses mail goes by the account's own rules, with those that are off left out, and gives an account that has
+// none its copy, once for all the threads of the request.
+func TestAMoveGoesByTheAccountsRules(t *testing.T) {
+	everywhere(t, dynamotest.Faults{}, func(t *testing.T, w *world) {
+		var changes []Change
+		for i := range 20 { // more than fit in a piece
+			conversation := "c" + strconv.Itoa(i)
+			id := w.arrives(conversation, start, false).ThreadID
+			w.arrives(conversation, start.Add(time.Minute), false)
+			changes = append(changes, Change{Thread: id, Place: "archive", Arrived: 1})
+		}
+		archive := func(key, place string) {
+			w.Helper()
+			for i, got := range w.do(key, changes...) {
+				if got.Conflict || got.Thread.Place != place {
+					t.Fatalf("thread %d is in %s, and not in %s", i, got.Thread.Place, place)
+				}
+			}
+		}
+		for _, row := range w.partition("RULES") {
+			w.Remove(rows.Item{rows.PK: row[rows.PK], rows.SK: row[rows.SK]})
+		}
+		archive("first", "inbox") // "Back again" is on
+		if n := len(w.partition("RULES")); n != len(rules.Starting)+1 {
+			t.Errorf("there are %d rows of rules", n)
+		}
+
+		var own []ownrules.Rule
+		for _, r := range rules.Starting {
+			one := ownrules.Of(r.Rule)
+			if r.ID == "back-again" {
+				one.Enabled = new(false)
+			}
+			own = append(own, one)
+		}
+		items, err := ownrules.Items(w.account, own)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, item := range items {
+			w.put(rowWithRev(item))
+		}
+		archive("second", "archive")
 	})
 }

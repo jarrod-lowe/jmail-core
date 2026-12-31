@@ -1,5 +1,5 @@
 [
-  {"id": "suspect-mail", "when": "message.arrives", "name": "Suspect mail",
+  {"id": "suspect-mail", "rev": 1, "when": "message.arrives", "name": "Suspect mail",
     "description": "Mail that its own sender's domain says to refuse. It comes first, and the stop is so that nothing else reads it. It joins a new thread, so that there is one to move.",
     "steps": [
       {"run": "message", "args": {"message": {"ref": "trigger.message"}}},
@@ -8,14 +8,14 @@
       {"do": "moveThread", "args": {"thread": {"ref": "joinThread.thread"}, "place": {"id": "spam"}}},
       {"stop": true}
     ]},
-  {"id": "replies-to-you", "when": "message.arrives", "name": "Replies to you",
+  {"id": "replies-to-you", "rev": 1, "when": "message.arrives", "name": "Replies to you",
     "description": "An answer to something you wrote stays with that conversation, even if a rule of yours would have put it in another thread.",
     "steps": [
       {"run": "findThread", "args": {"message": {"ref": "trigger.message"}}},
       {"if": ["findThread.youWrote", "is", [true]]},
       {"do": "joinThread", "args": {"message": {"ref": "trigger.message"}, "thread": {"ref": "findThread.thread"}}}
     ]},
-  {"id": "more-spam", "when": "message.arrives", "name": "More spam",
+  {"id": "more-spam", "rev": 1, "when": "message.arrives", "name": "More spam",
     "description": "More from somebody whose thread you put in spam stays there, and doesn't start again in your inbox. Only if all the mail in that thread is surely from one address, and this is too. So nobody can hide somebody else's mail there.",
     "steps": [
       {"run": "message", "args": {"message": {"ref": "trigger.message"}}},
@@ -24,14 +24,14 @@
       {"if": ["thread.onlyFrom", "is", [{"ref": "message.from"}]]},
       {"do": "joinThread", "args": {"message": {"ref": "trigger.message"}, "thread": {"ref": "findThread.inSpam"}}}
     ]},
-  {"id": "join", "when": "message.arrives", "name": "Join",
+  {"id": "join", "rev": 1, "when": "message.arrives", "name": "Join",
     "description": "Ordinary replies, and anything else in a thread of its own. Below your rules that join, so theirs is the first choice of thread.",
     "steps": [
       {"run": "findThread", "args": {"message": {"ref": "trigger.message"}}},
       {"if": ["findThread.thread", "exists"]},
       {"do": "joinThread", "args": {"message": {"ref": "trigger.message"}, "thread": {"ref": "findThread.thread"}}}
     ]},
-  {"id": "answers", "when": "message.arrives", "name": "Answers",
+  {"id": "answers", "rev": 1, "when": "message.arrives", "name": "Answers",
     "description": "Somebody wrote back, so whatever you were waiting for may be here. An out-of-office reply doesn't count.",
     "steps": [
       {"run": "message", "args": {"message": {"ref": "trigger.message"}}},
@@ -40,7 +40,7 @@
       {"if": ["message.automatic", "isNot", [true]]},
       {"do": "moveThread", "args": {"thread": {"ref": "message.thread"}, "place": {"id": "now"}}}
     ]},
-  {"id": "back-again", "when": "message.arrives", "name": "Back again",
+  {"id": "back-again", "rev": 1, "when": "message.arrives", "name": "Back again",
     "description": "New mail in a thread you had finished with is shown to you again.",
     "steps": [
       {"run": "message", "args": {"message": {"ref": "trigger.message"}}},

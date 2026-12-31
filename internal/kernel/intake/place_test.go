@@ -2,9 +2,11 @@ package intake
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
@@ -13,6 +15,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownrules"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/rules"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
@@ -56,12 +59,42 @@ func decided(t *testing.T, message rows.Item, thread, place string) {
 	}
 }
 
-// with has these rules in place of core's, until the test ends.
-func with(t *testing.T, list *[]rules.Rule, instead ...rules.Rule) {
+// has gives the account these rules, in place of those that it had.
+func (w *world) has(list ...rules.Rule) {
+	w.Helper()
+	all := make([]ownrules.Rule, len(list))
+	for i, r := range list {
+		r.When = ownrules.Arrives
+		all[i] = ownrules.Of(r)
+	}
+	w.hasStored(all...)
+}
+
+func (w *world) hasStored(all ...ownrules.Rule) {
+	w.Helper()
+	items, err := ownrules.Items("a1", all)
+	w.must(err)
+	for _, item := range items {
+		item[rows.Rev] = rows.Text(rand.Text())
+		w.put(item)
+	}
+}
+
+// after has these rules in place of core's own, until the test ends.
+func after(t *testing.T, instead ...rules.Rule) {
 	t.Helper()
-	was := *list
-	*list = instead
-	t.Cleanup(func() { *list = was })
+	was := rules.After
+	rules.After = instead
+	t.Cleanup(func() { rules.After = was })
+}
+
+// starting are the rules that an account starts with.
+func starting() []rules.Rule {
+	list := make([]rules.Rule, len(rules.Starting))
+	for i, r := range rules.Starting {
+		list[i] = r.Rule
+	}
+	return list
 }
 
 func ref(name string) any { return map[string]any{"ref": name} }
@@ -69,7 +102,7 @@ func id(name string) any  { return map[string]any{"id": name} }
 
 // Every module, action, place and thread that core's rules name is one that there is.
 func TestCoresRulesNameWhatThereIs(t *testing.T) {
-	for _, r := range slices.Concat(rules.Starting, rules.After) {
+	for _, r := range slices.Concat(starting(), rules.After) {
 		var ids func(value any)
 		ids = func(value any) {
 			switch v := value.(type) {
@@ -309,18 +342,19 @@ func TestAnOlderThreadInSpam(t *testing.T) {
 
 // Core's own rules run whatever the others did, and each does what its name says.
 func TestCoresOwnRules(t *testing.T) {
-	with(t, &rules.Starting)
 	w := newWorld(t)
+	w.has()
 	row, got := w.stores(said(t, 0, "ana"))
 	decided(t, row, "core", "core")
 	w.isIn(got.ThreadID, "inbox", "core", "")
 
 	message := map[string]any{"message": ref("trigger.message")}
-	rules.Starting = []rules.Rule{{ID: "only-join", Steps: []rules.Step{
+	only := rules.Rule{ID: "only-join", Steps: []rules.Step{
 		{Run: "findThread", Args: message},
 		{Do: "joinThread", Args: map[string]any{"message": ref("trigger.message"), "thread": ref("findThread.thread")}},
 		{Stop: true},
-	}}}
+	}}
+	w.has(only)
 	w.movedTo(got.ThreadID, "archive")
 	row, _ = w.stores(said(t, 1, "ben"))
 	decided(t, row, "only-join", "")
@@ -331,7 +365,8 @@ func TestCoresOwnRules(t *testing.T) {
 
 	// A rule that chose the trash wins, even if the thread was there.
 	w.movedTo(got.ThreadID, "trash")
-	rules.Starting[0].Steps[2] = rules.Step{Do: "moveThread", Args: map[string]any{"thread": ref("joinThread.thread"), "place": id("trash")}}
+	only.Steps[2] = rules.Step{Do: "moveThread", Args: map[string]any{"thread": ref("joinThread.thread"), "place": id("trash")}}
+	w.has(only)
 	row, _ = w.stores(said(t, 3, "ben"))
 	decided(t, row, "only-join", "")
 	w.isInAsBefore(got.ThreadID, "trash", "")
@@ -387,7 +422,7 @@ func TestWhatNoRuleCanDo(t *testing.T) {
 			_, there := w.stores(other)
 			w.movedTo(there.ThreadID, c.was)
 			keys := len(w.rows("K#"))
-			with(t, &rules.Starting, rules.Rule{ID: "r", Steps: c.steps(there.ThreadID)})
+			w.has(rules.Rule{ID: "r", Steps: c.steps(there.ThreadID)})
 			m := said(t, 0, "ana")
 			m.envelope.Variables[contract.VariableSuspect] = c.suspect
 			row, got := w.stores(m)
@@ -446,9 +481,9 @@ func TestTheRuleNewMailIsUnread(t *testing.T) {
 // A rule can mark mail read. That never hides something else that is unread, and the first rule to choose decides.
 func TestARuleThatMarksRead(t *testing.T) {
 	w := newWorld(t)
-	was := rules.Starting
+	was := starting()
 	alone, unread := rules.Rule{ID: "r", Steps: []rules.Step{marks(true), marks(false)}}, said(t, 1, "ana")
-	with(t, &rules.Starting, append([]rules.Rule{alone}, was...)...)
+	w.has(append([]rules.Rule{alone}, was...)...)
 	_, first := w.stores(said(t, 0, "ana"))
 	w.isRead(first, true, true)
 	_, newer := w.stores(said(t, 4, "ana")) // of messages that are all read, a mark is on the last
@@ -457,7 +492,7 @@ func TestARuleThatMarksRead(t *testing.T) {
 		t.Error("the thread's read state isn't that of the last message, or that is in another thread")
 	}
 
-	rules.Starting = was
+	w.has(was...)
 	_, second := w.stores(unread)
 	if second.ThreadID != first.ThreadID {
 		t.Fatal("it is in another thread")
@@ -465,18 +500,18 @@ func TestARuleThatMarksRead(t *testing.T) {
 	w.isRead(second, false, false)
 	newest := text(w.rowOf(first.ThreadID)[lastIn])
 
-	rules.Starting = append([]rules.Rule{alone}, was...)
+	w.has(append([]rules.Rule{alone}, was...)...)
 	_, third := w.stores(said(t, 2, "ana"))
 	w.isRead(third, true, false)
 	if after := w.rowOf(first.ThreadID); text(after[lastIn]) != newest || w.number(after[arrived]).Int64() != 4 {
 		t.Error("the thread's read state is no longer that of the unread message, or the read one has no number")
 	}
 
-	rules.Starting = append([]rules.Rule{{ID: "other", Steps: []rules.Step{
+	w.has(append([]rules.Rule{{ID: "other", Steps: []rules.Step{
 		{Do: "setMessage", Args: map[string]any{"message": id(first.MessageID), "read": true}},
 		{Do: "setMessage", Args: map[string]any{"message": ref("trigger.message"), "read": "yes"}},
 		marks(true),
-	}}}, was...)
+	}}}, was...)...)
 	_, fourth := w.stores(said(t, 3, "ana"))
 	w.isRead(fourth, false, false) // another message isn't the rule's, and what it doesn't know ends it
 }
@@ -484,7 +519,7 @@ func TestARuleThatMarksRead(t *testing.T) {
 // Mail that a rule starts a thread in spam with has no keys either, though its type didn't suspect it.
 func TestSpamByARuleHasNoKeys(t *testing.T) {
 	w := newWorld(t)
-	with(t, &rules.Starting, rules.Rule{ID: "r", Steps: []rules.Step{
+	w.has(rules.Rule{ID: "r", Steps: []rules.Step{
 		{Do: "joinThread", Args: map[string]any{"thread": id("new")}},
 		{Do: "moveThread", Args: map[string]any{"thread": ref("joinThread.thread"), "place": id("spam")}},
 	}})
@@ -500,7 +535,7 @@ func TestTheRulesCrash(t *testing.T) {
 	modules["crash"] = func(*placing, context.Context, rules.Values) (rules.Values, error) { panic("made up") }
 	defer delete(modules, "crash")
 	crash := rules.Rule{ID: "crash", Steps: []rules.Step{{Run: "crash"}}}
-	joins := rules.Starting[slices.IndexFunc(rules.Starting, func(r rules.Rule) bool { return r.ID == "join" })]
+	joins := starting()[slices.IndexFunc(starting(), func(r rules.Rule) bool { return r.ID == "join" })]
 	broken := rules.Rule{ID: "broken", Steps: []rules.Step{{Run: "nothing"}}}
 	for name, c := range map[string]struct {
 		starting, after []rules.Rule
@@ -516,8 +551,8 @@ func TestTheRulesCrash(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
 			_, first := w.stores(said(t, 0, "ana"))
-			with(t, &rules.Starting, c.starting...)
-			with(t, &rules.After, c.after...)
+			w.has(c.starting...)
+			after(t, c.after...)
 			row, got := w.stores(said(t, 1, "ben"))
 			if (got.ThreadID == first.ThreadID) != c.sameThread {
 				t.Errorf("whether it joined isn't %t", c.sameThread)
@@ -534,7 +569,7 @@ func TestTheRulesCrash(t *testing.T) {
 func TestTheRulesCrashOnAMove(t *testing.T) {
 	modules["crash"] = func(*placing, context.Context, rules.Values) (rules.Values, error) { panic("made up") }
 	defer delete(modules, "crash")
-	with(t, &rules.After, rules.Rule{ID: "crash", Steps: []rules.Step{{Run: "crash"}}})
+	after(t, rules.Rule{ID: "crash", Steps: []rules.Step{{Run: "crash"}}})
 	w := newWorld(t)
 	row, stored := w.stores(said(t, 0, "ana"))
 	client := dynamodb.NewFromConfig(w.aws.Config())
@@ -543,7 +578,7 @@ func TestTheRulesCrashOnAMove(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		after, err := PlaceAgain(ctx, tx, "a1", stored.ThreadID, lists.Move(thread, "archive", lists.ByYou, 1), []rows.Item{row}, 2)
+		after, err := PlaceAgain(ctx, tx, nil, "a1", stored.ThreadID, lists.Move(thread, "archive", lists.ByYou, 1), []rows.Item{row}, 2)
 		if place := lists.Place(after); err == nil && place != "inbox" {
 			t.Errorf("it is in %s", place)
 		}
@@ -569,4 +604,74 @@ func TestARuleThatCannotRead(t *testing.T) {
 	if n := len(w.rows("T#")); n != 0 {
 		t.Errorf("there are %d rows of threads", n)
 	}
+}
+
+// An account from before each had its own rules gets them with its first message, and what is said of it is as before.
+func TestTheFirstMessageBringsTheRules(t *testing.T) {
+	w := newWorld(t)
+	mine := said(t, 0, "me")
+	mine.envelope.Direction = contract.DirectionOut
+	w.stores(mine)
+	if n := len(w.rows("RULES")); n != 0 {
+		t.Errorf("a message of the account's own brought %d rows of rules", n)
+	}
+	row, _ := w.stores(said(t, 1, "ana"))
+	decided(t, row, "join", "")
+	if n := len(w.rows("RULES")); n != len(rules.Starting)+1 {
+		t.Errorf("there are %d rows of rules", n)
+	}
+	revs := func() (all []string) {
+		for _, item := range w.rows("RULES") {
+			all = append(all, text(item[rows.SK])+text(item[rows.Rev]))
+		}
+		slices.Sort(all)
+		return all
+	}
+	before := revs()
+	w.stores(said(t, 2, "ana"))
+	if !slices.Equal(revs(), before) {
+		t.Error("the next message wrote them again")
+	}
+}
+
+func TestTwoFirstMessagesAtOnce(t *testing.T) {
+	w := newWorld(t)
+	var both [2]*message
+	for i := range both {
+		both[i] = said(t, i, "ana")
+		w.upload(both[i])
+	}
+	var group sync.WaitGroup
+	for _, m := range both {
+		group.Go(func() {
+			if _, err := w.intake.Commit(t.Context(), commit.Nobody, madeUpType, m.envelope); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	group.Wait()
+	if n := len(w.rows("RULES")); n != len(rules.Starting)+1 {
+		t.Errorf("there are %d rows of rules", n)
+	}
+	if n := len(w.rows("M#")); n != 2 {
+		t.Errorf("there are %d messages", n)
+	}
+}
+
+func TestARuleThatIsOff(t *testing.T) {
+	w := newWorld(t)
+	_, got := w.stores(said(t, 0, "ana"))
+	w.movedTo(got.ThreadID, "archive")
+	var all []ownrules.Rule
+	for _, r := range starting() {
+		one := ownrules.Of(r)
+		if r.ID == "back-again" {
+			one.Enabled = new(false)
+		}
+		all = append(all, one)
+	}
+	w.hasStored(all...)
+	row, _ := w.stores(said(t, 1, "ben"))
+	decided(t, row, "join", "")
+	w.isInAsBefore(got.ThreadID, "archive", "")
 }
