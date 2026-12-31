@@ -22,6 +22,8 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/dynamotest"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/intake"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/unread"
 	"github.com/jarrod-lowe/jmail-core/internal/madeup/madeuptype"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
@@ -127,14 +129,30 @@ func file(id, role string, data []byte) intake.File {
 	return intake.File{ID: id, Role: role, Size: int64(len(data)), SHA256: hex.EncodeToString(hash[:]), MediaType: "text/plain"}
 }
 
-// Join puts messages in one thread, in the order that they arrived in. Core can't do so itself until step 4.4 of
-// docs/design/IMPLEMENTATION-PLAN.md.
+// Join puts messages in one thread, in the order that they arrived in. All are unread, and the thread's other messages are
+// read. Core can't join them itself, as they have no key in common.
 func (w *World) Join(thread string, messages ...string) {
 	w.t.Helper()
 	for i, message := range messages {
-		w.Change(message, func(row rows.Item) { row["thread"] = rows.Text(thread) })
-		w.Put(rows.MessageInThread(w.account, thread, message, At.Add(time.Duration(i)*time.Minute)))
+		number := rows.Number(int64(i + 1))
+		w.Change(message, func(row rows.Item) { row["thread"], row["arrived"] = rows.Text(thread), number })
+		w.member(thread, message, At.Add(time.Duration(i)*time.Minute), number)
 	}
+	w.changeThread(thread, func(row rows.Item) {
+		row["arrived"] = rows.Number(int64(len(messages)))
+		var numbers unread.Numbers
+		for i := range messages {
+			numbers = numbers.With(int64(i + 1))
+		}
+		numbers.Save(row)
+	})
+}
+
+func (w *World) member(thread, message string, at time.Time, number types.AttributeValue) {
+	w.t.Helper()
+	member := rows.MessageInThread(w.account, thread, message, at)
+	member["arrived"] = number
+	w.Put(member)
 }
 
 // ID is a made-up ID that looks like one of core's. That of a greater number sorts later.
@@ -142,14 +160,21 @@ func ID(n int) string {
 	return strings.Map(func(digit rune) rune { return digit - '0' + 'a' }, fmt.Sprintf("%026d", n))
 }
 
-// Copy puts another message in a thread, which says the same as this one. It costs much less than Store.
+// Copy puts another message in a thread, which says the same as this one, and is unread. It costs much less than Store.
 func (w *World) Copy(message, id, thread string, at time.Time) {
 	w.t.Helper()
+	var number int64
+	w.changeThread(thread, func(row rows.Item) {
+		number = lists.Arrived(row) + 1
+		numbers := unread.Of(row).With(number)
+		row["arrived"] = rows.Number(number)
+		numbers.Save(row)
+	})
 	w.Change(message, func(row rows.Item) {
 		row[rows.PK] = rows.Text(rows.MessagePartition(w.account, id))
-		row["thread"], row["sortAt"] = rows.Text(thread), rows.Text(at.Format(time.RFC3339Nano))
+		row["thread"], row["sortAt"], row["arrived"] = rows.Text(thread), rows.Text(at.Format(time.RFC3339Nano)), rows.Number(number)
 	})
-	w.Put(rows.MessageInThread(w.account, thread, id, at))
+	w.member(thread, id, at, rows.Number(number))
 }
 
 // Remove removes a row.
@@ -164,14 +189,29 @@ func (w *World) Remove(key rows.Item) {
 // MarkRead marks a message as read.
 func (w *World) MarkRead(message string) {
 	w.t.Helper()
-	w.Change(message, func(row rows.Item) { row["read"] = &types.AttributeValueMemberBOOL{Value: true} })
+	w.Change(message, func(of rows.Item) {
+		number := lists.Arrived(of) // which is under the same name as in a thread's row
+		w.changeThread(of["thread"].(*types.AttributeValueMemberS).Value, func(row rows.Item) {
+			unread.Of(row).Without(number, number).Save(row)
+		})
+	})
 }
 
 // Change changes the row of a message.
 func (w *World) Change(message string, change func(rows.Item)) {
 	w.t.Helper()
+	w.change(rows.MessageKey(w.account, message), change)
+}
+
+func (w *World) changeThread(thread string, change func(rows.Item)) {
+	w.t.Helper()
+	w.change(rows.ThreadKey(w.account, thread), change)
+}
+
+func (w *World) change(key rows.Item, change func(rows.Item)) {
+	w.t.Helper()
 	reply, err := dynamodb.NewFromConfig(w.Config).GetItem(w.t.Context(), &dynamodb.GetItemInput{
-		TableName: aws.String(Table), Key: rows.MessageKey(w.account, message), ConsistentRead: aws.Bool(true),
+		TableName: aws.String(Table), Key: key, ConsistentRead: aws.Bool(true),
 	})
 	w.must(err)
 	change(reply.Item)

@@ -514,6 +514,25 @@ type MessageType struct {
 	AddressKinds []string `json:"addressKinds,omitzero"`
 }
 
+// MessagesChange is components.schemas.MessagesChange in the API's document.
+//
+// How to mark some messages of one thread
+type MessagesChange struct {
+	// The thread that they are in
+	Thread string `json:"thread"`
+	// The messages to mark, by ID, each once
+	Messages []string `json:"messages"`
+	// Whether to mark them read or unread
+	Read bool `json:"read"`
+}
+
+// ModifiedMessages is components.schemas.ModifiedMessages in the API's document.
+//
+// The thread that the messages are in
+type ModifiedMessages struct {
+	Thread ListedThread `json:"thread"`
+}
+
 // ModifiedThread is components.schemas.ModifiedThread in the API's document.
 //
 // A thread as it is now, and why if it didn't change
@@ -550,6 +569,14 @@ type ModifiedThreads struct {
 	// In the order of the request
 	Threads []ModifiedThread `json:"threads"`
 }
+
+// ModifyMessages200CacheControl is components.headers.NoStore.schema in the API's document.
+type ModifyMessages200CacheControl string
+
+// The values of ModifyMessages200CacheControl.
+const (
+	ModifyMessages200CacheControlNoStore ModifyMessages200CacheControl = "no-store"
+)
 
 // ModifyThreads200CacheControl is components.headers.NoStore.schema in the API's document.
 type ModifyThreads200CacheControl string
@@ -805,8 +832,7 @@ type ThreadChange struct {
 	// The `arrived` of the thread as the client has it. Moving it needs this, and so does marking it read. Otherwise it
 	// counts for nothing. If more has come in since, a move is made as though that came just after it. So the thread may
 	// be somewhere else than was asked for: look at its `place` in the answer. But it doesn't move to `trash` or `spam`,
-	// or if more than 100 messages came in. Marking read marks only the last one that the client had, and the thread
-	// stays unread
+	// or if more than 100 messages came in. Marking read marks only the messages that the client had
 	Arrived *int64 `json:"arrived,omitzero"`
 	// The labels to put on it, each once: the IDs of the account's own, or `flagged`. None can be a deleted one, a place,
 	// or one that is in `takeOff` too

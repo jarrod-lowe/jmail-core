@@ -479,8 +479,8 @@ and not a new action.
 | `read` | `true`, or `false` | The first decides. Until 2026-12-31 it was to be only `true`, and any was enough | Marking it unread stands |
 | `senderKind` | A [kind of sender](ORGANISING.md#who-sent-it-and-what-its-about), such as `"person"` | The first decides | Can't be set by hand, only by a rule |
 
-- **`read` never hides something else unread.** A thread's read state [passes over](DATA-MODEL.md#read-state) a
-  message that a rule marked read, so a friend's unread email in the same thread still shows.
+- **`read` never hides something else unread.** A thread is unread [if any message in it is](DATA-MODEL.md#read-state) (5.6), and
+  the rule marks only its own, so a friend's unread email in the same thread still shows.
 - **So far** (5.4), only `read` is built.
 - **`senderKind` replaces the type's guess,** so a wrong one is put right for everything from an address.
 

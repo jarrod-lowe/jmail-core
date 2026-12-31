@@ -4,10 +4,12 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
@@ -17,6 +19,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownrules"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/rules"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/unread"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
@@ -450,10 +453,15 @@ func marks(read bool) rules.Step {
 // isRead checks whether a message is read, and whether its thread is.
 func (w *world) isRead(stored Committed, message, thread bool) {
 	w.Helper()
-	for _, row := range w.rows("M#" + stored.MessageID) {
-		same(w.T, "whether the message is read", rows.Item{"read": row["read"]}, rows.Item{"read": boolean(message)})
+	row := w.rowOf(stored.ThreadID)
+	for _, one := range w.rows("M#" + stored.MessageID) {
+		at, err := time.Parse(time.RFC3339Nano, text(one["sortAt"]))
+		w.must(err)
+		if unread.Is(row, rows.Position(at, stored.MessageID), numberOf(one[arrived])) == message {
+			w.Errorf("whether the message is read isn't %t", message)
+		}
 	}
-	same(w.T, "whether the thread is unread", rows.Item{"unread": w.rowOf(stored.ThreadID)["unread"]}, rows.Item{"unread": boolean(!thread)})
+	same(w.T, "whether the thread is unread", rows.Item{"unread": row["unread"]}, rows.Item{"unread": boolean(!thread)})
 }
 
 // A message that comes late is one that nobody has seen, whatever its time.
@@ -462,7 +470,7 @@ func TestTheRuleNewMailIsUnread(t *testing.T) {
 	_, first := w.stores(said(t, 1, "ana"))
 	w.isRead(first, false, false)
 	row := w.rowOf(first.ThreadID)
-	row["unread"] = boolean(false)
+	unread.Numbers(nil).Save(row)
 	w.put(row)
 	late := said(t, 0, "ben")
 	late.envelope.Threading.Weak = nil
@@ -471,6 +479,7 @@ func TestTheRuleNewMailIsUnread(t *testing.T) {
 		t.Fatal("it is in another thread")
 	}
 	w.isRead(got, false, false)
+	w.isRead(first, true, false)
 
 	mine := said(t, 2, "me")
 	mine.envelope.Direction = contract.DirectionOut
@@ -482,29 +491,29 @@ func TestTheRuleNewMailIsUnread(t *testing.T) {
 func TestARuleThatMarksRead(t *testing.T) {
 	w := newWorld(t)
 	was := starting()
-	alone, unread := rules.Rule{ID: "r", Steps: []rules.Step{marks(true), marks(false)}}, said(t, 1, "ana")
+	alone := rules.Rule{ID: "r", Steps: []rules.Step{marks(true), marks(false)}}
 	w.has(append([]rules.Rule{alone}, was...)...)
 	_, first := w.stores(said(t, 0, "ana"))
 	w.isRead(first, true, true)
-	_, newer := w.stores(said(t, 4, "ana")) // of messages that are all read, a mark is on the last
+	_, newer := w.stores(said(t, 4, "ana"))
 	w.isRead(newer, true, true)
-	if at := text(w.rowOf(first.ThreadID)[lastIn]); newer.ThreadID != first.ThreadID || !strings.HasSuffix(at, "#"+newer.MessageID) {
-		t.Error("the thread's read state isn't that of the last message, or that is in another thread")
+	if newer.ThreadID != first.ThreadID {
+		t.Fatal("it is in another thread")
 	}
 
 	w.has(was...)
-	_, second := w.stores(unread)
+	_, second := w.stores(said(t, 1, "ana"))
 	if second.ThreadID != first.ThreadID {
 		t.Fatal("it is in another thread")
 	}
 	w.isRead(second, false, false)
-	newest := text(w.rowOf(first.ThreadID)[lastIn])
 
 	w.has(append([]rules.Rule{alone}, was...)...)
 	_, third := w.stores(said(t, 2, "ana"))
 	w.isRead(third, true, false)
-	if after := w.rowOf(first.ThreadID); text(after[lastIn]) != newest || w.number(after[arrived]).Int64() != 4 {
-		t.Error("the thread's read state is no longer that of the unread message, or the read one has no number")
+	w.isRead(second, false, false)
+	if after := w.rowOf(first.ThreadID); !strings.HasSuffix(text(after[lastIn]), "#"+third.MessageID) || w.number(after[arrived]).Int64() != 4 {
+		t.Error("the message that is read has no number, or isn't the last that came in")
 	}
 
 	w.has(append([]rules.Rule{{ID: "other", Steps: []rules.Step{
@@ -514,6 +523,49 @@ func TestARuleThatMarksRead(t *testing.T) {
 	}}}, was...)...)
 	_, fourth := w.stores(said(t, 3, "ana"))
 	w.isRead(fourth, false, false) // another message isn't the rule's, and what it doesn't know ends it
+	if got := unread.Of(w.rowOf(first.ThreadID)); !slices.Equal(got, unread.Numbers{{From: 3, To: 3}, {From: 5, To: 5}}) {
+		t.Errorf("the unread messages are %v", got)
+	}
+}
+
+// A thread that was unread before step 5.6 is unread because of its last message. That stays so when another comes in, also
+// if that is read. A message from before step 5.4 has no number, and gets one then.
+func TestAMessageInAnUnreadThreadFromBeforeThis(t *testing.T) {
+	for _, read := range []bool{false, true} {
+		for _, numbered := range []bool{false, true} {
+			t.Run(fmt.Sprintf("read %t, numbered %t", read, numbered), func(t *testing.T) {
+				w := newWorld(t)
+				_, first := w.stores(said(t, 0, "ana"))
+				_, second := w.stores(said(t, 1, "ana"))
+				id := first.ThreadID
+				if !numbered {
+					for _, row := range append(w.rows("M#"), w.rows("T#")...) {
+						delete(row, arrived)
+						w.put(row)
+					}
+				}
+				row := w.rowOf(id)
+				unread.Numbers(nil).Save(row)
+				row["unread"] = boolean(true)
+				w.put(row)
+				w.isRead(first, true, false)
+				w.isRead(second, false, false)
+
+				if read {
+					w.has(append([]rules.Rule{{ID: "r", Steps: []rules.Step{marks(true)}}}, starting()...)...)
+				}
+				_, third := w.stores(said(t, 2, "ana"))
+				w.isRead(first, true, false)
+				w.isRead(second, false, false)
+				w.isRead(third, read, false)
+				for _, row := range append(w.rows("M#"+second.MessageID), w.rows("T#"+id)...) {
+					if isOf := text(row[rows.PK]) + text(row[rows.SK]); strings.Contains(isOf, second.MessageID) && numberOf(row[arrived]) != 2 {
+						t.Error("the second message isn't number 2 in one of its rows")
+					}
+				}
+			})
+		}
+	}
 }
 
 // Mail that a rule starts a thread in spam with has no keys either, though its type didn't suspect it.

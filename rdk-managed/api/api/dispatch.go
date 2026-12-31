@@ -216,6 +216,32 @@ func New(calls Calls, reader *limits.Reader[events.APIGatewayV2HTTPRequest]) (*h
 				return reply.replyGetContent(), nil
 			},
 		},
+		"POST /v1/accounts/{acct}/messages:modify": {
+			Name:  "modifyMessages",
+			Auth:  httpapi.Token,
+			Scope: "jmail-core/api",
+			Parameters: []httpapi.Parameter{
+				{Name: "acct", In: "path", Field: "Acct"},
+				{Name: "Idempotency-Key", In: "header", Field: "IdempotencyKey"},
+			},
+			Body:    &httpapi.Body{ContentType: "application/json", MaxBytes: 3225806},
+			Request: "request.ModifyMessages",
+			Call: func(ctx context.Context, in *httpapi.Input) (httpapi.Reply, error) {
+				var request ModifyMessagesRequest
+				if err := in.Decode(&request); err != nil {
+					return httpapi.Reply{}, err
+				}
+				request.Caller = in.Login
+				reply, err := calls.ModifyMessages(ctx, request, in.Limits.(limits.Limits))
+				if err != nil {
+					return httpapi.Reply{}, err
+				}
+				if reply == nil {
+					return httpapi.Reply{}, errors.New("the method returned neither a reply nor an error")
+				}
+				return reply.replyModifyMessages(), nil
+			},
+		},
 		"GET /v1/accounts/{acct}/rules": {
 			Name:  "listRules",
 			Auth:  httpapi.Token,

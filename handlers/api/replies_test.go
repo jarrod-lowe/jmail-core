@@ -28,6 +28,7 @@ func TestEveryCallsReply(t *testing.T) {
 		"linkFiles": link(t, newReader(t, w), "a1", [2]string{stored.MessageID, "raw"}, [2]string{stored.MessageID, "p1"}),
 		"modifyThreads": change(t, newReader(t, w), "a1", "k1",
 			fmt.Sprintf(`{"threads":[{"id":%q,"place":"archive","arrived":1},{"id":%q,"read":false}]}`, stored.ThreadID, madeUpThread)),
+		"modifyMessages":   markMessages(t, newReader(t, w), "a1", "k2", marksOf(stored.ThreadID, true, stored.MessageID)),
 		"createLabel":      labelCall(t, labelled, postLabel, "", "k2", `{"name":"Shops"}`),
 		"listLabels":       labelCall(t, labelled, getLabels, "", "", ""),
 		"renameLabel":      labelCall(t, labelled, patchLabel, made, "", `{"name":"Trips"}`),
@@ -45,7 +46,7 @@ func TestEveryCallsReply(t *testing.T) {
 // rdk asks the handler for the body of each error that no method answered.
 func TestEveryCallsErrors(t *testing.T) {
 	handler := newHandler(t)
-	for _, operation := range []string{"startup", "words", "listThreads", "getThread", "getContent", "linkFiles", "modifyThreads",
+	for _, operation := range []string{"startup", "words", "listThreads", "getThread", "getContent", "linkFiles", "modifyThreads", "modifyMessages",
 		"listLabels", "createLabel", "renameLabel", "deleteLabel", "restoreLabel", "listRules", "listDefaultRules", "createRule", "changeRule", "deleteRule", "checkLimits",
 	} {
 		for _, status := range []int{http.StatusBadRequest, http.StatusForbidden, http.StatusInternalServerError} {

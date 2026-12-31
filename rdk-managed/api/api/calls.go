@@ -80,6 +80,22 @@ type Calls interface {
 	// other gets a 404, and so does a message that isn't there, or an account that isn't the caller's.
 	GetContent(ctx context.Context, request GetContentRequest, caller limits.Limits) (GetContentReply, error)
 
+	// ModifyMessages answers POST /v1/accounts/{acct}/messages:modify.
+	//
+	// The thread's other messages stay as they are. The thread is unread if any message that came in to it is, and the reply
+	// gives it as it is now. Either all of the change is made or none of it.
+	//
+	// A thread or a message that isn't there, a message that isn't in the thread, and an account that isn't the caller's get
+	// a 404. A 400 names each message that can't be marked, such as `/messages/1`: one that is in the list already, or that
+	// the account sent, as those are always read.
+	//
+	// For 24 hours, a repeat with the same `Idempotency-Key` changes nothing, and gives the thread as it is then. After an
+	// error in the 500s, or no answer, the change may have been made: send it again with the same key.
+	//
+	// A 409 that names `Idempotency-Key` means that the key was used for another request. A 409 with no `fields` means that
+	// other changes kept getting in the way, and nothing was changed: try again.
+	ModifyMessages(ctx context.Context, request ModifyMessagesRequest, caller limits.Limits) (ModifyMessagesReply, error)
+
 	// ListRules answers GET /v1/accounts/{acct}/rules.
 	//
 	// Gives a list for each event that rules run on, in the order that they run, with the rules that are off. An account has
@@ -162,8 +178,9 @@ type Calls interface {
 	// A thread is in one place at a time. To undo a move, move it back to where it was, which is `from` in its new place's
 	// label. A thread that is in the place already stays as it is.
 	//
-	// A thread is unread if the newest message that came in is, so that is the message that `read` marks. Its other messages
-	// stay as they are, and so does a thread that no message came to.
+	// A thread is unread if any message that came in to it is. Marking it read marks every message that the client had, as
+	// `arrived` says, and those that came later stay as they are. So the thread stays unread if one of them is. Marking it
+	// unread marks only the last message that came in, and changes nothing if none did. To mark others, use modifyMessages.
 	//
 	// A thread can have `flagged` and up to 9 of the account's own labels. The deleted ones count, until they are taken off.
 	// Putting on a label that is on already changes nothing, nor does taking off one that isn't. A thread keeps its
@@ -1218,6 +1235,148 @@ type GetContent500 struct {
 func (r GetContent500) replyGetContent() httpapi.Reply {
 	return httpapi.Reply{
 		Schema:      "reply.GetContent500",
+		Status:      500,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ModifyMessagesRequest is a request to POST /v1/accounts/{acct}/messages:modify, checked against the API's document.
+type ModifyMessagesRequest struct {
+	Caller httpapi.Login `json:"-"`
+	// The ID of the account that the call is for
+	Acct string
+	// The client makes up a random one for each new request, and sends the same one to repeat it. It is kept apart for
+	// each account
+	IdempotencyKey string
+	// Which messages to mark, and how
+	Body MessagesChange
+}
+
+// ModifyMessagesReply is an answer to POST /v1/accounts/{acct}/messages:modify: ModifyMessages200, ModifyMessages400, ModifyMessages401, ModifyMessages403, ModifyMessages404, ModifyMessages409, ModifyMessages429 or ModifyMessages500.
+type ModifyMessagesReply interface {
+	replyModifyMessages() httpapi.Reply
+}
+
+// ModifyMessages200 is the answer 200 to POST /v1/accounts/{acct}/messages:modify.
+//
+// The thread as it is now
+type ModifyMessages200 struct {
+	// The reply says what is in somebody's mail, so nothing on the way may keep it
+	CacheControl ModifyMessages200CacheControl
+	Body         ModifiedMessages
+}
+
+func (r ModifyMessages200) replyModifyMessages() httpapi.Reply {
+	return httpapi.Reply{
+		Schema: "reply.ModifyMessages200",
+		Status: 200,
+		Headers: []httpapi.Header{
+			{Name: "Cache-Control", Field: "CacheControl", Value: r.CacheControl},
+		},
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ModifyMessages400 is the answer 400 to POST /v1/accounts/{acct}/messages:modify.
+//
+// The request is not what this document says. The kind is `invalidRequest`
+type ModifyMessages400 struct {
+	Body Error
+}
+
+func (r ModifyMessages400) replyModifyMessages() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ModifyMessages400",
+		Status:      400,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ModifyMessages401 is the answer 401 to POST /v1/accounts/{acct}/messages:modify.
+//
+// There is no login token, or it has expired or isn't ours, so AWS refused the request before it reached core
+type ModifyMessages401 struct {
+	Body AWSRefusal
+}
+
+func (r ModifyMessages401) replyModifyMessages() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ModifyMessages401",
+		Status:      401,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ModifyMessages403 is the answer 403 to POST /v1/accounts/{acct}/messages:modify.
+//
+// The caller may not make this call, or has no account and the call needs one. The kind is `forbidden`
+type ModifyMessages403 struct {
+	Body Error
+}
+
+func (r ModifyMessages403) replyModifyMessages() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ModifyMessages403",
+		Status:      403,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ModifyMessages404 is the answer 404 to POST /v1/accounts/{acct}/messages:modify.
+//
+// There is no such thing, or the caller may not know that there is. The kind is `notFound`
+type ModifyMessages404 struct {
+	Body Error
+}
+
+func (r ModifyMessages404) replyModifyMessages() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ModifyMessages404",
+		Status:      404,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ModifyMessages409 is the answer 409 to POST /v1/accounts/{acct}/messages:modify.
+//
+// Things are not as the request takes them to be. The kind is `conflict`
+type ModifyMessages409 struct {
+	Body Error
+}
+
+func (r ModifyMessages409) replyModifyMessages() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ModifyMessages409",
+		Status:      409,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ModifyMessages429 is the answer 429 to POST /v1/accounts/{acct}/messages:modify.
+//
+// There are too many requests, so AWS refused this one before it reached core. Try again later
+type ModifyMessages429 struct {
+	Body AWSRefusal
+}
+
+func (r ModifyMessages429) replyModifyMessages() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ModifyMessages429",
+		Status:      429,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ModifyMessages500 is the answer 500 to POST /v1/accounts/{acct}/messages:modify.
+//
+// Core failed. The kind is `serverFail`
+type ModifyMessages500 struct {
+	Body Error
+}
+
+func (r ModifyMessages500) replyModifyMessages() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ModifyMessages500",
 		Status:      500,
 		ContentType: "application/json", Body: r.Body,
 	}

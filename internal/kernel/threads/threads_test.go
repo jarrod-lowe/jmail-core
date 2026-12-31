@@ -164,6 +164,44 @@ func TestReadOnAfterAMessageThatHasMoved(t *testing.T) {
 	}
 }
 
+// Whether each message is read comes from the thread's row, on every page. One that came since that was read is unread, and
+// one of the account's own is read.
+func TestReadSaysWhichAreRead(t *testing.T) {
+	w := threadstest.New(t, "a1")
+	first := w.Store(saying("0"), nil)
+	ids := []string{first.MessageID}
+	for n := range 53 {
+		id := threadstest.ID(n)
+		w.Copy(first.MessageID, id, first.ThreadID, threadstest.At.Add(time.Duration(n+1)*time.Minute))
+		ids = append(ids, id)
+	}
+	for _, n := range []int{0, 2, 53} {
+		w.MarkRead(ids[n])
+	}
+	own := rows.MessageInThread("a1", first.ThreadID, ids[50], threadstest.At.Add(50*time.Minute))
+	w.Put(own) // with no number
+	since := rows.MessageInThread("a1", first.ThreadID, ids[3], threadstest.At.Add(3*time.Minute))
+	since["arrived"] = rows.Number(99)
+	w.Put(since)
+	page, err := read(t, w, first.ThreadID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rest, err := readFrom(t, w, first.ThreadID, page.Next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rest.Messages) != 4 || !rest.Unread {
+		t.Errorf("the second page has %d messages, or the thread is read", len(rest.Messages))
+	}
+	for i, m := range slices.Concat(page.Messages, rest.Messages) {
+		n := 53 - i
+		if want := n == 0 || n == 2 || n == 53 || n == 50; m.Read != want {
+			t.Errorf("whether message %d is read is %t", n, m.Read)
+		}
+	}
+}
+
 func TestReadLeavesOutAMessageThatHasMoved(t *testing.T) {
 	w := threadstest.New(t, "a1")
 	a, b := w.Store(saying("a"), nil), w.Store(saying("b"), nil)

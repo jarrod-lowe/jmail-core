@@ -28,6 +28,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/repeats"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/threads/threadstest"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/unread"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
@@ -146,12 +147,13 @@ func (w *world) answered(conversation, thread string, at time.Time) {
 		w.Fatal("the answer isn't in the thread")
 	}
 	w.Change(stored.MessageID, func(row rows.Item) {
-		row["direction"], row["read"] = rows.Text(string(out)), yes(true)
+		row["direction"] = rows.Text(string(out))
 		delete(row, arrived)
 	})
 	w.put(rows.MessageInThread(w.account, thread, stored.MessageID, at))
 	row := w.row(rows.ThreadKey(w.account, thread))
-	row[lastIn], row[arrived], row["unread"] = before[lastIn], before[arrived], before["unread"]
+	row["lastIn"], row[arrived] = before["lastIn"], before[arrived]
+	unread.Of(before).Save(row)
 	w.put(row)
 }
 
@@ -179,7 +181,23 @@ func (w *world) put(row rows.Item) {
 
 func (w *world) isRead(message string) bool {
 	w.Helper()
-	return is(w.row(rows.MessageKey(w.account, message))["read"])
+	row := w.row(rows.MessageKey(w.account, message))
+	return !w.isUnread(w.row(rows.ThreadKey(w.account, text(row["thread"]))), message)
+}
+
+func (w *world) isUnread(thread rows.Item, message string) bool {
+	w.Helper()
+	row := w.row(rows.MessageKey(w.account, message))
+	at, err := time.Parse(time.RFC3339Nano, text(row["sortAt"]))
+	if err != nil {
+		w.Fatal(err)
+	}
+	return unread.Is(thread, rows.Position(at, message), number(row[arrived]))
+}
+
+func is(value types.AttributeValue) bool {
+	v, ok := value.(*types.AttributeValueMemberBOOL)
+	return ok && v.Value
 }
 
 func (w *world) partition(name string) []rows.Item {
@@ -208,7 +226,7 @@ func (w *world) changesOf() []rows.Item {
 
 // check fails unless these threads agree with their messages, and each is in exactly one place, and the lists are what a
 // count of the threads gives, and this many threads are unread.
-func (w *world) check(unread int, threads ...string) {
+func (w *world) check(want int, threads ...string) {
 	w.Helper()
 	unreads := 0
 	in := map[string]map[string]rows.Item{} // the threads that should be in each list
@@ -247,15 +265,21 @@ func (w *world) check(unread int, threads ...string) {
 				in[list][id] = thread
 			}
 		}
-		if newest := text(thread["lastIn"]); newest != "" {
-			message, err := messageAt(newest)
-			if err != nil || w.isRead(message) == is(thread["unread"]) {
-				w.Error("a thread isn't as its newest message that came in")
+		var unreadOnes int64
+		for _, message := range w.membersOf(id) {
+			if w.isUnread(thread, message) {
+				unreadOnes++
 			}
 		}
+		for _, r := range unread.Of(thread) {
+			unreadOnes -= r.To - r.From + 1
+		}
+		if unreadOnes != 0 || is(thread["unread"]) != (unread.Of(thread) != nil) {
+			w.Error("a thread isn't as its messages are, or an unread number is no message's")
+		}
 	}
-	if unreads != unread {
-		w.Errorf("%d threads are unread, not %d", unreads, unread)
+	if unreads != want {
+		w.Errorf("%d threads are unread, not %d", unreads, want)
 	}
 	for list, threads := range in {
 		w.checkList(list, threads)
@@ -323,16 +347,16 @@ func TestMarkingReadAndUnread(t *testing.T) {
 		if text(after["contentRev"]) != text(before["contentRev"]) {
 			t.Error("contentRev changed, so it would get a new summary")
 		}
-		if !w.isRead(newer.MessageID) || w.isRead(older.MessageID) {
-			t.Error("it isn't the newest message that came in that is read, and only that")
+		if !w.isRead(newer.MessageID) || !w.isRead(older.MessageID) {
+			t.Error("not every message is read")
 		}
 		w.check(0, id)
 
 		if got := w.one("k2", Change{Thread: id, Read: new(false)}); !got.Unread {
 			t.Error("the reply says it is read")
 		}
-		if w.isRead(newer.MessageID) {
-			t.Error("the message is still read")
+		if w.isRead(newer.MessageID) || !w.isRead(older.MessageID) {
+			t.Error("it isn't the last message that came in that is unread, and only that")
 		}
 		w.check(1, id)
 
@@ -342,7 +366,7 @@ func TestMarkingReadAndUnread(t *testing.T) {
 		}
 		for _, row := range log {
 			threads, messages := row["threads"].(*types.AttributeValueMemberL).Value, row["messages"].(*types.AttributeValueMemberL).Value
-			if len(threads) != 1 || text(threads[0]) != id || len(messages) != 1 || text(messages[0]) != newer.MessageID {
+			if len(threads) != 1 || text(threads[0]) != id || len(messages) != 0 {
 				t.Error("the log doesn't say what changed")
 			}
 		}
@@ -459,10 +483,10 @@ func TestWhatIsRemembered(t *testing.T) {
 	}
 }
 
-// A message that the person hasn't seen stays unread, and so does the thread. The newest one that they saw is read. That
-// is so too if messages of their own come after it, more than one page of them.
+// A message that the person hasn't seen stays unread, and so does the thread. All that they saw are read, also if messages of
+// their own come after those.
 func TestAMessageThatCameMeanwhile(t *testing.T) {
-	for _, replies := range []int{0, 1, pageSize + 5} {
+	for _, replies := range []int{0, 1, 25} {
 		t.Run(fmt.Sprint(replies), func(t *testing.T) {
 			everywhere(t, dynamotest.Faults{}, func(t *testing.T, w *world) {
 				oldest, seen := w.said("c", in, start), w.said("c", in, start.Add(time.Second))
@@ -479,8 +503,8 @@ func TestAMessageThatCameMeanwhile(t *testing.T) {
 				if !got.Unread || got.Rev == text(before[rows.Rev]) {
 					t.Error("the thread is read, or its rev is the same though a message changed")
 				}
-				if w.isRead(oldest.MessageID) || !w.isRead(seen.MessageID) || w.isRead(unseen.MessageID) {
-					t.Error("it isn't the newest message that was seen that is read, and only that")
+				if !w.isRead(oldest.MessageID) || !w.isRead(seen.MessageID) || w.isRead(unseen.MessageID) {
+					t.Error("it isn't the messages that were seen that are read, and only those")
 				}
 				w.check(1, id)
 
@@ -531,15 +555,17 @@ func TestAThreadThatNothingCameTo(t *testing.T) {
 	})
 }
 
-// One stored before step 4.4 doesn't say which message is the newest, so it stays as it is.
+// One stored before step 4.4 doesn't say which message came in last. It can be marked read, but not unread again.
 func TestAThreadFromBeforePositions(t *testing.T) {
 	w := newWorld(t, "a1", dynamotest.NewTable(t, dynamotest.Faults{}))
 	id := w.said("c", in, start).ThreadID
 	row := w.row(rows.ThreadKey("a1", id))
 	delete(row, "lastIn")
 	w.put(row)
-	if got := w.one("k1", Change{Thread: id, Read: new(true), Arrived: 1}); !got.Unread {
-		t.Error("the thread is read")
+	for i, read := range []bool{true, false} {
+		if got := w.one("k"+strconv.Itoa(i), Change{Thread: id, Read: &read, Arrived: 1}); got.Unread {
+			t.Errorf("the thread is unread, after read was %t", read)
+		}
 	}
 }
 
@@ -585,9 +611,9 @@ func TestTheMostThreadsFitInATransaction(t *testing.T) {
 			t.Errorf("thread %d isn't in its place, or isn't read", i)
 		}
 	}
-	// The key, the log, and for each thread: itself, a message, and a row and a month in each of three lists.
-	if got := transactions(table.Requests()[had:]); !slices.Equal(got, []int{82}) {
-		t.Errorf("the transactions have %v rows, not 82 in one", got)
+	// The key, the log, and for each thread: itself, and a row and a month in each of three lists.
+	if got := transactions(table.Requests()[had:]); !slices.Equal(got, []int{72}) {
+		t.Errorf("the transactions have %v rows, not 72 in one", got)
 	}
 	w.check(0, ids...)
 }
@@ -646,15 +672,4 @@ func TestMarkingWhileMessagesArrive(t *testing.T) {
 		}
 		w.check(2, first, second)
 	})
-}
-
-func TestItsErrorsSayNothingOfAMessage(t *testing.T) {
-	w := newWorld(t, "a1", dynamotest.NewTable(t, dynamotest.Faults{}))
-	stored := w.said("c", in, start)
-	w.Change(stored.MessageID, func(row rows.Item) { row["thread"] = rows.Text("elsewhere") })
-	_, err := w.modifier().Do(t.Context(), "k1", []Change{{Thread: stored.ThreadID, Read: new(true), Arrived: 1}})
-	if err == nil || strings.Contains(err.Error(), stored.ThreadID) || strings.Contains(err.Error(), stored.MessageID) {
-		t.Errorf("the error is %v", err)
-	}
-	w.check(1, stored.ThreadID)
 }
