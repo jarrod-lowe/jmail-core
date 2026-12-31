@@ -502,8 +502,9 @@ as a lock is there to say that nobody may delete the file yet (the owner, 2026-1
   delete a version, locked or not. That `jobs` bypasses the lock is superseded.
 - **The bucket removes old versions by itself,** by a rule on `mail/`: 7 days after the delete, or when the file's lock
   ends if that is later. S3 can take a day or two more.
-- **So only new mail takes longer.** In prod a lock lasts 30 days from when the file was stored. Mail that is deleted
-  when it is more than about 16 days old goes within the usual 14 days, and anything newer about 30 days after it came.
+- **So only new files take longer.** In prod a lock lasts 30 days from when the file was stored, whatever the age of its
+  message: a save or a type's new content stores new files. A file that was more than about 16 days old when you deleted
+  the message goes within the usual 14 days, and a newer one about 30 days after it was stored.
 - Until then an administrator can still get the file back, and nobody can through jmail.
 
 ## Lists with several filters
