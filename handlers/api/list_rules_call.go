@@ -45,18 +45,31 @@ func (h *Handler) ListRules(
 	return api.ListRules200{Body: body}, nil
 }
 
-// showRules gives rules as a client gets them, which is as they are stored, but for enabled. That is always there.
+// showRules gives rules as a client gets them.
 func showRules(all []ownrules.Rule) ([]api.Rule, error) {
 	shown := make([]api.Rule, len(all))
 	for i, r := range all {
-		data, err := json.Marshal(r)
-		if err == nil {
-			err = json.Unmarshal(data, &shown[i])
+		var err error
+		if shown[i], err = showRule(r); err != nil {
+			return nil, err
 		}
-		if err != nil {
-			return nil, errors.New("a rule can't be shown") // the cause could have a part of it
-		}
-		shown[i].Enabled = r.IsOn()
+	}
+	return shown, nil
+}
+
+// showRule gives a rule as it is stored, with enabled, which is always there, and with its problem, if it has one.
+func showRule(r ownrules.Rule) (api.Rule, error) {
+	var shown api.Rule
+	data, err := json.Marshal(r)
+	if err == nil {
+		err = json.Unmarshal(data, &shown)
+	}
+	if err != nil {
+		return api.Rule{}, errors.New("a rule can't be shown") // the cause could have a part of it
+	}
+	shown.Enabled = r.IsOn()
+	if r.Problem != "" {
+		shown.Problem = &r.Problem
 	}
 	return shown, nil
 }

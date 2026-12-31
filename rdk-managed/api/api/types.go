@@ -112,6 +112,25 @@ type ErrorField struct {
 	In ErrorFieldIn `json:"in"`
 	// The name of the parameter, or the place in the body, such as /labels/0. It is empty for the whole body
 	Name string `json:"name"`
+	// What is wrong there, as a code. So far only the calls that save a rule give it, and not if the value is of another
+	// form than this document says. New ones may come, so a client needs an answer to one that it doesn't know:
+	//
+	// - `missing`: it has to be there, and `empty`: there has to be something in it
+	// - `malformed`: it isn't in one of the forms that there are
+	// - `tooLong` and `tooMany`: it is over a limit
+	// - `reserved`: the ID means something else to core, and `taken`: another rule has it
+	// - `unknownEvent`: no rules run on that event yet
+	// - `unknownModule`, `unknownAction`, `unknownComparison`: there is none of that name
+	// - `unknownArgument`: the module or the action doesn't take it
+	// - `unknownValue`: no step above gives a value of that name, and nor does the event
+	// - `wrongKind`: a value of that kind can't be there, or can't be compared like that
+	// - `notThere`: it is the ID of nothing that can be there. For a `position`, no other rule of the list has it
+	// - `needsReference`: it is an ID, and has to be a value that a step above or the event gives
+	// - `needsTimer`: nothing can be moved to that place without a timer, and no rule can set one yet
+	// - `afterStop`: nothing after a `stop` runs
+	// - `beforeAnyIf`: an action needs an `if` somewhere above it
+	// - `onlyFirstCounts`: the rule has that action already, and can do it only once
+	Why *string `json:"why,omitzero"`
 }
 
 // ErrorFieldIn is components.schemas.ErrorField.properties.in in the API's document.
@@ -505,6 +524,20 @@ type NewLabel struct {
 	Name WantedLabelText `json:"name"`
 }
 
+// NewRule is components.schemas.NewRule in the API's document.
+//
+// A rule to add. As JSON it has at most 10,000 bytes, less `position`
+type NewRule struct {
+	Id          RuleId           `json:"id"`
+	When        RuleTrigger      `json:"when"`
+	Name        RuleName         `json:"name"`
+	Description *RuleDescription `json:"description,omitzero"`
+	// Whether it is turned on, which it is if this isn't there
+	Enabled  *bool        `json:"enabled,omitzero"`
+	Steps    RuleSteps    `json:"steps"`
+	Position RulePosition `json:"position"`
+}
+
 // Next is components.schemas.Next in the API's document.
 //
 // Where the next page starts, to give back as `before`. It is there only if `more` is true. Don't make one, or take
@@ -586,18 +619,36 @@ type RestoredLabel struct {
 //
 // A rule, which is a list of steps that runs when something happens
 type Rule struct {
-	Id   RuleId      `json:"id"`
-	When RuleTrigger `json:"when"`
-	// What it is called, as plain text
-	Name string `json:"name"`
-	// Why it is there, as plain text, if anybody said. Nothing acts on it
-	Description *string `json:"description,omitzero"`
-	// Whether it runs
-	Enabled bool        `json:"enabled"`
+	Id          RuleId           `json:"id"`
+	When        RuleTrigger      `json:"when"`
+	Name        RuleName         `json:"name"`
+	Description *RuleDescription `json:"description,omitzero"`
+	// Whether it is turned on
+	Enabled bool `json:"enabled"`
+	// Why it doesn't run though it may be on, if there is a reason. So far that is only `labelDeleted`: it names a label that
+	// was deleted. It is worked out each time, so restoring the label is enough
+	Problem *string     `json:"problem,omitzero"`
 	From    *RuleSource `json:"from,omitzero"`
-	// In the order that they are read
-	Steps []RuleStep `json:"steps"`
+	Steps   RuleSteps   `json:"steps"`
 }
+
+// RuleChange is components.schemas.RuleChange in the API's document.
+//
+// What to change about a rule. It has at least one of these
+type RuleChange struct {
+	Name *RuleName `json:"name,omitzero"`
+	// An empty one removes it
+	Description *RuleDescription `json:"description,omitzero"`
+	// Whether to turn it on or off
+	Enabled  *bool         `json:"enabled,omitzero"`
+	Steps    RuleSteps     `json:"steps,omitzero"`
+	Position *RulePosition `json:"position,omitzero"`
+}
+
+// RuleDescription is components.schemas.RuleDescription in the API's document.
+//
+// Why the rule is there, as plain text, if anybody said. Nothing acts on it
+type RuleDescription string
 
 // RuleId is components.schemas.RuleId in the API's document.
 //
@@ -612,6 +663,32 @@ type RuleList struct {
 	// In the order that they run. The first to decide something wins
 	Rules []Rule `json:"rules"`
 }
+
+// RuleName is components.schemas.RuleName in the API's document.
+//
+// What the rule is called, as plain text
+type RuleName string
+
+// RulePosition is components.schemas.RulePosition in the API's document.
+//
+// Where the rule goes in the list of its `when`. It has exactly one of these
+type RulePosition struct {
+	Before *RuleId `json:"before,omitzero"`
+	After  *RuleId `json:"after,omitzero"`
+	// The start or the end of the list
+	At *RulePositionAt `json:"at,omitzero"`
+}
+
+// RulePositionAt is components.schemas.RulePosition.properties.at in the API's document.
+//
+// The start or the end of the list
+type RulePositionAt string
+
+// The values of RulePositionAt.
+const (
+	RulePositionAtFirst RulePositionAt = "first"
+	RulePositionAtLast  RulePositionAt = "last"
+)
 
 // RuleSource is components.schemas.RuleSource in the API's document.
 //
@@ -644,6 +721,11 @@ type RuleStep struct {
 	// something that whoever made the rule picked
 	Args map[string]json.RawMessage `json:"args,omitzero"`
 }
+
+// RuleSteps is components.schemas.RuleSteps in the API's document.
+//
+// The steps, in the order that they are read
+type RuleSteps []RuleStep
 
 // RuleTrigger is components.schemas.RuleTrigger in the API's document.
 //

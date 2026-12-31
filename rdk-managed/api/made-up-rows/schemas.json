@@ -191,6 +191,11 @@
         },
         "name": {
           "type": "string"
+        },
+        "why": {
+          "maxLength": 40,
+          "pattern": "^[a-z][A-Za-z]*$",
+          "type": "string"
         }
       },
       "required": [

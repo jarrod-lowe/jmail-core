@@ -34,6 +34,9 @@ func TestEveryCallsReply(t *testing.T) {
 		"deleteLabel":  labelCall(t, labelled, removeLabel, made, "", ""),
 		"restoreLabel": labelCall(t, labelled, postRestore, "", "", `{"id":"`+made+`"}`),
 		"listRules":    rulesOf(t, labelled, "a1"),
+		"createRule":   ruleCall(t, labelled, postRule, "", "k3", aRule("mine", `{"at":"last"}`)),
+		"changeRule":   ruleCall(t, labelled, patchRule, "mine", "", `{"enabled":false}`),
+		"deleteRule":   ruleCall(t, labelled, removeRule, "mine", "", ""),
 		"checkLimits":  send(t, caller, getCheckLimits, claims()),
 	})
 }
@@ -42,7 +45,7 @@ func TestEveryCallsReply(t *testing.T) {
 func TestEveryCallsErrors(t *testing.T) {
 	handler := newHandler(t)
 	for _, operation := range []string{"startup", "words", "listThreads", "getThread", "getContent", "linkFiles", "modifyThreads",
-		"listLabels", "createLabel", "renameLabel", "deleteLabel", "restoreLabel", "listRules", "checkLimits",
+		"listLabels", "createLabel", "renameLabel", "deleteLabel", "restoreLabel", "listRules", "createRule", "changeRule", "deleteRule", "checkLimits",
 	} {
 		for _, status := range []int{http.StatusBadRequest, http.StatusForbidden, http.StatusInternalServerError} {
 			apitest.Check(t, operation, errorReply(t, handler, status))

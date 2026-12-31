@@ -83,11 +83,50 @@ type Calls interface {
 	// ListRules answers GET /v1/accounts/{acct}/rules.
 	//
 	// Gives a list for each event that rules run on, in the order that they run, with the rules that are off. An account has
-	// a copy of core's starting rules, and `from` says which one each is a copy of.
+	// a copy of core's starting rules, and `from` says which one each is a copy of. One with a `problem` doesn't run.
 	//
 	// `afterEverything` has core's own rules, which run after the others, whatever those did. They can't be changed, and are
 	// the same for every account. An account that isn't the caller's gets a 404.
 	ListRules(ctx context.Context, request ListRulesRequest, caller limits.Limits) (ListRulesReply, error)
+
+	// CreateRule answers POST /v1/accounts/{acct}/rules.
+	//
+	// The client picks its `id`, which no other rule of the account has, and says with `position` where in the list of its
+	// `when` it goes. The rules that run from then on have it.
+	//
+	// A 400 says everything that is wrong with the rule: `name` is the place, such as `/steps/2/args/place`, and `why` is a
+	// code. A rule that is off is checked too.
+	//
+	// For 24 hours, a repeat with the same `Idempotency-Key` adds no other rule, and gives the one that was made, as it is
+	// then. If that was deleted since, it gets a 404. After an error in the 500s, or no answer, the rule may have been made:
+	// send it again with the same key.
+	//
+	// A 409 that names `/id` means that another rule has that ID, and one that names `Idempotency-Key` that the key was used
+	// for another request. A 409 with the kind `conflict` and no `fields` means that other changes kept getting in the way,
+	// and nothing was changed: try again. A 409 with the kind `overQuota` means that the account has 200 rules, and can't have
+	// more. An account that isn't the caller's gets a 404.
+	CreateRule(ctx context.Context, request CreateRuleRequest, caller limits.Limits) (CreateRuleReply, error)
+
+	// DeleteRule answers DELETE /v1/accounts/{acct}/rules/{rule}.
+	//
+	// Nothing keeps it, so the answer has all of it. To add it again, send that to createRule without `from` and `problem`, and
+	// with a `position`. It is then a rule like any other, and no copy of a starting rule. What it did to messages and threads
+	// stays.
+	//
+	// A rule that isn't there gets a 404, and so does one of `afterEverything`, and an account that isn't the caller's. So does
+	// a repeat. A 409 means that other changes kept getting in the way, and nothing was changed: try again.
+	DeleteRule(ctx context.Context, request DeleteRuleRequest, caller limits.Limits) (DeleteRuleReply, error)
+
+	// ChangeRule answers PATCH /v1/accounts/{acct}/rules/{rule}.
+	//
+	// What isn't given stays as it is, and `id` and `when` can't change. If `steps` is given, or the rule is turned on, all of
+	// it is checked as a new one is, as something that it needs may have gone. A 400 is as for createRule. A repeat changes
+	// nothing.
+	//
+	// It changes only what happens from then on. A rule that isn't there gets a 404, and so does one of `afterEverything`, and
+	// an account that isn't the caller's. A 409 means that other changes kept getting in the way, and nothing was changed:
+	// try again.
+	ChangeRule(ctx context.Context, request ChangeRuleRequest, caller limits.Limits) (ChangeRuleReply, error)
 
 	// ListThreads answers GET /v1/accounts/{acct}/threads.
 	//
@@ -1276,6 +1315,414 @@ type ListRules500 struct {
 func (r ListRules500) replyListRules() httpapi.Reply {
 	return httpapi.Reply{
 		Schema:      "reply.ListRules500",
+		Status:      500,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CreateRuleRequest is a request to POST /v1/accounts/{acct}/rules, checked against the API's document.
+type CreateRuleRequest struct {
+	Caller httpapi.Login `json:"-"`
+	// The ID of the account that the call is for
+	Acct string
+	// The client makes up a random one for each new request, and sends the same one to repeat it. It is kept apart for
+	// each account
+	IdempotencyKey string
+	// The rule to add, and where
+	Body NewRule
+}
+
+// CreateRuleReply is an answer to POST /v1/accounts/{acct}/rules: CreateRule200, CreateRule400, CreateRule401, CreateRule403, CreateRule404, CreateRule409, CreateRule429 or CreateRule500.
+type CreateRuleReply interface {
+	replyCreateRule() httpapi.Reply
+}
+
+// CreateRule200 is the answer 200 to POST /v1/accounts/{acct}/rules.
+//
+// The rule
+type CreateRule200 struct {
+	Body Rule
+}
+
+func (r CreateRule200) replyCreateRule() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CreateRule200",
+		Status:      200,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CreateRule400 is the answer 400 to POST /v1/accounts/{acct}/rules.
+//
+// The request is not what this document says. The kind is `invalidRequest`
+type CreateRule400 struct {
+	Body Error
+}
+
+func (r CreateRule400) replyCreateRule() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CreateRule400",
+		Status:      400,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CreateRule401 is the answer 401 to POST /v1/accounts/{acct}/rules.
+//
+// There is no login token, or it has expired or isn't ours, so AWS refused the request before it reached core
+type CreateRule401 struct {
+	Body AWSRefusal
+}
+
+func (r CreateRule401) replyCreateRule() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CreateRule401",
+		Status:      401,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CreateRule403 is the answer 403 to POST /v1/accounts/{acct}/rules.
+//
+// The caller may not make this call, or has no account and the call needs one. The kind is `forbidden`
+type CreateRule403 struct {
+	Body Error
+}
+
+func (r CreateRule403) replyCreateRule() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CreateRule403",
+		Status:      403,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CreateRule404 is the answer 404 to POST /v1/accounts/{acct}/rules.
+//
+// There is no such thing, or the caller may not know that there is. The kind is `notFound`
+type CreateRule404 struct {
+	Body Error
+}
+
+func (r CreateRule404) replyCreateRule() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CreateRule404",
+		Status:      404,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CreateRule409 is the answer 409 to POST /v1/accounts/{acct}/rules.
+//
+// Things are not as the request takes them to be, and the kind is `conflict`. Or the account has as many as it can, and
+// the kind is `overQuota`
+type CreateRule409 struct {
+	Body Error
+}
+
+func (r CreateRule409) replyCreateRule() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CreateRule409",
+		Status:      409,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CreateRule429 is the answer 429 to POST /v1/accounts/{acct}/rules.
+//
+// There are too many requests, so AWS refused this one before it reached core. Try again later
+type CreateRule429 struct {
+	Body AWSRefusal
+}
+
+func (r CreateRule429) replyCreateRule() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CreateRule429",
+		Status:      429,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CreateRule500 is the answer 500 to POST /v1/accounts/{acct}/rules.
+//
+// Core failed. The kind is `serverFail`
+type CreateRule500 struct {
+	Body Error
+}
+
+func (r CreateRule500) replyCreateRule() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CreateRule500",
+		Status:      500,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// DeleteRuleRequest is a request to DELETE /v1/accounts/{acct}/rules/{rule}, checked against the API's document.
+type DeleteRuleRequest struct {
+	Caller httpapi.Login `json:"-"`
+	// The ID of the account that the call is for
+	Acct string
+	// The ID of a rule
+	Rule string
+}
+
+// DeleteRuleReply is an answer to DELETE /v1/accounts/{acct}/rules/{rule}: DeleteRule200, DeleteRule400, DeleteRule401, DeleteRule403, DeleteRule404, DeleteRule409, DeleteRule429 or DeleteRule500.
+type DeleteRuleReply interface {
+	replyDeleteRule() httpapi.Reply
+}
+
+// DeleteRule200 is the answer 200 to DELETE /v1/accounts/{acct}/rules/{rule}.
+//
+// The rule as it was
+type DeleteRule200 struct {
+	Body Rule
+}
+
+func (r DeleteRule200) replyDeleteRule() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.DeleteRule200",
+		Status:      200,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// DeleteRule400 is the answer 400 to DELETE /v1/accounts/{acct}/rules/{rule}.
+//
+// The request is not what this document says. The kind is `invalidRequest`
+type DeleteRule400 struct {
+	Body Error
+}
+
+func (r DeleteRule400) replyDeleteRule() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.DeleteRule400",
+		Status:      400,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// DeleteRule401 is the answer 401 to DELETE /v1/accounts/{acct}/rules/{rule}.
+//
+// There is no login token, or it has expired or isn't ours, so AWS refused the request before it reached core
+type DeleteRule401 struct {
+	Body AWSRefusal
+}
+
+func (r DeleteRule401) replyDeleteRule() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.DeleteRule401",
+		Status:      401,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// DeleteRule403 is the answer 403 to DELETE /v1/accounts/{acct}/rules/{rule}.
+//
+// The caller may not make this call, or has no account and the call needs one. The kind is `forbidden`
+type DeleteRule403 struct {
+	Body Error
+}
+
+func (r DeleteRule403) replyDeleteRule() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.DeleteRule403",
+		Status:      403,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// DeleteRule404 is the answer 404 to DELETE /v1/accounts/{acct}/rules/{rule}.
+//
+// There is no such thing, or the caller may not know that there is. The kind is `notFound`
+type DeleteRule404 struct {
+	Body Error
+}
+
+func (r DeleteRule404) replyDeleteRule() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.DeleteRule404",
+		Status:      404,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// DeleteRule409 is the answer 409 to DELETE /v1/accounts/{acct}/rules/{rule}.
+//
+// Things are not as the request takes them to be. The kind is `conflict`
+type DeleteRule409 struct {
+	Body Error
+}
+
+func (r DeleteRule409) replyDeleteRule() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.DeleteRule409",
+		Status:      409,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// DeleteRule429 is the answer 429 to DELETE /v1/accounts/{acct}/rules/{rule}.
+//
+// There are too many requests, so AWS refused this one before it reached core. Try again later
+type DeleteRule429 struct {
+	Body AWSRefusal
+}
+
+func (r DeleteRule429) replyDeleteRule() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.DeleteRule429",
+		Status:      429,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// DeleteRule500 is the answer 500 to DELETE /v1/accounts/{acct}/rules/{rule}.
+//
+// Core failed. The kind is `serverFail`
+type DeleteRule500 struct {
+	Body Error
+}
+
+func (r DeleteRule500) replyDeleteRule() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.DeleteRule500",
+		Status:      500,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ChangeRuleRequest is a request to PATCH /v1/accounts/{acct}/rules/{rule}, checked against the API's document.
+type ChangeRuleRequest struct {
+	Caller httpapi.Login `json:"-"`
+	// The ID of the account that the call is for
+	Acct string
+	// The ID of a rule
+	Rule string
+	// What to change
+	Body RuleChange
+}
+
+// ChangeRuleReply is an answer to PATCH /v1/accounts/{acct}/rules/{rule}: ChangeRule200, ChangeRule400, ChangeRule401, ChangeRule403, ChangeRule404, ChangeRule409, ChangeRule429 or ChangeRule500.
+type ChangeRuleReply interface {
+	replyChangeRule() httpapi.Reply
+}
+
+// ChangeRule200 is the answer 200 to PATCH /v1/accounts/{acct}/rules/{rule}.
+//
+// The rule as it is now
+type ChangeRule200 struct {
+	Body Rule
+}
+
+func (r ChangeRule200) replyChangeRule() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ChangeRule200",
+		Status:      200,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ChangeRule400 is the answer 400 to PATCH /v1/accounts/{acct}/rules/{rule}.
+//
+// The request is not what this document says. The kind is `invalidRequest`
+type ChangeRule400 struct {
+	Body Error
+}
+
+func (r ChangeRule400) replyChangeRule() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ChangeRule400",
+		Status:      400,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ChangeRule401 is the answer 401 to PATCH /v1/accounts/{acct}/rules/{rule}.
+//
+// There is no login token, or it has expired or isn't ours, so AWS refused the request before it reached core
+type ChangeRule401 struct {
+	Body AWSRefusal
+}
+
+func (r ChangeRule401) replyChangeRule() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ChangeRule401",
+		Status:      401,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ChangeRule403 is the answer 403 to PATCH /v1/accounts/{acct}/rules/{rule}.
+//
+// The caller may not make this call, or has no account and the call needs one. The kind is `forbidden`
+type ChangeRule403 struct {
+	Body Error
+}
+
+func (r ChangeRule403) replyChangeRule() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ChangeRule403",
+		Status:      403,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ChangeRule404 is the answer 404 to PATCH /v1/accounts/{acct}/rules/{rule}.
+//
+// There is no such thing, or the caller may not know that there is. The kind is `notFound`
+type ChangeRule404 struct {
+	Body Error
+}
+
+func (r ChangeRule404) replyChangeRule() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ChangeRule404",
+		Status:      404,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ChangeRule409 is the answer 409 to PATCH /v1/accounts/{acct}/rules/{rule}.
+//
+// Things are not as the request takes them to be. The kind is `conflict`
+type ChangeRule409 struct {
+	Body Error
+}
+
+func (r ChangeRule409) replyChangeRule() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ChangeRule409",
+		Status:      409,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ChangeRule429 is the answer 429 to PATCH /v1/accounts/{acct}/rules/{rule}.
+//
+// There are too many requests, so AWS refused this one before it reached core. Try again later
+type ChangeRule429 struct {
+	Body AWSRefusal
+}
+
+func (r ChangeRule429) replyChangeRule() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ChangeRule429",
+		Status:      429,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ChangeRule500 is the answer 500 to PATCH /v1/accounts/{acct}/rules/{rule}.
+//
+// Core failed. The kind is `serverFail`
+type ChangeRule500 struct {
+	Body Error
+}
+
+func (r ChangeRule500) replyChangeRule() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ChangeRule500",
 		Status:      500,
 		ContentType: "application/json", Body: r.Body,
 	}

@@ -29,6 +29,9 @@ const (
 	removeLabel    = "DELETE /v1/accounts/{acct}/labels/{label}"
 	postRestore    = "POST /v1/accounts/{acct}/labels:restore"
 	getRules       = "GET /v1/accounts/{acct}/rules"
+	postRule       = "POST /v1/accounts/{acct}/rules"
+	patchRule      = "PATCH /v1/accounts/{acct}/rules/{rule}"
+	removeRule     = "DELETE /v1/accounts/{acct}/rules/{rule}"
 	getCheckLimits = "GET /sys/v1/checks/limits"
 )
 
@@ -58,6 +61,7 @@ func sendWith(t *testing.T, caller limits.Limits, route, query string, token map
 		postLinks:  {"acct": "a1"}, postChanges: {"acct": "a1"},
 		getLabels: {"acct": "a1"}, postLabel: {"acct": "a1"}, postRestore: {"acct": "a1"}, getRules: {"acct": "a1"},
 		patchLabel: {"acct": "a1", "label": travel}, removeLabel: {"acct": "a1", "label": travel},
+		postRule: {"acct": "a1"}, patchRule: {"acct": "a1", "rule": "join"}, removeRule: {"acct": "a1", "rule": "join"},
 	}[route], query, token)
 }
 
@@ -102,8 +106,14 @@ func sendHeaders(
 			httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"}, httpapi.Parameter{Name: "label", In: "path", Field: "Label"}),
 		removeLabel: apitest.Route(t, "api", "deleteLabel", h.DeleteLabel,
 			httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"}, httpapi.Parameter{Name: "label", In: "path", Field: "Label"}),
-		postRestore:    apitest.Route(t, "api", "restoreLabel", h.RestoreLabel, httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"}),
-		getRules:       apitest.Route(t, "api", "listRules", h.ListRules, httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"}),
+		postRestore: apitest.Route(t, "api", "restoreLabel", h.RestoreLabel, httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"}),
+		getRules:    apitest.Route(t, "api", "listRules", h.ListRules, httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"}),
+		postRule: apitest.Route(t, "api", "createRule", h.CreateRule,
+			httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"}, httpapi.Parameter{Name: "Idempotency-Key", In: "header", Field: "IdempotencyKey"}),
+		patchRule: apitest.Route(t, "api", "changeRule", h.ChangeRule,
+			httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"}, httpapi.Parameter{Name: "rule", In: "path", Field: "Rule"}),
+		removeRule: apitest.Route(t, "api", "deleteRule", h.DeleteRule,
+			httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"}, httpapi.Parameter{Name: "rule", In: "path", Field: "Rule"}),
 		getCheckLimits: apitest.Route(t, "api", "checkLimits", h.CheckLimits),
 	}, func(context.Context, events.APIGatewayV2HTTPRequest) (any, error) { return caller, nil })
 	request := events.APIGatewayV2HTTPRequest{RouteKey: route, RawQueryString: query, PathParameters: path, Body: body, Headers: map[string]string{}}
@@ -146,7 +156,7 @@ func TestOnlyAnAccessTokenWithOurScopeGetsIn(t *testing.T) {
 		"no issuer's":      with("iss", ""),
 		"of no known kind": with("token_use", ""),
 	} {
-		for _, route := range []string{getStartup, getWords, getThreads, getThread, getContent, postLinks, postChanges, getLabels, postLabel, patchLabel, removeLabel, postRestore, getRules, getCheckLimits} {
+		for _, route := range []string{getStartup, getWords, getThreads, getThread, getContent, postLinks, postChanges, getLabels, postLabel, patchLabel, removeLabel, postRestore, getRules, postRule, patchRule, removeRule, getCheckLimits} {
 			t.Run(fmt.Sprintf("%s, %s", name, route), func(t *testing.T) {
 				reply := send(t, &member{t: t, accounts: []string{"a1"}}, route, token)
 				if reply.Status != http.StatusForbidden || reply.Body != `{"error":{"kind":"forbidden"}}` {
