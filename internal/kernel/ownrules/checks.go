@@ -104,7 +104,7 @@ var (
 		"moveThread":    {Takes: map[string]Kind{"thread": Thread, "place": PlaceToMoveTo}, Once: true},
 		"labelThread":   {Takes: map[string]Kind{"thread": Thread, "label": Label}},
 		"unlabelThread": {Takes: map[string]Kind{"thread": Thread, "label": Label}},
-		"setMessage":    {Takes: map[string]Kind{"message": Message, "read": YesNo}},
+		"setMessage":    {Takes: map[string]Kind{"message": Message, "read": YesNo}, Once: true},
 	}
 	// events are what each trigger gives.
 	events = map[string]map[string]Kind{Arrives: {"message": Message}}

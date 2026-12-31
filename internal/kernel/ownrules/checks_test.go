@@ -67,6 +67,8 @@ func TestTheMistakesInSteps(t *testing.T) {
 		"no arguments": {`{"run":"message"}`, []Mistake{{"/steps/0/args/message", missing}}},
 		"two places": {above + `{"do":"moveThread","args":{"thread":{"ref":"message.thread"},"place":{"id":"now"}}},` +
 			`{"do":"moveThread","args":{"thread":{"ref":"message.thread"},"place":{"id":"desk"}}}`, []Mistake{{"/steps/4/do", onlyFirstCounts}}},
+		"read and unread": {above + `{"do":"setMessage","args":{"message":{"ref":"trigger.message"},"read":true}},` +
+			`{"do":"setMessage","args":{"message":{"ref":"trigger.message"},"read":false}}`, []Mistake{{"/steps/4/do", onlyFirstCounts}}},
 		"places that it can't move to": {above + `{"do":"moveThread","args":{"thread":{"ref":"message.thread"},"place":{"id":"day"}}}`,
 			[]Mistake{{"/steps/3/args/place", needsTimer}}},
 		"a place that isn't there": {above + `{"do":"moveThread","args":{"thread":{"ref":"message.thread"},"place":{"id":"flagged"}}}`,

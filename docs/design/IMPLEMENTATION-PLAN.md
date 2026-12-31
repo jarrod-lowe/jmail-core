@@ -570,7 +570,7 @@ scope `unused`.
 #### The browser test's account
 
 This is core's part of `jmail-web`'s [Web 6](https://github.com/jarrod-lowe/jmail-web/blob/main/docs/PLAN.md#the-steps), a
-browser test after each of its deployments. **Built, and not yet proved in test** (2026-12-31). Agreed with the owner:
+browser test after each of its deployments. **Done, and proved in test** (2026-12-31). Agreed with the owner:
 
 - **The test login `web` is only for that test,** and [people.yaml](../../rdk/people.yaml) lets `jmail-web` use it. Core's
   tests use it too, to make its account. Two runs that need it at once wait for each other.
