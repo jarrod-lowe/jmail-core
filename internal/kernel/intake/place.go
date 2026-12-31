@@ -221,8 +221,10 @@ func listFor(texts []string) []any {
 	return list
 }
 
-// findThread takes the message, and gives thread, youWrote and inSpam: the best thread for the message, or a new one, and whether the account has written in it. With a new one
-// it gives the thread in spam that the message's keys lead to, if they do.
+// findThread takes the message, and gives:
+//   - thread: the ID of the best thread for the message, or of a new one.
+//   - youWrote: whether the account has written in it.
+//   - inSpam: only with a new one, the ID of the thread in spam that the message's keys lead to, if they do.
 func (p *placing) findThread(ctx context.Context, _ rules.Values) (rules.Values, error) {
 	if p.found == nil {
 		found, err := p.finder.Find(ctx)
@@ -313,7 +315,8 @@ func (p *placing) move(_ context.Context, by string, args rules.Values) (rules.V
 	return nil, nil
 }
 
-// set takes message and read, which is true or false. It marks the message read or unread, unless a rule above did. Later steps add other fields.
+// set takes message and read, which is true or false. It marks the message read or unread, unless a rule above did. Later
+// steps add other fields.
 func (p *placing) set(_ context.Context, by string, args rules.Values) (rules.Values, error) {
 	read, ok := args["read"].(bool)
 	if !ok {
@@ -366,7 +369,8 @@ func (p *placing) label(ctx context.Context, on bool, by string, args rules.Valu
 		}
 	}
 	p.labels[label] = labelling{
-		by: by, on: on, nothing: why != "" || on == lists.Has(thread, label) || !on && (labels.IsPlace(label) || lists.IsByHand(thread, label)),
+		by: by, on: on,
+		nothing: why != "" || on == lists.Has(thread, label) || !on && (labels.IsPlace(label) || lists.IsByHand(thread, label)),
 	}
 	return nil, nil
 }
