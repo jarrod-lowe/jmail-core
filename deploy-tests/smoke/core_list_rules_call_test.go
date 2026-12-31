@@ -15,26 +15,13 @@ import (
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/deploytest"
 )
 
-// listRules sends the call with this client. The definition in rdk/smoke.yaml doesn't name it yet, so rdk makes no method for
-// it.
-func listRules(client deploytest.Client, account string) *deploytest.Reply {
-	return client.Send(deploytest.Request{
-		Call: "listRules", Method: http.MethodGet, Path: "/v1/accounts/{acct}/rules", Variables: map[string]string{"acct": account}, Login: true,
-	})
-}
-
-func plainClient(t *testing.T) deploytest.Client {
-	t.Helper()
-	return deploytest.NewClient(t, "RDK_API_CORE_URL")
-}
-
 // Mail that arrived has given the made-up account its copy, so this reads what is stored.
 func TestCoreListRules(t *testing.T) {
 	beMember(t)
 	beType(t)
 	arrives(t, "made-up-"+rand.Text(), "", time.Now().UTC(), map[string]any{"suspect": false})
-	client := plainClient(t).LoggedInAs(smoke.PeopleTester(t))
-	reply := listRules(client, madeup.Account)
+	client := loggedIn(t)
+	reply := client.ListRules(smoke.CoreListRulesRequest{Acct: madeup.Account})
 	reply.Answered()
 	fits(t, "listRules", reply)
 	if reply.Status != http.StatusOK {
@@ -52,28 +39,14 @@ func TestCoreListRules(t *testing.T) {
 		t.Error("there are no rules for a message that arrives, or none after everything")
 	}
 
-	other := listRules(client, madeup.OtherAccount)
+	other := client.ListRules(smoke.CoreListRulesRequest{Acct: madeup.OtherAccount})
 	other.Answered()
 	fits(t, "listRules", other)
 	isNotFound(t, "another account", other)
 }
 
 func TestCoreListRulesNeedsOurLogin(t *testing.T) {
-	for name, c := range map[string]struct {
-		client func(*testing.T) deploytest.Client
-		status int
-	}{
-		"no token": {func(t *testing.T) deploytest.Client { return plainClient(t).Unsigned() }, http.StatusUnauthorized},
-		"a token without the scope": {func(t *testing.T) deploytest.Client {
-			return plainClient(t).LoggedInAs(smoke.PeopleOutsider(t)).WithoutRetry()
-		}, http.StatusForbidden},
-	} {
-		t.Run(name, func(t *testing.T) {
-			reply := listRules(c.client(t), madeup.Account)
-			reply.Refused()
-			if reply.Status != c.status {
-				t.Errorf("the status is %d, not %d", reply.Status, c.status)
-			}
-		})
-	}
+	needsOurLogin(t, func(client smoke.CoreClient) *deploytest.Reply {
+		return client.ListRules(smoke.CoreListRulesRequest{Acct: madeup.Account})
+	})
 }

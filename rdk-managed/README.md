@@ -902,7 +902,7 @@ Connects to:
 Connected from:
 
 - smoke (deploy-tests)
-  - Settings: `calls: ["getClient","startup","words","listThreads","getThread","getContent","linkFiles","modifyThreads","listLabels","createLabel","renameLabel","deleteLabel","restoreLabel","checkLimits","checkAccountLimits","putMadeUpRows","putBrowserRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
+  - Settings: `calls: ["getClient","startup","words","listThreads","getThread","getContent","linkFiles","modifyThreads","listLabels","createLabel","renameLabel","deleteLabel","restoreLabel","listRules","checkLimits","checkAccountLimits","putMadeUpRows","putBrowserRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
 
 Published for other projects:
 
@@ -1051,7 +1051,7 @@ Published for other projects:
 Connects to:
 
 - core (http-api)
-  - Settings: `calls: ["getClient","startup","words","listThreads","getThread","getContent","linkFiles","modifyThreads","listLabels","createLabel","renameLabel","deleteLabel","restoreLabel","checkLimits","checkAccountLimits","putMadeUpRows","putBrowserRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
+  - Settings: `calls: ["getClient","startup","words","listThreads","getThread","getContent","linkFiles","modifyThreads","listLabels","createLabel","renameLabel","deleteLabel","restoreLabel","listRules","checkLimits","checkAccountLimits","putMadeUpRows","putBrowserRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
   - Receives: `RDK_API_CORE_URL`
 - people (user-pool)
   - Settings: `test_login: tester`

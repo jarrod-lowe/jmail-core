@@ -74,9 +74,9 @@ func (d *delivery) placed(ctx context.Context, tx *commit.Tx, finder *threading.
 }
 
 // PlaceAgain gives a thread's row with the thread where these messages take it, as though they had come in just now, in
-// this order, by these rules of the account. Somebody moved the thread, and hadn't seen them. "Moving a thread that has just changed" in ORGANISING.md
-// says why. The rules decide only about its place, and the change must have read the thread's row. The messages are the parts
-// of their rows in PlaceAgainNeeds.
+// this order, by these rules of the account. Somebody moved the thread, and hadn't seen them. "Moving a thread that has just
+// changed" in ORGANISING.md says why. The rules decide only about its place, and the change must have read the thread's row.
+// The messages are the parts of their rows in PlaceAgainNeeds.
 func PlaceAgain(
 	ctx context.Context, tx *commit.Tx, own []rules.Rule, account, id string, thread rows.Item, messages []rows.Item, at int64,
 ) (rows.Item, error) {
