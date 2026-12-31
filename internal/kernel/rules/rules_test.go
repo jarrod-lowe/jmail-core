@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 )
@@ -57,7 +58,8 @@ func ran(t *testing.T, values Values, steps ...string) (did []string, err error)
 var errFails = errors.New("made up")
 
 func TestConditions(t *testing.T) {
-	values := Values{"text": "Some Text", "empty": "", "yes": true, "no": false, "n": 3.0, "id": ID("a"), "nil": nil}
+	values := Values{"text": "Some Text", "empty": "", "yes": true, "no": false, "n": 3.0, "id": ID("a"), "nil": nil,
+		"spaced": " Re: you ", "none": []any{}, "ids": []any{ID("a")}, "texts": []any{"One", "Two"}, "mixed": []any{"One", 3.0, ID("a")}}
 	for condition, want := range map[string]bool{
 		`["m.text", "is", ["some text"]]`:             true,
 		`["m.text", "is", ["other", "SOME TEXT"]]`:    true,
@@ -86,11 +88,82 @@ func TestConditions(t *testing.T) {
 		`["m.gone", "missing"]`:                       true,
 		`["neverRun.x", "missing"]`:                   true,
 		`["m.yes", "missing"]`:                        false,
+		// A list is never one of these, and comparing two mustn't crash.
+		`["m.ids", "is", [{"ref": "m.ids"}]]`:    false,
+		`["m.ids", "is", [{"id": "a"}]]`:         false,
+		`["m.ids", "isNot", [{"ref": "m.ids"}]]`: true,
+		`["m.none", "exists"]`:                   true,
+
+		`["m.text", "contains", ["z", "ME TE"]]`:               true,
+		`["m.text", "contains", ["z"]]`:                        false,
+		`["m.text", "contains", [""]]`:                         false,
+		`["m.n", "contains", ["3"]]`:                           false,
+		`["m.text", "contains", [3]]`:                          false,
+		`["m.id", "contains", ["a"]]`:                          false,
+		`["m.gone", "contains", ["z"]]`:                        false,
+		`["m.ids", "contains", [{"id": "a"}]]`:                 true,
+		`["m.ids", "contains", [{"id": "b"}]]`:                 false,
+		`["m.ids", "contains", ["a"]]`:                         false,
+		`["m.texts", "contains", ["z", "TWO"]]`:                true, // one of them, whole
+		`["m.texts", "contains", ["tw"]]`:                      false,
+		`["m.none", "contains", ["z"]]`:                        false,
+		`["m.text", "containsNot", ["z", "y"]]`:                true,
+		`["m.text", "containsNot", ["z", "SOME"]]`:             false,
+		`["m.empty", "containsNot", ["z"]]`:                    true,
+		`["m.ids", "containsNot", [{"id": "b"}]]`:              true,
+		`["m.ids", "containsNot", [{"id": "a"}]]`:              false,
+		`["m.texts", "containsNot", ["two"]]`:                  false,
+		`["m.none", "containsNot", [{"id": "a"}]]`:             true,
+		`["m.gone", "containsNot", ["z"]]`:                     false,
+		`["neverRun.x", "containsNot", ["z"]]`:                 false,
+		`["m.n", "containsNot", ["z"]]`:                        false,
+		`["m.id", "containsNot", ["z"]]`:                       false,
+		`["m.text", "containsNot", ["z", {"ref": "m.gone"}]]`:  false, // one of the exceptions isn't known
+		`["m.text", "containsNot", ["z", {"ref": "m.empty"}]]`: false,
+
+		`["m.text", "startsWith", ["z", "SOME t"]]`:     true,
+		`["m.text", "startsWith", ["text"]]`:            false,
+		`["m.text", "startsWith", ["some text more"]]`:  false,
+		`["m.text", "endsWith", ["z", "TEXT"]]`:         true,
+		`["m.text", "endsWith", ["some"]]`:              false,
+		`["m.spaced", "startsWith", ["re:"]]`:           true,
+		`["m.spaced", "endsWith", ["  you "]]`:          true,
+		`["m.texts", "startsWith", ["z", "tw"]]`:        true,
+		`["m.texts", "endsWith", ["NE"]]`:               true,
+		`["m.texts", "endsWith", ["on"]]`:               false,
+		`["m.mixed", "endsWith", ["ne"]]`:               true,
+		`["m.ids", "startsWith", ["a"]]`:                false,
+		`["m.none", "startsWith", ["z"]]`:               false,
+		`["m.gone", "startsWith", ["z"]]`:               false,
+		`["m.n", "startsWith", [3]]`:                    false,
+		`["m.text", "endsWith", [3]]`:                   false,
+		`["m.text", "startsWith", [""]]`:                false,
+		`["m.text", "endsWith", [" "]]`:                 false,
+		`["m.text", "startsWith", [{"ref": "m.gone"}]]`: false,
+
+		`["m.n", "atLeast", [3]]`:    true,
+		`["m.n", "atLeast", [9, 2]]`: true,
+		`["m.n", "atLeast", [3.5]]`:  false,
+		`["m.text", "atLeast", [1]]`: false,
+		`["m.gone", "atLeast", [0]]`: false,
 	} {
 		did, err := ran(t, values, `{"run": "m"}, {"run": "none"}, {"if": `+condition+`}, {"do": "it"}`)
 		if err != nil || (len(did) == 1) != want {
 			t.Errorf("%s: it did %q, with the error %v", condition, did, err)
 		}
+	}
+}
+
+// Other code goes by strings.EqualFold for what a rule sees as the same.
+func TestCapitals(t *testing.T) {
+	for r := rune(1); r < unicode.MaxRune; r++ {
+		text, other := string(r), string(unicode.SimpleFold(r))
+		if !contains(other, text) || !contains(text, other) || fold(text) != fold(other) || !strings.EqualFold(text, fold(text)) {
+			t.Fatalf("%q and %q aren't the same", text, other)
+		}
+	}
+	if contains("straße", "SS") {
+		t.Error("other characters are the same")
 	}
 }
 
@@ -120,6 +193,7 @@ func TestTheOrderOfSteps(t *testing.T) {
 func TestSomethingUnknown(t *testing.T) {
 	for _, step := range []string{
 		`{}`, `{"run": "other"}`, `{"do": "unknown"}`, `{"if": []}`, `{"if": ["m.yes"]}`, `{"if": ["m.yes", "sounds", [true]]}`,
+		`{"if": ["m.yes", "contains", [null]]}`,
 		`{"if": ["m.yes", "is", [{"other": "a"}]]}`, `{"if": ["m.yes", "is", [null]]}`, `{"do": "a", "args": {"x": []}}`,
 	} {
 		did, err := ran(t, Values{"yes": true}, `{"do": "a"}, `+step+`, {"do": "b"}, {"stop": true}`, `{"do": "c"}`)

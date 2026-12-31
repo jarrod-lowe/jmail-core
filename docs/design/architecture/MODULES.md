@@ -25,7 +25,7 @@ needs them (the owner, 2026-12-31).
 
 | Module | Takes | Gives |
 | --- | --- | --- |
-| `message` | `message` | What every message has: `type`, `subject`, `text`, `hasFile`, `arrived` (a date), `incoming`, whether it came to you and isn't one of yours, [`suspect` and `automatic`](TYPE-CONTRACT.md#variables), and `canSummarise`, which [its type says](TYPE-CONTRACT.md#1-registration). **`from` and `domain` only if the sender is verified.** `claimedFrom` and `claimedDomain` always. [`to` and `toCount`](#who-a-message-is-to). `thread`, the ID of the thread it is in, missing until a rule has joined it to one. [`joinThread`](RULES.md#joining-a-thread) changes it. For one of yours, `wantedThread`, [the thread it asks for](RULES.md#after-you-save-or-send). [Before a message goes](RULES.md#before-a-message-goes), it has no sender, `text` is only what you wrote, and there are `sendAnyway` and `held` |
+| `message` | `message` | What every message has: `type`, `subject`, `text`, `hasFile`, `arrived` (a date), `incoming`, whether it came to you and isn't one of yours, [`suspect` and `automatic`](TYPE-CONTRACT.md#variables), and `canSummarise`, which [its type says](TYPE-CONTRACT.md#1-registration). **`from` and [`domains`](#the-senders-domains) only if the sender is verified.** `claimedFrom` and `claimedDomains` whoever sent it. [`to` and `toCount`](#who-a-message-is-to). `thread`, the ID of the thread it is in, missing until a rule has joined it to one. [`joinThread`](RULES.md#joining-a-thread) changes it. For one of yours, `wantedThread`, [the thread it asks for](RULES.md#after-you-save-or-send). [Before a message goes](RULES.md#before-a-message-goes), it has no sender, `text` is only what you wrote, and there are `sendAnyway` and `held` |
 | `contacts` | `email`, an address of any kind, or a list of them | `id`, `count`, and `labels`, those on the [contact](ORGANISING.md#contacts) it belongs to. [With a list](#who-a-message-is-to), for all of them together |
 | `findThread` | `message` | The best thread for the message: `thread`, where [the message's keys](TYPE-CONTRACT.md#how-core-finds-the-thread) lead, or a new one. `youWrote`, if that thread holds a message you sent. `inSpam`, only with a new one: the thread in `spam` that they lead to, if they do |
 | `thread` | `thread` | [That thread](#looking-at-a-thread) as things stand now: `isNew`; `place`, missing until a new one is given one; `labels`, those on it; `hasUnread`, whether anything in it is [unread](DATA-MODEL.md#read-state), and `hasOpen`, whether anything is still [to be done](ORGANISING.md#messages-to-be-done), this message aside; `onlyFrom`, the address that [all its incoming mail](DATA-MODEL.md#trash-spam-and-new-mail) is from, if that is one, is verified, is of the same kind as this message's, and doesn't differ from that in capitals alone; `timer`, when [its timer](RULES.md#timers) comes; and `next`, where it goes then. The last two are missing if there is no timer, and [once a rule has moved it](RULES.md#moving-a-thread-cancels-its-timer) |
@@ -51,11 +51,25 @@ if thread.place is archive
 ```
 
 - **It is the thread as the rules above have left it,** if it is the one they acted on.
+- **`labels` is without its place,** which has a value of its own. With no labels it is an empty list, and not missing.
+- **`hasUnread` counts the message itself in one case:** when [a move runs the rules again](ORGANISING.md#moving-a-thread-that-has-just-changed)
+  for messages that somebody hadn't seen. So a rule that archives only a thread with nothing unread can't hide them.
 - **A message can look at 2 threads besides its own,** as [the commit](DATA-MODEL.md#commits) checks that each is still
   as it was. The ones that `findThread` found and whose tags a module read count. A third [fails](#when-a-module-fails).
 - **A stranger can choose which thread `findThread.thread` is,** with a forged reply header, if they know the ID of a
   message in it. The same goes for `findThread.inSpam`. So they can decide whether an `if` on it holds for their own message, and a label on the thread is no
   check of [who sent it](RULES.md#joining-a-thread). Looking changes nothing in that thread, and tells them nothing.
+
+### The sender's domains
+
+**`message.domains` is a list: the domain of the sender's address, and each one above it that has the same owner** (the
+owner, 2026-12-31). So for mail from `mail.shop.example`, `if message.domains contains "shop.example"` holds, and also with
+`"mail.shop.example"`. It never has an ending such as `co.nz`, under which others have names.
+
+- **[The type supplies them](TYPE-CONTRACT.md#the-envelope).** If it gave none, `domains` is missing, and so neither
+  `contains` nor `containsNot` holds.
+- **`claimedDomains` is the same for `claimedFrom`.** If a message says that it is from several addresses, both are of the
+  first, and `from` and `domains` are missing.
 
 ### Who a message is to
 
@@ -65,6 +79,8 @@ many** (proposed). They mean the same for every trigger, as in `if message.to co
 
 - **For mail that arrives, they are what its headers say.** A stranger can write anything there. Your own address is
   missing if you got it by Bcc or through a mailing list, so they can't say whether mail was sent to you.
+- **Both are missing when [a move runs the rules again](ORGANISING.md#moving-a-thread-that-has-just-changed) for a message
+  to more people than its row holds,** about 100. An exception that goes by a part of them could hide the message.
 - **`run contacts email=message.to` looks them all up,** as `email` takes one address or a list. So a rule can find
   that you are about to [write to somebody you blocked](RULES.md#before-a-message-goes).
 

@@ -8,7 +8,9 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
+	"unicode"
 )
 
 // Rule is a list of steps, as it is stored.
@@ -32,7 +34,8 @@ type Step struct {
 // ID is a value that names something. It is never the same as text, whatever the text is.
 type ID string
 
-// Values are what something gave, by name. One that is missing isn't there, or is nil. Each can be compared with ==.
+// Values are what something gave, by name. One that is missing isn't there, or is nil. Each is text, an ID, a
+// number as a float64, true or false, or a list of those, as []any.
 type Values map[string]any
 
 // Func does what a step of a rule names, with its arguments, and gives values to the steps below it. It is only called
@@ -129,29 +132,102 @@ func (k known) holds(condition []any) (bool, error) {
 	if len(condition) == 3 {
 		with, _ = condition[2].([]any)
 	}
-	found, one := k.find(ref), false
+	found, one, unknown := k.find(ref), false, false
+	compare := comparisons[how]
+	if compare == nil {
+		switch how {
+		case "exists":
+			return found != nil, nil
+		case "missing":
+			return found == nil, nil
+		}
+		return false, ErrUnknown
+	}
 	for _, written := range with {
 		value, err := k.value(written)
 		if err != nil {
 			return false, err
 		}
-		one = one || value != nil && same(found, value)
+		unknown = unknown || value == nil || value == ""
+		one = one || value != nil && compare(found, value)
 	}
 	switch how {
-	case "is":
-		return one, nil
 	case "isNot":
 		return !one, nil
-	case "exists":
-		return found != nil, nil
-	case "missing":
-		return found == nil, nil
+	case "containsNot":
+		// It is for exceptions. So it doesn't hold if there is anything that can't be told.
+		return !one && !unknown && canContain(found), nil
 	}
-	return false, ErrUnknown
+	return one, nil
+}
+
+// comparisons say whether a value that was found is as one that is written in a rule. Those that end in Not are turned round
+// above. "Conditions" in RULES.md describes them.
+var comparisons = map[string]func(found, value any) bool{
+	"is": same, "isNot": same, "contains": contains, "containsNot": contains, "atLeast": atLeast,
+	"startsWith": atAnEnd(strings.HasPrefix), "endsWith": atAnEnd(strings.HasSuffix),
 }
 
 func same(a, b any) bool {
-	x, ok1 := a.(string)
-	y, ok2 := b.(string)
-	return a == b || ok1 && ok2 && strings.EqualFold(x, y)
+	switch x := a.(type) {
+	case []any: // lists can't be compared with ==
+		return false
+	case string:
+		y, ok := b.(string)
+		return ok && strings.EqualFold(x, y)
+	}
+	return a == b
+}
+
+// contains is about a whole item of a list, or a part of a text. Every text has an empty one in it, so that is never enough.
+func contains(found, value any) bool {
+	if list, ok := found.([]any); ok {
+		return slices.ContainsFunc(list, func(one any) bool { return same(one, value) })
+	}
+	x, ok1 := found.(string)
+	y, ok2 := value.(string)
+	return ok1 && ok2 && y != "" && strings.Contains(fold(x), fold(y))
+}
+
+func canContain(found any) bool {
+	switch found.(type) {
+	case string, []any:
+		return true
+	}
+	return false
+}
+
+func atLeast(found, value any) bool {
+	x, ok1 := found.(float64)
+	y, ok2 := value.(float64)
+	return ok1 && ok2 && x >= y
+}
+
+// atAnEnd compares the start or the end of a text, or of any in a list, less the spaces around it. Every text starts with an
+// empty one too.
+func atAnEnd(has func(text, part string) bool) func(found, value any) bool {
+	return func(found, value any) bool {
+		list, ok := found.([]any)
+		if !ok {
+			list = []any{found}
+		}
+		part, _ := value.(string)
+		part = fold(strings.TrimSpace(part))
+		return part != "" && slices.ContainsFunc(list, func(one any) bool {
+			text, ok := one.(string)
+			return ok && has(fold(strings.TrimSpace(text)), part)
+		})
+	}
+}
+
+// fold gives the same for two texts that strings.EqualFold says are the same: for each character, the first of those that
+// differ from it only in capitals.
+func fold(text string) string {
+	return strings.Map(func(r rune) rune {
+		next := unicode.SimpleFold(r)
+		for next > r {
+			r, next = next, unicode.SimpleFold(next)
+		}
+		return next
+	}, text)
 }

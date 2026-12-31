@@ -63,6 +63,13 @@ func Move(thread rows.Item, place, by string, at int64) rows.Item {
 // Has says whether the label is on the thread.
 func Has(thread rows.Item, label string) bool { return on(thread)[label] != nil }
 
+// Others are the IDs of the labels that are on the thread, less its place, in order.
+func Others(thread rows.Item) []string {
+	ids := slices.DeleteFunc(slices.Collect(maps.Keys(on(thread))), labels.IsPlace)
+	slices.Sort(ids)
+	return ids
+}
+
 // PutOn gives a thread's row with a label that isn't a place, and leaves the one that it gets as it was.
 func PutOn(thread rows.Item, label, by string, at int64) rows.Item {
 	now := rows.Item{}

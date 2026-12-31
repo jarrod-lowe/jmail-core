@@ -35,11 +35,13 @@ type placing struct {
 	// The rules that decided, or core.
 	threadBy, placeBy string
 	read              bool // whether the message is
+	cut               bool // whether the message has more participants than the envelope here does
 	readBy            string
 }
 
 // modules are what a rule can run, and actions what it can do. "Built-in modules" in MODULES.md and "Actions" in RULES.md
 // describe them. All of these need all their arguments, so the engine has checked that those that the rule has are there.
+// The comment on each says which arguments it takes, and which values it gives.
 var (
 	modules = map[string]func(*placing, context.Context, rules.Values) (rules.Values, error){
 		"message": (*placing).ofMessage, "findThread": (*placing).findThread, "thread": (*placing).ofThread,
@@ -86,7 +88,8 @@ func PlaceAgain(
 			envelope: envelopeOf(message),
 		}
 		was := lists.Place(thread)
-		p := &placing{delivery: d, tx: tx, own: own, found: &threading.Found{Thread: id}, thread: id, place: was}
+		p := &placing{delivery: d, tx: tx, own: own, found: &threading.Found{Thread: id}, thread: id, place: was,
+			cut: int64(len(list(message["participants"]))) < numberOf(message[participantCountName])}
 		crashed, err := p.runAll(ctx)
 		if err != nil {
 			return nil, err
@@ -102,18 +105,20 @@ func PlaceAgain(
 }
 
 // PlaceAgainNeeds are the parts of a message's row that the modules of rules need.
-var PlaceAgainNeeds = []string{rows.PK, "direction", "participants", "senderVerified", "variables"}
+var PlaceAgainNeeds = []string{rows.PK, "direction", "title", "participants", participantCountName, "senderVerified", "variables"}
 
 // envelopeOf gives what those parts have of a message's envelope.
 func envelopeOf(message rows.Item) contract.Envelope {
 	e := contract.Envelope{
 		Direction: contract.Direction(text(message["direction"])), SenderVerified: contract.Verified(text(message["senderVerified"])),
-		Variables: map[string]any{},
+		Title: text(message["title"]), Variables: map[string]any{},
 	}
 	for _, p := range list(message["participants"]) { // the senders are first, so a cut list has them
-		e.Participants = append(e.Participants, contract.Participant{
-			Role: contract.Role(text(fields(p)["role"])), Address: addressOf(fields(p)["address"]),
-		})
+		one := contract.Participant{Role: contract.Role(text(fields(p)["role"])), Address: addressOf(fields(p)["address"])}
+		for _, domain := range list(fields(p)["domains"]) {
+			one.Domains = append(one.Domains, text(domain))
+		}
+		e.Participants = append(e.Participants, one)
 	}
 	for name, value := range fields(message["variables"]) {
 		if yes, ok := value.(*types.AttributeValueMemberBOOL); ok { // no module gives any other yet
@@ -163,16 +168,36 @@ func (p *placing) run(ctx context.Context, list []rules.Rule, by string) (crashe
 		})
 }
 
-// ofMessage gives what every message has, of whatever type.
+// ofMessage takes the message, and gives what every message has, of whatever type:
+//   - incoming, suspect and automatic: true or false. The last two are missing if its type didn't say.
+//   - subject: text, which can be empty.
+//   - from: the address of the sender, and domains: a list with the domain of that, and those above it that have the same
+//     owner. Only if it is sure who the sender is.
+//   - claimedFrom and claimedDomains: the same, of the first sender that the message names, whoever sent it.
+//   - to: a list of the addresses that it is to, each once, and toCount: how many.
+//   - thread: the ID of the one that it is in, once it is in one.
+//
+// Domains are missing if the type gave none. So are to and toCount when a move runs the rules again for a message with so many
+// participants that its row hasn't all.
 func (p *placing) ofMessage(context.Context, rules.Values) (rules.Values, error) {
-	values := rules.Values{"incoming": p.envelope.Direction == contract.DirectionIn}
+	values := rules.Values{"incoming": p.envelope.Direction == contract.DirectionIn, "subject": p.envelope.Title}
 	for _, name := range []string{contract.VariableSuspect, contract.VariableAutomatic} {
 		if yes, ok := p.envelope.Variables[name].(bool); ok {
 			values[name] = yes
 		}
 	}
+	if senders := p.senders(); len(senders) > 0 {
+		values["claimedFrom"] = senders[0].Address.Value
+		if len(senders[0].Domains) > 0 {
+			values["claimedDomains"] = listFor(senders[0].Domains)
+		}
+	}
 	if from, sure := p.sender(); sure {
-		values["from"] = from.Value
+		values["from"], values["domains"] = from.Value, values["claimedDomains"]
+	}
+	if !p.cut {
+		to := p.recipients()
+		values["to"], values["toCount"] = listFor(to), float64(len(to))
 	}
 	if p.thread != "" {
 		values["thread"] = rules.ID(p.thread)
@@ -180,8 +205,31 @@ func (p *placing) ofMessage(context.Context, rules.Values) (rules.Values, error)
 	return values, nil
 }
 
-// findThread gives the best thread for the message, or a new one, and whether the account has written in it. With a new one
-// it gives the thread in spam that the message's keys lead to, if they do.
+// recipients are the addresses that the message is to, each once.
+func (p *placing) recipients() []string {
+	had, to := map[contract.Address]bool{}, []string{}
+	for _, one := range p.envelope.Participants {
+		if one.Role != contract.RoleFrom && !had[one.Address] {
+			had[one.Address] = true
+			to = append(to, one.Address.Value)
+		}
+	}
+	return to
+}
+
+// listFor is a list as rules have it.
+func listFor(texts []string) []any {
+	list := make([]any, len(texts))
+	for i, one := range texts {
+		list[i] = one
+	}
+	return list
+}
+
+// findThread takes the message, and gives:
+//   - thread: the ID of the best thread for the message, or of a new one.
+//   - youWrote: whether the account has written in it.
+//   - inSpam: only with a new one, the ID of the thread in spam that the message's keys lead to, if they do.
 func (p *placing) findThread(ctx context.Context, _ rules.Values) (rules.Values, error) {
 	if p.found == nil {
 		found, err := p.finder.Find(ctx)
@@ -204,8 +252,12 @@ func (p *placing) findThread(ctx context.Context, _ rules.Values) (rules.Values,
 	return rules.Values{"thread": rules.ID(p.found.Thread), "youWrote": row[youWrote] != nil}, nil
 }
 
-// ofThread gives how a thread is, as the rules so far have left it, and who all its mail is from if that is sure and one
-// address, this message aside. A new one has neither.
+// ofThread takes a thread, and gives how it is, as the rules so far have left it. A thread that isn't there has none of these:
+//   - place: the ID of its place, once it has one.
+//   - labels: a list of the IDs of its other labels, which can be empty.
+//   - hasUnread: whether anything in it is unread, this message aside. When a move runs the rules again for messages that
+//     somebody hadn't seen, those count too, so that a rule that looks at this doesn't hide them.
+//   - onlyFrom: who all its mail is from, if that is sure and one address, this message aside.
 func (p *placing) ofThread(ctx context.Context, args rules.Values) (rules.Values, error) {
 	thread := idOf(args["thread"])
 	row, err := get(ctx, p.tx, rows.ThreadKey(p.account, thread))
@@ -219,6 +271,14 @@ func (p *placing) ofThread(ctx context.Context, args rules.Values) (rules.Values
 	if place != "" {
 		values["place"] = rules.ID(place)
 	}
+	if row != nil || thread == p.fresh {
+		on := []any{}
+		for _, label := range lists.Others(row) {
+			on = append(on, rules.ID(label))
+		}
+		unread, _ := row["unread"].(*types.AttributeValueMemberBOOL)
+		values["labels"], values["hasUnread"] = on, unread != nil && unread.Value
+	}
 	// A rule compares only the text, and not its capitals. So an address that would only look the same isn't given.
 	from, _ := p.sender()
 	only := addressOf(row[onlyFrom])
@@ -228,7 +288,8 @@ func (p *placing) ofThread(ctx context.Context, args rules.Values) (rules.Values
 	return values, nil
 }
 
-// join puts the message in a thread, if it is in none yet. It gives the one that it is in.
+// join takes message and thread, which can be the ID new. It puts the message in a thread, if it is in none yet. It gives
+// thread, the one that it is in.
 func (p *placing) join(ctx context.Context, by string, args rules.Values) (rules.Values, error) {
 	if thread := idOf(args["thread"]); p.thread == "" {
 		if thread == newThread {
@@ -247,7 +308,7 @@ func (p *placing) join(ctx context.Context, by string, args rules.Values) (rules
 	return rules.Values{"thread": rules.ID(p.thread)}, nil
 }
 
-// move puts the message's thread in a place, unless a rule above chose one.
+// move takes thread and place. It puts the message's thread in the place, unless a rule above chose one.
 func (p *placing) move(_ context.Context, by string, args rules.Values) (rules.Values, error) {
 	place := idOf(args["place"])
 	if p.placeBy == "" && p.thread != "" && idOf(args["thread"]) == p.thread && labels.IsPlace(place) {
@@ -256,7 +317,8 @@ func (p *placing) move(_ context.Context, by string, args rules.Values) (rules.V
 	return nil, nil
 }
 
-// set marks the message read or unread, unless a rule above did. Later steps add other fields.
+// set takes message and read, which is true or false. It marks the message read or unread, unless a rule above did. Later
+// steps add other fields.
 func (p *placing) set(_ context.Context, by string, args rules.Values) (rules.Values, error) {
 	read, ok := args["read"].(bool)
 	if !ok {
