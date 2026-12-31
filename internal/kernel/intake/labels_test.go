@@ -108,8 +108,8 @@ func TestWhatRulesCanDoWithLabels(t *testing.T) {
 			map[string]string{"lb_A": you}, "", false},
 		"takes off a rule's": {[]func(rows.Item) rows.Item{put("lb_A", "r0"), put("lb_B", "r0"), put("flagged", "r0")},
 			[]rules.Rule{joining("r", takesOff(id("lb_A")), takesOff(id("flagged")))}, map[string]string{"lb_B": "r0"}, "", false},
-		"takes off a deleted one": {[]func(rows.Item) rows.Item{put("lb_D", "r0")}, []rules.Rule{joining("r", takesOff(id("lb_D")))},
-			nil, "", false},
+		"a rule that takes off a deleted one does nothing": {[]func(rows.Item) rows.Item{put("lb_D", "r0")}, []rules.Rule{joining("r", takesOff(id("lb_D"))), joining("r2")},
+			map[string]string{"lb_D": "r0"}, "", false},
 		"not one that a person put on": {[]func(rows.Item) rows.Item{put("lb_A", you)}, []rules.Rule{joining("r", takesOff(id("lb_A")))},
 			map[string]string{"lb_A": you}, "", false},
 		"not one that a person took off": {[]func(rows.Item) rows.Item{takeOff("lb_A"), takeOff("flagged")},
@@ -120,10 +120,10 @@ func TestWhatRulesCanDoWithLabels(t *testing.T) {
 		"the first rule decides, for each label": {[]func(rows.Item) rows.Item{put("lb_A", "r0")}, []rules.Rule{
 			joining("r1", takesOff(id("lb_A")), putsOn(id("lb_B"))), joining("r2", putsOn(id("lb_A")), takesOff(id("lb_B")), putsOn(id("flagged"))),
 		}, map[string]string{"lb_B": "r1", "flagged": "r2"}, "", false},
-		"taking off what isn't on decides too": {nil, []rules.Rule{joining("r1", takesOff(id("lb_A"))), joining("r2", putsOn(id("lb_A")))}, nil, "", false},
-		"none that isn't there":                {nil, []rules.Rule{joining("r", putsOn(id("lb_gone")), putsOn(id("lb_B")))}, map[string]string{"lb_B": "r"}, "no such label", false},
-		"nor an ID of something else":          {nil, []rules.Rule{joining("r", putsOn(id("META")), putsOn(id("lb_B")))}, map[string]string{"lb_B": "r"}, "no such label", false},
-		"none that is deleted":                 {nil, []rules.Rule{joining("r", putsOn(id("lb_D")), putsOn(id("lb_B")))}, map[string]string{"lb_B": "r"}, "no such label", false},
+		"taking off what isn't on decides too":       {nil, []rules.Rule{joining("r1", takesOff(id("lb_A"))), joining("r2", putsOn(id("lb_A")))}, nil, "", false},
+		"nor does one with a label that isn't there": {nil, []rules.Rule{joining("r", putsOn(id("lb_gone")), putsOn(id("lb_B"))), joining("r2", putsOn(id("flagged")))}, map[string]string{"flagged": "r2"}, "", false},
+		"nor an ID of something else":                {nil, []rules.Rule{joining("r", putsOn(id("META")), putsOn(id("lb_B")))}, map[string]string{"lb_B": "r"}, "no such label", false},
+		"nor one that puts on a deleted one":         {nil, []rules.Rule{joining("r", putsOn(id("lb_D")), putsOn(id("lb_B"))), joining("r2", putsOn(id("flagged")))}, map[string]string{"flagged": "r2"}, "", false},
 		"no place, and none that only core puts on": {nil, []rules.Rule{joining("r",
 			putsOn(id("archive")), putsOn(id("unread")), takesOff(id("inbox")), takesOff(id("all")), putsOn(id("lb_B")))},
 			map[string]string{"lb_B": "r"}, "only core", false},
@@ -239,11 +239,11 @@ func mostRows(requests []dynamotest.Request) (most int) {
 	return most
 }
 
-// A label is deleted while the message is being stored. The attempt fails, and the next one doesn't put it on.
+// A label is deleted while the message is being stored. The attempt fails, and in the next one the rule that names it does nothing.
 func TestALabelThatGoesWhileARuleUsesIt(t *testing.T) {
 	w := newWorld(t)
 	label := w.makes(1)[0]
-	w.has(joining("r", putsOn(id(label)), putsOn(id("flagged"))))
+	w.has(joining("r", putsOn(id(label))), joining("r2", putsOn(id("flagged"))))
 	armed, table := false, w.table
 	w.aws = awstest.New(t, signedBy(t, "made-up", dynamotest.New(t, func(r dynamotest.Request) (int, string) {
 		if armed && r.Operation == "TransactWriteItems" {
@@ -257,7 +257,7 @@ func TestALabelThatGoesWhileARuleUsesIt(t *testing.T) {
 	w.upload(m)
 	armed = true
 	got := w.commit(m)
-	w.hasLabels(got.ThreadID, map[string]string{"flagged": "r"})
+	w.hasLabels(got.ThreadID, map[string]string{"flagged": "r2"})
 }
 
 // If the rules crash, the message is in a new thread with none.

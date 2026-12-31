@@ -458,7 +458,7 @@ an action does, or where a value came from, and never by whose rule it is** (pro
   message](ORGANISING.md#moving-a-thread-that-has-just-changed) works out its place again.
 - **`labelThread`, `unlabelThread` and `moveThread` are one mechanism underneath,** as a place is a label. They have
   their own verbs because labels add up, and moving has options and guards. A rule can't put on a tenth
-  [label](ORGANISING.md#labels), nor one that was deleted or that you took off. It is skipped, and logged. **If the thread ends
+  [label](ORGANISING.md#labels), nor one that you took off. It is skipped, and logged. **If the thread ends
   up in `spam`, no rule changes its labels.** When [a move runs the rules again](ORGANISING.md#moving-a-thread-that-has-just-changed),
   they decide only its place.
 - **Notifications come [only while the app is open](CLIENT-NEEDS.md#phone-notifications)** (the owner, 2026-12-31). What

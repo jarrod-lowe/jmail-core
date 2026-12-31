@@ -77,6 +77,18 @@ func TestTheMistakesInSteps(t *testing.T) {
 				{"/steps/3/args/thread", needsReference}, {"/steps/4/args/message", needsReference},
 				{"/steps/4/args/thread", needsReference}, {"/steps/5/args/thread", needsReference},
 			}},
+		"labels to put on and take off": {above + `{"do":"labelThread","args":{"thread":{"ref":"message.thread"},"label":{"id":"lb_there"}}},` +
+			`{"do":"labelThread","args":{"thread":{"ref":"message.thread"},"label":{"id":"flagged"}}},` +
+			`{"do":"unlabelThread","args":{"thread":{"ref":"message.thread"},"label":{"id":"lb_there"}}}`, nil},
+		"labels that a rule can't put on or take off": {above +
+			`{"do":"labelThread","args":{"thread":{"ref":"message.thread"},"label":{"id":"lb_deleted"}}},` +
+			`{"do":"labelThread","args":{"thread":{"ref":"message.thread"},"label":{"id":"archive"}}},` +
+			`{"do":"unlabelThread","args":{"thread":{"ref":"message.thread"},"label":{"id":"unread"}}},` +
+			`{"do":"unlabelThread","args":{"thread":{"ref":"message.thread"},"label":{"ref":"thread.labels"}}}`,
+			[]Mistake{
+				{"/steps/3/args/label", notThere}, {"/steps/4/args/label", notThere}, {"/steps/5/args/label", notThere},
+				{"/steps/6/args/label", wrongKind},
+			}},
 		"forms of a value": {above + `{"if":["message.subject","is",[null,["a"],{},{"ref":1},{"id":"a","ref":"message.from"},{"id":"a"},1,true]]}`,
 			[]Mistake{
 				{"/steps/3/if/2/0", malformed}, {"/steps/3/if/2/1", malformed}, {"/steps/3/if/2/2", malformed}, {"/steps/3/if/2/3", malformed},

@@ -9,18 +9,19 @@ import (
 	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownrules"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/rules"
 )
 
-func (w *world) changer() *ownrules.Changer {
+func (w *world) ruleChanger() *ownrules.Changer {
 	return ownrules.NewChanger(dynamodb.NewFromConfig(w.aws.Config()), "main", "a1", "u1", commit.Nobody)
 }
 
 // aboveAnswers adds a rule just below the one that joins, for mail that is surely from this person.
 func (w *world) aboveAnswers(name, from string, then ...ownrules.Step) {
 	w.Helper()
-	_, err := w.changer().Create(w.Context(), name, ownrules.Rule{ID: name, When: ownrules.Arrives, Name: name, Steps: forMailFrom(from, then...)},
+	_, err := w.ruleChanger().Create(w.Context(), name, ownrules.Rule{ID: name, When: ownrules.Arrives, Name: name, Steps: forMailFrom(from, then...)},
 		ownrules.Position{Before: "answers"})
 	w.must(err)
 }
@@ -171,23 +172,24 @@ func TestARuleThatTrashes(t *testing.T) {
 	}
 }
 
-// "Rules that disagree" there, but for the labels.
+// "Rules that disagree" there.
 func TestRulesThatDisagree(t *testing.T) {
 	w := newWorld(t)
-	w.aboveAnswers("first", "ana", moves("desk"))
-	w.aboveAnswers("second", "ana", moves("think"))
+	labels := w.makes(2)
+	putsOn := func(label string) ownrules.Step {
+		return ownrules.Step{Do: "labelThread", Args: map[string]any{"thread": ref("message.thread"), "label": id(label)}}
+	}
+	w.aboveAnswers("first", "ana", moves("desk"), putsOn(labels[0]))
+	w.aboveAnswers("second", "ana", moves("think"), putsOn(labels[1]))
 	stores := func(n int) (place, by string) {
 		t.Helper()
 		m := said(t, n, "ana")
 		m.envelope.Threading.Joins = nil
 		row, got := w.stores(m)
-		on := fields(w.rowOf(got.ThreadID)["labels"])
-		if len(on) != 1 {
-			t.Fatalf("the thread has %d labels", len(on))
-		}
-		for place = range on {
-			by = text(fields(on[place])["by"])
-		}
+		thread := w.rowOf(got.ThreadID)
+		w.hasLabels(got.ThreadID, map[string]string{labels[0]: "first", labels[1]: "second"})
+		place = lists.Place(thread)
+		by = text(fields(fields(thread["labels"])[place])["by"])
 		if by != text(row[placeBy]) {
 			t.Errorf("its thread was moved by %s, and the message says %s", by, text(row[placeBy]))
 		}
@@ -196,7 +198,7 @@ func TestRulesThatDisagree(t *testing.T) {
 	if place, by := stores(0); place != "desk" || by != "first" {
 		t.Errorf("it is in %s by %s", place, by)
 	}
-	_, err := w.changer().Change(t.Context(), "second", ownrules.Change{Position: &ownrules.Position{Before: "first"}})
+	_, err := w.ruleChanger().Change(t.Context(), "second", ownrules.Change{Position: &ownrules.Position{Before: "first"}})
 	w.must(err)
 	if place, by := stores(1); place != "think" || by != "second" {
 		t.Errorf("with the order changed, it is in %s by %s", place, by)
@@ -210,7 +212,7 @@ func TestRulesThatDisagree(t *testing.T) {
 			if n%2 == 0 {
 				beside = ownrules.Position{After: "first"}
 			}
-			_, err = w.changer().Change(t.Context(), "second", ownrules.Change{Position: &beside})
+			_, err = w.ruleChanger().Change(t.Context(), "second", ownrules.Change{Position: &beside})
 		}
 		changed <- err
 	}()
@@ -237,7 +239,7 @@ func TestARuleThatChangesWhileMessagesArrive(t *testing.T) {
 			if n%2 == 0 {
 				with.Steps = either("archive", true)
 			}
-			_, err = w.changer().Change(t.Context(), "mine", with)
+			_, err = w.ruleChanger().Change(t.Context(), "mine", with)
 		}
 		changed <- err
 	}()
@@ -258,7 +260,7 @@ func TestARuleThatChangesWhileMessagesArrive(t *testing.T) {
 func TestTheStartingRulesAreGone(t *testing.T) {
 	w := newWorld(t)
 	for _, r := range starting() {
-		_, err := w.changer().Delete(t.Context(), r.ID)
+		_, err := w.ruleChanger().Delete(t.Context(), r.ID)
 		w.must(err)
 	}
 	row, first := w.stores(said(t, 0, "ana"))
@@ -269,4 +271,47 @@ func TestTheStartingRulesAreGone(t *testing.T) {
 		t.Error("something joined them")
 	}
 	w.isIn(second.ThreadID, "inbox", "core", "")
+}
+
+// The done-when of step 6.14: a rule for GitHub's pipeline emails labels those, and no others from GitHub.
+func TestARuleThatLabelsPipelineEmails(t *testing.T) {
+	w := newWorld(t)
+	label := w.makes(1)[0]
+	w.aboveAnswers("pipelines", "github",
+		ownrules.Step{If: []any{"message.subject", "startsWith", []any{"Run failed:", "Run cancelled:"}}},
+		ownrules.Step{Do: "labelThread", Args: map[string]any{"thread": ref("message.thread"), "label": id(label)}},
+	)
+	for n, c := range []struct {
+		from, title string
+		sure        contract.Verified
+		labelled    bool
+	}{
+		{"github", "Run failed: made up", contract.VerifiedYes, true},
+		{"github", "run cancelled: made up", contract.VerifiedYes, true},
+		{"github", "A pull request that says Run failed: too", contract.VerifiedYes, false},
+		{"ana", "Run failed: made up", contract.VerifiedYes, false},
+		{"github", "Run failed: made up", contract.VerifiedNo, false}, // somebody forged it
+	} {
+		m := said(t, n, c.from)
+		m.envelope.Title, m.envelope.SenderVerified, m.envelope.Threading.Joins = c.title, c.sure, nil
+		_, got := w.stores(m)
+		want := map[string]string{}
+		if c.labelled {
+			want[label] = "pipelines"
+		}
+		w.hasLabels(got.ThreadID, want)
+	}
+
+	// With the label deleted, the rule does nothing, and once it is back the rule goes on.
+	stores := func(n int) string {
+		m := said(t, n, "github")
+		m.envelope.Title, m.envelope.Threading.Joins = "Run failed: made up", nil
+		_, got := w.stores(m)
+		return got.ThreadID
+	}
+	w.must(w.changer().Delete(t.Context(), label))
+	w.hasLabels(stores(10), map[string]string{})
+	_, err := w.changer().Restore(t.Context(), label, "")
+	w.must(err)
+	w.hasLabels(stores(11), map[string]string{label: "pipelines"})
 }

@@ -101,8 +101,10 @@ var (
 		"joinThread": {
 			Takes: map[string]Kind{"message": Message, "thread": ThreadToJoin}, Gives: map[string]Kind{"thread": Thread}, Once: true,
 		},
-		"moveThread": {Takes: map[string]Kind{"thread": Thread, "place": PlaceToMoveTo}, Once: true},
-		"setMessage": {Takes: map[string]Kind{"message": Message, "read": YesNo}},
+		"moveThread":    {Takes: map[string]Kind{"thread": Thread, "place": PlaceToMoveTo}, Once: true},
+		"labelThread":   {Takes: map[string]Kind{"thread": Thread, "label": Label}},
+		"unlabelThread": {Takes: map[string]Kind{"thread": Thread, "label": Label}},
+		"setMessage":    {Takes: map[string]Kind{"message": Message, "read": YesNo}},
 	}
 	// events are what each trigger gives.
 	events = map[string]map[string]Kind{Arrives: {"message": Message}}
