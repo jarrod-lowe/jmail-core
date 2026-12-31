@@ -282,7 +282,8 @@ neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-even
 - **The first of those checks takes a login, as `api`'s other calls do.** rdk gives a function one kind of caller, and it
   is `api`'s own credentials that it has to try. Anyone logged in may call it, and it says only how each try ended.
   `made-up-rows` takes a login too, and makes only that login the made-up user's. It refuses people: only a
-  [test login](../RDK-REQUIREMENTS.md#the-test-login), which prod has none of, may call it.
+  [test login](../RDK-REQUIREMENTS.md#the-test-login), which prod has none of, may call it. A second call of its own does the
+  same for the browser tests' account, and AWS lets neither call change the other's user or accounts.
 - **A type's identity is its IAM role.** Each of its functions has a role allowed
   only [the calls it makes](SECURITY.md#a-role-for-each-function) under `/sys/v1/types/email/`, so AWS
   stops email from posing as RSS.

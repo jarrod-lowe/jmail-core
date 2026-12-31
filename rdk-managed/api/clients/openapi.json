@@ -2912,6 +2912,43 @@
         ]
       }
     },
+    "/sys/v1/checks/browser-rows": {
+      "put": {
+        "description": "A repeat changes nothing. As for made-up-rows, a person gets a 403.",
+        "operationId": "putBrowserRows",
+        "responses": {
+          "204": {
+            "description": "It is there"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoLogin"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          }
+        },
+        "security": [
+          {
+            "login": [
+              "api"
+            ]
+          }
+        ],
+        "summary": "Writes a made-up account of its own for the browser tests of a client, and makes the caller its only member",
+        "tags": [
+          "check"
+        ]
+      }
+    },
     "/sys/v1/checks/limits": {
       "get": {
         "description": "It takes the credentials for the first of the caller's accounts. A caller who has none gets a 403. It needs a\nlogin, as the calls of a client do, so that it checks the function that answers those.\n",

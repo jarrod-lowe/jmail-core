@@ -4,6 +4,9 @@ package madeuptype
 
 import "github.com/jarrod-lowe/jmail-core/contract"
 
+// Sample is the made-up type of make sample, of the test of typekit and of package browsermail.
+const Sample = "sample"
+
 // Manifest is that of a made-up type with this name. Whoever registers one in AWS has to use this, as its audience can
 // never change there.
 func Manifest(name string) contract.Manifest {

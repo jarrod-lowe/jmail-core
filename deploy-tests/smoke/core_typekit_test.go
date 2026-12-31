@@ -22,9 +22,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/typekit"
 )
 
-const sampleType = "sample"
-
-// typekitClient has the credentials that the other tests sign with.
+// typekitClient is for the type madeuptype.Sample. It has the credentials that the other tests sign with.
 func typekitClient(t *testing.T) *typekit.Client {
 	t.Helper()
 	address := os.Getenv("RDK_API_CORE_URL") // as smoke.Core has it
@@ -40,7 +38,7 @@ func typekitClient(t *testing.T) *typekit.Client {
 	if err != nil {
 		t.Fatal("the AWS settings can't be read")
 	}
-	client, err := typekit.New(address, sampleType, cfg)
+	client, err := typekit.New(address, madeuptype.Sample, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +48,7 @@ func typekitClient(t *testing.T) *typekit.Client {
 func TestCoreTypekitStoresAMessage(t *testing.T) {
 	beMember(t) // which skips this if there is nothing to test, and waits for new permissions
 	client := typekitClient(t)
-	if err := client.Register(t.Context(), madeuptype.Manifest(sampleType)); err != nil {
+	if err := client.Register(t.Context(), madeuptype.Manifest(madeuptype.Sample)); err != nil {
 		t.Fatal(err)
 	}
 	owner, found, err := client.Resolve(t.Context(), []contract.Address{{Kind: madeup.AddressKind, Value: madeup.Address}})
