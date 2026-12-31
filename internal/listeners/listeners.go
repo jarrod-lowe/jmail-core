@@ -22,6 +22,9 @@ func (s sender) Changed(ctx context.Context, account string, threads []string) e
 	if err != nil {
 		return err
 	}
+	if threads == nil {
+		threads = []string{} // nil would be sent as null, and clients expect a list
+	}
 	return client.SendChanges(ctx, account, live.Changes{Threads: threads})
 }
 

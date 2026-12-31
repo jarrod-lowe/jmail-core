@@ -67,6 +67,23 @@ func TestTellsTheListenersOnceAfterItIsSaved(t *testing.T) {
 	}
 }
 
+// A client shows the account's labels too, so it hears that they changed, though there is no thread to name.
+func TestTellsOfLabelsWithNoThreads(t *testing.T) {
+	c, _ := committer(answersWith(t, http.StatusOK, `{}`))
+	heard := 0
+	c.listeners = listening(func(_ context.Context, _ string, threads []string) error {
+		if heard++; len(threads) != 0 {
+			t.Errorf("the listeners heard of the threads %q", threads)
+		}
+		return nil
+	})
+	do(t, c, func(tx *Tx) { tx.Log(rows.Item{"labels": naming("lb_1")["threads"]}) })
+	do(t, c, func(tx *Tx) { tx.Log(rows.Item{"labels": naming()["threads"]}) })
+	if heard != 1 {
+		t.Errorf("the listeners heard %d times of one change to labels, and of one to nothing", heard)
+	}
+}
+
 func TestTellsNothing(t *testing.T) {
 	lost := func(dynamotest.Request) (int, string) { return dynamotest.Lost, "" }
 	fine := func(dynamotest.Request) (int, string) { return http.StatusOK, `{}` }
@@ -99,7 +116,7 @@ func TestTellsNothing(t *testing.T) {
 	}
 }
 
-func TestALogWhoseThreadsArentIDs(t *testing.T) {
+func TestALogWhoseThreadsOrLabelsArentIDs(t *testing.T) {
 	for name, value := range map[string]types.AttributeValue{
 		"a text":        rows.Text("t1"),
 		"a number":      &types.AttributeValueMemberL{Value: []types.AttributeValue{rows.Number(1)}},
@@ -110,6 +127,10 @@ func TestALogWhoseThreadsArentIDs(t *testing.T) {
 		err := c.Do(t.Context(), func(_ context.Context, tx *Tx) error { tx.Log(rows.Item{"threads": value}); return nil })
 		if err == nil || len(server.Requests()) != 0 {
 			t.Errorf("%s: the change was saved", name)
+		}
+		err = c.Do(t.Context(), func(_ context.Context, tx *Tx) error { tx.Log(rows.Item{"labels": value}); return nil })
+		if err == nil || len(server.Requests()) != 0 {
+			t.Errorf("%s, as labels: the change was saved", name)
 		}
 	}
 }

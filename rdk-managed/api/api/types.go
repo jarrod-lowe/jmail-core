@@ -29,7 +29,10 @@ type Account struct {
 	Counts []ListCount `json:"counts"`
 	Totals PlaceTotals `json:"totals"`
 	Inbox  ThreadPage  `json:"inbox"`
-	// The whole name of the channel that says which of the account's threads changed. Listen to it at the address that
+	// The labels that people made for the account, less the deleted ones, in the order of their names. `listLabels` also
+	// says how many threads each is on
+	Labels []LabelName `json:"labels"`
+	// The whole name of the channel that says which of the account's threads changed, or that its labels did. Listen to it at the address that
 	// getClient gives as `live`. Use it as it is, and take it from each new startup, as it can change
 	LiveChannel string `json:"liveChannel"`
 }
@@ -171,6 +174,53 @@ type GetThreadContent string
 const (
 	GetThreadContentAuto GetThreadContent = "auto"
 )
+
+// Label is components.schemas.Label in the API's document.
+//
+// A label that a person made, and how many threads it is on
+type Label struct {
+	Id   LabelId   `json:"id"`
+	Name LabelText `json:"name"`
+	// How many threads it is on
+	Total int64 `json:"total"`
+	// How many of those are unread
+	Unread int64 `json:"unread"`
+	// When it was deleted, in UTC. Only the answer to a repeat of `createLabel` can have it, if the label was deleted since
+	Deleted *time.Time `json:"deleted,omitzero"`
+}
+
+// LabelChange is components.schemas.LabelChange in the API's document.
+//
+// A change to a label
+type LabelChange struct {
+	Name WantedLabelText `json:"name"`
+}
+
+// LabelId is components.schemas.LabelId in the API's document.
+//
+// The label's ID, which never changes
+type LabelId string
+
+// LabelList is components.schemas.LabelList in the API's document.
+//
+// The labels of an account
+type LabelList struct {
+	// In the order of their names, in which capital letters make no difference
+	Labels []Label `json:"labels"`
+}
+
+// LabelName is components.schemas.LabelName in the API's document.
+//
+// A label that a person made
+type LabelName struct {
+	Id   LabelId   `json:"id"`
+	Name LabelText `json:"name"`
+}
+
+// LabelText is components.schemas.LabelText in the API's document.
+//
+// What the label is called, as plain text. No other label of the account has the same, whatever the capital letters
+type LabelText string
 
 // LimitChecks is components.schemas.LimitChecks in the API's document.
 //
@@ -430,6 +480,13 @@ const (
 	ModifyThreads200CacheControlNoStore ModifyThreads200CacheControl = "no-store"
 )
 
+// NewLabel is components.schemas.NewLabel in the API's document.
+//
+// A label to make
+type NewLabel struct {
+	Name WantedLabelText `json:"name"`
+}
+
 // Next is components.schemas.Next in the API's document.
 //
 // Where the next page starts, to give back as `before`. It is there only if `more` is true. Don't make one, or take
@@ -497,6 +554,14 @@ type ReadThread struct {
 	// fewer, or even none
 	More bool  `json:"more"`
 	Next *Next `json:"next,omitzero"`
+}
+
+// RestoredLabel is components.schemas.RestoredLabel in the API's document.
+//
+// A label to bring back
+type RestoredLabel struct {
+	Id   LabelId          `json:"id"`
+	Name *WantedLabelText `json:"name,omitzero"`
 }
 
 // Startup is components.schemas.Startup in the API's document.
@@ -617,6 +682,12 @@ type WantedFiles struct {
 	// Each by its message and its ID there
 	Files []WantedFile `json:"files"`
 }
+
+// WantedLabelText is components.schemas.WantedLabelText in the API's document.
+//
+// What to call it, as plain text. Core takes off the space around it, makes each run of white space in it one space, and
+// puts it in Unicode's form NFC. Then it has to have 1 to 60 characters, and none of them may be a control character
+type WantedLabelText string
 
 // Words is components.schemas.Words in the API's document.
 //

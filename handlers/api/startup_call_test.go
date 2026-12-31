@@ -76,6 +76,12 @@ func (m *member) OneAccount(_ context.Context, id string) (aws.Config, error) {
 		if strings.HasPrefix(partition(r), "A#"+id+"#MONTH#") {
 			return http.StatusOK, `{"Items":[{"total":{"N":"3"},"unread":{"N":"2"}}],"Count":1}`
 		}
+		if partition(r) == "A#"+id+"#LABELS" {
+			return http.StatusOK, `{"Items":[{"PK":{"S":"x"},"SK":{"S":"META"},"rev":{"S":"r"}},
+				{"PK":{"S":"x"},"SK":{"S":"` + travel + `"},"name":{"S":"travel"}},
+				{"PK":{"S":"x"},"SK":{"S":"lb_aaaaaaaaaaaaaaaaaaaaaaaaaa"},"name":{"S":"Gone"},"deleted":{"N":"1798589700123"}},
+				{"PK":{"S":"x"},"SK":{"S":"lb_zzzzzzzzzzzzzzzzzzzzzzzzzz"},"name":{"S":"Shops"}}],"Count":4}`
+		}
 		return http.StatusOK, `{"Items":[],"Count":0}`
 	})
 	m.mu.Lock()
@@ -211,13 +217,16 @@ func TestStartupGivesEachAccountWithItsOwnCredentials(t *testing.T) {
 		if !reflect.DeepEqual(account.Inbox, onePage) {
 			t.Errorf("the inbox of %s is %+v", id, account.Inbox)
 		}
+		if want := []calls.LabelName{{Id: "lb_zzzzzzzzzzzzzzzzzzzzzzzzzz", Name: "Shops"}, {Id: travel, Name: "travel"}}; !slices.Equal(account.Labels, want) {
+			t.Errorf("the labels of %s are %+v", id, account.Labels)
+		}
 		var asked []string
 		for _, r := range caller.servers[id].Requests() {
 			asked = append(asked, partition(r))
 		}
 		slices.Sort(asked) // some are side by side
 		prefix := "A#" + id + "#"
-		want := []string{prefix + "L#inbox", prefix + "STATE", prefix + "T#" + madeUpThread}
+		want := []string{prefix + "L#inbox", prefix + "LABELS", prefix + "STATE", prefix + "T#" + madeUpThread}
 		for _, list := range []string{"inbox", "now", "listen", "desk", "think", "day", "unread"} {
 			want = append(want, prefix+"MONTH#"+list)
 		}
@@ -231,6 +240,7 @@ func TestStartupGivesEachAccountWithItsOwnCredentials(t *testing.T) {
 const (
 	madeUpThread = "mfrggzdfmztwq2lknnwg23tpob"
 	madeUpRev    = "KRUGS4ZANFZSA3LBMRSSA5LQEE"
+	travel       = "lb_" + madeUpThread // a label
 )
 
 // onePage is what a client gets of the thread that member has in each account.

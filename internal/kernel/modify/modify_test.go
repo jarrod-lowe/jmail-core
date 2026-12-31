@@ -26,6 +26,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/intake"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/repeats"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/threads/threadstest"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
@@ -410,7 +411,7 @@ func TestAKeyOfAnotherRequest(t *testing.T) {
 			"another thread": {{Thread: "other", Read: true, Arrived: 1}},
 			"more threads":   {{Thread: id, Read: true, Arrived: 1}, {Thread: "other"}},
 		} {
-			if _, err := w.modifier().Do(t.Context(), "k1", changes); !errors.Is(err, ErrKeyUsed) {
+			if _, err := w.modifier().Do(t.Context(), "k1", changes); !errors.Is(err, repeats.ErrKeyUsed) {
 				t.Errorf("%s: the error is %v", name, err)
 			}
 		}
@@ -418,7 +419,7 @@ func TestAKeyOfAnotherRequest(t *testing.T) {
 
 		// A day later the key is free, though DynamoDB hasn't removed its row.
 		m := w.modifier()
-		m.now = func() time.Time { return time.Now().Add(remembered + time.Second) }
+		m.now = func() time.Time { return time.Now().Add(repeats.Kept + time.Second) }
 		if results, err := m.Do(t.Context(), "k1", []Change{{Thread: id}}); err != nil || !results[0].Thread.Unread {
 			t.Errorf("the key isn't free after a day: %v", err)
 		}

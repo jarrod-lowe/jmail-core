@@ -27,6 +27,53 @@ type Calls interface {
 	// PNG, JPEG, GIF, WebP and PDF open in a browser. It saves anything else, SVG and HTML too.
 	LinkFiles(ctx context.Context, request LinkFilesRequest, caller limits.Limits) (LinkFilesReply, error)
 
+	// ListLabels answers GET /v1/accounts/{acct}/labels.
+	//
+	// Gives all of them but the deleted ones, in the order of their names, in which capital letters make no difference.
+	// Core's own labels, places among them, aren't here. Startup gives the places. An account that isn't the caller's gets
+	// a 404.
+	ListLabels(ctx context.Context, request ListLabelsRequest, caller limits.Limits) (ListLabelsReply, error)
+
+	// CreateLabel answers POST /v1/accounts/{acct}/labels.
+	//
+	// No two labels of an account have the same name, whatever the capital letters. The name of a deleted one can be used.
+	//
+	// For 24 hours, a repeat with the same `Idempotency-Key` makes no other label, and gives the one that was made, as it is
+	// then. After an error in the 500s, or no answer, the label may have been made: send it again with the same key.
+	//
+	// A 409 that names `/name` means that another label has the name, and one that names `Idempotency-Key` that the key was
+	// used for another request. A 409 with the kind `conflict` and no `fields` means that other changes kept getting in the
+	// way, and nothing was changed: try again. A 409 with the kind `overQuota` means that the account has 200 labels, the
+	// deleted ones among them, and can't have more.
+	CreateLabel(ctx context.Context, request CreateLabelRequest, caller limits.Limits) (CreateLabelReply, error)
+
+	// DeleteLabel answers DELETE /v1/accounts/{acct}/labels/{label}.
+	//
+	// Nothing shows the label from then on, and `labels:restore` brings it back. No thread changes. A label that is deleted
+	// already gets the same answer. One that was never there gets a 404, and so does an account that isn't the caller's.
+	//
+	// A 409 means that other changes kept getting in the way, and nothing was changed: try again.
+	DeleteLabel(ctx context.Context, request DeleteLabelRequest, caller limits.Limits) (DeleteLabelReply, error)
+
+	// RenameLabel answers PATCH /v1/accounts/{acct}/labels/{label}.
+	//
+	// No thread changes, as threads have only the label's ID. A repeat changes nothing. A label that isn't there, or was
+	// deleted, gets a 404, and so does an account that isn't the caller's.
+	//
+	// A 409 that names `/name` means that another label has the name. A 409 with no `fields` means that other changes kept
+	// getting in the way, and nothing was changed: try again.
+	RenameLabel(ctx context.Context, request RenameLabelRequest, caller limits.Limits) (RenameLabelReply, error)
+
+	// RestoreLabel answers POST /v1/accounts/{acct}/labels:restore.
+	//
+	// It comes back on each thread that it was on, with the name that it had, or with `name` if there is one. A label that
+	// isn't deleted stays as it is, whatever `name` says, so a repeat changes nothing and needs no key. A label that was never
+	// there gets a 404, and so does an account that isn't the caller's.
+	//
+	// A 409 that names `/name` means that another label has the name by now: ask for another name, and send that. A 409 with
+	// no `fields` means that other changes kept getting in the way, and nothing was changed: try again.
+	RestoreLabel(ctx context.Context, request RestoreLabelRequest, caller limits.Limits) (RestoreLabelReply, error)
+
 	// GetContent answers GET /v1/accounts/{acct}/messages/{message}/content/{version}.
 	//
 	// A version never changes, so a client needs it only once. Only the version that the message has now is there. Any
@@ -73,8 +120,8 @@ type Calls interface {
 
 	// Startup answers GET /v1/startup.
 	//
-	// Gives who the caller is, each account that they are a member of, with the first page of its inbox, and the places and
-	// the types of message that there are. A caller whose login belongs to no user, or who has no account, gets a 403.
+	// Gives who the caller is, each account that they are a member of, with the first page of its inbox and its labels, and the
+	// places and the types of message that there are. A caller whose login belongs to no user, or who has no account, gets a 403.
 	Startup(ctx context.Context, request StartupRequest, caller limits.Limits) (StartupReply, error)
 
 	// Words answers GET /v1/words.
@@ -308,6 +355,663 @@ type LinkFiles500 struct {
 func (r LinkFiles500) replyLinkFiles() httpapi.Reply {
 	return httpapi.Reply{
 		Schema:      "reply.LinkFiles500",
+		Status:      500,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ListLabelsRequest is a request to GET /v1/accounts/{acct}/labels, checked against the API's document.
+type ListLabelsRequest struct {
+	Caller httpapi.Login `json:"-"`
+	// The ID of the account that the call is for
+	Acct string
+}
+
+// ListLabelsReply is an answer to GET /v1/accounts/{acct}/labels: ListLabels200, ListLabels400, ListLabels401, ListLabels403, ListLabels404, ListLabels429 or ListLabels500.
+type ListLabelsReply interface {
+	replyListLabels() httpapi.Reply
+}
+
+// ListLabels200 is the answer 200 to GET /v1/accounts/{acct}/labels.
+//
+// The labels
+type ListLabels200 struct {
+	Body LabelList
+}
+
+func (r ListLabels200) replyListLabels() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ListLabels200",
+		Status:      200,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ListLabels400 is the answer 400 to GET /v1/accounts/{acct}/labels.
+//
+// The request is not what this document says. The kind is `invalidRequest`
+type ListLabels400 struct {
+	Body Error
+}
+
+func (r ListLabels400) replyListLabels() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ListLabels400",
+		Status:      400,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ListLabels401 is the answer 401 to GET /v1/accounts/{acct}/labels.
+//
+// There is no login token, or it has expired or isn't ours, so AWS refused the request before it reached core
+type ListLabels401 struct {
+	Body AWSRefusal
+}
+
+func (r ListLabels401) replyListLabels() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ListLabels401",
+		Status:      401,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ListLabels403 is the answer 403 to GET /v1/accounts/{acct}/labels.
+//
+// The caller may not make this call, or has no account and the call needs one. The kind is `forbidden`
+type ListLabels403 struct {
+	Body Error
+}
+
+func (r ListLabels403) replyListLabels() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ListLabels403",
+		Status:      403,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ListLabels404 is the answer 404 to GET /v1/accounts/{acct}/labels.
+//
+// There is no such thing, or the caller may not know that there is. The kind is `notFound`
+type ListLabels404 struct {
+	Body Error
+}
+
+func (r ListLabels404) replyListLabels() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ListLabels404",
+		Status:      404,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ListLabels429 is the answer 429 to GET /v1/accounts/{acct}/labels.
+//
+// There are too many requests, so AWS refused this one before it reached core. Try again later
+type ListLabels429 struct {
+	Body AWSRefusal
+}
+
+func (r ListLabels429) replyListLabels() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ListLabels429",
+		Status:      429,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ListLabels500 is the answer 500 to GET /v1/accounts/{acct}/labels.
+//
+// Core failed. The kind is `serverFail`
+type ListLabels500 struct {
+	Body Error
+}
+
+func (r ListLabels500) replyListLabels() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ListLabels500",
+		Status:      500,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CreateLabelRequest is a request to POST /v1/accounts/{acct}/labels, checked against the API's document.
+type CreateLabelRequest struct {
+	Caller httpapi.Login `json:"-"`
+	// The ID of the account that the call is for
+	Acct string
+	// The client makes up a random one for each new request, and sends the same one to repeat it. It is kept apart for
+	// each account
+	IdempotencyKey string
+	// The label to make
+	Body NewLabel
+}
+
+// CreateLabelReply is an answer to POST /v1/accounts/{acct}/labels: CreateLabel200, CreateLabel400, CreateLabel401, CreateLabel403, CreateLabel404, CreateLabel409, CreateLabel429 or CreateLabel500.
+type CreateLabelReply interface {
+	replyCreateLabel() httpapi.Reply
+}
+
+// CreateLabel200 is the answer 200 to POST /v1/accounts/{acct}/labels.
+//
+// The label
+type CreateLabel200 struct {
+	Body Label
+}
+
+func (r CreateLabel200) replyCreateLabel() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CreateLabel200",
+		Status:      200,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CreateLabel400 is the answer 400 to POST /v1/accounts/{acct}/labels.
+//
+// The request is not what this document says. The kind is `invalidRequest`
+type CreateLabel400 struct {
+	Body Error
+}
+
+func (r CreateLabel400) replyCreateLabel() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CreateLabel400",
+		Status:      400,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CreateLabel401 is the answer 401 to POST /v1/accounts/{acct}/labels.
+//
+// There is no login token, or it has expired or isn't ours, so AWS refused the request before it reached core
+type CreateLabel401 struct {
+	Body AWSRefusal
+}
+
+func (r CreateLabel401) replyCreateLabel() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CreateLabel401",
+		Status:      401,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CreateLabel403 is the answer 403 to POST /v1/accounts/{acct}/labels.
+//
+// The caller may not make this call, or has no account and the call needs one. The kind is `forbidden`
+type CreateLabel403 struct {
+	Body Error
+}
+
+func (r CreateLabel403) replyCreateLabel() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CreateLabel403",
+		Status:      403,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CreateLabel404 is the answer 404 to POST /v1/accounts/{acct}/labels.
+//
+// There is no such thing, or the caller may not know that there is. The kind is `notFound`
+type CreateLabel404 struct {
+	Body Error
+}
+
+func (r CreateLabel404) replyCreateLabel() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CreateLabel404",
+		Status:      404,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CreateLabel409 is the answer 409 to POST /v1/accounts/{acct}/labels.
+//
+// Things are not as the request takes them to be, and the kind is `conflict`. Or the account has as many as it can, and
+// the kind is `overQuota`
+type CreateLabel409 struct {
+	Body Error
+}
+
+func (r CreateLabel409) replyCreateLabel() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CreateLabel409",
+		Status:      409,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CreateLabel429 is the answer 429 to POST /v1/accounts/{acct}/labels.
+//
+// There are too many requests, so AWS refused this one before it reached core. Try again later
+type CreateLabel429 struct {
+	Body AWSRefusal
+}
+
+func (r CreateLabel429) replyCreateLabel() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CreateLabel429",
+		Status:      429,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CreateLabel500 is the answer 500 to POST /v1/accounts/{acct}/labels.
+//
+// Core failed. The kind is `serverFail`
+type CreateLabel500 struct {
+	Body Error
+}
+
+func (r CreateLabel500) replyCreateLabel() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CreateLabel500",
+		Status:      500,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// DeleteLabelRequest is a request to DELETE /v1/accounts/{acct}/labels/{label}, checked against the API's document.
+type DeleteLabelRequest struct {
+	Caller httpapi.Login `json:"-"`
+	// The ID of the account that the call is for
+	Acct string
+	// The ID of a label that a person made
+	Label string
+}
+
+// DeleteLabelReply is an answer to DELETE /v1/accounts/{acct}/labels/{label}: DeleteLabel204, DeleteLabel400, DeleteLabel401, DeleteLabel403, DeleteLabel404, DeleteLabel409, DeleteLabel429 or DeleteLabel500.
+type DeleteLabelReply interface {
+	replyDeleteLabel() httpapi.Reply
+}
+
+// DeleteLabel204 is the answer 204 to DELETE /v1/accounts/{acct}/labels/{label}.
+//
+// It is deleted
+type DeleteLabel204 struct {
+}
+
+func (r DeleteLabel204) replyDeleteLabel() httpapi.Reply {
+	return httpapi.Reply{
+		Schema: "reply.DeleteLabel204",
+		Status: 204,
+	}
+}
+
+// DeleteLabel400 is the answer 400 to DELETE /v1/accounts/{acct}/labels/{label}.
+//
+// The request is not what this document says. The kind is `invalidRequest`
+type DeleteLabel400 struct {
+	Body Error
+}
+
+func (r DeleteLabel400) replyDeleteLabel() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.DeleteLabel400",
+		Status:      400,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// DeleteLabel401 is the answer 401 to DELETE /v1/accounts/{acct}/labels/{label}.
+//
+// There is no login token, or it has expired or isn't ours, so AWS refused the request before it reached core
+type DeleteLabel401 struct {
+	Body AWSRefusal
+}
+
+func (r DeleteLabel401) replyDeleteLabel() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.DeleteLabel401",
+		Status:      401,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// DeleteLabel403 is the answer 403 to DELETE /v1/accounts/{acct}/labels/{label}.
+//
+// The caller may not make this call, or has no account and the call needs one. The kind is `forbidden`
+type DeleteLabel403 struct {
+	Body Error
+}
+
+func (r DeleteLabel403) replyDeleteLabel() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.DeleteLabel403",
+		Status:      403,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// DeleteLabel404 is the answer 404 to DELETE /v1/accounts/{acct}/labels/{label}.
+//
+// There is no such thing, or the caller may not know that there is. The kind is `notFound`
+type DeleteLabel404 struct {
+	Body Error
+}
+
+func (r DeleteLabel404) replyDeleteLabel() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.DeleteLabel404",
+		Status:      404,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// DeleteLabel409 is the answer 409 to DELETE /v1/accounts/{acct}/labels/{label}.
+//
+// Things are not as the request takes them to be. The kind is `conflict`
+type DeleteLabel409 struct {
+	Body Error
+}
+
+func (r DeleteLabel409) replyDeleteLabel() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.DeleteLabel409",
+		Status:      409,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// DeleteLabel429 is the answer 429 to DELETE /v1/accounts/{acct}/labels/{label}.
+//
+// There are too many requests, so AWS refused this one before it reached core. Try again later
+type DeleteLabel429 struct {
+	Body AWSRefusal
+}
+
+func (r DeleteLabel429) replyDeleteLabel() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.DeleteLabel429",
+		Status:      429,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// DeleteLabel500 is the answer 500 to DELETE /v1/accounts/{acct}/labels/{label}.
+//
+// Core failed. The kind is `serverFail`
+type DeleteLabel500 struct {
+	Body Error
+}
+
+func (r DeleteLabel500) replyDeleteLabel() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.DeleteLabel500",
+		Status:      500,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// RenameLabelRequest is a request to PATCH /v1/accounts/{acct}/labels/{label}, checked against the API's document.
+type RenameLabelRequest struct {
+	Caller httpapi.Login `json:"-"`
+	// The ID of the account that the call is for
+	Acct string
+	// The ID of a label that a person made
+	Label string
+	// Its new name
+	Body LabelChange
+}
+
+// RenameLabelReply is an answer to PATCH /v1/accounts/{acct}/labels/{label}: RenameLabel200, RenameLabel400, RenameLabel401, RenameLabel403, RenameLabel404, RenameLabel409, RenameLabel429 or RenameLabel500.
+type RenameLabelReply interface {
+	replyRenameLabel() httpapi.Reply
+}
+
+// RenameLabel200 is the answer 200 to PATCH /v1/accounts/{acct}/labels/{label}.
+//
+// The label as it is now
+type RenameLabel200 struct {
+	Body Label
+}
+
+func (r RenameLabel200) replyRenameLabel() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.RenameLabel200",
+		Status:      200,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// RenameLabel400 is the answer 400 to PATCH /v1/accounts/{acct}/labels/{label}.
+//
+// The request is not what this document says. The kind is `invalidRequest`
+type RenameLabel400 struct {
+	Body Error
+}
+
+func (r RenameLabel400) replyRenameLabel() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.RenameLabel400",
+		Status:      400,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// RenameLabel401 is the answer 401 to PATCH /v1/accounts/{acct}/labels/{label}.
+//
+// There is no login token, or it has expired or isn't ours, so AWS refused the request before it reached core
+type RenameLabel401 struct {
+	Body AWSRefusal
+}
+
+func (r RenameLabel401) replyRenameLabel() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.RenameLabel401",
+		Status:      401,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// RenameLabel403 is the answer 403 to PATCH /v1/accounts/{acct}/labels/{label}.
+//
+// The caller may not make this call, or has no account and the call needs one. The kind is `forbidden`
+type RenameLabel403 struct {
+	Body Error
+}
+
+func (r RenameLabel403) replyRenameLabel() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.RenameLabel403",
+		Status:      403,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// RenameLabel404 is the answer 404 to PATCH /v1/accounts/{acct}/labels/{label}.
+//
+// There is no such thing, or the caller may not know that there is. The kind is `notFound`
+type RenameLabel404 struct {
+	Body Error
+}
+
+func (r RenameLabel404) replyRenameLabel() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.RenameLabel404",
+		Status:      404,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// RenameLabel409 is the answer 409 to PATCH /v1/accounts/{acct}/labels/{label}.
+//
+// Things are not as the request takes them to be. The kind is `conflict`
+type RenameLabel409 struct {
+	Body Error
+}
+
+func (r RenameLabel409) replyRenameLabel() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.RenameLabel409",
+		Status:      409,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// RenameLabel429 is the answer 429 to PATCH /v1/accounts/{acct}/labels/{label}.
+//
+// There are too many requests, so AWS refused this one before it reached core. Try again later
+type RenameLabel429 struct {
+	Body AWSRefusal
+}
+
+func (r RenameLabel429) replyRenameLabel() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.RenameLabel429",
+		Status:      429,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// RenameLabel500 is the answer 500 to PATCH /v1/accounts/{acct}/labels/{label}.
+//
+// Core failed. The kind is `serverFail`
+type RenameLabel500 struct {
+	Body Error
+}
+
+func (r RenameLabel500) replyRenameLabel() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.RenameLabel500",
+		Status:      500,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// RestoreLabelRequest is a request to POST /v1/accounts/{acct}/labels:restore, checked against the API's document.
+type RestoreLabelRequest struct {
+	Caller httpapi.Login `json:"-"`
+	// The ID of the account that the call is for
+	Acct string
+	// Which label, and perhaps another name for it
+	Body RestoredLabel
+}
+
+// RestoreLabelReply is an answer to POST /v1/accounts/{acct}/labels:restore: RestoreLabel200, RestoreLabel400, RestoreLabel401, RestoreLabel403, RestoreLabel404, RestoreLabel409, RestoreLabel429 or RestoreLabel500.
+type RestoreLabelReply interface {
+	replyRestoreLabel() httpapi.Reply
+}
+
+// RestoreLabel200 is the answer 200 to POST /v1/accounts/{acct}/labels:restore.
+//
+// The label with the name that it has now
+type RestoreLabel200 struct {
+	Body Label
+}
+
+func (r RestoreLabel200) replyRestoreLabel() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.RestoreLabel200",
+		Status:      200,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// RestoreLabel400 is the answer 400 to POST /v1/accounts/{acct}/labels:restore.
+//
+// The request is not what this document says. The kind is `invalidRequest`
+type RestoreLabel400 struct {
+	Body Error
+}
+
+func (r RestoreLabel400) replyRestoreLabel() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.RestoreLabel400",
+		Status:      400,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// RestoreLabel401 is the answer 401 to POST /v1/accounts/{acct}/labels:restore.
+//
+// There is no login token, or it has expired or isn't ours, so AWS refused the request before it reached core
+type RestoreLabel401 struct {
+	Body AWSRefusal
+}
+
+func (r RestoreLabel401) replyRestoreLabel() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.RestoreLabel401",
+		Status:      401,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// RestoreLabel403 is the answer 403 to POST /v1/accounts/{acct}/labels:restore.
+//
+// The caller may not make this call, or has no account and the call needs one. The kind is `forbidden`
+type RestoreLabel403 struct {
+	Body Error
+}
+
+func (r RestoreLabel403) replyRestoreLabel() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.RestoreLabel403",
+		Status:      403,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// RestoreLabel404 is the answer 404 to POST /v1/accounts/{acct}/labels:restore.
+//
+// There is no such thing, or the caller may not know that there is. The kind is `notFound`
+type RestoreLabel404 struct {
+	Body Error
+}
+
+func (r RestoreLabel404) replyRestoreLabel() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.RestoreLabel404",
+		Status:      404,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// RestoreLabel409 is the answer 409 to POST /v1/accounts/{acct}/labels:restore.
+//
+// Things are not as the request takes them to be. The kind is `conflict`
+type RestoreLabel409 struct {
+	Body Error
+}
+
+func (r RestoreLabel409) replyRestoreLabel() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.RestoreLabel409",
+		Status:      409,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// RestoreLabel429 is the answer 429 to POST /v1/accounts/{acct}/labels:restore.
+//
+// There are too many requests, so AWS refused this one before it reached core. Try again later
+type RestoreLabel429 struct {
+	Body AWSRefusal
+}
+
+func (r RestoreLabel429) replyRestoreLabel() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.RestoreLabel429",
+		Status:      429,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// RestoreLabel500 is the answer 500 to POST /v1/accounts/{acct}/labels:restore.
+//
+// Core failed. The kind is `serverFail`
+type RestoreLabel500 struct {
+	Body Error
+}
+
+func (r RestoreLabel500) replyRestoreLabel() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.RestoreLabel500",
 		Status:      500,
 		ContentType: "application/json", Body: r.Body,
 	}

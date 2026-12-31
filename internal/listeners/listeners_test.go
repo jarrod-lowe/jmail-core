@@ -69,6 +69,23 @@ func TestChanged(t *testing.T) {
 	}
 }
 
+// A change of the account's labels has no threads. A client reads a list all the same.
+func TestChangedWithNoThreads(t *testing.T) {
+	var sent struct{ Events []string }
+	config := events(t, func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&sent); err != nil {
+			t.Error(err)
+		}
+		_, _ = io.WriteString(w, `{"failed":[],"successful":[{"identifier":"x","index":0}]}`)
+	})
+	if err := New(config).Changed(t.Context(), account, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(sent.Events) != 1 || sent.Events[0] != `{"threads":[]}` {
+		t.Errorf("the messages are %q", sent.Events)
+	}
+}
+
 // What goes wrong is logged, so it says nothing of whose change it was or of what.
 func TestAnErrorNamesNobody(t *testing.T) {
 	const thread = "secretthread"

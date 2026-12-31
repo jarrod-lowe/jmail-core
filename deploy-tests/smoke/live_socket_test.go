@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -196,21 +197,20 @@ func (s *socket) publish(channel string) error {
 	return s.ask("publish", channel, map[string]any{"events": []string{`{"threads":[]}`}})
 }
 
-// hears waits a little for a message with this thread in it. Each message may have the IDs of threads, and nothing else.
+// hears waits a little for a message with this thread in it, or if that is empty, for one that names no thread. Each message
+// may have the IDs of threads, and nothing else.
 func (s *socket) hears(thread string, wait time.Duration) bool {
 	s.t.Helper()
 	late := time.After(wait)
 	for {
 		for _, event := range s.events {
 			var got map[string][]string
-			if json.Unmarshal([]byte(event), &got) != nil || len(got) != 1 || len(got["threads"]) == 0 {
+			if json.Unmarshal([]byte(event), &got) != nil || len(got) != 1 || got["threads"] == nil {
 				s.t.Fatal("a message has something else than the IDs of threads")
 			}
-			for _, id := range got["threads"] {
-				if id == thread {
-					s.events = nil
-					return true
-				}
+			if thread == "" && len(got["threads"]) == 0 || thread != "" && slices.Contains(got["threads"], thread) {
+				s.events = nil
+				return true
 			}
 		}
 		s.events = nil

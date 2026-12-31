@@ -77,7 +77,7 @@ compare totals. Core's tests after a deployment write them, and store the one me
 | --- | --- | --- |
 | `STATE` | `META`, `USAGE`, `SET#<type>` | Settings (so far the account's name and language), bytes stored, and type settings |
 | `LOG` | `<time-ordered ID>` | One row a commit: changed IDs, events, who, correlation. Feeds the event bus. Kept 30 days |
-| `LABELS` | `<label>` | A label you made: name, colour, and when [deleted](CLIENT-NEEDS.md#undoing-a-deleted-label). [Built-in ones](ORGANISING.md#labels) are in core's release, not here |
+| `LABELS` | `META`, `<label>` | A label you made: `name`, and when it was [`deleted`](CLIENT-NEEDS.md#undoing-a-deleted-label), if it was. [Built-in ones](ORGANISING.md#labels) are in core's release, not here. `META` has only a `rev`, which [changes with any label](#commits) |
 | `OWN` | `<kind>#<value>` | An address the account holds, the name to send as, whether it is the default |
 | `DEV` | `<device>` | Where to send [phone notifications](CLIENT-NEEDS.md#phone-notifications), which ones, and how much they say |
 | `RULES` | `META`, `<rule>` | Your [rules](RULES.md), each with its steps, `enabled`, and [`from`](RULES.md#when-starting-rules-change) if it is a copy of a starting rule. `META` holds the order of each list, the IDs of the starting rules this account has been given or has answered, and a `rev` that changes with any rule and when a label is deleted or restored |
@@ -86,7 +86,7 @@ compare totals. Core's tests after a deployment write them, and store the one me
 | `VEC` | `<yyyy-mm-dd>` | Vectors by day, for search windows |
 | `WAITING` | `<msg>` | A message in no thread yet: a draft, or one of yours whose [rules are still to run](RULES.md#after-you-save-or-send), with the thread it asks for and its `rev`. Few, so one query finds a thread's, and sync compares them all. Removed by the commit that gives it a thread |
 | `ACTION` | `<id>` | State of a requested action |
-| `IDEM` | `<key>` | A client's request that changed something, by its `Idempotency-Key`: a hash of what it asked for. Kept 24 hours |
+| `IDEM` | `<key>` | A client's request that changed something, by its `Idempotency-Key`: a hash of what it asked for, and the `label` that it made, if it did. Kept 24 hours |
 | `PREP` | `<msg>` | Uploads promised for a message: when, and each file's ID, role, size, hash, media type and charset, which the commit reads. Each try gives it a new `rev`, so a commit notices if the list has changed. One row however many tries, with what the last one promised, removed by the commit. After 21 days, past the longest queue wait, a sweep deletes the files **only if the message row doesn't exist** |
 | `PURGE` | `<due>#<thread or msg>` | A [deletion](#deleting-for-good) under way: `waiting`, or `erasing` |
 | `AI` | `<yyyy-mm>` | Tokens and cost, for the alarm |
@@ -161,7 +161,8 @@ Every change a client can see goes through one helper.
    - **Absent: it still doesn't exist.** Otherwise two messages could each start a thread under the
      same key.
 3. On a conflict, start again from step 1 after a short random wait, up to 8 times.
-4. Publish [the nudge](PROTOCOL.md#live-updates), with the `threads` of the `LOG` row, and wait a second at most. If that
+4. Publish [the nudge](PROTOCOL.md#live-updates), with the `threads` of the `LOG` row, and wait a second at most. If the row
+   has only `labels`, the IDs of the account's own that changed, the nudge names no thread. If that
    fails, log it and carry on. The helper does this itself, and can't be made without something to tell, so no change can
    forget it. A test or a tool that tells nobody has to say so.
 
@@ -178,6 +179,9 @@ so whoever reads a [fingerprint](#sync) takes it modulo 2^64.
 
 **The helper refuses** a commit with no `LOG` row or with two, one that writes a row it neither read nor said it hadn't,
 and one that relies on a row with no `rev`. It has no queries, as a condition can't say that a list has no new row.
+**So every change to an account's labels writes `LABELS` `META`** (5.5), and reads that before it queries the labels. Of two
+changes at once, one starts again and sees what the other did, so they can't make two labels of one name, or a 201st. That is
+4 rows: `META`, the label, the log, and the repeated request if it is a new label.
 **If a reply is lost, it repeats the same transaction with the same token,** which DynamoDB carries out once. If no reply
 ever comes, the caller gets an error, and the change may have been saved.
 

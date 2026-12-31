@@ -64,6 +64,132 @@ func New(calls Calls, reader *limits.Reader[events.APIGatewayV2HTTPRequest]) (*h
 				return reply.replyLinkFiles(), nil
 			},
 		},
+		"GET /v1/accounts/{acct}/labels": {
+			Name:  "listLabels",
+			Auth:  httpapi.Token,
+			Scope: "jmail-core/api",
+			Parameters: []httpapi.Parameter{
+				{Name: "acct", In: "path", Field: "Acct"},
+			},
+			Request: "request.ListLabels",
+			Call: func(ctx context.Context, in *httpapi.Input) (httpapi.Reply, error) {
+				var request ListLabelsRequest
+				if err := in.Decode(&request); err != nil {
+					return httpapi.Reply{}, err
+				}
+				request.Caller = in.Login
+				reply, err := calls.ListLabels(ctx, request, in.Limits.(limits.Limits))
+				if err != nil {
+					return httpapi.Reply{}, err
+				}
+				if reply == nil {
+					return httpapi.Reply{}, errors.New("the method returned neither a reply nor an error")
+				}
+				return reply.replyListLabels(), nil
+			},
+		},
+		"POST /v1/accounts/{acct}/labels": {
+			Name:  "createLabel",
+			Auth:  httpapi.Token,
+			Scope: "jmail-core/api",
+			Parameters: []httpapi.Parameter{
+				{Name: "acct", In: "path", Field: "Acct"},
+				{Name: "Idempotency-Key", In: "header", Field: "IdempotencyKey"},
+			},
+			Body:    &httpapi.Body{ContentType: "application/json"},
+			Request: "request.CreateLabel",
+			Call: func(ctx context.Context, in *httpapi.Input) (httpapi.Reply, error) {
+				var request CreateLabelRequest
+				if err := in.Decode(&request); err != nil {
+					return httpapi.Reply{}, err
+				}
+				request.Caller = in.Login
+				reply, err := calls.CreateLabel(ctx, request, in.Limits.(limits.Limits))
+				if err != nil {
+					return httpapi.Reply{}, err
+				}
+				if reply == nil {
+					return httpapi.Reply{}, errors.New("the method returned neither a reply nor an error")
+				}
+				return reply.replyCreateLabel(), nil
+			},
+		},
+		"DELETE /v1/accounts/{acct}/labels/{label}": {
+			Name:  "deleteLabel",
+			Auth:  httpapi.Token,
+			Scope: "jmail-core/api",
+			Parameters: []httpapi.Parameter{
+				{Name: "acct", In: "path", Field: "Acct"},
+				{Name: "label", In: "path", Field: "Label"},
+			},
+			Request: "request.DeleteLabel",
+			Call: func(ctx context.Context, in *httpapi.Input) (httpapi.Reply, error) {
+				var request DeleteLabelRequest
+				if err := in.Decode(&request); err != nil {
+					return httpapi.Reply{}, err
+				}
+				request.Caller = in.Login
+				reply, err := calls.DeleteLabel(ctx, request, in.Limits.(limits.Limits))
+				if err != nil {
+					return httpapi.Reply{}, err
+				}
+				if reply == nil {
+					return httpapi.Reply{}, errors.New("the method returned neither a reply nor an error")
+				}
+				return reply.replyDeleteLabel(), nil
+			},
+		},
+		"PATCH /v1/accounts/{acct}/labels/{label}": {
+			Name:  "renameLabel",
+			Auth:  httpapi.Token,
+			Scope: "jmail-core/api",
+			Parameters: []httpapi.Parameter{
+				{Name: "acct", In: "path", Field: "Acct"},
+				{Name: "label", In: "path", Field: "Label"},
+			},
+			Body:    &httpapi.Body{ContentType: "application/json"},
+			Request: "request.RenameLabel",
+			Call: func(ctx context.Context, in *httpapi.Input) (httpapi.Reply, error) {
+				var request RenameLabelRequest
+				if err := in.Decode(&request); err != nil {
+					return httpapi.Reply{}, err
+				}
+				request.Caller = in.Login
+				reply, err := calls.RenameLabel(ctx, request, in.Limits.(limits.Limits))
+				if err != nil {
+					return httpapi.Reply{}, err
+				}
+				if reply == nil {
+					return httpapi.Reply{}, errors.New("the method returned neither a reply nor an error")
+				}
+				return reply.replyRenameLabel(), nil
+			},
+		},
+		"POST /v1/accounts/{acct}/labels:restore": {
+			Name:  "restoreLabel",
+			Auth:  httpapi.Token,
+			Scope: "jmail-core/api",
+			Parameters: []httpapi.Parameter{
+				{Name: "acct", In: "path", Field: "Acct"},
+			},
+			Body:    &httpapi.Body{ContentType: "application/json", MaxBytes: 3030303},
+			Request: "request.RestoreLabel",
+			Call: func(ctx context.Context, in *httpapi.Input) (httpapi.Reply, error) {
+				var request RestoreLabelRequest
+				if err := in.Decode(&request); err != nil {
+					return httpapi.Reply{}, err
+				}
+				request.Caller = in.Login
+				reply, err := calls.RestoreLabel(ctx, request, in.Limits.(limits.Limits))
+				if err != nil {
+					return httpapi.Reply{}, err
+				}
+				if reply == nil {
+					return httpapi.Reply{}, errors.New("the method returned neither a reply nor an error")
+				}
+				return reply.replyRestoreLabel(), nil
+			},
+		},
 		"GET /v1/accounts/{acct}/messages/{message}/content/{version}": {
 			Name:  "getContent",
 			Auth:  httpapi.Token,

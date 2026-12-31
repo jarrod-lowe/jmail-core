@@ -6,11 +6,8 @@
 package modify
 
 import (
-	"bytes"
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"maps"
@@ -27,17 +24,12 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/intake"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/repeats"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/threading"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
-const (
-	remembered = 24 * time.Hour // how long a repeat is known
-	pageSize   = 20
-)
-
-// ErrKeyUsed is the error for a key that came with another request.
-var ErrKeyUsed = errors.New("the key was used for another request")
+const pageSize = 20
 
 // Change is what to do with one thread: to move it to a place, or if there is none, to mark it read or unread.
 type Change struct {
@@ -73,8 +65,8 @@ func New(client *dynamodb.Client, table, account, user string, listeners commit.
 // in a transaction: see "Commits" in DATA-MODEL.md.
 //
 // The key is the client's own for the request. If this account had the same request with it in the last 24 hours, nothing
-// changes, and the results are the same with the threads as they are now. It fails with ErrKeyUsed if that was another
-// request, and with commit.ErrConflict if it lost to other changes every time. After any other error the changes may have
+// changes, and the results are the same with the threads as they are now. It fails with repeats.ErrKeyUsed if that was
+// another request, and with commit.ErrConflict if it lost to other changes every time. After any other error the changes may have
 // been made, and it can be called again.
 func (m *Modifier) Do(ctx context.Context, key string, changes []Change) ([]Result, error) {
 	request, err := hashOf(changes)
@@ -116,12 +108,7 @@ func hashOf(changes []Change) ([]byte, error) {
 		}
 		asked.Threads = append(asked.Threads, one)
 	}
-	data, err := json.Marshal(asked, json.Deterministic(true))
-	if err != nil {
-		return nil, fmt.Errorf("a request as JSON: %w", err)
-	}
-	hash := sha256.Sum256(data)
-	return hash[:], nil
+	return repeats.Hash(asked)
 }
 
 // beforeMoves points the keys of threads that are to leave spam or trash at them again, so that replies find them. They
@@ -137,7 +124,7 @@ func (m *Modifier) beforeMoves(ctx context.Context, key string, request []byte, 
 	if err != nil {
 		return fmt.Errorf("read whether a request is a repeat: %w", err)
 	}
-	if repeat, err := m.isRepeat(reply.Item, request); err != nil || repeat {
+	if repeat, err := repeats.Is(reply.Item, request, m.now()); err != nil || repeat {
 		return err
 	}
 	keys := make([]rows.Item, len(changes))
@@ -193,7 +180,7 @@ func (a *attempt) decide(ctx context.Context, key string, request []byte, change
 	if err != nil {
 		return nil, err
 	}
-	repeat, err := a.isRepeat(before, request)
+	repeat, err := repeats.Is(before, request, a.now())
 	if err != nil {
 		return nil, err
 	}
@@ -230,9 +217,7 @@ func (a *attempt) decide(ctx context.Context, key string, request []byte, change
 		return results, nil
 	}
 	// The key is kept even if nothing changes. A repeat could come after another change, and undo that.
-	kept := rows.RequestKey(a.account, key)
-	kept["request"] = &types.AttributeValueMemberB{Value: request}
-	kept[rows.TTL] = rows.Number(a.now().Add(remembered).Unix())
+	kept := repeats.Row(a.account, key, request, a.now())
 	if refused != nil {
 		kept[conflicts] = listOf(refused)
 	}
@@ -247,26 +232,6 @@ const conflicts = "conflicts"
 func wasRefused(request rows.Item, thread string) bool {
 	list, _ := request[conflicts].(*types.AttributeValueMemberL)
 	return list != nil && slices.ContainsFunc(list.Value, func(v types.AttributeValue) bool { return text(v) == thread })
-}
-
-// isRepeat says whether this is the row that an earlier one of the same request left. DynamoDB can take days to remove a
-// row that has expired, so one that is still there counts for nothing.
-func (m *Modifier) isRepeat(row rows.Item, request []byte) (bool, error) {
-	if row == nil {
-		return false, nil
-	}
-	expires, _ := row[rows.TTL].(*types.AttributeValueMemberN)
-	before, _ := row["request"].(*types.AttributeValueMemberB)
-	if expires == nil || before == nil {
-		return false, errors.New("the row of a repeated request isn't as core wrote it")
-	}
-	if at, err := strconv.ParseInt(expires.Value, 10, 64); err != nil || at <= m.now().Unix() {
-		return false, err
-	}
-	if !bytes.Equal(before.Value, request) {
-		return false, ErrKeyUsed
-	}
-	return true, nil
 }
 
 // move moves the thread, and gives its row as it then is. If messages have come in that the person didn't know of, they

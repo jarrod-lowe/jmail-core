@@ -20,6 +20,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/intake"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/repeats"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
@@ -326,7 +327,7 @@ func TestARepeatOfAMove(t *testing.T) {
 			"another place": {Thread: id, Place: "desk", Arrived: 1}, "another seen": {Thread: id, Place: "now", Arrived: 2},
 			"to read it": {Thread: id, Read: true, Arrived: 1},
 		} {
-			if _, err := w.modifier().Do(t.Context(), "k2", []Change{c}); !errors.Is(err, ErrKeyUsed) {
+			if _, err := w.modifier().Do(t.Context(), "k2", []Change{c}); !errors.Is(err, repeats.ErrKeyUsed) {
 				t.Errorf("%s: the error is %v", name, err)
 			}
 		}

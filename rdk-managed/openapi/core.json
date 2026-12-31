@@ -47,6 +47,18 @@
           "type": "string"
         }
       },
+      "Label": {
+        "description": "The ID of a label that a person made",
+        "example": "lb_mfrggzdfmztwq2lknnwg23tpob",
+        "in": "path",
+        "name": "label",
+        "required": true,
+        "schema": {
+          "maxLength": 29,
+          "pattern": "^lb_[a-z2-7]{26}$",
+          "type": "string"
+        }
+      },
       "Message": {
         "description": "The ID of the message",
         "example": "mfrggzdfmztwq2lknnwg23tpob",
@@ -111,6 +123,27 @@
           }
         },
         "description": "Things are not as the request takes them to be. The kind is `conflict`"
+      },
+      "ConflictOrFull": {
+        "content": {
+          "application/json": {
+            "example": {
+              "error": {
+                "fields": [
+                  {
+                    "in": "body",
+                    "name": "/name"
+                  }
+                ],
+                "kind": "conflict"
+              }
+            },
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "description": "Things are not as the request takes them to be, and the kind is `conflict`. Or the account has as many as it can, and\nthe kind is `overQuota`\n"
       },
       "Failed": {
         "content": {
@@ -336,6 +369,22 @@
           "inbox": {
             "$ref": "#/components/schemas/ThreadPage"
           },
+          "labels": {
+            "description": "The labels that people made for the account, less the deleted ones, in the order of their names. `listLabels` also\nsays how many threads each is on\n",
+            "examples": [
+              [
+                {
+                  "id": "lb_mfrggzdfmztwq2lknnwg23tpob",
+                  "name": "Travel"
+                }
+              ]
+            ],
+            "items": {
+              "$ref": "#/components/schemas/LabelName"
+            },
+            "maxItems": 200,
+            "type": "array"
+          },
           "language": {
             "description": "The language that the account's owner chose, as a tag of BCP 47",
             "examples": [
@@ -345,7 +394,7 @@
             "type": "string"
           },
           "liveChannel": {
-            "description": "The whole name of the channel that says which of the account's threads changed. Listen to it at the address that\ngetClient gives as `live`. Use it as it is, and take it from each new startup, as it can change\n",
+            "description": "The whole name of the channel that says which of the account's threads changed, or that its labels did. Listen to it at the address that\ngetClient gives as `live`. Use it as it is, and take it from each new startup, as it can change\n",
             "examples": [
               "/madeup-live/changes/madeup1"
             ],
@@ -372,6 +421,7 @@
           "counts",
           "totals",
           "inbox",
+          "labels",
           "liveChannel"
         ],
         "type": "object"
@@ -569,7 +619,7 @@
             "type": "string"
           },
           "live": {
-            "description": "Where to hear at once which threads of an account changed. It is AWS's AppSync Events, and\nhttps://docs.aws.amazon.com/appsync/latest/eventapi/event-api-websocket-protocol.html has its messages. Connect\nwith two subprotocols: `aws-appsync-event-ws`, and `header-` with `{\"host\":\"<host>\",\"Authorization\":\"<token>\"}` after\nit, in base64url without padding. The token is an access token with the scope `api`. Give the same two fields\nagain, as `authorization`, for each channel.\n\nListen to each account's `liveChannel`, as startup gives it. Each message is `{\"threads\":[\"<id>\"]}`, with the IDs\nof the threads that changed and nothing else, so fetch those again. More fields may come. A message can be lost,\ncome twice or come out of order. So fetch what you show each time that you have connected and listen, and again\nafter a while without a connection. AWS ends a connection after 24 hours at most. Close it when the person logs out\n",
+            "description": "Where to hear at once which threads of an account changed. It is AWS's AppSync Events, and\nhttps://docs.aws.amazon.com/appsync/latest/eventapi/event-api-websocket-protocol.html has its messages. Connect\nwith two subprotocols: `aws-appsync-event-ws`, and `header-` with `{\"host\":\"<host>\",\"Authorization\":\"<token>\"}` after\nit, in base64url without padding. The token is an access token with the scope `api`. Give the same two fields\nagain, as `authorization`, for each channel.\n\nListen to each account's `liveChannel`, as startup gives it. Each message is `{\"threads\":[\"<id>\"]}`, with the IDs\nof the threads that changed and nothing else, so fetch those again. If it names none, something else that startup\ngives changed, such as the account's labels, so ask for that again. More fields may come. A message can be lost,\ncome twice or come out of order. So fetch what you show each time that you have connected and listen, and again\nafter a while without a connection. AWS ends a connection after 24 hours at most. Close it when the person logs out\n",
             "examples": [
               {
                 "host": "events.madeup.example",
@@ -1164,6 +1214,124 @@
           }
         },
         "type": "object"
+      },
+      "Label": {
+        "description": "A label that a person made, and how many threads it is on",
+        "properties": {
+          "deleted": {
+            "description": "When it was deleted, in UTC. Only the answer to a repeat of `createLabel` can have it, if the label was deleted since\n",
+            "examples": [
+              "2026-12-31T00:15:00.123Z"
+            ],
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "$ref": "#/components/schemas/LabelId"
+          },
+          "name": {
+            "$ref": "#/components/schemas/LabelText"
+          },
+          "total": {
+            "description": "How many threads it is on",
+            "examples": [
+              2
+            ],
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "unread": {
+            "description": "How many of those are unread",
+            "examples": [
+              1
+            ],
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "total",
+          "unread"
+        ],
+        "type": "object"
+      },
+      "LabelChange": {
+        "additionalProperties": false,
+        "description": "A change to a label",
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/WantedLabelText"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "LabelId": {
+        "description": "The label's ID, which never changes",
+        "examples": [
+          "lb_mfrggzdfmztwq2lknnwg23tpob"
+        ],
+        "maxLength": 29,
+        "pattern": "^lb_[a-z2-7]{26}$",
+        "type": "string"
+      },
+      "LabelList": {
+        "description": "The labels of an account",
+        "properties": {
+          "labels": {
+            "description": "In the order of their names, in which capital letters make no difference",
+            "examples": [
+              [
+                {
+                  "id": "lb_mfrggzdfmztwq2lknnwg23tpob",
+                  "name": "Travel",
+                  "total": 2,
+                  "unread": 1
+                }
+              ]
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Label"
+            },
+            "maxItems": 200,
+            "type": "array"
+          }
+        },
+        "required": [
+          "labels"
+        ],
+        "type": "object"
+      },
+      "LabelName": {
+        "description": "A label that a person made",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/LabelId"
+          },
+          "name": {
+            "$ref": "#/components/schemas/LabelText"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "LabelText": {
+        "description": "What the label is called, as plain text. No other label of the account has the same, whatever the capital letters",
+        "examples": [
+          "Travel"
+        ],
+        "maxLength": 60,
+        "minLength": 1,
+        "type": "string"
       },
       "LimitChecks": {
         "description": "How each try to pass the limits ended. Only ownRows and ownFilesListed should be allowed",
@@ -1922,6 +2090,19 @@
         ],
         "type": "object"
       },
+      "NewLabel": {
+        "additionalProperties": false,
+        "description": "A label to make",
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/WantedLabelText"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
       "Next": {
         "description": "Where the next page starts, to give back as `before`. It is there only if `more` is true. Don't make one, or take\none apart\n",
         "examples": [
@@ -2349,6 +2530,22 @@
         ],
         "type": "object"
       },
+      "RestoredLabel": {
+        "additionalProperties": false,
+        "description": "A label to bring back",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/LabelId"
+          },
+          "name": {
+            "$ref": "#/components/schemas/WantedLabelText"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
       "Startup": {
         "description": "What a client needs to open",
         "properties": {
@@ -2368,6 +2565,12 @@
                     "more": false,
                     "threads": []
                   },
+                  "labels": [
+                    {
+                      "id": "lb_mfrggzdfmztwq2lknnwg23tpob",
+                      "name": "Travel"
+                    }
+                  ],
                   "language": "en",
                   "liveChannel": "/madeup-live/changes/madeup1",
                   "name": "Made up",
@@ -2806,6 +3009,15 @@
           "files"
         ],
         "type": "object"
+      },
+      "WantedLabelText": {
+        "description": "What to call it, as plain text. Core takes off the space around it, makes each run of white space in it one space, and\nputs it in Unicode's form NFC. Then it has to have 1 to 60 characters, and none of them may be a control character\n",
+        "examples": [
+          "Travel"
+        ],
+        "maxLength": 240,
+        "minLength": 1,
+        "type": "string"
       },
       "WeakKey": {
         "description": "A key that unrelated threads may share. Every message registers it, and only one with search looks it up",
@@ -3413,6 +3625,298 @@
         ]
       }
     },
+    "/v1/accounts/{acct}/labels": {
+      "get": {
+        "description": "Gives all of them but the deleted ones, in the order of their names, in which capital letters make no difference.\nCore's own labels, places among them, aren't here. Startup gives the places. An account that isn't the caller's gets\na 404.\n",
+        "operationId": "listLabels",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabelList"
+                }
+              }
+            },
+            "description": "The labels"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoLogin"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          }
+        },
+        "security": [
+          {
+            "login": [
+              "api"
+            ]
+          }
+        ],
+        "summary": "Lists the labels that people made for the account",
+        "tags": [
+          "client"
+        ]
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Account"
+        }
+      ],
+      "post": {
+        "description": "No two labels of an account have the same name, whatever the capital letters. The name of a deleted one can be used.\n\nFor 24 hours, a repeat with the same `Idempotency-Key` makes no other label, and gives the one that was made, as it is\nthen. After an error in the 500s, or no answer, the label may have been made: send it again with the same key.\n\nA 409 that names `/name` means that another label has the name, and one that names `Idempotency-Key` that the key was\nused for another request. A 409 with the kind `conflict` and no `fields` means that other changes kept getting in the\nway, and nothing was changed: try again. A 409 with the kind `overQuota` means that the account has 200 labels, the\ndeleted ones among them, and can't have more.\n",
+        "operationId": "createLabel",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewLabel"
+              }
+            }
+          },
+          "description": "The label to make",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Label"
+                }
+              }
+            },
+            "description": "The label"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoLogin"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/ConflictOrFull"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          }
+        },
+        "security": [
+          {
+            "login": [
+              "api"
+            ]
+          }
+        ],
+        "summary": "Makes a label",
+        "tags": [
+          "client"
+        ]
+      }
+    },
+    "/v1/accounts/{acct}/labels/{label}": {
+      "delete": {
+        "description": "Nothing shows the label from then on, and `labels:restore` brings it back. No thread changes. A label that is deleted\nalready gets the same answer. One that was never there gets a 404, and so does an account that isn't the caller's.\n\nA 409 means that other changes kept getting in the way, and nothing was changed: try again.\n",
+        "operationId": "deleteLabel",
+        "responses": {
+          "204": {
+            "description": "It is deleted"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoLogin"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          }
+        },
+        "security": [
+          {
+            "login": [
+              "api"
+            ]
+          }
+        ],
+        "summary": "Deletes a label, so that it can be restored",
+        "tags": [
+          "client"
+        ]
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Account"
+        },
+        {
+          "$ref": "#/components/parameters/Label"
+        }
+      ],
+      "patch": {
+        "description": "No thread changes, as threads have only the label's ID. A repeat changes nothing. A label that isn't there, or was\ndeleted, gets a 404, and so does an account that isn't the caller's.\n\nA 409 that names `/name` means that another label has the name. A 409 with no `fields` means that other changes kept\ngetting in the way, and nothing was changed: try again.\n",
+        "operationId": "renameLabel",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LabelChange"
+              }
+            }
+          },
+          "description": "Its new name",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Label"
+                }
+              }
+            },
+            "description": "The label as it is now"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoLogin"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          }
+        },
+        "security": [
+          {
+            "login": [
+              "api"
+            ]
+          }
+        ],
+        "summary": "Gives a label another name",
+        "tags": [
+          "client"
+        ]
+      }
+    },
+    "/v1/accounts/{acct}/labels:restore": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Account"
+        }
+      ],
+      "post": {
+        "description": "It comes back on each thread that it was on, with the name that it had, or with `name` if there is one. A label that\nisn't deleted stays as it is, whatever `name` says, so a repeat changes nothing and needs no key. A label that was never\nthere gets a 404, and so does an account that isn't the caller's.\n\nA 409 that names `/name` means that another label has the name by now: ask for another name, and send that. A 409 with\nno `fields` means that other changes kept getting in the way, and nothing was changed: try again.\n",
+        "operationId": "restoreLabel",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoredLabel"
+              }
+            }
+          },
+          "description": "Which label, and perhaps another name for it",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Label"
+                }
+              }
+            },
+            "description": "The label with the name that it has now"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoLogin"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          }
+        },
+        "security": [
+          {
+            "login": [
+              "api"
+            ]
+          }
+        ],
+        "summary": "Brings a deleted label back",
+        "tags": [
+          "client"
+        ]
+      }
+    },
     "/v1/accounts/{acct}/messages/{message}/content/{version}": {
       "get": {
         "description": "A version never changes, so a client needs it only once. Only the version that the message has now is there. Any\nother gets a 404, and so does a message that isn't there, or an account that isn't the caller's.\n",
@@ -3760,7 +4264,7 @@
     },
     "/v1/startup": {
       "get": {
-        "description": "Gives who the caller is, each account that they are a member of, with the first page of its inbox, and the places and\nthe types of message that there are. A caller whose login belongs to no user, or who has no account, gets a 403.\n",
+        "description": "Gives who the caller is, each account that they are a member of, with the first page of its inbox and its labels, and the\nplaces and the types of message that there are. A caller whose login belongs to no user, or who has no account, gets a 403.\n",
         "operationId": "startup",
         "responses": {
           "200": {

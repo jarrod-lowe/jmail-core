@@ -8,6 +8,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownlabels"
 	"github.com/jarrod-lowe/jmail-core/internal/listeners"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 	"github.com/jarrod-lowe/jmail-core/internal/users"
@@ -106,6 +107,7 @@ func (h *Handler) account(ctx context.Context, id string, caller limits.Limits) 
 	counted := labels.Counted()
 	counts := make([]api.ListCount, len(counted))
 	var inbox lists.Page
+	var own []ownlabels.Label
 	group, ctx := errgroup.WithContext(ctx)
 	group.Go(func() (err error) {
 		settings, err = rows.ReadSettings(ctx, client, h.table, id)
@@ -122,11 +124,19 @@ func (h *Handler) account(ctx context.Context, id string, caller limits.Limits) 
 		inbox, err = lists.Read(ctx, client, h.table, id, labels.Inbox, "")
 		return err
 	})
+	group.Go(func() (err error) {
+		own, err = ownlabels.Read(ctx, client, h.table, id)
+		return err
+	})
 	if err := group.Wait(); err != nil {
 		return api.Account{}, err
 	}
+	names := make([]api.LabelName, len(own))
+	for i, l := range own {
+		names[i] = api.LabelName{Id: api.LabelId(l.ID), Name: api.LabelText(l.Name)}
+	}
 	return api.Account{
-		Id: id, Name: settings.Name, Language: settings.Language, Inbox: threadPage(inbox),
+		Id: id, Name: settings.Name, Language: settings.Language, Inbox: threadPage(inbox), Labels: names,
 		LiveChannel: listeners.Channel(h.channels, id),
 		Counts:      counts, Totals: inboxTotals(counts),
 	}, nil

@@ -27,7 +27,8 @@ type ClientConnection struct {
 	// again, as `authorization`, for each channel.
 	//
 	// Listen to each account's `liveChannel`, as startup gives it. Each message is `{"threads":["<id>"]}`, with the IDs
-	// of the threads that changed and nothing else, so fetch those again. More fields may come. A message can be lost,
+	// of the threads that changed and nothing else, so fetch those again. If it names none, something else that startup
+	// gives changed, such as the account's labels, so ask for that again. More fields may come. A message can be lost,
 	// come twice or come out of order. So fetch what you show each time that you have connected and listen, and again
 	// after a while without a connection. AWS ends a connection after 24 hours at most. Close it when the person logs out
 	Live ClientConnectionLive `json:"live"`
@@ -44,7 +45,8 @@ type ClientConnection struct {
 // again, as `authorization`, for each channel.
 //
 // Listen to each account's `liveChannel`, as startup gives it. Each message is `{"threads":["<id>"]}`, with the IDs
-// of the threads that changed and nothing else, so fetch those again. More fields may come. A message can be lost,
+// of the threads that changed and nothing else, so fetch those again. If it names none, something else that startup
+// gives changed, such as the account's labels, so ask for that again. More fields may come. A message can be lost,
 // come twice or come out of order. So fetch what you show each time that you have connected and listen, and again
 // after a while without a connection. AWS ends a connection after 24 hours at most. Close it when the person logs out
 type ClientConnectionLive struct {

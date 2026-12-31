@@ -74,6 +74,174 @@
       ],
       "type": "object"
     },
+    "reply.CreateLabel200": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Label"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.CreateLabel400": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.CreateLabel401": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.CreateLabel403": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.CreateLabel404": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.CreateLabel409": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.CreateLabel429": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.CreateLabel500": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.DeleteLabel204": {
+      "type": "object"
+    },
+    "reply.DeleteLabel400": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.DeleteLabel401": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.DeleteLabel403": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.DeleteLabel404": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.DeleteLabel409": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.DeleteLabel429": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.DeleteLabel500": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
     "reply.GetContent200": {
       "properties": {
         "Body": {
@@ -326,6 +494,83 @@
       ],
       "type": "object"
     },
+    "reply.ListLabels200": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.LabelList"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ListLabels400": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ListLabels401": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ListLabels403": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ListLabels404": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ListLabels429": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ListLabels500": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
     "reply.ListThreads200": {
       "properties": {
         "Body": {
@@ -498,6 +743,182 @@
       ],
       "type": "object"
     },
+    "reply.RenameLabel200": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Label"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.RenameLabel400": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.RenameLabel401": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.RenameLabel403": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.RenameLabel404": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.RenameLabel409": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.RenameLabel429": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.RenameLabel500": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.RestoreLabel200": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Label"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.RestoreLabel400": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.RestoreLabel401": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.RestoreLabel403": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.RestoreLabel404": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.RestoreLabel409": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.RestoreLabel429": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.RestoreLabel500": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
     "reply.Startup200": {
       "properties": {
         "Body": {
@@ -633,6 +1054,48 @@
     "request.CheckLimits": {
       "type": "object"
     },
+    "request.CreateLabel": {
+      "properties": {
+        "Acct": {
+          "maxLength": 64,
+          "pattern": "^[a-z0-9]{1,64}$",
+          "type": "string"
+        },
+        "Body": {
+          "$ref": "#/$defs/schema.NewLabel"
+        },
+        "IdempotencyKey": {
+          "maxLength": 255,
+          "pattern": "^[!-~]{1,255}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "Acct",
+        "IdempotencyKey",
+        "Body"
+      ],
+      "type": "object"
+    },
+    "request.DeleteLabel": {
+      "properties": {
+        "Acct": {
+          "maxLength": 64,
+          "pattern": "^[a-z0-9]{1,64}$",
+          "type": "string"
+        },
+        "Label": {
+          "maxLength": 29,
+          "pattern": "^lb_[a-z2-7]{26}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "Acct",
+        "Label"
+      ],
+      "type": "object"
+    },
     "request.GetContent": {
       "properties": {
         "Acct": {
@@ -705,6 +1168,19 @@
       ],
       "type": "object"
     },
+    "request.ListLabels": {
+      "properties": {
+        "Acct": {
+          "maxLength": 64,
+          "pattern": "^[a-z0-9]{1,64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "Acct"
+      ],
+      "type": "object"
+    },
     "request.ListThreads": {
       "properties": {
         "Acct": {
@@ -752,6 +1228,46 @@
       ],
       "type": "object"
     },
+    "request.RenameLabel": {
+      "properties": {
+        "Acct": {
+          "maxLength": 64,
+          "pattern": "^[a-z0-9]{1,64}$",
+          "type": "string"
+        },
+        "Body": {
+          "$ref": "#/$defs/schema.LabelChange"
+        },
+        "Label": {
+          "maxLength": 29,
+          "pattern": "^lb_[a-z2-7]{26}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "Acct",
+        "Label",
+        "Body"
+      ],
+      "type": "object"
+    },
+    "request.RestoreLabel": {
+      "properties": {
+        "Acct": {
+          "maxLength": 64,
+          "pattern": "^[a-z0-9]{1,64}$",
+          "type": "string"
+        },
+        "Body": {
+          "$ref": "#/$defs/schema.RestoredLabel"
+        }
+      },
+      "required": [
+        "Acct",
+        "Body"
+      ],
+      "type": "object"
+    },
     "request.Startup": {
       "type": "object"
     },
@@ -794,6 +1310,13 @@
         "inbox": {
           "$ref": "#/$defs/schema.ThreadPage"
         },
+        "labels": {
+          "items": {
+            "$ref": "#/$defs/schema.LabelName"
+          },
+          "maxItems": 200,
+          "type": "array"
+        },
         "language": {
           "pattern": "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$",
           "type": "string"
@@ -818,6 +1341,7 @@
         "counts",
         "totals",
         "inbox",
+        "labels",
         "liveChannel"
       ],
       "type": "object"
@@ -954,6 +1478,89 @@
         "expiresAt"
       ],
       "type": "object"
+    },
+    "schema.Label": {
+      "properties": {
+        "deleted": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "id": {
+          "$ref": "#/$defs/schema.LabelId"
+        },
+        "name": {
+          "$ref": "#/$defs/schema.LabelText"
+        },
+        "total": {
+          "$ref": "#/$defs/int64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unread": {
+          "$ref": "#/$defs/int64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "total",
+        "unread"
+      ],
+      "type": "object"
+    },
+    "schema.LabelChange": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/schema.WantedLabelText"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "schema.LabelId": {
+      "maxLength": 29,
+      "pattern": "^lb_[a-z2-7]{26}$",
+      "type": "string"
+    },
+    "schema.LabelList": {
+      "properties": {
+        "labels": {
+          "items": {
+            "$ref": "#/$defs/schema.Label"
+          },
+          "maxItems": 200,
+          "type": "array"
+        }
+      },
+      "required": [
+        "labels"
+      ],
+      "type": "object"
+    },
+    "schema.LabelName": {
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/schema.LabelId"
+        },
+        "name": {
+          "$ref": "#/$defs/schema.LabelText"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "type": "object"
+    },
+    "schema.LabelText": {
+      "maxLength": 60,
+      "minLength": 1,
+      "type": "string"
     },
     "schema.LimitChecks": {
       "properties": {
@@ -1349,6 +1956,18 @@
       ],
       "type": "object"
     },
+    "schema.NewLabel": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/schema.WantedLabelText"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
     "schema.Next": {
       "maxLength": 64,
       "pattern": "^[0-9]{15}-[a-z2-7]{26,}$",
@@ -1446,6 +2065,21 @@
         "thread",
         "messages",
         "more"
+      ],
+      "type": "object"
+    },
+    "schema.RestoredLabel": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/schema.LabelId"
+        },
+        "name": {
+          "$ref": "#/$defs/schema.WantedLabelText"
+        }
+      },
+      "required": [
+        "id"
       ],
       "type": "object"
     },
@@ -1675,6 +2309,11 @@
         "files"
       ],
       "type": "object"
+    },
+    "schema.WantedLabelText": {
+      "maxLength": 240,
+      "minLength": 1,
+      "type": "string"
     },
     "schema.Words": {
       "properties": {

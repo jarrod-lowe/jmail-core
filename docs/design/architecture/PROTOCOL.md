@@ -27,7 +27,8 @@ All under `/v1/accounts/{acct}` except the first five.
 | `POST /threads:get` | Up to 100 threads by ID, with the fields asked for. Used after a nudge or a sync |
 | `POST /files:link` | Download links for up to 50 files, or [small copies](CLIENT-NEEDS.md#small-pictures) of pictures |
 | `POST /uploads` | A checked upload link |
-| `GET`, `POST`, `PATCH`, `DELETE /labels` | Your own labels. `POST /labels/{id}:restore` [undoes deleting one](CLIENT-NEEDS.md#undoing-a-deleted-label) |
+| `GET`, `POST /labels`, `PATCH`, `DELETE /labels/{id}` | [Your own labels](ORGANISING.md#labels). `GET` also gives how many threads each is on, and how many of those are unread |
+| `POST /labels:restore` | [Undoes deleting a label](CLIENT-NEEDS.md#undoing-a-deleted-label). Its `id` is in the body, as AWS can't have `{id}:restore` in a path |
 | `GET`, `POST`, `PATCH`, `DELETE /rules` | [Rules](RULES.md#the-stored-form), with their steps and descriptions, in one list for [each trigger](RULES.md#order-and-stop). Each gives [`enabled`](RULES.md#turning-a-rule-off), a `problem` if something it needs has gone, and how many threads it put in `trash` or `spam` that are still there. With them, but not in a list, come [those that run after everything](RULES.md#after-everything). `POST /rules/{id}:apply` runs [the actions you name](RULES.md#making-one) over mail already here |
 | `GET`, `POST /rules:starting` | [The starting rules](RULES.md#when-starting-rules-change), and which of them have changed or are new for this account, whether you edited yours, and what changed. `POST` answers one ID with `take` or `leave`. Startup says if any wait for an answer, and if one has `security: true` |
 | `GET /modules` | The [modules](MODULES.md) there are, with the values and arguments of each, and [which are off](MODULES.md#turning-a-plugin-off), for making rules |
@@ -52,6 +53,10 @@ All under `/v1/accounts/{acct}` except the first five.
   - **A repeat changes nothing, and gets the threads as they are now,** not the first reply again. So it can't undo what
     came between, and core keeps no copy of subjects and names.
   - After an error in the 500s, or no answer, the change may have been made. The client sends it again with the same key.
+  - **`POST /labels` is the same** (5.5). A repeat gets the label that the first made, as it is now, with `deleted` if it was
+    deleted since. A request that was refused isn't remembered.
+  - **`labels:restore` takes no key,** as it does nothing to a label that isn't deleted. `PATCH` and `DELETE` take none either.
+    So a repeat that comes late, after another change, can undo that.
 - **Undo** is the client sending the opposite change. Results include the previous labels and state
   to make that possible.
 - **Startup gives the places,** with the words, icon, tab and order of each. So a client can handle one it has never
@@ -64,14 +69,15 @@ All under `/v1/accounts/{acct}` except the first five.
   page can have fewer than 50, or none, and `more` still be true. A `before` that core couldn't have made is a 400, and one
   from another list only says where to start.
 - **So far**, `GET /threads` takes `list`, which has to be a place, `all` or `unread`, and `before`. Any other list is a 400.
-  Labels of your own come in 5.5, `at` when a client needs to go to a date, and `fields` when one needs that (the owner,
+  Labels of your own come in part 2 of 5.5, `at` when a client needs to go to a date, and `fields` when one needs that (the owner,
   2026-12-30). `GET /threads/{id}` takes `content` and `before`. Startup gives who the caller is, by ID and name (2.4), and each account's name,
   language, [how many threads](CLIENT-NEEDS.md#totals-for-each-place) each place has and how many of them are unread (10.4),
   and the first page of its inbox. It also gives [the types](#message-types)
-  and which [words](#languages) there are (3.9), and [the places](ORGANISING.md#places) (5.2).
+  and which [words](#languages) there are (3.9), and [the places](ORGANISING.md#places) (5.2). Of each account's own labels
+  it gives the `id` and `name` (5.5), in the order of their names, and no counts, as those take a query for each label.
 - **So far** (5.2), `threads:modify` takes up to 10 threads, each once, with either `place`, to move it, or `read`. A place
   has a field of its own, as a thread that core gives has, so nobody can ask for two or for none (the owner, 2026-12-31).
-  Labels to put on and take off get theirs in 5.5. All the changes are saved together, or none is. A thread that isn't
+  Labels to put on and take off get theirs in part 2 of 5.5. All the changes are saved together, or none is. A thread that isn't
   there has the `problem` `notFound` in its result, and one that [a newer message](ORGANISING.md#moving-a-thread-that-has-just-changed)
   kept from moving has `conflict`. For each of the others the reply has all
   that a list shows, as it may have changed in other ways since the client looked. If other changes keep getting in the way,
@@ -242,7 +248,7 @@ empty for the whole body. The statuses so far:
 | 400 | `invalidRequest` |
 | 403 | `forbidden` |
 | 404 | `notFound` |
-| 409 | `conflict` |
+| 409 | `conflict`, or `overQuota` if the account has as many of something as it can |
 | 500 | `serverFail` |
 
 **AWS answers some requests itself,** before they reach core: 401 if there is no login token or it has expired, 403 if
@@ -315,6 +321,9 @@ Claiming an address for an account is an operator command in 0.1.
 Done in test (step 10.3). One AppSync Events channel for each account. After each commit core
 publishes the IDs of the threads that changed, and nothing else: `{"threads":["â€¦"]}`.
 
+- **With no threads, `{"threads":[]}`, something else that startup gives has changed** (5.5): so far, the account's own
+  labels. A client asks for startup again. The web app does already, as it takes such a message to mean that core can't say
+  which threads changed.
 - **Startup gives each account's `liveChannel`,** the whole name to listen to. A client uses it as it is, and takes it from
   each new startup, as it can change. [`getClient`](#how-a-client-connects) gives where to connect, and
   [openapi.yaml](../../../api/openapi.yaml) says how.
@@ -326,7 +335,7 @@ publishes the IDs of the threads that changed, and nothing else: `{"threads":["â
 - **Core sends after the transaction has gone through, and before it answers the call.** Sent earlier, a client could fetch
   the thread before it had changed. Sent after the answer, AWS could stop the function first. It waits a second at most,
   so that is the most it can add to a call. An error is logged, without an account or a thread, and the change stands.
-- **Nothing is sent** for a repeat, for a change that wasn't saved, or when no answer said whether it was. Nor is it for
+- **Nothing is sent** for a repeat or anything else that changes nothing, for a change that wasn't saved, or when no answer said whether it was. Nor is it for
   what no client shows: a change of only [thread keys](TYPE-CONTRACT.md#how-core-finds-the-thread), the made-up rows, and the
   operator's commands.
 - **Someone who loses access can hear thread IDs for up to 24 hours,** as an open connection isn't checked again. Accepted
