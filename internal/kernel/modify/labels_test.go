@@ -16,6 +16,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownlabels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/repeats"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/rules"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/threads/threadstest"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
@@ -148,6 +149,38 @@ func TestANewMessageKeepsTheLabels(t *testing.T) {
 			})
 		})
 	}
+}
+
+// What a person takes off, no rule puts back, until the person does.
+func TestByHandWinsOverRules(t *testing.T) {
+	put := func(action string) rules.Rule {
+		ref := func(name string) any { return map[string]any{"ref": name} }
+		message := map[string]any{"message": ref("trigger.message")}
+		return rules.Rule{ID: "r", Steps: []rules.Step{
+			{Run: "findThread", Args: message},
+			{Do: "joinThread", Args: map[string]any{"message": ref("trigger.message"), "thread": ref("findThread.thread")}},
+			{Do: action, Args: map[string]any{"thread": ref("joinThread.thread"), "label": map[string]any{"id": "flagged"}}},
+		}}
+	}
+	was := rules.Starting
+	defer func() { rules.Starting = was }()
+	rules.Starting = []rules.Rule{put("labelThread")}
+	w := newWorld(t, "a1", dynamotest.NewTable(t, dynamotest.Faults{}))
+	id := w.said("c", in, start).ThreadID
+	next := func(want ...string) {
+		t.Helper()
+		w.said("c", in, start.Add(time.Minute))
+		shown, err := lists.Show(w.account, w.row(rows.ThreadKey(w.account, id)))
+		if err != nil || !slices.Equal(on(shown), want) {
+			t.Errorf("the labels are %q, not %q: %v", on(shown), want, err)
+		}
+	}
+	next("flagged")
+	w.one("k1", Change{Thread: id, TakeOff: []string{"flagged"}})
+	next()
+	w.one("k2", Change{Thread: id, PutOn: []string{"flagged"}})
+	rules.Starting = []rules.Rule{put("unlabelThread")}
+	next("flagged")
 }
 
 func TestTheMostLabels(t *testing.T) {

@@ -95,7 +95,7 @@ compare totals. Core's tests after a deployment write them, and store the one me
 
 | PK (after `A#<acct>#`) | SK | |
 | --- | --- | --- |
-| `T#<thread>` | `META` | Subject, people shown, preview, summary with [which summariser made it](RULES.md#summaries), its language and which messages it was made from, [labels](ORGANISING.md#labels), its place among them, each with who put it on and when; its [timer](RULES.md#timers), with `at`, `next` and who set it; its [tags](RULES.md#tags), up to 50; labels taken off by hand; [`open`](ORGANISING.md#messages-to-be-done), and the last message [each rule added](RULES.md#adding-a-message); `senderKind` and `about`, [`onlyFrom`](#trash-spam-and-new-mail), `unread`, `lastAt`, `count`, [`arrived`](#read-state), `types` (how many of each), `purging`, `contentRev`, `rev` |
+| `T#<thread>` | `META` | Subject, people shown, preview, summary with [which summariser made it](RULES.md#summaries), its language and which messages it was made from, [labels](ORGANISING.md#labels), its place among them, each with who put it on and when; its [timer](RULES.md#timers), with `at`, `next` and who set it; its [tags](RULES.md#tags), up to 50; `takenOff`, a list of the [labels](ORGANISING.md#labels) taken off by hand, which no rule puts back; [`open`](ORGANISING.md#messages-to-be-done), and the last message [each rule added](RULES.md#adding-a-message); `senderKind` and `about`, [`onlyFrom`](#trash-spam-and-new-mail), `unread`, `lastAt`, `count`, [`arrived`](#read-state), `types` (how many of each), `purging`, `contentRev`, `rev` |
 | `T#<thread>` | `M#<sortAt>#<msg>` | Membership, with the message's number, `arrived`, if it came in. The time has 15 digits here |
 | `M#<msg>` | `META` | Envelope fields, `variables` among them, [what modules gave](MODULES.md#keeping-results) with the questions and answers (up to 40 KB), the type's `audience` and `untilDone` when committed, whether [its rules are still to run](RULES.md#after-you-save-or-send), read state, thread, for one of yours [`wantedThread` and `answers`](CLIENT-NEEDS.md#which-thread-a-message-of-yours-goes-in), and while it is leaving [what the rules chose when you pressed Send](RULES.md#before-a-message-goes), file list, content in use, vector count, the last 20 `deliveryId`s, [what the rules decided](RULES.md#actions) and which rule for each, [`done`](ORGANISING.md#messages-to-be-done) with who (you or a rule's ID) and when, the rule that wrote it if one did, for a private message how many times it has been saved, `rev` |
 | `M#<msg>` | `INDEX` | What has been indexed, and when |
@@ -208,6 +208,10 @@ worst:
 | Open messages [finished by rules](RULES.md#finishing-messages), at most 2 | 2 |
 | **With those** | **99** |
 | People and address rows | what fits, and the rest by `enrich` at once afterwards |
+
+**A label that a rule puts on is checked by its own row too,** as for `threads:modify` below. That takes none of the room: a
+label that is new on the thread needs 3 rows and not 4, as it has no old ones. So the labels that were there and those that are
+there after are together at most 9. A label that a rule can't put on is looked up without a check, so it takes no row.
 
 **It fits, with one to spare.** What the [`thread.moved`](RULES.md#after-a-thread-moves) rules do adds nothing to it.
 They share the message's limits, and only where things end up is saved: the same label and `DUE` rows. If one deletes

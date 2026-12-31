@@ -50,14 +50,16 @@ A client can then always answer "why is this here?" and "since when?".
   deleted, ignoring case as Unicode's case folding does. So `STRASSE` is taken if there is a `Straße`.
 - **An account has at most 200 labels of its own,** and the deleted ones count until the clean-up job (6.5) removes them.
 - **They have no colours for now** (the owner, 2026-12-31).
-- **By hand always wins.** Taking off a label that a rule added is remembered on the thread, and no
-  rule puts it back. Putting it on by hand clears that, and no rule takes off one you put on.
+- **By hand always wins.** Taking off a label is remembered on the thread, whoever had put it on, and no rule puts it back.
+  So undoing one that you just added counts too (the owner, 2026-12-31). Putting it on by hand clears that, and no rule takes
+  off one you put on.
 - **Built-in labels are part of core's release,** in one data file. They aren't stored for each account, so adding one needs
   no change to stored data. They can't be deleted or renamed.
 - **`flagged` is a built-in label** that you or a rule can put on, and doesn't count towards the 9.
 - **`sent`, `drafts`, `unread` and `all`** are built-in labels only core puts on, worked out from the messages and
   the place. `all` is everything but trash and spam, and `unread` leaves those out too (the owner, 2026-12-31).
-- A rule can't add a tenth label. It is skipped, and logged.
+- A rule can't add a tenth label. It is skipped, and logged. One that the rules take off for the same message still counts, so
+  that the message [fits in its commit](DATA-MODEL.md#commits). The next message finds the room.
 - Deleting a label takes it off every thread and [person](#contacts), as a [job](DATA-MODEL.md#deleting-for-good), and
   stops the rules that use it. It never deletes mail, and [can be undone](CLIENT-NEEDS.md#undoing-a-deleted-label) for a day.
   **Until 6.5 there is no such job** (the owner, 2026-12-31): a deleted label is hidden at once, stays on its threads, where
@@ -68,7 +70,7 @@ on threads and take them off, [up to 100 threads in a call](PROTOCOL.md#calls). 
 labels, but is only in the list of that place,** as with `all` (the owner, 2026-12-31). It is back in the others when
 it leaves. A new message in a thread leaves its labels as they are.
 
-**No rule can put a label on yet.** So nothing remembers that you took one off, and that comes with the rules that can (6).
+**Rules can put labels on and take them off** (6.14), but none of core's own does.
 
 ### Labels are in the search index
 

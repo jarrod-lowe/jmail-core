@@ -19,8 +19,8 @@ that until later steps need more:
 
 - **Every account runs the rules in core's own file.** Nobody can change a rule yet, so copies would all be the same, and a
   corrected one would reach nobody. Step 6.14 gives each account its copy.
-- **There are all the [comparisons](#conditions),** but only the actions `joinThread`, `moveThread` and `setMessage` with
-  `read`, and the modules `message`, `findThread` and `thread`. They don't give `type`, `text`, `hasFile`, `arrived`,
+- **There are all the [comparisons](#conditions),** but only the actions `joinThread`, `moveThread`,
+  `labelThread`, `unlabelThread` and `setMessage` with `read`, and the modules `message`, `findThread` and `thread`. They don't give `type`, `text`, `hasFile`, `arrived`,
   `canSummarise`, `isNew`, `hasOpen` or a timer yet. A step with anything unknown ends its rule, and is logged with the rule's ID.
 - **If the rules' code crashes, an error is logged,** and there is no alarm until step 8.5.
 - **The row of a message says which rule chose its thread, `threadBy`, and which its place, `placeBy`.** Each is `core` for a
@@ -403,7 +403,7 @@ use it for anything, and [doesn't stop a risky one](#what-core-doesnt-stop).
 | --- | --- | --- | --- | --- | --- |
 | [`joinThread`](#joining-a-thread) | `message` | `thread`: by reference, or picked, or `new` | The first that can be done decides | – | No |
 | [`tagThread`](#tags) | `thread` | `value`: one that a module gave. Later, [`key`](#tags) | All are added, up to 4 | – | Yes |
-| `labelThread` | `thread` | `label` | For each label, the first to put it on or take it off decides | One you took off stays off | Yes |
+| `labelThread` | `thread` | `label` | For each label, the first to put it on or take it off decides, even if that changes nothing | One you took off stays off | Yes |
 | `unlabelThread` | `thread` | `label` | The same | **Takes off only one that a rule put on** | Yes |
 | [`moveThread`](#when-your-rule-moves-a-thread) | `thread` | `place`. **It [cancels the thread's timer](#moving-a-thread-cancels-its-timer)** | The first that can be done decides | A rule for a later message or time can move it again | Yes, if still in `inbox` |
 | [`setTimer`](#timers) | `thread` | `at`, and perhaps `next`. **A [later move cancels it](#moving-a-thread-cancels-its-timer)** | The first that can be done decides | A rule for a later message or time can set another | Yes, with the move, or [for `thread.moved`](#making-one) |
@@ -427,7 +427,9 @@ an action does, or where a value came from, and never by whose rule it is** (pro
   message](ORGANISING.md#moving-a-thread-that-has-just-changed) works out its place again.
 - **`labelThread`, `unlabelThread` and `moveThread` are one mechanism underneath,** as a place is a label. They have
   their own verbs because labels add up, and moving has options and guards. A rule can't put on a tenth
-  [label](ORGANISING.md#labels). It is skipped, and logged.
+  [label](ORGANISING.md#labels), nor one that was deleted or that you took off. It is skipped, and logged. **If the thread ends
+  up in `spam`, no rule changes its labels.** When [a move runs the rules again](ORGANISING.md#moving-a-thread-that-has-just-changed),
+  they decide only its place.
 - **`notify phone=true` also notifies about what a rule filed elsewhere,** and about a sender that "people only"
   leaves out. A device set to nothing stays silent, and nothing is ever sent for spam or for what is already read.
 

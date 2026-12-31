@@ -482,7 +482,7 @@ func (a *attempt) label(ctx context.Context, n int, c Change, thread rows.Item) 
 	after = thread
 	for _, id := range c.TakeOff {
 		if lists.Has(after, id) {
-			after, changes = lists.TakeOff(after, id), true
+			after, changes = lists.TakeOff(after, id, lists.ByYou), true
 		}
 	}
 	puts := false
