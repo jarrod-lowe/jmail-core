@@ -13,6 +13,9 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
+// MaxBatch is the most rows that ReadBatch can read, as DynamoDB says.
+const MaxBatch = 100
+
 const (
 	batchTries = 5
 	batchWait  = 20 * time.Millisecond // before the second try. It doubles each time

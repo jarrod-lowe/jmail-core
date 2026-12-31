@@ -106,7 +106,7 @@ func TestLabels(t *testing.T) {
 	}
 }
 
-// Nothing puts a label on a thread yet, so this uses a list that has some: a label's counts are those of its list.
+// A label's counts are those of its list.
 func TestLabelsHaveTheCountsOfTheirLists(t *testing.T) {
 	reply := send(t, &member{t: t, accounts: []string{"a1"}}, getLabels, claims())
 	apitest.Check(t, "listLabels", reply)

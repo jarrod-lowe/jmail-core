@@ -368,8 +368,8 @@ type CoreDeleteLabelRequest struct {
 
 // DeleteLabel sends DELETE /v1/accounts/{acct}/labels/{label}. The call takes a login token of people with the scope api: see LoggedInAs.
 //
-// Nothing shows the label from then on, and `labels:restore` brings it back. No thread changes. A label that is deleted
-// already gets the same answer. One that was never there gets a 404, and so does an account that isn't the caller's.
+// No list of labels has it from then on, and `labels:restore` brings it back. No thread changes, so those that it is on
+// still have its ID. A label that is deleted already gets the same answer. One that was never there gets a 404, and so does an account that isn't the caller's.
 //
 // A 409 means that other changes kept getting in the way, and nothing was changed: try again.
 func (c CoreClient) DeleteLabel(request CoreDeleteLabelRequest) *deploytest.Reply {
@@ -496,7 +496,8 @@ type CoreListThreadsRequest struct {
 //
 // Gives up to 50, the one with the latest message first, and with `before` the next ones. Reading on until `more` is
 // false gives each thread of the list once. A thread that gets a message meanwhile goes to the front, so the first page
-// has it when it is asked for again. An account that isn't the caller's gets a 404, and a list that there isn't a 400.
+// has it when it is asked for again. An account that isn't the caller's gets a 404, and so does one of its own labels
+// that isn't there or is deleted. Any other list that there isn't gets a 400.
 func (c CoreClient) ListThreads(request CoreListThreadsRequest) *deploytest.Reply {
 	return c.client.Send(deploytest.Request{
 		Call:   "listThreads",
@@ -552,8 +553,8 @@ type CoreModifyThreadsRequest struct {
 
 // ModifyThreads sends POST /v1/accounts/{acct}/threads:modify. The call takes a login token of people with the scope api: see LoggedInAs.
 //
-// Each thread has `place`, to move it there, or `read`, or both. The reply gives each one as it is now, which may not be
-// as asked.
+// Each thread has at least one of `place`, to move it there, `read`, `putOn` and `takeOff`. The reply gives each one as
+// it is now, which may not be as asked.
 //
 // A thread is in one place at a time. To undo a move, move it back to where it was, which is `from` in its new place's
 // label. A thread that is in the place already stays as it is.
@@ -561,8 +562,16 @@ type CoreModifyThreadsRequest struct {
 // A thread is unread if the newest message that came in is, so that is the message that `read` marks. Its other messages
 // stay as they are, and so does a thread that no message came to.
 //
-// If a thread isn't there, or can't move because a newer message has come in, its result has a `problem`, and nothing of
-// its change is made. The others still change. An account that isn't the caller's gets a 404.
+// A thread can have `flagged` and up to 9 of the account's own labels. The deleted ones count, until they are taken off.
+// Putting on a label that is on already changes nothing, nor does taking off one that isn't. A thread keeps its
+// labels in trash and spam, but isn't in their lists there.
+//
+// If a thread isn't there, can't move because a newer message has come in, or would have too many labels, its result has
+// a `problem`, and nothing of its change is made. The others still change. An account that isn't the caller's gets a
+// 404.
+//
+// A 400 names each label that can't be put on or taken off, such as `/threads/0/putOn/1`, and then nothing is changed.
+// Only if a label was deleted while the call ran can some of the threads have it.
 //
 // The changes to one thread are saved together, but those to many threads in several steps. So after an error in the
 // 500s, no answer, or a 409 with no `fields`, some of them may be saved. Send the same request again with the same

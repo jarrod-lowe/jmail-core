@@ -232,3 +232,114 @@ func TestModifyThreadsThatRunsOutOfTime(t *testing.T) {
 		t.Errorf("sent again, the reply is %#v, with the error %v", reply, err)
 	}
 }
+
+func TestModifyThreadsPutsLabelsOn(t *testing.T) {
+	w := threadstest.New(t, "a1")
+	id := w.Store(saying("Hello", ""), nil).ThreadID
+	travel, shops := newLabel(t, w, "l1", "Travel"), newLabel(t, w, "l2", "Shops")
+	put := func(key, change string) calls.ModifiedThread {
+		t.Helper()
+		reply := change1(t, w, key, id, change)
+		var got calls.ModifiedThreads
+		if err := json.Unmarshal([]byte(reply.Body), &got); err != nil || reply.Status != http.StatusOK || len(got.Threads) != 1 {
+			t.Fatalf("the reply is %d %s", reply.Status, reply.Body)
+		}
+		return got.Threads[0]
+	}
+	both := fmt.Sprintf(`"putOn":[%q,"flagged"]`, travel)
+	got := put("k1", both)
+	if got.Problem != nil || len(got.Thread.Labels) != 3 || got.Thread.Labels[0].Id != "flagged" || got.Thread.Labels[0].By != "you" ||
+		got.Thread.Labels[2].Id != travel || got.Thread.Labels[2].From != nil {
+		t.Fatalf("the result is %+v", got)
+	}
+	counts := func(what, id string, total int64) {
+		t.Helper()
+		for _, l := range labelsOf(t, w) {
+			if string(l.Id) == id && (l.Total != total || l.Unread != total) {
+				t.Errorf("%s: the label has %d threads, %d of them unread", what, l.Total, l.Unread)
+			}
+		}
+	}
+	list := func(what, list string, want int) {
+		t.Helper()
+		reply := sendWith(t, newReader(t, w), getThreads, "list="+list, claims())
+		apitest.Check(t, "listThreads", reply)
+		if reply.Status != http.StatusOK || strings.Count(reply.Body, `"rev"`) != want {
+			t.Errorf("%s: the list %s is %d %s", what, list, reply.Status, reply.Body)
+		}
+	}
+	counts("on", travel, 1)
+	counts("on", shops, 0)
+	list("on", travel, 1)
+	list("on", "flagged", 1)
+	list("on", shops, 0)
+	put("k2", `"place":"trash","arrived":1`)
+	counts("in the trash", travel, 0)
+	list("in the trash", travel, 0)
+	put("k3", `"place":"inbox","arrived":1`)
+	counts("out of the trash", travel, 1)
+
+	labelCall(t, w, removeLabel, travel, "", "")
+	if reply := change1(t, w, "k1", id, both); reply.Status != http.StatusOK {
+		t.Errorf("a repeat from before the label was deleted: the reply is %d %s", reply.Status, reply.Body)
+	}
+	wrong := func(names ...string) string {
+		for i, name := range names {
+			names[i] = `{"in":"body","name":"/threads/0/` + name + `"}`
+		}
+		return `{"error":{"fields":[` + strings.Join(names, ",") + `],"kind":"invalidRequest"}}`
+	}
+	none := "lb_" + strings.Repeat("a", 26)
+	for what, tc := range map[string]struct{ change, body string }{
+		"a deleted one":              {fmt.Sprintf(`"putOn":[%q]`, travel), wrong("putOn/0")},
+		"one that isn't there":       {fmt.Sprintf(`"putOn":["flagged",%q],"takeOff":[%q]`, none, none[:28]), wrong("putOn/1", "takeOff/0")},
+		"a place":                    {`"putOn":["desk"],"takeOff":["inbox"]`, wrong("putOn/0", "takeOff/0")},
+		"what core works out":        {`"putOn":["unread"],"takeOff":["all"]`, wrong("putOn/0", "takeOff/0")},
+		"no such label":              {`"putOn":["nowhere"]`, wrong("putOn/0")},
+		"one twice":                  {`"takeOff":["flagged","flagged"]`, wrong("takeOff/1")},
+		"one on and off":             {`"putOn":["flagged"],"takeOff":["flagged"]`, wrong("takeOff/0")},
+		"a move with no number, too": {`"putOn":["flagged"],"place":"now"`, wrong("arrived")},
+	} {
+		if reply := change1(t, w, "wrong", id, tc.change); reply.Status != http.StatusBadRequest || reply.Body != tc.body {
+			t.Errorf("%s: the reply is %d %s", what, reply.Status, reply.Body)
+		}
+	}
+	if reply := change1(t, w, "wrong", id, `"putOn":[]`); reply.Status != http.StatusBadRequest || !strings.Contains(reply.Body, `"/threads/0/putOn"`) {
+		t.Errorf("no labels: the reply is %d %s", reply.Status, reply.Body)
+	}
+	if got := put("k4", fmt.Sprintf(`"takeOff":[%q,"flagged"]`, travel)); len(got.Thread.Labels) != 1 {
+		t.Errorf("the labels are still %+v", got.Thread.Labels)
+	}
+}
+
+// change1 changes one thread, as the member of the world's account.
+func change1(t *testing.T, w *threadstest.World, key, id, what string) apitest.Reply {
+	t.Helper()
+	return change(t, newReader(t, w), "a1", key, fmt.Sprintf(`{"threads":[{"id":%q,%s}]}`, id, what))
+}
+
+func labelsOf(t *testing.T, w *threadstest.World) []calls.Label {
+	t.Helper()
+	var got calls.LabelList
+	if err := json.Unmarshal([]byte(labelCall(t, w, getLabels, "", "", "").Body), &got); err != nil {
+		t.Fatal(err)
+	}
+	return got.Labels
+}
+
+func TestModifyThreadsWithTooManyLabels(t *testing.T) {
+	w := threadstest.New(t, "a1")
+	id := w.Store(saying("Hello", ""), nil).ThreadID
+	ids := make([]string, 10)
+	for i := range ids {
+		ids[i] = `"` + newLabel(t, w, fmt.Sprint("l", i), fmt.Sprint("Label ", i)) + `"`
+	}
+	reply := change1(t, w, "k1", id, `"read":true,"arrived":1,"putOn":[`+strings.Join(ids, ",")+`]`)
+	var got calls.ModifiedThreads
+	if err := json.Unmarshal([]byte(reply.Body), &got); err != nil || reply.Status != http.StatusOK {
+		t.Fatalf("the reply is %d %s", reply.Status, reply.Body)
+	}
+	if r := got.Threads[0]; r.Problem == nil || *r.Problem != calls.ModifiedThreadProblemTooManyLabels || !r.Thread.Unread || len(r.Thread.Labels) != 1 {
+		t.Errorf("the result is %+v", r)
+	}
+}

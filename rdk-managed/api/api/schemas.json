@@ -1195,7 +1195,7 @@
         },
         "List": {
           "maxLength": 32,
-          "pattern": "^[a-z][a-zA-Z0-9]*$",
+          "pattern": "^[a-z][a-zA-Z0-9_]*$",
           "type": "string"
         }
       },
@@ -1556,6 +1556,11 @@
         "name"
       ],
       "type": "object"
+    },
+    "schema.LabelOnThread": {
+      "maxLength": 32,
+      "pattern": "^[a-z][a-zA-Z0-9_]*$",
+      "type": "string"
     },
     "schema.LabelText": {
       "maxLength": 60,
@@ -1928,7 +1933,8 @@
         "problem": {
           "enum": [
             "notFound",
-            "conflict"
+            "conflict",
+            "tooManyLabels"
           ],
           "type": "string"
         },
@@ -2138,8 +2144,24 @@
           "pattern": "^[a-z][a-zA-Z0-9]*$",
           "type": "string"
         },
+        "putOn": {
+          "items": {
+            "$ref": "#/$defs/schema.LabelOnThread"
+          },
+          "maxItems": 10,
+          "minItems": 1,
+          "type": "array"
+        },
         "read": {
           "type": "boolean"
+        },
+        "takeOff": {
+          "items": {
+            "$ref": "#/$defs/schema.LabelOnThread"
+          },
+          "maxItems": 10,
+          "minItems": 1,
+          "type": "array"
         }
       },
       "required": [
@@ -2179,7 +2201,7 @@
           "type": "string"
         },
         "id": {
-          "pattern": "^[a-z][a-zA-Z0-9]*$",
+          "pattern": "^[a-z][a-zA-Z0-9_]*$",
           "type": "string"
         }
       },

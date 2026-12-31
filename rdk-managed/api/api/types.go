@@ -181,7 +181,7 @@ const (
 type Label struct {
 	Id   LabelId   `json:"id"`
 	Name LabelText `json:"name"`
-	// How many threads it is on
+	// How many threads it is on, less those in trash or spam
 	Total int64 `json:"total"`
 	// How many of those are unread
 	Unread int64 `json:"unread"`
@@ -216,6 +216,11 @@ type LabelName struct {
 	Id   LabelId   `json:"id"`
 	Name LabelText `json:"name"`
 }
+
+// LabelOnThread is components.schemas.LabelOnThread in the API's document.
+//
+// The ID of a label that a person can put on a thread
+type LabelOnThread string
 
 // LabelText is components.schemas.LabelText in the API's document.
 //
@@ -447,7 +452,8 @@ type ModifiedThread struct {
 	Thread *ListedThread `json:"thread,omitzero"`
 	// `notFound` means that there is no such thread, and then there is no `thread` either. `conflict` means that it didn't
 	// move, as messages had come in that the client didn't know of: any at all to move it to `trash` or `spam`, or more
-	// than 100. With any `problem`, nothing of the thread's change was made
+	// than 100. `tooManyLabels` means that it would have had more than 9 of the account's own labels. With any
+	// `problem`, nothing of the thread's change was made
 	Problem *ModifiedThreadProblem `json:"problem,omitzero"`
 }
 
@@ -455,13 +461,15 @@ type ModifiedThread struct {
 //
 // `notFound` means that there is no such thread, and then there is no `thread` either. `conflict` means that it didn't
 // move, as messages had come in that the client didn't know of: any at all to move it to `trash` or `spam`, or more
-// than 100. With any `problem`, nothing of the thread's change was made
+// than 100. `tooManyLabels` means that it would have had more than 9 of the account's own labels. With any
+// `problem`, nothing of the thread's change was made
 type ModifiedThreadProblem string
 
 // The values of ModifiedThreadProblem.
 const (
-	ModifiedThreadProblemNotFound ModifiedThreadProblem = "notFound"
-	ModifiedThreadProblemConflict ModifiedThreadProblem = "conflict"
+	ModifiedThreadProblemNotFound      ModifiedThreadProblem = "notFound"
+	ModifiedThreadProblemConflict      ModifiedThreadProblem = "conflict"
+	ModifiedThreadProblemTooManyLabels ModifiedThreadProblem = "tooManyLabels"
 )
 
 // ModifiedThreads is components.schemas.ModifiedThreads in the API's document.
@@ -579,7 +587,7 @@ type Startup struct {
 
 // ThreadChange is components.schemas.ThreadChange in the API's document.
 //
-// A change to one thread. It has `place` or `read`, or both
+// A change to one thread. It has at least one of `place`, `read`, `putOn` and `takeOff`
 type ThreadChange struct {
 	// The thread to change
 	Id string `json:"id"`
@@ -594,6 +602,11 @@ type ThreadChange struct {
 	// or if more than 100 messages came in. Marking read marks only the last one that the client had, and the thread
 	// stays unread
 	Arrived *int64 `json:"arrived,omitzero"`
+	// The labels to put on it, each once: the IDs of the account's own, or `flagged`. None can be a deleted one, a place,
+	// or one that is in `takeOff` too
+	PutOn []LabelOnThread `json:"putOn,omitzero"`
+	// The labels to take off it, each once, as in `putOn`. One that is deleted can be taken off
+	TakeOff []LabelOnThread `json:"takeOff,omitzero"`
 }
 
 // ThreadChanges is components.schemas.ThreadChanges in the API's document.
@@ -608,7 +621,8 @@ type ThreadChanges struct {
 //
 // A label that is on a thread, and how it got there
 type ThreadLabel struct {
-	// The label's ID
+	// The label's ID. It can be that of one of the account's own that is deleted, or a new one of core's. So a client
+	// leaves out what it doesn't know
 	Id string `json:"id"`
 	// Who put it on. `you` is anybody with access to the account, and `core` is this service itself. Any other is the ID
 	// of a rule

@@ -38,6 +38,7 @@ type world struct {
 	account string
 	client  *dynamodb.Client
 	heard   *committest.Heard
+	labels  []string // the IDs of the account's own
 }
 
 func newWorld(t *testing.T, account string, dynamo http.Handler) *world {
@@ -211,12 +212,20 @@ func (w *world) check(unread int, threads ...string) {
 	w.Helper()
 	unreads := 0
 	in := map[string]map[string]rows.Item{} // the threads that should be in each list
+	for _, l := range w.labels {
+		in[l] = nil
+	}
+	for _, l := range labels.BuiltIn {
+		in[l.ID] = nil
+	}
 	for _, id := range threads {
 		thread := w.row(rows.ThreadKey(w.account, id))
-		var places []string
+		var places, others []string
 		for label := range thread["labels"].(*types.AttributeValueMemberM).Value {
 			if labels.IsPlace(label) {
 				places = append(places, label)
+			} else {
+				others = append(others, label)
 			}
 		}
 		if len(places) != 1 {
@@ -226,7 +235,11 @@ func (w *world) check(unread int, threads ...string) {
 		if is(thread["unread"]) {
 			unreads++
 		}
-		for list, isIn := range map[string]bool{places[0]: true, "all": !hidden, "unread": !hidden && is(thread["unread"])} {
+		isIn := map[string]bool{places[0]: true, "all": !hidden, "unread": !hidden && is(thread["unread"])}
+		for _, label := range others {
+			isIn[label] = !hidden
+		}
+		for list, isIn := range isIn {
 			if in[list] == nil {
 				in[list] = map[string]rows.Item{}
 			}
@@ -244,8 +257,8 @@ func (w *world) check(unread int, threads ...string) {
 	if unreads != unread {
 		w.Errorf("%d threads are unread, not %d", unreads, unread)
 	}
-	for _, label := range labels.BuiltIn {
-		w.checkList(label.ID, in[label.ID])
+	for list, threads := range in {
+		w.checkList(list, threads)
 	}
 }
 

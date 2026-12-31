@@ -1233,7 +1233,7 @@
             "$ref": "#/components/schemas/LabelText"
           },
           "total": {
-            "description": "How many threads it is on",
+            "description": "How many threads it is on, less those in trash or spam",
             "examples": [
               2
             ],
@@ -1323,6 +1323,15 @@
           "name"
         ],
         "type": "object"
+      },
+      "LabelOnThread": {
+        "description": "The ID of a label that a person can put on a thread",
+        "examples": [
+          "flagged"
+        ],
+        "maxLength": 32,
+        "pattern": "^[a-z][a-zA-Z0-9_]*$",
+        "type": "string"
       },
       "LabelText": {
         "description": "What the label is called, as plain text. No other label of the account has the same, whatever the capital letters",
@@ -2046,10 +2055,11 @@
             "type": "string"
           },
           "problem": {
-            "description": "`notFound` means that there is no such thread, and then there is no `thread` either. `conflict` means that it didn't\nmove, as messages had come in that the client didn't know of: any at all to move it to `trash` or `spam`, or more\nthan 100. With any `problem`, nothing of the thread's change was made\n",
+            "description": "`notFound` means that there is no such thread, and then there is no `thread` either. `conflict` means that it didn't\nmove, as messages had come in that the client didn't know of: any at all to move it to `trash` or `spam`, or more\nthan 100. `tooManyLabels` means that it would have had more than 9 of the account's own labels. With any\n`problem`, nothing of the thread's change was made\n",
             "enum": [
               "notFound",
-              "conflict"
+              "conflict",
+              "tooManyLabels"
             ],
             "examples": [
               "notFound"
@@ -2650,7 +2660,7 @@
       },
       "ThreadChange": {
         "additionalProperties": false,
-        "description": "A change to one thread. It has `place` or `read`, or both",
+        "description": "A change to one thread. It has at least one of `place`, `read`, `putOn` and `takeOff`",
         "properties": {
           "arrived": {
             "description": "The `arrived` of the thread as the client has it. Moving it needs this, and so does marking it read. Otherwise it\ncounts for nothing. If more has come in since, a move is made as though that came just after it. So the thread may\nbe somewhere else than was asked for: look at its `place` in the answer. But it doesn't move to `trash` or `spam`,\nor if more than 100 messages came in. Marking read marks only the last one that the client had, and the thread\nstays unread\n",
@@ -2680,12 +2690,40 @@
             "pattern": "^[a-z][a-zA-Z0-9]*$",
             "type": "string"
           },
+          "putOn": {
+            "description": "The labels to put on it, each once: the IDs of the account's own, or `flagged`. None can be a deleted one, a place,\nor one that is in `takeOff` too\n",
+            "examples": [
+              [
+                "flagged"
+              ]
+            ],
+            "items": {
+              "$ref": "#/components/schemas/LabelOnThread"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "type": "array"
+          },
           "read": {
             "description": "Whether to mark it read or unread",
             "examples": [
               true
             ],
             "type": "boolean"
+          },
+          "takeOff": {
+            "description": "The labels to take off it, each once, as in `putOn`. One that is deleted can be taken off",
+            "examples": [
+              [
+                "lb_mfrggzdfmztwq2lknnwg23tpob"
+              ]
+            ],
+            "items": {
+              "$ref": "#/components/schemas/LabelOnThread"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "type": "array"
           }
         },
         "required": [
@@ -2758,11 +2796,11 @@
             "type": "string"
           },
           "id": {
-            "description": "The label's ID",
+            "description": "The label's ID. It can be that of one of the account's own that is deleted, or a new one of core's. So a client\nleaves out what it doesn't know\n",
             "examples": [
               "archive"
             ],
-            "pattern": "^[a-z][a-zA-Z0-9]*$",
+            "pattern": "^[a-z][a-zA-Z0-9_]*$",
             "type": "string"
           }
         },
@@ -3743,7 +3781,7 @@
     },
     "/v1/accounts/{acct}/labels/{label}": {
       "delete": {
-        "description": "Nothing shows the label from then on, and `labels:restore` brings it back. No thread changes. A label that is deleted\nalready gets the same answer. One that was never there gets a 404, and so does an account that isn't the caller's.\n\nA 409 means that other changes kept getting in the way, and nothing was changed: try again.\n",
+        "description": "No list of labels has it from then on, and `labels:restore` brings it back. No thread changes, so those that it is on\nstill have its ID. A label that is deleted already gets the same answer. One that was never there gets a 404, and so does an account that isn't the caller's.\n\nA 409 means that other changes kept getting in the way, and nothing was changed: try again.\n",
         "operationId": "deleteLabel",
         "responses": {
           "204": {
@@ -3982,18 +4020,18 @@
     },
     "/v1/accounts/{acct}/threads": {
       "get": {
-        "description": "Gives up to 50, the one with the latest message first, and with `before` the next ones. Reading on until `more` is\nfalse gives each thread of the list once. A thread that gets a message meanwhile goes to the front, so the first page\nhas it when it is asked for again. An account that isn't the caller's gets a 404, and a list that there isn't a 400.\n",
+        "description": "Gives up to 50, the one with the latest message first, and with `before` the next ones. Reading on until `more` is\nfalse gives each thread of the list once. A thread that gets a message meanwhile goes to the front, so the first page\nhas it when it is asked for again. An account that isn't the caller's gets a 404, and so does one of its own labels\nthat isn't there or is deleted. Any other list that there isn't gets a 400.\n",
         "operationId": "listThreads",
         "parameters": [
           {
-            "description": "Which list: the ID of a place, as startup gives them, or `all` or `unread`. Those two leave out trash and spam\n",
+            "description": "Which list: the ID of a place, as startup gives them, or of one of the account's own labels, or `flagged`, `all`\nor `unread`. Threads in trash or spam are only in the lists of those two places\n",
             "example": "inbox",
             "in": "query",
             "name": "list",
             "required": true,
             "schema": {
               "maxLength": 32,
-              "pattern": "^[a-z][a-zA-Z0-9]*$",
+              "pattern": "^[a-z][a-zA-Z0-9_]*$",
               "type": "string"
             }
           },
@@ -4038,7 +4076,7 @@
             ]
           }
         ],
-        "summary": "Lists the threads of a place, of everything or of what is unread",
+        "summary": "Lists the threads of a place or a label, of everything or of what is unread",
         "tags": [
           "client"
         ]
@@ -4133,7 +4171,7 @@
         }
       ],
       "post": {
-        "description": "Each thread has `place`, to move it there, or `read`, or both. The reply gives each one as it is now, which may not be\nas asked.\n\nA thread is in one place at a time. To undo a move, move it back to where it was, which is `from` in its new place's\nlabel. A thread that is in the place already stays as it is.\n\nA thread is unread if the newest message that came in is, so that is the message that `read` marks. Its other messages\nstay as they are, and so does a thread that no message came to.\n\nIf a thread isn't there, or can't move because a newer message has come in, its result has a `problem`, and nothing of\nits change is made. The others still change. An account that isn't the caller's gets a 404.\n\nThe changes to one thread are saved together, but those to many threads in several steps. So after an error in the\n500s, no answer, or a 409 with no `fields`, some of them may be saved. Send the same request again with the same\n`Idempotency-Key`: that does the rest, changes no thread twice, and gives a result for every thread.\n\nFor 24 hours, a repeat of a request that was finished changes nothing, and gives the same result for each thread, with\nthe thread as it is then.\n\nA 409 that names `Idempotency-Key` means that the key was used for another request. A 409 with no `fields` means that\nother changes kept getting in the way, or that there was no time for all the threads.\n",
+        "description": "Each thread has at least one of `place`, to move it there, `read`, `putOn` and `takeOff`. The reply gives each one as\nit is now, which may not be as asked.\n\nA thread is in one place at a time. To undo a move, move it back to where it was, which is `from` in its new place's\nlabel. A thread that is in the place already stays as it is.\n\nA thread is unread if the newest message that came in is, so that is the message that `read` marks. Its other messages\nstay as they are, and so does a thread that no message came to.\n\nA thread can have `flagged` and up to 9 of the account's own labels. The deleted ones count, until they are taken off.\nPutting on a label that is on already changes nothing, nor does taking off one that isn't. A thread keeps its\nlabels in trash and spam, but isn't in their lists there.\n\nIf a thread isn't there, can't move because a newer message has come in, or would have too many labels, its result has\na `problem`, and nothing of its change is made. The others still change. An account that isn't the caller's gets a\n404.\n\nA 400 names each label that can't be put on or taken off, such as `/threads/0/putOn/1`, and then nothing is changed.\nOnly if a label was deleted while the call ran can some of the threads have it.\n\nThe changes to one thread are saved together, but those to many threads in several steps. So after an error in the\n500s, no answer, or a 409 with no `fields`, some of them may be saved. Send the same request again with the same\n`Idempotency-Key`: that does the rest, changes no thread twice, and gives a result for every thread.\n\nFor 24 hours, a repeat of a request that was finished changes nothing, and gives the same result for each thread, with\nthe thread as it is then.\n\nA 409 that names `Idempotency-Key` means that the key was used for another request. A 409 with no `fields` means that\nother changes kept getting in the way, or that there was no time for all the threads.\n",
         "operationId": "modifyThreads",
         "parameters": [
           {
@@ -4196,7 +4234,7 @@
             ]
           }
         ],
-        "summary": "Moves threads, or marks them read or unread",
+        "summary": "Moves threads, marks them read or unread, and puts labels on them",
         "tags": [
           "client"
         ]
