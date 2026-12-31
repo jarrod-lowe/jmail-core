@@ -63,13 +63,22 @@ in test. It moves some of goals 6, 10 and 12 ahead of the rest.
 Agreed with the owner on 2026-12-31. **"Having the rule system, running and editable via API, is far more urgent than a UI
 editor for the rules."** None of this waits for rdk. In this order:
 
-| | Step | What |
-| --- | --- | --- |
-| 1 | 6.14, part 1 | More for a rule to use, while rules still run from core's file: the rest of the [comparisons](architecture/RULES.md#conditions); in `message`, `subject`, `to`, `toCount`, `domain`, `claimedFrom` and `claimedDomain`; in `thread`, `labels` and `hasUnread` (from 6.19); `labelThread` and `unlabelThread`, with a label you took off staying off |
-| 2 | 6.14, part 2 | Each account runs its own copy of the starting rules, which also says which one each is a copy of, and its `rev`. `GET /rules` |
-| 3 | 6.14, part 3, with 6.15 | Adding, changing, ordering, turning off and deleting any rule, a starting rule included, with the checks when saving. Rules may move threads from the start |
-| 4 | 6.23 | Being offered starting rules that are new or changed. It was to be last, but steps after this one add starting rules, and an account with its own copies would never get them |
-| 5 | 6.18 | Rules that join a thread you picked |
+| | Step | What | Waits for |
+| --- | --- | --- | --- |
+| 1 | 6.14, part 1 | More for a rule to use, while rules still run from core's file: the rest of the [comparisons](architecture/RULES.md#conditions); in `message`, `subject`, `to`, `toCount`, `domain`, `claimedFrom` and `claimedDomain`; in `thread`, `labels` and `hasUnread` (from 6.19); `labelThread` and `unlabelThread`, with a label you took off staying off | |
+| 2 | 6.14, part 2 | Each account runs its own copy of the starting rules, which also says which one each is a copy of, and its `rev`. `GET /rules` | |
+| 3 | 6.14, part 3, with 6.15 | Adding, changing, ordering, turning off and deleting any rule, a starting rule included, with the checks when saving. Rules may move threads from the start | Parts 1 and 2 |
+| 4 | 6.23 | Being offered starting rules that are new or changed. It was to be last, but steps after this one add starting rules, and an account with its own copies would never get them | Part 3 |
+| 5 | 6.18 | Rules that join a thread you picked | Part 3 |
+
+**Different people can build these at once,** if each keeps to its own part of the code:
+
+- **Part 1 has what rules can use:** the engine, `internal/kernel/rules/rules.go`, which gains only the comparisons; the modules and
+  actions in `internal/kernel/intake`; and in `internal/kernel/modify`, remembering a label taken off by hand. It changes no call.
+- **Part 2 has where rules are kept:** the rows, the calls and `api/openapi.yaml`. In `intake` it changes only where the list of
+  rules comes from.
+- **Part 3 needs both,** as the checks when saving have to know every module, action and comparison there is.
+- **6.23 and 6.18 can go side by side.** 6.23 is about rules that are kept, and 6.18 about the action `joinThread`.
 
 - **There are to be no built-in rules, but for those [after everything](architecture/RULES.md#after-everything)** (the owner,
   2026-12-31). All the others are only what an account starts with.
