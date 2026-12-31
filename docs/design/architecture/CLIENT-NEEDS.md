@@ -26,7 +26,7 @@ what. **Designed** means another page says how. **Proposed** means it was missin
 | Notify a person, only while the app is open | Live updates | [To settle](#phone-notifications) | 13 |
 | **Sort new mail** | | | |
 | List what is new, with a summary | `GET /threads`, [summaries](README.md#background-work) | Designed | 3, 7 |
-| Tell a person from a shop or a machine, and what belongs together | [`senderKind` and `about`](ORGANISING.md#who-sent-it-and-what-its-about), on each message and thread | Built. Email gives neither until the rest of 5.8 | 5 |
+| Tell a person from a shop or a machine, and what belongs together | [`senderKind` and `about`](ORGANISING.md#who-sent-it-and-what-its-about), on each message and thread | Built, for email from GitHub. Email gives its own guess of `senderKind` with the rest of 5.8 | 5 |
 | Mark a thread read or unread | `read` in `threads:modify`, with [`arrived`](ORGANISING.md#moving-a-thread-that-has-just-changed). [Which messages that marks](DATA-MODEL.md#read-state) | Built | 5 |
 | Mark single messages read or unread, and leave the others alone | `messages:modify` | Built (5.6) | 5 |
 | Move a thread, or many, in one call | `place` in `threads:modify` | Built, for up to 100 | 5 |

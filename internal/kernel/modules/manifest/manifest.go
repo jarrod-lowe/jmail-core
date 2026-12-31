@@ -32,8 +32,24 @@ type Manifest struct {
 type Arg struct {
 	Key string `json:"key"`
 	Type
-	Needed bool `json:"needed"`
+	Reads  []Part `json:"reads,omitempty"` // only for a message, and only if the module gets no more than these of it
+	Needed bool   `json:"needed"`
 }
+
+// Part is something of a message that a module can ask for.
+type Part string
+
+// The parts so far. The message module gives rules the first, and no module gives them the last.
+const (
+	Subject   Part = "subject"
+	PlainText Part = "text" // without quotes and signatures
+	HTML      Part = "html" // what a client can show, if the message has it
+)
+
+var parts = []Part{Subject, PlainText, HTML}
+
+// Parts are what a module got of a message, of those that it asked for. One that the message hasn't is empty.
+type Parts map[Part]string
 
 // Variable is a value that the module gives. It can be missing.
 type Variable struct {
@@ -61,9 +77,10 @@ const (
 	Number  Kind = "number"
 	YesNo   Kind = "yesNo"
 	Choice  Kind = "choice" // one of a few texts
+	About   Kind = "about"  // a contract.About, which only a module can give
 )
 
-var kinds = []Kind{Message, Thread, Place, Labels, Text, Texts, Number, YesNo, Choice}
+var kinds = []Kind{Message, Thread, Place, Labels, Text, Texts, Number, YesNo, Choice, About}
 
 var (
 	name = regexp.MustCompile(`^[a-z][A-Za-z0-9-]{0,39}$`)
@@ -104,11 +121,23 @@ func (m Manifest) Check() error {
 		if !a.Needed { // the engine doesn't call a module if the value for one is missing
 			wrong("arg %q: one that isn't needed can't be had yet", a.Key)
 		}
+		if !areParts(a) {
+			wrong("arg %q: it reads what there isn't, or something twice, or isn't a message", a.Key)
+		}
 	}
 	for _, v := range m.Variables {
 		check("variable", v.Key, v.Type, variables)
 	}
 	return errors.Join(found...)
+}
+
+func areParts(a Arg) bool {
+	for i, part := range a.Reads {
+		if !slices.Contains(parts, part) || slices.Contains(a.Reads[:i], part) {
+			return false
+		}
+	}
+	return len(a.Reads) == 0 || a.Kind == Message
 }
 
 func (t Type) check() error {

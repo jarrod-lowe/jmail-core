@@ -12,6 +12,7 @@ import (
 
 const (
 	asksMessage = `{"run":"message","args":{"message":{"ref":"trigger.message"}}}`
+	asksGitHub  = `{"run":"github","args":{"message":{"ref":"trigger.message"}}}`
 	asksThread  = `{"run":"thread","args":{"thread":{"ref":"message.thread"}}}`
 	ifIncoming  = `{"if":["message.incoming","is",[true]]}`
 	above       = asksMessage + `,` + asksThread + `,` + ifIncoming + `,` // so what comes after is step 3
@@ -79,9 +80,9 @@ func TestTheMistakesInSteps(t *testing.T) {
 		"the arguments": {above + `{"do":"moveThread","args":{"a/b~":1,"thread":{"ref":"trigger.message"}}}`,
 			[]Mistake{{"/steps/3/args/a~1b~0", unknownArgument}, {"/steps/3/args/thread", wrongKind}, {"/steps/3/args/place", missing}}},
 		"nothing to set": {asksMessage + `,{"do":"setMessage","args":{"message":{"ref":"trigger.message"}}},` +
-			`{"do":"setMessage","args":{"message":{"ref":"trigger.message"},"about":"a"}},{"do":"setMessage"}`,
+			`{"do":"setMessage","args":{"message":{"ref":"trigger.message"},"colour":"a"}},{"do":"setMessage"}`,
 			[]Mistake{
-				{"/steps/1/args", missing}, {"/steps/2/args/about", unknownArgument}, {"/steps/2/args", missing},
+				{"/steps/1/args", missing}, {"/steps/2/args/colour", unknownArgument}, {"/steps/2/args", missing},
 				{"/steps/3/args/message", missing}, {"/steps/3/args", missing},
 			}},
 		"what can't be set": {asksMessage + `,{"do":"setMessage","args":{"message":{"ref":"trigger.message"},"read":"yes","senderKind":"robot"}},` +
@@ -99,6 +100,18 @@ func TestTheMistakesInSteps(t *testing.T) {
 			[]Mistake{
 				{"/steps/1/if/2/1", notThere}, {"/steps/1/if/2/2", wrongKind}, {"/steps/2/if/1", wrongKind}, {"/steps/3/if/2/0", wrongKind},
 			}},
+		"what a message is about": {asksGitHub + `,{"if":["github.about","exists"]},{"if":["github.about","missing"]},{"if":["github.result","is",["failed","merged"]]},` +
+			`{"do":"setMessage","args":{"message":{"ref":"trigger.message"},"about":{"ref":"github.about"}}}`, nil},
+		"what can't say what it is about": {asksGitHub + `,{"do":"setMessage","args":{"message":{"ref":"trigger.message"},"about":"a"}},` +
+			`{"do":"setMessage","args":{"message":{"ref":"trigger.message"},"about":{"key":"a"}}},` +
+			`{"do":"setMessage","args":{"message":{"ref":"trigger.message"},"about":{"id":"a"}}},` +
+			`{"do":"setMessage","args":{"message":{"ref":"trigger.message"},"about":{"ref":"github.repo"}}}`,
+			[]Mistake{
+				{"/steps/1/args/about", wrongKind}, {"/steps/2/args/about", malformed}, {"/steps/3/args/about", wrongKind}, {"/steps/4/args/about", wrongKind},
+			}},
+		"what it is about compared with something": {
+			asksGitHub + `,{"if":["github.about","is",[{"ref":"github.about"}]]},{"if":["github.about","contains",["a"]]},{"if":["github.repo","is",[{"ref":"github.about"}]]}`,
+			[]Mistake{{"/steps/1/if/1", wrongKind}, {"/steps/2/if/1", wrongKind}, {"/steps/3/if/2/0", wrongKind}}},
 		"no arguments": {`{"run":"message"}`, []Mistake{{"/steps/0/args/message", missing}}},
 		"places that it can't move to": {above + `{"do":"moveThread","args":{"thread":{"ref":"message.thread"},"place":{"id":"day"}}}`,
 			[]Mistake{{"/steps/3/args/place", needsTimer}}},

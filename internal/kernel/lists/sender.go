@@ -34,11 +34,16 @@ func SenderOf(message rows.Item) rows.Item {
 func Sender(value types.AttributeValue) (contract.SenderKind, *contract.About) {
 	from := fields(value)
 	kind := contract.SenderKind(cmp.Or(text(from[senderKind]), string(contract.SenderUnknown)))
-	if from[about] == nil {
-		return kind, nil
+	return kind, About(from[about])
+}
+
+// About reads what a message is about, in a row, or gives nil if there is nothing.
+func About(value types.AttributeValue) *contract.About {
+	if value == nil {
+		return nil
 	}
-	is := fields(from[about])
-	return kind, &contract.About{
+	is := fields(value)
+	return &contract.About{
 		Key: text(is["key"]), Name: text(is["name"]), State: contract.State(text(is["state"])), Says: text(is["says"]), Link: text(is["link"]),
 	}
 }

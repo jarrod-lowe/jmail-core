@@ -33,8 +33,8 @@ agreed earlier that day, that every account runs the rules in core's own file:
 The owner also agreed on 2026-12-31 that until later steps need more:
 
 - **There are all the [comparisons](#conditions),** but only the actions `joinThread`, `moveThread`, `labelThread`,
-  `unlabelThread` and [`setMessage`](#setting-a-field-of-the-message), and the modules `message`, `findThread` and
-  `thread`. They don't give `type`, `text`, `hasFile`, `arrived`,
+  `unlabelThread` and [`setMessage`](#setting-a-field-of-the-message), and the modules `message`, `findThread`,
+  `thread` and, since 5.8, [`github`](MODULES.md#github). They don't give `type`, `text`, `hasFile`, `arrived`,
   `canSummarise`, `isNew`, `hasOpen` or a timer yet. A step with anything unknown ends its rule, and is logged with the rule's ID.
 - **If the rules' code crashes, an error is logged,** and there is no alarm until step 8.5.
 - **The row of a message says which rule chose its thread, `threadBy`, and which its place, `placeBy`.** Each is `core` for a
@@ -480,15 +480,16 @@ and not a new action.
 | --- | --- | --- | --- |
 | `read` | `true`, or `false` | The first decides. Until 2026-12-31 it was to be only `true`, and any was enough | Marking it unread stands |
 | `senderKind` | A [kind of sender](ORGANISING.md#who-sent-it-and-what-its-about), such as `"person"` | The first decides | Can't be set by hand, only by a rule |
-| `about`, later | [What it is about](ORGANISING.md#who-sent-it-and-what-its-about), as a module for that service gave it | The first decides | The same |
+| `about` | [What it is about](ORGANISING.md#who-sent-it-and-what-its-about), by reference, as a module such as [`github`](MODULES.md#github) gave it. It can't be written in a rule | The first decides | The same |
 
 - **`read` never hides something else unread.** A thread is unread [if any message in it is](DATA-MODEL.md#read-state) (5.6), and
   the rule marks only its own, so a friend's unread email in the same thread still shows.
 - **One step can set one field or several,** and needs at least one. For each field, the first rule to set it decides, so a
   rule below can still set another. If a value in a step can't be, the step sets nothing and the rule ends.
-- **So far** `read` (5.4) and `senderKind` (5.8) are built. `about` comes with the module `github`, also in 5.8.
-- **`senderKind` replaces the type's guess,** so a wrong one is put right for everything from an address. The rules below,
-  the message and its thread have the rule's. The [stored envelope](DATA-MODEL.md#backup-restore-and-export) keeps the
+- **So far** `read` (5.4), `senderKind` and `about` (5.8) are built.
+- **Set `about` in a step of its own.** If the module gave none, the whole step is skipped, and so would be a `senderKind` in it.
+- **`senderKind` and `about` replace what the type said,** so a wrong guess is put right for everything from an address. The
+  message and its thread have the rule's, and so do the rules below for `senderKind`, as no module gives them `about`. The [stored envelope](DATA-MODEL.md#backup-restore-and-export) keeps the
   type's.
 - **When [a move runs the rules again](ORGANISING.md#moving-a-thread-that-has-just-changed), `setMessage` changes nothing.**
   They see the `senderKind` that the message has by now, so a rule above the one that set it sees that too.
@@ -1035,6 +1036,7 @@ Until later steps:
 - `message.senderKind` is the first `choice` (5.8). One that is written has to be one of those that there are, or it is
   `notThere`. It is compared only as a whole: with `is` and `isNot`, or `exists` and `missing`, though `startsWith` and
   `endsWith` are to take a choice too.
+- an `about` can only be a reference to one that a module gave. Comparing one with anything is `wrongKind` (5.8).
 - the ID of a thread only has to be written as one is, wherever a thread can go: in `joinThread`, which also takes `new`, in
   the other actions, in `run thread` and in an `if` (6.18). It isn't checked that the thread is there.
 - `moveThread` takes the ID of any place but `day`, which needs a timer, until 6.12. A place by reference is refused, as that could
@@ -1110,6 +1112,7 @@ reading](#how-rules-are-shown-here):
 | Rule | Steps |
 | --- | --- |
 | Suspect mail | `run` message; `if` `message.suspect` is true; `joinThread thread=new`; `moveThread thread=joinThread.thread place=spam`; `stop` |
+| GitHub (5.8) | `run` message; `if` `message.from` is `"notifications@github.com"`; `setMessage senderKind=notification`; `run` [github](MODULES.md#github); `setMessage about=github.about` |
 | Blocked senders | `run` message; `run` contacts, `email=message.claimedFrom`; `if` `contacts.labels` contains Blocked; `joinThread thread=new`; `moveThread thread=joinThread.thread place=spam`; `stop` |
 | [Doubtful mail](#doubtful-mail), **turned off** | `run` email; `if` `email.scan` is `["unsure", "unchecked"]`; `joinThread thread=new`; `moveThread thread=joinThread.thread place=spam`; `stop` |
 | [Spam check](#spam-check), later | `run` message; `if` `message.type` is email; `run` contacts, `email=message.from`; `if` `contacts.id` missing; `run` spam; `if` `spam.score` atLeast 90; `joinThread thread=new`; `moveThread thread=joinThread.thread place=spam`; `stop` |
@@ -1151,6 +1154,7 @@ reading](#how-rules-are-shown-here):
 - **"More spam":** more mail in a thread that you put in `spam` starts one of its own, in `inbox`.
 - **"Suspect mail":** forged mail is in `inbox`, and is summarised like the rest. It still [joins
   nothing](#joining-a-thread).
+- **"GitHub":** its mail is whatever [the type](EMAIL.md#who-an-email-is-from) said, and about nothing.
 - **"Spam check":** spam may join a real thread by a reply header.
 - **"Emptying" or "Keep for 30 days":** nothing in `trash` or `spam` is deleted.
 - **"Where you wrote it":** each reply and note you write starts a thread of its own.

@@ -49,6 +49,7 @@ type placing struct {
 	readBy            string
 	senderKind        contract.SenderKind // what the message's type said, or a rule. Empty if nothing did
 	senderKindBy      string
+	about             *contract.About // what a rule said that the message is about, or nil
 	looked            map[string]bool // the threads that rules looked at, less those that were free then
 }
 
@@ -86,7 +87,7 @@ func (d *delivery) placed(ctx context.Context, tx *commit.Tx, finder *threading.
 		return nil, err
 	}
 	if crashed {
-		p.read, p.senderKind = false, d.envelope.SenderKind
+		p.read, p.senderKind, p.about = false, d.envelope.SenderKind, nil
 	}
 	if crashed || p.thread == "" || p.place == "" {
 		p.thread, p.threadBy = p.fresh, lists.ByCore
@@ -107,7 +108,7 @@ func PlaceAgain(
 	for _, message := range messages {
 		d := &delivery{
 			Intake: &Intake{account: account}, message: strings.TrimPrefix(text(message[rows.PK]), rows.MessagePartition(account, "")),
-			envelope: envelopeOf(message),
+			envelope: envelopeOf(message), gave: resultsOf(message),
 		}
 		was := lists.Place(thread)
 		p := &placing{delivery: d, tx: tx, own: own, found: &threading.Found{Thread: id}, thread: id, place: was, again: true, looked: looked,
@@ -128,7 +129,7 @@ func PlaceAgain(
 }
 
 // PlaceAgainNeeds are the parts of a message's row that the modules of rules need.
-var PlaceAgainNeeds = []string{rows.PK, "direction", "title", "participants", participantCountName, "senderVerified", "senderKind", "variables"}
+var PlaceAgainNeeds = []string{rows.PK, "direction", "title", "participants", participantCountName, "senderVerified", "senderKind", "variables", keptResults}
 
 // envelopeOf gives what those parts have of a message's envelope.
 func envelopeOf(message rows.Item) contract.Envelope {
@@ -393,11 +394,14 @@ func (p *placing) move(_ context.Context, by string, args rules.Values) (rules.V
 // set takes message, and at least one of these. It sets each of them that no rule above did, or none if anything is wrong.
 //   - read: true or false.
 //   - senderKind: one of those that there are.
+//   - about: what a module gave.
 func (p *placing) set(_ context.Context, by string, args rules.Values) (rules.Values, error) {
 	read, hasRead := args["read"].(bool)
 	kind, hasKind := args["senderKind"].(string)
-	wrong := args["read"] != nil && !hasRead || args["senderKind"] != nil && !slices.Contains(registered.SenderKinds, kind)
-	if wrong || !hasRead && !hasKind {
+	about, hasAbout := args["about"].(contract.About)
+	wrong := args["read"] != nil && !hasRead || args["senderKind"] != nil && !slices.Contains(registered.SenderKinds, kind) ||
+		args["about"] != nil && !hasAbout
+	if wrong || !hasRead && !hasKind && !hasAbout {
 		return nil, rules.ErrUnknown
 	}
 	if idOf(args["message"]) != p.message || p.again { // of one that is there, only its thread's place is to be decided
@@ -408,6 +412,9 @@ func (p *placing) set(_ context.Context, by string, args rules.Values) (rules.Va
 	}
 	if hasKind && p.senderKindBy == "" {
 		p.senderKind, p.senderKindBy = contract.SenderKind(kind), by
+	}
+	if hasAbout && p.about == nil {
+		p.about = &about
 	}
 	return nil, nil
 }

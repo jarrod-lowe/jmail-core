@@ -69,7 +69,7 @@ func (i *Intake) Commit(ctx context.Context, listeners commit.Listeners, of cont
 	}
 	d := delivery{
 		Intake: i, kind: of.Type, audience: of.Audience,
-		message: MessageID(i.account, of.Type, e.DedupeKey), envelope: e,
+		message: MessageID(i.account, of.Type, e.DedupeKey), envelope: e, gave: map[string]rows.Item{},
 	}
 	// Before the message, as a commit removes this when it adds that. The other way round, neither might be there.
 	var err error
@@ -127,9 +127,11 @@ type delivery struct {
 	audience contract.Audience // the type's
 	message  string
 	envelope contract.Envelope
-	promised rows.Item // the row of what was promised. It is nil if the message is there already
-	files    []File    // what that row says
-	kept     string    // the name of the stored envelope, without its folder
+	promised rows.Item            // the row of what was promised. It is nil if the message is there already
+	files    []File               // what that row says
+	content  contract.Content     // its content.json, if the message isn't there yet
+	kept     string               // the name of the stored envelope, without its folder
+	gave     map[string]rows.Item // what is kept of each module that ran for it, or nil if that failed
 }
 
 // promised reads which files were promised for a message, or gives nil.
@@ -204,7 +206,7 @@ func (d *delivery) checkContent(ctx context.Context, f File) error {
 	if err != nil {
 		return err
 	}
-	if _, err := contract.ParseContent(content); err != nil {
+	if d.content, err = contract.ParseContent(content); err != nil {
 		return invalid
 	}
 	return nil
@@ -312,6 +314,12 @@ func (d *delivery) addMessage(ctx context.Context, tx *commit.Tx) (string, error
 	message[threadBy] = rows.Text(p.threadBy)
 	if p.senderKind != "" {
 		message["senderKind"] = rows.Text(string(p.senderKind))
+	}
+	if p.about != nil {
+		message["about"] = aboutValue(*p.about)
+	}
+	if results := p.results(); results != nil {
+		message[keptResults] = listOf(results)
 	}
 	if p.found != nil && p.found.Other != "" && thread == p.found.Thread {
 		message[alsoIn] = rows.Text(p.found.Other)

@@ -369,7 +369,7 @@ Clients treat it as opaque. Because it is fixed by the content, file names and r
   place:** [rules](RULES.md#the-starting-rules) decide where a message goes.
 - `senderKind` and `about` say [who sent it and what it's about](ORGANISING.md#who-sent-it-and-what-its-about). Both are
   optional. A type needn't know any service's own messages, as [a rule](RULES.md#setting-a-field-of-the-message) with a
-  module for that service can say both. If a rule sets `senderKind`, that replaces the type's.
+  module for that service can say both. What a rule sets replaces the type's.
 - `content.sha256` is of the file as it is stored, so gzipped, in lowercase hex.
 - Limits: 1 MB (1,000,000 bytes) an envelope, 1,000 participants (core indexes them all, some in the background),
   12 thread keys, 1,000 files. Each text has one too, such as 1,000 characters for `title` and 500 for `preview`, in

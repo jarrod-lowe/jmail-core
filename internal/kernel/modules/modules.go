@@ -10,6 +10,7 @@ import (
 	"fmt"
 
 	"github.com/jarrod-lowe/jmail-core/contract"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/modules/github"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/modules/manifest"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/rules"
 )
@@ -26,6 +27,9 @@ type Core interface {
 	OfMessage(ctx context.Context, args rules.Values) (rules.Values, error)
 	FindThread(ctx context.Context, args rules.Values) (rules.Values, error)
 	OfThread(ctx context.Context, args rules.Values) (rules.Values, error)
+	// Once gives what a module makes of the parts of the message that its manifest asks for. It runs only once for a message, and
+	// core keeps what it gave.
+	Once(ctx context.Context, m manifest.Manifest, read func(manifest.Parts) map[string]any) rules.Values
 }
 
 // SenderKinds are the kinds of sender that there are.
@@ -62,6 +66,14 @@ var All = []Module{
 			gives("hasUnread", manifest.YesNo), gives("onlyFrom", manifest.Text),
 		},
 	}, Core.OfThread},
+	once(github.Manifest, github.Read),
+}
+
+// once is a module that needs only some parts of the message.
+func once(m manifest.Manifest, read func(manifest.Parts) map[string]any) Module {
+	return Module{m, func(core Core, ctx context.Context, _ rules.Values) (rules.Values, error) {
+		return core.Once(ctx, m, read), nil
+	}}
 }
 
 func needs(key string, kind manifest.Kind) manifest.Arg {
