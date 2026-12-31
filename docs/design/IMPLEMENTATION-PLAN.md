@@ -684,7 +684,3 @@ All answered on 2026-12-27. The other documents have been brought into line.
 | 3. Approving each prod deploy | Not needed. Merging is the approval. Worth looking at again once people rely on jmail |
 | 4. Account numbers in public repos | [Accepted](#goal-1-the-base-works-and-is-fast-enough), where rdk puts them |
 | 5. `kind: terraform` | [Not used](#how-rdk-is-used). rdk is extended just ahead of the work |
-
-
-
-#A heading with no space, so that this check fails once
