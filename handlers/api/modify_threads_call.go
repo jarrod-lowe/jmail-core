@@ -10,8 +10,10 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/modify"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/repeats"
 	"github.com/jarrod-lowe/jmail-core/internal/users"
 	api "github.com/jarrod-lowe/jmail-core/rdk-managed/api/api"
+	"github.com/jarrod-lowe/jmail-core/rdk-managed/httpapi"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/lambda/api/limits"
 	"golang.org/x/sync/errgroup"
 )
@@ -25,18 +27,8 @@ func (h *Handler) ModifyThreads(
 	if len(wrong) > 0 {
 		return api.ModifyThreads400{Body: api.Error{Error: api.ErrorError{Kind: api.ErrorErrorKindInvalidRequest, Fields: wrong}}}, nil
 	}
-	var config aws.Config
-	var user users.User // for the log. It takes other credentials, so both are got side by side
-	group, groupCtx := errgroup.WithContext(ctx)
-	group.Go(func() (err error) {
-		config, err = caller.OneAccount(groupCtx, request.Acct)
-		return err
-	})
-	group.Go(func() (err error) {
-		user, err = h.user(groupCtx, request.Caller, caller)
-		return err
-	})
-	switch err := group.Wait(); {
+	config, user, err := h.changing(ctx, request.Acct, request.Caller, caller)
+	switch {
 	case errors.Is(err, limits.ErrRefused):
 		return api.ModifyThreads404{Body: notFound()}, nil
 	case errors.Is(err, users.ErrNobody):
@@ -48,7 +40,7 @@ func (h *Handler) ModifyThreads(
 	results, err := modify.New(dynamodb.NewFromConfig(config), h.table, request.Acct, user.ID, h.listeners(config)).
 		Do(ctx, request.IdempotencyKey, changes)
 	switch {
-	case errors.Is(err, modify.ErrKeyUsed):
+	case errors.Is(err, repeats.ErrKeyUsed):
 		return api.ModifyThreads409{Body: conflict(api.ErrorField{In: api.ErrorFieldInHeader, Name: "Idempotency-Key"})}, nil
 	case errors.Is(err, commit.ErrConflict):
 		return api.ModifyThreads409{Body: conflict()}, nil
@@ -68,6 +60,25 @@ func (h *Handler) ModifyThreads(
 		reply.Threads[i].Thread = new(listed(*r.Thread))
 	}
 	return api.ModifyThreads200{CacheControl: api.ModifyThreads200CacheControlNoStore, Body: reply}, nil
+}
+
+// changing is what a call that changes an account needs: the account's credentials, and who asks, for the log. That takes
+// other credentials, so it gets both side by side. It fails with limits.ErrRefused if the account isn't the caller's, and
+// with users.ErrNobody if the login belongs to no user.
+func (h *Handler) changing(
+	ctx context.Context, account string, login httpapi.Login, caller limits.Limits,
+) (config aws.Config, user users.User, err error) {
+	group, ctx := errgroup.WithContext(ctx)
+	group.Go(func() (err error) {
+		config, err = caller.OneAccount(ctx, account)
+		return err
+	})
+	group.Go(func() (err error) {
+		user, err = h.user(ctx, login, caller)
+		return err
+	})
+	err = group.Wait()
+	return config, user, err
 }
 
 // changesIn are the changes that a request asks for, and what is wrong with it that the API's document can't say.
