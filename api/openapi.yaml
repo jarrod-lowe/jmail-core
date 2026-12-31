@@ -1495,7 +1495,7 @@ components:
     ListedThread:
       type: object
       description: What a list shows of a thread
-      required: [id, rev, subject, people, preview, unread, lastAt, count, types, place, labels, arrived]
+      required: [id, rev, subject, people, preview, senderKind, unread, lastAt, count, types, place, labels, arrived]
       properties:
         id: { type: string, description: The thread's ID, pattern: "^[a-z2-7]{26,}$", examples: [mfrggzdfmztwq2lknnwg23tpob] }
         rev:
@@ -1517,6 +1517,8 @@ components:
           description: How a message starts. It may be empty
           x-lint-ignore: owasp-string-restricted
           examples: [This is made up.]
+        senderKind: { $ref: "#/components/schemas/SenderKind" }
+        about: { $ref: "#/components/schemas/MessageAbout" }
         unread: { type: boolean, description: Whether the thread is unread, examples: [true] }
         lastAt:
           type: string
@@ -1632,6 +1634,7 @@ components:
         - deliveredTo
         - read
         - senderVerified
+        - senderKind
         - suspect
         - truncated
         - lossy
@@ -1669,6 +1672,8 @@ components:
           description: Whether its type can vouch for who it says it is from
           enum: ["yes", "no", unknown]
           examples: ["yes"]
+        senderKind: { $ref: "#/components/schemas/SenderKind" }
+        about: { $ref: "#/components/schemas/MessageAbout" }
         suspect: { type: boolean, description: Its type thinks that it is forged or spam, examples: [false] }
         truncated: { type: boolean, description: Something of it was cut to fit a limit when it was stored, examples: [false] }
         lossy: { type: boolean, description: Not all of it could be read when it was stored, examples: [false] }
@@ -1680,6 +1685,47 @@ components:
           examples: [[{ id: raw, role: raw, mediaType: text/plain, size: 3 }]]
         fileCount: { type: integer, format: int64, description: How many files it has in all, minimum: 0, examples: [1] }
         content: { $ref: "#/components/schemas/MessageContent" }
+    SenderKind:
+      type: string
+      description: |
+        What sort of sender a message has. It is a guess, by its type or by a rule, and `unknown` may well be a person. For a
+        thread, it is that of the newest message that came in
+      enum: [person, organisation, bulk, notification, unknown]
+      examples: [person]
+    MessageAbout:
+      type: object
+      description: |
+        The thing that a notification is about, such as a build, and how that stood. Left out if nothing says. For a thread, it
+        is that of the newest message that came in. A stranger can write all of it. It is as things were when the message was
+        sent, and may be out of date
+      required: [key, name, state]
+      properties:
+        # Accepted: a type or a module makes it up, in any form.
+        key:
+          type: string
+          description: The same for each message about the same thing
+          x-lint-ignore: owasp-string-restricted
+          examples: [made-up-thing]
+        # Accepted: a person wrote it.
+        name: { type: string, description: What the thing is called, x-lint-ignore: owasp-string-restricted, examples: [A thing] }
+        state:
+          type: string
+          description: How it stood. `waiting` is for somebody or something, and `none` is for a thing that has no such state
+          enum: [good, bad, waiting, none]
+          examples: [good]
+        # Accepted: a person wrote it.
+        says:
+          type: string
+          description: The sender's own words for the state. Left out if there are none
+          x-lint-ignore: owasp-string-restricted
+          examples: [Passed]
+        link:
+          type: string
+          description: |
+            Where to see it, always with `https`. Left out if there is none. It can go to any site, and core fetches nothing from
+            it
+          pattern: "^https://[!-~]+$"
+          examples: ["https://madeup.example/thing"]
     MessageParticipant:
       type: object
       description: Somebody who wrote a message, or who it went to
@@ -2506,7 +2552,8 @@ components:
             What is wrong there, as a code. So far only the calls that save a rule give it, and not if the value is of another
             form than this document says. New ones may come, so a client needs an answer to one that it doesn't know:
 
-            - `missing`: it has to be there, and `empty`: there has to be something in it
+            - `missing`: it has to be there, and `empty`: there has to be something in it. `missing` at a step's `args` is for an
+              action that needs at least one of several
             - `malformed`: it isn't in one of the forms that there are
             - `tooLong` and `tooMany`: it is over a limit
             - `reserved`: the ID means something else to core, and `taken`: another rule has it
@@ -2515,8 +2562,8 @@ components:
             - `unknownArgument`: the module or the action doesn't take it
             - `unknownValue`: no step above gives a value of that name, and nor does the event
             - `wrongKind`: a value of that kind can't be there, or can't be compared like that
-            - `notThere`: it is the ID of nothing that can be there. For a `position`, no other rule of the list has it. For a
-              `from`, no default rule has it
+            - `notThere`: it is the ID of nothing that can be there, or a choice that there isn't. For a `position`, no other
+              rule of the list has it. For a `from`, no default rule has it
             - `notCurrent`: the default rule has another version now
             - `needsReference`: it is an ID, and has to be a value that a step above or the event gives
             - `needsTimer`: nothing can be moved to that place without a timer, and no rule can set one yet

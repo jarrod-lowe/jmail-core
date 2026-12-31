@@ -332,6 +332,7 @@ func (d *delivery) addMessage(ctx context.Context, tx *commit.Tx) (string, error
 		message[arrived], member[arrived] = rows.Number(number), rows.Number(number)
 	}
 	tx.Put(message)
+	d.sentBy(after, message)
 	d.addTo(after, tx.Rev(), number, p.read)
 	tx.Put(after)
 	if err := lists.Update(tx, d.account, thread, before, after); err != nil {

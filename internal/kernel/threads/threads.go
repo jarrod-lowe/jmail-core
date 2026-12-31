@@ -50,6 +50,8 @@ type Message struct {
 	DeliveredTo               []string // the first of them
 	Read                      bool
 	SenderVerified            contract.Verified
+	SenderKind                contract.SenderKind
+	About                     *contract.About
 	Suspect, Truncated, Lossy bool
 	Files                     []File // the first of them
 	FileCount                 int64
@@ -74,7 +76,7 @@ type File struct {
 // shown are the parts of a message's row that Message needs.
 var shown = []string{
 	rows.PK, "type", "thread", "direction", "sortAt", "title", "participants", "participantCount", "deliveredTo", "read",
-	"senderVerified", "variables", "hints", "files", "fileCount", "content",
+	"senderVerified", "senderKind", "about", "variables", "hints", "files", "fileCount", "content",
 }
 
 // Read reads a thread and a page of its messages: the newest, or with a cursor those that it is for. It fails with
@@ -217,6 +219,7 @@ func show(id string, row rows.Item) (Message, error) {
 	if m.content.ID == "" || m.content.hash == "" {
 		return Message{}, errors.New("a message's row has no content")
 	}
+	m.SenderKind, m.About = lists.Sender(&types.AttributeValueMemberM{Value: row})
 	for _, value := range list(row["participants"]) {
 		p := fields(value)
 		address := fields(p["address"])

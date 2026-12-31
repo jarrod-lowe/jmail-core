@@ -14,6 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/dynamotest"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
@@ -72,7 +73,13 @@ func TestRead(t *testing.T) {
 	client := dynamodb.NewFromConfig(table.Config())
 	store(t, client, "old", full("old", newest.Add(-time.Hour), false, labels.Inbox))
 	store(t, client, "bin", full("bin", newest.Add(time.Hour), true, labels.Trash))
-	rev := store(t, client, "new", full("new", newest, true, labels.Inbox, "l1"))
+	row := full("new", newest, true, labels.Inbox, "l1")
+	row[NewestIn] = &types.AttributeValueMemberM{Value: rows.Item{
+		"last": rows.Text("1#a"), "senderKind": rows.Text("bulk"), "about": &types.AttributeValueMemberM{Value: rows.Item{
+			"key": rows.Text("k"), "name": rows.Text("A thing"), "state": rows.Text("good"),
+		}},
+	}}
+	rev := store(t, client, "new", row)
 
 	for list, want := range map[string]string{labels.Inbox: "new old", labels.All: "new old", labels.Unread: "new", labels.Trash: "bin", "none": ""} {
 		page, err := Read(t.Context(), client, "main", "a1", list, "")
@@ -89,8 +96,9 @@ func TestRead(t *testing.T) {
 	}
 	want := Thread{
 		ID: "new", Rev: rev, Subject: "About new", Preview: "Hello", Unread: true, LastAt: newest, Count: 2, Arrived: 2,
-		People: []Person{{"madeup", "someone", "Someone"}, {"madeup", "other", ""}},
-		Types:  map[string]int64{"madeup": 2}, Place: labels.Inbox,
+		People: []Person{{"madeup", "someone", "Someone"}, {"madeup", "other", ""}}, SenderKind: contract.SenderBulk,
+		About: &contract.About{Key: "k", Name: "A thing", State: contract.StateGood},
+		Types: map[string]int64{"madeup": 2}, Place: labels.Inbox,
 		Labels: []Label{{ID: labels.Inbox, By: "core", At: time.UnixMilli(1).UTC()}, {ID: "l1", By: "core", At: time.UnixMilli(1).UTC()}},
 	}
 	if !reflect.DeepEqual(page.Threads[0], want) {

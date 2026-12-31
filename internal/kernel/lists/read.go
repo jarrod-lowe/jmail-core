@@ -13,6 +13,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
@@ -30,6 +31,8 @@ type Thread struct {
 	ID, Rev          string
 	Subject, Preview string
 	People           []Person
+	SenderKind       contract.SenderKind // of its newest message that came in, and so is About
+	About            *contract.About
 	Unread           bool
 	LastAt           time.Time
 	Count            int64
@@ -50,7 +53,7 @@ type Label struct {
 type Person struct{ Kind, Value, Name string }
 
 // Shown are the parts of a thread's row that Show needs.
-var Shown = []string{rows.PK, rows.Rev, "subject", "preview", "people", "unread", "lastAt", "count", "types", arrived, Labels}
+var Shown = []string{rows.PK, rows.Rev, "subject", "preview", "people", NewestIn, "unread", "lastAt", "count", "types", arrived, Labels}
 
 // Read reads a page of a list: the first one, or with a cursor the one that it is for. It reads which threads those are,
 // and then the threads. If one changes between the two, it is given as it is now, in its new position. It is left out if it
@@ -116,6 +119,7 @@ func Show(account string, row rows.Item) (Thread, error) {
 		Rev: text(row[rows.Rev]), Subject: text(row["subject"]), Preview: text(row["preview"]),
 		Unread: unread(row) == 1, LastAt: at.UTC(), Count: number(row["count"]), Place: Place(row), Arrived: Arrived(row), Types: map[string]int64{},
 	}
+	thread.SenderKind, thread.About = Sender(row[NewestIn])
 	people, _ := row["people"].(*types.AttributeValueMemberL)
 	if people != nil {
 		for _, value := range people.Value {

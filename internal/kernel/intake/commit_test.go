@@ -295,7 +295,8 @@ func TestCommitStoresAMessage(t *testing.T) {
 				"subject": rows.Text("A title"), "preview": rows.Text("A preview"), "unread": boolean(true), "count": rows.Number(1), "arrived": rows.Number(1),
 				"onlyFrom": mapValue(rows.Item{"kind": rows.Text("madeup"), "value": rows.Text("someone@madeup.example")}),
 				"first":    rows.Text("001798589700123#" + got.MessageID), "last": rows.Text("001798589700123#" + got.MessageID),
-				"lastIn": rows.Text("001798589700123#" + got.MessageID), "lastAt": rows.Number(1798589700123), "types": mapValue(rows.Item{"madeup": rows.Number(1)}),
+				"newestIn": mapValue(rows.Item{"last": rows.Text("001798589700123#" + got.MessageID)}),
+				"lastIn":   rows.Text("001798589700123#" + got.MessageID), "lastAt": rows.Number(1798589700123), "types": mapValue(rows.Item{"madeup": rows.Number(1)}),
 				"labels": mapValue(rows.Item{"inbox": mapValue(rows.Item{"by": rows.Text("core"), "at": rows.Number(now.UnixMilli())})}),
 				"people": listOf([]types.AttributeValue{mapValue(rows.Item{
 					"kind": rows.Text("madeup"), "value": rows.Text("someone@madeup.example"), "name": rows.Text("Someone"),
@@ -782,12 +783,14 @@ func TestTheBiggestMessageFits(t *testing.T) {
 	for n := range 19 {
 		row[deliveryIDs] = listOf(append(list(row[deliveryIDs]), rows.Text(strconv.Itoa(n)+long(255))))
 	}
+	row["senderKind"] = rows.Text(string(contract.SenderOrganisation)) // the longest, by a rule
 	thread := lists.Move(rows.ThreadKey("a1", "t1"), "inbox", lists.ByCore, 1)
 	for n := range maxPeople { // each has written once
 		d.envelope.Participants = []contract.Participant{from}
 		d.envelope.Participants[0].Address.Value = strconv.Itoa(n) + long(999)
 		d.addTo(thread, "rev", 1, false)
 	}
+	d.sentBy(thread, row)
 	t.Logf("the message's row has %d bytes, and the thread's %d", rows.Size(row), rows.Size(thread))
 	if rows.Size(row) > rows.MaxSize-20_000 || rows.Size(thread) > rows.MaxSize/4 {
 		t.Error("a row is too near the most that DynamoDB takes")
