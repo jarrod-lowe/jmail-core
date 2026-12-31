@@ -71,7 +71,7 @@ func TestCoreRulesBringAThreadBack(t *testing.T) {
 		prefix, sent := "made-up-"+rand.Text(), time.Now().UTC()
 		first := arrives(t, prefix+"-1", "", sent, map[string]any{"suspect": false})
 		isPlaced(t, first.ThreadID, "inbox", "core", "")
-		move := map[string]any{"id": first.ThreadID, "place": c.from, "seen": lastAtOf(t, first.ThreadID)}
+		move := map[string]any{"id": first.ThreadID, "place": c.from, "arrived": arrivedOf(t, first.ThreadID)}
 		if reply := modifyThreads(t, madeup.Account, rand.Text(), move); reply.Status != http.StatusOK {
 			t.Fatalf("the status of the move is %d, not 200", reply.Status)
 		}
@@ -99,7 +99,7 @@ func TestCoreRulesKeepOnlyMoreOfTheSameInSpam(t *testing.T) {
 	beType(t)
 	prefix, sent, plain := "made-up-"+rand.Text(), time.Now().UTC(), map[string]any{"suspect": false}
 	first := arrives(t, prefix+"-1", "", sent, plain)
-	move := map[string]any{"id": first.ThreadID, "place": "spam", "seen": lastAtOf(t, first.ThreadID)}
+	move := map[string]any{"id": first.ThreadID, "place": "spam", "arrived": arrivedOf(t, first.ThreadID)}
 	if reply := modifyThreads(t, madeup.Account, rand.Text(), move); reply.Status != http.StatusOK {
 		t.Fatalf("the status of the move is %d, not 200", reply.Status)
 	}

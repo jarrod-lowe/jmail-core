@@ -25,7 +25,7 @@ func TestEveryCallsReply(t *testing.T) {
 			map[string]string{"acct": "a1", "message": stored.MessageID, "version": version}, "", claims()),
 		"linkFiles": link(t, newReader(t, w), "a1", [2]string{stored.MessageID, "raw"}, [2]string{stored.MessageID, "p1"}),
 		"modifyThreads": change(t, newReader(t, w), "a1", "k1",
-			fmt.Sprintf(`{"threads":[{"id":%q,"place":"archive","seen":%q},{"id":%q,"read":false}]}`, stored.ThreadID, storedAt, madeUpThread)),
+			fmt.Sprintf(`{"threads":[{"id":%q,"place":"archive","arrived":1},{"id":%q,"read":false}]}`, stored.ThreadID, madeUpThread)),
 		"checkLimits": send(t, caller, getCheckLimits, claims()),
 	})
 }

@@ -151,7 +151,7 @@ func New(calls Calls, reader *limits.Reader[events.APIGatewayV2HTTPRequest]) (*h
 				{Name: "acct", In: "path", Field: "Acct"},
 				{Name: "Idempotency-Key", In: "header", Field: "IdempotencyKey"},
 			},
-			Body:    &httpapi.Body{ContentType: "application/json", MaxBytes: 2222222},
+			Body:    &httpapi.Body{ContentType: "application/json", MaxBytes: 3225806},
 			Request: "request.ModifyThreads",
 			Call: func(ctx context.Context, in *httpapi.Input) (httpapi.Reply, error) {
 				var request ModifyThreadsRequest

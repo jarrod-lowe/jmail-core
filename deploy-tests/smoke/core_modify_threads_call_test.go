@@ -72,7 +72,7 @@ func isNow(t *testing.T, reply *deploytest.Reply, unread bool) string {
 // The done-when of step 5.1: sent twice, at once and later, it changes things once, and the reply gives the new state.
 func TestCoreModifyThreadsMarksReadOnce(t *testing.T) {
 	stored := storeMessage(t)
-	lastAt := lastAtOf(t, stored.ThreadID)
+	arrived := arrivedOf(t, stored.ThreadID)
 	before := startup(t).Accounts[0].Totals.Inbox
 	unreadIs := func(when string, want int) {
 		t.Helper()
@@ -80,7 +80,7 @@ func TestCoreModifyThreadsMarksReadOnce(t *testing.T) {
 			t.Errorf("%s: the total changed by %d, and the unread is off by %d", when, now.Total-before.Total, now.Unread-want)
 		}
 	}
-	read := map[string]any{"id": stored.ThreadID, "read": true, "seen": lastAt}
+	read := map[string]any{"id": stored.ThreadID, "read": true, "arrived": arrived}
 	unread := map[string]any{"id": stored.ThreadID, "read": false}
 
 	key := rand.Text()
@@ -131,32 +131,14 @@ func arrivedOf(t *testing.T, thread string) int64 {
 	return got.Thread.Arrived
 }
 
-// lastAtOf is the old way of saying it, which core takes until the web app has changed. These tests use both.
-//
-// It is what a client says that it has seen of a thread.
-func lastAtOf(t *testing.T, thread string) string {
-	t.Helper()
-	reply := getThread(t, madeup.Account, thread)
-	if reply.Status != http.StatusOK {
-		t.Fatalf("the status of getThread is %d, not 200", reply.Status)
-	}
-	var got struct {
-		Thread struct {
-			LastAt string `json:"lastAt"`
-		} `json:"thread"`
-	}
-	reply.JSON(&got)
-	return got.Thread.LastAt
-}
-
 // Each move can be reversed, with what the reply says. The inbox's totals go by where the thread is.
 func TestCoreModifyThreadsMovesAndPutsBack(t *testing.T) {
 	stored := storeMessage(t)
-	seen := lastAtOf(t, stored.ThreadID)
+	seen := arrivedOf(t, stored.ThreadID)
 	before := startup(t).Accounts[0].Totals.Inbox
-	move := func(place, seen, problem, wantPlace, wantFrom string) {
+	move := func(place string, seen int64, problem, wantPlace, wantFrom string) {
 		t.Helper()
-		reply := modifyThreads(t, madeup.Account, rand.Text(), map[string]any{"id": stored.ThreadID, "place": place, "seen": seen})
+		reply := modifyThreads(t, madeup.Account, rand.Text(), map[string]any{"id": stored.ThreadID, "place": place, "arrived": seen})
 		var got modifiedThreads
 		reply.JSON(&got)
 		if reply.Status != http.StatusOK || len(got.Threads) != 1 || got.Threads[0].Thread == nil || got.Threads[0].Problem != problem {
@@ -189,13 +171,13 @@ func TestCoreModifyThreadsMovesAndPutsBack(t *testing.T) {
 		}
 	}
 	// Somebody who hasn't seen its message can't put it where nobody looks.
-	move("trash", "2026-01-01T00:00:00Z", "conflict", "inbox", "spam")
+	move("trash", 0, "conflict", "inbox", "spam")
 }
 
 func TestCoreModifyThreadsToNoPlace(t *testing.T) {
 	beMember(t)
 	for _, place := range []string{"nowhere", "unread", "day"} {
-		change := map[string]any{"id": noThread, "place": place, "seen": "2026-01-01T00:00:00Z"}
+		change := map[string]any{"id": noThread, "place": place, "arrived": 0}
 		if reply := modifyThreads(t, madeup.Account, rand.Text(), change); reply.Status != http.StatusBadRequest {
 			t.Errorf("%s: the status is %d, not 400", place, reply.Status)
 		}

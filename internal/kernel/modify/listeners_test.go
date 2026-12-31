@@ -2,7 +2,6 @@ package modify
 
 import (
 	"testing"
-	"time"
 
 	"github.com/jarrod-lowe/jmail-core/internal/dynamotest"
 )
@@ -14,7 +13,7 @@ func TestTheListenersHearWhichThreadsChanged(t *testing.T) {
 		second := w.said("two", in, start).ThreadID
 		name := func(thread string) string { return w.account + "/" + thread }
 		read := []Change{
-			{Thread: first, Read: true, Seen: start}, {Thread: "missing"}, {Thread: second, Read: true, Seen: start},
+			{Thread: first, Read: true, Arrived: 1}, {Thread: "missing"}, {Thread: second, Read: true, Arrived: 1},
 		}
 		w.do("k1", read...)
 		w.heard.Expect(t, "two marked as read", name(first), name(second))
@@ -23,11 +22,11 @@ func TestTheListenersHearWhichThreadsChanged(t *testing.T) {
 		w.do("k2", read...)
 		w.heard.Expect(t, "two that are read already")
 
-		w.do("k3", Change{Thread: first, Place: "spam", Seen: start}, Change{Thread: second, Read: false})
+		w.do("k3", Change{Thread: first, Place: "spam", Arrived: 1}, Change{Thread: second, Read: false})
 		w.heard.Expect(t, "one moved and one marked as unread", name(first), name(second))
-		w.do("k4", Change{Thread: first, Place: "inbox", Seen: start}) // which points its keys at it first
+		w.do("k4", Change{Thread: first, Place: "inbox", Arrived: 1}) // which points its keys at it first
 		w.heard.Expect(t, "one moved out of spam", name(first))
-		if !w.do("k5", Change{Thread: first, Place: "trash", Seen: start.Add(-time.Second)})[0].Conflict {
+		if !w.do("k5", Change{Thread: first, Place: "trash", Arrived: 0})[0].Conflict {
 			t.Fatal("the move wasn't refused")
 		}
 		w.heard.Expect(t, "a move that was refused")
