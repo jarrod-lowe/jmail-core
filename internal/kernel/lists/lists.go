@@ -57,9 +57,44 @@ func Move(thread rows.Item, place, by string, at int64) rows.Item {
 			now[label] = value
 		}
 	}
+	return with(thread, now)
+}
+
+// Has says whether the label is on the thread.
+func Has(thread rows.Item, label string) bool { return on(thread)[label] != nil }
+
+// PutOn gives a thread's row with a label that isn't a place, and leaves the one that it gets as it was.
+func PutOn(thread rows.Item, label, by string, at int64) rows.Item {
+	now := rows.Item{}
+	maps.Copy(now, on(thread))
+	now[label] = Entry(by, at)
+	return with(thread, now)
+}
+
+// TakeOff gives a thread's row without a label that isn't a place, and leaves the one that it gets as it was.
+func TakeOff(thread rows.Item, label string) rows.Item {
+	now := maps.Clone(on(thread))
+	delete(now, label)
+	return with(thread, now)
+}
+
+func with(thread, labels rows.Item) rows.Item {
 	thread = maps.Clone(thread)
-	thread[Labels] = &types.AttributeValueMemberM{Value: now}
+	thread[Labels] = &types.AttributeValueMemberM{Value: labels}
 	return thread
+}
+
+// MaxOwn is the most of the account's own labels that a thread can have.
+const MaxOwn = 9
+
+// Own is how many of the account's own labels a thread has, the deleted ones too.
+func Own(thread rows.Item) (count int) {
+	for label := range on(thread) {
+		if !labels.Is(label) {
+			count++
+		}
+	}
+	return count
 }
 
 // Update makes a thread's rows in lists, and their months, as the change makes the thread. The change must have read
@@ -99,18 +134,19 @@ func add(tx *commit.Tx, account, list string, at time.Time, numbers map[string]i
 	tx.Add(text(key[rows.PK]), text(key[rows.SK]), numbers)
 }
 
-// of is the lists that a thread is in, in order. A thread from before threads had labels is in none.
+// of is the lists that a thread is in, in order. In trash or spam that is only the one of its place, and its other labels
+// stay on it for when it leaves. A thread from before threads had labels is in none.
 func of(thread rows.Item) []string {
 	on := on(thread)
 	if len(on) == 0 {
 		return nil
 	}
-	lists := slices.Collect(maps.Keys(on))
-	if on[labels.Trash] == nil && on[labels.Spam] == nil {
-		lists = append(lists, labels.All)
-		if unread(thread) == 1 {
-			lists = append(lists, labels.Unread)
-		}
+	if place := Place(thread); place == labels.Trash || place == labels.Spam {
+		return []string{place}
+	}
+	lists := append(slices.Collect(maps.Keys(on)), labels.All)
+	if unread(thread) == 1 {
+		lists = append(lists, labels.Unread)
 	}
 	slices.Sort(lists)
 	return lists

@@ -30,12 +30,31 @@ func TestOf(t *testing.T) {
 		"unread":                 {thread(true, "inbox"), []string{"all", "inbox", "unread"}},
 		"read":                   {thread(false, "inbox"), []string{"all", "inbox"}},
 		"another label":          {thread(false, "archive", "l1"), []string{"all", "archive", "l1"}},
-		"trash":                  {thread(true, "trash", "l1"), []string{"l1", "trash"}},
+		"trash":                  {thread(true, "trash", "l1"), []string{"trash"}},
 		"spam":                   {thread(true, "spam"), []string{"spam"}},
 	} {
 		if got := of(tc.thread); !slices.Equal(got, tc.want) {
 			t.Errorf("%s: the lists are %q, not %q", name, got, tc.want)
 		}
+	}
+}
+
+func TestPutOnAndTakeOff(t *testing.T) {
+	before := thread(true, "trash")
+	with := PutOn(before, "lb_1", "you", 5)
+	entry, _ := on(with)["lb_1"].(*types.AttributeValueMemberM)
+	if !Has(with, "lb_1") || Has(before, "lb_1") || !reflect.DeepEqual(entry.Value, rows.Item{"by": rows.Text("you"), "at": rows.Number(5)}) {
+		t.Errorf("the entry is %+v, or the row from before changed", entry)
+	}
+	if with = PutOn(with, "flagged", "you", 5); Own(with) != 1 || Place(with) != "trash" {
+		t.Errorf("%d of the labels are the account's own, or the place changed", Own(with))
+	}
+	// It keeps them in the trash, and they are lists again when it leaves.
+	if out := Move(with, "inbox", "you", 6); !slices.Equal(of(out), []string{"all", "flagged", "inbox", "lb_1", "unread"}) {
+		t.Errorf("out of the trash the lists are %q", of(out))
+	}
+	if without := TakeOff(with, "lb_1"); Has(without, "lb_1") || !Has(without, "flagged") || !Has(with, "lb_1") {
+		t.Error("it isn't off, or something else changed")
 	}
 }
 

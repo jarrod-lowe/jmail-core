@@ -8,6 +8,7 @@
   { "id": "archive", "set": "place", "icon": "archive" },
   { "id": "trash", "set": "place", "icon": "trash" },
   { "id": "spam", "set": "place", "icon": "spam" },
+  { "id": "flagged", "byHand": true, "icon": "flag" },
   { "id": "all" },
   { "id": "unread", "counted": true }
 ]

@@ -1,4 +1,5 @@
-// Package modify makes the changes to threads that a person asks for. So far it moves them, and marks them read or unread.
+// Package modify makes the changes to threads that a person asks for: it moves them, marks them read or unread, and puts
+// labels on them and takes them off.
 // "Places" in ORGANISING.md says what a move is. "Read state" in DATA-MODEL.md says which message a mark is on, and
 // "Commits" there how a repeated request is known.
 //
@@ -24,6 +25,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/intake"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownlabels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/repeats"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/threading"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
@@ -47,20 +49,37 @@ const (
 // key does the rest.
 var ErrUnfinished = errors.New("there was no time for all the changes")
 
-// Change is what to do with one thread: to move it to a place, to mark it read or unread, or both.
+// LabelError is the error for labels that can't be put on or taken off, as the account has none with their IDs. A deleted one
+// can be taken off, but not put on.
+type LabelError struct{ Labels []LabelAt }
+
+func (e *LabelError) Error() string { return "the account hasn't got some of the labels" }
+
+// LabelAt says where a request has a label: in which change, whether it is to be put on, and where among those.
+type LabelAt struct {
+	Change int
+	On     bool
+	Index  int
+}
+
+// Change is what to do with one thread, and any of it can be left out.
 type Change struct {
 	Thread string
 	Place  string // empty if it isn't to move
 	Read   *bool  // nil if it isn't to be marked
 	// Arrived is the thread's lists.Arrived, as far as the person knew. So they haven't seen what has a higher number. Only
-	// marking unread doesn't use it.
+	// a move and marking read use it.
 	Arrived int64
+	// The IDs of labels, each once: the account's own, or those that labels.IsByHand says.
+	PutOn, TakeOff []string
 }
 
 // Result is what became of one thread.
 type Result struct {
-	Thread   *lists.Thread // as it is now. It is nil if there is no such thread
-	Conflict bool          // nothing of its change was made, as messages had come in that the person didn't know of
+	Thread *lists.Thread // as it is now. It is nil if there is no such thread
+	// If one of these is so, nothing of its change was made.
+	Conflict      bool // messages had come in that the person didn't know of
+	TooManyLabels bool // it would have more than lists.MaxOwn
 }
 
 // Modifier changes the threads of one account.
@@ -77,12 +96,14 @@ func New(client *dynamodb.Client, table, account, user string, listeners commit.
 	return &Modifier{client: client, table: table, account: account, user: user, listeners: listeners, now: time.Now}
 }
 
-// Do makes the changes, less those that are a Conflict. No thread may be in it twice. It saves them in pieces, one transaction
+// Do makes the changes, less those that are refused, as their Result says. No thread may be in it twice. It saves them in pieces, one transaction
 // after another, with as many threads in each as fit: see "Commits" in DATA-MODEL.md.
 //
 // The key is the client's own for the request. If this account had the same request with it in the last 24 hours, Do goes on
 // from where that got to. If that had finished, nothing changes. So a thread is never changed twice, and its result is the
-// same, with the thread as it is now. Do fails with repeats.ErrKeyUsed if the key came with another request. After any other
+// same, with the thread as it is now. Do fails with repeats.ErrKeyUsed if the key came with another request, and with a
+// LabelError, before anything is saved, if it names labels that there aren't. If one is deleted while Do runs, that is only
+// so of the threads that are left. After any other
 // error some of the changes may have been made, and Do can be called again: with commit.ErrConflict it lost to other changes
 // every time, and with ErrUnfinished the context's time was nearly up.
 func (m *Modifier) Do(ctx context.Context, key string, changes []Change) ([]Result, error) {
@@ -91,8 +112,12 @@ func (m *Modifier) Do(ctx context.Context, key string, changes []Change) ([]Resu
 		return nil, err
 	}
 	var at progress
-	if slices.ContainsFunc(changes, Change.comesOut) { // a repeat must not point keys again
+	// A repeat must not point keys again, nor fail as a label has been deleted since.
+	if slices.ContainsFunc(changes, func(c Change) bool { return c.comesOut() || len(c.PutOn)+len(c.TakeOff) > 0 }) {
 		if at, err = m.progressOf(ctx, key, request, len(changes)); err != nil {
+			return nil, err
+		}
+		if err := m.checkLabels(ctx, changes, at.done); err != nil {
 			return nil, err
 		}
 	}
@@ -116,6 +141,36 @@ func (m *Modifier) Do(ctx context.Context, key string, changes []Change) ([]Resu
 		at = next
 	}
 	return m.all(ctx, changes, results, at)
+}
+
+// checkLabels fails if a change from this one on names a label that there isn't.
+func (m *Modifier) checkLabels(ctx context.Context, changes []Change, from int) error {
+	var ids []string
+	for _, c := range changes[from:] {
+		ids = append(ids, slices.DeleteFunc(slices.Concat(c.PutOn, c.TakeOff), labels.Is)...)
+	}
+	slices.Sort(ids)
+	found, err := ownlabels.Find(ctx, m.client, m.table, m.account, slices.Compact(ids)...)
+	if err != nil {
+		return err
+	}
+	var wrong []LabelAt
+	for i, c := range changes[from:] {
+		for n, id := range c.PutOn {
+			if label, ok := found[id]; !labels.Is(id) && (!ok || !label.Deleted.IsZero()) {
+				wrong = append(wrong, LabelAt{from + i, true, n})
+			}
+		}
+		for n, id := range c.TakeOff {
+			if _, ok := found[id]; !labels.Is(id) && !ok {
+				wrong = append(wrong, LabelAt{from + i, false, n})
+			}
+		}
+	}
+	if wrong != nil {
+		return &LabelError{wrong}
+	}
+	return nil
 }
 
 // savePiece saves the next piece: as many as fit of the changes from one to another. It gives how far the request then is, and
@@ -153,21 +208,26 @@ func (m *Modifier) all(ctx context.Context, changes []Change, known []*Result, a
 		if err != nil {
 			return nil, err
 		}
-		results[i] = Result{Thread: &shown, Conflict: slices.Contains(at.refused, changes[i].Thread)}
+		results[i] = Result{
+			Thread: &shown, Conflict: slices.Contains(at.refused, changes[i].Thread), TooManyLabels: slices.Contains(at.full, changes[i].Thread),
+		}
 	}
 	return results, nil
 }
 
 // progress is how far a request is. Its changes are made in their order.
 type progress struct {
-	done    int      // how many of its changes are made or refused
-	refused []string // the threads that were refused
+	done int // how many of its changes are made or refused
+	// The threads that were refused, by the reason.
+	refused []string // a Conflict
+	full    []string // TooManyLabels
 }
 
 // The names of these in the row of a request. There is no done in one that is finished, or that is from before step 5.5.
 const (
 	done      = "done"
 	conflicts = "conflicts"
+	full      = "tooManyLabels"
 )
 
 // progressIn reads it from the row of a request, which has so many changes.
@@ -180,11 +240,7 @@ func progressIn(row rows.Item, request []byte, now time.Time, changes int) (prog
 	if row[done] != nil {
 		at.done = int(number(row[done]))
 	}
-	if list, ok := row[conflicts].(*types.AttributeValueMemberL); ok {
-		for _, thread := range list.Value {
-			at.refused = append(at.refused, text(thread))
-		}
-	}
+	at.refused, at.full = textsIn(row[conflicts]), textsIn(row[full])
 	return at, nil
 }
 
@@ -195,6 +251,9 @@ func (at progress) row(account, key string, request []byte, now time.Time, chang
 	}
 	if len(at.refused) > 0 {
 		row[conflicts] = listOf(textsOf(at.refused))
+	}
+	if len(at.full) > 0 {
+		row[full] = listOf(textsOf(at.full))
 	}
 	return row
 }
@@ -217,15 +276,17 @@ func hashOf(changes []Change) ([]byte, error) {
 		Place   string `json:",omitzero"`
 		Read    bool
 		Arrived int64
-		Unread  bool `json:",omitzero"` // to mark unread one that moves too. A move alone has no Read either
+		Unread  bool     `json:",omitzero"` // to mark unread, with something else. A move alone has no Read either
+		PutOn   []string `json:",omitzero"`
+		TakeOff []string `json:",omitzero"`
 	}
 	asked := struct {
 		Call    string // as a key is for all the calls of an account
 		Threads []change
 	}{Call: "threads:modify"}
 	for _, c := range changes {
-		one := change{Thread: c.Thread, Place: c.Place, Read: c.Read != nil && *c.Read}
-		one.Unread = c.Place != "" && c.Read != nil && !*c.Read
+		one := change{Thread: c.Thread, Place: c.Place, Read: c.Read != nil && *c.Read, PutOn: c.PutOn, TakeOff: c.TakeOff}
+		one.Unread = c.Read != nil && !*c.Read && (c.Place != "" || len(c.PutOn)+len(c.TakeOff) > 0)
 		if one.Read || c.Place != "" {
 			one.Arrived = c.Arrived
 		}
@@ -305,11 +366,11 @@ func (a *attempt) piece(ctx context.Context, key string, request []byte, changes
 		return progress{}, nil, err
 	}
 	var results []Result
-	for _, c := range changes[from:to] {
+	for i, c := range changes[from:to] {
 		var result Result
 		messages, threads := len(a.messages), len(a.threads)
 		fits, err := a.tx.Try(func() (err error) {
-			result, err = a.one(ctx, c)
+			result, err = a.one(ctx, from+i, c)
 			return err
 		})
 		if err != nil {
@@ -323,6 +384,9 @@ func (a *attempt) piece(ctx context.Context, key string, request []byte, changes
 		if result.Conflict {
 			at.refused = append(at.refused, c.Thread)
 		}
+		if result.TooManyLabels {
+			at.full = append(at.full, c.Thread)
+		}
 	}
 	if len(results) == 0 {
 		return progress{}, nil, errors.New("the change to one thread doesn't fit in a transaction")
@@ -334,11 +398,17 @@ func (a *attempt) piece(ctx context.Context, key string, request []byte, changes
 	return at, results, nil
 }
 
-// fetch reads what the changes are most likely to need: the threads, and the newest message of each to be marked.
+// fetch reads what the changes are most likely to need: the threads, the labels to put on, and the newest message of each
+// thread to be marked.
 func (a *attempt) fetch(ctx context.Context, changes []Change) error {
-	keys := make([]rows.Item, len(changes))
-	for i, c := range changes {
-		keys[i] = rows.ThreadKey(a.account, c.Thread)
+	var keys []rows.Item
+	for _, c := range changes {
+		keys = append(keys, rows.ThreadKey(a.account, c.Thread))
+		for _, id := range c.PutOn {
+			if !labels.Is(id) {
+				keys = append(keys, rows.LabelKey(a.account, id))
+			}
+		}
 	}
 	if err := a.tx.Fetch(ctx, keys); err != nil {
 		return err
@@ -360,36 +430,77 @@ func (a *attempt) fetch(ctx context.Context, changes []Change) error {
 	return a.tx.Fetch(ctx, keys)
 }
 
-// one makes the change to one thread, all of it or nothing.
-func (a *attempt) one(ctx context.Context, c Change) (Result, error) {
+// one makes the change to one thread, all of it or nothing. It is the nth of the request.
+func (a *attempt) one(ctx context.Context, n int, c Change) (Result, error) {
 	thread, err := a.get(ctx, rows.ThreadKey(a.account, c.Thread))
 	if err != nil || thread == nil {
 		return Result{}, err
 	}
 	after, moved, marked := thread, false, false
+	refuse := func(why Result) (Result, error) {
+		shown, err := lists.Show(a.account, thread)
+		why.Thread = &shown
+		return why, err
+	}
 	if c.Place != "" && c.Place != lists.Place(thread) {
 		var refused bool
 		if after, refused, err = a.move(ctx, c, thread); err != nil {
 			return Result{}, err
 		}
 		if refused {
-			shown, err := lists.Show(a.account, thread)
-			return Result{Thread: &shown, Conflict: true}, err
+			return refuse(Result{Conflict: true})
 		}
 		moved = true
+	}
+	after, labelled, tooMany, err := a.label(ctx, n, c, after)
+	if err != nil {
+		return Result{}, err
+	}
+	if tooMany {
+		return refuse(Result{TooManyLabels: true})
 	}
 	if c.Read != nil {
 		if after, marked, err = a.mark(ctx, c, after); err != nil {
 			return Result{}, err
 		}
 	}
-	if moved || marked {
+	if moved || labelled || marked {
 		if err := a.save(c.Thread, thread, after); err != nil {
 			return Result{}, err
 		}
 	}
 	shown, err := lists.Show(a.account, after)
 	return Result{Thread: &shown}, err
+}
+
+// label puts labels on the thread and takes them off, and gives its row as it then is. It says whether that changes
+// anything, or that the thread would have too many. A label that is put on has to be there when the change is saved. That costs
+// a row for each such label, but only one for all the threads of the piece, and none for a label that the thread has.
+func (a *attempt) label(ctx context.Context, n int, c Change, thread rows.Item) (after rows.Item, changes, tooMany bool, err error) {
+	after = thread
+	for _, id := range c.TakeOff {
+		if lists.Has(after, id) {
+			after, changes = lists.TakeOff(after, id), true
+		}
+	}
+	puts := false
+	for i, id := range c.PutOn {
+		if lists.Has(after, id) {
+			continue
+		}
+		if !labels.Is(id) {
+			err := ownlabels.MustBeThere(ctx, a.tx, a.account, id)
+			if errors.Is(err, ownlabels.ErrNone) {
+				err = &LabelError{[]LabelAt{{n, true, i}}}
+			}
+			if err != nil {
+				return nil, false, false, err
+			}
+			puts = true
+		}
+		after, changes = lists.PutOn(after, id, lists.ByYou, a.now().UnixMilli()), true
+	}
+	return after, changes, puts && lists.Own(after) > lists.MaxOwn, nil
 }
 
 // move gives the thread's row as it is after the move to another place. If messages have come in that the person didn't know of, they
@@ -581,6 +692,15 @@ func messageAt(position string) (string, error) {
 		return "", errors.New("the position of a message isn't one")
 	}
 	return message, nil
+}
+
+func textsIn(value types.AttributeValue) (ids []string) {
+	if list, ok := value.(*types.AttributeValueMemberL); ok {
+		for _, id := range list.Value {
+			ids = append(ids, text(id))
+		}
+	}
+	return ids
 }
 
 func textsOf(ids []string) []types.AttributeValue {

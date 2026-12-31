@@ -1,5 +1,5 @@
 // Package ownlabels keeps the labels that people make for an account. "Labels" in ORGANISING.md says what one is. Core's own
-// are in the package labels, and aren't stored. So far nothing puts one of these on a thread.
+// are in the package labels, and aren't stored. The package modify puts them on threads.
 //
 // Its errors never have a label's name in them, so they can be logged.
 package ownlabels
@@ -72,6 +72,39 @@ func Read(ctx context.Context, client *dynamodb.Client, table, account string) (
 	}
 	sortByName(labels)
 	return labels, nil
+}
+
+// IsID says whether an ID could be that of such a label.
+func IsID(id string) bool { return strings.HasPrefix(id, start) }
+
+// Find gives those of these labels that are there, by their IDs. The deleted ones are among them.
+func Find(ctx context.Context, client *dynamodb.Client, table, account string, ids ...string) (map[string]Label, error) {
+	keys := make([]rows.Item, len(ids))
+	for i, id := range ids {
+		keys[i] = rows.LabelKey(account, id)
+	}
+	labels := map[string]Label{}
+	for some := range slices.Chunk(keys, rows.MaxBatch) {
+		found, err := rows.ReadBatch(ctx, client, table, some, []string{rows.SK, name, deleted})
+		if err != nil {
+			return nil, fmt.Errorf("some labels: %w", err)
+		}
+		for _, row := range found {
+			labels[text(row[rows.SK])] = show(row)
+		}
+	}
+	return labels, nil
+}
+
+// MustBeThere fails with ErrNone if there is no such label, or if it is deleted. The change that asks is saved only if
+// that is still so.
+func MustBeThere(ctx context.Context, tx *commit.Tx, account, id string) error {
+	key := rows.LabelKey(account, id)
+	row, err := tx.Get(ctx, text(key[rows.PK]), text(key[rows.SK]))
+	if err == nil && (row == nil || row[deleted] != nil) {
+		err = ErrNone
+	}
+	return err
 }
 
 // read gives the rows of all the labels, with the deleted ones.
