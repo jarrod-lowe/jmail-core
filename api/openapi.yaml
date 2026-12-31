@@ -111,10 +111,11 @@ paths:
       operationId: listThreads
       security: [{ login: [api] }]
       tags: [client]
-      summary: Lists the newest threads of a place, of everything or of what is unread
+      summary: Lists the threads of a place, of everything or of what is unread
       description: |
-        Gives up to 50, the one with the latest message first. An account that isn't the caller's gets a 404, and a list that
-        there isn't a 400.
+        Gives up to 50, the one with the latest message first, and with `before` the next ones. Reading on until `more` is
+        false gives each thread of the list once. A thread that gets a message meanwhile goes to the front, so the first page
+        has it when it is asked for again. An account that isn't the caller's gets a 404, and a list that there isn't a 400.
       parameters:
         - name: list
           in: query
@@ -123,6 +124,7 @@ paths:
             Which list: the ID of a place, as startup gives them, or `all` or `unread`. Those two leave out trash and spam
           schema: { type: string, maxLength: 32, pattern: "^[a-z][a-zA-Z0-9]*$" }
           example: inbox
+        - { $ref: "#/components/parameters/Before" }
       responses:
         "200":
           description: The threads, each as it is now
@@ -139,20 +141,22 @@ paths:
       operationId: getThread
       security: [{ login: [api] }]
       tags: [client]
-      summary: Gives a thread with its newest messages, and what some of them say
+      summary: Gives a thread with its messages, and what some of them say
       description: |
-        Gives up to 50 messages, the newest first. If they take too much room for one reply, there are fewer, and `more` is
-        true. A thread that isn't there, and an account that isn't the caller's, get a 404.
+        Gives up to 50 messages, the newest first, and with `before` the next ones. If they take too much room for one reply,
+        there are fewer, and `more` is true. Reading on until `more` is false gives each message once, but for those that
+        come in meanwhile. A thread that isn't there, and an account that isn't the caller's, get a 404.
 
         Reading a thread doesn't mark it as read.
       parameters:
         - name: content
           in: query
           description: |
-            With `auto`, the latest message and the newest unread ones come with their bodies, up to 5 in all. Without it, no
-            message does
+            With `auto`, the latest message of the thread and the newest unread ones come with their bodies, up to 5 in all.
+            With `before` too, the latest isn't there, so only unread ones do. Without `content`, no message does
           schema: { type: string, enum: [auto] }
           example: auto
+        - { $ref: "#/components/parameters/Before" }
       responses:
         "200":
           description: The thread and its messages
@@ -470,6 +474,13 @@ components:
       description: The ID of the thread
       schema: { type: string, maxLength: 64, pattern: "^[a-z2-7]{26,}$" }
       example: mfrggzdfmztwq2lknnwg23tpob
+    Before:
+      name: before
+      in: query
+      description: |
+        The `next` of the page before, exactly as it came. Without it, the first page comes, which has the newest
+      schema: { type: string, maxLength: 64, pattern: "^[0-9]{15}-[a-z2-7]{26,}$" }
+      example: 001798589700123-mfrggzdfmztwq2lknnwg23tpob
     Message:
       name: message
       in: path
@@ -811,7 +822,7 @@ components:
         unread: { type: integer, format: int64, description: Those that are unread, minimum: 0, examples: [1] }
     ThreadPage:
       type: object
-      description: The newest threads of a list
+      description: Some threads of a list, one after the other
       required: [threads, more]
       properties:
         threads:
@@ -820,7 +831,21 @@ components:
           maxItems: 50
           items: { $ref: "#/components/schemas/ListedThread" }
           examples: [[]]
-        more: { type: boolean, description: Whether the list has older threads than these, examples: [false] }
+        more:
+          type: boolean
+          description: |
+            Whether the list has older threads than these. Go by this and not by how many there are, as a page has fewer, or
+            even none, if some left the list just then
+          examples: [true]
+        next: { $ref: "#/components/schemas/Next" }
+    Next:
+      type: string
+      description: |
+        Where the next page starts, to give back as `before`. It is there only if `more` is true. Don't make one, or take
+        one apart
+      maxLength: 64
+      pattern: "^[0-9]{15}-[a-z2-7]{26,}$"
+      examples: [001798589700123-mfrggzdfmztwq2lknnwg23tpob]
     ListedThread:
       type: object
       description: What a list shows of a thread
@@ -924,7 +949,7 @@ components:
           examples: [Someone]
     ReadThread:
       type: object
-      description: A thread and its newest messages
+      description: A thread and some of its messages, one after the other
       required: [thread, messages, more]
       properties:
         thread: { $ref: "#/components/schemas/ListedThread" }
@@ -934,7 +959,13 @@ components:
           maxItems: 50
           items: { $ref: "#/components/schemas/Message" }
           examples: [[]]
-        more: { type: boolean, description: Whether the thread has older messages than these, examples: [false] }
+        more:
+          type: boolean
+          description: |
+            Whether the thread has older messages than these. Go by this and not by how many there are, as a page can have
+            fewer, or even none
+          examples: [true]
+        next: { $ref: "#/components/schemas/Next" }
     Message:
       type: object
       description: A message of any type

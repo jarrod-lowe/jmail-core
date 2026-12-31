@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -26,7 +27,12 @@ func saying(text string) contract.Content {
 
 func read(t *testing.T, w *threadstest.World, thread string) (threads.Thread, error) {
 	t.Helper()
-	return threads.Read(t.Context(), dynamodb.NewFromConfig(w.Config), threadstest.Table, "a1", thread)
+	return readFrom(t, w, thread, "")
+}
+
+func readFrom(t *testing.T, w *threadstest.World, thread, before string) (threads.Thread, error) {
+	t.Helper()
+	return threads.Read(t.Context(), dynamodb.NewFromConfig(w.Config), threadstest.Table, "a1", thread, before)
 }
 
 func TestReadGivesAMessageAsItIs(t *testing.T) {
@@ -100,6 +106,64 @@ func TestReadManyMessages(t *testing.T) {
 	}
 }
 
+// A long thread with several messages at each moment.
+func TestReadToTheEnd(t *testing.T) {
+	const count = 500
+	w := threadstest.New(t, "a1")
+	first := w.Store(saying("0"), nil)
+	var want []string
+	for n := range count {
+		id := threadstest.ID(n)
+		w.Copy(first.MessageID, id, first.ThreadID, threadstest.At.Add(time.Duration(n/7)*time.Millisecond))
+		want = append(want, id)
+	}
+	w.Remove(rows.MessageInThread("a1", first.ThreadID, first.MessageID, threadstest.At))
+	slices.Reverse(want)
+
+	var got []string
+	before := ""
+	for page := 0; page == 0 || before != ""; page++ {
+		thread, err := readFrom(t, w, first.ThreadID, before)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if thread.ID != first.ThreadID || thread.Subject != "Made up" || len(thread.Messages) != 50 || thread.More != (page < 9) || thread.More != (thread.Next != "") {
+			t.Fatalf("page %d has %d messages, and more is %v", page, len(thread.Messages), thread.More)
+		}
+		for _, m := range thread.Messages {
+			got = append(got, m.ID)
+		}
+		if thread.More && thread.Messages[49].Cursor() != thread.Next {
+			t.Errorf("the last message's cursor is %q, and the page's %q", thread.Messages[49].Cursor(), thread.Next)
+		}
+		before = thread.Next
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("it gives %d messages, or not each once and in order", len(got))
+	}
+}
+
+// The next page goes on from the last message that the thread had, though that isn't there to give.
+func TestReadOnAfterAMessageThatHasMoved(t *testing.T) {
+	w := threadstest.New(t, "a1")
+	first := w.Store(saying("0"), nil)
+	ids := []string{first.MessageID}
+	for n := range 51 {
+		id := threadstest.ID(n)
+		w.Copy(first.MessageID, id, first.ThreadID, threadstest.At.Add(time.Duration(n+1)*time.Minute))
+		ids = append(ids, id)
+	}
+	w.Change(ids[2], func(row rows.Item) { row["thread"] = rows.Text("another") })
+	page, err := read(t, w, first.ThreadID)
+	if err != nil || len(page.Messages) != 49 || !page.More {
+		t.Fatalf("the first page has %d messages, and more is %v: %v", len(page.Messages), page.More, err)
+	}
+	page, err = readFrom(t, w, first.ThreadID, page.Next)
+	if err != nil || len(page.Messages) != 2 || page.Messages[0].ID != ids[1] || page.Messages[1].ID != ids[0] || page.More {
+		t.Errorf("the second page is %+v: %v", page, err)
+	}
+}
+
 func TestReadLeavesOutAMessageThatHasMoved(t *testing.T) {
 	w := threadstest.New(t, "a1")
 	a, b := w.Store(saying("a"), nil), w.Store(saying("b"), nil)
@@ -116,6 +180,9 @@ func TestNotFound(t *testing.T) {
 	if _, err := read(t, w, "nosuchthread"); !errors.Is(err, threads.ErrNotFound) {
 		t.Errorf("the thread's error is %v", err)
 	}
+	if _, err := readFrom(t, w, "nosuchthread", "001798589700123-a"); !errors.Is(err, threads.ErrNotFound) {
+		t.Errorf("with a cursor, its error is %v", err)
+	}
 	_, err := threads.ReadMessage(t.Context(), dynamodb.NewFromConfig(w.Config), threadstest.Table, "a1", "nosuchmessage")
 	if !errors.Is(err, threads.ErrNotFound) {
 		t.Errorf("the message's error is %v", err)
@@ -125,12 +192,15 @@ func TestNotFound(t *testing.T) {
 func TestOpened(t *testing.T) {
 	for in, want := range map[string][]int{ // r is read, u unread, the newest first
 		"": nil, "r": {0}, "u": {0}, "rrr": {0}, "rrur": {0, 2}, "uuuuuuu": {0, 1, 2, 3, 4}, "ruuuuuu": {0, 1, 2, 3, 4},
+		// After a dash comes a page that doesn't start with the latest.
+		"-": nil, "-r": nil, "-u": {0}, "-rrur": {2}, "-ruuuuuu": {1, 2, 3, 4, 5},
 	} {
 		var messages []threads.Message
-		for _, c := range in {
+		page, isLater := strings.CutPrefix(in, "-")
+		for _, c := range page {
 			messages = append(messages, threads.Message{Read: c == 'r'})
 		}
-		if got := threads.Opened(messages); !slices.Equal(got, want) {
+		if got := threads.Opened(messages, !isLater); !slices.Equal(got, want) {
 			t.Errorf("of %q, it opens %v", in, got)
 		}
 	}
@@ -164,7 +234,7 @@ func TestReadsThatFail(t *testing.T) {
 	client := dynamodb.NewFromConfig(dynamotest.New(t, func(dynamotest.Request) (int, string) {
 		return http.StatusInternalServerError, `{"__type":"InternalServerError"}`
 	}).Config())
-	if _, err := threads.Read(t.Context(), client, "main", "a1", "t"); err == nil || errors.Is(err, threads.ErrNotFound) {
+	if _, err := threads.Read(t.Context(), client, "main", "a1", "t", ""); err == nil || errors.Is(err, threads.ErrNotFound) {
 		t.Errorf("the thread's error is %v", err)
 	}
 	if _, err := threads.ReadMessage(t.Context(), client, "main", "a1", "m"); err == nil || errors.Is(err, threads.ErrNotFound) {

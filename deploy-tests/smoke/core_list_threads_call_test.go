@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -23,6 +24,8 @@ import (
 
 type threadPage struct {
 	Threads []listedThread `json:"threads"`
+	More    bool           `json:"more"`
+	Next    string         `json:"next"`
 }
 
 type listedThread struct {
@@ -215,6 +218,55 @@ func inList(t *testing.T, list, thread string) bool {
 	var page threadPage
 	reply.JSON(&page)
 	return slices.ContainsFunc(page.Threads, func(one listedThread) bool { return one.ID == thread })
+}
+
+// Cursors from before and after everything, as core would make them.
+var (
+	sinceTheEnd   = "999999999999999-" + strings.Repeat("a", 26)
+	sinceTheStart = "000000000000000-" + strings.Repeat("a", 26)
+)
+
+func TestCoreListThreadsAPageAtATime(t *testing.T) {
+	stored := storeMessage(t)
+	pageOf := func(before string) threadPage {
+		t.Helper()
+		request := listOf(madeup.Account, "all")
+		request.Query.Set("before", before)
+		reply := loggedIn(t).ListThreads(request)
+		reply.Answered()
+		fits(t, "listThreads", reply)
+		if reply.Status != http.StatusOK {
+			t.Fatalf("the status is %d, not 200", reply.Status)
+		}
+		var page threadPage
+		reply.JSON(&page)
+		return page
+	}
+	first := pageOf(sinceTheEnd)
+	if len(first.Threads) == 0 || first.Threads[0].ID != stored.ThreadID {
+		t.Error("the page from the end doesn't start with the newest thread")
+	}
+	if page := pageOf(sinceTheStart); len(page.Threads) != 0 || page.More {
+		t.Error("there is something older than everything")
+	}
+	if !first.More { // the account doesn't have enough threads yet
+		return
+	}
+	for _, thread := range pageOf(first.Next).Threads {
+		if slices.ContainsFunc(first.Threads, func(one listedThread) bool { return one.ID == thread.ID }) {
+			t.Error("a thread is on both pages")
+		}
+	}
+}
+
+func TestCoreListThreadsWithABadCursor(t *testing.T) {
+	beMember(t)
+	request := listOf(madeup.Account, "inbox")
+	request.Query.Set("before", "nonsense")
+	reply := loggedIn(t).ListThreads(request)
+	reply.Answered()
+	fits(t, "listThreads", reply)
+	wrongAt(t, reply, http.StatusBadRequest, "invalidRequest", "query", "before")
 }
 
 // The other made-up account is there, and the caller isn't a member of it.

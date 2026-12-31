@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -96,9 +97,20 @@ func Position(at time.Time, message string) string {
 	return fmt.Sprintf("%015d#%s", at.UnixMilli(), message)
 }
 
+// Cursor is a position, of a message or of a thread in a list, as a client gives it back for what comes after it. It has
+// no character that a URL would have to escape.
+func Cursor(position string) string { return strings.Replace(position, "#", "-", 1) }
+
+// FromCursor is the position that a cursor was made from. It only says where in a partition to go on, so whoever makes one
+// up reaches nothing more.
+func FromCursor(cursor string) string { return strings.Replace(cursor, "-", "#", 1) }
+
+// InThread is what the sort key of each message in a thread starts with, before its position.
+const InThread = "M#"
+
 // MessageInThread is the key of the row that puts a message in a thread.
 func MessageInThread(account, thread, message string, at time.Time) Item {
-	return Item{PK: Text(ThreadPartition(account, thread)), SK: Text("M#" + Position(at, message))}
+	return Item{PK: Text(ThreadPartition(account, thread)), SK: Text(InThread + Position(at, message))}
 }
 
 // ThreadPartition is the partition key of a thread's rows.
