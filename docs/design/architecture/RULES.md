@@ -12,13 +12,24 @@ or a rule instead.
 (the owner, 2026-12-28). [A spike](../../../spikes/rules/README.md) has run this design on invented mail. What it
 couldn't prove is [at the end](#still-open). It is all proposed, except where it names the owner.
 
-**Built so far** (5.3): the list for a message that arrives, with five of [its starting rules](#the-starting-rules), and
-the rules [after everything](#after-everything). The engine is `internal/kernel/rules/rules.go`, and the rules are in two
-data files beside it. The modules and the actions are in `internal/kernel/intake/place.go`. The owner agreed on 2026-12-31
-that until later steps need more:
+**Built so far** (5.3, and part of 6.14): the list for a message that arrives, with six of [its starting
+rules](#the-starting-rules), and the rules [after everything](#after-everything). The engine is
+`internal/kernel/rules/rules.go`, and the rules are in two data files beside it. The modules and the actions are in
+`internal/kernel/intake/place.go`. An account's own rules are in `internal/kernel/ownrules`.
 
-- **Every account runs the rules in core's own file.** Nobody can change a rule yet, so copies would all be the same, and a
-  corrected one would reach nobody. Step 6.14 gives each account its copy.
+**Each account runs its own copy of the starting rules** (the owner, 2026-12-31). This **supersedes** what the owner had
+agreed earlier that day, that every account runs the rules in core's own file:
+
+- **Core makes the copy when something first needs it:** the first message to come in, or the first change to a rule. So an
+  account from before there were copies gets one too, and nothing has to be wiped or moved over.
+- **`GET /rules` gives what the copy would be until then,** and writes nothing.
+- **Clearing an account's data clears its rules,** and the next message brings the starting ones back.
+- **A stored rule that can't be read is left out,** and logged with its ID. The rest still run, and the mail is stored.
+- **If the rules change while a message is being stored, core starts that message again,** with the new ones.
+- **Nobody can change a rule yet.** That is the rest of 6.14.
+
+The owner also agreed on 2026-12-31 that until later steps need more:
+
 - **There are only the parts that these rules use:** `is`, `isNot`, `exists` and `missing`, `joinThread` and `moveThread`.
   Any other ends its rule, and is logged with the rule's ID.
 - **If the rules' code crashes, an error is logged,** and there is no alarm until step 8.5.

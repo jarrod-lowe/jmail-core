@@ -759,6 +759,7 @@ query as sent, and no token.
 - Call: `renameLabel, PATCH /v1/accounts/{acct}/labels/{label}, to api, for a login to people with the scope api`
 - Call: `restoreLabel, POST /v1/accounts/{acct}/labels:restore, to api, for a login to people with the scope api`
 - Call: `getContent, GET /v1/accounts/{acct}/messages/{message}/content/{version}, to api, for a login to people with the scope api`
+- Call: `listRules, GET /v1/accounts/{acct}/rules, to api, for a login to people with the scope api`
 - Call: `listThreads, GET /v1/accounts/{acct}/threads, to api, for a login to people with the scope api`
 - Call: `getThread, GET /v1/accounts/{acct}/threads/{thread}, to api, for a login to people with the scope api`
 - Call: `modifyThreads, POST /v1/accounts/{acct}/threads:modify, to api, for a login to people with the scope api`

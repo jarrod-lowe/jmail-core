@@ -380,6 +380,29 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "429": { $ref: "#/components/responses/TooMany" }
         "500": { $ref: "#/components/responses/Failed" }
+  /v1/accounts/{acct}/rules:
+    parameters: [{ $ref: "#/components/parameters/Account" }]
+    get:
+      operationId: listRules
+      security: [{ login: [api] }]
+      tags: [client]
+      summary: Lists the account's rules
+      description: |
+        Gives a list for each event that rules run on, in the order that they run, with the rules that are off. An account has
+        a copy of core's starting rules, and `from` says which one each is a copy of.
+
+        `afterEverything` has core's own rules, which run after the others, whatever those did. They can't be changed, and are
+        the same for every account. An account that isn't the caller's gets a 404.
+      responses:
+        "200":
+          description: The rules
+          content: { application/json: { schema: { $ref: "#/components/schemas/AccountRules" } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/NoLogin" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
+        "500": { $ref: "#/components/responses/Failed" }
   # Accepted, as for addresses:resolve.
   /v1/accounts/{acct}/files:link:
     x-lint-ignore: paths-kebab-case
@@ -1038,6 +1061,128 @@ components:
           maxItems: 200
           items: { $ref: "#/components/schemas/Label" }
           examples: [[{ id: lb_mfrggzdfmztwq2lknnwg23tpob, name: Travel, total: 2, unread: 1 }]]
+    RuleId:
+      type: string
+      description: The rule's ID, which never changes
+      maxLength: 40
+      pattern: "^[a-z][a-z0-9_-]{0,39}$"
+      examples: [join]
+    RuleTrigger:
+      type: string
+      description: The event that the rule runs on. So far there is only `message.arrives`
+      maxLength: 40
+      pattern: "^[a-z]+\\.[A-Za-z]+$"
+      examples: [message.arrives]
+    RuleStep:
+      type: object
+      description: |
+        One step of a rule. It has exactly one of `run`, `if`, `do` and `stop`, and only `run` and `do` have `args`. Core checks
+        that, as a schema here can't say it
+      additionalProperties: false
+      properties:
+        run:
+          type: string
+          description: The module to ask, which gives values to the steps below it
+          maxLength: 40
+          pattern: "^[a-z][A-Za-z0-9-]{0,39}$"
+          examples: [findThread]
+        if:
+          type: array
+          description: |
+            What has to be so, or the rule ends here. First the name of a value, such as `findThread.thread`. Then how to compare it,
+            such as `is` or `exists`. Then, unless that is `exists` or `missing`, a list of up to 20 values, any one of which is
+            enough. Each is written as in `args`
+          minItems: 2
+          maxItems: 3
+          # Accepted: it has two texts and then a list, which rdk can't say, so core's code checks them.
+          items: { description: "The name, the comparison or the list", x-lint-ignore: oas-missing-type }
+          examples: [[findThread.thread, exists]]
+        do:
+          type: string
+          description: The action to take
+          maxLength: 40
+          pattern: "^[a-z][A-Za-z0-9]{0,39}$"
+          examples: [joinThread]
+        stop: { type: boolean, description: "Always true: no rule of the list below this one runs", enum: [true], examples: [true] }
+        args:
+          type: object
+          description: |
+            What the module or the action takes, by name. Each is a text, a number or a boolean, or an object. That is
+            `{"ref": "findThread.thread"}` for a value from a step above or from the event, and `{"id": "inbox"}` for the ID of
+            something that whoever made the rule picked
+          maxProperties: 10
+          # Accepted: rdk can't say that a value is one of several types, so core's code checks them.
+          x-lint-ignore: owasp-no-additionalProperties
+          additionalProperties: true
+          examples: [{ message: { ref: trigger.message } }]
+    RuleSource:
+      type: object
+      description: The starting rule that this one is a copy of
+      required: [id, rev, edited]
+      properties:
+        id: { $ref: "#/components/schemas/RuleId" }
+        rev: { type: integer, format: int64, description: Which version of that rule it was copied from, minimum: 1, examples: [1] }
+        edited: { type: boolean, description: Whether its steps were changed since, examples: [false] }
+    Rule:
+      type: object
+      description: A rule, which is a list of steps that runs when something happens
+      required: [id, when, name, enabled, steps]
+      properties:
+        id: { $ref: "#/components/schemas/RuleId" }
+        when: { $ref: "#/components/schemas/RuleTrigger" }
+        # Accepted: a person may have written it.
+        name:
+          type: string
+          description: What it is called, as plain text
+          x-lint-ignore: owasp-string-restricted
+          minLength: 1
+          maxLength: 80
+          examples: [Join]
+        # Accepted: a person may have written it.
+        description:
+          type: string
+          description: Why it is there, as plain text, if anybody said. Nothing acts on it
+          x-lint-ignore: owasp-string-restricted
+          maxLength: 500
+          examples: [Ordinary replies.]
+        enabled: { type: boolean, description: Whether it runs, examples: [true] }
+        from: { $ref: "#/components/schemas/RuleSource" }
+        steps:
+          type: array
+          description: In the order that they are read
+          minItems: 1
+          maxItems: 20
+          items: { $ref: "#/components/schemas/RuleStep" }
+          examples: [[{ run: findThread, args: { message: { ref: trigger.message } } }, { if: [findThread.thread, exists] }]]
+    RuleList:
+      type: object
+      description: The rules that run on one event
+      required: [when, rules]
+      properties:
+        when: { $ref: "#/components/schemas/RuleTrigger" }
+        rules:
+          type: array
+          description: In the order that they run. The first to decide something wins
+          maxItems: 200
+          items: { $ref: "#/components/schemas/Rule" }
+          examples: [[{ id: join, when: message.arrives, name: Join, description: Ordinary replies., enabled: true, steps: [{ run: findThread, args: { message: { ref: trigger.message } } }] }]]
+    AccountRules:
+      type: object
+      description: The rules of an account
+      required: [lists, afterEverything]
+      properties:
+        lists:
+          type: array
+          description: One for each event, also if it has no rules
+          maxItems: 5
+          items: { $ref: "#/components/schemas/RuleList" }
+          examples: [[{ when: message.arrives, rules: [] }]]
+        afterEverything:
+          type: array
+          description: Core's own, in the order that they run
+          maxItems: 20
+          items: { $ref: "#/components/schemas/Rule" }
+          examples: [[{ id: join, when: message.arrives, name: Join, description: Ordinary replies., enabled: true, steps: [{ run: findThread, args: { message: { ref: trigger.message } } }] }]]
     NewLabel:
       type: object
       description: A label to make

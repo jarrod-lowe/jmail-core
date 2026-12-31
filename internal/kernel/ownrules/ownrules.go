@@ -1,0 +1,249 @@
+// Package ownrules keeps the rules of an account, which are what runs for its mail. "Rules" in RULES.md says what one is, and
+// the package rules has the engine. An account starts with a copy of the starting rules, and nothing changes that copy but the
+// account's people. Core's own rules, which run after them, are in the package rules, and aren't stored.
+//
+// The copy is made when something first needs it, so an account from before there were copies gets one too. Until then, Read
+// gives what it would be.
+//
+// Nothing here logs or gives an error with more of a rule in it than its ID, as people write them.
+package ownrules
+
+import (
+	"context"
+	"encoding/json/v2"
+	"fmt"
+	"log/slog"
+	"slices"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/rules"
+	"github.com/jarrod-lowe/jmail-core/internal/rows"
+)
+
+// Arrives is the trigger of the rules for a message that arrives.
+const Arrives = "message.arrives"
+
+// triggers are those that there are so far, in the order that they are shown.
+var triggers = []string{Arrives}
+
+// The names of the parts of the rows.
+const (
+	order = "order" // the IDs of the rules of each trigger, in the order that they run
+	given = "given" // the IDs of the starting rules that the account was given, whatever became of them. Step 6.23 needs them
+	rule  = "rule"  // a rule, as JSON
+)
+
+// Rule is a rule in the form that it is stored, which is that of the API. "The stored form" in RULES.md describes it.
+type Rule struct {
+	ID          string `json:"id"`
+	When        string `json:"when"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitzero"`
+	Enabled     *bool  `json:"enabled,omitzero"` // only in one that was turned off, or on again
+	From        *From  `json:"from,omitzero"`    // only in a copy of a starting rule
+	Steps       []Step `json:"steps"`
+}
+
+// From says which starting rule a rule is a copy of.
+type From struct {
+	ID     string `json:"id"`
+	Rev    int    `json:"rev"`
+	Edited bool   `json:"edited"`
+}
+
+// Step is a rules.Step that is written with only what it has.
+type Step struct {
+	Run  string         `json:"run,omitzero"`
+	If   []any          `json:"if,omitzero"`
+	Do   string         `json:"do,omitzero"`
+	Stop bool           `json:"stop,omitzero"`
+	Args map[string]any `json:"args,omitzero"`
+}
+
+// IsOn says whether the rule runs.
+func (r Rule) IsOn() bool { return r.Enabled == nil || *r.Enabled }
+
+// Of is a rule of the engine in the stored form.
+func Of(r rules.Rule) Rule {
+	steps := make([]Step, len(r.Steps))
+	for i, s := range r.Steps {
+		steps[i] = Step(s)
+	}
+	return Rule{ID: r.ID, When: r.When, Name: r.Name, Description: r.Description, Steps: steps}
+}
+
+// engines is the rule as the engine takes it.
+func (r Rule) engines() rules.Rule {
+	steps := make([]rules.Step, len(r.Steps))
+	for i, s := range r.Steps {
+		steps[i] = rules.Step(s)
+	}
+	return rules.Rule{ID: r.ID, When: r.When, Name: r.Name, Description: r.Description, Steps: steps}
+}
+
+// List is the rules of one trigger, in the order that they run, with those that are off.
+type List struct {
+	When  string
+	Rules []Rule
+}
+
+// Read gives every list of the account, the empty ones too. If the account has no copy yet, it gives what that would be, and
+// writes nothing.
+func Read(ctx context.Context, client *dynamodb.Client, table, account string) ([]List, error) {
+	stored, err := read(ctx, client, table, account)
+	if err != nil {
+		return nil, err
+	}
+	key := rows.RulesKey(account)
+	i := slices.IndexFunc(stored, func(row rows.Item) bool { return text(row[rows.SK]) == text(key[rows.SK]) })
+	var meta rows.Item
+	if i >= 0 {
+		meta = stored[i]
+	}
+	lists := make([]List, len(triggers))
+	for i, when := range triggers {
+		found := startingFor(when)
+		if meta != nil {
+			found = inOrder(ctx, meta, stored, when)
+		}
+		lists[i] = List{When: when, Rules: found}
+	}
+	return lists, nil
+}
+
+// Running gives the rules that are on, for one trigger, in the order that they run. The change that asks is saved only if they
+// are still the account's rules. If the account has no copy of the starting rules, that change makes it.
+func Running(
+	ctx context.Context, tx *commit.Tx, client *dynamodb.Client, table, account, when string,
+) ([]rules.Rule, error) {
+	// A commit can't check a query. Every change to the rules writes this row, so it has to be read before them.
+	key := rows.RulesKey(account)
+	meta, err := tx.Get(ctx, text(key[rows.PK]), text(key[rows.SK]))
+	if err != nil {
+		return nil, err
+	}
+	if meta == nil {
+		all := starting()
+		copies, err := Items(account, all)
+		if err != nil {
+			return nil, err
+		}
+		tx.Put(copies[0])
+		for _, row := range copies[1:] {
+			tx.PutUnread(row)
+		}
+		return on(startingFor(when)), nil
+	}
+	stored, err := read(ctx, client, table, account)
+	if err != nil {
+		return nil, err
+	}
+	return on(inOrder(ctx, meta, stored, when)), nil
+}
+
+func on(all []Rule) []rules.Rule {
+	var found []rules.Rule
+	for _, r := range all {
+		if r.IsOn() {
+			found = append(found, r.engines())
+		}
+	}
+	return found
+}
+
+// starting is the copy that an account is given.
+func starting() []Rule {
+	copies := make([]Rule, len(rules.Starting))
+	for i, r := range rules.Starting {
+		copies[i] = Of(r.Rule)
+		copies[i].From = &From{ID: r.ID, Rev: r.Rev}
+	}
+	return copies
+}
+
+func startingFor(when string) []Rule {
+	return slices.DeleteFunc(starting(), func(r Rule) bool { return r.When != when })
+}
+
+// Items are the rows of an account that has these rules, in this order. The first is the one that every change writes.
+func Items(account string, all []Rule) ([]rows.Item, error) {
+	meta, ids, copied := rows.RulesKey(account), map[string][]types.AttributeValue{}, []types.AttributeValue{}
+	items := []rows.Item{meta}
+	for _, r := range all {
+		data, err := json.Marshal(r, json.Deterministic(true))
+		if err != nil {
+			return nil, fmt.Errorf("the rule %s can't be written", r.ID) // the cause could have a part of it
+		}
+		item := rows.RuleKey(account, r.ID)
+		item[rule] = rows.Text(string(data))
+		items = append(items, item)
+		ids[r.When] = append(ids[r.When], rows.Text(r.ID))
+		if r.From != nil {
+			copied = append(copied, rows.Text(r.From.ID))
+		}
+	}
+	lists := rows.Item{}
+	for when, list := range ids {
+		lists[when] = &types.AttributeValueMemberL{Value: list}
+	}
+	meta[order] = &types.AttributeValueMemberM{Value: lists}
+	meta[given] = &types.AttributeValueMemberL{Value: copied}
+	return items, nil
+}
+
+// read gives all rows of the account's rules.
+func read(ctx context.Context, client *dynamodb.Client, table, account string) ([]rows.Item, error) {
+	pages := dynamodb.NewQueryPaginator(client, &dynamodb.QueryInput{
+		TableName:                 &table,
+		KeyConditionExpression:    aws.String(rows.PK + " = :pk"),
+		ExpressionAttributeValues: rows.Item{":pk": rows.Text(rows.RulesPartition(account))},
+		ConsistentRead:            aws.Bool(true),
+	})
+	var found []rows.Item
+	for pages.HasMorePages() {
+		page, err := pages.NextPage(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("read an account's rules: %w", err)
+		}
+		found = append(found, page.Items...)
+	}
+	return found, nil
+}
+
+// inOrder gives the rules of one trigger. One that can't be read is left out and logged, as mail has to be stored whatever is
+// wrong with a rule. That is also so of one that isn't there, as when the rules changed between two reads.
+func inOrder(ctx context.Context, meta rows.Item, stored []rows.Item, when string) []Rule {
+	written := make(map[string]string, len(stored))
+	for _, row := range stored {
+		written[text(row[rows.SK])] = text(row[rule])
+	}
+	lists, _ := meta[order].(*types.AttributeValueMemberM)
+	if lists == nil {
+		slog.ErrorContext(ctx, "the order of an account's rules can't be read, so none of them runs")
+		return nil
+	}
+	list, _ := lists.Value[when].(*types.AttributeValueMemberL)
+	if list == nil {
+		return nil
+	}
+	found := make([]Rule, 0, len(list.Value))
+	for _, id := range list.Value {
+		var r Rule
+		if json.Unmarshal([]byte(written[text(id)]), &r, json.RejectUnknownMembers(true)) != nil {
+			slog.ErrorContext(ctx, "a stored rule can't be read, so it is left out", "rule", text(id))
+			continue
+		}
+		found = append(found, r)
+	}
+	return found
+}
+
+func text(value types.AttributeValue) string {
+	if v, ok := value.(*types.AttributeValueMemberS); ok {
+		return v.Value
+	}
+	return ""
+}
