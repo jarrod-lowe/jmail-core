@@ -104,7 +104,8 @@ func (h *Handler) account(ctx context.Context, id string, caller limits.Limits) 
 	}
 	client := dynamodb.NewFromConfig(config)
 	var settings rows.Settings
-	var totals lists.Totals
+	counted := labels.Counted()
+	counts := make([]api.ListCount, len(counted))
 	var inbox lists.Page
 	var own []ownlabels.Label
 	group, ctx := errgroup.WithContext(ctx)
@@ -112,10 +113,13 @@ func (h *Handler) account(ctx context.Context, id string, caller limits.Limits) 
 		settings, err = rows.ReadSettings(ctx, client, h.table, id)
 		return err
 	})
-	group.Go(func() (err error) {
-		totals, err = lists.Sum(ctx, client, h.table, id, labels.Inbox)
-		return err
-	})
+	for i, list := range counted {
+		group.Go(func() error {
+			totals, err := lists.Sum(ctx, client, h.table, id, list)
+			counts[i] = api.ListCount{List: list, Total: totals.Total, Unread: totals.Unread}
+			return err
+		})
+	}
 	group.Go(func() (err error) {
 		inbox, err = lists.Read(ctx, client, h.table, id, labels.Inbox, "")
 		return err
@@ -134,6 +138,16 @@ func (h *Handler) account(ctx context.Context, id string, caller limits.Limits) 
 	return api.Account{
 		Id: id, Name: settings.Name, Language: settings.Language, Inbox: threadPage(inbox), Labels: names,
 		LiveChannel: listeners.Channel(h.channels, id),
-		Totals:      api.PlaceTotals{Inbox: api.Totals{Total: totals.Total, Unread: totals.Unread}},
+		Counts:      counts, Totals: inboxTotals(counts),
 	}, nil
+}
+
+// inboxTotals is what startup said before it had counts. The web app needs it until it uses those.
+func inboxTotals(counts []api.ListCount) api.PlaceTotals {
+	for _, c := range counts {
+		if c.List == labels.Inbox {
+			return api.PlaceTotals{Inbox: api.Totals{Total: c.Total, Unread: c.Unread}}
+		}
+	}
+	return api.PlaceTotals{}
 }

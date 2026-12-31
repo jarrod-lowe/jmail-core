@@ -45,9 +45,10 @@ type startupReply struct {
 		Name string `json:"name"`
 	} `json:"user"`
 	Accounts []struct {
-		ID       string `json:"id"`
-		Name     string `json:"name"`
-		Language string `json:"language"`
+		ID       string      `json:"id"`
+		Name     string      `json:"name"`
+		Language string      `json:"language"`
+		Counts   []listCount `json:"counts"`
 		Totals   struct {
 			Inbox struct{ Total, Unread int } `json:"inbox"`
 		} `json:"totals"`
@@ -67,6 +68,21 @@ type startupReply struct {
 		Version   string   `json:"version"`
 		Languages []string `json:"languages"`
 	} `json:"words"`
+}
+
+type listCount struct {
+	List   string `json:"list"`
+	Total  int    `json:"total"`
+	Unread int    `json:"unread"`
+}
+
+// countOf is a list's count, or nothing if startup doesn't give one.
+func countOf(counts []listCount, list string) listCount {
+	i := slices.IndexFunc(counts, func(one listCount) bool { return one.List == list })
+	if i < 0 {
+		return listCount{}
+	}
+	return counts[i]
 }
 
 type messageType struct {
@@ -105,7 +121,8 @@ func startup(t *testing.T) startupReply {
 
 func TestCoreListThreadsHasANewMessageFirst(t *testing.T) {
 	beType(t)
-	before := startup(t).Accounts[0].Totals.Inbox
+	started := startup(t).Accounts[0]
+	before := started.Totals.Inbox
 	m := newMessage(t)
 	m.uploadAll(t, "")
 	stored := storedAt(t, smoke.Core(t).CommitMessage(m.request(madeup.Account, "d1")))
@@ -139,6 +156,15 @@ func TestCoreListThreadsHasANewMessageFirst(t *testing.T) {
 	if after.Totals.Inbox.Total != before.Total+1 || after.Totals.Inbox.Unread != before.Unread+1 {
 		t.Errorf("the total went up by %d and the unread by %d, not each by 1",
 			after.Totals.Inbox.Total-before.Total, after.Totals.Inbox.Unread-before.Unread)
+	}
+	for _, list := range []string{"inbox", "unread"} {
+		was, is := countOf(started.Counts, list), countOf(after.Counts, list)
+		if is.List != list || is.Total != was.Total+1 || is.Unread != was.Unread+1 {
+			t.Errorf("the count of %s went up by %d, and its unread by %d, not each by 1", list, is.Total-was.Total, is.Unread-was.Unread)
+		}
+	}
+	if len(after.Counts) != 7 {
+		t.Errorf("startup counts %d lists", len(after.Counts))
 	}
 }
 

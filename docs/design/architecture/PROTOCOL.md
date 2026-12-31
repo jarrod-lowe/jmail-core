@@ -71,7 +71,8 @@ All under `/v1/accounts/{acct}` except the first five.
 - **So far**, `GET /threads` takes `list`, which has to be a place, `all` or `unread`, and `before`. Any other list is a 400.
   Labels of your own come in part 2 of 5.5, `at` when a client needs to go to a date, and `fields` when one needs that (the owner,
   2026-12-30). `GET /threads/{id}` takes `content` and `before`. Startup gives who the caller is, by ID and name (2.4), and each account's name,
-  language, the total and unread count of its inbox, and the first page of that. It also gives [the types](#message-types)
+  language, [how many threads](CLIENT-NEEDS.md#totals-for-each-place) each place has and how many of them are unread (10.4),
+  and the first page of its inbox. It also gives [the types](#message-types)
   and which [words](#languages) there are (3.9), and [the places](ORGANISING.md#places) (5.2). Of each account's own labels
   it gives the `id` and `name` (5.5), in the order of their names, and no counts, as those take a query for each label.
 - **So far** (5.2), `threads:modify` takes up to 10 threads, each once, with either `place`, to move it, or `read`. A place

@@ -1,13 +1,13 @@
 [
-  { "id": "inbox", "set": "place", "icon": "inbox" },
-  { "id": "now", "set": "place", "icon": "list" },
-  { "id": "listen", "set": "place", "icon": "headphones", "tab": "waiting" },
-  { "id": "desk", "set": "place", "icon": "desk", "tab": "waiting" },
-  { "id": "think", "set": "place", "icon": "bulb", "tab": "waiting" },
-  { "id": "day", "set": "place", "needsTimer": true, "icon": "calendar", "tab": "waiting" },
+  { "id": "inbox", "set": "place", "icon": "inbox", "counted": true },
+  { "id": "now", "set": "place", "icon": "list", "counted": true },
+  { "id": "listen", "set": "place", "icon": "headphones", "tab": "waiting", "counted": true },
+  { "id": "desk", "set": "place", "icon": "desk", "tab": "waiting", "counted": true },
+  { "id": "think", "set": "place", "icon": "bulb", "tab": "waiting", "counted": true },
+  { "id": "day", "set": "place", "needsTimer": true, "icon": "calendar", "tab": "waiting", "counted": true },
   { "id": "archive", "set": "place", "icon": "archive" },
   { "id": "trash", "set": "place", "icon": "trash" },
   { "id": "spam", "set": "place", "icon": "spam" },
   { "id": "all" },
-  { "id": "unread" }
+  { "id": "unread", "counted": true }
 ]

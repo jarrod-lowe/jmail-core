@@ -23,9 +23,12 @@ type Account struct {
 	// What the account is called, to tell it from the user's others
 	Name string `json:"name"`
 	// The language that the account's owner chose, as a tag of BCP 47
-	Language string      `json:"language"`
-	Totals   PlaceTotals `json:"totals"`
-	Inbox    ThreadPage  `json:"inbox"`
+	Language string `json:"language"`
+	// How many threads its lists have, each list once: `unread`, and every place but `archive`, `trash` and `spam`. There
+	// may be new ones
+	Counts []ListCount `json:"counts"`
+	Totals PlaceTotals `json:"totals"`
+	Inbox  ThreadPage  `json:"inbox"`
 	// The labels that people made for the account, less the deleted ones, in the order of their names. `listLabels` also
 	// says how many threads each is on
 	Labels []LabelName `json:"labels"`
@@ -240,6 +243,18 @@ type LinkFiles200CacheControl string
 const (
 	LinkFiles200CacheControlNoStore LinkFiles200CacheControl = "no-store"
 )
+
+// ListCount is components.schemas.ListCount in the API's document.
+//
+// A list, and how many threads it has
+type ListCount struct {
+	// Which list, as listThreads takes it
+	List string `json:"list"`
+	// All of them
+	Total int64 `json:"total"`
+	// Those that are unread
+	Unread int64 `json:"unread"`
+}
 
 // ListedThread is components.schemas.ListedThread in the API's document.
 //
@@ -523,7 +538,7 @@ type Place struct {
 
 // PlaceTotals is components.schemas.PlaceTotals in the API's document.
 //
-// How many threads there are in places. More places may be added
+// The old way to say what `counts` does, of one place
 type PlaceTotals struct {
 	Inbox Totals `json:"inbox"`
 }
@@ -623,9 +638,9 @@ type ThreadPage struct {
 //
 // How many threads a list has
 type Totals struct {
-	// All of them
+	// As in ListCount
 	Total int64 `json:"total"`
-	// Those that are unread
+	// The unread ones of those
 	Unread int64 `json:"unread"`
 }
 

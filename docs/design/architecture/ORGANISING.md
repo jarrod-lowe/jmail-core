@@ -117,7 +117,7 @@ The last two are the user's answers, so nothing else can give them.
 **So far** (5.2), a person can move a thread to any place but `day`, which is refused until there are timers (6.12). An
 entry has `by`, `at` and `from`, and each thread that core gives a client has them, in `labels`. To undo a move, a client
 moves the thread to `from`. The data file is `internal/kernel/labels/labels.json`. It has only the labels that something
-uses yet, and of each only `set`, `needsTimer`, `icon` and `tab`.
+uses yet, and of each only `set`, `needsTimer`, `icon`, `tab`, and `counted` if startup [counts its threads](CLIENT-NEEDS.md#totals-for-each-place).
 
 **Startup gives the places once,** as they are the same for every account: `id`, `icon`, `tab` if it has one, `order`, and
 `canMoveTo`, which is false for `day` until there are timers. `order` is the place's position in the data file. The

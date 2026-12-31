@@ -19,7 +19,7 @@ what. **Designed** means another page says how. **Proposed** means it was missin
 | Find core, and how to log in, from one address | [`GET /v1/clients/{name}`](PROTOCOL.md#how-a-client-connects) | Designed | 10 |
 | Log in, and stay logged in | [Login](PROTOCOL.md#login) | Designed | 2, 10 |
 | Open with one call | `GET /v1/startup` | Designed | 1 to 3, 10 |
-| Know how many threads each place has | Totals for each place | [Proposed](#totals-for-each-place) | 10 |
+| Know how many threads each place has | `counts` in startup | [Built](#totals-for-each-place) | 10 |
 | Have core's words, and the types', in one language | [`GET /v1/words`](PROTOCOL.md#languages) | Built | 3 |
 | Keep its own settings on every device | [App settings](PROTOCOL.md#settings-for-each-app) | Designed | 10 |
 | Follow changes made on another device, and work offline | `sync`, `threads:get`, live updates | Designed | 10 |
@@ -66,7 +66,7 @@ what. **Designed** means another page says how. **Proposed** means it was missin
 | Go anywhere in a long list | [Month totals](DATA-MODEL.md#any-position-in-a-big-inbox) | Designed | 5 |
 | **Create** | | | |
 | Know which types the user can create | [Startup](PROTOCOL.md#message-types) | Designed | 11, 12 |
-| Choose which address it is from | Your addresses | [Proposed](#your-own-addresses) | 10 |
+| Choose which address it is from | Your addresses | [Proposed](#your-own-addresses) | 12 |
 | Find people as the user types | `GET /people?starting=` | [Proposed](#finding-people-as-you-type) | 12 |
 | Answer a message, and ask for it to go in a thread | `wantedThread` and `answers` on [the draft](#which-thread-a-message-of-yours-goes-in) | Designed, but part is proposed | 12 |
 | Keep a draft, and throw it away | `/drafts` | Designed, but [deleting is proposed](#drafts) | 12 |
@@ -76,15 +76,18 @@ what. **Designed** means another page says how. **Proposed** means it was missin
 
 ## What was missing
 
-All of this is **proposed**.
+All of this is **proposed**, but for the totals, which core has.
 
 ### Totals for each place
 
-Startup gives the total and unread count of each place but archive, trash and spam. They are the sums of that place's
-[month rows](DATA-MODEL.md#sync), read side by side, so there is nothing new to store or keep right. Archive is left out,
-as it covers many years. Sync gives the changes, from which a client can keep them right.
+Startup gives the total and unread count of each place but archive, trash and spam, and of `unread`, in `counts`. They are
+the sums of that list's [month rows](DATA-MODEL.md#sync), read side by side, so there is nothing new to store or keep right.
+Archive is left out, as it covers many years. Which are counted is `counted` in [core's own
+labels](ORGANISING.md#places). Sync gives the changes, from which a client can keep them right.
 
 ### Your own addresses
+
+**This waits for sending** (the owner, 2026-12-31), as nothing needs it before.
 
 Startup gives, for each account, the addresses it holds: kind, value, the name to send as, whether it is the default,
 and whether it can send. The row is `OWN`, written in the same transaction as the [directory

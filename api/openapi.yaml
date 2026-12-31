@@ -776,7 +776,7 @@ components:
         accounts:
           type: array
           items: { $ref: "#/components/schemas/Account" }
-          examples: [[{ id: madeup1, name: Made up, language: en, liveChannel: /madeup-live/changes/madeup1, totals: { inbox: { total: 0, unread: 0 } }, inbox: { threads: [], more: false }, labels: [{ id: lb_mfrggzdfmztwq2lknnwg23tpob, name: Travel }] }]]
+          examples: [[{ id: madeup1, name: Made up, language: en, liveChannel: /madeup-live/changes/madeup1, counts: [{ list: inbox, total: 0, unread: 0 }], totals: { inbox: { total: 0, unread: 0 } }, inbox: { threads: [], more: false }, labels: [{ id: lb_mfrggzdfmztwq2lknnwg23tpob, name: Travel }] }]]
         places:
           type: array
           description: Every place that a thread can be in, which are the same for each account, in their `order`
@@ -913,7 +913,7 @@ components:
     Account:
       type: object
       description: An account that the caller is a member of
-      required: [id, name, language, totals, inbox, labels, liveChannel]
+      required: [id, name, language, counts, totals, inbox, labels, liveChannel]
       properties:
         id: { type: string, pattern: "^[a-z0-9]{1,64}$", examples: [madeup1] }
         # Accepted: a person wrote it.
@@ -929,6 +929,13 @@ components:
           description: The language that the account's owner chose, as a tag of BCP 47
           pattern: "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$"
           examples: [en]
+        counts:
+          type: array
+          description: |
+            How many threads its lists have, each list once: `unread`, and every place but `archive`, `trash` and `spam`. There
+            may be new ones
+          items: { $ref: "#/components/schemas/ListCount" }
+          examples: [[{ list: inbox, total: 2, unread: 1 }, { list: unread, total: 1, unread: 1 }]]
         totals: { $ref: "#/components/schemas/PlaceTotals" }
         inbox: { $ref: "#/components/schemas/ThreadPage" }
         labels:
@@ -1025,9 +1032,23 @@ components:
       properties:
         id: { $ref: "#/components/schemas/LabelId" }
         name: { $ref: "#/components/schemas/WantedLabelText" }
+    ListCount:
+      type: object
+      description: A list, and how many threads it has
+      required: [list, total, unread]
+      properties:
+        list:
+          type: string
+          description: Which list, as listThreads takes it
+          maxLength: 32
+          pattern: "^[a-z][a-zA-Z0-9]*$"
+          examples: [inbox]
+        total: { type: integer, format: int64, description: All of them, minimum: 0, examples: [2] }
+        unread: { type: integer, format: int64, description: Those that are unread, minimum: 0, examples: [1] }
     PlaceTotals:
       type: object
-      description: How many threads there are in places. More places may be added
+      deprecated: true
+      description: The old way to say what `counts` does, of one place
       required: [inbox]
       properties:
         inbox: { $ref: "#/components/schemas/Totals" }
@@ -1036,8 +1057,8 @@ components:
       description: How many threads a list has
       required: [total, unread]
       properties:
-        total: { type: integer, format: int64, description: All of them, minimum: 0, examples: [2] }
-        unread: { type: integer, format: int64, description: Those that are unread, minimum: 0, examples: [1] }
+        total: { type: integer, format: int64, description: As in ListCount, minimum: 0, examples: [2] }
+        unread: { type: integer, format: int64, description: The unread ones of those, minimum: 0, examples: [1] }
     ThreadPage:
       type: object
       description: Some threads of a list, one after the other
