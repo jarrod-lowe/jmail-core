@@ -20,7 +20,7 @@ func (h *Handler) CreateRule(
 		}
 		wanted := ownrules.Rule{
 			ID: string(request.Body.Id), When: string(request.Body.When), Name: string(request.Body.Name),
-			Enabled: request.Body.Enabled, Steps: steps,
+			Enabled: request.Body.Enabled, From: wantedSource(request.Body.From), Steps: steps,
 		}
 		if request.Body.Description != nil {
 			wanted.Description = string(*request.Body.Description)

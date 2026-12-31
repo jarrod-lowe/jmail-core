@@ -68,6 +68,9 @@ type startupReply struct {
 		Version   string   `json:"version"`
 		Languages []string `json:"languages"`
 	} `json:"words"`
+	DefaultRules struct {
+		Version string `json:"version"`
+	} `json:"defaultRules"`
 }
 
 type listCount struct {

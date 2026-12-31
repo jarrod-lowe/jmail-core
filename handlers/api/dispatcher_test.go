@@ -29,6 +29,7 @@ const (
 	removeLabel    = "DELETE /v1/accounts/{acct}/labels/{label}"
 	postRestore    = "POST /v1/accounts/{acct}/labels:restore"
 	getRules       = "GET /v1/accounts/{acct}/rules"
+	getDefaults    = "GET /v1/default-rules"
 	postRule       = "POST /v1/accounts/{acct}/rules"
 	patchRule      = "PATCH /v1/accounts/{acct}/rules/{rule}"
 	removeRule     = "DELETE /v1/accounts/{acct}/rules/{rule}"
@@ -108,6 +109,7 @@ func sendHeaders(
 			httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"}, httpapi.Parameter{Name: "label", In: "path", Field: "Label"}),
 		postRestore: apitest.Route(t, "api", "restoreLabel", h.RestoreLabel, httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"}),
 		getRules:    apitest.Route(t, "api", "listRules", h.ListRules, httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"}),
+		getDefaults: apitest.Route(t, "api", "listDefaultRules", h.ListDefaultRules),
 		postRule: apitest.Route(t, "api", "createRule", h.CreateRule,
 			httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"}, httpapi.Parameter{Name: "Idempotency-Key", In: "header", Field: "IdempotencyKey"}),
 		patchRule: apitest.Route(t, "api", "changeRule", h.ChangeRule,

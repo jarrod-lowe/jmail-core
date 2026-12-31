@@ -396,6 +396,27 @@ func New(calls Calls, reader *limits.Reader[events.APIGatewayV2HTTPRequest]) (*h
 				return reply.replyModifyThreads(), nil
 			},
 		},
+		"GET /v1/default-rules": {
+			Name:    "listDefaultRules",
+			Auth:    httpapi.Token,
+			Scope:   "jmail-core/api",
+			Request: "request.ListDefaultRules",
+			Call: func(ctx context.Context, in *httpapi.Input) (httpapi.Reply, error) {
+				var request ListDefaultRulesRequest
+				if err := in.Decode(&request); err != nil {
+					return httpapi.Reply{}, err
+				}
+				request.Caller = in.Login
+				reply, err := calls.ListDefaultRules(ctx, request, in.Limits.(limits.Limits))
+				if err != nil {
+					return httpapi.Reply{}, err
+				}
+				if reply == nil {
+					return httpapi.Reply{}, errors.New("the method returned neither a reply nor an error")
+				}
+				return reply.replyListDefaultRules(), nil
+			},
+		},
 		"GET /v1/startup": {
 			Name:    "startup",
 			Auth:    httpapi.Token,

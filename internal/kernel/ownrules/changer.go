@@ -42,6 +42,7 @@ const (
 type Change struct {
 	Name, Description *string
 	Enabled           *bool
+	From              *From // the version of a starting rule that it was made from or compared with, which is the one there is now
 	Steps             []Step
 	Position          *Position
 }
@@ -66,7 +67,7 @@ func NewChanger(client *dynamodb.Client, table, account, user string, listeners 
 
 // Create adds a rule. The key is the client's own for the request. If this account had the same request with it in the last 24
 // hours, nothing changes, and it gives the rule as it is now, or fails with ErrNone if that was deleted since. It fails with
-// repeats.ErrKeyUsed if that was another request.
+// repeats.ErrKeyUsed if that was another request. If the rule has a From, that is as in Change.
 func (c *Changer) Create(ctx context.Context, key string, r Rule, to Position) (Rule, error) {
 	request, err := repeats.Hash(struct {
 		Call string
@@ -87,6 +88,12 @@ func (c *Changer) Create(ctx context.Context, key string, r Rule, to Position) (
 			return a.find(r.ID)
 		}
 		found := mistakes(r)
+		if r.From != nil {
+			found = append(found, sourceMistakes(r)...)
+			if r, err = compared(r); err != nil {
+				return Rule{}, err
+			}
+		}
 		if !a.move(r, to) {
 			found = append(found, notBeside(to))
 		}
@@ -121,22 +128,28 @@ func (c *Changer) Change(ctx context.Context, id string, with Change) (Rule, err
 		if with.Enabled != nil && *with.Enabled != wasOn {
 			r.Enabled = with.Enabled
 		}
+		same := true
 		if with.Steps != nil {
-			same, err := areSame(r.Steps, with.Steps)
-			if err != nil {
+			if same, err = areSame(r.Steps, with.Steps); err != nil {
 				return Rule{}, err
 			}
-			if !same && r.From != nil {
-				from := *r.From
-				from.Edited = true
-				r.From = &from
-			}
 			r.Steps = with.Steps
+		}
+		if with.From != nil {
+			r.From = with.From
+		}
+		if r.From != nil && (with.From != nil || !same) {
+			if r, err = compared(r); err != nil {
+				return Rule{}, err
+			}
 		}
 		found := mistakes(r)
 		if with.Steps == nil && (wasOn || !r.IsOn()) {
 			// Whatever is wrong with its steps, it can be moved, called something else and turned off.
 			found = slices.DeleteFunc(found, func(m Mistake) bool { return m.At != "" && m.At != "/name" })
+		}
+		if with.From != nil {
+			found = append(found, sourceMistakes(r)...)
 		}
 		if with.Position != nil && !a.move(r, *with.Position) {
 			found = append(found, notBeside(*with.Position))

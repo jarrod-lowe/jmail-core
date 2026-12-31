@@ -9,6 +9,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownlabels"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownrules"
 	"github.com/jarrod-lowe/jmail-core/internal/listeners"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 	"github.com/jarrod-lowe/jmail-core/internal/users"
@@ -58,10 +59,15 @@ func (h *Handler) Startup(
 	if err != nil {
 		return nil, err
 	}
+	defaults, err := ownrules.StartingVersion()
+	if err != nil {
+		return nil, err
+	}
 	return api.Startup200{Body: api.Startup{
 		User:     api.User{Id: user.ID, Name: user.Name},
 		Accounts: accounts, Places: places(), Types: messageTypes(manifests),
-		Words: api.WordsVersion{Version: api.WordsStamp(version), Languages: all.Languages()},
+		Words:        api.WordsVersion{Version: api.WordsStamp(version), Languages: all.Languages()},
+		DefaultRules: api.DefaultRulesVersion{Version: api.DefaultRulesStamp(defaults)},
 	}}, nil
 }
 

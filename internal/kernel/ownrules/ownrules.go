@@ -33,7 +33,6 @@ var triggers = []string{Arrives}
 // The names of the parts of the rows.
 const (
 	order = "order" // the IDs of the rules of each trigger, in the order that they run
-	given = "given" // the IDs of the starting rules that the account was given, whatever became of them. Step 6.23 needs them
 	rule  = "rule"  // a rule, as JSON
 )
 
@@ -54,11 +53,11 @@ type Rule struct {
 // LabelDeleted is the Problem of a rule that names a label that is deleted or gone. Such a rule doesn't run.
 const LabelDeleted = "labelDeleted"
 
-// From says which starting rule a rule is a copy of.
+// From says which starting rule a rule is a copy of, or was last compared with.
 type From struct {
 	ID     string `json:"id"`
 	Rev    int    `json:"rev"`
-	Edited bool   `json:"edited"`
+	Edited bool   `json:"edited"` // whether its steps differ from that version's. Core works it out, whoever sets the rest
 }
 
 // Step is a rules.Step that is written with only what it has.
@@ -199,7 +198,7 @@ func startingFor(when string) []Rule {
 
 // Items are the rows of an account that has these rules, in this order. The first is the one that every change writes.
 func Items(account string, all []Rule) ([]rows.Item, error) {
-	meta, ids, copied := rows.RulesKey(account), map[string][]types.AttributeValue{}, []types.AttributeValue{}
+	meta, ids := rows.RulesKey(account), map[string][]types.AttributeValue{}
 	items := []rows.Item{meta}
 	for _, r := range all {
 		item, err := rowOf(account, r)
@@ -208,16 +207,12 @@ func Items(account string, all []Rule) ([]rows.Item, error) {
 		}
 		items = append(items, item)
 		ids[r.When] = append(ids[r.When], rows.Text(r.ID))
-		if r.From != nil {
-			copied = append(copied, rows.Text(r.From.ID))
-		}
 	}
 	lists := rows.Item{}
 	for when, list := range ids {
 		lists[when] = &types.AttributeValueMemberL{Value: list}
 	}
 	meta[order] = &types.AttributeValueMemberM{Value: lists}
-	meta[given] = &types.AttributeValueMemberL{Value: copied}
 	return items, nil
 }
 

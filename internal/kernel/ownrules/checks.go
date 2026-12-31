@@ -34,6 +34,7 @@ const (
 	missing           = "missing"
 	needsReference    = "needsReference"
 	needsTimer        = "needsTimer"
+	notCurrent        = "notCurrent"
 	notThere          = "notThere"
 	reserved          = "reserved"
 	tooLong           = "tooLong"

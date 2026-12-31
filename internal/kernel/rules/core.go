@@ -14,7 +14,7 @@ var afterFile []byte
 // StartingRule is a rule that an account starts with.
 type StartingRule struct {
 	Rule
-	Rev int `json:"rev"` // goes up when a release changes the rule. An account's copy says which one it was made from
+	Rev int `json:"rev"` // goes up when a release changes its steps. An account's copy says which one it was made from
 }
 
 // Only a test changes these.

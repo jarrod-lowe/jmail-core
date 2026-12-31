@@ -265,7 +265,9 @@ type ErrorField struct {
 	// - `unknownArgument`: the module or the action doesn't take it
 	// - `unknownValue`: no step above gives a value of that name, and nor does the event
 	// - `wrongKind`: a value of that kind can't be there, or can't be compared like that
-	// - `notThere`: it is the ID of nothing that can be there. For a `position`, no other rule of the list has it
+	// - `notThere`: it is the ID of nothing that can be there. For a `position`, no other rule of the list has it. For a
+	// `from`, no default rule has it
+	// - `notCurrent`: the default rule has another version now
 	// - `needsReference`: it is an ID, and has to be a value that a step above or the event gives
 	// - `needsTimer`: nothing can be moved to that place without a timer, and no rule can set one yet
 	Why *string `json:"why,omitzero"`

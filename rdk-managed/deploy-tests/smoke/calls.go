@@ -24,7 +24,7 @@ func Core(t testing.TB) CoreClient {
 }
 
 // LoggedInAs is a client that sends a token of the test login with each call that takes one:
-// PutBrowserRows CheckLimits PutMadeUpRows LinkFiles ListLabels CreateLabel DeleteLabel RenameLabel RestoreLabel GetContent ListRules CreateRule DeleteRule ChangeRule ListThreads GetThread ModifyThreads Startup Words. It signs any others.
+// PutBrowserRows CheckLimits PutMadeUpRows LinkFiles ListLabels CreateLabel DeleteLabel RenameLabel RestoreLabel GetContent ListRules CreateRule DeleteRule ChangeRule ListThreads GetThread ModifyThreads ListDefaultRules Startup Words. It signs any others.
 func (c CoreClient) LoggedInAs(login deploytest.Login) CoreClient {
 	return CoreClient{c.client.LoggedInAs(login)}
 }
@@ -495,7 +495,7 @@ type CoreListRulesRequest struct {
 // ListRules sends GET /v1/accounts/{acct}/rules. The call takes a login token of people with the scope api: see LoggedInAs.
 //
 // Gives a list for each event that rules run on, in the order that they run, with the rules that are off. An account has
-// a copy of core's starting rules, and `from` says which one each is a copy of. One with a `problem` doesn't run.
+// a copy of core's default rules, and `from` says which one each is a copy of. One with a `problem` doesn't run.
 //
 // `afterEverything` has core's own rules, which run after the others, whatever those did. They can't be changed, and are
 // the same for every account. An account that isn't the caller's gets a 404.
@@ -534,6 +534,8 @@ type CoreCreateRuleRequest struct {
 // A 400 says everything that is wrong with the rule: `name` is the place, such as `/steps/2/args/place`, and `why` is a
 // code. A rule that is off is checked too.
 //
+// With `from`, the rule is a copy of that default rule. Its `id` can be another one, as that may be taken.
+//
 // For 24 hours, a repeat with the same `Idempotency-Key` adds no other rule, and gives the one that was made, as it is
 // then. If that was deleted since, it gets a 404. After an error in the 500s, or no answer, the rule may have been made:
 // send it again with the same key.
@@ -571,7 +573,7 @@ type CoreDeleteRuleRequest struct {
 // DeleteRule sends DELETE /v1/accounts/{acct}/rules/{rule}. The call takes a login token of people with the scope api: see LoggedInAs.
 //
 // Nothing keeps it, so the answer has all of it. To add it again, send that to createRule without `from` and `problem`, and
-// with a `position`. It is then a rule like any other, and no copy of a starting rule. What it did to messages and threads
+// with a `position`. It is then no copy of a default rule, unless it has a `from` as createRule takes it. What it did to messages and threads
 // stays.
 //
 // A rule that isn't there gets a 404, and so does one of `afterEverything`, and an account that isn't the caller's. So does
@@ -608,6 +610,9 @@ type CoreChangeRuleRequest struct {
 // What isn't given stays as it is, and `id` and `when` can't change. If `steps` is given, or the rule is turned on, all of
 // it is checked as a new one is, as core may check more than when it was saved. A 400 is as for createRule. A repeat changes
 // nothing.
+//
+// To take a new version of a default rule, send its steps with `from`. To keep the steps as they are, and only record that
+// they were compared with that version, send `from` alone.
 //
 // It changes only what happens from then on. A rule that isn't there gets a 404, and so does one of `afterEverything`, and
 // an account that isn't the caller's. A 409 means that other changes kept getting in the way, and nothing was changed:
@@ -766,6 +771,32 @@ func (c CoreClient) GetClient(request CoreGetClientRequest) *deploytest.Reply {
 		Query:  request.Query,
 		Header: request.Header,
 		Open:   true,
+	})
+}
+
+// CoreListDefaultRulesRequest is a request for listDefaultRules.
+type CoreListDefaultRulesRequest struct {
+	Query  url.Values
+	Header http.Header
+}
+
+// ListDefaultRules sends GET /v1/default-rules. The call takes a login token of people with the scope api: see LoggedInAs.
+//
+// They are the same for everyone, and are what the accounts' copies were made from. A release may change them or add to them,
+// and that changes no account's rules. Startup gives the `version`, so a client asks again only if that has changed.
+//
+// To see what is new for an account, compare these with its own from listRules, by the `id` and `rev` in `from`. To add one
+// or update a copy, use createRule or changeRule, with `from`.
+//
+// Any login may ask, also one with no account.
+func (c CoreClient) ListDefaultRules(request CoreListDefaultRulesRequest) *deploytest.Reply {
+	return c.client.Send(deploytest.Request{
+		Call:   "listDefaultRules",
+		Method: "GET",
+		Path:   "/v1/default-rules",
+		Query:  request.Query,
+		Header: request.Header,
+		Login:  true,
 	})
 }
 
