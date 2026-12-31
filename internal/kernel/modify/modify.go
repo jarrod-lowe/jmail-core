@@ -1,6 +1,6 @@
 // Package modify makes the changes to threads that a person asks for: it moves them, marks them read or unread, and puts
 // labels on them and takes them off.
-// "Places" in ORGANISING.md says what a move is. "Read state" in DATA-MODEL.md says which message a mark is on, and
+// "Places" in ORGANISING.md says what a move is. "Read state" in DATA-MODEL.md says which messages a mark is on, and
 // "Commits" there how a repeated request is known.
 //
 // Its errors never have anything of a message in them, so they can be logged.
@@ -30,14 +30,13 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/repeats"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/rules"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/threading"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/unread"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 	"golang.org/x/sync/errgroup"
 )
 
-const pageSize = 20
-
 const (
-	// atOnce is the most threads that are read together, and so the most in a transaction. A thread that changes needs 3 rows
+	// atOnce is the most threads that are read together, and so the most in a transaction. Most threads that change need 4 rows
 	// or more, so not many more would fit in it.
 	atOnce = 32
 	// sideBySide is how many threads have their keys pointed at them again at the same time.
@@ -351,10 +350,10 @@ func (m *Modifier) log(messages, threads []types.AttributeValue) rows.Item {
 // attempt is one attempt at the transaction.
 type attempt struct {
 	*Modifier
-	tx                *commit.Tx
-	messages, threads []types.AttributeValue // the IDs of those that it changes
-	rules             []rules.Rule           // the account's, once hasRules
-	hasRules          bool
+	tx       *commit.Tx
+	threads  []types.AttributeValue // the IDs of those that it changes
+	rules    []rules.Rule           // the account's, once hasRules
+	hasRules bool
 }
 
 // piece makes as many as fit of the changes from one to another, in their order. It makes none if the request isn't as far as
@@ -374,7 +373,7 @@ func (a *attempt) piece(ctx context.Context, key string, request []byte, changes
 	var results []Result
 	for i, c := range changes[from:to] {
 		var result Result
-		messages, threads := len(a.messages), len(a.threads)
+		threads := len(a.threads)
 		fits, err := a.tx.Try(func() (err error) {
 			result, err = a.one(ctx, from+i, c)
 			return err
@@ -383,7 +382,7 @@ func (a *attempt) piece(ctx context.Context, key string, request []byte, changes
 			return progress{}, nil, err
 		}
 		if !fits {
-			a.messages, a.threads = a.messages[:messages], a.threads[:threads]
+			a.threads = a.threads[:threads]
 			break
 		}
 		results = append(results, result)
@@ -400,12 +399,12 @@ func (a *attempt) piece(ctx context.Context, key string, request []byte, changes
 	at.done += len(results)
 	// The key is kept even if nothing changes. A repeat could come after another change, and undo that.
 	a.tx.Put(at.row(a.account, key, request, a.now(), len(changes)))
-	a.tx.Log(a.log(a.messages, a.threads))
+	a.tx.Log(a.log(nil, a.threads))
 	return at, results, nil
 }
 
-// fetch reads what the changes are most likely to need: the threads, the labels to put on, and the newest message of each
-// thread to be marked.
+// fetch reads what the changes are most likely to need: the threads, the labels to put on, and the place in its thread of
+// the last message of each that is to be marked unread.
 func (a *attempt) fetch(ctx context.Context, changes []Change) error {
 	var keys []rows.Item
 	for _, c := range changes {
@@ -421,16 +420,11 @@ func (a *attempt) fetch(ctx context.Context, changes []Change) error {
 	}
 	keys = nil
 	for _, c := range changes {
-		if c.Read == nil {
+		if c.Read == nil || *c.Read {
 			continue
 		}
-		thread := a.tx.Fetched(rows.ThreadKey(a.account, c.Thread))
-		if newest := text(thread[lastIn]); newest != "" {
-			message, err := messageAt(newest)
-			if err != nil {
-				return err
-			}
-			keys = append(keys, rows.MessageKey(a.account, message))
+		if last := unread.LastIn(a.tx.Fetched(rows.ThreadKey(a.account, c.Thread))); last != nil {
+			keys = append(keys, last)
 		}
 	}
 	return a.tx.Fetch(ctx, keys)
@@ -563,7 +557,7 @@ func (m *Modifier) unseen(ctx context.Context, c Change, thread rows.Item) (foun
 // member is a message in a thread.
 type member struct {
 	message string
-	number  int64 // see lists.Arrived. It is 0 for one of the account's own, and for one from before step 5.4
+	number  int64 // see lists.Arrived. It is 0 for one of the account's own, and for most from before step 5.4
 }
 
 // knows says whether the person had seen the message.
@@ -615,12 +609,9 @@ func (m *Modifier) incoming(ctx context.Context, thread string, members []member
 	return found, nil
 }
 
-// The names in a thread's row of the position of the last message that came in, and of its number. When a
-// rule marks read, lastIn can be an earlier one. There is none if nothing came in, or in a thread from before step 4.4.
-const (
-	lastIn  = "lastIn"
-	arrived = "arrived"
-)
+// arrived is, in the row of a message and in that of its place in a thread, its number: see lists.Arrived. It is in a
+// thread's row too.
+const arrived = "arrived"
 
 // save writes the thread's row, and those of its lists.
 func (a *attempt) save(id string, before, after rows.Item) error {
@@ -630,69 +621,28 @@ func (a *attempt) save(id string, before, after rows.Item) error {
 	return lists.Update(a.tx, a.account, id, before, after)
 }
 
-// mark marks a message, so that the thread is read or unread, and gives the thread's row as it then is. It says whether
-// anything changes: a message can without its thread.
+// mark marks the thread read, up to the last message that the person knew of, or marks the last one that came in unread. It
+// gives the thread's row as it then is, and says whether anything changes. That can be with no change to whether the thread
+// is unread.
 func (a *attempt) mark(ctx context.Context, c Change, thread rows.Item) (after rows.Item, changes bool, err error) {
-	newest, read := text(thread[lastIn]), *c.Read
-	if newest == "" { // nothing came in, so the thread can't be unread
-		return thread, false, nil
-	}
-	message, err := messageAt(newest)
-	if err != nil {
-		return nil, false, err
-	}
-	row, err := a.get(ctx, rows.MessageKey(a.account, message))
-	if err != nil {
-		return nil, false, err
-	}
-	isNewest := !read || c.knows(member{number: number(row[arrived])})
-	if !isNewest {
-		if message, err = a.newestSeen(ctx, c); err != nil || message == "" {
-			return thread, false, err
+	was := unread.Of(thread)
+	now := was.Without(1, c.Arrived)
+	if !*c.Read {
+		last := lists.Arrived(thread)
+		if unread.LastIn(thread) == nil || was.Has(last) { // with nothing that came in, the thread can't be unread
+			return thread, false, nil
 		}
-		if row, err = a.get(ctx, rows.MessageKey(a.account, message)); err != nil {
+		if err := unread.Settle(ctx, a.tx, a.account, thread); err != nil {
 			return nil, false, err
 		}
+		now = was.With(last)
 	}
-	if row == nil || text(row["thread"]) != c.Thread {
-		return nil, false, errors.New("a thread's message isn't there, or is in another")
-	}
-	after = maps.Clone(thread)
-	if isNewest {
-		after["unread"] = yes(!read)
-	}
-	if is(row["read"]) == read && is(after["unread"]) == is(thread["unread"]) {
+	if slices.Equal(now, was) {
 		return thread, false, nil
 	}
-	row["read"] = yes(read)
-	a.tx.Put(row)
-	a.messages = append(a.messages, rows.Text(message))
+	after = maps.Clone(thread)
+	now.Save(after)
 	return after, true, nil
-}
-
-// newestSeen is the last message to come in of those that the person knew of, or none.
-func (a *attempt) newestSeen(ctx context.Context, c Change) (string, error) {
-	members, err := a.members(ctx, c.Thread)
-	if err != nil {
-		return "", err
-	}
-	members = slices.DeleteFunc(members, func(m member) bool { return !c.knows(m) })
-	slices.Reverse(members)
-	slices.SortStableFunc(members, func(a, b member) int { return cmp.Compare(b.number, a.number) })
-	if len(members) > 0 && members[0].number > 0 {
-		return members[0].message, nil
-	}
-	// They have no numbers, so any can be the account's own.
-	for some := range slices.Chunk(members, pageSize) {
-		messages, err := a.incoming(ctx, c.Thread, some, []string{rows.PK, "direction"})
-		if err != nil {
-			return "", err
-		}
-		if len(messages) > 0 {
-			return strings.TrimPrefix(text(messages[0][rows.PK]), rows.MessagePartition(a.account, "")), nil
-		}
-	}
-	return "", nil
 }
 
 func (a *attempt) get(ctx context.Context, key rows.Item) (rows.Item, error) {
@@ -746,10 +696,3 @@ func number(value types.AttributeValue) int64 {
 	}
 	return 0
 }
-
-func is(value types.AttributeValue) bool {
-	v, ok := value.(*types.AttributeValueMemberBOOL)
-	return ok && v.Value
-}
-
-func yes(b bool) types.AttributeValue { return &types.AttributeValueMemberBOOL{Value: b} }

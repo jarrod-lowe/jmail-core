@@ -274,7 +274,7 @@ func TestCommitStoresAMessage(t *testing.T) {
 		"variables": mapValue(rows.Item{
 			"suspect": boolean(false), "list": rows.Text("a"), "size": &types.AttributeValueMemberN{Value: "1.5"},
 		}),
-		"type": rows.Text("madeup"), "audience": rows.Text("account"), "thread": rows.Text(got.ThreadID), "read": boolean(false), "arrived": rows.Number(1),
+		"type": rows.Text("madeup"), "audience": rows.Text("account"), "thread": rows.Text(got.ThreadID), "arrived": rows.Number(1),
 		"threadBy": rows.Text("join"), "placeBy": rows.Text("core"),
 		"deliveryIds": listOf(texts([]string{"d1"})), "envelope": rows.Text(envelopeName), "fileCount": rows.Number(1),
 		"files": listOf([]types.AttributeValue{mapValue(rows.Item{
@@ -293,8 +293,9 @@ func TestCommitStoresAMessage(t *testing.T) {
 			same(t, "the thread", item, rows.Item{
 				rows.PK: rows.Text("A#a1#T#" + got.ThreadID), rows.SK: rows.Text("META"), rows.Rev: rows.Text(rev), "contentRev": rows.Text(rev),
 				"subject": rows.Text("A title"), "preview": rows.Text("A preview"), "unread": boolean(true), "count": rows.Number(1), "arrived": rows.Number(1),
-				"onlyFrom": mapValue(rows.Item{"kind": rows.Text("madeup"), "value": rows.Text("someone@madeup.example")}),
-				"first":    rows.Text("001798589700123#" + got.MessageID), "last": rows.Text("001798589700123#" + got.MessageID),
+				"unreadNumbers": listOf([]types.AttributeValue{rows.Number(1), rows.Number(1)}),
+				"onlyFrom":      mapValue(rows.Item{"kind": rows.Text("madeup"), "value": rows.Text("someone@madeup.example")}),
+				"first":         rows.Text("001798589700123#" + got.MessageID), "last": rows.Text("001798589700123#" + got.MessageID),
 				"lastIn": rows.Text("001798589700123#" + got.MessageID), "lastAt": rows.Number(1798589700123), "types": mapValue(rows.Item{"madeup": rows.Number(1)}),
 				"labels": mapValue(rows.Item{"inbox": mapValue(rows.Item{"by": rows.Text("core"), "at": rows.Number(now.UnixMilli())})}),
 				"people": listOf([]types.AttributeValue{mapValue(rows.Item{
@@ -368,9 +369,6 @@ func TestAMessageFromTheAccount(t *testing.T) {
 	m.envelope.Direction = contract.DirectionOut
 	w.upload(m)
 	w.commit(m)
-	if !w.one("M#")["read"].(*types.AttributeValueMemberBOOL).Value {
-		t.Error("the message is unread")
-	}
 	for _, item := range w.rows("T#") {
 		if text(item[rows.SK]) != "META" {
 			continue

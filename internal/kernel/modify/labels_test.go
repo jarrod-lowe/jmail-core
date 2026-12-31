@@ -232,8 +232,8 @@ func TestTheMostRowsOfOneThread(t *testing.T) {
 	w.do("k2", forEach([]string{first, second}, Change{
 		Place: "archive", Read: new(true), Arrived: 1, PutOn: append(slices.Clone(ids[9:]), "flagged"), TakeOff: ids[:9],
 	})...)
-	// The key, the log, 9 labels, the thread, its message, and a row and a month in each of 23 lists.
-	if got := transactions(table.Requests()[had:]); !slices.Equal(got, []int{59, 59}) {
+	// The key, the log, 9 labels, the thread, and a row and a month in each of 23 lists.
+	if got := transactions(table.Requests()[had:]); !slices.Equal(got, []int{58, 58}) {
 		t.Errorf("the transactions have %v rows", got)
 	}
 	w.check(0, first, second)

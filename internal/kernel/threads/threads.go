@@ -9,6 +9,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/files"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/unread"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
@@ -48,7 +50,7 @@ type Message struct {
 	Participants              []contract.Participant // the first of them, without their domains
 	ParticipantCount          int64
 	DeliveredTo               []string // the first of them
-	Read                      bool
+	Read                      bool     // only Read gives it, as the thread's row says it
 	SenderVerified            contract.Verified
 	Suspect, Truncated, Lossy bool
 	Files                     []File // the first of them
@@ -73,9 +75,12 @@ type File struct {
 
 // shown are the parts of a message's row that Message needs.
 var shown = []string{
-	rows.PK, "type", "thread", "direction", "sortAt", "title", "participants", "participantCount", "deliveredTo", "read",
+	rows.PK, "type", "thread", "direction", "sortAt", "title", "participants", "participantCount", "deliveredTo",
 	"senderVerified", "variables", "hints", "files", "fileCount", "content",
 }
+
+// ownParts are the parts of a thread's row that Read needs, each once, as DynamoDB takes no name twice.
+var ownParts = slices.Compact(slices.Sorted(slices.Values(slices.Concat(lists.Shown, unread.Needs))))
 
 // Read reads a thread and a page of its messages: the newest, or with a cursor those that it is for. It fails with
 // ErrNotFound if there is no such thread.
@@ -92,8 +97,10 @@ func Read(ctx context.Context, client *dynamodb.Client, table, account, thread, 
 	members = members[:min(len(members), pageSize)]
 
 	positions, ids, keys := make([]string, len(members)), make([]string, len(members)), make([]rows.Item, len(members))
+	isUnread := make([]bool, len(members))
 	for i, member := range members {
 		positions[i] = strings.TrimPrefix(text(member[rows.SK]), rows.InThread) // <time>#<message>
+		isUnread[i] = unread.Is(own, positions[i], number(member["arrived"]))
 		_, ids[i], _ = strings.Cut(positions[i], "#")
 		keys[i] = rows.MessageKey(account, ids[i])
 	}
@@ -117,7 +124,7 @@ func Read(ctx context.Context, client *dynamodb.Client, table, account, thread, 
 		if err != nil {
 			return Thread{}, err
 		}
-		message.position = positions[i]
+		message.position, message.Read = positions[i], !isUnread[i]
 		read.Messages = append(read.Messages, message)
 	}
 	return read, nil
@@ -137,7 +144,7 @@ func members(
 		Limit:            aws.Int32(1 + pageSize + 1), // one more, to know whether there are more
 	}
 	if before != "" { // the thread's own row isn't among these
-		found, err := rows.ReadBatch(ctx, client, table, []rows.Item{rows.ThreadKey(account, thread)}, lists.Shown)
+		found, err := rows.ReadBatch(ctx, client, table, []rows.Item{rows.ThreadKey(account, thread)}, ownParts)
 		if err != nil {
 			return nil, nil, fmt.Errorf("a thread's own row: %w", err)
 		}
@@ -209,7 +216,7 @@ func show(id string, row rows.Item) (Message, error) {
 	variables, hints := fields(row["variables"]), fields(row["hints"])
 	m := Message{
 		ID: id, Type: text(row["type"]), Direction: contract.Direction(text(row["direction"])), SortAt: at.UTC(),
-		Title: text(row["title"]), ParticipantCount: number(row["participantCount"]), Read: yes(row["read"]),
+		Title: text(row["title"]), ParticipantCount: number(row["participantCount"]),
 		SenderVerified: contract.Verified(text(row["senderVerified"])), Suspect: yes(variables[contract.VariableSuspect]),
 		Truncated: yes(hints["truncated"]), Lossy: yes(hints["lossy"]), FileCount: number(row["fileCount"]),
 		content: file(row["content"]),

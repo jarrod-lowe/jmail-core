@@ -11,6 +11,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/jarrod-lowe/jmail-core/contract"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/unread"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
@@ -137,7 +138,7 @@ func setDeliveredTo(message rows.Item, addresses []types.AttributeValue) {
 const (
 	first  = "first"
 	last   = "last"
-	lastIn = "lastIn" // the one that came to the account last, whatever its time, but see addTo
+	lastIn = "lastIn" // the one that came to the account last, whatever its time
 )
 
 // arrived is, in the row of a message that came in and in that of its place in the thread, its number: 1 for the first that
@@ -180,8 +181,8 @@ func addressOf(value types.AttributeValue) contract.Address {
 // addTo changes a thread's row to have this message too. The row comes out the same whichever message came first. It
 // mustn't change what is inside a value, as the row from before has that too.
 //
-// Only the number and the read state go by which message came first. The thread is unread if the last one to come in is, so
-// that nobody misses one that comes late. One that a rule marked read is passed over if the thread is unread.
+// Only the numbers, those of the unread messages among them, go by which message came first. A message that comes in is unread
+// whatever its time, unless a rule marked it read, and the others stay as they are.
 func (d *delivery) addTo(thread rows.Item, contentRev string, number int64, read bool) {
 	e := d.envelope
 	in := e.Direction == contract.DirectionIn
@@ -211,8 +212,13 @@ func (d *delivery) addTo(thread rows.Item, contentRev string, number int64, read
 			thread[onlyFrom] = mapValue(rows.Item{"kind": rows.Text(from.Kind), "value": rows.Text(from.Value)})
 		}
 	}
-	if unread, _ := thread["unread"].(*types.AttributeValueMemberBOOL); in && (!read || unread == nil || !unread.Value) {
-		thread[lastIn], thread["unread"] = rows.Text(at), &types.AttributeValueMemberBOOL{Value: !read}
+	if in {
+		thread[lastIn] = rows.Text(at)
+		numbers := unread.Of(thread) // before the thread has the number of this one
+		if !read {
+			numbers = numbers.With(number)
+		}
+		numbers.Save(thread)
 	}
 	thread[arrived] = rows.Number(number)
 	if !in && d.audience == contract.AudienceParticipants {
