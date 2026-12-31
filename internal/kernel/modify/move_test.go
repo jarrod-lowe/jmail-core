@@ -1,7 +1,8 @@
 package modify
 
 import (
-	"encoding/hex"
+	"bytes"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"maps"
@@ -45,7 +46,7 @@ func TestEveryMoveCanBeReversed(t *testing.T) {
 		n := 0
 		move := func(place string) lists.Thread {
 			n++
-			return w.one("k"+strconv.Itoa(n), Change{Thread: id, Place: place, Seen: start})
+			return w.one("k"+strconv.Itoa(n), Change{Thread: id, Place: place, Arrived: 1})
 		}
 		for _, from := range places() {
 			for _, to := range places() {
@@ -78,7 +79,7 @@ func TestAMoveIsLogged(t *testing.T) {
 	everywhere(t, dynamotest.Faults{}, func(t *testing.T, w *world) {
 		id := w.said("c", in, start).ThreadID
 		before := w.row(rows.ThreadKey(w.account, id))
-		w.one("k1", Change{Thread: id, Place: "archive", Seen: start})
+		w.one("k1", Change{Thread: id, Place: "archive", Arrived: 1})
 		if after := w.row(rows.ThreadKey(w.account, id)); text(after["contentRev"]) != text(before["contentRev"]) {
 			t.Error("contentRev changed, so it would get a new summary")
 		}
@@ -102,8 +103,8 @@ func TestAMoveToTrashThatCrossesAMessage(t *testing.T) {
 		before := w.row(rows.ThreadKey(w.account, id))
 		for i, place := range []string{"trash", "spam"} {
 			changes := []Change{
-				{Thread: id, Place: place, Seen: start}, {Thread: other, Place: place, Seen: start},
-				{Thread: "nosuchthread", Place: place, Seen: start},
+				{Thread: id, Place: place, Arrived: 1}, {Thread: other, Place: place, Arrived: 1},
+				{Thread: "nosuchthread", Place: place, Arrived: 1},
 			}
 			for _, what := range []string{"first", "repeat"} {
 				got := w.do("k"+strconv.Itoa(i), changes...)
@@ -122,7 +123,7 @@ func TestAMoveToTrashThatCrossesAMessage(t *testing.T) {
 
 		// A message of the account's own hides nothing.
 		w.answered("c", id, start.Add(time.Hour))
-		w.one("k3", Change{Thread: id, Place: "trash", Seen: start.Add(time.Millisecond)})
+		w.one("k3", Change{Thread: id, Place: "trash", Arrived: 2})
 		w.check(2, id, other)
 	})
 }
@@ -154,30 +155,25 @@ func TestAMoveRunsTheRulesForWhatWasNotSeen(t *testing.T) {
 		"desk, automatic last":  {"desk", []bool{false, true}, "now", "answers", "desk"},
 		"now":                   {"now", []bool{false}, "now", "you", "inbox"},
 	} {
-		for _, old := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s, old way %t", name, old), func(t *testing.T) {
-				everywhere(t, dynamotest.Faults{Conflict: 0.05}, func(t *testing.T, w *world) {
-					id := w.arrives("c", start, false).ThreadID
-					change := Change{Thread: id, Place: c.place, Seen: start}
-					if !old {
-						change = Change{Thread: id, Place: c.place, Arrived: new(int64(1))}
+		t.Run(name, func(t *testing.T) {
+			everywhere(t, dynamotest.Faults{Conflict: 0.05}, func(t *testing.T, w *world) {
+				id := w.arrives("c", start, false).ThreadID
+				change := Change{Thread: id, Place: c.place, Arrived: 1}
+				for i, automatic := range c.unseen {
+					w.arrives("c", start.Add(time.Duration(i+1)*time.Minute), automatic)
+				}
+				for _, what := range []string{"first", "repeat"} {
+					got := w.one("k1", change)
+					if got.Place != c.to || len(got.Labels) != 1 || got.Labels[0].By != c.by || got.Labels[0].From != c.moved || !got.Unread {
+						t.Errorf("%s: the thread is in %s, unread %t, with %+v", what, got.Place, got.Unread, got.Labels)
 					}
-					for i, automatic := range c.unseen {
-						w.arrives("c", start.Add(time.Duration(i+1)*time.Minute), automatic)
-					}
-					for _, what := range []string{"first", "repeat"} {
-						got := w.one("k1", change)
-						if got.Place != c.to || len(got.Labels) != 1 || got.Labels[0].By != c.by || got.Labels[0].From != c.moved || !got.Unread {
-							t.Errorf("%s: the thread is in %s, unread %t, with %+v", what, got.Place, got.Unread, got.Labels)
-						}
-					}
-					if n := len(w.changesOf()); n != 1 {
-						t.Errorf("there are %d changes, not 1", n)
-					}
-					w.check(1, id)
-				})
+				}
+				if n := len(w.changesOf()); n != 1 {
+					t.Errorf("there are %d changes, not 1", n)
+				}
+				w.check(1, id)
 			})
-		}
+		})
 	}
 }
 
@@ -192,22 +188,22 @@ func TestAMessageWithATimeThatWasSeen(t *testing.T) {
 				if shown.Arrived != 1 {
 					t.Fatalf("the thread's number is %d", shown.Arrived)
 				}
-				w.one("k1", Change{Thread: id, Read: true, Arrived: &shown.Arrived})
+				w.one("k1", Change{Thread: id, Read: true, Arrived: shown.Arrived})
 				w.check(0, id)
 				unseen := w.arrives("c", at, false)
 				w.check(1, id)
 
 				// Marking read again what was seen leaves the other unread.
-				if got := w.one("k2", Change{Thread: id, Read: true, Arrived: &shown.Arrived}); !got.Unread || got.Arrived != 2 || w.isRead(unseen.MessageID) {
+				if got := w.one("k2", Change{Thread: id, Read: true, Arrived: shown.Arrived}); !got.Unread || got.Arrived != 2 || w.isRead(unseen.MessageID) {
 					t.Errorf("the thread is %+v", got)
 				}
-				if got := w.do("k3", Change{Thread: id, Place: "trash", Arrived: &shown.Arrived})[0]; !got.Conflict {
+				if got := w.do("k3", Change{Thread: id, Place: "trash", Arrived: shown.Arrived})[0]; !got.Conflict {
 					t.Error("it is in the trash")
 				}
-				if got := w.one("k4", Change{Thread: id, Place: "archive", Arrived: &shown.Arrived}); got.Place != "inbox" {
+				if got := w.one("k4", Change{Thread: id, Place: "archive", Arrived: shown.Arrived}); got.Place != "inbox" {
 					t.Errorf("it is in %s", got.Place)
 				}
-				if got := w.one("k5", Change{Thread: id, Read: true, Arrived: new(int64(2))}); got.Unread || !w.isRead(unseen.MessageID) {
+				if got := w.one("k5", Change{Thread: id, Read: true, Arrived: 2}); got.Unread || !w.isRead(unseen.MessageID) {
 					t.Error("it isn't read, though it was seen")
 				}
 				w.check(0, id)
@@ -222,7 +218,7 @@ func TestTheLastThatWasSeen(t *testing.T) {
 		w.arrives("c", start.Add(time.Hour), false)
 		late := w.arrives("c", start, false)
 		w.arrives("c", start.Add(2*time.Hour), false)
-		w.one("k1", Change{Thread: late.ThreadID, Read: true, Arrived: new(int64(2))})
+		w.one("k1", Change{Thread: late.ThreadID, Read: true, Arrived: 2})
 		if !w.isRead(late.MessageID) || len(w.changesOf()) != 1 {
 			t.Error("it is another that is read")
 		}
@@ -249,16 +245,16 @@ func TestAThreadFromBeforeNumbers(t *testing.T) {
 			t.Fatalf("its number is %d, not how many messages it has", shown.Arrived)
 		}
 		third := w.arrives("c", start.Add(2*time.Minute), false)
-		if got := w.one("k2", Change{Thread: id, Read: true, Arrived: &shown.Arrived}); !got.Unread || got.Arrived != 3 {
+		if got := w.one("k2", Change{Thread: id, Read: true, Arrived: shown.Arrived}); !got.Unread || got.Arrived != 3 {
 			t.Errorf("the thread is %+v", got)
 		}
 		if w.isRead(first.MessageID) || !w.isRead(second.MessageID) || w.isRead(third.MessageID) {
 			t.Error("it isn't the newest that was seen that is read, and only that")
 		}
-		if got := w.one("k3", Change{Thread: id, Place: "archive", Arrived: &shown.Arrived}); got.Place != "inbox" {
+		if got := w.one("k3", Change{Thread: id, Place: "archive", Arrived: shown.Arrived}); got.Place != "inbox" {
 			t.Errorf("it is in %s", got.Place)
 		}
-		if got := w.one("k4", Change{Thread: id, Place: "archive", Arrived: new(int64(3))}); got.Place != "archive" {
+		if got := w.one("k4", Change{Thread: id, Place: "archive", Arrived: 3}); got.Place != "archive" {
 			t.Errorf("it is in %s, though everything was seen", got.Place)
 		}
 		w.check(1, id)
@@ -274,11 +270,11 @@ func rowWithRev(row rows.Item) rows.Item {
 func TestOutOfSpamWithWhatWasNotSeen(t *testing.T) {
 	everywhere(t, dynamotest.Faults{}, func(t *testing.T, w *world) {
 		id := w.arrives("c", start, false).ThreadID
-		w.one("k1", Change{Thread: id, Place: "spam", Arrived: new(int64(1))})
+		w.one("k1", Change{Thread: id, Place: "spam", Arrived: 1})
 		if more := w.arrives("c", start.Add(time.Minute), false); more.ThreadID != id {
 			t.Fatal("more from the same sender started a thread")
 		}
-		if got := w.one("k2", Change{Thread: id, Place: "archive", Arrived: new(int64(1))}); got.Place != "inbox" {
+		if got := w.one("k2", Change{Thread: id, Place: "archive", Arrived: 1}); got.Place != "inbox" {
 			t.Errorf("it is in %s", got.Place)
 		}
 		if next := w.arrives("c", start.Add(2*time.Minute), false); next.ThreadID != id {
@@ -305,14 +301,14 @@ func TestTooMuchThatWasNotSeen(t *testing.T) {
 	thread := w.row(rows.ThreadKey("a1", id))
 	thread[arrived] = rows.Number(maxUnseen + 1)
 	w.put(thread)
-	if got := w.do("k1", Change{Thread: id, Place: "now", Arrived: new(int64(0))})[0]; !got.Conflict || got.Thread.Place != "spam" {
+	if got := w.do("k1", Change{Thread: id, Place: "now", Arrived: 0})[0]; !got.Conflict || got.Thread.Place != "spam" {
 		t.Error("the thread moved")
 	}
 	if n := len(w.keys()); n != 0 {
 		t.Errorf("there are %d keys", n)
 	}
 	// One fewer will do. They are suspect, so the rules put the thread back.
-	if got := w.do("k2", Change{Thread: id, Place: "now", Arrived: new(int64(1))})[0]; got.Conflict || got.Thread.Labels[0].By != "suspect-mail" {
+	if got := w.do("k2", Change{Thread: id, Place: "now", Arrived: 1})[0]; got.Conflict || got.Thread.Labels[0].By != "suspect-mail" {
 		t.Errorf("the result is %+v", got)
 	}
 }
@@ -321,15 +317,15 @@ func TestTooMuchThatWasNotSeen(t *testing.T) {
 func TestARepeatOfAMove(t *testing.T) {
 	everywhere(t, dynamotest.Faults{}, func(t *testing.T, w *world) {
 		id := w.said("c", in, start).ThreadID
-		w.one("k1", Change{Thread: id, Place: "trash", Seen: start})
-		w.one("k2", Change{Thread: id, Place: "now", Seen: start})
-		w.one("k3", Change{Thread: id, Place: "spam", Seen: start})
-		if got := w.one("k2", Change{Thread: id, Place: "now", Seen: start}); got.Place != "spam" {
+		w.one("k1", Change{Thread: id, Place: "trash", Arrived: 1})
+		w.one("k2", Change{Thread: id, Place: "now", Arrived: 1})
+		w.one("k3", Change{Thread: id, Place: "spam", Arrived: 1})
+		if got := w.one("k2", Change{Thread: id, Place: "now", Arrived: 1}); got.Place != "spam" {
 			t.Errorf("the thread is in %s", got.Place)
 		}
 		for name, c := range map[string]Change{
-			"another place": {Thread: id, Place: "desk", Seen: start}, "another seen": {Thread: id, Place: "now", Seen: start.Add(time.Second)},
-			"to read it": {Thread: id, Read: true, Seen: start},
+			"another place": {Thread: id, Place: "desk", Arrived: 1}, "another seen": {Thread: id, Place: "now", Arrived: 2},
+			"to read it": {Thread: id, Read: true, Arrived: 1},
 		} {
 			if _, err := w.modifier().Do(t.Context(), "k2", []Change{c}); !errors.Is(err, repeats.ErrKeyUsed) {
 				t.Errorf("%s: the error is %v", name, err)
@@ -339,23 +335,14 @@ func TestARepeatOfAMove(t *testing.T) {
 	})
 }
 
-// A key is known for a day, so a request from before there were moves must stay the same.
-func TestTheHashOfAMark(t *testing.T) {
-	hash, err := hashOf([]Change{{Thread: "t1", Read: true, Seen: time.UnixMilli(5)}, {Thread: "t2", Seen: time.UnixMilli(5)}})
-	// It is the SHA-256 of {"Call":"threads:modify","Threads":[{"Thread":"t1","Read":true,"Seen":5},{"Thread":"t2","Read":false,"Seen":0}]}
-	if err != nil || hex.EncodeToString(hash) != "bf394b976bc5ae4b306cf2aba038939ea3a4640c551a2086fc09471d12728f5f" {
+// A key is known for a day, so the hash of a request must stay the same from one version of core to the next.
+func TestTheHashOfAChange(t *testing.T) {
+	hash, err := hashOf([]Change{{Thread: "t1", Read: true, Arrived: 5}, {Thread: "t2", Arrived: 5}, {Thread: "t3", Place: "now", Arrived: 6}})
+	// It is the SHA-256 of this, where the number of t2 counts for nothing, as it is marked unread.
+	want := sha256.Sum256([]byte(`{"Call":"threads:modify","Threads":[{"Thread":"t1","Read":true,"Arrived":5},` +
+		`{"Thread":"t2","Read":false,"Arrived":0},{"Thread":"t3","Place":"now","Read":false,"Arrived":6}]}`))
+	if err != nil || !bytes.Equal(hash, want[:]) {
 		t.Errorf("the hash is %x: %v", hash, err)
-	}
-	// The number is part of it, and then the time isn't, as it counts for nothing.
-	numbered := func(n int64, seen time.Time) string {
-		hash, err := hashOf([]Change{{Thread: "t1", Read: true, Arrived: &n, Seen: seen}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return hex.EncodeToString(hash)
-	}
-	if numbered(1, start) != numbered(1, time.Time{}) || numbered(1, start) == numbered(2, start) || numbered(0, start) == numbered(1, start) {
-		t.Error("the hash doesn't go by the number alone")
 	}
 }
 
@@ -366,7 +353,7 @@ func TestNewMailBringsAThreadBack(t *testing.T) {
 			c := "c" + place
 			stored := w.said(c, in, at)
 			id := stored.ThreadID
-			w.one("m"+c, Change{Thread: id, Place: place, Seen: at})
+			w.one("m"+c, Change{Thread: id, Place: place, Arrived: 1})
 			next := w.said(c, in, at.Add(time.Minute))
 			thread := w.row(rows.ThreadKey(w.account, id))
 			switch place {
@@ -429,12 +416,12 @@ func TestOutOfSpamAThreadIsFound(t *testing.T) {
 					if n := len(w.keys()); n != 0 {
 						t.Fatalf("a suspect message pointed %d keys", n)
 					}
-					w.one("k1", Change{Thread: id, Place: "spam", Seen: start})
-					w.one("k2", Change{Thread: id, Place: from, Seen: start})
+					w.one("k1", Change{Thread: id, Place: "spam", Arrived: 1})
+					w.one("k2", Change{Thread: id, Place: from, Arrived: 1})
 					if n := len(w.keys()); n != 0 {
 						t.Fatalf("%d keys lead to a thread in %s", n, from)
 					}
-					w.one("k3", Change{Thread: id, Place: "now", Seen: start})
+					w.one("k3", Change{Thread: id, Place: "now", Arrived: 1})
 					w.check(1, id)
 					if got := w.told(start.Add(time.Minute), false, by.own, by.joins...); got.ThreadID != id {
 						t.Error("the answer is in another thread")
@@ -458,12 +445,12 @@ func (w *world) keys() (found []rows.Item) {
 func TestOutOfSpamAThreadTakesNoKeys(t *testing.T) {
 	everywhere(t, dynamotest.Faults{}, func(t *testing.T, w *world) {
 		id := w.said("c", in, start).ThreadID
-		w.one("k1", Change{Thread: id, Place: "spam", Seen: start})
+		w.one("k1", Change{Thread: id, Place: "spam", Arrived: 1})
 		other := w.said("c", in, start.Add(time.Minute)).ThreadID
 		if other == id {
 			t.Fatal("the message joined the thread in spam")
 		}
-		w.one("k2", Change{Thread: id, Place: "inbox", Seen: start})
+		w.one("k2", Change{Thread: id, Place: "inbox", Arrived: 1})
 		if got := w.said("c", in, start.Add(2*time.Minute)); got.ThreadID != other {
 			t.Error("the conversation went back to the first thread")
 		}
@@ -475,9 +462,9 @@ func TestOutOfSpamAThreadTakesNoKeys(t *testing.T) {
 func TestOutOfSpamAThreadTakesNoReservedKey(t *testing.T) {
 	everywhere(t, dynamotest.Faults{}, func(t *testing.T, w *world) {
 		id := w.told(start, true, "a").ThreadID
-		w.one("k1", Change{Thread: id, Place: "spam", Seen: start})
+		w.one("k1", Change{Thread: id, Place: "spam", Arrived: 1})
 		other := w.told(start.Add(time.Minute), false, "b", "a").ThreadID
-		w.one("k2", Change{Thread: id, Place: "inbox", Seen: start})
+		w.one("k2", Change{Thread: id, Place: "inbox", Arrived: 1})
 		if key := w.keyOfMessage("a"); other == id || text(key["thread"]) != other {
 			t.Error("the key doesn't lead to the thread of the answer")
 		}
@@ -507,9 +494,9 @@ func TestTheMostKeysFitInTransactions(t *testing.T) {
 		w.put(message)
 		w.put(rows.MessageInThread("a1", id, name, start.Add(-time.Duration(n)*time.Minute)))
 	}
-	w.one("k1", Change{Thread: id, Place: "spam", Seen: start})
+	w.one("k1", Change{Thread: id, Place: "spam", Arrived: 1})
 	had := len(table.Requests())
-	w.one("k2", Change{Thread: id, Place: "inbox", Seen: start})
+	w.one("k2", Change{Thread: id, Place: "inbox", Arrived: 1})
 	sizes := transactions(table.Requests()[had:])
 	// The newest 100 messages here are a0 itself and m0 to m98. They share a0 and s, and m0's own is a0 too.
 	keys := 1 + 98 + 99*9 + 1
@@ -525,7 +512,7 @@ func (w *world) membersOf(thread string) (ids []string) {
 	w.Helper()
 	for _, row := range w.partition("T#" + thread) {
 		if sort := text(row[rows.SK]); sort != "META" {
-			_, id, err := split(sort[len("M#"):])
+			id, err := messageAt(sort[len("M#"):])
 			if err != nil {
 				w.Fatal(err)
 			}
@@ -546,8 +533,8 @@ func TestTheMostMovesFitInATransaction(t *testing.T) {
 			at := time.Date(2026, time.Month(n+1), 1, 0, 0, 0, 0, time.UTC)
 			id := w.said("c"+strconv.Itoa(n), in, at).ThreadID
 			ids = append(ids, id)
-			there = append(there, Change{Thread: id, Place: tc[0], Seen: at})
-			moves = append(moves, Change{Thread: id, Place: tc[1], Seen: at})
+			there = append(there, Change{Thread: id, Place: tc[0], Arrived: 1})
+			moves = append(moves, Change{Thread: id, Place: tc[1], Arrived: 1})
 		}
 		w.do("k1", there...)
 		had := len(table.Requests())
@@ -587,7 +574,7 @@ func TestRandomMovesAtOnce(t *testing.T) {
 					var changes []Change
 					for _, c := range random.Perm(conversations)[:2] {
 						// Some know of every message so far, and some only of the first few.
-						change := Change{Thread: known[c], Seen: start.Add(time.Duration(random.IntN(messages+1)) * time.Minute)}
+						change := Change{Thread: known[c], Arrived: 1 + random.Int64N(messages+1)}
 						if random.IntN(4) == 0 {
 							change.Read = random.IntN(2) == 0
 						} else {
@@ -648,7 +635,7 @@ func TestAMessageAndAMoveAtOnce(t *testing.T) {
 			var group sync.WaitGroup
 			group.Go(func() {
 				time.Sleep(time.Duration(rand.IntN(20)) * time.Millisecond)
-				if _, err := w.modifier().Do(t.Context(), c, []Change{{Thread: id, Place: place, Seen: start}}); err != nil {
+				if _, err := w.modifier().Do(t.Context(), c, []Change{{Thread: id, Place: place, Arrived: 1}}); err != nil {
 					t.Error(err)
 				}
 			})

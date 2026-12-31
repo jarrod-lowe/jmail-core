@@ -38,10 +38,7 @@ type Change struct {
 	Read   bool
 	// Arrived is the thread's lists.Arrived, as far as the person knew. So they haven't seen what has a higher number. Marking
 	// unread doesn't use it.
-	Arrived *int64
-	// Seen is the old way to say so, if there is no Arrived: when the thread's latest message was. It misses one that came
-	// late, or in the same millisecond. A later change removes it, once the web app gives Arrived.
-	Seen time.Time
+	Arrived int64
 }
 
 // Result is what became of one thread.
@@ -95,12 +92,10 @@ func (m *Modifier) Do(ctx context.Context, key string, changes []Change) ([]Resu
 // hashOf is the same for two requests that ask for the same.
 func hashOf(changes []Change) ([]byte, error) {
 	type change struct {
-		Thread string
-		Place  string `json:",omitzero"`
-		Read   bool
-		Seen   int64
-		// It is only there if the request has it, so that one from before core took it still has the same hash.
-		Arrived *int64 `json:",omitzero"`
+		Thread  string
+		Place   string `json:",omitzero"`
+		Read    bool
+		Arrived int64
 	}
 	asked := struct {
 		Call    string // as a key is for all the calls of an account
@@ -109,9 +104,7 @@ func hashOf(changes []Change) ([]byte, error) {
 	for _, c := range changes {
 		one := change{Thread: c.Thread, Place: c.Place, Read: c.Read}
 		if c.Read || c.Place != "" {
-			if one.Arrived = c.Arrived; c.Arrived == nil {
-				one.Seen = c.Seen.UnixMilli()
-			}
+			one.Arrived = c.Arrived
 		}
 		asked.Threads = append(asked.Threads, one)
 	}
@@ -140,7 +133,7 @@ func (m *Modifier) beforeMoves(ctx context.Context, key string, request []byte, 
 		keys[i] = rows.ThreadKey(m.account, c.Thread)
 		moves[rows.ThreadPartition(m.account, c.Thread)] = c
 	}
-	threads, err := rows.ReadBatch(ctx, m.client, m.table, keys, []string{rows.PK, lists.Labels, arrived, "count", "lastAt"})
+	threads, err := rows.ReadBatch(ctx, m.client, m.table, keys, []string{rows.PK, lists.Labels, arrived, "count"})
 	if err != nil {
 		return fmt.Errorf("the threads to move: %w", err)
 	}
@@ -270,7 +263,7 @@ const maxUnseen = 100
 // unseen gives the rows of the messages that came in to a thread and that the person didn't know of, in the order that they
 // came, or says that there are too many. As with members, a commit can use it if it has read the thread's row.
 func (m *Modifier) unseen(ctx context.Context, c Change, thread rows.Item) (found []rows.Item, tooMany bool, err error) {
-	if c.Arrived != nil && lists.Arrived(thread) <= *c.Arrived || c.Arrived == nil && number(thread["lastAt"]) <= c.Seen.UnixMilli() {
+	if lists.Arrived(thread) <= c.Arrived {
 		return nil, false, nil
 	}
 	members, err := m.members(ctx, c.Thread)
@@ -294,17 +287,11 @@ func (m *Modifier) unseen(ctx context.Context, c Change, thread rows.Item) (foun
 // member is a message in a thread.
 type member struct {
 	message string
-	at      int64
 	number  int64 // see lists.Arrived. It is 0 for one of the account's own, and for one from before step 5.4
 }
 
 // knows says whether the person had seen the message.
-func (c Change) knows(m member) bool {
-	if c.Arrived != nil {
-		return m.number <= *c.Arrived
-	}
-	return m.at <= c.Seen.UnixMilli()
-}
+func (c Change) knows(m member) bool { return m.number <= c.Arrived }
 
 // members gives all the messages of a thread, the oldest first. A commit doesn't check this query, and needn't: whatever
 // adds a message to the thread changes the thread's row, which it does check.
@@ -324,11 +311,11 @@ func (m *Modifier) members(ctx context.Context, thread string) ([]member, error)
 			return nil, fmt.Errorf("read a thread's messages: %w", err)
 		}
 		for _, row := range page.Items {
-			at, message, err := split(strings.TrimPrefix(text(row[rows.SK]), "M#"))
+			message, err := messageAt(strings.TrimPrefix(text(row[rows.SK]), "M#"))
 			if err != nil {
 				return nil, err
 			}
-			members = append(members, member{message: message, at: at, number: number(row[arrived])})
+			members = append(members, member{message: message, number: number(row[arrived])})
 		}
 	}
 	return members, nil
@@ -376,7 +363,7 @@ func (a *attempt) mark(ctx context.Context, c Change, thread rows.Item) (rows.It
 	if newest == "" { // nothing came in, so the thread can't be unread
 		return thread, nil
 	}
-	at, message, err := split(newest)
+	message, err := messageAt(newest)
 	if err != nil {
 		return nil, err
 	}
@@ -384,7 +371,7 @@ func (a *attempt) mark(ctx context.Context, c Change, thread rows.Item) (rows.It
 	if err != nil {
 		return nil, err
 	}
-	isNewest := !c.Read || c.knows(member{at: at, number: number(row[arrived])})
+	isNewest := !c.Read || c.knows(member{number: number(row[arrived])})
 	if !isNewest {
 		if message, err = a.newestSeen(ctx, c); err != nil || message == "" {
 			return thread, err
@@ -438,13 +425,13 @@ func (a *attempt) get(ctx context.Context, key rows.Item) (rows.Item, error) {
 	return a.tx.Get(ctx, text(key[rows.PK]), text(key[rows.SK]))
 }
 
-// split takes apart what rows.Position made.
-func split(position string) (at int64, message string, err error) {
+// messageAt gives the message that is at a position that rows.Position made.
+func messageAt(position string) (string, error) {
 	ms, message, ok := strings.Cut(position, "#")
-	if at, err = strconv.ParseInt(ms, 10, 64); err != nil || !ok {
-		return 0, "", errors.New("the position of a message isn't one")
+	if _, err := strconv.ParseInt(ms, 10, 64); err != nil || !ok {
+		return "", errors.New("the position of a message isn't one")
 	}
-	return at, message, nil
+	return message, nil
 }
 
 func listOf(values []types.AttributeValue) types.AttributeValue {

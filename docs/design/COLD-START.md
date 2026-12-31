@@ -26,6 +26,9 @@ run before. One run can't say how much of that is the new read.
 **the slowest of 20 cold calls took 2,288 ms, which meets the target.** The median was 1,906, so the bigger program hasn't made
 startup slower by more than one run differs from the next. The function used 100 MB at most.
 
+**And since startup also counts the threads in each place** (10.4), on rdk v0.5.15, 2026-12-31: **the slowest of 20 cold calls
+took 2,500 ms, which meets the target.** The median was 1,984. The function used 103 MB at most.
+
 ## The first measurement (2026-12-30)
 
 Measured with `make cold-start MEMORY="128 256 512 1024 1769" ROUNDS=4`, in `test`: `GET /v1/startup`, on made-up

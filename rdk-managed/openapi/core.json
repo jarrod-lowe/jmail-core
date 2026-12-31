@@ -2686,17 +2686,6 @@
               true
             ],
             "type": "boolean"
-          },
-          "seen": {
-            "deprecated": true,
-            "description": "The old way to say what `arrived` does, which counts for nothing if that is there too. It is the `lastAt` of the\nthread as the client has it. It misses a message that came late, or in the same millisecond\n",
-            "examples": [
-              "2026-12-30T00:15:00.123Z"
-            ],
-            "format": "date-time",
-            "maxLength": 30,
-            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?Z$",
-            "type": "string"
           }
         },
         "required": [
