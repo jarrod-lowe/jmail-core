@@ -322,6 +322,9 @@ func (d *delivery) addMessage(ctx context.Context, tx *commit.Tx) (string, error
 		after = lists.Move(after, p.place, p.placeBy, d.now().UnixMilli())
 		message[placeBy] = rows.Text(p.placeBy)
 	}
+	if after, err = p.withLabels(ctx, after); err != nil {
+		return "", err
+	}
 	number := lists.Arrived(before)
 	member := rows.MessageInThread(d.account, thread, d.message, d.envelope.SortAt)
 	if d.envelope.Direction == contract.DirectionIn {

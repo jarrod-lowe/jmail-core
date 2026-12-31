@@ -70,19 +70,52 @@ func Others(thread rows.Item) []string {
 	return ids
 }
 
+// takenOff is, in a thread's row, a list of the IDs of the labels that somebody took off by hand. No rule puts those back.
+const takenOff = "takenOff"
+
+// IsTakenOff says whether somebody took the label off by hand, and nobody put it on by hand since.
+func IsTakenOff(thread rows.Item, label string) bool {
+	return slices.ContainsFunc(offIn(thread), func(v types.AttributeValue) bool { return text(v) == label })
+}
+
+func offIn(thread rows.Item) []types.AttributeValue {
+	if v, ok := thread[takenOff].(*types.AttributeValueMemberL); ok {
+		return v.Value
+	}
+	return nil
+}
+
 // PutOn gives a thread's row with a label that isn't a place, and leaves the one that it gets as it was.
 func PutOn(thread rows.Item, label, by string, at int64) rows.Item {
 	now := rows.Item{}
 	maps.Copy(now, on(thread))
 	now[label] = Entry(by, at)
-	return with(thread, now)
+	thread = with(thread, now)
+	if by == ByYou && IsTakenOff(thread, label) {
+		off := slices.DeleteFunc(slices.Clone(offIn(thread)), func(v types.AttributeValue) bool { return text(v) == label })
+		thread[takenOff] = &types.AttributeValueMemberL{Value: off}
+		if len(off) == 0 {
+			delete(thread, takenOff)
+		}
+	}
+	return thread
 }
 
-// TakeOff gives a thread's row without a label that isn't a place, and leaves the one that it gets as it was.
-func TakeOff(thread rows.Item, label string) rows.Item {
+// TakeOff gives a thread's row without a label that is on it and isn't a place, and leaves the one that it gets as it was.
+func TakeOff(thread rows.Item, label, by string) rows.Item {
 	now := maps.Clone(on(thread))
 	delete(now, label)
-	return with(thread, now)
+	thread = with(thread, now)
+	if by == ByYou && !IsTakenOff(thread, label) {
+		thread[takenOff] = &types.AttributeValueMemberL{Value: append(slices.Clone(offIn(thread)), rows.Text(label))}
+	}
+	return thread
+}
+
+// IsByHand says whether a label that is on the thread was put there by hand.
+func IsByHand(thread rows.Item, label string) bool {
+	entry, ok := on(thread)[label].(*types.AttributeValueMemberM)
+	return ok && text(entry.Value["by"]) == ByYou
 }
 
 func with(thread, labels rows.Item) rows.Item {
