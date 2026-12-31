@@ -20,7 +20,9 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/dynamotest"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/threads/threadstest"
 	"github.com/jarrod-lowe/jmail-core/internal/madeup/madeuptype"
+	"github.com/jarrod-lowe/jmail-core/internal/rows"
 	calls "github.com/jarrod-lowe/jmail-core/rdk-managed/api/api"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/httpapi"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/lambda/api/limits"
@@ -215,7 +217,12 @@ func TestStartupGivesEachAccountWithItsOwnCredentials(t *testing.T) {
 		}
 		slices.Sort(asked) // some are side by side
 		prefix := "A#" + id + "#"
-		if want := []string{prefix + "L#inbox", prefix + "MONTH#inbox", prefix + "STATE", prefix + "T#" + madeUpThread}; !slices.Equal(asked, want) {
+		want := []string{prefix + "L#inbox", prefix + "STATE", prefix + "T#" + madeUpThread}
+		for _, list := range []string{"inbox", "now", "listen", "desk", "think", "day", "unread"} {
+			want = append(want, prefix+"MONTH#"+list)
+		}
+		slices.Sort(want)
+		if !slices.Equal(asked, want) {
 			t.Errorf("the credentials for %s were used for %q", id, asked)
 		}
 	}
@@ -233,6 +240,42 @@ var onePage = calls.ThreadPage{Threads: []calls.ListedThread{{
 	Labels: []calls.ThreadLabel{{Id: "inbox", By: "core", At: time.Date(2026, 12, 30, 0, 15, 0, 123e6, time.UTC)}},
 	People: []calls.Person{{Kind: "madeup", Value: "a", Name: aws.String("A")}, {Kind: "madeup", Value: "b"}},
 }}}
+
+// Each list has its own count, and one that core's data doesn't mark has none.
+func TestStartupGivesTheCounts(t *testing.T) {
+	w := threadstest.New(t, "a1")
+	for list, n := range map[string][2]int64{"inbox": {5, 2}, "desk": {4, 0}, "unread": {2, 2}, "archive": {900, 1}} {
+		for i, month := range []time.Time{threadstest.At, threadstest.At.AddDate(-1, 0, 0)} { // 1 is in an earlier month
+			row := rows.MonthKey("a1", list, month)
+			row["total"], row["unread"] = rows.Number(n[0]-1), rows.Number(n[1])
+			if i == 1 {
+				row["total"], row["unread"] = rows.Number(1), rows.Number(0)
+			}
+			w.Put(row)
+		}
+	}
+	reply := send(t, newReader(t, w), getStartup, claims())
+	apitest.Check(t, "startup", reply)
+	var got struct {
+		Accounts []struct {
+			Counts []calls.ListCount
+			Totals calls.PlaceTotals
+		}
+	}
+	if err := json.Unmarshal([]byte(reply.Body), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Accounts) != 1 {
+		t.Fatalf("there are %d accounts", len(got.Accounts))
+	}
+	want := []calls.ListCount{
+		{List: "inbox", Total: 5, Unread: 2}, {List: "now"}, {List: "listen"}, {List: "desk", Total: 4}, {List: "think"}, {List: "day"},
+		{List: "unread", Total: 2, Unread: 2},
+	}
+	if account := got.Accounts[0]; !slices.Equal(account.Counts, want) || account.Totals.Inbox != (calls.Totals{Total: 5, Unread: 2}) {
+		t.Errorf("the counts are %+v, and the totals %+v", account.Counts, account.Totals)
+	}
+}
 
 // twoTypes are registered, and the row of a third can't be read.
 func twoTypes(t *testing.T) map[string]string {
