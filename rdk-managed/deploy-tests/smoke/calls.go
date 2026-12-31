@@ -24,7 +24,7 @@ func Core(t testing.TB) CoreClient {
 }
 
 // LoggedInAs is a client that sends a token of the test login with each call that takes one:
-// CheckLimits PutMadeUpRows LinkFiles ListLabels CreateLabel DeleteLabel RenameLabel RestoreLabel GetContent ListThreads GetThread ModifyThreads Startup Words. It signs any others.
+// PutBrowserRows CheckLimits PutMadeUpRows LinkFiles ListLabels CreateLabel DeleteLabel RenameLabel RestoreLabel GetContent ListThreads GetThread ModifyThreads Startup Words. It signs any others.
 func (c CoreClient) LoggedInAs(login deploytest.Login) CoreClient {
 	return CoreClient{c.client.LoggedInAs(login)}
 }
@@ -63,6 +63,30 @@ func (c CoreClient) CheckAccountLimits(request CoreCheckAccountLimitsRequest) *d
 		},
 		Query:       request.Query,
 		Header:      request.Header,
+		Body:        request.Body,
+		ContentType: "application/json",
+	})
+}
+
+// CorePutBrowserRowsRequest is a request for putBrowserRows.
+type CorePutBrowserRowsRequest struct {
+	Query  url.Values
+	Header http.Header
+	// Body is sent as it is if it is a []byte, and in JSON if it is anything else but nil.
+	Body any
+}
+
+// PutBrowserRows sends PUT /sys/v1/checks/browser-rows. The call takes a login token of people with the scope api: see LoggedInAs.
+//
+// A repeat changes nothing. As for made-up-rows, a person gets a 403.
+func (c CoreClient) PutBrowserRows(request CorePutBrowserRowsRequest) *deploytest.Reply {
+	return c.client.Send(deploytest.Request{
+		Call:        "putBrowserRows",
+		Method:      "PUT",
+		Path:        "/sys/v1/checks/browser-rows",
+		Query:       request.Query,
+		Header:      request.Header,
+		Login:       true,
 		Body:        request.Body,
 		ContentType: "application/json",
 	})
@@ -653,4 +677,11 @@ func PeopleStranger(t testing.TB) deploytest.Login {
 func PeopleTester(t testing.TB) deploytest.Login {
 	t.Helper()
 	return deploytest.NewLogin(t, "RDK_API_PEOPLE_TEST_LOGIN_TESTER", "tester of people")
+}
+
+// PeopleWeb is the test login web of the user pool people. It skips the test where test logins are
+// off, which production is unless a policy says otherwise.
+func PeopleWeb(t testing.TB) deploytest.Login {
+	t.Helper()
+	return deploytest.NewLogin(t, "RDK_API_PEOPLE_TEST_LOGIN_WEB", "web of people")
 }

@@ -8,6 +8,64 @@
       "maximum": 9223372036854775807,
       "minimum": -9223372036854775808
     },
+    "reply.PutBrowserRows204": {
+      "type": "object"
+    },
+    "reply.PutBrowserRows400": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.PutBrowserRows401": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.PutBrowserRows403": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.PutBrowserRows429": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.PutBrowserRows500": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
     "reply.PutMadeUpRows204": {
       "type": "object"
     },
@@ -64,6 +122,9 @@
       "required": [
         "Body"
       ],
+      "type": "object"
+    },
+    "request.PutBrowserRows": {
       "type": "object"
     },
     "request.PutMadeUpRows": {

@@ -25,6 +25,22 @@ const (
 	// OtherAddress is one that OtherAccount owns: the pattern that a type asks about when nobody owns the
 	// exact address.
 	OtherAddress = "*@madeup.example"
+	// BrowserAccount is the one for the browser tests of a client. It is apart, as those tests change what is in it, and
+	// the others compare what is in theirs.
+	BrowserAccount = "madeup3"
+	// BrowserUser is who the login for the browser tests belongs to. It is a member of BrowserAccount only.
+	BrowserUser = "madeupbrowser"
+	// BrowserUserName is what it is called.
+	BrowserUserName = "Billie Browser"
+	// BrowserAccountName is what BrowserAccount is called.
+	BrowserAccountName = "Browser tests"
+	// BrowserAddress is the one that BrowserAccount owns.
+	BrowserAddress = "browser@madeup.example"
+	// BrowserSubject is the subject of the only message in BrowserAccount. jmail-web's browser test looks for these exact
+	// words, and for BrowserText, so change them there too. A message that is stored stays as it is.
+	BrowserSubject = "The kettle is on"
+	// BrowserText is a sentence of that message.
+	BrowserText = "Tea is at four, and the blue teapot is yours."
 	// CheckFile is the file that the checks of the limits try to read, in the folder of an account's files. The one for
 	// ingest adds it, and the one for api only tries to read it.
 	CheckFile = "limits-check/file"

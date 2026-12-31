@@ -34,7 +34,7 @@ func change(t *testing.T, caller limits.Limits, account, key, body string) apite
 }
 
 func markRead(thread string) string {
-	return fmt.Sprintf(`{"threads":[{"id":%q,"read":true,"seen":%q}]}`, thread, storedAt)
+	return fmt.Sprintf(`{"threads":[{"id":%q,"read":true,"arrived":1}]}`, thread)
 }
 
 func markUnread(thread string) string {
@@ -42,14 +42,14 @@ func markUnread(thread string) string {
 }
 
 func moveTo(thread, place string) string {
-	return fmt.Sprintf(`{"threads":[{"id":%q,"place":%q,"seen":%q}]}`, thread, place, storedAt)
+	return fmt.Sprintf(`{"threads":[{"id":%q,"place":%q,"arrived":1}]}`, thread, place)
 }
 
 func TestModifyThreads(t *testing.T) {
 	w := threadstest.New(t, "a1")
 	stored := w.Store(saying("Hello", ""), nil)
 	before := threadOf(t, w, stored.ThreadID, "")
-	body := fmt.Sprintf(`{"threads":[{"id":%q,"read":false},{"id":%q,"read":true,"seen":%q}]}`, madeUpThread, stored.ThreadID, storedAt)
+	body := fmt.Sprintf(`{"threads":[{"id":%q,"read":false},{"id":%q,"read":true,"arrived":1}]}`, madeUpThread, stored.ThreadID)
 	reply := change(t, newReader(t, w), "a1", "k1", body)
 	if reply.Status != http.StatusOK || reply.CacheControl != "no-store" {
 		t.Fatalf("the status is %d, and nothing may keep the reply: %q", reply.Status, reply.CacheControl)
@@ -87,7 +87,7 @@ func TestModifyThreadsTellsTheListeners(t *testing.T) {
 		return heard
 	}
 	request := calls.ModifyThreadsRequest{Caller: asSubject().Caller, Acct: "a1", IdempotencyKey: "k1"}
-	request.Body.Threads = []calls.ThreadChange{{Id: id, Read: new(true), Seen: &threadstest.At}, {Id: madeUpThread, Read: new(false)}}
+	request.Body.Threads = []calls.ThreadChange{{Id: id, Read: new(true), Arrived: new(int64(1))}, {Id: madeUpThread, Read: new(false)}}
 	if reply, err := h.ModifyThreads(t.Context(), request, newReader(t, w)); err != nil {
 		t.Fatalf("the reply is %#v, with the error %v", reply, err)
 	}
@@ -109,22 +109,22 @@ func TestModifyThreadsRefusesWhatIsWrong(t *testing.T) {
 	}
 	good := markUnread(madeUpThread)
 	for name, tc := range map[string]struct{ key, body, place string }{
-		"no key":          {"", good, `{"in":"header","name":"Idempotency-Key"}`},
-		"a key too long":  {strings.Repeat("k", 256), good, `{"in":"header","name":"Idempotency-Key"}`},
-		"a space in it":   {"a b", good, `{"in":"header","name":"Idempotency-Key"}`},
-		"no seen":         {"k", `{"threads":[{"id":"` + madeUpThread + `","read":true}]}`, `{"in":"body","name":"/threads/0/arrived"}`},
-		"no change":       {"k", `{"threads":[{"id":"` + madeUpThread + `"}]}`, `{"in":"body","name":"/threads/0"}`},
-		"two changes":     {"k", `{"threads":[{"id":"` + madeUpThread + `","read":false,"place":"now"}]}`, `{"in":"body","name":"/threads/0"}`},
-		"no seen to move": {"k", `{"threads":[{"id":"` + madeUpThread + `","place":"now"}]}`, `{"in":"body","name":"/threads/0/arrived"}`},
-		"no such place":   {"k", moveTo(madeUpThread, "nowhere"), `{"in":"body","name":"/threads/0/place"}`},
-		"a list":          {"k", moveTo(madeUpThread, "unread"), `{"in":"body","name":"/threads/0/place"}`},
-		"it needs a day":  {"k", moveTo(madeUpThread, "day"), `{"in":"body","name":"/threads/0/place"}`},
-		"a thread twice":  {"k", `{"threads":[` + ids[0] + `,` + ids[1] + `,` + ids[0] + `]}`, `{"in":"body","name":"/threads/2/id"}`},
-		"no threads":      {"k", `{"threads":[]}`, `/threads`},
-		"eleven threads":  {"k", `{"threads":[` + strings.Join(ids, ",") + `]}`, `/threads`},
-		"less than none":  {"k", `{"threads":[{"id":"` + madeUpThread + `","read":true,"arrived":-1}]}`, `/threads/0/arrived`},
-		"seen is no time": {"k", `{"threads":[{"id":"` + madeUpThread + `","read":true,"seen":"today"}]}`, `/threads/0/seen`},
-		"no such field":   {"k", `{"threads":[{"id":"` + madeUpThread + `","read":false,"flagged":true}]}`, `{"in":"body","name":"/threads/0"}`},
+		"no key":         {"", good, `{"in":"header","name":"Idempotency-Key"}`},
+		"a key too long": {strings.Repeat("k", 256), good, `{"in":"header","name":"Idempotency-Key"}`},
+		"a space in it":  {"a b", good, `{"in":"header","name":"Idempotency-Key"}`},
+		"no number":      {"k", `{"threads":[{"id":"` + madeUpThread + `","read":true}]}`, `{"in":"body","name":"/threads/0/arrived"}`},
+		"no change":      {"k", `{"threads":[{"id":"` + madeUpThread + `"}]}`, `{"in":"body","name":"/threads/0"}`},
+		"two changes":    {"k", `{"threads":[{"id":"` + madeUpThread + `","read":false,"place":"now"}]}`, `{"in":"body","name":"/threads/0"}`},
+		"none to move":   {"k", `{"threads":[{"id":"` + madeUpThread + `","place":"now"}]}`, `{"in":"body","name":"/threads/0/arrived"}`},
+		"no such place":  {"k", moveTo(madeUpThread, "nowhere"), `{"in":"body","name":"/threads/0/place"}`},
+		"a list":         {"k", moveTo(madeUpThread, "unread"), `{"in":"body","name":"/threads/0/place"}`},
+		"it needs a day": {"k", moveTo(madeUpThread, "day"), `{"in":"body","name":"/threads/0/place"}`},
+		"a thread twice": {"k", `{"threads":[` + ids[0] + `,` + ids[1] + `,` + ids[0] + `]}`, `{"in":"body","name":"/threads/2/id"}`},
+		"no threads":     {"k", `{"threads":[]}`, `/threads`},
+		"eleven threads": {"k", `{"threads":[` + strings.Join(ids, ",") + `]}`, `/threads`},
+		"less than none": {"k", `{"threads":[{"id":"` + madeUpThread + `","read":true,"arrived":-1}]}`, `/threads/0/arrived`},
+		"the old way":    {"k", `{"threads":[{"id":"` + madeUpThread + `","read":true,"seen":"` + storedAt + `"}]}`, `{"in":"body","name":"/threads/0"}`},
+		"no such field":  {"k", `{"threads":[{"id":"` + madeUpThread + `","read":false,"flagged":true}]}`, `{"in":"body","name":"/threads/0"}`},
 	} {
 		if reply := change(t, caller, "a1", tc.key, tc.body); reply.Status != http.StatusBadRequest || !strings.Contains(reply.Body, tc.place) {
 			t.Errorf("%s: the reply is %d %s", name, reply.Status, reply.Body)
@@ -203,7 +203,7 @@ func TestModifyThreadsMovesThem(t *testing.T) {
 	if now := threadOf(t, w, id, "").Thread; !reflect.DeepEqual(now, *moved.Thread) {
 		t.Errorf("the thread is %+v, not as the reply says", now)
 	}
-	old := move("k2", strings.Replace(moveTo(id, "trash"), storedAt, "2026-12-30T00:15:00.122Z", 1))
+	old := move("k2", strings.Replace(moveTo(id, "trash"), `"arrived":1`, `"arrived":0`, 1))
 	if old.Problem == nil || *old.Problem != calls.ModifiedThreadProblemConflict || old.Thread.Place != "archive" {
 		t.Errorf("the result of a move that crosses a message is %+v", old)
 	}

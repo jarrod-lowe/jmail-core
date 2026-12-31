@@ -32,12 +32,13 @@ import (
 	"github.com/aws/smithy-go"
 	"github.com/jarrod-lowe/jmail-core/internal/addresses"
 	"github.com/jarrod-lowe/jmail-core/internal/testlogin"
+	"github.com/jarrod-lowe/jmail-core/typekit"
 )
 
 func main() {
 	// So that a command that is stopped can still tidy up.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
-	err := run(ctx, os.Args[1:], os.Stdout, outside{login, testlogin.New, filesBucket, os.Stdin})
+	err := run(ctx, os.Args[1:], os.Stdout, outside{login, testlogin.New, filesBucket, sampleClient, os.Stdin})
 	stopped := ctx.Err() != nil
 	stop()
 	switch {
@@ -67,10 +68,11 @@ type connector func(ctx context.Context, env string) (aws.Config, error)
 
 // outside is what a test replaces.
 type outside struct {
-	connect   connector
-	testLogin func(aws.Config) testlogin.Login
-	bucket    func(env string) (string, error) // the name of the bucket for files
-	in        io.Reader                        // what the operator types
+	connect    connector
+	testLogin  func(aws.Config) testlogin.Login
+	bucket     func(env string) (string, error) // the name of the bucket for files
+	typeClient func(ctx context.Context, cfg aws.Config, env string) (*typekit.Client, error)
+	in         io.Reader // what the operator types
 }
 
 func run(ctx context.Context, args []string, out io.Writer, o outside) error {

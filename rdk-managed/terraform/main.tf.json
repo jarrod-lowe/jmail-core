@@ -324,6 +324,12 @@
           "authorization": "AWS_IAM",
           "function": "ingest"
         },
+        "PUT /sys/v1/checks/browser-rows": {
+          "authorization": "JWT",
+          "function": "made-up-rows",
+          "pool": "people",
+          "scope": "${module.people.scopes[\"api\"]}"
+        },
         "PUT /sys/v1/checks/made-up-rows": {
           "authorization": "JWT",
           "function": "made-up-rows",
@@ -560,8 +566,11 @@
                 "A#madeup1#STATE",
                 "A#madeup2#OWN",
                 "A#madeup2#STATE",
+                "A#madeup3#OWN",
+                "A#madeup3#STATE",
                 "ADDR#madeup#*",
                 "LOGIN#*",
+                "USER#madeupbrowser",
                 "USER#madeupuser"
               ],
               "variable": "dynamodb:LeadingKeys"
@@ -715,6 +724,14 @@
           "scopes": [
             "api"
           ]
+        },
+        "web": {
+          "scopes": [
+            "api"
+          ],
+          "used_by_projects": [
+            "jmail-web"
+          ]
         }
       }
     },
@@ -749,6 +766,11 @@
           "definition": "addresses",
           "name": "${var.names[\"addresses\"][\"login/web-client-id\"]}",
           "value": "${module.people.client_ids[\"web\"]}"
+        },
+        "login/web-test-login": {
+          "definition": "addresses",
+          "name": "${var.names[\"addresses\"][\"login/web-test-login\"]}",
+          "value": "${module.people.project_test_logins[\"web\"]}"
         }
       },
       "source": "./modules/published-addresses"
@@ -807,7 +829,8 @@
         "RDK_API_CORE_URL": "${module.core.url}",
         "RDK_API_PEOPLE_TEST_LOGIN_OUTSIDER": "${module.people.test_logins[\"outsider\"]}",
         "RDK_API_PEOPLE_TEST_LOGIN_STRANGER": "${module.people.test_logins[\"stranger\"]}",
-        "RDK_API_PEOPLE_TEST_LOGIN_TESTER": "${module.people.test_logins[\"tester\"]}"
+        "RDK_API_PEOPLE_TEST_LOGIN_TESTER": "${module.people.test_logins[\"tester\"]}",
+        "RDK_API_PEOPLE_TEST_LOGIN_WEB": "${module.people.test_logins[\"web\"]}"
       }
     }
   },

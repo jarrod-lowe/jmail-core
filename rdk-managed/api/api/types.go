@@ -594,9 +594,6 @@ type ThreadChange struct {
 	// or if more than 100 messages came in. Marking read marks only the last one that the client had, and the thread
 	// stays unread
 	Arrived *int64 `json:"arrived,omitzero"`
-	// The old way to say what `arrived` does, which counts for nothing if that is there too. It is the `lastAt` of the
-	// thread as the client has it. It misses a message that came late, or in the same millisecond
-	Seen *time.Time `json:"seen,omitzero"`
 }
 
 // ThreadChanges is components.schemas.ThreadChanges in the API's document.
