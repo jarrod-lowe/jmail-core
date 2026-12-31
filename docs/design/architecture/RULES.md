@@ -18,7 +18,7 @@ data files beside it. The modules and the actions are in `internal/kernel/intake
 that until later steps need more:
 
 - **Every account runs the rules in core's own file.** Nobody can change a rule yet, so copies would all be the same, and a
-  corrected one would reach nobody. Step 6.14 gives each account its copy.
+  corrected one would reach nobody. Step 6.14 gives each account its copy, and is [next](../IMPLEMENTATION-PLAN.md#your-own-rules-first).
 - **There are all the [comparisons](#conditions),** but only the actions `joinThread`, `moveThread` and `setMessage` with
   `read`, and the modules `message`, `findThread` and `thread`. They don't give `type`, `text`, `hasFile`, `arrived`,
   `canSummarise`, `isNew`, `hasOpen` or a timer yet. A step with anything unknown ends its rule, and is logged with the rule's ID.
@@ -979,6 +979,8 @@ the eleventh, would ask about a fifth tag or would look at a third thread, count
 
 A client can make a rule from nothing, or from the details that a message really has: `GET /modules` lists the values
 there are, and the message gives its own.
+
+**The preview comes with a UI editor for rules,** and after the calls that change them (the owner, 2026-12-31).
 
 `POST /rules:preview` takes a rule that isn't saved, or a change to one that is: an edit, a new place in its list,
 turning it on or off, or deleting it (the change is proposed). It returns:
