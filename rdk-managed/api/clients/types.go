@@ -112,6 +112,22 @@ type ErrorField struct {
 	In ErrorFieldIn `json:"in"`
 	// The name of the parameter, or the place in the body, such as /labels/0. It is empty for the whole body
 	Name string `json:"name"`
+	// What is wrong there, as a code. So far only the calls that save a rule give it, and not if the value is of another
+	// form than this document says. New ones may come, so a client needs an answer to one that it doesn't know:
+	//
+	// - `missing`: it has to be there, and `empty`: there has to be something in it
+	// - `malformed`: it isn't in one of the forms that there are
+	// - `tooLong` and `tooMany`: it is over a limit
+	// - `reserved`: the ID means something else to core, and `taken`: another rule has it
+	// - `unknownEvent`: no rules run on that event yet
+	// - `unknownModule`, `unknownAction`, `unknownComparison`: there is none of that name
+	// - `unknownArgument`: the module or the action doesn't take it
+	// - `unknownValue`: no step above gives a value of that name, and nor does the event
+	// - `wrongKind`: a value of that kind can't be there, or can't be compared like that
+	// - `notThere`: it is the ID of nothing that can be there. For a `position`, no other rule of the list has it
+	// - `needsReference`: it is an ID, and has to be a value that a step above or the event gives
+	// - `needsTimer`: nothing can be moved to that place without a timer, and no rule can set one yet
+	Why *string `json:"why,omitzero"`
 }
 
 // ErrorFieldIn is components.schemas.ErrorField.properties.in in the API's document.

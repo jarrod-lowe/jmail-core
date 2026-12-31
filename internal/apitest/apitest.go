@@ -94,7 +94,7 @@ func read(raw []byte) (*document, error) {
 		config.WithStrictIgnoredHeadersExtra("X-Amz-Date", "X-Amz-Security-Token"),
 		config.WithStrictIgnorePaths("$.body.variables.*", "$.body.words.*", "$.body.core['*.*']", "$.body.types.*", "$.body.types.*.*",
 			"$.body.detail.**", "$.body.messages[*].content.body.detail.**",
-			"$.body.lists[*].rules[*].steps[*].args.**", "$.body.afterEverything[*].steps[*].args.**"),
+			"$.body.lists[*].rules[*].steps[*].args.**", "$.body.afterEverything[*].steps[*].args.**", "$.body.steps[*].args.**"),
 	); len(errs) > 0 {
 		return nil, fmt.Errorf("the API's document: %w", errs[0])
 	}

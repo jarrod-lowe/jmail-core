@@ -232,6 +232,12 @@
           "pool": "people",
           "scope": "${module.people.scopes[\"api\"]}"
         },
+        "DELETE /v1/accounts/{acct}/rules/{rule}": {
+          "authorization": "JWT",
+          "function": "api",
+          "pool": "people",
+          "scope": "${module.people.scopes[\"api\"]}"
+        },
         "GET /sys/v1/checks/limits": {
           "authorization": "JWT",
           "function": "api",
@@ -290,6 +296,12 @@
           "pool": "people",
           "scope": "${module.people.scopes[\"api\"]}"
         },
+        "PATCH /v1/accounts/{acct}/rules/{rule}": {
+          "authorization": "JWT",
+          "function": "api",
+          "pool": "people",
+          "scope": "${module.people.scopes[\"api\"]}"
+        },
         "POST /sys/v1/types/{type}/accounts/{acct}/messages:commit": {
           "authorization": "AWS_IAM",
           "function": "ingest"
@@ -315,6 +327,12 @@
           "scope": "${module.people.scopes[\"api\"]}"
         },
         "POST /v1/accounts/{acct}/labels:restore": {
+          "authorization": "JWT",
+          "function": "api",
+          "pool": "people",
+          "scope": "${module.people.scopes[\"api\"]}"
+        },
+        "POST /v1/accounts/{acct}/rules": {
           "authorization": "JWT",
           "function": "api",
           "pool": "people",

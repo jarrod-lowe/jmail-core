@@ -23,6 +23,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownrules"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/repeats"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/rules"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/threads/threadstest"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
@@ -694,4 +695,46 @@ func TestAMoveGoesByTheAccountsRules(t *testing.T) {
 		}
 		archive("second", "archive")
 	})
+}
+
+// "A rule that archives" in the checks of architecture/README.md, for a move that crosses its mail.
+func TestAMoveThatCrossesMailThatARuleArchives(t *testing.T) {
+	value := func(name string) any { return map[string]any{"ref": name} }
+	place := func(id string) any { return map[string]any{"id": id} }
+	for name, c := range map[string]struct {
+		unless []any // the places that it leaves a thread in
+		to, by string
+	}{
+		"it looks first": {[]any{place("inbox"), place("now"), place("desk")}, "desk", lists.ByYou},
+		"it doesn't":     {nil, "archive", "mine"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			everywhere(t, dynamotest.Faults{}, func(t *testing.T, w *world) {
+				steps := []ownrules.Step{
+					{Run: "message", Args: map[string]any{"message": value("trigger.message")}},
+					{Run: "thread", Args: map[string]any{"thread": value("message.thread")}},
+					{If: []any{"message.automatic", "is", []any{true}}},
+				}
+				if c.unless != nil {
+					steps = append(steps, ownrules.Step{If: []any{"thread.place", "isNot", c.unless}})
+				}
+				steps = append(steps, ownrules.Step{Do: "moveThread", Args: map[string]any{"thread": value("message.thread"), "place": place("archive")}})
+				_, err := ownrules.NewChanger(w.client, threadstest.Table, w.account, "u1", commit.Nobody).Create(t.Context(), "k",
+					ownrules.Rule{ID: "mine", When: ownrules.Arrives, Name: "Mine", Steps: steps}, ownrules.Position{Before: "answers"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				id := w.arrives("c", start, false).ThreadID
+				w.arrives("c", start.Add(time.Minute), true) // which the rule is for
+				if got := w.one("k1", Change{Thread: id, Place: "desk", Arrived: 1}); got.Place != c.to || got.Labels[0].By != c.by {
+					t.Errorf("the thread is in %s, by %s", got.Place, got.Labels[0].By)
+				}
+				w.arrives("c", start.Add(2*time.Minute), false) // which it isn't for
+				if got := w.one("k2", Change{Thread: id, Place: "archive", Arrived: 2}); got.Place != "inbox" || got.Labels[0].By != "back-again" {
+					t.Errorf("after a message that it isn't for, the thread is in %s, by %s", got.Place, got.Labels[0].By)
+				}
+				w.check(1, id)
+			})
+		})
+	}
 }

@@ -389,7 +389,7 @@ paths:
       summary: Lists the account's rules
       description: |
         Gives a list for each event that rules run on, in the order that they run, with the rules that are off. An account has
-        a copy of core's starting rules, and `from` says which one each is a copy of.
+        a copy of core's starting rules, and `from` says which one each is a copy of. One with a `problem` doesn't run.
 
         `afterEverything` has core's own rules, which run after the others, whatever those did. They can't be changed, and are
         the same for every account. An account that isn't the caller's gets a 404.
@@ -401,6 +401,95 @@ paths:
         "401": { $ref: "#/components/responses/NoLogin" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
+        "500": { $ref: "#/components/responses/Failed" }
+    post:
+      operationId: createRule
+      security: [{ login: [api] }]
+      tags: [client]
+      summary: Adds a rule
+      description: |
+        The client picks its `id`, which no other rule of the account has, and says with `position` where in the list of its
+        `when` it goes. The rules that run from then on have it.
+
+        A 400 says everything that is wrong with the rule: `name` is the place, such as `/steps/2/args/place`, and `why` is a
+        code. A rule that is off is checked too.
+
+        For 24 hours, a repeat with the same `Idempotency-Key` adds no other rule, and gives the one that was made, as it is
+        then. If that was deleted since, it gets a 404. After an error in the 500s, or no answer, the rule may have been made:
+        send it again with the same key.
+
+        A 409 that names `/id` means that another rule has that ID, and one that names `Idempotency-Key` that the key was used
+        for another request. A 409 with the kind `conflict` and no `fields` means that other changes kept getting in the way,
+        and nothing was changed: try again. A 409 with the kind `overQuota` means that the account has 200 rules, and can't have
+        more. An account that isn't the caller's gets a 404.
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      requestBody:
+        required: true
+        description: The rule to add, and where
+        content: { application/json: { schema: { $ref: "#/components/schemas/NewRule" } } }
+      responses:
+        "200":
+          description: The rule
+          content: { application/json: { schema: { $ref: "#/components/schemas/Rule" } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/NoLogin" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/ConflictOrFull" }
+        "429": { $ref: "#/components/responses/TooMany" }
+        "500": { $ref: "#/components/responses/Failed" }
+  /v1/accounts/{acct}/rules/{rule}:
+    parameters: [{ $ref: "#/components/parameters/Account" }, { $ref: "#/components/parameters/Rule" }]
+    patch:
+      operationId: changeRule
+      security: [{ login: [api] }]
+      tags: [client]
+      summary: Changes a rule, turns it on or off, or moves it in its list
+      description: |
+        What isn't given stays as it is, and `id` and `when` can't change. If `steps` is given, or the rule is turned on, all of
+        it is checked as a new one is, as core may check more than when it was saved. A 400 is as for createRule. A repeat changes
+        nothing.
+
+        It changes only what happens from then on. A rule that isn't there gets a 404, and so does one of `afterEverything`, and
+        an account that isn't the caller's. A 409 means that other changes kept getting in the way, and nothing was changed:
+        try again.
+      requestBody:
+        required: true
+        description: What to change about the rule
+        content: { application/json: { schema: { $ref: "#/components/schemas/RuleChange" } } }
+      responses:
+        "200":
+          description: The rule as it is now
+          content: { application/json: { schema: { $ref: "#/components/schemas/Rule" } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/NoLogin" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooMany" }
+        "500": { $ref: "#/components/responses/Failed" }
+    delete:
+      operationId: deleteRule
+      security: [{ login: [api] }]
+      tags: [client]
+      summary: Deletes a rule for good
+      description: |
+        Nothing keeps it, so the answer has all of it. To add it again, send that to createRule without `from` and `problem`, and
+        with a `position`. It is then a rule like any other, and no copy of a starting rule. What it did to messages and threads
+        stays.
+
+        A rule that isn't there gets a 404, and so does one of `afterEverything`, and an account that isn't the caller's. So does
+        a repeat. A 409 means that other changes kept getting in the way, and nothing was changed: try again.
+      responses:
+        "200":
+          description: The rule as it was
+          content: { application/json: { schema: { $ref: "#/components/schemas/Rule" } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/NoLogin" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
         "429": { $ref: "#/components/responses/TooMany" }
         "500": { $ref: "#/components/responses/Failed" }
   # Accepted, as for addresses:resolve.
@@ -647,6 +736,13 @@ components:
       description: The ID of a label that a person made
       schema: { type: string, maxLength: 29, pattern: "^lb_[a-z2-7]{26}$" }
       example: lb_mfrggzdfmztwq2lknnwg23tpob
+    Rule:
+      name: rule
+      in: path
+      required: true
+      description: The ID of a rule
+      schema: { type: string, maxLength: 40, pattern: "^[a-z][a-z0-9_-]{0,39}$" }
+      example: join
     Before:
       name: before
       in: query
@@ -689,7 +785,7 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
-          example: { error: { kind: invalidRequest, fields: [{ in: body, name: /addresses/0/kind }] } }
+          example: { error: { kind: invalidRequest, fields: [{ in: body, name: /steps/2/args/place, why: missing }] } }
     NoLogin:
       description: There is no login token, or it has expired or isn't ours, so AWS refused the request before it reached core
       content:
@@ -1130,30 +1226,75 @@ components:
       properties:
         id: { $ref: "#/components/schemas/RuleId" }
         when: { $ref: "#/components/schemas/RuleTrigger" }
-        # Accepted: a person may have written it.
-        name:
+        name: { $ref: "#/components/schemas/RuleName" }
+        description: { $ref: "#/components/schemas/RuleDescription" }
+        enabled: { type: boolean, description: Whether it is turned on, examples: [true] }
+        problem:
           type: string
-          description: What it is called, as plain text
-          x-lint-ignore: owasp-string-restricted
-          minLength: 1
-          maxLength: 80
-          examples: [Join]
-        # Accepted: a person may have written it.
-        description:
-          type: string
-          description: Why it is there, as plain text, if anybody said. Nothing acts on it
-          x-lint-ignore: owasp-string-restricted
-          maxLength: 500
-          examples: [Ordinary replies.]
-        enabled: { type: boolean, description: Whether it runs, examples: [true] }
+          description: |
+            Why it doesn't run though it may be on, if there is a reason. So far that is only `labelDeleted`: it names a label that
+            was deleted, or was never there. It is worked out each time, so restoring the label is enough
+          maxLength: 40
+          pattern: "^[a-z][A-Za-z]*$"
+          examples: [labelDeleted]
         from: { $ref: "#/components/schemas/RuleSource" }
-        steps:
-          type: array
-          description: In the order that they are read
-          minItems: 1
-          maxItems: 20
-          items: { $ref: "#/components/schemas/RuleStep" }
-          examples: [[{ run: findThread, args: { message: { ref: trigger.message } } }, { if: [findThread.thread, exists] }]]
+        steps: { $ref: "#/components/schemas/RuleSteps" }
+    # Accepted: a person may have written it.
+    RuleName:
+      type: string
+      description: What the rule is called, as plain text
+      x-lint-ignore: owasp-string-restricted
+      minLength: 1
+      maxLength: 80
+      examples: [Join]
+    # Accepted: a person may have written it.
+    RuleDescription:
+      type: string
+      description: Why the rule is there, as plain text, if anybody said. Nothing acts on it
+      x-lint-ignore: owasp-string-restricted
+      maxLength: 500
+      examples: [Ordinary replies.]
+    RuleSteps:
+      type: array
+      description: The steps, in the order that they are read
+      minItems: 1
+      maxItems: 20
+      items: { $ref: "#/components/schemas/RuleStep" }
+      examples: [[{ run: findThread, args: { message: { ref: trigger.message } } }, { if: [findThread.thread, exists] }]]
+    NewRule:
+      type: object
+      description: A rule to add. As JSON it has at most 10,000 bytes, less `position`
+      additionalProperties: false
+      required: [id, when, name, steps, position]
+      properties:
+        id: { $ref: "#/components/schemas/RuleId" }
+        when: { $ref: "#/components/schemas/RuleTrigger" }
+        name: { $ref: "#/components/schemas/RuleName" }
+        description: { $ref: "#/components/schemas/RuleDescription" }
+        enabled: { type: boolean, description: "Whether it is turned on, which it is if this isn't there", examples: [true] }
+        steps: { $ref: "#/components/schemas/RuleSteps" }
+        position: { $ref: "#/components/schemas/RulePosition" }
+    RuleChange:
+      type: object
+      description: What to change about a rule. It has at least one of these. An empty description removes the one that there is
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name: { $ref: "#/components/schemas/RuleName" }
+        description: { $ref: "#/components/schemas/RuleDescription" }
+        enabled: { type: boolean, description: Whether to turn it on or off, examples: [false] }
+        steps: { $ref: "#/components/schemas/RuleSteps" }
+        position: { $ref: "#/components/schemas/RulePosition" }
+    RulePosition:
+      type: object
+      description: Where the rule goes in the list of its `when`. It has exactly one of these
+      additionalProperties: false
+      minProperties: 1
+      maxProperties: 1
+      properties:
+        before: { $ref: "#/components/schemas/RuleId" }
+        after: { $ref: "#/components/schemas/RuleId" }
+        at: { type: string, description: The start or the end of the list, enum: [first, last], examples: [last] }
     RuleList:
       type: object
       description: The rules that run on one event
@@ -2266,6 +2407,27 @@ components:
           x-lint-ignore: owasp-string-restricted
           description: The name of the parameter, or the place in the body, such as /labels/0. It is empty for the whole body
           examples: [limit]
+        why:
+          type: string
+          description: |
+            What is wrong there, as a code. So far only the calls that save a rule give it, and not if the value is of another
+            form than this document says. New ones may come, so a client needs an answer to one that it doesn't know:
+
+            - `missing`: it has to be there, and `empty`: there has to be something in it
+            - `malformed`: it isn't in one of the forms that there are
+            - `tooLong` and `tooMany`: it is over a limit
+            - `reserved`: the ID means something else to core, and `taken`: another rule has it
+            - `unknownEvent`: no rules run on that event yet
+            - `unknownModule`, `unknownAction`, `unknownComparison`: there is none of that name
+            - `unknownArgument`: the module or the action doesn't take it
+            - `unknownValue`: no step above gives a value of that name, and nor does the event
+            - `wrongKind`: a value of that kind can't be there, or can't be compared like that
+            - `notThere`: it is the ID of nothing that can be there. For a `position`, no other rule of the list has it
+            - `needsReference`: it is an ID, and has to be a value that a step above or the event gives
+            - `needsTimer`: nothing can be moved to that place without a timer, and no rule can set one yet
+          maxLength: 40
+          pattern: "^[a-z][A-Za-z]*$"
+          examples: [unknownValue]
   securitySchemes:
     anyone:
       type: http

@@ -71,6 +71,18 @@
           "type": "string"
         }
       },
+      "Rule": {
+        "description": "The ID of a rule",
+        "example": "join",
+        "in": "path",
+        "name": "rule",
+        "required": true,
+        "schema": {
+          "maxLength": 40,
+          "pattern": "^[a-z][a-z0-9_-]{0,39}$",
+          "type": "string"
+        }
+      },
       "Thread": {
         "description": "The ID of the thread",
         "example": "mfrggzdfmztwq2lknnwg23tpob",
@@ -183,7 +195,8 @@
                 "fields": [
                   {
                     "in": "body",
-                    "name": "/addresses/0/kind"
+                    "name": "/steps/2/args/place",
+                    "why": "missing"
                   }
                 ],
                 "kind": "invalidRequest"
@@ -1123,6 +1136,15 @@
             "examples": [
               "limit"
             ],
+            "type": "string"
+          },
+          "why": {
+            "description": "What is wrong there, as a code. So far only the calls that save a rule give it, and not if the value is of another\nform than this document says. New ones may come, so a client needs an answer to one that it doesn't know:\n\n- `missing`: it has to be there, and `empty`: there has to be something in it\n- `malformed`: it isn't in one of the forms that there are\n- `tooLong` and `tooMany`: it is over a limit\n- `reserved`: the ID means something else to core, and `taken`: another rule has it\n- `unknownEvent`: no rules run on that event yet\n- `unknownModule`, `unknownAction`, `unknownComparison`: there is none of that name\n- `unknownArgument`: the module or the action doesn't take it\n- `unknownValue`: no step above gives a value of that name, and nor does the event\n- `wrongKind`: a value of that kind can't be there, or can't be compared like that\n- `notThere`: it is the ID of nothing that can be there. For a `position`, no other rule of the list has it\n- `needsReference`: it is an ID, and has to be a value that a step above or the event gives\n- `needsTimer`: nothing can be moved to that place without a timer, and no rule can set one yet\n",
+            "examples": [
+              "unknownValue"
+            ],
+            "maxLength": 40,
+            "pattern": "^[a-z][A-Za-z]*$",
             "type": "string"
           }
         },
@@ -2168,6 +2190,45 @@
         ],
         "type": "object"
       },
+      "NewRule": {
+        "additionalProperties": false,
+        "description": "A rule to add. As JSON it has at most 10,000 bytes, less `position`",
+        "properties": {
+          "description": {
+            "$ref": "#/components/schemas/RuleDescription"
+          },
+          "enabled": {
+            "description": "Whether it is turned on, which it is if this isn't there",
+            "examples": [
+              true
+            ],
+            "type": "boolean"
+          },
+          "id": {
+            "$ref": "#/components/schemas/RuleId"
+          },
+          "name": {
+            "$ref": "#/components/schemas/RuleName"
+          },
+          "position": {
+            "$ref": "#/components/schemas/RulePosition"
+          },
+          "steps": {
+            "$ref": "#/components/schemas/RuleSteps"
+          },
+          "when": {
+            "$ref": "#/components/schemas/RuleTrigger"
+          }
+        },
+        "required": [
+          "id",
+          "when",
+          "name",
+          "steps",
+          "position"
+        ],
+        "type": "object"
+      },
       "Next": {
         "description": "Where the next page starts, to give back as `before`. It is there only if `more` is true. Don't make one, or take\none apart\n",
         "examples": [
@@ -2615,15 +2676,10 @@
         "description": "A rule, which is a list of steps that runs when something happens",
         "properties": {
           "description": {
-            "description": "Why it is there, as plain text, if anybody said. Nothing acts on it",
-            "examples": [
-              "Ordinary replies."
-            ],
-            "maxLength": 500,
-            "type": "string"
+            "$ref": "#/components/schemas/RuleDescription"
           },
           "enabled": {
-            "description": "Whether it runs",
+            "description": "Whether it is turned on",
             "examples": [
               true
             ],
@@ -2636,40 +2692,19 @@
             "$ref": "#/components/schemas/RuleId"
           },
           "name": {
-            "description": "What it is called, as plain text",
+            "$ref": "#/components/schemas/RuleName"
+          },
+          "problem": {
+            "description": "Why it doesn't run though it may be on, if there is a reason. So far that is only `labelDeleted`: it names a label that\nwas deleted, or was never there. It is worked out each time, so restoring the label is enough\n",
             "examples": [
-              "Join"
+              "labelDeleted"
             ],
-            "maxLength": 80,
-            "minLength": 1,
+            "maxLength": 40,
+            "pattern": "^[a-z][A-Za-z]*$",
             "type": "string"
           },
           "steps": {
-            "description": "In the order that they are read",
-            "examples": [
-              [
-                {
-                  "args": {
-                    "message": {
-                      "ref": "trigger.message"
-                    }
-                  },
-                  "run": "findThread"
-                },
-                {
-                  "if": [
-                    "findThread.thread",
-                    "exists"
-                  ]
-                }
-              ]
-            ],
-            "items": {
-              "$ref": "#/components/schemas/RuleStep"
-            },
-            "maxItems": 20,
-            "minItems": 1,
-            "type": "array"
+            "$ref": "#/components/schemas/RuleSteps"
           },
           "when": {
             "$ref": "#/components/schemas/RuleTrigger"
@@ -2683,6 +2718,41 @@
           "steps"
         ],
         "type": "object"
+      },
+      "RuleChange": {
+        "additionalProperties": false,
+        "description": "What to change about a rule. It has at least one of these. An empty description removes the one that there is",
+        "minProperties": 1,
+        "properties": {
+          "description": {
+            "$ref": "#/components/schemas/RuleDescription"
+          },
+          "enabled": {
+            "description": "Whether to turn it on or off",
+            "examples": [
+              false
+            ],
+            "type": "boolean"
+          },
+          "name": {
+            "$ref": "#/components/schemas/RuleName"
+          },
+          "position": {
+            "$ref": "#/components/schemas/RulePosition"
+          },
+          "steps": {
+            "$ref": "#/components/schemas/RuleSteps"
+          }
+        },
+        "type": "object"
+      },
+      "RuleDescription": {
+        "description": "Why the rule is there, as plain text, if anybody said. Nothing acts on it",
+        "examples": [
+          "Ordinary replies."
+        ],
+        "maxLength": 500,
+        "type": "string"
       },
       "RuleId": {
         "description": "The rule's ID, which never changes",
@@ -2733,6 +2803,41 @@
           "when",
           "rules"
         ],
+        "type": "object"
+      },
+      "RuleName": {
+        "description": "What the rule is called, as plain text",
+        "examples": [
+          "Join"
+        ],
+        "maxLength": 80,
+        "minLength": 1,
+        "type": "string"
+      },
+      "RulePosition": {
+        "additionalProperties": false,
+        "description": "Where the rule goes in the list of its `when`. It has exactly one of these",
+        "maxProperties": 1,
+        "minProperties": 1,
+        "properties": {
+          "after": {
+            "$ref": "#/components/schemas/RuleId"
+          },
+          "at": {
+            "description": "The start or the end of the list",
+            "enum": [
+              "first",
+              "last"
+            ],
+            "examples": [
+              "last"
+            ],
+            "type": "string"
+          },
+          "before": {
+            "$ref": "#/components/schemas/RuleId"
+          }
+        },
         "type": "object"
       },
       "RuleSource": {
@@ -2827,6 +2932,33 @@
           }
         },
         "type": "object"
+      },
+      "RuleSteps": {
+        "description": "The steps, in the order that they are read",
+        "examples": [
+          [
+            {
+              "args": {
+                "message": {
+                  "ref": "trigger.message"
+                }
+              },
+              "run": "findThread"
+            },
+            {
+              "if": [
+                "findThread.thread",
+                "exists"
+              ]
+            }
+          ]
+        ],
+        "items": {
+          "$ref": "#/components/schemas/RuleStep"
+        },
+        "maxItems": 20,
+        "minItems": 1,
+        "type": "array"
       },
       "RuleTrigger": {
         "description": "The event that the rule runs on. So far there is only `message.arrives`",
@@ -4301,7 +4433,7 @@
     },
     "/v1/accounts/{acct}/rules": {
       "get": {
-        "description": "Gives a list for each event that rules run on, in the order that they run, with the rules that are off. An account has\na copy of core's starting rules, and `from` says which one each is a copy of.\n\n`afterEverything` has core's own rules, which run after the others, whatever those did. They can't be changed, and are\nthe same for every account. An account that isn't the caller's gets a 404.\n",
+        "description": "Gives a list for each event that rules run on, in the order that they run, with the rules that are off. An account has\na copy of core's starting rules, and `from` says which one each is a copy of. One with a `problem` doesn't run.\n\n`afterEverything` has core's own rules, which run after the others, whatever those did. They can't be changed, and are\nthe same for every account. An account that isn't the caller's gets a 404.\n",
         "operationId": "listRules",
         "responses": {
           "200": {
@@ -4349,7 +4481,188 @@
         {
           "$ref": "#/components/parameters/Account"
         }
-      ]
+      ],
+      "post": {
+        "description": "The client picks its `id`, which no other rule of the account has, and says with `position` where in the list of its\n`when` it goes. The rules that run from then on have it.\n\nA 400 says everything that is wrong with the rule: `name` is the place, such as `/steps/2/args/place`, and `why` is a\ncode. A rule that is off is checked too.\n\nFor 24 hours, a repeat with the same `Idempotency-Key` adds no other rule, and gives the one that was made, as it is\nthen. If that was deleted since, it gets a 404. After an error in the 500s, or no answer, the rule may have been made:\nsend it again with the same key.\n\nA 409 that names `/id` means that another rule has that ID, and one that names `Idempotency-Key` that the key was used\nfor another request. A 409 with the kind `conflict` and no `fields` means that other changes kept getting in the way,\nand nothing was changed: try again. A 409 with the kind `overQuota` means that the account has 200 rules, and can't have\nmore. An account that isn't the caller's gets a 404.\n",
+        "operationId": "createRule",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewRule"
+              }
+            }
+          },
+          "description": "The rule to add, and where",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rule"
+                }
+              }
+            },
+            "description": "The rule"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoLogin"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/ConflictOrFull"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          }
+        },
+        "security": [
+          {
+            "login": [
+              "api"
+            ]
+          }
+        ],
+        "summary": "Adds a rule",
+        "tags": [
+          "client"
+        ]
+      }
+    },
+    "/v1/accounts/{acct}/rules/{rule}": {
+      "delete": {
+        "description": "Nothing keeps it, so the answer has all of it. To add it again, send that to createRule without `from` and `problem`, and\nwith a `position`. It is then a rule like any other, and no copy of a starting rule. What it did to messages and threads\nstays.\n\nA rule that isn't there gets a 404, and so does one of `afterEverything`, and an account that isn't the caller's. So does\na repeat. A 409 means that other changes kept getting in the way, and nothing was changed: try again.\n",
+        "operationId": "deleteRule",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rule"
+                }
+              }
+            },
+            "description": "The rule as it was"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoLogin"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          }
+        },
+        "security": [
+          {
+            "login": [
+              "api"
+            ]
+          }
+        ],
+        "summary": "Deletes a rule for good",
+        "tags": [
+          "client"
+        ]
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Account"
+        },
+        {
+          "$ref": "#/components/parameters/Rule"
+        }
+      ],
+      "patch": {
+        "description": "What isn't given stays as it is, and `id` and `when` can't change. If `steps` is given, or the rule is turned on, all of\nit is checked as a new one is, as core may check more than when it was saved. A 400 is as for createRule. A repeat changes\nnothing.\n\nIt changes only what happens from then on. A rule that isn't there gets a 404, and so does one of `afterEverything`, and\nan account that isn't the caller's. A 409 means that other changes kept getting in the way, and nothing was changed:\ntry again.\n",
+        "operationId": "changeRule",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuleChange"
+              }
+            }
+          },
+          "description": "What to change about the rule",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rule"
+                }
+              }
+            },
+            "description": "The rule as it is now"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoLogin"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          }
+        },
+        "security": [
+          {
+            "login": [
+              "api"
+            ]
+          }
+        ],
+        "summary": "Changes a rule, turns it on or off, or moves it in its list",
+        "tags": [
+          "client"
+        ]
+      }
     },
     "/v1/accounts/{acct}/threads": {
       "get": {

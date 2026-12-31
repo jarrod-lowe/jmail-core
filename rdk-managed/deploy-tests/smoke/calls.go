@@ -24,7 +24,7 @@ func Core(t testing.TB) CoreClient {
 }
 
 // LoggedInAs is a client that sends a token of the test login with each call that takes one:
-// PutBrowserRows CheckLimits PutMadeUpRows LinkFiles ListLabels CreateLabel DeleteLabel RenameLabel RestoreLabel GetContent ListRules ListThreads GetThread ModifyThreads Startup Words. It signs any others.
+// PutBrowserRows CheckLimits PutMadeUpRows LinkFiles ListLabels CreateLabel DeleteLabel RenameLabel RestoreLabel GetContent ListRules CreateRule DeleteRule ChangeRule ListThreads GetThread ModifyThreads Startup Words. It signs any others.
 func (c CoreClient) LoggedInAs(login deploytest.Login) CoreClient {
 	return CoreClient{c.client.LoggedInAs(login)}
 }
@@ -495,7 +495,7 @@ type CoreListRulesRequest struct {
 // ListRules sends GET /v1/accounts/{acct}/rules. The call takes a login token of people with the scope api: see LoggedInAs.
 //
 // Gives a list for each event that rules run on, in the order that they run, with the rules that are off. An account has
-// a copy of core's starting rules, and `from` says which one each is a copy of.
+// a copy of core's starting rules, and `from` says which one each is a copy of. One with a `problem` doesn't run.
 //
 // `afterEverything` has core's own rules, which run after the others, whatever those did. They can't be changed, and are
 // the same for every account. An account that isn't the caller's gets a 404.
@@ -510,6 +510,118 @@ func (c CoreClient) ListRules(request CoreListRulesRequest) *deploytest.Reply {
 		Query:  request.Query,
 		Header: request.Header,
 		Login:  true,
+	})
+}
+
+// CoreCreateRuleRequest is a request for createRule.
+type CoreCreateRuleRequest struct {
+	Acct   string // {acct} in the path
+	Query  url.Values
+	Header http.Header
+	// Body is sent as it is if it is a []byte, and in JSON if it is anything else but nil.
+	Body any
+}
+
+// CreateRule sends POST /v1/accounts/{acct}/rules. The call takes a login token of people with the scope api: see LoggedInAs.
+//
+// The client picks its `id`, which no other rule of the account has, and says with `position` where in the list of its
+// `when` it goes. The rules that run from then on have it.
+//
+// A 400 says everything that is wrong with the rule: `name` is the place, such as `/steps/2/args/place`, and `why` is a
+// code. A rule that is off is checked too.
+//
+// For 24 hours, a repeat with the same `Idempotency-Key` adds no other rule, and gives the one that was made, as it is
+// then. If that was deleted since, it gets a 404. After an error in the 500s, or no answer, the rule may have been made:
+// send it again with the same key.
+//
+// A 409 that names `/id` means that another rule has that ID, and one that names `Idempotency-Key` that the key was used
+// for another request. A 409 with the kind `conflict` and no `fields` means that other changes kept getting in the way,
+// and nothing was changed: try again. A 409 with the kind `overQuota` means that the account has 200 rules, and can't have
+// more. An account that isn't the caller's gets a 404.
+func (c CoreClient) CreateRule(request CoreCreateRuleRequest) *deploytest.Reply {
+	return c.client.Send(deploytest.Request{
+		Call:   "createRule",
+		Method: "POST",
+		Path:   "/v1/accounts/{acct}/rules",
+		Variables: map[string]string{
+			"acct": request.Acct,
+		},
+		Query:       request.Query,
+		Header:      request.Header,
+		Login:       true,
+		Body:        request.Body,
+		ContentType: "application/json",
+	})
+}
+
+// CoreDeleteRuleRequest is a request for deleteRule.
+type CoreDeleteRuleRequest struct {
+	Acct   string // {acct} in the path
+	Rule   string // {rule} in the path
+	Query  url.Values
+	Header http.Header
+	// Body is sent as it is if it is a []byte, and in JSON if it is anything else but nil.
+	Body any
+}
+
+// DeleteRule sends DELETE /v1/accounts/{acct}/rules/{rule}. The call takes a login token of people with the scope api: see LoggedInAs.
+//
+// Nothing keeps it, so the answer has all of it. To add it again, send that to createRule without `from` and `problem`, and
+// with a `position`. It is then a rule like any other, and no copy of a starting rule. What it did to messages and threads
+// stays.
+//
+// A rule that isn't there gets a 404, and so does one of `afterEverything`, and an account that isn't the caller's. So does
+// a repeat. A 409 means that other changes kept getting in the way, and nothing was changed: try again.
+func (c CoreClient) DeleteRule(request CoreDeleteRuleRequest) *deploytest.Reply {
+	return c.client.Send(deploytest.Request{
+		Call:   "deleteRule",
+		Method: "DELETE",
+		Path:   "/v1/accounts/{acct}/rules/{rule}",
+		Variables: map[string]string{
+			"acct": request.Acct,
+			"rule": request.Rule,
+		},
+		Query:       request.Query,
+		Header:      request.Header,
+		Login:       true,
+		Body:        request.Body,
+		ContentType: "application/json",
+	})
+}
+
+// CoreChangeRuleRequest is a request for changeRule.
+type CoreChangeRuleRequest struct {
+	Acct   string // {acct} in the path
+	Rule   string // {rule} in the path
+	Query  url.Values
+	Header http.Header
+	// Body is sent as it is if it is a []byte, and in JSON if it is anything else but nil.
+	Body any
+}
+
+// ChangeRule sends PATCH /v1/accounts/{acct}/rules/{rule}. The call takes a login token of people with the scope api: see LoggedInAs.
+//
+// What isn't given stays as it is, and `id` and `when` can't change. If `steps` is given, or the rule is turned on, all of
+// it is checked as a new one is, as core may check more than when it was saved. A 400 is as for createRule. A repeat changes
+// nothing.
+//
+// It changes only what happens from then on. A rule that isn't there gets a 404, and so does one of `afterEverything`, and
+// an account that isn't the caller's. A 409 means that other changes kept getting in the way, and nothing was changed:
+// try again.
+func (c CoreClient) ChangeRule(request CoreChangeRuleRequest) *deploytest.Reply {
+	return c.client.Send(deploytest.Request{
+		Call:   "changeRule",
+		Method: "PATCH",
+		Path:   "/v1/accounts/{acct}/rules/{rule}",
+		Variables: map[string]string{
+			"acct": request.Acct,
+			"rule": request.Rule,
+		},
+		Query:       request.Query,
+		Header:      request.Header,
+		Login:       true,
+		Body:        request.Body,
+		ContentType: "application/json",
 	})
 }
 
