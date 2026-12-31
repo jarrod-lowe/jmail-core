@@ -32,7 +32,8 @@ agreed earlier that day, that every account runs the rules in core's own file:
 The owner also agreed on 2026-12-31 that until later steps need more:
 
 - **There are all the [comparisons](#conditions),** but only the actions `joinThread`, `moveThread`, `labelThread`,
-  `unlabelThread` and `setMessage` with `read`, and the modules `message`, `findThread` and `thread`. They don't give `type`, `text`, `hasFile`, `arrived`,
+  `unlabelThread` and [`setMessage`](#setting-a-field-of-the-message), and the modules `message`, `findThread` and
+  `thread`. They don't give `type`, `text`, `hasFile`, `arrived`,
   `canSummarise`, `isNew`, `hasOpen` or a timer yet. A step with anything unknown ends its rule, and is logged with the rule's ID.
 - **If the rules' code crashes, an error is logged,** and there is no alarm until step 8.5.
 - **The row of a message says which rule chose its thread, `threadBy`, and which its place, `placeBy`.** Each is `core` for a
@@ -478,11 +479,18 @@ and not a new action.
 | --- | --- | --- | --- |
 | `read` | `true`, or `false` | The first decides. Until 2026-12-31 it was to be only `true`, and any was enough | Marking it unread stands |
 | `senderKind` | A [kind of sender](ORGANISING.md#who-sent-it-and-what-its-about), such as `"person"` | The first decides | Can't be set by hand, only by a rule |
+| `about`, later | [What it is about](ORGANISING.md#who-sent-it-and-what-its-about), as a module for that service gave it | The first decides | The same |
 
 - **`read` never hides something else unread.** A thread's read state [passes over](DATA-MODEL.md#read-state) a
   message that a rule marked read, so a friend's unread email in the same thread still shows.
-- **So far** (5.4), only `read` is built.
-- **`senderKind` replaces the type's guess,** so a wrong one is put right for everything from an address.
+- **One step can set one field or several,** and needs at least one. For each field, the first rule to set it decides, so a
+  rule below can still set another. If a value in a step can't be, the step sets nothing and the rule ends.
+- **So far** `read` (5.4) and `senderKind` (5.8) are built. `about` comes with the module `github`, also in 5.8.
+- **`senderKind` replaces the type's guess,** so a wrong one is put right for everything from an address. The rules below,
+  the message and its thread have the rule's. The [stored envelope](DATA-MODEL.md#backup-restore-and-export) keeps the
+  type's.
+- **When [a move runs the rules again](ORGANISING.md#moving-a-thread-that-has-just-changed), `setMessage` changes nothing.**
+  They see the `senderKind` that the message has by now, so a rule above the one that set it sees that too.
 
 ### Joining a thread
 
@@ -1021,6 +1029,10 @@ with a table of what each module and action takes and gives. A step that adds on
 Until later steps:
 
 - `when` can only be `message.arrives`, and [`as`](#values) isn't known.
+- `setMessage` with nothing to set is `missing`, at the step's `args` (5.8).
+- `message.senderKind` is the first `choice` (5.8). One that is written has to be one of those that there are, or it is
+  `notThere`. It is compared only as a whole: with `is` and `isNot`, or `exists` and `missing`, though `startsWith` and
+  `endsWith` are to take a choice too.
 - the ID of a thread only has to be written as one is, wherever a thread can go: in `joinThread`, which also takes `new`, in
   the other actions, in `run thread` and in an `if` (6.18). It isn't checked that the thread is there.
 - `moveThread` takes the ID of any place but `day`, which needs a timer, until 6.12. A place by reference is refused, as that could
