@@ -20,7 +20,7 @@ func (h *Handler) ChangeRule(
 		}
 		with := ownrules.Change{
 			Name: (*string)(request.Body.Name), Description: (*string)(request.Body.Description),
-			Enabled: request.Body.Enabled, Steps: steps,
+			Enabled: request.Body.Enabled, From: wantedSource(request.Body.From), Steps: steps,
 		}
 		if request.Body.Position != nil {
 			with.Position = new(wantedPosition(*request.Body.Position))

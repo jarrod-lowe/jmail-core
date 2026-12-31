@@ -278,6 +278,12 @@
           "authorization": "NONE",
           "function": "clients"
         },
+        "GET /v1/default-rules": {
+          "authorization": "JWT",
+          "function": "api",
+          "pool": "people",
+          "scope": "${module.people.scopes[\"api\"]}"
+        },
         "GET /v1/startup": {
           "authorization": "JWT",
           "function": "api",

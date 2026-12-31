@@ -70,6 +70,49 @@ type Body struct {
 // Plain text in ICU MessageFormat, with only `{name}` and `{name, plural, …}`. It is never HTML
 type ClientPhrase string
 
+// DefaultRule is components.schemas.DefaultRule in the API's document.
+//
+// One of the default rules, with its version
+type DefaultRule struct {
+	Id RuleId `json:"id"`
+	// Which version of the rule it is. It goes up when the steps change, and not for another name or description
+	Rev         int64            `json:"rev"`
+	When        RuleTrigger      `json:"when"`
+	Name        RuleName         `json:"name"`
+	Description *RuleDescription `json:"description,omitzero"`
+	Steps       RuleSteps        `json:"steps"`
+}
+
+// DefaultRuleList is components.schemas.DefaultRuleList in the API's document.
+//
+// The default rules that run on one event
+type DefaultRuleList struct {
+	When RuleTrigger `json:"when"`
+	// In the order that a new account has them
+	Rules []DefaultRule `json:"rules"`
+}
+
+// DefaultRules is components.schemas.DefaultRules in the API's document.
+//
+// The rules that a new account starts with
+type DefaultRules struct {
+	Version DefaultRulesStamp `json:"version"`
+	// One for each event, also if it has no default rules
+	Lists []DefaultRuleList `json:"lists"`
+}
+
+// DefaultRulesStamp is components.schemas.DefaultRulesStamp in the API's document.
+//
+// It changes whenever anything about a default rule does, their order too. Only compare it
+type DefaultRulesStamp string
+
+// DefaultRulesVersion is components.schemas.DefaultRulesVersion in the API's document.
+//
+// What a client needs to know of the default rules before it asks for them
+type DefaultRulesVersion struct {
+	Version DefaultRulesStamp `json:"version"`
+}
+
 // Error is components.schemas.Error in the API's document.
 //
 // Every error that core answers with. It has codes and data, and never sentences
@@ -124,7 +167,9 @@ type ErrorField struct {
 	// - `unknownArgument`: the module or the action doesn't take it
 	// - `unknownValue`: no step above gives a value of that name, and nor does the event
 	// - `wrongKind`: a value of that kind can't be there, or can't be compared like that
-	// - `notThere`: it is the ID of nothing that can be there. For a `position`, no other rule of the list has it
+	// - `notThere`: it is the ID of nothing that can be there. For a `position`, no other rule of the list has it. For a
+	// `from`, no default rule has it
+	// - `notCurrent`: the default rule has another version now
 	// - `needsReference`: it is an ID, and has to be a value that a step above or the event gives
 	// - `needsTimer`: nothing can be moved to that place without a timer, and no rule can set one yet
 	Why *string `json:"why,omitzero"`
@@ -530,9 +575,10 @@ type NewRule struct {
 	Name        RuleName         `json:"name"`
 	Description *RuleDescription `json:"description,omitzero"`
 	// Whether it is turned on, which it is if this isn't there
-	Enabled  *bool        `json:"enabled,omitzero"`
-	Steps    RuleSteps    `json:"steps"`
-	Position RulePosition `json:"position"`
+	Enabled  *bool             `json:"enabled,omitzero"`
+	From     *WantedRuleSource `json:"from,omitzero"`
+	Steps    RuleSteps         `json:"steps"`
+	Position RulePosition      `json:"position"`
 }
 
 // Next is components.schemas.Next in the API's document.
@@ -636,9 +682,10 @@ type RuleChange struct {
 	Name        *RuleName        `json:"name,omitzero"`
 	Description *RuleDescription `json:"description,omitzero"`
 	// Whether to turn it on or off
-	Enabled  *bool         `json:"enabled,omitzero"`
-	Steps    RuleSteps     `json:"steps,omitzero"`
-	Position *RulePosition `json:"position,omitzero"`
+	Enabled  *bool             `json:"enabled,omitzero"`
+	From     *WantedRuleSource `json:"from,omitzero"`
+	Steps    RuleSteps         `json:"steps,omitzero"`
+	Position *RulePosition     `json:"position,omitzero"`
 }
 
 // RuleDescription is components.schemas.RuleDescription in the API's document.
@@ -688,12 +735,12 @@ const (
 
 // RuleSource is components.schemas.RuleSource in the API's document.
 //
-// The starting rule that this one is a copy of
+// The default rule that this one is a copy of
 type RuleSource struct {
 	Id RuleId `json:"id"`
-	// Which version of that rule it was copied from
+	// Which version of that rule it was copied from, or last compared with
 	Rev int64 `json:"rev"`
-	// Whether its steps were changed since
+	// Whether its steps differ from that version's
 	Edited bool `json:"edited"`
 }
 
@@ -737,8 +784,9 @@ type Startup struct {
 	// Every place that a thread can be in, which are the same for each account, in their `order`
 	Places []Place `json:"places"`
 	// Every type of message that there is, in the order of their names
-	Types []MessageType `json:"types"`
-	Words WordsVersion  `json:"words"`
+	Types        []MessageType       `json:"types"`
+	Words        WordsVersion        `json:"words"`
+	DefaultRules DefaultRulesVersion `json:"defaultRules"`
 }
 
 // ThreadChange is components.schemas.ThreadChange in the API's document.
@@ -858,6 +906,16 @@ type WantedFiles struct {
 // What to call it, as plain text. Core takes off the space around it, makes each run of white space in it one space, and
 // puts it in Unicode's form NFC. Then it has to have 1 to 60 characters, and none of them may be a control character
 type WantedLabelText string
+
+// WantedRuleSource is components.schemas.WantedRuleSource in the API's document.
+//
+// Says that the rule is a copy of this default rule, or was compared with it. Core works out from the steps whether it is
+// `edited`
+type WantedRuleSource struct {
+	Id RuleId `json:"id"`
+	// The version that listDefaultRules gives now. Any other is refused
+	Rev int64 `json:"rev"`
+}
 
 // Words is components.schemas.Words in the API's document.
 //

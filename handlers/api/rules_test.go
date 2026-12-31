@@ -120,7 +120,7 @@ func TestRulesSayWhatIsWrong(t *testing.T) {
 		"in the middle":              {postRule, "k", aRule("a", `{"at":"middle"}`), `/position/at"`},
 		"no steps":                   {postRule, "k", with(""), `/steps"`},
 		"another name for it":        {postRule, "k", with(`{"run":"message","as":"m","args":{"message":{"ref":"trigger.message"}}}`), `"/steps/0"`},
-		"from":                       {postRule, "k", strings.Replace(with(`{"stop":true}`), `"id"`, `"from":{"id":"join","rev":1,"edited":false},"id"`, 1), `"name":""`},
+		"from":                       {postRule, "k", strings.Replace(with(`{"stop":true}`), `"id"`, `"from":{"id":"join","rev":1,"edited":false},"id"`, 1), `/from"`},
 		"no change":                  {patchRule, "", `{}`, `"in":"body"`},
 		"another ID":                 {patchRule, "", `{"id":"b"}`, `"name":""`},
 		"no name":                    {patchRule, "", `{"name":""}`, `/name"`},

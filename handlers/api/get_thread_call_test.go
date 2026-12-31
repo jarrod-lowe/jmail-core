@@ -1,8 +1,10 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -57,6 +59,13 @@ func (r *reader) only(id string, rows bool) (aws.Config, error) {
 			http.Error(w, body, status)
 			return
 		}
+		// Without this, the proxy can still be sending the request when the answer starts, and then breaks off a long one.
+		body, err := io.ReadAll(request.Body)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		request.Body = io.NopCloser(bytes.NewReader(body))
 		proxy.ServeHTTP(w, request)
 	}))
 	r.t.Cleanup(server.Close)
