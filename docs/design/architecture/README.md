@@ -457,7 +457,7 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | 61. How a type registers | One of its own functions sends the manifest when it starts, or on a schedule if the type has no other function. It was the last step of the deploy (2026-12-30). [How](TYPE-CONTRACT.md#1-registration) |
 | 62. Mail for a thread in spam | The rules decide what joins one, and not a check in core. The starting rule "More spam" lets in only more from the one verified sender (2026-12-31). [How](DATA-MODEL.md#trash-spam-and-new-mail) |
 | 63. What a client has seen | Messages that come in to a thread have numbers, and a client gives back the last one that it had, not a time (2026-12-31). [How](ORGANISING.md#moving-a-thread-that-has-just-changed) |
-| 64. Unread | Whatever comes in makes its thread unread, even with an earlier time than what was read. A rule says so, "New mail is unread" (2026-12-31). [How](DATA-MODEL.md#read-state) |
+| 64. Unread | A thread is unread if any message that came in to it is. Whatever comes in is, even with an earlier time than what was read, as a rule says so, "New mail is unread" (2026-12-31). [How](DATA-MODEL.md#read-state) |
 | 65. Deleting locked files | No function does it. What you delete is gone after a known time, and a lock is an exception to that (2026-12-31). [How](DATA-MODEL.md#a-locked-file-goes-later). That `jobs` may bypass Object Lock is superseded |
 | Storage | [Invariant 2](#invariants) |
 

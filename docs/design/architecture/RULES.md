@@ -481,8 +481,8 @@ and not a new action.
 | `senderKind` | A [kind of sender](ORGANISING.md#who-sent-it-and-what-its-about), such as `"person"` | The first decides | Can't be set by hand, only by a rule |
 | `about`, later | [What it is about](ORGANISING.md#who-sent-it-and-what-its-about), as a module for that service gave it | The first decides | The same |
 
-- **`read` never hides something else unread.** A thread's read state [passes over](DATA-MODEL.md#read-state) a
-  message that a rule marked read, so a friend's unread email in the same thread still shows.
+- **`read` never hides something else unread.** A thread is unread [if any message in it is](DATA-MODEL.md#read-state) (5.6), and
+  the rule marks only its own, so a friend's unread email in the same thread still shows.
 - **One step can set one field or several,** and needs at least one. For each field, the first rule to set it decides, so a
   rule below can still set another. If a value in a step can't be, the step sets nothing and the rule ends.
 - **So far** `read` (5.4) and `senderKind` (5.8) are built. `about` comes with the module `github`, also in 5.8.

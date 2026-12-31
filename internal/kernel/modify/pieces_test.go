@@ -116,18 +116,18 @@ func TestAHundredThreads(t *testing.T) {
 	w.changedOnce(ids...)
 
 	sizes := transactions(requests)
-	// Each thread needs 8 rows here, less the months that some share. So all but the last piece have room for less than that.
+	// Each thread needs 7 rows here, less the months that some share. So all but the last piece have room for less than that.
 	for _, size := range sizes[:len(sizes)-1] {
-		if size > 100 || size <= 92 {
+		if size > 100 || size <= 93 {
 			t.Errorf("the transactions have %v rows", sizes)
 			break
 		}
 	}
-	if len(sizes) != 9 {
-		t.Errorf("there are %d transactions, not 9", len(sizes))
+	if len(sizes) != 8 {
+		t.Errorf("there are %d transactions, not 8", len(sizes))
 	}
-	// For each piece: the request's row, and the threads and messages together.
-	if reads := len(requests) - len(sizes); reads != 3*len(sizes) {
+	// For each piece: the request's row, and the threads together.
+	if reads := len(requests) - len(sizes); reads != 2*len(sizes) {
 		t.Errorf("there are %d reads for %d pieces", reads, len(sizes))
 	}
 }
@@ -142,8 +142,8 @@ func TestMoreThreadsFitIfTheyNeedLess(t *testing.T) {
 	}
 	had := len(table.Requests())
 	w.do("k1", forEach(ids, Change{Read: new(true), Arrived: 1})...)
-	// The key, the log, 3 months, and 5 for each thread.
-	if got := transactions(table.Requests()[had:]); !slices.Equal(got, []int{100, 100, 15}) {
+	// The key, the log, 3 months, and 4 for each thread.
+	if got := transactions(table.Requests()[had:]); !slices.Equal(got, []int{97, 73}) {
 		t.Errorf("the transactions have %v rows", got)
 	}
 	w.check(0, ids...)

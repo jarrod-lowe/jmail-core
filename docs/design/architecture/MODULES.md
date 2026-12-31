@@ -16,10 +16,10 @@ spike](../../../spikes/rules/README.md) has run them, in memory only.
 
 **No module is ever code that a user uploads.**
 
-**So far** (5.3) `message` gives `suspect`, `automatic`, `thread` and (5.8) `senderKind`, `findThread` all that it has below, and `thread` only
-`place`. They are functions in core, and read what they need with the commit, so that it checks what they read. The
-[questions and answers](#a-call-and-its-reply) and [keeping results](#keeping-results) wait for step 6.22, the first that
-needs them (the owner, 2026-12-31).
+**So far** (5.3) `message` gives `suspect`, `automatic`, `thread` and, since 5.8, `senderKind`. `findThread` gives all
+that it has below, and `thread` only `place`. They are functions in core, and read what they need with the commit, so
+that it checks what they read. The [questions and answers](#a-call-and-its-reply) and [keeping
+results](#keeping-results) wait for step 6.22, the first that needs them (the owner, 2026-12-31).
 
 ## Built-in modules
 
@@ -33,9 +33,9 @@ needs them (the owner, 2026-12-31).
 | `taggedThread`, later | `key`, a [tag of your own](RULES.md#tags), and `value` | `thread` |
 
 - **They work as a plugin does,** with the same manifest and checks. But they are core's own code, and may ask it more.
-- **`message` and `thread` give things as they are now,** with what earlier rules decided, the `senderKind` too. "No thread
-  yet" needs to know whether a rule has joined the message, and "Notify" where the thread will be. In one rule, a value stays as its `run`
-  found it. To see what a step below changed, `run` it again.
+- **`message` and `thread` give things as they are now,** with what earlier rules decided, the `senderKind` too. "No
+  thread yet" needs to know whether a rule has joined the message, and "Notify" where the thread will be. In one rule, a
+  value stays as its `run` found it. To see what a step below changed, `run` it again.
 - **For a message of yours, `findThread` gives a new thread.** Core doesn't look one up by its keys.
 
 ### Looking at a thread

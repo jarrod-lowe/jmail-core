@@ -338,6 +338,12 @@
           "pool": "people",
           "scope": "${module.people.scopes[\"api\"]}"
         },
+        "POST /v1/accounts/{acct}/messages:modify": {
+          "authorization": "JWT",
+          "function": "api",
+          "pool": "people",
+          "scope": "${module.people.scopes[\"api\"]}"
+        },
         "POST /v1/accounts/{acct}/rules": {
           "authorization": "JWT",
           "function": "api",

@@ -24,6 +24,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/repeats"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/rules"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/threads/threadstest"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/unread"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
@@ -215,15 +216,15 @@ func TestAMessageWithATimeThatWasSeen(t *testing.T) {
 	}
 }
 
-// Marking read marks the last to come of those that were seen, whatever their times.
-func TestTheLastThatWasSeen(t *testing.T) {
+// Marking read marks all that were seen, whatever their times.
+func TestAllThatWasSeen(t *testing.T) {
 	everywhere(t, dynamotest.Faults{}, func(t *testing.T, w *world) {
-		w.arrives("c", start.Add(time.Hour), false)
+		first := w.arrives("c", start.Add(time.Hour), false)
 		late := w.arrives("c", start, false)
-		w.arrives("c", start.Add(2*time.Hour), false)
+		unseen := w.arrives("c", start.Add(-time.Hour), false)
 		w.one("k1", Change{Thread: late.ThreadID, Read: new(true), Arrived: 2})
-		if !w.isRead(late.MessageID) || len(w.changesOf()) != 1 {
-			t.Error("it is another that is read")
+		if !w.isRead(first.MessageID) || !w.isRead(late.MessageID) || w.isRead(unseen.MessageID) || len(w.changesOf()) != 1 {
+			t.Error("it isn't those that were seen that are read, and only those")
 		}
 		w.check(1, late.ThreadID)
 	})
@@ -232,18 +233,10 @@ func TestTheLastThatWasSeen(t *testing.T) {
 // Threads from before messages had numbers go on, with what they had before counted as seen.
 func TestAThreadFromBeforeNumbers(t *testing.T) {
 	everywhere(t, dynamotest.Faults{}, func(t *testing.T, w *world) {
-		first := w.arrives("c", start, false)
-		second := w.arrives("c", start.Add(time.Minute), false)
-		id := first.ThreadID
-		for i, m := range []intake.Committed{first, second} {
-			w.Change(m.MessageID, func(row rows.Item) { delete(row, arrived) })
-			w.put(rowWithRev(rows.MessageInThread(w.account, id, m.MessageID, start.Add(time.Duration(i)*time.Minute))))
-		}
-		row := w.row(rows.ThreadKey(w.account, id))
-		delete(row, arrived)
-		w.put(row)
+		messages := w.old("c", 2, true)
+		first, second, id := messages[0], messages[1], messages[0].ThreadID
 
-		shown := w.one("k1", Change{Thread: id, Read: new(false)})
+		shown := w.one("k1", Change{Thread: id, Read: new(false)}) // as it is already
 		if shown.Arrived != 2 {
 			t.Fatalf("its number is %d, not how many messages it has", shown.Arrived)
 		}
@@ -251,8 +244,8 @@ func TestAThreadFromBeforeNumbers(t *testing.T) {
 		if got := w.one("k2", Change{Thread: id, Read: new(true), Arrived: shown.Arrived}); !got.Unread || got.Arrived != 3 {
 			t.Errorf("the thread is %+v", got)
 		}
-		if w.isRead(first.MessageID) || !w.isRead(second.MessageID) || w.isRead(third.MessageID) {
-			t.Error("it isn't the newest that was seen that is read, and only that")
+		if !w.isRead(first.MessageID) || !w.isRead(second.MessageID) || w.isRead(third.MessageID) {
+			t.Error("it isn't those that were seen that are read, and only those")
 		}
 		if got := w.one("k3", Change{Thread: id, Place: "archive", Arrived: shown.Arrived}); got.Place != "inbox" {
 			t.Errorf("it is in %s", got.Place)
@@ -262,6 +255,28 @@ func TestAThreadFromBeforeNumbers(t *testing.T) {
 		}
 		w.check(1, id)
 	})
+}
+
+// old stores this many messages that came in to a conversation, a minute after each other, as core had them before step 5.4:
+// with no numbers. Its thread is unread, or read.
+func (w *world) old(conversation string, count int, isUnread bool) (messages []intake.Committed) {
+	w.Helper()
+	for i := range count {
+		at := start.Add(time.Duration(i) * time.Minute)
+		m := w.arrives(conversation, at, false)
+		w.Change(m.MessageID, func(row rows.Item) { delete(row, arrived) })
+		w.put(rowWithRev(rows.MessageInThread(w.account, m.ThreadID, m.MessageID, at)))
+		messages = append(messages, m)
+	}
+	if !isUnread {
+		w.one("old "+conversation, Change{Thread: messages[0].ThreadID, Read: new(true), Arrived: int64(count)})
+	}
+	row := w.row(rows.ThreadKey(w.account, messages[0].ThreadID))
+	unread.Numbers(nil).Save(row)
+	row["unread"] = &types.AttributeValueMemberBOOL{Value: isUnread}
+	delete(row, arrived)
+	w.put(row)
+	return messages
 }
 
 func rowWithRev(row rows.Item) rows.Item {

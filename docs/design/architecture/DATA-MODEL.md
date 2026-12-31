@@ -95,9 +95,9 @@ compare totals. Core's tests after a deployment write them, and store the one me
 
 | PK (after `A#<acct>#`) | SK | |
 | --- | --- | --- |
-| `T#<thread>` | `META` | Subject, people shown, preview, summary with [which summariser made it](RULES.md#summaries), its language and which messages it was made from, [labels](ORGANISING.md#labels), its place among them, each with who put it on and when; its [timer](RULES.md#timers), with `at`, `next` and who set it; its [tags](RULES.md#tags), up to 50; `takenOff`, a list of the [labels](ORGANISING.md#labels) taken off by hand, which no rule puts back; [`open`](ORGANISING.md#messages-to-be-done), and the last message [each rule added](RULES.md#adding-a-message); `newestIn`, with the `senderKind` and `about` of [its newest incoming message](ORGANISING.md#who-sent-it-and-what-its-about) by time, and that one's position, `last`; [`onlyFrom`](#trash-spam-and-new-mail), `unread`, `lastAt`, `count`, [`arrived`](#read-state), `types` (how many of each), `purging`, `contentRev`, `rev` |
-| `T#<thread>` | `M#<sortAt>#<msg>` | Membership, with the message's number, `arrived`, if it came in. The time has 15 digits here |
-| `M#<msg>` | `META` | Envelope fields, `variables` among them, and `senderKind` as [a rule set it](RULES.md#setting-a-field-of-the-message) if one did, [what modules gave](MODULES.md#keeping-results) with the questions and answers (up to 40 KB), the type's `audience` and `untilDone` when committed, whether [its rules are still to run](RULES.md#after-you-save-or-send), read state, thread, for one of yours [`wantedThread` and `answers`](CLIENT-NEEDS.md#which-thread-a-message-of-yours-goes-in), and while it is leaving [what the rules chose when you pressed Send](RULES.md#before-a-message-goes), file list, content in use, vector count, the last 20 `deliveryId`s, [what the rules decided](RULES.md#actions) and which rule for each, [`done`](ORGANISING.md#messages-to-be-done) with who (you or a rule's ID) and when, the rule that wrote it if one did, for a private message how many times it has been saved, `rev` |
+| `T#<thread>` | `META` | Subject, people shown, preview, summary with [which summariser made it](RULES.md#summaries), its language and which messages it was made from, [labels](ORGANISING.md#labels), its place among them, each with who put it on and when; its [timer](RULES.md#timers), with `at`, `next` and who set it; its [tags](RULES.md#tags), up to 50; `takenOff`, a list of the [labels](ORGANISING.md#labels) taken off by hand, which no rule puts back; [`open`](ORGANISING.md#messages-to-be-done), and the last message [each rule added](RULES.md#adding-a-message); `newestIn`, with the `senderKind` and `about` of [its newest incoming message](ORGANISING.md#who-sent-it-and-what-its-about) by time, and that one's position, `last`; [`onlyFrom`](#trash-spam-and-new-mail), `unread` and [`unreadNumbers`](#read-state), `lastAt`, `count`, [`arrived`](#read-state), `types` (how many of each), `purging`, `contentRev`, `rev` |
+| `T#<thread>` | `M#<sortAt>#<msg>` | Membership, with the message's [number](#read-state), `arrived`, if it came in. The time has 15 digits here |
+| `M#<msg>` | `META` | Envelope fields, `variables` among them, and `senderKind` as [a rule set it](RULES.md#setting-a-field-of-the-message) if one did, [what modules gave](MODULES.md#keeping-results) with the questions and answers (up to 40 KB), the type's `audience` and `untilDone` when committed, whether [its rules are still to run](RULES.md#after-you-save-or-send), its number, `arrived`, if it came in, thread, for one of yours [`wantedThread` and `answers`](CLIENT-NEEDS.md#which-thread-a-message-of-yours-goes-in), and while it is leaving [what the rules chose when you pressed Send](RULES.md#before-a-message-goes), file list, content in use, vector count, the last 20 `deliveryId`s, [what the rules decided](RULES.md#actions) and which rule for each, [`done`](ORGANISING.md#messages-to-be-done) with who (you or a rule's ID) and when, the rule that wrote it if one did, for a private message how many times it has been saved, `rev` |
 | `M#<msg>` | `INDEX` | What has been indexed, and when |
 | `L#<list>` | `<lastAt>#<thread>` | List row, with the thread's `rev`. The time has 15 digits here too. One for each of the thread's labels. Called a label row below |
 | `K#<type>#<hash>` | `META` | Thread key → `thread`, the `message` that pointed it there, and `reserved` if it is the key of another, not yet seen. A weak key has `threads`, up to 10 of these, newest first, with the time of the message (`at`). The hash is the SHA-256 of `strong:` or `weak:` and the key, in hex, so neither is taken for the other |
@@ -242,11 +242,11 @@ are done, written in the same transaction as each piece. A repeat resumes until 
 
 **So `threads:modify` works** (5.5), for up to 100 threads. It takes them in the order of the request:
 
-- **A piece has as many threads as fit,** by the rows that each one really needs. Marking a thread is 8: the thread, a
-  message, and a row and a month in each of 3 lists. Moving one is at most 9, and both at once 10. Threads of the same
-  month share the months' rows, which then leaves 4 to 6 for each. Each label on a thread is 2 more, for its list. The
-  key and the log are 2 for the piece. So 100 threads with no labels take from 4 to 12 transactions, and more if they
-  have many. The most for one thread is 57, if all 9 of its labels are swapped for others while it is moved, marked
+- **A piece has as many threads as fit,** by the rows that each one really needs. Marking a thread is 7: the thread, and a
+  row and a month in each of 3 lists. It was 8 until 5.6, with a message. Moving one is at most 9, also if it is marked too.
+  Threads of the same month share the months' rows, which then leaves 4 or 5 for each. Each label on a thread is 2 more, for its
+  list. The key and the log are 2 for the piece. So 100 threads with no labels take from 4 to 10 transactions, and more if they
+  have many. The most for one thread is 56, if all 9 of its labels are swapped for others while it is moved, marked
   and flagged. The helper undoes a thread that turns out not to fit, and the next piece begins with it.
 - **A label that is put on is checked by its own row** in `LABELS`: that it is there and isn't deleted when the piece
   is saved. That is one row for each label that the piece really puts on, however many threads get it, so one row for
@@ -254,7 +254,7 @@ are done, written in the same transaction as each piece. A repeat resumes until 
   labels', and would make the piece start again whenever any label changes. Taking one off needs no row, as nothing
   removes a label's row yet. All the labels are looked at before the first piece too, so a request with a wrong one
   changes nothing.
-- **At most 32 threads are read at a time,** in one call, and the messages to mark in another. A transaction can't hold many
+- **At most 32 threads are read at a time,** in one call. A transaction can't hold many
   more, and a thread that was read too early is read again.
 - **The row of the key has `done`,** the number of threads that are changed or refused, until all are. A row with no `done` is of
   a finished request, as all are from before 5.5. Of two sends at once, only one can save a piece, as both rely on that row.
@@ -298,8 +298,8 @@ stored before 3.7 has no `labels` and is in no list. There are only made-up ones
 oldest, the preview of the newest, and the last 5 people who wrote to the account, the newest first. If nobody has, they
 are those the account wrote to. For that, `first`, `last` and `lastIn` hold the positions of the oldest message, the
 newest, and the one that came in last, and each person has the `last` of theirs. A position is `<sortAt>#<msg>`, as in the
-membership. **Two things do depend on it: the read state,** as a thread is unread whenever a message comes in, even a late
-one (the owner, 2026-12-31), and the messages' numbers. A thread stored before 4.4
+membership. **Two things do depend on it: the messages' numbers,** and with them which of the messages [a client
+had seen](#read-state). A thread stored before 4.4
 has none of these, and no key leads to it.
 
 **A log row has IDs only:** `at` in milliseconds, `who` (such as `type#sample`, or `user#<user>`), the `messages` and `threads` that
@@ -323,25 +323,39 @@ kept out, and doesn't try again for ever.
 
 ## Read state
 
-Each message has `read`. A thread is unread when its **latest incoming message** is unread, and a
-thread with none is read. The latest is the one that arrived last, whatever its time (the owner, 2026-12-31; it was the one with
-the latest time). **A message that a rule marked read is passed over** while the thread is unread, so it can't hide
-the unread one before it. The thread row holds the result, updated in the same commit.
+**A thread is unread if any message that came in to it is** (the owner, 2026-12-31, in 5.6). So nothing that is unread is
+ever hidden behind something newer. It was if the last one to arrive was, and before 5.4 if the one with the latest time was.
 
-- **Marking a thread read or unread marks that same message,** even when a reply of yours is newer. Marking all of a
-  thread's messages is a separate option. Until it comes, a client can mark single ones (5.6).
-- **That a message is unread is a rule's choice,** ["New mail is unread"](RULES.md#after-everything). It is core's own and
-  runs last, so a rule of yours can choose otherwise first (the owner, 2026-12-31).
+**The thread's row says which messages are unread,** in `unreadNumbers`, and the messages' own rows no longer do. It is a list of
+ranges of their numbers: `[3, 5, 9, 9]` is 3, 4, 5 and 9. So marking a thread read writes one row, and never one for each
+message, and a thread with thousands of unread messages is still small. `unread` is true when there are any, and lists, counts
+and `thread.hasUnread` go by that. One package has all of this, [`internal/kernel/unread`](../../../internal/kernel/unread/unread.go).
+
 - **`arrived` is the number of a message,** from 1 for the first that came in to its thread. The thread's row has that of the
-  last. It never goes down. Your own messages have none. In a thread from before 5.4 the messages have none either, so they
-  count as seen, and its numbers go on from its `count`.
-- **If more came in than [the client had](ORGANISING.md#moving-a-thread-that-has-just-changed),** marking read marks the last
-  one that it had, and the thread stays as it is.
-- **A thread stored before 4.4 can't be marked,** as it doesn't say which message came in last. There are only some in test,
-  until it is next emptied.
-- **If a rule marked every incoming message read, the thread is read,** and marking the thread unread marks the newest of
-  them.
-- **Marking a message by hand, or through its thread, makes it count again,** as by hand wins. It is no longer passed over.
+  last. It never goes down. Your own messages have none, and are always read.
+- **Whatever comes in is unread, whatever its time,** unless a rule marked it read. The others stay as they are. That it is
+  unread is a rule's choice too, ["New mail is unread"](RULES.md#after-everything). It is core's own and runs last, so a rule
+  of yours can choose otherwise first (the owner, 2026-12-31).
+- **Marking a thread read marks every message that [the client had](ORGANISING.md#moving-a-thread-that-has-just-changed),** which
+  are those numbered up to its `arrived`. What came later stays as it is, so the thread stays unread if any of that is.
+- **Marking a thread unread marks only the last message that arrived,** even when a reply of yours is newer.
+- **`messages:modify` marks chosen messages of one thread,** up to 100, and leaves the others alone (5.6). It is all one
+  transaction, of the same rows as marking the thread. A message of yours can't be marked.
+
+**What was stored before 5.6 keeps the state that it had** (the owner, 2026-12-31). There is no wipe and no job that goes
+over it:
+
+- **An unread thread with no `unreadNumbers` is unread because of its last message,** and all its others count as read. An older
+  version of a function can also leave a thread like that during a deployment. If `unread` is false, `unreadNumbers` counts for
+  nothing.
+- **The messages from before 5.4 have no numbers,** and their thread's go on from its `count`. So they count as seen, and the
+  numbers up to the `count` are free for them. The last of them to come in counts as having the thread's own number, and that is
+  written on it before another message comes in, or when something is marked unread by hand. Any other that is marked unread by hand
+  gets the lowest number that no message of the thread has, the oldest first. So two never share one.
+- **About 35 of those can be marked unread in one call,** as each needs two rows of its own. More are an error, and nothing
+  changes. There are only some in test.
+- **A thread stored before 4.4 can be marked read, but not unread,** as it doesn't say which message came in last. There are only
+  some in test, until it is next emptied.
 
 ## Sync
 
@@ -602,9 +616,10 @@ operator's own login and not as a Lambda.
 - **One table returns to one moment**, logins and mail together. AWS doesn't say whether a commit in progress at that
   moment can come back in part, so before replaying, the same job commits again any message that is incomplete, and
   repairs the rest. **The thread row's own state is kept as restored:** its labels and place with all they record, its
-  timer, and `purging`. Only what comes from messages is worked out again (`count`, `unread`, `lastAt`, people,
-  preview, `open`, the last message each rule added), then the label, month and `DUE` rows are rebuilt from the thread
-  rows. If a thread row is missing, its place and labels come from any label rows left. Otherwise it goes in `spam` if
+  timer, `purging`, and since 5.6 [which messages are unread](#read-state), as only it says so. Only what comes from
+  messages is worked out again (`count`, `arrived`, `lastAt`, people, preview, `open`, the last message each rule added), then the label, month and `DUE` rows are rebuilt from the thread
+  rows. If a thread row is missing, the thread is unread because of its last message to arrive, and
+  nothing else in it is, as for one from before 5.6. Its place and labels come from any label rows left. Otherwise it goes in `spam` if
   the message that started it is `suspect`, and in `inbox` if not, without running your rules, so that nothing is
   hidden. It writes the tombstones of every marked purge.
 - **Timers are as they were too.** A thread taken out of the trash since the restore point is back in it, with its old

@@ -40,7 +40,7 @@ type placing struct {
 	place  string           // the one that its thread is in, once it has one
 	// The rules that decided, or core.
 	threadBy, placeBy string
-	read              bool // whether the message is
+	read              bool // whether a rule marked the message read. Only one that came in can be unread
 	labels            map[string]labelling
 	again             bool // whether the message was there, and only its thread's place is to be decided
 	cut               bool // whether the message has more participants than the envelope here does
@@ -65,10 +65,9 @@ var (
 
 // placed runs the rules. Whatever they do, the message has a thread after it, and that a place.
 func (d *delivery) placed(ctx context.Context, tx *commit.Tx, finder *threading.Finder) (*placing, error) {
-	own := d.envelope.Direction == contract.DirectionOut
-	p := &placing{delivery: d, tx: tx, finder: finder, fresh: strings.ToLower(rand.Text()), read: own,
+	p := &placing{delivery: d, tx: tx, finder: finder, fresh: strings.ToLower(rand.Text()),
 		senderKind: d.envelope.SenderKind, labels: map[string]labelling{}, looked: map[string]bool{}}
-	if !own { // the rules for one of the account's own come in step 11.7
+	if d.envelope.Direction == contract.DirectionIn { // the rules for one of the account's own come in step 11.7
 		var err error
 		if p.own, err = ownrules.Running(ctx, tx, d.dynamo, d.table, d.account, ownrules.Arrives); err != nil {
 			return nil, err
@@ -79,7 +78,7 @@ func (d *delivery) placed(ctx context.Context, tx *commit.Tx, finder *threading.
 		return nil, err
 	}
 	if crashed {
-		p.read, p.senderKind = own, d.envelope.SenderKind
+		p.read, p.senderKind = false, d.envelope.SenderKind
 	}
 	if crashed || p.thread == "" || p.place == "" {
 		p.thread, p.threadBy = p.fresh, lists.ByCore

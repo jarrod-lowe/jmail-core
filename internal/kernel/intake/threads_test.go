@@ -109,13 +109,13 @@ func TestAConversationIsOneThreadInAnyOrder(t *testing.T) {
 				rows.SK: rows.Text("META"), "subject": rows.Text("Title 0"), "preview": rows.Text("Preview 3"),
 				"first": at(0), "last": at(3), "arrived": rows.Number(4), "lastAt": rows.Number(said(t, 3, "").envelope.SortAt.UnixMilli()),
 				"people": listOf([]types.AttributeValue{who("carl", 3), who("ana", 2), who("ben", 1)}),
-				"unread": boolean(true), "count": rows.Number(4), "newestIn": mapValue(rows.Item{
+				"unread": boolean(true), "unreadNumbers": listOf([]types.AttributeValue{rows.Number(1), rows.Number(4)}), "count": rows.Number(4), "types": mapValue(rows.Item{"madeup": rows.Number(4)}),
+				"newestIn": mapValue(rows.Item{
 					"last": at(3), "senderKind": rows.Text("notification"), "about": mapValue(rows.Item{
 						"key": rows.Text("thing"), "name": rows.Text("A thing"), "state": rows.Text("bad"),
 						"says": rows.Text("Try 3 failed"), "link": rows.Text("https://madeup.example/3"),
 					}),
 				}),
-				"types":  mapValue(rows.Item{"madeup": rows.Number(4)}),
 				"labels": mapValue(rows.Item{"inbox": mapValue(rows.Item{"by": rows.Text("core"), "at": rows.Number(now.UnixMilli())})}),
 			})
 			// Only these go by which came first.

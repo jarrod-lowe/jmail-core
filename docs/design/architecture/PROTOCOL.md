@@ -20,7 +20,7 @@ All under `/v1/accounts/{acct}` except the first five.
 | `GET /threads/{id}?before=&fields=&content=` | The thread and its messages, newest first, 50 at a time. `content=auto` includes the bodies of the latest message and the newest unread ones, up to 5 in all. On an older page that is only unread ones |
 | `GET /messages/{id}/content/{version}` | One body. A version never changes, so a client fetches it once. Only the one that the message has now is there |
 | `POST /threads:modify` | Labels to put on and take off, [`timer`](RULES.md#timers) with `at` and perhaps `next`, or none to clear it, read, "still wanted", ["later"](CLIENT-NEEDS.md#left-for-later) on up to 100 threads. **Putting on a place is a move,** and says [what the client had seen](ORGANISING.md#moving-a-thread-that-has-just-changed), in `arrived`. **[It cancels the thread's timer](RULES.md#moving-a-thread-cancels-its-timer), unless the same call sets one.** So an undo sends back both the place and the timer. A result for each |
-| `POST /messages:modify` | Read state of single messages, and [`done`](ORGANISING.md#messages-to-be-done) on one of a type with `untilDone`. Core records who and when, and a message comes back with `done` as `by`, which is `you` or a rule's ID, and `at` |
+| `POST /messages:modify` | [Read state](DATA-MODEL.md#read-state) of single messages of one thread, up to 100. **So far** (5.6) that is all it does. Later also [`done`](ORGANISING.md#messages-to-be-done) on one of a type with `untilDone`. Core records who and when, and a message comes back with `done` as `by`, which is `you` or a rule's ID, and `at` |
 | `POST /threads:delete` | [Delete for good](DATA-MODEL.md#deleting-for-good) |
 | `POST /search` | See [below](#search) |
 | `POST /sync` | Takes labels, places included, a start month and the fingerprints held. Returns the list of each month that differs or is new. [How](DATA-MODEL.md#sync) |
@@ -89,6 +89,10 @@ All under `/v1/accounts/{acct}` except the first five.
   more than 9 of your own labels has `tooManyLabels`. Neither is changed in any way. For each of the others the reply
   has all that a list shows, as it may have changed in other ways since the client looked. If other changes keep
   getting in the way, or there is no time for all the threads, it is a 409 with no `fields`.
+- **So far** (5.6), `messages:modify` takes `thread`, `messages`, a list of 1 to 100 of its messages, each once, and `read`. The
+  reply has the `thread` as it is now, in the same form as a list does. It is all or none, as it is one transaction. A
+  thread or a message that isn't there, or a message that isn't in that thread, is a 404. One of your own, or one twice, is a 400
+  that names it. `threads:modify` marks a whole thread, and [says which messages that is](DATA-MODEL.md#read-state).
 - **A thread can have the ID of a label that a client doesn't know,** such as one that is deleted, or a new one of
   core's. The client leaves it out.
 - **Live updates name the threads of each piece as it is saved,** so other devices can hear of a call of many threads more than once.

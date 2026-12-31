@@ -24,7 +24,7 @@ func Core(t testing.TB) CoreClient {
 }
 
 // LoggedInAs is a client that sends a token of the test login with each call that takes one:
-// PutBrowserRows CheckLimits PutMadeUpRows LinkFiles ListLabels CreateLabel DeleteLabel RenameLabel RestoreLabel GetContent ListRules CreateRule DeleteRule ChangeRule ListThreads GetThread ModifyThreads ListDefaultRules Startup Words. It signs any others.
+// PutBrowserRows CheckLimits PutMadeUpRows LinkFiles ListLabels CreateLabel DeleteLabel RenameLabel RestoreLabel GetContent ModifyMessages ListRules CreateRule DeleteRule ChangeRule ListThreads GetThread ModifyThreads ListDefaultRules Startup Words. It signs any others.
 func (c CoreClient) LoggedInAs(login deploytest.Login) CoreClient {
 	return CoreClient{c.client.LoggedInAs(login)}
 }
@@ -485,6 +485,45 @@ func (c CoreClient) GetContent(request CoreGetContentRequest) *deploytest.Reply 
 	})
 }
 
+// CoreModifyMessagesRequest is a request for modifyMessages.
+type CoreModifyMessagesRequest struct {
+	Acct   string // {acct} in the path
+	Query  url.Values
+	Header http.Header
+	// Body is sent as it is if it is a []byte, and in JSON if it is anything else but nil.
+	Body any
+}
+
+// ModifyMessages sends POST /v1/accounts/{acct}/messages:modify. The call takes a login token of people with the scope api: see LoggedInAs.
+//
+// The thread's other messages stay as they are. The thread is unread if any message that came in to it is, and the reply
+// gives it as it is now. Either all of the change is made or none of it.
+//
+// A thread or a message that isn't there, a message that isn't in the thread, and an account that isn't the caller's get
+// a 404. A 400 names each message that can't be marked, such as `/messages/1`: one that is in the list already, or that
+// the account sent, as those are always read.
+//
+// For 24 hours, a repeat with the same `Idempotency-Key` changes nothing, and gives the thread as it is then. After an
+// error in the 500s, or no answer, the change may have been made: send it again with the same key.
+//
+// A 409 that names `Idempotency-Key` means that the key was used for another request. A 409 with no `fields` means that
+// other changes kept getting in the way, and nothing was changed: try again.
+func (c CoreClient) ModifyMessages(request CoreModifyMessagesRequest) *deploytest.Reply {
+	return c.client.Send(deploytest.Request{
+		Call:   "modifyMessages",
+		Method: "POST",
+		Path:   "/v1/accounts/{acct}/messages:modify",
+		Variables: map[string]string{
+			"acct": request.Acct,
+		},
+		Query:       request.Query,
+		Header:      request.Header,
+		Login:       true,
+		Body:        request.Body,
+		ContentType: "application/json",
+	})
+}
+
 // CoreListRulesRequest is a request for listRules.
 type CoreListRulesRequest struct {
 	Acct   string // {acct} in the path
@@ -708,8 +747,9 @@ type CoreModifyThreadsRequest struct {
 // A thread is in one place at a time. To undo a move, move it back to where it was, which is `from` in its new place's
 // label. A thread that is in the place already stays as it is.
 //
-// A thread is unread if the newest message that came in is, so that is the message that `read` marks. Its other messages
-// stay as they are, and so does a thread that no message came to.
+// A thread is unread if any message that came in to it is. Marking it read marks every message that the client had, as
+// `arrived` says, and those that came later stay as they are. So the thread stays unread if one of them is. Marking it
+// unread marks only the last message that came in, and changes nothing if none did. To mark others, use modifyMessages.
 //
 // A thread can have `flagged` and up to 9 of the account's own labels. The deleted ones count, until they are taken off.
 // Putting on a label that is on already changes nothing, nor does taking off one that isn't. A thread keeps its

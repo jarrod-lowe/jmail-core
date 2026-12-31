@@ -1055,6 +1055,101 @@
       ],
       "type": "object"
     },
+    "reply.ModifyMessages200": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.ModifiedMessages"
+        },
+        "CacheControl": {
+          "enum": [
+            "no-store"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "CacheControl",
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ModifyMessages400": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ModifyMessages401": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ModifyMessages403": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ModifyMessages404": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ModifyMessages409": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ModifyMessages429": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ModifyMessages500": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
     "reply.ModifyThreads200": {
       "properties": {
         "Body": {
@@ -1690,6 +1785,29 @@
       "required": [
         "Acct",
         "List"
+      ],
+      "type": "object"
+    },
+    "request.ModifyMessages": {
+      "properties": {
+        "Acct": {
+          "maxLength": 64,
+          "pattern": "^[a-z0-9]{1,64}$",
+          "type": "string"
+        },
+        "Body": {
+          "$ref": "#/$defs/schema.MessagesChange"
+        },
+        "IdempotencyKey": {
+          "maxLength": 255,
+          "pattern": "^[!-~]{1,255}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "Acct",
+        "IdempotencyKey",
+        "Body"
       ],
       "type": "object"
     },
@@ -2568,6 +2686,46 @@
         "icon",
         "tone",
         "audience"
+      ],
+      "type": "object"
+    },
+    "schema.MessagesChange": {
+      "additionalProperties": false,
+      "properties": {
+        "messages": {
+          "items": {
+            "maxLength": 26,
+            "pattern": "^[a-z2-7]{26}$",
+            "type": "string"
+          },
+          "maxItems": 100,
+          "minItems": 1,
+          "type": "array"
+        },
+        "read": {
+          "type": "boolean"
+        },
+        "thread": {
+          "maxLength": 64,
+          "pattern": "^[a-z2-7]{26,}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "thread",
+        "messages",
+        "read"
+      ],
+      "type": "object"
+    },
+    "schema.ModifiedMessages": {
+      "properties": {
+        "thread": {
+          "$ref": "#/$defs/schema.ListedThread"
+        }
+      },
+      "required": [
+        "thread"
       ],
       "type": "object"
     },

@@ -26,6 +26,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/threading"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/unread"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
@@ -312,7 +313,6 @@ func (d *delivery) addMessage(ctx context.Context, tx *commit.Tx) (string, error
 	if p.senderKind != "" {
 		message["senderKind"] = rows.Text(string(p.senderKind))
 	}
-	message["read"] = &types.AttributeValueMemberBOOL{Value: p.read}
 	if p.found != nil && p.found.Other != "" && thread == p.found.Thread {
 		message[alsoIn] = rows.Text(p.found.Other)
 	}
@@ -331,6 +331,11 @@ func (d *delivery) addMessage(ctx context.Context, tx *commit.Tx) (string, error
 	number := lists.Arrived(before)
 	member := rows.MessageInThread(d.account, thread, d.message, d.envelope.SortAt)
 	if d.envelope.Direction == contract.DirectionIn {
+		if unread.IsOld(before) {
+			if err := unread.Settle(ctx, tx, d.account, before); err != nil {
+				return "", err
+			}
+		}
 		number++
 		message[arrived], member[arrived] = rows.Number(number), rows.Number(number)
 	}
