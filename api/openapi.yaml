@@ -1206,16 +1206,6 @@ components:
           minimum: 0
           maximum: 9007199254740991 # the most that JavaScript has exactly
           examples: [1]
-        seen:
-          type: string
-          format: date-time
-          deprecated: true
-          description: |
-            The old way to say what `arrived` does, which counts for nothing if that is there too. It is the `lastAt` of the
-            thread as the client has it. It misses a message that came late, or in the same millisecond
-          maxLength: 30
-          pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?Z$"
-          examples: ["2026-12-30T00:15:00.123Z"]
     ModifiedThreads:
       type: object
       description: What became of each thread

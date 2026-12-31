@@ -57,11 +57,11 @@ func hearsSoon(t *testing.T, s *socket, change func(try int) (thread string)) {
 
 func TestLiveTellsOfAThreadThatChanged(t *testing.T) {
 	stored := storeMessage(t)
-	lastAt := lastAtOf(t, stored.ThreadID)
+	arrived := arrivedOf(t, stored.ThreadID)
 	s, _ := listening(t)
 	hearsSoon(t, s, func(try int) string {
 		unread := try%2 != 0
-		change := map[string]any{"id": stored.ThreadID, "read": !unread, "seen": lastAt}
+		change := map[string]any{"id": stored.ThreadID, "read": !unread, "arrived": arrived}
 		isNow(t, modifyThreads(t, madeup.Account, rand.Text(), change), unread)
 		return stored.ThreadID
 	})

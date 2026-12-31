@@ -129,8 +129,7 @@ carries `arrived`**, as the client had it (the owner, 2026-12-31). Core numbers 
 so on, and every thread that it gives has the last number. What has a higher one, the client hasn't seen.
 
 **This replaces `seen`,** which was the `lastAt` of the thread as the client had it. That missed a message of the same
-millisecond, and one that core got late, whose time is earlier than what the client had. Core still takes `seen` until the
-web app has changed.
+millisecond, and one that core got late, whose time is earlier than what the client had.
 
 - **If newer incoming messages have arrived, the result is as though they came just after the move.** Archiving then
   leaves the thread in `inbox`, and moving it to `desk` leaves it in `now`. Core takes the unseen messages in order,
