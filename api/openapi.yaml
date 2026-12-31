@@ -66,8 +66,8 @@ paths:
       tags: [client]
       summary: What a client needs to open, in one call
       description: |
-        Gives who the caller is, each account that they are a member of, with the first page of its inbox, and the places and
-        the types of message that there are. A caller whose login belongs to no user, or who has no account, gets a 403.
+        Gives who the caller is, each account that they are a member of, with the first page of its inbox and its labels, and the
+        places and the types of message that there are. A caller whose login belongs to no user, or who has no account, gets a 403.
       responses:
         "200":
           description: The caller, their accounts, and what is the same for everyone
@@ -230,6 +230,136 @@ paths:
           description: A result for each thread, in the order of the request
           headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
           content: { application/json: { schema: { $ref: "#/components/schemas/ModifiedThreads" } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/NoLogin" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooMany" }
+        "500": { $ref: "#/components/responses/Failed" }
+  /v1/accounts/{acct}/labels:
+    parameters: [{ $ref: "#/components/parameters/Account" }]
+    get:
+      operationId: listLabels
+      security: [{ login: [api] }]
+      tags: [client]
+      summary: Lists the labels that people made for the account
+      description: |
+        Gives all of them but the deleted ones, in the order of their names, in which capital letters make no difference.
+        Core's own labels, places among them, aren't here. Startup gives the places. An account that isn't the caller's gets
+        a 404.
+      responses:
+        "200":
+          description: The labels
+          content: { application/json: { schema: { $ref: "#/components/schemas/LabelList" } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/NoLogin" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
+        "500": { $ref: "#/components/responses/Failed" }
+    post:
+      operationId: createLabel
+      security: [{ login: [api] }]
+      tags: [client]
+      summary: Makes a label
+      description: |
+        No two labels of an account have the same name, whatever the capital letters. The name of a deleted one can be used.
+
+        For 24 hours, a repeat with the same `Idempotency-Key` makes no other label, and gives the one that was made, as it is
+        then. After an error in the 500s, or no answer, the label may have been made: send it again with the same key.
+
+        A 409 that names `/name` means that another label has the name, and one that names `Idempotency-Key` that the key was
+        used for another request. A 409 with the kind `conflict` and no `fields` means that other changes kept getting in the
+        way, and nothing was changed: try again. A 409 with the kind `overQuota` means that the account has 200 labels, the
+        deleted ones among them, and can't have more.
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      requestBody:
+        required: true
+        description: The label to make
+        content: { application/json: { schema: { $ref: "#/components/schemas/NewLabel" } } }
+      responses:
+        "200":
+          description: The label
+          content: { application/json: { schema: { $ref: "#/components/schemas/Label" } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/NoLogin" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/ConflictOrFull" }
+        "429": { $ref: "#/components/responses/TooMany" }
+        "500": { $ref: "#/components/responses/Failed" }
+  /v1/accounts/{acct}/labels/{label}:
+    parameters: [{ $ref: "#/components/parameters/Account" }, { $ref: "#/components/parameters/Label" }]
+    patch:
+      operationId: renameLabel
+      security: [{ login: [api] }]
+      tags: [client]
+      summary: Gives a label another name
+      description: |
+        No thread changes, as threads have only the label's ID. A repeat changes nothing. A label that isn't there, or was
+        deleted, gets a 404, and so does an account that isn't the caller's.
+
+        A 409 that names `/name` means that another label has the name. A 409 with no `fields` means that other changes kept
+        getting in the way, and nothing was changed: try again.
+      requestBody:
+        required: true
+        description: Its new name
+        content: { application/json: { schema: { $ref: "#/components/schemas/LabelChange" } } }
+      responses:
+        "200":
+          description: The label as it is now
+          content: { application/json: { schema: { $ref: "#/components/schemas/Label" } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/NoLogin" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooMany" }
+        "500": { $ref: "#/components/responses/Failed" }
+    delete:
+      operationId: deleteLabel
+      security: [{ login: [api] }]
+      tags: [client]
+      summary: Deletes a label, so that it can be restored
+      description: |
+        Nothing shows the label from then on, and `labels:restore` brings it back. No thread changes. A label that is deleted
+        already gets the same answer. One that was never there gets a 404, and so does an account that isn't the caller's.
+
+        A 409 means that other changes kept getting in the way, and nothing was changed: try again.
+      responses:
+        "204": { description: It is deleted }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/NoLogin" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooMany" }
+        "500": { $ref: "#/components/responses/Failed" }
+  # Accepted, as for addresses:resolve.
+  /v1/accounts/{acct}/labels:restore:
+    x-lint-ignore: paths-kebab-case
+    parameters: [{ $ref: "#/components/parameters/Account" }]
+    post:
+      operationId: restoreLabel
+      security: [{ login: [api] }]
+      tags: [client]
+      summary: Brings a deleted label back
+      description: |
+        It comes back on each thread that it was on, with the name that it had, or with `name` if there is one. A label that
+        isn't deleted stays as it is, whatever `name` says, so a repeat changes nothing and needs no key. A label that was never
+        there gets a 404, and so does an account that isn't the caller's.
+
+        A 409 that names `/name` means that another label has the name by now: ask for another name, and send that. A 409 with
+        no `fields` means that other changes kept getting in the way, and nothing was changed: try again.
+      requestBody:
+        required: true
+        description: Which label, and perhaps another name for it
+        content: { application/json: { schema: { $ref: "#/components/schemas/RestoredLabel" } } }
+      responses:
+        "200":
+          description: The label with the name that it has now
+          content: { application/json: { schema: { $ref: "#/components/schemas/Label" } } }
         "400": { $ref: "#/components/responses/InvalidRequest" }
         "401": { $ref: "#/components/responses/NoLogin" }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -459,6 +589,13 @@ components:
       description: The ID of the thread
       schema: { type: string, maxLength: 64, pattern: "^[a-z2-7]{26,}$" }
       example: mfrggzdfmztwq2lknnwg23tpob
+    Label:
+      name: label
+      in: path
+      required: true
+      description: The ID of a label that a person made
+      schema: { type: string, maxLength: 29, pattern: "^lb_[a-z2-7]{26}$" }
+      example: lb_mfrggzdfmztwq2lknnwg23tpob
     Before:
       name: before
       in: query
@@ -526,6 +663,14 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
           example: { error: { kind: conflict } }
+    ConflictOrFull:
+      description: |
+        Things are not as the request takes them to be, and the kind is `conflict`. Or the account has as many as it can, and
+        the kind is `overQuota`
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: { kind: conflict, fields: [{ in: body, name: /name }] } }
     NotRegistered:
       description: The type isn't registered. The kind is `conflict`
       content:
@@ -570,7 +715,8 @@ components:
             again, as `authorization`, for each channel.
 
             Listen to each account's `liveChannel`, as startup gives it. Each message is `{"threads":["<id>"]}`, with the IDs
-            of the threads that changed and nothing else, so fetch those again. More fields may come. A message can be lost,
+            of the threads that changed and nothing else, so fetch those again. If it names none, something else that startup
+            gives changed, such as the account's labels, so ask for that again. More fields may come. A message can be lost,
             come twice or come out of order. So fetch what you show each time that you have connected and listen, and again
             after a while without a connection. AWS ends a connection after 24 hours at most. Close it when the person logs out
           required: [url, host]
@@ -630,7 +776,7 @@ components:
         accounts:
           type: array
           items: { $ref: "#/components/schemas/Account" }
-          examples: [[{ id: madeup1, name: Made up, language: en, liveChannel: /madeup-live/changes/madeup1, totals: { inbox: { total: 0, unread: 0 } }, inbox: { threads: [], more: false } }]]
+          examples: [[{ id: madeup1, name: Made up, language: en, liveChannel: /madeup-live/changes/madeup1, totals: { inbox: { total: 0, unread: 0 } }, inbox: { threads: [], more: false }, labels: [{ id: lb_mfrggzdfmztwq2lknnwg23tpob, name: Travel }] }]]
         places:
           type: array
           description: Every place that a thread can be in, which are the same for each account, in their `order`
@@ -767,7 +913,7 @@ components:
     Account:
       type: object
       description: An account that the caller is a member of
-      required: [id, name, language, totals, inbox, liveChannel]
+      required: [id, name, language, totals, inbox, labels, liveChannel]
       properties:
         id: { type: string, pattern: "^[a-z0-9]{1,64}$", examples: [madeup1] }
         # Accepted: a person wrote it.
@@ -785,13 +931,100 @@ components:
           examples: [en]
         totals: { $ref: "#/components/schemas/PlaceTotals" }
         inbox: { $ref: "#/components/schemas/ThreadPage" }
+        labels:
+          type: array
+          description: |
+            The labels that people made for the account, less the deleted ones, in the order of their names. `listLabels` also
+            says how many threads each is on
+          maxItems: 200
+          items: { $ref: "#/components/schemas/LabelName" }
+          examples: [[{ id: lb_mfrggzdfmztwq2lknnwg23tpob, name: Travel }]]
         liveChannel:
           type: string
           description: |
-            The whole name of the channel that says which of the account's threads changed. Listen to it at the address that
+            The whole name of the channel that says which of the account's threads changed, or that its labels did. Listen to it at the address that
             getClient gives as `live`. Use it as it is, and take it from each new startup, as it can change
           pattern: "^/[A-Za-z0-9/-]+$"
           examples: [/madeup-live/changes/madeup1]
+    LabelId:
+      type: string
+      description: The label's ID, which never changes
+      maxLength: 29
+      pattern: "^lb_[a-z2-7]{26}$"
+      examples: [lb_mfrggzdfmztwq2lknnwg23tpob]
+    # Accepted: a person wrote it.
+    LabelText:
+      type: string
+      description: What the label is called, as plain text. No other label of the account has the same, whatever the capital letters
+      x-lint-ignore: owasp-string-restricted
+      minLength: 1
+      maxLength: 60
+      examples: [Travel]
+    # Accepted: a person wrote it. The limit is higher than what is stored, as core tidies the name before it counts.
+    WantedLabelText:
+      type: string
+      description: |
+        What to call it, as plain text. Core takes off the space around it, makes each run of white space in it one space, and
+        puts it in Unicode's form NFC. Then it has to have 1 to 60 characters, and none of them may be a control character
+      x-lint-ignore: owasp-string-restricted
+      minLength: 1
+      maxLength: 240
+      examples: [Travel]
+    LabelName:
+      type: object
+      description: A label that a person made
+      required: [id, name]
+      properties:
+        id: { $ref: "#/components/schemas/LabelId" }
+        name: { $ref: "#/components/schemas/LabelText" }
+    Label:
+      type: object
+      description: A label that a person made, and how many threads it is on
+      required: [id, name, total, unread]
+      properties:
+        id: { $ref: "#/components/schemas/LabelId" }
+        name: { $ref: "#/components/schemas/LabelText" }
+        total: { type: integer, format: int64, description: How many threads it is on, minimum: 0, examples: [2] }
+        unread: { type: integer, format: int64, description: How many of those are unread, minimum: 0, examples: [1] }
+        deleted:
+          type: string
+          format: date-time
+          description: |
+            When it was deleted, in UTC. Only the answer to a repeat of `createLabel` can have it, if the label was deleted since
+          examples: ["2026-12-31T00:15:00.123Z"]
+    LabelList:
+      type: object
+      description: The labels of an account
+      required: [labels]
+      properties:
+        labels:
+          type: array
+          description: In the order of their names, in which capital letters make no difference
+          maxItems: 200
+          items: { $ref: "#/components/schemas/Label" }
+          examples: [[{ id: lb_mfrggzdfmztwq2lknnwg23tpob, name: Travel, total: 2, unread: 1 }]]
+    NewLabel:
+      type: object
+      description: A label to make
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: { $ref: "#/components/schemas/WantedLabelText" }
+    LabelChange:
+      type: object
+      description: A change to a label
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: { $ref: "#/components/schemas/WantedLabelText" }
+    RestoredLabel:
+      type: object
+      description: A label to bring back
+      additionalProperties: false
+      required: [id]
+      properties:
+        id: { $ref: "#/components/schemas/LabelId" }
+        name: { $ref: "#/components/schemas/WantedLabelText" }
     PlaceTotals:
       type: object
       description: How many threads there are in places. More places may be added

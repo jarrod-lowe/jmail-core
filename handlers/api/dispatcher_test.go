@@ -23,6 +23,11 @@ const (
 	getContent     = "GET /v1/accounts/{acct}/messages/{message}/content/{version}"
 	postLinks      = "POST /v1/accounts/{acct}/files:link"
 	postChanges    = "POST /v1/accounts/{acct}/threads:modify"
+	getLabels      = "GET /v1/accounts/{acct}/labels"
+	postLabel      = "POST /v1/accounts/{acct}/labels"
+	patchLabel     = "PATCH /v1/accounts/{acct}/labels/{label}"
+	removeLabel    = "DELETE /v1/accounts/{acct}/labels/{label}"
+	postRestore    = "POST /v1/accounts/{acct}/labels:restore"
 	getCheckLimits = "GET /sys/v1/checks/limits"
 )
 
@@ -50,6 +55,8 @@ func sendWith(t *testing.T, caller limits.Limits, route, query string, token map
 		getThreads: {"acct": "a1"}, getThread: {"acct": "a1", "thread": madeUpThread},
 		getContent: {"acct": "a1", "message": madeUpThread, "version": strings.Repeat("0", 64)},
 		postLinks:  {"acct": "a1"}, postChanges: {"acct": "a1"},
+		getLabels: {"acct": "a1"}, postLabel: {"acct": "a1"}, postRestore: {"acct": "a1"},
+		patchLabel: {"acct": "a1", "label": travel}, removeLabel: {"acct": "a1", "label": travel},
 	}[route], query, token)
 }
 
@@ -87,6 +94,14 @@ func sendHeaders(
 		postLinks: apitest.Route(t, "api", "linkFiles", h.LinkFiles, httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"}),
 		postChanges: apitest.Route(t, "api", "modifyThreads", h.ModifyThreads,
 			httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"}, httpapi.Parameter{Name: "Idempotency-Key", In: "header", Field: "IdempotencyKey"}),
+		getLabels: apitest.Route(t, "api", "listLabels", h.ListLabels, httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"}),
+		postLabel: apitest.Route(t, "api", "createLabel", h.CreateLabel,
+			httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"}, httpapi.Parameter{Name: "Idempotency-Key", In: "header", Field: "IdempotencyKey"}),
+		patchLabel: apitest.Route(t, "api", "renameLabel", h.RenameLabel,
+			httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"}, httpapi.Parameter{Name: "label", In: "path", Field: "Label"}),
+		removeLabel: apitest.Route(t, "api", "deleteLabel", h.DeleteLabel,
+			httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"}, httpapi.Parameter{Name: "label", In: "path", Field: "Label"}),
+		postRestore:    apitest.Route(t, "api", "restoreLabel", h.RestoreLabel, httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"}),
 		getCheckLimits: apitest.Route(t, "api", "checkLimits", h.CheckLimits),
 	}, func(context.Context, events.APIGatewayV2HTTPRequest) (any, error) { return caller, nil })
 	request := events.APIGatewayV2HTTPRequest{RouteKey: route, RawQueryString: query, PathParameters: path, Body: body, Headers: map[string]string{}}
@@ -129,7 +144,7 @@ func TestOnlyAnAccessTokenWithOurScopeGetsIn(t *testing.T) {
 		"no issuer's":      with("iss", ""),
 		"of no known kind": with("token_use", ""),
 	} {
-		for _, route := range []string{getStartup, getWords, getThreads, getThread, getContent, postLinks, postChanges, getCheckLimits} {
+		for _, route := range []string{getStartup, getWords, getThreads, getThread, getContent, postLinks, postChanges, getLabels, postLabel, patchLabel, removeLabel, postRestore, getCheckLimits} {
 			t.Run(fmt.Sprintf("%s, %s", name, route), func(t *testing.T) {
 				reply := send(t, &member{t: t, accounts: []string{"a1"}}, route, token)
 				if reply.Status != http.StatusForbidden || reply.Body != `{"error":{"kind":"forbidden"}}` {

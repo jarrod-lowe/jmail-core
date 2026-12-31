@@ -42,7 +42,8 @@ func listening(t *testing.T) (*socket, string) {
 	return s, channel
 }
 
-// hearsSoon changes something until it is heard, as any one message can be lost. The change gives the thread.
+// hearsSoon changes something until it is heard, as any one message can be lost. The change gives the thread, or
+// nothing if it isn't of one.
 func hearsSoon(t *testing.T, s *socket, change func(try int) (thread string)) {
 	t.Helper()
 	for try := range 3 {
@@ -64,6 +65,16 @@ func TestLiveTellsOfAThreadThatChanged(t *testing.T) {
 		change := map[string]any{"id": stored.ThreadID, "read": !unread, "seen": lastAt}
 		isNow(t, modifyThreads(t, madeup.Account, rand.Text(), change), unread)
 		return stored.ThreadID
+	})
+}
+
+func TestLiveTellsOfLabelsThatChanged(t *testing.T) {
+	one, _, free := twoLabels(t)
+	s, _ := listening(t)
+	names := []string{free, one.Name}
+	hearsSoon(t, s, func(try int) string {
+		labelIn(t, "rename a label", renameLabel(t, madeup.Account, one.ID, names[try%2]))
+		return "" // as there is no thread to name
 	})
 }
 

@@ -13,8 +13,9 @@
 //   - It doesn't count or split. DynamoDB refuses more than 100 rows, those only read included, or 4 MB.
 //
 // After a change went through, Do gives the Listeners the IDs of the threads that it changed: those in the field "threads"
-// of what Log got. So every change is sent, with no more work for whoever makes it. Nothing is sent for a change that
-// writes nothing, such as a repeat, that names no thread, that didn't go through, or that may not have.
+// of what Log got. So every change is sent, with no more work for whoever makes it. One that names labels in the field
+// "labels" is sent too, though it may have no threads. Nothing is sent for a change that writes nothing, such as a repeat,
+// that names no thread or label, that didn't go through, or that may not have.
 package commit
 
 import (
@@ -46,6 +47,7 @@ const (
 	tellFor   = time.Second // the most that a call waits for the Listeners
 
 	threads = "threads" // in what Log gets, the IDs of the threads that changed
+	labels  = "labels"  // the same for the account's own labels
 )
 
 // ErrConflict is the error when other changes got in the way every time. Nothing was saved.
@@ -53,9 +55,9 @@ var ErrConflict = errors.New("other changes kept getting in the way")
 
 // Listeners are the clients that are open and listen to an account.
 type Listeners interface {
-	// Changed tells them which threads of the account changed. It has to stop when the context ends. Its error is logged,
-	// so it may not have the ID of an account or a thread in it. There are never more threads than rows in a transaction,
-	// which is 100, so their IDs are about 3 KB at most.
+	// Changed tells them which threads of the account changed. There are none if it was only the account's labels. It has to
+	// stop when the context ends. Its error is logged, so it may not have the ID of an account or a thread in it. There are
+	// never more threads than rows in a transaction, which is 100, so their IDs are about 3 KB at most.
 	Changed(ctx context.Context, account string, threads []string) error
 }
 
@@ -104,7 +106,9 @@ func (c *Committer) Do(ctx context.Context, decide func(context.Context, *Tx) er
 		// DynamoDB makes the change once, and still says that it went through.
 		_, err = c.client.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{TransactItems: items})
 		if err == nil {
-			c.tell(ctx, tx.threads)
+			if len(tx.threads) > 0 || tx.labels {
+				c.tell(ctx, tx.threads)
+			}
 			return nil
 		}
 		if !conflict(err) {
@@ -122,9 +126,6 @@ func (c *Committer) Do(ctx context.Context, decide func(context.Context, *Tx) er
 // tell tells the listeners of a change that went through. It does so even if whoever asked for the change has gone, as
 // others are listening.
 func (c *Committer) tell(ctx context.Context, changed []string) {
-	if len(changed) == 0 {
-		return
-	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), tellFor)
 	defer cancel()
 	if err := c.listeners.Changed(ctx, c.account, changed); err != nil {
@@ -174,6 +175,7 @@ type Tx struct {
 	logged bool
 	// threads are the IDs of those that the log says changed, for the listeners.
 	threads []string
+	labels  bool // whether the log names any label
 	err     error
 }
 
@@ -255,7 +257,8 @@ func (tx *Tx) Add(pk, sk string, numbers map[string]int64) {
 }
 
 // Log says what the change did, in the row that feeds the events. Every change that writes needs exactly one. The field
-// "threads" is the list of the IDs of all threads that a client would now see differently, and the listeners get it.
+// "threads" is the list of the IDs of all threads that a client would now see differently, and the listeners get it. "labels"
+// is the same for the account's own labels, of which the listeners hear only that something changed.
 func (tx *Tx) Log(fields rows.Item) {
 	if tx.logged {
 		_ = tx.fail(errors.New("a change is logged twice"))
@@ -265,6 +268,11 @@ func (tx *Tx) Log(fields rows.Item) {
 	if tx.threads, err = textsIn(fields[threads]); err != nil {
 		_ = tx.fail(err)
 	}
+	changed, err := textsIn(fields[labels])
+	if err != nil {
+		_ = tx.fail(err)
+	}
+	tx.labels = len(changed) > 0
 	item := rows.Item{}
 	maps.Copy(item, fields)
 	maps.Copy(item, rows.LogKey(tx.c.account, uuid.NewV7().String()))
@@ -396,13 +404,13 @@ func textsIn(value types.AttributeValue) ([]string, error) {
 	}
 	list, ok := value.(*types.AttributeValueMemberL)
 	if !ok {
-		return nil, errors.New("the threads in a change's log aren't a list")
+		return nil, errors.New("the threads or labels in a change's log aren't a list")
 	}
 	texts := make([]string, len(list.Value))
 	for i, v := range list.Value {
 		text, ok := v.(*types.AttributeValueMemberS)
 		if !ok || text.Value == "" {
-			return nil, errors.New("a thread in a change's log isn't an ID")
+			return nil, errors.New("a thread or label in a change's log isn't an ID")
 		}
 		texts[i] = text.Value
 	}

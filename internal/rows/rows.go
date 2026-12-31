@@ -157,6 +157,20 @@ func MonthKey(account, list string, at time.Time) Item {
 	return Item{PK: Text(MonthPartition(account, list)), SK: Text(at.UTC().Format("2006-01"))}
 }
 
+// LabelsPartition is the partition key of the labels that an account made.
+func LabelsPartition(account string) string { return "A#" + account + "#LABELS" }
+
+// LabelsKey is the key of the row that every change to an account's labels writes, so that two changes at once conflict. It
+// has nothing else in it.
+func LabelsKey(account string) Item {
+	return Item{PK: Text(LabelsPartition(account)), SK: Text("META")}
+}
+
+// LabelKey is the key of the row with a label.
+func LabelKey(account, label string) Item {
+	return Item{PK: Text(LabelsPartition(account)), SK: Text(label)}
+}
+
 // PrepKey is the key of the row that says which files were promised for a message.
 func PrepKey(account, message string) Item {
 	return Item{PK: Text("A#" + account + "#PREP"), SK: Text(message)}

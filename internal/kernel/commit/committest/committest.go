@@ -14,10 +14,14 @@ type Heard struct {
 	changes []string
 }
 
-// Changed keeps one entry for each thread of a change: the account, a slash and the thread.
+// Changed keeps one entry for each thread of a change: the account, a slash and the thread. For a change with no thread it
+// keeps one with nothing after the slash.
 func (h *Heard) Changed(_ context.Context, account string, threads []string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if len(threads) == 0 {
+		h.changes = append(h.changes, account+"/")
+	}
 	for _, thread := range threads {
 		h.changes = append(h.changes, account+"/"+thread)
 	}

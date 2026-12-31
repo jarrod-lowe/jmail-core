@@ -43,8 +43,13 @@ What core knows about a label:
 
 A client can then always answer "why is this here?" and "since when?".
 
-- **A label has an ID, and its name is separate,** so renaming changes one row. Names are unique, ignoring
-  case. They are plain text.
+- **A label has an ID, and its name is separate,** so renaming changes one row. The ID of one of your own is `lb_` and 26
+  random characters.
+- **A name is plain text of 1 to 60 characters,** with no control characters. Core takes off the space around it, makes each
+  run of white space in it one space, and stores it in Unicode's form NFC. Names are unique among the labels that aren't
+  deleted, ignoring case as Unicode's case folding does. So `STRASSE` is taken if there is a `Straße`.
+- **An account has at most 200 labels of its own,** and the deleted ones count until the clean-up job (6.5) removes them.
+- **They have no colours for now** (the owner, 2026-12-31).
 - **By hand always wins.** Taking off a label that a rule added is remembered on the thread, and no
   rule puts it back. Putting it on by hand clears that, and no rule takes off one you put on.
 - **Built-in labels are part of core's release,** in one data file. They aren't stored for each account, so adding one needs
@@ -55,6 +60,11 @@ A client can then always answer "why is this here?" and "since when?".
 - A rule can't add a tenth label. It is skipped, and logged.
 - Deleting a label takes it off every thread and [person](#contacts), as a [job](DATA-MODEL.md#deleting-for-good), and
   stops the rules that use it. It never deletes mail, and [can be undone](CLIENT-NEEDS.md#undoing-a-deleted-label) for a day.
+  **Until 6.5 there is no such job** (the owner, 2026-12-31): a deleted label is hidden at once, stays on its threads, where
+  it still takes one of the 9, and can always be restored.
+
+**So far** (5.5, part 1), a client can list, make, rename, delete and restore labels of your own. Nothing puts one on a thread
+yet, so their counts are 0, and there is no `flagged`.
 
 ### Labels are in the search index
 

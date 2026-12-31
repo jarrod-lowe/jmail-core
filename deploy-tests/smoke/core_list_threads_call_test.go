@@ -52,6 +52,7 @@ type startupReply struct {
 			Inbox struct{ Total, Unread int } `json:"inbox"`
 		} `json:"totals"`
 		Inbox       threadPage `json:"inbox"`
+		Labels      []label    `json:"labels"`
 		LiveChannel string     `json:"liveChannel"`
 	} `json:"accounts"`
 	Places []struct {

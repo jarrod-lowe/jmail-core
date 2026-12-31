@@ -46,8 +46,8 @@ what. **Designed** means another page says how. **Proposed** means it was missin
 | Add a note | `POST /messages` | Designed | 11 |
 | Correct or delete a note, and undo saving one | `PATCH /messages/{id}`, `messages:delete` | [Proposed](#changing-and-deleting-a-note) | 11 |
 | **Labels and rules** | | | |
-| Put on, take off, make and rename labels | `/labels`, `threads:modify` | Designed | 5 |
-| Undo deleting a label | `labels:restore` | [Proposed](#undoing-a-deleted-label) | 10 |
+| Put on, take off, make and rename labels | `/labels`, `threads:modify` | Making, renaming and deleting are built (5.5). The rest is designed | 5 |
+| Undo deleting a label | `labels:restore` | [Built](#undoing-a-deleted-label) (5.5), but for what rules need | 5, 10 |
 | Build a rule from an email, with matches and near misses | [Rules](RULES.md#making-one) | Designed | 6 |
 | Say what a change to a rule would do before it is saved, such as how many threads would be deleted | [`rules:preview`](RULES.md#making-one) | Designed | 6, 9 |
 | Change how long mail stays in trash, spam or any other place | A rule, ["Keep for 30 days"](RULES.md#after-a-thread-moves) or one like it | Designed | 9 |
@@ -128,9 +128,13 @@ is never changed, and is deleted by the thread.
 
 Deleting a label marks it `deleted` and stops its rules. Clients and search ignore it from then on, but **it still
 counts towards a thread's limit of 9** until it is really gone, so restoring it always fits. **The job that takes
-it off every thread and person waits a day**, and until then `POST /labels/{id}:restore` puts everything back,
+it off every thread and person waits a day**, and until then `POST /labels:restore` puts everything back,
 because no thread or person has changed yet. A new label may take the name
-meanwhile. The restored one then needs another, and the reply says so.
+meanwhile. The restored one then needs another: the reply is a 409 that names `/name`, and the client asks for a name and
+sends it with the same call.
+
+**So far** (5.5) there are no rules of your own and no such job, which waits for 6.5 (the owner, 2026-12-31). Until then
+restoring always works, however long ago the label was deleted.
 
 **Its rules run again too, but only those you hadn't [turned off](RULES.md#turning-a-rule-off) yourself.** Deleting the
 label never changed their `enabled`. The rules that use a label can be found from `GET /rules`.

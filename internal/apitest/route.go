@@ -46,8 +46,8 @@ func Route[Request, Reply, Limits any](
 	if of := scope.FindStringSubmatch(code); of != nil {
 		r.Auth, r.Scope = httpapi.Token, of[1]
 	}
-	if most := MaxBytes(t, function, name); most > 0 {
-		r.Body = &httpapi.Body{ContentType: "application/json", MaxBytes: most}
+	if strings.Contains(code, "httpapi.Body{") {
+		r.Body = &httpapi.Body{ContentType: "application/json", MaxBytes: MaxBytes(t, function, name)}
 	}
 	r.Call = func(ctx context.Context, in *httpapi.Input) (httpapi.Reply, error) {
 		var request Request
@@ -75,7 +75,7 @@ func Route[Request, Reply, Limits any](
 	return r
 }
 
-// MaxBytes is the biggest body that rdk takes for a call, or 0 if the call has none.
+// MaxBytes is the biggest body that rdk takes for a call, or 0 if it sets no limit of its own or the call has no body.
 func MaxBytes(t testing.TB, function, name string) int {
 	t.Helper()
 	most := bodyLimit.FindStringSubmatch(generatedRoute(t, function, name))

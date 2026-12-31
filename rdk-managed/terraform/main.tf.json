@@ -179,7 +179,9 @@
     "core": {
       "alarm_topic": "${var.deployment.alarm_topic}",
       "cors_methods": [
+        "DELETE",
         "GET",
+        "PATCH",
         "POST",
         "PUT"
       ],
@@ -224,7 +226,19 @@
         "aws.untagged": "aws.untagged"
       },
       "routes": {
+        "DELETE /v1/accounts/{acct}/labels/{label}": {
+          "authorization": "JWT",
+          "function": "api",
+          "pool": "people",
+          "scope": "${module.people.scopes[\"api\"]}"
+        },
         "GET /sys/v1/checks/limits": {
+          "authorization": "JWT",
+          "function": "api",
+          "pool": "people",
+          "scope": "${module.people.scopes[\"api\"]}"
+        },
+        "GET /v1/accounts/{acct}/labels": {
           "authorization": "JWT",
           "function": "api",
           "pool": "people",
@@ -264,6 +278,12 @@
           "pool": "people",
           "scope": "${module.people.scopes[\"api\"]}"
         },
+        "PATCH /v1/accounts/{acct}/labels/{label}": {
+          "authorization": "JWT",
+          "function": "api",
+          "pool": "people",
+          "scope": "${module.people.scopes[\"api\"]}"
+        },
         "POST /sys/v1/types/{type}/accounts/{acct}/messages:commit": {
           "authorization": "AWS_IAM",
           "function": "ingest"
@@ -277,6 +297,18 @@
           "function": "ingest"
         },
         "POST /v1/accounts/{acct}/files:link": {
+          "authorization": "JWT",
+          "function": "api",
+          "pool": "people",
+          "scope": "${module.people.scopes[\"api\"]}"
+        },
+        "POST /v1/accounts/{acct}/labels": {
+          "authorization": "JWT",
+          "function": "api",
+          "pool": "people",
+          "scope": "${module.people.scopes[\"api\"]}"
+        },
+        "POST /v1/accounts/{acct}/labels:restore": {
           "authorization": "JWT",
           "function": "api",
           "pool": "people",

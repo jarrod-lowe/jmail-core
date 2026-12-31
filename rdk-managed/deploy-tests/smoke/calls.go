@@ -24,7 +24,7 @@ func Core(t testing.TB) CoreClient {
 }
 
 // LoggedInAs is a client that sends a token of the test login with each call that takes one:
-// CheckLimits PutMadeUpRows LinkFiles GetContent ListThreads GetThread ModifyThreads Startup Words. It signs any others.
+// CheckLimits PutMadeUpRows LinkFiles ListLabels CreateLabel DeleteLabel RenameLabel RestoreLabel GetContent ListThreads GetThread ModifyThreads Startup Words. It signs any others.
 func (c CoreClient) LoggedInAs(login deploytest.Login) CoreClient {
 	return CoreClient{c.client.LoggedInAs(login)}
 }
@@ -270,6 +270,168 @@ func (c CoreClient) LinkFiles(request CoreLinkFilesRequest) *deploytest.Reply {
 	})
 }
 
+// CoreListLabelsRequest is a request for listLabels.
+type CoreListLabelsRequest struct {
+	Acct   string // {acct} in the path
+	Query  url.Values
+	Header http.Header
+}
+
+// ListLabels sends GET /v1/accounts/{acct}/labels. The call takes a login token of people with the scope api: see LoggedInAs.
+//
+// Gives all of them but the deleted ones, in the order of their names, in which capital letters make no difference.
+// Core's own labels, places among them, aren't here. Startup gives the places. An account that isn't the caller's gets
+// a 404.
+func (c CoreClient) ListLabels(request CoreListLabelsRequest) *deploytest.Reply {
+	return c.client.Send(deploytest.Request{
+		Call:   "listLabels",
+		Method: "GET",
+		Path:   "/v1/accounts/{acct}/labels",
+		Variables: map[string]string{
+			"acct": request.Acct,
+		},
+		Query:  request.Query,
+		Header: request.Header,
+		Login:  true,
+	})
+}
+
+// CoreCreateLabelRequest is a request for createLabel.
+type CoreCreateLabelRequest struct {
+	Acct   string // {acct} in the path
+	Query  url.Values
+	Header http.Header
+	// Body is sent as it is if it is a []byte, and in JSON if it is anything else but nil.
+	Body any
+}
+
+// CreateLabel sends POST /v1/accounts/{acct}/labels. The call takes a login token of people with the scope api: see LoggedInAs.
+//
+// No two labels of an account have the same name, whatever the capital letters. The name of a deleted one can be used.
+//
+// For 24 hours, a repeat with the same `Idempotency-Key` makes no other label, and gives the one that was made, as it is
+// then. After an error in the 500s, or no answer, the label may have been made: send it again with the same key.
+//
+// A 409 that names `/name` means that another label has the name, and one that names `Idempotency-Key` that the key was
+// used for another request. A 409 with the kind `conflict` and no `fields` means that other changes kept getting in the
+// way, and nothing was changed: try again. A 409 with the kind `overQuota` means that the account has 200 labels, the
+// deleted ones among them, and can't have more.
+func (c CoreClient) CreateLabel(request CoreCreateLabelRequest) *deploytest.Reply {
+	return c.client.Send(deploytest.Request{
+		Call:   "createLabel",
+		Method: "POST",
+		Path:   "/v1/accounts/{acct}/labels",
+		Variables: map[string]string{
+			"acct": request.Acct,
+		},
+		Query:       request.Query,
+		Header:      request.Header,
+		Login:       true,
+		Body:        request.Body,
+		ContentType: "application/json",
+	})
+}
+
+// CoreDeleteLabelRequest is a request for deleteLabel.
+type CoreDeleteLabelRequest struct {
+	Acct   string // {acct} in the path
+	Label  string // {label} in the path
+	Query  url.Values
+	Header http.Header
+	// Body is sent as it is if it is a []byte, and in JSON if it is anything else but nil.
+	Body any
+}
+
+// DeleteLabel sends DELETE /v1/accounts/{acct}/labels/{label}. The call takes a login token of people with the scope api: see LoggedInAs.
+//
+// Nothing shows the label from then on, and `labels:restore` brings it back. No thread changes. A label that is deleted
+// already gets the same answer. One that was never there gets a 404, and so does an account that isn't the caller's.
+//
+// A 409 means that other changes kept getting in the way, and nothing was changed: try again.
+func (c CoreClient) DeleteLabel(request CoreDeleteLabelRequest) *deploytest.Reply {
+	return c.client.Send(deploytest.Request{
+		Call:   "deleteLabel",
+		Method: "DELETE",
+		Path:   "/v1/accounts/{acct}/labels/{label}",
+		Variables: map[string]string{
+			"acct":  request.Acct,
+			"label": request.Label,
+		},
+		Query:       request.Query,
+		Header:      request.Header,
+		Login:       true,
+		Body:        request.Body,
+		ContentType: "application/json",
+	})
+}
+
+// CoreRenameLabelRequest is a request for renameLabel.
+type CoreRenameLabelRequest struct {
+	Acct   string // {acct} in the path
+	Label  string // {label} in the path
+	Query  url.Values
+	Header http.Header
+	// Body is sent as it is if it is a []byte, and in JSON if it is anything else but nil.
+	Body any
+}
+
+// RenameLabel sends PATCH /v1/accounts/{acct}/labels/{label}. The call takes a login token of people with the scope api: see LoggedInAs.
+//
+// No thread changes, as threads have only the label's ID. A repeat changes nothing. A label that isn't there, or was
+// deleted, gets a 404, and so does an account that isn't the caller's.
+//
+// A 409 that names `/name` means that another label has the name. A 409 with no `fields` means that other changes kept
+// getting in the way, and nothing was changed: try again.
+func (c CoreClient) RenameLabel(request CoreRenameLabelRequest) *deploytest.Reply {
+	return c.client.Send(deploytest.Request{
+		Call:   "renameLabel",
+		Method: "PATCH",
+		Path:   "/v1/accounts/{acct}/labels/{label}",
+		Variables: map[string]string{
+			"acct":  request.Acct,
+			"label": request.Label,
+		},
+		Query:       request.Query,
+		Header:      request.Header,
+		Login:       true,
+		Body:        request.Body,
+		ContentType: "application/json",
+	})
+}
+
+// CoreRestoreLabelRequest is a request for restoreLabel.
+type CoreRestoreLabelRequest struct {
+	Acct   string // {acct} in the path
+	Query  url.Values
+	Header http.Header
+	// Body is sent as it is if it is a []byte, and in JSON if it is anything else but nil.
+	Body any
+}
+
+// RestoreLabel sends POST /v1/accounts/{acct}/labels:restore. The call takes a login token of people with the scope api: see LoggedInAs.
+//
+// It comes back on each thread that it was on, with the name that it had, or with `name` if there is one. A label that
+// isn't deleted stays as it is, whatever `name` says, so a repeat changes nothing and needs no key. A label that was never
+// there gets a 404, and so does an account that isn't the caller's.
+//
+// A 409 that names `/name` means that another label has the name by now: ask for another name, and send that. A 409 with
+// no `fields` means that other changes kept getting in the way, and nothing was changed: try again.
+func (c CoreClient) RestoreLabel(request CoreRestoreLabelRequest) *deploytest.Reply {
+	return c.client.Send(deploytest.Request{
+		Call:   "restoreLabel",
+		Method: "POST",
+		Path:   "/v1/accounts/{acct}/labels:restore",
+		Variables: map[string]string{
+			"acct": request.Acct,
+		},
+		Query:       request.Query,
+		Header:      request.Header,
+		Login:       true,
+		Body:        request.Body,
+		ContentType: "application/json",
+	})
+}
+
 // CoreGetContentRequest is a request for getContent.
 type CoreGetContentRequest struct {
 	Acct    string // {acct} in the path
@@ -435,8 +597,8 @@ type CoreStartupRequest struct {
 
 // Startup sends GET /v1/startup. The call takes a login token of people with the scope api: see LoggedInAs.
 //
-// Gives who the caller is, each account that they are a member of, with the first page of its inbox, and the places and
-// the types of message that there are. A caller whose login belongs to no user, or who has no account, gets a 403.
+// Gives who the caller is, each account that they are a member of, with the first page of its inbox and its labels, and the
+// places and the types of message that there are. A caller whose login belongs to no user, or who has no account, gets a 403.
 func (c CoreClient) Startup(request CoreStartupRequest) *deploytest.Reply {
 	return c.client.Send(deploytest.Request{
 		Call:   "startup",

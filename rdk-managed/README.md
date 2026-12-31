@@ -751,6 +751,11 @@ query as sent, and no token.
 - Call: `resolveAddresses, POST /sys/v1/types/{type}/addresses:resolve, to ingest`
 - Call: `putManifest, PUT /sys/v1/types/{type}/manifest, to ingest`
 - Call: `linkFiles, POST /v1/accounts/{acct}/files:link, to api, for a login to people with the scope api`
+- Call: `listLabels, GET /v1/accounts/{acct}/labels, to api, for a login to people with the scope api`
+- Call: `createLabel, POST /v1/accounts/{acct}/labels, to api, for a login to people with the scope api`
+- Call: `deleteLabel, DELETE /v1/accounts/{acct}/labels/{label}, to api, for a login to people with the scope api`
+- Call: `renameLabel, PATCH /v1/accounts/{acct}/labels/{label}, to api, for a login to people with the scope api`
+- Call: `restoreLabel, POST /v1/accounts/{acct}/labels:restore, to api, for a login to people with the scope api`
 - Call: `getContent, GET /v1/accounts/{acct}/messages/{message}/content/{version}, to api, for a login to people with the scope api`
 - Call: `listThreads, GET /v1/accounts/{acct}/threads, to api, for a login to people with the scope api`
 - Call: `getThread, GET /v1/accounts/{acct}/threads/{thread}, to api, for a login to people with the scope api`
@@ -890,7 +895,7 @@ Connects to:
 Connected from:
 
 - smoke (deploy-tests)
-  - Settings: `calls: ["getClient","startup","words","listThreads","getThread","getContent","linkFiles","modifyThreads","checkLimits","checkAccountLimits","putMadeUpRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
+  - Settings: `calls: ["getClient","startup","words","listThreads","getThread","getContent","linkFiles","modifyThreads","listLabels","createLabel","renameLabel","deleteLabel","restoreLabel","checkLimits","checkAccountLimits","putMadeUpRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
 
 Published for other projects:
 
@@ -1032,7 +1037,7 @@ Published for other projects:
 Connects to:
 
 - core (http-api)
-  - Settings: `calls: ["getClient","startup","words","listThreads","getThread","getContent","linkFiles","modifyThreads","checkLimits","checkAccountLimits","putMadeUpRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
+  - Settings: `calls: ["getClient","startup","words","listThreads","getThread","getContent","linkFiles","modifyThreads","listLabels","createLabel","renameLabel","deleteLabel","restoreLabel","checkLimits","checkAccountLimits","putMadeUpRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
   - Receives: `RDK_API_CORE_URL`
 - people (user-pool)
   - Settings: `test_login: tester`
