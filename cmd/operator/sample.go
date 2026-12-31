@@ -22,8 +22,6 @@ import (
 	"github.com/jarrod-lowe/jmail-core/typekit"
 )
 
-const sampleType = "sample" // a made-up type of message
-
 // sample does what a message type does: it registers, and sends a new made-up message, to the first made-up account.
 // Then it looks for that with GET /threads, which takes a login: the one for tests. The message stays there.
 func sample(ctx context.Context, args []string, out io.Writer, o outside) error {
@@ -39,9 +37,7 @@ func sample(ctx context.Context, args []string, out io.Writer, o outside) error 
 	if err != nil {
 		return err
 	}
-	address, err := ssm.NewFromConfig(cfg).GetParameter(ctx, &ssm.GetParameterInput{
-		Name: aws.String("/published/" + *env + "/jmail-core/api/url"), // where rdk/addresses.yaml publishes it
-	})
+	address, err := coreAddress(ctx, cfg, *env)
 	if err != nil {
 		return err
 	}
@@ -49,17 +45,17 @@ func sample(ctx context.Context, args []string, out io.Writer, o outside) error 
 	if err != nil {
 		return err
 	}
-	api := caller{url: strings.TrimSuffix(aws.ToString(address.Parameter.Value), "/"), token: token}
+	api := caller{url: address, token: token}
 
 	// This makes the made-up account, and lets the test login see it.
 	if err := api.call(ctx, http.MethodPut, "/sys/v1/checks/made-up-rows", http.StatusNoContent, nil); err != nil {
 		return err
 	}
-	client, err := typekit.New(api.url, sampleType, cfg)
+	client, err := typekit.New(api.url, madeuptype.Sample, cfg)
 	if err != nil {
 		return err
 	}
-	if err := client.Register(ctx, madeuptype.Manifest(sampleType)); err != nil {
+	if err := client.Register(ctx, madeuptype.Manifest(madeuptype.Sample)); err != nil {
 		return err
 	}
 	stored, err := client.Store(ctx, madeup.Account, sampleMessage(time.Now()))
@@ -75,6 +71,26 @@ func sample(ctx context.Context, args []string, out io.Writer, o outside) error 
 	}
 	_, err = fmt.Fprintf(out, "Core stored a sample message in the account %s, and GET /threads has its thread, %s.\n", madeup.Account, stored.ThreadID)
 	return err
+}
+
+// coreAddress is that of the environment's API, with no slash at the end.
+func coreAddress(ctx context.Context, cfg aws.Config, env string) (string, error) {
+	found, err := ssm.NewFromConfig(cfg).GetParameter(ctx, &ssm.GetParameterInput{
+		Name: aws.String("/published/" + env + "/jmail-core/api/url"), // where rdk/addresses.yaml publishes it
+	})
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSuffix(aws.ToString(found.Parameter.Value), "/"), nil
+}
+
+// sampleClient calls core as the made-up type.
+func sampleClient(ctx context.Context, cfg aws.Config, env string) (*typekit.Client, error) {
+	address, err := coreAddress(ctx, cfg, env)
+	if err != nil {
+		return nil, err
+	}
+	return typekit.New(address, madeuptype.Sample, cfg)
 }
 
 type threadPage struct {

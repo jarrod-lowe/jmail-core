@@ -128,6 +128,7 @@ nothing is deployed yet, run `rdk apply --allow-renames`.
   - login/issuer: `/published/test/jmail-core/login/issuer`
   - login/login-url: `/published/test/jmail-core/login/login-url`
   - login/web-client-id: `/published/test/jmail-core/login/web-client-id`
+  - login/web-test-login: `/published/test/jmail-core/login/web-test-login`
 
 ### api
 
@@ -744,6 +745,7 @@ query as sent, and no token.
 - Description: The /v1 API that every client uses
 - OpenAPI document: `api/openapi.yaml`
 - Call: `checkAccountLimits, PUT /sys/v1/checks/accounts/{acct}/limits, to ingest`
+- Call: `putBrowserRows, PUT /sys/v1/checks/browser-rows, to made-up-rows, for a login to people with the scope api`
 - Call: `checkLimits, GET /sys/v1/checks/limits, to api, for a login to people with the scope api`
 - Call: `putMadeUpRows, PUT /sys/v1/checks/made-up-rows, to made-up-rows, for a login to people with the scope api`
 - Call: `commitMessage, POST /sys/v1/types/{type}/accounts/{acct}/messages:commit, to ingest`
@@ -822,6 +824,9 @@ own, and get in later from anywhere.
 - Test login `stranger` has the scopes: `api`
 - Test login `tester`: The tests after a deployment
 - Test login `tester` has the scopes: `api`
+- Test login `web`: The browser tests of the web app
+- Test login `web` has the scopes: `api`
+- Test login `web` is also for the projects: `jmail-web`
 - Connected from: `clients`, `smoke`
 
 ## Connections
@@ -836,6 +841,7 @@ Publishes for other projects:
 - `login/issuer`, from people (user-pool)
 - `login/login-url`, from people (user-pool)
 - `login/web-client-id`, from people (user-pool)
+- `login/web-test-login`, from people (user-pool)
 
 ### api (lambda)
 
@@ -890,7 +896,7 @@ Connects to:
 Connected from:
 
 - smoke (deploy-tests)
-  - Settings: `calls: ["getClient","startup","words","listThreads","getThread","getContent","linkFiles","modifyThreads","checkLimits","checkAccountLimits","putMadeUpRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
+  - Settings: `calls: ["getClient","startup","words","listThreads","getThread","getContent","linkFiles","modifyThreads","checkLimits","checkAccountLimits","putMadeUpRows","putBrowserRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
 
 Published for other projects:
 
@@ -964,12 +970,16 @@ Connected from:
 Connects to:
 
 - main (dynamodb-table)
-  - Settings: `profile: read-write`, `rows: ["LOGIN#*","USER#madeupuser","A#madeup1#STATE","A#madeup2#STATE","A#madeup1#OWN","A#madeup2#OWN","ADDR#madeup#*"]`
+  - Settings: `profile: read-write`, `rows: ["LOGIN#*","USER#madeupuser","A#madeup1#STATE","A#madeup2#STATE","A#madeup1#OWN","A#madeup2#OWN","ADDR#madeup#*","USER#madeupbrowser","A#madeup3#STATE","A#madeup3#OWN"]`
   - Receives: `MAIN_TABLE_ARN`, `MAIN_TABLE_NAME`
 
 Limits. The function's code gets AWS credentials only by these, for the caller of each
 invocation, and never those of its role, which can do all of the above:
 
+- browser: The caller's own login, and the made-up user and account of the browser tests, with its address
+  - Allows, on main: `profile: read-write`, `rows: ["LOGIN#${issuer}#${subject}","USER#madeupbrowser","A#madeup3#STATE","A#madeup3#OWN","ADDR#madeup#browser@madeup.example"]`
+  - `${issuer}` is the claim `iss` of the login token, which the API has checked
+  - `${subject}` is the claim `sub` of the login token, which the API has checked
 - made-up: The caller's own login, the made-up user, and the made-up accounts with their addresses
   - Allows, on main: `profile: read-write`, `rows: ["LOGIN#${issuer}#${subject}","USER#madeupuser","A#madeup1#STATE","A#madeup2#STATE","A#madeup1#OWN","A#madeup2#OWN","ADDR#madeup#*"]`
   - `${issuer}` is the claim `iss` of the login token, which the API has checked
@@ -988,7 +998,7 @@ Connected from:
 - ingest (lambda)
   - Settings: `profile: read-write`, `rows: ["A#*","MODULES"]`
 - made-up-rows (lambda)
-  - Settings: `profile: read-write`, `rows: ["LOGIN#*","USER#madeupuser","A#madeup1#STATE","A#madeup2#STATE","A#madeup1#OWN","A#madeup2#OWN","ADDR#madeup#*"]`
+  - Settings: `profile: read-write`, `rows: ["LOGIN#*","USER#madeupuser","A#madeup1#STATE","A#madeup2#STATE","A#madeup1#OWN","A#madeup2#OWN","ADDR#madeup#*","USER#madeupbrowser","A#madeup3#STATE","A#madeup3#OWN"]`
 - may-listen (lambda)
   - Settings: `profile: read-only`, `rows: ["LOGIN#*"]`
 
@@ -1019,6 +1029,8 @@ Connected from:
   - Settings: `test_login: outsider`
 - smoke (deploy-tests)
   - Settings: `test_login: stranger`
+- smoke (deploy-tests)
+  - Settings: `test_login: web`
 
 Published for other projects:
 
@@ -1026,13 +1038,14 @@ Published for other projects:
 - `login/issuer`, by addresses
 - `login/login-url`, by addresses
 - `login/web-client-id`, by addresses
+- `login/web-test-login`, by addresses
 
 ### smoke (deploy-tests)
 
 Connects to:
 
 - core (http-api)
-  - Settings: `calls: ["getClient","startup","words","listThreads","getThread","getContent","linkFiles","modifyThreads","checkLimits","checkAccountLimits","putMadeUpRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
+  - Settings: `calls: ["getClient","startup","words","listThreads","getThread","getContent","linkFiles","modifyThreads","checkLimits","checkAccountLimits","putMadeUpRows","putBrowserRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
   - Receives: `RDK_API_CORE_URL`
 - people (user-pool)
   - Settings: `test_login: tester`
@@ -1043,3 +1056,6 @@ Connects to:
 - people (user-pool)
   - Settings: `test_login: stranger`
   - Receives: `RDK_API_PEOPLE_TEST_LOGIN_STRANGER`
+- people (user-pool)
+  - Settings: `test_login: web`
+  - Receives: `RDK_API_PEOPLE_TEST_LOGIN_WEB`

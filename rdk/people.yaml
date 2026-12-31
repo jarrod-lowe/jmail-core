@@ -18,6 +18,10 @@ test_logins:
   tester: # not a person, and not made in prod: rdk's default
     description: The tests after a deployment
     scopes: [api]
+  web: # shared with jmail-web, which logs in with it after its own deployments
+    description: The browser tests of the web app
+    scopes: [api]
+    used_by_projects: [jmail-web]
   outsider: # shows that a login without the scope api is refused
     description: The tests after a deployment, with no scope that a call takes
     scopes: [unused]
