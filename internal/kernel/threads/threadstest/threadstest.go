@@ -55,7 +55,7 @@ func NewOn(t testing.TB, account string, dynamo http.Handler) *World {
 	t.Helper()
 	w := &World{t: t, account: account, Files: awstest.NewBucket()}
 	w.Config = awstest.New(t, dynamo, w.Files).Config()
-	w.put(rows.SettingsItem(account, rows.Settings{Name: "Made up", Language: "en"}))
+	w.Put(rows.SettingsItem(account, rows.Settings{Name: "Made up", Language: "en"}))
 	return w
 }
 
@@ -133,7 +133,7 @@ func (w *World) Join(thread string, messages ...string) {
 	w.t.Helper()
 	for i, message := range messages {
 		w.Change(message, func(row rows.Item) { row["thread"] = rows.Text(thread) })
-		w.put(rows.MessageInThread(w.account, thread, message, At.Add(time.Duration(i)*time.Minute)))
+		w.Put(rows.MessageInThread(w.account, thread, message, At.Add(time.Duration(i)*time.Minute)))
 	}
 }
 
@@ -149,7 +149,7 @@ func (w *World) Copy(message, id, thread string, at time.Time) {
 		row[rows.PK] = rows.Text(rows.MessagePartition(w.account, id))
 		row["thread"], row["sortAt"] = rows.Text(thread), rows.Text(at.Format(time.RFC3339Nano))
 	})
-	w.put(rows.MessageInThread(w.account, thread, id, at))
+	w.Put(rows.MessageInThread(w.account, thread, id, at))
 }
 
 // Remove removes a row.
@@ -175,10 +175,11 @@ func (w *World) Change(message string, change func(rows.Item)) {
 	})
 	w.must(err)
 	change(reply.Item)
-	w.put(reply.Item)
+	w.Put(reply.Item)
 }
 
-func (w *World) put(item rows.Item) {
+// Put writes a row.
+func (w *World) Put(item rows.Item) {
 	w.t.Helper()
 	_, err := dynamodb.NewFromConfig(w.Config).PutItem(w.t.Context(), &dynamodb.PutItemInput{TableName: aws.String(Table), Item: item})
 	w.must(err)
