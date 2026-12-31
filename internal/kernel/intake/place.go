@@ -44,7 +44,7 @@ type placing struct {
 	again             bool // whether the message was there, and only its thread's place is to be decided
 	cut               bool // whether the message has more participants than the envelope here does
 	readBy            string
-	looked            map[string]bool // the threads that count towards maxLooks
+	looked            map[string]bool // the threads that rules looked at, less those that were free then
 }
 
 // modules are what a rule can run, and actions what it can do. "Built-in modules" in MODULES.md and "Actions" in RULES.md
@@ -264,17 +264,28 @@ func (p *placing) findThread(ctx context.Context, _ rules.Values) (rules.Values,
 	return rules.Values{"thread": rules.ID(p.found.Thread), "youWrote": row[youWrote] != nil}, nil
 }
 
-// mayLook says whether the rules can look at a thread, and counts it.
+// mayLook says whether the rules can look at a thread, and notes it if so. One that they looked at first, and that the message
+// then joined or its keys led to, no longer counts.
 func (p *placing) mayLook(thread string) bool {
-	if thread == p.thread || thread == p.fresh || p.looked[thread] ||
-		p.found != nil && (thread == p.found.Thread || thread == p.found.InSpam) {
+	if p.looked[thread] || p.isFree(thread) {
 		return true
 	}
-	if len(p.looked) >= maxLooks {
+	others := 0
+	for looked := range p.looked {
+		if !p.isFree(looked) {
+			others++
+		}
+	}
+	if others >= maxLooks {
 		return false
 	}
 	p.looked[thread] = true
 	return true
+}
+
+// isFree says whether a thread doesn't count towards maxLooks.
+func (p *placing) isFree(thread string) bool {
+	return thread == p.thread || thread == p.fresh || p.found != nil && (thread == p.found.Thread || thread == p.found.InSpam)
 }
 
 // ofThread takes a thread, and gives how it is, as the rules so far have left it. A thread that isn't there has none of these,

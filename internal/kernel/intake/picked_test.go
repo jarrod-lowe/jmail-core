@@ -248,3 +248,28 @@ func TestWhichThreadsARuleCanLookAt(t *testing.T) {
 		}
 	}
 }
+
+// One that a rule looked at first counts no more once the message is in it, or once its keys led there.
+func TestLookingAtAThreadBeforeItIsTheMessages(t *testing.T) {
+	w := newWorld(t)
+	var there []string
+	for n := range 5 {
+		_, got := w.stores(apart(t, n, "ana"))
+		there = append(there, got.ThreadID)
+	}
+	got := gives(t, "thread")
+	after(t, rules.After[:1]...)
+	look := func(n int) rules.Step { return rules.Step(looksAt(id(there[n]))) }
+	w.has(rules.Rule{ID: "r", Steps: []rules.Step{
+		look(0), look(4), rules.Step(joins(id(there[0]))),
+		{Run: "findThread", Args: map[string]any{"message": ref("trigger.message")}}, look(1), look(2), look(3),
+	}})
+	m := apart(t, 5, "ben")
+	m.envelope.Threading.Joins = []string{"k4"}
+	w.stores(m)
+	for i, want := range []string{there[0], there[4], there[1], there[2], ""} {
+		if is, _ := (*got)[i]["id"].(rules.ID); string(is) != want {
+			t.Errorf("the %d. look gives %q, and not %q", i, is, want)
+		}
+	}
+}
