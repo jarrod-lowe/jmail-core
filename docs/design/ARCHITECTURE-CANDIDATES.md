@@ -11,6 +11,9 @@
 > fingerprints and has no change number (element 11), and each repo has one DynamoDB table, with no
 > separate directory table (element 17)
 > ([why](architecture/DATA-MODEL.md#why-not-one-version-number-for-each-account)).
+>
+> **Settled on 2026-12-31:** no purge bypasses Object Lock (element 4). [A locked file goes
+> later](architecture/DATA-MODEL.md#a-locked-file-goes-later).
 
 Four general AWS architectures for jmail-core, written at the stage before a
 detailed design. They answer the task at the end of
