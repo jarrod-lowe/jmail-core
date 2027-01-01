@@ -105,8 +105,8 @@ func listOf(account, list string) smoke.CoreListThreadsRequest {
 	return smoke.CoreListThreadsRequest{Acct: account, Query: url.Values{"list": {list}}}
 }
 
-// startup gives the reply, which must name the made-up user, and only the two made-up accounts that they are a member of,
-// of which the first is the one to use. What is in it is never shown, as anyone can read the pipeline's log.
+// startup gives the reply, which must name the made-up user, and only the first made-up account. What is in it is never
+// shown, as anyone can read the pipeline's log.
 func startup(t *testing.T) startupReply {
 	t.Helper()
 	reply := loggedIn(t).Startup(smoke.CoreStartupRequest{})
@@ -120,9 +120,9 @@ func startup(t *testing.T) startupReply {
 	if got.User.ID != madeup.User || got.User.Name != madeup.UserName {
 		t.Fatal("startup doesn't name the made-up user")
 	}
-	if len(got.Accounts) != 2 || got.Accounts[1].ID != madeup.ProofAccount || got.Accounts[0].ID != madeup.Account || got.Accounts[0].Name != madeup.AccountName ||
+	if len(got.Accounts) != 1 || got.Accounts[0].ID != madeup.Account || got.Accounts[0].Name != madeup.AccountName ||
 		got.Accounts[0].Language != madeup.Language {
-		t.Fatal("startup doesn't give exactly the made-up user's accounts")
+		t.Fatal("startup doesn't give exactly the first made-up account")
 	}
 	return got
 }

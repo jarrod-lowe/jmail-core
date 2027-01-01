@@ -345,11 +345,12 @@ deployment asks only 7, of which 3 are by meaning. To ask all of them again, as 
 Half of the searches took up to 0.49 seconds, and the slowest 0.68, with 4 at once. The trial's messages are found as they were.
 The scores by meaning are for a small account: among more mail, more will be nearer.
 
-**Filters among many messages** have [a proof of their own](../../deploy-tests/smoke/core_search_many_test.go), which runs only for
-`SEARCH_PROOF=filters rdk-managed/pipeline/deploy-tests.sh test`. It stores about 1,550 short messages once, with over 3,000
-vectors, in the made-up account `madeup4`, as they would change the scores above. That costs about 15 US cents, worked out and
-not measured. Then it asks about ten questions: over all dates, from a sender with many messages, with a label on 50 messages among near
-misses without it, and in a place with over 500. **It hasn't run yet.**
+**Filters among many messages** have [a proof of their own](../../deploy-tests/smoke/core_search_many_test.go), which runs only
+for `SEARCH_PROOF=filters rdk-managed/pipeline/deploy-tests.sh test`. It stores about 1,550 short messages once, with over 3,000
+vectors, in the made-up account `madeup4`, as they would change the scores above. The proof writes that account's rows itself, so
+it needs an AWS login that can write to test's table. The tests' login is a member only while it runs. Storing the messages costs
+about 15 US cents, worked out and not measured. Then it asks about ten questions: over all dates, from a sender with many
+messages, with a label on 50 messages among near misses without it, and in a place with over 500. **It hasn't run yet.**
 
 ### 1. Decide what kind of search it is
 

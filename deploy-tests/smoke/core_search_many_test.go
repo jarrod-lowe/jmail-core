@@ -1,33 +1,56 @@
 // This is the proof that filters find what they should among many messages, where AWS would leave some out and not say so.
 // "The proof" in docs/design/SEARCH-DESIGN.md says what it has found.
 //
-// It runs only when somebody asks for it:
+// It runs only when somebody asks for it, in test, and with an AWS login that can write to core's table there. The pipeline's
+// own can't:
 //
 //	SEARCH_PROOF=filters rdk-managed/pipeline/deploy-tests.sh test
 //
-// The first time, it stores about 1,600 short messages in a made-up account of their own, which takes minutes and costs about
+// It writes the rows of an account of its own, and makes the tests' login a member of that while it runs.
+//
+// The first time, it stores about 1,600 short messages in that account, which stay there. That takes minutes and costs about
 // 15 US cents. After that it asks about ten questions, each about a thousandth of a cent.
 package smoke_test
 
 import (
+	"context"
 	"crypto/rand"
+	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+	"github.com/aws/smithy-go"
 	"github.com/jarrod-lowe/jmail-core/contract"
+	"github.com/jarrod-lowe/jmail-core/internal/addresses"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/intake"
 	"github.com/jarrod-lowe/jmail-core/internal/madeup"
 	"github.com/jarrod-lowe/jmail-core/internal/madeup/madeuptype"
+	"github.com/jarrod-lowe/jmail-core/internal/rows"
+	"github.com/jarrod-lowe/jmail-core/internal/users"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/deploy-tests/smoke"
+	"github.com/jarrod-lowe/jmail-core/rdk-managed/deploytest"
 	"github.com/jarrod-lowe/jmail-core/typekit"
 	"golang.org/x/sync/errgroup"
 )
 
 const (
+	manyEnvironment = "test" // the only one that this is for
+	manyAccount     = "madeup4"
+	manyAddress     = "proof@madeup.example"
+	// manyMember is how long the tests' login is a member at most, if a run is killed before it can end that.
+	manyMember = time.Hour
+	// manyTidy is what is left of the tests' time when this stops storing messages. To run it again goes on.
+	manyTidy = 4 * time.Minute
+
 	manyKey    = "search-many-1" // another number stores all of them again, beside the old ones
 	manyDays   = 60
 	manyFiller = 1540
@@ -45,7 +68,7 @@ type manyMessage struct {
 }
 
 func (m manyMessage) message() string {
-	return intake.MessageID(madeup.ProofAccount, madeuptype.Sample, manyKey+"-"+m.id)
+	return intake.MessageID(manyAccount, madeuptype.Sample, manyKey+"-"+m.id)
 }
 
 // The needles, each with a question that has none of its words.
@@ -96,8 +119,8 @@ func manyFillers() []manyMessage {
 	return all
 }
 
-func (m manyMessage) store(t *testing.T, client *typekit.Client) (typekit.Stored, error) {
-	return client.Store(t.Context(), madeup.ProofAccount, typekit.Message{
+func (m manyMessage) store(ctx context.Context, client *typekit.Client) (typekit.Stored, error) {
+	return client.Store(ctx, manyAccount, typekit.Message{
 		Envelope: contract.Envelope{
 			DedupeKey: manyKey + "-" + m.id, DeliveryID: "d1", Direction: contract.DirectionIn, SortAt: m.at,
 			SenderVerified: contract.VerifiedUnknown, Title: m.subject,
@@ -112,10 +135,101 @@ func (m manyMessage) store(t *testing.T, client *typekit.Client) (typekit.Stored
 	})
 }
 
+// manyTable is core's table in the environment that is tested. Only test's will do.
+func manyTable(environment, kind string) (string, error) {
+	if environment != manyEnvironment || kind == deploytest.Prod {
+		return "", errors.New("this proof is only for the environment " + manyEnvironment)
+	}
+	return "jmail-core-" + manyEnvironment + "-main", nil
+}
+
+// inManyAccount writes the account as putMadeUpRows writes others, and makes the tests' login a member of it until the test ends.
+func inManyAccount(t *testing.T) {
+	t.Helper()
+	table, err := manyTable(deploytest.Environment(t), deploytest.EnvironmentType(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	beMember(t) // so that the table has the login
+	var app struct {
+		ID string `json:"client_id"`
+	}
+	if err := json.Unmarshal([]byte(os.Getenv("RDK_API_PEOPLE_TEST_LOGIN_TESTER")), &app); err != nil || app.ID == "" { // as smoke.PeopleTester has it
+		t.Fatal("the tests' login can't be read")
+	}
+	cfg, err := config.LoadDefaultConfig(t.Context())
+	if err != nil {
+		t.Fatal("the AWS settings can't be read")
+	}
+	client := dynamodb.NewFromConfig(cfg)
+	t.Cleanup(func() { // t.Context() has ended by then
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), time.Minute)
+		defer cancel()
+		if err := leaveMany(ctx, client, table, app.ID); err != nil {
+			t.Errorf("the tests' login is still a member of the proof's account, for up to %s: %v", manyMember, onlyCode(err))
+		}
+	})
+	if err := joinMany(t.Context(), client, table, app.ID); err != nil {
+		t.Fatalf("the proof's account can't be written: %v", onlyCode(err))
+	}
+}
+
+func joinMany(ctx context.Context, client *dynamodb.Client, table, app string) error {
+	members, err := manyMembership(ctx, client, table, app)
+	if err != nil {
+		return err
+	}
+	for _, row := range members {
+		row[rows.TTL] = rows.Number(time.Now().Add(manyMember).Unix()) // rdk's check of who is a member goes by it
+	}
+	claim := addresses.Claim{Address: addresses.Address{Kind: madeup.AddressKind, Value: manyAddress}, Account: manyAccount}
+	settings := rows.SettingsItem(manyAccount, rows.Settings{Name: "Search proof", Language: madeup.Language})
+	return rows.PutAll(ctx, client, table, slices.Concat(members, claim.Items(), []rows.Item{settings}))
+}
+
+// leaveMany ends the membership, and leaves the account.
+func leaveMany(ctx context.Context, client *dynamodb.Client, table, app string) error {
+	members, err := manyMembership(ctx, client, table, app)
+	if err != nil {
+		return err
+	}
+	var writes []types.TransactWriteItem
+	for _, row := range members {
+		key := rows.Item{rows.PK: row[rows.PK], rows.SK: row[rows.SK]}
+		writes = append(writes, types.TransactWriteItem{Delete: &types.Delete{TableName: &table, Key: key}})
+	}
+	_, err = client.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{TransactItems: writes})
+	return err
+}
+
+// manyMembership are the rows that a membership of the account adds to those that the made-up user and the login have.
+func manyMembership(ctx context.Context, client *dynamodb.Client, table, app string) ([]rows.Item, error) {
+	person, err := users.Find(ctx, client, table, madeup.User)
+	if err != nil {
+		return nil, err
+	}
+	i := slices.IndexFunc(person.Logins, func(l users.Login) bool { return l.Subject == app })
+	if i < 0 {
+		return nil, errors.New("the made-up user doesn't have the tests' login")
+	}
+	had := users.Items(person.Logins[i], person.User, madeup.Account)
+	return slices.DeleteFunc(users.Items(person.Logins[i], person.User, manyAccount), func(row rows.Item) bool {
+		return slices.ContainsFunc(had, func(h rows.Item) bool { return reflect.DeepEqual(h, row) })
+	}), nil
+}
+
+// onlyCode leaves out what AWS says, which can have the AWS account and the role in it.
+func onlyCode(err error) error {
+	if e, ok := errors.AsType[smithy.APIError](err); ok {
+		return errors.New("AWS answered " + e.ErrorCode())
+	}
+	return err
+}
+
 // labelInProof is the ID of the account's only label, which this makes if it isn't there.
 func labelInProof(t *testing.T) string {
 	t.Helper()
-	reply := loggedIn(t).ListLabels(smoke.CoreListLabelsRequest{Acct: madeup.ProofAccount})
+	reply := loggedIn(t).ListLabels(smoke.CoreListLabelsRequest{Acct: manyAccount})
 	is(t, "list the labels", reply, http.StatusOK)
 	var got struct{ Labels []label }
 	reply.JSON(&got)
@@ -124,7 +238,7 @@ func labelInProof(t *testing.T) string {
 			return l.ID
 		}
 	}
-	return labelIn(t, "make a label", createLabel(t, madeup.ProofAccount, rand.Text(), manyLabel)).ID
+	return labelIn(t, "make a label", createLabel(t, manyAccount, rand.Text(), manyLabel)).ID
 }
 
 // storeMany stores all the messages, and puts the label on some. The last that it stores says that all of that is done.
@@ -132,7 +246,7 @@ func storeMany(t *testing.T, label string) {
 	t.Helper()
 	done := manyMessage{id: "done", sender: "done", at: manyStart, subject: "Done", text: "All are here."}
 	isDone := map[string]any{"filters": map[string]any{"from": []map[string]string{{"kind": madeup.AddressKind, "value": "done@madeup.example"}}}}
-	if slices.Contains(searchIn(t, madeup.ProofAccount, isDone).ids(), done.message()) {
+	if slices.Contains(searchIn(t, manyAccount, isDone).ids(), done.message()) {
 		return
 	}
 	client := typekitClient(t)
@@ -142,11 +256,16 @@ func storeMany(t *testing.T, label string) {
 	start := time.Now()
 	all := append(manyFillers(), manyNeedles()...)
 	threads := make([]string, len(all))
-	var group errgroup.Group
+	until, cancel := context.WithCancel(t.Context())
+	if end, ok := t.Deadline(); ok { // go kills the tests then, and nothing would tidy up
+		until, cancel = context.WithDeadline(t.Context(), end.Add(-manyTidy))
+	}
+	defer cancel()
+	group, ctx := errgroup.WithContext(until)
 	group.SetLimit(manyAtOnce)
 	for i, m := range all {
 		group.Go(func() error {
-			stored, err := m.store(t, client)
+			stored, err := m.store(ctx, client)
 			if threads[i] = stored.ThreadID; err == nil && stored.MessageID != m.message() {
 				err = fmt.Errorf("%s has another ID than it should", m.id)
 			}
@@ -154,7 +273,7 @@ func storeMany(t *testing.T, label string) {
 		})
 	}
 	if err := group.Wait(); err != nil {
-		t.Fatal(err)
+		t.Fatalf("not all messages are stored. To run this again goes on: %v", onlyCode(err))
 	}
 	t.Logf("%d messages were stored in %s", len(all), time.Since(start).Round(time.Second))
 	var changes []map[string]any
@@ -163,14 +282,14 @@ func storeMany(t *testing.T, label string) {
 			changes = append(changes, map[string]any{"id": threads[i], "putOn": []string{label}})
 		}
 	}
-	is(t, "put the label on", modifyThreads(t, madeup.ProofAccount, rand.Text(), changes...), http.StatusOK)
+	is(t, "put the label on", modifyThreads(t, manyAccount, rand.Text(), changes...), http.StatusOK)
 	// Only the needles have to be in the index, and they are stored last, so nearly all the others are by then.
 	for start := time.Now(); ; time.Sleep(4 * time.Second) {
 		missing := slices.DeleteFunc(manyNeedles(), func(m manyMessage) bool {
 			body := map[string]any{"text": m.subject + " " + m.text, "filters": map[string]any{
 				"since": m.at.Format(time.RFC3339), "before": m.at.Add(time.Second).Format(time.RFC3339),
 			}}
-			return slices.Contains(searchIn(t, madeup.ProofAccount, body).ids(), m.message())
+			return slices.Contains(searchIn(t, manyAccount, body).ids(), m.message())
 		})
 		if len(missing) == 0 {
 			break
@@ -179,7 +298,7 @@ func storeMany(t *testing.T, label string) {
 			t.Fatalf("%d messages aren't in the index", len(missing))
 		}
 	}
-	if _, err := done.store(t, client); err != nil {
+	if _, err := done.store(t.Context(), client); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -188,7 +307,7 @@ func TestCoreSearchAmongMany(t *testing.T) {
 	if os.Getenv("SEARCH_PROOF") != "filters" {
 		t.Skip("it runs only with SEARCH_PROOF=filters")
 	}
-	beMember(t)
+	inManyAccount(t)
 	label := labelInProof(t)
 	storeMany(t, label)
 	idOf := map[string]string{}
@@ -198,7 +317,7 @@ func TestCoreSearchAmongMany(t *testing.T) {
 	ask := func(text string, filters map[string]any) searchResults {
 		t.Helper()
 		t.Logf("%s:", text)
-		return searchIn(t, madeup.ProofAccount, map[string]any{"text": text, "filters": filters})
+		return searchIn(t, manyAccount, map[string]any{"text": text, "filters": filters})
 	}
 	inTop := func(got searchResults, id string) bool {
 		ids := got.ids()

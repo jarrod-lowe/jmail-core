@@ -737,7 +737,7 @@ paths:
       x-rdk-function: made-up-rows
       security: [{ login: [api] }]
       tags: [check]
-      summary: Writes three made-up accounts with an address each, and makes the caller a member of two
+      summary: Writes two made-up accounts with an address each, and makes the caller a member of the first
       description: A repeat changes nothing. Only a login for tests may call it, and a person gets a 403.
       responses:
         "204": { description: They are there }

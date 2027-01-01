@@ -5184,7 +5184,7 @@
             ]
           }
         ],
-        "summary": "Writes three made-up accounts with an address each, and makes the caller a member of two",
+        "summary": "Writes two made-up accounts with an address each, and makes the caller a member of the first",
         "tags": [
           "check"
         ]

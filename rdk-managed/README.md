@@ -1403,7 +1403,7 @@ Connected from:
 Connects to:
 
 - main (dynamodb-table)
-  - Settings: `profile: read-write`, `rows: ["LOGIN#*","USER#madeupuser","A#madeup1#STATE","A#madeup2#STATE","A#madeup1#OWN","A#madeup2#OWN","A#madeup4#STATE","A#madeup4#OWN","ADDR#madeup#*","USER#madeupbrowser","A#madeup3#STATE","A#madeup3#OWN"]`
+  - Settings: `profile: read-write`, `rows: ["LOGIN#*","USER#madeupuser","A#madeup1#STATE","A#madeup2#STATE","A#madeup1#OWN","A#madeup2#OWN","ADDR#madeup#*","USER#madeupbrowser","A#madeup3#STATE","A#madeup3#OWN"]`
   - Receives: `MAIN_TABLE_ARN`, `MAIN_TABLE_NAME`
 
 Limits. The function's code gets AWS credentials only by these, for the caller of each
@@ -1414,7 +1414,7 @@ invocation, and never those of its role, which can do all of the above:
   - `${issuer}` is the claim `iss` of the login token, which the API has checked
   - `${subject}` is the claim `sub` of the login token, which the API has checked
 - made-up: The caller's own login, the made-up user, and the made-up accounts with their addresses
-  - Allows, on main: `profile: read-write`, `rows: ["LOGIN#${issuer}#${subject}","USER#madeupuser","A#madeup1#STATE","A#madeup2#STATE","A#madeup1#OWN","A#madeup2#OWN","A#madeup4#STATE","A#madeup4#OWN","ADDR#madeup#*"]`
+  - Allows, on main: `profile: read-write`, `rows: ["LOGIN#${issuer}#${subject}","USER#madeupuser","A#madeup1#STATE","A#madeup2#STATE","A#madeup1#OWN","A#madeup2#OWN","ADDR#madeup#*"]`
   - `${issuer}` is the claim `iss` of the login token, which the API has checked
   - `${subject}` is the claim `sub` of the login token, which the API has checked
 
@@ -1442,7 +1442,7 @@ Connected from:
 - jobs (lambda)
   - Settings: `profile: read-write`, `rows: ["A#*"]`
 - made-up-rows (lambda)
-  - Settings: `profile: read-write`, `rows: ["LOGIN#*","USER#madeupuser","A#madeup1#STATE","A#madeup2#STATE","A#madeup1#OWN","A#madeup2#OWN","A#madeup4#STATE","A#madeup4#OWN","ADDR#madeup#*","USER#madeupbrowser","A#madeup3#STATE","A#madeup3#OWN"]`
+  - Settings: `profile: read-write`, `rows: ["LOGIN#*","USER#madeupuser","A#madeup1#STATE","A#madeup2#STATE","A#madeup1#OWN","A#madeup2#OWN","ADDR#madeup#*","USER#madeupbrowser","A#madeup3#STATE","A#madeup3#OWN"]`
 - may-listen (lambda)
   - Settings: `profile: read-only`, `rows: ["LOGIN#*"]`
 

@@ -4,18 +4,11 @@
 package madeup
 
 const (
-	// Account is the one that the tests are a member of, and use but for what ProofAccount is for.
+	// Account is the one that the tests are a member of.
 	Account = "madeup1"
 	// OtherAccount is there to be refused: nobody is a member of it.
 	OtherAccount = "madeup2"
-	// ProofAccount is the one for the proof of search with many messages, which would change what the other tests find in
-	// theirs. They are in it only once somebody has run that.
-	ProofAccount = "madeup4"
-	// ProofAccountName is what it is called.
-	ProofAccountName = "Search proof"
-	// ProofAddress is the one that it owns.
-	ProofAddress = "proof@madeup.example"
-	// User is who the logins for tests belong to. It is a member of Account and ProofAccount.
+	// User is who the logins for tests belong to. It is a member of Account.
 	User = "madeupuser"
 	// UserName is what it is called.
 	UserName = "Sam Sample"
