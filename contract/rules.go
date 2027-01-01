@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 )
 
 // maxOwnVariables is how many variables a message may have, besides suspect and automatic.
@@ -40,6 +41,15 @@ func envelopeRules(e Envelope) error {
 
 // manifestRules has the rules that the schema can't say.
 func manifestRules(m Manifest) error {
+	ofVariables, err := variableRules(m.Variables)
+	if err != nil {
+		return err
+	}
+	for _, name := range ofVariables {
+		if _, ok := m.Words["en"][name]; !ok {
+			return broken("/words/en/"+name, "required, as the type has variables")
+		}
+	}
 	placeholders := Phrases()
 	for _, language := range slices.Sorted(maps.Keys(m.Words)) {
 		path := "/words/" + language
@@ -49,10 +59,46 @@ func manifestRules(m Manifest) error {
 		}
 		phrases := m.Words[language]
 		for _, name := range slices.Sorted(maps.Keys(phrases)) {
+			isOfVariables := slices.Contains(ofVariables, name)
+			if !isOfVariables && name != PhraseName && name != PhraseCount {
+				return broken(path, "only name, count, and about and the phrases of the type's variables if it has any")
+			}
 			if err := checkPhrase(path+"/"+name, tag, phrases[name], placeholders[name]); err != nil {
 				return err
+			}
+			// Core gives rule editors these as they are, and not as ICU MessageFormat.
+			isAsIs := isOfVariables || name == PhraseName && len(ofVariables) > 0
+			if isAsIs && (strings.ContainsAny(phrases[name], "{}") || strings.Contains(phrases[name], "''")) {
+				return broken(path+"/"+name, "no {, } or double apostrophe")
 			}
 		}
 	}
 	return nil
+}
+
+// variableRules checks a type's variables, and gives the names of the phrases that they need.
+func variableRules(variables []Variable) (phrases []string, err error) {
+	if len(variables) == 0 {
+		return nil, nil
+	}
+	phrases = []string{PhraseAbout}
+	had := map[string]bool{VariableSuspect: true, VariableAutomatic: true}
+	for i, v := range variables {
+		path := fmt.Sprintf("/variables/%d", i)
+		if had[v.Key] {
+			return nil, broken(path+"/key", "another key than suspect, automatic and those of the other variables")
+		}
+		had[v.Key] = true
+		if (v.Kind == KindChoice) != (len(v.Values) > 0) {
+			return nil, broken(path, "values for a choice, and for nothing else")
+		}
+		phrases = append(phrases, PhraseVariable(v.Key), PhraseAboutVariable(v.Key))
+		for j, value := range v.Values {
+			if slices.Contains(v.Values[:j], value) {
+				return nil, broken(fmt.Sprintf("%s/values/%d", path, j), "another value than those before it")
+			}
+			phrases = append(phrases, PhraseValue(v.Key, value))
+		}
+	}
+	return phrases, nil
 }

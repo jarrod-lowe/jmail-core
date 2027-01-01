@@ -44,6 +44,7 @@ type World struct {
 	stored  int
 	Config  aws.Config
 	Files   *awstest.Bucket
+	Rows    http.Handler // the DynamoDB that Config leads to
 }
 
 // New makes one with no messages.
@@ -55,7 +56,7 @@ func New(t testing.TB, account string) *World {
 // NewOn makes one whose rows are in this DynamoDB, or stand-in for it.
 func NewOn(t testing.TB, account string, dynamo http.Handler) *World {
 	t.Helper()
-	w := &World{t: t, account: account, Files: awstest.NewBucket()}
+	w := &World{t: t, account: account, Files: awstest.NewBucket(), Rows: dynamo}
 	w.Config = awstest.New(t, dynamo, w.Files).Config()
 	w.Put(rows.SettingsItem(account, rows.Settings{Name: "Made up", Language: "en"}))
 	return w

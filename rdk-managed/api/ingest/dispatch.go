@@ -121,7 +121,7 @@ func New(calls Calls, reader *limits.Reader[events.APIGatewayV2HTTPRequest]) (*h
 			Parameters: []httpapi.Parameter{
 				{Name: "type", In: "path", Field: "Type"},
 			},
-			Body:    &httpapi.Body{ContentType: "application/json", MaxBytes: 1492537},
+			Body:    &httpapi.Body{ContentType: "application/json", MaxBytes: 1204819},
 			Request: "request.PutManifest",
 			Call: func(ctx context.Context, in *httpapi.Input) (httpapi.Reply, error) {
 				var request PutManifestRequest

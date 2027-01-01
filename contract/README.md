@@ -37,13 +37,13 @@ func TestManifest(t *testing.T) {
 
 Core checks it again when the type registers. Only core can see that `audience` has changed.
 
-`Phrases` lists the phrases that a type must have in `en`, and their placeholders. `CheckPhrase` checks one phrase that
+`Phrases` lists the phrases that a type must have in `en`, with those of its `variables`, and their placeholders. `CheckPhrase` checks one phrase that
 is in no manifest, such as core's own, by the same rules, which are in [phrase.go](phrase.go).
 
 ## Changing it
 
 1. Within version 1, only add optional fields. A new limit, or a tighter one, breaks a type that already sends more.
-   So does a new phrase that `en` must have. Core must know a new field of the manifest before a type sends it.
+   So does a new phrase that `en` must have, unless it comes with a new field, as those of `variables` do. Core must know a new field of the manifest before a type sends it.
 2. Change the schema and the Go type together. A test fails if they differ.
 3. Add a sample to [testdata](testdata/). A bad one breaks one thing, which `bad.json` beside it names. `beyondSchema`
    there means that only Go finds it, and the schema doesn't.

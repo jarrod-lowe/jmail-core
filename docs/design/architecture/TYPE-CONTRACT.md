@@ -42,11 +42,10 @@ sends it.
 - **Sending the same one again changes nothing.**
 - **If a stored one can't be read,** clients get the other types without it, and core logs an error with the type's name.
 
-**Core keeps no copy of a manifest in memory.** `ingest` reads the type's from the table for each `prepare` and
-`commit`, and `api` reads them all for `startup` and `words`. Both get the latest (2026-12-30). So a new manifest counts
-from the next call on. (**This supersedes**
-re-reading them all every 5 minutes, with an extra read before core drops a [variable](#variables) that it doesn't
-know.)
+**Core keeps no copy of a manifest in memory.** `ingest` reads the type's from the table for each `prepare` and `commit`,
+and `api` reads them all for `startup`, `words`, `rule-parts` and a rule that is saved. Both get the latest (2026-12-30). So
+a new manifest counts from the next call on. (**This supersedes** re-reading them all every 5 minutes, with an extra read
+before core drops a [variable](#variables) that it doesn't know.)
 
 ```json
 {
@@ -58,24 +57,38 @@ know.)
   "addressKinds": ["email"],
   "detailSchema": "email/1",
   "summarise": true,
+  "variables": [
+    { "key": "scan", "kind": "choice", "values": ["clean", "spam", "virus", "unsure", "unchecked"] },
+    { "key": "list", "kind": "text" }
+  ],
   "words": {
     "en": {
       "name": "Email",
-      "count": "{count, plural, one {# email} other {# emails}}"
+      "count": "{count, plural, one {# email} other {# emails}}",
+      "about": "Gives what only an email has: its mailing list, and what the checks for spam and viruses found.",
+      "variable.scan": "scan",
+      "about.variable.scan": "What the checks for spam and viruses found. It is unsure if they couldn't tell, and unchecked if one didn't work.",
+      "variable.scan.clean": "clean",
+      "variable.scan.spam": "spam",
+      "variable.scan.virus": "virus",
+      "variable.scan.unsure": "unsure",
+      "variable.scan.unchecked": "unchecked",
+      "variable.list": "list",
+      "about.variable.list": "The ID of the mailing list that it says it is from, such as club.example.com. Missing if it isn't from one."
     }
   }
 }
 ```
 
-**That is all that a manifest can have now.** Only `addressKinds` and `detailSchema` may be left out: `addressKinds` for a
-type with no addresses. **Unknown fields are refused, at every level,** and so are unknown phrases, or a misspelt one
+**That is all that a manifest can have now.** Only `addressKinds`, `detailSchema` and [`variables`](#variables) may be left out:
+`addressKinds` for a type with no addresses. **Unknown fields are refused, at every level,** and so are unknown phrases, or a misspelt one
 would pass. So core must know a new field before any type sends it.
 
 **The request is the manifest, and the answer is 204 with no body.** If core refuses it, the answer names the place:
 
 | Status, `kind` | When | `fields` |
 | --- | --- | --- |
-| 400 `invalidRequest` | It breaks the contract. Or its `type` isn't the one in the path, so that a type can't register as another | The place in the manifest, such as `/words/en/count` or `/type` |
+| 400 `invalidRequest` | It breaks the contract. Or its `type` isn't the one in the path, so that a type can't register as another. Or that is [the name of a module of core's](MODULES.md#the-manifest), or one that is kept for rules | The place in the manifest, such as `/words/en/count` or `/type` |
 | 409 `conflict` | The type is registered with another `audience` | `/audience` in the body |
 
 ### Fields that come later
@@ -91,27 +104,12 @@ now is refused. For email they are as below. `sends` and `untilDone`, in the tab
   },
   "actions": ["send"],
   "settings": false,
-  "variables": [
-    { "key": "list", "kind": "text" },
-    { "key": "reason", "kind": "choice", "values": ["ci_activity", "review_requested"] },
-    { "key": "scan", "kind": "choice", "values": ["clean", "spam", "virus", "unsure", "unchecked"] }
-  ],
   "words": {
     "en": {
       "create": "Write an email",
       "finish": "Send email",
       "replyTo": "Reply by email to {name}",
-      "replyAll": "{count, plural, one {Reply by email to # person} other {Reply by email to # people}}",
-      "variable.list": "Mailing list",
-      "variable.reason": "Reason",
-      "variable.reason.ci_activity": "Pipeline",
-      "variable.reason.review_requested": "Review asked for",
-      "variable.scan": "Spam and virus check",
-      "variable.scan.clean": "Clean",
-      "variable.scan.spam": "Spam",
-      "variable.scan.virus": "Virus",
-      "variable.scan.unsure": "Not sure",
-      "variable.scan.unchecked": "Couldn't be checked"
+      "replyAll": "{count, plural, one {Reply by email to # person} other {Reply by email to # people}}"
     }
   }
 }
@@ -120,7 +118,8 @@ now is refused. For email they are as below. `sends` and `untilDone`, in the tab
 ### What the fields say
 
 Core passes the public parts to clients at startup: everything above except `contractVersion`, `detailSchema`,
-`summarise` and `words`, which has [its own call](PROTOCOL.md#languages). **A client names no type either.** The
+`summarise`, `variables`, which [an editor of rules](RULES.md#what-a-rule-can-be-made-of) gets, and `words`, which has [its own
+call](PROTOCOL.md#languages). **A client names no type either.** The
 manifest says enough to handle any type, so a new one needs no client release. A client may do more with a `detail` it
 knows.
 
@@ -151,14 +150,28 @@ Details of a message that a [rule](RULES.md) can match. Core never reads `detail
 so a type hands these over separately. **They make the type a [module](MODULES.md#a-message-types-own) like any
 other,** registered in the same way. The difference is that it has read the message already, so core never calls it.
 
-**A type's own** are read in a rule with `run` and the type's name, as in `run` email, which gives `email.reason`:
+**A type's own** are read in a rule with `run` and the type's name, as in `run` email, which gives `email.scan`. Built in 6.13:
 
-- **The manifest lists them:** a `key`, a `kind` (`text`, `choice`, `address`, `yesNo`, `number`
-  or `date`, a day such as `2027-02-14`), and for a `choice` the
-  values that have a name. Its `words` name each one. A value without a name has only itself.
-- **Each message carries its own** in the envelope: `"variables": { "reason": "ci_activity" }`. At most 20, of 500
-  characters each. One the manifest doesn't list is dropped, not refused.
-- One added to a manifest later exists only on messages that arrive after that.
+- **The manifest lists them, at most 20:** a `key`, a `kind`, and for a `choice` all its `values`, at most 50. A kind is `text`,
+  `choice`, `yesNo` or `number`. `address` and `date`, a day such as `2027-02-14`, come when something needs them. A key and a
+  value are a small letter and then up to 39 letters and digits.
+- **Its `words` name each one,** with a sentence on it for [an editor of rules](RULES.md#what-a-rule-can-be-made-of):
+
+| Phrase | Is |
+| --- | --- |
+| `about` | A sentence on all of them together |
+| `variable.<key>` | The name of one |
+| `about.variable.<key>` | A sentence on it |
+| `variable.<key>.<value>` | The name of a value of a choice |
+
+- **`en` needs all of these,** and a type with no variables can't have any. Core hands them on as they are, so they are plain text
+  with no placeholder, `{`, `}` or `''`. The same goes for the `name` of a type that has variables, as it is the module's.
+- **Each message carries its own** in the envelope: `"variables": { "scan": "clean" }`. At most 20, of 500 characters each.
+- **Core leaves out one that isn't as the manifest says, and stores the message.** That is one that isn't listed, is of another
+  kind, or is a value that the choice doesn't have. It logs an error with the names, and no value, as a stranger could have
+  written that. That a choice could have a value without a name is **superseded**.
+- **One that is added to a manifest later exists only on messages that arrive after that** (the owner, 2027-01-01). Nothing fills in
+  the older ones.
 
 **Two are common to every type,** and read with `run` message, as `message.suspect` and `message.automatic`. Core names
 and words them, so no manifest lists them or uses their names. One that is left out is `false`:
@@ -184,7 +197,7 @@ with the service it belongs to, and no two repos have to change together.
 - **`words` is keyed by language tag** (BCP 47, such as `en`, `mi` or `pt-BR`): a language, and maybe a script and a
   region. Only the canonical form is taken, so `en-us` is refused, as `en-US` would be the same language twice.
 - **`en` is required and must be complete,** or registration fails. Any other language may leave phrases out. A type's
-  phrases are `name` and `count` for now. The fields that come later add more.
+  phrases are `name`, `count` and those of [its variables](#variables). The fields that come later add more.
 - **Core fills the gaps, phrase by phrase:** the language asked for, then the same without its region, then
   `en`. So `zh-Hant-TW` falls back to `zh-Hant`, but not to `zh`, which may be another script. Services will gain languages
   at different times, so a screen may be mixed for a while.
@@ -379,7 +392,7 @@ Clients treat it as opaque. Because it is fixed by the content, file names and r
   [the schema](../../../contract/schemas/v1/envelope.json). A type must trim to these and set `truncated`, not have the
   message refused.
 - `ingest` reads `content.json` before committing, and checks its shape. S3 has checked its hash. It also counts
-  its chunks, with the same code that `enrich` will use. That count is what search windows rely on.
+  its chunks, with the same code that `enrich` uses. That count is what search windows rely on.
 - An upload refused because the file exists is a success. [`typekit`](../../../typekit/README.md) handles that, and any
   retry.
 

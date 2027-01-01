@@ -12,7 +12,7 @@ or a rule instead.
 (the owner, 2026-12-28). [A spike](../../../spikes/rules/README.md) has run this design on invented mail. What it
 couldn't prove is [at the end](#still-open). It is all proposed, except where it names the owner.
 
-**Built so far** (5.3, and part of 6.14): the list for a message that arrives, with six of [its starting
+**Built so far** (5.3, and part of 6.14): the list for a message that arrives, with seven of [its starting
 rules](#the-starting-rules), and the rules [after everything](#after-everything). The engine is
 `internal/kernel/rules/rules.go`, and the rules are in two data files beside it. [The modules](MODULES.md#the-registry) are
 listed in `internal/kernel/modules`, and the actions are in
@@ -33,9 +33,11 @@ agreed earlier that day, that every account runs the rules in core's own file:
 The owner also agreed on 2026-12-31 that until later steps need more:
 
 - **There are all the [comparisons](#conditions),** but only the actions `joinThread`, `moveThread`, `labelThread`,
-  `unlabelThread` and [`setMessage`](#setting-a-field-of-the-message), and the modules `message`, `findThread`,
-  `thread` and, since 5.8, [`github`](MODULES.md#github). They don't give `type`, `text`, `hasFile`, `arrived`,
-  `canSummarise`, `isNew` or `hasOpen` yet, and of a timer only `next`. A step with anything unknown ends its rule, and is logged with the rule's ID.
+  `unlabelThread` and [`setMessage`](#setting-a-field-of-the-message), and the modules `message`, `findThread`, `thread`,
+  since 5.8 [`github`](MODULES.md#github), and since 6.13 [each type's own](MODULES.md#a-message-types-own). They don't give
+  `type`, `text`, `hasFile`, `arrived`, `canSummarise`, `isNew` or `hasOpen` yet, and of a timer only
+  `next`. A step with anything unknown ends its rule, and is logged with the rule's ID. In a rule for a message, a `run` is the
+  exception: with a name that nothing has, it gives nothing, as a type may have gone (6.13).
 - **If the rules' code crashes, an error is logged,** and there is no alarm until step 8.5.
 - **The row of a message says which rule chose its thread, `threadBy`, and which its place, `placeBy`.** Each is `core` for a
   rule after everything. If its thread stayed where it was, there is no `placeBy`.
@@ -395,12 +397,16 @@ action appears by itself.
 - **The `version` is a hash of all of it in every language,** and also the reply's `ETag`. `Cache-Control: private, no-cache` lets a
   client keep the reply if it asks each time whether that is current, and core then answers with an empty 304. A browser does this by
   itself. Startup gives the version too, for a client that keeps its own copy.
-- **It is worked out for each request,** from lists in the code. It reads no table, and took about 0.2 ms in a
-  benchmark. Keeping it in S3 was considered: AWS's HTTP API can't forward to a private bucket, and a type's own values (6.13) are only
-  known once the type registers.
+- **It is worked out for each request,** from lists in the code, which took about 0.2 ms in a benchmark, and from what the
+  types of message registered with, which is one query (6.13). That it reads no table is **superseded**. Keeping it in S3
+  was considered: AWS's HTTP API can't forward to a private bucket, and a type's own values are only known once the type
+  registers.
+- **A type's own values are one more module, in the type's own words** (6.13). A new word in any language changes the `version`, as
+  a release would. If a type stops giving a value, a rule that uses it stays as it was, and finds the value missing. Core
+  checks it again only when its steps change, or when it is turned on.
 - **`internal/kernel/ownrules/parts.go` has the lists, and `parts.json` the phrases.** Tests fail if anything has no phrase, if a
   module or an action is for no event, or if the checks refuse what the lists offer, or take what they don't.
-- **Later steps only add to it:** dates and `day` with timers by rule (6.20), a type's own values as one more module (6.13), and the
+- **Later steps only add to it:** dates and `day` with timers by rule (6.20), and the
   other events.
 
 ## Values
@@ -1201,7 +1207,6 @@ reading](#how-rules-are-shown-here):
 | Suspect mail | `run` message; `if` `message.suspect` is true; `joinThread thread=new`; `moveThread thread=joinThread.thread place=spam`; `stop` |
 | GitHub (5.8) | `run` message; `if` `message.from` is `"notifications@github.com"`; `setMessage senderKind=notification`; `run` [github](MODULES.md#github); `setMessage about=github.about` |
 | Blocked senders | `run` message; `run` contacts, `email=message.claimedFrom`; `if` `contacts.labels` contains Blocked; `joinThread thread=new`; `moveThread thread=joinThread.thread place=spam`; `stop` |
-| [Doubtful mail](#doubtful-mail), **turned off** | `run` email; `if` `email.scan` is `["unsure", "unchecked"]`; `joinThread thread=new`; `moveThread thread=joinThread.thread place=spam`; `stop` |
 | [Spam check](#spam-check), later | `run` message; `if` `message.type` is email; `run` contacts, `email=message.from`; `if` `contacts.id` missing; `run` spam; `if` `spam.score` atLeast 90; `joinThread thread=new`; `moveThread thread=joinThread.thread place=spam`; `stop` |
 | Replies to you | `run` findThread; `if` `findThread.youWrote` is true; `joinThread thread=findThread.thread` |
 | More spam | `run` message; `run` findThread; `run` thread, `thread=findThread.inSpam`; `if` `thread.onlyFrom` is `message.from`; `joinThread thread=findThread.inSpam` |
@@ -1252,7 +1257,7 @@ reading](#how-rules-are-shown-here):
   to add it.
 - **"Out of Spam":** when you answer something in `spam`, the thread stays there, and is deleted with your answer in it.
 
-**The order matters too,** and core refuses none of these: a rule that joins above "Blocked senders", "Doubtful mail"
+**The order matters too,** and core refuses none of these: a rule that joins above "Blocked senders"
 or "Spam check", as spam can then take a real thread to `spam` with it; a `stop` above "Back again", as an answer can
 then stay unannounced in `archive` or a waiting place; a rule that moves, below "Notify", or below "Keep for 30 days";
 a rule that acts on `message.thread`, above "Join"; a `stop` above a rule that says `summariser=none`, as nothing it
@@ -1299,11 +1304,11 @@ SES scans each email for spam and viruses, and sometimes can't tell, or can't sc
 through.
 
 - **A rule decides what becomes of it, not the email code** (the owner, 2026-12-30), which only [says what SES
-  found](EMAIL.md#what-email-supplies), in `email.scan`. Any other rule can use it too, to label such mail, say.
-- **It is in a new account, but turned off** (the owner, 2026-12-30), so such mail arrives like any other. No other
-  starting rule is. How often SES isn't sure isn't known, and turned on it could hide real mail.
-- **To check before it is built:** how often that is, by counts only, from the results that `ses-mail` [keeps for each
-  email](SES-MAIL-CHANGES.md#8-send-stored-events-again).
+  found](EMAIL.md#what-email-supplies), in `email.scan`.
+- **No starting rule is about it** (the owner, 2027-01-01). SES was unsure of none of 9,337 real emails in three months. So such
+  mail arrives like any other. That a new account has a rule "Doubtful mail", turned off, is **superseded**.
+- **Anybody can write such a rule** (6.13): `run` email; `if` `email.scan` is `["unsure", "unchecked"]`; `joinThread thread=new`;
+  `moveThread thread=joinThread.thread place=spam`; `stop`. It belongs above every rule that joins. A test has it.
 
 ### Spam check
 

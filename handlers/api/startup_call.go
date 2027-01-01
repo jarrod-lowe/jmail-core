@@ -63,7 +63,7 @@ func (h *Handler) Startup(
 	if err != nil {
 		return nil, err
 	}
-	ruleParts, err := h.rulePartsVersion()
+	ruleParts, err := h.rulePartsVersion(manifests)
 	if err != nil {
 		return nil, err
 	}

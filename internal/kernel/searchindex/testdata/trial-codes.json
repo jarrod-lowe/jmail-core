@@ -1,0 +1,1290 @@
+[
+{
+"text": "",
+"codes": ""
+},
+{
+"text": "Ref: B-213 please",
+"codes": "b-213 b213 b 213"
+},
+{
+"text": "Your order 113-4829301-2217465 has shipped",
+"codes": "113-4829301-2217465 11348293012217465 1134829301 113 4829301 2217465"
+},
+{
+"text": "flight NZ0103 departs",
+"codes": "nz0103 nz 0103"
+},
+{
+"text": "write to jane.doe+billing@example.co.nz today",
+"codes": "jane.doe+billing@example.co.nz jane.doe+billing jane.doe example.co.nz example"
+},
+{
+"text": "Total $1,250.00 due",
+"codes": "1250 1250.00"
+},
+{
+"text": "hello world B-213 B-213",
+"codes": "b-213 b213 b 213"
+},
+{
+"text": "It cost £ 12, or €3,400.5, or ¥1000000.",
+"codes": "12 3400 1000000"
+},
+{
+"text": "1.5 12 1234 12345 123.45 1-2 2027-01-01 10/12",
+"codes": "12345 1-2 12 1 2 2027-01-01 20270101 202701 2027 01 10/12 1012 10"
+},
+{
+"text": "v1.2.3 build-7a/9.x end.",
+"codes": "v1.2.3 v123 v12 v1 2 3 v 1 build-7a/9.x build7a9x build7a9 build 7a 9 x 7 a"
+},
+{
+"text": "abc-é1 hello é12 é-12b foo_1 1_foo a-b-c_2 x-1é",
+"codes": "abc 12b 12 b a-b ab a x"
+},
+{
+"text": "well-é1 and no-é more/ 5",
+"codes": "well"
+},
+{
+"text": "A.B-3.é",
+"codes": "a.b-3 ab3 ab a b 3"
+},
+{
+"text": "ABC-DEF GH-IJ9 k.l.m",
+"codes": "gh-ij9 ghij9 gh ij9 ij 9"
+},
+{
+"text": "..a@b.c.. _x@y-z.com a@b",
+"codes": "a@b.c a b.c b _x@y-z.com _x y-z.com y-z"
+},
+{
+"text": "Ünï@bücher.example $٣ ５５５５５ x٣ ²2",
+"codes": "ünï@bücher.example ünï bücher.example bücher ٣"
+},
+{
+"text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1",
+"codes": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 1"
+},
+{
+"text": "3M's 4x4 iPhone17pro 2FA/3DS-9",
+"codes": "3m 3 m 4x4 4 x iphone17pro iphone 17 pro 2fa/3ds-9 2fa3ds9 2fa3ds 2fa 3ds 9 2 fa ds"
+},
+{
+"text": "$1,23 $1,234,56.78 $5.5 $ 7 $ 8 $ 9",
+"codes": "1 1234 5 7 8 9"
+},
+{
+"text": "line\nB-1\r\nC-2\tD-3",
+"codes": "b-1 b1 b 1 c-2 c2 c 2 d-3 d3 d 3"
+},
+{
+"text": "x@y.z1-5 INV-00042/B (INV-00043) #AB12#",
+"codes": "x@y.z1-5 x y.z1-5 y inv-00042/b inv00042b inv00042 inv 00042 b inv-00043 inv00043 00043 ab12 ab 12"
+},
+{
+"text": "-5 .5 /5 5- 5. 5/ a- a. 1-a",
+"codes": "1-a 1a 1 a"
+},
+{
+"text": "é ,\n211a,xéB.٣x$",
+"codes": "211a 211 a"
+},
+{
+"text": "- _/a__/-éé$1'@,٣.",
+"codes": "1"
+},
+{
+"text": ".\n_1xéaé9é٣/",
+"codes": ""
+},
+{
+"text": ".'é.+-.é_B1B+_٣x\n@2/1./+_-$",
+"codes": "2/1 21 2 1"
+},
+{
+"text": "9@x/@ B._9'. @-é+aB$1é@a@é@2",
+"codes": "1 b"
+},
+{
+"text": "'1é'/+é2_,'-@9a$B+-$$é9 +/.",
+"codes": "9a 9 a"
+},
+{
+"text": " BBB-'2'Bx\n9.@",
+"codes": ""
+},
+{
+"text": " ٣é",
+"codes": ""
+},
+{
+"text": "/\n/.+.\nB..+../\n/BB__.٣/.._2",
+"codes": ""
+},
+{
+"text": "B@9 9,B\n,1./9-@é\n@.٣/",
+"codes": ""
+},
+{
+"text": "@,\n1_/B,'2_B-+9\n,,",
+"codes": ""
+},
+{
+"text": "a/-a'_ ,,.xB/-",
+"codes": ""
+},
+{
+"text": "@x\n٣+a1B' \nx_'2B$1٣aé$11x+,/é,.\n, 1 '$٣",
+"codes": "1٣ 11 ٣ a1b a 1 b 2b 2 11x x"
+},
+{
+"text": ".+1/é\n. x-$--2@\n@_xa-aé x \n'",
+"codes": ""
+},
+{
+"text": "٣1٣..é$.-aB'@x+9é٣+''+,2_'$@2.1",
+"codes": ""
+},
+{
+"text": "2'-é$/9$'11,-@$@-éa'a٣1$ --9\n91 -\n.'é,'",
+"codes": ""
+},
+{
+"text": "\n.é$.@x٣+,٣,@é+.",
+"codes": ""
+},
+{
+"text": "a_-x+x'$,,'a2٣1+$'é1_\n.\n'12.1é2B-,9'xx",
+"codes": ""
+},
+{
+"text": "a٣.- /B@1 _Bé'-2.",
+"codes": ""
+},
+{
+"text": "1x$ax2٣.2",
+"codes": "1x 1 x"
+},
+{
+"text": "é\n٣1,--_٣,xé,@",
+"codes": ""
+},
+{
+"text": ",B.a_aé21- ",
+"codes": "b"
+},
+{
+"text": "a..xa\nx-+,@-٣9/ \n'$é.'B/_99é\n@1.@ B'@٣\n",
+"codes": "b"
+},
+{
+"text": "1-B\n٣x'.B/1@'2é ٣٣a1.'_",
+"codes": "1-b 1b 1 b b/1 b1"
+},
+{
+"text": "aBa\n2/$.$é,',B-.\n1٣٣éxé/.@-/a\n._@..@'/__",
+"codes": ""
+},
+{
+"text": "1a,_'é2'@1-'1/_/\n @a+9/-1.٣  @é99",
+"codes": "1a 1 a"
+},
+{
+"text": "1-a-/_B9@@",
+"codes": "1-a 1a 1 a"
+},
+{
+"text": "$--/BB-B_\n /2,\n'x\nx@$.,BB-2$.é.$9/'$,$x",
+"codes": "9 bb-2 bb2 bb 2"
+},
+{
+"text": "./$-x/aa",
+"codes": ""
+},
+{
+"text": "/é@x\nBé,",
+"codes": ""
+},
+{
+"text": "2,'+$$a+2+a",
+"codes": ""
+},
+{
+"text": "/ @é'xB1\n-٣B-'.'@'aa,..92'B",
+"codes": "xb1 xb 1"
+},
+{
+"text": "-'é..@x$-",
+"codes": ""
+},
+{
+"text": "x9$_'@xBx2$9/\n\n 1'/-2x2",
+"codes": "9 x9 x xbx2 xbx 2 2x2"
+},
+{
+"text": "Bx$1B'2x-_'Bé\n_/\né٣B2é.Ba$٣'$1/.1.Bé//-",
+"codes": "1 ٣ 1b b 2x 2 x"
+},
+{
+"text": "11aaé٣٣٣.11٣@",
+"codes": ""
+},
+{
+"text": "/٣xBB12.2 ٣",
+"codes": ""
+},
+{
+"text": "٣@_299 9'1'a-B_x.é9$2",
+"codes": "2 a"
+},
+{
+"text": "$x+.'+-\n9xa9x9/_99'+@-é-@é@/x\n'é_$",
+"codes": "9xa9x9 9 xa x"
+},
+{
+"text": "@ .@/-+ éB٣",
+"codes": ""
+},
+{
+"text": "B",
+"codes": ""
+},
+{
+"text": "x",
+"codes": ""
+},
+{
+"text": "..$,,.+.é٣1@",
+"codes": ""
+},
+{
+"text": " -B",
+"codes": ""
+},
+{
+"text": "a,-.Bx.$@٣$2a$$ ,9/\n$9.x1,-",
+"codes": "2 9 2a a 9.x1 9x1 x1 x 1"
+},
+{
+"text": "+,٣/a1",
+"codes": "a1 a 1"
+},
+{
+"text": " 22++$.@,é, @,٣1\n.$",
+"codes": ""
+},
+{
+"text": "9'-.é @xB٣.'-\n.",
+"codes": ""
+},
+{
+"text": "$.+.x \na.$\n_/2@$2_x9\n'2\n,\n$'٣B._9'",
+"codes": "2"
+},
+{
+"text": "x-a+9é2Ba.@2",
+"codes": ""
+},
+{
+"text": "@+9._B1B+ ..\nx1x'--/a",
+"codes": "x1x x 1"
+},
+{
+"text": "٣/.a٣\n@$_9,92",
+"codes": ""
+},
+{
+"text": " '__ B@B,1/.B\n,$112+.٣",
+"codes": "112"
+},
+{
+"text": " -2B-+x٣\n+$9..__9a_,9@é -",
+"codes": "9 2b 2 b"
+},
+{
+"text": "/-,x2-'/x1x1éa1٣+ ٣a__// _9,_٣_a ",
+"codes": "x2 x 2"
+},
+{
+"text": "$'-\n'@/\n.--@B//x+٣@2'-$9٣.",
+"codes": "9٣"
+},
+{
+"text": "$@1+\n__2 _+'٣\n+1_$x 'é'a-,٣-,",
+"codes": ""
+},
+{
+"text": "-B@..,x-/\n+é,_@./B9Bx/B٣\n@_B2$B",
+"codes": "b9bx b 9 bx"
+},
+{
+"text": ".$.$+$,9a,22\n._-+٣$$9 -2é'",
+"codes": "9 9a a"
+},
+{
+"text": "21\nxB_'/a.._\n-a 2._x+1@_x+-a@___,",
+"codes": ""
+},
+{
+"text": "B9'-._9 .9  \n'_. ,.+٣+",
+"codes": "b9 b 9"
+},
+{
+"text": "-\n٣-é$_1+٣'٣/éx,_x+٣@B@'+$x$2..'$'1_.",
+"codes": "2"
+},
+{
+"text": "é.٣-9,.,é@2_+//\n \n9-1_'a2@,@$",
+"codes": "a2 a 2"
+},
+{
+"text": "1'٣B+$-$$",
+"codes": ""
+},
+{
+"text": "$٣x x+",
+"codes": "٣"
+},
+{
+"text": "٣'\n-2@.2xé+9--.+/.2xaé-x.'@2٣",
+"codes": ""
+},
+{
+"text": "@. B$٣é-+ é/-'1",
+"codes": "٣"
+},
+{
+"text": "@1a22'1-9_-B@@_+\n2 ٣@é'_éB٣ax+_a٣$",
+"codes": "1a22 1 a 22"
+},
+{
+"text": "_'Bxx",
+"codes": ""
+},
+{
+"text": "1\n.+٣\nx\n@9B٣/9-,9é'$\nB_2./x.$",
+"codes": ""
+},
+{
+"text": "/._.99+",
+"codes": ""
+},
+{
+"text": "- 1\n2,9 ",
+"codes": ""
+},
+{
+"text": ".9x---1_2_/é191",
+"codes": "9x 9 x"
+},
+{
+"text": ",+é٣,/1,++٣\n_é$/_/\n.x/\n@.2$\n",
+"codes": ""
+},
+{
+"text": "_.\nax2'.٣٣B'$+,",
+"codes": "ax2 ax 2"
+},
+{
+"text": "9a'é.21/./-- \né2B2٣/$9,_a@,/,é2.-é",
+"codes": "9 9a a"
+},
+{
+"text": " . _,,_/",
+"codes": ""
+},
+{
+"text": "@1_9٣'aé++$٣",
+"codes": "٣"
+},
+{
+"text": ",é.\n@1.,'a2a\nx$",
+"codes": "a2a a 2"
+},
+{
+"text": "2''..é$\nx/.,12$/x._ 2",
+"codes": ""
+},
+{
+"text": "'.\n- a  ٣ .12/é. 2",
+"codes": ""
+},
+{
+"text": "-9+a9\n9é..\n-',\n٣a.__'\n9-",
+"codes": "a9 a 9"
+},
+{
+"text": "B1@.٣9٣-",
+"codes": "b1 b 1"
+},
+{
+"text": "x2\n+.٣é @2\n+2-/ ,.,__ B$+aB@",
+"codes": "x2 x 2"
+},
+{
+"text": "\n9.-9-.2$٣٣_é''\n٣.,.-- /+2$9$B٣",
+"codes": "٣٣ 9"
+},
+{
+"text": "a٣$٣./',٣é'2a,٣22 9@éB\nB٣é\n٣é.",
+"codes": "٣ 2a 2 a"
+},
+{
+"text": "+/ a-.@9/2\n٣1é_é/'B9x/9x.٣BB.@.9B-'@",
+"codes": "9/2 92 9 2 b9x/9x b9x9x b9x 9x b x 9b"
+},
+{
+"text": "9-,@éB\n+_",
+"codes": ""
+},
+{
+"text": "\n_$a/.٣-@1'.",
+"codes": "a"
+},
+{
+"text": "1B",
+"codes": "1b 1 b"
+},
+{
+"text": "+é$-x92\nB.",
+"codes": "x92 x 92"
+},
+{
+"text": "@_@B2, ax-@//",
+"codes": "b2 b 2"
+},
+{
+"text": "/9B\n'",
+"codes": "9b 9 b"
+},
+{
+"text": "@",
+"codes": ""
+},
+{
+"text": "_.\na.,٣Bé/22,\n1٣.'++2.٣./_",
+"codes": ""
+},
+{
+"text": "$1+-٣٣",
+"codes": "1"
+},
+{
+"text": " $$@٣-é__",
+"codes": ""
+},
+{
+"text": "9éa91٣/9...29_2.-",
+"codes": ""
+},
+{
+"text": "é2-92",
+"codes": ""
+},
+{
+"text": ",B9/1/a,",
+"codes": "b9/1/a b91a b91 b9 1 a b 9"
+},
+{
+"text": "2_٣$9 _B2@19'\nB9x_1'\n",
+"codes": "9"
+},
+{
+"text": ".--.9$\n,\n 9..',,B",
+"codes": ""
+},
+{
+"text": ".\nx\n$-x2-\n2_",
+"codes": "x2 x 2"
+},
+{
+"text": "1",
+"codes": ""
+},
+{
+"text": "2٣é\né2٣+@",
+"codes": ""
+},
+{
+"text": "-$'9B+٣-9/@@-29٣.'@a91'$@x9'ax.@@'.٣,",
+"codes": "9b 9 b a91 a 91 x9 x"
+},
+{
+"text": "x--B-'",
+"codes": ""
+},
+{
+"text": ".a٣_$x2é2. 2.1'1a@xa_ ",
+"codes": "1a 1 a"
+},
+{
+"text": ".éB/1BB2\n@/x",
+"codes": "1bb2 1 bb 2"
+},
+{
+"text": ".xx@B-٣é_Bxéé@ ++@9.B+a/_\n/$",
+"codes": "++@9.b ++ 9.b 9 b"
+},
+{
+"text": "..@@_- '٣.,+ /é'$\n\n+9.'9",
+"codes": ""
+},
+{
+"text": "\né$a+1@B ,@.9٣,++é٣/B",
+"codes": ""
+},
+{
+"text": "/é$_B11 a$xx /_,'..9/é.-9B\n2x2$_9_1-",
+"codes": "9b 9 b 2x2 2 x"
+},
+{
+"text": "'@+9_,٣,1+2٣é19",
+"codes": ""
+},
+{
+"text": "@٣'B-\n..٣\n\n,1B٣+/é'@2x9a9_",
+"codes": ""
+},
+{
+"text": "$9Ba2'B_$921@-xB B'.",
+"codes": "9 921 9ba2 ba 2"
+},
+{
+"text": "1'\n,.Ba 1/9'+@B.1-\n$B2 ax٣B1'@٣@éB-.\n,\na",
+"codes": "+@b.1- + b.1- b 1/9 19 1 9 b2 2"
+},
+{
+"text": "_B,a-1a/9a٣2a/é2@- .B9_'xé1-٣+-''@é",
+"codes": "a-1a a1a a 1a 1"
+},
+{
+"text": "12é  x1@1 ,1٣,1a_.,9 $,+é ٣$.9,.-.x.x٣.",
+"codes": "x1 x 1"
+},
+{
+"text": "-/a9B1 Bé",
+"codes": "a9b1 a 9 b 1"
+},
+{
+"text": "/+é..9_.$+$\n$ aB_9. xB+'x+$@',_é21_\n",
+"codes": ""
+},
+{
+"text": ".B B a.9\nx$$٣",
+"codes": "٣ a.9 a9 a 9"
+},
+{
+"text": "B-@ .B.٣x'./",
+"codes": "b"
+},
+{
+"text": "$a. 1._a",
+"codes": ""
+},
+{
+"text": "@_",
+"codes": ""
+},
+{
+"text": "2/ +12",
+"codes": ""
+},
+{
+"text": ", .,-2$/2B_\n B1@'Bx_-@a+-_٣1x,$-@aaB",
+"codes": "b1 b 1"
+},
+{
+"text": "9aé''$+@$",
+"codes": ""
+},
+{
+"text": "@2..2+_$\n'é٣@1'٣-29٣@@B.é.BB ",
+"codes": ""
+},
+{
+"text": "٣,B@.$ \nx.",
+"codes": ""
+},
+{
+"text": ". .@9_'. x\n/x .",
+"codes": ""
+},
+{
+"text": "1/,2,./+é٣.٣a",
+"codes": ""
+},
+{
+"text": "\n1 +.,299$+'aé22,@_B+éBa",
+"codes": ""
+},
+{
+"text": ",B$@x/",
+"codes": ""
+},
+{
+"text": "2..٣.9٣.,a٣ ٣٣/'a  /9",
+"codes": ""
+},
+{
+"text": ",2",
+"codes": ""
+},
+{
+"text": ",+_@é1x++.1\n9\n. \n@+\n@x-a222_\n$",
+"codes": "x"
+},
+{
+"text": "9.a@a,.1B@x/x+12-é/$_'@'1/++.é.a..-\n_,_",
+"codes": "9.a 9a 9 a 1b 1 b"
+},
+{
+"text": "1,,@9/_.+ 9_a'@.1@_é@$٣+_+..,'-,+éx.'/a@",
+"codes": "٣"
+},
+{
+"text": "9٣é٣/\n",
+"codes": ""
+},
+{
+"text": "x2",
+"codes": "x2 x 2"
+},
+{
+"text": " 9\n٣x B -",
+"codes": ""
+},
+{
+"text": "x,BBé2$é_9é-٣.' ._\n@@٣,a٣/",
+"codes": ""
+},
+{
+"text": "é./.._x/ /-$+٣a+,-'_.9٣ _٣x/222.B-/_\n'_1",
+"codes": "222.b 222b 222 b"
+},
+{
+"text": "xé.B.é1aé$\n٣x..9B'x_-",
+"codes": "٣ b 9b 9"
+},
+{
+"text": "1/_,\n\n$é1.'9,.+.1_\n\n9.+x\n",
+"codes": ""
+},
+{
+"text": "a 2.,_٣ Bx,$2٣x/ a2_x'2\n29-\nBa",
+"codes": "2٣"
+},
+{
+"text": " ,\n.\n",
+"codes": ""
+},
+{
+"text": "_@Béé2@'٣+/$\n/.'٣Bx9a+_\n__x2\n'@/ a_.x/B",
+"codes": ""
+},
+{
+"text": "_.-/é\n9.9 9x2",
+"codes": "9x2 9 x 2"
+},
+{
+"text": "B\né.é٣'19.+9$'x",
+"codes": ""
+},
+{
+"text": "a",
+"codes": ""
+},
+{
+"text": "é.'_,_@1٣' .1129.x٣/,\n 1-+aé@'-Bx21",
+"codes": "bx21 bx 21"
+},
+{
+"text": "-@_a é99+_.x\na/B$x-9.",
+"codes": "x-9 x9 x 9"
+},
+{
+"text": "-x",
+"codes": ""
+},
+{
+"text": "\n '$\n٣\n$@_1٣٣'x..",
+"codes": "٣"
+},
+{
+"text": "._9@1-.,-1x@xB٣-9",
+"codes": "1x 1 x"
+},
+{
+"text": "B2B٣-_._x.1'é@x-2",
+"codes": "x-2 x2 x 2"
+},
+{
+"text": "/'/-\na.-92_\né \n_.",
+"codes": "a"
+},
+{
+"text": "-é9\na1....@/9_+é@ 9/$11_",
+"codes": "11 a1 a 1"
+},
+{
+"text": "$-+,,+9x' .٣a/,.'_@,,B٣x911@B $\nBé",
+"codes": "9x 9 x"
+},
+{
+"text": "é٣@$aéé+-@",
+"codes": ""
+},
+{
+"text": "B.+x٣- .é.-a",
+"codes": ""
+},
+{
+"text": "ax@_29BxéB+.٣9 ,9_\né.-'_+-aa1٣+ .B/,2/.",
+"codes": ""
+},
+{
+"text": "2 11+1+9'B٣,a9 B x'x-@.٣+,",
+"codes": "a9 a 9"
+},
+{
+"text": "29.9+é",
+"codes": ""
+},
+{
+"text": "٣'./- ",
+"codes": ""
+},
+{
+"text": "29./+@xax'.ax -٣-$\n",
+"codes": ""
+},
+{
+"text": " 2/B1@9$1/B",
+"codes": "1 2/b1 2b1 2 b1 b 1/b 1b"
+},
+{
+"text": "-$$٣,éaB+٣_@,9 .a22é@٣9__",
+"codes": "٣"
+},
+{
+"text": "1.+é٣'",
+"codes": ""
+},
+{
+"text": "+\n_'.\n2.",
+"codes": ""
+},
+{
+"text": "é1'B,'/2a_- /\n.a1B\nB2.1a\n٣٣1\n. -9_a",
+"codes": "a1b a 1 b b2.1a b21a b2 1a 2"
+},
+{
+"text": "@٣@/2,1'.x. \n.\n ٣ $$+.-.''9٣//1.é",
+"codes": ""
+},
+{
+"text": "1٣\n122.92+B//.2 '$éx'.xaaé",
+"codes": "b"
+},
+{
+"text": "2,  x1é1,$,٣\n/@-.\néB'",
+"codes": ""
+},
+{
+"text": "2._x_+é+٣..@B.9@9 aéa.-a1.a.x@٣2/1'",
+"codes": "2._x_+é+٣..@b.9 2._x_+é+٣.. 2._x_ b.9 b a1.a.x a1ax a1a a1 a x 1"
+},
+{
+"text": "1٣1.1٣$\n .a,٣aB-+/\n'@/\n/x+ 9+ x",
+"codes": ""
+},
+{
+"text": "1 x+",
+"codes": ""
+},
+{
+"text": "+..+é2$-aBa,, .+xB@1a/.+19'1+B,$+x٣..",
+"codes": "1a 1 a"
+},
+{
+"text": "2+1\n-+٣ .ééxé",
+"codes": ""
+},
+{
+"text": "x+aB.' \n2x.@- -9.@.é@a,B$2.a٣$9",
+"codes": "2 9 2x x"
+},
+{
+"text": "9٣٣@\n91x.9._B'__.'2'_9a@éB'B1_2",
+"codes": "91x.9 91x9 91x 9 91 x"
+},
+{
+"text": "/,$+2- B-Bé-2\n++/ x'",
+"codes": "b"
+},
+{
+"text": "@-. +..\n9x@2é_٣, -x'B",
+"codes": "9x 9 x"
+},
+{
+"text": "2_/199_\né\n@' B,9Bax'@,xa1$BB-x",
+"codes": "9bax 9 bax xa1 xa 1"
+},
+{
+"text": "a$-B/_'/B\n9B1@.B.+@@ \n2a\né\n2,",
+"codes": "9b1 9 b 1 2a 2 a"
+},
+{
+"text": "1-ax._+ ٣/' \n',\n-@é-- .\n1$.1+é/$xa,+--.",
+"codes": "1-ax 1ax 1 ax"
+},
+{
+"text": "1 @ a_é1.x\n/'9__/é_',$.+_+",
+"codes": ""
+},
+{
+"text": "'B2@/-@ x.2,-B٣@@a',9 '٣+_1B٣.+.9.B'/é",
+"codes": "b2 b 2 x.2 x2 x 9.b 9b 9"
+},
+{
+"text": ".-@+B@Béé@",
+"codes": ""
+},
+{
+"text": "'2,+$_,@_a. éB\néx@a_@a ,\n2",
+"codes": ""
+},
+{
+"text": "é,",
+"codes": ""
+},
+{
+"text": "/_@.''- \n$/1_/+.a/$.,.٣..-'",
+"codes": ""
+},
+{
+"text": "\n.x1+\n",
+"codes": "x1 x 1"
+},
+{
+"text": ",-a,99'@2,xB.xé٣.x@ é2$",
+"codes": "xb"
+},
+{
+"text": "'_a+-2+٣+9 @ \nB٣_$_é@'٣/.٣.9x./",
+"codes": "9x 9 x"
+},
+{
+"text": "1B//$-2.$ B11.٣-. ",
+"codes": "1b 1 b b11 11"
+},
+{
+"text": "1. $9éBxxB'9",
+"codes": "9"
+},
+{
+"text": "--'@2--9xé.2 .٣-,, .a\n-_',é",
+"codes": ""
+},
+{
+"text": "1$./$.'9$.B22._xé'./é+$ -٣x-\n /éé$éxa",
+"codes": "b22 b 22"
+},
+{
+"text": "x_.",
+"codes": ""
+},
+{
+"text": "++_B.'' /-9é -ax\n",
+"codes": ""
+},
+{
+"text": "éB9$$-x11@__ ",
+"codes": "x11 x 11"
+},
+{
+"text": " -٣é. @-.2 @\n@@2$٣\n'-1é.٣",
+"codes": "٣"
+},
+{
+"text": "a/x/$@2_+Bé + .éx٣x٣2é+\n'",
+"codes": ""
+},
+{
+"text": "@$a1éBxx-,\n 1@-éa.\nax.\na.٣-éx",
+"codes": "a"
+},
+{
+"text": "B9$9_B$ .\né٣_9.$9a/2é,_@'/+-..1_",
+"codes": "9 b9 b 9a a"
+},
+{
+"text": "$ ../.@_-,aB,+9\n 29$_x+-/٣+aa\n-/$'/٣ ",
+"codes": ""
+},
+{
+"text": "x$é12\n \n. ٣٣/-@",
+"codes": ""
+},
+{
+"text": "_٣x-a,1_22.",
+"codes": ""
+},
+{
+"text": "'a2/.-,..x/x.1$2.\n.+_",
+"codes": "2 a2 a x/x.1 xx1 xx x 1"
+},
+{
+"text": "٣ _.xé$é1+",
+"codes": ""
+},
+{
+"text": "9.$$9 $@/9x+'a.@_-,./a/é@/a_,a٣9_'@.,B\n\n",
+"codes": "9 9x x"
+},
+{
+"text": "-'é 2/a\n1\n$x2",
+"codes": "2/a 2a 2 a x2 x"
+},
+{
+"text": "@_119B x9-\n9'\n99.+_-@\n٣x\nxé$ ",
+"codes": "x9 x 9"
+},
+{
+"text": "x//@1/$B",
+"codes": ""
+},
+{
+"text": "1xB_./\n+9,2é1",
+"codes": ""
+},
+{
+"text": ",@ .٣2\n91.@\n$٣/ ",
+"codes": "٣"
+},
+{
+"text": "@٣/.9+x,/٣B,$'x$'٣,,\né_$\n-+1-$\n@_'",
+"codes": ""
+},
+{
+"text": "9é$$é /-9'٣9$@@.",
+"codes": ""
+},
+{
+"text": "/\n\n\n\n/é-/,.,x-1x9a +,  a$",
+"codes": "x-1x9a x1x9a x 1x9a 1 9 a"
+},
+{
+"text": ".éé 29.@a2aa9x\n/é9_$'_@٣29-é,",
+"codes": "a2aa9x a 2 aa 9 x"
+},
+{
+"text": "é$x\n.9 '.,٣@x..,٣.-٣ $.29 ,__٣1\n_./B1",
+"codes": "b1 b 1"
+},
+{
+"text": "19٣,9,9@29xaé٣",
+"codes": ""
+},
+{
+"text": "/' +@'x2٣99'\n -@x_٣.B$.'-a",
+"codes": "-@x_٣.b - x_٣.b x_٣"
+},
+{
+"text": "9\nB",
+"codes": ""
+},
+{
+"text": "  \n @+.2.٣",
+"codes": ""
+},
+{
+"text": "B,  _ /'٣,+B_xB+\n,+٣ .\n٣.@a aéB21,aé_$",
+"codes": ""
+},
+{
+"text": "-é.\n-a, \n\n\n.$1./@_/.x",
+"codes": "1"
+},
+{
+"text": ",_'$1/2x$\n@B@9٣é,é1éB9@2$..B٣'/$-' B",
+"codes": "1 1/2x 12x 2x 2 x"
+},
+{
+"text": "\né_- ",
+"codes": ""
+},
+{
+"text": ",",
+"codes": ""
+},
+{
+"text": "_92$,xa1,\n٣$B'-'2\n9-B2a1a",
+"codes": "xa1 xa 1 9-b2a1a 9b2a1a 9 b2a1a b 2 a"
+},
+{
+"text": "a.__@٣٣é./@/+2 .'.'-./,_9B1 $ B",
+"codes": ""
+},
+{
+"text": "/_$x$-1-1",
+"codes": "1-1 11 1"
+},
+{
+"text": "++'-9./2_1.@2٣..a1@ 2xBx-@.$9",
+"codes": "9 a1 a 1 2xbx 2 xbx"
+},
+{
+"text": "_..+.B -',$.-a+a9\n_. 9.\n\n-éa9@$",
+"codes": "a9 a 9"
+},
+{
+"text": " x1B$",
+"codes": "x1b x 1 b"
+},
+{
+"text": "_xé.2 221$a B\n.'@x'.$$,+é.B+_2-$٣\n_B",
+"codes": "٣"
+},
+{
+"text": "٣\n/,, BBa,B x+ 9 é+2٣$\n@_1",
+"codes": ""
+},
+{
+"text": "9,$._- \n_1,$-/+1é,a+$B\n.+ 1é1+1,@2_",
+"codes": ""
+},
+{
+"text": "٣é a/x-+B-22..",
+"codes": "b-22 b22 b 22"
+},
+{
+"text": "9_@.B -,x9/-2$x-9 .a\n_٣/x229.xé\n.B292x ",
+"codes": "x9 x 9 x-9 x229 229 b292x b 292"
+},
+{
+"text": " 12@é",
+"codes": ""
+},
+{
+"text": "x.x.x1'٣+ _+_,+xB@Bx٣$+/21\n9\n",
+"codes": "x.x.x1 xxx1 xx x x1 1"
+},
+{
+"text": ",éB9.ax9.+./.+\n/x $-,é9é\n",
+"codes": "ax9 ax 9"
+},
+{
+"text": " é._ '٣x.+1$$é٣.@1.,٣2Bé2+",
+"codes": ""
+},
+{
+"text": "1-@\n$ 21+_@/.٣.x'..B+'2/٣-,٣-/\n_é1'1é' ",
+"codes": "21"
+},
+{
+"text": ",",
+"codes": ""
+},
+{
+"text": ".1\n٣1_.a'+/9@\naé",
+"codes": ""
+},
+{
+"text": " .B.,-/é-_$+@x2$@._./'+٣",
+"codes": "x2 x 2"
+},
+{
+"text": " +\n$ 9@",
+"codes": "9"
+},
+{
+"text": "@-$٣@2,.éB 1éaé x,1@",
+"codes": "٣"
+},
+{
+"text": "/-  \naé'9éxa,.@B1+é29@",
+"codes": "b1 b 1"
+},
+{
+"text": "9a+,.a٣2B1\né٣B9.'2a/",
+"codes": "9a 9 a 2a 2"
+},
+{
+"text": "+@$2 92$+é٣Ba",
+"codes": "2"
+},
+{
+"text": "@,@\n1x",
+"codes": "1x 1 x"
+},
+{
+"text": "@\n1.@",
+"codes": ""
+},
+{
+"text": "_2+-",
+"codes": ""
+},
+{
+"text": "/ ٣.+_ .9@a+٣_9 1+x.,",
+"codes": ""
+},
+{
+"text": "-x\n٣.-$ .x' ._'.-2B1'-@\n.",
+"codes": "2b1 2 b 1"
+},
+{
+"text": "/+_x2 Bx,a٣",
+"codes": ""
+},
+{
+"text": "٣-9\n,$+ B٣é_Ba.2é x9,/é,_a  2\n",
+"codes": "x9 x 9"
+},
+{
+"text": "$,..+'B٣٣٣9a$,٣@ '$B+9/.-1. ,",
+"codes": ""
+},
+{
+"text": "\n_ ٣.\n٣.1aa+'',@a'",
+"codes": "1aa 1 aa"
+},
+{
+"text": "+1x@9ax$ a1.x._1٣,.x_éé_+',2$",
+"codes": "1x 1 x 9ax 9 ax a1.x a1x a1 a"
+},
+{
+"text": "٣,$2\n9a @$ 1@,x$+.B99xx",
+"codes": "2 1 9a 9 a b99xx b 99 xx"
+},
+{
+"text": "/,, é\n@_/2é-_',Ba@_,_/.x1.@,@@_1/_",
+"codes": "x1 x 1"
+},
+{
+"text": "$'x -é٣@ééB-2٣a-@",
+"codes": ""
+},
+{
+"text": "1é2x_x.٣\n٣\n/ 1.'12B,$ ..",
+"codes": "12b 12 b"
+},
+{
+"text": "é٣é.٣,$B.@',\n@,",
+"codes": ""
+},
+{
+"text": "-_ 22a21x,٣B/2'/_\n.@/B-x2.$+٣_-1_a2.",
+"codes": "22a21x 22 a 21 x b-x2 bx2 b x2 2"
+},
+{
+"text": "\na2'$aé_1\n/_",
+"codes": "a2 a 2"
+},
+{
+"text": "_\na\n$@ 'a2٣-é٣ $-\n9.",
+"codes": ""
+},
+{
+"text": "-",
+"codes": ""
+},
+{
+"text": "x._,\n'.B$٣,",
+"codes": "٣"
+},
+{
+"text": "2",
+"codes": ""
+},
+{
+"text": ",_ $-\n@aé2\n,x,B \n@x2٣.-é./é,9\n@",
+"codes": ""
+},
+{
+"text": ",éa.é.@",
+"codes": ""
+},
+{
+"text": "+'9٣ +22,@++, B+xB$.1",
+"codes": ""
+},
+{
+"text": "-B.a++@2_',9x\n$2x2-' a-éé$B  .\n9/-",
+"codes": "2 9x 9 x 2x2"
+},
+{
+"text": "+_2a\n 9/\na\n\n.,é1",
+"codes": ""
+},
+{
+"text": "é'Ba$',.9.٣22.2/٣'_\n,.x$+/\n.ax_",
+"codes": ""
+},
+{
+"text": "1٣_",
+"codes": ""
+},
+{
+"text": "$\na2+ //B/",
+"codes": "a2 a 2"
+},
+{
+"text": "+é,2_.+\n1Bé,٣+$٣9$B./2'x_1,.2B1 ",
+"codes": "٣9 b 2b1 2 1"
+},
+{
+"text": "\na+٣2é",
+"codes": ""
+},
+{
+"text": "xx .@a+.$$é.1,٣@.'-éB-$+12B-x,@,'' aé+é-",
+"codes": "12b-x 12bx 12b x 12 b"
+},
+{
+"text": "'9x+é'..2٣ x a,/2@",
+"codes": "9x 9 x"
+},
+{
+"text": "+é٣,-\n_,٣ ٣.+$x,a\n$_9é_x$1-,9.",
+"codes": "1"
+},
+{
+"text": ".+-1٣Bé/+x+.+٣$",
+"codes": ""
+},
+{
+"text": ".\n_ /@91.9'2 ./B٣'-,$'x",
+"codes": ""
+},
+{
+"text": "@٣\n -éé",
+"codes": ""
+},
+{
+"text": " -٣.@,'/\n,_./,é  B@'$",
+"codes": ""
+},
+{
+"text": "a/a/x+',2 +_+.٣$a'Bé@aB,é1- 9+é$1BB29",
+"codes": "1 1bb29 bb 29"
+},
+{
+"text": "1 a_",
+"codes": ""
+},
+{
+"text": "'. 19,9 /9.,٣ 9 2.+1@é1/'é\n+/ 2",
+"codes": ""
+},
+{
+"text": "/٣ $$2x2$_@xxax-+ +,éaé'_.@\na2.",
+"codes": "2 2x2 x a2 a"
+},
+{
+"text": ".._1',BB--/..@٣ @@$/$+,' _x",
+"codes": ""
+}
+]

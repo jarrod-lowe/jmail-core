@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/service/s3vectors"
 	"github.com/jarrod-lowe/jmail-core/internal/vectortest"
@@ -12,11 +13,11 @@ import (
 
 func ensure(t *testing.T, fake *vectortest.Vectors, language string) (bool, error) {
 	t.Helper()
-	made, err := Ensure(t.Context(), s3vectors.NewFromConfig(fake.Config()), "made-up-bucket", "a1", language)
+	index, err := Ensure(t.Context(), s3vectors.NewFromConfig(fake.Config()), "made-up-bucket", "a1", language)
 	if err != nil && strings.Contains(err.Error(), "secret") {
 		t.Errorf("the error has what AWS said: %v", err)
 	}
-	return made, err
+	return index.New, err
 }
 
 // An index can't be changed once it is made, so this has all that AWS is asked for.
@@ -72,6 +73,26 @@ func TestTheLanguageIsTheAccounts(t *testing.T) {
 		if subject != want || body != want || hasBody != (want != "") {
 			t.Errorf("%q: the subject has %q, and the body %q", tag, subject, body)
 		}
+	}
+}
+
+// So that whoever marked what is in an index can tell that it is another one now.
+func TestAnIndexThatIsMadeAgainHasAnotherTime(t *testing.T) {
+	fake := vectortest.New(t)
+	client := s3vectors.NewFromConfig(fake.Config())
+	var times []time.Time
+	for i := range 3 {
+		if i == 2 {
+			fake.Delete("a1-v1")
+		}
+		index, err := Ensure(t.Context(), client, "made-up-bucket", "a1", "en")
+		if err != nil {
+			t.Fatal(err)
+		}
+		times = append(times, index.MadeAt)
+	}
+	if !times[0].Equal(times[1]) || times[0].Equal(times[2]) {
+		t.Errorf("the times are %v", times)
 	}
 }
 

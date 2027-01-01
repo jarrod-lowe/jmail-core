@@ -3,11 +3,21 @@ package enrich
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"time"
 
+	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3vectors"
+	"github.com/aws/smithy-go"
+	"github.com/jarrod-lowe/jmail-core/contract"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/chunks"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/embed"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/intake"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/searchindex"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/threads"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/lambda/enrich/limits"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/queue"
@@ -15,11 +25,12 @@ import (
 
 const messageStored = "message.stored"
 
-// Index handles one commit that stored a message. So far it makes the account's search index if there is none, logs the
-// message's ID and accepts it, as nothing is lost: what is stored can be indexed at any time.
+// Index handles one commit that stored a message: it puts that in the account's search index, which it makes if there is none,
+// and marks it as indexed. If anything fails, the event comes again, and all of it is done again. That costs a little, and
+// does no harm, as the same message always has the same vectors.
 //
 // An event can come twice, and not in the order of the commits. The log has the text of the error, so it must not hold what
-// is in the event.
+// is in the event, or anything that the message says.
 func (h *Handler) Index(ctx context.Context, m queue.Message[Happened], caller limits.Limits) error {
 	if m.Body.Account == "" || m.Body.Commit == "" {
 		return errors.New("the event doesn't say which account or commit it is of")
@@ -37,28 +48,113 @@ func (h *Handler) Index(ctx context.Context, m queue.Message[Happened], caller l
 	if len(stored) == 0 {
 		return nil
 	}
-	if err := h.ensureIndex(ctx, m.Body.Account, caller); err != nil {
+	a, err := h.open(ctx, m.Body.Account, caller)
+	if err != nil {
 		return err
 	}
 	for _, message := range stored {
-		slog.InfoContext(ctx, "a message to index", "message", message, "correlation_id", m.Body.CorrelationID)
+		if err := a.add(ctx, message, slog.With("message", message, "correlation_id", m.Body.CorrelationID)); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
-// ensureIndex looks each time, and remembers nothing, so an index that was deleted comes back with the next message.
-func (h *Handler) ensureIndex(ctx context.Context, account string, caller limits.Limits) error {
-	config, err := caller.OneAccount(ctx)
+// account is one account with its index, and clients that reach no other.
+type account struct {
+	*Handler
+	id       string
+	language string
+	index    searchindex.Index
+	vectors  *s3vectors.Client
+	messages *dynamodb.Client
+	files    *s3.Client
+	models   *bedrockruntime.Client
+}
+
+// open looks each time that the index is there, and remembers nothing, so one that was deleted comes back with the next
+// message.
+func (h *Handler) open(ctx context.Context, id string, caller limits.Limits) (*account, error) {
+	own, err := caller.OneAccount(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	settings, err := rows.ReadSettings(ctx, dynamodb.NewFromConfig(config), h.table, account)
+	settings, err := rows.ReadSettings(ctx, dynamodb.NewFromConfig(own), h.table, id)
 	if err != nil {
-		return err
+		return nil, without("read an account's settings", err)
 	}
-	made, err := searchindex.Ensure(ctx, s3vectors.NewFromConfig(config), h.bucket, account, settings.Language)
-	if made {
+	a := &account{Handler: h, id: id, language: settings.Language, vectors: s3vectors.NewFromConfig(own)}
+	if a.index, err = searchindex.Ensure(ctx, a.vectors, h.indexes, id, a.language); err != nil {
+		return nil, err
+	}
+	if a.index.New {
 		slog.InfoContext(ctx, "an account has its search index now")
+	}
+	messages, err := caller.Messages(ctx)
+	if err != nil {
+		return nil, err
+	}
+	a.messages, a.files = dynamodb.NewFromConfig(messages), s3.NewFromConfig(messages)
+	a.models = bedrockruntime.NewFromConfig(messages, func(o *bedrockruntime.Options) { o.Region = h.region })
+	return a, nil
+}
+
+func (a *account) add(ctx context.Context, message string, log *slog.Logger) error {
+	done, err := searchindex.Marked(ctx, a.messages, a.table, a.id, message, a.index)
+	if err != nil {
+		return err
+	}
+	if done { // and paid for
+		log.InfoContext(ctx, "a message is indexed already")
+		return nil
+	}
+	envelope, kind, content, err := a.read(ctx, message)
+	if errors.Is(err, threads.ErrNotFound) { // trying again wouldn't bring it back
+		log.InfoContext(ctx, "a message to index is gone")
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	of := chunks.Of(envelope, content)
+	texts := make([]string, len(of))
+	for i, chunk := range of {
+		texts[i] = chunk.Text
+	}
+	vectors, err := embed.Texts(ctx, a.models, a.model, texts)
+	if err != nil {
+		return err
+	}
+	if err := searchindex.Put(ctx, a.vectors, a.indexes, a.id, a.language, searchindex.Message{
+		ID: message, Type: kind, At: envelope.SortAt, Participants: envelope.Participants,
+		Subject: content.Text.Subject, Text: content.Text.Full,
+	}, of, vectors.Of); err != nil {
+		return err
+	}
+	if err := searchindex.Mark(ctx, a.messages, a.table, a.id, message, a.index, len(of), time.Now()); err != nil {
+		return err
+	}
+	log.InfoContext(ctx, "indexed a message", "vectors", len(of), "tokens", vectors.Tokens)
+	return nil
+}
+
+// read gives the whole envelope, as the message's row has only the first of many recipients.
+func (a *account) read(ctx context.Context, id string) (envelope contract.Envelope, kind string, content contract.Content, err error) {
+	message, err := threads.ReadMessage(ctx, a.messages, a.table, a.id, id)
+	if err != nil {
+		return envelope, "", content, without("read a message", err)
+	}
+	if kind, envelope, err = intake.StoredEnvelope(ctx, a.files, a.bucket, a.id, id, message.Envelope); err != nil {
+		return envelope, "", content, err
+	}
+	content, err = threads.ReadContent(ctx, a.files, a.bucket, a.id, message)
+	return envelope, kind, content, err
+}
+
+// without leaves out the text of an error of AWS's, which can name what was asked for, and keeps its code.
+func without(doing string, err error) error {
+	if refused, ok := errors.AsType[smithy.APIError](err); ok {
+		return fmt.Errorf("%s: AWS answered %s", doing, refused.ErrorCode())
 	}
 	return err
 }

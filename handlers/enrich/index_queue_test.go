@@ -4,9 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
+	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -16,51 +20,112 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/awstest"
-	"github.com/jarrod-lowe/jmail-core/internal/dynamotest"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
-	"github.com/jarrod-lowe/jmail-core/internal/kernel/searchindex"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/intake"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/threads/threadstest"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
+	"github.com/jarrod-lowe/jmail-core/internal/titantest"
 	"github.com/jarrod-lowe/jmail-core/internal/vectortest"
+	"github.com/jarrod-lowe/jmail-core/rdk-managed/lambda/enrich/limits"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/queue"
 )
 
-// account is the limit in rdk/enrich.yaml for one account, as AWS would have it: the settings of that account, and its
-// indexes. Anything else is refused.
-type account struct {
-	id      string
-	config  aws.Config
+const (
+	indexes = "made-up-vectors"
+	stored  = `{"account":"a1","commit":"c1","correlationId":"d1","events":[{"name":"message.stored","messageId":%q}]}`
+)
+
+// world is an AWS with the account a1, whose two limits in rdk/enrich.yaml are as AWS would have them: anything else is
+// refused.
+type world struct {
+	*threadstest.World
+	t       *testing.T
 	vectors *vectortest.Vectors
+	titan   *titantest.Titan
+	own     aws.Config // the limit one-account
+	rest    aws.Config // the limit messages
 }
 
-func (a *account) OneAccount(context.Context) (aws.Config, error) { return a.config, nil }
+func (w *world) OneAccount(context.Context) (aws.Config, error) { return w.own, nil }
+func (w *world) Messages(context.Context) (aws.Config, error)   { return w.rest, nil }
 
-func newAccount(t *testing.T, id string) *account {
+func newWorld(t *testing.T) *world {
 	t.Helper()
-	a := &account{id: id, vectors: vectortest.New(t)}
-	a.vectors.Refuse = func(r vectortest.Request) string {
-		if !strings.HasPrefix(r.Index(), id+"-") || r.Body["vectorBucketName"] != "made-up-vectors" {
+	w := &world{World: threadstest.New(t, "a1"), t: t, vectors: vectortest.New(t), titan: titantest.New(t)}
+	w.vectors.Refuse = func(r vectortest.Request) string {
+		if !strings.HasPrefix(r.Index(), "a1-") || r.Body["vectorBucketName"] != indexes {
 			return "AccessDeniedException"
 		}
 		return ""
 	}
-	table := dynamotest.New(t, func(r dynamotest.Request) (int, string) {
-		key, _ := r.Body["Key"].(map[string]any)
-		partition, _ := key["PK"].(map[string]any)
-		if r.Operation != "GetItem" || partition["S"] != "A#"+id+"#STATE" {
-			return dynamotest.Denied()
+	none := http.NotFoundHandler()
+	w.own = awstest.New(t, w.only("A#a1#STATE", "GetItem"), none).WithVectors(w.vectors).Config()
+	files := http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || !strings.HasPrefix(r.URL.Path, "/"+threadstest.Bucket+"/mail/a1/") {
+			t.Errorf("it may not %s %s", r.Method, r.URL.Path)
 		}
-		return http.StatusOK, `{"Item":{"PK":{"S":"x"},"SK":{"S":"META"},"language":{"S":"de"}}}`
+		w.Files.ServeHTTP(rw, r)
 	})
-	a.config = awstest.New(t, table, http.NotFoundHandler()).WithVectors(a.vectors).Config()
-	return a
+	w.rest = awstest.New(t, w.only("A#a1#M#", "GetItem", "BatchGetItem", "PutItem"), files).WithModels(w.titan).Config()
+	return w
 }
 
-// index gives the function a message with this body, and what it logged.
-func index(t *testing.T, caller *account, body string) (lines []map[string]any, err error) {
+var partition = regexp.MustCompile(`"PK":\{"S":"([^"]*)"\}`)
+
+// only is the table for credentials that reach the partitions that start with this. A message's own row can't be told apart
+// from what says that it is indexed by AWS, so this does that.
+func (w *world) only(start string, operations ...string) http.Handler {
+	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			w.t.Error(err)
+		}
+		_, operation, _ := strings.Cut(r.Header.Get("X-Amz-Target"), ".")
+		keys := partition.FindAllSubmatch(body, -1)
+		if !slices.Contains(operations, operation) || len(keys) == 0 ||
+			slices.ContainsFunc(keys, func(key [][]byte) bool { return !strings.HasPrefix(string(key[1]), start) }) {
+			w.t.Errorf("it may not %s %s", operation, keys)
+		}
+		if operation == "PutItem" && !bytes.Contains(body, []byte(`"SK":{"S":"INDEX"}`)) {
+			w.t.Error("it writes another row than INDEX")
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		w.Rows.ServeHTTP(rw, r)
+	})
+}
+
+// says stores a message that says this.
+func (w *world) says(subject, text string, change func(*contract.Envelope, *[]intake.File)) string {
+	w.t.Helper()
+	return w.Store(contract.Content{Text: contract.Text{Subject: subject, Body: text, Full: text + "\n> quoted"}}, change).MessageID
+}
+
+// mark is the row that says that a message is indexed, or nil.
+func (w *world) mark(message string) rows.Item {
+	w.t.Helper()
+	reply, err := dynamodb.NewFromConfig(w.Config).GetItem(w.t.Context(), &dynamodb.GetItemInput{
+		TableName: aws.String(threadstest.Table), Key: rows.IndexedKey("a1", message), ConsistentRead: aws.Bool(true),
+	})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return reply.Item
+}
+
+func setNames(t *testing.T) {
 	t.Helper()
-	t.Setenv("MAIN_TABLE_NAME", threadstest.Table)
-	t.Setenv("SEARCH_VECTOR_BUCKET_NAME", "made-up-vectors")
+	for name, value := range map[string]string{
+		"MAIN_TABLE_NAME": threadstest.Table, "FILES_BUCKET_NAME": threadstest.Bucket, "SEARCH_VECTOR_BUCKET_NAME": indexes,
+		"EMBED_PROFILE_ARN": titantest.Model, "EMBED_REGION": "ap-southeast-2",
+	} {
+		t.Setenv(name, value)
+	}
+}
+
+// index gives the function a message with this body, and what it logged. Nothing that it says may have any of "secret" in it.
+func index(t *testing.T, caller limits.Limits, body string) (lines []map[string]any, err error) {
+	t.Helper()
+	setNames(t)
 	var happened Happened
 	if err := json.Unmarshal([]byte(body), &happened); err != nil {
 		t.Fatal(err)
@@ -74,8 +139,12 @@ func index(t *testing.T, caller *account, body string) (lines []map[string]any, 
 		t.Fatal(err)
 	}
 	err = handler.Index(t.Context(), queue.Message[Happened]{Body: happened}, caller)
-	if strings.Contains(log.String(), "secret") || err != nil && strings.Contains(err.Error(), "secret") {
-		t.Errorf("it gives away what is in the event: %s, %v", log.String(), err)
+	said := strings.ToLower(log.String())
+	if err != nil {
+		said += strings.ToLower(err.Error())
+	}
+	if strings.Contains(said, "secret") || strings.Contains(said, `"a1"`) {
+		t.Errorf("it gives away what it shouldn't: %s", said)
 	}
 	for line := range strings.Lines(log.String()) {
 		var said map[string]any
@@ -83,17 +152,21 @@ func index(t *testing.T, caller *account, body string) (lines []map[string]any, 
 			t.Fatal(err)
 		}
 		delete(said, "time")
+		delete(said, "level")
 		lines = append(lines, said)
 	}
 	return lines, err
 }
 
 func TestNewNeedsItsNames(t *testing.T) {
-	names := []string{"MAIN_TABLE_NAME", "SEARCH_VECTOR_BUCKET_NAME"}
-	for _, missing := range names {
-		for _, name := range names {
-			t.Setenv(name, "made-up")
-		}
+	setNames(t)
+	if _, err := New(t.Context()); err != nil {
+		t.Error(err)
+	}
+	for _, missing := range []string{
+		"MAIN_TABLE_NAME", "FILES_BUCKET_NAME", "SEARCH_VECTOR_BUCKET_NAME", "EMBED_PROFILE_ARN", "EMBED_REGION",
+	} {
+		setNames(t)
 		t.Setenv(missing, "")
 		if _, err := New(t.Context()); err == nil {
 			t.Errorf("there is no error without %s", missing)
@@ -101,54 +174,169 @@ func TestNewNeedsItsNames(t *testing.T) {
 	}
 }
 
-func TestIndexLogsOnlyWhatIsForIt(t *testing.T) {
-	caller := newAccount(t, "secret")
-	caller.vectors.Make(searchindex.Name("other"), nil)
-	body := `{"account":"secret","commit":"c1","correlationId":"d1","events":[
+func TestAStoredMessageIsIndexed(t *testing.T) {
+	w := newWorld(t)
+	w.Put(rows.SettingsItem("a1", rows.Settings{Name: "Secret", Language: "de"}))
+	message := w.says("Secret plan", "Secret Budget.xlsx", func(e *contract.Envelope, _ *[]intake.File) {
+		e.Participants = []contract.Participant{{Role: contract.RoleFrom, Name: "Secret Sam", Address: contract.Address{Kind: "madeup", Value: "secret"}}}
+		for i := range 150 { // more than the message's row has
+			e.Participants = append(e.Participants, contract.Participant{
+				Role: contract.RoleTo, Address: contract.Address{Kind: "madeup", Value: fmt.Sprint("secret", i)},
+			})
+		}
+	})
+	lines, err := index(t, w, `{"account":"a1","commit":"c1","correlationId":"d1","events":[
 		{"name":"thread.contentChanged","threadId":"t1"},
-		{"name":"message.stored","type":"madeup","messageId":"m1","threadId":"t1"}]}`
-	lines, err := index(t, caller, body)
-	if err != nil || len(lines) != 2 || len(lines[0]) != 2 {
-		t.Errorf("the first time, it logged %v, with the error %v", lines, err)
+		{"name":"message.stored","type":"madeup","messageId":"`+message+`","threadId":"t1"}]}`)
+	texts := w.titan.Texts()
+	tokens := 0
+	for _, text := range texts {
+		tokens += len(text)
 	}
-	lines, err = index(t, caller, body)
-	if err != nil || len(lines) != 1 || len(lines[0]) != 4 || lines[0]["message"] != "m1" || lines[0]["correlation_id"] != "d1" {
+	want := []map[string]any{
+		{"msg": "an account has its search index now"},
+		{"msg": "indexed a message", "message": message, "correlation_id": "d1", "vectors": 2.0, "tokens": float64(tokens)},
+	}
+	if err != nil || !reflect.DeepEqual(lines, want) {
 		t.Errorf("it logged %v, with the error %v", lines, err)
 	}
-	if names := caller.vectors.Names(); !slices.Equal(names, []string{"other-v1", "secret-v1"}) {
-		t.Errorf("the indexes are %q", names)
+	found := w.vectors.Stored("a1-v1")
+	if len(found) != 2 || len(texts) != 2 {
+		t.Fatalf("there are %d vectors, of %d texts", len(found), len(texts))
 	}
-	asked := len(caller.vectors.Requests())
-	lines, err = index(t, caller, `{"account":"secret","commit":"c1","events":[{"name":"thread.contentChanged"}]}`)
-	if err != nil || lines != nil || len(caller.vectors.Requests()) != asked {
-		t.Errorf("for another event it logged %v, with the error %v", lines, err)
+	slices.Sort(texts) // "Secret plan", and then "Subject: …"
+	if texts[0] != "Secret plan" || !strings.HasSuffix(texts[1], "\n\nSecret Budget.xlsx") {
+		t.Errorf("the texts are %q", texts)
 	}
-}
-
-// The index is for the account's own language, which its settings say.
-func TestIndexAsksOnlyForTheMessagesAccount(t *testing.T) {
-	caller := newAccount(t, "a1")
-	if _, err := index(t, caller, `{"account":"a1","commit":"c1","events":[{"name":"message.stored","messageId":"m1"}]}`); err != nil {
-		t.Fatal(err)
-	}
-	for _, r := range caller.vectors.Requests() {
-		if r.Index() != "a1-v1" {
-			t.Errorf("it asked %s of %s", r.Operation, r.Index())
+	for key, text := range map[string]string{message + "#subject": texts[0], message + "#0": texts[1]} {
+		if !reflect.DeepEqual(found[key].Data, titantest.Vector(text)) {
+			t.Errorf("%s has the vector of another text", key)
 		}
+	}
+	first := found[message+"#0"].Metadata
+	if to, _ := first["to"].([]any); len(to) != 150 {
+		t.Errorf("it has %d recipients", len(to))
+	}
+	if first["body"] != "Secret Budget.xlsx\n> quoted" || first["type"] != "madeup" || first["date"] != float64(threadstest.At.Unix()) {
+		t.Errorf("the index has %v", first)
+	}
+	for _, r := range w.vectors.Requests() { // the index is for the account's own language, which its settings say
 		if sent, _ := json.Marshal(r.Body); r.Operation == "CreateIndex" && !strings.Contains(string(sent), `"language":"de"`) {
 			t.Errorf("it asked for %s", sent)
 		}
 	}
+	if mark := w.mark(message); !reflect.DeepEqual(mark["index"], rows.Text("v1")) || !reflect.DeepEqual(mark["vectors"], rows.Number(2)) || mark["at"] == nil {
+		t.Errorf("the mark is %v", mark)
+	}
+}
+
+// Each text that Titan gets costs money.
+func TestTheSameEventAgainCostsNothing(t *testing.T) {
+	w := newWorld(t)
+	message := w.says("a", "b", nil)
+	event := fmt.Sprintf(stored, message)
+	if _, err := index(t, w, event); err != nil {
+		t.Fatal(err)
+	}
+	asked, put := len(w.titan.Texts()), w.vectors.Asked("PutVectors")
+	lines, err := index(t, w, event)
+	if err != nil || len(lines) != 1 || lines[0]["msg"] != "a message is indexed already" || lines[0]["message"] != message {
+		t.Errorf("it logged %v, with the error %v", lines, err)
+	}
+	if len(w.titan.Texts()) != asked || w.vectors.Asked("PutVectors") != put {
+		t.Error("it did it all again")
+	}
+}
+
+// Also if another message made the new index meanwhile.
+func TestAMarkIsOnlyForTheIndexThatTheMessageIsIn(t *testing.T) {
+	w := newWorld(t)
+	one, two := w.says("a", "b", nil), w.says("c", "d", nil)
+	for _, message := range []string{one, two} {
+		if _, err := index(t, w, fmt.Sprintf(stored, message)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.vectors.Delete("a1-v1")
+	for _, message := range []string{one, two} {
+		if _, err := index(t, w, fmt.Sprintf(stored, message)); err != nil {
+			t.Fatal(err)
+		}
+		if _, there := w.vectors.Stored("a1-v1")[message+"#0"]; !there {
+			t.Error("a message isn't in the new index")
+		}
+	}
+}
+
+func TestAnEventForOthers(t *testing.T) {
+	w := newWorld(t)
+	lines, err := index(t, w, `{"account":"a1","commit":"c1","events":[{"name":"thread.contentChanged"}]}`)
+	if err != nil || lines != nil || len(w.vectors.Requests()) != 0 {
+		t.Errorf("it logged %v, with the error %v", lines, err)
+	}
+}
+
+// As after a reset, when its event was still waiting.
+func TestAMessageThatIsGone(t *testing.T) {
+	w := newWorld(t)
+	lines, err := index(t, w, fmt.Sprintf(stored, "m1"))
+	if err != nil || len(lines) != 2 || lines[1]["msg"] != "a message to index is gone" || len(w.titan.Texts()) != 0 || w.mark("m1") != nil {
+		t.Errorf("it logged %v, with the error %v", lines, err)
+	}
 }
 
 // Else a message would be taken as done, though it could never be found.
-func TestIndexFailsWithoutAGoodIndex(t *testing.T) {
-	caller := newAccount(t, "secret")
-	caller.vectors.Mode = "CLASSIC"
-	lines, err := index(t, caller, `{"account":"secret","commit":"c1","events":[{"name":"message.stored","messageId":"m1"}]}`)
-	if err == nil {
-		t.Errorf("there is no error, and it logged %v", lines)
+func TestAMessageThatIsNotIndexedFails(t *testing.T) {
+	for name, fail := range map[string]func(*world, string){
+		"a bad index":   func(w *world, _ string) { w.vectors.Mode = "CLASSIC" },
+		"no vectors":    func(w *world, _ string) { w.titan.Refuse = func(string) string { return "ThrottlingException" } },
+		"not stored":    func(w *world, _ string) { refuseToStore(w) },
+		"no settings":   func(w *world, _ string) { w.Remove(rows.SettingsKey("a1")) },
+		"no content":    func(w *world, _ string) { w.remove("/content-") },
+		"no envelope":   func(w *world, _ string) { w.remove("/.envelope-") },
+		"a broken line": func(w *world, _ string) { w.rest = broken(w.t) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			message := w.says("secret", "secret", nil)
+			fail(w, message)
+			lines, err := index(t, w, fmt.Sprintf(stored, message))
+			if err == nil {
+				t.Errorf("there is no error, and it logged %v", lines)
+			}
+			if w.mark(message) != nil {
+				t.Error("it is marked as indexed")
+			}
+		})
 	}
+}
+
+func refuseToStore(w *world) {
+	before := w.vectors.Refuse
+	w.vectors.Refuse = func(r vectortest.Request) string {
+		if r.Operation == "PutVectors" {
+			return "AccessDeniedException"
+		}
+		return before(r)
+	}
+}
+
+func (w *world) remove(part string) {
+	for name := range w.Files.Files() {
+		if strings.Contains(name, part) {
+			w.Files.Remove(name)
+		}
+	}
+}
+
+// broken is an AWS that refuses everything, with more in its answer than may be logged.
+func broken(t *testing.T) aws.Config {
+	refuse := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/x-amz-json-1.0")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = io.WriteString(w, `{"__type":"com.amazon.coral.service#AccessDeniedException","Message":"secret"}`)
+	})
+	return awstest.New(t, refuse, refuse).Config()
 }
 
 // Trying again won't help, so it ends in the queue of messages that are set aside, with an alarm.
@@ -160,7 +348,7 @@ func TestIndexRefusesABodyItCantUse(t *testing.T) {
 		"no commit":     `{"account":"secret",` + stored + `}`,
 		"no message ID": `{"account":"secret","commit":"secret","events":[{"name":"message.stored"}]}`,
 	} {
-		if lines, err := index(t, newAccount(t, "secret"), body); err == nil || lines != nil {
+		if lines, err := index(t, newWorld(t), body); err == nil || lines != nil {
 			t.Errorf("%s: it logged %v, with the error %v", name, lines, err)
 		}
 	}
@@ -169,7 +357,7 @@ func TestIndexRefusesABodyItCantUse(t *testing.T) {
 // The three parts that make an event are in three places: what a commit writes, the definition in rdk/main.yaml, and the
 // type of the function that gets it. rdk checks none of them against another.
 func TestAStoredMessageGivesOneEvent(t *testing.T) {
-	w := threadstest.New(t, "a1")
+	w := newWorld(t)
 	stored := w.Store(contract.Content{Text: contract.Text{Body: "secret"}}, nil)
 	// Another change of the account, which gives no event.
 	if err := commit.New(dynamodb.NewFromConfig(w.Config), threadstest.Table, "a1", commit.Nobody).
@@ -203,7 +391,7 @@ func TestAStoredMessageGivesOneEvent(t *testing.T) {
 	if happened.Account != "a1" || happened.Commit == "" || happened.CorrelationID != "d1" || !slices.Equal(happened.Events, []Event{want}) {
 		t.Errorf("the event is %+v", happened)
 	}
-	if lines, err := index(t, newAccount(t, "a1"), events[0]); err != nil || len(lines) != 2 || lines[1]["message"] != stored.MessageID {
+	if lines, err := index(t, w, events[0]); err != nil || len(lines) != 2 || lines[1]["message"] != stored.MessageID {
 		t.Errorf("the function logs %v, with the error %v", lines, err)
 	}
 }

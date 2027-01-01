@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/modules"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/modules/manifest"
@@ -56,13 +57,15 @@ var Events = []Event{{
 	Actions: []string{"moveThread", "labelThread", "unlabelThread", "setThread"},
 }}
 
-// EventOf gives the event that has this name, and says whether there is one.
-func EventOf(when string) (Event, bool) {
-	i := slices.IndexFunc(Events, func(e Event) bool { return e.When == when })
+// EventOf gives the event that has this name, and says whether there is one. Types of message bring no events.
+func EventOf(when string) (Event, bool) { return eventIn(Events, when) }
+
+func eventIn(all []Event, when string) (Event, bool) {
+	i := slices.IndexFunc(all, func(e Event) bool { return e.When == when })
 	if i < 0 {
 		return Event{}, false
 	}
-	return Events[i], true
+	return all[i], true
 }
 
 // Does is what a module or an action takes and gives.
@@ -73,7 +76,7 @@ type Does struct {
 	Gives    []manifest.Variable
 }
 
-// Modules are those of the registry, as their manifests say.
+// Modules are those of the registry, as their manifests say. Types of message bring more: see PartsWith.
 var Modules = func() []Does {
 	all := make([]Does, len(modules.All))
 	for i, m := range modules.All {
@@ -81,6 +84,25 @@ var Modules = func() []Does {
 	}
 	return all
 }()
+
+// PartsWith are the Modules, and those of these types of message after them, and the Events with both. A message's type found
+// what its module gives before core had the message, so that one is for each event that a message can be asked about in.
+func PartsWith(types []contract.Manifest) ([]Does, []Event) {
+	allModules, events := slices.Clone(Modules), slices.Clone(Events)
+	for _, t := range types {
+		m, ok := modules.OfType(t)
+		if !ok {
+			continue
+		}
+		allModules = append(allModules, Does{Name: m.Module, Takes: m.Args, Gives: m.Variables})
+		for i, e := range events {
+			if slices.Contains(e.Modules, "message") {
+				events[i].Modules = append(slices.Clone(e.Modules), m.Module)
+			}
+		}
+	}
+	return allModules, events
+}
 
 // Actions are those that there are. The package intake has their code, and a test there that these are right.
 var Actions = []Does{

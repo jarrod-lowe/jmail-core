@@ -1,14 +1,19 @@
 kind: lambda
 name: enrich
-description: Will make stored messages ready for search. So far it makes each account's index, and logs the messages' IDs
+description: Makes stored messages ready for search, in the index of their account
 memory_mb: 128
+# The longest message makes about 750 vectors, which docs/design/SEARCH-DESIGN.md explains. Most take a second or two.
+timeout_seconds: 120
 connections:
-  main: [{ profile: read-only, rows: ["A#*"] }]
+  main: [{ profile: read-write, rows: ["A#*"] }]
+  files:
+    - { profile: read-only, folder: mail }
   search:
     - { profile: make-indexes }
     - { profile: fill }
-  embed: [{}] # nothing calls it yet: that comes with filling the index
+  embed: [{}]
 limits:
+  # In two, as AWS takes 2,048 characters for the policy of one limit, which is too little for both.
   one-account:
     description: The settings of the account that the message is about, and its search index, to make and to fill
     values: { account: { from: input.account } }
@@ -18,3 +23,11 @@ limits:
       search:
         - { profile: make-indexes, index: "${account}-*" }
         - { profile: fill, index: "${account}-*" }
+  messages:
+    description: The messages of that account, with their files to read
+    values: { account: { from: input.account } }
+    allow:
+      # It writes only the row that says what is indexed. AWS can't hold it to that, as all of a message's rows have one
+      # partition key, so the code has to.
+      main: [{ profile: read-write, rows: ["A#${account}#M#*"] }]
+      files: [{ profile: read-only, folder: "mail/${account}" }]

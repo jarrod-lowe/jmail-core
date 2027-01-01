@@ -135,7 +135,10 @@ func zipped(t testing.TB, content string) []byte {
 }
 
 // madeUpType is what the type of the messages registered with. Prepare needs only its name.
-var madeUpType = contract.Manifest{Type: "madeup", Audience: contract.AudienceAccount}
+var madeUpType = contract.Manifest{Type: "madeup", Audience: contract.AudienceAccount, Variables: []contract.Variable{
+	{Key: "size", Kind: contract.KindNumber}, {Key: "list", Kind: contract.KindText},
+	{Key: "scan", Kind: contract.KindChoice, Values: []string{"clean", "unsure", "unchecked"}}, {Key: "isUrgent", Kind: contract.KindYesNo},
+}}
 
 const goodContent = `{"contractVersion":1,"display":{"text":"Made up"},"text":{"body":"Made up","full":"Made up"}}`
 

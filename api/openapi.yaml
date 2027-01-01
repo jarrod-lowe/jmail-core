@@ -136,8 +136,8 @@ paths:
       summary: Lists what a rule can be made of, with names in one language
       description: |
         This is for an editor of rules, which needs no lists of its own. It has the events, modules, actions, comparisons and kinds
-        of value, and core checks a rule with the same lists when it is saved. It is the same for everyone, and only a release
-        changes it. Names come in the language that is asked for, and are filled as those of `words` are.
+        of value, and core checks a rule with the same lists when it is saved. It is the same for everyone. A release
+        changes it, and so does a type of message that registers with other values of its own. Names come in the language that is asked for, and are filled as those of `words` are.
 
         A client may keep the reply, and has to ask whether it is still current before each use. A request with the `ETag` of the
         reply that it has, in `If-None-Match`, gets a 304 if so. A browser does that by itself. Startup gives the `version` too.
@@ -2473,6 +2473,14 @@ components:
           pattern: "^[a-z][a-z0-9-]*/[1-9][0-9]*$"
           examples: [madeup/1]
         summarise: { type: boolean, description: Whether the messages have text worth summarising, examples: [true] }
+        variables:
+          type: array
+          description: |
+            The values that a message of the type can have, for rules to use. `suspect` and `automatic` aren't among them, as every
+            type has those
+          maxItems: 20
+          items: { $ref: "#/components/schemas/Variable" }
+          examples: [[{ key: mood, kind: choice, values: [calm] }]]
         words:
           type: object
           description: |
@@ -2480,19 +2488,39 @@ components:
             region. `en` has to be there, with every phrase. Another language may leave some out.
           additionalProperties: { $ref: "#/components/schemas/Phrases" }
           examples: [{ en: { name: Made up, count: "{count, plural, one {# made-up message} other {# made-up messages}}" } }]
+    Variable:
+      type: object
+      description: A value that a message of the type can have
+      additionalProperties: false
+      required: [key, kind]
+      properties:
+        key:
+          type: string
+          description: Its name in the envelope and in a rule. No two have the same
+          maxLength: 40
+          pattern: "^[a-z][a-zA-Z0-9]{0,39}$"
+          examples: [mood]
+        kind: { type: string, description: What sort of thing it is, enum: [text, choice, yesNo, number], examples: [choice] }
+        values:
+          type: array
+          description: All that a choice can be. A choice has at least one, and nothing else has any
+          maxItems: 50
+          items: { type: string, maxLength: 40, pattern: "^[a-z][a-zA-Z0-9]{0,39}$" }
+          examples: [[calm]]
     Phrases:
       type: object
-      description: A type's words in one language
-      additionalProperties: false
-      properties:
-        name: { $ref: "#/components/schemas/Phrase" }
-        count: { $ref: "#/components/schemas/Phrase" }
+      description: |
+        A type's words in one language. Each type has `name`, which is what it is called, and `count`, which is how many messages
+        there are, with the plural `count`. One with `variables` also has `about`, a sentence on them, and for each of them
+        `variable.<key>`, its name, `about.variable.<key>`, a sentence on it, and `variable.<key>.<value>`, the name of each value
+        of a choice. Any other is refused
+      additionalProperties: { $ref: "#/components/schemas/Phrase" }
+      examples: [{ name: Made up, count: "{count, plural, one {# made-up message} other {# made-up messages}}" }]
     # Accepted: a person wrote it.
     Phrase:
       type: string
       description: |
-        Plain text in ICU MessageFormat. `name` is what the type is called. `count` is how many messages there are, with
-        the plural `count`
+        Plain text in ICU MessageFormat. Only `count` has a placeholder
       x-lint-ignore: owasp-string-restricted
       minLength: 1
       maxLength: 1000

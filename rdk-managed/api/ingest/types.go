@@ -332,6 +332,9 @@ type Manifest struct {
 	DetailSchema *string `json:"detailSchema,omitzero"`
 	// Whether the messages have text worth summarising
 	Summarise bool `json:"summarise"`
+	// The values that a message of the type can have, for rules to use. `suspect` and `automatic` aren't among them, as every
+	// type has those
+	Variables []Variable `json:"variables,omitzero"`
 	// What a person reads, by language: a tag of BCP 47 in its canonical form, with a language, and maybe a script and a
 	// region. `en` has to be there, with every phrase. Another language may leave some out.
 	Words map[string]Phrases `json:"words"`
@@ -436,17 +439,16 @@ const (
 
 // Phrase is components.schemas.Phrase in the API's document.
 //
-// Plain text in ICU MessageFormat. `name` is what the type is called. `count` is how many messages there are, with
-// the plural `count`
+// Plain text in ICU MessageFormat. Only `count` has a placeholder
 type Phrase string
 
 // Phrases is components.schemas.Phrases in the API's document.
 //
-// A type's words in one language
-type Phrases struct {
-	Name  *Phrase `json:"name,omitzero"`
-	Count *Phrase `json:"count,omitzero"`
-}
+// A type's words in one language. Each type has `name`, which is what it is called, and `count`, which is how many messages
+// there are, with the plural `count`. One with `variables` also has `about`, a sentence on them, and for each of them
+// `variable.<key>`, its name, `about.variable.<key>`, a sentence on it, and `variable.<key>.<value>`, the name of each value
+// of a choice. Any other is refused
+type Phrases map[string]Phrase
 
 // Preparation is components.schemas.Preparation in the API's document.
 //
@@ -529,6 +531,31 @@ type Upload struct {
 	// The headers to send, all of them and exactly as they are
 	Headers []Header `json:"headers"`
 }
+
+// Variable is components.schemas.Variable in the API's document.
+//
+// A value that a message of the type can have
+type Variable struct {
+	// Its name in the envelope and in a rule. No two have the same
+	Key string `json:"key"`
+	// What sort of thing it is
+	Kind VariableKind `json:"kind"`
+	// All that a choice can be. A choice has at least one, and nothing else has any
+	Values []string `json:"values,omitzero"`
+}
+
+// VariableKind is components.schemas.Variable.properties.kind in the API's document.
+//
+// What sort of thing it is
+type VariableKind string
+
+// The values of VariableKind.
+const (
+	VariableKindText   VariableKind = "text"
+	VariableKindChoice VariableKind = "choice"
+	VariableKindYesNo  VariableKind = "yesNo"
+	VariableKindNumber VariableKind = "number"
+)
 
 // WeakKey is components.schemas.WeakKey in the API's document.
 //

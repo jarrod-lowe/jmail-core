@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/modules/manifest"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownlabels"
@@ -51,16 +52,17 @@ const (
 
 // checker looks for the mistakes in one rule.
 type checker struct {
-	event Event
-	gives map[string][]manifest.Variable // the values that the steps so far give. One that is unknown itself has nil
-	found []Mistake
+	event   Event
+	modules []Does                         // all that there are
+	gives   map[string][]manifest.Variable // the values that the steps so far give. One that is unknown itself has nil
+	found   []Mistake
 }
 
 func (c *checker) add(at, why string) { c.found = append(c.found, Mistake{at, why}) }
 
 // mistakes gives all that is written wrongly in a rule. It leaves alone what is clear but does nothing, or too much, as that is
-// up to whoever makes the rule. A rule may also name a label that isn't there. It has a Problem then, and doesn't run.
-func mistakes(r Rule) []Mistake {
+// up to whoever makes the rule. These are the types of message that registered. A rule may also name a label that isn't there. It has a Problem then, and doesn't run.
+func mistakes(r Rule, types ...contract.Manifest) []Mistake {
 	c := &checker{}
 	if isReserved(r.ID) {
 		c.add("/id", reserved)
@@ -73,7 +75,9 @@ func mistakes(r Rule) []Mistake {
 	} else if len(data) > MaxBytes {
 		c.add("", tooLong)
 	}
-	event, there := EventOf(r.When)
+	var events []Event
+	c.modules, events = PartsWith(types)
+	event, there := eventIn(events, r.When)
 	if !there {
 		c.add("/when", unknownEvent) // so nothing says what its steps can use
 		return c.found
@@ -99,7 +103,7 @@ func (c *checker) steps(steps []Step) {
 		}
 		switch {
 		case s.Run != "":
-			c.does(at, "run", s.Run, s.Args, Modules, c.event.Modules, unknownModule)
+			c.does(at, "run", s.Run, s.Args, c.modules, c.event.Modules, unknownModule)
 		case s.If != nil:
 			c.condition(at+"/if", s.If)
 		case s.Do != "":

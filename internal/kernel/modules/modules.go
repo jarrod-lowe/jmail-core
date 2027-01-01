@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/modules/github"
@@ -67,6 +68,33 @@ var All = []Module{
 		},
 	}, Core.OfThread},
 	once(github.Manifest, github.Read),
+}
+
+// IsTaken says whether no type of message can have this name, as one is also the name of its module.
+func IsTaken(name string) bool {
+	return manifest.IsReserved(name) || slices.ContainsFunc(All, func(m Module) bool { return m.Module == name })
+}
+
+// OfType is the module of a type of message: what a rule can find out of a message from the type's own variables, which came with
+// it. It isn't ok if the type has none, or if core has taken its name since it registered.
+func OfType(m contract.Manifest) (manifest.Manifest, bool) {
+	if len(m.Variables) == 0 || IsTaken(m.Type) {
+		return manifest.Manifest{}, false
+	}
+	of := manifest.Manifest{
+		Module: m.Type, ContractVersion: manifest.Version, Version: 1, Args: []manifest.Arg{needs("message", manifest.Message)},
+	}
+	for _, v := range m.Variables {
+		if kind, known := kindOf[v.Kind]; known {
+			of.Variables = append(of.Variables, manifest.Variable{Key: v.Key, Type: manifest.Type{Kind: kind, Values: v.Values}})
+		}
+	}
+	return of, true
+}
+
+// kindOf has the kinds that a type's variables can have.
+var kindOf = map[contract.VariableKind]manifest.Kind{
+	contract.KindText: manifest.Text, contract.KindChoice: manifest.Choice, contract.KindYesNo: manifest.YesNo, contract.KindNumber: manifest.Number,
 }
 
 // once is a module that needs only some parts of the message.

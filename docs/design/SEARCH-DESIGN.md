@@ -76,7 +76,29 @@ model, dimensions or chunking needs a new index, not a mixed one.
   accounts get one too, and so does an account after `make reset`. That `jobs` would make it when an account is set up is
   superseded (the owner, 2027-01-01). **An account with no mail has no index,** and a search there finds nothing.
 - **Its name is `<account>-v1`.** What can't be changed in an index needs a new one, `-v2`, which can be filled beside it.
-- **Nothing is in it yet.** Filling it is 6.4.
+- **`enrich` fills it** with each new message, as [below](#what-enrich-does). Mail from before that is 6.5's.
+
+### What `enrich` does
+
+Built 2027-01-01, step 6.4 of the plan. For each message that is stored, `enrich`:
+
+1. **Looks whether the message is marked as indexed,** in its [`INDEX` row](architecture/DATA-MODEL.md#account-rows-threads-and-messages).
+   The mark says which index it is for, and when that index was made, as one that was deleted and made again is empty. So an
+   event that comes twice costs nothing the second time, and a mark from an older index counts for nothing.
+2. **Reads the message's stored envelope and `content.json`.** The envelope has every recipient, and the row only the first.
+   If the message is gone, as after a reset, there is nothing to do.
+3. **Gets a vector for each chunk from Titan,** 4 at a time. If Titan refuses a text for its tokens, the text is halved and
+   sent again, down to 500 characters. An empty one is sent as a space.
+4. **Stores the vectors,** up to 100 in a request. The one with the text comes last, so that a message found by its words is
+   all there.
+5. **Marks the message.** If anything fails before that, all of it is done again with the next try.
+
+- **The log has only IDs, how many vectors there are, and how many tokens Titan counted.**
+- **A message has no limit on its vectors** (the owner, 2027-01-01). The longest `content.json` can make about 750, as long
+  paragraphs can leave room for only one new one in each chunk. That would cost about 2 US cents. So `enrich` has 120 seconds:
+  with a stand-in for Titan that takes 0.2 seconds for each text, 742 vectors took 38.
+- **It has 128 MB.** Measured outside AWS, the longest messages took up to 27 MB more than `enrich` takes when it does
+  nothing. In AWS it used up to 84 MB before it filled anything. Both together are close to the limit, and not yet measured there.
 
 As tested, all mail was in one index of email only, and Enron mail was put in
 the same index as personal mail. An index per account, and other message types,
@@ -107,7 +129,7 @@ messages.
 
 **In production** (built 2026-12-31, step 6.3 of the plan, in
 [`internal/kernel/chunks`](../../internal/kernel/chunks/chunks.go)) it is the same but for these, none of
-which has been measured. `ingest` counts a message's vectors with that code as it stores the message, and `enrich` will make
+which has been measured. `ingest` counts a message's vectors with that code as it stores the message, and `enrich` makes
 them with it, so that the counts are right. Changing what it gives needs a new index for every account, and the vectors
 counted again.
 
@@ -148,6 +170,11 @@ supersedes the four other languages above, and the tenth field below:
 | `body_exact` | standard | the same text. It finds the words of any language, as they are written |
 | `codes`, `from_display` | standard | as tested |
 | `joined_words` | standard | only the parts of words that a dot or an apostrophe joins, such as `budget` and `xlsx` |
+
+- **The text is the message's full one, with quotes and signatures** (the owner, 2027-01-01), as tested. The vectors are of
+  the short one. So a word finds the replies that only quote it too.
+- **The body is its first 32 KiB,** as tested, and codes and joined words come from all of it. If all that doesn't fit in the
+  100 KB that a vector may have, the codes are cut first, then the joined words, each to no less than 4 KB, and then the body.
 
 - **"The user will have a preferred language it should all be in"** (the owner). A fixed set of languages would be wrong for
   somebody. Nothing is translated. Mail in another language is found by its exact words and by meaning, and what is lost is
@@ -196,6 +223,13 @@ lower-cased and without repeats, to the `codes` field:
 | `labels`: those marked `indexed`, which are the user's own | on every vector | **the same, since 2026-12-27**: [why](architecture/ORGANISING.md#labels-are-in-the-search-index). A change rewrites every vector of the thread (3 gets and 1 put for a 100-message thread of 207 vectors) |
 | `read`, `flagged`, and the thread's place | the first two, on every vector | **left out**: they change too often to rewrite the vectors each time |
 | `set` | which test corpus | not needed |
+
+**In production** (6.4) the fields are as tested, but for these:
+
+- **No `threadId`**, as [it can change](architecture/README.md), and no `labels` yet, which come with 6.8. None of the
+  fields that are left out above either.
+- **An address has its kind in front,** such as `email#sam@madeup.example`, as the index has every type of message.
+- **`from` is a list too,** as a message can have several senders. They come before the recipients when a list has to be cut.
 
 Moving a message between threads changes `threadId`, so whether to index it is
 [an open question](ARCHITECTURE-CANDIDATES.md#open-for-detailed-design).

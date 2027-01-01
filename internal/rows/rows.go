@@ -91,6 +91,11 @@ func MessageKey(account, message string) Item {
 	return Item{PK: Text(MessagePartition(account, message)), SK: Text("META")}
 }
 
+// IndexedKey is the key of the row that says what of a message is in the search index.
+func IndexedKey(account, message string) Item {
+	return Item{PK: Text(MessagePartition(account, message)), SK: Text("INDEX")}
+}
+
 // Position is where a message comes among others: by its time, and then by its ID. Text sorts it, as 15 digits are enough
 // until after the year 9999. The time isn't before 1970.
 func Position(at time.Time, message string) string {
