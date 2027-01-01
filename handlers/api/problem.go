@@ -21,3 +21,8 @@ func (h *Handler) Problem(_ context.Context, p httpapi.Problem) httpapi.ProblemR
 func forbidden() api.Error {
 	return api.Error{Error: api.ErrorError{Kind: api.ErrorErrorKindForbidden}}
 }
+
+// rateLimited is the body for a caller who has used a call as often as they may for now.
+func rateLimited() api.RateLimited {
+	return api.RateLimited{Error: &api.RateLimitedError{Kind: api.RateLimitedErrorKindRateLimited}}
+}

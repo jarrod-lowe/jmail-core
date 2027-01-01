@@ -266,7 +266,8 @@
       ],
       "cors_reply_headers": [
         "cache-control",
-        "etag"
+        "etag",
+        "retry-after"
       ],
       "cors_request_headers": [
         "authorization",

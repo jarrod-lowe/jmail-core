@@ -10,8 +10,11 @@ info:
     jmail's own parts.
 
     AWS answers some requests itself, before they reach core: 403 if the request is unsigned or not allowed, 404 if
-    there is no such route, and 429 if there are too many. All three have the body of a 429 below, and no `error`, so
-    then go by the status.
+    there is no such route, and 429 if there are too many. All three have only a `message` in the body, and no `error`,
+    so then go by the status.
+
+    Core itself answers 429 when a person has used a call as often as they may for now. That has an `error` with the
+    kind `rateLimited`, and a `Retry-After`. So far only search has such a limit.
   contact:
     name: jmail
     url: https://github.com/jarrod-lowe/jmail-core
@@ -393,7 +396,10 @@ paths:
         fits, and `foundBy` says which of them don't have the words.
 
         A new message can be found a little after it is stored, mostly within seconds. An account with no messages has no
-        results, and one that isn't the caller's gets a 404. Nothing is changed or kept.
+        results, and one that isn't the caller's gets a 404. What was looked for isn't kept.
+
+        Each person can search each account 200 times in a clock hour, in UTC. After that they get a 429 with the kind
+        `rateLimited`, and `Retry-After` says when the next hour starts. A 400 or a 404 doesn't count.
       requestBody:
         required: true
         description: What to look for
@@ -407,7 +413,7 @@ paths:
         "401": { $ref: "#/components/responses/NoLogin" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
-        "429": { $ref: "#/components/responses/TooMany" }
+        "429": { $ref: "#/components/responses/RateLimited" }
         "500": { $ref: "#/components/responses/Failed" }
   /v1/accounts/{acct}/labels:
     parameters: [{ $ref: "#/components/parameters/Account" }]
@@ -957,6 +963,10 @@ components:
       required: true
       schema: { type: string, const: no-store }
       example: no-store
+    RetryAfter:
+      description: In how many seconds the caller can try again. Only core gives it, and AWS's own refusal has none
+      schema: { type: integer, format: int32, minimum: 1, maximum: 3600 }
+      example: 1200
   responses:
     InvalidRequest:
       description: The request is not what this document says. The kind is `invalidRequest`
@@ -1008,6 +1018,15 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/AWSRefusal" }
           example: { message: Too Many Requests }
+    RateLimited:
+      description: |
+        The caller has used this call as often as they may for now, and the kind is `rateLimited`. Or the whole API has too
+        many requests, so AWS refused this one before it reached core, and there is no `error`
+      headers: { Retry-After: { $ref: "#/components/headers/RetryAfter" } }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/RateLimited" }
+          example: { error: { kind: rateLimited } }
     Failed:
       description: Core failed. The kind is `serverFail`
       content:
@@ -3138,6 +3157,23 @@ components:
         message:
           type: string
           description: Go by the status and not by this
+          x-lint-ignore: owasp-string-restricted
+          examples: [Too Many Requests]
+    RateLimited:
+      type: object
+      description: Why there is a 429. It has an `error` if core refused the request, and a `message` if AWS did
+      properties:
+        error:
+          type: object
+          description: The same as in an Error
+          required: [kind]
+          properties:
+            kind: { type: string, description: The caller has reached the limit of this call, enum: [rateLimited], examples: [rateLimited] }
+          examples: [{ kind: rateLimited }]
+        # Accepted: they are AWS's own words, which it may change.
+        message:
+          type: string
+          description: Only for a person who looks into it. A client needs just the status
           x-lint-ignore: owasp-string-restricted
           examples: [Too Many Requests]
     ErrorField:

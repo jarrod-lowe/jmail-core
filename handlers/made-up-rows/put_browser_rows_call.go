@@ -17,7 +17,7 @@ func (h *Handler) PutBrowserRows(
 	if !forTests(request.Caller) {
 		return api.PutBrowserRows403{Body: api.Error{Error: api.ErrorError{Kind: api.ErrorErrorKindForbidden}}}, nil
 	}
-	err := h.write(ctx, caller.Browser, request.Caller, users.User{ID: madeup.BrowserUser, Name: madeup.BrowserUserName},
+	err := h.write(ctx, caller.Browser, request.Caller, users.User{ID: madeup.BrowserUser, Name: madeup.BrowserUserName}, nil,
 		account{madeup.BrowserAccount, madeup.BrowserAccountName, madeup.BrowserAddress},
 	)
 	if err != nil {

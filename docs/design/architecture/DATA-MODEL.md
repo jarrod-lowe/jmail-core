@@ -66,7 +66,8 @@ restore point comes back whole. IDs of users and accounts are random, and say no
 transaction. It adds no new kind of row.
 
 **The made-up rows of the tests** are the same, for the made-up user `madeupuser` and the login that asks for them, but they
-aren't in `ACCTS` or `DIRLOG`. Test's table may still have some rows under `LOGIN#iam#<role>`, from when a caller was an IAM
+aren't in `ACCTS` or `DIRLOG`. Writing them also removes the login's [count of searches](#account-rows-settings-log-and-jobs)
+of this hour in `madeup1`, so that the tests never reach the limit. Test's table may still have some rows under `LOGIN#iam#<role>`, from when a caller was an IAM
 role. Nothing reads them. **The browser tests of `jmail-web` have their own** (Web 6): the user `madeupbrowser`, the account
 `madeup3` and the address `browser@madeup.example`. They are apart because those tests move and read mail, while core's
 compare totals. Core's tests after a deployment write them, and store the one message that is in that account.
@@ -76,6 +77,7 @@ compare totals. Core's tests after a deployment write them, and store the one me
 | PK (after `A#<acct>#`) | SK | |
 | --- | --- | --- |
 | `STATE` | `META`, `USAGE`, `SET#<type>` | Settings (so far the account's name and language), bytes stored, and type settings |
+| `STATE` | `LIMIT#<name>#<window>#<login>` | How often a login used something that has [a limit](SECURITY.md#limits) (6.10), in `count`. So far the only name is `search`. The window is when it started, in seconds since 1970. The login is a hash of its issuer and subject, as an issuer can have a `#` in it and the two can be longer than a key. One conditional write counts a use, and fails at the limit. Kept a day after the window ends |
 | `LOG` | `<time-ordered ID>` | One row a commit: changed IDs, `events`, `who`. [The commit helper](#commits) adds `account`, `commit` (the same ID as `SK`) and, if there are events, `eventNames`, each of their names once. `correlationId` is there if it came from [a delivery](README.md#running-it). Feeds [the event bus](TYPE-CONTRACT.md#3-events-from-core). Kept 30 days. Rows from before 6.1 lack those four |
 | `LABELS` | `META`, `<label>` | A label you made: `name`, and when it was [`deleted`](CLIENT-NEEDS.md#undoing-a-deleted-label), if it was. [Built-in ones](ORGANISING.md#labels) are in core's release, not here. `META` has only a `rev`, which [changes with any label](#commits) |
 | `OWN` | `<kind>#<value>` | An address the account holds, the name to send as, whether it is the default |
