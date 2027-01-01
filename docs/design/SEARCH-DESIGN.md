@@ -244,10 +244,11 @@ a message sent to a very large list.
 
 ### In production
 
-Built 2027-01-01, step 6.6 of the plan, in [`internal/kernel/search`](../../internal/kernel/search/search.go), and still to be
-tried in AWS. It follows the steps below, without [filters and date windows](#4-date-windows-for-broad-filters), which come with
-6.8, and without [reranking](#6-rerank), which comes with 6.11. So until 6.11 the merged order is the order, and nothing leaves
-Australia.
+Built 2027-01-01, step 6.6 of the plan, in [`internal/kernel/search`](../../internal/kernel/search/search.go). In test, the
+first three searches took 0.5 to 0.9 seconds, with few messages in the index.
+
+It follows the steps below, without [filters and date windows](#4-date-windows-for-broad-filters), which come with 6.8, and
+without [reranking](#6-rerank), which comes with 6.11. So until 6.11 the merged order is the order, and nothing leaves Australia.
 
 What was agreed (the owner, 2027-01-01):
 
@@ -269,6 +270,23 @@ And these details:
   this doesn't.
 - A lookup asks for 50 vectors, as in the trial.
 - A thread is where its best message is.
+
+#### The proof
+
+[A test](../../deploy-tests/smoke/core_search_proof_test.go) asks 130 questions in `test`, each about an invented message in a
+made-up account:
+
+- **100 of the trial's 1,000 messages,** the first of each kind and form: codes, email addresses, other forms of a word, and
+  six other languages. They have to be in the first 10 results, and found by their words. In the trial's first stage, all were.
+  As there, a question that several messages answer just as well, such as `marae`, is answered by any of them.
+- **30 new ones,** each with [a question](../../deploy-tests/smoke/testdata/meaning.json) that has none of the message's words.
+  The trial's questions like that were about real mail, and were deleted with it, so these have no earlier score to compare with.
+
+Until the messages are there, as at first and after `make reset`, the test stores them and asks everything. After that, a
+deployment asks only 7, of which 3 are by meaning. To ask all of them again, as after a change to how search ranks:
+`SEARCH_PROOF=all rdk-managed/pipeline/deploy-tests.sh test`, which also runs the other tests. The log has the scores.
+
+**Scores:** not measured yet. The first run comes with the deployment of this test.
 
 ### 1. Decide what kind of search it is
 
