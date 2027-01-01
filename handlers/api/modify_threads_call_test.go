@@ -138,6 +138,7 @@ func TestModifyThreadsRefusesWhatIsWrong(t *testing.T) {
 		"a long text":     {"k", valued(`"what":"` + strings.Repeat("a", 501) + `"`), `{"in":"body","name":"/threads/0/timer/values/what"}`},
 		"a large number":  {"k", valued(`"what":1e126`), `{"in":"body","name":"/threads/0/timer/values/what"}`},
 		"no such ID":      {"k", valued(`"next":{"id":"nowhere"}`), `{"in":"body","name":"/threads/0/timer/values/next"}`},
+		"an ID too long":  {"k", valued(`"next":{"id":"lb_` + strings.Repeat("a", 30) + `"}`), `{"in":"body","name":"/threads/0/timer/values/next"}`},
 		"more than an ID": {"k", valued(`"next":{"id":"now","name":"a"}`), `{"in":"body","name":"/threads/0/timer/values/next"}`},
 		"a reference":     {"k", valued(`"next":{"ref":"timer.next"}`), `{"in":"body","name":"/threads/0/timer/values/next"}`},
 		"too much text":   {"k", valued(sixOf(strings.Repeat("a", 500))), `{"in":"body","name":"/threads/0/timer/values"}`},

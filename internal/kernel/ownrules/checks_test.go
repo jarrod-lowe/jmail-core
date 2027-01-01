@@ -326,9 +326,9 @@ func TestRulesForTimers(t *testing.T) {
 			{"/steps/4/args/", malformed}, {"/steps/4/args/What", malformed}, {"/steps/4/args/a~1b", malformed}, {"/steps/4/args/what.next", malformed},
 		}},
 		"what it can't keep": {
-			sets(at + `,"a":{"ref":"trigger.now"},"b":{"ref":"trigger.thread"},"c":{"id":"nowhere"},"d":{"ref":"thread.labels"},"e":["a"],"f":1e126`), []Mistake{
+			sets(at + `,"a":{"ref":"trigger.now"},"b":{"ref":"trigger.thread"},"c":{"id":"nowhere"},"d":{"ref":"thread.labels"},"e":["a"],"f":1e126,"g":{"id":"lb_` + strings.Repeat("a", 30) + `"}`), []Mistake{
 				{"/steps/4/args/a", wrongKind}, {"/steps/4/args/b", wrongKind}, {"/steps/4/args/c", notThere}, {"/steps/4/args/d", wrongKind},
-				{"/steps/4/args/e", malformed}, {"/steps/4/args/f", wrongKind},
+				{"/steps/4/args/e", malformed}, {"/steps/4/args/f", wrongKind}, {"/steps/4/args/g", notThere},
 			},
 		},
 		"the longest text": {sets(at + `,"a":"` + long + `"`), nil},

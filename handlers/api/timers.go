@@ -56,7 +56,10 @@ func timerIn(wanted api.NewTimer, now time.Time) (timer *lists.Timer, wrong []st
 	if wrong != nil {
 		return nil, wrong
 	}
-	timer, _ = lists.NewTimer(wanted.At, lists.ByYou, values, now) // it has checked no more than this
+	timer, ok := lists.NewTimer(wanted.At, lists.ByYou, values, now)
+	if !ok { // it checks no more than this, but a timer must never be left out without a word
+		return nil, []string{""}
+	}
 	return timer, nil
 }
 
@@ -68,7 +71,7 @@ func valueIn(written json.RawMessage) (any, bool) {
 	}
 	if object, ok := value.(map[string]any); ok {
 		id, _ := object["id"].(string)
-		return rules.ID(id), len(object) == 1 && (labels.IsPlace(id) || labels.IsByHand(id) || ownlabels.IsID(id))
+		return rules.ID(id), len(object) == 1 && lists.CanKeep(rules.ID(id)) && (labels.IsPlace(id) || labels.IsByHand(id) || ownlabels.IsID(id))
 	}
 	return value, lists.CanKeep(value)
 }

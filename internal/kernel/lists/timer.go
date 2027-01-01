@@ -16,6 +16,7 @@ import (
 const (
 	MaxTimerValues = 10
 	MaxTimerText   = 500 // characters in a text among its values
+	MaxTimerID     = 32  // in an ID. Those of places and labels are shorter
 	// MaxTimerTexts is how many characters all of its texts can have together. Otherwise a page of the longest threads could be
 	// more than Lambda can send.
 	MaxTimerTexts = 2500
@@ -60,7 +61,7 @@ func CanKeep(value any) bool {
 	case string:
 		return utf8.RuneCountInString(v) <= MaxTimerText
 	case rules.ID:
-		return utf8.RuneCountInString(string(v)) <= MaxTimerText
+		return len(v) <= MaxTimerID
 	case float64: // from 1e-130 to just under 1e126
 		return v == 0 || math.Abs(v) >= 1e-130 && math.Abs(v) <= 1e125
 	case bool:

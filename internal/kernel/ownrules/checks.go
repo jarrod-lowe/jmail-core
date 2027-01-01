@@ -290,6 +290,8 @@ func (c *checker) id(at, id string, wanted manifest.Kind) {
 		c.add(at, needsReference)
 	case kind.Written != FormID && kind.Written != FormAny:
 		c.add(at, wrongKind)
+	case wanted == AValue && !lists.CanKeep(rules.ID(id)):
+		c.add(at, notThere)
 	case slices.Contains(kind.IDs(), id) || isOwnID(kind.Of, id):
 	case kind.Of == manifest.Thread:
 		c.add(at, malformed)

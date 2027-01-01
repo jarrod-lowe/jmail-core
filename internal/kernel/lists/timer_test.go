@@ -92,7 +92,7 @@ func TestWhatATimerCanKeep(t *testing.T) {
 		"a list":        {[]any{"a"}, false},
 		"zero":          {0.0, true},
 		"an ID":         {rules.ID("inbox"), true},
-		"a long ID":     {rules.ID(strings.Repeat("a", MaxTimerText+1)), false},
+		"a long ID":     {rules.ID(strings.Repeat("a", MaxTimerID+1)), false},
 		"true or false": {true, true},
 	} {
 		if _, ok := NewTimer(when, ByYou, map[string]any{"it": c.value}, now); ok != c.want || CanKeep(c.value) != c.want {
