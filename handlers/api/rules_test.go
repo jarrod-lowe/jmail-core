@@ -10,6 +10,7 @@ import (
 
 	"github.com/jarrod-lowe/jmail-core/internal/apitest"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/threads/threadstest"
+	"github.com/jarrod-lowe/jmail-core/internal/madeup/madeuptype"
 	calls "github.com/jarrod-lowe/jmail-core/rdk-managed/api/api"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/lambda/api/limits"
 )
@@ -94,6 +95,34 @@ func TestRules(t *testing.T) {
 	}
 	if got := order(t, w); got != "join suspect-mail github replies-to-you more-spam answers back-again" {
 		t.Errorf("the rules are %s", got)
+	}
+}
+
+// A rule can use what a type of message says of its own, for as long as the type says it. One that is there stays when it stops.
+func TestRulesWithATypesVariables(t *testing.T) {
+	w := threadstest.New(t, "a1")
+	body := strings.Replace(aRule("mine", `{"at":"first"}`), `"steps":[`, `"steps":[{"run":"email","args":{"message":{"ref":"trigger.message"}}},`+
+		`{"if":["email.scan","is",["unsure"]]},`, 1)
+	with := newReader(t, w)
+	with.types = typesAre(t, madeuptype.WithVariables("email"))
+	refused := `{"error":{"fields":[{"in":"body","name":"/steps/0/run","why":"unknownModule"}],"kind":"invalidRequest"}}`
+	isReply(t, "with no such type", ruleCall(t, w, postRule, "", "k1", body), http.StatusBadRequest, refused)
+	if reply := ruleCallAs(t, with, "a1", postRule, "", "k1", body); reply.Status != http.StatusOK {
+		t.Fatalf("with the type, the reply is %d %s", reply.Status, reply.Body)
+	}
+	isReply(t, "a value that it doesn't have", ruleCallAs(t, with, "a1", postRule, "", "k2", strings.Replace(body, "unsure", "fine", 1)),
+		http.StatusBadRequest, `{"error":{"fields":[{"in":"body","name":"/steps/1/if/2/0","why":"notThere"}],"kind":"invalidRequest"}}`)
+	if got := order(t, w); !strings.HasPrefix(got, "mine suspect-mail ") {
+		t.Errorf("when the type has stopped, the rules are %s", got)
+	}
+
+	// Without the type it can be called something else and turned off, but turning a rule on checks all of it.
+	if reply := ruleCall(t, w, patchRule, "mine", "", `{"name":"B","enabled":false}`); reply.Status != http.StatusOK {
+		t.Errorf("another name gives %d %s", reply.Status, reply.Body)
+	}
+	isReply(t, "turned on with no such type", ruleCall(t, w, patchRule, "mine", "", `{"enabled":true}`), http.StatusBadRequest, refused)
+	if reply := ruleCallAs(t, with, "a1", patchRule, "mine", "", `{"enabled":true}`); !strings.Contains(reply.Body, `"enabled":true`) {
+		t.Errorf("turned on with the type, the reply is %d %s", reply.Status, reply.Body)
 	}
 }
 

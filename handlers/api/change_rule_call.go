@@ -13,7 +13,7 @@ import (
 func (h *Handler) ChangeRule(
 	ctx context.Context, request api.ChangeRuleRequest, caller limits.Limits,
 ) (api.ChangeRuleReply, error) {
-	rule, err := h.changeRules(ctx, request.Acct, request.Caller, caller, func(c *ownrules.Changer) (ownrules.Rule, error) {
+	rule, err := h.saveRule(ctx, request.Acct, request.Caller, caller, func(c *ownrules.Changer) (ownrules.Rule, error) {
 		steps, err := wantedSteps(request.Body.Steps)
 		if err != nil {
 			return ownrules.Rule{}, err

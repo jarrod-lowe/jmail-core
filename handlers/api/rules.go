@@ -13,6 +13,18 @@ import (
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/lambda/api/limits"
 )
 
+// saveRule is changeRules for a change that checks the rule, which takes what the types of message registered with.
+func (h *Handler) saveRule(
+	ctx context.Context, account string, login httpapi.Login, caller limits.Limits, change func(*ownrules.Changer) (ownrules.Rule, error),
+) (api.Rule, error) {
+	return h.changeRules(ctx, account, login, caller, func(c *ownrules.Changer) (_ ownrules.Rule, err error) {
+		if c.Types, err = h.manifests(ctx, caller); err != nil {
+			return ownrules.Rule{}, err
+		}
+		return change(c)
+	})
+}
+
 // changeRules makes a change to the rules of the account, and gives the rule that it was about.
 func (h *Handler) changeRules(
 	ctx context.Context, account string, login httpapi.Login, caller limits.Limits, change func(*ownrules.Changer) (ownrules.Rule, error),

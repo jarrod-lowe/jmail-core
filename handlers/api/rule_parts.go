@@ -6,6 +6,8 @@ import (
 	"encoding/json/v2"
 	"errors"
 
+	"github.com/jarrod-lowe/jmail-core/contract"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/modules"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/modules/manifest"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownrules"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/words"
@@ -13,16 +15,23 @@ import (
 )
 
 // rulePartsVersion changes whenever anything that a rule can be made of does, or its name in any language, and otherwise stays
-// the same. So a release that changes nothing of it leaves the copies that clients keep as they are.
-func (h *Handler) rulePartsVersion() (api.RulePartsStamp, error) {
+// the same. So a release that changes nothing of it leaves the copies that clients keep as they are. These are the types of
+// message that registered.
+func (h *Handler) rulePartsVersion(manifests []contract.Manifest) (api.RulePartsStamp, error) {
 	own, err := ownrules.Phrases()
 	if err != nil {
 		return "", err
 	}
 	all := map[string]api.RuleParts{}
-	for _, phrases := range []words.Phrases{h.core, own} {
+	having := []words.Phrases{h.core, own}
+	for _, m := range manifests {
+		if _, ok := modules.OfType(m); ok {
+			having = append(having, m.Words)
+		}
+	}
+	for _, phrases := range having {
 		for language := range phrases {
-			if all[language], err = h.ruleParts(language); err != nil {
+			if all[language], err = h.ruleParts(language, manifests); err != nil {
 				return "", err
 			}
 		}
@@ -35,22 +44,28 @@ func (h *Handler) rulePartsVersion() (api.RulePartsStamp, error) {
 	return api.RulePartsStamp(hex.EncodeToString(sum[:8])), nil // enough to tell a few versions apart
 }
 
-// ruleParts are the lists of the package ownrules, which checks rules with them, with the names in one language. It leaves out
-// the language and the version.
-func (h *Handler) ruleParts(language string) (api.RuleParts, error) {
+// ruleParts are the lists of the package ownrules, which checks rules with them, with the names in one language, and the same of these
+// types of message. It leaves out the language and the version.
+func (h *Handler) ruleParts(language string, manifests []contract.Manifest) (api.RuleParts, error) {
 	phrases, err := ownrules.Phrases()
 	if err != nil {
 		return api.RuleParts{}, err
 	}
 	n := namer{rules: words.In(phrases, language), core: words.In(h.core, language)}
+	for _, m := range manifests {
+		if _, ok := modules.OfType(m); ok { // otherwise the name could be that of a module of core's
+			n.add(m, words.In(m.Words, language))
+		}
+	}
+	allModules, events := ownrules.PartsWith(manifests)
 	parts := api.RuleParts{
-		Trigger: n.part(ownrules.Trigger, ownrules.Trigger), Modules: n.does("module.", ownrules.Modules), Actions: n.does("action.", ownrules.Actions),
+		Trigger: n.part(ownrules.Trigger, ownrules.Trigger), Modules: n.does("module.", allModules), Actions: n.does("action.", ownrules.Actions),
 		Limits: api.RuleLimits{Steps: ownrules.MaxSteps, Values: ownrules.MaxValues, Text: ownrules.MaxText, Bytes: ownrules.MaxBytes},
 	}
 	for _, form := range ownrules.StepForms {
 		parts.Steps = append(parts.Steps, n.part(form, "step."+form))
 	}
-	for _, e := range ownrules.Events {
+	for _, e := range events {
 		key := "event." + e.When
 		parts.Events = append(parts.Events, api.RuleEvent{
 			Id: api.RuleTrigger(e.When), Name: n.name(key), About: n.about(key), Gives: n.values(key, e.Gives), Modules: e.Modules, Actions: e.Actions,
@@ -83,6 +98,19 @@ func as[To, From ~string](list []From) []To {
 // namer has the phrases of one language. Those of the rules are in parts.json, and core's own have the names of its labels.
 // TestEverythingHasAPhrase in the package ownrules has the same keys.
 type namer struct{ rules, core map[string]string }
+
+// add has the phrases of a type of message too, under the keys that a module's are found by.
+func (n namer) add(m contract.Manifest, phrases map[string]string) {
+	module := "module." + m.Type
+	n.rules["name."+module], n.rules["about."+module] = phrases[contract.PhraseName], phrases[contract.PhraseAbout]
+	for _, v := range m.Variables {
+		key := module + ".gives." + v.Key
+		n.rules["name."+key], n.rules["about."+key] = phrases[contract.PhraseVariable(v.Key)], phrases[contract.PhraseAboutVariable(v.Key)]
+		for _, value := range v.Values {
+			n.rules["name."+key+"."+value] = phrases[contract.PhraseValue(v.Key, value)]
+		}
+	}
+}
 
 func (n namer) name(key string) api.RulePhrase  { return api.RulePhrase(n.rules["name."+key]) }
 func (n namer) about(key string) api.RulePhrase { return api.RulePhrase(n.rules["about."+key]) }
