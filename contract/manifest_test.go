@@ -3,6 +3,7 @@ package contract
 import (
 	"errors"
 	"maps"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,8 +26,32 @@ func TestFullManifestFillsTheType(t *testing.T) {
 	}
 	if m.Type != "sampleNote" || m.Icon != IconMessage || m.Tone != TonePrivate || m.Audience != AudienceAccount || !m.Summarise ||
 		!slices.Equal(m.AddressKinds, []string{"sample", "otherSample"}) || m.DetailSchema != "sample-note/12" ||
-		m.Words["mi"][PhraseName] != "Tuhipoka" || len(m.Words) != 5 {
+		m.Words["mi"][PhraseName] != "Tuhipoka" || len(m.Variables) != 4 || m.Variables[0].Kind != KindChoice || m.Variables[0].Values[1] != "inAHurry" ||
+		m.Words["en"][PhraseValue("mood", "inAHurry")] != "in a hurry" || m.Words["en"][PhraseAboutVariable("mood")] != "How you felt." || len(m.Words) != 5 {
 		t.Errorf("the manifest was not read as it is written: %+v", m)
+	}
+}
+
+// withText gives a manifest another variable, with its phrases.
+func withText(m *Manifest, key string) {
+	m.Variables = append(m.Variables, Variable{Key: key, Kind: KindText})
+	m.Words["en"][PhraseAbout], m.Words["en"][PhraseVariable(key)], m.Words["en"][PhraseAboutVariable(key)] = "a", "a", "a"
+}
+
+func TestWhatFitsAVariable(t *testing.T) {
+	values := []any{"a", "b", true, false, 0.0, 1.5}
+	for kind, want := range map[VariableKind][]any{
+		KindText: {"a", "b"}, KindChoice: {"a"}, KindYesNo: {true, false}, KindNumber: {0.0, 1.5}, "later": nil,
+	} {
+		v := Variable{Key: "v", Kind: kind}
+		if kind == KindChoice {
+			v.Values = []string{"a"}
+		}
+		for _, value := range append(values, nil, []any{"a"}) {
+			if fits := v.Fits(value); fits != slices.ContainsFunc(want, func(w any) bool { return reflect.DeepEqual(w, value) }) {
+				t.Errorf("that %v fits a %s is %t", value, kind, fits)
+			}
+		}
 	}
 }
 
@@ -44,6 +69,21 @@ func TestManifestLimits(t *testing.T) {
 		}},
 		{"/addressKinds/0", "pattern ^[a-z][a-zA-Z0-9]{0,31}$", 32, func(m *Manifest, n int) { m.AddressKinds = []string{strings.Repeat("k", n)} }},
 		{"/detailSchema", "maxLength 64", 64, func(m *Manifest, n int) { m.DetailSchema = strings.Repeat("s", n-2) + "/1" }},
+		{"/variables", "maxItems 20", 20, func(m *Manifest, n int) {
+			for i := range n {
+				withText(m, "v"+strconv.Itoa(i))
+			}
+		}},
+		{"/variables/0/key", "pattern ^[a-z][a-zA-Z0-9]{0,39}$", 40, func(m *Manifest, n int) { withText(m, strings.Repeat("v", n)) }},
+		{"/variables/0/values", "maxItems 50", 50, func(m *Manifest, n int) {
+			withText(m, "v")
+			m.Variables[0].Kind = KindChoice
+			for i := range n {
+				value := "c" + strconv.Itoa(i)
+				m.Variables[0].Values = append(m.Variables[0].Values, value)
+				m.Words["en"][PhraseValue("v", value)] = "a"
+			}
+		}},
 		{"/words/en/name", "maxLength 1000", 1000, func(m *Manifest, n int) { m.Words["en"][PhraseName] = strings.Repeat("ā", n) }},
 	} {
 		t.Run(limit.path+" "+limit.rule, func(t *testing.T) {

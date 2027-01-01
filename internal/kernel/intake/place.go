@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -55,8 +56,8 @@ type placing struct {
 	looked            map[string]bool // the threads that rules looked at, less those that were free then
 }
 
-// modules are what a rule can run, by name, as the registry has them, and actions what it can do. "Built-in modules" in
-// MODULES.md and "Actions" in RULES.md describe them. All of these need all their arguments, so the engine has checked that
+// modules are what a rule can run, by name, as the registry has them, and actions what it can do. What a type found out itself
+// is in ofType. "Built-in modules" in MODULES.md and "Actions" in RULES.md describe them. All of these need all their arguments, so the engine has checked that
 // those that the rule has are there. The comment on each action says which arguments it takes, and which values it gives.
 var (
 	modules = func() map[string]func(*placing, context.Context, rules.Values) (rules.Values, error) {
@@ -110,7 +111,7 @@ func PlaceAgain(
 	for _, message := range messages {
 		d := &delivery{
 			Intake: &Intake{account: account}, message: strings.TrimPrefix(text(message[rows.PK]), rows.MessagePartition(account, "")),
-			envelope: envelopeOf(message), gave: resultsOf(message),
+			kind: text(message["type"]), envelope: envelopeOf(message), gave: resultsOf(message),
 		}
 		was := lists.Place(thread)
 		p := &placing{delivery: d, tx: tx, event: ownrules.Arrives, own: own, found: &threading.Found{Thread: id},
@@ -163,7 +164,7 @@ func nextOf(thread rows.Item) string {
 }
 
 // PlaceAgainNeeds are the parts of a message's row that the modules of rules need.
-var PlaceAgainNeeds = []string{rows.PK, "direction", "title", "participants", participantCountName, "senderVerified", "senderKind", "variables", keptResults}
+var PlaceAgainNeeds = []string{rows.PK, "type", "direction", "title", "participants", participantCountName, "senderVerified", "senderKind", "variables", keptResults}
 
 // envelopeOf gives what those parts have of a message's envelope.
 func envelopeOf(message rows.Item) contract.Envelope {
@@ -179,8 +180,15 @@ func envelopeOf(message rows.Item) contract.Envelope {
 		e.Participants = append(e.Participants, one)
 	}
 	for name, value := range fields(message["variables"]) {
-		if yes, ok := value.(*types.AttributeValueMemberBOOL); ok { // no module gives any other yet
-			e.Variables[name] = yes.Value
+		switch v := value.(type) {
+		case *types.AttributeValueMemberBOOL:
+			e.Variables[name] = v.Value
+		case *types.AttributeValueMemberS:
+			e.Variables[name] = v.Value
+		case *types.AttributeValueMemberN:
+			if n, err := strconv.ParseFloat(v.Value, 64); err == nil {
+				e.Variables[name] = n
+			}
 		}
 	}
 	return e
@@ -214,6 +222,9 @@ func (p *placing) run(ctx context.Context, list []rules.Rule, by string) (crashe
 	return false, rules.Run(ctx, list, trigger,
 		func(_, name string, args rules.Values) (rules.Values, error) {
 			module := modules[name]
+			if module == nil && p.event == ownrules.Arrives { // so it is that of a type
+				return p.ofType(name), nil
+			}
 			if module == nil || !isFor(event.Modules, name) {
 				return nil, rules.ErrUnknown
 			}

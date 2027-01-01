@@ -10,14 +10,48 @@
   ],
   "detailSchema": "sample-note/12",
   "summarise": true,
+  "variables": [
+    {
+      "key": "mood",
+      "kind": "choice",
+      "values": [
+        "calm",
+        "inAHurry"
+      ]
+    },
+    {
+      "key": "topic",
+      "kind": "text"
+    },
+    {
+      "key": "isPinned",
+      "kind": "yesNo"
+    },
+    {
+      "key": "pages",
+      "kind": "number"
+    }
+  ],
   "words": {
     "en": {
       "name": "Someone's note",
-      "count": "{count, plural, =0 {No notes} one {One note} other {{count} notes}}"
+      "count": "{count, plural, =0 {No notes} one {One note} other {{count} notes}}",
+      "about": "What you said of the note when you wrote it.",
+      "variable.mood": "mood",
+      "about.variable.mood": "How you felt.",
+      "variable.mood.calm": "calm",
+      "variable.mood.inAHurry": "in a hurry",
+      "variable.topic": "topic",
+      "about.variable.topic": "What it's about.",
+      "variable.isPinned": "is pinned",
+      "about.variable.isPinned": "Whether it stays at the top.",
+      "variable.pages": "pages",
+      "about.variable.pages": "How long it is."
     },
     "mi": {
       "name": "Tuhipoka",
-      "count": "{count, plural, =1 {# tuhipoka} other {# tuhipoka}}"
+      "count": "{count, plural, =1 {# tuhipoka} other {# tuhipoka}}",
+      "variable.topic": "kaupapa"
     },
     "pt-BR": {
       "count": "{count, plural, one {# nota} many {# de notas} other {# notas}}"

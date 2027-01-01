@@ -251,6 +251,7 @@ func parse(t *testing.T, raw []byte) map[string]any {
 var longest = map[string]float64{
 	"^[0-9a-f]{64}$":           64,
 	"^[a-z][a-zA-Z0-9]{0,31}$": 32,
+	"^[a-z][a-zA-Z0-9]{0,39}$": 40,
 	`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\.[0-9]{1,9})?Z$`: 30,
 }
 
