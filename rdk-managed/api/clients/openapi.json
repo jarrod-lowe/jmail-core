@@ -4025,11 +4025,74 @@
         ],
         "type": "object"
       },
+      "SearchFilters": {
+        "additionalProperties": false,
+        "description": "What a message has to fit to be found. Times count in whole seconds, and the rest of each is cut off",
+        "properties": {
+          "before": {
+            "description": "The time that its `sortAt` has to be before, in UTC. It has to be later than `since`",
+            "examples": [
+              "2027-01-01T00:00:00Z"
+            ],
+            "format": "date-time",
+            "maxLength": 30,
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?Z$",
+            "type": "string"
+          },
+          "from": {
+            "description": "Whole addresses, of which the message says it is from at least one. A forged one says so too",
+            "examples": [
+              [
+                {
+                  "kind": "madeup",
+                  "value": "someone@madeup.example"
+                }
+              ]
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Address"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "type": "array"
+          },
+          "since": {
+            "description": "The first time that its `sortAt` can have, in UTC and not before 1970",
+            "examples": [
+              "2026-12-01T00:00:00Z"
+            ],
+            "format": "date-time",
+            "maxLength": 30,
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?Z$",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "SearchQuery": {
+        "additionalProperties": false,
+        "description": "A search. It needs a `text`, or a `from` in its `filters`",
+        "properties": {
+          "filters": {
+            "$ref": "#/components/schemas/SearchFilters"
+          },
+          "text": {
+            "description": "What to look for, in any words. Something else than space has to be in it",
+            "examples": [
+              "the quote for the roof"
+            ],
+            "maxLength": 1000,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "SearchResult": {
         "description": "A thread that a search found",
         "properties": {
           "foundBy": {
-            "description": "`words` if a message has words of the text, and `meaning` if one is among the nearest to what the text means. A\nthread with only `meaning` may have nothing to do with it\n",
+            "description": "`words` if a message has words of the text, and `meaning` if one is among the nearest to what the text means. A\nthread with only `meaning` may have nothing to do with it. Empty if there was no text\n",
             "examples": [
               [
                 "words",
@@ -4044,7 +4107,7 @@
               "type": "string"
             },
             "maxItems": 2,
-            "minItems": 1,
+            "minItems": 0,
             "type": "array",
             "uniqueItems": true
           },
@@ -4077,6 +4140,14 @@
       "SearchResults": {
         "description": "What a search found",
         "properties": {
+          "completeBackTo": {
+            "description": "How far back the search looked at all that fits the filters, if that isn't the whole time they allow. With a text,\nmessages from before then are still found by their words, but some may be missed by their meaning. Without one,\nnothing from before then is here. To go on from there, search again with this as `before`. A thread can then come\nagain, for its older messages.\n\nIt is left out if the text has a code, an address or something in double quotes, and for a search with no filters\n",
+            "examples": [
+              "2026-12-01T00:00:00Z"
+            ],
+            "format": "date-time",
+            "type": "string"
+          },
           "results": {
             "description": "The best is first",
             "examples": [
@@ -4089,7 +4160,7 @@
             "type": "array"
           },
           "searchedByMeaning": {
-            "description": "Whether the search by meaning worked. If not, only threads with the words are here, and the same search may find more\nlater\n",
+            "description": "Whether the search by meaning worked. If not, only threads with the words are here, and the same search may find more\nlater. It is false if there was no text\n",
             "examples": [
               true
             ],
@@ -4099,25 +4170,6 @@
         "required": [
           "results",
           "searchedByMeaning"
-        ],
-        "type": "object"
-      },
-      "SearchText": {
-        "additionalProperties": false,
-        "description": "A search",
-        "properties": {
-          "text": {
-            "description": "What to look for, in any words. Something else than space has to be in it",
-            "examples": [
-              "the quote for the roof"
-            ],
-            "maxLength": 1000,
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "required": [
-          "text"
         ],
         "type": "object"
       },
@@ -6048,13 +6100,13 @@
         }
       ],
       "post": {
-        "description": "Gives up to 50, the best first, and there is no next page: to find others, look for something else. Threads in trash or\nspam are left out.\n\nIf the text has a code, an address or something in double quotes, the words count for more. A phrase in quotes isn't\nalways found as a whole.\n\nBy meaning, there is always something that is nearest, however far off it is. So a search can have results when nothing\nfits, and `foundBy` says which of them don't have the words.\n\nA new message can be found a little after it is stored, mostly within seconds. An account with no messages has no\nresults, and one that isn't the caller's gets a 404. Nothing is changed or kept.\n",
+        "description": "Gives up to 50, the best first, and there is no next page: to find others, look for something else. Threads in trash or\nspam are left out.\n\nWith `filters`, a message has to fit all of them to be found. The text can be left out if they name a sender. Then the\nthreads with messages from that sender are listed, those with the newest such message first. Messages from before core\nkept a list for each address aren't there.\n\nIf the text has a code, an address or something in double quotes, the words count for more. A phrase in quotes isn't\nalways found as a whole.\n\nBy meaning, there is always something that is nearest, however far off it is. So a search can have results when nothing\nfits, and `foundBy` says which of them don't have the words.\n\nA new message can be found a little after it is stored, mostly within seconds. An account with no messages has no\nresults, and one that isn't the caller's gets a 404. Nothing is changed or kept.\n",
         "operationId": "search",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SearchText"
+                "$ref": "#/components/schemas/SearchQuery"
               }
             }
           },

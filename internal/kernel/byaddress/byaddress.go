@@ -78,8 +78,9 @@ func Add(ctx context.Context, client *dynamodb.Client, table, account, message, 
 // Page is some messages of an address, one after the other.
 type Page struct {
 	Messages []Message
-	More     bool   // there may be older ones
-	Next     string // the cursor of the page with those, if there may be
+	More     bool      // there may be older ones
+	Next     string    // the cursor of the page with those, if there may be
+	NextAt   time.Time // and they are of this time or before
 }
 
 // Message is a message to or from an address.
@@ -103,6 +104,11 @@ func Read(ctx context.Context, client *dynamodb.Client, table, account string, o
 		return Page{}, err
 	}
 	page := Page{More: next != "", Next: strings.ReplaceAll(next, "#", "-")} // with no # in it, a URL can have it as it is
+	if page.More {
+		if page.NextAt, err = timeIn(next); err != nil {
+			return Page{}, err
+		}
+	}
 	var keys []rows.Item
 	asked := map[string]bool{}
 	for _, m := range found {
@@ -126,6 +132,68 @@ func Read(ctx context.Context, client *dynamodb.Client, table, account string, o
 		}
 	}
 	return page, nil
+}
+
+// Before is the cursor of the page with the newest messages from before a time, which isn't before 1970.
+func Before(at time.Time) string { return timeOf(at) }
+
+// timeOf is how a position starts, and it comes just before the first position of its time.
+func timeOf(at time.Time) string { return strings.TrimSuffix(rows.Position(at, ""), "#") }
+
+// Count is how many vectors a message has that is from an address.
+type Count struct {
+	At      time.Time
+	Vectors int64
+}
+
+// Counts gives those of the messages that say they are from an address and are in this time, the newest first. No since or
+// before is no limit, and neither is before 1970. It stops when there are more vectors than enough, and some time sooner, as
+// with very many messages to the address. Then back is when its count starts: it has every message from then on, and there may
+// be older ones. Otherwise back is zero.
+//
+// It doesn't look at the messages, so it may count some that were never stored, and some twice.
+func Counts(
+	ctx context.Context, client *dynamodb.Client, table, account string, of contract.Address, since, before time.Time, enough int64,
+) (found []Count, back time.Time, err error) {
+	from, to := "0", ":" // around all digits
+	if !since.IsZero() {
+		from = timeOf(since)
+	}
+	if !before.IsZero() {
+		to = timeOf(before)
+	}
+	ask := &dynamodb.QueryInput{
+		TableName: &table, KeyConditionExpression: aws.String(rows.PK + " = :pk AND " + rows.SK + " BETWEEN :from AND :to"),
+		ExpressionAttributeValues: rows.Item{
+			":pk": rows.Text(rows.AddressPartition(account, of.Kind, of.Value)), ":from": rows.Text(from), ":to": rows.Text(to),
+		},
+		ScanIndexForward: aws.Bool(false), ConsistentRead: aws.Bool(true),
+	}
+	var total int64
+	var last time.Time
+	for range maxQueries {
+		reply, err := client.Query(ctx, ask)
+		if err != nil {
+			return nil, time.Time{}, without("count what is from an address", err)
+		}
+		for _, row := range reply.Items {
+			m, err := messageOf(row)
+			if err != nil {
+				return nil, time.Time{}, err
+			}
+			if total > enough && m.At.Unix() != last.Unix() { // a second is counted whole, or not at all
+				return found, last.Truncate(time.Second), nil
+			}
+			if last = m.At; slices.Contains(m.Roles, contract.RoleFrom) {
+				found, total = append(found, Count{m.At, m.Vectors}), total+m.Vectors
+			}
+		}
+		if len(reply.LastEvaluatedKey) == 0 {
+			return found, time.Time{}, nil
+		}
+		ask.ExclusiveStartKey = reply.LastEvaluatedKey
+	}
+	return found, last.Truncate(time.Second).Add(time.Second), nil // there may be more of that second
 }
 
 // find gives up to a page of what the rows of a partition say, and the position to go on from if there may be more.
@@ -168,16 +236,26 @@ func find(ctx context.Context, client *dynamodb.Client, table, partition string,
 	return found, before, nil
 }
 
-func messageOf(row rows.Item) (Message, error) {
-	at, rest, _ := strings.Cut(text(row[rows.SK]), "#")
-	id, envelope, _ := strings.Cut(rest, "#")
+// timeIn is the time at the start of a position.
+func timeIn(position string) (time.Time, error) {
+	at, _, _ := strings.Cut(position, "#")
 	ms, err := strconv.ParseInt(at, 10, 64)
+	if err != nil {
+		return time.Time{}, errors.New("a row of an address has no time")
+	}
+	return time.UnixMilli(ms).UTC(), nil
+}
+
+func messageOf(row rows.Item) (Message, error) {
+	_, rest, _ := strings.Cut(text(row[rows.SK]), "#")
+	id, envelope, _ := strings.Cut(rest, "#")
+	at, err := timeIn(text(row[rows.SK]))
 	count, _ := row[vectors].(*types.AttributeValueMemberN)
 	list, _ := row[roles].(*types.AttributeValueMemberL)
 	if err != nil || id == "" || envelope == "" || count == nil || list == nil {
 		return Message{}, errors.New("a row of an address can't be read")
 	}
-	m := Message{ID: id, At: time.UnixMilli(ms).UTC(), envelope: envelope}
+	m := Message{ID: id, At: at, envelope: envelope}
 	if m.Vectors, err = strconv.ParseInt(count.Value, 10, 64); err != nil {
 		return Message{}, errors.New("a row of an address has no number of vectors")
 	}

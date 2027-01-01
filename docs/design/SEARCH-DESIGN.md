@@ -26,9 +26,9 @@ Two labels are used throughout:
    lists in our code, and has Cohere Rerank 3.5 reorder the first 50.
 4. **A vector query whose filter matches more than about 100 vectors is split
    into date windows** of at most 100. The database supplies the counts. That is
-   **one more query for each 100 matching vectors, with no ceiling yet**: about
-   33 at the most tested, but over 570 for a year of a mailbox like ses-mail.
-   [It needs a decision](ARCHITECTURE-CANDIDATES.md#open-for-detailed-design).
+   **one more query for each 100 matching vectors**: about 33 at the most tested,
+   but it would be over 570 for a year of a mailbox like ses-mail. So production
+   [stops at 3,000 vectors](#filters), and says how far back that was.
 5. **Listing never touches S3 Vectors.** Anything with no text to search for
    comes from the database.
 
@@ -226,7 +226,7 @@ lower-cased and without repeats, to the `codes` field:
 
 **In production** (6.4) the fields are as tested, but for these:
 
-- **No `threadId`**, as [it can change](architecture/README.md), and no `labels` yet, which come with 6.8. None of the
+- **No `threadId`**, as [it can change](architecture/README.md), and no `labels` yet. They were to come with 6.8, and now come with 6.5 (the owner, 2027-01-02). None of the
   fields that are left out above either.
 - **An address has its kind in front,** such as `email#sam@madeup.example`, as the index has every type of message.
 - **`from` is a list too,** as a message can have several senders. They come before the recipients when a list has to be cut.
@@ -247,8 +247,7 @@ a message sent to a very large list.
 Built 2027-01-01, step 6.6 of the plan, in [`internal/kernel/search`](../../internal/kernel/search/search.go). In test, the
 first three searches took 0.5 to 0.9 seconds, with few messages in the index.
 
-It follows the steps below, without [filters and date windows](#4-date-windows-for-broad-filters), which come with 6.8, and
-without [reranking](#6-rerank), which comes with 6.11. So until 6.11 the merged order is the order, and nothing leaves Australia.
+It follows the steps below, with [filters](#filters) since 6.8, and without [reranking](#6-rerank), which comes with 6.11. So until 6.11 the merged order is the order, and nothing leaves Australia.
 
 What was agreed (the owner, 2027-01-01):
 
@@ -270,6 +269,28 @@ And these details:
   this doesn't.
 - A lookup asks for 50 vectors, as in the trial.
 - A thread is where its best message is.
+
+#### Filters
+
+Agreed with the owner on 2027-01-02, for step 6.8 of the plan. **Dates and sender are built,** and still to be tried in AWS. Place,
+label, unread and flagged come next.
+
+- **A message has to fit all of them.** A sender is a whole address, and a search can name up to 10, any of which fits. Domains
+  and people come with 6.9.
+- **Times are of `sortAt`, in whole seconds,** as in the index. `since` is included, and `before` isn't.
+- **Words are found over the whole time,** with one query.
+- **By meaning, the newest 3,000 vectors that fit are searched in [windows](#4-date-windows-for-broad-filters),** and all that is
+  older gets one query, which may miss some. The reply's `completeBackTo` says where the windows stop. To go further, search again
+  with that as `before`. If nothing is older, or the filter fits no more than 100 vectors, it isn't there.
+- **With a sender, only the vectors of their own mail count,** from [the rows for each address](architecture/DATA-MODEL.md#rows-for-each-address).
+  Otherwise all of the account's do, from the rows for each day.
+- **A lookup** has the filter in its one query. No windows are made for it, so its half by meaning may miss some of a broad filter
+  and the reply doesn't say so. Its words are all found.
+- **With no text, a search lists what is from a sender:** up to 50 threads, by their newest such message. This uses only the
+  database, so the index needn't have the messages yet. Trash and spam are left out. It reads up to 20 pages of 50 messages, as many can be in
+  one thread. If it stops at either limit, nothing from before `completeBackTo` is there.
+- **Mail from before 6.7 has no rows for its addresses** until 6.5. So it isn't listed, and isn't counted: a search by meaning may
+  then miss some of a sender's oldest mail, and not say so.
 
 #### The proof
 
@@ -386,11 +407,22 @@ only add queries; counts that are too low can lose results.
 subject vector together. [A row for each day](architecture/DATA-MODEL.md#account-rows-settings-log-and-jobs) has the sum of
 its messages', by their time in UTC. Both are saved in the transaction that adds the message, so before its vectors are there.
 
+**Windows in production** (6.8, in [`windows.go`](../../internal/kernel/search/windows.go)):
+
+- Nobody knows when on a day its messages came. So **a day with more than 100 vectors is split into equal times,** one for each
+  100, and a busy hour can put more in one. Between 100 and 300, the trial lost little.
+- With a sender, the time of each message is known, so a window has more than 100 only if one second has.
+- **A message with over 100 vectors isn't split by `chunk`,** and neither is a second with many messages split by `msg`. Few are so
+  long, and another message of the same window may be missed then.
+- Up to 300 vectors are asked for in each window, not 100, so that a full one doesn't cut off what is found.
+- They take at most 15 queries at once, beside the one for words.
+
 **When to split:** as tested, every search in the windows test was split,
 whatever its size. Proposed: one plain query up to about 100 matching vectors,
 and windows above that. A search with no filter uses the plain query.
 
-**Where to stop splitting is not decided.** The code has no cap: each further 100
+**Where to stop splitting** was [decided on 2026-12-26](architecture/README.md#decisions-for-the-owner): at 3,000 vectors, which is
+what production does. The trial's code has no cap: each further 100
 matching vectors is another query. The most tested was 3,000 vectors, about 1,400
 emails at 2.15 vectors each, which took 32 queries on average. A year at
 ses-mail's 73 emails a day is about 26,600 emails and 57,000 vectors: over 570

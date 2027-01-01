@@ -16,9 +16,11 @@ type Found struct {
 	Message string
 	Words   bool // it has words of the text
 	Meaning bool // one of its vectors is among the nearest
+	// How far its nearest vector is. Only ByMeaning says so, and the results of several can be merged by it.
+	Distance float32
 }
 
-// Searcher searches the index of one account. AWS takes up to 1,024 characters of text. An account with no index has no mail
+// Searcher searches the index of one account, for messages that fit a filter. AWS takes up to 1,024 characters of text. An account with no index has no mail
 // yet, so nothing is found. An error has nothing of what AWS said but its code, and nothing of what was looked for.
 type Searcher struct {
 	Client            *s3vectors.Client
@@ -27,26 +29,27 @@ type Searcher struct {
 }
 
 // ByWords gives up to n messages that have words of the text, the best first. Each has its text on one vector only.
-func (s Searcher) ByWords(ctx context.Context, text string, n int) ([]Found, error) {
-	return s.query(ctx, n, text, nil)
+func (s Searcher) ByWords(ctx context.Context, text string, n int, filter Filter) ([]Found, error) {
+	return s.query(ctx, n, text, nil, filter)
 }
 
 // ByMeaning gives the messages of the n nearest vectors, each message where its nearest one is. There are fewer messages than
-// vectors.
-func (s Searcher) ByMeaning(ctx context.Context, vector []float32, n int) ([]Found, error) {
-	return s.query(ctx, n, "", vector)
+// vectors. If the filter fits many more than 100 vectors, AWS leaves some out and doesn't say so.
+func (s Searcher) ByMeaning(ctx context.Context, vector []float32, n int, filter Filter) ([]Found, error) {
+	return s.query(ctx, n, "", vector, filter)
 }
 
 // ByBoth has AWS search both ways, and merge what it finds. Its order depends on n, so ask for what is wanted and no more.
-func (s Searcher) ByBoth(ctx context.Context, text string, vector []float32, n int) ([]Found, error) {
-	return s.query(ctx, n, text, vector)
+func (s Searcher) ByBoth(ctx context.Context, text string, vector []float32, n int, filter Filter) ([]Found, error) {
+	return s.query(ctx, n, text, vector, filter)
 }
 
-func (s Searcher) query(ctx context.Context, n int, text string, vector []float32) ([]Found, error) {
+func (s Searcher) query(ctx context.Context, n int, text string, vector []float32, filter Filter) ([]Found, error) {
 	query := &s3vectors.QueryVectorsInput{
-		VectorBucketName: &s.Bucket, IndexName: aws.String(Name(s.Account)), TopK: aws.Int32(int32(n)), //nolint:gosec // it is a small constant
+		VectorBucketName: &s.Bucket, IndexName: aws.String(Name(s.Account)), TopK: aws.Int32(int32(n)), Filter: filter.document(), //nolint:gosec // it is a small constant
 	}
 	if vector != nil {
+		query.ReturnDistance = text == ""
 		query.QueryVector = &types.VectorDataMemberFloat32{Value: vector}
 	}
 	if text != "" {
@@ -67,7 +70,7 @@ func (s Searcher) query(ctx context.Context, n int, text string, vector []float3
 			return nil, fmt.Errorf("search an index: %w", codeOf(err))
 		}
 		for _, v := range page.Vectors {
-			found := Found{Words: text != "", Meaning: vector != nil}
+			found := Found{Words: text != "", Meaning: vector != nil, Distance: aws.ToFloat32(v.Distance)}
 			if scores := v.Scores; scores != nil && query.ReturnScores {
 				found.Words = len(scores.Bm25Scores) > 0
 				found.Meaning = scores.VectorDistance != nil || !found.Words
