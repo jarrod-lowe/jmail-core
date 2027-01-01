@@ -666,7 +666,7 @@ func TestTheRulesCrash(t *testing.T) {
 	defer delete(modules, "crash")
 	crash := rules.Rule{ID: "crash", Steps: []rules.Step{{Run: "crash"}}}
 	joins := starting()[slices.IndexFunc(starting(), func(r rules.Rule) bool { return r.ID == "join" })]
-	broken := rules.Rule{ID: "broken", Steps: []rules.Step{{Run: "nothing"}}}
+	broken := rules.Rule{ID: "broken", Steps: []rules.Step{{Do: "nothing"}}}
 	for name, c := range map[string]struct {
 		starting, after []rules.Rule
 		sameThread      bool

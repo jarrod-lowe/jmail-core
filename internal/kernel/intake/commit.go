@@ -59,18 +59,20 @@ type Committed struct {
 }
 
 // Commit stores a message of the type that registered with this manifest, in the thread and the place that the rules
-// decide. The envelope must have come through contract.ParseEnvelope. A delivery that core has seen changes nothing. Another
-// delivery of a message that is there adds its addresses. The listeners hear of the message's thread if anything changed.
+// decide. A variable that the manifest hasn't is left out. The envelope must have come through contract.ParseEnvelope. A
+// delivery that core has seen changes nothing. Another delivery of a message that is there adds its addresses. The listeners
+// hear of the message's thread if anything changed.
 //
 // Whatever goes wrong, it can be called again. An error other than ErrNoAccount, ErrPrepareAgain and an InvalidError may
 // come after the message was stored.
 func (i *Intake) Commit(ctx context.Context, listeners commit.Listeners, of contract.Manifest, e contract.Envelope) (Committed, error) {
+	message := MessageID(i.account, of.Type, e.DedupeKey)
+	e.Variables = known(ctx, of, message, e.Variables)
 	if err := storable(e); err != nil {
 		return Committed{}, err
 	}
 	d := delivery{
-		Intake: i, kind: of.Type, audience: of.Audience,
-		message: MessageID(i.account, of.Type, e.DedupeKey), envelope: e, gave: map[string]rows.Item{},
+		Intake: i, kind: of.Type, audience: of.Audience, message: message, envelope: e, gave: map[string]rows.Item{},
 	}
 	// Before the message, as a commit removes this when it adds that. The other way round, neither might be there.
 	var err error

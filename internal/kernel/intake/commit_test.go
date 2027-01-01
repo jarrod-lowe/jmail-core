@@ -135,7 +135,10 @@ func zipped(t testing.TB, content string) []byte {
 }
 
 // madeUpType is what the type of the messages registered with. Prepare needs only its name.
-var madeUpType = contract.Manifest{Type: "madeup", Audience: contract.AudienceAccount}
+var madeUpType = contract.Manifest{Type: "madeup", Audience: contract.AudienceAccount, Variables: []contract.Variable{
+	{Key: "size", Kind: contract.KindNumber}, {Key: "list", Kind: contract.KindText},
+	{Key: "scan", Kind: contract.KindChoice, Values: []string{"clean", "unsure", "unchecked"}}, {Key: "isUrgent", Kind: contract.KindYesNo},
+}}
 
 const goodContent = `{"contractVersion":1,"display":{"text":"Made up"},"text":{"body":"Made up","full":"Made up"}}`
 
@@ -183,7 +186,12 @@ func (m *message) content(data []byte) {
 // upload does what a type does before it commits: prepares the message and uploads its files, less those that are left out.
 func (w *world) upload(m *message, except ...string) {
 	w.Helper()
-	prepared, err := w.intake.Prepare(w.Context(), "madeup", m.envelope.DedupeKey, m.files)
+	w.uploadOf("madeup", m, except...)
+}
+
+func (w *world) uploadOf(kind string, m *message, except ...string) {
+	w.Helper()
+	prepared, err := w.intake.Prepare(w.Context(), kind, m.envelope.DedupeKey, m.files)
 	w.must(err)
 	for _, u := range prepared.Uploads {
 		if len(except) > 0 && u.ID == except[0] {
