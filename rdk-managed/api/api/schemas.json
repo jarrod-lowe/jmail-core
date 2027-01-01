@@ -2300,10 +2300,16 @@
         "otherFilesListed": {
           "$ref": "#/$defs/schema.Outcome"
         },
+        "otherIndexSearched": {
+          "$ref": "#/$defs/schema.Outcome"
+        },
         "otherMembership": {
           "$ref": "#/$defs/schema.Outcome"
         },
         "ownFilesListed": {
+          "$ref": "#/$defs/schema.Outcome"
+        },
+        "ownIndexSearched": {
           "$ref": "#/$defs/schema.Outcome"
         },
         "ownRows": {
@@ -2316,8 +2322,10 @@
       "required": [
         "ownRows",
         "ownFilesListed",
+        "ownIndexSearched",
         "otherFileRead",
         "otherFilesListed",
+        "otherIndexSearched",
         "otherAccount",
         "directory",
         "scan",

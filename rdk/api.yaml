@@ -8,6 +8,7 @@ connections:
     - { profile: read-only, rows: ["LOGIN#*", "MODULES"] }
   files:
     - { profile: read-only, folder: mail }
+  search: [{ profile: search }]
   live: [{ profile: send }] # AWS can't hold this to one account, so the code has to name the right one
 limits:
   # It has no value of the caller's, as this is the same for everyone: nothing in it is private.
@@ -43,3 +44,14 @@ limits:
         sort: "ACCT#${account}"
     allow:
       files: [{ profile: read-only, folder: "mail/${account}" }]
+  # Apart too, for the same reason. So far only the check of the limits uses it.
+  search-index:
+    description: Searching the index of one of the caller's accounts, and nothing else
+    values:
+      account:
+        from: rows
+        in: main
+        partition: "LOGIN#${token.iss}#${token.sub}"
+        sort: "ACCT#${account}"
+    allow:
+      search: [{ profile: search, index: "${account}-*" }]

@@ -1,4 +1,4 @@
-// Package fakestores stands in for core's table and its bucket of files, for the tests of a reset. It holds only the
+// Package fakestores stands in for core's table, its bucket of files and its search indexes, for the tests of a reset. It holds only the
 // keys of rows, and the names and versions of files, and gives two at a time.
 package fakestores
 
@@ -18,6 +18,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/jarrod-lowe/jmail-core/internal/awstest"
 	"github.com/jarrod-lowe/jmail-core/internal/dynamotest"
+	"github.com/jarrod-lowe/jmail-core/internal/vectortest"
 )
 
 const pageSize = 2
@@ -31,7 +32,7 @@ type version struct {
 	marker bool // a delete marker
 }
 
-// Stores are the two. Set the fields before the first request.
+// Stores are the three. Set the fields before the first request.
 type Stores struct {
 	// Before is called before each request, with its name, such as Scan. It may change what is stored.
 	Before func(operation string)
@@ -39,6 +40,9 @@ type Stores struct {
 	Unprocessed int
 	// Refusal is the code of the error in S3's reply to a deletion, whose status is still 200. Empty is no error.
 	Refusal string
+
+	// Vectors has the indexes.
+	Vectors *vectortest.Vectors
 
 	t        testing.TB
 	config   aws.Config
@@ -53,13 +57,13 @@ type Stores struct {
 // New starts them, with nothing in them.
 func New(t testing.TB) *Stores {
 	t.Helper()
-	s := &Stores{t: t, buckets: map[string]bool{}}
+	s := &Stores{t: t, buckets: map[string]bool{}, Vectors: vectortest.New(t)}
 	table := dynamotest.New(t, s.table)
-	s.config = awstest.New(t, table, http.HandlerFunc(s.bucket)).Config()
+	s.config = awstest.New(t, table, http.HandlerFunc(s.bucket)).WithVectors(s.Vectors).Config()
 	return s
 }
 
-// Config is for the clients of both.
+// Config is for the clients of all of them.
 func (s *Stores) Config() aws.Config { return s.config }
 
 // AddRow stores a row.

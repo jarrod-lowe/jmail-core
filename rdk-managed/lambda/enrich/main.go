@@ -7,6 +7,7 @@ import (
 
 	"github.com/aws/aws-lambda-go/events"
 	userhandler "github.com/jarrod-lowe/jmail-core/handlers/enrich"
+	"github.com/jarrod-lowe/jmail-core/rdk-managed/lambdalimits"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/lambdaruntime"
 	caller "github.com/jarrod-lowe/jmail-core/rdk-managed/queues/enrich"
 )
@@ -16,6 +17,7 @@ type handler = lambdaruntime.Handler[
 	events.SQSEvent, events.SQSEventResponse]
 
 func main() {
+	lambdalimits.TakeCredentials()
 	lambdaruntime.Start(func(ctx context.Context) (handler, error) {
 		calls, err := userhandler.New(ctx)
 		if err != nil {

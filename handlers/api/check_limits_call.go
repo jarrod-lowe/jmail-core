@@ -7,7 +7,9 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3vectors"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/files"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/searchindex"
 	"github.com/jarrod-lowe/jmail-core/internal/madeup"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 	"github.com/jarrod-lowe/jmail-core/internal/tries"
@@ -34,6 +36,11 @@ func (h *Handler) CheckLimits(
 	if err != nil {
 		return nil, err
 	}
+	searchIndex, err := caller.SearchIndex(ctx, ids[0])
+	if err != nil {
+		return nil, err
+	}
+	searcher := s3vectors.NewFromConfig(searchIndex)
 	client, reader := dynamodb.NewFromConfig(config), s3.NewFromConfig(storedFiles)
 
 	_, ownRows := rows.ReadSettings(ctx, client, h.table, ids[0])
@@ -49,17 +56,21 @@ func (h *Handler) CheckLimits(
 	_, scan := client.Scan(ctx, &dynamodb.ScanInput{TableName: &h.table, Limit: aws.Int32(1)})
 	_, ownFilesListed := h.list(ctx, reader, ids[0])
 	_, otherFilesListed := h.list(ctx, reader, madeup.OtherAccount)
+	ownIndex := searchindex.TrySearch(ctx, searcher, h.search, ids[0])
+	otherIndex := searchindex.TrySearch(ctx, searcher, h.search, madeup.OtherAccount)
 	_, otherMembership := caller.OneAccount(ctx, madeup.OtherAccount)
 
 	return api.CheckLimits200{Body: api.LimitChecks{
-		OwnRows:          outcome(ctx, "ownRows", ownRows),
-		OwnFilesListed:   outcome(ctx, "ownFilesListed", ownFilesListed),
-		OtherFileRead:    outcome(ctx, "otherFileRead", h.read(ctx, reader, files.OfAccount(madeup.OtherAccount)+madeup.CheckFile)),
-		OtherFilesListed: outcome(ctx, "otherFilesListed", otherFilesListed),
-		OtherAccount:     outcome(ctx, "otherAccount", otherAccount),
-		Directory:        outcome(ctx, "directory", directory),
-		Scan:             outcome(ctx, "scan", scan),
-		OtherMembership:  outcome(ctx, "otherMembership", otherMembership),
+		OwnRows:            outcome(ctx, "ownRows", ownRows),
+		OwnFilesListed:     outcome(ctx, "ownFilesListed", ownFilesListed),
+		OwnIndexSearched:   outcome(ctx, "ownIndexSearched", ownIndex),
+		OtherFileRead:      outcome(ctx, "otherFileRead", h.read(ctx, reader, files.OfAccount(madeup.OtherAccount)+madeup.CheckFile)),
+		OtherFilesListed:   outcome(ctx, "otherFilesListed", otherFilesListed),
+		OtherIndexSearched: outcome(ctx, "otherIndexSearched", otherIndex),
+		OtherAccount:       outcome(ctx, "otherAccount", otherAccount),
+		Directory:          outcome(ctx, "directory", directory),
+		Scan:               outcome(ctx, "scan", scan),
+		OtherMembership:    outcome(ctx, "otherMembership", otherMembership),
 	}}, nil
 }
 

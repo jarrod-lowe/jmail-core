@@ -49,12 +49,15 @@ in test. It moves some of goals 6, 10 and 12 ahead of the rest.
 | 3 | See mail older than the newest 50, and how many threads each place has. A reply that comes while you move its thread can't be hidden | 5.4, 5.7 and 10.4 | |
 | 4 | Use your own labels and flags, and change many threads at once | 5.5, done | |
 | 5 | Have your own rules label and move new mail. Through the API at first, and not in the app | [6.14, 6.15, 6.23 and 6.18](#your-own-rules-first) | |
-| 6 | Work with your rules in the app, put a thread off until a date, and write notes and next steps | [6.12, 6.25, 6.24, and 11.1 to 11.4 with 11.7](#rules-in-the-app-days-and-notes) | |
-| 7 | Search | 6.1 to 6.6, and 6.8 | R17 to R21, and R23 |
+| 6 | Put a thread off until a date, have a rule mark it read as it moves, and search | [The rest of goal 6](#goal-6-find-things): 6.12 (done), 6.25, 6.26, 6.2 to 6.6, 6.8, 6.24 and the others | |
+| 7 | Read a summary of each conversation | [Goal 7](#goal-7-summaries) | |
 | 8 | Write drafts, reply and send | 12.1, 12.4, 12.8 and 12.5 | R17 to R20, and permission to send through SES, which isn't in [the list](RDK-REQUIREMENTS.md) yet |
 
-- **5, 7 and 8 were settled later that day** (the owner, 2026-12-31), and 6 on 2027-01-01.
-  Before that, sending came before labels and search, and your own rules had no place here.
+- **"Goal 6 is our priority now, then 7, ... and finally back to Web"** (the owner, 2027-01-01, 14:01). So 6 and 7 are
+  those goals, and the steps of the web app follow. This supersedes the order from earlier that day, when [rules in the app,
+  days and notes](#rules-in-the-app-days-and-notes) came before search. Notes and next steps are in goal 11 again.
+- **5 and 8 were settled on 2026-12-31.** Before that, sending came before labels and search, and your own rules had no place
+  here. Where sending comes after goal 7 is still to be said.
 - **What sending waits for is as it is designed now.** Its questions are settled when it is reached, and one is whether a
   simpler first version could wait for less.
 - **[Live updates](#goal-10-a-client-can-be-built) (10.3) go on beside these.**
@@ -89,17 +92,20 @@ editor for the rules."** None of this waits for rdk. In this order:
 - **The [preview](architecture/RULES.md#making-one) waits for the UI editor,** as 6.24. Until then, you try a rule by sending
   an email to test.
 - **After search:** contacts (6.21), tags (6.22), timers set by a rule (6.20), a rule that looks for words in the text of an email,
-  and the rest of 6.12 to 6.22. Timers set by hand (6.12) were to be here too, and [now come before
+  and the rest of 6.12 to 6.22. Timers set by hand (6.12) were to be here too, and [came before
   it](#rules-in-the-app-days-and-notes) (the owner, 2027-01-01).
 
 ### Rules in the app, days and notes
 
-Agreed with the owner on 2027-01-01. **These come after 6.1 and before the rest of search.** None needs a change to rdk:
-the schedule (R23) that 6.25 needs is in v0.5.18, which core has. In this order, one at a time, as they change the same generated files:
+Agreed with the owner on 2027-01-01, and **changed by them the same day,** as [the order](#the-order-from-here) says. They
+were to come before the rest of search. Now 6.25, 6.26 and 6.24 are only steps of goal 6, beside search, and **11.1 to 11.3,
+with 11.7, wait for goal 11**. Nothing in search waits for any of these. None needs a change to rdk: the schedule (R23) that
+6.25 needs is in v0.5.18, which core has. Each still waits for what the table says, and those that change the same generated
+files go one at a time:
 
 | | Step | What | Waits for |
 | --- | --- | --- | --- |
-| 1 | 6.12 | Putting a thread off until a date, by hand. Built (2027-01-01) | 6.1 |
+| 1 | 6.12 | Putting a thread off until a date, by hand. **Done in test (2027-01-01)** | 6.1 |
 | 2 | 6.25 🔑 | Bringing it back that day, by a starting rule. It brings the `jobs` Lambda and its first schedule, which were to come with 6.5 | 6.12 |
 | 3 | 6.26 | Rules for a thread that has moved, which can mark it read, so that archiving can do that too | 6.25 |
 | 4 | 11.1, with 11.7 | Writing a note, and the rules that give it its thread | 6.1 |
@@ -107,7 +113,7 @@ the schedule (R23) that 6.25 needs is in v0.5.18, which core has. In this order,
 | 6 | 11.3 | Next steps, which stay open until they are done | 11.1 |
 | 7 | 6.24 | The preview of a rule | |
 
-- **11.4 is in `jmail-note`,** so it can go beside these, once 11.3 is done.
+- **11.4 is in `jmail-note`,** and comes once 11.3 is done.
 - **The web app's steps** are in [its own
   plan](https://github.com/jarrod-lowe/jmail-web/blob/main/docs/PLAN.md#step-6-rules-a-day-batches-shortcuts-and-notes).
   Two of them, Web 10 and Web 14, wait for nothing.
@@ -467,7 +473,7 @@ Bedrock calls cost money, so the first one needs your approval.
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
 | 6.1 🔑 | core | Stream → rdk's relay → bus → `index` queue → `enrich` stub, which logs the IDs. The [`correlationId`](architecture/README.md#running-it) comes with it, in the log and the event. It is the `deliveryId`, so the API and `typekit` need no change. **Done in test (2027-01-01)** | Storing a message counts one event, holding IDs only |
-| 6.2 🔑 | core | The vector bucket, and permission for the embedding model. Account setup creates the index, from Go | All ten fields, confirmed as `ENHANCED`. Credentials for another account are refused |
+| 6.2 🔑 | core | The vector bucket, and permission for the embedding model, which nothing calls until 6.4. `enrich` makes [an account's index](SEARCH-DESIGN.md#the-index) with its first message, from Go, and checks it with each. `make reset` deletes the indexes. **Built (2027-01-01), and still to be tried in AWS.** That account setup makes it, and that it has ten fields, is superseded | All [six fields](SEARCH-DESIGN.md#full-text-fields), confirmed as `ENHANCED`. Credentials for another account are refused |
 | 6.3 | core | Splitting text into chunks, counted the same way by `ingest` and `enrich`. **Built (2026-12-31)** as [a library](../../internal/kernel/chunks/chunks.go) that nothing uses yet: `ingest` starts saving the counts with 6.4 | Matches [SEARCH-DESIGN.md](SEARCH-DESIGN.md) on made-up mail |
 | 6.4 | core | `enrich` embeds and stores | A new message is in the index within minutes |
 | 6.5 🔑 | core | The daily sweep of the `jobs` Lambda, which comes with 6.25: finds messages not indexed, and queues them. It also clears abandoned uploads. `jobs` has its own input type, as three kinds of caller will use it. A one-off run covers everything, counting each message's chunks first | All mail from before 6.4 is indexed. Embedding cost is recorded for each account, with an alarm |
@@ -477,7 +483,7 @@ Bedrock calls cost money, so the first one needs your approval.
 | 6.9 | core | `GET /people`, and everything from one person | People made from your mail come back, with their messages |
 | 6.10 | core | A limit on searches for each person, answered with `rateLimited`. Before reranking, which is what makes a search cost money | Past the limit, that person is refused and nobody else is. A normal day's use never reaches it |
 | 6.11 🔑 | core | Reranking in Oregon, with its 1-second limit | With it blocked, search still answers, and says so |
-| 6.12 | core | [Timers](architecture/RULES.md#timers) set by hand, in `threads:modify`, so that a thread can be put off until a date. **Built (2027-01-01), and still to be tried in AWS.** [What was agreed](architecture/RULES.md#timers): a thread in any place can have one, only days for now, and it always goes to `now`. Bringing it back is 6.25, with [when a day starts](architecture/ORGANISING.md#when-a-day-starts). Until then startup doesn't offer `day`. The `thread.moved` list comes with 6.26 | [Moving a thread cancels its timer](architecture/RULES.md#moving-a-thread-cancels-its-timer), and an undo brings back both |
+| 6.12 | core | [Timers](architecture/RULES.md#timers) set by hand, in `threads:modify`, so that a thread can be put off until a date. **Done in test (2027-01-01).** [What was agreed](architecture/RULES.md#timers): a thread in any place can have one, only days for now, and it always goes to `now`. Bringing it back is 6.25, with [when a day starts](architecture/ORGANISING.md#when-a-day-starts). Until then startup doesn't offer `day`. The `thread.moved` list comes with 6.26 | [Moving a thread cancels its timer](architecture/RULES.md#moving-a-thread-cancels-its-timer), and an undo brings back both |
 | 6.13 | core, email | A type's own [variables](architecture/TYPE-CONTRACT.md#variables) in its manifest and the envelope, read in a rule as [a module](architecture/MODULES.md#a-message-types-own). Email's `scan` is one, with the starting rule ["Doubtful mail"](architecture/RULES.md#doubtful-mail), turned off. Count first how often SES isn't sure. One PR in each | A pipeline email from GitHub says so. Turned on, "Doubtful mail" puts an email that SES wasn't sure of in spam |
 | 6.14 | core | **Done in test (2026-12-31).** [Your own rules](architecture/RULES.md#the-stored-form), stored as JSON, with a description, `enabled`, a [list for each trigger](architecture/RULES.md#order-and-stop) and the [checks when saving](architecture/RULES.md#checks-when-saving). Each account gets its copy of the starting rules here, which until then all run from core's own file. Those can be edited, moved, turned off and deleted. **In three parts, [before the rest of this goal](#your-own-rules-first),** together with 6.15. The preview is now 6.24 | A rule for GitHub's pipeline emails labels those and no others from GitHub. The starting rules gone [check](architecture/README.md#checks-to-build-in) passes for those there are |
 | 6.15 | core | **Done in test (2026-12-31).** [Your rules may move threads](architecture/RULES.md#when-your-rule-moves-a-thread), in the order you choose. Part of 6.14 | The [checks](architecture/README.md#checks-to-build-in) for a rule that archives, one that trashes, and rules that disagree |
@@ -631,7 +637,7 @@ page read a 401: the web app's own login is the first to send a real one.
 
 ### Goal 11: notes and next steps
 
-**11.1 to 11.4, and 11.7, [come before the rest of search](#rules-in-the-app-days-and-notes)** (the owner, 2027-01-01).
+**11.1 to 11.4, and 11.7, were to come before the rest of search. They [are here again](#the-order-from-here)** (the owner, 2027-01-01).
 
 **Done when** you can write, correct and delete a note in any thread, and give it a next step. **Needed from rdk:** nothing new.
 

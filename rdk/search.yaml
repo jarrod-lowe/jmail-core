@@ -1,0 +1,3 @@
+kind: vector-bucket
+name: search
+description: What search looks through, in one index for each account. It can all be made again from the stored messages

@@ -301,16 +301,18 @@ type LabelText string
 
 // LimitChecks is components.schemas.LimitChecks in the API's document.
 //
-// How each try to pass the limits ended. Only ownRows and ownFilesListed should be allowed
+// How each try to pass the limits ended. Only ownRows, ownFilesListed and ownIndexSearched should be allowed
 type LimitChecks struct {
-	OwnRows          Outcome `json:"ownRows"`
-	OwnFilesListed   Outcome `json:"ownFilesListed"`
-	OtherFileRead    Outcome `json:"otherFileRead"`
-	OtherFilesListed Outcome `json:"otherFilesListed"`
-	OtherAccount     Outcome `json:"otherAccount"`
-	Directory        Outcome `json:"directory"`
-	Scan             Outcome `json:"scan"`
-	OtherMembership  Outcome `json:"otherMembership"`
+	OwnRows            Outcome `json:"ownRows"`
+	OwnFilesListed     Outcome `json:"ownFilesListed"`
+	OwnIndexSearched   Outcome `json:"ownIndexSearched"`
+	OtherFileRead      Outcome `json:"otherFileRead"`
+	OtherFilesListed   Outcome `json:"otherFilesListed"`
+	OtherIndexSearched Outcome `json:"otherIndexSearched"`
+	OtherAccount       Outcome `json:"otherAccount"`
+	Directory          Outcome `json:"directory"`
+	Scan               Outcome `json:"scan"`
+	OtherMembership    Outcome `json:"otherMembership"`
 }
 
 // LinkFiles200CacheControl is components.headers.NoStore.schema in the API's document.

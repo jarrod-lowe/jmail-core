@@ -68,6 +68,16 @@ model, dimensions or chunking needs a new index, not a mixed one.
 | Embedding model | `amazon.titan-embed-text-v2:0`, on demand in ap-southeast-2, `normalize: true` | `config.py`, `aws.py` (`TitanEmbedder`) |
 | Longest text embedded | 30,000 characters; if Titan refuses it for tokens, halved until it fits | `config.py` (`EMBED_MAX_CHARS`) |
 
+**In production** (built 2027-01-01, step 6.2 of the plan, in
+[`internal/kernel/searchindex`](../../internal/kernel/searchindex/searchindex.go)):
+
+- **`enrich` makes the index** when the first message of an account is stored, and looks each time that it is there and as it
+  should be: `ENHANCED`, with the fields below. If not, the message fails and is tried again, and then an alarm goes off. So old
+  accounts get one too, and so does an account after `make reset`. That `jobs` would make it when an account is set up is
+  superseded (the owner, 2027-01-01). **An account with no mail has no index,** and a search there finds nothing.
+- **Its name is `<account>-v1`.** What can't be changed in an index needs a new one, `-v2`, which can be filled beside it.
+- **Nothing is in it yet.** Filling it is 6.4.
+
 As tested, all mail was in one index of email only, and Enron mail was put in
 the same index as personal mail. An index per account, and other message types,
 are proposed.
@@ -127,12 +137,36 @@ tested, every text query searches all nine fields at once (`metadata.py`):
 | `codes` | standard | extracted codes, addresses and numbers (below) |
 | `from_display` | standard | the sender's display name |
 
-- A field's analyzer can't be changed afterwards.
+**In production there are six fields, and only the account's own language has rules** (the owner, 2027-01-01). This
+supersedes the four other languages above, and the tenth field below:
+
+| Field | Analyzer | Holds |
+| --- | --- | --- |
+| `subject` | the account's language | as tested |
+| `body` | the account's language | the body |
+| `body_exact` | standard | the same text. It finds the words of any language, as they are written |
+| `codes`, `from_display` | standard | as tested |
+| `joined_words` | standard | only the parts of words that a dot or an apostrophe joins, such as `budget` and `xlsx` |
+
+- **"The user will have a preferred language it should all be in"** (the owner). A fixed set of languages would be wrong for
+  somebody. Nothing is translated. Mail in another language is found by its exact words and by meaning, and what is lost is
+  finding other forms of its words. That hasn't been measured.
+- **AWS has rules for ten languages.** For another, such as Māori, `body` isn't searched, as it would be the same as
+  `body_exact`, and the subject has the standard analyzer.
+- **No call changes an account's language yet.** The step that adds one has to change the analyzers of `subject` and `body`
+  too. Until they fit the language, `enrich` refuses the index. AWS can do it with the text that is there: take the field's
+  setting away, and add it again.
+- **Which fields can't be filters is fixed when an index is made,** and a field that can be one has at most 2 KB. So another
+  long field needs a new index.
+
+From the spike:
+
+- A field's analyzer can't be changed afterwards, but by taking it away and adding it again, which builds it anew.
 - The language detector is crude: it counts stopwords. Dutch and Māori use
   `body_std`.
 - `subject` is text-searched only on chunk 0. The other vectors carry it as
   `msg_subject`, or each would count as another document.
-- **Proposed: a copy of the text with words split at dots and apostrophes.**
+- **Proposed, and superseded by `joined_words`: a copy of the text with words split at dots and apostrophes.**
   The index treats such a pair as one token: 15 of the 24 misses in the
   400-word rare-word sample were joined words. It is untested. It would be the
   tenth full-text field, and S3 Vectors allows ten, so adding it leaves no room
@@ -216,7 +250,7 @@ filter. The index merges the two rankings itself.
 Both queries carry the same filter and run at the same time. Text is cut to
 1,024 characters, S3 Vectors' limit.
 
-- **Text list:** one text-only query over the nine fields, for the best 100
+- **Text list:** one text-only query over the nine fields (six in production), for the best 100
   messages. Filtered text search was complete for every word the index holds,
   so it is never split.
 - **Vector list:** the query is embedded as typed, with the same Titan settings
