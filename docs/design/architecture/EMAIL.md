@@ -195,8 +195,7 @@ Drafts, replies, the [undo window](CLIENT-NEEDS.md#cancelling-a-send) and thread
 2. Build the MIME, with `In-Reply-To` and `References` from [the message it
    answers](CLIENT-NEEDS.md#which-thread-a-message-of-yours-goes-in), or neither if there is none, and upload it as
    `raw`.
-3. Record the attempt in the `jmail-email` table (below), then send through SES with `ses-mail`'s
-   configuration set.
+3. Record the attempt in the `jmail-email` table (below), then hand the email to `ses-mail`, which sends it through SES.
 4. Report `done`, with the SES message ID and this message's thread key, so replies find the thread.
 5. `outcomes` subscribes to `ses-mail`'s bounce and complaint topics and reports them against the
    sent message.
@@ -208,4 +207,11 @@ The table is in [single-table design](README.md#repositories), though it starts 
 | `SEND#<action>` | `META` | State of an attempt, account, message, SES message ID |
 | `SES#<SES message ID>` | `META` | → the action, so that a bounce or complaint finds it |
 
-Whether this calls SES itself or asks `ses-mail` to send can wait for 0.3. Both fit the contract.
+**`ses-mail` does the sending, and `jmail-email` hands it the finished email** (the owner, 2027-01-02). So this repo needs no
+permission to use SES. `ses-mail` already has SES set up, and an API that `jmail-email` calls. The rest is proposed:
+
+- **One more call there** takes the email and answers with the SES message ID. Only the function `send` may make it, and
+  `ses-mail` refuses a sender outside its own domains.
+- **If there is no clear answer,** nobody can tell whether the email went. So `jmail-email` reports `unknown`, and doesn't try
+  again.
+- **How a large email gets there** is settled with the step, as a Lambda takes at most 6 MB in a request.

@@ -5,22 +5,26 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/s3vectors"
 	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/apitest"
 	"github.com/jarrod-lowe/jmail-core/internal/awstest"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/chunks"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/intake"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/quota"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/searchindex"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/threads/threadstest"
 	"github.com/jarrod-lowe/jmail-core/internal/titantest"
 	"github.com/jarrod-lowe/jmail-core/internal/vectortest"
 	calls "github.com/jarrod-lowe/jmail-core/rdk-managed/api/api"
+	"github.com/jarrod-lowe/jmail-core/rdk-managed/httpapi"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/lambda/api/limits"
 )
 
@@ -211,5 +215,63 @@ func TestASearchThatFailsSaysNothingOfTheText(t *testing.T) {
 		if err == nil || strings.Contains(err.Error(), "private") || strings.Contains(err.Error(), "secret") {
 			t.Errorf("the error is %v", err)
 		}
+	}
+}
+
+// useSearches counts this many searches by the login of claims. It counts them in the next hour too, in case that starts
+// during the test.
+func (f *finder) useSearches(times int) {
+	f.t.Helper()
+	config, err := f.OneAccount(f.t.Context(), "a1")
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	client, now := dynamodb.NewFromConfig(config), time.Now()
+	for range times {
+		for _, at := range []time.Time{now, now.Add(time.Hour)} {
+			if _, err := quota.Search.Use(f.t.Context(), client, threadstest.Table, quota.Who{Account: "a1", Issuer: issuer, Subject: subject}, at); err != nil {
+				f.t.Fatal(err)
+			}
+		}
+	}
+}
+
+func TestTheLimitOnSearches(t *testing.T) {
+	f := newFinder(t)
+	f.useSearches(199)
+	searchFor(t, f, " ") // a 400, which doesn't count
+	reply, err := newHandler(t).Search(t.Context(), calls.SearchRequest{
+		Caller: httpapi.Login{Issuer: issuer, Subject: subject}, Acct: "a2", Body: calls.SearchQuery{Text: new("roof")},
+	}, f)
+	if _, ok := reply.(calls.Search404); err != nil || !ok {
+		t.Errorf("for another account the reply is %#v, with the error %v", reply, err)
+	}
+	if _, reply := searchFor(t, f, "roof"); reply.Status != http.StatusOK || reply.RetryAfter != "" {
+		t.Fatalf("number 200 gets %d %s", reply.Status, reply.Body)
+	}
+
+	asked, queries := len(f.titan.Texts()), f.vectors.Asked("QueryVectors")
+	_, refused := searchFor(t, f, "roof")
+	if refused.Status != http.StatusTooManyRequests || refused.Body != `{"error":{"kind":"rateLimited"}}` {
+		t.Errorf("number 201 gets %d %s", refused.Status, refused.Body)
+	}
+	if seconds, err := strconv.Atoi(refused.RetryAfter); err != nil || seconds < 1 || seconds > 3600 {
+		t.Errorf("Retry-After is %q", refused.RetryAfter)
+	}
+	if len(f.titan.Texts()) != asked || f.vectors.Asked("QueryVectors") != queries {
+		t.Error("a refused search asks the model or the index")
+	}
+
+	another := claims()
+	another["sub"] = "another"
+	if reply := sendBody(t, f, postSearch, map[string]string{"acct": "a1"}, "", `{"text":"roof"}`, another); reply.Status != http.StatusOK {
+		t.Errorf("another person gets %d %s", reply.Status, reply.Body)
+	}
+}
+
+func TestASearchThatCannotBeCounted(t *testing.T) {
+	caller := &member{t: t, accounts: []string{"a1"}, broken: true}
+	if reply, err := newHandler(t).Search(t.Context(), calls.SearchRequest{Acct: "a1", Body: calls.SearchQuery{Text: new("roof")}}, caller); err == nil {
+		t.Errorf("the reply is %#v, and no error", reply)
 	}
 }

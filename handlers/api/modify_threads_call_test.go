@@ -175,9 +175,9 @@ func sixOf(text string) string {
 	return strings.Join(values, ",")
 }
 
-// inDays is the time that is so many days from now.
+// inDays is the time that is so many days from now, as JSON has it: with no zeros at the end of the milliseconds.
 func inDays(days int) string {
-	return time.Now().UTC().AddDate(0, 0, days).Format("2006-01-02T15:04:05.000Z")
+	return time.Now().UTC().AddDate(0, 0, days).Format("2006-01-02T15:04:05.999Z")
 }
 
 // A timer is set with a move, changed and cleared, and the reply and the lists say so.

@@ -166,7 +166,7 @@ func sendHeaders(
 	if err != nil {
 		t.Fatal(err)
 	}
-	return apitest.Reply{Status: reply.StatusCode, ContentType: reply.Headers["content-type"], CacheControl: reply.Headers["cache-control"], ETag: reply.Headers["etag"], Body: reply.Body}
+	return apitest.Reply{Status: reply.StatusCode, ContentType: reply.Headers["content-type"], CacheControl: reply.Headers["cache-control"], ETag: reply.Headers["etag"], RetryAfter: reply.Headers["retry-after"], Body: reply.Body}
 }
 
 // API Gateway refuses these before the function gets them. The function has to refuse them too, in case a route loses

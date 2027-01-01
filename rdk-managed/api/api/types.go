@@ -837,6 +837,34 @@ type PlaceTotals struct {
 	Inbox Totals `json:"inbox"`
 }
 
+// RateLimited is components.schemas.RateLimited in the API's document.
+//
+// Why there is a 429. It has an `error` if core refused the request, and a `message` if AWS did
+type RateLimited struct {
+	// The same as in an Error
+	Error *RateLimitedError `json:"error,omitzero"`
+	// Only for a person who looks into it. A client needs just the status
+	Message *string `json:"message,omitzero"`
+}
+
+// RateLimitedError is components.schemas.RateLimited.properties.error in the API's document.
+//
+// The same as in an Error
+type RateLimitedError struct {
+	// The caller has reached the limit of this call
+	Kind RateLimitedErrorKind `json:"kind"`
+}
+
+// RateLimitedErrorKind is components.schemas.RateLimited.properties.error.properties.kind in the API's document.
+//
+// The caller has reached the limit of this call
+type RateLimitedErrorKind string
+
+// The values of RateLimitedErrorKind.
+const (
+	RateLimitedErrorKindRateLimited RateLimitedErrorKind = "rateLimited"
+)
+
 // ReadThread is components.schemas.ReadThread in the API's document.
 //
 // A thread and some of its messages, one after the other

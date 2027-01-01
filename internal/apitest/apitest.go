@@ -31,9 +31,10 @@ import (
 type Reply struct {
 	Status      int
 	ContentType string
-	// CacheControl and ETag are the only other headers that the document has.
+	// CacheControl, ETag and RetryAfter are the only other headers that the document has. Returned leaves RetryAfter out.
 	CacheControl string
 	ETag         string
+	RetryAfter   string
 	Body         string
 }
 
@@ -163,6 +164,9 @@ func (d *document) problems(operation string, reply Reply) []string {
 	}
 	if reply.ETag != "" {
 		header.Set("ETag", reply.ETag)
+	}
+	if reply.RetryAfter != "" {
+		header.Set("Retry-After", reply.RetryAfter)
 	}
 	_, failures := d.validator.ValidateHttpResponse(request, &http.Response{
 		StatusCode: reply.Status, Header: header, Body: io.NopCloser(strings.NewReader(reply.Body)), Request: request,

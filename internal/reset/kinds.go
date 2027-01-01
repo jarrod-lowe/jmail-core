@@ -35,6 +35,7 @@ var (
 		{"OWN", "", kept},
 		{"STATE", "USAGE", "totals of bytes stored"},
 		{"STATE", "SET#", "settings of types"},
+		{"STATE", "LIMIT#", "counts for limits"},
 		{"LOG", "", "commits in the log"},
 		{"LABELS", "", "labels"},
 		{"DEV", "", "devices"},

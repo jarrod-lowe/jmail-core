@@ -15,7 +15,7 @@ import (
 )
 
 // Table is a stand-in for DynamoDB that keeps rows. It has one table, whatever name it is asked for. It knows
-// GetItem, BatchGetItem, Query, PutItem, BatchWriteItem (to put rows), TransactWriteItems and Scan (for tests to look at everything), and only the
+// GetItem, BatchGetItem, Query, PutItem, UpdateItem, BatchWriteItem (to put rows), TransactWriteItems and Scan (for tests to look at everything), and only the
 // expressions that core sends: the test fails if it gets any other.
 type Table struct {
 	*Server
@@ -69,6 +69,21 @@ func (t *Table) Answer(r Request) (int, string) {
 			return refuse("ConditionalCheckFailedException", nil)
 		}
 		t.rows[keyOf(item)] = item
+		return reply(row{})
+	case "UpdateItem":
+		key := keyOf(r.Body["Key"])
+		ok, known := condition(r.Body, t.rows[key])
+		if !known {
+			return t.unknown(fmt.Sprintf("the condition %v", r.Body["ConditionExpression"]))
+		}
+		if !ok {
+			return refuse("ConditionalCheckFailedException", nil)
+		}
+		updated, known := update(r.Body, t.rows[key])
+		if !known {
+			return t.unknown(fmt.Sprintf("the update %v", r.Body["UpdateExpression"]))
+		}
+		t.rows[key] = updated
 		return reply(row{})
 	case "BatchWriteItem":
 		return t.putBatch(r)
@@ -289,11 +304,15 @@ func condition(o, old row) (ok, known bool) {
 	case "attribute_not_exists(PK) OR #audience = :audience":
 		name, _ := o["ExpressionAttributeNames"].(row)["#audience"].(string)
 		return old == nil || reflect.DeepEqual(old[name], o["ExpressionAttributeValues"].(row)[":audience"]), true
+	case "attribute_not_exists(#count) OR #count < :most":
+		name, _ := o["ExpressionAttributeNames"].(row)["#count"].(string)
+		count, had := old[name]
+		return !had || number(count).Cmp(number(o["ExpressionAttributeValues"].(row)[":most"])) < 0, true
 	}
 	return false, false
 }
 
-var updates = regexp.MustCompile(`^SET rev = :rev ADD (#\w+ :\w+(?:, #\w+ :\w+)*)$`)
+var updates = regexp.MustCompile(`^SET (rev|#ttl) = (:rev|:ttl) ADD (#\w+ :\w+(?:, #\w+ :\w+)*)$`)
 
 func update(o, old row) (updated row, known bool) {
 	expression, _ := o["UpdateExpression"].(string)
@@ -309,8 +328,12 @@ func update(o, old row) (updated row, known bool) {
 			updated[name] = value
 		}
 	}
-	updated["rev"] = values[":rev"]
-	for add := range strings.SplitSeq(parts[1], ", ") {
+	set := parts[1]
+	if full, ok := names[set].(string); ok {
+		set = full
+	}
+	updated[set] = values[parts[2]]
+	for add := range strings.SplitSeq(parts[3], ", ") {
 		placeholder, value, _ := strings.Cut(add, " ")
 		name := names[placeholder].(string)
 		sum := number(values[value])

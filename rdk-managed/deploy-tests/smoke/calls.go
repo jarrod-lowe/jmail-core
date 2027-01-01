@@ -867,7 +867,10 @@ type CoreSearchRequest struct {
 // fits, and `foundBy` says which of them don't have the words.
 //
 // A new message can be found a little after it is stored, mostly within seconds. An account with no messages has no
-// results, and one that isn't the caller's gets a 404. Nothing is changed or kept.
+// results, and one that isn't the caller's gets a 404. What was looked for isn't kept.
+//
+// Each person can search each account 200 times in a clock hour, in UTC. After that they get a 429 with the kind
+// `rateLimited`, and `Retry-After` says when the next hour starts. A 400 or a 404 doesn't count.
 func (c CoreClient) Search(request CoreSearchRequest) *deploytest.Reply {
 	return c.client.Send(deploytest.Request{
 		Call:   "search",

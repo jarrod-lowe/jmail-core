@@ -234,6 +234,9 @@ client calls [`POST /messages`](PROTOCOL.md#calls), which may ask for a thread, 
 the usual path, with the `Idempotency-Key` as its `dedupeKey`. No type code runs, which keeps
 [invariant 3](README.md#invariants).
 
+**Nothing is handed to the type, not even to do nothing** (the owner, 2027-01-02). Otherwise a note's repo would need a
+queue and a function, which could only fail.
+
 **So a note's repo is little more than its manifest.** It still has one, as core names no type. The same repo,
 `jmail-note`, registers a second type for [next steps](ORGANISING.md#messages-to-be-done), with `untilDone`. They are
 two types and not one with a choice, so that each has its own icon, words and count, and a client needs to know about
@@ -538,6 +541,9 @@ An action is something a user starts and a type carries out.
 4. The type reports `POST …/actions/{id}:report` with `done`, `failed` or `unknown`, and any new
    thread keys.
 5. Core commits the outcome, and clients see it through sync.
+
+**Core doesn't ask a type about a message before it goes** (the owner, 2027-01-02). It checks what the manifest and its own
+rows can tell it, and a type that can't send a message reports `failed`, with why.
 
 An action with no report after 15 minutes raises an alarm. **Sending is an action**. It is asked for only once [no
 rule holds the message](RULES.md#before-a-message-goes), and after a short undo window. SES can't recognise a repeated
