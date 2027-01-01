@@ -1583,7 +1583,13 @@
     "reply.Search429": {
       "properties": {
         "Body": {
-          "$ref": "#/$defs/schema.AWSRefusal"
+          "$ref": "#/$defs/schema.RateLimited"
+        },
+        "RetryAfter": {
+          "$ref": "#/$defs/int32",
+          "maximum": 3600,
+          "minimum": 1,
+          "type": "integer"
         }
       },
       "required": [
@@ -3147,6 +3153,28 @@
       "required": [
         "inbox"
       ],
+      "type": "object"
+    },
+    "schema.RateLimited": {
+      "properties": {
+        "error": {
+          "properties": {
+            "kind": {
+              "enum": [
+                "rateLimited"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
       "type": "object"
     },
     "schema.ReadThread": {

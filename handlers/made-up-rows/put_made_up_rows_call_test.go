@@ -7,10 +7,13 @@ import (
 	"net/http"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/jarrod-lowe/jmail-core/internal/apitest"
 	"github.com/jarrod-lowe/jmail-core/internal/dynamotest"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/quota"
 	calls "github.com/jarrod-lowe/jmail-core/rdk-managed/api/made-up-rows"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/httpapi"
 )
@@ -28,6 +31,8 @@ func only(config *aws.Config) (aws.Config, error) {
 	return *config, nil
 }
 
+var now = time.Unix(1798589700, 0) // 15 minutes past the hour
+
 // tester is the login of the tests: an app that logs in as itself.
 var tester = httpapi.Login{Issuer: "https://issuer.example/pool", Subject: "app", Client: "app"}
 
@@ -38,6 +43,7 @@ func newHandler(t *testing.T) *Handler {
 	if err != nil {
 		t.Fatal(err)
 	}
+	handler.now = func() time.Time { return now }
 	return handler
 }
 
@@ -62,7 +68,7 @@ func TestPutMadeUpRowsWritesThemTogether(t *testing.T) {
 	if _, ok := reply.(calls.PutMadeUpRows204); !ok {
 		t.Errorf("the reply is %#v", reply)
 	}
-	wrote(t, server,
+	wrote(t, server, []string{`{"PK":{"S":"A#madeup1#STATE"},"SK":{"S":"LIMIT#search#1798588800#59d854045d79d211f9b035d4ee120204c1305bbc6547cf78a3daaef31f4bb120"}}`},
 		`{"PK":{"S":"LOGIN#https://issuer.example/pool#app"},"SK":{"S":"META"},"name":{"S":"Sam Sample"},"user":{"S":"madeupuser"}}`,
 		`{"PK":{"S":"LOGIN#https://issuer.example/pool#app"},"SK":{"S":"ACCT#madeup1"}}`,
 		`{"PK":{"S":"USER#madeupuser"},"SK":{"S":"META"},"name":{"S":"Sam Sample"}}`,
@@ -87,7 +93,7 @@ func TestPutBrowserRowsWritesThemTogether(t *testing.T) {
 	if _, ok := reply.(calls.PutBrowserRows204); !ok {
 		t.Errorf("the reply is %#v", reply)
 	}
-	wrote(t, server,
+	wrote(t, server, nil,
 		`{"PK":{"S":"LOGIN#https://issuer.example/pool#app"},"SK":{"S":"META"},"name":{"S":"Billie Browser"},"user":{"S":"madeupbrowser"}}`,
 		`{"PK":{"S":"LOGIN#https://issuer.example/pool#app"},"SK":{"S":"ACCT#madeup3"}}`,
 		`{"PK":{"S":"USER#madeupbrowser"},"SK":{"S":"META"},"name":{"S":"Billie Browser"}}`,
@@ -99,8 +105,38 @@ func TestPutBrowserRowsWritesThemTogether(t *testing.T) {
 	)
 }
 
-// wrote fails the test unless the handler wrote exactly these rows, in one transaction.
-func wrote(t *testing.T, server *dynamotest.Server, items ...string) {
+// The tests after a deployment ask for the rows often, and never reach the limit on searches.
+func TestPutMadeUpRowsForgetsTheSearches(t *testing.T) {
+	table := dynamotest.NewTable(t, dynamotest.Faults{})
+	client := dynamodb.NewFromConfig(table.Config())
+	use := func(account, subject string) (refused bool) {
+		who := quota.Who{Account: account, Issuer: tester.Issuer, Subject: subject}
+		wait, err := quota.Search.Use(t.Context(), client, "jmail-core-test-main", who, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return wait > 0
+	}
+	useUp := func(account, subject string) {
+		for !use(account, subject) {
+		}
+	}
+	useUp("madeup1", tester.Subject)
+	useUp("madeup1", "person")
+	if _, err := put(t, table.Server, tester); err != nil {
+		t.Fatal(err)
+	}
+	if use("madeup1", tester.Subject) {
+		t.Error("the searches still count")
+	}
+	if !use("madeup1", "person") {
+		t.Error("it forgot somebody else's searches")
+	}
+}
+
+// wrote fails the test unless the handler wrote exactly these rows, and removed those with the keys in gone, in one
+// transaction.
+func wrote(t *testing.T, server *dynamotest.Server, gone []string, items ...string) {
 	t.Helper()
 	requests := server.Requests()
 	if len(requests) != 1 || requests[0].Operation != "TransactWriteItems" {
@@ -118,6 +154,9 @@ func wrote(t *testing.T, server *dynamotest.Server, items ...string) {
 	var want []string
 	for _, item := range items {
 		want = append(want, `{"Put":{"Item":`+item+`,"TableName":"jmail-core-test-main"}}`)
+	}
+	for _, key := range gone {
+		want = append(want, `{"Delete":{"Key":`+key+`,"TableName":"jmail-core-test-main"}}`)
 	}
 	slices.Sort(got)
 	slices.Sort(want)

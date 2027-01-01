@@ -165,7 +165,10 @@ type Calls interface {
 	// fits, and `foundBy` says which of them don't have the words.
 	//
 	// A new message can be found a little after it is stored, mostly within seconds. An account with no messages has no
-	// results, and one that isn't the caller's gets a 404. Nothing is changed or kept.
+	// results, and one that isn't the caller's gets a 404. What was looked for isn't kept.
+	//
+	// Each person can search each account 200 times in a clock hour, in UTC. After that they get a 429 with the kind
+	// `rateLimited`, and `Retry-After` says when the next hour starts. A 400 or a 404 doesn't count.
 	Search(ctx context.Context, request SearchRequest, caller limits.Limits) (SearchReply, error)
 
 	// ListThreads answers GET /v1/accounts/{acct}/threads.
@@ -2044,15 +2047,21 @@ func (r Search404) replySearch() httpapi.Reply {
 
 // Search429 is the answer 429 to POST /v1/accounts/{acct}/search.
 //
-// There are too many requests, so AWS refused this one before it reached core. Try again later
+// The caller has used this call as often as they may for now, and the kind is `rateLimited`. Or the whole API has too
+// many requests, so AWS refused this one before it reached core, and there is no `error`
 type Search429 struct {
-	Body AWSRefusal
+	// In how many seconds the caller can try again. Only core gives it, and AWS's own refusal has none
+	RetryAfter *int32
+	Body       RateLimited
 }
 
 func (r Search429) replySearch() httpapi.Reply {
 	return httpapi.Reply{
-		Schema:      "reply.Search429",
-		Status:      429,
+		Schema: "reply.Search429",
+		Status: 429,
+		Headers: []httpapi.Header{
+			{Name: "Retry-After", Field: "RetryAfter", Value: r.RetryAfter},
+		},
 		ContentType: "application/json", Body: r.Body,
 	}
 }

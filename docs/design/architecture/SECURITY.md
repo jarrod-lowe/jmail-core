@@ -126,8 +126,14 @@ passkey, so that this is rare.
 
 ### Limits
 
-Each user has limits on search, exports and uploads, answered with `rateLimited`, and the whole API has a
+Each person has limits on what costs money, answered with [`rateLimited`](PROTOCOL.md#errors), and the whole API has a
 throttle. Invite codes have at least 128 random bits, so guessing isn't practical.
+
+- **Search: 200 an hour for each person in each account** (6.10), counted by the clock hour. So somebody can make 400 in a few
+  minutes, around the end of an hour. Searches are counted and not what they cost, as
+  [reranking](../SEARCH-DESIGN.md#6-rerank), at about US$0.002 each, will be nearly all of it. So a person can spend at most
+  about US$0.42 an hour in an account.
+- **Exports and uploads** get theirs with 9.5 and 12.3.
 
 ## A role for each function
 

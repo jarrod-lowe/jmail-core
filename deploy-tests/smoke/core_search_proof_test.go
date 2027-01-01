@@ -247,6 +247,7 @@ func storeAll(t *testing.T, all []proofCase) {
 	// the scores will be.
 	left := all
 	for start := time.Now(); ; time.Sleep(4 * time.Second) {
+		beMember(t) // each round has up to 130 searches, and there is a limit on them in an hour
 		there := make([]bool, len(left))
 		var group errgroup.Group
 		group.SetLimit(proofAtOnce)
@@ -295,6 +296,7 @@ func TestCoreSearchProof(t *testing.T) {
 		t.Log("not all of a few questions are answered, as when the messages aren't there yet. So they are stored, and all are asked")
 	}
 	storeAll(t, all)
+	beMember(t) // for the limit, as in storeAll
 	places, took := ask(t, all, all)
 	for kind, s := range scores(all, places) {
 		t.Logf("%s: %d of %d were in the first %d, and %d were first", kind, s.found, s.asked, proofTop, s.first)

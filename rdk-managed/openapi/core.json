@@ -27,6 +27,16 @@
           "const": "no-store",
           "type": "string"
         }
+      },
+      "RetryAfter": {
+        "description": "In how many seconds the caller can try again. Only core gives it, and AWS's own refusal has none",
+        "example": 1200,
+        "schema": {
+          "format": "int32",
+          "maximum": 3600,
+          "minimum": 1,
+          "type": "integer"
+        }
       }
     },
     "parameters": {
@@ -275,6 +285,26 @@
           }
         },
         "description": "The type isn't registered. The kind is `conflict`"
+      },
+      "RateLimited": {
+        "content": {
+          "application/json": {
+            "example": {
+              "error": {
+                "kind": "rateLimited"
+              }
+            },
+            "schema": {
+              "$ref": "#/components/schemas/RateLimited"
+            }
+          }
+        },
+        "description": "The caller has used this call as often as they may for now, and the kind is `rateLimited`. Or the whole API has too\nmany requests, so AWS refused this one before it reached core, and there is no `error`\n",
+        "headers": {
+          "Retry-After": {
+            "$ref": "#/components/headers/RetryAfter"
+          }
+        }
       },
       "TooMany": {
         "content": {
@@ -2977,6 +3007,43 @@
         ],
         "type": "object"
       },
+      "RateLimited": {
+        "description": "Why there is a 429. It has an `error` if core refused the request, and a `message` if AWS did",
+        "properties": {
+          "error": {
+            "description": "The same as in an Error",
+            "examples": [
+              {
+                "kind": "rateLimited"
+              }
+            ],
+            "properties": {
+              "kind": {
+                "description": "The caller has reached the limit of this call",
+                "enum": [
+                  "rateLimited"
+                ],
+                "examples": [
+                  "rateLimited"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          "message": {
+            "description": "Only for a person who looks into it. A client needs just the status",
+            "examples": [
+              "Too Many Requests"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "ReadThread": {
         "description": "A thread and some of its messages, one after the other",
         "properties": {
@@ -4911,7 +4978,7 @@
       "name": "jmail",
       "url": "https://github.com/jarrod-lowe/jmail-core"
     },
-    "description": "The API that every client of jmail uses. Paths under `/v1` are for clients, and those under `/sys/v1` are for\njmail's own parts.\n\nAWS answers some requests itself, before they reach core: 403 if the request is unsigned or not allowed, 404 if\nthere is no such route, and 429 if there are too many. All three have the body of a 429 below, and no `error`, so\nthen go by the status.\n",
+    "description": "The API that every client of jmail uses. Paths under `/v1` are for clients, and those under `/sys/v1` are for\njmail's own parts.\n\nAWS answers some requests itself, before they reach core: 403 if the request is unsigned or not allowed, 404 if\nthere is no such route, and 429 if there are too many. All three have only a `message` in the body, and no `error`,\nso then go by the status.\n\nCore itself answers 429 when a person has used a call as often as they may for now. That has an `error` with the\nkind `rateLimited`, and a `Retry-After`. So far only search has such a limit.\n",
     "title": "jmail core",
     "version": "1"
   },
@@ -6048,7 +6115,7 @@
         }
       ],
       "post": {
-        "description": "Gives up to 50, the best first, and there is no next page: to find others, look for something else. Threads in trash or\nspam are left out.\n\nIf the text has a code, an address or something in double quotes, the words count for more. A phrase in quotes isn't\nalways found as a whole.\n\nBy meaning, there is always something that is nearest, however far off it is. So a search can have results when nothing\nfits, and `foundBy` says which of them don't have the words.\n\nA new message can be found a little after it is stored, mostly within seconds. An account with no messages has no\nresults, and one that isn't the caller's gets a 404. Nothing is changed or kept.\n",
+        "description": "Gives up to 50, the best first, and there is no next page: to find others, look for something else. Threads in trash or\nspam are left out.\n\nIf the text has a code, an address or something in double quotes, the words count for more. A phrase in quotes isn't\nalways found as a whole.\n\nBy meaning, there is always something that is nearest, however far off it is. So a search can have results when nothing\nfits, and `foundBy` says which of them don't have the words.\n\nA new message can be found a little after it is stored, mostly within seconds. An account with no messages has no\nresults, and one that isn't the caller's gets a 404. What was looked for isn't kept.\n\nEach person can search each account 200 times in a clock hour, in UTC. After that they get a 429 with the kind\n`rateLimited`, and `Retry-After` says when the next hour starts. A 400 or a 404 doesn't count.\n",
         "operationId": "search",
         "requestBody": {
           "content": {
@@ -6090,7 +6157,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "429": {
-            "$ref": "#/components/responses/TooMany"
+            "$ref": "#/components/responses/RateLimited"
           },
           "500": {
             "$ref": "#/components/responses/Failed"
