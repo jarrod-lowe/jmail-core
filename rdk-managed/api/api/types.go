@@ -52,6 +52,19 @@ type AccountRules struct {
 	AfterEverything []Rule `json:"afterEverything"`
 }
 
+// Address is components.schemas.Address in the API's document.
+//
+// An address of any kind
+type Address struct {
+	Kind  string       `json:"kind"`
+	Value AddressValue `json:"value"`
+}
+
+// AddressValue is components.schemas.AddressValue in the API's document.
+//
+// An address without its kind
+type AddressValue string
+
 // Body is components.schemas.Body in the API's document.
 //
 // What a message says
@@ -1121,6 +1134,27 @@ const (
 	Search200CacheControlNoStore Search200CacheControl = "no-store"
 )
 
+// SearchFilters is components.schemas.SearchFilters in the API's document.
+//
+// What a message has to fit to be found. Times count in whole seconds, and the rest of each is cut off
+type SearchFilters struct {
+	// Whole addresses, of which the message says it is from at least one. A forged one says so too
+	From []Address `json:"from,omitzero"`
+	// The first time that its `sortAt` can have, in UTC and not before 1970
+	Since *time.Time `json:"since,omitzero"`
+	// The time that its `sortAt` has to be before, in UTC. It has to be later than `since`
+	Before *time.Time `json:"before,omitzero"`
+}
+
+// SearchQuery is components.schemas.SearchQuery in the API's document.
+//
+// A search. It needs a `text`, or a `from` in its `filters`
+type SearchQuery struct {
+	// What to look for, in any words. Something else than space has to be in it
+	Text    *string        `json:"text,omitzero"`
+	Filters *SearchFilters `json:"filters,omitzero"`
+}
+
 // SearchResult is components.schemas.SearchResult in the API's document.
 //
 // A thread that a search found
@@ -1129,7 +1163,7 @@ type SearchResult struct {
 	// The IDs of the messages that fit, the best first. There can be more than these
 	Messages []string `json:"messages"`
 	// `words` if a message has words of the text, and `meaning` if one is among the nearest to what the text means. A
-	// thread with only `meaning` may have nothing to do with it
+	// thread with only `meaning` may have nothing to do with it. Empty if there was no text
 	FoundBy []SearchResultFoundByItem `json:"foundBy"`
 }
 
@@ -1149,16 +1183,15 @@ type SearchResults struct {
 	// The best is first
 	Results []SearchResult `json:"results"`
 	// Whether the search by meaning worked. If not, only threads with the words are here, and the same search may find more
-	// later
+	// later. It is false if there was no text
 	SearchedByMeaning bool `json:"searchedByMeaning"`
-}
-
-// SearchText is components.schemas.SearchText in the API's document.
-//
-// A search
-type SearchText struct {
-	// What to look for, in any words. Something else than space has to be in it
-	Text string `json:"text"`
+	// How far back the search looked at all that fits the filters, if that isn't the whole time they allow. With a text,
+	// messages from before then are still found by their words, but some may be missed by their meaning. Without one,
+	// nothing from before then is here. To go on from there, search again with this as `before`. A thread can then come
+	// again, for its older messages.
+	//
+	// It is left out if the text has a code, an address or something in double quotes, and for a search with no filters
+	CompleteBackTo *time.Time `json:"completeBackTo,omitzero"`
 }
 
 // SenderKind is components.schemas.SenderKind in the API's document.

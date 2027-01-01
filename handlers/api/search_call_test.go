@@ -17,6 +17,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/apitest"
 	"github.com/jarrod-lowe/jmail-core/internal/awstest"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/chunks"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/intake"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/quota"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/searchindex"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/threads/threadstest"
@@ -67,7 +68,12 @@ func searchFor(t *testing.T, caller limits.Limits, text string) (calls.SearchRes
 	if err != nil {
 		t.Fatal(err)
 	}
-	reply := sendBody(t, caller, postSearch, map[string]string{"acct": "a1"}, "", string(body), claims())
+	return searchWith(t, caller, string(body))
+}
+
+func searchWith(t *testing.T, caller limits.Limits, body string) (calls.SearchResults, apitest.Reply) {
+	t.Helper()
+	reply := sendBody(t, caller, postSearch, map[string]string{"acct": "a1"}, "", body, claims())
 	apitest.Check(t, "search", reply)
 	var got calls.SearchResults
 	if reply.Status == http.StatusOK {
@@ -125,7 +131,7 @@ func TestSearchForNothing(t *testing.T) {
 
 func TestSearchInAnotherAccount(t *testing.T) {
 	caller := &member{t: t, accounts: []string{"a1"}}
-	reply, err := newHandler(t).Search(t.Context(), calls.SearchRequest{Acct: "a2", Body: calls.SearchText{Text: "roof"}}, caller)
+	reply, err := newHandler(t).Search(t.Context(), calls.SearchRequest{Acct: "a2", Body: calls.SearchQuery{Text: new("roof")}}, caller)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,12 +141,77 @@ func TestSearchInAnotherAccount(t *testing.T) {
 	apitest.Check(t, "search", apitest.Returned(t, reply))
 }
 
+// newFinder's message is at threadstest.At, which is 2026-12-30T00:15:00.123Z, and from nobody.
+func TestSearchWithFilters(t *testing.T) {
+	f := newFinder(t)
+	for filters, want := range map[string]int{
+		`{}`:                                    1,
+		`{"since":"2026-12-30T00:15:00.999Z"}`:  1, // the rest of a second is cut off
+		`{"since":"2026-12-30T00:15:01Z"}`:      0,
+		`{"before":"2026-12-30T00:15:00.999Z"}`: 0,
+		`{"before":"2026-12-30T00:15:01Z"}`:     1,
+		`{"since":"1970-01-01T00:00:00Z","before":"9999-12-31T23:59:59Z"}`: 1,
+		`{"from":[{"kind":"madeup","value":"someone@madeup.example"}]}`:    0,
+	} {
+		for _, text := range []string{"roof", "roof 1a"} {
+			got, reply := searchWith(t, f, `{"text":"`+text+`","filters":`+filters+`}`)
+			if reply.Status != http.StatusOK || len(got.Results) != want || got.CompleteBackTo != nil {
+				t.Errorf("for %s with %s the reply is %d %s", text, filters, reply.Status, reply.Body)
+			}
+		}
+	}
+}
+
+func TestListingBySender(t *testing.T) {
+	w := threadstest.New(t, "a1")
+	var last string
+	for i := range 51 {
+		last = w.Store(contract.Content{}, func(e *contract.Envelope, _ *[]intake.File) {
+			e.SortAt = threadstest.At.Add(time.Duration(i) * time.Minute)
+			e.Participants = []contract.Participant{{Role: contract.RoleFrom, Address: contract.Address{Kind: "madeup", Value: "sam@madeup.example"}}}
+		}).MessageID
+	}
+	f := &finder{reader: newReader(t, w), vectors: vectortest.New(t), titan: titantest.New(t)}
+	got, reply := searchWith(t, f, `{"filters":{"from":[{"kind":"madeup","value":"sam@madeup.example"}]}}`)
+	if len(got.Results) != 50 || got.Results[0].Messages[0] != last || got.Results[0].FoundBy == nil || len(got.Results[0].FoundBy) != 0 ||
+		got.SearchedByMeaning || !strings.Contains(reply.Body, `"completeBackTo":"2026-12-30T00:15:01Z"`) {
+		t.Errorf("the reply is %d %s", reply.Status, reply.Body)
+	}
+}
+
+func TestWrongFilters(t *testing.T) {
+	f := newFinder(t)
+	sam := `"from":[{"kind":"madeup","value":"sam@madeup.example"}]`
+	for body, field := range map[string]string{
+		`{}`:             "/text",
+		`{"filters":{}}`: "/text",
+		`{"filters":{"since":"2026-12-30T00:00:00Z"}}`:                                                "/text",
+		`{"text":" ","filters":{` + sam + `}}`:                                                        "/text",
+		`{"text":"a","filters":{"since":"2026-12-30T00:00:00Z","before":"2026-12-29T00:00:00Z"}}`:     "/filters/before",
+		`{"text":"a","filters":{"since":"2026-12-30T00:00:00.1Z","before":"2026-12-30T00:00:00.9Z"}}`: "/filters/before",
+		`{"text":"a","filters":{"before":"1970-01-01T00:00:00Z"}}`:                                    "/filters/before",
+		`{"text":"a","filters":{"since":"1969-12-31T23:59:59Z"}}`:                                     "/filters/since",
+		`{"text":"a","filters":{"since":"2026-12-30"}}`:                                               "/filters/since",
+		`{"text":"a","filters":{"from":[]}}`:                                                          "/filters/from",
+		`{"text":"a","filters":{"from":[{"kind":"madeup"}]}}`:                                         "/filters/from/0/value",
+		`{"text":"a","filters":{"to":[]}}`:                                                            "/filters",
+	} {
+		_, reply := searchWith(t, f, body)
+		if reply.Status != http.StatusBadRequest || !sameJSON(t, reply.Body, `{"error":{"fields":[{"in":"body","name":"`+field+`"}],"kind":"invalidRequest"}}`) {
+			t.Errorf("for %s the reply is %d %s", body, reply.Status, reply.Body)
+		}
+	}
+	if len(f.titan.Texts()) != 0 || f.vectors.Asked("QueryVectors") != 0 {
+		t.Error("it searches")
+	}
+}
+
 // rdk logs the error of a method.
 func TestASearchThatFailsSaysNothingOfTheText(t *testing.T) {
 	f := newFinder(t)
 	f.vectors.Refuse = func(vectortest.Request) string { return "InternalServerException" }
 	for _, text := range []string{"private", "private 1a"} {
-		_, err := newHandler(t).Search(t.Context(), calls.SearchRequest{Acct: "a1", Body: calls.SearchText{Text: text}}, f)
+		_, err := newHandler(t).Search(t.Context(), calls.SearchRequest{Acct: "a1", Body: calls.SearchQuery{Text: &text}}, f)
 		if err == nil || strings.Contains(err.Error(), "private") || strings.Contains(err.Error(), "secret") {
 			t.Errorf("the error is %v", err)
 		}
@@ -170,7 +241,7 @@ func TestTheLimitOnSearches(t *testing.T) {
 	f.useSearches(199)
 	searchFor(t, f, " ") // a 400, which doesn't count
 	reply, err := newHandler(t).Search(t.Context(), calls.SearchRequest{
-		Caller: httpapi.Login{Issuer: issuer, Subject: subject}, Acct: "a2", Body: calls.SearchText{Text: "roof"},
+		Caller: httpapi.Login{Issuer: issuer, Subject: subject}, Acct: "a2", Body: calls.SearchQuery{Text: new("roof")},
 	}, f)
 	if _, ok := reply.(calls.Search404); err != nil || !ok {
 		t.Errorf("for another account the reply is %#v, with the error %v", reply, err)
@@ -200,7 +271,7 @@ func TestTheLimitOnSearches(t *testing.T) {
 
 func TestASearchThatCannotBeCounted(t *testing.T) {
 	caller := &member{t: t, accounts: []string{"a1"}, broken: true}
-	if reply, err := newHandler(t).Search(t.Context(), calls.SearchRequest{Acct: "a1", Body: calls.SearchText{Text: "roof"}}, caller); err == nil {
+	if reply, err := newHandler(t).Search(t.Context(), calls.SearchRequest{Acct: "a1", Body: calls.SearchQuery{Text: new("roof")}}, caller); err == nil {
 		t.Errorf("the reply is %#v, and no error", reply)
 	}
 }

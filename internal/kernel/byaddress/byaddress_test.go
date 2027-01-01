@@ -74,7 +74,7 @@ func (w world) all(of contract.Address, onlyFrom bool) (ids []string, pages int)
 			w.Fatal(err)
 		}
 		pages++
-		if len(page.Messages) > pageSize || page.More != (page.Next != "") {
+		if len(page.Messages) > pageSize || page.More != (page.Next != "") || page.More == page.NextAt.IsZero() {
 			w.Fatalf("a page has %d messages, and more is %t with the cursor %q", len(page.Messages), page.More, page.Next)
 		}
 		for _, m := range page.Messages {
@@ -232,6 +232,88 @@ func TestManyMessagesToAnAddressAndOneFromIt(t *testing.T) {
 	}
 }
 
+// The counts of made-up messages, each with three vectors.
+func TestCounts(t *testing.T) {
+	w := newWorld(t)
+	for n := range 10 {
+		role := contract.RoleFrom
+		if n == 5 {
+			role = contract.RoleTo
+		}
+		w.add(fmt.Sprintf("m%d", n), n != 3, with(n, is(role, "sam"))) // one that was never stored counts too
+	}
+	minute := func(n int) time.Time { return start.Add(time.Duration(n) * time.Minute) }
+	whole := func(n int) time.Time { return minute(n).Truncate(time.Second) }
+	for name, c := range map[string]struct {
+		since, before time.Time
+		enough        int64
+		want          []int // the minutes
+		back          time.Time
+	}{
+		"all":               {enough: 100, want: []int{9, 8, 7, 6, 4, 3, 2, 1, 0}},
+		"just all":          {enough: 26, want: []int{9, 8, 7, 6, 4, 3, 2, 1, 0}},
+		"since":             {since: minute(7), enough: 100, want: []int{9, 8, 7}},
+		"before":            {before: minute(2), enough: 100, want: []int{1, 0}},
+		"more than enough":  {enough: 5, want: []int{9, 8}, back: whole(8)},
+		"exactly enough":    {enough: 6, want: []int{9, 8, 7}, back: whole(7)},
+		"within some":       {since: minute(1), before: minute(8), enough: 2, want: []int{7}, back: whole(7)},
+		"nothing in a time": {since: minute(20), enough: 2},
+	} {
+		got, back, err := Counts(t.Context(), w.client, "main", "a1", address("sam"), c.since, c.before, c.enough)
+		var want []Count
+		for _, n := range c.want {
+			want = append(want, Count{minute(n), 3})
+		}
+		if err != nil || !slices.Equal(got, want) || !back.Equal(c.back) {
+			t.Errorf("%s: it counts %v back to %s, with the error %v", name, got, back, err)
+		}
+	}
+}
+
+// With the limit reached inside a second, the rest of that second counts too.
+func TestCountsHaveWholeSeconds(t *testing.T) {
+	w := newWorld(t)
+	for n := range 4 {
+		e := with(0, is(contract.RoleFrom, "sam"))
+		e.SortAt = e.SortAt.Add(time.Duration(n/3)*time.Minute + time.Duration(n)*time.Millisecond)
+		w.add(fmt.Sprintf("m%d", n), true, e)
+	}
+	got, back, err := Counts(t.Context(), w.client, "main", "a1", address("sam"), time.Time{}, time.Time{}, 4)
+	if err != nil || len(got) != 4 || !back.IsZero() {
+		t.Errorf("it counts %v back to %s, with the error %v", got, back, err)
+	}
+}
+
+// Reading stops with very many messages to an address, and says how far it came.
+func TestCountsOfManyMessagesToAnAddress(t *testing.T) {
+	table := dynamotest.NewTable(t, dynamotest.Faults{})
+	server := dynamotest.New(t, func(r dynamotest.Request) (int, string) {
+		if r.Operation == "Query" {
+			r.Body["Limit"] = 1.0
+		}
+		return table.Answer(r)
+	})
+	w := world{t, dynamodb.NewFromConfig(server.Config())}
+	for n := range maxQueries + 1 {
+		w.add(fmt.Sprintf("m%02d", n), true, with(n, is(contract.RoleTo, "sam")))
+	}
+	got, back, err := Counts(t.Context(), w.client, "main", "a1", address("sam"), time.Time{}, time.Time{}, 4)
+	if want := start.Add(time.Minute).Truncate(time.Second).Add(time.Second); err != nil || len(got) != 0 || !back.Equal(want) {
+		t.Errorf("it counts %v back to %s, with the error %v", got, back, err)
+	}
+}
+
+func TestReadingBeforeATime(t *testing.T) {
+	w := newWorld(t)
+	for n := range 3 {
+		w.add(fmt.Sprintf("m%d", n), true, with(n, is(contract.RoleFrom, "sam")))
+	}
+	page, err := Read(t.Context(), w.client, "main", "a1", address("sam"), true, Before(start.Add(time.Minute)))
+	if err != nil || len(page.Messages) != 1 || page.Messages[0].ID != "m0" || !page.NextAt.IsZero() {
+		t.Errorf("the page is %+v, with the error %v", page, err)
+	}
+}
+
 // A kind and an address as long as the contract allows, in letters of 4 bytes.
 func TestTheLongestAddresses(t *testing.T) {
 	w := newWorld(t)
@@ -257,7 +339,8 @@ func TestErrorsHaveNoAddress(t *testing.T) {
 	})
 	client := dynamodb.NewFromConfig(server.Config())
 	_, reading := Read(t.Context(), client, "main", "a1", address("sam"), false, "")
-	for _, err := range []error{reading, Add(t.Context(), client, "main", "a1", "m1", ".envelope-aa", with(0, is(contract.RoleFrom, "sam")), 1)} {
+	_, _, counting := Counts(t.Context(), client, "main", "a1", address("sam"), time.Time{}, time.Time{}, 1)
+	for _, err := range []error{reading, counting, Add(t.Context(), client, "main", "a1", "m1", ".envelope-aa", with(0, is(contract.RoleFrom, "sam")), 1)} {
 		if err == nil || strings.Contains(err.Error(), "sam") || !strings.Contains(err.Error(), "ValidationException") {
 			t.Errorf("the error is %v", err)
 		}

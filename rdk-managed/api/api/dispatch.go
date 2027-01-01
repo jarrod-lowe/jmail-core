@@ -350,7 +350,7 @@ func New(calls Calls, reader *limits.Reader[events.APIGatewayV2HTTPRequest]) (*h
 			Parameters: []httpapi.Parameter{
 				{Name: "acct", In: "path", Field: "Acct"},
 			},
-			Body:    &httpapi.Body{ContentType: "application/json"},
+			Body:    &httpapi.Body{ContentType: "application/json", MaxBytes: 1492537},
 			Request: "request.Search",
 			Call: func(ctx context.Context, in *httpapi.Input) (httpapi.Reply, error) {
 				var request SearchRequest
