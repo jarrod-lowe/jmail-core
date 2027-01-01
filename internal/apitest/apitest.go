@@ -31,8 +31,9 @@ import (
 type Reply struct {
 	Status      int
 	ContentType string
-	// CacheControl is the only other header that the document has.
+	// CacheControl and ETag are the only other headers that the document has.
 	CacheControl string
+	ETag         string
 	Body         string
 }
 
@@ -158,6 +159,9 @@ func (d *document) problems(operation string, reply Reply) []string {
 	if reply.CacheControl != "" {
 		header.Set("Cache-Control", reply.CacheControl)
 	}
+	if reply.ETag != "" {
+		header.Set("ETag", reply.ETag)
+	}
 	_, failures := d.validator.ValidateHttpResponse(request, &http.Response{
 		StatusCode: reply.Status, Header: header, Body: io.NopCloser(strings.NewReader(reply.Body)), Request: request,
 	})
@@ -203,18 +207,21 @@ func Returned(t testing.TB, reply any) Reply {
 	if err != nil {
 		t.Fatalf("%T has no status in its name", reply)
 	}
+	returned := Reply{Status: status}
+	for field, header := range map[string]*string{"CacheControl": &returned.CacheControl, "ETag": &returned.ETag} {
+		if value := value.FieldByName(field); value.IsValid() {
+			*header = value.String()
+		}
+	}
 	body := value.FieldByName("Body")
 	if !body.IsValid() {
-		return Reply{Status: status}
+		return returned
 	}
 	text, err := json.Marshal(body.Interface())
 	if err != nil {
 		t.Fatal(err)
 	}
-	returned := Reply{Status: status, ContentType: "application/json", Body: string(text)}
-	if header := value.FieldByName("CacheControl"); header.IsValid() {
-		returned.CacheControl = header.String()
-	}
+	returned.ContentType, returned.Body = "application/json", string(text)
 	return returned
 }
 

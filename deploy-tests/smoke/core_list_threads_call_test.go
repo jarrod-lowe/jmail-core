@@ -71,6 +71,9 @@ type startupReply struct {
 	DefaultRules struct {
 		Version string `json:"version"`
 	} `json:"defaultRules"`
+	RuleParts struct {
+		Version string `json:"version"`
+	} `json:"ruleParts"`
 }
 
 type listCount struct {

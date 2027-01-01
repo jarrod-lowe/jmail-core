@@ -219,6 +219,18 @@ type Calls interface {
 	// Any login may ask, also one with no account.
 	ListDefaultRules(ctx context.Context, request ListDefaultRulesRequest, caller limits.Limits) (ListDefaultRulesReply, error)
 
+	// ListRuleParts answers GET /v1/rule-parts.
+	//
+	// This is for an editor of rules, which needs no lists of its own. It has the events, modules, actions, comparisons and kinds
+	// of value, and core checks a rule with the same lists when it is saved. It is the same for everyone, and only a release
+	// changes it. Names come in the language that is asked for, and are filled as those of `words` are.
+	//
+	// A client may keep the reply, and has to ask whether it is still current before each use. A request with the `ETag` of the
+	// reply that it has, in `If-None-Match`, gets a 304 if so. A browser does that by itself. Startup gives the `version` too.
+	//
+	// Any login may ask, also one with no account.
+	ListRuleParts(ctx context.Context, request ListRulePartsRequest, caller limits.Limits) (ListRulePartsReply, error)
+
 	// Startup answers GET /v1/startup.
 	//
 	// Gives who the caller is, each account that they are a member of, with the first page of its inbox and its labels, and the
@@ -2399,6 +2411,139 @@ type ListDefaultRules500 struct {
 func (r ListDefaultRules500) replyListDefaultRules() httpapi.Reply {
 	return httpapi.Reply{
 		Schema:      "reply.ListDefaultRules500",
+		Status:      500,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ListRulePartsRequest is a request to GET /v1/rule-parts, checked against the API's document.
+type ListRulePartsRequest struct {
+	Caller httpapi.Login `json:"-"`
+	// The language of the names, as a tag of BCP 47. Capital letters make no difference
+	Lang string
+	// The `ETag` of a reply for this language that the client has, or a list of some
+	IfNoneMatch *string
+}
+
+// ListRulePartsReply is an answer to GET /v1/rule-parts: ListRuleParts200, ListRuleParts304, ListRuleParts400, ListRuleParts401, ListRuleParts403, ListRuleParts429 or ListRuleParts500.
+type ListRulePartsReply interface {
+	replyListRuleParts() httpapi.Reply
+}
+
+// ListRuleParts200 is the answer 200 to GET /v1/rule-parts.
+//
+// What a rule can be made of
+type ListRuleParts200 struct {
+	// Which version of the reply it is. Only compare it
+	ETag string
+	// The caller may keep the reply, and asks whether it is current before using it again
+	CacheControl ListRuleParts200CacheControl
+	Body         RuleParts
+}
+
+func (r ListRuleParts200) replyListRuleParts() httpapi.Reply {
+	return httpapi.Reply{
+		Schema: "reply.ListRuleParts200",
+		Status: 200,
+		Headers: []httpapi.Header{
+			{Name: "ETag", Field: "ETag", Value: r.ETag},
+			{Name: "Cache-Control", Field: "CacheControl", Value: r.CacheControl},
+		},
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ListRuleParts304 is the answer 304 to GET /v1/rule-parts.
+//
+// The client has the current one
+type ListRuleParts304 struct {
+	// Which version of the reply it is. Only compare it
+	ETag string
+	// The caller may keep the reply, and asks whether it is current before using it again
+	CacheControl ListRuleParts304CacheControl
+}
+
+func (r ListRuleParts304) replyListRuleParts() httpapi.Reply {
+	return httpapi.Reply{
+		Schema: "reply.ListRuleParts304",
+		Status: 304,
+		Headers: []httpapi.Header{
+			{Name: "ETag", Field: "ETag", Value: r.ETag},
+			{Name: "Cache-Control", Field: "CacheControl", Value: r.CacheControl},
+		},
+	}
+}
+
+// ListRuleParts400 is the answer 400 to GET /v1/rule-parts.
+//
+// The request is not what this document says. The kind is `invalidRequest`
+type ListRuleParts400 struct {
+	Body Error
+}
+
+func (r ListRuleParts400) replyListRuleParts() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ListRuleParts400",
+		Status:      400,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ListRuleParts401 is the answer 401 to GET /v1/rule-parts.
+//
+// There is no login token, or it has expired or isn't ours, so AWS refused the request before it reached core
+type ListRuleParts401 struct {
+	Body AWSRefusal
+}
+
+func (r ListRuleParts401) replyListRuleParts() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ListRuleParts401",
+		Status:      401,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ListRuleParts403 is the answer 403 to GET /v1/rule-parts.
+//
+// The caller may not make this call, or has no account and the call needs one. The kind is `forbidden`
+type ListRuleParts403 struct {
+	Body Error
+}
+
+func (r ListRuleParts403) replyListRuleParts() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ListRuleParts403",
+		Status:      403,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ListRuleParts429 is the answer 429 to GET /v1/rule-parts.
+//
+// There are too many requests, so AWS refused this one before it reached core. Try again later
+type ListRuleParts429 struct {
+	Body AWSRefusal
+}
+
+func (r ListRuleParts429) replyListRuleParts() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ListRuleParts429",
+		Status:      429,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ListRuleParts500 is the answer 500 to GET /v1/rule-parts.
+//
+// Core failed. The kind is `serverFail`
+type ListRuleParts500 struct {
+	Body Error
+}
+
+func (r ListRuleParts500) replyListRuleParts() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ListRuleParts500",
 		Status:      500,
 		ContentType: "application/json", Body: r.Body,
 	}

@@ -145,7 +145,7 @@ func TestChangingARule(t *testing.T) {
 	}
 	_, err := w.changer().Change(t.Context(), "join", Change{Name: &none, Steps: steps(t, `{"run":"a"}`)})
 	refused(t, "a change", err, Mistake{"/name", empty}, Mistake{"/steps/0/run", unknownModule})
-	long := strings.Repeat("a", mostBytes)
+	long := strings.Repeat("a", MaxBytes)
 	_, err = w.changer().Change(t.Context(), "join", Change{Description: &long})
 	refused(t, "too long", err, Mistake{"", tooLong})
 	for _, id := range []string{"nobody", "no-place"} {

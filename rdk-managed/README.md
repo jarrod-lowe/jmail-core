@@ -944,6 +944,7 @@ An API with a domain name answers at AWS's own address too, which its functions 
 - Call: `getClient, GET /v1/clients/{name}, to clients, open to anyone`
 - Open to anyone: getClient takes requests from anyone, at most 1 a second, and 10 at one moment. Why it is open: A client needs this before anyone can log in, and it tells nothing private
 - Call: `listDefaultRules, GET /v1/default-rules, to api, for a login to people with the scope api`
+- Call: `listRuleParts, GET /v1/rule-parts, to api, for a login to people with the scope api`
 - Call: `startup, GET /v1/startup, to api, for a login to people with the scope api`
 - Call: `words, GET /v1/words, to api, for a login to people with the scope api`
 - Connected from: `smoke`
@@ -1144,7 +1145,7 @@ Connects to:
 Connected from:
 
 - smoke (deploy-tests)
-  - Settings: `calls: ["getClient","startup","words","listThreads","getThread","getContent","linkFiles","modifyThreads","modifyMessages","listLabels","createLabel","renameLabel","deleteLabel","restoreLabel","listRules","listDefaultRules","createRule","changeRule","deleteRule","checkLimits","checkAccountLimits","putMadeUpRows","putBrowserRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
+  - Settings: `calls: ["getClient","startup","words","listThreads","getThread","getContent","linkFiles","modifyThreads","modifyMessages","listLabels","createLabel","renameLabel","deleteLabel","restoreLabel","listRules","listDefaultRules","listRuleParts","createRule","changeRule","deleteRule","checkLimits","checkAccountLimits","putMadeUpRows","putBrowserRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
 
 Published for other projects:
 
@@ -1366,7 +1367,7 @@ Connected from:
 Connects to:
 
 - core (http-api)
-  - Settings: `calls: ["getClient","startup","words","listThreads","getThread","getContent","linkFiles","modifyThreads","modifyMessages","listLabels","createLabel","renameLabel","deleteLabel","restoreLabel","listRules","listDefaultRules","createRule","changeRule","deleteRule","checkLimits","checkAccountLimits","putMadeUpRows","putBrowserRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
+  - Settings: `calls: ["getClient","startup","words","listThreads","getThread","getContent","linkFiles","modifyThreads","modifyMessages","listLabels","createLabel","renameLabel","deleteLabel","restoreLabel","listRules","listDefaultRules","listRuleParts","createRule","changeRule","deleteRule","checkLimits","checkAccountLimits","putMadeUpRows","putBrowserRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
   - Receives: `RDK_API_CORE_URL`
 - people (user-pool)
   - Settings: `test_login: tester`

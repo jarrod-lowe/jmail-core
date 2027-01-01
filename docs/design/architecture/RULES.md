@@ -366,6 +366,40 @@ Agreed with the owner on 2026-12-31:
   rule at once. [The codes](PROTOCOL.md#errors) are for a client to put in its own words.
 - **The rules after everything can't be changed.** To these calls, there are none of those IDs.
 
+### What a rule can be made of
+
+**`GET /v1/rule-parts?lang=en` gives an editor all that it can offer,** with the names to show (6.27, agreed with the owner on
+2027-01-01). Core checks a rule with the same lists when it is saved. So an editor needs no list of its own, and a new module or
+action appears by itself.
+
+| | Says |
+| --- | --- |
+| `steps`, `trigger` | The names of `run`, `if`, `do` and `stop`, and of what the values of an event have in front |
+| `events` | For each `when`, the values that it gives, and the modules and actions that its rules can use |
+| `modules`, `actions` | The arguments and the values of each, with their kinds, and all the `values` of a choice. `needsAny` is for an action that needs at least one of those that aren't `needed`, as `setMessage` does |
+| `comparisons` | Each, and whether it takes a list of values |
+| `kinds` | For each kind of value: how it can be compared, how one is written, and which values from above fit there |
+| `limits` | How much a rule can have |
+
+- **An editor doesn't have to know any kind.** `written` says whether to offer a box for text or a number, yes and no, the choices,
+  or a list of IDs. `of` says to add the account's own labels to those, or its threads. `refs` says which values from above fit.
+  So the place to move to is a kind of its own, `placeToMoveTo`, without `day`, and `threadToJoin` has `new`.
+- **Names and explanations come from core** (the owner, 2027-01-01). They are core's own names with spaces put in, and a plain
+  sentence for each event, module, action and value. Gaps are filled [as in the words](PROTOCOL.md#languages). So far they
+  are only in English.
+- **Only what an event lists can be used in its rules.** Anything else is refused when it is saved, as `unknownModule` or
+  `unknownAction`. The engine knows nothing of this.
+- **The `version` is a hash of all of it in every language,** and also the reply's `ETag`. `Cache-Control: private, no-cache` lets a
+  client keep the reply if it asks each time whether that is current, and core then answers with an empty 304. A browser does this by
+  itself. Startup gives the version too, for a client that keeps its own copy.
+- **It is worked out for each request,** from lists in the code. It reads no table, and took about 0.2 ms in a
+  benchmark. Keeping it in S3 was considered: AWS's HTTP API can't forward to a private bucket, and a type's own values (6.13) are only
+  known once the type registers.
+- **`internal/kernel/ownrules/parts.go` has the lists, and `parts.json` the phrases.** Tests fail if anything has no phrase, if a
+  module or an action is for no event, or if the checks refuse what the lists offer, or take what they don't.
+- **Later steps only add to it:** dates and `day` with timers by rule (6.20), a type's own values as one more module (6.13), and the
+  other events.
+
 ## Values
 
 **Every value has the name of what gave it in front: a `run`, [`trigger`](#order-and-stop), or `joinThread`** (the
@@ -1031,14 +1065,14 @@ The handler relies on none of these to be safe. They catch mistakes. A rule is r
   `atLeast` is given anything but a number
 - `startsWith` or `endsWith` is given a value that isn't text, a choice, an address or a list of addresses or texts, or is
   compared with anything but text
-- its action [isn't for its trigger](#order-and-stop)
+- its action or its module [isn't for its trigger](#what-a-rule-can-be-made-of)
 - a tag's [`key`](#tags) isn't text written in the rule, starting with `my.`
 - its `text` isn't a literal, or has `{` or `}` in it, which are kept for [filling in values
   later](MODULES.md#later-patterns-of-your-own)
 - `addMessage` names a type that [sends, that others can see](#adding-a-message), or that core doesn't know.
 
 **So far** (6.14), these are checked, but for what isn't there to be used yet. `internal/kernel/ownrules/checks.go` has them,
-with a table of what each action takes and gives. A step that adds one adds it there, and a test fails until it does. What each
+with a table in `parts.go` of what each action takes and gives. A step that adds one adds it there, and a test fails until it does. What each
 module takes and gives is in [its manifest](MODULES.md#the-registry). That it is in that table too is **superseded** (5.8).
 Until later steps:
 
@@ -1072,8 +1106,8 @@ the eleventh, would ask about a fifth tag or would look at a third thread, count
 
 ## Making one
 
-A client can make a rule from nothing, or from the details that a message really has: `GET /modules` lists the values
-there are, and the message gives its own.
+A client can make a rule from nothing, or from the details that a message really has: [`GET
+/v1/rule-parts`](#what-a-rule-can-be-made-of) lists the values there are, and the message gives its own.
 
 **The preview comes with a UI editor for rules,** and after the calls that change them (the owner, 2026-12-31).
 

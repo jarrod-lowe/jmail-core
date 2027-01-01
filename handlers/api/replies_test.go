@@ -36,6 +36,7 @@ func TestEveryCallsReply(t *testing.T) {
 		"restoreLabel":     labelCall(t, labelled, postRestore, "", "", `{"id":"`+made+`"}`),
 		"listRules":        rulesOf(t, labelled, "a1"),
 		"listDefaultRules": send(t, caller, getDefaults, claims()),
+		"listRuleParts":    send(t, caller, getRuleParts, claims()),
 		"createRule":       ruleCall(t, labelled, postRule, "", "k3", aRule("mine", `{"at":"last"}`)),
 		"changeRule":       ruleCall(t, labelled, patchRule, "mine", "", `{"enabled":false}`),
 		"deleteRule":       ruleCall(t, labelled, removeRule, "mine", "", ""),
@@ -47,7 +48,7 @@ func TestEveryCallsReply(t *testing.T) {
 func TestEveryCallsErrors(t *testing.T) {
 	handler := newHandler(t)
 	for _, operation := range []string{"startup", "words", "listThreads", "getThread", "getContent", "linkFiles", "modifyThreads", "modifyMessages",
-		"listLabels", "createLabel", "renameLabel", "deleteLabel", "restoreLabel", "listRules", "listDefaultRules", "createRule", "changeRule", "deleteRule", "checkLimits",
+		"listLabels", "createLabel", "renameLabel", "deleteLabel", "restoreLabel", "listRules", "listDefaultRules", "listRuleParts", "createRule", "changeRule", "deleteRule", "checkLimits",
 	} {
 		for _, status := range []int{http.StatusBadRequest, http.StatusForbidden, http.StatusInternalServerError} {
 			apitest.Check(t, operation, errorReply(t, handler, status))

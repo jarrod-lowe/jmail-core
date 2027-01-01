@@ -128,6 +128,50 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "429": { $ref: "#/components/responses/TooMany" }
         "500": { $ref: "#/components/responses/Failed" }
+  /v1/rule-parts:
+    get:
+      operationId: listRuleParts
+      security: [{ login: [api] }]
+      tags: [client]
+      summary: Lists what a rule can be made of, with names in one language
+      description: |
+        This is for an editor of rules, which needs no lists of its own. It has the events, modules, actions, comparisons and kinds
+        of value, and core checks a rule with the same lists when it is saved. It is the same for everyone, and only a release
+        changes it. Names come in the language that is asked for, and are filled as those of `words` are.
+
+        A client may keep the reply, and has to ask whether it is still current before each use. A request with the `ETag` of the
+        reply that it has, in `If-None-Match`, gets a 304 if so. A browser does that by itself. Startup gives the `version` too.
+
+        Any login may ask, also one with no account.
+      parameters:
+        - name: lang
+          in: query
+          required: true
+          description: The language of the names, as a tag of BCP 47. Capital letters make no difference
+          schema: { type: string, maxLength: 64, pattern: "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$" }
+          example: mi
+        - name: If-None-Match
+          in: header
+          description: The `ETag` of a reply for this language that the client has, or a list of some
+          schema: { type: string, maxLength: 1000, pattern: "^[ -~]{1,1000}$" }
+          example: '"ba7816bf8f01cfea"'
+      responses:
+        "200":
+          description: What a rule can be made of
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+            Cache-Control: { $ref: "#/components/headers/AskAgain" }
+          content: { application/json: { schema: { $ref: "#/components/schemas/RuleParts" } } }
+        "304":
+          description: The client has the current one
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+            Cache-Control: { $ref: "#/components/headers/AskAgain" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/NoLogin" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooMany" }
+        "500": { $ref: "#/components/responses/Failed" }
   /v1/accounts/{acct}/threads:
     parameters: [{ $ref: "#/components/parameters/Account" }]
     get:
@@ -850,6 +894,16 @@ components:
       schema: { type: string, maxLength: 64, pattern: "^[0-9a-f]{64}$" }
       example: ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
   headers:
+    ETag:
+      description: Which version of the reply it is. Only compare it
+      required: true
+      schema: { type: string, pattern: "^\"[0-9a-f]{16}\"$" }
+      example: '"ba7816bf8f01cfea"'
+    AskAgain:
+      description: The caller may keep the reply, and asks whether it is current before using it again
+      required: true
+      schema: { type: string, const: "private, no-cache" }
+      example: private, no-cache
     NoStore:
       description: The reply says what is in somebody's mail, so nothing on the way may keep it
       required: true
@@ -993,7 +1047,7 @@ components:
     Startup:
       type: object
       description: What a client needs to open
-      required: [user, accounts, places, types, words, defaultRules]
+      required: [user, accounts, places, types, words, defaultRules, ruleParts]
       properties:
         user: { $ref: "#/components/schemas/User" }
         accounts:
@@ -1012,6 +1066,7 @@ components:
           examples: [[{ type: madeup, icon: message, tone: plain, audience: participants, addressKinds: [madeup] }]]
         words: { $ref: "#/components/schemas/WordsVersion" }
         defaultRules: { $ref: "#/components/schemas/DefaultRulesVersion" }
+        ruleParts: { $ref: "#/components/schemas/RulePartsVersion" }
     User:
       type: object
       description: The person that the caller's login belongs to
@@ -1414,6 +1469,235 @@ components:
           maxItems: 200
           items: { $ref: "#/components/schemas/Rule" }
           examples: [[{ id: join, when: message.arrives, name: Join, description: Ordinary replies., enabled: true, steps: [{ run: findThread, args: { message: { ref: trigger.message } } }] }]]
+    RulePartsVersion:
+      type: object
+      description: What a client needs to know of what a rule can be made of before it asks for that
+      required: [version]
+      properties:
+        version: { $ref: "#/components/schemas/RulePartsStamp" }
+    RulePartsStamp:
+      type: string
+      description: It changes whenever anything that a rule can be made of does, or its name in any language. Only compare it
+      pattern: "^[0-9a-f]{16}$"
+      examples: [ba7816bf8f01cfea]
+    RuleParts:
+      type: object
+      description: |
+        What a rule can be made of. Each part has an `id`, or a `key` or `value`, which is what a rule is written with, and a
+        `name` to show
+      required: [lang, version, steps, trigger, events, modules, actions, comparisons, kinds, limits]
+      properties:
+        lang:
+          type: string
+          description: The language that was asked for, as it was written. A name may be in English all the same
+          pattern: "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$"
+          examples: [mi]
+        version: { $ref: "#/components/schemas/RulePartsStamp" }
+        steps:
+          type: array
+          description: What a step can be
+          items: { $ref: "#/components/schemas/RulePartName" }
+          examples: [[{ id: run, name: Run }]]
+        trigger: { $ref: "#/components/schemas/RulePartName" }
+        events:
+          type: array
+          description: What a rule can run on
+          items: { $ref: "#/components/schemas/RuleEvent" }
+          examples: [[{ id: message.arrives, name: Message arrives, about: A new message came in., gives: [], modules: [message], actions: [joinThread] }]]
+        modules:
+          type: array
+          description: What a `run` can ask, for any event
+          items: { $ref: "#/components/schemas/RulePart" }
+          examples: [[{ id: thread, name: Thread, about: Looks at a thread., takes: [{ key: thread, name: thread, kind: thread, needed: true }], needsAny: false, gives: [] }]]
+        actions:
+          type: array
+          description: What a `do` can do, for any event
+          items: { $ref: "#/components/schemas/RulePart" }
+          examples: [[{ id: moveThread, name: Move thread, about: Moves a thread., takes: [{ key: place, name: place, kind: placeToMoveTo, needed: true }], needsAny: false, gives: [] }]]
+        comparisons:
+          type: array
+          description: How an `if` can compare a value. The kind of the value says which of them it can have
+          items: { $ref: "#/components/schemas/RuleComparison" }
+          examples: [[{ id: is, name: is, takesValues: true }]]
+        kinds:
+          type: array
+          description: What can be done with each kind of value. Every `kind` in this reply is one of them
+          items: { $ref: "#/components/schemas/RuleKind" }
+          examples: [[{ kind: number, compare: [is, atLeast, exists], written: { as: number }, refs: [number] }]]
+        limits: { $ref: "#/components/schemas/RuleLimits" }
+    # Accepted: a person wrote it.
+    RulePhrase:
+      type: string
+      description: Plain text in the language that was asked for, and never HTML
+      x-lint-ignore: owasp-string-restricted
+      minLength: 1
+      examples: [Move thread]
+    RulePartName:
+      type: object
+      description: |
+        Something that a rule is written with, and its name. As `trigger`, it is what the values of an event have in front, as in
+        `trigger.message`. Those that a step gives have the `id` of its module or action there
+      required: [id, name]
+      properties:
+        id: { type: string, description: How it is written in a rule, maxLength: 40, pattern: "^[a-z][A-Za-z0-9-]{0,39}$", examples: [trigger] }
+        name: { $ref: "#/components/schemas/RulePhrase" }
+    RuleEvent:
+      type: object
+      description: An event that rules run on
+      required: [id, name, about, gives, modules, actions]
+      properties:
+        id: { $ref: "#/components/schemas/RuleTrigger" }
+        name: { $ref: "#/components/schemas/RulePhrase" }
+        about: { $ref: "#/components/schemas/RulePhrase" }
+        gives:
+          type: array
+          description: The values that every step of its rules can use
+          items: { $ref: "#/components/schemas/RuleValue" }
+          examples: [[{ key: message, name: message, about: The message that arrived., kind: message }]]
+        modules:
+          type: array
+          description: The `id` of each module that its rules can run. Any other is refused
+          items: { type: string, maxLength: 40, pattern: "^[a-z][A-Za-z0-9-]{0,39}$" }
+          examples: [[message, thread]]
+        actions:
+          type: array
+          description: The `id` of each action that its rules can take, and no other
+          items: { type: string, maxLength: 40, pattern: "^[a-z][A-Za-z0-9]{0,39}$" }
+          examples: [[joinThread, moveThread]]
+    RulePart:
+      type: object
+      description: A module or an action, which a step names
+      required: [id, name, about, takes, needsAny, gives]
+      properties:
+        id: { type: string, description: The name that a step has in `run` or `do`, maxLength: 40, pattern: "^[a-z][A-Za-z0-9-]{0,39}$", examples: [moveThread] }
+        name: { $ref: "#/components/schemas/RulePhrase" }
+        about: { $ref: "#/components/schemas/RulePhrase" }
+        takes:
+          type: array
+          description: Its arguments, which a step has in `args`
+          items: { $ref: "#/components/schemas/RuleArgument" }
+          examples: [[{ key: thread, name: thread, kind: thread, needed: true }]]
+        needsAny: { type: boolean, description: Whether a step has to have at least one of the arguments that aren't `needed`, examples: [false] }
+        gives:
+          type: array
+          description: The values that the steps below it in the same rule can use. Any of them can be missing when the rule runs
+          items: { $ref: "#/components/schemas/RuleValue" }
+          examples: [[{ key: subject, name: subject, about: "Its subject, which can be empty.", kind: text }]]
+    RuleArgument:
+      type: object
+      description: Something that a module or an action takes
+      required: [key, name, kind, needed]
+      properties:
+        key: { type: string, description: Its name in `args`, maxLength: 40, pattern: "^[a-z][A-Za-z0-9]{0,39}$", examples: [thread] }
+        name: { $ref: "#/components/schemas/RulePhrase" }
+        kind: { $ref: "#/components/schemas/RuleKindName" }
+        values: { $ref: "#/components/schemas/RuleChoices" }
+        needed: { type: boolean, description: Whether a step always has to have it, examples: [true] }
+    RuleValue:
+      type: object
+      description: Something that an event, a module or an action gives
+      required: [key, name, about, kind]
+      properties:
+        key:
+          type: string
+          description: Its name after the dot, as `subject` is in `message.subject`
+          maxLength: 40
+          pattern: "^[a-z][A-Za-z0-9]{0,39}$"
+          examples: [subject]
+        name: { $ref: "#/components/schemas/RulePhrase" }
+        about: { $ref: "#/components/schemas/RulePhrase" }
+        kind: { $ref: "#/components/schemas/RuleKindName" }
+        values: { $ref: "#/components/schemas/RuleChoices" }
+    RuleChoices:
+      type: array
+      description: All that it can be. Only a `choice` has them
+      items: { $ref: "#/components/schemas/RuleChoice" }
+      examples: [[{ value: merged, name: merged }]]
+    RuleChoice:
+      type: object
+      description: One of a few texts
+      required: [value, name]
+      properties:
+        value: { type: string, description: The text that a rule has, maxLength: 40, pattern: "^[a-z][A-Za-z0-9]{0,39}$", examples: [failedAtStartup] }
+        name: { $ref: "#/components/schemas/RulePhrase" }
+    RuleComparison:
+      type: object
+      description: A way to compare a value
+      required: [id, name, takesValues]
+      properties:
+        id: { $ref: "#/components/schemas/RuleComparisonName" }
+        name: { $ref: "#/components/schemas/RulePhrase" }
+        takesValues: { type: boolean, description: "Whether the `if` has a list of values to compare with. If not, it has no list", examples: [true] }
+    RuleComparisonName:
+      type: string
+      description: How a comparison is written in an `if`
+      maxLength: 40
+      pattern: "^[a-z][A-Za-z]{0,39}$"
+      examples: [startsWith]
+    RuleKindName:
+      type: string
+      description: What sort of thing it is, which `kinds` has more of
+      maxLength: 40
+      pattern: "^[a-z][A-Za-z]{0,39}$"
+      examples: [thread]
+    RuleKind:
+      type: object
+      description: |
+        What can be done with a value of one kind. New kinds may come, and say here how to offer them
+      required: [kind, compare, refs]
+      properties:
+        kind: { $ref: "#/components/schemas/RuleKindName" }
+        listOf:
+          description: Only for a list. What each of it is, which is also the kind of value that an `if` compares it with
+          $ref: "#/components/schemas/RuleKindName"
+        compare:
+          type: array
+          description: The comparisons that an `if` can make with it. An argument's kind that no value has, has none
+          items: { $ref: "#/components/schemas/RuleComparisonName" }
+          examples: [[is, isNot, exists, missing]]
+        written: { $ref: "#/components/schemas/RuleWritten" }
+        refs:
+          type: array
+          description: |
+            The kinds of value from above that fit where this kind is wanted, as `ref`. A `choice` fits only if the one that is wanted
+            has all its `values`
+          items: { $ref: "#/components/schemas/RuleKindName" }
+          examples: [[thread]]
+    RuleWritten:
+      type: object
+      description: How a person can enter one. A kind with none can only be a value from above
+      required: [as]
+      properties:
+        as:
+          type: string
+          description: |
+            `text`, `number`, `yesNo`, which is `true` or `false`, or `choice`, which is one of its `values`. With `id` it is an
+            object, such as `{ "id": "inbox" }`. There may be new ones
+          maxLength: 40
+          pattern: "^[a-z][A-Za-z]{0,39}$"
+          examples: [id]
+        ids:
+          type: array
+          description: Those that every account has, for `id`
+          items: { $ref: "#/components/schemas/RulePartName" }
+          examples: [[{ id: inbox, name: Sweep }]]
+        of:
+          type: string
+          description: Whose ID it can also be, if any, of those that the account has itself. It is `thread` or `label`, and there may be new ones
+          maxLength: 40
+          pattern: "^[a-z][A-Za-z]{0,39}$"
+          examples: [label]
+        "yes": { description: "The name of `true`, for `yesNo`", $ref: "#/components/schemas/RulePhrase" }
+        "no": { description: "The name of `false`, for `yesNo`", $ref: "#/components/schemas/RulePhrase" }
+    RuleLimits:
+      type: object
+      description: How much a rule can have. Names and descriptions have limits of their own
+      required: [steps, values, text, bytes]
+      properties:
+        steps: { type: integer, format: int64, description: Steps in a rule, minimum: 1, examples: [20] }
+        values: { type: integer, format: int64, description: "Values in the list of an `if`", minimum: 1, examples: [20] }
+        text: { type: integer, format: int64, description: Characters in a text that is written in a step, minimum: 1, examples: [500] }
+        bytes: { type: integer, format: int64, description: "Bytes in the whole rule as JSON, less `position`", minimum: 1, examples: [10000] }
     DefaultRulesVersion:
       type: object
       description: What a client needs to know of the default rules before it asks for them
@@ -2662,7 +2946,7 @@ components:
             - `tooLong` and `tooMany`: it is over a limit
             - `reserved`: the ID means something else to core, and `taken`: another rule has it
             - `unknownEvent`: no rules run on that event yet
-            - `unknownModule`, `unknownAction`, `unknownComparison`: there is none of that name
+            - `unknownModule`, `unknownAction`, `unknownComparison`: there is none of that name, or rules for that event can't use it
             - `unknownArgument`: the module or the action doesn't take it
             - `unknownValue`: no step above gives a value of that name, and nor does the event
             - `wrongKind`: a value of that kind can't be there, or can't be compared like that

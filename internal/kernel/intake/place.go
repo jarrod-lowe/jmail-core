@@ -22,9 +22,6 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
-// newThread is, in a rule, a thread that isn't there yet.
-const newThread = "new"
-
 // maxLooks is how many threads the rules can look at, besides the one that the message is in and the one that its keys lead
 // to. The change is saved only if each is still as it was, and there is room for these: see "Commits" in DATA-MODEL.md.
 const maxLooks = 2
@@ -352,7 +349,7 @@ func (p *placing) OfThread(ctx context.Context, args rules.Values) (rules.Values
 // thread, the one that it is in. If the thread isn't there, it does nothing, and a rule below can choose.
 func (p *placing) join(ctx context.Context, by string, args rules.Values) (rules.Values, error) {
 	if thread := idOf(args["thread"]); p.thread == "" {
-		if thread == newThread {
+		if thread == ownrules.NewThread {
 			thread = p.fresh
 		}
 		row, err := p.toJoin(ctx, thread)

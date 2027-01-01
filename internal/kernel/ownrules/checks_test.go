@@ -179,11 +179,10 @@ func TestTheMistakesInSteps(t *testing.T) {
 
 // A choice that one module gives can be used where another choice goes only if it can be nothing else.
 func TestAChoiceFromAModule(t *testing.T) {
-	ofModules["made-up"] = Does{Gives: named{
-		"some":  {Kind: manifest.Choice, Values: []string{"person", "bulk"}},
-		"other": {Kind: manifest.Choice, Values: []string{"person", "robot"}},
-	}}
-	defer delete(ofModules, "made-up")
+	choice := func(key string, values ...string) manifest.Variable {
+		return manifest.Variable{Key: key, Type: manifest.Type{Kind: manifest.Choice, Values: values}}
+	}
+	withModule(t, Does{Name: "made-up", Gives: []manifest.Variable{choice("some", "person", "bulk"), choice("other", "person", "robot")}})
 	set := `{"do":"setMessage","args":{"message":{"ref":"trigger.message"},"senderKind":{"ref":"made-up.`
 	r := Rule{ID: "a", When: Arrives, Name: "A", Steps: steps(t, `{"run":"made-up"},`+set+`some"}}},`+set+`other"}}},{"if":["made-up.other","is",["robot","bulk"]]}`)}
 	if got, want := mistakes(r), []Mistake{{"/steps/2/args/senderKind", wrongKind}, {"/steps/3/if/2/1", notThere}}; !reflect.DeepEqual(got, want) {

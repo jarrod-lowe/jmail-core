@@ -13,6 +13,6 @@ func fits(t *testing.T, operation string, reply *deploytest.Reply) {
 	t.Helper()
 	apitest.Check(t, operation, apitest.Reply{
 		Status: reply.Status, ContentType: reply.Header.Get("Content-Type"),
-		CacheControl: reply.Header.Get("Cache-Control"), Body: string(reply.Body),
+		CacheControl: reply.Header.Get("Cache-Control"), ETag: reply.Header.Get("ETag"), Body: string(reply.Body),
 	})
 }

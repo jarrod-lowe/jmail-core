@@ -164,7 +164,7 @@ type ErrorField struct {
 	// - `tooLong` and `tooMany`: it is over a limit
 	// - `reserved`: the ID means something else to core, and `taken`: another rule has it
 	// - `unknownEvent`: no rules run on that event yet
-	// - `unknownModule`, `unknownAction`, `unknownComparison`: there is none of that name
+	// - `unknownModule`, `unknownAction`, `unknownComparison`: there is none of that name, or rules for that event can't use it
 	// - `unknownArgument`: the module or the action doesn't take it
 	// - `unknownValue`: no step above gives a value of that name, and nor does the event
 	// - `wrongKind`: a value of that kind can't be there, or can't be compared like that
@@ -334,6 +334,22 @@ type ListCount struct {
 	// Those that are unread
 	Unread int64 `json:"unread"`
 }
+
+// ListRuleParts200CacheControl is components.headers.AskAgain.schema in the API's document.
+type ListRuleParts200CacheControl string
+
+// The values of ListRuleParts200CacheControl.
+const (
+	ListRuleParts200CacheControlPrivateNoCache ListRuleParts200CacheControl = "private, no-cache"
+)
+
+// ListRuleParts304CacheControl is components.headers.AskAgain.schema in the API's document.
+type ListRuleParts304CacheControl string
+
+// The values of ListRuleParts304CacheControl.
+const (
+	ListRuleParts304CacheControlPrivateNoCache ListRuleParts304CacheControl = "private, no-cache"
+)
 
 // ListedThread is components.schemas.ListedThread in the API's document.
 //
@@ -752,6 +768,19 @@ type Rule struct {
 	Steps   RuleSteps   `json:"steps"`
 }
 
+// RuleArgument is components.schemas.RuleArgument in the API's document.
+//
+// Something that a module or an action takes
+type RuleArgument struct {
+	// Its name in `args`
+	Key    string       `json:"key"`
+	Name   RulePhrase   `json:"name"`
+	Kind   RuleKindName `json:"kind"`
+	Values RuleChoices  `json:"values,omitzero"`
+	// Whether a step always has to have it
+	Needed bool `json:"needed"`
+}
+
 // RuleChange is components.schemas.RuleChange in the API's document.
 //
 // What to change about a rule. It has at least one of these. An empty description removes the one that there is
@@ -765,15 +794,93 @@ type RuleChange struct {
 	Position *RulePosition     `json:"position,omitzero"`
 }
 
+// RuleChoice is components.schemas.RuleChoice in the API's document.
+//
+// One of a few texts
+type RuleChoice struct {
+	// The text that a rule has
+	Value string     `json:"value"`
+	Name  RulePhrase `json:"name"`
+}
+
+// RuleChoices is components.schemas.RuleChoices in the API's document.
+//
+// All that it can be. Only a `choice` has them
+type RuleChoices []RuleChoice
+
+// RuleComparison is components.schemas.RuleComparison in the API's document.
+//
+// A way to compare a value
+type RuleComparison struct {
+	Id   RuleComparisonName `json:"id"`
+	Name RulePhrase         `json:"name"`
+	// Whether the `if` has a list of values to compare with. If not, it has no list
+	TakesValues bool `json:"takesValues"`
+}
+
+// RuleComparisonName is components.schemas.RuleComparisonName in the API's document.
+//
+// How a comparison is written in an `if`
+type RuleComparisonName string
+
 // RuleDescription is components.schemas.RuleDescription in the API's document.
 //
 // Why the rule is there, as plain text, if anybody said. Nothing acts on it
 type RuleDescription string
 
+// RuleEvent is components.schemas.RuleEvent in the API's document.
+//
+// An event that rules run on
+type RuleEvent struct {
+	Id    RuleTrigger `json:"id"`
+	Name  RulePhrase  `json:"name"`
+	About RulePhrase  `json:"about"`
+	// The values that every step of its rules can use
+	Gives []RuleValue `json:"gives"`
+	// The `id` of each module that its rules can run. Any other is refused
+	Modules []string `json:"modules"`
+	// The `id` of each action that its rules can take, and no other
+	Actions []string `json:"actions"`
+}
+
 // RuleId is components.schemas.RuleId in the API's document.
 //
 // The rule's ID, which never changes
 type RuleId string
+
+// RuleKind is components.schemas.RuleKind in the API's document.
+//
+// What can be done with a value of one kind. New kinds may come, and say here how to offer them
+type RuleKind struct {
+	Kind RuleKindName `json:"kind"`
+	// Only for a list. What each of it is, which is also the kind of value that an `if` compares it with
+	ListOf *RuleKindName `json:"listOf,omitzero"`
+	// The comparisons that an `if` can make with it. An argument's kind that no value has, has none
+	Compare []RuleComparisonName `json:"compare"`
+	Written *RuleWritten         `json:"written,omitzero"`
+	// The kinds of value from above that fit where this kind is wanted, as `ref`. A `choice` fits only if the one that is wanted
+	// has all its `values`
+	Refs []RuleKindName `json:"refs"`
+}
+
+// RuleKindName is components.schemas.RuleKindName in the API's document.
+//
+// What sort of thing it is, which `kinds` has more of
+type RuleKindName string
+
+// RuleLimits is components.schemas.RuleLimits in the API's document.
+//
+// How much a rule can have. Names and descriptions have limits of their own
+type RuleLimits struct {
+	// Steps in a rule
+	Steps int64 `json:"steps"`
+	// Values in the list of an `if`
+	Values int64 `json:"values"`
+	// Characters in a text that is written in a step
+	Text int64 `json:"text"`
+	// Bytes in the whole rule as JSON, less `position`
+	Bytes int64 `json:"bytes"`
+}
 
 // RuleList is components.schemas.RuleList in the API's document.
 //
@@ -788,6 +895,73 @@ type RuleList struct {
 //
 // What the rule is called, as plain text
 type RuleName string
+
+// RulePart is components.schemas.RulePart in the API's document.
+//
+// A module or an action, which a step names
+type RulePart struct {
+	// The name that a step has in `run` or `do`
+	Id    string     `json:"id"`
+	Name  RulePhrase `json:"name"`
+	About RulePhrase `json:"about"`
+	// Its arguments, which a step has in `args`
+	Takes []RuleArgument `json:"takes"`
+	// Whether a step has to have at least one of the arguments that aren't `needed`
+	NeedsAny bool `json:"needsAny"`
+	// The values that the steps below it in the same rule can use. Any of them can be missing when the rule runs
+	Gives []RuleValue `json:"gives"`
+}
+
+// RulePartName is components.schemas.RulePartName in the API's document.
+//
+// Something that a rule is written with, and its name. As `trigger`, it is what the values of an event have in front, as in
+// `trigger.message`. Those that a step gives have the `id` of its module or action there
+type RulePartName struct {
+	// How it is written in a rule
+	Id   string     `json:"id"`
+	Name RulePhrase `json:"name"`
+}
+
+// RuleParts is components.schemas.RuleParts in the API's document.
+//
+// What a rule can be made of. Each part has an `id`, or a `key` or `value`, which is what a rule is written with, and a
+// `name` to show
+type RuleParts struct {
+	// The language that was asked for, as it was written. A name may be in English all the same
+	Lang    string         `json:"lang"`
+	Version RulePartsStamp `json:"version"`
+	// What a step can be
+	Steps   []RulePartName `json:"steps"`
+	Trigger RulePartName   `json:"trigger"`
+	// What a rule can run on
+	Events []RuleEvent `json:"events"`
+	// What a `run` can ask, for any event
+	Modules []RulePart `json:"modules"`
+	// What a `do` can do, for any event
+	Actions []RulePart `json:"actions"`
+	// How an `if` can compare a value. The kind of the value says which of them it can have
+	Comparisons []RuleComparison `json:"comparisons"`
+	// What can be done with each kind of value. Every `kind` in this reply is one of them
+	Kinds  []RuleKind `json:"kinds"`
+	Limits RuleLimits `json:"limits"`
+}
+
+// RulePartsStamp is components.schemas.RulePartsStamp in the API's document.
+//
+// It changes whenever anything that a rule can be made of does, or its name in any language. Only compare it
+type RulePartsStamp string
+
+// RulePartsVersion is components.schemas.RulePartsVersion in the API's document.
+//
+// What a client needs to know of what a rule can be made of before it asks for that
+type RulePartsVersion struct {
+	Version RulePartsStamp `json:"version"`
+}
+
+// RulePhrase is components.schemas.RulePhrase in the API's document.
+//
+// Plain text in the language that was asked for, and never HTML
+type RulePhrase string
 
 // RulePosition is components.schemas.RulePosition in the API's document.
 //
@@ -854,6 +1028,35 @@ type RuleSteps []RuleStep
 // The event that the rule runs on. So far there is only `message.arrives`
 type RuleTrigger string
 
+// RuleValue is components.schemas.RuleValue in the API's document.
+//
+// Something that an event, a module or an action gives
+type RuleValue struct {
+	// Its name after the dot, as `subject` is in `message.subject`
+	Key    string       `json:"key"`
+	Name   RulePhrase   `json:"name"`
+	About  RulePhrase   `json:"about"`
+	Kind   RuleKindName `json:"kind"`
+	Values RuleChoices  `json:"values,omitzero"`
+}
+
+// RuleWritten is components.schemas.RuleWritten in the API's document.
+//
+// How a person can enter one. A kind with none can only be a value from above
+type RuleWritten struct {
+	// `text`, `number`, `yesNo`, which is `true` or `false`, or `choice`, which is one of its `values`. With `id` it is an
+	// object, such as `{ "id": "inbox" }`. There may be new ones
+	As string `json:"as"`
+	// Those that every account has, for `id`
+	Ids []RulePartName `json:"ids,omitzero"`
+	// Whose ID it can also be, if any, of those that the account has itself. It is `thread` or `label`, and there may be new ones
+	Of *string `json:"of,omitzero"`
+	// The name of `true`, for `yesNo`
+	Yes *RulePhrase `json:"yes,omitzero"`
+	// The name of `false`, for `yesNo`
+	No *RulePhrase `json:"no,omitzero"`
+}
+
 // SenderKind is components.schemas.SenderKind in the API's document.
 //
 // What sort of sender a message has. It is a guess, by its type or by a rule, and `unknown` may well be a person. For a
@@ -881,6 +1084,7 @@ type Startup struct {
 	Types        []MessageType       `json:"types"`
 	Words        WordsVersion        `json:"words"`
 	DefaultRules DefaultRulesVersion `json:"defaultRules"`
+	RuleParts    RulePartsVersion    `json:"ruleParts"`
 }
 
 // ThreadChange is components.schemas.ThreadChange in the API's document.
