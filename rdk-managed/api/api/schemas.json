@@ -2594,7 +2594,7 @@
           "type": "string"
         },
         "Body": {
-          "$ref": "#/$defs/schema.SearchText"
+          "$ref": "#/$defs/schema.SearchQuery"
         }
       },
       "required": [
@@ -2715,6 +2715,29 @@
         "afterEverything"
       ],
       "type": "object"
+    },
+    "schema.Address": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "maxLength": 32,
+          "pattern": "^[a-z][a-zA-Z0-9]{0,31}$",
+          "type": "string"
+        },
+        "value": {
+          "$ref": "#/$defs/schema.AddressValue"
+        }
+      },
+      "required": [
+        "kind",
+        "value"
+      ],
+      "type": "object"
+    },
+    "schema.AddressValue": {
+      "maxLength": 1000,
+      "minLength": 1,
+      "type": "string"
     },
     "schema.Body": {
       "properties": {
@@ -4432,6 +4455,46 @@
       ],
       "type": "object"
     },
+    "schema.SearchFilters": {
+      "additionalProperties": false,
+      "properties": {
+        "before": {
+          "format": "date-time",
+          "maxLength": 30,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?Z$",
+          "type": "string"
+        },
+        "from": {
+          "items": {
+            "$ref": "#/$defs/schema.Address"
+          },
+          "maxItems": 10,
+          "minItems": 1,
+          "type": "array"
+        },
+        "since": {
+          "format": "date-time",
+          "maxLength": 30,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?Z$",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "schema.SearchQuery": {
+      "additionalProperties": false,
+      "properties": {
+        "filters": {
+          "$ref": "#/$defs/schema.SearchFilters"
+        },
+        "text": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
     "schema.SearchResult": {
       "properties": {
         "foundBy": {
@@ -4443,7 +4506,7 @@
             "type": "string"
           },
           "maxItems": 2,
-          "minItems": 1,
+          "minItems": 0,
           "type": "array",
           "uniqueItems": true
         },
@@ -4469,6 +4532,10 @@
     },
     "schema.SearchResults": {
       "properties": {
+        "completeBackTo": {
+          "format": "date-time",
+          "type": "string"
+        },
         "results": {
           "items": {
             "$ref": "#/$defs/schema.SearchResult"
@@ -4483,20 +4550,6 @@
       "required": [
         "results",
         "searchedByMeaning"
-      ],
-      "type": "object"
-    },
-    "schema.SearchText": {
-      "additionalProperties": false,
-      "properties": {
-        "text": {
-          "maxLength": 1000,
-          "minLength": 1,
-          "type": "string"
-        }
-      },
-      "required": [
-        "text"
       ],
       "type": "object"
     },

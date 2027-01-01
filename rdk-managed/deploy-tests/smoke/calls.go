@@ -856,6 +856,10 @@ type CoreSearchRequest struct {
 // Gives up to 50, the best first, and there is no next page: to find others, look for something else. Threads in trash or
 // spam are left out.
 //
+// With `filters`, a message has to fit all of them to be found. The text can be left out if they name a sender. Then the
+// threads with messages from that sender are listed, those with the newest such message first. Messages from before core
+// kept a list for each address aren't there.
+//
 // If the text has a code, an address or something in double quotes, the words count for more. A phrase in quotes isn't
 // always found as a whole.
 //

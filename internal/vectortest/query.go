@@ -40,6 +40,7 @@ func (v *Vectors) query(w http.ResponseWriter, r Request, index Object) {
 		QueryTexts     []struct{ MetadataKey, Text string }
 		ReturnScores   bool
 		ReturnDistance bool
+		Filter         any
 	}
 	if !again(r.Body, &asked) || !searchable(index, len(asked.QueryTexts), func(i int) (string, string) {
 		return asked.QueryTexts[i].MetadataKey, asked.QueryTexts[i].Text
@@ -47,6 +48,16 @@ func (v *Vectors) query(w http.ResponseWriter, r Request, index Object) {
 		asked.QueryVector.Float32 != nil && len(asked.QueryVector.Float32) != 1024 {
 		refuse(w, "ValidationException")
 		return
+	}
+	stored := v.stored[r.Index()]
+	if asked.Filter != nil {
+		fits, conditions, ok := filterOf(asked.Filter)
+		if !ok || conditions > maxConstraints {
+			refuse(w, "ValidationException")
+			return
+		}
+		stored = maps.Clone(stored)
+		maps.DeleteFunc(stored, func(_ string, vector Vector) bool { return !fits(vector.Metadata) })
 	}
 	all := map[string]*found{}
 	rank := func(list []*found) {
@@ -60,12 +71,16 @@ func (v *Vectors) query(w http.ResponseWriter, r Request, index Object) {
 		}
 	}
 	if asked.QueryVector.Float32 != nil {
-		rank(v.nearest(r.Index(), asked.QueryVector.Float32, asked.TopK))
+		near := nearest(stored, asked.QueryVector.Float32)
+		if asked.Filter != nil && len(near) > maxWithFilter {
+			near = near[1:] // AWS loses some, and doesn't say so. To lose the best is the worst that it can do
+		}
+		rank(first(asked.TopK, near))
 	}
 	if len(asked.QueryTexts) > 0 {
 		byWords := map[string]*found{}
 		count := map[string]int{}
-		for key, vector := range v.stored[r.Index()] {
+		for key, vector := range stored {
 			for _, one := range asked.QueryTexts {
 				text, _ := vector.Metadata[one.MetadataKey].(string)
 				if n := common(one.Text, text); n > 0 {
@@ -133,9 +148,10 @@ func searchable(index Object, n int, text func(int) (field, text string)) bool {
 	return n <= maxTexts
 }
 
-func (v *Vectors) nearest(index string, to []float32, n int) []*found {
+// nearest gives all of these vectors, the nearest first.
+func nearest(stored map[string]Vector, to []float32) []*found {
 	var all []*found
-	for key, vector := range v.stored[index] {
+	for key, vector := range stored {
 		distance := 1.0
 		for i, x := range vector.Data { // both have the length 1
 			distance -= float64(x) * float64(to[i])
@@ -143,7 +159,7 @@ func (v *Vectors) nearest(index string, to []float32, n int) []*found {
 		all = append(all, &found{key: key, near: true, distance: distance})
 	}
 	slices.SortFunc(all, func(a, b *found) int { return cmp.Or(cmp.Compare(a.distance, b.distance), cmp.Compare(a.key, b.key)) })
-	return first(n, all)
+	return all
 }
 
 // common is how many words of a query a text has.

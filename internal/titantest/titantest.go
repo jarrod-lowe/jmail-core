@@ -81,6 +81,21 @@ func Vector(text string) []float32 {
 	return vector
 }
 
+// Near is a vector that is this near to a text's. 1 is the same, and 0 is as far off as that of any other. Each name has
+// another one.
+func Near(text, name string, near float64) []float32 {
+	vector, other := Vector(text), Vector(name)
+	var squares float64
+	for i := range vector {
+		vector[i] = float32(near)*vector[i] + float32(1-near)*other[i]
+		squares += float64(vector[i]) * float64(vector[i])
+	}
+	for i := range vector {
+		vector[i] /= float32(math.Sqrt(squares))
+	}
+	return vector
+}
+
 func (m *Titan) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var asked struct {
 		InputText  string `json:"inputText"`

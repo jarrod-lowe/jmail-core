@@ -382,6 +382,10 @@ paths:
         Gives up to 50, the best first, and there is no next page: to find others, look for something else. Threads in trash or
         spam are left out.
 
+        With `filters`, a message has to fit all of them to be found. The text can be left out if they name a sender. Then the
+        threads with messages from that sender are listed, those with the newest such message first. Messages from before core
+        kept a list for each address aren't there.
+
         If the text has a code, an address or something in double quotes, the words count for more. A phrase in quotes isn't
         always found as a whole.
 
@@ -393,7 +397,7 @@ paths:
       requestBody:
         required: true
         description: What to look for
-        content: { application/json: { schema: { $ref: "#/components/schemas/SearchText" } } }
+        content: { application/json: { schema: { $ref: "#/components/schemas/SearchQuery" } } }
       responses:
         "200":
           description: What was found, with each thread as it is now
@@ -2222,11 +2226,10 @@ components:
       maxLength: 64
       pattern: "^[0-9]{15}-[a-z2-7]{26,}$"
       examples: [001798589700123-mfrggzdfmztwq2lknnwg23tpob]
-    SearchText:
+    SearchQuery:
       type: object
-      description: A search
+      description: A search. It needs a `text`, or a `from` in its `filters`
       additionalProperties: false
-      required: [text]
       properties:
         # Accepted: a person wrote it.
         text:
@@ -2236,6 +2239,33 @@ components:
           minLength: 1
           maxLength: 1000
           examples: [the quote for the roof]
+        filters: { $ref: "#/components/schemas/SearchFilters" }
+    SearchFilters:
+      type: object
+      description: What a message has to fit to be found. Times count in whole seconds, and the rest of each is cut off
+      additionalProperties: false
+      properties:
+        from:
+          type: array
+          description: Whole addresses, of which the message says it is from at least one. A forged one says so too
+          minItems: 1
+          maxItems: 10
+          items: { $ref: "#/components/schemas/Address" }
+          examples: [[{ kind: madeup, value: someone@madeup.example }]]
+        since:
+          type: string
+          format: date-time
+          description: The first time that its `sortAt` can have, in UTC and not before 1970
+          maxLength: 30
+          pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?Z$"
+          examples: ["2026-12-01T00:00:00Z"]
+        before:
+          type: string
+          format: date-time
+          description: The time that its `sortAt` has to be before, in UTC. It has to be later than `since`
+          maxLength: 30
+          pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?Z$"
+          examples: ["2027-01-01T00:00:00Z"]
     SearchResults:
       type: object
       description: What a search found
@@ -2251,8 +2281,19 @@ components:
           type: boolean
           description: |
             Whether the search by meaning worked. If not, only threads with the words are here, and the same search may find more
-            later
+            later. It is false if there was no text
           examples: [true]
+        completeBackTo:
+          type: string
+          format: date-time
+          description: |
+            How far back the search looked at all that fits the filters, if that isn't the whole time they allow. With a text,
+            messages from before then are still found by their words, but some may be missed by their meaning. Without one,
+            nothing from before then is here. To go on from there, search again with this as `before`. A thread can then come
+            again, for its older messages.
+
+            It is left out if the text has a code, an address or something in double quotes, and for a search with no filters
+          examples: ["2026-12-01T00:00:00Z"]
     SearchResult:
       type: object
       description: A thread that a search found
@@ -2270,8 +2311,8 @@ components:
           type: array
           description: |
             `words` if a message has words of the text, and `meaning` if one is among the nearest to what the text means. A
-            thread with only `meaning` may have nothing to do with it
-          minItems: 1
+            thread with only `meaning` may have nothing to do with it. Empty if there was no text
+          minItems: 0
           maxItems: 2
           uniqueItems: true
           items: { type: string, enum: [words, meaning] }

@@ -406,7 +406,7 @@ proposed, except where they appear under [Decisions](#decisions-for-the-owner).
 | --- | --- |
 | Broad filters | Decision 1 |
 | Label, read and flag filters with a search by meaning | Up to 500 matching messages: name them in the filter, 50 a query. More: search as usual, then drop what doesn't match, and say the results may be incomplete |
-| Sender and person filters | Exact counts come from that address's own rows, which carry each message's vector count |
+| Sender and person filters | **Built for senders (6.8).** Exact counts come from that address's own rows, which carry each message's vector count |
 | Changeable fields in the vector index | None, `threadId` included. Core looks it up afterwards |
 | Where vector counts live | One row a day for each account, written in the intake commit |
 | Beyond the 50 reranked | Results 51 to 100 follow in merged order. Date sort means the newest among the top 100 |
@@ -422,7 +422,7 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 
 | | Decided |
 | --- | --- |
-| 1. How far back a broad search by meaning goes | The newest 3,000 vectors (about 1,400 emails), the most tested. **Matching words are still found across the whole period**, since that half is never split. The reply says how far back it went, and a client can ask to go further |
+| 1. How far back a broad search by meaning goes | The newest 3,000 vectors (about 1,400 emails), the most tested. **Matching words are still found across the whole period**, since that half is never split. The reply says how far back it went, and a client can ask to go further. **Built (6.8),** with one query for all that is older, which may miss some. To go further, a client searches again with an earlier end |
 | 2. Cold start | Measure it first, before building the rest. It is B's main risk, and the pass mark was startup under 1 second cold. **[Measured](../COLD-START.md), and now 3 seconds** (2026-12-30) |
 | 3. Imported history | Summarise it up front, at about $37 an account. **Importing itself waits for a later version** |
 | 4. Summaries | One for each conversation, not each email |
