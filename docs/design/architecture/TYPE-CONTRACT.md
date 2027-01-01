@@ -165,7 +165,7 @@ other,** registered in the same way. The difference is that it has read the mess
 | `variable.<key>.<value>` | The name of a value of a choice |
 
 - **`en` needs all of these,** and a type with no variables can't have any. Core hands them on as they are, so they are plain text
-  with no placeholder, `{`, `}` or `''`.
+  with no placeholder, `{`, `}` or `''`. The same goes for the `name` of a type that has variables, as it is the module's.
 - **Each message carries its own** in the envelope: `"variables": { "scan": "clean" }`. At most 20, of 500 characters each.
 - **Core leaves out one that isn't as the manifest says, and stores the message.** That is one that isn't listed, is of another
   kind, or is a value that the choice doesn't have. It logs an error with the names, and no value, as a stranger could have

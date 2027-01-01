@@ -287,6 +287,11 @@
     "rule": "another value than those before it",
     "beyondSchema": true
   },
+  "variables-name-quoted": {
+    "path": "/words/en/name",
+    "rule": "no {, } or double apostrophe",
+    "beyondSchema": true
+  },
   "variables-no-about": {
     "path": "/words/en/about",
     "rule": "required, as the type has variables",

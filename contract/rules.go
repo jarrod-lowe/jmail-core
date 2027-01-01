@@ -66,8 +66,9 @@ func manifestRules(m Manifest) error {
 			if err := checkPhrase(path+"/"+name, tag, phrases[name], placeholders[name]); err != nil {
 				return err
 			}
-			// Core gives these to clients as they are, and not as ICU MessageFormat.
-			if isOfVariables && (strings.ContainsAny(phrases[name], "{}") || strings.Contains(phrases[name], "''")) {
+			// Core gives rule editors these as they are, and not as ICU MessageFormat.
+			isAsIs := isOfVariables || name == PhraseName && len(ofVariables) > 0
+			if isAsIs && (strings.ContainsAny(phrases[name], "{}") || strings.Contains(phrases[name], "''")) {
 				return broken(path+"/"+name, "no {, } or double apostrophe")
 			}
 		}
