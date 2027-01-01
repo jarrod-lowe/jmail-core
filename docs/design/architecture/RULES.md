@@ -329,6 +329,24 @@ rule harbour "Harbour project"
   timer.
 - **[A restore](DATA-MODEL.md#backup-restore-and-export) runs them only for a message that had no thread yet.**
 
+### Changing what goes
+
+**A rule can ask for a change to a message that you send, such as storing an attachment for download instead of sending it**
+(the owner, 2027-01-02). It changes nothing itself: **it adds the change to a list that runs after the rules.** It comes
+after the first email has gone (12.12), and the action has no name yet. The rest is proposed, but for the last point:
+
+- **The list runs once [the time to cancel](CLIENT-NEEDS.md#cancelling-a-send) is over, and before the message goes to its
+  type.** So nobody waits for it, and it may be slow.
+- **It works on the copy that goes, in the order that the rules asked.** The stored message is the changed one, so you can see what
+  was sent.
+- **Holding or cancelling drops the list,** and the draft is as you wrote it. So sending it again can't change it twice.
+- **The rules that hold a message read what you wrote,** and not what a change will make of it.
+- **Each change is a plugin's,** of core's or of a type's. So what is special to one type stays out of core and of the engine.
+- **If a change fails, the message isn't sent, and you are told why** (the owner, 2027-01-02). Otherwise a photo could go with
+  its location still in it. This differs from a [rule that breaks](#before-a-message-goes), which stops nothing.
+
+A signature isn't one of these. A client adds it, so that you see it as you write (the owner, 2027-01-02).
+
 ### Turning a rule off
 
 **The handler never sees a rule that is off.** It keeps its steps, its name and its place in the order.
@@ -1019,6 +1037,8 @@ The second finds the person in To, Cc or Bcc, or by their whole domain.
 - **It runs only for types that send,** so never for a private message, such as a note. Rules for those go in
   `message.saved`. To look at the thread that the draft [asks for](#after-you-save-or-send), a rule here says
   `run thread thread=message.wantedThread`.
+
+**No rule here changes the message itself.** It can [ask for a change](#changing-what-goes), which is made later.
 
 After this list, core runs one fixed rule. It isn't in your list, as deleting it would mean mail that silently never
 goes. The fixed ones that give [a thread and a place](#after-everything) come only after `message.saved`:
