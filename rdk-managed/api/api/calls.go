@@ -176,7 +176,12 @@ type Calls interface {
 	// true. The reply gives each one as it is now, which may not be as asked.
 	//
 	// A thread is in one place at a time. To undo a move, move it back to where it was, which is `from` in its new place's
-	// label, with the `timer` that it had. A thread that is in the place already stays there.
+	// label, with the `timer` that it had, and with `read` as false if it was unread. A thread that is in the place already stays
+	// there.
+	//
+	// When a thread's place has changed, whoever changed it, the account's rules for the event `thread.moved` run on it once, as
+	// part of the same change. So the reply has what they did. An account's first rules mark a thread read that a person
+	// moves to `archive`. If the change has `read`, no rule marks the thread.
 	//
 	// A thread in any place can have a timer, which is a day. Moving a thread to another place clears its timer, whoever moves
 	// it, unless the same change sets one. A new message clears it only if a rule then moves the thread. A thread can't be moved

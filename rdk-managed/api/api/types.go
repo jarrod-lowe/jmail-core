@@ -1025,7 +1025,7 @@ type RuleSteps []RuleStep
 
 // RuleTrigger is components.schemas.RuleTrigger in the API's document.
 //
-// The event that the rule runs on. They are `message.arrives` and `time.comes`
+// The event that the rule runs on. They are `message.arrives`, `time.comes` and `thread.moved`
 type RuleTrigger string
 
 // RuleValue is components.schemas.RuleValue in the API's document.
