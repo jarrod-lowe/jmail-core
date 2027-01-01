@@ -172,11 +172,15 @@ type Calls interface {
 
 	// ModifyThreads answers POST /v1/accounts/{acct}/threads:modify.
 	//
-	// Each thread has at least one of `place`, to move it there, `read`, `putOn` and `takeOff`. The reply gives each one as
-	// it is now, which may not be as asked.
+	// Each thread has at least one of `place`, to move it there, `read`, `putOn`, `takeOff`, `timer`, and `clearTimer` that is
+	// true. The reply gives each one as it is now, which may not be as asked.
 	//
 	// A thread is in one place at a time. To undo a move, move it back to where it was, which is `from` in its new place's
-	// label. A thread that is in the place already stays as it is.
+	// label, with the `timer` that it had. A thread that is in the place already stays there.
+	//
+	// A thread in any place can have a timer, which is a day. Moving a thread to another place clears its timer, whoever moves
+	// it, unless the same change sets one. A new message clears it only if a rule then moves the thread. A thread can't be moved
+	// to `day` without a timer. Nothing happens yet when the day comes.
 	//
 	// A thread is unread if any message that came in to it is. Marking it read marks every message that the client had, as
 	// `arrived` says, and those that came later stay as they are. So the thread stays unread if one of them is. Marking it

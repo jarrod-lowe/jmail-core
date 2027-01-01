@@ -61,6 +61,24 @@ func TestThePlaces(t *testing.T) {
 	}
 }
 
+func TestTimers(t *testing.T) {
+	var need, after []string
+	for _, l := range BuiltIn {
+		if NeedsTimer(l.ID) {
+			need = append(need, l.ID)
+		}
+		if l.AfterTimer {
+			after = append(after, l.ID)
+		}
+	}
+	if !slices.Equal(need, []string{"day"}) || NeedsTimer("nowhere") {
+		t.Errorf("%q need a timer", need)
+	}
+	if !slices.Equal(after, []string{"now"}) || AfterTimer() != "now" || !IsPlace(AfterTimer()) {
+		t.Errorf("threads go to %q after a timer", after)
+	}
+}
+
 func TestWhatIsPutOnByHand(t *testing.T) {
 	for _, l := range BuiltIn {
 		if IsByHand(l.ID) != (l.ID == "flagged") || l.ByHand && l.Set != "" {

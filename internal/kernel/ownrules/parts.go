@@ -168,8 +168,8 @@ var Kinds = []Kind{
 	{Kind: manifest.Thread, Compare: sameOrNot, Written: FormID, IDs: none, Of: manifest.Thread, Refs: []manifest.Kind{manifest.Thread}},
 	{Kind: threadToJoin, Written: FormID, IDs: func() []string { return []string{NewThread} }, Of: manifest.Thread, Refs: []manifest.Kind{manifest.Thread}},
 	{Kind: manifest.Place, Compare: sameOrNot, Written: FormID, IDs: idsOf(labels.IsPlace), Refs: []manifest.Kind{manifest.Place}},
-	// No rule can set a timer until step 6.20, and a place by hand needs none.
-	{Kind: placeToMoveTo, Written: FormID, IDs: idsOf(labels.IsPlaceByHand)},
+	// No rule can set a timer until step 6.20.
+	{Kind: placeToMoveTo, Written: FormID, IDs: idsOf(func(id string) bool { return labels.IsPlace(id) && !labels.NeedsTimer(id) })},
 	{Kind: aLabel, Written: FormID, IDs: idsOf(labels.IsByHand), Of: aLabel, Refs: []manifest.Kind{aLabel}},
 	{
 		Kind: manifest.Labels, ListOf: aLabel, Compare: append([]string{"contains", "containsNot"}, whetherIsThere...),

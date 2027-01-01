@@ -1,5 +1,5 @@
-// Package modify makes the changes to threads that a person asks for: it moves them, marks them read or unread, and puts
-// labels on them and takes them off.
+// Package modify makes the changes to threads that a person asks for: it moves them, marks them read or unread, puts
+// labels on them and takes them off, and sets and clears their timers.
 // "Places" in ORGANISING.md says what a move is. "Read state" in DATA-MODEL.md says which messages a mark is on, and
 // "Commits" there how a repeated request is known.
 //
@@ -73,6 +73,9 @@ type Change struct {
 	Arrived int64
 	// The IDs of labels, each once: the account's own, or those that labels.IsByHand says.
 	PutOn, TakeOff []string
+	// Day is when a timer brings the thread back, such as 2027-01-08, in place of any that it has. Empty sets none.
+	Day        string
+	ClearTimer bool // not with a Day. A move clears it anyway
 }
 
 // Result is what became of one thread.
@@ -282,14 +285,16 @@ func hashOf(changes []Change) ([]byte, error) {
 		Unread  bool     `json:",omitzero"` // to mark unread, with something else. A move alone has no Read either
 		PutOn   []string `json:",omitzero"`
 		TakeOff []string `json:",omitzero"`
+		Day     string   `json:",omitzero"`
+		Clear   bool     `json:",omitzero"`
 	}
 	asked := struct {
 		Call    string // as a key is for all the calls of an account
 		Threads []change
 	}{Call: "threads:modify"}
 	for _, c := range changes {
-		one := change{Thread: c.Thread, Place: c.Place, Read: c.Read != nil && *c.Read, PutOn: c.PutOn, TakeOff: c.TakeOff}
-		one.Unread = c.Read != nil && !*c.Read && (c.Place != "" || len(c.PutOn)+len(c.TakeOff) > 0)
+		one := change{Thread: c.Thread, Place: c.Place, Read: c.Read != nil && *c.Read, PutOn: c.PutOn, TakeOff: c.TakeOff, Day: c.Day, Clear: c.ClearTimer}
+		one.Unread = c.Read != nil && !*c.Read && (c.Place != "" || len(c.PutOn)+len(c.TakeOff) > 0 || c.Day != "" || c.ClearTimer)
 		if one.Read || c.Place != "" {
 			one.Arrived = c.Arrived
 		}
@@ -436,7 +441,8 @@ func (a *attempt) one(ctx context.Context, n int, c Change) (Result, error) {
 	if err != nil || thread == nil {
 		return Result{}, err
 	}
-	after, moved, marked := thread, false, false
+	var after rows.Item
+	var moved, timed, marked bool
 	refuse := func(why Result) (Result, error) {
 		shown, err := lists.Show(a.account, thread)
 		why.Thread = &shown
@@ -451,6 +457,8 @@ func (a *attempt) one(ctx context.Context, n int, c Change) (Result, error) {
 			return refuse(Result{Conflict: true})
 		}
 		moved = true
+	} else {
+		after, timed = c.time(thread)
 	}
 	after, labelled, tooMany, err := a.label(ctx, n, c, after)
 	if err != nil {
@@ -464,13 +472,22 @@ func (a *attempt) one(ctx context.Context, n int, c Change) (Result, error) {
 			return Result{}, err
 		}
 	}
-	if moved || labelled || marked {
+	if moved || timed || labelled || marked {
 		if err := a.save(c.Thread, thread, after); err != nil {
 			return Result{}, err
 		}
 	}
 	shown, err := lists.Show(a.account, after)
 	return Result{Thread: &shown}, err
+}
+
+// time sets or clears the thread's timer, and gives its row as it then is. It says whether that changes anything.
+func (c Change) time(thread rows.Item) (after rows.Item, changes bool) {
+	was := lists.TimerOf(thread)
+	if c.Day == "" && (!c.ClearTimer || was == nil) || c.Day != "" && was != nil && was.Day == c.Day {
+		return thread, false
+	}
+	return lists.WithTimer(thread, c.Day), true
 }
 
 // label puts labels on the thread and takes them off, and gives its row as it then is. It says whether that changes
@@ -505,7 +522,8 @@ func (a *attempt) label(ctx context.Context, n int, c Change, thread rows.Item) 
 
 // move gives the thread's row as it is after the move to another place. If messages have come in that the person didn't know of, they
 // would never see them. So the rules then run for those, as though they had come just after the move, and the thread can end
-// up somewhere else. In trash and spam no rule would bring it back, so that move is refused.
+// up somewhere else, without the timer that came with the move. In trash and spam no rule would bring it back, so that move is
+// refused.
 func (a *attempt) move(ctx context.Context, c Change, thread rows.Item) (after rows.Item, refused bool, err error) {
 	unseen, tooMany, err := a.unseen(ctx, c, thread)
 	if err != nil {
@@ -523,7 +541,8 @@ func (a *attempt) move(ctx context.Context, c Change, thread rows.Item) (after r
 		a.hasRules = true
 	}
 	now := a.now().UnixMilli()
-	after, err = intake.PlaceAgain(ctx, a.tx, a.rules, a.account, c.Thread, lists.Move(thread, c.Place, lists.ByYou, now), unseen, now)
+	after, _ = c.time(lists.Move(thread, c.Place, lists.ByYou, now))
+	after, err = intake.PlaceAgain(ctx, a.tx, a.rules, a.account, c.Thread, after, unseen, now)
 	return after, false, err
 }
 
