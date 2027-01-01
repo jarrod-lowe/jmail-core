@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 	"unicode"
 )
 
@@ -104,5 +105,38 @@ func TestProofPlaceOf(t *testing.T) {
 	want := map[string]proofScore{"stemming": {asked: 2, first: 1, found: 1}, "codes": {asked: 1, found: 1}, meaningKind: {asked: 1}}
 	if got := scores(all, []int{1, 0, 4, 0}); !maps.Equal(got, want) {
 		t.Errorf("the scores are %v", got)
+	}
+}
+
+func TestManyMessages(t *testing.T) {
+	all := append(manyFillers(), manyNeedles()...)
+	ids, days, senders, labelled := map[string]bool{}, map[string]int{}, map[string]int{}, 0
+	for _, m := range all {
+		ids[m.message()] = true
+		days[m.at.Format(time.DateOnly)]++
+		senders[m.sender]++
+		if m.labelled {
+			labelled++
+		}
+		if m.subject == "" || m.text == "" || m.at.Before(manyStart) {
+			t.Errorf("%s isn't whole, or is too old", m.id)
+		}
+	}
+	if len(ids) != len(all) || 2*len(all) <= 3000 || len(days) != manyDays || labelled < 45 || labelled > 60 || senders["busy"] < 500 {
+		t.Errorf("of %d messages, %d have their own ID. They are on %d days, %d have the label, and the busiest sender has %d",
+			len(all), len(ids), len(days), labelled, senders["busy"])
+	}
+	last := 0
+	for _, m := range all {
+		if !m.at.Before(manyStart.AddDate(0, 0, 45)) {
+			last++
+		}
+	}
+	if last <= 400 || last > 500 {
+		t.Errorf("the last days have %d, which isn't nearly as many as a search names", last)
+	}
+	most := slices.Max(slices.Collect(maps.Values(days)))
+	if most < 150 || most > 250 {
+		t.Errorf("the busiest day has %d", most)
 	}
 }

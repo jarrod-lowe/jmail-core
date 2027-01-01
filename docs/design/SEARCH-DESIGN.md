@@ -227,7 +227,7 @@ lower-cased and without repeats, to the `codes` field:
 **In production** (6.4) the fields are as tested, but for these:
 
 - **No `threadId`**, as [it can change](architecture/README.md), and no `labels` yet. They were to come with 6.8, and now
-  come with 6.5 (the owner, 2027-01-02). None of the fields that are left out above either.
+  come with 6.29, which is done with 6.5 (the owner, 2027-01-02). None of the fields that are left out above either.
 - **An address has its kind in front,** such as `email#sam@madeup.example`, as the index has every type of message.
 - **`from` is a list too,** as a message can have several senders. They come before the recipients when a list has to be cut.
 
@@ -257,7 +257,8 @@ What was agreed (the owner, 2027-01-01):
 - **Up to 50 threads, and no second page.** So "200+" in step 7 is superseded too.
 - **Nothing is cut off for being a poor match,** as a search by meaning always finds something. Each thread says instead whether
   it was found by its words, its meaning or both.
-- **Threads in trash and spam are left out.** They are still in the index, so they are dropped afterwards.
+- **Threads in trash and spam are left out,** unless a search [names one of those places](#by-place-label-unread-and-flagged).
+  They are still in the index, so they are dropped afterwards.
 - **If the model gives no vector, the search is by words alone,** and the reply says so. It has 3 seconds, with its retries.
 - **Marking what matched, and exact phrases, are 6.28.**
 - **What was looked for is never logged,** and has at most 1,000 characters.
@@ -273,8 +274,7 @@ And these details:
 
 #### Filters
 
-Agreed with the owner on 2027-01-02, for step 6.8 of the plan. **Dates and sender are built,** and still to be tried in AWS. Place,
-label, unread and flagged come next.
+Agreed with the owner on 2027-01-02, for step 6.8 of the plan. **Built,** and still to be tried in AWS.
 
 - **A message has to fit all of them.** A sender is a whole address, and a search can name up to 10, any of which fits. It is
   compared as the message's type wrote it, capital letters included. Domains and people come with 6.9.
@@ -292,6 +292,30 @@ label, unread and flagged come next.
   pages of 50 messages, as many can be in one thread. If it stops at either limit, nothing from before `completeBackTo` is there.
 - **Mail from before 6.7 has no rows for its addresses** until 6.5. So it isn't listed, and isn't counted: a search by meaning may
   then miss some of a sender's oldest mail, and not say so.
+
+##### By place, label, unread and flagged
+
+These are about the thread, and the index has none of them. So core looks up which messages to search first, in
+[`named.go`](../../internal/kernel/search/named.go):
+
+- **The thread is in any of the places, and has all of the labels.** Only the account's own labels can be named, and one that isn't
+  there or is deleted gets a 404, as for a list.
+- **Trash and spam are searched only if they are named.** Threads there are in no other list, so then core reads only the lists of
+  the places.
+- **Core reads which threads each list has,** and takes the shortest that will do. It reads those threads, and keeps the ones that fit
+  everything. Then it reads which messages they have in the time. All of these reads are consistent, so a change counts at once.
+- **Up to 500 messages are named in the search, 50 in each query,** together with the sender and the times. So none is left out, and
+  there is no `completeBackTo`. If there are none, there is no query and nothing is asked of the model.
+  - What is found by meaning is merged by distance. What is found by words is merged by the sum of the scores of its fields. AWS
+    doesn't say how it orders them itself, so that is **still to be compared with AWS's own order**.
+  - A lookup of up to 50 messages is one query, as always. With more, AWS can't merge the groups, so what has the words comes first, and
+    then the rest by meaning.
+  - A message with very many vectors can still hide another of its group, as in a window.
+- **With over 500, core searches as if without these filters, and drops what doesn't fit.** It looks at 300 messages instead of 100,
+  and at 150 vectors for a lookup, and the reply says `incomplete`, without `completeBackTo`. The same goes if even the shortest list has
+  over 1,000 threads. Only `since` makes a list shorter, as a thread with a late message can have early ones too.
+- **With no text, the list of a sender's threads leaves out those that don't fit.** It misses none, so it is never `incomplete`.
+- **At the end, each thread is checked again as it then is.**
 
 #### The proof
 
@@ -320,6 +344,12 @@ deployment asks only 7, of which 3 are by meaning. To ask all of them again, as 
 
 Half of the searches took up to 0.49 seconds, and the slowest 0.68, with 4 at once. The trial's messages are found as they were.
 The scores by meaning are for a small account: among more mail, more will be nearer.
+
+**Filters among many messages** have [a proof of their own](../../deploy-tests/smoke/core_search_many_test.go), which runs only for
+`SEARCH_PROOF=filters rdk-managed/pipeline/deploy-tests.sh test`. It stores about 1,550 short messages once, with over 3,000
+vectors, in the made-up account `madeup4`, as they would change the scores above. That costs about 15 US cents, worked out and
+not measured. Then it asks about ten questions: over all dates, from a sender with many messages, with a label on 50 messages among near
+misses without it, and in a place with over 500. **It hasn't run yet.**
 
 ### 1. Decide what kind of search it is
 

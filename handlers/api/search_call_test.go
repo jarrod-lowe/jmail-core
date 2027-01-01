@@ -10,14 +10,18 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/s3vectors"
 	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/apitest"
 	"github.com/jarrod-lowe/jmail-core/internal/awstest"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/chunks"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/intake"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/searchindex"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/threads/threadstest"
+	"github.com/jarrod-lowe/jmail-core/internal/rows"
 	"github.com/jarrod-lowe/jmail-core/internal/titantest"
 	"github.com/jarrod-lowe/jmail-core/internal/vectortest"
 	calls "github.com/jarrod-lowe/jmail-core/rdk-managed/api/api"
@@ -175,6 +179,95 @@ func TestListingBySender(t *testing.T) {
 	}
 }
 
+const aLabel = "lb_mfrggzdfmztwq2lknnwg23tpob"
+
+// newFinder's message is unread, in the inbox, and without labels.
+func TestSearchByThread(t *testing.T) {
+	f := newFinder(t)
+	label := rows.LabelKey("a1", aLabel)
+	label["name"] = rows.Text("Made up")
+	f.world.Put(label)
+	search := func(filters string) int {
+		got, reply := searchWith(t, f, `{"text":"roof","filters":`+filters+`}`)
+		if reply.Status != http.StatusOK || strings.Contains(reply.Body, "incomplete") {
+			t.Errorf("for %s the reply is %d %s", filters, reply.Status, reply.Body)
+		}
+		return len(got.Results)
+	}
+	on := func(ids ...string) {
+		config, err := f.OneAccount(t.Context(), "a1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = commit.New(dynamodb.NewFromConfig(config), threadstest.Table, "a1", commit.Nobody).Do(t.Context(), func(ctx context.Context, tx *commit.Tx) error {
+			row, err := tx.Get(ctx, rows.ThreadPartition("a1", f.thread), "META")
+			if err != nil {
+				return err
+			}
+			after := row
+			for _, id := range ids {
+				after = lists.PutOn(after, id, lists.ByYou, 1)
+			}
+			tx.Put(after)
+			tx.Log(rows.Item{})
+			return lists.Update(tx, "a1", f.thread, row, after)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for filters, want := range map[string]int{
+		`{"places":["inbox"]}`: 1, `{"places":["now","inbox","inbox"]}`: 1, `{"places":["now"]}`: 0, `{"unread":true}`: 1, `{"flagged":true}`: 0,
+		`{"labels":["` + aLabel + `"]}`: 0,
+	} {
+		if got := search(filters); got != want {
+			t.Errorf("for %s it finds %d, not %d", filters, got, want)
+		}
+	}
+	on(aLabel)
+	if got := search(`{"labels":["` + aLabel + `","` + aLabel + `"]}`); got != 1 {
+		t.Errorf("with the label it finds %d", got)
+	}
+	if got := search(`{"labels":["` + aLabel + `"],"flagged":true}`); got != 0 {
+		t.Errorf("without the flag it finds %d", got)
+	}
+	on("flagged")
+	if got := search(`{"labels":["` + aLabel + `"],"flagged":true,"unread":true,"places":["inbox"],"since":"2026-12-30T00:15:00Z"}`); got != 1 {
+		t.Errorf("with all filters it finds %d", got)
+	}
+
+	asked := f.vectors.Asked("QueryVectors")
+	label["deleted"] = rows.Number(1798589700123)
+	f.world.Put(label)
+	for _, id := range []string{aLabel, "lb_" + strings.Repeat("a", 26)} {
+		if _, reply := searchWith(t, f, `{"text":"roof","filters":{"labels":["`+id+`"]}}`); reply.Status != http.StatusNotFound {
+			t.Errorf("for a label that isn't there the reply is %d %s", reply.Status, reply.Body)
+		}
+	}
+	if f.vectors.Asked("QueryVectors") != asked {
+		t.Error("it searches")
+	}
+}
+
+// With over 500 messages in the place, the reply says that some may be missing.
+func TestSearchThatMayMissSome(t *testing.T) {
+	f := newFinder(t)
+	config, err := f.OneAccount(t.Context(), "a1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var some []rows.Item
+	for i := range 501 {
+		some = append(some, rows.MessageInThread("a1", f.thread, threadstest.ID(i), threadstest.At))
+	}
+	if err := rows.PutAll(t.Context(), dynamodb.NewFromConfig(config), threadstest.Table, some); err != nil {
+		t.Fatal(err)
+	}
+	if got, reply := searchWith(t, f, `{"text":"roof","filters":{"places":["inbox"]}}`); len(got.Results) != 1 || got.Incomplete == nil || got.CompleteBackTo != nil {
+		t.Errorf("the reply is %d %s", reply.Status, reply.Body)
+	}
+}
+
 func TestWrongFilters(t *testing.T) {
 	f := newFinder(t)
 	sam := `"from":[{"kind":"madeup","value":"sam@madeup.example"}]`
@@ -191,6 +284,13 @@ func TestWrongFilters(t *testing.T) {
 		`{"text":"a","filters":{"from":[]}}`:                                                          "/filters/from",
 		`{"text":"a","filters":{"from":[{"kind":"madeup"}]}}`:                                         "/filters/from/0/value",
 		`{"text":"a","filters":{"to":[]}}`:                                                            "/filters",
+		`{"filters":{"places":["inbox"],"labels":["` + aLabel + `"],"unread":true,"flagged":true}}`:   "/text",
+		`{"text":"a","filters":{"places":["inbox","all"]}}`:                                           "/filters/places/1",
+		`{"text":"a","filters":{"places":["elsewhere"]}}`:                                             "/filters/places/0",
+		`{"text":"a","filters":{"places":[]}}`:                                                        "/filters/places",
+		`{"text":"a","filters":{"labels":["flagged"]}}`:                                               "/filters/labels/0",
+		`{"text":"a","filters":{"unread":false}}`:                                                     "/filters/unread",
+		`{"text":"a","filters":{"flagged":false}}`:                                                    "/filters/flagged",
 	} {
 		_, reply := searchWith(t, f, body)
 		if reply.Status != http.StatusBadRequest || !sameJSON(t, reply.Body, `{"error":{"fields":[{"in":"body","name":"`+field+`"}],"kind":"invalidRequest"}}`) {

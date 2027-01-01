@@ -962,6 +962,8 @@
                 "A#madeup2#STATE",
                 "A#madeup3#OWN",
                 "A#madeup3#STATE",
+                "A#madeup4#OWN",
+                "A#madeup4#STATE",
                 "ADDR#madeup#*",
                 "LOGIN#*",
                 "USER#madeupbrowser",

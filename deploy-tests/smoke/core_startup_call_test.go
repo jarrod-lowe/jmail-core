@@ -12,7 +12,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/deploytest"
 )
 
-// The caller gets who they are and the account that they are a member of, both with their names, and not the other
+// The caller gets who they are and the accounts that they are a member of, with their names, and not the other
 // account. What startup says of the inbox is tested with listThreads.
 func TestCoreStartupGivesTheCallersAccount(t *testing.T) {
 	beMember(t)

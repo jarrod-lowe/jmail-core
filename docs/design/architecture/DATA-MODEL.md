@@ -70,6 +70,8 @@ aren't in `ACCTS` or `DIRLOG`. Test's table may still have some rows under `LOGI
 role. Nothing reads them. **The browser tests of `jmail-web` have their own** (Web 6): the user `madeupbrowser`, the account
 `madeup3` and the address `browser@madeup.example`. They are apart because those tests move and read mail, while core's
 compare totals. Core's tests after a deployment write them, and store the one message that is in that account.
+**`madeupuser` is also a member of `madeup4`,** which is empty until somebody runs [the proof of search with many
+messages](../SEARCH-DESIGN.md#the-proof).
 
 ### Account rows: settings, log and jobs
 

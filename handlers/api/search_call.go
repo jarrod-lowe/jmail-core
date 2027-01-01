@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 	"errors"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -10,6 +12,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/s3vectors"
 	"github.com/jarrod-lowe/jmail-core/contract"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownlabels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/search"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/searchindex"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
@@ -20,7 +24,7 @@ import (
 // Search answers POST /v1/accounts/{acct}/search. It has the same answer for an account that isn't the caller's as for one
 // that isn't there. What somebody looks for is as private as their mail, so it is in no log and no error.
 func (h *Handler) Search(ctx context.Context, request api.SearchRequest, caller limits.Limits) (api.SearchReply, error) {
-	text, filter, wrong := wantedIn(request.Body)
+	text, filter, threads, wrong := wantedIn(request.Body)
 	if wrong != nil {
 		return api.Search400{Body: invalid(wrong)}, nil
 	}
@@ -36,6 +40,11 @@ func (h *Handler) Search(ctx context.Context, request api.SearchRequest, caller 
 		return nil, err
 	}
 	client := dynamodb.NewFromConfig(own)
+	if there, err := h.hasLabels(ctx, client, request); err != nil {
+		return nil, err
+	} else if !there {
+		return api.Search404{Body: notFound()}, nil
+	}
 	settings, err := rows.ReadSettings(ctx, client, h.table, request.Acct)
 	if err != nil {
 		return nil, err
@@ -46,7 +55,7 @@ func (h *Handler) Search(ctx context.Context, request api.SearchRequest, caller 
 		Index: searchindex.Searcher{
 			Client: s3vectors.NewFromConfig(index), Bucket: h.search, Account: request.Acct, Language: settings.Language,
 		},
-	}.Run(ctx, text, filter)
+	}.Run(ctx, text, filter, threads)
 	if err != nil {
 		return nil, err
 	}
@@ -65,11 +74,37 @@ func (h *Handler) Search(ctx context.Context, request api.SearchRequest, caller 
 	if !found.BackTo.IsZero() {
 		body.CompleteBackTo = new(found.BackTo.UTC())
 	}
+	if found.Incomplete {
+		body.Incomplete = new(true)
+	}
 	return api.Search200{CacheControl: api.Search200CacheControlNoStore, Body: body}, nil
 }
 
+// hasLabels says whether the account has all the labels that a search names, and none of them is deleted.
+func (h *Handler) hasLabels(ctx context.Context, client *dynamodb.Client, request api.SearchRequest) (bool, error) {
+	if request.Body.Filters == nil || len(request.Body.Filters.Labels) == 0 {
+		return true, nil
+	}
+	ids := idsOf(request.Body.Filters.Labels)
+	found, err := ownlabels.Find(ctx, client, h.table, request.Acct, ids...)
+	return !slices.ContainsFunc(ids, func(id string) bool {
+		label, ok := found[id]
+		return !ok || !label.Deleted.IsZero()
+	}), err
+}
+
+// idsOf gives each label once.
+func idsOf(given []api.LabelId) []string {
+	ids := make([]string, len(given))
+	for i, id := range given {
+		ids[i] = string(id)
+	}
+	slices.Sort(ids)
+	return slices.Compact(ids)
+}
+
 // wantedIn reads what somebody looks for, and gives what is wrong with it that the API's document can't say.
-func wantedIn(body api.SearchQuery) (text string, filter searchindex.Filter, wrong []api.ErrorField) {
+func wantedIn(body api.SearchQuery) (text string, filter searchindex.Filter, threads search.Wanted, wrong []api.ErrorField) {
 	is := func(name string) { wrong = append(wrong, api.ErrorField{In: api.ErrorFieldInBody, Name: name}) }
 	if f := body.Filters; f != nil {
 		for _, a := range f.From {
@@ -85,6 +120,15 @@ func wantedIn(body api.SearchQuery) (text string, filter searchindex.Filter, wro
 				is("/filters/before")
 			}
 		}
+		for i, place := range f.Places {
+			if !labels.IsPlace(place) {
+				is("/filters/places/" + strconv.Itoa(i))
+			}
+		}
+		threads = search.Wanted{Places: slices.Compact(slices.Sorted(slices.Values(f.Places))), Labels: idsOf(f.Labels), Unread: f.Unread != nil}
+		if f.Flagged != nil {
+			threads.Labels = append(threads.Labels, labels.Flagged)
+		}
 	}
 	if body.Text != nil {
 		text = strings.TrimSpace(*body.Text)
@@ -92,5 +136,5 @@ func wantedIn(body api.SearchQuery) (text string, filter searchindex.Filter, wro
 	if text == "" && (body.Text != nil || len(filter.From) == 0) {
 		is("/text")
 	}
-	return text, filter, wrong
+	return text, filter, threads, wrong
 }

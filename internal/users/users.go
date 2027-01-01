@@ -50,13 +50,14 @@ func GoodName(name string) bool {
 		strings.TrimSpace(name) == name && !strings.ContainsFunc(name, unicode.IsControl)
 }
 
-// Items are the rows that make the login the user's, and the user a member of the account. The login's own rows have a
+// Items are the rows that make the login the user's, and the user a member of the accounts. The login's own rows have a
 // copy of the user's name and of the membership, so that one partition says what a request needs to know.
-func Items(l Login, u User, account string) []rows.Item {
-	return append(loginItems(l, u, []string{account}),
-		item(userPrefix+u.ID, metaSort, "name", u.Name),
-		item(userPrefix+u.ID, accountPrefix+account, "role", owner),
-	)
+func Items(l Login, u User, accounts ...string) []rows.Item {
+	items := append(loginItems(l, u, accounts), item(userPrefix+u.ID, metaSort, "name", u.Name))
+	for _, account := range accounts {
+		items = append(items, item(userPrefix+u.ID, accountPrefix+account, "role", owner))
+	}
+	return items
 }
 
 // loginItems are the rows that make the login the user's.

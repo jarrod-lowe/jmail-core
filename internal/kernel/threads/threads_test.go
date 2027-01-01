@@ -287,3 +287,30 @@ func TestReadsThatFail(t *testing.T) {
 		t.Errorf("the message's error is %v", err)
 	}
 }
+
+func TestMessageIDs(t *testing.T) {
+	w := threadstest.New(t, "a1")
+	stored := w.Store(contract.Content{}, nil)
+	at := func(n int) time.Time { return threadstest.At.Add(time.Duration(n) * time.Second).Truncate(time.Second) }
+	id := threadstest.ID
+	for i := range 4 {
+		w.Copy(stored.MessageID, id(i+1), stored.ThreadID, threadstest.At.Add(time.Duration(i+1)*time.Second))
+	}
+	for name, c := range map[string]struct {
+		since, before time.Time
+		most          int
+		want          []string
+	}{
+		"all":     {time.Time{}, time.Time{}, 9, []string{id(4), id(3), id(2), id(1), stored.MessageID}},
+		"some":    {time.Time{}, time.Time{}, 2, []string{id(4), id(3)}},
+		"since":   {at(3), time.Time{}, 9, []string{id(4), id(3)}},
+		"before":  {time.Time{}, at(2), 9, []string{id(1), stored.MessageID}},
+		"between": {at(2), at(4), 9, []string{id(3), id(2)}},
+		"none":    {at(9), time.Time{}, 9, nil},
+	} {
+		got, err := threads.MessageIDs(t.Context(), dynamodb.NewFromConfig(w.Config), threadstest.Table, "a1", stored.ThreadID, c.since, c.before, c.most)
+		if err != nil || !slices.Equal(got, c.want) {
+			t.Errorf("%s: it gives %v, with the error %v", name, got, err)
+		}
+	}
+}
