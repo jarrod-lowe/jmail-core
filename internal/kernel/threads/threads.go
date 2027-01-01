@@ -57,6 +57,7 @@ type Message struct {
 	Suspect, Truncated, Lossy bool
 	Files                     []File // the first of them
 	FileCount                 int64
+	Envelope                  string // what the file with its whole envelope is called, for intake.StoredEnvelope
 	content                   File
 	position                  string
 }
@@ -78,7 +79,7 @@ type File struct {
 // shown are the parts of a message's row that Message needs.
 var shown = []string{
 	rows.PK, "type", "thread", "direction", "sortAt", "title", "participants", "participantCount", "deliveredTo",
-	"senderVerified", "senderKind", "about", "variables", "hints", "files", "fileCount", "content",
+	"senderVerified", "senderKind", "about", "variables", "hints", "files", "fileCount", "content", "envelope",
 }
 
 // ownParts are the parts of a thread's row that Read needs, each once, as DynamoDB takes no name twice.
@@ -221,7 +222,7 @@ func show(id string, row rows.Item) (Message, error) {
 		Title: text(row["title"]), ParticipantCount: number(row["participantCount"]),
 		SenderVerified: contract.Verified(text(row["senderVerified"])), Suspect: yes(variables[contract.VariableSuspect]),
 		Truncated: yes(hints["truncated"]), Lossy: yes(hints["lossy"]), FileCount: number(row["fileCount"]),
-		content: file(row["content"]),
+		Envelope: text(row["envelope"]), content: file(row["content"]),
 	}
 	if m.content.ID == "" || m.content.hash == "" {
 		return Message{}, errors.New("a message's row has no content")

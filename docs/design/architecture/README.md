@@ -181,7 +181,7 @@ All Go on `provided.al2023`, arm64, no VPC.
 | core | `clients` | HTTP API `/v1/clients/*`, open to anyone | Says [how a client connects](PROTOCOL.md#how-a-client-connects). Apart from `api`, as rdk gives a function one kind of caller. It can reach no table and no file |
 | core | `may-listen` | AppSync Events, when somebody starts to listen | Decides [who hears of an account's changes](PROTOCOL.md#live-updates). It reads who has which account, and nothing else |
 | core | `ingest` | HTTP API `/sys/v1/*`, IAM | Apart from `api` so a bad `api` release can't stop mail |
-| core | `enrich` | SQS `index`, SQS `summarise` | Embeds, writes vectors, writes summaries. So far (6.2) it has only `index`, makes the account's [search index](../SEARCH-DESIGN.md#the-index) if there is none, and logs the IDs |
+| core | `enrich` | SQS `index`, SQS `summarise` | Embeds, writes vectors, writes summaries. So far (6.4) it has only `index`, and [fills the account's search index](../SEARCH-DESIGN.md#what-enrich-does) |
 | core | `clock` | Scheduler, hourly | Puts a job for each account on `work` (6.25). It can read the accounts' IDs, and nothing else |
 | core | `jobs` | SQS `work`, Step Functions | [Timers](RULES.md#when-its-time-comes) so far (6.25). Later purge, export, [rules for what you save](RULES.md#after-you-save-or-send) and the daily sweep |
 | email | `receive` | SQS `received` | Parses, uploads, calls `ingest` |
@@ -285,9 +285,12 @@ neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-even
   write what types registered, and those reach nothing else. `limits` in [rdk/ingest.yaml](../../../rdk/ingest.yaml)
   says so. (**This supersedes the exception of 2026-12-30**, when its code had its role's own credentials, which reach
   every account's rows and files.)
-- **`enrich` gets the same, for the account that the message names:** its settings to read, and its vector index to make and
-  fill. Only core's own table sends those messages, through the bus. **No check after a deploy tries its limit,** as it takes
-  only messages from a queue. A unit test shows that it asks for the message's own account and no other.
+- **`enrich` gets the same, for the account that the message names,** in two sets, as one policy has no room for both: its
+  settings to read, and its vector index to make and fill; and its messages and files. It reads those, and writes only the
+  row that says that a message is indexed. **AWS can't hold it to that row,** as all of a message's rows have one partition
+  key, so its code has to. Only core's own table sends those messages, through the bus. **No check after a deploy tries its
+  limits,** as it takes only messages from a queue. A unit test shows that it asks for the message's own account and no other,
+  and writes no other row.
 - **Sending live updates is the exception.** Every credential of those two functions may send to any account's channel, as
   rdk can't limit that. A message has only the IDs of threads.
 - **Two checks prove it after each deploy.** `GET /sys/v1/checks/limits` has `api` use one account's credentials to try

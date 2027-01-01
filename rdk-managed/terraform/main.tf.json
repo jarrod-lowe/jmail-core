@@ -479,12 +479,14 @@
       "connection_values": {
         "EMBED_PROFILE_ARN": "${module.embed.arn}",
         "EMBED_REGION": "${module.embed.region}",
+        "FILES_BUCKET_ARN": "${module.files.arn}",
+        "FILES_BUCKET_NAME": "${module.files.name}",
         "MAIN_TABLE_ARN": "${module.main.arn}",
         "MAIN_TABLE_NAME": "${module.main.name}",
         "SEARCH_VECTOR_BUCKET_ARN": "${module.search.arn}",
         "SEARCH_VECTOR_BUCKET_NAME": "${module.search.name}"
       },
-      "description": "Will make stored messages ready for search. So far it makes each account's index, and logs the messages' IDs",
+      "description": "Makes stored messages ready for search, in the index of their account",
       "environment": "${var.environment}",
       "errors_alarm_name": "${replace(replace(var.names[\"enrich\"][\"errors_alarm_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
       "log_group_name": "${replace(replace(var.names[\"enrich\"][\"log_group_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
@@ -493,10 +495,41 @@
       "policy_statements": [
         {
           "actions": [
+            "s3:GetObject"
+          ],
+          "effect": "Allow",
+          "resources": [
+            "${module.files.arn}/mail/*"
+          ]
+        },
+        {
+          "actions": [
+            "s3:ListBucket"
+          ],
+          "conditions": [
+            {
+              "test": "StringLike",
+              "values": [
+                "mail/*"
+              ],
+              "variable": "s3:prefix"
+            }
+          ],
+          "effect": "Allow",
+          "resources": [
+            "${module.files.arn}"
+          ]
+        },
+        {
+          "actions": [
             "dynamodb:BatchGetItem",
             "dynamodb:ConditionCheckItem",
             "dynamodb:GetItem",
-            "dynamodb:Query"
+            "dynamodb:Query",
+            "dynamodb:BatchWriteItem",
+            "dynamodb:DeleteItem",
+            "dynamodb:PutItem",
+            "dynamodb:UpdateItem"
           ],
           "conditions": [
             {
@@ -555,7 +588,7 @@
       "role_name": "${replace(replace(var.names[\"enrich\"][\"role_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
       "role_path": "${var.roles.path}",
       "source": "./modules/lambda",
-      "timeout_seconds": 10,
+      "timeout_seconds": 120,
       "zip_path": "${path.module}/../../.rdk/build/enrich.zip"
     },
     "events": {

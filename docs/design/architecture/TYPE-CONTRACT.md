@@ -379,7 +379,7 @@ Clients treat it as opaque. Because it is fixed by the content, file names and r
   [the schema](../../../contract/schemas/v1/envelope.json). A type must trim to these and set `truncated`, not have the
   message refused.
 - `ingest` reads `content.json` before committing, and checks its shape. S3 has checked its hash. It also counts
-  its chunks, with the same code that `enrich` will use. That count is what search windows rely on.
+  its chunks, with the same code that `enrich` uses. That count is what search windows rely on.
 - An upload refused because the file exists is a success. [`typekit`](../../../typekit/README.md) handles that, and any
   retry.
 

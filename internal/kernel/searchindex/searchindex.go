@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3vectors"
@@ -65,11 +66,18 @@ func rulesOf(language string) types.LanguageCode {
 	return ""
 }
 
-// Ensure makes the account's index if there is none, and says whether it did. It gives an error if the index isn't as it
-// should be, whoever made it. AWS may still be building the fields of a new one, which is no error.
+// Index is an account's index, as Ensure found or made it.
+type Index struct {
+	New    bool      // whether Ensure made it
+	MadeAt time.Time // another index of the same name has another time
+}
+
+// Ensure makes the account's index if there is none. It gives an error if the index isn't as it should be, whoever made it.
+// AWS may still be building the fields of a new one, which is no error.
 //
 // An error has nothing of what AWS said but its code, as the text can have the account in it.
-func Ensure(ctx context.Context, client *s3vectors.Client, bucket, account, language string) (made bool, err error) {
+func Ensure(ctx context.Context, client *s3vectors.Client, bucket, account, language string) (Index, error) {
+	made := false
 	name := Name(account)
 	index, err := get(ctx, client, bucket, name)
 	if _, missing := errors.AsType[*types.NotFoundException](err); missing {
@@ -82,14 +90,17 @@ func Ensure(ctx context.Context, client *s3vectors.Client, bucket, account, lang
 		})
 		made = err == nil
 		if _, first := errors.AsType[*types.ConflictException](err); err != nil && !first { // else another message made it
-			return false, fmt.Errorf("make a search index: %w", codeOf(err))
+			return Index{}, fmt.Errorf("make a search index: %w", codeOf(err))
 		}
 		index, err = get(ctx, client, bucket, name)
 	}
 	if err != nil {
-		return made, fmt.Errorf("read a search index: %w", codeOf(err))
+		return Index{}, fmt.Errorf("read a search index: %w", codeOf(err))
 	}
-	return made, check(index, language)
+	if index.CreationTime == nil {
+		return Index{}, errors.New("AWS doesn't say when a search index was made")
+	}
+	return Index{New: made, MadeAt: *index.CreationTime}, check(index, language)
 }
 
 func get(ctx context.Context, client *s3vectors.Client, bucket, name string) (*types.Index, error) {
