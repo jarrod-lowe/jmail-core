@@ -63,7 +63,9 @@ what. **Designed** means another page says how. **Proposed** means it was missin
 | Give a rule a description, and know when no rule chose a message's thread | [The stored form](RULES.md#the-stored-form), [after everything](RULES.md#after-everything) | Designed | 6 |
 | Keep contacts, with labels and whole domains | [Contacts](ORGANISING.md#contacts) | Designed | 6 |
 | **Find** | | | |
-| Find by words, meaning, place, label, person and date | `POST /search` | Designed | 6 |
+| Find by words and meaning | [`POST /search`](PROTOCOL.md#search) | Built (6.6) | 6 |
+| Find by place, label, person and date | `POST /search`, with filters | Designed | 6 |
+| Show what matched in a message, and find an exact phrase | `POST /search` | To design (6.28) | 6 |
 | Go anywhere in a long list | [Month totals](DATA-MODEL.md#any-position-in-a-big-inbox) | Designed | 5 |
 | **Create** | | | |
 | Know which types the user can create | [Startup](PROTOCOL.md#message-types) | Designed | 11, 12 |
