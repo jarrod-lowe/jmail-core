@@ -63,6 +63,18 @@
           "type": "string"
         }
       },
+      "Contact": {
+        "description": "The ID of a contact",
+        "example": "ct_mfrggzdfmztwq2lknnwg23tpob",
+        "in": "path",
+        "name": "contact",
+        "required": true,
+        "schema": {
+          "maxLength": 29,
+          "pattern": "^ct_[a-z2-7]{26}$",
+          "type": "string"
+        }
+      },
       "IdempotencyKey": {
         "description": "The client makes up a random one for each new request, and sends the same one to repeat it. It is kept apart for\neach account\n",
         "example": "01981c4e-7a55-7c1e-9f0e-2f6b8a3f5d10",
@@ -149,6 +161,29 @@
       }
     },
     "responses": {
+      "AddressTakenOrFull": {
+        "content": {
+          "application/json": {
+            "example": {
+              "error": {
+                "fields": [
+                  {
+                    "contact": "ct_mfrggzdfmztwq2lknnwg23tpob",
+                    "in": "body",
+                    "name": "/addresses/0",
+                    "why": "taken"
+                  }
+                ],
+                "kind": "conflict"
+              }
+            },
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "description": "Things are not as the request takes them to be, and the kind is `conflict`. If another contact has an address, `contact`\nsays which. Or the account has as many as it can, and the kind is `overQuota`\n"
+      },
       "Conflict": {
         "content": {
           "application/json": {
@@ -716,6 +751,14 @@
         ],
         "type": "object"
       },
+      "ChangedContactName": {
+        "description": "Another name, as for a new contact. An empty one removes the name that there is",
+        "examples": [
+          "A shop"
+        ],
+        "maxLength": 400,
+        "type": "string"
+      },
       "ClientConnection": {
         "description": "How one client connects",
         "examples": [
@@ -755,7 +798,7 @@
             "type": "string"
           },
           "live": {
-            "description": "Where to hear at once which threads of an account changed. It is AWS's AppSync Events, and\nhttps://docs.aws.amazon.com/appsync/latest/eventapi/event-api-websocket-protocol.html has its messages. Connect\nwith two subprotocols: `aws-appsync-event-ws`, and `header-` with `{\"host\":\"<host>\",\"Authorization\":\"<token>\"}` after\nit, in base64url without padding. The token is an access token with the scope `api`. Give the same two fields\nagain, as `authorization`, for each channel.\n\nListen to each account's `liveChannel`, as startup gives it. Each message is `{\"threads\":[\"<id>\"]}`, with the IDs\nof the threads that changed and nothing else, so fetch those again. If it names none, something else that startup\ngives changed, such as the account's labels, so ask for that again. More fields may come. A message can be lost,\ncome twice or come out of order. So fetch what you show each time that you have connected and listen, and again\nafter a while without a connection. AWS ends a connection after 24 hours at most. Close it when the person logs out\n",
+            "description": "Where to hear at once which threads of an account changed. It is AWS's AppSync Events, and\nhttps://docs.aws.amazon.com/appsync/latest/eventapi/event-api-websocket-protocol.html has its messages. Connect\nwith two subprotocols: `aws-appsync-event-ws`, and `header-` with `{\"host\":\"<host>\",\"Authorization\":\"<token>\"}` after\nit, in base64url without padding. The token is an access token with the scope `api`. Give the same two fields\nagain, as `authorization`, for each channel.\n\nListen to each account's `liveChannel`, as startup gives it. Each message is `{\"threads\":[\"<id>\"]}`, with the IDs\nof the threads that changed and nothing else, so fetch those again. If it names none, something else that startup\ngives changed, such as the account's labels, or its contacts did, so ask for those again. More fields may come. A\nmessage can be lost, come twice or come out of order. So fetch what you show each time that you have connected and\nlisten, and again after a while without a connection. AWS ends a connection after 24 hours at most. Close it when the\nperson logs out\n",
             "examples": [
               {
                 "host": "events.madeup.example",
@@ -894,6 +937,154 @@
           "threadId"
         ],
         "type": "object"
+      },
+      "Contact": {
+        "description": "A person, a shop or anything else with an address, that somebody added to the account",
+        "properties": {
+          "addresses": {
+            "description": "In the order that they were given",
+            "examples": [
+              [
+                {
+                  "kind": "email",
+                  "value": "@shop.example"
+                }
+              ]
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ContactAddress"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "type": "array"
+          },
+          "id": {
+            "$ref": "#/components/schemas/ContactId"
+          },
+          "labels": {
+            "description": "The account's own labels that are on it, in the order of their IDs, for rules to go by. It can have one that the client\ndoesn't know, such as a deleted one, as a thread can. Leave that out of what you show\n",
+            "examples": [
+              [
+                "lb_mfrggzdfmztwq2lknnwg23tpob"
+              ]
+            ],
+            "items": {
+              "$ref": "#/components/schemas/LabelId"
+            },
+            "maxItems": 9,
+            "type": "array"
+          },
+          "name": {
+            "$ref": "#/components/schemas/ContactName"
+          }
+        },
+        "required": [
+          "id",
+          "addresses",
+          "labels"
+        ],
+        "type": "object"
+      },
+      "ContactAddress": {
+        "description": "An address of a contact, in the one form that core keeps it in",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/ContactAddressKind"
+          },
+          "value": {
+            "description": "A whole address, or a whole domain as `@shop.example`. It is in small letters, and an international domain is in its\nASCII form\n",
+            "examples": [
+              "@shop.example"
+            ],
+            "maxLength": 254,
+            "pattern": "@[^@]+$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "value"
+        ],
+        "type": "object"
+      },
+      "ContactAddressKind": {
+        "description": "The kind of address. There is only one so far, and more may come",
+        "enum": [
+          "email"
+        ],
+        "examples": [
+          "email"
+        ],
+        "type": "string"
+      },
+      "ContactChange": {
+        "additionalProperties": false,
+        "description": "What to change about a contact. It has at least one of these",
+        "minProperties": 1,
+        "properties": {
+          "addresses": {
+            "$ref": "#/components/schemas/WantedContactAddresses"
+          },
+          "labels": {
+            "$ref": "#/components/schemas/WantedContactLabels"
+          },
+          "name": {
+            "$ref": "#/components/schemas/ChangedContactName"
+          }
+        },
+        "type": "object"
+      },
+      "ContactId": {
+        "description": "The contact's ID, which never changes",
+        "examples": [
+          "ct_mfrggzdfmztwq2lknnwg23tpob"
+        ],
+        "maxLength": 29,
+        "pattern": "^ct_[a-z2-7]{26}$",
+        "type": "string"
+      },
+      "ContactList": {
+        "description": "The contacts of an account",
+        "properties": {
+          "contacts": {
+            "description": "In the order of their names, or of their first address if they have none",
+            "examples": [
+              [
+                {
+                  "addresses": [
+                    {
+                      "kind": "email",
+                      "value": "@shop.example"
+                    }
+                  ],
+                  "id": "ct_mfrggzdfmztwq2lknnwg23tpob",
+                  "labels": [
+                    "lb_mfrggzdfmztwq2lknnwg23tpob"
+                  ],
+                  "name": "A shop"
+                }
+              ]
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Contact"
+            },
+            "maxItems": 1000,
+            "type": "array"
+          }
+        },
+        "required": [
+          "contacts"
+        ],
+        "type": "object"
+      },
+      "ContactName": {
+        "description": "What the contact is called, as plain text. Another can have the same name",
+        "examples": [
+          "A shop"
+        ],
+        "maxLength": 100,
+        "minLength": 1,
+        "type": "string"
       },
       "ContentRef": {
         "description": "The file that is content.json",
@@ -1312,8 +1503,11 @@
         "type": "object"
       },
       "ErrorField": {
-        "description": "The place of a value that was wrong",
+        "description": "The place of a value that was wrong. If that is an address that another contact has, `contact` is the ID of that one",
         "properties": {
+          "contact": {
+            "$ref": "#/components/schemas/ContactId"
+          },
           "in": {
             "description": "The part of the request that it is in",
             "enum": [
@@ -1335,7 +1529,7 @@
             "type": "string"
           },
           "why": {
-            "description": "What is wrong there, as a code. So far only the calls that save a rule give it, and not if the value is of another\nform than this document says. New ones may come, so a client needs an answer to one that it doesn't know:\n\n- `missing`: it has to be there, and `empty`: there has to be something in it. `missing` at a step's `args` is for an\n  action that needs at least one of several\n- `malformed`: it isn't in one of the forms that there are\n- `tooLong` and `tooMany`: it is over a limit\n- `reserved`: the ID means something else to core, or the name of an argument does, and `taken`: another rule has the ID\n- `unknownEvent`: no rules run on that event yet\n- `unknownModule`, `unknownAction`, `unknownComparison`: there is none of that name, or rules for that event can't use it\n- `unknownArgument`: the module or the action doesn't take it\n- `unknownValue`: no step above gives a value of that name, and nor does the event\n- `wrongKind`: a value of that kind can't be there, or can't be compared like that\n- `notThere`: it is the ID of nothing that can be there, or a choice that there isn't. For a `position`, no other\n  rule of the list has it. For a `from`, no default rule has it\n- `notCurrent`: the default rule has another version now\n- `needsReference`: it is an ID, and has to be a value that a step above or the event gives\n",
+            "description": "What is wrong there, as a code. So far only the calls that save a rule or a contact, or find one, give it, and not if\nthe value is of another form than this document says. New ones may come, so a client needs an answer to one that it\ndoesn't know:\n\n- `missing`: it has to be there, and `empty`: there has to be something in it. `missing` at a step's `args` is for an\n  action that needs at least one of several\n- `malformed`: it isn't in one of the forms that there are\n- `tooLong` and `tooMany`: it is over a limit\n- `reserved`: the ID means something else to core, or the name of an argument does, and `taken`: another rule has the ID, or\n  another contact the address\n- `repeated`: the list has it already, further up\n- `unknownEvent`: no rules run on that event yet\n- `unknownModule`, `unknownAction`, `unknownComparison`: there is none of that name, or rules for that event can't use it\n- `unknownArgument`: the module or the action doesn't take it\n- `unknownValue`: no step above gives a value of that name, and nor does the event\n- `wrongKind`: a value of that kind can't be there, or can't be compared like that\n- `notThere`: it is the ID of nothing that can be there, or a choice that there isn't. For a `position`, no other\n  rule of the list has it. For a `from`, no default rule has it\n- `notCurrent`: the default rule has another version now\n- `needsReference`: it is an ID, and has to be a value that a step above or the event gives\n",
             "examples": [
               "unknownValue"
             ],
@@ -1435,6 +1629,15 @@
           "files",
           "expiresAt"
         ],
+        "type": "object"
+      },
+      "FoundContact": {
+        "description": "The contact that an address belongs to. It has nothing in it if there is none",
+        "properties": {
+          "contact": {
+            "$ref": "#/components/schemas/Contact"
+          }
+        },
         "type": "object"
       },
       "Header": {
@@ -2523,6 +2726,25 @@
         },
         "required": [
           "threads"
+        ],
+        "type": "object"
+      },
+      "NewContact": {
+        "additionalProperties": false,
+        "description": "A contact to add",
+        "properties": {
+          "addresses": {
+            "$ref": "#/components/schemas/WantedContactAddresses"
+          },
+          "labels": {
+            "$ref": "#/components/schemas/WantedContactLabels"
+          },
+          "name": {
+            "$ref": "#/components/schemas/WantedContactName"
+          }
+        },
+        "required": [
+          "addresses"
         ],
         "type": "object"
       },
@@ -4801,6 +5023,81 @@
         ],
         "type": "object"
       },
+      "WantedContact": {
+        "additionalProperties": false,
+        "description": "The address to look for",
+        "properties": {
+          "address": {
+            "$ref": "#/components/schemas/WantedContactAddress"
+          }
+        },
+        "required": [
+          "address"
+        ],
+        "type": "object"
+      },
+      "WantedContactAddress": {
+        "additionalProperties": false,
+        "description": "An address for a contact, or to look for",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/ContactAddressKind"
+          },
+          "value": {
+            "description": "A whole address, or a whole domain as `@shop.example`. Capital letters make no difference. As core keeps it, it can\nhave at most 254 bytes\n",
+            "examples": [
+              "@shop.example"
+            ],
+            "maxLength": 1000,
+            "pattern": "@",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "value"
+        ],
+        "type": "object"
+      },
+      "WantedContactAddresses": {
+        "description": "Its addresses, each once. None can be another contact's",
+        "examples": [
+          [
+            {
+              "kind": "email",
+              "value": "@shop.example"
+            }
+          ]
+        ],
+        "items": {
+          "$ref": "#/components/schemas/WantedContactAddress"
+        },
+        "maxItems": 10,
+        "minItems": 1,
+        "type": "array"
+      },
+      "WantedContactLabels": {
+        "description": "The labels to have on it, each once: the IDs of the account's own. None can be a deleted one, unless it is on the contact\nalready\n",
+        "examples": [
+          [
+            "lb_mfrggzdfmztwq2lknnwg23tpob"
+          ]
+        ],
+        "items": {
+          "$ref": "#/components/schemas/LabelId"
+        },
+        "maxItems": 9,
+        "type": "array"
+      },
+      "WantedContactName": {
+        "description": "What to call the contact, as plain text. Core tidies it as it does a label's name. Then it has to have 1 to 100\ncharacters, and none of them may be a control character\n",
+        "examples": [
+          "A shop"
+        ],
+        "maxLength": 400,
+        "minLength": 1,
+        "type": "string"
+      },
       "WantedFile": {
         "additionalProperties": false,
         "description": "A file of a message",
@@ -5425,6 +5722,302 @@
         "summary": "Registers a type, with what it says about itself",
         "tags": [
           "type"
+        ]
+      }
+    },
+    "/v1/accounts/{acct}/contacts": {
+      "get": {
+        "description": "Gives all of them, in the order of their names, or of their first address if they have none. Capital letters make no\ndifference to that. Whoever only sent mail to the account isn't here. An account that isn't the caller's gets a 404.\n",
+        "operationId": "listContacts",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactList"
+                }
+              }
+            },
+            "description": "The contacts"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoLogin"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          }
+        },
+        "security": [
+          {
+            "login": [
+              "api"
+            ]
+          }
+        ],
+        "summary": "Lists the contacts that somebody added to the account",
+        "tags": [
+          "client"
+        ]
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Account"
+        }
+      ],
+      "post": {
+        "description": "A contact is a person, a shop or anything else with an address. Each address belongs to at most one contact of the\naccount. Two contacts can have the same name.\n\nAn address can be a whole domain, such as `@shop.example`. It is then for every address of that domain, and of those\nunder it, that no closer address of a contact fits. Core refuses only what isn't correctly written, so an app may want to\nwarn about a domain that strangers share, such as that of a big mail provider.\n\nFor 24 hours, a repeat with the same `Idempotency-Key` adds no other contact, and gives the one that was made, as it is\nthen. If that was deleted since, it gets a 404. After an error in the 500s, or no answer, the contact may have been made:\nsend it again with the same key.\n\nA 400 names each thing that is wrong, such as `/addresses/0` or `/labels/2`. A 409 that names `/addresses/0` means that\nanother contact has that address, and `contact` is its ID. One that names `Idempotency-Key` means that the key was used for\nanother request. A 409 with the kind `conflict` and no `fields` means that other changes kept getting in the way, and\nnothing was changed: try again. A 409 with the kind `overQuota` means that the account can't have more: it has 1,000\ncontacts, or they have 2,500 addresses in all. An account that isn't the caller's gets a 404.\n",
+        "operationId": "createContact",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewContact"
+              }
+            }
+          },
+          "description": "The contact to add",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Contact"
+                }
+              }
+            },
+            "description": "The contact"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoLogin"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AddressTakenOrFull"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          }
+        },
+        "security": [
+          {
+            "login": [
+              "api"
+            ]
+          }
+        ],
+        "summary": "Adds a contact",
+        "tags": [
+          "client"
+        ]
+      }
+    },
+    "/v1/accounts/{acct}/contacts/{contact}": {
+      "delete": {
+        "description": "Nothing keeps it, so the answer has all of it. To add it again, send that to createContact without `id`, and\nwithout any label that is deleted. It then gets another ID. Mail that is here already stays as it is.\n\nA contact that isn't there gets a 404, and so does a repeat, and an account that isn't the caller's. A 409 means that other\nchanges kept getting in the way, and nothing was changed: try again.\n",
+        "operationId": "deleteContact",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Contact"
+                }
+              }
+            },
+            "description": "The contact as it was"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoLogin"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          }
+        },
+        "security": [
+          {
+            "login": [
+              "api"
+            ]
+          }
+        ],
+        "summary": "Deletes a contact for good",
+        "tags": [
+          "client"
+        ]
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Account"
+        },
+        {
+          "$ref": "#/components/parameters/Contact"
+        }
+      ],
+      "patch": {
+        "description": "What isn't given stays as it is. `addresses` and `labels` are whole new lists, so send what is to stay too. That goes for\na label that the client doesn't know, as it may be a deleted one, which comes back if it is restored. A repeat changes\nnothing. Mail that is here already stays as it is.\n\nThe 400s and 409s are as for createContact. A contact that isn't there gets a 404, and so does an account that isn't the\ncaller's.\n",
+        "operationId": "changeContact",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContactChange"
+              }
+            }
+          },
+          "description": "What to change about the contact",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Contact"
+                }
+              }
+            },
+            "description": "The contact as it is now"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoLogin"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AddressTakenOrFull"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          }
+        },
+        "security": [
+          {
+            "login": [
+              "api"
+            ]
+          }
+        ],
+        "summary": "Changes a contact",
+        "tags": [
+          "client"
+        ]
+      }
+    },
+    "/v1/accounts/{acct}/contacts:find": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Account"
+        }
+      ],
+      "post": {
+        "description": "The closest match is the one that counts: a contact with that very address, then one with its domain, such as\n`@mail.shop.example`, and then one with each domain above that, such as `@shop.example`. If no contact fits, the answer has\nno `contact`, and that isn't an error. An account that isn't the caller's gets a 404.\n\nIt changes nothing. It is a POST so that no address is in a URL, as those are logged on the way.\n",
+        "operationId": "findContact",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WantedContact"
+              }
+            }
+          },
+          "description": "Which address",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FoundContact"
+                }
+              }
+            },
+            "description": "The contact, if there is one"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoLogin"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          }
+        },
+        "security": [
+          {
+            "login": [
+              "api"
+            ]
+          }
+        ],
+        "summary": "Finds the contact that an address belongs to",
+        "tags": [
+          "client"
         ]
       }
     },

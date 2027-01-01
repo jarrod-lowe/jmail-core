@@ -15,17 +15,14 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/names"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/repeats"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
-	"golang.org/x/text/cases"
-	"golang.org/x/text/unicode/norm"
 )
 
 const (
@@ -146,25 +143,19 @@ func show(row rows.Item) Label {
 }
 
 func sortByName(labels []Label) {
-	names := make(map[string]string, len(labels)) // each folded only once, as startup waits for this
+	keys := make(map[string]string, len(labels)) // each folded only once, as startup waits for this
 	for _, l := range labels {
-		names[l.ID] = folded(l.Name)
+		keys[l.ID] = names.Folded(l.Name)
 	}
 	slices.SortFunc(labels, func(a, b Label) int {
-		return cmp.Or(cmp.Compare(names[a.ID], names[b.ID]), cmp.Compare(a.ID, b.ID))
+		return cmp.Or(cmp.Compare(keys[a.ID], keys[b.ID]), cmp.Compare(a.ID, b.ID))
 	})
 }
 
-// folded is the same for two names that differ only in capital letters, or in how Unicode writes the same character. It is
-// Unicode's canonical caseless match (D145 in chapter 3 of its standard).
-func folded(name string) string {
-	return norm.NFD.String(cases.Fold().String(norm.NFD.String(name)))
-}
-
-// clean gives a name as it is stored: in NFC, with no space around it, and one space for each run of white space in it.
+// clean gives a name as it is stored.
 func clean(given string) (string, error) {
-	tidy := strings.Join(strings.Fields(norm.NFC.String(given)), " ")
-	if tidy == "" || !utf8.ValidString(tidy) || utf8.RuneCountInString(tidy) > longest || strings.ContainsFunc(tidy, unicode.IsControl) {
+	tidy, ok := names.Clean(given, longest)
+	if !ok {
 		return "", ErrName
 	}
 	return tidy, nil
@@ -356,9 +347,9 @@ func (a *attempt) get(ctx context.Context, key rows.Item) (rows.Item, error) {
 
 // isTaken says whether another label than this one has the name. The name of a deleted one is free.
 func (a *attempt) isTaken(wanted, id string) bool {
-	wanted = folded(wanted)
+	wanted = names.Folded(wanted)
 	return slices.ContainsFunc(a.labels, func(row rows.Item) bool {
-		return row[deleted] == nil && text(row[rows.SK]) != id && folded(text(row[name])) == wanted
+		return row[deleted] == nil && text(row[rows.SK]) != id && names.Folded(text(row[name])) == wanted
 	})
 }
 

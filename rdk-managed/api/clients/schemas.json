@@ -160,6 +160,11 @@
       ],
       "type": "object"
     },
+    "schema.ContactId": {
+      "maxLength": 29,
+      "pattern": "^ct_[a-z2-7]{26}$",
+      "type": "string"
+    },
     "schema.Error": {
       "properties": {
         "error": {
@@ -199,6 +204,9 @@
     },
     "schema.ErrorField": {
       "properties": {
+        "contact": {
+          "$ref": "#/$defs/schema.ContactId"
+        },
         "in": {
           "enum": [
             "path",

@@ -67,8 +67,8 @@ func TestTellsTheListenersOnceAfterItIsSaved(t *testing.T) {
 	}
 }
 
-// A client shows the account's labels too, so it hears that they changed, though there is no thread to name.
-func TestTellsOfLabelsWithNoThreads(t *testing.T) {
+// A client shows the account's labels and contacts too, so it hears that they changed, though there is no thread to name.
+func TestTellsOfLabelsAndContactsWithNoThreads(t *testing.T) {
 	c, _ := committer(answersWith(t, http.StatusOK, `{}`))
 	heard := 0
 	c.listeners = listening(func(_ context.Context, _ string, threads []string) error {
@@ -78,9 +78,10 @@ func TestTellsOfLabelsWithNoThreads(t *testing.T) {
 		return nil
 	})
 	do(t, c, func(tx *Tx) { tx.Log(rows.Item{"labels": naming("lb_1")["threads"]}) })
-	do(t, c, func(tx *Tx) { tx.Log(rows.Item{"labels": naming()["threads"]}) })
-	if heard != 1 {
-		t.Errorf("the listeners heard %d times of one change to labels, and of one to nothing", heard)
+	do(t, c, func(tx *Tx) { tx.Log(rows.Item{"contacts": naming("ct_1")["threads"]}) })
+	do(t, c, func(tx *Tx) { tx.Log(rows.Item{"labels": naming()["threads"], "contacts": naming()["threads"]}) })
+	if heard != 2 {
+		t.Errorf("the listeners heard %d times of a change to labels, one to contacts, and one to nothing", heard)
 	}
 }
 

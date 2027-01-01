@@ -59,10 +59,10 @@ A client can then always answer "why is this here?" and "since when?".
   the place. `all` is everything but trash and spam, and `unread` leaves those out too (the owner, 2026-12-31).
 - A rule can't add a tenth label. It is skipped, and logged. One that the rules take off for the same message still counts, so
   that the message [fits in its commit](DATA-MODEL.md#commits). The next message finds the room.
-- Deleting a label takes it off every thread and [person](#contacts), as a [job](DATA-MODEL.md#deleting-for-good), and
+- Deleting a label takes it off every thread and [contact](#contacts), as a [job](DATA-MODEL.md#deleting-for-good), and
   stops the rules that use it. It never deletes mail, and [can be undone](CLIENT-NEEDS.md#undoing-a-deleted-label) for a day.
-  **Until 6.5 there is no such job** (the owner, 2026-12-31): a deleted label is hidden at once, stays on its threads, where
-  it still takes one of the 9, and can always be restored.
+  **Until 6.5 there is no such job** (the owner, 2026-12-31): a deleted label is hidden at once, stays on its threads and contacts,
+  where it still takes one of the 9, and can always be restored.
 
 **So far** (5.5), a client can list, make, rename, delete and restore labels of your own, and put them and `flagged`
 on threads and take them off, [up to 100 threads in a call](PROTOCOL.md#calls). **In trash and spam a thread keeps its
@@ -235,41 +235,73 @@ adding a note to an old thread doesn't bring it to the top of a list (proposed).
 
 ## Contacts
 
-**A person is a contact when you have added them, put a label on them, or written to them.** Taking somebody's mail
-out of `spam` counts too (proposed). Everybody else who ever sent you mail is a [person](../CONCEPT.md) as well, made
-automatically, and isn't a contact.
+**A contact is somebody, or something, that you added by hand** (the owner, 2027-01-02): a friend, or a shop. So the name is
+`contacts` and not `people`, as a shop isn't a person. Everybody who ever mailed you is [another list](../CONCEPT.md), made
+automatically, with rows of its own (6.9). Its name is still to be chosen, and `people` doesn't fit that either.
 
-**A group of contacts is just a label on a person** (the owner, 2026-12-28). Rules go by it, and not by growing lists of
+**A group of contacts is just a label on a contact** (the owner, 2026-12-28). Rules go by it, and not by growing lists of
 addresses. A second kind of group would need its own names, renaming, deleting and undoing, and labels have all of
 that. So "Orders" on a shop and "Shopping" on a thread are two labels from one list, and may be the same one.
 
-- **A new account starts with one label, "Blocked"** (the owner, 2026-12-29). It is an ordinary one, which the
+**So far** (6.21), there are [calls](PROTOCOL.md#calls) to list, add, change and delete contacts, and to find the one that an
+address belongs to. The [module `contacts`](MODULES.md#built-in-modules), the label "Blocked" and the starting rule come next,
+so no rule can go by them yet. The code is [`contacts`](../../../internal/kernel/contacts/contacts.go).
+
+What core knows about a contact:
+
+| | |
+| --- | --- |
+| `id` | `ct_` and 26 random characters. It never changes |
+| `name` | May be left out. Plain text of 1 to 100 characters, tidied as [a label's](#labels) is. Two contacts can have the same |
+| `addresses` | 1 to 10, each a `kind` and a `value`. The only kind so far is `email` |
+| `labels` | Up to 9 of your own, as on a thread. Never a place or another built-in one, such as `unread` or `flagged`, as those are about mail |
+
+- **An account can have 1,000 contacts, with 2,500 addresses between them,** so that the list is always one reply. AWS lets a
+  function send 6 MB, and 10 addresses for each could take more, if all were as long and as odd as an address can be.
+- **Deleting a contact is for good,** and the reply has all of it, as for a rule.
+- **Nothing that you change touches mail that is here already.**
+
+### A contact's addresses
+
+**An address can be a whole domain,** such as `@shop.example`, as shops write from many.
+
+- **The closest match wins, alone** (the owner, 2027-01-02): the whole address, then its domain `@mail.shop.example`, then each
+  domain above, `@shop.example` and `@example`. The labels of matches that are farther away aren't added. So one address of a shop
+  can be left without its label. `@shop.example` never matches `evil-shop.example`.
+- **An address belongs to at most one contact** (the owner, 2027-01-02). If another has it, the change is a 409 that names the
+  address and gives the ID of that contact. An address and its domain can belong to two.
+- **Core refuses only what isn't correctly written** (the owner, 2027-01-02). `@gmail.com`, `@co.nz` and `@xyz` are all fine: what
+  a match is worth is up to the rules. A client can warn.
+- **Core stores an address as its type writes it,** so for email in small letters, with the domain in its ASCII form. Core has a
+  copy of the code for that, which has to agree with `jmail-email`'s. One longer than 254 bytes isn't correctly written, by the
+  standard for email.
+- **A contact can have several domains,** and its ID is the same for all. So a shop that writes from two has one set
+  of order numbers.
+
+### Labels on contacts
+
+- **A label on a contact puts nothing on their threads.** [A rule](RULES.md) does that: `if contacts.labels contains
+  lb_orders`.
+- **A new shop is then one change, in your contacts,** and no rule changes.
+- **You choose who has a label, and a rule trusts all of them alike.** Labels on contacts are put on only by hand.
+- **Renaming a label changes nothing else,** as contacts and rules hold its ID.
+- **A deleted label stays on its contacts, as it does on threads.** It still takes one of the 9, and replies still give its ID,
+  which the client leaves out of what it shows. Rules that use it stop. So [restoring it](CLIENT-NEEDS.md#undoing-a-deleted-label)
+  brings all of that back. It can't be put on, but a client that sends a contact's whole list of labels can leave it there, and should.
+  Once there is [the job that removes deleted labels](#labels), that takes it off contacts too.
+- **A new account is to start with one label, "Blocked"** (the owner, 2026-12-29). It is an ordinary one, which the
   starting rule ["Blocked senders"](RULES.md#trash-and-spam) looks for. So blocking somebody, or a whole domain, needs
   no call of its own. **Somebody you unblock stays a contact until you remove them,** so their mail skips the [spam
   check](RULES.md#spam-check).
-- **Only labels of your own go on a person** (proposed), up to 9, as on a thread. Never a place or another built-in one,
-  such as `unread` or `flagged`, as those are about mail.
-- **A label on a person puts nothing on their threads.** [A rule](RULES.md) does that: `if contacts.labels contains
-  lb_orders`.
-- **A new shop is then one change, in your contacts,** and no rule changes.
-- **You choose who has a label, and a rule trusts all of them alike.** Labels on people are put on only by hand.
-- **Renaming a label changes nothing else,** as people and rules hold its ID.
-- **Deleting a label takes it off people too,** and stops the rules that look for it. [Undoing
-  it](CLIENT-NEEDS.md#undoing-a-deleted-label) brings back both. Somebody who was a contact only because of that label
-  stays one (proposed), so their mail isn't suddenly scored as spam.
 
-**A contact's address can be a whole domain,** such as `@shop.example`, as shops write from many.
+**Superseded** (the owner, 2027-01-02):
 
-- **It covers the domains under it,** such as `mail.shop.example`, but never crosses a domain whose owner gives names
-  under it to others: a public suffix such as `co.nz`, or a shared host.
-- **Saving `@` and one of those, or a big mail provider, is refused.** It would let strangers in.
-- **The most exact match wins:** the address, then its domain, then each one above. So one address of a shop can be
-  left without its label.
-- **A contact can have several domains,** and its ID is the same for all. So a shop that writes from two has one set
-  of order numbers.
-- **A type supplies [the domains of an address](TYPE-CONTRACT.md#the-envelope),** nearest first, as only it knows what
-  its addresses mean. `contract` holds the list of shared ones, so that core refuses the same ones when a contact is
-  saved.
+- That a person is a contact too when you have put a label on them or written to them, or taken their mail out of spam, and
+  that a contact is a kind of person, with the rows and calls of people.
+- That `@` and a public suffix, a shared host or a big mail provider is refused, and that a domain never covers what is under one of
+  those.
+- That a contact's domains come from the type, and `contract` has the list of shared ones for it. That list is still what
+  [`message.domains`](MODULES.md#the-senders-domains) goes by.
 
 ## Rules
 

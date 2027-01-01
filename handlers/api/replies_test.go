@@ -18,6 +18,7 @@ func TestEveryCallsReply(t *testing.T) {
 	version := threadOf(t, w, stored.ThreadID, "").Messages[0].Content.Version
 	labelled := threadstest.New(t, "a1")
 	made := newLabel(t, labelled, "k1", "Travel")
+	sam := newContact(t, labelled, "k4", "sam@home.example")
 	_, found := searchFor(t, newFinder(t), "roof")
 	apitest.EveryCall(t, "api", map[string]apitest.Reply{
 		"startup":     send(t, caller, getStartup, claims()),
@@ -42,7 +43,13 @@ func TestEveryCallsReply(t *testing.T) {
 		"createRule":       ruleCall(t, labelled, postRule, "", "k3", aRule("mine", `{"at":"last"}`)),
 		"changeRule":       ruleCall(t, labelled, patchRule, "mine", "", `{"enabled":false}`),
 		"deleteRule":       ruleCall(t, labelled, removeRule, "mine", "", ""),
-		"checkLimits":      send(t, caller, getCheckLimits, claims()),
+		"createContact": contactCall(t, labelled, postContact, "", "k5",
+			`{"name":"Shop","addresses":[`+emailOf("@shop.example")+`],"labels":["`+newLabel(t, labelled, "k6", "Orders")+`"]}`),
+		"listContacts":  contactCall(t, labelled, getContacts, "", "", ""),
+		"findContact":   contactCall(t, labelled, postFind, "", "", `{"address":`+emailOf("a@mail.shop.example")+`}`),
+		"changeContact": contactCall(t, labelled, patchContact, sam, "", `{"name":"Sam"}`),
+		"deleteContact": contactCall(t, labelled, removeContact, sam, "", ""),
+		"checkLimits":   send(t, caller, getCheckLimits, claims()),
 	})
 }
 
@@ -50,7 +57,8 @@ func TestEveryCallsReply(t *testing.T) {
 func TestEveryCallsErrors(t *testing.T) {
 	handler := newHandler(t)
 	for _, operation := range []string{"startup", "words", "listThreads", "getThread", "getContent", "linkFiles", "modifyThreads", "modifyMessages", "search",
-		"listLabels", "createLabel", "renameLabel", "deleteLabel", "restoreLabel", "listRules", "listDefaultRules", "listRuleParts", "createRule", "changeRule", "deleteRule", "checkLimits",
+		"listLabels", "createLabel", "renameLabel", "deleteLabel", "restoreLabel", "listRules", "listDefaultRules", "listRuleParts", "createRule", "changeRule", "deleteRule",
+		"listContacts", "createContact", "changeContact", "deleteContact", "findContact", "checkLimits",
 	} {
 		for _, status := range []int{http.StatusBadRequest, http.StatusForbidden, http.StatusInternalServerError} {
 			apitest.Check(t, operation, errorReply(t, handler, status))

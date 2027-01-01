@@ -8,6 +8,94 @@
       "maximum": 9223372036854775807,
       "minimum": -9223372036854775808
     },
+    "reply.ChangeContact200": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Contact"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ChangeContact400": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ChangeContact401": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ChangeContact403": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ChangeContact404": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ChangeContact409": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ChangeContact429": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ChangeContact500": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
     "reply.ChangeRule200": {
       "properties": {
         "Body": {
@@ -152,6 +240,94 @@
       "type": "object"
     },
     "reply.CheckLimits500": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.CreateContact200": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Contact"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.CreateContact400": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.CreateContact401": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.CreateContact403": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.CreateContact404": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.CreateContact409": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.CreateContact429": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.CreateContact500": {
       "properties": {
         "Body": {
           "$ref": "#/$defs/schema.Error"
@@ -338,6 +514,94 @@
       ],
       "type": "object"
     },
+    "reply.DeleteContact200": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Contact"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.DeleteContact400": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.DeleteContact401": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.DeleteContact403": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.DeleteContact404": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.DeleteContact409": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.DeleteContact429": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.DeleteContact500": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
     "reply.DeleteLabel204": {
       "type": "object"
     },
@@ -496,6 +760,83 @@
       "type": "object"
     },
     "reply.DeleteRule500": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.FindContact200": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.FoundContact"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.FindContact400": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.FindContact401": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.FindContact403": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.FindContact404": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.FindContact429": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.FindContact500": {
       "properties": {
         "Body": {
           "$ref": "#/$defs/schema.Error"
@@ -748,6 +1089,83 @@
       "type": "object"
     },
     "reply.LinkFiles500": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ListContacts200": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.ContactList"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ListContacts400": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ListContacts401": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ListContacts403": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ListContacts404": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ListContacts429": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ListContacts500": {
       "properties": {
         "Body": {
           "$ref": "#/$defs/schema.Error"
@@ -1740,6 +2158,29 @@
       ],
       "type": "object"
     },
+    "request.ChangeContact": {
+      "properties": {
+        "Acct": {
+          "maxLength": 64,
+          "pattern": "^[a-z0-9]{1,64}$",
+          "type": "string"
+        },
+        "Body": {
+          "$ref": "#/$defs/schema.ContactChange"
+        },
+        "Contact": {
+          "maxLength": 29,
+          "pattern": "^ct_[a-z2-7]{26}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "Acct",
+        "Contact",
+        "Body"
+      ],
+      "type": "object"
+    },
     "request.ChangeRule": {
       "properties": {
         "Acct": {
@@ -1764,6 +2205,29 @@
       "type": "object"
     },
     "request.CheckLimits": {
+      "type": "object"
+    },
+    "request.CreateContact": {
+      "properties": {
+        "Acct": {
+          "maxLength": 64,
+          "pattern": "^[a-z0-9]{1,64}$",
+          "type": "string"
+        },
+        "Body": {
+          "$ref": "#/$defs/schema.NewContact"
+        },
+        "IdempotencyKey": {
+          "maxLength": 255,
+          "pattern": "^[!-~]{1,255}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "Acct",
+        "IdempotencyKey",
+        "Body"
+      ],
       "type": "object"
     },
     "request.CreateLabel": {
@@ -1812,6 +2276,25 @@
       ],
       "type": "object"
     },
+    "request.DeleteContact": {
+      "properties": {
+        "Acct": {
+          "maxLength": 64,
+          "pattern": "^[a-z0-9]{1,64}$",
+          "type": "string"
+        },
+        "Contact": {
+          "maxLength": 29,
+          "pattern": "^ct_[a-z2-7]{26}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "Acct",
+        "Contact"
+      ],
+      "type": "object"
+    },
     "request.DeleteLabel": {
       "properties": {
         "Acct": {
@@ -1847,6 +2330,23 @@
       "required": [
         "Acct",
         "Rule"
+      ],
+      "type": "object"
+    },
+    "request.FindContact": {
+      "properties": {
+        "Acct": {
+          "maxLength": 64,
+          "pattern": "^[a-z0-9]{1,64}$",
+          "type": "string"
+        },
+        "Body": {
+          "$ref": "#/$defs/schema.WantedContact"
+        }
+      },
+      "required": [
+        "Acct",
+        "Body"
       ],
       "type": "object"
     },
@@ -1919,6 +2419,19 @@
       "required": [
         "Acct",
         "Body"
+      ],
+      "type": "object"
+    },
+    "request.ListContacts": {
+      "properties": {
+        "Acct": {
+          "maxLength": 64,
+          "pattern": "^[a-z0-9]{1,64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "Acct"
       ],
       "type": "object"
     },
@@ -2257,7 +2770,106 @@
       ],
       "type": "object"
     },
+    "schema.ChangedContactName": {
+      "maxLength": 400,
+      "type": "string"
+    },
     "schema.ClientPhrase": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "schema.Contact": {
+      "properties": {
+        "addresses": {
+          "items": {
+            "$ref": "#/$defs/schema.ContactAddress"
+          },
+          "maxItems": 10,
+          "minItems": 1,
+          "type": "array"
+        },
+        "id": {
+          "$ref": "#/$defs/schema.ContactId"
+        },
+        "labels": {
+          "items": {
+            "$ref": "#/$defs/schema.LabelId"
+          },
+          "maxItems": 9,
+          "type": "array"
+        },
+        "name": {
+          "$ref": "#/$defs/schema.ContactName"
+        }
+      },
+      "required": [
+        "id",
+        "addresses",
+        "labels"
+      ],
+      "type": "object"
+    },
+    "schema.ContactAddress": {
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/schema.ContactAddressKind"
+        },
+        "value": {
+          "maxLength": 254,
+          "pattern": "@[^@]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "value"
+      ],
+      "type": "object"
+    },
+    "schema.ContactAddressKind": {
+      "enum": [
+        "email"
+      ],
+      "type": "string"
+    },
+    "schema.ContactChange": {
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "addresses": {
+          "$ref": "#/$defs/schema.WantedContactAddresses"
+        },
+        "labels": {
+          "$ref": "#/$defs/schema.WantedContactLabels"
+        },
+        "name": {
+          "$ref": "#/$defs/schema.ChangedContactName"
+        }
+      },
+      "type": "object"
+    },
+    "schema.ContactId": {
+      "maxLength": 29,
+      "pattern": "^ct_[a-z2-7]{26}$",
+      "type": "string"
+    },
+    "schema.ContactList": {
+      "properties": {
+        "contacts": {
+          "items": {
+            "$ref": "#/$defs/schema.Contact"
+          },
+          "maxItems": 1000,
+          "type": "array"
+        }
+      },
+      "required": [
+        "contacts"
+      ],
+      "type": "object"
+    },
+    "schema.ContactName": {
+      "maxLength": 100,
       "minLength": 1,
       "type": "string"
     },
@@ -2385,6 +2997,9 @@
     },
     "schema.ErrorField": {
       "properties": {
+        "contact": {
+          "$ref": "#/$defs/schema.ContactId"
+        },
         "in": {
           "enum": [
             "path",
@@ -2453,6 +3068,14 @@
         "files",
         "expiresAt"
       ],
+      "type": "object"
+    },
+    "schema.FoundContact": {
+      "properties": {
+        "contact": {
+          "$ref": "#/$defs/schema.Contact"
+        }
+      },
       "type": "object"
     },
     "schema.Label": {
@@ -3032,6 +3655,24 @@
       },
       "required": [
         "threads"
+      ],
+      "type": "object"
+    },
+    "schema.NewContact": {
+      "additionalProperties": false,
+      "properties": {
+        "addresses": {
+          "$ref": "#/$defs/schema.WantedContactAddresses"
+        },
+        "labels": {
+          "$ref": "#/$defs/schema.WantedContactLabels"
+        },
+        "name": {
+          "$ref": "#/$defs/schema.WantedContactName"
+        }
+      },
+      "required": [
+        "addresses"
       ],
       "type": "object"
     },
@@ -4194,6 +4835,56 @@
         "name"
       ],
       "type": "object"
+    },
+    "schema.WantedContact": {
+      "additionalProperties": false,
+      "properties": {
+        "address": {
+          "$ref": "#/$defs/schema.WantedContactAddress"
+        }
+      },
+      "required": [
+        "address"
+      ],
+      "type": "object"
+    },
+    "schema.WantedContactAddress": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/schema.ContactAddressKind"
+        },
+        "value": {
+          "maxLength": 1000,
+          "pattern": "@",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "value"
+      ],
+      "type": "object"
+    },
+    "schema.WantedContactAddresses": {
+      "items": {
+        "$ref": "#/$defs/schema.WantedContactAddress"
+      },
+      "maxItems": 10,
+      "minItems": 1,
+      "type": "array"
+    },
+    "schema.WantedContactLabels": {
+      "items": {
+        "$ref": "#/$defs/schema.LabelId"
+      },
+      "maxItems": 9,
+      "type": "array"
+    },
+    "schema.WantedContactName": {
+      "maxLength": 400,
+      "minLength": 1,
+      "type": "string"
     },
     "schema.WantedFile": {
       "additionalProperties": false,
