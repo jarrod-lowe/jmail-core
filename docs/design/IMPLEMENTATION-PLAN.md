@@ -423,10 +423,10 @@ feature](architecture/DATA-MODEL.md#import-a-later-version), which stays out.
 
 | | Needed from rdk | What jmail needs it to do | Before |
 | --- | --- | --- | --- |
-| R17 | Table: stream | New versions of changed rows | 6.1 |
-| R18 | Kind: **event bus** | One for each environment. Grants "publish" | 6.1 |
-| R19 | Kind: **table-to-bus link** | An EventBridge Pipe from a table's stream to a bus. Passes on only matching rows (new `LOG` rows), and **only named fields**. A dead-letter queue | 6.1 |
-| R20 | Kind: **event rule** | Sends matching events from a bus to a queue. Later, to a queue in another repo | 6.1 |
+| R17 | Table: stream | New versions of changed rows. **Done** in rdk v0.5.18, as are R18 to R20 | 6.1 |
+| R18 | Kind: **event bus** | One for each environment. **Done.** Only tables publish to it, and functions can't | 6.1 |
+| R19 | Kind: **table-to-bus link** | From a table's stream to a bus. Passes on only matching rows (new `LOG` rows), and **only named fields**. A dead-letter queue. **Done,** as a connection of the table. It is a small function of rdk's, the relay. That it is an EventBridge Pipe is superseded | 6.1 |
+| R20 | Kind: **event rule** | Sends matching events from a bus to a queue. **Done,** as a connection of the queue. A queue in another repo can't have one yet | 6.1 |
 | R21 | Kind: **vector bucket** | S3 Vectors. The function makes the indexes itself, so grants are "create an index", "write" and "query" | 6.2 |
 | R22 | `lambda`: AI models | May call named Bedrock models and inference profiles, in named Regions. Oregon for 6.11 | 6.2 |
 | R23 | Kind: **schedule** | Calls a function at a set time, in New Zealand time | 6.5 |
@@ -437,7 +437,7 @@ Bedrock calls cost money, so the first one needs your approval.
 
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
-| 6.1 🔑 | core | Stream → Pipe → bus → rule → `index` queue → `enrich` stub. The [`correlationId`](architecture/README.md#running-it) comes with it, in the API, `typekit` and the log | Storing a message counts one event, holding IDs only |
+| 6.1 🔑 | core | Stream → rdk's relay → bus → `index` queue → `enrich` stub, which logs the IDs. The [`correlationId`](architecture/README.md#running-it) comes with it, in the log and the event. It is the `deliveryId`, so the API and `typekit` need no change. **Built (2027-01-01), and still to be tried in AWS** | Storing a message counts one event, holding IDs only |
 | 6.2 🔑 | core | The vector bucket, and permission for the embedding model. Account setup creates the index, from Go | All ten fields, confirmed as `ENHANCED`. Credentials for another account are refused |
 | 6.3 | core | Splitting text into chunks, counted the same way by `ingest` and `enrich`. **Built (2026-12-31)** as [a library](../../internal/kernel/chunks/chunks.go) that nothing uses yet: `ingest` starts saving the counts with 6.4 | Matches [SEARCH-DESIGN.md](SEARCH-DESIGN.md) on made-up mail |
 | 6.4 | core | `enrich` embeds and stores | A new message is in the index within minutes |

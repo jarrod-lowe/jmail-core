@@ -379,11 +379,73 @@
       },
       "source": "./modules/http-api"
     },
+    "enrich": {
+      "alarm_topic": "${var.deployment.alarm_topic}",
+      "callers": {
+        "index": "${module.index.for_function}"
+      },
+      "description": "Will make stored messages ready for search. So far it only logs their IDs",
+      "environment": "${var.environment}",
+      "errors_alarm_name": "${replace(replace(var.names[\"enrich\"][\"errors_alarm_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "log_group_name": "${replace(replace(var.names[\"enrich\"][\"log_group_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "memory_mb": 128,
+      "name": "${replace(replace(var.names[\"enrich\"][\"name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "role_boundary_name": "${var.roles.boundary}",
+      "role_name": "${replace(replace(var.names[\"enrich\"][\"role_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "role_path": "${var.roles.path}",
+      "source": "./modules/lambda",
+      "timeout_seconds": 10,
+      "zip_path": "${path.module}/../../.rdk/build/enrich.zip"
+    },
+    "events": {
+      "description": "What happened in core, by IDs only",
+      "name": "${replace(replace(var.names[\"events\"][\"name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "source": "./modules/event-bus"
+    },
     "files": {
       "account_local": true,
       "description": "The files of messages, which \"Names in files\" in docs/design/architecture/DATA-MODEL.md lists",
       "name": "${replace(replace(var.names[\"files\"][\"name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
       "source": "./modules/s3-bucket"
+    },
+    "index": {
+      "alarm_topic": "${var.deployment.alarm_topic}",
+      "description": "Messages that were stored, waiting to be made ready for search",
+      "event_names": {
+        "events/0": "${replace(replace(var.names[\"index\"][\"event_names/events/0\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+        "role": "${replace(replace(var.names[\"index\"][\"event_names/role\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+        "undelivered": "${replace(replace(var.names[\"index\"][\"event_names/undelivered\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+        "undelivered_alarm": "${replace(replace(var.names[\"index\"][\"event_names/undelivered_alarm\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+        "unrecorded_alarm": "${replace(replace(var.names[\"index\"][\"event_names/unrecorded_alarm\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}"
+      },
+      "events": {
+        "events/0": {
+          "bus": "${module.events.arn}",
+          "names": "{\"event\":[\"message-stored\"]}"
+        }
+      },
+      "function_arn": "${module.enrich.function_arn}",
+      "function_role_name": "${module.enrich.role_name}",
+      "function_timeout_seconds": "${module.enrich.timeout_seconds}",
+      "name": "${replace(replace(var.names[\"index\"][\"name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "retry": {
+        "waits_seconds": [
+          10,
+          20,
+          30,
+          60
+        ]
+      },
+      "role_boundary_name": "${var.roles.boundary}",
+      "role_path": "${var.roles.path}",
+      "set_aside_alarm_name": "${replace(replace(var.names[\"index\"][\"set_aside_alarm_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "set_aside_name": "${replace(replace(var.names[\"index\"][\"set_aside_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "source": "./modules/queue",
+      "stopped_alarm_name": "${replace(replace(var.names[\"index\"][\"stopped_alarm_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "subscribers": {
+        "events/0": "${module.rdk_subscribe_index_events_0.arn}"
+      },
+      "waiting_alarm_name": "${replace(replace(var.names[\"index\"][\"waiting_alarm_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}"
     },
     "ingest": {
       "access_policies": {
@@ -642,14 +704,42 @@
       "zip_path": "${path.module}/../../.rdk/build/made-up-rows.zip"
     },
     "main": {
+      "alarm_topic": "${var.deployment.alarm_topic}",
       "backup": {
         "days": 7
       },
-      "buses": {},
+      "buses": {
+        "events": "${module.events.arn}"
+      },
       "description": "Everything core stores as rows, in one table",
       "expiry": "ttl",
+      "listeners": {
+        "events": "${module.rdk_subscribe_index_events_0.arn}"
+      },
       "name": "${replace(replace(var.names[\"main\"][\"name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
       "partition_key": "PK",
+      "relay": {
+        "events": [
+          "events/message-stored"
+        ],
+        "filters": [
+          "{\"dynamodb\":{\"NewImage\":{\"PK\":{\"S\":[{\"suffix\":\"#LOG\"}]},\"eventNames\":{\"$or\":[{\"L\":{\"S\":[\"message.stored\"]}},{\"SS\":[\"message.stored\"]}]}},\"OldImage\":{\"PK\":{\"S\":[{\"exists\":false}]}}}}"
+        ],
+        "zip_path": "${path.module}/../../.rdk/build/main.zip"
+      },
+      "relay_names": {
+        "behind_alarm": "${replace(replace(var.names[\"main\"][\"relay_names/behind_alarm\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+        "errors_alarm": "${replace(replace(var.names[\"main\"][\"relay_names/errors_alarm\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+        "function": "${replace(replace(var.names[\"main\"][\"relay_names/function\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+        "log_group": "${replace(replace(var.names[\"main\"][\"relay_names/log_group\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+        "role": "${replace(replace(var.names[\"main\"][\"relay_names/role\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+        "unsent": "${replace(replace(var.names[\"main\"][\"relay_names/unsent\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+        "unsent_alarm": "${replace(replace(var.names[\"main\"][\"relay_names/unsent_alarm\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+        "waiting": "${replace(replace(var.names[\"main\"][\"relay_names/waiting\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+        "waiting_alarm": "${replace(replace(var.names[\"main\"][\"relay_names/waiting_alarm\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}"
+      },
+      "role_boundary_name": "${var.roles.boundary}",
+      "role_path": "${var.roles.path}",
       "sort_key": "SK",
       "source": "./modules/dynamodb-table"
     },
@@ -814,6 +904,10 @@
         }
       },
       "source": "./modules/published-addresses"
+    },
+    "rdk_subscribe_index_events_0": {
+      "source": "./modules/queue/subscriber",
+      "subscription": "${module.index.subscriptions[\"events/0\"]}"
     },
     "smoke": {
       "environment": "${var.environment.name}",

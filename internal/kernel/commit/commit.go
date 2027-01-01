@@ -49,8 +49,14 @@ const (
 	maxRows   = 100         // in a transaction, as DynamoDB says
 	maxBytes  = 3_500_000   // the same, less some, as DynamoDB's limit is 4 MB and size is only about right
 
-	threads = "threads" // in what Log gets, the IDs of the threads that changed
-	labels  = "labels"  // the same for the account's own labels
+	threads  = "threads" // in what Log gets, the IDs of the threads that changed
+	labels   = "labels"  // the same for the account's own labels
+	happened = "events"  // the list of what happened, each with a name
+
+	// What Log adds, which the event of a table in rdk/main.yaml is made of.
+	accountID  = "account"
+	commitID   = "commit"     // the row's own sort key
+	eventNames = "eventNames" // each name in the events once, as a filter can't look into a list of maps
 )
 
 // ErrConflict is the error when other changes got in the way every time. Nothing was saved.
@@ -359,7 +365,8 @@ func (tx *Tx) Add(pk, sk string, numbers map[string]int64) {
 
 // Log says what the change did, in the row that feeds the events. Every change that writes needs exactly one. The field
 // "threads" is the list of the IDs of all threads that a client would now see differently, and the listeners get it. "labels"
-// is the same for the account's own labels, of which the listeners hear only that something changed.
+// is the same for the account's own labels, of which the listeners hear only that something changed. "events" is the list of
+// what others may want to hear of, each with a "name". Log itself adds which account and commit it is, and those names.
 func (tx *Tx) Log(fields rows.Item) {
 	if tx.logged {
 		_ = tx.fail(errors.New("a change is logged twice"))
@@ -374,9 +381,19 @@ func (tx *Tx) Log(fields rows.Item) {
 		_ = tx.fail(err)
 	}
 	tx.labels = len(changed) > 0
+	names, err := namesOf(fields[happened])
+	if err != nil {
+		_ = tx.fail(err)
+	}
+	id := uuid.NewV7().String()
 	item := rows.Item{}
 	maps.Copy(item, fields)
-	maps.Copy(item, rows.LogKey(tx.c.account, uuid.NewV7().String()))
+	maps.Copy(item, rows.LogKey(tx.c.account, id))
+	item[accountID], item[commitID] = rows.Text(tx.c.account), rows.Text(id)
+	delete(item, eventNames)
+	if len(names) > 0 {
+		item[eventNames] = &types.AttributeValueMemberL{Value: names}
+	}
 	item[rows.TTL] = number(time.Now().Add(logKept).Unix())
 	tx.PutUnread(item)
 }
@@ -504,6 +521,33 @@ func (r *row) unchanged() (condition *string, values rows.Item) {
 
 func number(n int64) types.AttributeValue {
 	return &types.AttributeValueMemberN{Value: strconv.FormatInt(n, 10)}
+}
+
+// namesOf gives each name in a list of events once, and none if there is no list.
+func namesOf(value types.AttributeValue) (names []types.AttributeValue, err error) {
+	if value == nil {
+		return nil, nil
+	}
+	list, ok := value.(*types.AttributeValueMemberL)
+	if !ok {
+		return nil, errors.New("the events in a change's log aren't a list")
+	}
+	had := map[string]bool{}
+	for _, v := range list.Value {
+		event, _ := v.(*types.AttributeValueMemberM)
+		if event == nil {
+			return nil, errors.New("an event in a change's log isn't a map")
+		}
+		name, _ := event.Value["name"].(*types.AttributeValueMemberS)
+		if name == nil || name.Value == "" {
+			return nil, errors.New("an event in a change's log has no name")
+		}
+		if !had[name.Value] {
+			had[name.Value] = true
+			names = append(names, rows.Text(name.Value))
+		}
+	}
+	return names, nil
 }
 
 // textsIn gives the texts of a list, and none if there is no list.

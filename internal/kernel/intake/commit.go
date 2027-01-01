@@ -9,6 +9,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"math"
 	"reflect"
@@ -103,6 +104,9 @@ func (i *Intake) Commit(ctx context.Context, listeners commit.Listeners, of cont
 	if err != nil {
 		return Committed{}, err
 	}
+	if d.added { // whoever handles the event of it logs the same two IDs
+		slog.InfoContext(ctx, "stored a message", "message", d.message, "correlation_id", e.DeliveryID)
+	}
 	return committed, nil
 }
 
@@ -132,6 +136,7 @@ type delivery struct {
 	content  contract.Content     // its content.json, if the message isn't there yet
 	kept     string               // the name of the stored envelope, without its folder
 	gave     map[string]rows.Item // what is kept of each module that ran for it, or nil if that failed
+	added    bool                 // whether the last attempt added the message, and not only a delivery of it
 }
 
 // promised reads which files were promised for a message, or gives nil.
@@ -265,6 +270,7 @@ func (d *delivery) keepEnvelope(ctx context.Context) error {
 
 // decide is one attempt at the transaction. It gives the message's thread.
 func (d *delivery) decide(ctx context.Context, tx *commit.Tx) (string, error) {
+	d.added = false
 	var promised rows.Item
 	if d.promised != nil { // before the message, as in Commit
 		var err error
@@ -361,6 +367,7 @@ func (d *delivery) addMessage(ctx context.Context, tx *commit.Tx) (string, error
 		"name": rows.Text("message.stored"), "type": rows.Text(d.kind),
 		"messageId": rows.Text(d.message), "threadId": rows.Text(thread),
 	}})
+	d.added = true
 	return thread, nil
 }
 
@@ -388,13 +395,13 @@ func (d *delivery) addDelivery(ctx context.Context, tx *commit.Tx, message rows.
 	return id, nil
 }
 
-// log has IDs only, as it goes to others.
+// log has IDs only, as it goes to others. The delivery's ID is one, as the contract with types asks.
 func (d *delivery) log(tx *commit.Tx, thread string, events ...types.AttributeValue) {
 	tx.Log(rows.Item{
 		"at": rows.Number(d.now().UnixMilli()), "who": rows.Text("type#" + d.kind),
 		"messages": listOf([]types.AttributeValue{rows.Text(d.message)}),
 		"threads":  listOf([]types.AttributeValue{rows.Text(thread)}),
-		"events":   listOf(events),
+		"events":   listOf(events), "correlationId": rows.Text(d.envelope.DeliveryID),
 	})
 }
 

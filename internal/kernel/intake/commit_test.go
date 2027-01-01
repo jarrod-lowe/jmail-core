@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -319,6 +320,7 @@ func TestCommitStoresAMessage(t *testing.T) {
 	}
 
 	log := w.one("LOG")
+	commitID := text(log[rows.SK])
 	for _, name := range []string{rows.PK, rows.SK, rows.TTL, rows.Rev} {
 		if log[name] == nil {
 			t.Errorf("the log has no %s", name)
@@ -326,7 +328,9 @@ func TestCommitStoresAMessage(t *testing.T) {
 		delete(log, name)
 	}
 	same(t, "the log", log, rows.Item{
-		"at": rows.Number(now.UnixMilli()), "who": rows.Text("type#madeup"),
+		"account": rows.Text("a1"), "commit": rows.Text(commitID), "correlationId": rows.Text("d1"),
+		"eventNames": listOf(texts([]string{"message.stored"})),
+		"at":         rows.Number(now.UnixMilli()), "who": rows.Text("type#madeup"),
 		"messages": listOf(texts([]string{got.MessageID})), "threads": listOf(texts([]string{got.ThreadID})),
 		"events": listOf([]types.AttributeValue{mapValue(rows.Item{
 			"name": rows.Text("message.stored"), "type": rows.Text("madeup"),
@@ -400,6 +404,30 @@ func TestTheSameDeliveryAgain(t *testing.T) {
 	}
 }
 
+// The line has the two IDs that a message is followed by, and nothing of the account or the content.
+func TestAStoredMessageIsLoggedOnce(t *testing.T) {
+	w := newWorld(t)
+	said := logged(t)
+	m := newMessage(t)
+	if _, err := w.intake.Commit(t.Context(), w.heard, madeUpType, m.envelope); !errors.Is(err, ErrPrepareAgain) || said.Len() != 0 {
+		t.Fatalf("with no files, the error is %v and the log %s", err, said)
+	}
+	w.upload(m)
+	got := w.commit(m)
+	if _, line, _ := strings.Cut(said.String(), " "); line != // after the time
+		"level=INFO msg=\"stored a message\" message="+got.MessageID+" correlation_id=d1\n" {
+		t.Errorf("the log says %s", line)
+	}
+
+	said.Reset()
+	w.commit(m)
+	m.envelope.DeliveryID = "d2"
+	w.commit(m)
+	if said.Len() != 0 {
+		t.Errorf("a message that was there already is logged: %s", said)
+	}
+}
+
 func TestAnotherDelivery(t *testing.T) {
 	w := newWorld(t)
 	m := newMessage(t)
@@ -434,7 +462,11 @@ func TestAnotherDelivery(t *testing.T) {
 	w.checkLists(map[string]month{"inbox 2026-12": {1, 1}, "all 2026-12": {1, 1}, "unread 2026-12": {1, 1}})
 	events := 0
 	logs := w.rows("LOG")
-	for _, log := range logs {
+	slices.SortFunc(logs, func(a, b rows.Item) int { return strings.Compare(text(a[rows.SK]), text(b[rows.SK])) })
+	for n, log := range logs {
+		if got := text(log["correlationId"]); got != "d"+strconv.Itoa(n+1) {
+			t.Errorf("delivery %d has the correlation ID %s", n+1, got)
+		}
 		events += len(list(log["events"]))
 	}
 	if len(logs) != 23 || events != 1 {
@@ -697,6 +729,7 @@ func TestManyAtOnce(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
 			w.upload(newMessage(t))
+			said := logged(t)
 			const each = 16
 			got := make([]Committed, each)
 			errs := make([]error, each)
@@ -729,6 +762,9 @@ func TestManyAtOnce(t *testing.T) {
 			}
 			if len(w.rows("T#")) != 2 {
 				t.Error("there isn't one thread with one message")
+			}
+			if lines := strings.Count(said.String(), "stored a message"); lines != 1 {
+				t.Errorf("the log says %d times that it was stored", lines)
 			}
 		})
 	}

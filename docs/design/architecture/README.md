@@ -48,7 +48,7 @@ flowchart LR
     CLI[λ clients<br/>/v1/clients]
     DDB[(DynamoDB)]
     S3[(S3 files)]
-    BUS[EventBridge bus<br/>jmail]
+    BUS[EventBridge bus<br/>events]
     ENR[λ enrich<br/>search, summaries]
     JOB[λ jobs<br/>purge, export, setup]
     VEC[(S3 Vectors)]
@@ -67,7 +67,7 @@ flowchart LR
   CL -->|HTTPS| API
   CL -->|HTTPS, no login| CLI
   CL -->|presigned GET| S3
-  DDB -->|stream, one Pipe| BUS
+  DDB -->|stream, rdk's relay| BUS
   BUS --> ENR --> VEC
   BUS --> JOB
   BUS -.->|action.requested, message.purged| EM
@@ -179,7 +179,7 @@ All Go on `provided.al2023`, arm64, no VPC.
 | core | `clients` | HTTP API `/v1/clients/*`, open to anyone | Says [how a client connects](PROTOCOL.md#how-a-client-connects). Apart from `api`, as rdk gives a function one kind of caller. It can reach no table and no file |
 | core | `may-listen` | AppSync Events, when somebody starts to listen | Decides [who hears of an account's changes](PROTOCOL.md#live-updates). It reads who has which account, and nothing else |
 | core | `ingest` | HTTP API `/sys/v1/*`, IAM | Apart from `api` so a bad `api` release can't stop mail |
-| core | `enrich` | SQS `index`, SQS `summarise` | Embeds, writes vectors, writes summaries |
+| core | `enrich` | SQS `index`, SQS `summarise` | Embeds, writes vectors, writes summaries. So far (6.1) it has only `index`, and only logs the IDs |
 | core | `jobs` | SQS `jobs`, Scheduler, Step Functions | Purge, export, account setup, [rules for what you save](RULES.md#after-you-save-or-send), daily sweep |
 | email | `receive` | SQS `received` | Parses, uploads, calls `ingest` |
 
@@ -223,13 +223,19 @@ Expected: visible in about 2 to 6 seconds (the candidate's estimate). Any failur
 
 ## Background work
 
-One stream reader serves everyone: DynamoDB Streams → one EventBridge Pipe, which passes on only new
-`LOG` rows, so message content never leaves the stream → the `jmail-core-<env>-events` bus → a rule and queue
+One stream reader serves everyone: DynamoDB Streams → rdk's relay, a small function that passes on only new `LOG` rows
+and only the fields we name, so message content never gets further → the `jmail-core-<env>-events` bus → a queue
 for each consumer. The commit itself feeds the stream, so an event can't be forgotten, as the old
 system could forget `account.created`. Streams allow only two readers, so **types subscribe to the
-bus, never to the stream**.
+bus, never to the stream**. That the link is an EventBridge Pipe is **superseded**: rdk made its own (2027-01-01).
 
-A stream keeps records for 24 hours. The Pipe has a dead-letter queue and an alarm, and a daily sweep walks the last
+**There is one named event for each thing that happened, and not one for each commit** (the owner, 2027-01-01). So far
+there is only `message-stored`, in [rdk/main.yaml](../../../rdk/main.yaml). Others are added when something needs them. Read marks, moves,
+labels and rules send none. Deleting rows, as `make reset` does, sends none either.
+
+If the bus takes no events, the relay keeps them and tries for a day. Then they wait in a queue for 14 days, with an alarm.
+**A stream keeps records for 24 hours,** so if the relay itself is broken for longer, what came before that is lost. An
+alarm goes off after 15 minutes, and a daily sweep (6.5) covers what is lost: it walks the last
 three days of the commit log and re-sends any message not indexed or with rules still to run, thread not summarised or
 purge not finished.
 
@@ -331,23 +337,30 @@ Carried over from [the candidates](../ARCHITECTURE-CANDIDATES.md#shared-elements
 (elements 10, 14 and 15): dead-letter queues with a redrive runbook, structured logs, tracing
 (OpenTelemetry, as rdk sets it up), about 12 alarms, up to 3 dashboards, Terraform with a Makefile, `make
 reset` with a dry run, a generated test user and `make get-token`, and automatic dependency
-updates. Each repo has its own alarms. A `correlationId` starts at the type's queue and follows a
-message through `ingest`, the commit log and every event. It comes with the events, in step 6.1 of the
-[plan](../IMPLEMENTATION-PLAN.md), as nothing reads it before (the owner, 2026-12-30).
+updates. Each repo has its own alarms.
+
+**The `correlationId` is the envelope's `deliveryId`** (the owner, 2027-01-01), which for email is SES's message ID. So it
+starts at the type's queue, and needs nothing new in the API or in `typekit`. It is in the log row of a commit made from a
+delivery, and in the event. In log lines it is `correlation_id`, beside the message's ID in `message`: `ingest` logs both once,
+when it has stored a message, and so does each function that handles the event. **No line has the account's ID, an address or
+anything of the content.**
 
 **Retention rules by type** (call recordings, say) are a setting in core that deletes in the usual way. Not built
 until a type needs it.
 
 ## Cost
 
-No new standing charge. The candidate's estimate still holds as an order of size: about
+**The events cost about $1.50 a month for each environment** (an estimate, 2027-01-01), however little mail there is. Nearly
+all of it is for alarms. That there is no new standing charge is **superseded**.
+
+The candidate's estimate still holds as an order of size: about
 **$21–25 a month before AI for ten full accounts** (5 million messages), nearly all of it stored
 data. AI adds about $1 an account each month.
 
 | Change from the candidate | Effect on the ten-account month (estimate) |
 | --- | --- |
 | Index rows written in the transaction, instead of database indexes: about 45 write units a message, not 25 (a stored envelope adds about $0.50 more) | +$1.80 |
-| Event bus and Pipe, under 500,000 events | +$0.50 to $0.70 |
+| Events, under 500,000 of them: the bus and the relay | +$0.50 or less, and the $1.50 above |
 | Label rows rewritten when a thread changes, for sync by comparison | about +$0.50 |
 | Files straight from S3: the first 100 GB a month out of AWS is free | about $0 |
 
@@ -359,7 +372,7 @@ data. AI adds about $1 an account each month.
 | ses-mail feeds core's queue | ses-mail feeds `jmail-email`, which calls core | Core shouldn't know ses-mail's format |
 | FIFO intake queue grouped by account | Standard queue in the type, and a retry loop in core's commit | In a FIFO queue one bad message blocks its account until it is set aside. Commit conflicts are rare at hundreds a day |
 | Trusted callers listed in a table | IAM policy on a path for each type | AWS enforces it, with nothing to register |
-| Streams → Pipe → queues | Streams → Pipe → bus → queues | Types can subscribe without changing core |
+| Streams → Pipe → queues | Streams → rdk's relay → bus → queues | Types can subscribe without changing core. The relay is what rdk has, and passes on only the fields we name |
 | Database indexes (GSIs) for labels and thread members | Ordinary rows written in the same transaction | Always current, and removes the unproven IAM behaviour on indexes |
 | CloudFront signed cookies for files | S3 presigned links, about 10 minutes | IAM limits them to one account, a purged file stops at once, no signing key to rotate, and no copies held at edges outside Australia |
 | Content-addressed files | Files owned by one message | Deleting one message can't break another's attachment |

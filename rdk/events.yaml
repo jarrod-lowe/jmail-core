@@ -1,0 +1,3 @@
+kind: event-bus
+name: events
+description: What happened in core, by IDs only
