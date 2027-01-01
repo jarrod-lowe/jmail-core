@@ -60,7 +60,7 @@ func ruleIDs(t *testing.T) (ids []string) {
 		}
 	}
 	reply.JSON(&got)
-	if len(got.Lists) != 2 || got.Lists[0].When != "message.arrives" {
+	if len(got.Lists) != 3 || got.Lists[0].When != "message.arrives" {
 		t.Fatalf("there are %d lists", len(got.Lists))
 	}
 	for _, r := range got.Lists[0].Rules {
@@ -220,6 +220,37 @@ func TestCoreRulesForWhenATimeComes(t *testing.T) {
 	} {
 		is(t, what+" that needs a message", add(step), http.StatusBadRequest)
 	}
+}
+
+// The done-when of step 6.26: archiving a thread marks it read, and moving it elsewhere doesn't. The account's copy of the
+// starting rules can be from before there was one for that, so this adds the same.
+func TestCoreRulesForWhenAThreadMoves(t *testing.T) {
+	beMember(t)
+	beType(t)
+	withoutOurs(t)
+	defer withoutOurs(t)
+	request := adding(madeup.Account, rand.Text(), "", "")
+	body, moved := request.Body.(map[string]any), ref("trigger.thread")
+	body["when"], body["steps"] = "thread.moved", []any{
+		map[string]any{"run": "thread", "args": map[string]any{"thread": moved}},
+		map[string]any{"if": []any{"thread.place", "is", []any{map[string]any{"id": "archive"}}}},
+		map[string]any{"if": []any{"trigger.movedBy", "is", []any{"you"}}},
+		map[string]any{"do": "setThread", "args": map[string]any{"thread": moved, "read": true}},
+	}
+	is(t, "add a rule", createRule(t, request), http.StatusOK)
+	thread := titled(t, "Made up").ThreadID
+	seen := arrivedOf(t, thread)
+	for _, place := range []string{"desk", "archive"} {
+		move := map[string]any{"id": thread, "place": place, "arrived": seen}
+		isNow(t, modifyThreads(t, madeup.Account, rand.Text(), move), place != "archive")
+	}
+	if inList(t, "unread", thread) || !inList(t, "archive", thread) {
+		t.Error("the thread is in the list of unread ones, or not in the archive's")
+	}
+	move := map[string]any{"id": thread, "place": "inbox", "read": false, "arrived": seen}
+	isNow(t, modifyThreads(t, madeup.Account, rand.Text(), move), true)
+	move = map[string]any{"id": thread, "place": "archive", "read": false, "arrived": seen} // what somebody marks beats the rule
+	isNow(t, modifyThreads(t, madeup.Account, rand.Text(), move), true)
 }
 
 func TestCoreCreateRuleSaysWhatIsWrong(t *testing.T) {

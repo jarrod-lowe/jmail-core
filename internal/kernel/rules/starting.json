@@ -63,5 +63,13 @@
       {"run": "thread", "args": {"thread": {"ref": "trigger.thread"}}},
       {"if": ["thread.next", "exists"]},
       {"do": "moveThread", "args": {"thread": {"ref": "trigger.thread"}, "place": {"ref": "thread.next"}}}
+    ]},
+  {"id": "archived-is-read", "rev": 1, "when": "thread.moved", "name": "Archived is read",
+    "description": "A thread that you archive yourself is marked read. One that a rule archives stays as it is, as you may not have seen it.",
+    "steps": [
+      {"run": "thread", "args": {"thread": {"ref": "trigger.thread"}}},
+      {"if": ["thread.place", "is", [{"id": "archive"}]]},
+      {"if": ["trigger.movedBy", "is", ["you"]]},
+      {"do": "setThread", "args": {"thread": {"ref": "trigger.thread"}, "read": true}}
     ]}
 ]

@@ -4,6 +4,7 @@ package unread
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -120,6 +121,21 @@ func (n Numbers) Without(from, to int64) (fewer Numbers) {
 		}
 	}
 	return fewer
+}
+
+// MarkLast marks the last message that came in to a thread unread. It gives the thread's row as it then is, and says whether
+// that is a change. The change must have read the row, and must write it.
+func MarkLast(ctx context.Context, tx *commit.Tx, account string, thread rows.Item) (after rows.Item, changes bool, err error) {
+	was, last := Of(thread), lists.Arrived(thread)
+	if LastIn(thread) == nil || was.Has(last) { // with nothing that came in, the thread can't be unread
+		return thread, false, nil
+	}
+	if err := Settle(ctx, tx, account, thread); err != nil {
+		return nil, false, err
+	}
+	after = maps.Clone(thread)
+	was.With(last).Save(after)
+	return after, true, nil
 }
 
 // Number is the number of a message that is at this position in its thread. It is the one in its own row, or 0 if there is

@@ -140,14 +140,15 @@ func arrivedOf(t *testing.T, thread string) int64 {
 	return got.Thread.Arrived
 }
 
-// Each move can be reversed, with what the reply says. The inbox's totals go by where the thread is.
+// Each move can be reversed, with what the reply says. The inbox's totals go by where the thread is. It is marked unread each
+// time, as the account can have a rule that marks what is archived read.
 func TestCoreModifyThreadsMovesAndPutsBack(t *testing.T) {
 	stored := storeMessage(t)
 	seen := arrivedOf(t, stored.ThreadID)
 	before := startup(t).Accounts[0].Totals.Inbox
 	move := func(place string, seen int64, problem, wantPlace, wantFrom string) {
 		t.Helper()
-		reply := modifyThreads(t, madeup.Account, rand.Text(), map[string]any{"id": stored.ThreadID, "place": place, "arrived": seen})
+		reply := modifyThreads(t, madeup.Account, rand.Text(), map[string]any{"id": stored.ThreadID, "place": place, "read": false, "arrived": seen})
 		var got modifiedThreads
 		reply.JSON(&got)
 		if reply.Status != http.StatusOK || len(got.Threads) != 1 || got.Threads[0].Thread == nil || got.Threads[0].Problem != problem {
@@ -326,7 +327,7 @@ func TestCoreModifyThreadsPutsOneOff(t *testing.T) {
 	}()
 	change("put off", map[string]any{"place": "day", "timer": until(in(7))}, "day", in(7))
 	change("another day", map[string]any{"timer": until(in(8))}, "day", in(8))
-	change("moved", map[string]any{"place": "archive"}, "archive", "")
+	change("moved", map[string]any{"place": "archive", "read": false}, "archive", "") // or a rule can mark it read
 	change("undone", map[string]any{"place": "day", "timer": until(in(8))}, "day", in(8))
 	change("back", map[string]any{"place": "inbox"}, "inbox", "")
 	change("in the inbox", map[string]any{"timer": until(in(7))}, "inbox", in(7))

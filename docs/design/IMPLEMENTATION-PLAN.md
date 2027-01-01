@@ -49,7 +49,7 @@ in test. It moves some of goals 6, 10 and 12 ahead of the rest.
 | 3 | See mail older than the newest 50, and how many threads each place has. A reply that comes while you move its thread can't be hidden | 5.4, 5.7 and 10.4 | |
 | 4 | Use your own labels and flags, and change many threads at once | 5.5, done | |
 | 5 | Have your own rules label and move new mail. Through the API at first, and not in the app | [6.14, 6.15, 6.23 and 6.18](#your-own-rules-first) | |
-| 6 | Put a thread off until a date, have a rule mark it read as it moves, and search | [The rest of goal 6](#goal-6-find-things): 6.12 and 6.27 (done), 6.25, 6.26, 6.2 to 6.6, 6.8, 6.24 and the others | |
+| 6 | Put a thread off until a date, have a rule mark it read as it moves, and search | [The rest of goal 6](#goal-6-find-things): 6.12, 6.25 and 6.27 (done), 6.26, 6.2 to 6.6, 6.8, 6.24 and the others | |
 | 7 | Read a summary of each conversation | [Goal 7](#goal-7-summaries) | |
 | 8 | Write drafts, reply and send | 12.1, 12.4, 12.8 and 12.5 | R17 to R20, and permission to send through SES, which isn't in [the list](RDK-REQUIREMENTS.md) yet |
 
@@ -87,8 +87,8 @@ editor for the rules."** None of this waits for rdk. In this order:
 - **There are to be no built-in rules, but for those [after everything](architecture/RULES.md#after-everything)** (the owner,
   2026-12-31). All the others are only what an account starts with.
 - **Rules are kept by trigger from the start,** and only `message.arrives` runs at first. `thread.moved` moves here from 9.1,
-  and comes with 6.26, so that a rule can mark a thread read as it moves (the owner, 2027-01-01). Its one starting rule sets a
-  timer, so that comes later.
+  and comes with 6.26, so that a rule can mark a thread read as it moves (the owner, 2027-01-01). Its starting rule "Keep for 30
+  days" sets a timer, so that comes later. "Archived is read" comes with it.
 - **The [preview](architecture/RULES.md#making-one) waits for the UI editor,** as 6.24. Until then, you try a rule by sending
   an email to test.
 - **After search:** contacts (6.21), tags (6.22), timers set by a rule (6.20), a rule that looks for words in the text of an email,
@@ -106,8 +106,8 @@ files go one at a time:
 | | Step | What | Waits for |
 | --- | --- | --- | --- |
 | 1 | 6.12 | Putting a thread off until a date, by hand. **Done in test (2027-01-01)** | 6.1 |
-| 2 | 6.25 🔑 | Bringing it back that day, by a starting rule. It brings the `jobs` Lambda and its first schedule, which were to come with 6.5. **Built (2027-01-01)** | 6.12 |
-| 3 | 6.26 | Rules for a thread that has moved, which can mark it read, so that archiving can do that too | 6.25 |
+| 2 | 6.25 🔑 | Bringing it back that day, by a starting rule. It brings the `jobs` Lambda and its first schedule, which were to come with 6.5. **Done in test (2027-01-01)** | 6.12 |
+| 3 | 6.26 | Rules for a thread that has moved, which can mark it read, so that archiving can do that too. **Built (2027-01-01)** | 6.25 |
 | 4 | 11.1, with 11.7 | Writing a note, and the rules that give it its thread | 6.1 |
 | 5 | 11.2 | Changing, deleting and restoring one | 11.1 |
 | 6 | 11.3 | Next steps, which stay open until they are done | 11.1 |
@@ -497,8 +497,8 @@ Bedrock calls cost money, so the first one needs your approval.
 | 6.22 | core | [Tags](architecture/RULES.md#tags): `tagThread`, the `TAG#` rows, and [the questions](architecture/MODULES.md#questions) about them, which are the first, so the [call and its reply](architecture/MODULES.md#a-call-and-its-reply) and [keeping results](architecture/MODULES.md#keeping-results) come here too, with an invented module that runs inside core's tests | The keeping together [check](architecture/README.md#checks-to-build-in) passes, and the biggest commit fits |
 | 6.23 | core | **Done in test (2026-12-31).** [When starting rules change](architecture/RULES.md#when-starting-rules-change): `GET /v1/default-rules`, with a version for all of them and a `rev` for each, and `from` when a rule is added or changed. A client compares and decides (the owner, 2026-12-31), which supersedes core offering each and taking an answer. A step that adds or changes a starting rule tells the owner, until the web app has an editor for rules. Needs 6.14, and comes [straight after it](#your-own-rules-first) | The starting rules that change [check](architecture/README.md#checks-to-build-in) passes |
 | 6.24 | core | The [preview](architecture/RULES.md#making-one) of a rule that isn't saved, which was part of 6.14. With the UI editor for rules in `jmail-web` | It gives what the rule matches and its near misses, and changes nothing |
-| 6.25 🔑 | core | [`time.comes`](architecture/RULES.md#when-its-time-comes), looked for hourly by the `jobs` Lambda, which comes here with its first schedule (R23), and the starting rule "Its time". **Built (2027-01-01), and still to be tried in AWS.** [`clock` starts each hour, and sends `jobs` a message for each account](architecture/README.md#compute). [A day starts](architecture/ORGANISING.md#when-a-day-starts) at 7 am in Auckland for every account at first, and the two settings for that come when they are needed (the owner, 2027-01-01). Startup now offers `day`. An account that has its own copy of the rules needs the new one added. Was part of 6.12. Needs 6.12, and [comes straight after it](#rules-in-the-app-days-and-notes) | One due today is back in `now`, once, and says why |
-| 6.26 | core | The [`thread.moved`](architecture/RULES.md#after-a-thread-moves) list, with rules that can mark the thread read. They run the `thread` module for what they need to know of it (the owner, 2027-01-01). So a rule, and not the client, decides that archiving marks as read. Changes [the actions](architecture/RULES.md#actions), and that a rule there can't mark anything. Was part of 6.20. Needs 6.25 | A thread that you archive is marked read by a rule, in the same change as the move, and one that you move elsewhere isn't |
+| 6.25 🔑 | core | [`time.comes`](architecture/RULES.md#when-its-time-comes), looked for hourly by the `jobs` Lambda, which comes here with its first schedule (R23), and the starting rule "Its time". **Done in test (2027-01-01).** [`clock` starts each hour, and sends `jobs` a message for each account](architecture/README.md#compute). [A day starts](architecture/ORGANISING.md#when-a-day-starts) at 7 am in Auckland for every account at first, and the two settings for that come when they are needed (the owner, 2027-01-01). Startup now offers `day`. An account that has its own copy of the rules needs the new one added. Was part of 6.12. Needs 6.12, and [comes straight after it](#rules-in-the-app-days-and-notes) | One due today is back in `now`, once, and says why |
+| 6.26 | core | The [`thread.moved`](architecture/RULES.md#after-a-thread-moves) list, with rules that can mark the thread read. **Built (2027-01-01), and still to be tried in AWS.** They run the `thread` module for what they need to know of it (the owner, 2027-01-01). So a rule, and not the client, decides that archiving marks as read. [`trigger.movedBy`](architecture/RULES.md#after-a-thread-moves) says who moved it, and the new action [`setThread`](architecture/RULES.md#marking-a-thread-read-or-unread) marks it, also in `time.comes`. The starting rule is "Archived is read", which an account that has its own copy of the rules needs added. Changes [the actions](architecture/RULES.md#actions), and that a rule there can't mark anything. Was part of 6.20. Needs 6.25 | A thread that you archive is marked read by a rule, in the same change as the move, and one that you move elsewhere isn't |
 | 6.27 | core | **Done in test (2027-01-01).** [`GET /v1/rule-parts`](architecture/RULES.md#what-a-rule-can-be-made-of): what a rule can be made of, with names in the language asked for, and a version. Core also refuses a module or an action that isn't for the rule's event. The UI's editor for rules (Web 12 in `jmail-web`) waits for it | Every choice in the editor comes from core, and a rule made from them saves |
 
 ## Goal 7: summaries

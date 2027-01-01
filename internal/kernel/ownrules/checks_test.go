@@ -199,7 +199,7 @@ func TestTheMistakesOutsideTheSteps(t *testing.T) {
 		"none":                      {func(*Rule) {}, nil},
 		"an ID that says who":       {func(r *Rule) { r.ID = "you" }, []Mistake{{"/id", reserved}}},
 		"an ID of core's":           {func(r *Rule) { r.ID = rules.After[0].ID }, []Mistake{{"/id", reserved}}},
-		"an event that doesn't run": {func(r *Rule) { r.When = "thread.moved" }, []Mistake{{"/when", unknownEvent}}},
+		"an event that doesn't run": {func(r *Rule) { r.When = "message.saved" }, []Mistake{{"/when", unknownEvent}}},
 		"no name to see":            {func(r *Rule) { r.Name = " " }, []Mistake{{"/name", empty}}},
 		"too long": {func(r *Rule) {
 			long := `"` + strings.Repeat("a", 500) + `",`

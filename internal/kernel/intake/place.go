@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -21,6 +22,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownrules"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/rules"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/threading"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/unread"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
@@ -29,14 +31,14 @@ import (
 const maxLooks = 2
 
 // placing is what the rules have decided so far about where a new message goes, in one attempt at the transaction. With the
-// rules for a thread whose time has come, it is about where that goes, and there is no message.
+// rules for a thread, whose time has come or that has moved, it is about that, and there is no message.
 type placing struct {
 	*delivery
 	tx     *commit.Tx
 	event  string // what the rules run on
 	finder *threading.Finder
-	own    []rules.Rule // the account's rules, for a message that came in
-	fresh  string       // the ID of a new thread, if the message starts one
+	own    ownrules.Lists // the account's rules, once they were needed
+	fresh  string         // the ID of a new thread, if the message starts one
 
 	found  *threading.Found // where the message's keys lead, once a rule asked
 	thread string           // the one that the message is in, once a rule joined it to one
@@ -53,6 +55,12 @@ type placing struct {
 	senderKindBy      string
 	about             *contract.About // what a rule said that the message is about, or nil
 	looked            map[string]bool // the threads that rules looked at, less those that were free then
+
+	// With the rules for a thread:
+	row, before rows.Item // the thread as the change leaves it without these rules, and as it was before the change
+	movedBy     string    // who moved it, as rules have it
+	marked      bool      // whether somebody marked it read or unread in the same change
+	unread      *bool     // whether a rule marked it unread, or read, or nil if none did
 }
 
 // modules are what a rule can run, by name, as the registry has them, and actions what it can do. "Built-in modules" in
@@ -70,7 +78,7 @@ var (
 	}()
 	actions = map[string]func(p *placing, ctx context.Context, by string, args rules.Values) (rules.Values, error){
 		"joinThread": (*placing).join, "moveThread": (*placing).move, "setMessage": (*placing).set,
-		"labelThread": (*placing).putOn, "unlabelThread": (*placing).takeOff,
+		"labelThread": (*placing).putOn, "unlabelThread": (*placing).takeOff, "setThread": (*placing).setThread,
 	}
 )
 
@@ -80,7 +88,7 @@ func (d *delivery) placed(ctx context.Context, tx *commit.Tx, finder *threading.
 		senderKind: d.envelope.SenderKind, labels: map[string]labelling{}, looked: map[string]bool{}}
 	if d.envelope.Direction == contract.DirectionIn { // the rules for one of the account's own come in step 11.7
 		var err error
-		if p.own, err = ownrules.Running(ctx, tx, d.dynamo, d.table, d.account, ownrules.Arrives); err != nil {
+		if p.own, err = ownrules.Running(ctx, tx, d.dynamo, d.table, d.account); err != nil {
 			return nil, err
 		}
 	}
@@ -102,18 +110,19 @@ func (d *delivery) placed(ctx context.Context, tx *commit.Tx, finder *threading.
 // PlaceAgain gives a thread's row with the thread where these messages take it, as though they had come in just now, in
 // this order, by these rules of the account. Somebody moved the thread, and hadn't seen them. "Moving a thread that has just
 // changed" in ORGANISING.md says why. The rules decide only about its place, and the change must have read the thread's row.
-// The messages are the parts of their rows in PlaceAgainNeeds.
+// The messages are the parts of their rows in PlaceAgainNeeds. looked has the threads that the rules of this change look at, as
+// all of them share a transaction.
 func PlaceAgain(
-	ctx context.Context, tx *commit.Tx, own []rules.Rule, account, id string, thread rows.Item, messages []rows.Item, at int64,
+	ctx context.Context, tx *commit.Tx, own []rules.Rule, account, id string, thread rows.Item, messages []rows.Item,
+	looked map[string]bool, at int64,
 ) (rows.Item, error) {
-	looked := map[string]bool{} // for all of these messages together, as they share a transaction
 	for _, message := range messages {
 		d := &delivery{
 			Intake: &Intake{account: account}, message: strings.TrimPrefix(text(message[rows.PK]), rows.MessagePartition(account, "")),
 			envelope: envelopeOf(message), gave: resultsOf(message),
 		}
 		was := lists.Place(thread)
-		p := &placing{delivery: d, tx: tx, event: ownrules.Arrives, own: own, found: &threading.Found{Thread: id},
+		p := &placing{delivery: d, tx: tx, event: ownrules.Arrives, own: ownrules.Lists{ownrules.Arrives: own}, found: &threading.Found{Thread: id},
 			thread: id, place: was, next: nextOf(thread), again: true, looked: looked,
 			senderKind: d.envelope.SenderKind,
 			cut:        int64(len(list(message["participants"]))) < numberOf(message[participantCountName])}
@@ -131,27 +140,82 @@ func PlaceAgain(
 	return thread, nil
 }
 
-// AtItsTime gives a thread's row as these rules of the account leave it, now that its timer has come. That timer is gone then,
-// also if no rule moved the thread. The change must have read the thread's row. A rule that has something unknown in it ends
-// there, and the others still count. But if the code crashes, this is an error, so that the thread doesn't lose its day.
+// AtItsTime gives a thread's row as the rules of the account leave it, now that its timer has come. That timer is gone then,
+// also if no rule moved the thread. If one did, the rules for a thread that moved run too. The change must have read the
+// thread's row. A rule that has something unknown in it ends there, and the others still count. But if the code crashes, this is
+// an error, so that the thread doesn't lose its day.
 func AtItsTime(
-	ctx context.Context, tx *commit.Tx, own []rules.Rule, account, id string, thread rows.Item, at time.Time,
+	ctx context.Context, tx *commit.Tx, own ownrules.Lists, account, id string, thread rows.Item, at time.Time,
 ) (rows.Item, error) {
-	d := &delivery{Intake: &Intake{account: account, now: func() time.Time { return at }}}
-	p := &placing{delivery: d, tx: tx, event: ownrules.TimeComes, thread: id, place: lists.Place(thread), next: nextOf(thread),
-		labels: map[string]labelling{}, looked: map[string]bool{}}
-	crashed, err := p.run(ctx, own, "")
+	p := forThread(tx, ownrules.TimeComes, account, id, thread, thread, map[string]bool{}, at)
+	crashed, err := p.run(ctx, own[ownrules.TimeComes], "")
 	if err != nil {
 		return nil, err
 	}
 	if crashed {
 		return nil, errors.New("the rules crashed")
 	}
-	thread = lists.WithTimer(thread, "")
-	if p.place != lists.Place(thread) {
-		thread = lists.Move(thread, p.place, p.placeBy, at.UnixMilli())
+	after, err := p.changed(ctx, lists.WithTimer(thread, ""))
+	if err != nil {
+		return nil, err
 	}
-	return p.withLabels(ctx, thread)
+	return Moved{Account: account, Thread: id, Before: thread, After: after, Looked: p.looked, At: at}.Run(ctx, tx, own)
+}
+
+// Moved is a thread after a change that may have moved it. "After a thread moves" in RULES.md says what follows.
+type Moved struct {
+	Account, Thread string
+	Before, After   rows.Item       // its row before the change, which has read that, and as the change leaves it
+	Looked          map[string]bool // the threads that other rules looked at in the same change
+	Marked          bool            // whether somebody marked it read or unread in the same change, which then stands
+	At              time.Time
+}
+
+// Run gives the thread's row as these rules of the account leave it, or as it is if its place hasn't changed. A move by one of
+// them doesn't run them again. If the code crashes, nothing that they decided counts, and the move stands.
+func (m Moved) Run(ctx context.Context, tx *commit.Tx, own ownrules.Lists) (rows.Item, error) {
+	if lists.Place(m.After) == lists.Place(m.Before) {
+		return m.After, nil
+	}
+	p := forThread(tx, ownrules.Moved, m.Account, m.Thread, m.Before, m.After, m.Looked, m.At)
+	p.marked = m.Marked
+	if p.movedBy = lists.PlaceBy(m.After); p.movedBy != lists.ByYou && p.movedBy != lists.ByCore {
+		p.movedBy = "rule:" + p.movedBy
+	}
+	crashed, err := p.run(ctx, own[ownrules.Moved], "")
+	if err != nil || crashed {
+		return m.After, err
+	}
+	return p.changed(ctx, m.After)
+}
+
+// forThread is for the rules that run for a thread, and not for a message.
+func forThread(
+	tx *commit.Tx, event, account, id string, before, row rows.Item, looked map[string]bool, at time.Time,
+) *placing {
+	return &placing{
+		delivery: &delivery{Intake: &Intake{account: account, now: func() time.Time { return at }}},
+		tx:       tx, event: event, thread: id, before: before, row: row, place: lists.Place(row), next: nextOf(row),
+		labels: map[string]labelling{}, looked: looked,
+	}
+}
+
+// changed gives the thread's row with all that the rules for a thread decided.
+func (p *placing) changed(ctx context.Context, thread rows.Item) (rows.Item, error) {
+	if p.place != lists.Place(thread) {
+		thread = lists.Move(thread, p.place, p.placeBy, p.now().UnixMilli())
+	}
+	thread, err := p.withLabels(ctx, thread)
+	switch {
+	case err != nil || p.unread == nil:
+		return thread, err
+	case *p.unread:
+		thread, _, err = unread.MarkLast(ctx, p.tx, p.account, thread)
+		return thread, err
+	}
+	thread = maps.Clone(thread)
+	unread.Numbers(nil).Save(thread)
+	return thread, nil
 }
 
 // nextOf is where a thread goes when its timer comes, or empty if it has none.
@@ -189,7 +253,7 @@ func envelopeOf(message rows.Item) contract.Envelope {
 // runAll runs the account's rules, and core's own after them. It says whether those crashed.
 func (p *placing) runAll(ctx context.Context) (crashed bool, err error) {
 	if p.envelope.Direction == contract.DirectionIn {
-		if _, err := p.run(ctx, p.own, ""); err != nil {
+		if _, err := p.run(ctx, p.own[ownrules.Arrives], ""); err != nil {
 			return false, err
 		}
 	}
@@ -208,8 +272,11 @@ func (p *placing) run(ctx context.Context, list []rules.Rule, by string) (crashe
 	}()
 	trigger, isFor := rules.Values{"message": rules.ID(p.message)}, func([]string, string) bool { return true }
 	event, _ := ownrules.EventOf(p.event)
-	if p.event == ownrules.TimeComes { // and what isn't for that relies on there being a message
+	if p.event != ownrules.Arrives { // and what isn't for that event relies on there being a message
 		trigger, isFor = rules.Values{"thread": rules.ID(p.thread)}, slices.Contains[[]string]
+	}
+	if p.event == ownrules.Moved {
+		trigger["movedBy"] = p.movedBy
 	}
 	return false, rules.Run(ctx, list, trigger,
 		func(_, name string, args rules.Values) (rules.Values, error) {
@@ -356,7 +423,7 @@ func (p *placing) OfThread(ctx context.Context, args rules.Values) (rules.Values
 		slog.InfoContext(ctx, "the rules can't look at another thread, as they have looked at too many", "message", p.message, "thread", thread)
 		return nil, nil
 	}
-	row, err := get(ctx, p.tx, rows.ThreadKey(p.account, thread))
+	row, err := p.rowOf(ctx, thread)
 	if err != nil {
 		return nil, err
 	}
@@ -379,18 +446,28 @@ func (p *placing) OfThread(ctx context.Context, args rules.Values) (rules.Values
 		for _, label := range lists.Others(row) {
 			on = append(on, rules.ID(label))
 		}
-		unread, _ := row["unread"].(*types.AttributeValueMemberBOOL)
-		values["labels"], values["hasUnread"] = on, unread != nil && unread.Value
+		values["labels"], values["hasUnread"] = on, unread.Of(row) != nil
+		if thread == p.thread && p.unread != nil {
+			values["hasUnread"] = *p.unread && unread.LastIn(row) != nil
+		}
 	}
 	// A rule compares only the text, and not its capitals. So an address that would only look the same as the message's sender
 	// isn't given.
 	from, _ := p.sender()
 	only := addressOf(row[onlyFrom])
 	misleads := only.Kind != from.Kind || only.Value != from.Value && strings.EqualFold(only.Value, from.Value)
-	if row[onlyFrom] != nil && (p.event == ownrules.TimeComes || !misleads) {
+	if row[onlyFrom] != nil && (p.event != ownrules.Arrives || !misleads) {
 		values["onlyFrom"] = only.Value
 	}
 	return values, nil
+}
+
+// rowOf gives the row of a thread, as it was before the rules that run now.
+func (p *placing) rowOf(ctx context.Context, thread string) (rows.Item, error) {
+	if p.row != nil && thread == p.thread {
+		return p.row, nil
+	}
+	return get(ctx, p.tx, rows.ThreadKey(p.account, thread))
 }
 
 // join takes message and thread, which can be the ID new. It puts the message in a thread, if it is in none yet. It gives
@@ -468,6 +545,19 @@ func (p *placing) set(_ context.Context, by string, args rules.Values) (rules.Va
 	return nil, nil
 }
 
+// setThread takes thread, and read: true or false. It marks the whole thread read, or its last message that came in unread,
+// unless a rule above or a person in the same change marked it.
+func (p *placing) setThread(_ context.Context, _ string, args rules.Values) (rules.Values, error) {
+	read, ok := args["read"].(bool)
+	if !ok {
+		return nil, rules.ErrUnknown
+	}
+	if idOf(args["thread"]) == p.thread && p.unread == nil && !p.marked {
+		p.unread = new(!read)
+	}
+	return nil, nil
+}
+
 // labelling is what the first rule that named a label decided about it.
 type labelling struct {
 	by      string
@@ -495,7 +585,7 @@ func (p *placing) label(ctx context.Context, on bool, by string, args rules.Valu
 	if _, decided := p.labels[label]; decided || p.again || p.thread == "" || idOf(args["thread"]) != p.thread {
 		return nil, nil
 	}
-	thread, err := get(ctx, p.tx, rows.ThreadKey(p.account, p.thread))
+	thread, err := p.rowOf(ctx, p.thread)
 	if err != nil {
 		return nil, err
 	}
@@ -515,7 +605,7 @@ func (p *placing) label(ctx context.Context, on bool, by string, args rules.Valu
 	return nil, nil
 }
 
-// whyNot says why a rule can't put a label on the thread, or nothing if it can. The row is as it was before the message.
+// whyNot says why a rule can't put a label on the thread, or nothing if it can. The row is as it was before these rules.
 func (p *placing) whyNot(ctx context.Context, thread rows.Item, label string) (string, error) {
 	switch {
 	case lists.Has(thread, label): // it is on already, or is its place
@@ -530,15 +620,17 @@ func (p *placing) whyNot(ctx context.Context, thread rows.Item, label string) (s
 	case !ownlabels.IsID(label):
 		return "there is no such label", nil
 	}
-	// One that a rule takes off for this message still counts. Each label that was there or will be takes room in the
-	// transaction, and "Commits" in DATA-MODEL.md has it for this many.
-	count := lists.Own(thread)
-	for id, l := range p.labels {
-		if l.on && !l.nothing && !labels.Is(id) {
-			count++
-		}
+	// One that the same change takes off still counts. Each label that was there or will be takes room in the transaction, and
+	// "Commits" in DATA-MODEL.md has it for this many.
+	all := map[string]bool{label: true}
+	for _, id := range slices.Concat(lists.Others(thread), lists.Others(p.before)) {
+		all[id] = true
 	}
-	if count >= lists.MaxOwn {
+	for id, l := range p.labels {
+		all[id] = all[id] || l.on && !l.nothing
+	}
+	maps.DeleteFunc(all, func(id string, takesRoom bool) bool { return !takesRoom || labels.Is(id) })
+	if len(all) > lists.MaxOwn {
 		return "the thread has too many", nil
 	}
 	there, err := ownlabels.IsThere(ctx, p.tx, p.account, label)

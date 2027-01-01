@@ -48,7 +48,12 @@ var Events = []Event{{
 	When:    TimeComes,
 	Gives:   []manifest.Variable{gives("thread", manifest.Thread)},
 	Modules: []string{"thread"},
-	Actions: []string{"moveThread", "labelThread", "unlabelThread"},
+	Actions: []string{"moveThread", "labelThread", "unlabelThread", "setThread"},
+}, {
+	When:    Moved,
+	Gives:   []manifest.Variable{gives("thread", manifest.Thread), gives("movedBy", manifest.Text)},
+	Modules: []string{"thread"},
+	Actions: []string{"moveThread", "labelThread", "unlabelThread", "setThread"},
 }}
 
 // EventOf gives the event that has this name, and says whether there is one.
@@ -86,6 +91,7 @@ var Actions = []Does{
 	{Name: "moveThread", Takes: []manifest.Arg{needs("thread", manifest.Thread), needs("place", manifest.PlaceToMoveTo)}},
 	{Name: "labelThread", Takes: []manifest.Arg{needs("thread", manifest.Thread), needs("label", aLabel)}},
 	{Name: "unlabelThread", Takes: []manifest.Arg{needs("thread", manifest.Thread), needs("label", aLabel)}},
+	{Name: "setThread", Takes: []manifest.Arg{needs("thread", manifest.Thread), needs("read", manifest.YesNo)}},
 	{Name: "setMessage", NeedsAny: true, Takes: []manifest.Arg{
 		needs("message", manifest.Message),
 		{Key: "read", Type: manifest.Type{Kind: manifest.YesNo}},

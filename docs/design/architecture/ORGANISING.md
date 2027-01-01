@@ -165,11 +165,12 @@ millisecond, and one that core got late, whose time is earlier than what the cli
 - Moving to `spam` or `trash`, or deleting for good, is refused with `conflict` instead. So is any move with more than 100
   unseen messages (the owner, 2026-12-31).
 - **Undo works the same way,** as it is an ordinary change carrying `arrived`. It puts back the place and the timer
-  together.
+  together. A rule can have marked the thread read as it moved, such as ["Archived is read"](RULES.md#after-a-thread-moves). So an
+  undo sends `read` as false too, if the thread was unread.
 - Other labels don't need it.
 - After a `conflict` the result has the thread as it is now, and the other threads in the call still move (the owner,
   2026-12-31).
-- **Built** (5.4), less timers and `thread.moved`, which come later. If a rule moves the thread on, its place says that
+- **Built** (5.4), with `thread.moved` since 6.26, and less timers by rule, which come later. If a rule moves the thread on, its place says that
   rule in `by`, and the place that was asked for in `from`.
 - The reply gives each thread's real new state, which may not be the one asked for.
 

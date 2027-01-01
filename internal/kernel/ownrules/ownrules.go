@@ -28,6 +28,7 @@ import (
 const (
 	Arrives   = "message.arrives" // for each message that arrives
 	TimeComes = "time.comes"      // for each thread whose timer has come
+	Moved     = "thread.moved"    // for each thread whose place has changed, whoever changed it
 )
 
 // The names of the parts of the rows.
@@ -138,14 +139,17 @@ func withProblems(ctx context.Context, client *dynamodb.Client, table, account s
 	return nil
 }
 
-// Running gives the rules that are on and have no Problem, for one trigger, in the order that they run. The change that asks is
-// saved only if they are still the account's rules. If the account has no copy of the starting rules, that change makes it.
+// Lists are rules by their trigger, in the order that they run.
+type Lists map[string][]rules.Rule
+
+// Running gives the rules that are on and have no Problem. The change that asks is saved only if they are still the account's
+// rules. If the account has no copy of the starting rules, that change makes it.
 //
 // It isn't checked again that the labels that they name are still there. If one is deleted or restored at the same moment, the
 // change is as if it had come just before that.
 func Running(
-	ctx context.Context, tx *commit.Tx, client *dynamodb.Client, table, account, when string,
-) ([]rules.Rule, error) {
+	ctx context.Context, tx *commit.Tx, client *dynamodb.Client, table, account string,
+) (Lists, error) {
 	// A commit can't check a query. Every change to the rules writes this row, so it has to be read before them.
 	key := rows.RulesKey(account)
 	meta, err := tx.Get(ctx, text(key[rows.PK]), text(key[rows.SK]))
@@ -162,25 +166,29 @@ func Running(
 		for _, row := range copies[1:] {
 			tx.PutUnread(row)
 		}
-		return engines(startingFor(when)), nil
+		return listsOf(all), nil
 	}
 	stored, err := read(ctx, client, table, account)
 	if err != nil {
 		return nil, err
 	}
-	found := slices.DeleteFunc(inOrder(ctx, meta, stored, when), func(r Rule) bool { return !r.IsOn() })
+	var found []Rule
+	for _, event := range Events {
+		found = append(found, inOrder(ctx, meta, stored, event.When)...)
+	}
+	found = slices.DeleteFunc(found, func(r Rule) bool { return !r.IsOn() })
 	if err := withProblems(ctx, client, table, account, found); err != nil {
 		return nil, err
 	}
-	return engines(slices.DeleteFunc(found, func(r Rule) bool { return r.Problem != "" })), nil
+	return listsOf(slices.DeleteFunc(found, func(r Rule) bool { return r.Problem != "" })), nil
 }
 
-func engines(all []Rule) []rules.Rule {
-	found := make([]rules.Rule, len(all))
-	for i, r := range all {
-		found[i] = r.engines()
+func listsOf(all []Rule) Lists {
+	lists := Lists{}
+	for _, r := range all {
+		lists[r.When] = append(lists[r.When], r.engines())
 	}
-	return found
+	return lists
 }
 
 // starting is the copy that an account is given.

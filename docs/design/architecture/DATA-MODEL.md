@@ -248,11 +248,12 @@ are done, written in the same transaction as each piece. A repeat resumes until 
 
 - **A piece has as many threads as fit,** by the rows that each one really needs. Marking a thread is 7: the thread, and a
   row and a month in each of 3 lists. It was 8 until 5.6, with a message. Moving one is at most 9, also if it is marked too.
-  A timer is 1 more to set or clear, and 2 to change (6.12).
+  A timer is 1 more to set or clear, and 2 to change (6.12). A piece that moves any has 1 more, to check that the
+  [rules](RULES.md#after-a-thread-moves) haven't changed (6.26), and what those rules do can need more.
   Threads of the same month share the months' rows, which then leaves 4 or 5 for each. Each label on a thread is 2 more, for its
   list. The key and the log are 2 for the piece. So 100 threads with no labels take from 4 to 13 transactions, and more if they
-  have many. The most for one thread is 58, if all 9 of its labels are swapped for others while it is moved, marked
-  and flagged. The helper undoes a thread that turns out not to fit, and the next piece begins with it.
+  have many. The most for one thread is 61, if all 9 of its labels are swapped for others while it is moved, marked,
+  flagged and given another day, and 2 more if its rules look at other threads. The helper undoes a thread that turns out not to fit, and the next piece begins with it.
 - **A label that is put on is checked by its own row** in `LABELS`: that it is there and isn't deleted when the piece
   is saved. That is one row for each label that the piece really puts on, however many threads get it, so one row for
   the usual case. `LABELS` `META` would be one row for any number of labels. But it would need a read before the
@@ -345,6 +346,8 @@ and `thread.hasUnread` go by that. One package has all of this, [`internal/kerne
 - **Marking a thread read marks every message that [the client had](ORGANISING.md#moving-a-thread-that-has-just-changed),** which
   are those numbered up to its `arrived`. What came later stays as it is, so the thread stays unread if any of that is.
 - **Marking a thread unread marks only the last message that arrived,** even when a reply of yours is newer.
+- **A rule can mark the thread too,** [when it moves or its time comes](RULES.md#marking-a-thread-read-or-unread) (6.26). Read is then
+  every message that is there, as core and not a client has looked.
 - **`messages:modify` marks chosen messages of one thread,** up to 100, and leaves the others alone (5.6). It is all one
   transaction, of the same rows as marking the thread. A message of yours can't be marked.
 

@@ -55,7 +55,7 @@ func TestAMoveClearsTheTimer(t *testing.T) {
 			return got
 		}
 		change("put off", Change{Place: "day", Day: friday}, "day", friday)
-		gone := change("archived", Change{Place: "archive"}, "archive", "")
+		gone := change("archived", Change{Place: "archive", Read: new(false)}, "archive", "")
 		change("undone", Change{Place: gone.Labels[0].From, Day: friday}, "day", friday)
 		change("put off again", Change{Place: "day", Day: saturday}, "day", saturday)
 		change("the same place", Change{Place: "day"}, "day", saturday)
@@ -152,8 +152,8 @@ func TestTheMostThreadsPutOff(t *testing.T) {
 	w.do("k1", forEach(ids, Change{Day: friday})...)
 	had := len(table.Requests())
 	w.do("k2", forEach(ids, Change{Place: "day", Day: saturday, Arrived: 1})...)
-	// The key, the log, and for each thread: itself, a row and a month in each of four lists, and the old day and the new one.
-	if got := transactions(table.Requests()[had:]); !slices.Equal(got, []int{90, 90, 90, 68}) {
+	// The key, the log, the rules, and for each thread: itself, a row and a month in each of four lists, and the old day and the new one.
+	if got := transactions(table.Requests()[had:]); !slices.Equal(got, []int{91, 91, 91, 69}) {
 		t.Errorf("the transactions have %v rows", got)
 	}
 	w.check(30, ids...)
@@ -169,7 +169,7 @@ func TestTimersAtOnce(t *testing.T) {
 			w.one(c, Change{Thread: id, Place: "day", Day: friday, Arrived: 1})
 			var group sync.WaitGroup
 			for i, change := range []Change{
-				{Day: saturday}, {Place: "archive"}, {ClearTimer: true}, {Place: "desk", Day: friday},
+				{Day: saturday}, {Place: "archive", Read: new(false)}, {ClearTimer: true}, {Place: "desk", Day: friday},
 			} {
 				group.Go(func() {
 					change.Thread, change.Arrived = id, 2

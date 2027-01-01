@@ -189,11 +189,15 @@ func TestRulePartsForWhenTimeComes(t *testing.T) {
 	if event.Name == "" || event.About == "" || len(event.Gives) != 1 || event.Gives[0].Key != "thread" || event.Gives[0].Kind != "thread" {
 		t.Errorf("the event is %+v", event)
 	}
-	if got := fmt.Sprint(event.Modules, event.Actions); got != "[thread] [moveThread labelThread unlabelThread]" {
+	if got := fmt.Sprint(event.Modules, event.Actions); got != "[thread] [moveThread labelThread unlabelThread setThread]" {
 		t.Errorf("its rules can use %s", got)
 	}
 	thread := parts.Modules[slices.IndexFunc(parts.Modules, func(m calls.RulePart) bool { return m.Id == "thread" })]
 	next := thread.Gives[slices.IndexFunc(thread.Gives, func(v calls.RuleValue) bool { return v.Key == "next" })]
+	if moved := parts.Events[slices.IndexFunc(parts.Events, func(e calls.RuleEvent) bool { return e.Id == "thread.moved" })]; len(moved.Gives) != 2 ||
+		moved.Gives[1].Key != "movedBy" || moved.Gives[1].Kind != "text" || fmt.Sprint(moved.Modules, moved.Actions) != fmt.Sprint(event.Modules, event.Actions) {
+		t.Errorf("when a thread moves, the event is %+v", moved)
+	}
 	if next.Kind != "placeToMoveTo" || next.Name == "" || next.About == "" {
 		t.Errorf("thread.next is %+v", next)
 	}
@@ -201,7 +205,7 @@ func TestRulePartsForWhenTimeComes(t *testing.T) {
 
 // Each thing that the reply offers for an event can be saved in a rule.
 func TestWhatIsOfferedCanBeSaved(t *testing.T) {
-	for i, least := range []int{100, 20} {
+	for i, least := range []int{100, 20, 20} {
 		event := partsIn(t, "en").Events[i]
 		t.Run(string(event.Id), func(t *testing.T) { canBeSaved(t, event, least) })
 	}
