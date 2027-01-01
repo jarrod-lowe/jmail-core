@@ -80,6 +80,7 @@ func (s Search) look(ctx context.Context, messages []byaddress.Message, threads 
 // sender is how far the messages of one sender are read.
 type sender struct {
 	address contract.Address
+	read    bool                // its first page was read
 	page    []byaddress.Message // those not taken yet
 	more    bool                // there may be others, on the page that next is for
 	next    string
@@ -146,10 +147,11 @@ func (n *newest) take(ctx context.Context, count int) ([]byaddress.Message, erro
 // fill makes sure that the sender's next message is there, if there is one. It is false if that would take too much reading.
 func (n *newest) fill(ctx context.Context, one *sender) (bool, error) {
 	for len(one.page) == 0 && one.more && (one.nextAt.IsZero() || !one.nextAt.Before(n.filter.Since)) {
-		if n.pages == maxPages {
+		if one.read && n.pages >= maxPages-n.unread() {
 			return false, nil
 		}
 		n.pages++
+		one.read = true
 		page, err := byaddress.Read(ctx, n.search.Rows, n.search.Table, n.search.Account, one.address, true, one.next)
 		if err != nil {
 			return false, err
@@ -157,6 +159,17 @@ func (n *newest) fill(ctx context.Context, one *sender) (bool, error) {
 		one.page, one.more, one.next, one.nextAt = page.Messages, page.More, page.Next, page.NextAt
 	}
 	return true, nil
+}
+
+// unread is how many senders have had no page read. Each still gets one, or nobody knows how new its messages are. There are
+// fewer senders than pages.
+func (n *newest) unread() (count int) {
+	for _, one := range n.senders {
+		if !one.read {
+			count++
+		}
+	}
+	return count
 }
 
 // stop says that not all messages of this time were taken, but all newer ones were. What is complete starts with a whole
