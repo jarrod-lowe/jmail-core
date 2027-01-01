@@ -2,8 +2,8 @@
 // envelope has one row for it.
 //
 // Intake writes the rows before it stores the message, and not in the same transaction, as a message can have 1,000
-// addresses. So there can be rows of a message that was never stored, or that have the time of another delivery that came at
-// once with the one that was. Read leaves those out.
+// addresses. So there can be rows of a message that was never stored, or of another delivery that came at once with the one
+// that stored it. Each row says which envelope it is of, and Read leaves out those of any but the message's own.
 //
 // No error of this package has an address in it, so they can be logged.
 package byaddress
@@ -37,8 +37,9 @@ const (
 )
 
 // Rows are those of a message, one for each address in its envelope. Whoever removes a message for good makes them again
-// from each envelope that was stored with it, for their keys. Those don't go by the number of vectors.
-func Rows(account, message string, e contract.Envelope, count int64) []rows.Item {
+// from each envelope that was stored with it, for their keys. Those don't go by the number of vectors. The name is the one
+// that the envelope is stored under.
+func Rows(account, message, name string, e contract.Envelope, count int64) []rows.Item {
 	var order []contract.Address
 	has := map[contract.Address][]types.AttributeValue{}
 	for _, p := range e.Participants {
@@ -55,7 +56,7 @@ func Rows(account, message string, e contract.Envelope, count int64) []rows.Item
 	for i, address := range order {
 		items[i] = rows.Item{
 			rows.PK: rows.Text(rows.AddressPartition(account, address.Kind, address.Value)),
-			rows.SK: rows.Text(rows.Position(e.SortAt, message)),
+			rows.SK: rows.Text(rows.Position(e.SortAt, message) + "#" + hashIn(name)),
 			roles:   &types.AttributeValueMemberL{Value: has[address]},
 			vectors: rows.Number(count),
 		}
@@ -63,9 +64,12 @@ func Rows(account, message string, e contract.Envelope, count int64) []rows.Item
 	return items
 }
 
+// hashIn gives the hash at the end of the name of a stored envelope.
+func hashIn(name string) string { return name[strings.LastIndex(name, "-")+1:] }
+
 // Add writes the rows of a message. To do it again changes nothing. After an error, some may be there.
-func Add(ctx context.Context, client *dynamodb.Client, table, account, message string, e contract.Envelope, count int64) error {
-	if err := rows.PutAll(ctx, client, table, Rows(account, message, e, count)); err != nil {
+func Add(ctx context.Context, client *dynamodb.Client, table, account, message, name string, e contract.Envelope, count int64) error {
+	if err := rows.PutAll(ctx, client, table, Rows(account, message, name, e, count)); err != nil {
 		return without("say which addresses a message has", err)
 	}
 	return nil
@@ -85,6 +89,8 @@ type Message struct {
 	At      time.Time
 	Roles   []contract.Role // those that the address has in it
 	Vectors int64
+
+	envelope string // the hash of the one that the row is of
 }
 
 // Read reads a page of an address's messages, the newest first: the first page, or with a cursor the one that it is for. With
@@ -92,11 +98,11 @@ type Message struct {
 //
 // A page can have fewer messages than it might, or even none, and still not be the last, so go by More.
 func Read(ctx context.Context, client *dynamodb.Client, table, account string, of contract.Address, onlyFrom bool, before string) (Page, error) {
-	found, next, err := find(ctx, client, table, rows.AddressPartition(account, of.Kind, of.Value), onlyFrom, rows.FromCursor(before))
+	found, next, err := find(ctx, client, table, rows.AddressPartition(account, of.Kind, of.Value), onlyFrom, strings.ReplaceAll(before, "-", "#"))
 	if err != nil {
 		return Page{}, err
 	}
-	page := Page{More: next != "", Next: rows.Cursor(next)}
+	page := Page{More: next != "", Next: strings.ReplaceAll(next, "#", "-")} // with no # in it, a URL can have it as it is
 	var keys []rows.Item
 	asked := map[string]bool{}
 	for _, m := range found {
@@ -105,22 +111,17 @@ func Read(ctx context.Context, client *dynamodb.Client, table, account string, o
 			keys = append(keys, rows.MessageKey(account, m.ID))
 		}
 	}
-	stored, err := rows.ReadBatch(ctx, client, table, keys, []string{rows.PK, "thread", "sortAt"})
+	stored, err := rows.ReadBatch(ctx, client, table, keys, []string{rows.PK, "thread", "envelope"})
 	if err != nil {
 		return Page{}, without("the messages of an address", err)
 	}
-	threads := make(map[string]string, len(stored)) // by the message's position
+	byID := make(map[string]rows.Item, len(stored))
 	for _, row := range stored {
-		at, err := time.Parse(time.RFC3339Nano, text(row["sortAt"]))
-		if err != nil {
-			return Page{}, errors.New("a message has no time")
-		}
-		id := strings.TrimPrefix(text(row[rows.PK]), rows.MessagePartition(account, ""))
-		threads[rows.Position(at, id)] = text(row["thread"])
+		byID[strings.TrimPrefix(text(row[rows.PK]), rows.MessagePartition(account, ""))] = row
 	}
 	for _, m := range found {
-		if thread, ok := threads[rows.Position(m.At, m.ID)]; ok {
-			m.Thread = thread
+		if row := byID[m.ID]; row != nil && hashIn(text(row["envelope"])) == m.envelope {
+			m.Thread = text(row["thread"])
 			page.Messages = append(page.Messages, m)
 		}
 	}
@@ -168,14 +169,15 @@ func find(ctx context.Context, client *dynamodb.Client, table, partition string,
 }
 
 func messageOf(row rows.Item) (Message, error) {
-	at, id, _ := strings.Cut(text(row[rows.SK]), "#")
+	at, rest, _ := strings.Cut(text(row[rows.SK]), "#")
+	id, envelope, _ := strings.Cut(rest, "#")
 	ms, err := strconv.ParseInt(at, 10, 64)
 	count, _ := row[vectors].(*types.AttributeValueMemberN)
 	list, _ := row[roles].(*types.AttributeValueMemberL)
-	if err != nil || id == "" || count == nil || list == nil {
+	if err != nil || id == "" || envelope == "" || count == nil || list == nil {
 		return Message{}, errors.New("a row of an address can't be read")
 	}
-	m := Message{ID: id, At: time.UnixMilli(ms).UTC()}
+	m := Message{ID: id, At: time.UnixMilli(ms).UTC(), envelope: envelope}
 	if m.Vectors, err = strconv.ParseInt(count.Value, 10, 64); err != nil {
 		return Message{}, errors.New("a row of an address has no number of vectors")
 	}

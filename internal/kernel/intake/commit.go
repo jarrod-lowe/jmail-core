@@ -103,7 +103,7 @@ func (i *Intake) Commit(ctx context.Context, listeners commit.Listeners, of cont
 	// After the envelope, as whoever removes these rows finds them by the addresses in it. And before the transaction, so
 	// that no message is there without them.
 	if stored == nil {
-		if err := byaddress.Add(ctx, i.dynamo, i.table, i.account, d.message, e, d.vectors); err != nil {
+		if err := byaddress.Add(ctx, i.dynamo, i.table, i.account, d.message, d.kept, e, d.vectors); err != nil {
 			return Committed{}, err
 		}
 	}

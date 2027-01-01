@@ -102,7 +102,7 @@ compare totals. Core's tests after a deployment write them, and store the one me
 | `L#<list>` | `<lastAt>#<thread>` | List row, with the thread's `rev`. The time has 15 digits here too. One for each of the thread's labels. Called a label row below |
 | `K#<type>#<hash>` | `META` | Thread key → `thread`, the `message` that pointed it there, and `reserved` if it is the key of another, not yet seen. A weak key has `threads`, up to 10 of these, newest first, with the time of the message (`at`). The hash is the SHA-256 of `strong:` or `weak:` and the key, in hex, so neither is taken for the other |
 | `TAG#<key>#<hash of value>` | `META` | A [tag](RULES.md#tags) → its one thread, the value, when, and which rule |
-| `AD#<kind>#<value>` | `<sortAt>#<msg>` | A message to or from an address (6.7): `roles`, each that the address has in it (`from`, `to`, `cc`, `bcc`), and its `vectors`. [How they are written](#rows-for-each-address) |
+| `AD#<kind>#<value>` | `<sortAt>#<msg>#<hash>` | A message to or from an address (6.7): `roles`, each that the address has in it (`from`, `to`, `cc`, `bcc`), and its `vectors`. The hash is that in the name of the stored envelope. [How they are written](#rows-for-each-address) |
 | `GONE#<msg>` | `META` | Tombstone of a purged message, 90 days |
 
 That includes `all` (everything but trash and spam), `unread`, `sent` and `drafts`, which only core puts on, so those
@@ -160,11 +160,11 @@ much as in a transaction. The code is [`byaddress`](../../../internal/kernel/bya
   none. So mail that came by Bcc or a mailing list isn't under your own address, and a forged one is under the
   address that it claims.
 - **There can be rows of a message that was never stored,** if the transaction failed for good. And if two first deliveries
-  of one message come at once, both write rows, each with its own time, and only one stores the message. Whoever reads
-  them looks up each message, and leaves out a row with no message or with another time than the message has. So a page can have
-  fewer than it might.
+  of one message come at once, both write rows, and only one stores the message. So the key has the hash of the envelope
+  that the row is of. Whoever reads the rows looks up each message, and leaves out a row of any envelope but the one
+  that the message's row names. So a page can have fewer than it might.
 - **The stored envelope comes before them,** so every row can be found again from the envelopes under the message's prefix
-  in `mail/`, by their addresses and `sortAt`. Whatever removes a message's files has to remove these rows first: [a
+  in `mail/`, by their names, addresses and `sortAt`. Whatever removes a message's files has to remove these rows first: [a
   purge](#deleting-for-good) (9.3), and the sweep that clears the uploads of messages that were never stored (6.5).
 - **Another delivery of a message that is there writes none,** as what the message says stays as it was.
 - **An address of over 1,024 bytes is hashed,** as DynamoDB takes 2,048 for a key. Its key is then

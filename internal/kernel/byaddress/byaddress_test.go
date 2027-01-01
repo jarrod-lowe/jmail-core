@@ -1,6 +1,8 @@
 package byaddress
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"net/http"
 	"slices"
@@ -29,6 +31,12 @@ func with(minute int, participants ...contract.Participant) contract.Envelope {
 	return contract.Envelope{SortAt: start.Add(time.Duration(minute) * time.Minute), Participants: participants}
 }
 
+// nameOf is a name for the stored envelope, which goes by what is in it, as intake's does.
+func nameOf(e contract.Envelope) string {
+	hash := sha256.Sum256(fmt.Append(nil, e))
+	return ".envelope-" + hex.EncodeToString(hash[:])
+}
+
 type world struct {
 	*testing.T
 	client *dynamodb.Client
@@ -42,14 +50,15 @@ func newWorld(t *testing.T) world {
 // add writes the rows of a message, and the message too if it is stored.
 func (w world) add(message string, stored bool, e contract.Envelope) {
 	w.Helper()
-	if err := Add(w.Context(), w.client, "main", "a1", message, e, 3); err != nil {
+	name := nameOf(e)
+	if err := Add(w.Context(), w.client, "main", "a1", message, name, e, 3); err != nil {
 		w.Fatal(err)
 	}
 	if !stored {
 		return
 	}
 	row := rows.MessageKey("a1", message)
-	row["thread"], row["sortAt"] = rows.Text("thread-of-"+message), rows.Text(e.SortAt.Format(time.RFC3339Nano))
+	row["thread"], row["envelope"] = rows.Text("thread-of-"+message), rows.Text(name)
 	if err := rows.PutAll(w.Context(), w.client, "main", []rows.Item{row}); err != nil {
 		w.Fatal(err)
 	}
@@ -86,6 +95,9 @@ func TestAnAddressHasOneRowForAMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := Message{ID: "m1", Thread: "thread-of-m1", At: start, Roles: []contract.Role{contract.RoleTo, contract.RoleFrom}, Vectors: 3}
+	for i := range page.Messages {
+		page.Messages[i].envelope = ""
+	}
 	if len(page.Messages) != 1 || fmt.Sprint(page.Messages[0]) != fmt.Sprint(want) {
 		t.Errorf("the page is %+v, not %+v", page, want)
 	}
@@ -141,18 +153,61 @@ func TestAPageThatIsJustFull(t *testing.T) {
 	}
 }
 
-// Of two first deliveries at once, each writes its rows, with a time of its own. Only one of them stores the message.
-func TestAMessageHasOnlyTheTimeThatItWasStoredWith(t *testing.T) {
-	w := newWorld(t)
-	w.add("m1", false, with(0, is(contract.RoleFrom, "sam")))
-	w.add("m1", true, with(1, is(contract.RoleFrom, "sam")))
-	w.add("m1", false, with(2, is(contract.RoleFrom, "sam")))
-	page, err := Read(t.Context(), w.client, "main", "a1", address("sam"), false, "")
-	if err != nil {
-		t.Fatal(err)
+// Of two first deliveries at once, each writes its rows, and only one of them stores the message. The other's rows count for
+// nothing, whichever came last, and whatever is in them.
+func TestAMessageIsAsItsStoredEnvelopeSays(t *testing.T) {
+	stored := with(1, is(contract.RoleFrom, "sam"), is(contract.RoleTo, "kim"))
+	for name, lost := range map[string]contract.Envelope{
+		"another time":    with(0, is(contract.RoleFrom, "sam"), is(contract.RoleTo, "kim")),
+		"other roles":     with(1, is(contract.RoleTo, "sam"), is(contract.RoleFrom, "kim")),
+		"other addresses": with(1, is(contract.RoleFrom, "pat"), is(contract.RoleTo, "kim")),
+	} {
+		for _, lostIsLast := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, last is %t", name, lostIsLast), func(t *testing.T) {
+				w := newWorld(t)
+				if !lostIsLast {
+					w.add("m1", false, lost)
+				}
+				w.add("m1", true, stored)
+				if lostIsLast {
+					w.add("m1", false, lost)
+				}
+				for _, c := range []struct {
+					name     string
+					onlyFrom bool
+					want     []string
+				}{
+					{"sam", false, []string{"m1"}}, {"sam", true, []string{"m1"}},
+					{"kim", false, []string{"m1"}}, {"kim", true, nil}, {"pat", false, nil},
+				} {
+					if ids, _ := w.all(address(c.name), c.onlyFrom); !slices.Equal(ids, c.want) {
+						t.Errorf("%s has %v, not %v", c.name, ids, c.want)
+					}
+				}
+			})
+		}
 	}
-	if len(page.Messages) != 1 || !page.Messages[0].At.Equal(start.Add(time.Minute)) {
-		t.Errorf("the page is %+v", page)
+}
+
+// A page can end between the rows of two envelopes of one message. The next page has the message then.
+func TestAPageThatEndsInsideAMessage(t *testing.T) {
+	for _, swapped := range []bool{false, true} { // so that the stored one comes first once, and last once
+		w := newWorld(t)
+		one, other := with(0, is(contract.RoleTo, "sam")), with(0, is(contract.RoleTo, "sam"), is(contract.RoleTo, "kim"))
+		if swapped {
+			one, other = other, one
+		}
+		w.add("m000", true, one)
+		w.add("m000", false, other)
+		want := []string{"m000"}
+		for n := 1; n < pageSize; n++ {
+			id := fmt.Sprintf("m%03d", n)
+			w.add(id, true, with(n, is(contract.RoleTo, "sam")))
+			want = append([]string{id}, want...)
+		}
+		if ids, pages := w.all(address("sam"), false); !slices.Equal(ids, want) || pages != 2 {
+			t.Errorf("on %d pages there are %v", pages, ids)
+		}
 	}
 }
 
@@ -202,7 +257,7 @@ func TestErrorsHaveNoAddress(t *testing.T) {
 	})
 	client := dynamodb.NewFromConfig(server.Config())
 	_, reading := Read(t.Context(), client, "main", "a1", address("sam"), false, "")
-	for _, err := range []error{reading, Add(t.Context(), client, "main", "a1", "m1", with(0, is(contract.RoleFrom, "sam")), 1)} {
+	for _, err := range []error{reading, Add(t.Context(), client, "main", "a1", "m1", ".envelope-aa", with(0, is(contract.RoleFrom, "sam")), 1)} {
 		if err == nil || strings.Contains(err.Error(), "sam") || !strings.Contains(err.Error(), "ValidationException") {
 			t.Errorf("the error is %v", err)
 		}
