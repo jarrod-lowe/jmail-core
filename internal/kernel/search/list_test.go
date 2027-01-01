@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jarrod-lowe/jmail-core/contract"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/byaddress"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/intake"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/searchindex"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/threads/threadstest"
@@ -145,6 +146,45 @@ func TestAListReadsOnlySoMuch(t *testing.T) {
 	}
 	if lists := w.goOn(senders("sam")); len(lists) != 2 || len(lists[1]) != 10 {
 		t.Errorf("there are %d lists", len(lists))
+	}
+}
+
+// One sender can have no page left to read while another has newer messages waiting. Those still come, or whoever goes on from
+// where the list stopped would never see them.
+func TestAListThatStopsGivesAllThatIsNewer(t *testing.T) {
+	ago := func(seconds int) time.Time { return late.Add(-time.Duration(seconds) * time.Second) }
+	for name, c := range map[string]struct {
+		since, back time.Time
+		want        int
+	}{
+		"stopped":                  {time.Time{}, ago(99), 2},
+		"nothing left in its time": {ago(60), time.Time{}, 2},
+	} {
+		n := &newest{
+			filter: searchindex.Filter{Since: c.since}, had: map[string]bool{}, pages: maxPages,
+			senders: []*sender{
+				{read: true, more: true, next: "older", nextAt: ago(100)},
+				{page: []byaddress.Message{{ID: "a", At: ago(10)}, {ID: "b", At: ago(50)}, {ID: "c", At: ago(200)}}},
+			},
+		}
+		if got, err := n.take(t.Context(), 100); err != nil || len(got) != c.want || !n.backTo.Equal(c.back) {
+			t.Errorf("%s: it gives %v back to %s, with the error %v", name, got, n.backTo, err)
+		}
+	}
+}
+
+// Pages that turn out to be empty can use up what may be read. Every sender has its first page all the same, as nobody would
+// know otherwise how new its messages are.
+func TestAListReadsSomethingOfEachSender(t *testing.T) {
+	w := newWorld(t)
+	kims, cutoff := w.storeFrom(late, "kim"), late.Add(-time.Hour)
+	n := w.search.newest(senders("sam", "kim"))
+	n.pages = maxPages - 1
+	sams := n.senders[0]
+	sams.read, sams.next, sams.nextAt = true, byaddress.Before(cutoff), cutoff
+	got, err := n.take(t.Context(), 100)
+	if err != nil || len(got) != 1 || got[0].ID != kims.MessageID || !n.backTo.Equal(cutoff.Truncate(time.Second).Add(time.Second)) {
+		t.Errorf("it gives %v back to %s, with the error %v", got, n.backTo, err)
 	}
 }
 
