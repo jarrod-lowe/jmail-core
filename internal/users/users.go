@@ -188,6 +188,23 @@ func find(ctx context.Context, client *dynamodb.Client, table string, l Login) (
 	return Created{}, ErrNobody
 }
 
+// Accounts gives the IDs of all accounts.
+func Accounts(ctx context.Context, client *dynamodb.Client, table string) ([]string, error) {
+	found, err := partition(ctx, client, table, accountList)
+	if err != nil {
+		return nil, fmt.Errorf("read which accounts there are: %w", err)
+	}
+	ids := make([]string, len(found))
+	for i, row := range found {
+		id, ok := row[rows.SK].(*types.AttributeValueMemberS)
+		if !ok {
+			return nil, errors.New("the row of an account has no ID")
+		}
+		ids[i] = id.Value
+	}
+	return ids, nil
+}
+
 // newID is random, with small letters and digits only, as it becomes part of the names of rows and files.
 func newID() string { return strings.ToLower(rand.Text()) }
 

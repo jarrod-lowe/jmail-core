@@ -40,8 +40,11 @@ func listDefaultRules(t *testing.T) defaultRules {
 // This needs no made-up rows, and so no account.
 func TestCoreListDefaultRules(t *testing.T) {
 	got := listDefaultRules(t)
-	if len(got.Lists) != 1 || got.Lists[0].When != "message.arrives" || len(got.Lists[0].Rules) == 0 {
-		t.Error("there are no default rules for a message that arrives")
+	if len(got.Lists) != 2 || got.Lists[0].When != "message.arrives" || got.Lists[1].When != "time.comes" {
+		t.Fatal("the lists aren't those of the two events")
+	}
+	if len(got.Lists[0].Rules) == 0 || len(got.Lists[1].Rules) == 0 {
+		t.Error("an event has no default rules")
 	}
 }
 

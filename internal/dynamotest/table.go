@@ -150,11 +150,11 @@ func (t *Table) query(r Request) (int, string) {
 		slices.Reverse(items)
 	}
 	if start := r.Body["ExclusiveStartKey"]; start != nil {
-		after := slices.IndexFunc(items, func(item row) bool { return keyOf(item) == keyOf(start) })
-		if after < 0 {
-			return t.unknown("a page after a row that isn't there")
-		}
-		items = items[after+1:]
+		// That row may have been removed since.
+		items = slices.DeleteFunc(items, func(item row) bool {
+			order := strings.Compare(keyOf(item), keyOf(start))
+			return order == 0 || (order < 0) == (r.Body["ScanIndexForward"] != false)
+		})
 	}
 	answer := row{}
 	if limit, ok := r.Body["Limit"].(float64); ok && len(items) >= int(limit) {

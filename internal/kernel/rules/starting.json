@@ -56,5 +56,12 @@
       {"run": "thread", "args": {"thread": {"ref": "message.thread"}}},
       {"if": ["thread.place", "is", [{"id": "archive"}, {"id": "trash"}]]},
       {"do": "moveThread", "args": {"thread": {"ref": "message.thread"}, "place": {"id": "inbox"}}}
+    ]},
+  {"id": "its-time", "rev": 1, "when": "time.comes", "name": "Its time",
+    "description": "A thread that you put off comes back on its day.",
+    "steps": [
+      {"run": "thread", "args": {"thread": {"ref": "trigger.thread"}}},
+      {"if": ["thread.next", "exists"]},
+      {"do": "moveThread", "args": {"thread": {"ref": "trigger.thread"}, "place": {"ref": "thread.next"}}}
     ]}
 ]

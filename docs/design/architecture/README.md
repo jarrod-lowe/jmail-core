@@ -50,7 +50,8 @@ flowchart LR
     S3[(S3 files)]
     BUS[EventBridge bus<br/>events]
     ENR[λ enrich<br/>search, summaries]
-    JOB[λ jobs<br/>purge, export, setup]
+    CLK[λ clock<br/>hourly]
+    JOB[λ jobs<br/>timers, purge, export]
     VEC[(S3 Vectors)]
   end
   CL[Clients]
@@ -70,6 +71,7 @@ flowchart LR
   DDB -->|stream, rdk's relay| BUS
   BUS --> ENR --> VEC
   BUS --> JOB
+  CLK -->|a job for each account| JOB
   BUS -.->|action.requested, message.purged| EM
   API -.->|nudge: changed IDs| CL
 ```
@@ -145,7 +147,7 @@ jmail-core/
   internal/
     kernel/     protocol, auth, commit, files, events, type registry
     features/   threads, labels, rules, people, search, summaries, uploads, accounts, actions
-  handlers/     api, clients, ingest, enrich, jobs
+  handlers/     api, clients, ingest, enrich, clock, jobs
   rdk/          rdk's definitions. rdk makes the Terraform and pipeline, in rdk-managed/
 jmail-email/
   internal/     parse, charset, sanitise, clean, threadkeys (later: build, send)
@@ -180,10 +182,15 @@ All Go on `provided.al2023`, arm64, no VPC.
 | core | `may-listen` | AppSync Events, when somebody starts to listen | Decides [who hears of an account's changes](PROTOCOL.md#live-updates). It reads who has which account, and nothing else |
 | core | `ingest` | HTTP API `/sys/v1/*`, IAM | Apart from `api` so a bad `api` release can't stop mail |
 | core | `enrich` | SQS `index`, SQS `summarise` | Embeds, writes vectors, writes summaries. So far (6.2) it has only `index`, makes the account's [search index](../SEARCH-DESIGN.md#the-index) if there is none, and logs the IDs |
-| core | `jobs` | SQS `jobs`, Scheduler, Step Functions | Purge, export, [rules for what you save](RULES.md#after-you-save-or-send), daily sweep |
+| core | `clock` | Scheduler, hourly | Puts a job for each account on `work` (6.25). It can read the accounts' IDs, and nothing else |
+| core | `jobs` | SQS `work`, Step Functions | [Timers](RULES.md#when-its-time-comes) so far (6.25). Later purge, export, [rules for what you save](RULES.md#after-you-save-or-send) and the daily sweep |
 | email | `receive` | SQS `received` | Parses, uploads, calls `ingest` |
 
-Seven: the five of the candidate, `clients` and `may-listen`. **0.3 adds `send` and `outcomes` to `jmail-email`.** RSS would bring one
+**`jobs` does each job with credentials for only the account that its message names.** That is why `clock` is apart from it (6.25):
+with rdk, a function that has such limits has no others to send to a queue with. That the Scheduler starts `jobs` is
+**superseded**, and so is the queue's name, `jobs`, as in rdk no two things have the same one.
+
+Eight: the five of the candidate, `clients`, `may-listen` and `clock`. **0.3 adds `send` and `outcomes` to `jmail-email`.** RSS would bring one
 `fetch`. Every queue has a dead-letter queue, five attempts, alarms on depth and age, and a
 `make redrive`.
 
@@ -354,7 +361,8 @@ until a type needs it.
 ## Cost
 
 **The events cost about $1.50 a month for each environment** (an estimate, 2027-01-01), however little mail there is. Nearly
-all of it is for alarms. That there is no new standing charge is **superseded**.
+all of it is for alarms. That there is no new standing charge is **superseded**. **Looking for timers each hour adds about
+$0.60** (an estimate, 2027-01-01), for six alarms.
 
 The candidate's estimate still holds as an order of size: about
 **$21–25 a month before AI for ten full accounts** (5 million messages), nearly all of it stored
@@ -524,7 +532,7 @@ Each check has [the starting rules](RULES.md#the-starting-rules) unchanged, unle
 | Contacts | `@shop.example` covers `mail.shop.example`, and not `evil-shop.example`. `@co.nz` and a shared host are refused |
 | Clearing up by rule | A build fails, then passes: its next step is done and the thread archived. An order from two senders: the same. With another open message in it, it stays |
 | Timers | A bill due in 2099, last year, on no date, or tomorrow with 3 days `before`: it is in `inbox`. A move by hand cancels a timer, one to the same place doesn't, and one that sets a timer keeps that one. An undo puts back both. However they race, a thread has one due row |
-| When its time comes | A thread in trash with a `next` is moved there, and not deleted. The list runs once for each thread, also when no rule moves it, when killed at every step, and after two days with no hourly job. A rule that breaks once is tried again, and the others notify once. A thread that "Its time" moves to trash stays there for its 30 days. After a restore, nothing in trash is deleted until timers are turned on again |
+| When its time comes | A thread in trash with a `next` is moved there, and not deleted. The list runs once for each thread, also when no rule moves it, when killed at every step, and after two days with no hourly job. If core fails once it is tried again, and the rules notify once. A thread that "Its time" moves to trash stays there for its 30 days. After a restore, nothing in trash is deleted until timers are turned on again |
 | After a thread moves | Trashed by hand, by a rule, by its timer, and as a new thread's first place: the list runs once, and the thread has a timer of 30 days. Set with the move, a timer stays. A rule there that moves the thread again doesn't start the list again. Made to fail, the move stands. "Keep for 30 days" made 60 and applied: threads already there go 60 days from then |
 | When a day starts | A thread due today is still waiting at 6:59 and back in `now` by 8:00, in the account's time zone, on the days the clocks change too. After a change of time zone or hour, waiting threads follow the new one, and none comes back twice |
 | Spam check | Mail from a contact skips it. Mail forged in a contact's name doesn't |

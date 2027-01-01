@@ -78,9 +78,11 @@ const (
 	YesNo   Kind = "yesNo"
 	Choice  Kind = "choice" // one of a few texts
 	About   Kind = "about"  // a contract.About, which only a module can give
+	// PlaceToMoveTo is a place that any thread can be moved to. So it is never one that needs a timer, as a Place can be.
+	PlaceToMoveTo Kind = "placeToMoveTo"
 )
 
-var kinds = []Kind{Message, Thread, Place, Labels, Text, Texts, Number, YesNo, Choice, About}
+var kinds = []Kind{Message, Thread, Place, Labels, Text, Texts, Number, YesNo, Choice, About, PlaceToMoveTo}
 
 var (
 	name = regexp.MustCompile(`^[a-z][A-Za-z0-9-]{0,39}$`)

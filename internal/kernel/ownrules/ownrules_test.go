@@ -97,7 +97,7 @@ func (w *world) lists() string {
 }
 
 func startingIDs() (ids []string) {
-	for _, r := range rules.Starting {
+	for _, r := range startingFor(Arrives) {
 		ids = append(ids, r.ID)
 	}
 	return ids
@@ -131,7 +131,7 @@ func TestAnAccountGetsItsCopyOnce(t *testing.T) {
 	if after := w.lists(); after != before {
 		t.Errorf("the copy is not what the lists said it would be:\n%s\n%s", before, after)
 	}
-	if n := len(w.stored()); n != len(ids)+1 {
+	if n := len(w.stored()); n != len(rules.Starting)+1 {
 		t.Errorf("there are %d rows", n)
 	}
 
@@ -180,7 +180,8 @@ func TestTheOrderAndWhatIsOff(t *testing.T) {
 		t.Errorf("those that run are %q", ids)
 	}
 	lists, err := Read(t.Context(), w.client, "main", account)
-	if err != nil || len(lists) != 1 || lists[0].When != Arrives || len(lists[0].Rules) != 4 || lists[0].Rules[1].IsOn() {
+	if err != nil || len(lists) != 2 || lists[0].When != Arrives || len(lists[0].Rules) != 4 || lists[0].Rules[1].IsOn() ||
+		lists[1].When != TimeComes || lists[1].Rules != nil {
 		t.Errorf("the lists are %+v, with the error %v", lists, err)
 	}
 

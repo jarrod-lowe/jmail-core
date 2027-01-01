@@ -4,10 +4,12 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/jarrod-lowe/jmail-core/contract"
@@ -26,10 +28,12 @@ import (
 // to. The change is saved only if each is still as it was, and there is room for these: see "Commits" in DATA-MODEL.md.
 const maxLooks = 2
 
-// placing is what the rules have decided so far about where a new message goes, in one attempt at the transaction.
+// placing is what the rules have decided so far about where a new message goes, in one attempt at the transaction. With the
+// rules for a thread whose time has come, it is about where that goes, and there is no message.
 type placing struct {
 	*delivery
 	tx     *commit.Tx
+	event  string // what the rules run on
 	finder *threading.Finder
 	own    []rules.Rule // the account's rules, for a message that came in
 	fresh  string       // the ID of a new thread, if the message starts one
@@ -37,6 +41,7 @@ type placing struct {
 	found  *threading.Found // where the message's keys lead, once a rule asked
 	thread string           // the one that the message is in, once a rule joined it to one
 	place  string           // the one that its thread is in, once it has one
+	next   string           // where its thread goes when its timer comes, if it has one
 	// The rules that decided, or core.
 	threadBy, placeBy string
 	read              bool // whether a rule marked the message read. Only one that came in can be unread
@@ -71,7 +76,7 @@ var (
 
 // placed runs the rules. Whatever they do, the message has a thread after it, and that a place.
 func (d *delivery) placed(ctx context.Context, tx *commit.Tx, finder *threading.Finder) (*placing, error) {
-	p := &placing{delivery: d, tx: tx, finder: finder, fresh: strings.ToLower(rand.Text()),
+	p := &placing{delivery: d, tx: tx, event: ownrules.Arrives, finder: finder, fresh: strings.ToLower(rand.Text()),
 		senderKind: d.envelope.SenderKind, labels: map[string]labelling{}, looked: map[string]bool{}}
 	if d.envelope.Direction == contract.DirectionIn { // the rules for one of the account's own come in step 11.7
 		var err error
@@ -108,7 +113,8 @@ func PlaceAgain(
 			envelope: envelopeOf(message), gave: resultsOf(message),
 		}
 		was := lists.Place(thread)
-		p := &placing{delivery: d, tx: tx, own: own, found: &threading.Found{Thread: id}, thread: id, place: was, again: true, looked: looked,
+		p := &placing{delivery: d, tx: tx, event: ownrules.Arrives, own: own, found: &threading.Found{Thread: id},
+			thread: id, place: was, next: nextOf(thread), again: true, looked: looked,
 			senderKind: d.envelope.SenderKind,
 			cut:        int64(len(list(message["participants"]))) < numberOf(message[participantCountName])}
 		crashed, err := p.runAll(ctx)
@@ -123,6 +129,37 @@ func PlaceAgain(
 		}
 	}
 	return thread, nil
+}
+
+// AtItsTime gives a thread's row as these rules of the account leave it, now that its timer has come. That timer is gone then,
+// also if no rule moved the thread. The change must have read the thread's row. A rule that has something unknown in it ends
+// there, and the others still count. But if the code crashes, this is an error, so that the thread doesn't lose its day.
+func AtItsTime(
+	ctx context.Context, tx *commit.Tx, own []rules.Rule, account, id string, thread rows.Item, at time.Time,
+) (rows.Item, error) {
+	d := &delivery{Intake: &Intake{account: account, now: func() time.Time { return at }}}
+	p := &placing{delivery: d, tx: tx, event: ownrules.TimeComes, thread: id, place: lists.Place(thread), next: nextOf(thread),
+		labels: map[string]labelling{}, looked: map[string]bool{}}
+	crashed, err := p.run(ctx, own, "")
+	if err != nil {
+		return nil, err
+	}
+	if crashed {
+		return nil, errors.New("the rules crashed")
+	}
+	thread = lists.WithTimer(thread, "")
+	if p.place != lists.Place(thread) {
+		thread = lists.Move(thread, p.place, p.placeBy, at.UnixMilli())
+	}
+	return p.withLabels(ctx, thread)
+}
+
+// nextOf is where a thread goes when its timer comes, or empty if it has none.
+func nextOf(thread rows.Item) string {
+	if timer := lists.TimerOf(thread); timer != nil {
+		return timer.Next
+	}
+	return ""
 }
 
 // PlaceAgainNeeds are the parts of a message's row that the modules of rules need.
@@ -169,17 +206,22 @@ func (p *placing) run(ctx context.Context, list []rules.Rule, by string) (crashe
 			crashed, err = true, nil
 		}
 	}()
-	return false, rules.Run(ctx, list, rules.Values{"message": rules.ID(p.message)},
+	trigger, isFor := rules.Values{"message": rules.ID(p.message)}, func([]string, string) bool { return true }
+	event, _ := ownrules.EventOf(p.event)
+	if p.event == ownrules.TimeComes { // and what isn't for that relies on there being a message
+		trigger, isFor = rules.Values{"thread": rules.ID(p.thread)}, slices.Contains[[]string]
+	}
+	return false, rules.Run(ctx, list, trigger,
 		func(_, name string, args rules.Values) (rules.Values, error) {
 			module := modules[name]
-			if module == nil {
+			if module == nil || !isFor(event.Modules, name) {
 				return nil, rules.ErrUnknown
 			}
 			return module(p, ctx, args)
 		},
 		func(rule, name string, args rules.Values) (rules.Values, error) {
 			action := actions[name]
-			if action == nil {
+			if action == nil || !isFor(event.Actions, name) {
 				return nil, rules.ErrUnknown
 			}
 			if by != "" {
@@ -307,6 +349,7 @@ func (p *placing) isFree(thread string) bool {
 //   - hasUnread: whether anything in it is unread, this message aside. When a move runs the rules again for messages that
 //     somebody hadn't seen, those count too, so that a rule that looks at this doesn't hide them.
 //   - onlyFrom: who all its mail is from, if that is sure and one address, this message aside.
+//   - next: the ID of the place where it goes when its timer comes. Only if it has one, which it loses when a rule moves it.
 func (p *placing) OfThread(ctx context.Context, args rules.Values) (rules.Values, error) {
 	thread := idOf(args["thread"])
 	if !p.mayLook(thread) {
@@ -317,12 +360,15 @@ func (p *placing) OfThread(ctx context.Context, args rules.Values) (rules.Values
 	if err != nil {
 		return nil, err
 	}
-	values, place := rules.Values{}, lists.Place(row)
+	values, place, next := rules.Values{}, lists.Place(row), nextOf(row)
 	if thread == p.thread {
-		place = p.place
+		place, next = p.place, p.next
 	}
 	if place != "" {
 		values["place"] = rules.ID(place)
+	}
+	if next != "" {
+		values["next"] = rules.ID(next)
 	}
 	if row != nil || thread == p.fresh {
 		values["id"] = rules.ID(thread)
@@ -336,10 +382,12 @@ func (p *placing) OfThread(ctx context.Context, args rules.Values) (rules.Values
 		unread, _ := row["unread"].(*types.AttributeValueMemberBOOL)
 		values["labels"], values["hasUnread"] = on, unread != nil && unread.Value
 	}
-	// A rule compares only the text, and not its capitals. So an address that would only look the same isn't given.
+	// A rule compares only the text, and not its capitals. So an address that would only look the same as the message's sender
+	// isn't given.
 	from, _ := p.sender()
 	only := addressOf(row[onlyFrom])
-	if row[onlyFrom] != nil && only.Kind == from.Kind && (only.Value == from.Value || !strings.EqualFold(only.Value, from.Value)) {
+	misleads := only.Kind != from.Kind || only.Value != from.Value && strings.EqualFold(only.Value, from.Value)
+	if row[onlyFrom] != nil && (p.event == ownrules.TimeComes || !misleads) {
 		values["onlyFrom"] = only.Value
 	}
 	return values, nil
@@ -359,7 +407,7 @@ func (p *placing) join(ctx context.Context, by string, args rules.Values) (rules
 		if thread != p.fresh && row == nil {
 			return nil, nil
 		}
-		p.thread, p.place, p.threadBy = thread, lists.Place(row), by
+		p.thread, p.place, p.next, p.threadBy = thread, lists.Place(row), nextOf(row), by
 	}
 	return rules.Values{"thread": rules.ID(p.thread)}, nil
 }
@@ -379,10 +427,14 @@ func (p *placing) toJoin(ctx context.Context, thread string) (rows.Item, error) 
 	return row, nil
 }
 
-// move takes thread and place. It puts the message's thread in the place, unless a rule above chose one.
+// move takes thread and place. It puts the thread that the rules run for in the place, unless a rule above chose one. In
+// another place it has no timer.
 func (p *placing) move(_ context.Context, by string, args rules.Values) (rules.Values, error) {
 	place := idOf(args["place"])
 	if p.placeBy == "" && p.thread != "" && idOf(args["thread"]) == p.thread && labels.IsPlace(place) {
+		if place != p.place {
+			p.next = ""
+		}
 		p.place, p.placeBy = place, by
 	}
 	return nil, nil
