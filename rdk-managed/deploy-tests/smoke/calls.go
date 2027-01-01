@@ -24,7 +24,7 @@ func Core(t testing.TB) CoreClient {
 }
 
 // LoggedInAs is a client that sends a token of the test login with each call that takes one:
-// PutBrowserRows CheckLimits PutMadeUpRows LinkFiles ListLabels CreateLabel DeleteLabel RenameLabel RestoreLabel GetContent ModifyMessages ListRules CreateRule DeleteRule ChangeRule ListThreads GetThread ModifyThreads ListDefaultRules Startup Words. It signs any others.
+// PutBrowserRows CheckLimits PutMadeUpRows LinkFiles ListLabels CreateLabel DeleteLabel RenameLabel RestoreLabel GetContent ModifyMessages ListRules CreateRule DeleteRule ChangeRule ListThreads GetThread ModifyThreads ListDefaultRules ListRuleParts Startup Words. It signs any others.
 func (c CoreClient) LoggedInAs(login deploytest.Login) CoreClient {
 	return CoreClient{c.client.LoggedInAs(login)}
 }
@@ -834,6 +834,33 @@ func (c CoreClient) ListDefaultRules(request CoreListDefaultRulesRequest) *deplo
 		Call:   "listDefaultRules",
 		Method: "GET",
 		Path:   "/v1/default-rules",
+		Query:  request.Query,
+		Header: request.Header,
+		Login:  true,
+	})
+}
+
+// CoreListRulePartsRequest is a request for listRuleParts.
+type CoreListRulePartsRequest struct {
+	Query  url.Values
+	Header http.Header
+}
+
+// ListRuleParts sends GET /v1/rule-parts. The call takes a login token of people with the scope api: see LoggedInAs.
+//
+// This is for an editor of rules, which needs no lists of its own. It has the events, modules, actions, comparisons and kinds
+// of value, and core checks a rule with the same lists when it is saved. It is the same for everyone, and only a release
+// changes it. Names come in the language that is asked for, and are filled as those of `words` are.
+//
+// A client may keep the reply, and has to ask whether it is still current before each use. A request with the `ETag` of the
+// reply that it has, in `If-None-Match`, gets a 304 if so. A browser does that by itself. Startup gives the `version` too.
+//
+// Any login may ask, also one with no account.
+func (c CoreClient) ListRuleParts(request CoreListRulePartsRequest) *deploytest.Reply {
+	return c.client.Send(deploytest.Request{
+		Call:   "listRuleParts",
+		Method: "GET",
+		Path:   "/v1/rule-parts",
 		Query:  request.Query,
 		Header: request.Header,
 		Login:  true,

@@ -63,11 +63,16 @@ func (h *Handler) Startup(
 	if err != nil {
 		return nil, err
 	}
+	ruleParts, err := h.rulePartsVersion()
+	if err != nil {
+		return nil, err
+	}
 	return api.Startup200{Body: api.Startup{
 		User:     api.User{Id: user.ID, Name: user.Name},
 		Accounts: accounts, Places: places(), Types: messageTypes(manifests),
 		Words:        api.WordsVersion{Version: api.WordsStamp(version), Languages: all.Languages()},
 		DefaultRules: api.DefaultRulesVersion{Version: api.DefaultRulesStamp(defaults)},
+		RuleParts:    api.RulePartsVersion{Version: ruleParts},
 	}}, nil
 }
 

@@ -901,6 +901,103 @@
       ],
       "type": "object"
     },
+    "reply.ListRuleParts200": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.RuleParts"
+        },
+        "CacheControl": {
+          "enum": [
+            "private, no-cache"
+          ],
+          "type": "string"
+        },
+        "ETag": {
+          "pattern": "^\"[0-9a-f]{16}\"$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ETag",
+        "CacheControl",
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ListRuleParts304": {
+      "properties": {
+        "CacheControl": {
+          "enum": [
+            "private, no-cache"
+          ],
+          "type": "string"
+        },
+        "ETag": {
+          "pattern": "^\"[0-9a-f]{16}\"$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ETag",
+        "CacheControl"
+      ],
+      "type": "object"
+    },
+    "reply.ListRuleParts400": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ListRuleParts401": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ListRuleParts403": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ListRuleParts429": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ListRuleParts500": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
     "reply.ListRules200": {
       "properties": {
         "Body": {
@@ -1748,6 +1845,24 @@
       },
       "required": [
         "Acct"
+      ],
+      "type": "object"
+    },
+    "request.ListRuleParts": {
+      "properties": {
+        "IfNoneMatch": {
+          "maxLength": 1000,
+          "pattern": "^[ -~]{1,1000}$",
+          "type": "string"
+        },
+        "Lang": {
+          "maxLength": 64,
+          "pattern": "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "Lang"
       ],
       "type": "object"
     },
@@ -2969,6 +3084,34 @@
       ],
       "type": "object"
     },
+    "schema.RuleArgument": {
+      "properties": {
+        "key": {
+          "maxLength": 40,
+          "pattern": "^[a-z][A-Za-z0-9]{0,39}$",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/schema.RuleKindName"
+        },
+        "name": {
+          "$ref": "#/$defs/schema.RulePhrase"
+        },
+        "needed": {
+          "type": "boolean"
+        },
+        "values": {
+          "$ref": "#/$defs/schema.RuleChoices"
+        }
+      },
+      "required": [
+        "key",
+        "name",
+        "kind",
+        "needed"
+      ],
+      "type": "object"
+    },
     "schema.RuleChange": {
       "additionalProperties": false,
       "minProperties": 1,
@@ -2994,14 +3137,172 @@
       },
       "type": "object"
     },
+    "schema.RuleChoice": {
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/schema.RulePhrase"
+        },
+        "value": {
+          "maxLength": 40,
+          "pattern": "^[a-z][A-Za-z0-9]{0,39}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "value",
+        "name"
+      ],
+      "type": "object"
+    },
+    "schema.RuleChoices": {
+      "items": {
+        "$ref": "#/$defs/schema.RuleChoice"
+      },
+      "type": "array"
+    },
+    "schema.RuleComparison": {
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/schema.RuleComparisonName"
+        },
+        "name": {
+          "$ref": "#/$defs/schema.RulePhrase"
+        },
+        "takesValues": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "takesValues"
+      ],
+      "type": "object"
+    },
+    "schema.RuleComparisonName": {
+      "maxLength": 40,
+      "pattern": "^[a-z][A-Za-z]{0,39}$",
+      "type": "string"
+    },
     "schema.RuleDescription": {
       "maxLength": 500,
       "type": "string"
+    },
+    "schema.RuleEvent": {
+      "properties": {
+        "about": {
+          "$ref": "#/$defs/schema.RulePhrase"
+        },
+        "actions": {
+          "items": {
+            "maxLength": 40,
+            "pattern": "^[a-z][A-Za-z0-9]{0,39}$",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "gives": {
+          "items": {
+            "$ref": "#/$defs/schema.RuleValue"
+          },
+          "type": "array"
+        },
+        "id": {
+          "$ref": "#/$defs/schema.RuleTrigger"
+        },
+        "modules": {
+          "items": {
+            "maxLength": 40,
+            "pattern": "^[a-z][A-Za-z0-9-]{0,39}$",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "$ref": "#/$defs/schema.RulePhrase"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "about",
+        "gives",
+        "modules",
+        "actions"
+      ],
+      "type": "object"
     },
     "schema.RuleId": {
       "maxLength": 40,
       "pattern": "^[a-z][a-z0-9_-]{0,39}$",
       "type": "string"
+    },
+    "schema.RuleKind": {
+      "properties": {
+        "compare": {
+          "items": {
+            "$ref": "#/$defs/schema.RuleComparisonName"
+          },
+          "type": "array"
+        },
+        "kind": {
+          "$ref": "#/$defs/schema.RuleKindName"
+        },
+        "listOf": {
+          "$ref": "#/$defs/schema.RuleKindName"
+        },
+        "refs": {
+          "items": {
+            "$ref": "#/$defs/schema.RuleKindName"
+          },
+          "type": "array"
+        },
+        "written": {
+          "$ref": "#/$defs/schema.RuleWritten"
+        }
+      },
+      "required": [
+        "kind",
+        "compare",
+        "refs"
+      ],
+      "type": "object"
+    },
+    "schema.RuleKindName": {
+      "maxLength": 40,
+      "pattern": "^[a-z][A-Za-z]{0,39}$",
+      "type": "string"
+    },
+    "schema.RuleLimits": {
+      "properties": {
+        "bytes": {
+          "$ref": "#/$defs/int64",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "steps": {
+          "$ref": "#/$defs/int64",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "text": {
+          "$ref": "#/$defs/int64",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "values": {
+          "$ref": "#/$defs/int64",
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "steps",
+        "values",
+        "text",
+        "bytes"
+      ],
+      "type": "object"
     },
     "schema.RuleList": {
       "properties": {
@@ -3024,6 +3325,147 @@
     },
     "schema.RuleName": {
       "maxLength": 80,
+      "minLength": 1,
+      "type": "string"
+    },
+    "schema.RulePart": {
+      "properties": {
+        "about": {
+          "$ref": "#/$defs/schema.RulePhrase"
+        },
+        "gives": {
+          "items": {
+            "$ref": "#/$defs/schema.RuleValue"
+          },
+          "type": "array"
+        },
+        "id": {
+          "maxLength": 40,
+          "pattern": "^[a-z][A-Za-z0-9-]{0,39}$",
+          "type": "string"
+        },
+        "name": {
+          "$ref": "#/$defs/schema.RulePhrase"
+        },
+        "needsAny": {
+          "type": "boolean"
+        },
+        "takes": {
+          "items": {
+            "$ref": "#/$defs/schema.RuleArgument"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "about",
+        "takes",
+        "needsAny",
+        "gives"
+      ],
+      "type": "object"
+    },
+    "schema.RulePartName": {
+      "properties": {
+        "id": {
+          "maxLength": 40,
+          "pattern": "^[a-z][A-Za-z0-9-]{0,39}$",
+          "type": "string"
+        },
+        "name": {
+          "$ref": "#/$defs/schema.RulePhrase"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "type": "object"
+    },
+    "schema.RuleParts": {
+      "properties": {
+        "actions": {
+          "items": {
+            "$ref": "#/$defs/schema.RulePart"
+          },
+          "type": "array"
+        },
+        "comparisons": {
+          "items": {
+            "$ref": "#/$defs/schema.RuleComparison"
+          },
+          "type": "array"
+        },
+        "events": {
+          "items": {
+            "$ref": "#/$defs/schema.RuleEvent"
+          },
+          "type": "array"
+        },
+        "kinds": {
+          "items": {
+            "$ref": "#/$defs/schema.RuleKind"
+          },
+          "type": "array"
+        },
+        "lang": {
+          "pattern": "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$",
+          "type": "string"
+        },
+        "limits": {
+          "$ref": "#/$defs/schema.RuleLimits"
+        },
+        "modules": {
+          "items": {
+            "$ref": "#/$defs/schema.RulePart"
+          },
+          "type": "array"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/schema.RulePartName"
+          },
+          "type": "array"
+        },
+        "trigger": {
+          "$ref": "#/$defs/schema.RulePartName"
+        },
+        "version": {
+          "$ref": "#/$defs/schema.RulePartsStamp"
+        }
+      },
+      "required": [
+        "lang",
+        "version",
+        "steps",
+        "trigger",
+        "events",
+        "modules",
+        "actions",
+        "comparisons",
+        "kinds",
+        "limits"
+      ],
+      "type": "object"
+    },
+    "schema.RulePartsStamp": {
+      "pattern": "^[0-9a-f]{16}$",
+      "type": "string"
+    },
+    "schema.RulePartsVersion": {
+      "properties": {
+        "version": {
+          "$ref": "#/$defs/schema.RulePartsStamp"
+        }
+      },
+      "required": [
+        "version"
+      ],
+      "type": "object"
+    },
+    "schema.RulePhrase": {
       "minLength": 1,
       "type": "string"
     },
@@ -3115,6 +3557,64 @@
       "pattern": "^[a-z]+\\.[A-Za-z]+$",
       "type": "string"
     },
+    "schema.RuleValue": {
+      "properties": {
+        "about": {
+          "$ref": "#/$defs/schema.RulePhrase"
+        },
+        "key": {
+          "maxLength": 40,
+          "pattern": "^[a-z][A-Za-z0-9]{0,39}$",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/schema.RuleKindName"
+        },
+        "name": {
+          "$ref": "#/$defs/schema.RulePhrase"
+        },
+        "values": {
+          "$ref": "#/$defs/schema.RuleChoices"
+        }
+      },
+      "required": [
+        "key",
+        "name",
+        "about",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "schema.RuleWritten": {
+      "properties": {
+        "as": {
+          "maxLength": 40,
+          "pattern": "^[a-z][A-Za-z]{0,39}$",
+          "type": "string"
+        },
+        "ids": {
+          "items": {
+            "$ref": "#/$defs/schema.RulePartName"
+          },
+          "type": "array"
+        },
+        "no": {
+          "$ref": "#/$defs/schema.RulePhrase"
+        },
+        "of": {
+          "maxLength": 40,
+          "pattern": "^[a-z][A-Za-z]{0,39}$",
+          "type": "string"
+        },
+        "yes": {
+          "$ref": "#/$defs/schema.RulePhrase"
+        }
+      },
+      "required": [
+        "as"
+      ],
+      "type": "object"
+    },
     "schema.SenderKind": {
       "enum": [
         "person",
@@ -3142,6 +3642,9 @@
           },
           "type": "array"
         },
+        "ruleParts": {
+          "$ref": "#/$defs/schema.RulePartsVersion"
+        },
         "types": {
           "items": {
             "$ref": "#/$defs/schema.MessageType"
@@ -3161,7 +3664,8 @@
         "places",
         "types",
         "words",
-        "defaultRules"
+        "defaultRules",
+        "ruleParts"
       ],
       "type": "object"
     },

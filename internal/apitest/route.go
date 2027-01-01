@@ -67,8 +67,10 @@ func Route[Request, Reply, Limits any](
 		if body := value.FieldByName("Body"); body.IsValid() {
 			out.Body = body.Interface()
 		}
-		if header := value.FieldByName("CacheControl"); header.IsValid() {
-			out.Headers = []httpapi.Header{{Name: "Cache-Control", Field: "CacheControl", Value: header.Interface()}}
+		for field, name := range map[string]string{"CacheControl": "Cache-Control", "ETag": "ETag"} {
+			if header := value.FieldByName(field); header.IsValid() {
+				out.Headers = append(out.Headers, httpapi.Header{Name: name, Field: field, Value: header.Interface()})
+			}
 		}
 		return out, nil
 	}

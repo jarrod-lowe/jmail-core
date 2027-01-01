@@ -182,7 +182,7 @@ func partition(r dynamotest.Request) string {
 	return text
 }
 
-func newHandler(t *testing.T) *Handler {
+func newHandler(t testing.TB) *Handler {
 	t.Helper()
 	t.Setenv("MAIN_TABLE_NAME", "jmail-core-test-main")
 	t.Setenv("FILES_BUCKET_NAME", "made-up-files")

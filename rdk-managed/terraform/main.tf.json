@@ -189,13 +189,15 @@
         "https://d2y5ee6ylf3meu.cloudfront.net"
       ],
       "cors_reply_headers": [
-        "cache-control"
+        "cache-control",
+        "etag"
       ],
       "cors_request_headers": [
         "authorization",
         "content-type",
         "host",
-        "idempotency-key"
+        "idempotency-key",
+        "if-none-match"
       ],
       "description": "The /v1 API that every client uses",
       "document_function": "clients",
@@ -279,6 +281,12 @@
           "function": "clients"
         },
         "GET /v1/default-rules": {
+          "authorization": "JWT",
+          "function": "api",
+          "pool": "people",
+          "scope": "${module.people.scopes[\"api\"]}"
+        },
+        "GET /v1/rule-parts": {
           "authorization": "JWT",
           "function": "api",
           "pool": "people",

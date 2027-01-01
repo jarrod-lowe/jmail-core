@@ -262,7 +262,7 @@ type ErrorField struct {
 	// - `tooLong` and `tooMany`: it is over a limit
 	// - `reserved`: the ID means something else to core, and `taken`: another rule has it
 	// - `unknownEvent`: no rules run on that event yet
-	// - `unknownModule`, `unknownAction`, `unknownComparison`: there is none of that name
+	// - `unknownModule`, `unknownAction`, `unknownComparison`: there is none of that name, or rules for that event can't use it
 	// - `unknownArgument`: the module or the action doesn't take it
 	// - `unknownValue`: no step above gives a value of that name, and nor does the event
 	// - `wrongKind`: a value of that kind can't be there, or can't be compared like that

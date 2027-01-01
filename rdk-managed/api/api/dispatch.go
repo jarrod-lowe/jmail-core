@@ -443,6 +443,31 @@ func New(calls Calls, reader *limits.Reader[events.APIGatewayV2HTTPRequest]) (*h
 				return reply.replyListDefaultRules(), nil
 			},
 		},
+		"GET /v1/rule-parts": {
+			Name:  "listRuleParts",
+			Auth:  httpapi.Token,
+			Scope: "jmail-core/api",
+			Parameters: []httpapi.Parameter{
+				{Name: "lang", In: "query", Field: "Lang"},
+				{Name: "If-None-Match", In: "header", Field: "IfNoneMatch"},
+			},
+			Request: "request.ListRuleParts",
+			Call: func(ctx context.Context, in *httpapi.Input) (httpapi.Reply, error) {
+				var request ListRulePartsRequest
+				if err := in.Decode(&request); err != nil {
+					return httpapi.Reply{}, err
+				}
+				request.Caller = in.Login
+				reply, err := calls.ListRuleParts(ctx, request, in.Limits.(limits.Limits))
+				if err != nil {
+					return httpapi.Reply{}, err
+				}
+				if reply == nil {
+					return httpapi.Reply{}, errors.New("the method returned neither a reply nor an error")
+				}
+				return reply.replyListRuleParts(), nil
+			},
+		},
 		"GET /v1/startup": {
 			Name:    "startup",
 			Auth:    httpapi.Token,
