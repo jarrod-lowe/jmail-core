@@ -33,7 +33,7 @@ func TestThePlaces(t *testing.T) {
 	if want := []string{"inbox", "now", "listen", "desk", "think", "day", "archive", "trash", "spam"}; !slices.Equal(all, want) {
 		t.Errorf("the places are %q", all)
 	}
-	if want := []string{"inbox", "now", "listen", "desk", "think", "archive", "trash", "spam"}; !slices.Equal(byHand, want) {
+	if !slices.Equal(byHand, all) { // all of them, so far
 		t.Errorf("the places by hand are %q", byHand)
 	}
 	if places := Places(); !slices.EqualFunc(places, all, func(l Label, id string) bool { return l.ID == id }) {

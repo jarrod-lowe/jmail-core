@@ -31,7 +31,7 @@ func TestCoreStartupGivesThePlaces(t *testing.T) {
 		}
 		inList(t, p.ID, noThread)
 	}
-	if !can["inbox"] || !can["trash"] || !can["spam"] || can["day"] || len(can) != len(places) {
+	if !can["inbox"] || !can["trash"] || !can["spam"] || !can["day"] || len(can) != len(places) {
 		t.Error("the places aren't those that there are")
 	}
 }

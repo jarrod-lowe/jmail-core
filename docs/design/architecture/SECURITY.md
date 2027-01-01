@@ -150,6 +150,9 @@ Every Lambda has its own role, allowed only the calls it makes, by method and pa
 of an account. Only `api` and `ingest` may send those. No IAM policy can hold a sender to one account's channel, so there
 core's own code alone keeps accounts apart. A mistake in it could show somebody else a thread's ID, and nothing more.
 
+**`clock` may only read `ACCTS`, and send to one queue.** `jobs` takes each job from there, and does it with credentials for the rows
+of the account that the message names, and no other's. A message has the account's ID and the name of the task.
+
 So `receive`, which parses whatever strangers send, can add mail but can't read or rewrite any. **It can also replace
 email's manifest,** since a type [registers itself](TYPE-CONTRACT.md#1-registration) (2026-12-30). Someone who took it over
 could change email's words and settings, but never its `audience`, nor another type's manifest: AWS allows its role only

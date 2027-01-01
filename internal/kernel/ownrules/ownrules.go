@@ -24,8 +24,11 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
-// Arrives is the trigger of the rules for a message that arrives.
-const Arrives = "message.arrives"
+// The triggers of rules.
+const (
+	Arrives   = "message.arrives" // for each message that arrives
+	TimeComes = "time.comes"      // for each thread whose timer has come
+)
 
 // The names of the parts of the rows.
 const (

@@ -183,6 +183,29 @@ func TestCreateFails(t *testing.T) {
 	}
 }
 
+func TestAccounts(t *testing.T) {
+	client := dynamodb.NewFromConfig(dynamotest.NewTable(t, dynamotest.Faults{}).Config())
+	if ids, err := Accounts(t.Context(), client, "main"); err != nil || len(ids) != 0 {
+		t.Errorf("with none, it gives %q, with the error %v", ids, err)
+	}
+	var want []string
+	for _, name := range []string{"sam", "kim"} {
+		made, err := Create(t.Context(), client, "main", Login{"https://i.example", name}, name, rows.Settings{Name: name, Language: "en"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want = append(want, made.Accounts...)
+	}
+	slices.Sort(want)
+	if ids, err := Accounts(t.Context(), client, "main"); err != nil || !slices.Equal(ids, want) {
+		t.Errorf("it gives %q, and not %q, with the error %v", ids, want, err)
+	}
+	client = dynamodb.NewFromConfig(dynamotest.New(t, func(dynamotest.Request) (int, string) { return dynamotest.Denied() }).Config())
+	if _, err := Accounts(t.Context(), client, "main"); err == nil {
+		t.Error("it hides that it can't read them")
+	}
+}
+
 func TestOfFails(t *testing.T) {
 	for name, answer := range map[string]dynamotest.Answer{
 		"it may not read": func(dynamotest.Request) (int, string) { return dynamotest.Denied() },
