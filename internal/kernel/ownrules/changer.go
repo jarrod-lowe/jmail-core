@@ -10,6 +10,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/repeats"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
@@ -49,6 +50,9 @@ type Change struct {
 
 // Changer changes the rules of one account.
 type Changer struct {
+	// Types are what the types of message registered with, as a rule can use their variables. Create and Change need them.
+	Types []contract.Manifest
+
 	client         *dynamodb.Client
 	table, account string
 	user           string // the ID of the person who asks
@@ -87,7 +91,7 @@ func (c *Changer) Create(ctx context.Context, key string, r Rule, to Position) (
 		} else if repeat {
 			return a.find(r.ID)
 		}
-		found := mistakes(r)
+		found := mistakes(r, c.Types...)
 		if r.From != nil {
 			found = append(found, sourceMistakes(r)...)
 			if r, err = compared(r); err != nil {
@@ -143,7 +147,7 @@ func (c *Changer) Change(ctx context.Context, id string, with Change) (Rule, err
 				return Rule{}, err
 			}
 		}
-		found := mistakes(r)
+		found := mistakes(r, c.Types...)
 		if with.Steps == nil && (wasOn || !r.IsOn()) {
 			// Whatever is wrong with its steps, it can be moved, called something else and turned off.
 			found = slices.DeleteFunc(found, func(m Mistake) bool { return m.At != "" && m.At != "/name" })

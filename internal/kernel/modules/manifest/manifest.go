@@ -89,6 +89,11 @@ var (
 	key  = regexp.MustCompile(`^[a-z][A-Za-z0-9]{0,39}$`)
 )
 
+// IsReserved says whether no module can have this name, as values that none gives can have it in front.
+func IsReserved(name string) bool {
+	return slices.Contains([]string{"my", "trigger", "joinThread"}, name) || strings.HasPrefix(name, "my-")
+}
+
 // Check gives all that is wrong with a manifest, or nil.
 func (m Manifest) Check() error {
 	var found []error
@@ -96,7 +101,7 @@ func (m Manifest) Check() error {
 	if !name.MatchString(m.Module) {
 		wrong("the name isn't written as one is")
 	}
-	if slices.Contains([]string{"my", "trigger", "joinThread"}, m.Module) || strings.HasPrefix(m.Module, "my-") {
+	if IsReserved(m.Module) {
 		wrong("the name is taken")
 	}
 	if m.ContractVersion != Version {

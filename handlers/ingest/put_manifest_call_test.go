@@ -10,6 +10,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/apitest"
 	"github.com/jarrod-lowe/jmail-core/internal/dynamotest"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/modules"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/registry"
 	"github.com/jarrod-lowe/jmail-core/internal/madeup/madeuptype"
 )
@@ -65,8 +66,7 @@ func TestPutManifest(t *testing.T) {
 			http.StatusBadRequest, `{"error":{"kind":"invalidRequest","fields":[{"in":"body","name":""}]}}`, old,
 		},
 		"an unknown phrase": {
-			func(m *contract.Manifest) { m.Words["en"]["extra"] = "a" }, nil,
-			http.StatusBadRequest, `{"error":{"kind":"invalidRequest","fields":[{"in":"body","name":"/words/*"}]}}`, old, // rdk names no language
+			func(m *contract.Manifest) { m.Words["en"]["extra"] = "a" }, nil, http.StatusBadRequest, invalid("/words/en"), old,
 		},
 		// Rules of the contract that the API's document doesn't have.
 		"no English": {
@@ -78,6 +78,15 @@ func TestPutManifest(t *testing.T) {
 		},
 		"a language that there isn't": {
 			func(m *contract.Manifest) { m.Words["xx-YY"] = map[string]string{} }, nil, http.StatusBadRequest, invalid("/words/xx-YY"), old,
+		},
+		"variables": {withScan, nil, http.StatusNoContent, "", changed},
+		"a kind of variable that there isn't": {
+			func(m *contract.Manifest) { withScan(m); m.Variables[0].Kind = "thread" }, nil,
+			http.StatusBadRequest, `{"error":{"kind":"invalidRequest","fields":[{"in":"body","name":"/variables/0/kind"}]}}`, old,
+		},
+		"a variable without its name": {
+			func(m *contract.Manifest) { withScan(m); delete(m.Words["en"], contract.PhraseVariable("scan")) }, nil,
+			http.StatusBadRequest, invalid("/words/en/variable.scan"), old,
 		},
 		"a phrase without its placeholder": {
 			func(m *contract.Manifest) { m.Words["en"][contract.PhraseCount] = "Some" }, nil,
@@ -103,6 +112,33 @@ func TestPutManifest(t *testing.T) {
 				t.Errorf("core has %+v, with the error %v", kept, err)
 			}
 		})
+	}
+}
+
+// withScan gives the manifest a choice, and another icon to tell it by.
+func withScan(m *contract.Manifest) {
+	m.Icon, m.Variables = contract.IconEnvelope, []contract.Variable{{Key: "scan", Kind: contract.KindChoice, Values: []string{"clean"}}}
+	for name, phrase := range map[string]string{
+		contract.PhraseAbout: "What was found.", contract.PhraseVariable("scan"): "scan", contract.PhraseAboutVariable("scan"): "What a scan found.",
+		contract.PhraseValue("scan", "clean"): "clean",
+	} {
+		m.Words["en"][name] = phrase
+	}
+}
+
+// No type can have the name of a module of core's, or of something else that values have in front, whatever path it registers at.
+func TestTheNamesThatNoTypeCanHave(t *testing.T) {
+	names := []string{"my", "trigger", "joinThread"}
+	for _, m := range modules.All {
+		names = append(names, m.Module)
+	}
+	for _, name := range names {
+		body := manifestJSON(t, func(m *contract.Manifest) { m.Type = name })
+		caller := &limited{t: t, aws: dynamotest.NewTable(t, dynamotest.Faults{}).Config(), account: "a1"}
+		reply := sendOf(t, caller, putManifest, name, "a1", body)
+		if reply.Status != http.StatusBadRequest || !strings.Contains(reply.Body, `"/type"`) {
+			t.Errorf("registering %s gives %d %s", name, reply.Status, reply.Body)
+		}
 	}
 }
 
@@ -140,6 +176,8 @@ func TestTheBiggestManifestIsTaken(t *testing.T) {
 func TestTheDocumentHasTheContractsManifest(t *testing.T) {
 	sameSchema(t, "Manifest", contract.ManifestSchema(), func(want map[string]any) {
 		// What rdk can't check. TestPutManifest shows that core's code does.
-		without(t, want, "words", "propertyNames", "properties", "required")
+		words := without(t, want, "words", "propertyNames", "properties", "required")
+		phrases := without(t, map[string]any{"properties": words}, "additionalProperties", "propertyNames", "properties")
+		words["additionalProperties"] = phrases
 	})
 }

@@ -3,13 +3,16 @@ package api
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/apitest"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/threads/threadstest"
+	"github.com/jarrod-lowe/jmail-core/internal/madeup/madeuptype"
 	calls "github.com/jarrod-lowe/jmail-core/rdk-managed/api/api"
 )
 
@@ -27,7 +30,12 @@ func askRuleParts(t *testing.T, caller *member, language, has string) apitest.Re
 
 func partsIn(t *testing.T, language string) calls.RuleParts {
 	t.Helper()
-	reply := askRuleParts(t, &member{t: t}, language, "")
+	return partsFor(t, &member{t: t}, language)
+}
+
+func partsFor(t *testing.T, caller *member, language string) calls.RuleParts {
+	t.Helper()
+	reply := askRuleParts(t, caller, language, "")
 	var got calls.RuleParts
 	if err := json.Unmarshal([]byte(reply.Body), &got); reply.Status != http.StatusOK || err != nil {
 		t.Fatalf("the reply is %d: %v", reply.Status, err)
@@ -65,6 +73,73 @@ func TestRuleParts(t *testing.T) {
 	}
 }
 
+// typesAre is what types has for these manifests.
+func typesAre(t *testing.T, manifests ...contract.Manifest) map[string]string {
+	t.Helper()
+	types := map[string]string{}
+	for _, m := range manifests {
+		types[m.Type] = asJSON(t, m)
+	}
+	return types
+}
+
+// A type's variables are those of a module with its name, in the words that it registered with.
+func TestRulePartsOfATypeOfMessage(t *testing.T) {
+	madeUp := madeuptype.WithVariables("madeup")
+	madeUp.Words["mi"] = map[string]string{contract.PhraseName: "Īmēra", contract.PhraseAboutVariable("list"): "Te rārangi."}
+	caller := &member{t: t, types: typesAre(t, madeUp, madeuptype.Manifest("plain"), madeuptype.WithVariables("github"))}
+	without, parts := partsIn(t, "en"), partsFor(t, caller, "en")
+	if parts.Version == without.Version {
+		t.Error("the version is as it is without the type")
+	}
+	if len(parts.Modules) != len(without.Modules)+1 { // one that registered no variables has no module, nor has one with a name of core's
+		t.Fatalf("there are %d modules, and %d without the types", len(parts.Modules), len(without.Modules))
+	}
+	module := parts.Modules[len(without.Modules)]
+	if got := asJSON(t, module.Takes); module.Id != "madeup" || module.Name != "Made up" || module.About != "What was found out about a made-up message." ||
+		got != asJSON(t, without.Modules[slices.IndexFunc(without.Modules, func(m calls.RulePart) bool { return m.Id == "github" })].Takes) {
+		t.Errorf("the module is %+v", module)
+	}
+	if got, want := asJSON(t, module.Gives), `[{"key":"scan","name":"the scan","about":"The sentence on scan.","kind":"choice","values":[`+
+		`{"value":"clean","name":"it is clean"},{"value":"spam","name":"it is spam"},{"value":"virus","name":"it is virus"},`+
+		`{"value":"unsure","name":"it is unsure"},{"value":"unchecked","name":"it is unchecked"}]},`+
+		`{"key":"list","name":"the list","about":"The sentence on list.","kind":"text"},`+
+		`{"key":"size","name":"the size","about":"The sentence on size.","kind":"number"},`+
+		`{"key":"isUrgent","name":"the isUrgent","about":"The sentence on isUrgent.","kind":"yesNo"}]`; got != want {
+		t.Errorf("it gives %s, not %s", got, want)
+	}
+	if got := parts.Events[0].Modules; !slices.Equal(got, append(slices.Clone(without.Events[0].Modules), "madeup")) {
+		t.Errorf("a rule can run %v", got)
+	}
+	if got := parts.Events[1].Modules; slices.Contains(got, "madeup") { // there is no message then
+		t.Errorf("when a time comes, a rule can run %v", got)
+	}
+
+	maori := partsFor(t, caller, "mi").Modules[len(without.Modules)]
+	if maori.Name != "Īmēra" || maori.Gives[1].About != "Te rārangi." || maori.Gives[1].Name != "the list" {
+		t.Errorf("in te reo Māori, it is %+v", maori)
+	}
+
+	// A word in any language changes the version, and what isn't for rules doesn't.
+	for name, c := range map[string]struct {
+		change  func(*contract.Manifest)
+		changes bool
+	}{
+		"nothing":                 {func(*contract.Manifest) {}, false},
+		"the count":               {func(m *contract.Manifest) { m.Words["en"][contract.PhraseCount] = "{count, plural, one {#} other {#}}" }, false},
+		"a sentence in te reo":    {func(m *contract.Manifest) { m.Words["mi"][contract.PhraseAbout] = "He kōrero." }, true},
+		"a language with a value": {func(m *contract.Manifest) { m.Words["fr"] = map[string]string{"variable.scan.clean": "propre"} }, true},
+		"one value fewer":         {func(m *contract.Manifest) { m.Variables = m.Variables[:3] }, true},
+	} {
+		changed := madeuptype.WithVariables("madeup")
+		changed.Words["mi"] = maps.Clone(madeUp.Words["mi"])
+		c.change(&changed)
+		if got := partsFor(t, &member{t: t, types: typesAre(t, changed)}, "en").Version; (got != parts.Version) != c.changes {
+			t.Errorf("with a change of %s, the version is %s, where it was %s", name, got, parts.Version)
+		}
+	}
+}
+
 func asJSON(t *testing.T, value any) string {
 	t.Helper()
 	data, err := json.Marshal(value)
@@ -90,11 +165,11 @@ func TestRulePartsThatTheClientHas(t *testing.T) {
 
 func TestRulePartsHaveTheVersionThatStartupGives(t *testing.T) {
 	var startup calls.Startup
-	caller := &member{t: t, accounts: []string{"a1"}, types: twoTypes(t)}
+	caller := &member{t: t, accounts: []string{"a1"}, types: typesAre(t, madeuptype.WithVariables("madeup"))}
 	if err := json.Unmarshal([]byte(send(t, caller, getStartup, claims()).Body), &startup); err != nil {
 		t.Fatal(err)
 	}
-	if got := partsIn(t, "en").Version; got == "" || got != startup.RuleParts.Version {
+	if got := partsFor(t, caller, "en").Version; got == "" || got != startup.RuleParts.Version {
 		t.Errorf("the version is %q, and %q in startup", got, startup.RuleParts.Version)
 	}
 }
@@ -103,7 +178,7 @@ func TestTheVersionOfRulePartsChangesWithAName(t *testing.T) {
 	h := newHandler(t)
 	version := func() calls.RulePartsStamp {
 		t.Helper()
-		v, err := h.rulePartsVersion()
+		v, err := h.rulePartsVersion(nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -201,17 +276,18 @@ func TestRulePartsForWhenTimeComes(t *testing.T) {
 
 // Each thing that the reply offers for an event can be saved in a rule.
 func TestWhatIsOfferedCanBeSaved(t *testing.T) {
+	types := typesAre(t, madeuptype.WithVariables("madeup")) // as what a type brings is offered too
 	for i, least := range []int{100, 20} {
-		event := partsIn(t, "en").Events[i]
-		t.Run(string(event.Id), func(t *testing.T) { canBeSaved(t, event, least) })
+		event := partsFor(t, &member{t: t, types: types}, "en").Events[i]
+		t.Run(string(event.Id), func(t *testing.T) { canBeSaved(t, event, types, least) })
 	}
 }
 
-// canBeSaved tries all that is offered for this event, which is at least so many steps.
-func canBeSaved(t *testing.T, event calls.RuleEvent, least int) {
+// canBeSaved tries all that is offered for this event with these types, which is at least so many steps.
+func canBeSaved(t *testing.T, event calls.RuleEvent, types map[string]string, least int) {
 	t.Helper()
 	w := threadstest.New(t, "a1")
-	parts := partsIn(t, "en")
+	parts := partsFor(t, &member{t: t, types: types}, "en")
 	notFor := func(ids []string) func(calls.RulePart) bool {
 		return func(p calls.RulePart) bool { return !slices.Contains(ids, p.Id) }
 	}
@@ -272,7 +348,9 @@ func canBeSaved(t *testing.T, event calls.RuleEvent, least int) {
 	}
 	save := func(n int, steps []map[string]any) apitest.Reply {
 		body := asJSON(t, map[string]any{"id": fmt.Sprintf("r%d", n), "when": event.Id, "name": "Mine", "position": map[string]any{"at": "last"}, "steps": steps})
-		return ruleCall(t, w, postRule, "", fmt.Sprintf("k%d", n), body)
+		caller := newReader(t, w)
+		caller.types = types
+		return ruleCallAs(t, caller, "a1", postRule, "", fmt.Sprintf("k%d", n), body)
 	}
 	room := int(e.Limits.Steps) - len(above)
 	n := 0
@@ -295,14 +373,14 @@ func BenchmarkRuleParts(b *testing.B) {
 	h := newHandler(b)
 	b.Run("version", func(b *testing.B) {
 		for b.Loop() {
-			if _, err := h.rulePartsVersion(); err != nil {
+			if _, err := h.rulePartsVersion(nil); err != nil {
 				b.Fatal(err)
 			}
 		}
 	})
 	b.Run("parts", func(b *testing.B) {
 		for b.Loop() {
-			if _, err := h.ruleParts("en"); err != nil {
+			if _, err := h.ruleParts("en", nil); err != nil {
 				b.Fatal(err)
 			}
 		}

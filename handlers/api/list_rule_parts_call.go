@@ -11,9 +11,13 @@ import (
 // ListRuleParts answers GET /v1/rule-parts, with what a rule can be made of. It is the same for every caller, and somebody with
 // no account gets it too.
 func (h *Handler) ListRuleParts(
-	_ context.Context, request api.ListRulePartsRequest, _ limits.Limits,
+	ctx context.Context, request api.ListRulePartsRequest, caller limits.Limits,
 ) (api.ListRulePartsReply, error) {
-	version, err := h.rulePartsVersion()
+	manifests, err := h.manifests(ctx, caller)
+	if err != nil {
+		return nil, err
+	}
+	version, err := h.rulePartsVersion(manifests)
 	if err != nil {
 		return nil, err
 	}
@@ -21,7 +25,7 @@ func (h *Handler) ListRuleParts(
 	if request.IfNoneMatch != nil && matches(*request.IfNoneMatch, tag) {
 		return api.ListRuleParts304{ETag: tag, CacheControl: api.ListRuleParts304CacheControlPrivateNoCache}, nil
 	}
-	parts, err := h.ruleParts(request.Lang)
+	parts, err := h.ruleParts(request.Lang, manifests)
 	if err != nil {
 		return nil, err
 	}
