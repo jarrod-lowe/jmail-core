@@ -148,7 +148,7 @@ func TestAMoveByARuleForAMove(t *testing.T) {
 		thread := w.arrives("c", start, false).ThreadID
 		w.onMove("back", when("thread.place", "is", id("desk")), theMoved("moveThread", "place", id("now")))
 		w.onMove("sorts", when("thread.place", "is", id("now")), theMoved("moveThread", "place", id("desk")))
-		got := w.one("k1", Change{Thread: thread, Place: "now", Day: friday, Arrived: 1})
+		got := w.one("k1", Change{Thread: thread, Place: "now", Timer: until(friday), Arrived: 1})
 		hasTimer(t, "a rule", got, "desk", "")
 		if got.Labels[0].By != "sorts" || got.Labels[0].From != "now" || !got.Unread {
 			t.Errorf("it has %+v, and unread is %t", got.Labels, got.Unread)

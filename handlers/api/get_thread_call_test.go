@@ -10,6 +10,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -188,11 +189,14 @@ func longestThread() lists.Thread {
 	long := func(n int) string { return strings.Repeat("<", n) }
 	thread := lists.Thread{
 		ID: madeUpThread, Rev: madeUpRev, Subject: long(1000), Preview: long(500), LastAt: threadstest.At, Place: "inbox",
-		SenderKind: contract.SenderOrganisation, Types: map[string]int64{}, Timer: &lists.Timer{Day: "2027-01-08", Next: "archive"},
+		SenderKind: contract.SenderOrganisation, Types: map[string]int64{}, Timer: &lists.Timer{At: threadstest.At, By: strings.Repeat("r", 40), Values: map[string]any{}},
 		About: &contract.About{Key: long(1000), Name: long(500), State: contract.StateWaiting, Says: long(200), Link: "https://" + long(2040)},
 	}
 	for range 5 {
 		thread.People = append(thread.People, lists.Person{Kind: strings.Repeat("k", 32), Value: long(1000), Name: long(500)})
+	}
+	for n := range lists.MaxTimerValues {
+		thread.Timer.Values[strings.Repeat("v", 39)+strconv.Itoa(n)] = long(lists.MaxTimerTexts / lists.MaxTimerValues)
 	}
 	for range 11 { // the most that a person or a rule can put on, and its place
 		thread.Labels = append(thread.Labels, lists.Label{ID: travel, By: strings.Repeat("r", 40), At: threadstest.At})

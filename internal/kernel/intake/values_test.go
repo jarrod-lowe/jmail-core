@@ -42,7 +42,7 @@ func (w *world) again(thread, place string, messages ...rows.Item) (after rows.I
 		if err != nil {
 			return err
 		}
-		after, err = PlaceAgain(ctx, tx, own[ownrules.Arrives], "a1", thread, lists.Move(row, place, lists.ByYou, 1), messages, map[string]bool{}, 2)
+		after, err = PlaceAgain(ctx, tx, own[ownrules.Arrives], "a1", thread, lists.Move(row, place, lists.ByYou, 1), messages, map[string]bool{}, now)
 		return err
 	}))
 	return after

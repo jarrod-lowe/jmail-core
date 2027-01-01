@@ -293,7 +293,7 @@ func (w *world) checkTimers(threads []string) {
 	var want, got []string
 	for _, id := range threads {
 		if timer := lists.TimerOf(w.row(rows.ThreadKey(w.account, id))); timer != nil {
-			want = append(want, "day#"+timer.Day+"#"+id)
+			want = append(want, text(rows.DueKey(w.account, timer.At, id)[rows.SK]))
 		}
 	}
 	for _, row := range w.partition("DUE") {

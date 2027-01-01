@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -229,6 +230,8 @@ func (e *editor) offers(name calls.RuleKindName, choices calls.RuleChoices) []an
 			all = append(all, 2)
 		case "yesNo":
 			all = append(all, true, false)
+		case "any":
+			all = append(all, strings.Repeat("a", int(e.Limits.Text)), 2, true, false)
 		case "choice":
 			for _, c := range choices {
 				all = append(all, c.Value)
@@ -243,7 +246,7 @@ func (e *editor) offers(name calls.RuleKindName, choices calls.RuleChoices) []an
 	}
 	for ref, value := range e.has {
 		fits := slices.Contains(kind.Refs, value.Kind) &&
-			!slices.ContainsFunc(value.Values, func(c calls.RuleChoice) bool { return !slices.Contains(choices, c) })
+			(name != "choice" || !slices.ContainsFunc(value.Values, func(c calls.RuleChoice) bool { return !slices.Contains(choices, c) }))
 		if fits {
 			all = append(all, map[string]string{"ref": ref})
 		}
@@ -257,24 +260,40 @@ func (e *editor) gives(from string, values []calls.RuleValue) {
 	}
 }
 
-// When a time comes there is only a thread, so there is less to use, and a place can be the one that the thread is to go to.
+// givesOwn adds a value with a name that somebody chose, if the module gives those.
+func (e *editor) givesOwn(m calls.RulePart) {
+	if m.GivesOwn != nil {
+		e.has[m.Id+".madeUp"] = calls.RuleValue{Key: "madeUp", Kind: *m.GivesOwn}
+	}
+}
+
+// When a time comes there is only a thread, so there is less to use. But a rule can read the values of the timer that came.
 func TestRulePartsForWhenTimeComes(t *testing.T) {
 	parts := partsIn(t, "en")
 	event := parts.Events[slices.IndexFunc(parts.Events, func(e calls.RuleEvent) bool { return e.Id == "time.comes" })]
-	if event.Name == "" || event.About == "" || len(event.Gives) != 1 || event.Gives[0].Key != "thread" || event.Gives[0].Kind != "thread" {
+	if event.Name == "" || event.About == "" || len(event.Gives) != 2 || event.Gives[0].Key != "thread" ||
+		event.Gives[0].Kind != "thread" || event.Gives[1].Key != "now" || event.Gives[1].Kind != "moment" {
 		t.Errorf("the event is %+v", event)
 	}
-	if got := fmt.Sprint(event.Modules, event.Actions); got != "[thread] [moveThread labelThread unlabelThread setThread]" {
+	if got := fmt.Sprint(event.Modules, event.Actions); got != "[thread timer times account] [moveThread labelThread unlabelThread setThread setTimer]" {
 		t.Errorf("its rules can use %s", got)
 	}
-	thread := parts.Modules[slices.IndexFunc(parts.Modules, func(m calls.RulePart) bool { return m.Id == "thread" })]
-	next := thread.Gives[slices.IndexFunc(thread.Gives, func(v calls.RuleValue) bool { return v.Key == "next" })]
-	if moved := parts.Events[slices.IndexFunc(parts.Events, func(e calls.RuleEvent) bool { return e.Id == "thread.moved" })]; len(moved.Gives) != 2 ||
+	called := func(id string) func(calls.RulePart) bool { return func(p calls.RulePart) bool { return p.Id == id } }
+	timer := parts.Modules[slices.IndexFunc(parts.Modules, called("timer"))]
+	sets := parts.Actions[slices.IndexFunc(parts.Actions, called("setTimer"))]
+	if moved := parts.Events[slices.IndexFunc(parts.Events, func(e calls.RuleEvent) bool { return e.Id == "thread.moved" })]; len(moved.Gives) != 3 ||
 		moved.Gives[1].Key != "movedBy" || moved.Gives[1].Kind != "text" || fmt.Sprint(moved.Modules, moved.Actions) != fmt.Sprint(event.Modules, event.Actions) {
 		t.Errorf("when a thread moves, the event is %+v", moved)
 	}
-	if next.Kind != "placeToMoveTo" || next.Name == "" || next.About == "" {
-		t.Errorf("thread.next is %+v", next)
+	if timer.GivesOwn == nil || *timer.GivesOwn != "value" || timer.TakesOwn != nil || len(timer.Gives) != 2 {
+		t.Errorf("the module timer is %+v", timer)
+	}
+	if want := (calls.RuleOwnArguments{Kind: "value", Most: 10, NotNamed: []string{"thread", "at", "by"}}); sets.TakesOwn == nil || !reflect.DeepEqual(*sets.TakesOwn, want) || sets.GivesOwn != nil {
+		t.Errorf("the action setTimer is %+v", sets)
+	}
+	value := parts.Kinds[slices.IndexFunc(parts.Kinds, func(k calls.RuleKind) bool { return k.Kind == "value" })].Written
+	if value == nil || value.As != "any" || value.Yes == nil || value.No == nil || value.Of == nil || *value.Of != "label" || len(value.Ids) != 10 {
+		t.Errorf("a value of a timer is written as %+v", value)
 	}
 }
 
@@ -311,13 +330,42 @@ func canBeSaved(t *testing.T, event calls.RuleEvent, types map[string]string, le
 		}
 		return map[string]any{form: part.Id, "args": args}
 	}
+	save := func(n int, steps []map[string]any) apitest.Reply {
+		body := asJSON(t, map[string]any{"id": fmt.Sprintf("r%d", n), "when": event.Id, "name": "Mine", "position": map[string]any{"at": "last"}, "steps": steps})
+		caller := newReader(t, w)
+		caller.types = types
+		return ruleCallAs(t, caller, "a1", postRule, "", fmt.Sprintf("k%d", n), body)
+	}
 	var above, tries []map[string]any
 	for _, m := range e.Modules {
 		above = append(above, step("run", m, "", nil))
 		e.gives(m.Id, m.Gives)
+		e.givesOwn(m)
 	}
 	for form, all := range map[string][]calls.RulePart{"run": e.Modules, "do": e.Actions} {
 		for _, part := range all {
+			if own := part.TakesOwn; own != nil {
+				try := step(form, part, "", nil)
+				args, n := try["args"].(map[string]any), 0
+				for _, value := range e.offers(own.Kind, nil) {
+					args[fmt.Sprint("own", n)] = value
+					if n++; n == int(own.Most) {
+						tries = append(tries, try)
+						try, n = step(form, part, "", nil), 0
+						args = try["args"].(map[string]any)
+					}
+				}
+				tries = append(tries, try)
+				for _, name := range own.NotNamed {
+					if _, takes := args[name]; takes {
+						continue
+					}
+					bad := step(form, part, name, "a")
+					if reply := save(900, append(slices.Clone(above), bad)); reply.Status != http.StatusBadRequest {
+						t.Errorf("an argument can have the name %s, with the status %d", name, reply.Status)
+					}
+				}
+			}
 			for _, a := range part.Takes {
 				offers := e.offers(a.Kind, a.Values)
 				if len(offers) == 0 {
@@ -350,12 +398,7 @@ func canBeSaved(t *testing.T, event calls.RuleEvent, types map[string]string, le
 			}
 		}
 	}
-	save := func(n int, steps []map[string]any) apitest.Reply {
-		body := asJSON(t, map[string]any{"id": fmt.Sprintf("r%d", n), "when": event.Id, "name": "Mine", "position": map[string]any{"at": "last"}, "steps": steps})
-		caller := newReader(t, w)
-		caller.types = types
-		return ruleCallAs(t, caller, "a1", postRule, "", fmt.Sprintf("k%d", n), body)
-	}
+
 	room := int(e.Limits.Steps) - len(above)
 	n := 0
 	for some := range slices.Chunk(tries, min(room, 10)) { // few enough to stay under the limit of bytes

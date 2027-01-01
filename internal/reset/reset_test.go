@@ -43,7 +43,7 @@ func TestKind(t *testing.T) {
 		{"A#madeup1#DEV", "d1", "devices"},
 		{"A#madeup1#RULES", "META", "rules"},
 		{"A#madeup1#RULES", "r1", "rules"},
-		{"A#madeup1#DUE", "day#2026-12-30#t1", "timers"},
+		{"A#madeup1#DUE", "at#001767052800000#t1", "timers"},
 		{"A#madeup1#MONTH#inbox", "2026-12", "months of lists"},
 		{"A#madeup1#VEC", "2026-12-30", "days of vectors"},
 		{"A#madeup1#WAITING", "m1", "messages in no thread yet"},

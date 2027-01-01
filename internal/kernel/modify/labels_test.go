@@ -227,12 +227,12 @@ func TestTheMostRowsOfOneThread(t *testing.T) {
 	w := newWorld(t, "a1", table)
 	ids := w.makes(18)
 	first, second := w.said("c", in, start).ThreadID, w.said("d", in, start.Add(-60*24*time.Hour)).ThreadID
-	w.do("k1", forEach([]string{first, second}, Change{PutOn: ids[:9], Day: "2027-01-08"})...)
+	w.do("k1", forEach([]string{first, second}, Change{PutOn: ids[:9], Timer: until("2027-01-08")})...)
 	had := len(table.Requests())
 	w.do("k2", forEach([]string{first, second}, Change{
-		Place: "archive", Read: new(true), Arrived: 1, PutOn: append(slices.Clone(ids[9:]), "flagged"), TakeOff: ids[:9], Day: "2027-01-09",
+		Place: "archive", Read: new(true), Arrived: 1, PutOn: append(slices.Clone(ids[9:]), "flagged"), TakeOff: ids[:9], Timer: until("2027-01-09"),
 	})...)
-	// The key, the log, the rules, 9 labels, the thread, a row and a month in each of 23 lists, and the old day and the new one.
+	// The key, the log, the rules, 9 labels, the thread, a row and a month in each of 23 lists, and the old time and the new one.
 	if got := transactions(table.Requests()[had:]); !slices.Equal(got, []int{61, 61}) {
 		t.Errorf("the transactions have %v rows", got)
 	}
@@ -338,7 +338,8 @@ func TestTheHashHasTheLabels(t *testing.T) {
 	for _, c := range []Change{
 		{Read: new(false)}, {PutOn: []string{"flagged"}}, {TakeOff: []string{"flagged"}}, {PutOn: []string{"flagged"}, Read: new(false)},
 		{PutOn: []string{"flagged"}, Read: new(true)}, {PutOn: []string{"flagged"}, Place: "now"}, {Place: "now"},
-		{Day: "2027-01-08"}, {Day: "2027-01-09"}, {Day: "2027-01-08", Read: new(false)}, {Day: "2027-01-08", Place: "now"},
+		{Timer: until("2027-01-08")}, {Timer: until("2027-01-09")}, {Timer: until("2027-01-08"), Read: new(false)}, {Timer: until("2027-01-08"), Place: "now"},
+		{Timer: timerAt(start, map[string]any{"it": "a"})}, {Timer: timerAt(start, map[string]any{"it": rules.ID("a")})}, {Timer: timerAt(start, nil)},
 		{ClearTimer: true}, {ClearTimer: true, Read: new(false)}, {ClearTimer: true, Place: "now"},
 	} {
 		hash, err := hashOf([]Change{c})

@@ -67,43 +67,7 @@ func Move(thread rows.Item, place, by string, at int64) rows.Item {
 			now[label] = value
 		}
 	}
-	return WithTimer(with(thread, now), "")
-}
-
-// timer is the name, in a thread's row, of its timer. It is a map, with the date and the place to go to then.
-const timer = "timer"
-
-// Timer is when a thread comes back, and where to.
-type Timer struct {
-	Day  string // such as 2027-01-08, in the account's time zone
-	Next string // the ID of a place
-}
-
-// TimerOf is the thread's timer, or nil if it has none.
-func TimerOf(thread rows.Item) *Timer {
-	if v, ok := thread[timer].(*types.AttributeValueMemberM); ok {
-		return &Timer{Day: text(v.Value["date"]), Next: text(v.Value["next"])}
-	}
-	return nil
-}
-
-// WithTimer gives a thread's row with a timer for this day in place of any that it has, or with none for no day. It leaves the
-// row that it gets as it was.
-func WithTimer(thread rows.Item, day string) rows.Item {
-	thread = maps.Clone(thread)
-	delete(thread, timer)
-	if day != "" {
-		thread[timer] = &types.AttributeValueMemberM{Value: rows.Item{"date": rows.Text(day), "next": rows.Text(labels.AfterTimer())}}
-	}
-	return thread
-}
-
-// dayOf is the day of the thread's timer, or empty.
-func dayOf(thread rows.Item) string {
-	if t := TimerOf(thread); t != nil {
-		return t.Day
-	}
-	return ""
+	return WithTimer(with(thread, now), nil)
 }
 
 // Has says whether the label is on the thread.
@@ -212,13 +176,13 @@ func Update(tx *commit.Tx, account, thread string, before, after rows.Item) erro
 			"total": 1, "unread": unread(after), "fingerprint": Fingerprint(thread, tx.Rev()),
 		})
 	}
-	if was, is := dayOf(before), dayOf(after); was != is {
-		if was != "" {
-			key := rows.DueKey(account, was, thread)
-			tx.DeleteUnread(text(key[rows.PK]), text(key[rows.SK]))
+	was, is := dueOf(account, thread, before), dueOf(account, thread, after)
+	if text(was[rows.SK]) != text(is[rows.SK]) {
+		if was != nil {
+			tx.DeleteUnread(text(was[rows.PK]), text(was[rows.SK]))
 		}
-		if is != "" {
-			tx.PutUnread(rows.DueKey(account, is, thread))
+		if is != nil {
+			tx.PutUnread(is) // it is as the thread's row says
 		}
 	}
 	return nil

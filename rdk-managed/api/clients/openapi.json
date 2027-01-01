@@ -390,6 +390,16 @@
             },
             "type": "array"
           },
+          "dayStartsAt": {
+            "description": "The hour there at which a day starts",
+            "examples": [
+              7
+            ],
+            "format": "int64",
+            "maximum": 23,
+            "minimum": 0,
+            "type": "integer"
+          },
           "id": {
             "examples": [
               "madeup1"
@@ -441,6 +451,14 @@
             "minLength": 1,
             "type": "string"
           },
+          "timeZone": {
+            "description": "The time zone that the account goes by, as the IANA database names it. With `dayStartsAt`, it says at what time to set a\ntimer for a day. It is the same for every account so far\n",
+            "examples": [
+              "Pacific/Auckland"
+            ],
+            "pattern": "^[A-Za-z][A-Za-z0-9/_+-]*$",
+            "type": "string"
+          },
           "totals": {
             "$ref": "#/components/schemas/PlaceTotals"
           }
@@ -449,6 +467,8 @@
           "id",
           "name",
           "language",
+          "timeZone",
+          "dayStartsAt",
           "counts",
           "totals",
           "inbox",
@@ -1285,7 +1305,7 @@
             "type": "string"
           },
           "why": {
-            "description": "What is wrong there, as a code. So far only the calls that save a rule give it, and not if the value is of another\nform than this document says. New ones may come, so a client needs an answer to one that it doesn't know:\n\n- `missing`: it has to be there, and `empty`: there has to be something in it. `missing` at a step's `args` is for an\n  action that needs at least one of several\n- `malformed`: it isn't in one of the forms that there are\n- `tooLong` and `tooMany`: it is over a limit\n- `reserved`: the ID means something else to core, and `taken`: another rule has it\n- `unknownEvent`: no rules run on that event yet\n- `unknownModule`, `unknownAction`, `unknownComparison`: there is none of that name, or rules for that event can't use it\n- `unknownArgument`: the module or the action doesn't take it\n- `unknownValue`: no step above gives a value of that name, and nor does the event\n- `wrongKind`: a value of that kind can't be there, or can't be compared like that\n- `notThere`: it is the ID of nothing that can be there, or a choice that there isn't. For a `position`, no other\n  rule of the list has it. For a `from`, no default rule has it\n- `notCurrent`: the default rule has another version now\n- `needsReference`: it is an ID, and has to be a value that a step above or the event gives\n- `needsTimer`: nothing can be moved to that place without a timer, and no rule can set one yet\n",
+            "description": "What is wrong there, as a code. So far only the calls that save a rule give it, and not if the value is of another\nform than this document says. New ones may come, so a client needs an answer to one that it doesn't know:\n\n- `missing`: it has to be there, and `empty`: there has to be something in it. `missing` at a step's `args` is for an\n  action that needs at least one of several\n- `malformed`: it isn't in one of the forms that there are\n- `tooLong` and `tooMany`: it is over a limit\n- `reserved`: the ID means something else to core, or the name of an argument does, and `taken`: another rule has the ID\n- `unknownEvent`: no rules run on that event yet\n- `unknownModule`, `unknownAction`, `unknownComparison`: there is none of that name, or rules for that event can't use it\n- `unknownArgument`: the module or the action doesn't take it\n- `unknownValue`: no step above gives a value of that name, and nor does the event\n- `wrongKind`: a value of that kind can't be there, or can't be compared like that\n- `notThere`: it is the ID of nothing that can be there, or a choice that there isn't. For a `position`, no other\n  rule of the list has it. For a `from`, no default rule has it\n- `notCurrent`: the default rule has another version now\n- `needsReference`: it is an ID, and has to be a value that a step above or the event gives\n",
             "examples": [
               "unknownValue"
             ],
@@ -2533,21 +2553,35 @@
       },
       "NewTimer": {
         "additionalProperties": false,
-        "description": "Sets the thread's timer, in place of any that it has. When the day comes, the account's rules say where the thread goes,\nwhich is `now` unless they were changed\n",
+        "description": "Sets the thread's timer, in place of any that it has. When its time comes, the account's rules say what happens, and can read\nits `values`. To undo a change, give the `at` and the `values` that the timer had\n",
         "properties": {
-          "day": {
-            "description": "The day, in the account's time zone, at most 400 days ahead. It can be one that has passed, such as when an undo is\nlate\n",
+          "at": {
+            "description": "The time in UTC, at most 400 days ahead. It can be one that has passed, such as when an undo is late, but not one before 1970.\nFor a day, use the hour when it starts, as `dayStartsAt` and `timeZone` of the account in startup say\n",
             "examples": [
-              "2027-01-08"
+              "2027-01-08T18:00:00Z"
             ],
-            "format": "date",
-            "maxLength": 10,
-            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+            "format": "date-time",
+            "maxLength": 30,
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?Z$",
             "type": "string"
+          },
+          "values": {
+            "additionalProperties": true,
+            "description": "What the rules can read then, by names that the client chooses, each of which starts with a small letter and has up to 40\nletters and digits. It can't be `thread`, `at` or `by`. Each value is a text of up to 500 characters, a number, a\nboolean, or `{\"id\": \"archive\"}` for the ID of a place or of a label. All the texts together have up to 2500 characters. An\naccount's first rules read only `next`, which is the place to move the thread to\n",
+            "examples": [
+              {
+                "next": {
+                  "id": "archive"
+                },
+                "what": "newsletter"
+              }
+            ],
+            "maxProperties": 10,
+            "type": "object"
           }
         },
         "required": [
-          "day"
+          "at"
         ],
         "type": "object"
       },
@@ -3291,7 +3325,7 @@
             "description": "Only for a list. What each of it is, which is also the kind of value that an `if` compares it with"
           },
           "refs": {
-            "description": "The kinds of value from above that fit where this kind is wanted, as `ref`. A `choice` fits only if the one that is wanted\nhas all its `values`\n",
+            "description": "The kinds of value from above that fit where this kind is wanted, as `ref`. Where a `choice` is wanted, another one fits\nonly if that has no other `values`. A value of the kind `value` can be of any sort when the rule runs, and where that\ndoesn't fit, the step does nothing or the rule ends there\n",
             "examples": [
               [
                 "thread"
@@ -3421,6 +3455,45 @@
         "minLength": 1,
         "type": "string"
       },
+      "RuleOwnArguments": {
+        "description": "Says that a step can have more arguments in `args`, under names that the rule chooses, and what they can be. Each name\nstarts with a small letter, and has up to 40 letters and digits. It is missing if the step can't\n",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/RuleKindName"
+          },
+          "most": {
+            "description": "How many more a step can have",
+            "examples": [
+              10
+            ],
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "notNamed": {
+            "description": "The names that none of them can have",
+            "examples": [
+              [
+                "thread",
+                "at",
+                "by"
+              ]
+            ],
+            "items": {
+              "maxLength": 40,
+              "pattern": "^[a-z][A-Za-z0-9]{0,39}$",
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "most",
+          "notNamed"
+        ],
+        "type": "object"
+      },
       "RulePart": {
         "description": "A module or an action, which a step names",
         "properties": {
@@ -3443,6 +3516,10 @@
               "$ref": "#/components/schemas/RuleValue"
             },
             "type": "array"
+          },
+          "givesOwn": {
+            "$ref": "#/components/schemas/RuleKindName",
+            "description": "Whether it also gives values under names that a rule or a client chose, which are of this kind. It is missing if not.\nNobody can tell which there are until the rule runs, so any name that `takesOwn` allows can be asked for\n"
           },
           "id": {
             "description": "The name that a step has in `run` or `do`",
@@ -3479,6 +3556,9 @@
               "$ref": "#/components/schemas/RuleArgument"
             },
             "type": "array"
+          },
+          "takesOwn": {
+            "$ref": "#/components/schemas/RuleOwnArguments"
           }
         },
         "required": [
@@ -3529,7 +3609,7 @@
                   "takes": [
                     {
                       "key": "place",
-                      "kind": "placeToMoveTo",
+                      "kind": "place",
                       "name": "place",
                       "needed": true
                     }
@@ -3769,7 +3849,7 @@
         "properties": {
           "args": {
             "additionalProperties": true,
-            "description": "What the module or the action takes, by name. Each is a text, a number or a boolean, or an object. That is\n`{\"ref\": \"findThread.thread\"}` for a value from a step above or from the event, and `{\"id\": \"inbox\"}` for the ID of\nsomething that whoever made the rule picked. A thread is usually a value from a step above. It can also be the ID of\none thread, for a rule that always means that one, and nothing checks that it is there. If it isn't, no message\njoins it, and the rules below decide. For `joinThread`, the ID can be `new`: a thread of its own for each message\n",
+            "description": "What the module or the action takes, by name. Each is a text, a number or a boolean, or an object. That is\n`{\"ref\": \"findThread.thread\"}` for a value from a step above or from the event, and `{\"id\": \"inbox\"}` for the ID of\nsomething that whoever made the rule picked. A thread is usually a value from a step above. It can also be the ID of\none thread, for a rule that always means that one, and nothing checks that it is there. If it isn't, no message\njoins it, and the rules below decide. For `joinThread`, the ID can be `new`: a thread of its own for each message.\nAn action can also take up to 10 more, under names that the rule chooses: see `takesOwn` in listRuleParts\n",
             "examples": [
               {
                 "message": {
@@ -3777,7 +3857,7 @@
                 }
               }
             ],
-            "maxProperties": 10,
+            "maxProperties": 12,
             "type": "object"
           },
           "do": {
@@ -3899,7 +3979,7 @@
         "description": "How a person can enter one. A kind with none can only be a value from above",
         "properties": {
           "as": {
-            "description": "`text`, `number`, `yesNo`, which is `true` or `false`, or `choice`, which is one of its `values`. With `id` it is an\nobject, such as `{ \"id\": \"inbox\" }`. There may be new ones\n",
+            "description": "`text`, `number`, `yesNo`, which is `true` or `false`, or `choice`, which is one of its `values`. With `id` it is an\nobject, such as `{ \"id\": \"inbox\" }`. `any` is a text, a number, `true` or `false`, or an object with an `id`. There may\nbe new ones\n",
             "examples": [
               "id"
             ],
@@ -3908,7 +3988,7 @@
             "type": "string"
           },
           "ids": {
-            "description": "Those that every account has, for `id`",
+            "description": "Those that every account has, for `id` and `any`",
             "examples": [
               [
                 {
@@ -3924,7 +4004,7 @@
           },
           "no": {
             "$ref": "#/components/schemas/RulePhrase",
-            "description": "The name of `false`, for `yesNo`"
+            "description": "The name of `false`, for `yesNo` and `any`"
           },
           "of": {
             "description": "Whose ID it can also be, if any, of those that the account has itself. It is `thread` or `label`, and there may be new ones",
@@ -3937,7 +4017,7 @@
           },
           "yes": {
             "$ref": "#/components/schemas/RulePhrase",
-            "description": "The name of `true`, for `yesNo`"
+            "description": "The name of `true`, for `yesNo` and `any`"
           }
         },
         "required": [
@@ -4069,6 +4149,7 @@
                       "unread": 0
                     }
                   ],
+                  "dayStartsAt": 7,
                   "id": "madeup1",
                   "inbox": {
                     "more": false,
@@ -4083,6 +4164,7 @@
                   "language": "en",
                   "liveChannel": "/madeup-live/changes/madeup1",
                   "name": "Made up",
+                  "timeZone": "Pacific/Auckland",
                   "totals": {
                     "inbox": {
                       "total": 0,
@@ -4385,28 +4467,45 @@
         "type": "object"
       },
       "Timer": {
-        "description": "When a thread is to come back, and where to. Nothing brings one back yet",
+        "description": "When the account's rules for the event `time.comes` are to run on a thread, and what whoever set it left for them",
         "properties": {
-          "day": {
-            "description": "The day, in the account's time zone. It may have passed",
+          "at": {
+            "description": "The time, in UTC. It may have passed",
             "examples": [
-              "2027-01-08"
+              "2027-01-08T18:00:00Z"
             ],
-            "format": "date",
+            "format": "date-time",
             "type": "string"
           },
-          "next": {
-            "description": "The ID of the place that it then goes to",
+          "by": {
+            "description": "Who set it, which is `you` for a person with access to the account, or the ID of a rule",
             "examples": [
-              "now"
+              "you"
             ],
-            "pattern": "^[a-z][a-zA-Z0-9]*$",
+            "pattern": "^[a-z][a-z0-9_-]*$",
             "type": "string"
+          },
+          "values": {
+            "$ref": "#/components/schemas/TimerValues"
           }
         },
         "required": [
-          "day",
-          "next"
+          "at",
+          "by",
+          "values"
+        ],
+        "type": "object"
+      },
+      "TimerValues": {
+        "additionalProperties": true,
+        "description": "What the rules can read when the timer comes, by name, such as `timer.next`. None of the names means anything to core. Each\nis a text, a number, a boolean, or an ID as `{\"id\": \"archive\"}`, which a rule never takes for a text\n",
+        "examples": [
+          {
+            "next": {
+              "id": "archive"
+            },
+            "what": "newsletter"
+          }
         ],
         "type": "object"
       },
@@ -6163,7 +6262,7 @@
         }
       ],
       "post": {
-        "description": "Each thread has at least one of `place`, to move it there, `read`, `putOn`, `takeOff`, `timer`, and `clearTimer` that is\ntrue. The reply gives each one as it is now, which may not be as asked.\n\nA thread is in one place at a time. To undo a move, move it back to where it was, which is `from` in its new place's\nlabel, with the `timer` that it had, and with `read` as false if it was unread. A thread that is in the place already stays\nthere.\n\nWhen a thread's place has changed, whoever changed it, the account's rules for the event `thread.moved` run on it once, as\npart of the same change. So the reply has what they did. An account's first rules mark a thread read that a person\nmoves to `archive`. If the change has `read`, no rule marks the thread.\n\nA thread in any place can have a timer, which is a day. Moving a thread to another place clears its timer, whoever moves\nit, unless the same change sets one. A new message clears it only if a rule then moves the thread. A thread can't be moved\nto `day` without a timer.\n\nWhen the day comes, the account's rules for the event `time.comes` run on the thread once, and its timer is gone. That is\nat 7 am in the account's time zone, or up to an hour or so later. An account's first rules move the thread to `now`. If no\nrule moves it, it stays where it is, without a timer.\n\nA thread is unread if any message that came in to it is. Marking it read marks every message that the client had, as\n`arrived` says, and those that came later stay as they are. So the thread stays unread if one of them is. Marking it\nunread marks only the last message that came in, and changes nothing if none did. To mark others, use modifyMessages.\n\nA thread can have `flagged` and up to 9 of the account's own labels. The deleted ones count, until they are taken off.\nPutting on a label that is on already changes nothing, nor does taking off one that isn't. A thread keeps its\nlabels in trash and spam, but isn't in their lists there.\n\nIf a thread isn't there, can't move because a newer message has come in, or would have too many labels, its result has\na `problem`, and nothing of its change is made. The others still change. An account that isn't the caller's gets a\n404.\n\nA 400 names each label that can't be put on or taken off, such as `/threads/0/putOn/1`, and then nothing is changed.\nOnly if a label was deleted while the call ran can some of the threads have it.\n\nThe changes to one thread are saved together, but those to many threads in several steps. So after an error in the\n500s, no answer, or a 409 with no `fields`, some of them may be saved. Send the same request again with the same\n`Idempotency-Key`: that does the rest, changes no thread twice, and gives a result for every thread.\n\nFor 24 hours, a repeat of a request that was finished changes nothing, and gives the same result for each thread, with\nthe thread as it is then.\n\nA 409 that names `Idempotency-Key` means that the key was used for another request. A 409 with no `fields` means that\nother changes kept getting in the way, or that there was no time for all the threads.\n",
+        "description": "Each thread has at least one of `place`, to move it there, `read`, `putOn`, `takeOff`, `timer`, and `clearTimer` that is\ntrue. The reply gives each one as it is now, which may not be as asked.\n\nA thread is in one place at a time. To undo a move, move it back to where it was, which is `from` in its new place's\nlabel, with the `timer` that it had, and with `read` as false if it was unread. A thread that is in the place already stays\nthere.\n\nWhen a thread's place has changed, whoever changed it, the account's rules for the event `thread.moved` run on it once, as\npart of the same change. So the reply has what they did. An account's first rules mark a thread read that a person\nmoves to `archive`. If the change has `read`, no rule marks the thread.\n\nA thread in any place can have a timer, which is a time and some values. Moving a thread to another place clears its timer,\nwhoever moves it, unless the same change sets one. A new message clears it only if a rule then moves the thread. A rule can\nset one too, in place of the one that there is. But none that runs as the thread has moved replaces one that came with the\nmove. This call can't move a thread to `day` without a timer.\n\nWhen the time comes, or up to an hour or so later, the account's rules for the event `time.comes` run on the thread once,\nand its timer is gone. They can read its `values`, which mean nothing to core. An account's first rules move the thread to\nthe place whose ID is the value `next`, if it has one. If no rule moves it, it stays where it is, without a timer.\n\nA thread is unread if any message that came in to it is. Marking it read marks every message that the client had, as\n`arrived` says, and those that came later stay as they are. So the thread stays unread if one of them is. Marking it\nunread marks only the last message that came in, and changes nothing if none did. To mark others, use modifyMessages.\n\nA thread can have `flagged` and up to 9 of the account's own labels. The deleted ones count, until they are taken off.\nPutting on a label that is on already changes nothing, nor does taking off one that isn't. A thread keeps its\nlabels in trash and spam, but isn't in their lists there.\n\nIf a thread isn't there, can't move because a newer message has come in, or would have too many labels, its result has\na `problem`, and nothing of its change is made. The others still change. An account that isn't the caller's gets a\n404.\n\nA 400 names each label that can't be put on or taken off, such as `/threads/0/putOn/1`, and then nothing is changed.\nOnly if a label was deleted while the call ran can some of the threads have it.\n\nThe changes to one thread are saved together, but those to many threads in several steps. So after an error in the\n500s, no answer, or a 409 with no `fields`, some of them may be saved. Send the same request again with the same\n`Idempotency-Key`: that does the rest, changes no thread twice, and gives a result for every thread.\n\nFor 24 hours, a repeat of a request that was finished changes nothing, and gives the same result for each thread, with\nthe thread as it is then.\n\nA 409 that names `Idempotency-Key` means that the key was used for another request. A 409 with no `fields` means that\nother changes kept getting in the way, or that there was no time for all the threads.\n",
         "operationId": "modifyThreads",
         "parameters": [
           {
@@ -6226,7 +6325,7 @@
             ]
           }
         ],
-        "summary": "Moves threads, marks them read or unread, puts labels on them, and puts them off until a day",
+        "summary": "Moves threads, marks them read or unread, puts labels on them, and puts them off until a time",
         "tags": [
           "client"
         ]

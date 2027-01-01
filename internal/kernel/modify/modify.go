@@ -28,6 +28,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownlabels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownrules"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/repeats"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/rules"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/threading"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/unread"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
@@ -72,9 +73,9 @@ type Change struct {
 	Arrived int64
 	// The IDs of labels, each once: the account's own, or those that labels.IsByHand says.
 	PutOn, TakeOff []string
-	// Day is when a timer brings the thread back, such as 2027-01-08, in place of any that it has. Empty sets none.
-	Day        string
-	ClearTimer bool // not with a Day. A move clears it anyway
+	// Timer takes the place of any that the thread has, or is nil to set none. It is one that lists.NewTimer made, for ByYou.
+	Timer      *lists.Timer
+	ClearTimer bool // not with a Timer. A move clears it anyway
 }
 
 // Result is what became of one thread.
@@ -284,7 +285,7 @@ func hashOf(changes []Change) ([]byte, error) {
 		Unread  bool     `json:",omitzero"` // to mark unread, with something else. A move alone has no Read either
 		PutOn   []string `json:",omitzero"`
 		TakeOff []string `json:",omitzero"`
-		Day     string   `json:",omitzero"`
+		Timer   []any    `json:",omitzero"` // its time and its values
 		Clear   bool     `json:",omitzero"`
 	}
 	asked := struct {
@@ -292,14 +293,29 @@ func hashOf(changes []Change) ([]byte, error) {
 		Threads []change
 	}{Call: "threads:modify"}
 	for _, c := range changes {
-		one := change{Thread: c.Thread, Place: c.Place, Read: c.Read != nil && *c.Read, PutOn: c.PutOn, TakeOff: c.TakeOff, Day: c.Day, Clear: c.ClearTimer}
-		one.Unread = c.Read != nil && !*c.Read && (c.Place != "" || len(c.PutOn)+len(c.TakeOff) > 0 || c.Day != "" || c.ClearTimer)
+		one := change{Thread: c.Thread, Place: c.Place, Read: c.Read != nil && *c.Read, PutOn: c.PutOn, TakeOff: c.TakeOff, Timer: timerAsked(c.Timer), Clear: c.ClearTimer}
+		one.Unread = c.Read != nil && !*c.Read && (c.Place != "" || len(c.PutOn)+len(c.TakeOff) > 0 || c.Timer != nil || c.ClearTimer)
 		if one.Read || c.Place != "" {
 			one.Arrived = c.Arrived
 		}
 		asked.Threads = append(asked.Threads, one)
 	}
 	return repeats.Hash(asked)
+}
+
+// timerAsked is a timer as the hash has it, or nil for none. An ID isn't the same there as a text.
+func timerAsked(t *lists.Timer) []any {
+	if t == nil {
+		return nil
+	}
+	values := map[string]any{}
+	for name, value := range t.Values {
+		if id, ok := value.(rules.ID); ok {
+			value = map[string]any{"id": string(id)}
+		}
+		values[name] = value
+	}
+	return []any{t.At.UnixMilli(), values}
 }
 
 // comesOut says whether the change can take a thread out of spam or trash.
@@ -473,7 +489,8 @@ func (a *attempt) one(ctx context.Context, n int, c Change) (Result, error) {
 	}
 	if moved {
 		after, err = intake.Moved{
-			Account: a.account, Thread: c.Thread, Before: thread, After: after, Looked: looked, Marked: c.Read != nil, At: a.now(),
+			Account: a.account, Thread: c.Thread, Before: thread, After: after, Looked: looked, Marked: c.Read != nil,
+			Timed: c.Timer.Is(lists.TimerOf(after)) && c.Timer != nil, At: a.now(), // those for messages that came may have set another
 		}.Run(ctx, a.tx, a.rules)
 		if err != nil {
 			return Result{}, err
@@ -490,11 +507,10 @@ func (a *attempt) one(ctx context.Context, n int, c Change) (Result, error) {
 
 // time sets or clears the thread's timer, and gives its row as it then is. It says whether that changes anything.
 func (c Change) time(thread rows.Item) (after rows.Item, changes bool) {
-	was := lists.TimerOf(thread)
-	if c.Day == "" && (!c.ClearTimer || was == nil) || c.Day != "" && was != nil && was.Day == c.Day {
+	if !c.ClearTimer && c.Timer == nil || lists.TimerOf(thread).Is(c.Timer) {
 		return thread, false
 	}
-	return lists.WithTimer(thread, c.Day), true
+	return lists.WithTimer(thread, c.Timer), true
 }
 
 // label puts labels on the thread and takes them off, and gives its row as it then is. It says whether that changes
@@ -529,7 +545,7 @@ func (a *attempt) label(ctx context.Context, n int, c Change, thread rows.Item) 
 
 // move gives the thread's row as it is after the move to another place. If messages have come in that the person didn't know of, they
 // would never see them. So the rules then run for those, as though they had come just after the move, and the thread can end
-// up somewhere else, without the timer that came with the move. In trash and spam no rule would bring it back, so that move is
+// up somewhere else, without the timer that came with the move, or with another. In trash and spam no rule would bring it back, so that move is
 // refused. looked has the threads that those rules look at.
 func (a *attempt) move(ctx context.Context, c Change, thread rows.Item, looked map[string]bool) (after rows.Item, refused bool, err error) {
 	unseen, tooMany, err := a.unseen(ctx, c, thread)
@@ -546,8 +562,8 @@ func (a *attempt) move(ctx context.Context, c Change, thread rows.Item, looked m
 			return nil, false, err
 		}
 	}
-	now := a.now().UnixMilli()
-	after, _ = c.time(lists.Move(thread, c.Place, lists.ByYou, now))
+	now := a.now()
+	after, _ = c.time(lists.Move(thread, c.Place, lists.ByYou, now.UnixMilli()))
 	after, err = intake.PlaceAgain(ctx, a.tx, a.rules[ownrules.Arrives], a.account, c.Thread, after, unseen, looked, now)
 	return after, false, err
 }

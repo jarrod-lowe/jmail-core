@@ -57,12 +57,12 @@
       {"if": ["thread.place", "is", [{"id": "archive"}, {"id": "trash"}]]},
       {"do": "moveThread", "args": {"thread": {"ref": "message.thread"}, "place": {"id": "inbox"}}}
     ]},
-  {"id": "its-time", "rev": 1, "when": "time.comes", "name": "Its time",
-    "description": "A thread that you put off comes back on its day.",
+  {"id": "its-time", "rev": 2, "when": "time.comes", "name": "Its time",
+    "description": "A thread that you put off comes back when its time comes.",
     "steps": [
-      {"run": "thread", "args": {"thread": {"ref": "trigger.thread"}}},
-      {"if": ["thread.next", "exists"]},
-      {"do": "moveThread", "args": {"thread": {"ref": "trigger.thread"}, "place": {"ref": "thread.next"}}}
+      {"run": "timer", "args": {"thread": {"ref": "trigger.thread"}}},
+      {"if": ["timer.next", "exists"]},
+      {"do": "moveThread", "args": {"thread": {"ref": "trigger.thread"}, "place": {"ref": "timer.next"}}}
     ]},
   {"id": "archived-is-read", "rev": 1, "when": "thread.moved", "name": "Archived is read",
     "description": "A thread that you archive yourself is marked read. One that a rule archives stays as it is, as you may not have seen it.",

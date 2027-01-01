@@ -51,6 +51,9 @@ func offered(kind Kind) map[string]bool {
 	switch kind.Written {
 	case FormText:
 		can["text"], can["choice"], can["no choice"] = true, true, true // each is a text
+	case FormAny:
+		can["text"], can["choice"], can["no choice"], can["number"], can["yesNo"] = true, true, true, true, true
+		fallthrough
 	case FormID:
 		for _, id := range kind.IDs() {
 			can["id "+id] = true

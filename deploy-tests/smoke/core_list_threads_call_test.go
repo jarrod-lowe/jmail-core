@@ -45,11 +45,13 @@ type startupReply struct {
 		Name string `json:"name"`
 	} `json:"user"`
 	Accounts []struct {
-		ID       string      `json:"id"`
-		Name     string      `json:"name"`
-		Language string      `json:"language"`
-		Counts   []listCount `json:"counts"`
-		Totals   struct {
+		ID          string      `json:"id"`
+		Name        string      `json:"name"`
+		Language    string      `json:"language"`
+		TimeZone    string      `json:"timeZone"`
+		DayStartsAt int         `json:"dayStartsAt"`
+		Counts      []listCount `json:"counts"`
+		Totals      struct {
 			Inbox struct{ Total, Unread int } `json:"inbox"`
 		} `json:"totals"`
 		Inbox       threadPage `json:"inbox"`
