@@ -106,6 +106,8 @@ func TestEveryCallFindsTheUntested(t *testing.T) {
 			"listLabels": {Status: http.StatusOK}, "createLabel": {Status: http.StatusOK}, "renameLabel": {Status: http.StatusOK},
 			"deleteLabel": {Status: http.StatusNoContent}, "restoreLabel": {Status: http.StatusOK},
 			"createRule": {Status: http.StatusOK}, "changeRule": {Status: http.StatusOK}, "deleteRule": {Status: http.StatusOK},
+			"listContacts": {Status: http.StatusOK}, "createContact": {Status: http.StatusOK}, "changeContact": {Status: http.StatusOK},
+			"deleteContact": {Status: http.StatusOK}, "findContact": {Status: http.StatusOK},
 		}
 	}
 	for name, tc := range map[string]struct {

@@ -656,6 +656,144 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "429": { $ref: "#/components/responses/TooMany" }
         "500": { $ref: "#/components/responses/Failed" }
+  /v1/accounts/{acct}/contacts:
+    parameters: [{ $ref: "#/components/parameters/Account" }]
+    get:
+      operationId: listContacts
+      security: [{ login: [api] }]
+      tags: [client]
+      summary: Lists the contacts that somebody added to the account
+      description: |
+        Gives all of them, in the order of their names, or of their first address if they have none. Capital letters make no
+        difference to that. Whoever only sent mail to the account isn't here. An account that isn't the caller's gets a 404.
+      responses:
+        "200":
+          description: The contacts
+          content: { application/json: { schema: { $ref: "#/components/schemas/ContactList" } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/NoLogin" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
+        "500": { $ref: "#/components/responses/Failed" }
+    post:
+      operationId: createContact
+      security: [{ login: [api] }]
+      tags: [client]
+      summary: Adds a contact
+      description: |
+        A contact is a person, a shop or anything else with an address. Each address belongs to at most one contact of the
+        account. Two contacts can have the same name.
+
+        An address can be a whole domain, such as `@shop.example`. It is then for every address of that domain, and of those
+        under it, that no closer address of a contact fits. Core refuses only what isn't correctly written, so an app may want to
+        warn about a domain that strangers share, such as that of a big mail provider.
+
+        For 24 hours, a repeat with the same `Idempotency-Key` adds no other contact, and gives the one that was made, as it is
+        then. If that was deleted since, it gets a 404. After an error in the 500s, or no answer, the contact may have been made:
+        send it again with the same key.
+
+        A 400 names each thing that is wrong, such as `/addresses/0` or `/labels/2`. A 409 that names `/addresses/0` means that
+        another contact has that address, and `contact` is its ID. One that names `Idempotency-Key` means that the key was used for
+        another request. A 409 with the kind `conflict` and no `fields` means that other changes kept getting in the way, and
+        nothing was changed: try again. A 409 with the kind `overQuota` means that the account can't have more: it has 1,000
+        contacts, or they have 2,500 addresses in all. An account that isn't the caller's gets a 404.
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      requestBody:
+        required: true
+        description: The contact to add
+        content: { application/json: { schema: { $ref: "#/components/schemas/NewContact" } } }
+      responses:
+        "200":
+          description: The contact
+          content: { application/json: { schema: { $ref: "#/components/schemas/Contact" } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/NoLogin" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/AddressTakenOrFull" }
+        "429": { $ref: "#/components/responses/TooMany" }
+        "500": { $ref: "#/components/responses/Failed" }
+  /v1/accounts/{acct}/contacts/{contact}:
+    parameters: [{ $ref: "#/components/parameters/Account" }, { $ref: "#/components/parameters/Contact" }]
+    patch:
+      operationId: changeContact
+      security: [{ login: [api] }]
+      tags: [client]
+      summary: Changes a contact
+      description: |
+        What isn't given stays as it is. `addresses` and `labels` are whole new lists, so send what is to stay too. That goes for
+        a label that the client doesn't know, as it may be a deleted one, which comes back if it is restored. A repeat changes
+        nothing. Mail that is here already stays as it is.
+
+        The 400s and 409s are as for createContact. A contact that isn't there gets a 404, and so does an account that isn't the
+        caller's.
+      requestBody:
+        required: true
+        description: What to change about the contact
+        content: { application/json: { schema: { $ref: "#/components/schemas/ContactChange" } } }
+      responses:
+        "200":
+          description: The contact as it is now
+          content: { application/json: { schema: { $ref: "#/components/schemas/Contact" } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/NoLogin" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/AddressTakenOrFull" }
+        "429": { $ref: "#/components/responses/TooMany" }
+        "500": { $ref: "#/components/responses/Failed" }
+    delete:
+      operationId: deleteContact
+      security: [{ login: [api] }]
+      tags: [client]
+      summary: Deletes a contact for good
+      description: |
+        Nothing keeps it, so the answer has all of it. To add it again, send that to createContact without `id`, and
+        without any label that is deleted. It then gets another ID. Mail that is here already stays as it is.
+
+        A contact that isn't there gets a 404, and so does a repeat, and an account that isn't the caller's. A 409 means that other
+        changes kept getting in the way, and nothing was changed: try again.
+      responses:
+        "200":
+          description: The contact as it was
+          content: { application/json: { schema: { $ref: "#/components/schemas/Contact" } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/NoLogin" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooMany" }
+        "500": { $ref: "#/components/responses/Failed" }
+  # Accepted, as for addresses:resolve.
+  /v1/accounts/{acct}/contacts:find:
+    x-lint-ignore: paths-kebab-case
+    parameters: [{ $ref: "#/components/parameters/Account" }]
+    post:
+      operationId: findContact
+      security: [{ login: [api] }]
+      tags: [client]
+      summary: Finds the contact that an address belongs to
+      description: |
+        The closest match is the one that counts: a contact with that very address, then one with its domain, such as
+        `@mail.shop.example`, and then one with each domain above that, such as `@shop.example`. If no contact fits, the answer has
+        no `contact`, and that isn't an error. An account that isn't the caller's gets a 404.
+
+        It changes nothing. It is a POST so that no address is in a URL, as those are logged on the way.
+      requestBody:
+        required: true
+        description: Which address
+        content: { application/json: { schema: { $ref: "#/components/schemas/WantedContact" } } }
+      responses:
+        "200":
+          description: The contact, if there is one
+          content: { application/json: { schema: { $ref: "#/components/schemas/FoundContact" } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/NoLogin" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
+        "500": { $ref: "#/components/responses/Failed" }
   # Accepted, as for addresses:resolve.
   /v1/accounts/{acct}/files:link:
     x-lint-ignore: paths-kebab-case
@@ -907,6 +1045,13 @@ components:
       description: The ID of a rule
       schema: { type: string, maxLength: 40, pattern: "^[a-z][a-z0-9_-]{0,39}$" }
       example: join
+    Contact:
+      name: contact
+      in: path
+      required: true
+      description: The ID of a contact
+      schema: { type: string, maxLength: 29, pattern: "^ct_[a-z2-7]{26}$" }
+      example: ct_mfrggzdfmztwq2lknnwg23tpob
     Before:
       name: before
       in: query
@@ -992,6 +1137,14 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
           example: { error: { kind: conflict, fields: [{ in: body, name: /name }] } }
+    AddressTakenOrFull:
+      description: |
+        Things are not as the request takes them to be, and the kind is `conflict`. If another contact has an address, `contact`
+        says which. Or the account has as many as it can, and the kind is `overQuota`
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: { kind: conflict, fields: [{ in: body, name: /addresses/0, why: taken, contact: ct_mfrggzdfmztwq2lknnwg23tpob }] } }
     NotRegistered:
       description: The type isn't registered. The kind is `conflict`
       content:
@@ -1037,9 +1190,10 @@ components:
 
             Listen to each account's `liveChannel`, as startup gives it. Each message is `{"threads":["<id>"]}`, with the IDs
             of the threads that changed and nothing else, so fetch those again. If it names none, something else that startup
-            gives changed, such as the account's labels, so ask for that again. More fields may come. A message can be lost,
-            come twice or come out of order. So fetch what you show each time that you have connected and listen, and again
-            after a while without a connection. AWS ends a connection after 24 hours at most. Close it when the person logs out
+            gives changed, such as the account's labels, or its contacts did, so ask for those again. More fields may come. A
+            message can be lost, come twice or come out of order. So fetch what you show each time that you have connected and
+            listen, and again after a while without a connection. AWS ends a connection after 24 hours at most. Close it when the
+            person logs out
           required: [url, host]
           properties:
             url:
@@ -1846,6 +2000,153 @@ components:
           maxItems: 20
           items: { $ref: "#/components/schemas/Rule" }
           examples: [[{ id: join, when: message.arrives, name: Join, description: Ordinary replies., enabled: true, steps: [{ run: findThread, args: { message: { ref: trigger.message } } }] }]]
+    ContactId:
+      type: string
+      description: The contact's ID, which never changes
+      maxLength: 29
+      pattern: "^ct_[a-z2-7]{26}$"
+      examples: [ct_mfrggzdfmztwq2lknnwg23tpob]
+    # Accepted: a person wrote it.
+    ContactName:
+      type: string
+      description: What the contact is called, as plain text. Another can have the same name
+      x-lint-ignore: owasp-string-restricted
+      minLength: 1
+      maxLength: 100
+      examples: [A shop]
+    # Accepted: a person wrote it. The limit is higher than what is stored, as for a label.
+    WantedContactName:
+      type: string
+      description: |
+        What to call the contact, as plain text. Core tidies it as it does a label's name. Then it has to have 1 to 100
+        characters, and none of them may be a control character
+      x-lint-ignore: owasp-string-restricted
+      minLength: 1
+      maxLength: 400
+      examples: [A shop]
+    # Accepted: a person wrote it.
+    ChangedContactName:
+      type: string
+      description: Another name, as for a new contact. An empty one removes the name that there is
+      x-lint-ignore: owasp-string-restricted
+      maxLength: 400
+      examples: [A shop]
+    ContactAddressKind:
+      type: string
+      description: The kind of address. There is only one so far, and more may come
+      enum: [email] # not a type of message: an address's kind
+      examples: [email] # not a type of message: an address's kind
+    ContactAddress:
+      type: object
+      description: An address of a contact, in the one form that core keeps it in
+      required: [kind, value]
+      properties:
+        kind: { $ref: "#/components/schemas/ContactAddressKind" }
+        value:
+          type: string
+          description: |
+            A whole address, or a whole domain as `@shop.example`. It is in small letters, and an international domain is in its
+            ASCII form
+          maxLength: 254
+          pattern: "@[^@]+$"
+          examples: ["@shop.example"]
+    WantedContactAddress:
+      type: object
+      description: An address for a contact, or to look for
+      additionalProperties: false
+      required: [kind, value]
+      properties:
+        kind: { $ref: "#/components/schemas/ContactAddressKind" }
+        value:
+          type: string
+          description: |
+            A whole address, or a whole domain as `@shop.example`. Capital letters make no difference. As core keeps it, it can
+            have at most 254 bytes
+          maxLength: 1000
+          pattern: "@"
+          examples: ["@shop.example"]
+    Contact:
+      type: object
+      description: A person, a shop or anything else with an address, that somebody added to the account
+      required: [id, addresses, labels]
+      properties:
+        id: { $ref: "#/components/schemas/ContactId" }
+        name: { $ref: "#/components/schemas/ContactName" }
+        addresses:
+          type: array
+          description: In the order that they were given
+          minItems: 1
+          maxItems: 10
+          items: { $ref: "#/components/schemas/ContactAddress" }
+          examples: [[{ kind: email, value: "@shop.example" }]] # not a type of message: an address's kind
+        labels:
+          type: array
+          description: |
+            The account's own labels that are on it, in the order of their IDs, for rules to go by. It can have one that the client
+            doesn't know, such as a deleted one, as a thread can. Leave that out of what you show
+          maxItems: 9
+          items: { $ref: "#/components/schemas/LabelId" }
+          examples: [[lb_mfrggzdfmztwq2lknnwg23tpob]]
+    ContactList:
+      type: object
+      description: The contacts of an account
+      required: [contacts]
+      properties:
+        contacts:
+          type: array
+          description: In the order of their names, or of their first address if they have none
+          maxItems: 1000
+          items: { $ref: "#/components/schemas/Contact" }
+          examples:
+            - - id: ct_mfrggzdfmztwq2lknnwg23tpob
+                name: A shop
+                addresses: [{ kind: email, value: "@shop.example" }] # not a type of message: an address's kind
+                labels: [lb_mfrggzdfmztwq2lknnwg23tpob]
+    WantedContactAddresses:
+      type: array
+      description: Its addresses, each once. None can be another contact's
+      minItems: 1
+      maxItems: 10
+      items: { $ref: "#/components/schemas/WantedContactAddress" }
+      examples: [[{ kind: email, value: "@shop.example" }]] # not a type of message: an address's kind
+    WantedContactLabels:
+      type: array
+      description: |
+        The labels to have on it, each once: the IDs of the account's own. None can be a deleted one, unless it is on the contact
+        already
+      maxItems: 9
+      items: { $ref: "#/components/schemas/LabelId" }
+      examples: [[lb_mfrggzdfmztwq2lknnwg23tpob]]
+    NewContact:
+      type: object
+      description: A contact to add
+      additionalProperties: false
+      required: [addresses]
+      properties:
+        name: { $ref: "#/components/schemas/WantedContactName" }
+        addresses: { $ref: "#/components/schemas/WantedContactAddresses" }
+        labels: { $ref: "#/components/schemas/WantedContactLabels" }
+    ContactChange:
+      type: object
+      description: What to change about a contact. It has at least one of these
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name: { $ref: "#/components/schemas/ChangedContactName" }
+        addresses: { $ref: "#/components/schemas/WantedContactAddresses" }
+        labels: { $ref: "#/components/schemas/WantedContactLabels" }
+    WantedContact:
+      type: object
+      description: The address to look for
+      additionalProperties: false
+      required: [address]
+      properties:
+        address: { $ref: "#/components/schemas/WantedContactAddress" }
+    FoundContact:
+      type: object
+      description: The contact that an address belongs to. It has nothing in it if there is none
+      properties:
+        contact: { $ref: "#/components/schemas/Contact" }
     NewLabel:
       type: object
       description: A label to make
@@ -3101,7 +3402,7 @@ components:
           examples: [Too Many Requests]
     ErrorField:
       type: object
-      description: The place of a value that was wrong
+      description: The place of a value that was wrong. If that is an address that another contact has, `contact` is the ID of that one
       required: [in, name]
       properties:
         in:
@@ -3118,14 +3419,17 @@ components:
         why:
           type: string
           description: |
-            What is wrong there, as a code. So far only the calls that save a rule give it, and not if the value is of another
-            form than this document says. New ones may come, so a client needs an answer to one that it doesn't know:
+            What is wrong there, as a code. So far only the calls that save a rule or a contact, or find one, give it, and not if
+            the value is of another form than this document says. New ones may come, so a client needs an answer to one that it
+            doesn't know:
 
             - `missing`: it has to be there, and `empty`: there has to be something in it. `missing` at a step's `args` is for an
               action that needs at least one of several
             - `malformed`: it isn't in one of the forms that there are
             - `tooLong` and `tooMany`: it is over a limit
-            - `reserved`: the ID means something else to core, or the name of an argument does, and `taken`: another rule has the ID
+            - `reserved`: the ID means something else to core, or the name of an argument does, and `taken`: another rule has the ID, or
+              another contact the address
+            - `repeated`: the list has it already, further up
             - `unknownEvent`: no rules run on that event yet
             - `unknownModule`, `unknownAction`, `unknownComparison`: there is none of that name, or rules for that event can't use it
             - `unknownArgument`: the module or the action doesn't take it
@@ -3138,6 +3442,7 @@ components:
           maxLength: 40
           pattern: "^[a-z][A-Za-z]*$"
           examples: [unknownValue]
+        contact: { $ref: "#/components/schemas/ContactId" }
   securitySchemes:
     anyone:
       type: http

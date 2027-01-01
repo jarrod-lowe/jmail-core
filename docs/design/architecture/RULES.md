@@ -1359,7 +1359,8 @@ through.
 ### Spam check
 
 - **It skips your [contacts](ORGANISING.md#contacts)** (the owner, 2026-12-28), so your sister's mail can't be lost to
-  a bad score. Everybody you have written to is one. `message.from` is there only for a verified sender, so mail
+  a bad score. That everybody you have written to is one is **superseded** (the owner, 2027-01-02), as contacts are only [those
+  that you added](ORGANISING.md#contacts). Whether the check skips the others, and how it knows them, is still to be decided. `message.from` is there only for a verified sender, so mail
   forged in your sister's name has no `contacts.id`, and is scored.
 - **If the contacts can't be read, everybody is scored.** But that is core's own read of its table, so the commit would
   most likely fail too, and all of it starts again.
