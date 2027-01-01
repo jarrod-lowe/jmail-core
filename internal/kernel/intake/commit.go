@@ -22,6 +22,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/jarrod-lowe/jmail-core/contract"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/chunks"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/files"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
@@ -134,6 +135,7 @@ type delivery struct {
 	promised rows.Item            // the row of what was promised. It is nil if the message is there already
 	files    []File               // what that row says
 	content  contract.Content     // its content.json, if the message isn't there yet
+	vectors  int64                // how many it will have in the search index, if the message isn't there yet
 	kept     string               // the name of the stored envelope, without its folder
 	gave     map[string]rows.Item // what is kept of each module that ran for it, or nil if that failed
 	added    bool                 // whether the last attempt added the message, and not only a delivery of it
@@ -214,6 +216,7 @@ func (d *delivery) checkContent(ctx context.Context, f File) error {
 	if d.content, err = contract.ParseContent(content); err != nil {
 		return invalid
 	}
+	d.vectors = int64(len(chunks.Of(d.envelope, d.content)))
 	return nil
 }
 
@@ -353,6 +356,7 @@ func (d *delivery) addMessage(ctx context.Context, tx *commit.Tx) (string, error
 		number++
 		message[arrived], member[arrived] = rows.Number(number), rows.Number(number)
 	}
+	message[vectors] = rows.Number(d.vectors)
 	tx.Put(message)
 	d.sentBy(after, message)
 	d.addTo(after, tx.Rev(), number, p.read)
@@ -363,6 +367,9 @@ func (d *delivery) addMessage(ctx context.Context, tx *commit.Tx) (string, error
 	tx.PutUnread(member) // it is as the message's row says
 	prep := rows.PrepKey(d.account, d.message)
 	tx.Delete(text(prep[rows.PK]), text(prep[rows.SK]))
+	// With the message, and so before the vectors are there: a search misses some if this is too low, but not if it is too high.
+	day := rows.VectorsKey(d.account, d.envelope.SortAt)
+	tx.Add(text(day[rows.PK]), text(day[rows.SK]), map[string]int64{vectors: d.vectors})
 	d.log(tx, thread, &types.AttributeValueMemberM{Value: rows.Item{
 		"name": rows.Text("message.stored"), "type": rows.Text(d.kind),
 		"messageId": rows.Text(d.message), "threadId": rows.Text(thread),

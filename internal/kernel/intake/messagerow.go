@@ -23,6 +23,7 @@ const (
 	deliveredTo = "deliveredTo"
 	alsoIn      = "alsoIn"   // another thread that its keys lead to, for whoever merges threads
 	threadBy    = "threadBy" // the rule that chose its thread, or core
+	vectors     = "vectors"  // how many it has in the search index, and in a day's row, how many the day's messages have
 	placeBy     = "placeBy"  // the same for the place that it moved its thread to. If it didn't, there is none
 )
 
