@@ -38,9 +38,9 @@ func TestProofCases(t *testing.T) {
 	if len(ids) != 130 || len(forms) != 7 {
 		t.Errorf("there are %d messages, and %d forms of codes", len(ids), len(forms))
 	}
-	for _, c := range trial[len(trial)-proofTop:] { // storeAll waits for these
-		if c.shared != "" {
-			t.Errorf("%s is among the last, and others answer its question too", c.id)
+	for _, c := range append(own, trial...) { // storeAll looks for all that it says
+		if n := len([]rune(c.subject + " " + c.text)); n > 1000 {
+			t.Errorf("%s has %d characters, which is more than a search takes", c.id, n)
 		}
 	}
 }

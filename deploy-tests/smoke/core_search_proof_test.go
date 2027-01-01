@@ -29,7 +29,7 @@ import (
 
 const (
 	proofAtOnce = 4                // requests
-	proofWait   = 2 * time.Minute  // for the last messages to be in the index
+	proofWait   = 2 * time.Minute  // for all the messages to be in the index
 	proofTop    = 10               // results, as in the trial
 	proofKey    = "search-proof-1" // another number stores all the messages again, beside the old ones
 )
@@ -228,7 +228,7 @@ func (c proofCase) store(t *testing.T, client *typekit.Client) error {
 	return err
 }
 
-// storeAll stores the messages, which changes nothing for one that is there, and waits until the last ones can be found.
+// storeAll stores the messages, which changes nothing for one that is there, and waits until all are in the index.
 func storeAll(t *testing.T, all []proofCase) {
 	t.Helper()
 	client := typekitClient(t)
@@ -243,21 +243,50 @@ func storeAll(t *testing.T, all []proofCase) {
 	if err := group.Wait(); err != nil {
 		t.Fatal(err)
 	}
-	last := all[len(all)-proofTop:]
+	// Messages can be indexed in any order, so each has to be there before any question counts. What it says finds it, whatever
+	// the scores will be.
+	left := all
 	for start := time.Now(); ; time.Sleep(4 * time.Second) {
-		places, _ := ask(t, last, all)
-		if !slices.Contains(places, 0) {
+		there := make([]bool, len(left))
+		var group errgroup.Group
+		group.SetLimit(proofAtOnce)
+		for i, c := range left {
+			group.Go(func() error {
+				there[i] = search(t, c.subject+" "+c.text).hasAnywhere(c.message())
+				return nil
+			})
+		}
+		_ = group.Wait() // search fails the test itself
+		if t.Failed() {
+			t.FailNow()
+		}
+		var missing []proofCase
+		for i, c := range left {
+			if !there[i] {
+				missing = append(missing, c)
+			}
+		}
+		if left = missing; len(left) == 0 {
 			return
 		}
 		if time.Since(start) > proofWait {
-			t.Fatal("the last messages can't be found by their words")
+			t.Fatalf("%d messages aren't in the index, or can't be found by all that they say", len(left))
 		}
 	}
 }
 
+func (r searchResults) hasAnywhere(message string) bool {
+	for _, one := range r.Results {
+		if slices.Contains(one.Messages, message) {
+			return true
+		}
+	}
+	return false
+}
+
 func TestCoreSearchProof(t *testing.T) {
 	beMember(t)
-	all := append(meaningCases(t), trialCases(t)...) // the last have codes, which only they have
+	all := append(meaningCases(t), trialCases(t)...)
 	few := slices.DeleteFunc(slices.Clone(all), func(c proofCase) bool { return !c.always })
 	if os.Getenv("SEARCH_PROOF") != "all" {
 		if places, _ := ask(t, few, all); !slices.Contains(places, 0) {
