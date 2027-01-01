@@ -1,4 +1,5 @@
-// Package lists keeps the rows that say which threads are in each list, and what each month of a list adds up to.
+// Package lists keeps the rows that say which threads are in each list, what each month of a list adds up to, and when each
+// thread's timer comes.
 // "Sync" in DATA-MODEL.md says what they are for. Nothing else writes them.
 package lists
 
@@ -48,7 +49,7 @@ func Place(thread rows.Item) string {
 }
 
 // Move gives a thread's row with another place, and leaves the one that it gets as it was. It says who moved the thread,
-// when, and from where.
+// when, and from where. The thread's timer goes: see "Moving a thread cancels its timer" in RULES.md.
 func Move(thread rows.Item, place, by string, at int64) rows.Item {
 	was := Place(thread)
 	now := rows.Item{place: entry(by, at, was)}
@@ -57,7 +58,43 @@ func Move(thread rows.Item, place, by string, at int64) rows.Item {
 			now[label] = value
 		}
 	}
-	return with(thread, now)
+	return WithTimer(with(thread, now), "")
+}
+
+// timer is the name, in a thread's row, of its timer. It is a map, with the date and the place to go to then.
+const timer = "timer"
+
+// Timer is when a thread comes back, and where to.
+type Timer struct {
+	Day  string // such as 2027-01-08, in the account's time zone
+	Next string // the ID of a place
+}
+
+// TimerOf is the thread's timer, or nil if it has none.
+func TimerOf(thread rows.Item) *Timer {
+	if v, ok := thread[timer].(*types.AttributeValueMemberM); ok {
+		return &Timer{Day: text(v.Value["date"]), Next: text(v.Value["next"])}
+	}
+	return nil
+}
+
+// WithTimer gives a thread's row with a timer for this day in place of any that it has, or with none for no day. It leaves the
+// row that it gets as it was.
+func WithTimer(thread rows.Item, day string) rows.Item {
+	thread = maps.Clone(thread)
+	delete(thread, timer)
+	if day != "" {
+		thread[timer] = &types.AttributeValueMemberM{Value: rows.Item{"date": rows.Text(day), "next": rows.Text(labels.AfterTimer())}}
+	}
+	return thread
+}
+
+// dayOf is the day of the thread's timer, or empty.
+func dayOf(thread rows.Item) string {
+	if t := TimerOf(thread); t != nil {
+		return t.Day
+	}
+	return ""
 }
 
 // Has says whether the label is on the thread.
@@ -137,7 +174,7 @@ func Own(thread rows.Item) (count int) {
 	return count
 }
 
-// Update makes a thread's rows in lists, and their months, as the change makes the thread. The change must have read
+// Update makes a thread's rows in lists, their months, and the row of its timer, as the change makes the thread. The change must have read
 // the thread's row, which was before, and must write after. There is no before for a new thread.
 func Update(tx *commit.Tx, account, thread string, before, after rows.Item) error {
 	// The old ones first. Where a row stays, the last write counts, and what is added to a month is the difference.
@@ -165,6 +202,15 @@ func Update(tx *commit.Tx, account, thread string, before, after rows.Item) erro
 		add(tx, account, list, at, map[string]int64{
 			"total": 1, "unread": unread(after), "fingerprint": Fingerprint(thread, tx.Rev()),
 		})
+	}
+	if was, is := dayOf(before), dayOf(after); was != is {
+		if was != "" {
+			key := rows.DueKey(account, was, thread)
+			tx.DeleteUnread(text(key[rows.PK]), text(key[rows.SK]))
+		}
+		if is != "" {
+			tx.PutUnread(rows.DueKey(account, is, thread))
+		}
 	}
 	return nil
 }

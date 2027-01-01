@@ -225,13 +225,17 @@ paths:
       operationId: modifyThreads
       security: [{ login: [api] }]
       tags: [client]
-      summary: Moves threads, marks them read or unread, and puts labels on them
+      summary: Moves threads, marks them read or unread, puts labels on them, and puts them off until a day
       description: |
-        Each thread has at least one of `place`, to move it there, `read`, `putOn` and `takeOff`. The reply gives each one as
-        it is now, which may not be as asked.
+        Each thread has at least one of `place`, to move it there, `read`, `putOn`, `takeOff`, `timer`, and `clearTimer` that is
+        true. The reply gives each one as it is now, which may not be as asked.
 
         A thread is in one place at a time. To undo a move, move it back to where it was, which is `from` in its new place's
-        label. A thread that is in the place already stays as it is.
+        label, with the `timer` that it had. A thread that is in the place already stays there.
+
+        A thread in any place can have a timer, which is a day. Moving a thread to another place clears its timer, whoever moves
+        it, unless the same change sets one. A new message clears it only if a rule then moves the thread. A thread can't be moved
+        to `day` without a timer. Nothing happens yet when the day comes.
 
         A thread is unread if any message that came in to it is. Marking it read marks every message that the client had, as
         `arrived` says, and those that came later stay as they are. So the thread stays unread if one of them is. Marking it
@@ -1022,6 +1026,17 @@ components:
           minLength: 1
           maxLength: 100
           examples: [Sam Sample]
+    Timer:
+      type: object
+      description: When a thread is to come back, and where to. Nothing brings one back yet
+      required: [day, next]
+      properties:
+        day:
+          type: string
+          format: date
+          description: The day, in the account's time zone. It may have passed
+          examples: ["2027-01-08"]
+        next: { type: string, description: The ID of the place that it then goes to, pattern: "^[a-z][a-zA-Z0-9]*$", examples: [now] }
     Place:
       type: object
       description: |
@@ -1045,7 +1060,12 @@ components:
           pattern: "^[a-z][a-zA-Z0-9]*$"
           examples: [waiting]
         order: { type: integer, format: int64, description: 'Where it goes among the others, from 1', minimum: 1, examples: [4] }
-        canMoveTo: { type: boolean, description: Whether a person can move a thread there yet, examples: [true] }
+        canMoveTo:
+          type: boolean
+          description: |
+            Whether to offer a person to move threads there. It is false for `day` for now, as nothing brings threads back from
+            it yet
+          examples: [true]
     MessageType:
       type: object
       description: What a client needs to show messages of a type. Its name and other phrases are in the words
@@ -1591,6 +1611,7 @@ components:
             are worked out
           items: { $ref: "#/components/schemas/ThreadLabel" }
           examples: [[{ id: archive, by: you, at: "2026-12-30T00:15:00.123Z", from: inbox }]]
+        timer: { $ref: "#/components/schemas/Timer" }
     ThreadLabel:
       type: object
       description: A label that is on a thread, and how it got there
@@ -1912,7 +1933,8 @@ components:
           examples: [[{ id: mfrggzdfmztwq2lknnwg23tpob, read: true, arrived: 1 }]]
     ThreadChange:
       type: object
-      description: A change to one thread. It has at least one of `place`, `read`, `putOn` and `takeOff`
+      description: |
+        A change to one thread. It has at least one of `place`, `read`, `putOn`, `takeOff`, `timer`, and `clearTimer` that is true
       additionalProperties: false
       required: [id]
       properties:
@@ -1920,8 +1942,8 @@ components:
         place:
           type: string
           description: |
-            The ID of the place to move it to: `inbox`, `now`, `listen`, `desk`, `think`, `archive`, `trash` or `spam`. Startup
-            says which there are, and that nothing can be moved to `day` yet
+            The ID of the place to move it to: `inbox`, `now`, `listen`, `desk`, `think`, `day`, `archive`, `trash` or `spam`.
+            Startup says which there are. `day` needs a `timer` too
           maxLength: 32
           pattern: "^[a-z][a-zA-Z0-9]*$"
           examples: [archive]
@@ -1953,6 +1975,26 @@ components:
           maxItems: 10
           items: { $ref: "#/components/schemas/LabelOnThread" }
           examples: [[lb_mfrggzdfmztwq2lknnwg23tpob]]
+        timer: { $ref: "#/components/schemas/NewTimer" }
+        clearTimer:
+          type: boolean
+          description: Whether to clear its timer. It can't be true with a `timer`. Without a timer, nothing changes
+          examples: [true]
+    NewTimer:
+      type: object
+      description: Sets the thread's timer, in place of any that it has. When the day comes, the thread goes to `now`
+      additionalProperties: false
+      required: [day]
+      properties:
+        day:
+          type: string
+          format: date
+          description: |
+            The day, in the account's time zone, at most 400 days ahead. It can be one that has passed, such as when an undo is
+            late
+          maxLength: 10
+          pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+          examples: ["2027-01-08"]
     LabelOnThread:
       type: string
       description: The ID of a label that a person can put on a thread

@@ -40,6 +40,7 @@ type Thread struct {
 	Arrived          int64            // the number of the last message that came in
 	Place            string
 	Labels           []Label // in the order of their IDs, its place among them
+	Timer            *Timer  // nil if it has none
 }
 
 // Label is a label on a thread.
@@ -53,7 +54,7 @@ type Label struct {
 type Person struct{ Kind, Value, Name string }
 
 // Shown are the parts of a thread's row that Show needs.
-var Shown = []string{rows.PK, rows.Rev, "subject", "preview", "people", NewestIn, "unread", "lastAt", "count", "types", arrived, Labels}
+var Shown = []string{rows.PK, rows.Rev, "subject", "preview", "people", NewestIn, "unread", "lastAt", "count", "types", arrived, Labels, timer}
 
 // Read reads a page of a list: the first one, or with a cursor the one that it is for. It reads which threads those are,
 // and then the threads. If one changes between the two, it is given as it is now, in its new position. It is left out if it
@@ -118,6 +119,7 @@ func Show(account string, row rows.Item) (Thread, error) {
 		ID:  strings.TrimPrefix(text(row[rows.PK]), rows.ThreadPartition(account, "")),
 		Rev: text(row[rows.Rev]), Subject: text(row["subject"]), Preview: text(row["preview"]),
 		Unread: unread(row) == 1, LastAt: at.UTC(), Count: number(row["count"]), Place: Place(row), Arrived: Arrived(row), Types: map[string]int64{},
+		Timer: TimerOf(row),
 	}
 	thread.SenderKind, thread.About = Sender(row[NewestIn])
 	people, _ := row["people"].(*types.AttributeValueMemberL)

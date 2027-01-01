@@ -333,7 +333,7 @@ func (c *checker) id(at, id string, wanted manifest.Kind) {
 	case placeToMoveTo:
 		if !labels.IsPlace(id) {
 			c.add(at, notThere)
-		} else if !labels.IsPlaceByHand(id) { // no rule can set a timer until step 6.12
+		} else if labels.NeedsTimer(id) { // no rule can set a timer until step 6.20
 			c.add(at, needsTimer)
 		}
 	case aLabel:

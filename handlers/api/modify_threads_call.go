@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
@@ -96,11 +97,20 @@ func changesIn(threads []api.ThreadChange) (changes []modify.Change, wrong []api
 		}
 		change := modify.Change{Thread: t.Id, Read: t.Read}
 		change.PutOn, change.TakeOff = labelsIn(t.PutOn), labelsIn(t.TakeOff)
-		if t.Place == nil && t.Read == nil && change.PutOn == nil && change.TakeOff == nil {
+		change.ClearTimer = t.ClearTimer != nil && *t.ClearTimer
+		if t.Timer != nil {
+			if change.Day = t.Timer.Day; !canBeDay(change.Day, time.Now()) {
+				is("/timer/day")
+			}
+			if change.ClearTimer {
+				is("/clearTimer")
+			}
+		}
+		if t.Place == nil && t.Read == nil && change.PutOn == nil && change.TakeOff == nil && t.Timer == nil && !change.ClearTimer {
 			is("") // it asks for nothing
 		}
 		if t.Place != nil {
-			if change.Place = *t.Place; !labels.IsPlaceByHand(change.Place) {
+			if change.Place = *t.Place; !labels.IsPlace(change.Place) || labels.NeedsTimer(change.Place) && t.Timer == nil {
 				is("/place")
 			}
 		}
@@ -129,6 +139,16 @@ func changesIn(threads []api.ThreadChange) (changes []modify.Change, wrong []api
 		changes = append(changes, change)
 	}
 	return changes, wrong
+}
+
+// maxDaysAhead is how far ahead a timer can be.
+const maxDaysAhead = 400
+
+// canBeDay says whether a timer can be for this day. One that has passed can, as an undo may put back a timer that is late.
+// Today is a day later in some time zones than in UTC, so one day more is allowed.
+func canBeDay(day string, now time.Time) bool {
+	at, err := time.Parse(time.DateOnly, day)
+	return err == nil && !at.After(now.UTC().AddDate(0, 0, maxDaysAhead+1))
 }
 
 func labelsIn(ids []api.LabelOnThread) (found []string) {

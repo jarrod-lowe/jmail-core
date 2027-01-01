@@ -565,8 +565,8 @@ func TestTheMostMovesFitInATransaction(t *testing.T) {
 	}
 }
 
-// The other half of the done-when: after random moves at once, while messages arrive and threads are marked, each thread is
-// in exactly one place. The lists agree, and no message is where nobody would see it.
+// The other half of the done-when: after random moves at once, while messages arrive, threads are marked, and timers are set and
+// cleared, each thread is in exactly one place, and has one timer at most. The lists agree, and no message is where nobody would see it.
 func TestRandomMovesAtOnce(t *testing.T) {
 	everywhere(t, dynamotest.Faults{Conflict: 0.05}, func(t *testing.T, w *world) {
 		seed := uint64(time.Now().UnixNano())
@@ -597,6 +597,12 @@ func TestRandomMovesAtOnce(t *testing.T) {
 							change.Read = new(random.IntN(2) == 0)
 						} else {
 							change.Place = places()[random.IntN(len(places()))]
+						}
+						switch random.IntN(4) {
+						case 0, 1:
+							change.Day = []string{"2027-01-08", "2027-01-09"}[random.IntN(2)]
+						case 2:
+							change.ClearTimer = true
 						}
 						changes = append(changes, change)
 					}

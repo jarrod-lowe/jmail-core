@@ -284,6 +284,25 @@ func (w *world) check(want int, threads ...string) {
 	for list, threads := range in {
 		w.checkList(list, threads)
 	}
+	w.checkTimers(threads)
+}
+
+// checkTimers fails unless there is a row for the timer of each of these threads that has one, and no other.
+func (w *world) checkTimers(threads []string) {
+	w.Helper()
+	var want, got []string
+	for _, id := range threads {
+		if timer := lists.TimerOf(w.row(rows.ThreadKey(w.account, id))); timer != nil {
+			want = append(want, "day#"+timer.Day+"#"+id)
+		}
+	}
+	for _, row := range w.partition("DUE") {
+		got = append(got, text(row[rows.SK]))
+	}
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		w.Errorf("the timers are %q, and the threads say %q", got, want)
+	}
 }
 
 // checkList fails unless a list has these threads and no others, and its months add up to them.
