@@ -117,7 +117,7 @@ func TestCoresRulesNameWhatThereIs(t *testing.T) {
 					ids(one)
 				}
 			case map[string]any:
-				if name, ok := v["id"].(string); ok && !labels.IsPlace(name) && name != newThread {
+				if name, ok := v["id"].(string); ok && !labels.IsPlace(name) && name != ownrules.NewThread {
 					t.Errorf("%s names %s, which is nothing", r.ID, name)
 				}
 			}

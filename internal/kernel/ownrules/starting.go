@@ -14,9 +14,9 @@ import (
 
 // StartingLists gives every list as a new account has it. Each rule's From has the version that it is now.
 func StartingLists() []List {
-	lists := make([]List, len(triggers))
-	for i, when := range triggers {
-		lists[i] = List{When: when, Rules: startingFor(when)}
+	lists := make([]List, len(Events))
+	for i, event := range Events {
+		lists[i] = List{When: event.When, Rules: startingFor(event.When)}
 	}
 	return lists
 }
