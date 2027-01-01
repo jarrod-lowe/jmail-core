@@ -31,7 +31,7 @@ All under `/v1/accounts/{acct}` except the first five.
 | `POST /labels:restore` | [Undoes deleting a label](CLIENT-NEEDS.md#undoing-a-deleted-label). Its `id` is in the body, as AWS can't have `{id}:restore` in a path |
 | `GET`, `POST`, `PATCH`, `DELETE /rules` | [Rules](RULES.md#the-stored-form), with their steps and descriptions, in one list for [each trigger](RULES.md#order-and-stop). Each gives [`enabled`](RULES.md#turning-a-rule-off), a `problem` if something it needs has gone, and how many threads it put in `trash` or `spam` that are still there. With them, but not in a list, come [those that run after everything](RULES.md#after-everything). `POST /rules/{id}:apply` runs [the actions you name](RULES.md#making-one) over mail already here. **So far** (6.14), `GET`, `POST`, `PATCH /rules/{id}` and `DELETE /rules/{id}` [are built](RULES.md#adding-changing-and-deleting-a-rule), without the number of threads, and `:apply` isn't |
 | `GET /v1/default-rules` | [The starting rules](RULES.md#when-starting-rules-change) as they are now, with a version for all of them and a `rev` for each. The same for everyone, also with no account. Startup gives the version, as `"defaultRules": { "version": "…" }`. It supersedes `rules:starting`, which was never built |
-| `GET /modules` | The [modules](MODULES.md) there are, with the values and arguments of each, and [which are off](MODULES.md#turning-a-plugin-off), for making rules |
+| `GET /v1/rule-parts?lang=` | [What a rule can be made of](RULES.md#what-a-rule-can-be-made-of): events, modules, actions, comparisons and kinds of value, with names in one language, and a version (6.27). The same for everyone, also with no account. Startup gives the version, as `"ruleParts": { "version": "…" }`. It **supersedes** `GET /modules`, which was never built |
 | `POST /rules:preview` | [What a new or changed rule would do](RULES.md#making-one): what it matches, its near misses, how many threads would be deleted or summarised, and later how many plugin runs it needs |
 | `GET /people`, `GET /people/{id}` | People. `starting=` [finds them as you type](CLIENT-NEEDS.md#finding-people-as-you-type), and `label=` lists those with a label |
 | `POST /people`, `PATCH /people/{id}` | Adds or changes a [contact](ORGANISING.md#contacts): its name, addresses, whole domains and labels |
@@ -215,8 +215,9 @@ So far core's own are `error.` and each [kind of error](#errors), `label.` and e
 - **`lang` is any tag of BCP 47,** and has to be there. The reply repeats it as it was written. Capital letters make no
   difference. A language that there are no words in gives English, and isn't an error. What isn't a tag is a 400.
 - **Any login may ask, also one with no account,** as the first screen needs words too. Nothing in them is private.
-- **Core's other replies hold codes and data, never sentences.** The client looks up a code in the words it
-  holds. A client must expect a code that has no phrase.
+- **Core's other replies hold codes and data, never sentences,** but for [`GET
+  /v1/rule-parts`](RULES.md#what-a-rule-can-be-made-of), which has a language of its own (the owner, 2027-01-01). The client looks
+  up a code in the words it holds. A client must expect a code that has no phrase.
 - **Startup gives the `version` of the words and the languages there are,** as `"words": { "version": "…",
   "languages": ["en", "mi"] }`. A client asks again only if the version or the language has changed, and keeps the last
   set, so it works offline.
@@ -270,7 +271,7 @@ doesn't know.
 | `tooLong`, `tooMany` | It is over a limit |
 | `reserved`, `taken` | The ID means something else to core, or another rule has it. `taken` is a 409 |
 | `unknownEvent` | No rules run on that event yet |
-| `unknownModule`, `unknownAction`, `unknownComparison` | There is none of that name |
+| `unknownModule`, `unknownAction`, `unknownComparison` | There is none of that name, or [rules for that event](RULES.md#what-a-rule-can-be-made-of) can't use it |
 | `unknownArgument` | The module or the action doesn't take it |
 | `unknownValue` | No step above gives a value of that name, and nor does the event |
 | `wrongKind` | A value of that kind can't be there, or can't be compared like that |
