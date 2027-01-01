@@ -75,7 +75,7 @@ Nothing new.
 
 | | What jmail needs | Done when | Before |
 | --- | --- | --- | --- |
-| R17 to R20 | **Events from the table.** When a row of a kind we choose is added, an event reaches the queues that asked for it. None is lost, even if something is down for a while. **It carries only the fields we name,** as rows hold private content. Another repo can ask for events later. **Done** in v0.5.18 (2027-01-01), but for another repo's queue, which can't ask yet | The right row gives one event with those fields and no more. Other rows give none. After a failure is fixed, the events arrive or are waiting in a place with an alarm | 6.1 |
+| R17 to R20 | **Events from the table.** When a row of a kind we choose is added, an event reaches the queues that asked for it. None is lost, even if something is down for a while. **It carries only the fields we name,** as rows hold private content. Another repo can ask for events later. **Done** in v0.5.18 (2027-01-01), but for another repo's queue, which can't ask yet ([R34](#goal-12-sending)) | The right row gives one event with those fields and no more. Other rows give none. After a failure is fixed, the events arrive or are waiting in a place with an alarm | 6.1 |
 | R21 | **Vector bucket.** A function can make, fill, search and delete its own indexes, and each of those can be allowed apart. Deploys leave the indexes alone | A function makes an index and searches it, and the next plan shows no change | 6.2 |
 | R22 | **`lambda`: AI models.** A function can use the models we name, in the Regions we name, and no others | Another model or Region is refused | 6.2 |
 | R23 | **Schedule.** Calls a function at a set New Zealand time, summer and winter. A failure is tried again and not lost. **Done** in v0.5.18. 6.25 uses it every hour, and not at a set time | It runs at the right time on both sides of a clock change | 6.25 |
@@ -108,6 +108,12 @@ R29 is where a mistake could lose everything, so it needs a runbook and a real t
 | --- | --- | --- | --- |
 | R30 | **Long jobs in steps.** A job can run for days, wait, retry a step, and carry on after a failure. Its records hold no mail. **May not be needed:** jmail could do this with a queue. Decide during goal 8 | A job stopped halfway carries on from there | 9.2 |
 | R31 | **Dropped** (the owner, 2026-12-31): the point of a lock is that nothing may delete the file. [What jmail does](architecture/DATA-MODEL.md#a-locked-file-goes-later) needs only R13. It was "`s3-bucket`: deleting locked files", by one named function | – | – |
+
+## Goal 12: sending
+
+| | What jmail needs | Done when | Before |
+| --- | --- | --- | --- |
+| R34 | **Events to another repo's queue** (added 2027-01-02, and split from R17 to R20). A queue in one project can ask for named events from another project's bus, in the same AWS account and environment. The project that owns the bus names no consumer. The events hold only the fields that the owner named, as for its own queues, and none is lost. Test's queue can never get prod's events | `jmail-email`'s queue gets the events it named from core's bus, and no others. Either project can be deployed first. After a failure is fixed, the events arrive or are waiting in a place with an alarm | 12.10 |
 
 ## Later
 
