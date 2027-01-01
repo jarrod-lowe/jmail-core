@@ -143,7 +143,7 @@ func TestCommitMessageTellsTheListeners(t *testing.T) {
 	if err := json.Unmarshal([]byte(reply.Body), &got); err != nil || got.ThreadID == "" {
 		t.Fatalf("the reply is %d %s", reply.Status, reply.Body)
 	}
-	caller.heard.Expect(t, "a new message", "a1/"+got.ThreadID)
+	caller.heard.Expect(t, "a new message, and the label that the account starts with", "a1/"+got.ThreadID, "a1/")
 	sendAs(t, caller, postCommit, "a1", envelope(contentHash, ""))
 	caller.heard.Expect(t, "a repeat")
 }

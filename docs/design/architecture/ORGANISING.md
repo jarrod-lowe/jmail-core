@@ -43,7 +43,8 @@ What core knows about a label:
 A client can then always answer "why is this here?" and "since when?".
 
 - **A label has an ID, and its name is separate,** so renaming changes one row. The ID of one of your own is `lb_` and 26
-  random characters.
+  random characters. That of one that [comes with the starting rules](RULES.md#labels-that-come-with-the-starting-rules) is the same in
+  every account (6.21).
 - **A name is plain text of 1 to 60 characters,** with no control characters. Core takes off the space around it, makes each
   run of white space in it one space, and stores it in Unicode's form NFC. Names are unique among the labels that aren't
   deleted, ignoring case as Unicode's case folding does. So `STRASSE` is taken if there is a `Straße`.
@@ -244,8 +245,8 @@ addresses. A second kind of group would need its own names, renaming, deleting a
 that. So "Orders" on a shop and "Shopping" on a thread are two labels from one list, and may be the same one.
 
 **So far** (6.21), there are [calls](PROTOCOL.md#calls) to list, add, change and delete contacts, and to find the one that an
-address belongs to, and rules can go by them with the [module `contacts`](MODULES.md#contacts). The label "Blocked" and its
-starting rule come next. The code is [`contacts`](../../../internal/kernel/contacts/contacts.go).
+address belongs to, and rules can go by them with the [module `contacts`](MODULES.md#contacts). The
+code is [`contacts`](../../../internal/kernel/contacts/contacts.go).
 
 What core knows about a contact:
 
@@ -291,8 +292,9 @@ What core knows about a contact:
   which the client leaves out of what it shows. Rules that use it stop. So [restoring it](CLIENT-NEEDS.md#undoing-a-deleted-label)
   brings all of that back. It can't be put on, but a client that sends a contact's whole list of labels can leave it there, and should.
   Once there is [the job that removes deleted labels](#labels), that takes it off contacts too.
-- **A new account is to start with one label, "Blocked"** (the owner, 2026-12-29). It is an ordinary one, which the
-  starting rule ["Blocked senders"](RULES.md#trash-and-spam) looks for. So blocking somebody, or a whole domain, needs
+- **A new account starts with one label, "Blocked"** (the owner, 2026-12-29, built in 6.21). It is an ordinary one, which the
+  starting rule ["Blocked senders"](RULES.md#trash-and-spam) looks for, and [comes with that
+  rule](RULES.md#labels-that-come-with-the-starting-rules). So blocking somebody, or a whole domain, needs
   no call of its own. **Somebody you unblock stays a contact until you remove them,** so their mail skips the [spam
   check](RULES.md#spam-check).
 

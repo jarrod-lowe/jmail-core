@@ -12,7 +12,7 @@ or a rule instead.
 (the owner, 2026-12-28). [A spike](../../../spikes/rules/README.md) has run this design on invented mail. What it
 couldn't prove is [at the end](#still-open). It is all proposed, except where it names the owner.
 
-**Built so far** (5.3, and part of 6.14): the list for a message that arrives, with seven of [its starting
+**Built so far** (5.3, and part of 6.14): the list for a message that arrives, with eight of [its starting
 rules](#the-starting-rules), and the rules [after everything](#after-everything). The engine is
 `internal/kernel/rules/rules.go`, and the rules are in two data files beside it. [The modules](MODULES.md#the-registry) are
 listed in `internal/kernel/modules`, and the actions are in
@@ -24,6 +24,7 @@ agreed earlier that day, that every account runs the rules in core's own file:
 - **Core makes the copy when something first needs it:** the first message to come in, or the first change to a rule. So an
   account from before there were copies gets one too, and nothing has to be wiped or moved over.
 - **`GET /rules` gives what the copy would be until then,** and writes nothing.
+- **The labels that the starting rules name come with the copy** (6.21), as [below](#labels-that-come-with-the-starting-rules).
 - **Clearing an account's data clears its rules,** and the next message brings the starting ones back.
 - **A stored rule that can't be read is left out,** and logged with its ID. The rest still run, and the mail is stored.
 - **If the rules change while a message is being stored, core starts that message again,** with the new ones.
@@ -967,7 +968,10 @@ Mail in `trash` and `spam` is deleted unseen by ["Emptying"](#the-starting-rules
 - **"Emptying" leaves alone a thread that has a `next`,** and "Its time" moves it there.
 - **Blocking a sender is putting the label "Blocked" on them** in [your contacts](ORGANISING.md#contacts), or on a whole
   domain (the owner, 2026-12-29). A new account starts with that label, an ordinary one, and with the rule "Blocked
-  senders". It goes by `message.claimedFrom`, as forging a blocked address shouldn't get through.
+  senders" (6.21). It goes by `message.claimedFrom`, as forging a blocked address shouldn't get through.
+- **Somebody in a blocked domain who has a contact of their own without the label gets through,** as [the closest match
+  wins](ORGANISING.md#a-contacts-addresses). If one who is blocked answers in a conversation, that answer is in `spam` in a thread
+  of its own, and the conversation stays where it was.
 - **With the starting rules, somebody else's message [doesn't join](DATA-MODEL.md#trash-spam-and-new-mail) a thread they put
   in `spam`.**
 - **Core saves such a rule like any other.** [The preview](#making-one) gives what it matches, and when that would be
@@ -1272,7 +1276,7 @@ reading](#how-rules-are-shown-here):
 | --- | --- |
 | Suspect mail | `run` message; `if` `message.suspect` is true; `joinThread thread=new`; `moveThread thread=joinThread.thread place=spam`; `stop` |
 | GitHub (5.8) | `run` message; `if` `message.from` is `"notifications@github.com"`; `setMessage senderKind=notification`; `run` [github](MODULES.md#github); `setMessage about=github.about` |
-| Blocked senders | `run` message; `run` contacts, `address=message.claimedFrom`; `if` `contacts.labels` contains Blocked; `joinThread thread=new`; `moveThread thread=joinThread.thread place=spam`; `stop` |
+| Blocked senders (6.21) | `run` message; `run` contacts, `address=message.claimedFrom`; `if` `contacts.labels` contains Blocked; `joinThread thread=new`; `moveThread thread=joinThread.thread place=spam`; `stop` |
 | [Spam check](#spam-check), later | `run` message; `if` `message.type` is email; `run` contacts, `address=message.from`; `if` `contacts.id` missing; `run` spam; `if` `spam.score` atLeast 90; `joinThread thread=new`; `moveThread thread=joinThread.thread place=spam`; `stop` |
 | Replies to you | `run` findThread; `if` `findThread.youWrote` is true; `joinThread thread=findThread.thread` |
 | More spam | `run` message; `run` findThread; `run` thread, `thread=findThread.inSpam`; `if` `thread.onlyFrom` is `message.from`; `joinThread thread=findThread.inSpam` |
@@ -1320,6 +1324,8 @@ reading](#how-rules-are-shown-here):
 - **"Its time":** a thread in `day`, or any with a timer, stays where it is, and the timer goes. An account from before 6.25 that
   has its own copy of the rules doesn't have this rule until somebody [adds it](#when-starting-rules-change). One that has it from before 6.20 has a copy
   that reads `thread.next`, which isn't there any more. So nothing comes back until that copy is changed for the new one.
+- **"Blocked senders":** mail from somebody you blocked arrives like any other. As for "Its time", an account from before 6.21 that
+  has its own copy of the rules has to [add it](#when-starting-rules-change), and that brings the label "Blocked" too.
 - **"Archived is read":** a thread that you archive stays unread, if it was. As for "Its time", an account from before 6.26 has
   to add it.
 - **"Out of Spam":** when you answer something in `spam`, the thread stays there, and is deleted with your answer in it.
@@ -1329,6 +1335,22 @@ or "Spam check", as spam can then take a real thread to `spam` with it; a `stop`
 then stay unannounced in `archive` or a waiting place; a rule that moves, below "Notify", or below "Keep for 30 days";
 a rule that acts on `message.thread`, above "Join"; a `stop` above a rule that says `summariser=none`, as nothing it
 stops is summarised; and one above "Where you wrote it", unless its rule chooses a thread.
+
+### Labels that come with the starting rules
+
+A starting rule can name a label, as "Blocked senders" does. Those labels are in a data file of their own,
+`internal/kernel/ownlabels/starting.json`, each with a name and an ID that is the same in every account (6.21).
+
+- **An account gets one in the same commit as the first rule that needs it:** with its copy of the starting rules, or when
+  somebody saves a rule with a `from` that names the label. So an account from before the label was there takes the rule with one
+  call.
+- **From then on it is like any label of your own.** It can be renamed, deleted and restored, and put on threads and contacts. Core
+  never brings one back that the account has had, so if it is deleted, the rule [stops](#turning-a-rule-off) until it is restored.
+- **If another label has the name, the new one gets a number,** as in "Blocked 2".
+- **If the account has as many labels as it can, a rule that needs one is refused** with `overQuota`. But a copy is made without the
+  label, and its rule doesn't run, so that mail always arrives. To ask for the label again, send the rule's `from`.
+- **Until there is a copy, `GET /rules` gives such a rule no `problem`,** as its label would come with it. `GET /labels` doesn't have
+  the label before then.
 
 ### When starting rules change
 

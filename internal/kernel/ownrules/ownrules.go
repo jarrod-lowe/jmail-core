@@ -110,6 +110,12 @@ func Read(ctx context.Context, client *dynamodb.Client, table, account string) (
 	if i >= 0 {
 		meta = stored[i]
 	}
+	var added ownlabels.Missing
+	if meta == nil {
+		if added, err = ownlabels.ReadMissing(ctx, client, table, account, labelsIn(starting()...)...); err != nil {
+			return nil, err
+		}
+	}
 	lists := make([]List, len(Events))
 	for i, event := range Events {
 		when := event.When
@@ -117,7 +123,7 @@ func Read(ctx context.Context, client *dynamodb.Client, table, account string) (
 		if meta != nil {
 			found = inOrder(ctx, meta, stored, when)
 		}
-		if err := withProblems(ctx, client, table, account, found); err != nil {
+		if err := withProblems(ctx, client, table, account, found, added); err != nil {
 			return nil, err
 		}
 		lists[i] = List{When: when, Rules: found}
@@ -125,14 +131,17 @@ func Read(ctx context.Context, client *dynamodb.Client, table, account string) (
 	return lists, nil
 }
 
-// withProblems sets the Problem of each of these rules. It reads labels only if a rule names one.
-func withProblems(ctx context.Context, client *dynamodb.Client, table, account string, all []Rule) error {
+// withProblems sets the Problem of each of these rules. It reads labels only if a rule names one. Those that the same change makes
+// count as there.
+func withProblems(
+	ctx context.Context, client *dynamodb.Client, table, account string, all []Rule, added ownlabels.Missing,
+) error {
 	own, err := ownlabels.Find(ctx, client, table, account, labelsIn(all...)...)
 	if err != nil {
 		return err
 	}
 	for i := range all {
-		if slices.ContainsFunc(labelsIn(all[i]), func(id string) bool { return !isThere(own, id) }) {
+		if slices.ContainsFunc(labelsIn(all[i]), func(id string) bool { return !isThere(own, id) && !added.Makes(id) }) {
 			all[i].Problem = LabelDeleted
 		}
 	}
@@ -143,7 +152,8 @@ func withProblems(ctx context.Context, client *dynamodb.Client, table, account s
 type Lists map[string][]rules.Rule
 
 // Running gives the rules that are on and have no Problem. The change that asks is saved only if they are still the account's
-// rules. If the account has no copy of the starting rules, that change makes it.
+// rules. If the account has no copy of the starting rules, that change makes it, with the labels that they name. One that the
+// account has no room for is left out, so the rule that names it has a Problem.
 //
 // It isn't checked again that the labels that they name are still there. If one is deleted or restored at the same moment, the
 // change is as if it had come just before that.
@@ -166,7 +176,15 @@ func Running(
 		for _, row := range copies[1:] {
 			tx.PutUnread(row)
 		}
-		return listsOf(all), nil
+		added, err := ownlabels.MissingIn(ctx, tx, client, table, account, labelsIn(all...)...)
+		if err != nil {
+			return nil, err
+		}
+		added.Make(tx)
+		if len(added.NoRoom) > 0 {
+			slog.WarnContext(ctx, "an account has no room for the labels of its starting rules", "labels", added.NoRoom)
+		}
+		return running(ctx, client, table, account, all, added)
 	}
 	stored, err := read(ctx, client, table, account)
 	if err != nil {
@@ -176,19 +194,23 @@ func Running(
 	for _, event := range Events {
 		found = append(found, inOrder(ctx, meta, stored, event.When)...)
 	}
-	found = slices.DeleteFunc(found, func(r Rule) bool { return !r.IsOn() })
-	if err := withProblems(ctx, client, table, account, found); err != nil {
-		return nil, err
-	}
-	return listsOf(slices.DeleteFunc(found, func(r Rule) bool { return r.Problem != "" })), nil
+	return running(ctx, client, table, account, slices.DeleteFunc(found, func(r Rule) bool { return !r.IsOn() }), ownlabels.Missing{})
 }
 
-func listsOf(all []Rule) Lists {
+// running gives those of these rules that have no Problem.
+func running(
+	ctx context.Context, client *dynamodb.Client, table, account string, all []Rule, added ownlabels.Missing,
+) (Lists, error) {
+	if err := withProblems(ctx, client, table, account, all, added); err != nil {
+		return nil, err
+	}
 	lists := Lists{}
 	for _, r := range all {
-		lists[r.When] = append(lists[r.When], r.engines())
+		if r.Problem == "" {
+			lists[r.When] = append(lists[r.When], r.engines())
+		}
 	}
-	return lists
+	return lists, nil
 }
 
 // starting is the copy that an account is given.

@@ -584,7 +584,9 @@ paths:
         A 400 says everything that is wrong with the rule: `name` is the place, such as `/steps/2/args/place`, and `why` is a
         code. A rule that is off is checked too.
 
-        With `from`, the rule is a copy of that default rule. Its `id` can be another one, as that may be taken.
+        With `from`, the rule is a copy of that default rule. Its `id` can be another one, as that may be taken. If it names a
+        label that comes with the default rules, and the account has never had that, the label is made with the rule. One that
+        was deleted isn't brought back.
 
         For 24 hours, a repeat with the same `Idempotency-Key` adds no other rule, and gives the one that was made, as it is
         then. If that was deleted since, it gets a 404. After an error in the 500s, or no answer, the rule may have been made:
@@ -592,7 +594,7 @@ paths:
 
         A 409 that names `/id` means that another rule has that ID, and one that names `Idempotency-Key` that the key was used
         for another request. A 409 with the kind `conflict` and no `fields` means that other changes kept getting in the way,
-        and nothing was changed: try again. A 409 with the kind `overQuota` means that the account has 200 rules, and can't have
+        and nothing was changed: try again. A 409 with the kind `overQuota` means that the account has 200 rules, or 200 labels when the rule needs a new one, and can't have
         more. An account that isn't the caller's gets a 404.
       parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
       requestBody:
@@ -623,7 +625,8 @@ paths:
         nothing.
 
         To take a new version of a default rule, send its steps with `from`. To keep the steps as they are, and only record that
-        they were compared with that version, send `from` alone.
+        they were compared with that version, send `from` alone. With `from` or `steps`, a rule that is a copy can bring a label,
+        as in createRule, and a 409 with the kind `overQuota` means that there is no room for it.
 
         It changes only what happens from then on. A rule that isn't there gets a 404, and so does one of `afterEverything`, and
         an account that isn't the caller's. A 409 means that other changes kept getting in the way, and nothing was changed:

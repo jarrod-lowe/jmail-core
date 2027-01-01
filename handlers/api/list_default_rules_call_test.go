@@ -107,7 +107,7 @@ func TestAddingADefaultRuleThatIsNew(t *testing.T) {
 	if reply.Status != http.StatusOK || !strings.Contains(reply.Body, `"from":{"edited":false,"id":"github","rev":1}`) {
 		t.Errorf("the reply is %d %s", reply.Status, reply.Body)
 	}
-	if got := order(t, w); got != "suspect-mail github replies-to-you more-spam join answers back-again" {
+	if got := order(t, w); got != "suspect-mail github blocked-senders replies-to-you more-spam join answers back-again" {
 		t.Errorf("the rules are %s", got)
 	}
 }

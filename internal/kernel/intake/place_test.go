@@ -20,6 +20,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownlabels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownrules"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/rules"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/unread"
@@ -108,7 +109,11 @@ func starting() []rules.Rule {
 func ref(name string) any { return map[string]any{"ref": name} }
 func id(name string) any  { return map[string]any{"id": name} }
 
-// Every module, action, place and thread that core's rules name is one that there is.
+func isStarting(label string) bool {
+	return slices.ContainsFunc(ownlabels.Starting, func(l ownlabels.StartingLabel) bool { return l.ID == label })
+}
+
+// Every module, action, place, thread and label that core's rules name is one that there is.
 func TestCoresRulesNameWhatThereIs(t *testing.T) {
 	for _, r := range slices.Concat(starting(), rules.After) {
 		var ids func(value any)
@@ -119,7 +124,7 @@ func TestCoresRulesNameWhatThereIs(t *testing.T) {
 					ids(one)
 				}
 			case map[string]any:
-				if name, ok := v["id"].(string); ok && !labels.IsPlace(name) && name != ownrules.NewThread {
+				if name, ok := v["id"].(string); ok && !labels.IsPlace(name) && name != ownrules.NewThread && !isStarting(name) {
 					t.Errorf("%s names %s, which is nothing", r.ID, name)
 				}
 			}
