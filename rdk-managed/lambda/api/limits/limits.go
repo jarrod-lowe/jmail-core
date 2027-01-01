@@ -27,6 +27,8 @@ type Limits interface {
 	OneAccount(ctx context.Context, id string) (aws.Config, error)
 	// OwnLogin is the limit own-login: The rows of the caller's own login, to read, and nothing else. They say which user it is
 	OwnLogin(ctx context.Context) (aws.Config, error)
+	// SearchIndex is the limit search-index: Searching the index of one of the caller's accounts, and nothing else
+	SearchIndex(ctx context.Context, id string) (aws.Config, error)
 	// StoredFiles is the limit stored-files: Listing and reading the files of one of the caller's accounts, and nothing else
 	StoredFiles(ctx context.Context, id string) (aws.Config, error)
 	// Accounts are the ids that the caller has for ${account}, sorted, from the caller's own rows of
@@ -67,6 +69,14 @@ var limitOwnLogin = lambdalimits.Limit{
 	},
 }
 
+var limitSearchIndex = lambdalimits.Limit{
+	Name:   "search-index",
+	Policy: `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3vectors:GetIndex","s3vectors:GetVectors","s3vectors:ListVectors","s3vectors:QueryVectors"],"Resource":"${env:SEARCH_VECTOR_BUCKET_ARN}/index/${account}-*"},{"Effect":"Allow","Action":"appsync:EventPublish","Resource":"*"}]}`,
+	Values: []lambdalimits.Value{
+		lambdalimits.RowID("account"),
+	},
+}
+
 var limitStoredFiles = lambdalimits.Limit{
 	Name:   "stored-files",
 	Policy: `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"s3:GetObject","Resource":"${env:FILES_BUCKET_ARN}/mail/${account}/*"},{"Effect":"Allow","Action":"s3:ListBucket","Resource":"${env:FILES_BUCKET_ARN}","Condition":{"StringLike":{"s3:prefix":"mail/${account}/*"}}},{"Effect":"Allow","Action":"appsync:EventPublish","Resource":"*"}]}`,
@@ -95,6 +105,7 @@ type Reader[In any] struct {
 	limitManifests   *lambdalimits.Limiter[In]
 	limitOneAccount  *lambdalimits.RowLimiter[In]
 	limitOwnLogin    *lambdalimits.Limiter[In]
+	limitSearchIndex *lambdalimits.RowLimiter[In]
 	limitStoredFiles *lambdalimits.RowLimiter[In]
 }
 
@@ -112,6 +123,9 @@ func New[In any]() (*Reader[In], error) {
 		return nil, err
 	}
 	if r.limitOwnLogin, err = lambdalimits.New[In](limitOwnLogin); err != nil {
+		return nil, err
+	}
+	if r.limitSearchIndex, err = lambdalimits.NewByRow(limitSearchIndex, r.rowsAccounts); err != nil {
 		return nil, err
 	}
 	if r.limitStoredFiles, err = lambdalimits.NewByRow(limitStoredFiles, r.rowsAccounts); err != nil {
@@ -137,6 +151,9 @@ func (r *Reader[In]) Read(ctx context.Context, in In) (Limits, error) {
 	if c.limitOneAccount, err = r.limitOneAccount.Read(ctx, in, c.rowsAccounts); err != nil {
 		return nil, err
 	}
+	if c.limitSearchIndex, err = r.limitSearchIndex.Read(ctx, in, c.rowsAccounts); err != nil {
+		return nil, err
+	}
 	if c.limitStoredFiles, err = r.limitStoredFiles.Read(ctx, in, c.rowsAccounts); err != nil {
 		return nil, err
 	}
@@ -157,6 +174,9 @@ func Check[In any]() error {
 	if err := lambdalimits.Check[In](limitOwnLogin); err != nil {
 		return err
 	}
+	if err := lambdalimits.Check[In](limitSearchIndex); err != nil {
+		return err
+	}
 	if err := lambdalimits.Check[In](limitStoredFiles); err != nil {
 		return err
 	}
@@ -168,6 +188,7 @@ type caller struct {
 	limitManifests   *lambdalimits.Caller
 	limitOneAccount  *lambdalimits.RowCaller
 	limitOwnLogin    *lambdalimits.Caller
+	limitSearchIndex *lambdalimits.RowCaller
 	limitStoredFiles *lambdalimits.RowCaller
 }
 
@@ -180,6 +201,10 @@ func (c caller) OneAccount(ctx context.Context, id string) (aws.Config, error) {
 }
 
 func (c caller) OwnLogin(ctx context.Context) (aws.Config, error) { return c.limitOwnLogin.Config(ctx) }
+
+func (c caller) SearchIndex(ctx context.Context, id string) (aws.Config, error) {
+	return c.limitSearchIndex.Config(ctx, id)
+}
 
 func (c caller) StoredFiles(ctx context.Context, id string) (aws.Config, error) {
 	return c.limitStoredFiles.Config(ctx, id)

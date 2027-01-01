@@ -21,7 +21,7 @@ import (
 
 const madeUpBucket = "jmail-core-test-files-madeup"
 
-// resetWorld has one row that is kept, three that aren't, and a file with an old version, with what the operator types.
+// resetWorld has one row that is kept, three that aren't, a file with an old version, and an index, with what the operator types.
 func resetWorld(t *testing.T, typed string) (*fakestores.Stores, outside) {
 	t.Helper()
 	fake, _, o := resetWorldWithCore(t, typed)
@@ -39,6 +39,7 @@ func resetWorldWithCore(t *testing.T, typed string) (*fakestores.Stores, *fakeco
 	fake.AddRow("SECRET#secret@madeup.example", "secret")
 	fake.AddFile("mail/secret1/secret2/raw")
 	fake.AddFile("mail/secret1/secret2/raw")
+	fake.Vectors.Make("secret1-v1", nil)
 	return fake, core, outside{
 		connect: func(context.Context, string) (aws.Config, error) { return fake.Config(), nil },
 		bucket:  func(string) (string, error) { return madeUpBucket, nil },
@@ -72,10 +73,10 @@ func TestReset(t *testing.T) {
 		if err := run(t.Context(), resetArgs("test", dryRun), &out, o); err != nil {
 			t.Fatal(err)
 		}
-		says(t, out.String(), "1  messages\n", "1  messages by address\n", "1  other\n", "1  files\n", "1  old versions of files\n",
+		says(t, out.String(), "1  messages\n", "1  messages by address\n", "1  other\n", "1  files\n", "1  old versions of files\n", "1  search indexes\n", "1 search indexes.",
 			"Rows that stay: 1", "Type test", "3 rows", "2 versions of files", "registers again by itself", "make sample ENV=test", "no account yet")
-		if len(fake.Rows()) != 1 || fake.Versions() != 0 {
-			t.Errorf("%d rows and %d versions are left", len(fake.Rows()), fake.Versions())
+		if len(fake.Rows()) != 1 || fake.Versions() != 0 || len(fake.Vectors.Names()) != 0 {
+			t.Errorf("%d rows, %d versions and %d indexes are left", len(fake.Rows()), fake.Versions(), len(fake.Vectors.Names()))
 		}
 		if buckets := fake.Buckets(); len(buckets) != 1 || !buckets[madeUpBucket] {
 			t.Errorf("the buckets are %v", buckets)
@@ -153,7 +154,7 @@ func TestResetSaysThatTheBrowserMailIsMissing(t *testing.T) {
 
 func untouched(t *testing.T, fake *fakestores.Stores) {
 	t.Helper()
-	if len(fake.Rows()) != 4 || fake.Versions() != 2 || fake.Asked("BatchWriteItem")+fake.Asked("DeleteObjects") > 0 {
+	if len(fake.Rows()) != 4 || fake.Versions() != 2 || len(fake.Vectors.Names()) != 1 || fake.Asked("BatchWriteItem")+fake.Asked("DeleteObjects") > 0 {
 		t.Error("it removed something")
 	}
 }

@@ -1,4 +1,20 @@
 kind: lambda
 name: enrich
-description: Will make stored messages ready for search. So far it only logs their IDs
+description: Will make stored messages ready for search. So far it makes each account's index, and logs the messages' IDs
 memory_mb: 128
+connections:
+  main: [{ profile: read-only, rows: ["A#*"] }]
+  search:
+    - { profile: make-indexes }
+    - { profile: fill }
+  embed: [{}] # nothing calls it yet: that comes with filling the index
+limits:
+  one-account:
+    description: The settings of the account that the message is about, and its search index, to make and to fill
+    values: { account: { from: input.account } }
+    allow:
+      main: [{ profile: read-only, rows: ["A#${account}#STATE"] }]
+      # What comes after the account is the version of the index: see internal/kernel/searchindex.
+      search:
+        - { profile: make-indexes, index: "${account}-*" }
+        - { profile: fill, index: "${account}-*" }

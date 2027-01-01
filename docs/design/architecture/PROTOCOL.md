@@ -329,7 +329,8 @@ accepted in place of an access token.
    and refuses a login that already belongs to a user. Then an
    ordinary commit creates the account, and emits `account.created`. The next call
    finishes an interrupted setup.
-3. `jobs` creates the account's vector index. Search says "not ready" until then.
+3. `enrich` creates the account's vector index [with its first message](../SEARCH-DESIGN.md#the-index). Until then a search
+   finds nothing. That `jobs` creates it, and that search says "not ready", is superseded (2027-01-01).
 4. Every request checks membership of the account in its path. That is cached for 60 seconds.
 
 The rest is Cognito's, and [works for federated logins too](SECURITY.md#sessions).

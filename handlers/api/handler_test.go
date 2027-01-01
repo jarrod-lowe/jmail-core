@@ -3,7 +3,7 @@ package api
 import "testing"
 
 func TestNewNeedsItsNames(t *testing.T) {
-	names := []string{"MAIN_TABLE_NAME", "FILES_BUCKET_NAME", "LIVE_CHANNELS", "LIVE_HOST"}
+	names := []string{"MAIN_TABLE_NAME", "FILES_BUCKET_NAME", "SEARCH_VECTOR_BUCKET_NAME", "LIVE_CHANNELS", "LIVE_HOST"}
 	for _, name := range names {
 		t.Setenv(name, "made-up")
 	}

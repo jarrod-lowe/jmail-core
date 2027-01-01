@@ -155,6 +155,11 @@ nothing is deployed yet, run `rdk apply --allow-renames`.
   - log group: `/jmail-core/test/core`
   - alarm for errors: `jmail-core-test-core-errors`
 
+### embed
+
+- test
+  - inference profile: `jmail-core-test-embed`
+
 ### enrich
 
 - test
@@ -252,6 +257,11 @@ nothing is deployed yet, run `rdk apply --allow-renames`.
   - path of its SSM parameters: `/jmail-core/test/`
   - path of the addresses that projects publish for each other: `/published/test/`
   - path of the addresses that it publishes: `/published/test/jmail-core/`
+
+### search
+
+- test
+  - vector bucket: `jmail-core-test-search`
 
 ### smoke
 
@@ -878,6 +888,18 @@ replace, so run it after an apply that failed too:
 "$(git rev-parse --show-toplevel)/rdk-managed/pipeline/replace-secrets.sh" "$env"
 ```
 
+## AI models
+
+Each is a Bedrock inference profile. A function can use only the models that it
+connects to. A cross-Region profile of AWS's runs each call in one of several Regions, which AWS chooses.
+
+### embed model
+
+- Description: Turns text into the vectors that search compares
+- Model: `amazon.titan-embed-text-v2:0`
+- Region: `ap-southeast-2`
+- Connected from: `enrich`
+
 ## APIs
 
 Each call goes to one function, and AWS lets in only a request that is signed by a role which may
@@ -1079,6 +1101,9 @@ Connects to:
 - main (dynamodb-table)
   - Settings: `profile: read-only`, `rows: ["LOGIN#*","MODULES"]`
   - Receives: `MAIN_TABLE_ARN`, `MAIN_TABLE_NAME`
+- search (vector-bucket)
+  - Settings: `profile: search`
+  - Receives: `SEARCH_VECTOR_BUCKET_ARN`, `SEARCH_VECTOR_BUCKET_NAME`
 
 Limits. The function's code gets AWS credentials only by these, for the caller of each
 invocation, and never those of its role, which can do all of the above:
@@ -1095,6 +1120,10 @@ invocation, and never those of its role, which can do all of the above:
   - Allows, as every limit here does, the use of: live
   - `${issuer}` is the claim `iss` of the login token, which the API has checked
   - `${subject}` is the claim `sub` of the login token, which the API has checked
+- search-index: Searching the index of one of the caller's accounts, and nothing else
+  - Allows, on search: `index: ${account}-*`, `profile: search`
+  - Allows, as every limit here does, the use of: live
+  - `${account}` is an id from the caller's own rows of main, which are read for each call: what follows `ACCT#` in the sort key, where the partition key is `LOGIN#${token.iss}#${token.sub}`
 - stored-files: Listing and reading the files of one of the caller's accounts, and nothing else
   - Allows, on files: `folder: mail/${account}`, `profile: read-only`
   - Allows, as every limit here does, the use of: live
@@ -1123,7 +1152,37 @@ Published for other projects:
 - `api/arn`, by addresses
 - `api/url`, by addresses
 
+### embed (ai-model)
+
+Connected from:
+
+- enrich (lambda)
+
 ### enrich (lambda)
+
+Connects to:
+
+- embed (ai-model)
+  - Receives: `EMBED_PROFILE_ARN`, `EMBED_REGION`
+- main (dynamodb-table)
+  - Settings: `profile: read-only`, `rows: ["A#*"]`
+  - Receives: `MAIN_TABLE_ARN`, `MAIN_TABLE_NAME`
+- search (vector-bucket)
+  - Settings: `profile: make-indexes`
+  - Receives: `SEARCH_VECTOR_BUCKET_ARN`, `SEARCH_VECTOR_BUCKET_NAME`
+- search (vector-bucket)
+  - Settings: `profile: fill`
+  - Receives: `SEARCH_VECTOR_BUCKET_ARN`, `SEARCH_VECTOR_BUCKET_NAME`
+
+Limits. The function's code gets AWS credentials only by these, for the caller of each
+invocation, and never those of its role, which can do all of the above:
+
+- one-account: The settings of the account that the message is about, and its search index, to make and to fill
+  - Allows, on main: `profile: read-only`, `rows: ["A#${account}#STATE"]`
+  - Allows, on search: `index: ${account}-*`, `profile: make-indexes`
+  - Allows, on search: `index: ${account}-*`, `profile: fill`
+  - Allows, as every limit here does, the use of: embed
+  - `${account}` is the field `account` of the function's input, as its caller sends it
 
 Connected from:
 
@@ -1243,6 +1302,8 @@ Connected from:
   - Settings: `profile: read-write`, `rows: ["A#*"]`
 - api (lambda)
   - Settings: `profile: read-only`, `rows: ["LOGIN#*","MODULES"]`
+- enrich (lambda)
+  - Settings: `profile: read-only`, `rows: ["A#*"]`
 - ingest (lambda)
   - Settings: `profile: read-only`, `rows: ["ADDR#*"]`
 - ingest (lambda)
@@ -1289,6 +1350,17 @@ Published for other projects:
 - `login/login-url`, by addresses
 - `login/web-client-id`, by addresses
 - `login/web-test-login`, by addresses
+
+### search (vector-bucket)
+
+Connected from:
+
+- api (lambda)
+  - Settings: `profile: search`
+- enrich (lambda)
+  - Settings: `profile: make-indexes`
+- enrich (lambda)
+  - Settings: `profile: fill`
 
 ### smoke (deploy-tests)
 

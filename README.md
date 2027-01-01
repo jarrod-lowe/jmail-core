@@ -71,7 +71,7 @@ that a pull request gets.
 - [cmd/jmail/](cmd/jmail/): the [`jmail` command](#the-jmail-command).
 - [cmd/operator/](cmd/operator/): what only the operator may do, such as `make create-user`, `make claim-address` and
   [`make replace-login`](docs/design/architecture/SECURITY.md#getting-back-in-after-losing-a-passkey). It writes to AWS,
-  so ask the owner first. `make reset ENV=test` deletes core's messages in test, and
+  so ask the owner first. `make reset ENV=test` deletes core's messages and search indexes in test, and
   [nearly all else](docs/design/architecture/DATA-MODEL.md#emptying-test). With `DRY_RUN=1` it only counts.
   At the end it stores the made-up message that `jmail-web`'s browser test opens.
 - [internal/](internal/): what the functions share, such as the keys of rows, and the

@@ -1,0 +1,5 @@
+kind: ai-model
+name: embed
+description: Turns text into the vectors that search compares
+model: amazon.titan-embed-text-v2:0
+region: ap-southeast-2

@@ -1,4 +1,4 @@
-// Package awstest stands in for S3, and for S3 and DynamoDB together, in tests.
+// Package awstest stands in for S3, and for S3, DynamoDB and other services together, in tests.
 package awstest
 
 import (
@@ -127,12 +127,13 @@ const (
 	After        // it was done
 )
 
-// AWS stands in for DynamoDB and S3 at one address.
+// AWS stands in for DynamoDB and S3 at one address, and for S3 Vectors if it is given that.
 type AWS struct {
-	config aws.Config
-	mu     sync.Mutex
-	count  int
-	fault  func(request int) Fault
+	config  aws.Config
+	mu      sync.Mutex
+	count   int
+	fault   func(request int) Fault
+	vectors http.Handler
 }
 
 // New starts it.
@@ -146,6 +147,7 @@ func New(t testing.TB, dynamo, s3 http.Handler) *AWS {
 		if a.fault != nil {
 			fault = a.fault(a.count)
 		}
+		vectors := a.vectors
 		a.mu.Unlock()
 		if fault == Before {
 			panic(http.ErrAbortHandler)
@@ -153,6 +155,9 @@ func New(t testing.TB, dynamo, s3 http.Handler) *AWS {
 		to := s3
 		if r.Header.Get("X-Amz-Target") != "" {
 			to = dynamo
+		}
+		if vectors != nil && strings.Contains(r.Header.Get("Authorization"), "/s3vectors/") {
+			to = vectors
 		}
 		if fault == After {
 			to.ServeHTTP(httptest.NewRecorder(), r)
@@ -172,8 +177,16 @@ func New(t testing.TB, dynamo, s3 http.Handler) *AWS {
 	return a
 }
 
-// Config is for the clients of both.
+// Config is for the clients of all of them.
 func (a *AWS) Config() aws.Config { return a.config }
+
+// WithVectors adds a stand-in for S3 Vectors.
+func (a *AWS) WithVectors(vectors http.Handler) *AWS {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.vectors = vectors
+	return a
+}
 
 // Fail makes requests go wrong from now on, and counts them from 1 again. With nil, none does.
 func (a *AWS) Fail(fault func(request int) Fault) {
