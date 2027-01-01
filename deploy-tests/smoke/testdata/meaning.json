@@ -1,0 +1,184 @@
+[{
+  "id": "roof",
+  "from": "Mere Tipene",
+  "subject": "Quote for 14 Kauri Street",
+  "text": "Hi, we had a look at the leak above your lounge. Replacing the rusted iron and flashing comes to $8,400, scaffolding included. We could start in the second week of March.",
+  "question": "how much will the builders charge to stop water coming through the ceiling",
+  "always": true
+}, {
+  "id": "dentist",
+  "from": "Harbour Dental",
+  "subject": "Time for your check-up",
+  "text": "It has been six months since we last saw you. Our hygienist has openings on Tuesday and Thursday mornings. Call us to choose one.",
+  "question": "when should I get my teeth cleaned",
+  "always": true
+}, {
+  "id": "flight",
+  "from": "Southern Air",
+  "subject": "Schedule change",
+  "text": "Your departure from Wellington to Queenstown now leaves at 3:15 pm instead of noon. Your seats stay the same. We are sorry for the trouble.",
+  "question": "my plane was delayed until later in the day",
+  "always": true
+}, {
+  "id": "school",
+  "from": "Kowhai School",
+  "subject": "Camp next term",
+  "text": "Year 6 will spend three nights at the lake in May. Please send a sleeping bag, a raincoat and the signed form.",
+  "question": "what do the children have to pack for their overnight trip"
+}, {
+  "id": "power",
+  "from": "Brightside Energy",
+  "subject": "Planned outage in your street",
+  "text": "On 12 June our crew will replace a transformer. Your supply will be off between 9 am and 2 pm. Keep the fridge closed.",
+  "question": "the electricity is being cut while they do maintenance"
+}, {
+  "id": "vet",
+  "from": "Hilltop Vets",
+  "subject": "Biscuit's results",
+  "text": "The blood test was normal. She can go back to her usual food, and the stitches may come out next Friday.",
+  "question": "is the cat healthy after her operation"
+}, {
+  "id": "job",
+  "from": "Priya Martin",
+  "subject": "Good news",
+  "text": "The panel was impressed on Monday, and we would like to offer you the analyst role. The contract is attached. Let us know by Friday.",
+  "question": "they want to hire me after the interview"
+}, {
+  "id": "library",
+  "from": "City Library",
+  "subject": "Items due back",
+  "text": "Two novels and an atlas were to be returned last week. Renew them online, or a small fine will be added each day.",
+  "question": "I have overdue books"
+}, {
+  "id": "wedding",
+  "from": "Lena and Tom",
+  "subject": "Save the date",
+  "text": "We are getting married on the beach in February! An invitation will follow. Bring sunscreen and dancing shoes.",
+  "question": "whose ceremony is by the sea this summer"
+}, {
+  "id": "parking",
+  "from": "Northbank Council",
+  "subject": "Infringement notice",
+  "text": "Your car stayed in a 60 minute space for two hours on Queen Street. The fee is $40 if paid within 28 days.",
+  "question": "ticket for leaving the vehicle too long in town"
+}, {
+  "id": "rent",
+  "from": "Tui Property",
+  "subject": "Review of your tenancy",
+  "text": "From 1 August the weekly amount goes from $560 to $590. Everything else in the agreement stays as it is.",
+  "question": "landlord is putting up what we pay for the flat"
+}, {
+  "id": "gym",
+  "from": "Peak Fitness",
+  "subject": "Sorry to see you go",
+  "text": "Your membership ends on the 30th, and no more payments will be taken. Your locker should be empty by then.",
+  "question": "confirmation that I cancelled the exercise club"
+}, {
+  "id": "recipe",
+  "from": "Ruth Fischer",
+  "subject": "Sunday lunch",
+  "text": "The secret is slow cooking: lamb shoulder, rosemary and garlic, four hours in a low oven. Rest it before you carve.",
+  "question": "how does my friend roast meat so tender"
+}, {
+  "id": "insurance",
+  "from": "Tasman Cover",
+  "subject": "Your claim is settled",
+  "text": "We have accepted the damage to your windscreen. $320 will be in your bank account within five working days.",
+  "question": "getting reimbursed for the cracked glass on the car"
+}, {
+  "id": "internet",
+  "from": "Fernleaf Broadband",
+  "subject": "Your installation",
+  "text": "A technician will connect the fibre at your new house on Wednesday between 8 am and noon. An adult has to be at home.",
+  "question": "when is someone coming to set up the wifi"
+}, {
+  "id": "garden",
+  "from": "Sam Ngata",
+  "subject": "Tomatoes",
+  "text": "Ours have gone black at the bottom again. It is a lack of calcium, so water evenly and add some lime to the beds.",
+  "question": "why are my vegetables rotting on the plant"
+}, {
+  "id": "bike",
+  "from": "Cycle Works",
+  "subject": "Ready to collect",
+  "text": "We have fitted new brake pads, trued the back wheel and oiled the chain. It is $95, and we are open until six.",
+  "question": "the bicycle repair is finished"
+}, {
+  "id": "book club",
+  "from": "Jane Patel",
+  "subject": "Next month",
+  "text": "We chose the one about the lighthouse keeper. Mei will host on the 9th, and there will be cheese. Read up to chapter ten.",
+  "question": "which novel do we discuss with our friends in the coming weeks"
+}, {
+  "id": "passport",
+  "from": "Travel Documents Office",
+  "subject": "Application received",
+  "text": "We have your photo and form. Printing takes up to ten working days, and then a courier will need a signature.",
+  "question": "how long until I can go overseas with new identity papers"
+}, {
+  "id": "football",
+  "from": "Kai Brown",
+  "subject": "Saturday's game is off",
+  "text": "The ground is under water after the storm. We will play the Rovers in two weeks instead. Training is still on.",
+  "question": "match postponed because of heavy rain"
+}, {
+  "id": "noise",
+  "from": "Aroha Doe",
+  "subject": "Last night",
+  "text": "Sorry to ask, but could you turn the music down after ten? Our baby is only three weeks old and wakes at every beat.",
+  "question": "neighbour complaining that our party was too loud"
+}, {
+  "id": "server",
+  "from": "Ops Robot",
+  "subject": "Disk almost full",
+  "text": "The volume that holds the nightly backups is at 96 percent. Remove old snapshots, or make it bigger, before the weekend.",
+  "question": "we are running out of storage space on the machine"
+}, {
+  "id": "charity",
+  "from": "River Trust",
+  "subject": "Thank you",
+  "text": "Your gift of $50 will pay for twenty native trees along the stream. A receipt for your tax return is below.",
+  "question": "donation to plant a forest"
+}, {
+  "id": "moving",
+  "from": "Swift Removals",
+  "subject": "Booking for the 21st",
+  "text": "Two people and a large truck will be at your door at 7:30. Please have the boxes taped and the beds taken apart.",
+  "question": "who is carrying our furniture to the next house"
+}, {
+  "id": "eyes",
+  "from": "Clear Optics",
+  "subject": "Your order has arrived",
+  "text": "Your new frames and lenses are at our shop. Come in when it suits you, and we will adjust them to sit well.",
+  "question": "picking up my glasses"
+}, {
+  "id": "surprise",
+  "from": "Wiremu Tanaka",
+  "subject": "Keep it quiet",
+  "text": "Mum turns seventy on the 4th. We are all meeting at the restaurant at six, before she comes at half past. Not a word!",
+  "question": "secret birthday dinner for our mother"
+}, {
+  "id": "recall",
+  "from": "Kiwi Hardware",
+  "subject": "About your heater",
+  "text": "Some of this model can overheat and catch fire. Stop using it, unplug it, and bring it back for a full refund.",
+  "question": "dangerous product that the store wants us to send in"
+}, {
+  "id": "course",
+  "from": "Evening Classes",
+  "subject": "Spanish for beginners",
+  "text": "There is one place left on Wednesday nights. We start with greetings and ordering food, and you need no experience.",
+  "question": "learn to speak a foreign language after work"
+}, {
+  "id": "apology",
+  "from": "Tom Smith",
+  "subject": "Yesterday's meeting",
+  "text": "I spoke over you twice, and it was rude. Your point about the budget was right. Coffee on me this week?",
+  "question": "colleague says he is sorry for interrupting"
+}, {
+  "id": "hotel",
+  "from": "Lakeside Lodge",
+  "subject": "See you soon",
+  "text": "Your room has a view of the mountains, and breakfast is included. Check in from two. The key code comes on the day.",
+  "question": "where are we staying on holiday"
+}]

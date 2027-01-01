@@ -270,6 +270,23 @@ And these details:
 - A lookup asks for 50 vectors, as in the trial.
 - A thread is where its best message is.
 
+#### The proof
+
+[A test](../../deploy-tests/smoke/core_search_proof_test.go) asks 130 questions in `test`, each about an invented message in a
+made-up account:
+
+- **100 of the trial's 1,000 messages,** the first of each kind and form: codes, email addresses, other forms of a word, and
+  six other languages. They have to be in the first 10 results, and found by their words. In the trial's first stage, all were.
+  As there, a question that several messages answer just as well, such as `marae`, is answered by any of them.
+- **30 new ones,** each with [a question](../../deploy-tests/smoke/testdata/meaning.json) that has none of the message's words.
+  The trial's questions like that were about real mail, and were deleted with it, so these have no earlier score to compare with.
+
+Until the messages are there, as at first and after `make reset`, the test stores them and asks everything. After that, a
+deployment asks only 7, of which 3 are by meaning. To ask all of them again, as after a change to how search ranks:
+`SEARCH_PROOF=all rdk-managed/pipeline/deploy-tests.sh test`, which also runs the other tests. The log has the scores.
+
+**Scores:** not measured yet.
+
 ### 1. Decide what kind of search it is
 
 - **No search text:** list from the database. S3 Vectors has no filter-only
