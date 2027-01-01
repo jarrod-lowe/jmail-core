@@ -36,6 +36,11 @@ const (
 	postRule       = "POST /v1/accounts/{acct}/rules"
 	patchRule      = "PATCH /v1/accounts/{acct}/rules/{rule}"
 	removeRule     = "DELETE /v1/accounts/{acct}/rules/{rule}"
+	getContacts    = "GET /v1/accounts/{acct}/contacts"
+	postContact    = "POST /v1/accounts/{acct}/contacts"
+	patchContact   = "PATCH /v1/accounts/{acct}/contacts/{contact}"
+	removeContact  = "DELETE /v1/accounts/{acct}/contacts/{contact}"
+	postFind       = "POST /v1/accounts/{acct}/contacts:find"
 	getCheckLimits = "GET /sys/v1/checks/limits"
 )
 
@@ -66,6 +71,8 @@ func sendWith(t *testing.T, caller limits.Limits, route, query string, token map
 		getLabels: {"acct": "a1"}, postLabel: {"acct": "a1"}, postRestore: {"acct": "a1"}, getRules: {"acct": "a1"},
 		patchLabel: {"acct": "a1", "label": travel}, removeLabel: {"acct": "a1", "label": travel},
 		postRule: {"acct": "a1"}, patchRule: {"acct": "a1", "rule": "join"}, removeRule: {"acct": "a1", "rule": "join"},
+		getContacts: {"acct": "a1"}, postContact: {"acct": "a1"}, postFind: {"acct": "a1"},
+		patchContact: {"acct": "a1", "contact": noContact}, removeContact: {"acct": "a1", "contact": noContact},
 	}[route], query, token)
 }
 
@@ -124,6 +131,14 @@ func sendHeaders(
 			httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"}, httpapi.Parameter{Name: "rule", In: "path", Field: "Rule"}),
 		removeRule: apitest.Route(t, "api", "deleteRule", h.DeleteRule,
 			httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"}, httpapi.Parameter{Name: "rule", In: "path", Field: "Rule"}),
+		getContacts: apitest.Route(t, "api", "listContacts", h.ListContacts, httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"}),
+		postContact: apitest.Route(t, "api", "createContact", h.CreateContact,
+			httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"}, httpapi.Parameter{Name: "Idempotency-Key", In: "header", Field: "IdempotencyKey"}),
+		patchContact: apitest.Route(t, "api", "changeContact", h.ChangeContact,
+			httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"}, httpapi.Parameter{Name: "contact", In: "path", Field: "Contact"}),
+		removeContact: apitest.Route(t, "api", "deleteContact", h.DeleteContact,
+			httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"}, httpapi.Parameter{Name: "contact", In: "path", Field: "Contact"}),
+		postFind:       apitest.Route(t, "api", "findContact", h.FindContact, httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"}),
 		getCheckLimits: apitest.Route(t, "api", "checkLimits", h.CheckLimits),
 	}, func(context.Context, events.APIGatewayV2HTTPRequest) (any, error) { return caller, nil })
 	request := events.APIGatewayV2HTTPRequest{RouteKey: route, RawQueryString: query, PathParameters: path, Body: body, Headers: map[string]string{}}
@@ -151,7 +166,7 @@ func sendHeaders(
 	if err != nil {
 		t.Fatal(err)
 	}
-	return apitest.Reply{Status: reply.StatusCode, ContentType: reply.Headers["content-type"], CacheControl: reply.Headers["cache-control"], ETag: reply.Headers["etag"], Body: reply.Body}
+	return apitest.Reply{Status: reply.StatusCode, ContentType: reply.Headers["content-type"], CacheControl: reply.Headers["cache-control"], ETag: reply.Headers["etag"], RetryAfter: reply.Headers["retry-after"], Body: reply.Body}
 }
 
 // API Gateway refuses these before the function gets them. The function has to refuse them too, in case a route loses
@@ -166,7 +181,7 @@ func TestOnlyAnAccessTokenWithOurScopeGetsIn(t *testing.T) {
 		"no issuer's":      with("iss", ""),
 		"of no known kind": with("token_use", ""),
 	} {
-		for _, route := range []string{getStartup, getWords, getThreads, getThread, getContent, postLinks, postChanges, postSearch, getLabels, postLabel, patchLabel, removeLabel, postRestore, getRules, postRule, patchRule, removeRule, getCheckLimits} {
+		for _, route := range []string{getStartup, getWords, getThreads, getThread, getContent, postLinks, postChanges, postSearch, getLabels, postLabel, patchLabel, removeLabel, postRestore, getRules, postRule, patchRule, removeRule, getContacts, postContact, patchContact, removeContact, postFind, getCheckLimits} {
 			t.Run(fmt.Sprintf("%s, %s", name, route), func(t *testing.T) {
 				reply := send(t, &member{t: t, accounts: []string{"a1"}}, route, token)
 				if reply.Status != http.StatusForbidden || reply.Body != `{"error":{"kind":"forbidden"}}` {

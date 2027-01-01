@@ -274,7 +274,7 @@ And these details:
 
 #### Filters
 
-Agreed with the owner on 2027-01-02, for step 6.8 of the plan. **Built,** and still to be tried in AWS.
+Agreed with the owner on 2027-01-02, for step 6.8 of the plan. Dates and sender are **done in test (2027-01-02).** The rest is **built,** and still to be tried in AWS.
 
 - **A message has to fit all of them.** A sender is a whole address, and a search can name up to 10, any of which fits. It is
   compared as the message's type wrote it, capital letters included. Domains and people come with 6.9.

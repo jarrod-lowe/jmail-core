@@ -180,6 +180,12 @@ func TestTypesOfMessage(t *testing.T) {
 		"a value in JSON":          {"internal/a/a.json", "{\"type\": \"email\"}\n", true},
 		"rows in a definition":     {"rdk/a.yaml", "rows: [\"ADDR#email#*\"]\n", true},
 
+		"a kind of address, in another comment": {"internal/a/a.go", "x := \"email\" // an address's kind\n", true},
+		"a type after the comment":              {"internal/a/a.go", "/* // not a type of message: an address's kind */ x := \"email\"\n", true},
+
+		"a kind of address":         {"internal/a/a.go", "const Email = \"email\" // not a type of message: an address's kind\n", false},
+		"a kind of address in YAML": {"api/openapi.yaml", "enum: [email] # not a type of message: an address's kind\n", false},
+
 		"a comment in Go":    {"internal/a/a.go", "// Such as an email, or a note\n", false},
 		"a longer name":      {"internal/a/a.go", "x := \"emails\"\n", false},
 		"a word in a text":   {"internal/a/a.go", "x := \"send an email to\"\n", false},

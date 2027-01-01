@@ -14,6 +14,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownlabels"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/quota"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/search"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/searchindex"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
@@ -35,15 +36,23 @@ func (h *Handler) Search(ctx context.Context, request api.SearchRequest, caller 
 	if err != nil {
 		return nil, err
 	}
-	index, err := caller.SearchIndex(ctx, request.Acct)
-	if err != nil {
-		return nil, err
-	}
 	client := dynamodb.NewFromConfig(own)
 	if there, err := h.hasLabels(ctx, client, request); err != nil {
 		return nil, err
 	} else if !there {
 		return api.Search404{Body: notFound()}, nil
+	}
+	who := quota.Who{Account: request.Acct, Issuer: request.Caller.Issuer, Subject: request.Caller.Subject}
+	wait, err := quota.Search.Use(ctx, client, h.table, who, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	if wait > 0 {
+		return api.Search429{RetryAfter: new(int32(wait / time.Second)), Body: rateLimited()}, nil //nolint:gosec // at most the seconds of an hour
+	}
+	index, err := caller.SearchIndex(ctx, request.Acct)
+	if err != nil {
+		return nil, err
 	}
 	settings, err := rows.ReadSettings(ctx, client, h.table, request.Acct)
 	if err != nil {

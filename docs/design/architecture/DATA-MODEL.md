@@ -66,7 +66,8 @@ restore point comes back whole. IDs of users and accounts are random, and say no
 transaction. It adds no new kind of row.
 
 **The made-up rows of the tests** are the same, for the made-up user `madeupuser` and the login that asks for them, but they
-aren't in `ACCTS` or `DIRLOG`. Test's table may still have some rows under `LOGIN#iam#<role>`, from when a caller was an IAM
+aren't in `ACCTS` or `DIRLOG`. Writing them also removes the login's [count of searches](#account-rows-settings-log-and-jobs)
+of this hour in `madeup1`, so that the tests never reach the limit. Test's table may still have some rows under `LOGIN#iam#<role>`, from when a caller was an IAM
 role. Nothing reads them. **The browser tests of `jmail-web` have their own** (Web 6): the user `madeupbrowser`, the account
 `madeup3` and the address `browser@madeup.example`. They are apart because those tests move and read mail, while core's
 compare totals. Core's tests after a deployment write them, and store the one message that is in that account.
@@ -76,6 +77,7 @@ compare totals. Core's tests after a deployment write them, and store the one me
 | PK (after `A#<acct>#`) | SK | |
 | --- | --- | --- |
 | `STATE` | `META`, `USAGE`, `SET#<type>` | Settings (so far the account's name and language), bytes stored, and type settings |
+| `STATE` | `LIMIT#<name>#<window>#<login>` | How often a login used something that has [a limit](SECURITY.md#limits) (6.10), in `count`. So far the only name is `search`. The window is when it started, in seconds since 1970. The login is a hash of its issuer and subject, as an issuer can have a `#` in it and the two can be longer than a key. One conditional write counts a use, and fails at the limit. Kept a day after the window ends |
 | `LOG` | `<time-ordered ID>` | One row a commit: changed IDs, `events`, `who`. [The commit helper](#commits) adds `account`, `commit` (the same ID as `SK`) and, if there are events, `eventNames`, each of their names once. `correlationId` is there if it came from [a delivery](README.md#running-it). Feeds [the event bus](TYPE-CONTRACT.md#3-events-from-core). Kept 30 days. Rows from before 6.1 lack those four |
 | `LABELS` | `META`, `<label>` | A label you made: `name`, and when it was [`deleted`](CLIENT-NEEDS.md#undoing-a-deleted-label), if it was. [Built-in ones](ORGANISING.md#labels) are in core's release, not here. `META` has only a `rev`, which [changes with any label](#commits) |
 | `OWN` | `<kind>#<value>` | An address the account holds, the name to send as, whether it is the default |
@@ -86,7 +88,7 @@ compare totals. Core's tests after a deployment write them, and store the one me
 | `VEC` | `<yyyy-mm-dd>` | How many `vectors` the messages of that day have in the search index, for [search windows](../SEARCH-DESIGN.md#4-date-windows-for-broad-filters). The day is that of `sortAt`, in UTC. The commit that adds a message adds its own to it. Messages from before 6.4 aren't counted until 6.5 |
 | `WAITING` | `<msg>` | A message in no thread yet: a draft, or one of yours whose [rules are still to run](RULES.md#after-you-save-or-send), with the thread it asks for and its `rev`. Few, so one query finds a thread's, and sync compares them all. Removed by the commit that gives it a thread |
 | `ACTION` | `<id>` | State of a requested action |
-| `IDEM` | `<key>` | A client's request that changed something, by its `Idempotency-Key`: a hash of what it asked for, and the `label` that it made, if it did. For `threads:modify`, `conflicts` and `tooManyLabels` have the threads it refused, and `done` how many of its changes are saved while some are left. Kept 24 hours |
+| `IDEM` | `<key>` | A client's request that changed something, by its `Idempotency-Key`: a hash of what it asked for, and the `label` or `contact` that it made, if it did. For `threads:modify`, `conflicts` and `tooManyLabels` have the threads it refused, and `done` how many of its changes are saved while some are left. Kept 24 hours |
 | `PREP` | `<msg>` | Uploads promised for a message: when, and each file's ID, role, size, hash, media type and charset, which the commit reads. Each try gives it a new `rev`, so a commit notices if the list has changed. One row however many tries, with what the last one promised, removed by the commit. After 21 days, past the longest queue wait, a sweep deletes the files **only if the message row doesn't exist** |
 | `PURGE` | `<due>#<thread or msg>` | A [deletion](#deleting-for-good) under way: `waiting`, or `erasing` |
 | `AI` | `<yyyy-mm>` | Tokens and cost, for the alarm |
@@ -108,13 +110,22 @@ compare totals. Core's tests after a deployment write them, and store the one me
 That includes `all` (everything but trash and spam), `unread`, `sent` and `drafts`, which only core puts on, so those
 lists need no scan. `unread` leaves out trash and spam as well. `drafts` is on a thread that a draft asks for.
 
-### Account rows: people
+### Account rows: contacts
 
 | PK (after `A#<acct>#`) | SK | |
 | --- | --- | --- |
-| `P#<person>` | `META` | Name, addresses and whole domains, [labels of your own](ORGANISING.md#contacts), and whether made automatically or a [contact](ORGANISING.md#contacts) |
-| `PA#<kind>#<value>` | `META` | An address, or a domain as `@shop.example` → person, names seen, and when you last wrote to it or took its mail out of spam. Not `AD#`, which lists messages |
-| `PL#<label>` | `<person>` | The people with that label |
+| `CONTACTS` | `META`, `<contact>` | A [contact](ORGANISING.md#contacts): `name`, if it has one, `addresses`, each with `kind` and `value`, and `labels`, the IDs of your own, deleted ones among them. One query gives them all. `META` has how many `contacts` there are, and `addresses` of all of them, and [every change writes it](#commits) |
+| `CA#<kind>#<value>` | `META` | An address, or a domain as `@shop.example` → its one `contact`, and a copy of that one's `labels`. So a rule needs one batch read, of the address and its domains, and no second. It is always as its contact's row says. Not `AD#`, which lists messages |
+
+### Account rows: everybody who mailed you
+
+These are for 6.9, which may change them, their name too. **They no longer hold contacts** (the owner, 2027-01-02): that `P#` and
+`PA#` do, and that there is a row `PL#<label>` for each person with a label, is **superseded**.
+
+| PK (after `A#<acct>#`) | SK | |
+| --- | --- | --- |
+| `P#<person>` | `META` | Name and addresses |
+| `PA#<kind>#<value>` | `META` | An address → person, names seen, and when you last wrote to it |
 | `PF` | `<word or address>#<person>` | [Finding people as you type](CLIENT-NEEDS.md#finding-people-as-you-type), and when you last wrote to them |
 
 ### Names in `files`
@@ -183,7 +194,7 @@ Every change a client can see goes through one helper.
      same key.
 3. On a conflict, start again from step 1 after a short random wait, up to 8 times.
 4. Publish [the nudge](PROTOCOL.md#live-updates), with the `threads` of the `LOG` row, and wait a second at most. If the row
-   has only `labels`, the IDs of the account's own that changed, the nudge names no thread. If that
+   has only `labels`, the IDs of the account's own that changed, or `contacts`, the same for those, the nudge names no thread. If that
    fails, log it and carry on. The helper does this itself, and can't be made without something to tell, so no change can
    forget it. A test or a tool that tells nobody has to say so.
 
@@ -207,6 +218,9 @@ that a list has no new row.
 **So every change to an account's labels writes `LABELS` `META`** (5.5), and reads that before it queries the labels. Of two
 changes at once, one starts again and sees what the other did, so they can't make two labels of one name, or a 201st. That is
 4 rows: `META`, the label, the log, and the repeated request if it is a new label.
+**A change to contacts is the same** (6.21), with `CONTACTS` `META`. An address is free if its `CA#` row isn't there, and each label
+that is put on is checked by its own row. So the most that a change has is 32 rows: 10 addresses that go and 10 that come, 9 labels,
+the contact, `META` and the log.
 **If a reply is lost, it repeats the same transaction with the same token,** which DynamoDB carries out once. If no reply
 ever comes, the caller gets an error, and the change may have been saved.
 
@@ -656,9 +670,9 @@ operator's own login and not as a Lambda.
   hidden. It writes the tombstones of every marked purge.
 - **Timers are as they were too.** A thread taken out of the trash since the restore point is back in it, with its old
   timer. That is why timers are paused until the user has looked (proposed).
-- **Labels on people and contacts** made since the restore point are lost too, so a new shop has to be added again.
+- **Contacts and their labels** made since the restore point are lost too, so a new shop has to be added again.
 - Export is a Step Functions job: raw originals with their media types, and JSON Lines for threads with their tags,
-  labels, people with theirs, summaries and rules, and for messages with no original, such as notes,
+  labels, contacts with theirs, summaries and rules, and for messages with no original, such as notes,
   with which are open or done and which a rule wrote. A rule for a thread that is gone comes out as it is, and says so. Raw
   email comes out as EML without core knowing what EML is.
 

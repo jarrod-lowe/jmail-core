@@ -61,7 +61,9 @@ elif [ -n "$modules" ]; then
 fi
 
 # 3. Names of message types. Only a name that is a whole value counts, or a whole part of a path or a key, so that
-# comments may still use the words. Add a type here when it gets a name. Tests use made-up ones.
+# comments may still use the words. Add a type here when it gets a name. Tests use made-up ones. Core does know one kind of
+# address, for contacts, and its name is also that of a type. So a line can end with this comment.
+address="(#|//) not a type of message: an address's kind\$"
 types="(email|note|rss|sms)"
 end="[\"'\`/#]"
 dirs=(rdk)
@@ -71,6 +73,9 @@ done
 status=0
 named=$(LC_ALL=C grep -rnE --include='*.go' --include='*.yaml' --include='*.json' -e "$end$types$end" \
   -e "^[^#]*[:,[-][[:space:]]*${types}[[:space:]]*([],}]|[[:space:]]#.*)?\$" "${dirs[@]}") || status=$?
+if [ "$status" -eq 0 ]; then # what is left without those
+  named=$(LC_ALL=C grep -vE -e "$address" <<<"$named") || status=$?
+fi
 case $status in
   0) problem "core names a type of message, and it must work with any: see docs/design/architecture/TYPE-CONTRACT.md
 $named" ;;

@@ -17,6 +17,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/dynamotest"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit/committest"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/names"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/repeats"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
@@ -280,16 +281,16 @@ func TestTheMostLabels(t *testing.T) {
 // labels of the same few names, and a client's repeats come at once.
 func TestChangesAtOnce(t *testing.T) {
 	w := newWorld(t, dynamotest.Faults{Conflict: 0.05})
-	names := []string{"one", "ONE", "two", "Two", "three"}
+	some := []string{"one", "ONE", "two", "Two", "three"}
 	var group sync.WaitGroup
 	for n := range 8 {
 		group.Go(func() {
 			for i := range 12 {
-				name := names[(n+i)%len(names)]
+				name := some[(n+i)%len(some)]
 				label, err := w.changer().Create(t.Context(), fmt.Sprint(n/2, "-", i), name) // two workers have each key
 				switch {
 				case err == nil && i%3 == 0:
-					_, err = w.changer().Rename(t.Context(), label.ID, names[(n+i+1)%len(names)])
+					_, err = w.changer().Rename(t.Context(), label.ID, some[(n+i+1)%len(some)])
 				case err == nil && i%3 == 1:
 					if err = w.changer().Delete(t.Context(), label.ID); err == nil {
 						_, err = w.changer().Restore(t.Context(), label.ID, "")
@@ -305,7 +306,7 @@ func TestChangesAtOnce(t *testing.T) {
 					t.Error(err)
 				}
 				for j := 1; j < len(labels); j++ {
-					if folded(labels[j].Name) == folded(labels[j-1].Name) {
+					if names.Folded(labels[j].Name) == names.Folded(labels[j-1].Name) {
 						t.Error("two labels have one name")
 					}
 				}

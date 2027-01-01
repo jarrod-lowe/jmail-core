@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
@@ -20,7 +21,8 @@ import (
 
 // Handler is the code behind the made-up-rows function.
 type Handler struct {
-	table string // the name of core's table
+	table string           // the name of core's table
+	now   func() time.Time // for tests
 }
 
 // New runs once per cold start.
@@ -29,7 +31,7 @@ func New(_ context.Context) (*Handler, error) {
 	if table == "" {
 		return nil, errors.New("MAIN_TABLE_NAME is not set")
 	}
-	return &Handler{table: table}, nil
+	return &Handler{table: table, now: time.Now}, nil
 }
 
 // account is a made-up account with its address.
@@ -41,11 +43,13 @@ func forTests(login httpapi.Login) bool {
 	return login.Subject != "" && login.Subject == login.Client
 }
 
-// write makes the caller's login the user's, who is a member of the first account, and writes the accounts. A repeat
-// changes nothing. It leaves the list of changes to the directory alone, as nobody needs these rows back after a restore:
-// the tests write them each time. It leaves the list of all accounts alone too, so that no sweep takes these for real ones.
+// write makes the caller's login the user's, who is a member of the first account, and writes the accounts. It removes the
+// rows with the keys in gone. A repeat changes nothing. It leaves the list of changes to the directory alone, as nobody needs
+// these rows back after a restore: the tests write them each time. It leaves the list of all accounts alone too, so that no
+// sweep takes these for real ones.
 func (h *Handler) write(
-	ctx context.Context, limit func(context.Context) (aws.Config, error), login httpapi.Login, user users.User, accounts ...account,
+	ctx context.Context, limit func(context.Context) (aws.Config, error), login httpapi.Login, user users.User,
+	gone []rows.Item, accounts ...account,
 ) error {
 	config, err := limit(ctx)
 	if err != nil {
@@ -60,6 +64,9 @@ func (h *Handler) write(
 	writes := make([]types.TransactWriteItem, len(items))
 	for i, item := range items {
 		writes[i].Put = &types.Put{TableName: &h.table, Item: item}
+	}
+	for _, key := range gone {
+		writes = append(writes, types.TransactWriteItem{Delete: &types.Delete{TableName: &h.table, Key: key}})
 	}
 	_, err = dynamodb.NewFromConfig(config).TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{TransactItems: writes})
 	if err != nil {

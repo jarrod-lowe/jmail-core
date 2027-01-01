@@ -53,15 +53,15 @@ in test. It moves some of goals 6, 10 and 12 ahead of the rest.
 | 5 | Have your own rules label and move new mail. Through the API at first, and not in the app | [6.14, 6.15, 6.23 and 6.18](#your-own-rules-first) | |
 | 6 | Put a thread off until a date, have a rule mark it read as it moves, and search | [The rest of goal 6](#goal-6-find-things): 6.12, 6.25 to 6.27 and 6.2 to 6.4 (done), 6.6, 6.8, 6.24 and the others, with 6.5 and 6.29 last | |
 | 7 | Read a summary of each conversation | [Goal 7](#goal-7-summaries) | |
-| 8 | Write drafts, reply and send | 12.1, 12.4, 12.8 and 12.5 | R17 to R20, and permission to send through SES, which isn't in [the list](RDK-REQUIREMENTS.md) yet |
+| 8 | Write, change and delete a note of your own, in any thread | 11.8, 11.1 with 11.7, 11.2, and note 11.4 | |
+| 9 | Write drafts, reply and send | [Goal 12](#goal-12-sending), from 12.1 to 12.5 | [R34](RDK-REQUIREMENTS.md#goal-12-sending), for 12.10 only |
 
 - **"Goal 6 is our priority now, then 7, ... and finally back to Web"** (the owner, 2027-01-01, 14:01). So 6 and 7 are
   those goals, and the steps of the web app follow. This supersedes the order from earlier that day, when [rules in the app,
   days and notes](#rules-in-the-app-days-and-notes) came before search. Notes and next steps are in goal 11 again.
-- **5 and 8 were settled on 2026-12-31.** Before that, sending came before labels and search, and your own rules had no place
-  here. Where sending comes after goal 7 is still to be said.
-- **What sending waits for is as it is designed now.** Its questions are settled when it is reached, and one is whether a
-  simpler first version could wait for less.
+- **5 was settled on 2026-12-31.** Before that, sending came before labels and search, and your own rules had no place here.
+- **A note comes before sending** (the owner, 2027-01-02). Both create a message in the same way, and a note needs no delivery
+  and nothing new from rdk. Where the two come among the web app's other steps is still to be said.
 - **[Live updates](#goal-10-a-client-can-be-built) (10.3) go on beside these.**
 
 ### Your own rules first
@@ -93,7 +93,7 @@ editor for the rules."** None of this waits for rdk. In this order:
   days" sets a timer, so that comes later. "Archived is read" comes with it.
 - **The [preview](architecture/RULES.md#making-one) waits for the UI editor,** as 6.24. Until then, you try a rule by sending
   an email to test.
-- **After search:** contacts (6.21), tags (6.22), timers set by a rule (6.20, now built), a rule that looks for words in the text of an email,
+- **After search:** contacts (6.21, whose calls are built), tags (6.22), timers set by a rule (6.20, now built), a rule that looks for words in the text of an email,
   and the rest of 6.12 to 6.22. Timers set by hand (6.12) were to be here too, and [came before
   it](#rules-in-the-app-days-and-notes) (the owner, 2027-01-01).
 
@@ -482,9 +482,9 @@ Bedrock calls cost money, so the first one needs your approval.
 | 6.5 🔑 | core | **Postponed until everything works** (the owner, 2027-01-01), as no old mail is brought in before then. Until it is done, search doesn't find mail from before 6.4, and nothing looks for messages that were missed. The daily sweep of the `jobs` Lambda, which comes with 6.25: finds messages not indexed, and queues them. It also clears abandoned uploads, and before them [the address rows](architecture/DATA-MODEL.md#rows-for-each-address) of a message that was never stored. It is another task of `jobs`, which a message on the queue `work` names. The function `clock` sends one for each account, as it does for 6.25. A one-off run covers everything, counting each message's chunks first, and writes the address rows that mail from before 6.7 lacks, and the people from before 6.9 | All mail from before 6.4 is indexed. Embedding cost is recorded for each account, with an alarm |
 | 6.6 | core | `POST /search` with text only, and [what was agreed](SEARCH-DESIGN.md#in-production) for it. It doesn't need 6.5. **Done in test (2027-01-02),** with [the scores of its proof](SEARCH-DESIGN.md#the-proof) | The [search spike's](spikes/SEARCH-SPIKE-STATUS.md) invented messages are found as they were. Its questions about real mail were deleted with it |
 | 6.7 | core | [Rows for each address](architecture/DATA-MODEL.md#rows-for-each-address), which `ingest` writes before it stores a message. The rows for each person move to 6.9, as nothing reads them before (the owner, 2027-01-02). It adds no call: 6.8 does. **Done in test (2027-01-02)** | Everything from one address can be listed. Mail with 1,000 recipients is still stored |
-| 6.8 | core | [Filters](SEARCH-DESIGN.md#filters): dates, sender, place, label, unread, flagged. In two parts. Part 1 is dates and sender, with broad ones [split into date windows](SEARCH-DESIGN.md#4-date-windows-for-broad-filters), and listing by sender with no text. **Built (2027-01-02), and still to be tried in AWS.** Part 2 is the rest, for which core looks up which messages to search. **Built (2027-01-02), and still to be tried in AWS.** That labels go in the index here is **superseded** (the owner, 2027-01-02): that is 6.29 | The reply says how far back it went, and if anything was left out |
-| 6.9 | core | `GET /people`, and everything from one person. Storing a message makes the rows for each person, which were to come with 6.7. Mail from before it makes no people until 6.5 | People made from your mail come back, with their messages |
-| 6.10 | core | A limit on searches for each person, answered with `rateLimited`. Before reranking, which is what makes a search cost money | Past the limit, that person is refused and nobody else is. A normal day's use never reaches it |
+| 6.8 | core | [Filters](SEARCH-DESIGN.md#filters): dates, sender, place, label, unread, flagged. In two parts. Part 1 is dates and sender, with broad ones [split into date windows](SEARCH-DESIGN.md#4-date-windows-for-broad-filters), and listing by sender with no text. **Done in test (2027-01-02).** Part 2 is the rest, for which core looks up which messages to search. **Built (2027-01-02), and still to be tried in AWS.** That labels go in the index here is **superseded** (the owner, 2027-01-02): that is 6.29 | The reply says how far back it went, and if anything was left out |
+| 6.9 | core | Everybody who ever mailed you, and everything from one of them. This isn't [the contacts](architecture/ORGANISING.md#contacts), which you add by hand: it has rows and calls of its own, and a name that is still to be chosen. `people` doesn't fit, as a shop isn't a person (the owner, 2027-01-02). Storing a message makes the rows for each person, which were to come with 6.7. Mail from before it makes no people until 6.5 | People made from your mail come back, with their messages |
+| 6.10 | core | [A limit on searches](architecture/SECURITY.md#limits) for each person, answered with `rateLimited`. Before reranking, which is what makes a search cost money. It didn't need 6.9. [A test](../../deploy-tests/smoke/core_search_limit_test.go) that runs only when asked for proves it in AWS. **Built (2027-01-02), and still to be tried in AWS** | Past the limit, that person is refused and nobody else is. A normal day's use never reaches it |
 | 6.11 🔑 | core | Reranking in Oregon, with its 1-second limit | With it blocked, search still answers, and says so |
 | 6.12 | core | [Timers](architecture/RULES.md#timers) set by hand, in `threads:modify`, so that a thread can be put off until a date. **Done in test (2027-01-01).** [What was agreed](architecture/RULES.md#timers): a thread in any place can have one, only days for now, and it always goes to `now`. Bringing it back is 6.25, with [when a day starts](architecture/ORGANISING.md#when-a-day-starts). The `thread.moved` list comes with 6.26 | [Moving a thread cancels its timer](architecture/RULES.md#moving-a-thread-cancels-its-timer), and an undo brings back both |
 | 6.13 | core, email | **Done in test (2027-01-01).** A type's own [variables](architecture/TYPE-CONTRACT.md#variables) in its manifest and the envelope, read in a rule as [a module](architecture/MODULES.md#a-message-types-own). Email's `scan` and `list` are two. The starting rule "Doubtful mail" is [**superseded**](architecture/RULES.md#doubtful-mail): SES was unsure of none of 9,337 real emails in three months (the owner, 2027-01-01). One PR in each | A rule can read `email.scan` and `email.list`. That a pipeline email from GitHub says so is **superseded**, as the module `github` does (5.8). A rule of your own puts an email that SES wasn't sure of in spam |
@@ -495,7 +495,7 @@ Bedrock calls cost money, so the first one needs your approval.
 | 6.18 | core | **Done in test (2026-12-31).** [Rules that join a thread you picked](architecture/RULES.md#joining-a-thread), or give each message its own. New mail only | Its [check](architecture/README.md#checks-to-build-in) passes |
 | 6.19 | core | `hasUnread` and `hasOpen` in the [`thread` module](architecture/MODULES.md#built-in-modules), for a rule that [looks before it moves](architecture/RULES.md#when-your-rule-moves-a-thread). `hasUnread` comes with 6.14, and `hasOpen` with 11.3 | A rule that archives only a thread with nothing else unread or open leaves the others |
 | 6.20 | core | [Timers](architecture/RULES.md#timers) by rule. **Done in test (2027-01-02).** The action `setTimer` sets one for a moment, with values of the rule's own, which the rules read when it comes (the owner, 2027-01-02). The modules [`timer`](architecture/MODULES.md#timer), [`times`](architecture/MODULES.md#times) and [`account`](architecture/MODULES.md#account) come with it, and timers set by hand have the same form. That there are days as well as moments, a `next` that core knows, and a module `dates` is **superseded**. An account that has its own copy of the rules needs the new "Its time" put in its place. "Keep for 30 days" stays in 9.1. Needed 6.25, and [`thread.moved`](architecture/RULES.md#after-a-thread-moves) from 6.26 | The timers [check](architecture/README.md#checks-to-build-in) passes. The one for a time from a message moves to [the first plugin that reads one](#later) |
-| 6.21 | core | [Contacts](architecture/ORGANISING.md#contacts): adding one, whole domains, and labels on people. The `contacts` module | A new shop given a label is picked up by a rule that doesn't change. The label "Blocked" and the starting rule "Blocked senders" work |
+| 6.21 | core | [Contacts](architecture/ORGANISING.md#contacts): adding one, whole domains, and labels on them. **The contacts and their calls are built (2027-01-02), and still to be tried in AWS.** To come, each in a pull request of its own: the `contacts` module, and then the label "Blocked" with its starting rule | A new shop given a label is picked up by a rule that doesn't change. The label "Blocked" and the starting rule "Blocked senders" work |
 | 6.22 | core | [Tags](architecture/RULES.md#tags): `tagThread`, the `TAG#` rows, and [the questions](architecture/MODULES.md#questions) about them, which are the first, so the [call and its reply](architecture/MODULES.md#a-call-and-its-reply) and [keeping results](architecture/MODULES.md#keeping-results) come here too, with an invented module that runs inside core's tests | The keeping together [check](architecture/README.md#checks-to-build-in) passes, and the biggest commit fits |
 | 6.23 | core | **Done in test (2026-12-31).** [When starting rules change](architecture/RULES.md#when-starting-rules-change): `GET /v1/default-rules`, with a version for all of them and a `rev` for each, and `from` when a rule is added or changed. A client compares and decides (the owner, 2026-12-31), which supersedes core offering each and taking an answer. A step that adds or changes a starting rule tells the owner, until the web app has an editor for rules. Needs 6.14, and comes [straight after it](#your-own-rules-first) | The starting rules that change [check](architecture/README.md#checks-to-build-in) passes |
 | 6.24 | core | The [preview](architecture/RULES.md#making-one) of a rule that isn't saved, which was part of 6.14. With the UI editor for rules in `jmail-web` | It gives what the rule matches and its near misses, and changes nothing |
@@ -590,7 +590,7 @@ named web addresses (CORS), and a domain name for the API.
 | 10.3 🔑 | core | [Live updates](architecture/PROTOCOL.md#live-updates). **Moved up: straight after `jmail-web`'s Web 4** (the owner, 2026-12-31). It needn't wait for 10.2, as the web app can fetch startup again when told of a change. `jmail-web`'s [Web 7](https://github.com/jarrod-lowe/jmail-web/blob/main/docs/PLAN.md#the-steps) then listens, and removes its check every 30 seconds. **Done in test (2026-12-31)**: a move on one device showed on another at once, and a new email showed 22 seconds after it was sent from Gmail, against 41 before | A change on one device shows on another within seconds |
 | 10.4 | core | [Totals](architecture/CLIENT-NEEDS.md#totals-for-each-place) in startup. Your addresses moved to 12.4, as nothing needs them before sending (the owner, 2026-12-31). **Done in test (2026-12-31)** | Startup is still under 3 seconds cold |
 | 10.5 | core | [Left for later](architecture/CLIENT-NEEDS.md#left-for-later), and "still want this" | Both hold on another device |
-| 10.6 | core | [Undoing a deleted label](architecture/CLIENT-NEEDS.md#undoing-a-deleted-label): what 5.5 and [6.14](#your-own-rules-first) left, which is people with the label | Every thread, rule and person has it back |
+| 10.6 | core | [Undoing a deleted label](architecture/CLIENT-NEEDS.md#undoing-a-deleted-label): what 5.5 and [6.14](#your-own-rules-first) left. Contacts with the label need nothing, as it [stays on them](architecture/ORGANISING.md#labels-on-contacts) (6.21) | Every thread, rule and contact has it back |
 | 10.7 🔑 | core | [Small pictures](architecture/CLIENT-NEEDS.md#small-pictures) | A hostile picture fails alone, and the original still opens |
 
 #### The web app's login client
@@ -647,8 +647,14 @@ page read a 401: the web app's own login is the first to send a real one.
 
 **Done when** you can write, correct and delete a note in any thread, and give it a next step. **Needed from rdk:** nothing new.
 
+**This is where creating a message of any type is built** (the owner, 2027-01-02): "This should be creating _messages_, not
+just _emails_". Goal 12 adds only what sending needs. The order is 11.8, 11.1 with 11.7, 11.2 and 11.4, and then
+[the app's form](https://github.com/jarrod-lowe/jmail-web/blob/main/docs/PLAN.md#step-6-rules-a-day-batches-shortcuts-and-notes).
+11.4 registers notes first, and next steps once 11.3 is done.
+
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
+| 11.8 | core | [`compose`](architecture/TYPE-CONTRACT.md#fields-that-come-later) in the manifest: that a user can create a message of the type, what the form needs, its words, and whether finishing it saves or sends. Startup gives it, and says [which types each account can create](architecture/PROTOCOL.md#message-types). With `sample` | A client can make the form for `sample` from what startup and the words say, and nothing else. A manifest that breaks the rules for private types is refused |
 | 11.1 | core | `POST /messages`, with a private version of the `sample` type | [Every rule for private types](architecture/TYPE-CONTRACT.md#private-types) holds, and one written after the restore point [survives a restore](architecture/DATA-MODEL.md#backup-restore-and-export) |
 | 11.2 | core | [Changing, deleting and restoring one](architecture/CLIENT-NEEDS.md#changing-and-deleting-a-note) | Two devices changing the same note: the second is told |
 | 11.3 | core | [`untilDone`](architecture/ORGANISING.md#messages-to-be-done): `open` on the thread, and marking done | The open messages [check](architecture/README.md#checks-to-build-in) passes |
@@ -659,19 +665,29 @@ page read a 401: the web app's own login is the first to send a real one.
 
 ### Goal 12: sending
 
-**Done when** you can reply to an email and the answer joins the same thread. **Needed first:** the decision on
-[who calls SES](architecture/EMAIL.md#sending-03). It can go before goals 10 and 11.
+**Done when** you can reply to an email and the answer joins the same thread. **Needed first:** 11.8,
+11.1 and 11.7. **Needed from rdk:** [R34](RDK-REQUIREMENTS.md#goal-12-sending), before 12.10.
+
+**[`ses-mail` does the sending](architecture/EMAIL.md#sending-03)** (the owner, 2027-01-02). The steps were split the same day,
+so that each is small enough for one piece of work. The first email goes after these, in this order: 12.1, 12.9, 12.4,
+12.8, 12.10, then 12.5. 12.11 needs only to come before 12.5, and can go beside the others. The app's steps for writing and sending
+are in [its own plan](https://github.com/jarrod-lowe/jmail-web/blob/main/docs/PLAN.md#step-8-write-and-send). 12.2, 12.3, 12.6, 12.7
+and 12.12 come after that.
 
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
 | 12.1 | core | [Drafts](architecture/CLIENT-NEEDS.md#drafts), each with [the thread it asks for and the message it answers](architecture/CLIENT-NEEDS.md#which-thread-a-message-of-yours-goes-in) | A draft moves between devices, and an older copy never wins. One that asks for a thread comes with it |
 | 12.2 | core | [Finding people](architecture/CLIENT-NEEDS.md#finding-people-as-you-type) | People you have written to come first |
 | 12.3 | core | `POST /uploads`, with a limit for each person | A 20 MB attachment arrives whole |
-| 12.4 🔑 | core | [Your addresses](architecture/CLIENT-NEEDS.md#your-own-addresses) in startup. Actions, and [cancelling a send](architecture/CLIENT-NEEDS.md#cancelling-a-send), with `sample`. It runs the `message.saved` list before a message goes, so that comes here if 11.7 hasn't brought it | Cancelled at the last moment, it is sent or a draft, never both. The thread of a message of yours [check](architecture/README.md#checks-to-build-in) passes, but for the answer |
-| 12.5 🔑 | email | [`send`](architecture/EMAIL.md#sending-03) | A reply arrives, and its answer joins the thread |
+| 12.4 🔑 | core | The `send` action, and [cancelling a send](architecture/CLIENT-NEEDS.md#cancelling-a-send), with `sample`. It runs the `message.saved` list before a message goes, so that comes here if 11.7 hasn't brought it. It leaves a place for [changes to the message](architecture/RULES.md#changing-what-goes) (12.12) | Cancelled at the last moment, it is sent or a draft, never both. The thread of a message of yours [check](architecture/README.md#checks-to-build-in) passes, but for the answer |
+| 12.5 🔑 | email | [`send`](architecture/EMAIL.md#sending-03): builds the email, records the attempt, hands it to `ses-mail` and reports. Needs 12.8, 12.10 and 12.11 | A reply arrives, and its answer joins the thread |
 | 12.6 🔑 | email, `ses-mail` | Bounces and complaints | A bounce shows on the message sent |
 | 12.7 🔑 | email | [Unsubscribing](architecture/CLIENT-NEEDS.md#unsubscribing) | The Unsubscribe [check](architecture/README.md#checks-to-build-in) passes |
 | 12.8 | core | [Rules before a message goes](architecture/RULES.md#before-a-message-goes), with `sample`: the `message.preSend` list, `holdMessage`, "Send it" and "Forgotten attachment", and keeping what the rules ask for until the message goes. Also "Out of Spam". Needs 12.4, and comes before 12.5, so that no client learns to send without it | The checks for a [held message, and for what rules ask for before it goes](architecture/README.md#checks-to-build-in), pass |
+| 12.9 | core | [Your addresses](architecture/CLIENT-NEEDS.md#your-own-addresses) in startup, with the default. Split from 12.4 | A client can offer the address a reply should be from |
+| 12.10 🔑 | core | [Handing an action to its type](architecture/TYPE-CONTRACT.md#4-actions-and-reports): the event `action-requested`, the calls that read the message and report `done`, `failed` or `unknown`, and `typekit` for them, with `sample`. Clients see the state. Split from 12.4. Needs R34 | A type in another repo is told once a send can't be cancelled, and its report shows on the message. One with no report after 15 minutes raises an alarm |
+| 12.11 | `ses-mail` | A call that takes a finished email from `jmail-email` and sends it through SES | Only `jmail-email`'s `send` can call it. It refuses a sender outside `ses-mail`'s own domains |
+| 12.12 | core | [Changes to what goes](architecture/RULES.md#changing-what-goes), asked for by rules. After the first email has gone. Which change comes first is settled then | A cancelled or held message isn't changed. If a change fails, nothing goes, and the user is told why |
 
 ### Goal 13: notifications
 

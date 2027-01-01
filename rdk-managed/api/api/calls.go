@@ -18,6 +18,60 @@ type Calls interface {
 	// login, as the calls of a client do, so that it checks the function that answers those.
 	CheckLimits(ctx context.Context, request CheckLimitsRequest, caller limits.Limits) (CheckLimitsReply, error)
 
+	// ListContacts answers GET /v1/accounts/{acct}/contacts.
+	//
+	// Gives all of them, in the order of their names, or of their first address if they have none. Capital letters make no
+	// difference to that. Whoever only sent mail to the account isn't here. An account that isn't the caller's gets a 404.
+	ListContacts(ctx context.Context, request ListContactsRequest, caller limits.Limits) (ListContactsReply, error)
+
+	// CreateContact answers POST /v1/accounts/{acct}/contacts.
+	//
+	// A contact is a person, a shop or anything else with an address. Each address belongs to at most one contact of the
+	// account. Two contacts can have the same name.
+	//
+	// An address can be a whole domain, such as `@shop.example`. It is then for every address of that domain, and of those
+	// under it, that no closer address of a contact fits. Core refuses only what isn't correctly written, so an app may want to
+	// warn about a domain that strangers share, such as that of a big mail provider.
+	//
+	// For 24 hours, a repeat with the same `Idempotency-Key` adds no other contact, and gives the one that was made, as it is
+	// then. If that was deleted since, it gets a 404. After an error in the 500s, or no answer, the contact may have been made:
+	// send it again with the same key.
+	//
+	// A 400 names each thing that is wrong, such as `/addresses/0` or `/labels/2`. A 409 that names `/addresses/0` means that
+	// another contact has that address, and `contact` is its ID. One that names `Idempotency-Key` means that the key was used for
+	// another request. A 409 with the kind `conflict` and no `fields` means that other changes kept getting in the way, and
+	// nothing was changed: try again. A 409 with the kind `overQuota` means that the account can't have more: it has 1,000
+	// contacts, or they have 2,500 addresses in all. An account that isn't the caller's gets a 404.
+	CreateContact(ctx context.Context, request CreateContactRequest, caller limits.Limits) (CreateContactReply, error)
+
+	// DeleteContact answers DELETE /v1/accounts/{acct}/contacts/{contact}.
+	//
+	// Nothing keeps it, so the answer has all of it. To add it again, send that to createContact without `id`, and
+	// without any label that is deleted. It then gets another ID. Mail that is here already stays as it is.
+	//
+	// A contact that isn't there gets a 404, and so does a repeat, and an account that isn't the caller's. A 409 means that other
+	// changes kept getting in the way, and nothing was changed: try again.
+	DeleteContact(ctx context.Context, request DeleteContactRequest, caller limits.Limits) (DeleteContactReply, error)
+
+	// ChangeContact answers PATCH /v1/accounts/{acct}/contacts/{contact}.
+	//
+	// What isn't given stays as it is. `addresses` and `labels` are whole new lists, so send what is to stay too. That goes for
+	// a label that the client doesn't know, as it may be a deleted one, which comes back if it is restored. A repeat changes
+	// nothing. Mail that is here already stays as it is.
+	//
+	// The 400s and 409s are as for createContact. A contact that isn't there gets a 404, and so does an account that isn't the
+	// caller's.
+	ChangeContact(ctx context.Context, request ChangeContactRequest, caller limits.Limits) (ChangeContactReply, error)
+
+	// FindContact answers POST /v1/accounts/{acct}/contacts:find.
+	//
+	// The closest match is the one that counts: a contact with that very address, then one with its domain, such as
+	// `@mail.shop.example`, and then one with each domain above that, such as `@shop.example`. If no contact fits, the answer has
+	// no `contact`, and that isn't an error. An account that isn't the caller's gets a 404.
+	//
+	// It changes nothing. It is a POST so that no address is in a URL, as those are logged on the way.
+	FindContact(ctx context.Context, request FindContactRequest, caller limits.Limits) (FindContactReply, error)
+
 	// LinkFiles answers POST /v1/accounts/{acct}/files:link.
 	//
 	// Whoever has a link can download that file until `expiresAt`, with no login. A file that isn't there, or whose message
@@ -172,7 +226,10 @@ type Calls interface {
 	// fits, and `foundBy` says which of them don't have the words.
 	//
 	// A new message can be found a little after it is stored, mostly within seconds. An account with no messages has no
-	// results, and one that isn't the caller's gets a 404. Nothing is changed or kept.
+	// results, and one that isn't the caller's gets a 404. What was looked for isn't kept.
+	//
+	// Each person can search each account 200 times in a clock hour, in UTC. After that they get a 429 with the kind
+	// `rateLimited`, and `Retry-After` says when the next hour starts. A 400 or a 404 doesn't count.
 	Search(ctx context.Context, request SearchRequest, caller limits.Limits) (SearchReply, error)
 
 	// ListThreads answers GET /v1/accounts/{acct}/threads.
@@ -376,6 +433,651 @@ type CheckLimits500 struct {
 func (r CheckLimits500) replyCheckLimits() httpapi.Reply {
 	return httpapi.Reply{
 		Schema:      "reply.CheckLimits500",
+		Status:      500,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ListContactsRequest is a request to GET /v1/accounts/{acct}/contacts, checked against the API's document.
+type ListContactsRequest struct {
+	Caller httpapi.Login `json:"-"`
+	// The ID of the account that the call is for
+	Acct string
+}
+
+// ListContactsReply is an answer to GET /v1/accounts/{acct}/contacts: ListContacts200, ListContacts400, ListContacts401, ListContacts403, ListContacts404, ListContacts429 or ListContacts500.
+type ListContactsReply interface {
+	replyListContacts() httpapi.Reply
+}
+
+// ListContacts200 is the answer 200 to GET /v1/accounts/{acct}/contacts.
+//
+// The contacts
+type ListContacts200 struct {
+	Body ContactList
+}
+
+func (r ListContacts200) replyListContacts() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ListContacts200",
+		Status:      200,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ListContacts400 is the answer 400 to GET /v1/accounts/{acct}/contacts.
+//
+// The request is not what this document says. The kind is `invalidRequest`
+type ListContacts400 struct {
+	Body Error
+}
+
+func (r ListContacts400) replyListContacts() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ListContacts400",
+		Status:      400,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ListContacts401 is the answer 401 to GET /v1/accounts/{acct}/contacts.
+//
+// There is no login token, or it has expired or isn't ours, so AWS refused the request before it reached core
+type ListContacts401 struct {
+	Body AWSRefusal
+}
+
+func (r ListContacts401) replyListContacts() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ListContacts401",
+		Status:      401,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ListContacts403 is the answer 403 to GET /v1/accounts/{acct}/contacts.
+//
+// The caller may not make this call, or has no account and the call needs one. The kind is `forbidden`
+type ListContacts403 struct {
+	Body Error
+}
+
+func (r ListContacts403) replyListContacts() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ListContacts403",
+		Status:      403,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ListContacts404 is the answer 404 to GET /v1/accounts/{acct}/contacts.
+//
+// There is no such thing, or the caller may not know that there is. The kind is `notFound`
+type ListContacts404 struct {
+	Body Error
+}
+
+func (r ListContacts404) replyListContacts() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ListContacts404",
+		Status:      404,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ListContacts429 is the answer 429 to GET /v1/accounts/{acct}/contacts.
+//
+// There are too many requests, so AWS refused this one before it reached core. Try again later
+type ListContacts429 struct {
+	Body AWSRefusal
+}
+
+func (r ListContacts429) replyListContacts() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ListContacts429",
+		Status:      429,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ListContacts500 is the answer 500 to GET /v1/accounts/{acct}/contacts.
+//
+// Core failed. The kind is `serverFail`
+type ListContacts500 struct {
+	Body Error
+}
+
+func (r ListContacts500) replyListContacts() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ListContacts500",
+		Status:      500,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CreateContactRequest is a request to POST /v1/accounts/{acct}/contacts, checked against the API's document.
+type CreateContactRequest struct {
+	Caller httpapi.Login `json:"-"`
+	// The ID of the account that the call is for
+	Acct string
+	// The client makes up a random one for each new request, and sends the same one to repeat it. It is kept apart for
+	// each account
+	IdempotencyKey string
+	// The contact to add
+	Body NewContact
+}
+
+// CreateContactReply is an answer to POST /v1/accounts/{acct}/contacts: CreateContact200, CreateContact400, CreateContact401, CreateContact403, CreateContact404, CreateContact409, CreateContact429 or CreateContact500.
+type CreateContactReply interface {
+	replyCreateContact() httpapi.Reply
+}
+
+// CreateContact200 is the answer 200 to POST /v1/accounts/{acct}/contacts.
+//
+// The contact
+type CreateContact200 struct {
+	Body Contact
+}
+
+func (r CreateContact200) replyCreateContact() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CreateContact200",
+		Status:      200,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CreateContact400 is the answer 400 to POST /v1/accounts/{acct}/contacts.
+//
+// The request is not what this document says. The kind is `invalidRequest`
+type CreateContact400 struct {
+	Body Error
+}
+
+func (r CreateContact400) replyCreateContact() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CreateContact400",
+		Status:      400,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CreateContact401 is the answer 401 to POST /v1/accounts/{acct}/contacts.
+//
+// There is no login token, or it has expired or isn't ours, so AWS refused the request before it reached core
+type CreateContact401 struct {
+	Body AWSRefusal
+}
+
+func (r CreateContact401) replyCreateContact() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CreateContact401",
+		Status:      401,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CreateContact403 is the answer 403 to POST /v1/accounts/{acct}/contacts.
+//
+// The caller may not make this call, or has no account and the call needs one. The kind is `forbidden`
+type CreateContact403 struct {
+	Body Error
+}
+
+func (r CreateContact403) replyCreateContact() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CreateContact403",
+		Status:      403,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CreateContact404 is the answer 404 to POST /v1/accounts/{acct}/contacts.
+//
+// There is no such thing, or the caller may not know that there is. The kind is `notFound`
+type CreateContact404 struct {
+	Body Error
+}
+
+func (r CreateContact404) replyCreateContact() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CreateContact404",
+		Status:      404,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CreateContact409 is the answer 409 to POST /v1/accounts/{acct}/contacts.
+//
+// Things are not as the request takes them to be, and the kind is `conflict`. If another contact has an address, `contact`
+// says which. Or the account has as many as it can, and the kind is `overQuota`
+type CreateContact409 struct {
+	Body Error
+}
+
+func (r CreateContact409) replyCreateContact() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CreateContact409",
+		Status:      409,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CreateContact429 is the answer 429 to POST /v1/accounts/{acct}/contacts.
+//
+// There are too many requests, so AWS refused this one before it reached core. Try again later
+type CreateContact429 struct {
+	Body AWSRefusal
+}
+
+func (r CreateContact429) replyCreateContact() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CreateContact429",
+		Status:      429,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CreateContact500 is the answer 500 to POST /v1/accounts/{acct}/contacts.
+//
+// Core failed. The kind is `serverFail`
+type CreateContact500 struct {
+	Body Error
+}
+
+func (r CreateContact500) replyCreateContact() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CreateContact500",
+		Status:      500,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// DeleteContactRequest is a request to DELETE /v1/accounts/{acct}/contacts/{contact}, checked against the API's document.
+type DeleteContactRequest struct {
+	Caller httpapi.Login `json:"-"`
+	// The ID of the account that the call is for
+	Acct string
+	// The ID of a contact
+	Contact string
+}
+
+// DeleteContactReply is an answer to DELETE /v1/accounts/{acct}/contacts/{contact}: DeleteContact200, DeleteContact400, DeleteContact401, DeleteContact403, DeleteContact404, DeleteContact409, DeleteContact429 or DeleteContact500.
+type DeleteContactReply interface {
+	replyDeleteContact() httpapi.Reply
+}
+
+// DeleteContact200 is the answer 200 to DELETE /v1/accounts/{acct}/contacts/{contact}.
+//
+// The contact as it was
+type DeleteContact200 struct {
+	Body Contact
+}
+
+func (r DeleteContact200) replyDeleteContact() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.DeleteContact200",
+		Status:      200,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// DeleteContact400 is the answer 400 to DELETE /v1/accounts/{acct}/contacts/{contact}.
+//
+// The request is not what this document says. The kind is `invalidRequest`
+type DeleteContact400 struct {
+	Body Error
+}
+
+func (r DeleteContact400) replyDeleteContact() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.DeleteContact400",
+		Status:      400,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// DeleteContact401 is the answer 401 to DELETE /v1/accounts/{acct}/contacts/{contact}.
+//
+// There is no login token, or it has expired or isn't ours, so AWS refused the request before it reached core
+type DeleteContact401 struct {
+	Body AWSRefusal
+}
+
+func (r DeleteContact401) replyDeleteContact() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.DeleteContact401",
+		Status:      401,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// DeleteContact403 is the answer 403 to DELETE /v1/accounts/{acct}/contacts/{contact}.
+//
+// The caller may not make this call, or has no account and the call needs one. The kind is `forbidden`
+type DeleteContact403 struct {
+	Body Error
+}
+
+func (r DeleteContact403) replyDeleteContact() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.DeleteContact403",
+		Status:      403,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// DeleteContact404 is the answer 404 to DELETE /v1/accounts/{acct}/contacts/{contact}.
+//
+// There is no such thing, or the caller may not know that there is. The kind is `notFound`
+type DeleteContact404 struct {
+	Body Error
+}
+
+func (r DeleteContact404) replyDeleteContact() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.DeleteContact404",
+		Status:      404,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// DeleteContact409 is the answer 409 to DELETE /v1/accounts/{acct}/contacts/{contact}.
+//
+// Things are not as the request takes them to be. The kind is `conflict`
+type DeleteContact409 struct {
+	Body Error
+}
+
+func (r DeleteContact409) replyDeleteContact() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.DeleteContact409",
+		Status:      409,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// DeleteContact429 is the answer 429 to DELETE /v1/accounts/{acct}/contacts/{contact}.
+//
+// There are too many requests, so AWS refused this one before it reached core. Try again later
+type DeleteContact429 struct {
+	Body AWSRefusal
+}
+
+func (r DeleteContact429) replyDeleteContact() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.DeleteContact429",
+		Status:      429,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// DeleteContact500 is the answer 500 to DELETE /v1/accounts/{acct}/contacts/{contact}.
+//
+// Core failed. The kind is `serverFail`
+type DeleteContact500 struct {
+	Body Error
+}
+
+func (r DeleteContact500) replyDeleteContact() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.DeleteContact500",
+		Status:      500,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ChangeContactRequest is a request to PATCH /v1/accounts/{acct}/contacts/{contact}, checked against the API's document.
+type ChangeContactRequest struct {
+	Caller httpapi.Login `json:"-"`
+	// The ID of the account that the call is for
+	Acct string
+	// The ID of a contact
+	Contact string
+	// What to change about the contact
+	Body ContactChange
+}
+
+// ChangeContactReply is an answer to PATCH /v1/accounts/{acct}/contacts/{contact}: ChangeContact200, ChangeContact400, ChangeContact401, ChangeContact403, ChangeContact404, ChangeContact409, ChangeContact429 or ChangeContact500.
+type ChangeContactReply interface {
+	replyChangeContact() httpapi.Reply
+}
+
+// ChangeContact200 is the answer 200 to PATCH /v1/accounts/{acct}/contacts/{contact}.
+//
+// The contact as it is now
+type ChangeContact200 struct {
+	Body Contact
+}
+
+func (r ChangeContact200) replyChangeContact() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ChangeContact200",
+		Status:      200,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ChangeContact400 is the answer 400 to PATCH /v1/accounts/{acct}/contacts/{contact}.
+//
+// The request is not what this document says. The kind is `invalidRequest`
+type ChangeContact400 struct {
+	Body Error
+}
+
+func (r ChangeContact400) replyChangeContact() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ChangeContact400",
+		Status:      400,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ChangeContact401 is the answer 401 to PATCH /v1/accounts/{acct}/contacts/{contact}.
+//
+// There is no login token, or it has expired or isn't ours, so AWS refused the request before it reached core
+type ChangeContact401 struct {
+	Body AWSRefusal
+}
+
+func (r ChangeContact401) replyChangeContact() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ChangeContact401",
+		Status:      401,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ChangeContact403 is the answer 403 to PATCH /v1/accounts/{acct}/contacts/{contact}.
+//
+// The caller may not make this call, or has no account and the call needs one. The kind is `forbidden`
+type ChangeContact403 struct {
+	Body Error
+}
+
+func (r ChangeContact403) replyChangeContact() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ChangeContact403",
+		Status:      403,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ChangeContact404 is the answer 404 to PATCH /v1/accounts/{acct}/contacts/{contact}.
+//
+// There is no such thing, or the caller may not know that there is. The kind is `notFound`
+type ChangeContact404 struct {
+	Body Error
+}
+
+func (r ChangeContact404) replyChangeContact() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ChangeContact404",
+		Status:      404,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ChangeContact409 is the answer 409 to PATCH /v1/accounts/{acct}/contacts/{contact}.
+//
+// Things are not as the request takes them to be, and the kind is `conflict`. If another contact has an address, `contact`
+// says which. Or the account has as many as it can, and the kind is `overQuota`
+type ChangeContact409 struct {
+	Body Error
+}
+
+func (r ChangeContact409) replyChangeContact() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ChangeContact409",
+		Status:      409,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ChangeContact429 is the answer 429 to PATCH /v1/accounts/{acct}/contacts/{contact}.
+//
+// There are too many requests, so AWS refused this one before it reached core. Try again later
+type ChangeContact429 struct {
+	Body AWSRefusal
+}
+
+func (r ChangeContact429) replyChangeContact() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ChangeContact429",
+		Status:      429,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ChangeContact500 is the answer 500 to PATCH /v1/accounts/{acct}/contacts/{contact}.
+//
+// Core failed. The kind is `serverFail`
+type ChangeContact500 struct {
+	Body Error
+}
+
+func (r ChangeContact500) replyChangeContact() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ChangeContact500",
+		Status:      500,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// FindContactRequest is a request to POST /v1/accounts/{acct}/contacts:find, checked against the API's document.
+type FindContactRequest struct {
+	Caller httpapi.Login `json:"-"`
+	// The ID of the account that the call is for
+	Acct string
+	// Which address
+	Body WantedContact
+}
+
+// FindContactReply is an answer to POST /v1/accounts/{acct}/contacts:find: FindContact200, FindContact400, FindContact401, FindContact403, FindContact404, FindContact429 or FindContact500.
+type FindContactReply interface {
+	replyFindContact() httpapi.Reply
+}
+
+// FindContact200 is the answer 200 to POST /v1/accounts/{acct}/contacts:find.
+//
+// The contact, if there is one
+type FindContact200 struct {
+	Body FoundContact
+}
+
+func (r FindContact200) replyFindContact() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.FindContact200",
+		Status:      200,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// FindContact400 is the answer 400 to POST /v1/accounts/{acct}/contacts:find.
+//
+// The request is not what this document says. The kind is `invalidRequest`
+type FindContact400 struct {
+	Body Error
+}
+
+func (r FindContact400) replyFindContact() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.FindContact400",
+		Status:      400,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// FindContact401 is the answer 401 to POST /v1/accounts/{acct}/contacts:find.
+//
+// There is no login token, or it has expired or isn't ours, so AWS refused the request before it reached core
+type FindContact401 struct {
+	Body AWSRefusal
+}
+
+func (r FindContact401) replyFindContact() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.FindContact401",
+		Status:      401,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// FindContact403 is the answer 403 to POST /v1/accounts/{acct}/contacts:find.
+//
+// The caller may not make this call, or has no account and the call needs one. The kind is `forbidden`
+type FindContact403 struct {
+	Body Error
+}
+
+func (r FindContact403) replyFindContact() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.FindContact403",
+		Status:      403,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// FindContact404 is the answer 404 to POST /v1/accounts/{acct}/contacts:find.
+//
+// There is no such thing, or the caller may not know that there is. The kind is `notFound`
+type FindContact404 struct {
+	Body Error
+}
+
+func (r FindContact404) replyFindContact() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.FindContact404",
+		Status:      404,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// FindContact429 is the answer 429 to POST /v1/accounts/{acct}/contacts:find.
+//
+// There are too many requests, so AWS refused this one before it reached core. Try again later
+type FindContact429 struct {
+	Body AWSRefusal
+}
+
+func (r FindContact429) replyFindContact() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.FindContact429",
+		Status:      429,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// FindContact500 is the answer 500 to POST /v1/accounts/{acct}/contacts:find.
+//
+// Core failed. The kind is `serverFail`
+type FindContact500 struct {
+	Body Error
+}
+
+func (r FindContact500) replyFindContact() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.FindContact500",
 		Status:      500,
 		ContentType: "application/json", Body: r.Body,
 	}
@@ -2051,15 +2753,21 @@ func (r Search404) replySearch() httpapi.Reply {
 
 // Search429 is the answer 429 to POST /v1/accounts/{acct}/search.
 //
-// There are too many requests, so AWS refused this one before it reached core. Try again later
+// The caller has used this call as often as they may for now, and the kind is `rateLimited`. Or the whole API has too
+// many requests, so AWS refused this one before it reached core, and there is no `error`
 type Search429 struct {
-	Body AWSRefusal
+	// In how many seconds the caller can try again. Only core gives it, and AWS's own refusal has none
+	RetryAfter *int32
+	Body       RateLimited
 }
 
 func (r Search429) replySearch() httpapi.Reply {
 	return httpapi.Reply{
-		Schema:      "reply.Search429",
-		Status:      429,
+		Schema: "reply.Search429",
+		Status: 429,
+		Headers: []httpapi.Header{
+			{Name: "Retry-After", Field: "RetryAfter", Value: r.RetryAfter},
+		},
 		ContentType: "application/json", Body: r.Body,
 	}
 }

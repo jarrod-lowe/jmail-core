@@ -33,8 +33,9 @@ All under `/v1/accounts/{acct}` except the first five.
 | `GET /v1/default-rules` | [The starting rules](RULES.md#when-starting-rules-change) as they are now, with a version for all of them and a `rev` for each. The same for everyone, also with no account. Startup gives the version, as `"defaultRules": { "version": "…" }`. It supersedes `rules:starting`, which was never built |
 | `GET /v1/rule-parts?lang=` | [What a rule can be made of](RULES.md#what-a-rule-can-be-made-of): events, modules, actions, comparisons and kinds of value, with names in one language, and a version (6.27). The same for everyone, also with no account. Startup gives the version, as `"ruleParts": { "version": "…" }`. It **supersedes** `GET /modules`, which was never built |
 | `POST /rules:preview` | [What a new or changed rule would do](RULES.md#making-one): what it matches, its near misses, how many threads would be deleted or summarised, and later how many plugin runs it needs |
-| `GET /people`, `GET /people/{id}` | People. `starting=` [finds them as you type](CLIENT-NEEDS.md#finding-people-as-you-type), and `label=` lists those with a label |
-| `POST /people`, `PATCH /people/{id}` | Adds or changes a [contact](ORGANISING.md#contacts): its name, addresses, whole domains and labels |
+| `GET`, `POST /contacts`, `PATCH`, `DELETE /contacts/{id}` | [Your contacts](ORGANISING.md#contacts) (6.21): all of them in one reply, and adding, changing or deleting one. `PATCH` changes what is given: `name`, which an empty text removes, and `addresses` and `labels`, each a whole new list. `DELETE` gives the contact as it was |
+| `POST /contacts:find` | The contact that an `address` belongs to, by [the closest match](ORGANISING.md#a-contacts-addresses), or no `contact` if there is none. It changes nothing. The address is in the body, as URLs end up in logs |
+| Calls for everybody who mailed you | Later (6.9 and 12.2), with a name that is still to be chosen. Here they were `GET /people` and `GET /people/{id}`, with `starting=` to [find them as you type](CLIENT-NEEDS.md#finding-people-as-you-type). That `POST` and `PATCH /people` are for contacts is **superseded** |
 | `PATCH /settings` | The account's own settings: its language, time zone, and [when a day starts](ORGANISING.md#when-a-day-starts) |
 | `GET`, `PUT /types/{type}/settings` | A type's settings |
 | `GET`, `POST /drafts`, `PATCH`, `DELETE /drafts/{id}` | 0.3: common fields, with [`wantedThread`](CLIENT-NEEDS.md#which-thread-a-message-of-yours-goes-in), the thread it asks for, and `answers`, the message it answers. Also `typeOptions` that core doesn't read. [How drafts work](CLIENT-NEEDS.md#drafts) |
@@ -57,6 +58,7 @@ All under `/v1/accounts/{acct}` except the first five.
     does the rest, changes nothing twice, and gives a result for every thread.
   - **`POST /labels` is the same** (5.5). A repeat gets the label that the first made, as it is now, with `deleted` if it was
     deleted since. A request that was refused isn't remembered.
+  - **So is `POST /contacts`** (6.21), but a contact is deleted for good. So a repeat after that gets a 404, as for a rule.
   - **`labels:restore` takes no key,** as it does nothing to a label that isn't deleted. `PATCH` and `DELETE` take none either.
     So a repeat that comes late, after another change, can undo that.
 - **Undo** is the client sending the opposite change. Results include the previous labels and state
@@ -259,8 +261,8 @@ and data, and never sentences:
 `in` is `path`, `query`, `header` or `body`. In a body, `name` is the place, such as `/labels/0`, and is
 empty for the whole body.
 
-**`why` says what is wrong there, as a code,** where the place alone doesn't. So far only the calls that save a rule give it, for
-each mistake in the rule at once: `{ "in": "body", "name": "/steps/2/args/place", "why": "notThere" }`. It isn't there if the
+**`why` says what is wrong there, as a code,** where the place alone doesn't. So far only the calls that save a rule or a contact, or find
+one, give it, for each mistake at once: `{ "in": "body", "name": "/steps/2/args/place", "why": "notThere" }`. It isn't there if the
 request is of another form than the API document says. New codes may come, so a client needs something to say for one that it
 doesn't know.
 
@@ -269,7 +271,8 @@ doesn't know.
 | `missing`, `empty` | It has to be there, or there has to be something in it. `missing` at a step's `args` is for an action that needs at least one of several |
 | `malformed` | It isn't in one of the forms that there are, or isn't written as an ID of that kind, or a name, is |
 | `tooLong`, `tooMany` | It is over a limit |
-| `reserved`, `taken` | The ID means something else to core, or the name of [an argument of the rule's own](RULES.md#timers) does, or another rule has the ID. `taken` is a 409 |
+| `reserved`, `taken` | The ID means something else to core, or the name of [an argument of the rule's own](RULES.md#timers) does, or another rule has the ID, or another contact the address. `taken` is a 409, and for an address it has `contact`, the ID of the one that has it |
+| `repeated` | The list has it already, further up |
 | `unknownEvent` | No rules run on that event yet |
 | `unknownModule`, `unknownAction`, `unknownComparison` | There is none of that name, or [rules for that event](RULES.md#what-a-rule-can-be-made-of) can't use it |
 | `unknownArgument` | The module or the action doesn't take it |
@@ -287,12 +290,13 @@ The statuses so far:
 | 403 | `forbidden` |
 | 404 | `notFound` |
 | 409 | `conflict`, or `overQuota` if the account has as many of something as it can |
+| 429 | `rateLimited`, if a person has used something as often as [its limit](SECURITY.md#limits) allows. `Retry-After` says in how many seconds they can try again. So far only search gives it |
 | 500 | `serverFail` |
 
 **AWS answers some requests itself,** before they reach core: 401 if there is no login token or it has expired, 403 if
 the token lacks jmail's scope, 404 if there is no such route, and 429 if there are too many. For the calls that other
 functions sign, it is 403 if the request is unsigned or not allowed. Those have another shape, `{"message": "..."}`, so a client goes
-by the status when there is no `error`. So far core itself never sends a 429.
+by the status when there is no `error`. AWS's 429 has no `Retry-After`.
 
 **A field that core doesn't know is a 400,** so that a mistake in a name shows (the owner, 2026-12-30). `name` is the
 place that has the field. The exception is [the envelope](TYPE-CONTRACT.md#compatibility), where core ignores it.
@@ -361,7 +365,8 @@ Done in test (step 10.3). One AppSync Events channel for each account. After eac
 publishes the IDs of the threads that changed, and nothing else: `{"threads":["…"]}`.
 
 - **With no threads, `{"threads":[]}`, something else that startup gives has changed** (5.5): so far, the account's own
-  labels. A client asks for startup again. The web app does already, as it takes such a message to mean that core can't say
+  labels. A client asks for startup again. Its contacts are the same (6.21), though startup doesn't give them, so a client that
+  shows those asks for them too. The web app does already, as it takes such a message to mean that core can't say
   which threads changed.
 - **Startup gives each account's `liveChannel`,** the whole name to listen to. A client uses it as it is, and takes it from
   each new startup, as it can change. [`getClient`](#how-a-client-connects) gives where to connect, and

@@ -266,7 +266,8 @@
       ],
       "cors_reply_headers": [
         "cache-control",
-        "etag"
+        "etag",
+        "retry-after"
       ],
       "cors_request_headers": [
         "authorization",
@@ -304,6 +305,12 @@
         "aws.untagged": "aws.untagged"
       },
       "routes": {
+        "DELETE /v1/accounts/{acct}/contacts/{contact}": {
+          "authorization": "JWT",
+          "function": "api",
+          "pool": "people",
+          "scope": "${module.people.scopes[\"api\"]}"
+        },
         "DELETE /v1/accounts/{acct}/labels/{label}": {
           "authorization": "JWT",
           "function": "api",
@@ -317,6 +324,12 @@
           "scope": "${module.people.scopes[\"api\"]}"
         },
         "GET /sys/v1/checks/limits": {
+          "authorization": "JWT",
+          "function": "api",
+          "pool": "people",
+          "scope": "${module.people.scopes[\"api\"]}"
+        },
+        "GET /v1/accounts/{acct}/contacts": {
           "authorization": "JWT",
           "function": "api",
           "pool": "people",
@@ -380,6 +393,12 @@
           "pool": "people",
           "scope": "${module.people.scopes[\"api\"]}"
         },
+        "PATCH /v1/accounts/{acct}/contacts/{contact}": {
+          "authorization": "JWT",
+          "function": "api",
+          "pool": "people",
+          "scope": "${module.people.scopes[\"api\"]}"
+        },
         "PATCH /v1/accounts/{acct}/labels/{label}": {
           "authorization": "JWT",
           "function": "api",
@@ -403,6 +422,18 @@
         "POST /sys/v1/types/{type}/addresses:resolve": {
           "authorization": "AWS_IAM",
           "function": "ingest"
+        },
+        "POST /v1/accounts/{acct}/contacts": {
+          "authorization": "JWT",
+          "function": "api",
+          "pool": "people",
+          "scope": "${module.people.scopes[\"api\"]}"
+        },
+        "POST /v1/accounts/{acct}/contacts:find": {
+          "authorization": "JWT",
+          "function": "api",
+          "pool": "people",
+          "scope": "${module.people.scopes[\"api\"]}"
         },
         "POST /v1/accounts/{acct}/files:link": {
           "authorization": "JWT",

@@ -43,6 +43,10 @@ func TestCheckFindsWhatIsWrong(t *testing.T) {
 		"free fields in a detail":      {"getContent", Reply{Status: 200, ContentType: jsonType, CacheControl: "no-store", Body: `{"text":"","detail":{"a":{"b":[1]}},"detailSchema":"a/1"}`}, ""},
 		"a missing header":             {"getContent", Reply{Status: 200, ContentType: jsonType, Body: `{"text":""}`}, "Cache-Control"},
 		"the wrong header":             {"getContent", Reply{Status: 200, ContentType: jsonType, CacheControl: "public", Body: `{"text":""}`}, "const"},
+		"a limit that is reached":      {"search", Reply{Status: 429, ContentType: jsonType, RetryAfter: "3600", Body: `{"error":{"kind":"rateLimited"}}`}, ""},
+		"AWS's own 429":                {"search", Reply{Status: 429, ContentType: jsonType, Body: `{"message":"Too Many Requests"}`}, ""},
+		"a wait that is too long":      {"search", Reply{Status: 429, ContentType: jsonType, RetryAfter: "3601", Body: `{"error":{"kind":"rateLimited"}}`}, "maximum"},
+		"another kind of error":        {"search", Reply{Status: 429, ContentType: jsonType, Body: `{"error":{"kind":"forbidden"}}`}, "kind"},
 		"a missing field":              {startup, Reply{Status: 200, ContentType: jsonType, Body: `{}`}, "accounts"},
 		"a field too many":             {startup, Reply{Status: 200, ContentType: jsonType, Body: `{"more":1,"accounts":[]` + rest}, "more"},
 		"a field too many inside":      {startup, Reply{Status: 200, ContentType: jsonType, Body: `{"accounts":[{"id":"a1","name":"Made up","language":"en","timeZone":"Pacific/Auckland","dayStartsAt":7,"liveChannel":"/made-up/changes/a1","much":1,"counts":[],"totals":{"inbox":{"total":0,"unread":0}},"inbox":{"threads":[],"more":false},"labels":[]}]` + rest}, "much"},
@@ -106,6 +110,8 @@ func TestEveryCallFindsTheUntested(t *testing.T) {
 			"listLabels": {Status: http.StatusOK}, "createLabel": {Status: http.StatusOK}, "renameLabel": {Status: http.StatusOK},
 			"deleteLabel": {Status: http.StatusNoContent}, "restoreLabel": {Status: http.StatusOK},
 			"createRule": {Status: http.StatusOK}, "changeRule": {Status: http.StatusOK}, "deleteRule": {Status: http.StatusOK},
+			"listContacts": {Status: http.StatusOK}, "createContact": {Status: http.StatusOK}, "changeContact": {Status: http.StatusOK},
+			"deleteContact": {Status: http.StatusOK}, "findContact": {Status: http.StatusOK},
 		}
 	}
 	for name, tc := range map[string]struct {

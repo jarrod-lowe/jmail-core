@@ -329,6 +329,24 @@ rule harbour "Harbour project"
   timer.
 - **[A restore](DATA-MODEL.md#backup-restore-and-export) runs them only for a message that had no thread yet.**
 
+### Changing what goes
+
+**A rule can ask for a change to a message that you send, such as storing an attachment for download instead of sending it**
+(the owner, 2027-01-02). It changes nothing itself: **it adds the change to a list that runs after the rules.** It comes
+after the first email has gone (12.12), and the action has no name yet. The rest is proposed, but for the last point:
+
+- **The list runs once [the time to cancel](CLIENT-NEEDS.md#cancelling-a-send) is over, and before the message goes to its
+  type.** So nobody waits for it, and it may be slow.
+- **It works on the copy that goes, in the order that the rules asked.** The stored message is the changed one, so you can see what
+  was sent.
+- **Holding or cancelling drops the list,** and the draft is as you wrote it. So sending it again can't change it twice.
+- **The rules that hold a message read what you wrote,** and not what a change will make of it.
+- **Each change is a plugin's,** of core's or of a type's. So what is special to one type stays out of core and of the engine.
+- **If a change fails, the message isn't sent, and you are told why** (the owner, 2027-01-02). Otherwise a photo could go with
+  its location still in it. This differs from a [rule that breaks](#before-a-message-goes), which stops nothing.
+
+A signature isn't one of these. A client adds it, so that you see it as you write (the owner, 2027-01-02).
+
 ### Turning a rule off
 
 **The handler never sees a rule that is off.** It keeps its steps, its name and its place in the order.
@@ -1020,6 +1038,8 @@ The second finds the person in To, Cc or Bcc, or by their whole domain.
   `message.saved`. To look at the thread that the draft [asks for](#after-you-save-or-send), a rule here says
   `run thread thread=message.wantedThread`.
 
+**No rule here changes the message itself.** It can [ask for a change](#changing-what-goes), which is made later.
+
 After this list, core runs one fixed rule. It isn't in your list, as deleting it would mean mail that silently never
 goes. The fixed ones that give [a thread and a place](#after-everything) come only after `message.saved`:
 
@@ -1359,7 +1379,8 @@ through.
 ### Spam check
 
 - **It skips your [contacts](ORGANISING.md#contacts)** (the owner, 2026-12-28), so your sister's mail can't be lost to
-  a bad score. Everybody you have written to is one. `message.from` is there only for a verified sender, so mail
+  a bad score. That everybody you have written to is one is **superseded** (the owner, 2027-01-02), as contacts are only [those
+  that you added](ORGANISING.md#contacts). Whether the check skips the others, and how it knows them, is still to be decided. `message.from` is there only for a verified sender, so mail
   forged in your sister's name has no `contacts.id`, and is scored.
 - **If the contacts can't be read, everybody is scored.** But that is core's own read of its table, so the commit would
   most likely fail too, and all of it starts again.

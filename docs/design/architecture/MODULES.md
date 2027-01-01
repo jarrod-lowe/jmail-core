@@ -179,7 +179,7 @@ many** (proposed). They mean the same for every trigger, as in `if message.to co
 - **`run contacts email=message.to` looks them all up,** as `email` takes one address or a list. So a rule can find
   that you are about to [write to somebody you blocked](RULES.md#before-a-message-goes).
 
-**With a list, `contacts` answers for all of them together.** `count` is how many people were found, so
+**With a list, `contacts` answers for all of them together.** `count` is how many contacts were found, so
 `contacts.count is 0` means none of them is known. `labels` has every label that any of them has, so
 `contains lb_family` means at least one is Family, and `containsNot` that none is. `id` is there only when exactly one
 was found.

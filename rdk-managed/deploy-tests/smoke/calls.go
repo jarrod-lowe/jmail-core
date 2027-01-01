@@ -24,7 +24,7 @@ func Core(t testing.TB) CoreClient {
 }
 
 // LoggedInAs is a client that sends a token of the test login with each call that takes one:
-// PutBrowserRows CheckLimits PutMadeUpRows LinkFiles ListLabels CreateLabel DeleteLabel RenameLabel RestoreLabel GetContent ModifyMessages ListRules CreateRule DeleteRule ChangeRule Search ListThreads GetThread ModifyThreads ListDefaultRules ListRuleParts Startup Words. It signs any others.
+// PutBrowserRows CheckLimits PutMadeUpRows ListContacts CreateContact DeleteContact ChangeContact FindContact LinkFiles ListLabels CreateLabel DeleteLabel RenameLabel RestoreLabel GetContent ModifyMessages ListRules CreateRule DeleteRule ChangeRule Search ListThreads GetThread ModifyThreads ListDefaultRules ListRuleParts Startup Words. It signs any others.
 func (c CoreClient) LoggedInAs(login deploytest.Login) CoreClient {
 	return CoreClient{c.client.LoggedInAs(login)}
 }
@@ -257,6 +257,175 @@ func (c CoreClient) PutManifest(request CorePutManifestRequest) *deploytest.Repl
 		},
 		Query:       request.Query,
 		Header:      request.Header,
+		Body:        request.Body,
+		ContentType: "application/json",
+	})
+}
+
+// CoreListContactsRequest is a request for listContacts.
+type CoreListContactsRequest struct {
+	Acct   string // {acct} in the path
+	Query  url.Values
+	Header http.Header
+}
+
+// ListContacts sends GET /v1/accounts/{acct}/contacts. The call takes a login token of people with the scope api: see LoggedInAs.
+//
+// Gives all of them, in the order of their names, or of their first address if they have none. Capital letters make no
+// difference to that. Whoever only sent mail to the account isn't here. An account that isn't the caller's gets a 404.
+func (c CoreClient) ListContacts(request CoreListContactsRequest) *deploytest.Reply {
+	return c.client.Send(deploytest.Request{
+		Call:   "listContacts",
+		Method: "GET",
+		Path:   "/v1/accounts/{acct}/contacts",
+		Variables: map[string]string{
+			"acct": request.Acct,
+		},
+		Query:  request.Query,
+		Header: request.Header,
+		Login:  true,
+	})
+}
+
+// CoreCreateContactRequest is a request for createContact.
+type CoreCreateContactRequest struct {
+	Acct   string // {acct} in the path
+	Query  url.Values
+	Header http.Header
+	// Body is sent as it is if it is a []byte, and in JSON if it is anything else but nil.
+	Body any
+}
+
+// CreateContact sends POST /v1/accounts/{acct}/contacts. The call takes a login token of people with the scope api: see LoggedInAs.
+//
+// A contact is a person, a shop or anything else with an address. Each address belongs to at most one contact of the
+// account. Two contacts can have the same name.
+//
+// An address can be a whole domain, such as `@shop.example`. It is then for every address of that domain, and of those
+// under it, that no closer address of a contact fits. Core refuses only what isn't correctly written, so an app may want to
+// warn about a domain that strangers share, such as that of a big mail provider.
+//
+// For 24 hours, a repeat with the same `Idempotency-Key` adds no other contact, and gives the one that was made, as it is
+// then. If that was deleted since, it gets a 404. After an error in the 500s, or no answer, the contact may have been made:
+// send it again with the same key.
+//
+// A 400 names each thing that is wrong, such as `/addresses/0` or `/labels/2`. A 409 that names `/addresses/0` means that
+// another contact has that address, and `contact` is its ID. One that names `Idempotency-Key` means that the key was used for
+// another request. A 409 with the kind `conflict` and no `fields` means that other changes kept getting in the way, and
+// nothing was changed: try again. A 409 with the kind `overQuota` means that the account can't have more: it has 1,000
+// contacts, or they have 2,500 addresses in all. An account that isn't the caller's gets a 404.
+func (c CoreClient) CreateContact(request CoreCreateContactRequest) *deploytest.Reply {
+	return c.client.Send(deploytest.Request{
+		Call:   "createContact",
+		Method: "POST",
+		Path:   "/v1/accounts/{acct}/contacts",
+		Variables: map[string]string{
+			"acct": request.Acct,
+		},
+		Query:       request.Query,
+		Header:      request.Header,
+		Login:       true,
+		Body:        request.Body,
+		ContentType: "application/json",
+	})
+}
+
+// CoreDeleteContactRequest is a request for deleteContact.
+type CoreDeleteContactRequest struct {
+	Acct    string // {acct} in the path
+	Contact string // {contact} in the path
+	Query   url.Values
+	Header  http.Header
+	// Body is sent as it is if it is a []byte, and in JSON if it is anything else but nil.
+	Body any
+}
+
+// DeleteContact sends DELETE /v1/accounts/{acct}/contacts/{contact}. The call takes a login token of people with the scope api: see LoggedInAs.
+//
+// Nothing keeps it, so the answer has all of it. To add it again, send that to createContact without `id`, and
+// without any label that is deleted. It then gets another ID. Mail that is here already stays as it is.
+//
+// A contact that isn't there gets a 404, and so does a repeat, and an account that isn't the caller's. A 409 means that other
+// changes kept getting in the way, and nothing was changed: try again.
+func (c CoreClient) DeleteContact(request CoreDeleteContactRequest) *deploytest.Reply {
+	return c.client.Send(deploytest.Request{
+		Call:   "deleteContact",
+		Method: "DELETE",
+		Path:   "/v1/accounts/{acct}/contacts/{contact}",
+		Variables: map[string]string{
+			"acct":    request.Acct,
+			"contact": request.Contact,
+		},
+		Query:       request.Query,
+		Header:      request.Header,
+		Login:       true,
+		Body:        request.Body,
+		ContentType: "application/json",
+	})
+}
+
+// CoreChangeContactRequest is a request for changeContact.
+type CoreChangeContactRequest struct {
+	Acct    string // {acct} in the path
+	Contact string // {contact} in the path
+	Query   url.Values
+	Header  http.Header
+	// Body is sent as it is if it is a []byte, and in JSON if it is anything else but nil.
+	Body any
+}
+
+// ChangeContact sends PATCH /v1/accounts/{acct}/contacts/{contact}. The call takes a login token of people with the scope api: see LoggedInAs.
+//
+// What isn't given stays as it is. `addresses` and `labels` are whole new lists, so send what is to stay too. That goes for
+// a label that the client doesn't know, as it may be a deleted one, which comes back if it is restored. A repeat changes
+// nothing. Mail that is here already stays as it is.
+//
+// The 400s and 409s are as for createContact. A contact that isn't there gets a 404, and so does an account that isn't the
+// caller's.
+func (c CoreClient) ChangeContact(request CoreChangeContactRequest) *deploytest.Reply {
+	return c.client.Send(deploytest.Request{
+		Call:   "changeContact",
+		Method: "PATCH",
+		Path:   "/v1/accounts/{acct}/contacts/{contact}",
+		Variables: map[string]string{
+			"acct":    request.Acct,
+			"contact": request.Contact,
+		},
+		Query:       request.Query,
+		Header:      request.Header,
+		Login:       true,
+		Body:        request.Body,
+		ContentType: "application/json",
+	})
+}
+
+// CoreFindContactRequest is a request for findContact.
+type CoreFindContactRequest struct {
+	Acct   string // {acct} in the path
+	Query  url.Values
+	Header http.Header
+	// Body is sent as it is if it is a []byte, and in JSON if it is anything else but nil.
+	Body any
+}
+
+// FindContact sends POST /v1/accounts/{acct}/contacts:find. The call takes a login token of people with the scope api: see LoggedInAs.
+//
+// The closest match is the one that counts: a contact with that very address, then one with its domain, such as
+// `@mail.shop.example`, and then one with each domain above that, such as `@shop.example`. If no contact fits, the answer has
+// no `contact`, and that isn't an error. An account that isn't the caller's gets a 404.
+//
+// It changes nothing. It is a POST so that no address is in a URL, as those are logged on the way.
+func (c CoreClient) FindContact(request CoreFindContactRequest) *deploytest.Reply {
+	return c.client.Send(deploytest.Request{
+		Call:   "findContact",
+		Method: "POST",
+		Path:   "/v1/accounts/{acct}/contacts:find",
+		Variables: map[string]string{
+			"acct": request.Acct,
+		},
+		Query:       request.Query,
+		Header:      request.Header,
+		Login:       true,
 		Body:        request.Body,
 		ContentType: "application/json",
 	})
@@ -701,7 +870,10 @@ type CoreSearchRequest struct {
 // fits, and `foundBy` says which of them don't have the words.
 //
 // A new message can be found a little after it is stored, mostly within seconds. An account with no messages has no
-// results, and one that isn't the caller's gets a 404. Nothing is changed or kept.
+// results, and one that isn't the caller's gets a 404. What was looked for isn't kept.
+//
+// Each person can search each account 200 times in a clock hour, in UTC. After that they get a 429 with the kind
+// `rateLimited`, and `Retry-After` says when the next hour starts. A 400 or a 404 doesn't count.
 func (c CoreClient) Search(request CoreSearchRequest) *deploytest.Reply {
 	return c.client.Send(deploytest.Request{
 		Call:   "search",

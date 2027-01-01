@@ -83,6 +83,14 @@ func ReadSettings(ctx context.Context, client *dynamodb.Client, table, account s
 	return settings, nil
 }
 
+// LimitKey is the key of the row that counts how often a login used something in one window of time. The login is hashed, as
+// an issuer can have a # in it, and nothing bounds the length of the two.
+func LimitKey(account, limit string, window time.Time, issuer, subject string) Item {
+	hash := sha256.Sum256(fmt.Appendf(nil, "%d#%s#%s", len(issuer), issuer, subject))
+	sort := fmt.Sprintf("LIMIT#%s#%d#%s", limit, window.Unix(), hex.EncodeToString(hash[:]))
+	return Item{PK: Text(StatePartition(account)), SK: Text(sort)}
+}
+
 // MessagePartition is the partition key of a message's own rows.
 func MessagePartition(account, message string) string { return "A#" + account + "#M#" + message }
 
@@ -194,6 +202,26 @@ func LabelsKey(account string) Item {
 // LabelKey is the key of the row with a label.
 func LabelKey(account, label string) Item {
 	return Item{PK: Text(LabelsPartition(account)), SK: Text(label)}
+}
+
+// ContactsPartition is the partition key of the contacts that somebody added to an account.
+func ContactsPartition(account string) string { return "A#" + account + "#CONTACTS" }
+
+// ContactsKey is the key of the row that says how many contacts an account has. Every change to them writes it, so that two
+// changes at once conflict.
+func ContactsKey(account string) Item {
+	return Item{PK: Text(ContactsPartition(account)), SK: Text("META")}
+}
+
+// ContactKey is the key of the row with a contact.
+func ContactKey(account, contact string) Item {
+	return Item{PK: Text(ContactsPartition(account)), SK: Text(contact)}
+}
+
+// ContactAddressKey is the key of the row that says which contact has an address. A contact has no address that is too long
+// for a key.
+func ContactAddressKey(account, kind, value string) Item {
+	return Item{PK: Text("A#" + account + "#CA#" + kind + "#" + value), SK: Text("META")}
 }
 
 // RulesPartition is the partition key of an account's rules.

@@ -12,6 +12,11 @@ type AWSRefusal struct {
 	Message string `json:"message"`
 }
 
+// ContactId is components.schemas.ContactId in the API's document.
+//
+// The contact's ID, which never changes
+type ContactId string
+
 // Error is components.schemas.Error in the API's document.
 //
 // Every error that core answers with. It has codes and data, and never sentences
@@ -48,20 +53,23 @@ const (
 
 // ErrorField is components.schemas.ErrorField in the API's document.
 //
-// The place of a value that was wrong
+// The place of a value that was wrong. If that is an address that another contact has, `contact` is the ID of that one
 type ErrorField struct {
 	// The part of the request that it is in
 	In ErrorFieldIn `json:"in"`
 	// The name of the parameter, or the place in the body, such as /labels/0. It is empty for the whole body
 	Name string `json:"name"`
-	// What is wrong there, as a code. So far only the calls that save a rule give it, and not if the value is of another
-	// form than this document says. New ones may come, so a client needs an answer to one that it doesn't know:
+	// What is wrong there, as a code. So far only the calls that save a rule or a contact, or find one, give it, and not if
+	// the value is of another form than this document says. New ones may come, so a client needs an answer to one that it
+	// doesn't know:
 	//
 	// - `missing`: it has to be there, and `empty`: there has to be something in it. `missing` at a step's `args` is for an
 	// action that needs at least one of several
 	// - `malformed`: it isn't in one of the forms that there are
 	// - `tooLong` and `tooMany`: it is over a limit
-	// - `reserved`: the ID means something else to core, or the name of an argument does, and `taken`: another rule has the ID
+	// - `reserved`: the ID means something else to core, or the name of an argument does, and `taken`: another rule has the ID, or
+	// another contact the address
+	// - `repeated`: the list has it already, further up
 	// - `unknownEvent`: no rules run on that event yet
 	// - `unknownModule`, `unknownAction`, `unknownComparison`: there is none of that name, or rules for that event can't use it
 	// - `unknownArgument`: the module or the action doesn't take it
@@ -71,7 +79,8 @@ type ErrorField struct {
 	// rule of the list has it. For a `from`, no default rule has it
 	// - `notCurrent`: the default rule has another version now
 	// - `needsReference`: it is an ID, and has to be a value that a step above or the event gives
-	Why *string `json:"why,omitzero"`
+	Why     *string    `json:"why,omitzero"`
+	Contact *ContactId `json:"contact,omitzero"`
 }
 
 // ErrorFieldIn is components.schemas.ErrorField.properties.in in the API's document.
