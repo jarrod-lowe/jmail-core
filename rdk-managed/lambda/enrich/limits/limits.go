@@ -19,6 +19,8 @@ import (
 //
 // It is an interface so that a test of the handler can have its own.
 type Limits interface {
+	// Messages is the limit messages: The messages of that account, with their files to read
+	Messages(ctx context.Context) (aws.Config, error)
 	// OneAccount is the limit one-account: The settings of the account that the message is about, and its search index, to make and to fill
 	OneAccount(ctx context.Context) (aws.Config, error)
 }
@@ -27,6 +29,14 @@ type Limits interface {
 // output types become In and Out.
 type Handler[In, Out any] interface {
 	Handle(ctx context.Context, in In, caller Limits) (Out, error)
+}
+
+var limitMessages = lambdalimits.Limit{
+	Name:   "messages",
+	Policy: `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"s3:GetObject","Resource":"${env:FILES_BUCKET_ARN}/mail/${account}/*"},{"Effect":"Allow","Action":"s3:ListBucket","Resource":"${env:FILES_BUCKET_ARN}","Condition":{"StringLike":{"s3:prefix":"mail/${account}/*"}}},{"Effect":"Allow","Action":["dynamodb:BatchGetItem","dynamodb:ConditionCheckItem","dynamodb:GetItem","dynamodb:Query","dynamodb:BatchWriteItem","dynamodb:DeleteItem","dynamodb:PutItem","dynamodb:UpdateItem"],"Resource":"${env:MAIN_TABLE_ARN}","Condition":{"ForAllValues:StringLike":{"dynamodb:LeadingKeys":"A#${account}#M#*"},"Null":{"dynamodb:LeadingKeys":"false"}}},{"Effect":"Allow","Action":["bedrock:InvokeModel","bedrock:InvokeModelWithResponseStream"],"Resource":"*"}]}`,
+	Values: []lambdalimits.Value{
+		lambdalimits.InputField("account", "account"),
+	},
 }
 
 var limitOneAccount = lambdalimits.Limit{
@@ -39,6 +49,7 @@ var limitOneAccount = lambdalimits.Limit{
 
 // Reader finds out who the caller is. It is for the generated main, which makes it once.
 type Reader[In any] struct {
+	limitMessages   *lambdalimits.Limiter[In]
 	limitOneAccount *lambdalimits.Limiter[In]
 }
 
@@ -46,6 +57,9 @@ type Reader[In any] struct {
 func New[In any]() (*Reader[In], error) {
 	var r Reader[In]
 	var err error
+	if r.limitMessages, err = lambdalimits.New[In](limitMessages); err != nil {
+		return nil, err
+	}
 	if r.limitOneAccount, err = lambdalimits.New[In](limitOneAccount); err != nil {
 		return nil, err
 	}
@@ -57,6 +71,9 @@ func New[In any]() (*Reader[In], error) {
 func (r *Reader[In]) Read(ctx context.Context, in In) (Limits, error) {
 	var c caller
 	var err error
+	if c.limitMessages, err = r.limitMessages.Read(ctx, in); err != nil {
+		return nil, err
+	}
 	if c.limitOneAccount, err = r.limitOneAccount.Read(ctx, in); err != nil {
 		return nil, err
 	}
@@ -65,6 +82,9 @@ func (r *Reader[In]) Read(ctx context.Context, in In) (Limits, error) {
 
 // Check is what New checks, but for what only a deployed function has.
 func Check[In any]() error {
+	if err := lambdalimits.Check[In](limitMessages); err != nil {
+		return err
+	}
 	if err := lambdalimits.Check[In](limitOneAccount); err != nil {
 		return err
 	}
@@ -72,8 +92,11 @@ func Check[In any]() error {
 }
 
 type caller struct {
+	limitMessages   *lambdalimits.Caller
 	limitOneAccount *lambdalimits.Caller
 }
+
+func (c caller) Messages(ctx context.Context) (aws.Config, error) { return c.limitMessages.Config(ctx) }
 
 func (c caller) OneAccount(ctx context.Context) (aws.Config, error) {
 	return c.limitOneAccount.Config(ctx)

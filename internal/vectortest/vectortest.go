@@ -2,7 +2,9 @@
 package vectortest
 
 import (
+	"bytes"
 	"encoding/json"
+	"io"
 	"maps"
 	"net/http"
 	"slices"
@@ -31,7 +33,22 @@ func (r Request) Index() string {
 
 const pageSize = 2 // so that whoever lists indexes has to ask for the next page
 
-// Vectors stands in for the vector buckets of an AWS account, whose indexes hold no vectors. Set the fields before the
+// What AWS takes, as "Limitations and restrictions" in its guide to S3 Vectors says.
+const (
+	maxAtOnce     = 500
+	maxRequest    = 20 << 20
+	maxMetadata   = 100 << 10
+	maxFilterable = 40 << 10
+	maxString     = 2 << 10 // for one that can be a filter
+)
+
+// Vector is one that is in an index.
+type Vector struct {
+	Data     []float32
+	Metadata Object
+}
+
+// Vectors stands in for the vector buckets of an AWS account. It keeps vectors, and finds none. Set the fields before the
 // first request.
 type Vectors struct {
 	// Mode is that of each index that is made. Empty is ENHANCED.
@@ -44,11 +61,15 @@ type Vectors struct {
 	t       testing.TB
 	mu      sync.Mutex
 	indexes map[string]Object
+	stored  map[string]map[string]Vector // by index and key
+	made    int                          // how many indexes, as each has another time
 	got     []Request
 }
 
 // New is for a test. It has no indexes.
-func New(t testing.TB) *Vectors { return &Vectors{t: t, indexes: map[string]Object{}} }
+func New(t testing.TB) *Vectors {
+	return &Vectors{t: t, indexes: map[string]Object{}, stored: map[string]map[string]Vector{}}
+}
 
 // Config is for a client of S3 Vectors alone.
 func (v *Vectors) Config() aws.Config {
@@ -61,11 +82,31 @@ func (v *Vectors) Make(name string, settings Object) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	made := Object{
-		"indexName": name, "vectorBucketName": "made-up", "indexArn": "made-up", "creationTime": 1, "dataType": "float32",
+		"indexName": name, "vectorBucketName": "made-up", "indexArn": "made-up", "creationTime": v.time(), "dataType": "float32",
 		"dimension": 1024, "distanceMetric": "cosine", "indexMode": "ENHANCED",
 	}
 	maps.Copy(made, settings)
 	v.indexes[name] = made
+}
+
+func (v *Vectors) time() int {
+	v.made++
+	return 1_800_000_000 + v.made
+}
+
+// Delete deletes an index with all that is in it.
+func (v *Vectors) Delete(name string) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	delete(v.indexes, name)
+	delete(v.stored, name)
+}
+
+// Stored gives the vectors in an index, by their key.
+func (v *Vectors) Stored(name string) map[string]Vector {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return maps.Clone(v.stored[name])
 }
 
 // Names are those of the indexes that there are, sorted.
@@ -89,7 +130,11 @@ func (v *Vectors) Asked(operation string) int {
 
 func (v *Vectors) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	request := Request{Operation: strings.TrimPrefix(r.URL.Path, "/")}
-	if err := json.NewDecoder(r.Body).Decode(&request.Body); err != nil {
+	data, err := io.ReadAll(r.Body)
+	if err == nil {
+		err = json.Unmarshal(data, &request.Body)
+	}
+	if err != nil {
 		http.Error(w, "", http.StatusInternalServerError)
 		return
 	}
@@ -113,7 +158,7 @@ func (v *Vectors) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		made := maps.Clone(request.Body)
-		made["indexArn"], made["creationTime"], made["indexMode"] = "made-up", 1, "ENHANCED"
+		made["indexArn"], made["creationTime"], made["indexMode"] = "made-up", v.time(), "ENHANCED"
 		if v.Mode != "" {
 			made["indexMode"] = v.Mode
 		}
@@ -123,7 +168,17 @@ func (v *Vectors) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		v.list(w, request.Body)
 	case "DeleteIndex": // AWS says nothing of one that isn't there
 		delete(v.indexes, request.Index())
+		delete(v.stored, request.Index())
 		reply(w, Object{})
+	case "PutVectors":
+		switch {
+		case index == nil:
+			refuse(w, "NotFoundException")
+		case len(data) > maxRequest || !v.put(request, index):
+			refuse(w, "ValidationException")
+		default:
+			reply(w, Object{})
+		}
 	case "GetIndex", "QueryVectors":
 		switch {
 		case index == nil:
@@ -137,6 +192,67 @@ func (v *Vectors) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		v.t.Errorf("the stand-in for S3 Vectors doesn't know %s", request.Operation)
 		refuse(w, "ValidationException")
 	}
+}
+
+// put stores vectors, if AWS would take all of them.
+func (v *Vectors) put(r Request, index Object) bool {
+	var asked struct {
+		Vectors []struct {
+			Key  string
+			Data struct {
+				Float32 []float32 `json:"float32"`
+			}
+			Metadata map[string]json.RawMessage
+		}
+	}
+	settings, _ := index["metadataConfiguration"].(Object)
+	notFilters, _ := settings["nonFilterableMetadataKeys"].([]any)
+	if !again(r.Body, &asked) || len(asked.Vectors) == 0 || len(asked.Vectors) > maxAtOnce {
+		return false
+	}
+	stored := map[string]Vector{}
+	for _, one := range asked.Vectors {
+		_, twice := stored[one.Key]
+		if one.Key == "" || twice || len(one.Data.Float32) != 1024 {
+			return false
+		}
+		all, filterable := 2, 2
+		for name, value := range one.Metadata {
+			size := len(name) + len(value) + 4 // quotes, a colon and a comma
+			all += size
+			if slices.Contains(notFilters, any(name)) {
+				continue
+			}
+			filterable += size
+			var list []string
+			if err := json.Unmarshal(value, &list); err != nil {
+				var text string
+				_ = json.Unmarshal(value, &text) // a number stays empty
+				list = []string{text}
+			}
+			if slices.ContainsFunc(list, func(text string) bool { return len(text) > maxString }) {
+				return false
+			}
+		}
+		var metadata Object
+		if all > maxMetadata || filterable > maxFilterable || !again(one.Metadata, &metadata) {
+			return false
+		}
+		stored[one.Key] = Vector{Data: one.Data.Float32, Metadata: metadata}
+	}
+	if v.stored[r.Index()] == nil {
+		v.stored[r.Index()] = map[string]Vector{}
+	}
+	maps.Copy(v.stored[r.Index()], stored)
+	return true
+}
+
+// again reads JSON that was read before as something else.
+func again(from, to any) bool {
+	var data bytes.Buffer
+	encoder := json.NewEncoder(&data)
+	encoder.SetEscapeHTML(false)
+	return encoder.Encode(from) == nil && json.Unmarshal(data.Bytes(), to) == nil
 }
 
 func (v *Vectors) list(w http.ResponseWriter, asked Object) {

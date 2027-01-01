@@ -127,13 +127,14 @@ const (
 	After        // it was done
 )
 
-// AWS stands in for DynamoDB and S3 at one address, and for S3 Vectors if it is given that.
+// AWS stands in for DynamoDB and S3 at one address, and for S3 Vectors and Bedrock if it is given those.
 type AWS struct {
 	config  aws.Config
 	mu      sync.Mutex
 	count   int
 	fault   func(request int) Fault
 	vectors http.Handler
+	models  http.Handler
 }
 
 // New starts it.
@@ -147,7 +148,7 @@ func New(t testing.TB, dynamo, s3 http.Handler) *AWS {
 		if a.fault != nil {
 			fault = a.fault(a.count)
 		}
-		vectors := a.vectors
+		vectors, models := a.vectors, a.models
 		a.mu.Unlock()
 		if fault == Before {
 			panic(http.ErrAbortHandler)
@@ -158,6 +159,9 @@ func New(t testing.TB, dynamo, s3 http.Handler) *AWS {
 		}
 		if vectors != nil && strings.Contains(r.Header.Get("Authorization"), "/s3vectors/") {
 			to = vectors
+		}
+		if models != nil && strings.Contains(r.Header.Get("Authorization"), "/bedrock/") {
+			to = models
 		}
 		if fault == After {
 			to.ServeHTTP(httptest.NewRecorder(), r)
@@ -185,6 +189,14 @@ func (a *AWS) WithVectors(vectors http.Handler) *AWS {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.vectors = vectors
+	return a
+}
+
+// WithModels adds a stand-in for Bedrock.
+func (a *AWS) WithModels(models http.Handler) *AWS {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.models = models
 	return a
 }
 

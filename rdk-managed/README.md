@@ -1164,8 +1164,11 @@ Connects to:
 
 - embed (ai-model)
   - Receives: `EMBED_PROFILE_ARN`, `EMBED_REGION`
+- files (s3-bucket)
+  - Settings: `folder: mail`, `profile: read-only`
+  - Receives: `FILES_BUCKET_ARN`, `FILES_BUCKET_NAME`
 - main (dynamodb-table)
-  - Settings: `profile: read-only`, `rows: ["A#*"]`
+  - Settings: `profile: read-write`, `rows: ["A#*"]`
   - Receives: `MAIN_TABLE_ARN`, `MAIN_TABLE_NAME`
 - search (vector-bucket)
   - Settings: `profile: make-indexes`
@@ -1177,6 +1180,11 @@ Connects to:
 Limits. The function's code gets AWS credentials only by these, for the caller of each
 invocation, and never those of its role, which can do all of the above:
 
+- messages: The messages of that account, with their files to read
+  - Allows, on files: `folder: mail/${account}`, `profile: read-only`
+  - Allows, on main: `profile: read-write`, `rows: ["A#${account}#M#*"]`
+  - Allows, as every limit here does, the use of: embed
+  - `${account}` is the field `account` of the function's input, as its caller sends it
 - one-account: The settings of the account that the message is about, and its search index, to make and to fill
   - Allows, on main: `profile: read-only`, `rows: ["A#${account}#STATE"]`
   - Allows, on search: `index: ${account}-*`, `profile: make-indexes`
@@ -1203,6 +1211,8 @@ Connected from:
 Connected from:
 
 - api (lambda)
+  - Settings: `folder: mail`, `profile: read-only`
+- enrich (lambda)
   - Settings: `folder: mail`, `profile: read-only`
 - ingest (lambda)
   - Settings: `folder: mail`, `profile: add-only`
@@ -1303,7 +1313,7 @@ Connected from:
 - api (lambda)
   - Settings: `profile: read-only`, `rows: ["LOGIN#*","MODULES"]`
 - enrich (lambda)
-  - Settings: `profile: read-only`, `rows: ["A#*"]`
+  - Settings: `profile: read-write`, `rows: ["A#*"]`
 - ingest (lambda)
   - Settings: `profile: read-only`, `rows: ["ADDR#*"]`
 - ingest (lambda)
