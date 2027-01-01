@@ -34,12 +34,12 @@ func (w *world) runs(then ...func()) (ids []string, tries int) {
 	w.Helper()
 	err := commit.New(w.client, "main", account, commit.Nobody).Do(w.Context(), func(ctx context.Context, tx *commit.Tx) error {
 		tries++
-		found, err := Running(ctx, tx, w.client, "main", account, Arrives)
+		found, err := Running(ctx, tx, w.client, "main", account)
 		if err != nil {
 			return err
 		}
 		ids = nil
-		for _, r := range found {
+		for _, r := range found[Arrives] {
 			ids = append(ids, r.ID)
 		}
 		for _, f := range then {
@@ -174,14 +174,14 @@ func TestTheOrderAndWhatIsOff(t *testing.T) {
 	off, on := made("off"), made("on")
 	off.Enabled, on.Enabled = new(false), new(true)
 	other := made("other")
-	other.When = "thread.moved" // no list has it, and nothing runs it
+	other.When = "message.saved" // no list has it, and nothing runs it
 	w.has(made("z"), off, on, other, made("a"))
 	if ids, _ := w.runs(); !slices.Equal(ids, []string{"z", "on", "a"}) {
 		t.Errorf("those that run are %q", ids)
 	}
 	lists, err := Read(t.Context(), w.client, "main", account)
-	if err != nil || len(lists) != 2 || lists[0].When != Arrives || len(lists[0].Rules) != 4 || lists[0].Rules[1].IsOn() ||
-		lists[1].When != TimeComes || lists[1].Rules != nil {
+	if err != nil || len(lists) != 3 || lists[0].When != Arrives || len(lists[0].Rules) != 4 || lists[0].Rules[1].IsOn() ||
+		lists[1].When != TimeComes || lists[1].Rules != nil || lists[2].When != Moved || lists[2].Rules != nil {
 		t.Errorf("the lists are %+v, with the error %v", lists, err)
 	}
 
@@ -260,7 +260,7 @@ func TestAFailedRead(t *testing.T) {
 		t.Error("the lists could be read")
 	}
 	err := commit.New(client, "main", account, commit.Nobody).Do(t.Context(), func(ctx context.Context, tx *commit.Tx) error {
-		_, err := Running(ctx, tx, client, "main", account, Arrives)
+		_, err := Running(ctx, tx, client, "main", account)
 		return errors.Join(err)
 	})
 	if err == nil {

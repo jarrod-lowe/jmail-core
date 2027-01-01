@@ -126,7 +126,7 @@ func (t *Timers) one(ctx context.Context, thread, last string) (came bool, err e
 		if timer := lists.TimerOf(before); timer == nil || timer.Day > last {
 			return nil
 		}
-		own, err := ownrules.Running(ctx, tx, t.client, t.table, t.account, ownrules.TimeComes)
+		own, err := ownrules.Running(ctx, tx, t.client, t.table, t.account)
 		if err != nil {
 			return err
 		}

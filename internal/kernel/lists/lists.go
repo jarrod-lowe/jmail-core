@@ -48,6 +48,15 @@ func Place(thread rows.Item) string {
 	return ""
 }
 
+// PlaceBy is who put the thread in its place: ByYou, ByCore, or the ID of a rule.
+func PlaceBy(thread rows.Item) string {
+	entry, _ := on(thread)[Place(thread)].(*types.AttributeValueMemberM)
+	if entry == nil {
+		return ""
+	}
+	return text(entry.Value["by"])
+}
+
 // Move gives a thread's row with another place, and leaves the one that it gets as it was. It says who moved the thread,
 // when, and from where. The thread's timer goes: see "Moving a thread cancels its timer" in RULES.md.
 func Move(thread rows.Item, place, by string, at int64) rows.Item {

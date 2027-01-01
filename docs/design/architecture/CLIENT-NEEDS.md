@@ -31,7 +31,7 @@ what. **Designed** means another page says how. **Proposed** means it was missin
 | Mark single messages read or unread, and leave the others alone | `messages:modify` | Built (5.6) | 5 |
 | Move a thread, or many, in one call | `place` in `threads:modify` | Built, for up to 100 | 5 |
 | Move a thread without hiding a reply that came meanwhile | [`arrived`](ORGANISING.md#moving-a-thread-that-has-just-changed) | Built | 5 |
-| Undo a move | The opposite change, with the timer that the thread had, as [a move cancels it](RULES.md#moving-a-thread-cancels-its-timer) | Built | 5, 6 |
+| Undo a move | The opposite change, with the timer that the thread had, as [a move cancels it](RULES.md#moving-a-thread-cancels-its-timer), and with `read` as false if it was unread, as [a rule can mark it](RULES.md#after-a-thread-moves) (6.26) | Built | 5, 6 |
 | Set, change or clear a thread's timer, alone or with a move | `timer` and `clearTimer` in `threads:modify`. [**A move without one cancels it**](RULES.md#moving-a-thread-cancels-its-timer) | Built (6.12), for days. [Rules](RULES.md#when-its-time-comes) bring it back (6.25) | 6 |
 | Leave some for later | `leftAt` | [Proposed](#left-for-later) | 10 |
 | **Keep track of threads** | | | |

@@ -724,7 +724,7 @@ func TestTheRulesCrashOnAMove(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		after, err := PlaceAgain(ctx, tx, nil, "a1", stored.ThreadID, lists.Move(thread, "archive", lists.ByYou, 1), []rows.Item{row}, 2)
+		after, err := PlaceAgain(ctx, tx, nil, "a1", stored.ThreadID, lists.Move(thread, "archive", lists.ByYou, 1), []rows.Item{row}, map[string]bool{}, 2)
 		if place := lists.Place(after); err == nil && place != "inbox" {
 			t.Errorf("it is in %s", place)
 		}
@@ -742,7 +742,7 @@ func TestTheRulesCrashWhenTimeComes(t *testing.T) {
 	defer func() { modules["thread"] = was }()
 	looks := rules.Rule{ID: "r", Steps: []rules.Step{{Run: "thread", Args: map[string]any{"thread": ref("trigger.thread")}}}}
 	row := lists.WithTimer(rows.Item{}, "2027-01-08")
-	if after, err := AtItsTime(t.Context(), nil, []rules.Rule{looks}, "a1", "t", row, time.UnixMilli(1)); err == nil || after != nil {
+	if after, err := AtItsTime(t.Context(), nil, ownrules.Lists{ownrules.TimeComes: {looks}}, "a1", "t", row, time.UnixMilli(1)); err == nil || after != nil {
 		t.Errorf("it gives %v, with the error %v", after, err)
 	}
 }
@@ -770,8 +770,8 @@ func TestTheFirstMessageBringsTheRules(t *testing.T) {
 	mine := said(t, 0, "me")
 	mine.envelope.Direction = contract.DirectionOut
 	w.stores(mine)
-	if n := len(w.rows("RULES")); n != 0 {
-		t.Errorf("a message of the account's own brought %d rows of rules", n)
+	if n := len(w.rows("RULES")); n != len(rules.Starting)+1 {
+		t.Errorf("a message of the account's own that starts a thread brought %d rows of rules", n)
 	}
 	row, _ := w.stores(said(t, 1, "ana"))
 	decided(t, row, "join", "")

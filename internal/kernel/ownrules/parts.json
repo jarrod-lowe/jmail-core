@@ -9,6 +9,9 @@
     "name.event.message.arrives.gives.message": "message",
     "name.event.time.comes": "Time comes",
     "name.event.time.comes.gives.thread": "thread",
+    "name.event.thread.moved": "Thread moved",
+    "name.event.thread.moved.gives.thread": "thread",
+    "name.event.thread.moved.gives.movedBy": "moved by",
     "name.module.message": "Message",
     "name.module.message.gives.incoming": "incoming",
     "name.module.message.gives.suspect": "suspect",
@@ -58,6 +61,7 @@
     "name.action.moveThread": "Move thread",
     "name.action.labelThread": "Label thread",
     "name.action.unlabelThread": "Unlabel thread",
+    "name.action.setThread": "Set thread",
     "name.action.setMessage": "Set message",
     "name.argument.message": "message",
     "name.argument.thread": "thread",
@@ -87,6 +91,9 @@
     "about.event.message.arrives.gives.message": "The message that arrived.",
     "about.event.time.comes": "The day came that you put a thread off until.",
     "about.event.time.comes.gives.thread": "The thread that you put off.",
+    "about.event.thread.moved": "A thread was moved to another place, by you or by a rule, or a new one was given its first place.",
+    "about.event.thread.moved.gives.thread": "The thread that moved.",
+    "about.event.thread.moved.gives.movedBy": "Who moved it: you, core, or rule: and the ID of the rule, such as rule:its-time.",
     "about.module.message": "Looks at the message: who it is from and to, its subject, and where it is now.",
     "about.module.message.gives.incoming": "Whether somebody sent it to you. It isn't if you wrote it.",
     "about.module.message.gives.suspect": "Whether the sender's own domain says to refuse it. Missing if that isn't known.",
@@ -123,6 +130,7 @@
     "about.action.moveThread": "Moves the thread to a place, if no rule above did.",
     "about.action.labelThread": "Puts a label on the thread, unless you took that label off yourself.",
     "about.action.unlabelThread": "Takes a label off the thread, unless you put it on yourself.",
+    "about.action.setThread": "Marks the whole thread as read, or its newest message as unread, if no rule above did.",
     "about.action.setMessage": "Marks the message as read or unread, or says what kind of sender it is from or what it is about."
   }
 }

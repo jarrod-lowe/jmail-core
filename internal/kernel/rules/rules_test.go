@@ -224,11 +224,11 @@ func TestTheRulesOfCore(t *testing.T) {
 			t.Errorf("the rule %q lacks something, or its ID is taken", r.ID)
 		}
 		ids[r.ID] = true
-		if r.When != "message.arrives" && r.When != "time.comes" {
+		if !slices.Contains([]string{"message.arrives", "time.comes", "thread.moved"}, r.When) {
 			t.Errorf("the rule %s is for %s, which nothing runs", r.ID, r.When)
 		}
 	}
-	if len(Starting) != 8 || len(After) != 4 {
+	if len(Starting) != 9 || len(After) != 4 {
 		t.Errorf("there are %d and %d rules", len(Starting), len(After))
 	}
 }

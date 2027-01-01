@@ -35,7 +35,7 @@ func TestCoreListRules(t *testing.T) {
 		AfterEverything []struct{ ID string }
 	}
 	reply.JSON(&got)
-	if len(got.Lists) != 2 || got.Lists[1].When != "time.comes" || got.Lists[0].When != "message.arrives" || len(got.Lists[0].Rules) == 0 || len(got.AfterEverything) == 0 {
+	if len(got.Lists) != 3 || got.Lists[2].When != "thread.moved" || got.Lists[1].When != "time.comes" || got.Lists[0].When != "message.arrives" || len(got.Lists[0].Rules) == 0 || len(got.AfterEverything) == 0 {
 		t.Error("there are no rules for a message that arrives, or none after everything")
 	}
 

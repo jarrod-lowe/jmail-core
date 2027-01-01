@@ -244,7 +244,7 @@ and the notification, are separate choices anyway.
 | `message.preSend` | Each draft, [when you press Send](#before-a-message-goes) and before it goes | `trigger.message` |
 | `message.saved` | Each message that core has for good: a note once you save it, and one you send once the time to cancel is over, just **before** it goes. [In the background](#after-you-save-or-send) | `trigger.message` |
 | `time.comes` | Each thread whose [timer](#timers) has come | `trigger.thread` |
-| `thread.moved` | Each thread, [after its place has changed](#after-a-thread-moves), whoever changed it | `trigger.thread` |
+| `thread.moved` | Each thread, [after its place has changed](#after-a-thread-moves), whoever changed it | `trigger.thread`, and `trigger.movedBy`: `you`, `core`, or `rule:` and the rule's ID, such as `rule:its-time` |
 
 **All five give `trigger.now` too, the moment it is, in the account's time zone. Nothing else is there without a `run`,
 and a [module](MODULES.md) gets only its arguments** (the owner, 2026-12-29). So one that wants a thread can be used
@@ -266,8 +266,9 @@ wherever a rule has a thread to give it.
   `message.thread`. A rule that joins has [`joinThread.thread`](#joining-a-thread). One above every join has neither, so
   its thread actions are skipped.
 - **In `time.comes` and `thread.moved` there is no message,** so a rule there can only label, move, set a timer, notify
-  and delete (proposed). `holdMessage` is only for `message.preSend`. So far, a rule for `time.comes` can run `thread`, and move
-  and label.
+  and delete (proposed). That it can't mark anything is **superseded** (6.26): it can mark the thread, with
+  [`setThread`](#marking-a-thread-read-or-unread). `holdMessage` is only for `message.preSend`. So far, a rule for either can run
+  `thread`, and move, label and mark.
 
 **A rule that ends early lets a wider one below act.** If the module that reads bills fails, "Newsletters" might archive
 the bill. So a wide rule names its exceptions, with [`containsNot`](#conditions).
@@ -484,6 +485,7 @@ use it for anything, and [doesn't stop a risky one](#what-core-doesnt-stop).
 | `labelThread` | `thread` | `label` | For each label, the first to put it on or take it off decides, even if that changes nothing | One you took off stays off | Yes |
 | `unlabelThread` | `thread` | `label` | The same | **Takes off only one that a rule put on** | Yes |
 | [`moveThread`](#when-your-rule-moves-a-thread) | `thread` | `place`. **It [cancels the thread's timer](#moving-a-thread-cancels-its-timer)** | The first that can be done decides | A rule for a later message or time can move it again | Yes, if still in `inbox` |
+| [`setThread`](#marking-a-thread-read-or-unread) | `thread` | `read`: `true` or `false`. Only in `time.comes` and `thread.moved` | The first decides | What you mark in the same change stands | Yes |
 | [`setTimer`](#timers) | `thread` | `at`, and perhaps `next`. **A [later move cancels it](#moving-a-thread-cancels-its-timer)** | The first that can be done decides | A rule for a later message or time can set another | Yes, with the move, or [for `thread.moved`](#making-one) |
 | [`summariseThread`](#summaries) | `thread` | `summariser`. With `summariser=text`, `text` | `none` wins. Otherwise the first decides | – | Yes |
 | [`addMessage`](#adding-a-message) | `thread` | `type`, `text` | Each adds its own, up to 2 | One you deleted or finished stays so | Yes, one a thread |
@@ -809,12 +811,24 @@ still there for its rules to read, and `thread.timer` is to come with 6.20. Buil
   is open until there are some.
 - **A thread that comes back stays read or unread as it was,** and where its newest message puts it in the list. Its place's entry
   says by which rule it came, when and from where.
-- **Nothing follows the move yet:** `thread.moved` comes with 6.26.
+- **If a rule moved the thread, [`thread.moved`](#after-a-thread-moves) runs then,** in the same commit (6.26).
 
 #### After a thread moves
 
 **The `thread.moved` list runs once for a thread after its place has changed, whoever changed it:** you, a rule, or its
-timer (the owner, 2026-12-29). A new thread's first place counts. This starting rule is why trash and spam are emptied:
+timer (the owner, 2026-12-29). A new thread's first place counts. **Built in 6.26** (the owner, 2027-01-01), with this starting
+rule:
+
+```text
+rule archived-is-read "Archived is read"
+  run thread thread=trigger.thread
+  if thread.place is archive
+  if trigger.movedBy is you
+  setThread thread=trigger.thread read=true
+```
+
+**So a rule, and not a client, decides that archiving marks as read.** What a rule of yours archives stays unread, as you may not
+have seen it. This other starting rule is why trash and spam are emptied. It waits for timers by rule (6.20):
 
 ```text
 rule keep-30 "Keep for 30 days"
@@ -828,14 +842,22 @@ rule keep-30 "Keep for 30 days"
 - **The move has happened,** and cancelled the timer unless one was set with it. No rule here can stop it, but one may
   move the thread again.
 - **It runs after the other list, and [after everything](#after-everything),** and sees only where the thread ended up.
-  It is a run of its own, so the first to choose here doesn't compete with the first there.
+  It is a run of its own, so the first to choose here doesn't compete with the first there. It runs only if the thread's place is
+  another than before the change, however often rules moved it on the way.
+- **It sees all that the change did,** so `thread.hasUnread` counts a message that has just arrived, and `thread.labels` has what
+  you put on with the move.
+- **`trigger.movedBy` is who chose the place where the thread ended up.** So when new mail brings back a thread as you archive it, that is
+  `rule:back-again`, and not `you`. It stays so for the whole run. If a rule here moves the thread on to `archive`, one below it
+  sees that place, and still sees `you` if you made the first move.
+- **If mail arrives while it runs, nothing is saved and it all starts again,** with that mail there. So no rule marks read
+  what it didn't see.
 - **What it does is in [the same commit](DATA-MODEL.md#commits) as the move,** and shares the [limits for one
   message](#checks-when-saving).
 - **A `notify` here is sent whoever made the move,** also for one by hand.
 - **Moves made by its own rules don't fire it again.** So nothing can loop, and a rule here that moves goes above "Keep
   for 30 days".
-- **If the list can't be carried out, the move stands and nothing else happens.** So a thread in `trash` has no timer
-  then, and stays.
+- **If the rules' code crashes, the move stands and nothing else happens.** So a thread in `trash` has no timer
+  then, and stays. If a row can't be read, nothing is saved, as for any change, and whoever asked tries again.
 - **It doesn't run in a restore, an import, or when core stores a message because [the rules
   failed](#when-something-fails)** (proposed).
 
@@ -864,6 +886,15 @@ rule old-newsletters "Old newsletters"
 ```
 
 **A new number is for threads that move from then on.** For the others, [apply the rule](#making-one).
+
+#### Marking a thread read or unread
+
+**`setThread` with `read=true` marks the whole thread read, and with `read=false` marks the last message that came in unread**
+(6.26), as [by hand](DATA-MODEL.md#read-state). `read` is the only field so far, and has to be there.
+
+- **Only a rule with no message can use it.** One for a message that arrives [marks that message](#setting-a-field-of-the-message).
+- **If you mark the thread in the same change as you move it, that stands.** So a client can undo an archiving, with the place and
+  `read` that the thread had.
 
 #### Trash and spam
 
@@ -1093,7 +1124,7 @@ with a table in `parts.go` of what each action takes and gives. A step that adds
 module takes and gives is in [its manifest](MODULES.md#the-registry). That it is in that table too is **superseded** (5.8).
 Until later steps:
 
-- `when` can only be `message.arrives`, and [`as`](#values) isn't known.
+- `when` can only be `message.arrives`, `time.comes` (6.25) or `thread.moved` (6.26), and [`as`](#values) isn't known.
 - `setMessage` with nothing to set is `missing`, at the step's `args` (5.8).
 - `message.senderKind` is the first `choice` (5.8). One that is written has to be one of those that there are, or it is
   `notThere`. It is compared only as a whole: with `is` and `isNot`, or `exists` and `missing`, though `startsWith` and
@@ -1199,7 +1230,8 @@ reading](#how-rules-are-shown-here):
 | `time.comes` | Emptying | `run` thread, `thread=trigger.thread`; `if` `thread.place` is `["trash", "spam"]`; `if` `thread.next` missing; [`deleteForGood thread=trigger.thread`](#deleting-for-good); `stop` |
 | | Its time | `run` thread, `thread=trigger.thread`; `if` `thread.next` exists; `moveThread thread=trigger.thread place=thread.next` |
 | | Notify when it's back | `run` thread, `thread=trigger.thread`; `if` `thread.place` is now; `notify thread=trigger.thread phone=true` |
-| `thread.moved` | Keep for 30 days | [Above](#after-a-thread-moves) |
+| `thread.moved` | Archived is read (6.26) | [Above](#after-a-thread-moves) |
+| | Keep for 30 days | [Above](#after-a-thread-moves) |
 
 - **`isNot` also holds when there is no place yet,** or no thread. "Notify" names the places that are quiet, so it
   tells you about that one too, as it is about to go to `inbox`. A client's choices [for each
@@ -1221,6 +1253,8 @@ reading](#how-rules-are-shown-here):
 - **"Where you wrote it":** each reply and note you write starts a thread of its own.
 - **"Its time":** a thread in `day`, or any with a timer, stays where it is, and the timer goes. An account from before 6.25 that
   has its own copy of the rules doesn't have this rule until somebody [adds it](#when-starting-rules-change).
+- **"Archived is read":** a thread that you archive stays unread, if it was. As for "Its time", an account from before 6.26 has
+  to add it.
 - **"Out of Spam":** when you answer something in `spam`, the thread stays there, and is deleted with your answer in it.
 
 **The order matters too,** and core refuses none of these: a rule that joins above "Blocked senders"

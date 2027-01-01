@@ -38,11 +38,11 @@ func (w *world) again(thread, place string, messages ...rows.Item) (after rows.I
 		if err != nil {
 			return err
 		}
-		own, err := ownrules.Running(ctx, tx, client, "main", "a1", ownrules.Arrives)
+		own, err := ownrules.Running(ctx, tx, client, "main", "a1")
 		if err != nil {
 			return err
 		}
-		after, err = PlaceAgain(ctx, tx, own, "a1", thread, lists.Move(row, place, lists.ByYou, 1), messages, 2)
+		after, err = PlaceAgain(ctx, tx, own[ownrules.Arrives], "a1", thread, lists.Move(row, place, lists.ByYou, 1), messages, map[string]bool{}, 2)
 		return err
 	}))
 	return after

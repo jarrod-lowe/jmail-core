@@ -43,8 +43,10 @@ func TestCoreListRuleParts(t *testing.T) {
 	if len(got.Events) == 0 || got.Events[0].ID != "message.arrives" || len(got.Modules) == 0 || got.Modules[0].Name == "" {
 		t.Error("it has no event or no module, or a module has no name")
 	}
-	if len(got.Events) != 2 || got.Events[1].ID != "time.comes" || len(got.Events[1].Modules) == 0 || len(got.Events[1].Actions) == 0 {
-		t.Error("nothing can be used when a time comes")
+	for i, event := range []string{"message.arrives", "time.comes", "thread.moved"} {
+		if len(got.Events) != 3 || got.Events[i].ID != event || len(got.Events[i].Modules) == 0 || len(got.Events[i].Actions) == 0 {
+			t.Errorf("nothing can be used for %s", event)
+		}
 	}
 	tag := reply.Header.Get("ETag")
 	if tag != `"`+got.Version+`"` {

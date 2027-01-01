@@ -27,6 +27,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/files"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownrules"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/threading"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/unread"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
@@ -312,12 +313,6 @@ func (d *delivery) addMessage(ctx context.Context, tx *commit.Tx) (string, error
 	if isNew != (before == nil) {
 		return "", errors.New("a new thread's ID is taken, or an old one's isn't there")
 	}
-	// No key leads to a message that starts a thread in spam, or it could catch the answers to a real one.
-	if !isNew || p.place != labels.Spam {
-		if err := finder.Point(ctx, thread); err != nil {
-			return "", err
-		}
-	}
 	message, err := d.messageRow(thread)
 	if err != nil {
 		return "", err
@@ -362,6 +357,15 @@ func (d *delivery) addMessage(ctx context.Context, tx *commit.Tx) (string, error
 	tx.Put(message)
 	d.sentBy(after, message)
 	d.addTo(after, tx.Rev(), number, p.read)
+	if after, err = p.afterMove(ctx, before, after); err != nil {
+		return "", err
+	}
+	// No key leads to a message that starts a thread in spam, or it could catch the answers to a real one.
+	if !isNew || lists.Place(after) != labels.Spam {
+		if err := finder.Point(ctx, thread); err != nil {
+			return "", err
+		}
+	}
 	tx.Put(after)
 	if err := lists.Update(tx, d.account, thread, before, after); err != nil {
 		return "", err
@@ -378,6 +382,19 @@ func (d *delivery) addMessage(ctx context.Context, tx *commit.Tx) (string, error
 	}})
 	d.added = true
 	return thread, nil
+}
+
+// afterMove gives the thread's row as the rules for a thread that moved leave it, if the message moved it or started it.
+func (p *placing) afterMove(ctx context.Context, before, after rows.Item) (_ rows.Item, err error) {
+	if lists.Place(before) == lists.Place(after) {
+		return after, nil
+	}
+	if p.own == nil { // for one of the account's own
+		if p.own, err = ownrules.Running(ctx, p.tx, p.dynamo, p.table, p.account); err != nil {
+			return nil, err
+		}
+	}
+	return Moved{Account: p.account, Thread: p.thread, Before: before, After: after, Looked: p.looked, At: p.now()}.Run(ctx, p.tx, p.own)
 }
 
 // addDelivery notes another delivery of a message that is there. It changes nothing if core has seen the delivery.

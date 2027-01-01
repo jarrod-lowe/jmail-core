@@ -232,8 +232,8 @@ func TestTheMostRowsOfOneThread(t *testing.T) {
 	w.do("k2", forEach([]string{first, second}, Change{
 		Place: "archive", Read: new(true), Arrived: 1, PutOn: append(slices.Clone(ids[9:]), "flagged"), TakeOff: ids[:9], Day: "2027-01-09",
 	})...)
-	// The key, the log, 9 labels, the thread, a row and a month in each of 23 lists, and the old day and the new one.
-	if got := transactions(table.Requests()[had:]); !slices.Equal(got, []int{60, 60}) {
+	// The key, the log, the rules, 9 labels, the thread, a row and a month in each of 23 lists, and the old day and the new one.
+	if got := transactions(table.Requests()[had:]); !slices.Equal(got, []int{61, 61}) {
 		t.Errorf("the transactions have %v rows", got)
 	}
 	w.check(0, first, second)
@@ -381,7 +381,7 @@ func TestRandomLabelsAtOnce(t *testing.T) {
 						order := random.Perm(len(labels))
 						c := Change{Thread: id, PutOn: []string{labels[order[0]]}, TakeOff: []string{labels[order[1]]}, Arrived: 100}
 						if random.IntN(3) == 0 {
-							c.Place = []string{"archive", "trash", "inbox"}[random.IntN(3)]
+							c.Place, c.Read = []string{"archive", "trash", "inbox"}[random.IntN(3)], new(false) // or to archive would mark it read
 						}
 						changes = append(changes, c)
 					}

@@ -28,7 +28,6 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownlabels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownrules"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/repeats"
-	"github.com/jarrod-lowe/jmail-core/internal/kernel/rules"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/threading"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/unread"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
@@ -355,10 +354,9 @@ func (m *Modifier) log(messages, threads []types.AttributeValue) rows.Item {
 // attempt is one attempt at the transaction.
 type attempt struct {
 	*Modifier
-	tx       *commit.Tx
-	threads  []types.AttributeValue // the IDs of those that it changes
-	rules    []rules.Rule           // the account's, once hasRules
-	hasRules bool
+	tx      *commit.Tx
+	threads []types.AttributeValue // the IDs of those that it changes
+	rules   ownrules.Lists         // the account's, once a move needed them
 }
 
 // piece makes as many as fit of the changes from one to another, in their order. It makes none if the request isn't as far as
@@ -443,6 +441,7 @@ func (a *attempt) one(ctx context.Context, n int, c Change) (Result, error) {
 	}
 	var after rows.Item
 	var moved, timed, marked bool
+	looked := map[string]bool{}
 	refuse := func(why Result) (Result, error) {
 		shown, err := lists.Show(a.account, thread)
 		why.Thread = &shown
@@ -450,7 +449,7 @@ func (a *attempt) one(ctx context.Context, n int, c Change) (Result, error) {
 	}
 	if c.Place != "" && c.Place != lists.Place(thread) {
 		var refused bool
-		if after, refused, err = a.move(ctx, c, thread); err != nil {
+		if after, refused, err = a.move(ctx, c, thread, looked); err != nil {
 			return Result{}, err
 		}
 		if refused {
@@ -469,6 +468,14 @@ func (a *attempt) one(ctx context.Context, n int, c Change) (Result, error) {
 	}
 	if c.Read != nil {
 		if after, marked, err = a.mark(ctx, c, after); err != nil {
+			return Result{}, err
+		}
+	}
+	if moved {
+		after, err = intake.Moved{
+			Account: a.account, Thread: c.Thread, Before: thread, After: after, Looked: looked, Marked: c.Read != nil, At: a.now(),
+		}.Run(ctx, a.tx, a.rules)
+		if err != nil {
 			return Result{}, err
 		}
 	}
@@ -523,8 +530,8 @@ func (a *attempt) label(ctx context.Context, n int, c Change, thread rows.Item) 
 // move gives the thread's row as it is after the move to another place. If messages have come in that the person didn't know of, they
 // would never see them. So the rules then run for those, as though they had come just after the move, and the thread can end
 // up somewhere else, without the timer that came with the move. In trash and spam no rule would bring it back, so that move is
-// refused.
-func (a *attempt) move(ctx context.Context, c Change, thread rows.Item) (after rows.Item, refused bool, err error) {
+// refused. looked has the threads that those rules look at.
+func (a *attempt) move(ctx context.Context, c Change, thread rows.Item, looked map[string]bool) (after rows.Item, refused bool, err error) {
 	unseen, tooMany, err := a.unseen(ctx, c, thread)
 	if err != nil {
 		return nil, false, err
@@ -534,15 +541,14 @@ func (a *attempt) move(ctx context.Context, c Change, thread rows.Item) (after r
 	}
 	// Read once, for all the threads of the piece. If the thread that they were read for then doesn't fit, the change no longer
 	// relies on them, but no other thread is tried after it either.
-	if len(unseen) > 0 && !a.hasRules {
-		if a.rules, err = ownrules.Running(ctx, a.tx, a.client, a.table, a.account, ownrules.Arrives); err != nil {
+	if a.rules == nil {
+		if a.rules, err = ownrules.Running(ctx, a.tx, a.client, a.table, a.account); err != nil {
 			return nil, false, err
 		}
-		a.hasRules = true
 	}
 	now := a.now().UnixMilli()
 	after, _ = c.time(lists.Move(thread, c.Place, lists.ByYou, now))
-	after, err = intake.PlaceAgain(ctx, a.tx, a.rules, a.account, c.Thread, after, unseen, now)
+	after, err = intake.PlaceAgain(ctx, a.tx, a.rules[ownrules.Arrives], a.account, c.Thread, after, unseen, looked, now)
 	return after, false, err
 }
 
@@ -644,18 +650,11 @@ func (a *attempt) save(id string, before, after rows.Item) error {
 // gives the thread's row as it then is, and says whether anything changes. That can be with no change to whether the thread
 // is unread.
 func (a *attempt) mark(ctx context.Context, c Change, thread rows.Item) (after rows.Item, changes bool, err error) {
+	if !*c.Read {
+		return unread.MarkLast(ctx, a.tx, a.account, thread)
+	}
 	was := unread.Of(thread)
 	now := was.Without(1, c.Arrived)
-	if !*c.Read {
-		last := lists.Arrived(thread)
-		if unread.LastIn(thread) == nil || was.Has(last) { // with nothing that came in, the thread can't be unread
-			return thread, false, nil
-		}
-		if err := unread.Settle(ctx, a.tx, a.account, thread); err != nil {
-			return nil, false, err
-		}
-		now = was.With(last)
-	}
 	if slices.Equal(now, was) {
 		return thread, false, nil
 	}

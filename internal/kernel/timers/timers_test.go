@@ -396,6 +396,38 @@ func TestRulesOfTheAccountsOwn(t *testing.T) {
 	}
 }
 
+// What brings a thread back can mark it, and then the rules for a thread that moved run, in the same change.
+func TestTheRulesForAMoveRunWhenTimeComes(t *testing.T) {
+	marks := func(read bool) ownrules.Step {
+		return ownrules.Step{Do: "setThread", Args: map[string]any{"thread": ref("trigger.thread"), "read": read}}
+	}
+	for name, c := range map[string]struct {
+		moves  bool // whether a rule moves the thread
+		unread bool // whether a rule for when time comes marks it so, or read
+	}{"moved": {true, true}, "moved, and read": {true, false}, "not moved": {false, true}} {
+		w := newWorld(t, dynamotest.Faults{})
+		label := w.makes(1)[0]
+		thread := w.putOff(friday)
+		w.change(modify.Change{Thread: thread, Read: new(c.unread), Arrived: 1}) // the other way round
+		w.has("marks", marks(!c.unread))
+		if !c.moves {
+			if _, err := w.changer().Delete(t.Context(), "its-time"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := w.changer().Create(t.Context(), "moved", ownrules.Rule{ID: "moved", When: ownrules.Moved, Name: "Moved", Steps: []ownrules.Step{
+			looks, {If: []any{"trigger.movedBy", "is", []any{"rule:its-time"}}}, {If: []any{"thread.hasUnread", "is", []any{c.unread}}}, putsOn(label),
+		}}, ownrules.Position{At: ownrules.First}); err != nil {
+			t.Fatal(err)
+		}
+		w.comes(friday, 1)
+		got := w.thread(thread)
+		if got.Unread != c.unread || slices.ContainsFunc(got.Labels, func(l lists.Label) bool { return l.ID == label }) != c.moves {
+			t.Errorf("%s: unread is %t, and its labels are %+v", name, got.Unread, got.Labels)
+		}
+	}
+}
+
 // A rule that can't do what it says ends there or does nothing, and the thread still comes back.
 func TestRulesThatCanNotBeDone(t *testing.T) {
 	w := newWorld(t, dynamotest.Faults{})
@@ -596,7 +628,7 @@ func TestTheFirstCopyOfTheRules(t *testing.T) {
 	}
 	w.comes(friday, 1)
 	w.isIn("with a new copy", thread, "now", "")
-	if n := len(w.keys("RULES")); n != 9 {
+	if n := len(w.keys("RULES")); n != 10 {
 		t.Errorf("the account has %d rows of rules", n)
 	}
 }

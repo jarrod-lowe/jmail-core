@@ -50,7 +50,7 @@ func TestEveryMoveCanBeReversed(t *testing.T) {
 		n := 0
 		move := func(place string) lists.Thread {
 			n++
-			return w.one("k"+strconv.Itoa(n), Change{Thread: id, Place: place, Arrived: 1})
+			return w.one("k"+strconv.Itoa(n), Change{Thread: id, Place: place, Read: new(false), Arrived: 1}) // or to archive would mark it read
 		}
 		for _, from := range places() {
 			for _, to := range places() {
@@ -253,7 +253,7 @@ func TestAThreadFromBeforeNumbers(t *testing.T) {
 		if got := w.one("k4", Change{Thread: id, Place: "archive", Arrived: 3}); got.Place != "archive" {
 			t.Errorf("it is in %s, though everything was seen", got.Place)
 		}
-		w.check(1, id)
+		w.check(0, id) // "Archived is read" is on
 	})
 }
 
@@ -552,14 +552,14 @@ func TestTheMostMovesFitInATransaction(t *testing.T) {
 			id := w.said("c"+strconv.Itoa(n), in, at).ThreadID
 			ids = append(ids, id)
 			there = append(there, Change{Thread: id, Place: tc[0], Arrived: 1})
-			moves = append(moves, Change{Thread: id, Place: tc[1], Arrived: 1})
+			moves = append(moves, Change{Thread: id, Place: tc[1], Read: new(false), Arrived: 1})
 		}
 		w.do("k1", there...)
 		had := len(table.Requests())
 		w.do("k2", moves...)
-		// The key, the log, and for each thread: itself, and a row and a month in each of up to four lists.
-		if got := transactions(table.Requests()[had:]); len(got) != 1 || got[0] > 92 {
-			t.Errorf("%s to %s: the transactions have %v rows, not at most 92 in one", tc[0], tc[1], got)
+		// The key, the log, the rules, and for each thread: itself, and a row and a month in each of up to four lists.
+		if got := transactions(table.Requests()[had:]); len(got) != 1 || got[0] > 93 {
+			t.Errorf("%s to %s: the transactions have %v rows, not at most 93 in one", tc[0], tc[1], got)
 		}
 		w.check(10, ids...)
 	}
