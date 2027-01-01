@@ -13,8 +13,8 @@ import (
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/deploytest"
 )
 
-// AWS refuses the credentials for one account everything but that account's rows and files. Never remove this test:
-// it is what shows that a mistake in the code can't give one person another's mail.
+// AWS refuses the credentials for one account everything but that account's rows, files and search index. Never remove
+// this test: it is what shows that a mistake in the code can't give one person another's mail.
 func TestCoreCheckLimitsKeepsAccountsApart(t *testing.T) {
 	beMember(t)
 	// It adds the file that this check tries to read, if there is none.
@@ -30,16 +30,18 @@ func TestCoreCheckLimitsKeepsAccountsApart(t *testing.T) {
 	var got map[string]string
 	reply.JSON(&got)
 	for try, want := range map[string]string{
-		// Without these two, a refusal of the others would prove nothing.
-		"ownRows":        "allowed",
-		"ownFilesListed": "allowed",
+		// Without these three, a refusal of the others would prove nothing.
+		"ownRows":          "allowed",
+		"ownFilesListed":   "allowed",
+		"ownIndexSearched": "allowed", // also while it has no index
 
-		"otherFileRead":    "refused",
-		"otherFilesListed": "refused",
-		"otherAccount":     "refused",
-		"directory":        "refused",
-		"scan":             "refused",
-		"otherMembership":  "refused",
+		"otherFileRead":      "refused",
+		"otherFilesListed":   "refused",
+		"otherIndexSearched": "refused",
+		"otherAccount":       "refused",
+		"directory":          "refused",
+		"scan":               "refused",
+		"otherMembership":    "refused",
 	} {
 		if got[try] != want {
 			t.Errorf("%s was %q, not %q", try, got[try], want)

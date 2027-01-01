@@ -53,8 +53,9 @@ sample: export SAMPLE_ENV = $(value ENV)
 sample:
 	@go run ./cmd/operator sample -env "$$SAMPLE_ENV"
 
-# Deletes core's messages in test, and all else but who has which account and address, with the login of AWS_PROFILE. It
-# counts first, and asks. Then it stores the message that jmail-web's browser test opens. With DRY_RUN=1 it only counts:
+# Deletes core's messages and search indexes in test, and all else but who has which account and address, with the login of
+# AWS_PROFILE. It counts first, and asks. Then it stores the message that jmail-web's browser test opens. With DRY_RUN=1 it
+# only counts:
 #   make reset ENV=test DRY_RUN=1
 .PHONY: reset
 reset: export RESET_ENV = $(value ENV)

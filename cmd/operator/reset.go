@@ -19,8 +19,9 @@ import (
 	"github.com/jarrod-lowe/jmail-core/typekit"
 )
 
-// resetCore empties core's table and files in test, except for who has which account and address. It counts first, and
-// removes nothing until the operator types the environment's name. At the end it stores the message of the browser tests.
+// resetCore empties core's table and files in test, except for who has which account and address, and deletes the search
+// indexes. It counts first, and removes nothing until the operator types the environment's name. At the end it stores the
+// message of the browser tests.
 func resetCore(ctx context.Context, args []string, out io.Writer, o outside) error {
 	flags := flag.NewFlagSet("reset", flag.ContinueOnError)
 	env := flags.String("env", "", "the environment, which can only be test")
@@ -46,7 +47,7 @@ func resetCore(ctx context.Context, args []string, out io.Writer, o outside) err
 	if err != nil {
 		return err
 	}
-	stores := reset.New(cfg, "jmail-core-"+*env+"-main", bucket)
+	stores := reset.New(cfg, "jmail-core-"+*env+"-main", bucket, "jmail-core-"+*env+"-search")
 	found, err := stores.Count(ctx)
 	if err != nil {
 		return err
@@ -72,10 +73,11 @@ func resetCore(ctx context.Context, args []string, out io.Writer, o outside) err
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, `Removed: %d rows, and %d versions of files and delete markers.
+	fmt.Fprintf(out, `Removed: %d rows, %d versions of files and delete markers, and %d search indexes.
 A type registers again by itself, when it next starts or sends a message.
+An account gets a search index again with its next message.
 To see that core still works: make sample ENV=%s
-`, removed.RowCount(), removed.VersionCount(), *env)
+`, removed.RowCount(), removed.VersionCount(), removed.Indexes, *env)
 	return storeBrowserMail(ctx, out, func() (*typekit.Client, error) { return o.typeClient(ctx, cfg, *env) })
 }
 
@@ -118,6 +120,7 @@ func show(out io.Writer, found reset.Found) {
 		fmt.Fprintf(out, "%8d  %s\n", found.Rows[kind], kind)
 	}
 	fmt.Fprintf(out, "%8d  files\n%8d  old versions of files\n%8d  delete markers of files\n", found.Files, found.OldVersions, found.Markers)
+	fmt.Fprintf(out, "%8d  search indexes\n", found.Indexes)
 	fmt.Fprintf(out, "Rows that stay: %d, which say who has which account and address.\n", found.Kept)
 }
 

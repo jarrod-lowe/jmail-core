@@ -1,5 +1,6 @@
 // Package reset empties core's table and its bucket of files, except for the rows that say who has which account and
-// address. It is only for the operator's command, and only for test. It reads the keys of rows, and never their content.
+// address, and deletes the search indexes. It is only for the operator's command, and only for test. It reads the keys of
+// rows, and never their content.
 package reset
 
 import (
@@ -14,6 +15,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
+	"github.com/aws/aws-sdk-go-v2/service/s3vectors"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
@@ -29,20 +31,23 @@ var ErrStillArriving = errors.New("something keeps writing to core, so it isn't 
 
 var errUnprocessed = errors.New("DynamoDB is too busy to delete everything: running this again carries on")
 
-// Stores are the table and the bucket. Rest is how it waits.
+// Stores are the table, the bucket of files and the one with the search indexes. Rest is how it waits.
 type Stores struct {
 	table     *dynamodb.Client
 	tableName string
 	files     *s3.Client
 	bucket    string
+	vectors   *s3vectors.Client
+	indexes   string
 	Rest      func(ctx context.Context, d time.Duration) error
 }
 
-// New is for the table and the bucket with these names.
-func New(cfg aws.Config, table, bucket string) Stores {
+// New is for the table, the bucket of files and the vector bucket with these names.
+func New(cfg aws.Config, table, bucket, indexes string) Stores {
 	return Stores{
 		table: dynamodb.NewFromConfig(cfg), tableName: table,
-		files: s3.NewFromConfig(cfg), bucket: bucket, Rest: rest,
+		files: s3.NewFromConfig(cfg), bucket: bucket,
+		vectors: s3vectors.NewFromConfig(cfg), indexes: indexes, Rest: rest,
 	}
 }
 
@@ -60,6 +65,7 @@ type Found struct {
 	Rows                        map[string]int // by kind, in words that hold nothing private
 	Kept                        int
 	Files, OldVersions, Markers int // Markers are S3's delete markers
+	Indexes                     int // for search, each with all that is in it
 }
 
 // RowCount is how many rows go.
@@ -75,7 +81,7 @@ func (f Found) RowCount() int {
 func (f Found) VersionCount() int { return f.Files + f.OldVersions + f.Markers }
 
 // Nothing says that there is nothing to remove.
-func (f Found) Nothing() bool { return f.RowCount()+f.VersionCount() == 0 }
+func (f Found) Nothing() bool { return f.RowCount()+f.VersionCount()+f.Indexes == 0 }
 
 // Count finds what would go.
 func (s Stores) Count(ctx context.Context) (Found, error) {
@@ -88,24 +94,49 @@ func (s Stores) Count(ctx context.Context) (Found, error) {
 func (s Stores) Remove(ctx context.Context) (Found, error) {
 	found := Found{Rows: map[string]int{}}
 	for range passes {
-		before := found.RowCount() + found.VersionCount()
+		before := found.RowCount() + found.VersionCount() + found.Indexes
 		found.Kept = 0
 		if err := s.pass(ctx, &found, true); err != nil {
 			return found, err
 		}
-		if found.RowCount()+found.VersionCount() == before {
+		if found.RowCount()+found.VersionCount()+found.Indexes == before {
 			return found, nil
 		}
 	}
 	return found, ErrStillArriving
 }
 
-// pass goes over all files and rows once, and adds what it finds to found.
+// pass goes over all files, rows and indexes once, and adds what it finds to found. The indexes are last, as an event that
+// is still on its way can make one again.
 func (s Stores) pass(ctx context.Context, found *Found, remove bool) error {
 	if err := s.passFiles(ctx, found, remove); err != nil {
 		return err
 	}
-	return s.passRows(ctx, found, remove)
+	if err := s.passRows(ctx, found, remove); err != nil {
+		return err
+	}
+	return s.passIndexes(ctx, found, remove)
+}
+
+// passIndexes deletes whole indexes, as the next message of each account makes its own again.
+func (s Stores) passIndexes(ctx context.Context, found *Found, remove bool) error {
+	pages := s3vectors.NewListIndexesPaginator(s.vectors, &s3vectors.ListIndexesInput{VectorBucketName: &s.indexes})
+	for pages.HasMorePages() {
+		page, err := pages.NextPage(ctx)
+		if err != nil {
+			return err
+		}
+		for _, index := range page.Indexes {
+			if remove {
+				_, err := s.vectors.DeleteIndex(ctx, &s3vectors.DeleteIndexInput{VectorBucketName: &s.indexes, IndexName: index.IndexName})
+				if err != nil {
+					return err
+				}
+			}
+			found.Indexes++
+		}
+	}
+	return nil
 }
 
 func (s Stores) passFiles(ctx context.Context, found *Found, remove bool) error {

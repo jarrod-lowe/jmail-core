@@ -36,7 +36,9 @@
         "LIVE_HOST": "${module.live.host}",
         "LIVE_URL": "${module.live.url}",
         "MAIN_TABLE_ARN": "${module.main.arn}",
-        "MAIN_TABLE_NAME": "${module.main.name}"
+        "MAIN_TABLE_NAME": "${module.main.name}",
+        "SEARCH_VECTOR_BUCKET_ARN": "${module.search.arn}",
+        "SEARCH_VECTOR_BUCKET_NAME": "${module.search.name}"
       },
       "description": "Answers the calls of core's API",
       "environment": "${var.environment}",
@@ -131,6 +133,18 @@
           "effect": "Allow",
           "resources": [
             "${module.main.arn}"
+          ]
+        },
+        {
+          "actions": [
+            "s3vectors:GetIndex",
+            "s3vectors:GetVectors",
+            "s3vectors:ListVectors",
+            "s3vectors:QueryVectors"
+          ],
+          "effect": "Allow",
+          "resources": [
+            "${module.search.arn}/index/*"
           ]
         },
         {
@@ -446,17 +460,97 @@
       },
       "source": "./modules/http-api"
     },
+    "embed": {
+      "cross_region": false,
+      "description": "Turns text into the vectors that search compares",
+      "model": "amazon.titan-embed-text-v2:0",
+      "name": "${replace(replace(var.names[\"embed\"][\"name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "region": "ap-southeast-2",
+      "source": "./modules/ai-model"
+    },
     "enrich": {
+      "access_policies": {
+        "embed": "${module.embed.policy}"
+      },
       "alarm_topic": "${var.deployment.alarm_topic}",
       "callers": {
         "index": "${module.index.for_function}"
       },
-      "description": "Will make stored messages ready for search. So far it only logs their IDs",
+      "connection_values": {
+        "EMBED_PROFILE_ARN": "${module.embed.arn}",
+        "EMBED_REGION": "${module.embed.region}",
+        "MAIN_TABLE_ARN": "${module.main.arn}",
+        "MAIN_TABLE_NAME": "${module.main.name}",
+        "SEARCH_VECTOR_BUCKET_ARN": "${module.search.arn}",
+        "SEARCH_VECTOR_BUCKET_NAME": "${module.search.name}"
+      },
+      "description": "Will make stored messages ready for search. So far it makes each account's index, and logs the messages' IDs",
       "environment": "${var.environment}",
       "errors_alarm_name": "${replace(replace(var.names[\"enrich\"][\"errors_alarm_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
       "log_group_name": "${replace(replace(var.names[\"enrich\"][\"log_group_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
       "memory_mb": 128,
       "name": "${replace(replace(var.names[\"enrich\"][\"name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "policy_statements": [
+        {
+          "actions": [
+            "dynamodb:BatchGetItem",
+            "dynamodb:ConditionCheckItem",
+            "dynamodb:GetItem",
+            "dynamodb:Query"
+          ],
+          "conditions": [
+            {
+              "test": "ForAllValues:StringLike",
+              "values": [
+                "A#*"
+              ],
+              "variable": "dynamodb:LeadingKeys"
+            },
+            {
+              "test": "Null",
+              "values": [
+                "false"
+              ],
+              "variable": "dynamodb:LeadingKeys"
+            }
+          ],
+          "effect": "Allow",
+          "resources": [
+            "${module.main.arn}"
+          ]
+        },
+        {
+          "actions": [
+            "s3vectors:CreateIndex",
+            "s3vectors:GetIndex",
+            "s3vectors:UpdateMetadataConfiguration"
+          ],
+          "effect": "Allow",
+          "resources": [
+            "${module.search.arn}/index/*"
+          ]
+        },
+        {
+          "actions": [
+            "s3vectors:DeleteVectors",
+            "s3vectors:GetIndex",
+            "s3vectors:PutVectors"
+          ],
+          "effect": "Allow",
+          "resources": [
+            "${module.search.arn}/index/*"
+          ]
+        },
+        {
+          "actions": [
+            "sts:GetScopedCredentials"
+          ],
+          "effect": "Allow",
+          "resources": [
+            "*"
+          ]
+        }
+      ],
       "role_boundary_name": "${var.roles.boundary}",
       "role_name": "${replace(replace(var.names[\"enrich\"][\"role_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
       "role_path": "${var.roles.path}",
@@ -1068,6 +1162,11 @@
     "rdk_subscribe_index_events_0": {
       "source": "./modules/queue/subscriber",
       "subscription": "${module.index.subscriptions[\"events/0\"]}"
+    },
+    "search": {
+      "description": "What search looks through, in one index for each account. It can all be made again from the stored messages",
+      "name": "${replace(replace(var.names[\"search\"][\"name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "source": "./modules/vector-bucket"
     },
     "smoke": {
       "environment": "${var.environment.name}",

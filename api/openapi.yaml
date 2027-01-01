@@ -2173,13 +2173,15 @@ components:
           examples: [true]
     LimitChecks:
       type: object
-      description: How each try to pass the limits ended. Only ownRows and ownFilesListed should be allowed
-      required: [ownRows, ownFilesListed, otherAccount, otherFileRead, otherFilesListed, directory, scan, otherMembership]
+      description: How each try to pass the limits ended. Only ownRows, ownFilesListed and ownIndexSearched should be allowed
+      required: [ownRows, ownFilesListed, ownIndexSearched, otherAccount, otherFileRead, otherFilesListed, otherIndexSearched, directory, scan, otherMembership]
       properties:
         ownRows: { $ref: "#/components/schemas/Outcome" }
         ownFilesListed: { $ref: "#/components/schemas/Outcome" }
+        ownIndexSearched: { $ref: "#/components/schemas/Outcome" }
         otherFileRead: { $ref: "#/components/schemas/Outcome" }
         otherFilesListed: { $ref: "#/components/schemas/Outcome" }
+        otherIndexSearched: { $ref: "#/components/schemas/Outcome" }
         otherAccount: { $ref: "#/components/schemas/Outcome" }
         directory: { $ref: "#/components/schemas/Outcome" }
         scan: { $ref: "#/components/schemas/Outcome" }

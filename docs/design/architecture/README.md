@@ -51,7 +51,7 @@ flowchart LR
     BUS[EventBridge bus<br/>events]
     ENR[λ enrich<br/>search, summaries]
     CLK[λ clock<br/>hourly]
-    JOB[λ jobs<br/>timers, purge, export, setup]
+    JOB[λ jobs<br/>timers, purge, export]
     VEC[(S3 Vectors)]
   end
   CL[Clients]
@@ -181,9 +181,9 @@ All Go on `provided.al2023`, arm64, no VPC.
 | core | `clients` | HTTP API `/v1/clients/*`, open to anyone | Says [how a client connects](PROTOCOL.md#how-a-client-connects). Apart from `api`, as rdk gives a function one kind of caller. It can reach no table and no file |
 | core | `may-listen` | AppSync Events, when somebody starts to listen | Decides [who hears of an account's changes](PROTOCOL.md#live-updates). It reads who has which account, and nothing else |
 | core | `ingest` | HTTP API `/sys/v1/*`, IAM | Apart from `api` so a bad `api` release can't stop mail |
-| core | `enrich` | SQS `index`, SQS `summarise` | Embeds, writes vectors, writes summaries. So far (6.1) it has only `index`, and only logs the IDs |
+| core | `enrich` | SQS `index`, SQS `summarise` | Embeds, writes vectors, writes summaries. So far (6.2) it has only `index`, makes the account's [search index](../SEARCH-DESIGN.md#the-index) if there is none, and logs the IDs |
 | core | `clock` | Scheduler, hourly | Puts a job for each account on `work` (6.25). It can read the accounts' IDs, and nothing else |
-| core | `jobs` | SQS `work`, Step Functions | [Timers](RULES.md#when-its-time-comes) so far (6.25). Later purge, export, account setup, [rules for what you save](RULES.md#after-you-save-or-send) and the daily sweep |
+| core | `jobs` | SQS `work`, Step Functions | [Timers](RULES.md#when-its-time-comes) so far (6.25). Later purge, export, [rules for what you save](RULES.md#after-you-save-or-send) and the daily sweep |
 | email | `receive` | SQS `received` | Parses, uploads, calls `ingest` |
 
 **`jobs` does each job with credentials for only the account that its message names.** That is why `clock` is apart from it (6.25):
@@ -271,8 +271,8 @@ neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-even
 
 - **Per-account credentials, for `api`.** For each request, rdk's code reads the caller's memberships with the function's
   role. It then calls STS `GetScopedCredentials` (Sydney's endpoint) for credentials limited to one of those accounts: its DynamoDB
-  keys, or [its folder of files](DATA-MODEL.md#names-in-files), which it can only read, and later its vector index. Rows and
-  files take credentials of their own, so a call that needs no file can't reach one. They are cached until a minute before
+  keys, or [its folder of files](DATA-MODEL.md#names-in-files), which it can only read, or its vector index, which it can only
+  search. Rows, files and the index take credentials of their own, so a call that needs no file can't reach one. They are cached until a minute before
   they expire. **Core's own code never has the role's credentials,** so a mistake in it can't reach an account that the
   caller isn't in. It guards against bugs, not against a compromised Lambda. Other credentials, the same for every caller,
   read what each type registered, for `startup` and `words`, and reach nothing else. A third kind can only read the rows of
@@ -285,10 +285,13 @@ neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-even
   write what types registered, and those reach nothing else. `limits` in [rdk/ingest.yaml](../../../rdk/ingest.yaml)
   says so. (**This supersedes the exception of 2026-12-30**, when its code had its role's own credentials, which reach
   every account's rows and files.)
+- **`enrich` gets the same, for the account that the message names:** its settings to read, and its vector index to make and
+  fill. Only core's own table sends those messages, through the bus. **No check after a deploy tries its limit,** as it takes
+  only messages from a queue. A unit test shows that it asks for the message's own account and no other.
 - **Sending live updates is the exception.** Every credential of those two functions may send to any account's channel, as
   rdk can't limit that. A message has only the IDs of threads.
 - **Two checks prove it after each deploy.** `GET /sys/v1/checks/limits` has `api` use one account's credentials to try
-  another account's rows and files, directory rows and a scan. `PUT /sys/v1/checks/accounts/{acct}/limits` has `ingest` try another
+  another account's rows, files and vector index, directory rows and a scan. `PUT /sys/v1/checks/accounts/{acct}/limits` has `ingest` try another
   account's rows and files, and directory rows. AWS has to refuse each. The second also puts the file there that both try to
   read, as `api` can write none. The accounts are made up, and `made-up-rows`, a
   function that can write nothing else, writes them. The tests don't use them in prod.
@@ -404,7 +407,7 @@ proposed, except where they appear under [Decisions](#decisions-for-the-owner).
 | Where vector counts live | One row a day for each account, written in the intake commit |
 | Beyond the 50 reranked | Results 51 to 100 follow in merged order. Date sort means the newest among the top 100 |
 | Rerank timeout | 1 second, then the merged order |
-| Splitting words at dots and apostrophes | Add the tenth text field from the start, as an index can't gain one safely later (to check) |
+| Splitting words at dots and apostrophes | A text field for the parts of such words. It was to be the tenth, and [is the sixth](../SEARCH-DESIGN.md#full-text-fields) (2027-01-01) |
 | Summary length | Retry, then the backup |
 | Object sizes for storage classes | Still needs a sample of real mail. A setting, not a design choice |
 
@@ -495,7 +498,7 @@ Each check has [the starting rules](RULES.md#the-starting-rules) unchanged, unle
 | Same delivery repeated, and killed at every step | One message, no stray label changes |
 | Wrong account | Scoped credentials are refused on any scan, on directory rows, and on another account's rows, files and vector index. Kept for good |
 | `GetScopedCredentials` | Works in Sydney from the pinned Go SDK. First call timed |
-| Full-text index | Created with all ten fields and confirmed as `ENHANCED`. Terraform has no setting for it, so account setup creates it from Go |
+| Full-text index | Created with all [six fields](../SEARCH-DESIGN.md#full-text-fields) and confirmed as `ENHANCED`. Terraform has no setting for it, so `enrich` creates it from Go, and checks it with each message. It was ten fields, and account setup, until 2027-01-01 |
 | Upload link into the locked bucket | Accepted with a signed SHA-256 checksum and `If-None-Match: *` |
 | Purge | Only tombstones left in DynamoDB, no vectors, and no files in S3 but old versions that [the bucket will remove](DATA-MODEL.md#a-locked-file-goes-later), with replies arriving and indexing under way throughout. No reply lost, and an old delivery sent again stays deleted |
 | Direct delete | Survives the event, the daily job and retries for 7 days, and an undo brings it back. The same for closing an account, with mail that came meanwhile |

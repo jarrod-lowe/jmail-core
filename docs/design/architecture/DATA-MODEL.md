@@ -11,7 +11,7 @@ Everything here belongs to `jmail-core`. Types reach it only through the
 | S3 `files` | Raw originals, parts, `content.json`, and the other kinds under [Names in `files`](#names-in-files) | Versioned, Object Lock (governance): 30 days in prod, 1 in test |
 | S3 `staging` | Client uploads not yet in a message | No lock, deleted after 7 days |
 | S3 `exports` | Finished exports, under the account's prefix | No lock or versions, deleted after 3 days. Never put in `files`, where the lock would keep deleted mail alive |
-| S3 Vectors | One index for each account | Rebuilt from `content.json` |
+| S3 Vectors `search` | [One index for each account](../SEARCH-DESIGN.md#the-index) | Rebuilt from `content.json` |
 
 **This is the [single-table design](README.md#repositories) every repo uses.** In core's code, only the
 package that owns a kind of row reads or writes it.
@@ -563,6 +563,7 @@ operator's own login and not as a Lambda.
   [the code](../../../internal/reset/kinds.go).
 - **Every file goes, with its old versions,** the copies of `DIRLOG` rows under `directory/` among them. The logins in
   Cognito stay. Once Object Lock is on, this will need the right to bypass it.
+- **Every search index goes, with all that is in it.** An account gets its own again with its next message.
 - **It goes on until a whole pass finds nothing,** as mail can arrive meanwhile. If it is stopped, running it again
   carries on.
 - **Mail that waits in `jmail-email`'s queues can still arrive afterwards.** A reset doesn't touch another repo's storage.

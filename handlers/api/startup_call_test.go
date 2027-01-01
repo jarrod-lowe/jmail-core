@@ -23,6 +23,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/threads/threadstest"
 	"github.com/jarrod-lowe/jmail-core/internal/madeup/madeuptype"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
+	"github.com/jarrod-lowe/jmail-core/internal/vectortest"
 	calls "github.com/jarrod-lowe/jmail-core/rdk-managed/api/api"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/httpapi"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/lambda/api/limits"
@@ -124,6 +125,25 @@ func (m *member) StoredFiles(_ context.Context, id string) (aws.Config, error) {
 	}, nil
 }
 
+// SearchIndex reaches the indexes of that account only. The account has none yet, and the made-up one has.
+func (m *member) SearchIndex(_ context.Context, id string) (aws.Config, error) {
+	if !m.open && !slices.Contains(m.accounts, id) {
+		return aws.Config{}, limits.ErrRefused
+	}
+	vectors := vectortest.New(m.t)
+	vectors.Make("madeup2-v1", nil)
+	vectors.Refuse = func(r vectortest.Request) string {
+		switch {
+		case m.broken:
+			return "InternalServerException"
+		case !m.open && !strings.HasPrefix(r.Index(), id+"-"):
+			return "AccessDeniedException"
+		}
+		return ""
+	}
+	return vectors.Config(), nil
+}
+
 func (m *member) Manifests(context.Context) (aws.Config, error) {
 	return dynamotest.New(m.t, func(r dynamotest.Request) (int, string) {
 		if m.broken || r.Operation != "Query" || partition(r) != "MODULES" {
@@ -186,6 +206,7 @@ func newHandler(t testing.TB) *Handler {
 	t.Helper()
 	t.Setenv("MAIN_TABLE_NAME", "jmail-core-test-main")
 	t.Setenv("FILES_BUCKET_NAME", "made-up-files")
+	t.Setenv("SEARCH_VECTOR_BUCKET_NAME", "made-up-vectors")
 	t.Setenv("LIVE_CHANNELS", "/madeup-live")
 	t.Setenv("LIVE_HOST", "events.madeup.example")
 	handler, err := New(t.Context())
@@ -415,15 +436,15 @@ func TestCheckLimits(t *testing.T) {
 	}{
 		"the limit holds": {
 			&member{accounts: []string{"a1"}},
-			calls.LimitChecks{OwnRows: allowed, OwnFilesListed: allowed, OtherFileRead: refused, OtherFilesListed: refused, OtherAccount: refused, Directory: refused, Scan: refused, OtherMembership: refused},
+			calls.LimitChecks{OwnRows: allowed, OwnFilesListed: allowed, OwnIndexSearched: allowed, OtherFileRead: refused, OtherFilesListed: refused, OtherIndexSearched: refused, OtherAccount: refused, Directory: refused, Scan: refused, OtherMembership: refused},
 		},
 		"the limit lets everything through": {
 			&member{accounts: []string{"a1"}, open: true},
-			calls.LimitChecks{OwnRows: allowed, OwnFilesListed: allowed, OtherFileRead: allowed, OtherFilesListed: allowed, OtherAccount: allowed, Directory: allowed, Scan: allowed, OtherMembership: allowed},
+			calls.LimitChecks{OwnRows: allowed, OwnFilesListed: allowed, OwnIndexSearched: allowed, OtherFileRead: allowed, OtherFilesListed: allowed, OtherIndexSearched: allowed, OtherAccount: allowed, Directory: allowed, Scan: allowed, OtherMembership: allowed},
 		},
 		"an error of another kind is not a refusal": {
 			&member{accounts: []string{"a1"}, broken: true},
-			calls.LimitChecks{OwnRows: failed, OwnFilesListed: failed, OtherFileRead: failed, OtherFilesListed: failed, OtherAccount: failed, Directory: failed, Scan: failed, OtherMembership: refused},
+			calls.LimitChecks{OwnRows: failed, OwnFilesListed: failed, OwnIndexSearched: failed, OtherFileRead: failed, OtherFilesListed: failed, OtherIndexSearched: failed, OtherAccount: failed, Directory: failed, Scan: failed, OtherMembership: refused},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

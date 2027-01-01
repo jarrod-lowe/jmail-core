@@ -5,8 +5,11 @@ package queues
 
 import (
 	"context"
+	"fmt"
 
 	userhandler "github.com/jarrod-lowe/jmail-core/handlers/enrich"
+	"github.com/jarrod-lowe/jmail-core/rdk-managed/lambda/enrich/limits"
+	"github.com/jarrod-lowe/jmail-core/rdk-managed/lambdalimits"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/queue"
 )
 
@@ -14,12 +17,20 @@ import (
 // error means that the message failed, and nil that it is done.
 type Calls interface {
 	// Index handles one message of the queue index: Messages that were stored, waiting to be made ready for search
-	Index(ctx context.Context, m queue.Message[userhandler.Happened]) error
+	Index(ctx context.Context, m queue.Message[userhandler.Happened], caller limits.Limits) error
 }
 
 // New is for the generated main, which calls it once.
 func New(calls Calls) (*queue.Dispatcher, error) {
+	wait, err := lambdalimits.NewWait()
+	if err != nil {
+		return nil, fmt.Errorf("the function's limits: %w", err)
+	}
+	readHappened, err := limits.New[userhandler.Happened]()
+	if err != nil {
+		return nil, fmt.Errorf("the function's limits: %w", err)
+	}
 	return queue.New(map[string]queue.Route{
-		"index": queue.To(calls.Index),
-	}, queue.OwnWait())
+		"index": queue.Limited(readHappened.Read, calls.Index),
+	}, wait)
 }

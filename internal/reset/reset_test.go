@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jarrod-lowe/jmail-core/internal/reset/fakestores"
+	"github.com/jarrod-lowe/jmail-core/internal/vectortest"
 )
 
 const issuer = "https://login.madeup.example/pool#1"
@@ -104,12 +105,13 @@ func TestKind(t *testing.T) {
 }
 
 func stores(fake *fakestores.Stores) Stores {
-	s := New(fake.Config(), "jmail-core-test-main", "files")
+	s := New(fake.Config(), "jmail-core-test-main", "files", "jmail-core-test-search")
 	s.Rest = func(ctx context.Context, _ time.Duration) error { return ctx.Err() }
 	return s
 }
 
-// filled has two rows that are kept, thirty that aren't, and a file with an old version, one that was deleted, and one more.
+// filled has two rows that are kept, thirty that aren't, a file with an old version, one that was deleted, and one more,
+// and three indexes.
 func filled(t *testing.T) *fakestores.Stores {
 	t.Helper()
 	fake := fakestores.New(t)
@@ -124,6 +126,9 @@ func filled(t *testing.T) *fakestores.Stores {
 	fake.AddFile("mail/madeup1/m2/raw")
 	fake.AddMarker("mail/madeup1/m2/raw")
 	fake.AddFile("purges/madeup1/m3")
+	for _, name := range []string{"madeup1-v1", "madeup2-v1", "x"} {
+		fake.Vectors.Make(name, nil)
+	}
 	return fake
 }
 
@@ -134,10 +139,10 @@ func TestCountOnlyCounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	if found.Rows["threads"] != 29 || found.Rows[other] != 1 || len(found.Rows) != 2 || found.Kept != 2 ||
-		found.Files != 2 || found.OldVersions != 2 || found.Markers != 1 {
+		found.Files != 2 || found.OldVersions != 2 || found.Markers != 1 || found.Indexes != 3 {
 		t.Errorf("it found %+v", found)
 	}
-	if len(fake.Rows()) != 32 || fake.Versions() != 5 || fake.Asked("BatchWriteItem")+fake.Asked("DeleteObjects") > 0 {
+	if len(fake.Rows()) != 32 || fake.Versions() != 5 || fake.Asked("BatchWriteItem")+fake.Asked("DeleteObjects")+fake.Vectors.Asked("DeleteIndex") > 0 {
 		t.Error("it removed something")
 	}
 }
@@ -151,6 +156,9 @@ func onlyKept(t *testing.T, fake *fakestores.Stores) {
 	if n := fake.Versions(); n > 0 {
 		t.Errorf("%d versions are left", n)
 	}
+	if names := fake.Vectors.Names(); len(names) > 0 {
+		t.Errorf("the indexes %q are left", names)
+	}
 }
 
 func TestRemove(t *testing.T) {
@@ -160,7 +168,7 @@ func TestRemove(t *testing.T) {
 		t.Fatal(err)
 	}
 	onlyKept(t, fake)
-	if found.RowCount() != 30 || found.VersionCount() != 5 {
+	if found.RowCount() != 30 || found.VersionCount() != 5 || found.Indexes != 3 {
 		t.Errorf("it removed %+v", found)
 	}
 	again, err := stores(fake).Remove(t.Context())
@@ -188,6 +196,29 @@ func TestWhatArrivesMeanwhileGoesToo(t *testing.T) {
 	onlyKept(t, fake)
 	if found.RowCount() != 32 || found.VersionCount() != 7 {
 		t.Errorf("it removed %+v", found)
+	}
+}
+
+// An event that was waiting makes an index again, and only the next pass finds it.
+func TestAnIndexThatComesBack(t *testing.T) {
+	fake := filled(t)
+	fake.Vectors.Before = func(r vectortest.Request) {
+		if r.Operation == "DeleteIndex" && r.Index() == "x" {
+			fake.Vectors.Make("madeup1-v1", nil)
+		}
+	}
+	found, err := stores(fake).Remove(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	onlyKept(t, fake)
+	if found.Indexes != 4 {
+		t.Errorf("it removed %d indexes", found.Indexes)
+	}
+	for _, r := range fake.Vectors.Requests() {
+		if r.Body["vectorBucketName"] != "jmail-core-test-search" {
+			t.Errorf("it asked about the bucket %v", r.Body["vectorBucketName"])
+		}
 	}
 }
 
