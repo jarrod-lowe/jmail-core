@@ -12,8 +12,10 @@ import (
 	"net/http"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/jarrod-lowe/jmail-core/internal/madeup"
+	"github.com/jarrod-lowe/jmail-core/internal/madeup/madeuptype"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/deploy-tests/smoke"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/deploytest"
 )
@@ -194,6 +196,30 @@ func TestCoreRulesSayWhatAMessageIsAbout(t *testing.T) {
 	want := sender{"notification", about{name, "bad", "Failed"}}
 	if got.Thread != want || len(got.Messages) != 1 || got.Messages[0] != want {
 		t.Errorf("the reply says %+v", got)
+	}
+}
+
+// The done-when of step 6.13: a rule goes by what a message's type found out. Mail whose check wasn't sure goes to spam, and other
+// mail doesn't. The type has variables only meanwhile, so that it isn't in everybody's editor of rules in this environment.
+func TestCoreRulesGoByATypesOwnVariables(t *testing.T) {
+	beMember(t)
+	register(t, madeUpType, madeuptype.WithVariables(madeUpType))
+	defer beType(t)
+	withoutOurs(t)
+	defer withoutOurs(t)
+	request := adding(madeup.Account, rand.Text(), "", "")
+	body := request.Body.(map[string]any)
+	body["position"], body["steps"] = map[string]any{"at": "first"}, []any{
+		map[string]any{"run": madeUpType, "args": map[string]any{"message": ref("trigger.message")}},
+		map[string]any{"if": []any{madeUpType + ".scan", "is", []any{"unsure", "unchecked"}}},
+		map[string]any{"do": "joinThread", "args": map[string]any{"message": ref("trigger.message"), "thread": map[string]any{"id": "new"}}},
+		map[string]any{"do": "moveThread", "args": map[string]any{"thread": ref("joinThread.thread"), "place": map[string]any{"id": "spam"}}},
+		map[string]any{"stop": true},
+	}
+	is(t, "add a rule", createRule(t, request), http.StatusOK)
+	for scan, where := range map[string]struct{ place, by string }{"unsure": {"spam", ourRule}, "clean": {"inbox", "core"}} {
+		variables := map[string]any{"suspect": false, "scan": scan, "list": "club.example", "size": 1.5, "isUrgent": true}
+		isPlaced(t, arrives(t, rand.Text(), "", time.Now(), variables).ThreadID, where.place, where.by, "")
 	}
 }
 
