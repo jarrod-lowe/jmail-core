@@ -1,5 +1,6 @@
-// Package reset empties core's table and its bucket of files, and deletes the search indexes, except for the rows that say who has which account and
-// address. It is only for the operator's command, and only for test. It reads the keys of rows, and never their content.
+// Package reset empties core's table and its bucket of files, except for the rows that say who has which account and
+// address, and deletes the search indexes. It is only for the operator's command, and only for test. It reads the keys of
+// rows, and never their content.
 package reset
 
 import (

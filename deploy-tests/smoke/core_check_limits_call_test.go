@@ -13,8 +13,8 @@ import (
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/deploytest"
 )
 
-// AWS refuses the credentials for one account everything but that account's rows, files and search index. Never remove this test:
-// it is what shows that a mistake in the code can't give one person another's mail.
+// AWS refuses the credentials for one account everything but that account's rows, files and search index. Never remove
+// this test: it is what shows that a mistake in the code can't give one person another's mail.
 func TestCoreCheckLimitsKeepsAccountsApart(t *testing.T) {
 	beMember(t)
 	// It adds the file that this check tries to read, if there is none.

@@ -19,8 +19,9 @@ import (
 	"github.com/jarrod-lowe/jmail-core/typekit"
 )
 
-// resetCore empties core's table and files in test, and deletes the search indexes, except for who has which account and address. It counts first, and
-// removes nothing until the operator types the environment's name. At the end it stores the message of the browser tests.
+// resetCore empties core's table and files in test, except for who has which account and address, and deletes the search
+// indexes. It counts first, and removes nothing until the operator types the environment's name. At the end it stores the
+// message of the browser tests.
 func resetCore(ctx context.Context, args []string, out io.Writer, o outside) error {
 	flags := flag.NewFlagSet("reset", flag.ContinueOnError)
 	env := flags.String("env", "", "the environment, which can only be test")

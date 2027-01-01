@@ -1,5 +1,5 @@
-// Package fakestores stands in for core's table, its bucket of files and its search indexes, for the tests of a reset. It holds only the
-// keys of rows, and the names and versions of files, and gives two at a time.
+// Package fakestores stands in for core's table, its bucket of files and its search indexes, for the tests of a reset. It
+// holds only the keys of rows, and the names and versions of files, and gives two at a time.
 package fakestores
 
 import (
