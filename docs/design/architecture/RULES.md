@@ -35,8 +35,9 @@ The owner also agreed on 2026-12-31 that until later steps need more:
 - **There are all the [comparisons](#conditions),** but only the actions `joinThread`, `moveThread`, `labelThread`,
   `unlabelThread` and [`setMessage`](#setting-a-field-of-the-message), and the modules `message`, `findThread`, `thread`,
   since 5.8 [`github`](MODULES.md#github), and since 6.13 [each type's own](MODULES.md#a-message-types-own). They don't give
-  `type`, `text`, `hasFile`, `arrived`, `canSummarise`, `isNew` or `hasOpen` yet, and of a timer only
-  `next`. A step with anything unknown ends its rule, and is logged with the rule's ID. In a rule for a message, a `run` is the
+  `type`, `text`, `hasFile`, `arrived`, `canSummarise`, `isNew` or `hasOpen` yet. Since 6.20 there are also the action
+  [`setTimer`](#timers), and the modules [`timer`](MODULES.md#timer), [`times`](MODULES.md#times) and
+  [`account`](MODULES.md#account). A step with anything unknown ends its rule, and is logged with the rule's ID. In a rule for a message, a `run` is the
   exception: with a name that nothing has, it gives nothing, as a type may have gone (6.13).
 - **If the rules' code crashes, an error is logged,** and there is no alarm until step 8.5.
 - **The row of a message says which rule chose its thread, `threadBy`, and which its place, `placeBy`.** Each is `core` for a
@@ -158,7 +159,7 @@ The schema. [Checks when saving](#checks-when-saving) are on top of it.
       { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/constant" }
     ] },
     "args": {
-      "type": "object", "maxProperties": 10,
+      "type": "object", "maxProperties": 12,
       "propertyNames": { "pattern": "^[a-z][A-Za-z0-9]{0,39}$" },
       "additionalProperties": { "$ref": "#/$defs/value" }
     },
@@ -246,9 +247,10 @@ and the notification, are separate choices anyway.
 | `time.comes` | Each thread whose [timer](#timers) has come | `trigger.thread` |
 | `thread.moved` | Each thread, [after its place has changed](#after-a-thread-moves), whoever changed it | `trigger.thread`, and `trigger.movedBy`: `you`, `core`, or `rule:` and the rule's ID, such as `rule:its-time` |
 
-**All five give `trigger.now` too, the moment it is, in the account's time zone. Nothing else is there without a `run`,
-and a [module](MODULES.md) gets only its arguments** (the owner, 2026-12-29). So one that wants a thread can be used
-wherever a rule has a thread to give it.
+**All five give `trigger.now` too, the moment when it happens. Nothing else is there without a `run`, and a
+[module](MODULES.md) gets only its arguments** (the owner, 2026-12-29). So one that wants a thread can be used
+wherever a rule has a thread to give it. That `trigger.now` is in the account's time zone is **superseded** (6.20): a moment
+has none, and [`times`](MODULES.md#times) is given one.
 
 - **You choose the order. `stop` ends that run of the list** (the owner, 2026-12-29). Nothing below it runs, except
   [after everything](#after-everything). Few rules need one: of the starting rules, only the three that send mail to
@@ -268,7 +270,7 @@ wherever a rule has a thread to give it.
 - **In `time.comes` and `thread.moved` there is no message,** so a rule there can only label, move, set a timer, notify
   and delete (proposed). That it can't mark anything is **superseded** (6.26): it can mark the thread, with
   [`setThread`](#marking-a-thread-read-or-unread). `holdMessage` is only for `message.preSend`. So far, a rule for either can run
-  `thread`, and move, label and mark.
+  `thread`, `timer`, `times` and `account`, and move, label, mark and set a timer (6.20).
 
 **A rule that ends early lets a wider one below act.** If the module that reads bills fails, "Newsletters" might archive
 the bill. So a wide rule names its exceptions, with [`containsNot`](#conditions).
@@ -387,8 +389,12 @@ action appears by itself.
 
 - **An editor doesn't have to know any kind.** `written` says whether to offer a box for text or a number, yes and no, the choices,
   or a list of IDs. `of` says to add the account's own labels to those, or its threads. `refs` says which values from above fit.
-  So the place to move to is a kind of its own, `placeToMoveTo`, without `day`. What a module gives can be of that kind too, as
-  `thread.next` is. And `threadToJoin` has `new`.
+  So `threadToJoin` is a kind of its own, with `new`. That the place to move to is one too, `placeToMoveTo`, is
+  **superseded** (6.20), as a rule can move a thread to any place.
+- **`takesOwn` says that a step can have arguments under names of the rule's own,** as [`setTimer`](#timers) can: how many, of
+  what kind, and which names they can't have. `givesOwn` says that a module gives values under such names, as
+  [`timer`](MODULES.md#timer) does (6.20). Both are of the kind `value`, which is written as text, a number, yes or no, or an ID.
+  An editor can't know which values there are, so it has to let people write the name.
 - **Names and explanations come from core** (the owner, 2027-01-01). They are core's own names with spaces put in, and a plain
   sentence for each event, module, action and value. Gaps are filled [as in the words](PROTOCOL.md#languages). So far they
   are only in English.
@@ -406,8 +412,7 @@ action appears by itself.
   checks it again only when its steps change, or when it is turned on.
 - **`internal/kernel/ownrules/parts.go` has the lists, and `parts.json` the phrases.** Tests fail if anything has no phrase, if a
   module or an action is for no event, or if the checks refuse what the lists offer, or take what they don't.
-- **Later steps only add to it:** dates and `day` with timers by rule (6.20), and the
-  other events.
+- **Later steps only add to it,** such as the other events.
 
 ## Values
 
@@ -417,15 +422,21 @@ twice.
 
 - **A name belongs to its rule.** So moving or deleting one rule never breaks another.
 - **Each value has a kind,** which the [module's manifest](MODULES.md#the-manifest) gives: `text`, `choice`,
-  `address`, `yesNo` (`true` or `false`), `number`, `date` (a day with no time), `time` (a moment), `type` (a message
+  `address`, `yesNo` (`true` or `false`), `number`, `time` (a moment), `type` (a message
   type), a `message`, a reference to a `thread` or `place`, `labels`, a list of them, or `addresses` or `texts`, lists too. **A
   `type` is an ID that core gives,** so it is compared with a constant, `{ "id": "email" }`.
+- **When is always a moment** (the owner, 2027-01-02). That there is a `date` too, a day with no time, is **superseded**. Days,
+  hours and time zones are only for [`times`](MODULES.md#times), and for a module that reads them in a message. In a rule a
+  moment is only there or missing, and only a reference can give it.
+- **[`timer`](MODULES.md#timer) gives values whose kind nobody knows until the rule runs,** as another rule or a person chose them.
+  So they can be used anywhere that one of their kinds could be, but for `at`, `message` and `thread`. One of the wrong kind is
+  found as the rule runs: the step does nothing, or the rule ends there, and it is logged.
 - **A value may be missing,** as when a message has no order number, or the module failed. An action with a missing
   value for any argument is skipped, and the rule goes on.
 
 **What an action acts on is a constant you picked, or a reference that core made.** Text from a message is never an ID,
 even if it looks like one, as a stranger can write most of it. Three things from a message go further, each within
-limits: a **date** may set [a timer](#timers), a value may be [stored as a tag](#tags), and
+limits: a **time** may set [a timer](#timers), a value may be [stored as a tag](#tags), and
 any may decide whether an `if` holds.
 
 ### Conditions
@@ -486,7 +497,7 @@ use it for anything, and [doesn't stop a risky one](#what-core-doesnt-stop).
 | `unlabelThread` | `thread` | `label` | The same | **Takes off only one that a rule put on** | Yes |
 | [`moveThread`](#when-your-rule-moves-a-thread) | `thread` | `place`. **It [cancels the thread's timer](#moving-a-thread-cancels-its-timer)** | The first that can be done decides | A rule for a later message or time can move it again | Yes, if still in `inbox` |
 | [`setThread`](#marking-a-thread-read-or-unread) | `thread` | `read`: `true` or `false`. Only in `time.comes` and `thread.moved` | The first decides | What you mark in the same change stands | Yes |
-| [`setTimer`](#timers) | `thread` | `at`, and perhaps `next`. **A [later move cancels it](#moving-a-thread-cancels-its-timer)** | The first that can be done decides | A rule for a later message or time can set another | Yes, with the move, or [for `thread.moved`](#making-one) |
+| [`setTimer`](#timers) | `thread` | `at`, and up to 10 of the rule's own, which [`timer`](MODULES.md#timer) gives back. **A [later move cancels it](#moving-a-thread-cancels-its-timer)** | The first that can be done decides | One set in the same change as a move stands. A rule for a later message or time can set another | Yes, with the move, or [for `thread.moved`](#making-one) |
 | [`summariseThread`](#summaries) | `thread` | `summariser`. With `summariser=text`, `text` | `none` wins. Otherwise the first decides | – | Yes |
 | [`addMessage`](#adding-a-message) | `thread` | `type`, `text` | Each adds its own, up to 2 | One you deleted or finished stays so | Yes, one a thread |
 | [`finishMessages`](#finishing-messages) | `thread` | `rule`: this one or another | All its [open](ORGANISING.md#messages-to-be-done) ones are finished, up to 2 | One you wrote, changed or reopened stays open | No |
@@ -728,62 +739,90 @@ rule newsletters "Newsletters"
 
 ### Timers
 
-**A thread has at most one timer:** when it comes, `thread.timer`, and perhaps the place to go to then, `thread.next`
-(the owner, 2026-12-29). `setTimer` sets it, and so can you, by hand. This archives a login code after an hour:
+**A thread has at most one timer:** a moment, and some values for the rules that run then. `setTimer` sets it, and so can you, by
+hand. When the time comes, [the rules for `time.comes`](#when-its-time-comes) run and decide what happens (the owner, 2027-01-02).
+This puts a newsletter away after a week, at the hour when your day starts:
 
 ```text
-rule codes "Login codes"
+when message.arrives
+
+rule newsletter "Newsletter"
   run message message=trigger.message
-  if message.subject contains ["verification code"]
-  run dates from=trigger.now plusHours=1
-  moveThread thread=message.thread place=now
-  setTimer thread=message.thread at=dates.time next=archive
-  notify message=trigger.message phone=true
+  if message.subject contains ["newsletter"]
+  run account
+  run times from=trigger.now plusDays=7 atHour=account.dayStartsAt timeZone=account.timeZone
+  setTimer thread=message.thread at=times.time next=archive what="newsletter" extraWeek=false
+
+when time.comes
+
+rule old-newsletter "Newsletter's time"
+  run timer thread=trigger.thread
+  if timer.what is ["newsletter"]
+  moveThread thread=trigger.thread place=timer.next
 ```
 
-- **`at` is a moment, or a date,** which means [the start of that day](ORGANISING.md#when-a-day-starts): 7 am in the
-  account's time zone, unless you change it.
-- **`next` is optional, and any place.** The starting rule ["Its time"](#the-starting-rules) moves the thread there.
-- **Setting a timer replaces the one there was.** In one run of a list, the first rule to set it decides.
+- **`at` is a moment, and nothing else** (the owner, 2027-01-02). [`times`](MODULES.md#times) works it out, with all that there is to
+  know of days and time zones, and [`account`](MODULES.md#account) gives your zone and hour.
+- **`setTimer` does something only with `thread` and `at`.** Any other argument is the rule's own, and [the module
+  `timer`](MODULES.md#timer) gives it back later under the same name.
+- **`next` is one of those, and nothing special to core.** Only the starting rule ["Its time"](#the-starting-rules) reads it, and moves
+  the thread there.
+- **A rule can give up to 10 of its own.** Each is text of up to 500 characters, a number, `true` or `false`, the ID of a place or
+  label, or a reference to such a value. All the texts together have up to 2,500 characters, so that a page of threads fits in a
+  reply. None can be named `thread`, `at` or `by`.
+- **If any of them is missing when the rule runs, there is no timer,** as for [every action](#values).
+- **A misspelt name isn't refused,** in `setTimer` or after `timer.`, as core can't know which names other rules use. What has that
+  name is missing.
+- **Setting a timer replaces the one there was.** In one run of a list, the first rule that can set it decides.
+- **One that you set by hand in the same change as a move stands,** and no rule for `thread.moved` sets another.
 - **It can come up to an hour late.** One that is already past comes within the hour. One more than 400 days ahead isn't
-  set (proposed).
+  set, and then a rule below can set one.
+- **It keeps who set it,** `by`: you, or the rule.
 
-**So far** (6.12), a person can set a timer, change it and clear it, [in `threads:modify`](PROTOCOL.md#calls), and rules can't yet.
-The owner agreed on 2027-01-01 that:
+**By hand,** [`threads:modify`](PROTOCOL.md#calls) takes the same, and every thread that core gives a client has its timer, with `by`:
+
+```json
+{ "at": "2027-01-08T18:00:00Z", "values": { "next": { "id": "archive" }, "what": "newsletter" } }
+```
 
 - **A thread in any place can have one,** as what it does is a function of the rules. Only `day`
   [needs one](ORGANISING.md#labels), and only for a move by hand. Clearing that of a thread in `day` leaves it there.
-- **It is a day,** and not a moment yet. `next` is always `now`. It is stored with the timer, so that a choice can come later. Both
-  come with the timers that rules set (6.20).
 - **It is at most 400 days ahead,** or the call is refused. It can have passed, so that an undo that is late still works, and then it
   comes within the hour.
-- **When the day comes,** [the rules for `time.comes` run](#when-its-time-comes) (6.25).
+- **A client that sets one for "Its time" gives `next`.** Without it, and with only the starting rules, the thread stays where it is
+  when its time comes.
 
-**Putting a thread off is two steps:** move it to `day`, and set a timer to bring it back. The date may come from the
-message (the owner, 2026-12-28):
+**Superseded** (the owner, 2027-01-02, in 6.20): that a timer set by hand is a day, that `next` is a part of every timer and always
+`now` if you set it (both 6.12), that `setTimer` takes a date, and that the module `dates` works one out.
+
+**Putting a thread off is two steps:** move it to `day`, and set a timer to bring it back. The time may come from the
+message (the owner, 2026-12-28). No module reads one from there yet, so this waits for the first [that
+does](MODULES.md#plugins-from-other-repos):
 
 ```text
-  run dates as pay from=bill.due daysBefore=3 now=trigger.now within=60
-  if pay.day exists
+  run times from=bill.due plusDays=-3 atHour=account.dayStartsAt timeZone=account.timeZone
+  if times.time exists
   moveThread thread=message.thread place=day
-  setTimer thread=message.thread at=pay.day next=now
+  setTimer thread=message.thread at=times.time next=now
 ```
 
-- **A stranger's date needs a limit** (proposed). Given `now`, the `dates` module gives nothing for a day that isn't
-  after today, or is more than `within` days ahead: 60 unless the rule says otherwise.
-- **So the `if` comes before the move.** Then a bad or missing date leaves the message where you will see it. A module
+- **A stranger's time needs a limit** (proposed). It isn't to be used if it has passed, or is more than 60 days ahead unless the
+  rule says otherwise. `times` has no such arguments yet. They come with the first module that reads a time from a message.
+- **So the `if` comes before the move.** Then a bad or missing time leaves the message where you will see it. A module
   leaves out a date it isn't sure of, such as 3/4.
-- **"In two weeks"** is `from=message.arrived plusDays=14`.
+- **"In two weeks"** is `from=trigger.now plusDays=14`.
 
 #### Moving a thread cancels its timer
 
 **This is the one thing here that happens without being asked for** (the owner, 2026-12-29). Without it, a bill put off
 to Friday, that you deal with and archive on Wednesday, would pop back on Friday. In full:
 
-- **When a thread's place changes, its timer goes, with its `next`.** It makes no difference who moved it: you, a rule
+- **When a thread's place changes, its timer goes, with all its values.** It makes no difference who moved it: you, a rule
   in any list, or "Its time".
 - **Unless the same run of the list sets one.** Then the thread has that one, whichever step came first. By hand, the
   same goes for a timer in the same request as the move.
+- **In that run, a rule below a move finds no timer,** or the one that the run has set. `time.comes` is [the
+  exception](#when-its-time-comes).
 - **Moving a thread to the place it is already in changes nothing,** so its timer stays.
 - **A new message doesn't cancel it,** unless a rule such as "Answers" or "Back again" moves the thread. So a login
   code's thread in `now` is archived after its hour, whatever has arrived since.
@@ -794,12 +833,14 @@ to Friday, that you deal with and archive on Wednesday, would pop back on Friday
 
 #### When its time comes
 
-**When a thread's timer comes, the `time.comes` list runs for that thread, once** (the owner, 2026-12-29). `thread.next` is
-still there for its rules to read, and `thread.timer` is to come with 6.20. Built in 6.25 (the owner, 2027-01-01):
+**When a thread's timer comes, the `time.comes` list runs for that thread, once** (the owner, 2026-12-29). Built in 6.25 (the
+owner, 2027-01-01):
 
+- **[`timer`](MODULES.md#timer) gives the timer that came,** in the whole run, whatever a rule above has moved or set (6.20). That
+  `thread.next` has the place to go to is **superseded**.
 - **The function `clock` starts each hour,** and puts a message on the queue `work` for each account. The function `jobs`
   takes those. It looks for that account's threads with [a query for what is
-  due](DATA-MODEL.md#account-rows-settings-log-and-jobs), the oldest day first, and never a scan. What an outage left behind is
+  due](DATA-MODEL.md#account-rows-settings-log-and-jobs), the oldest first, and never a scan. What an outage left behind is
   found too.
 - **Each thread is a commit of its own,** which carries out the rules and removes the timer, even if none moved the thread,
   unless one set another. So to do a job twice does nothing the second time. A thread whose timer was changed meanwhile is left alone.
@@ -828,17 +869,19 @@ rule archived-is-read "Archived is read"
 ```
 
 **So a rule, and not a client, decides that archiving marks as read.** What a rule of yours archives stays unread, as you may not
-have seen it. This other starting rule is why trash and spam are emptied. It waits for timers by rule (6.20):
+have seen it. This other starting rule is why trash and spam are emptied. It comes with 9.1, as what it is for does:
 
 ```text
 rule keep-30 "Keep for 30 days"
   run thread thread=trigger.thread
   if thread.place is ["trash", "spam"]
   if thread.timer missing
-  run dates from=trigger.now plusDays=30
-  setTimer thread=trigger.thread at=dates.time
+  run account
+  run times from=trigger.now plusDays=30 timeZone=account.timeZone
+  setTimer thread=trigger.thread at=times.time
 ```
 
+- **`thread.timer` only says whether there is one.** [`timer`](MODULES.md#timer) has the rest (6.20).
 - **The move has happened,** and cancelled the timer unless one was set with it. No rule here can stop it, but one may
   move the thread again.
 - **It runs after the other list, and [after everything](#after-everything),** and sees only where the thread ended up.
@@ -872,8 +915,9 @@ rule keep-newsletters "Keep newsletters for 90 days"
   if thread.place is archive
   if thread.labels contains lb_newsletters
   if thread.timer missing
-  run dates from=trigger.now plusDays=90
-  setTimer thread=trigger.thread at=dates.time
+  run account
+  run times from=trigger.now plusDays=90 timeZone=account.timeZone
+  setTimer thread=trigger.thread at=times.time
 
 when time.comes
 
@@ -1105,10 +1149,12 @@ The handler relies on none of these to be safe. They catch mistakes. A rule is r
 - a value is given neither by a `run` or `joinThread` above it, in the same rule, nor by [its trigger](#order-and-stop)
 - a module isn't there. One that [is off](MODULES.md#turning-a-plugin-off) is no reason to refuse
 - a `run` or an action has an argument it doesn't take, lacks one it needs, or is given the wrong kind
-- an ID isn't of the kind that is wanted there, such as a rule's ID in `label`. A date or a moment goes only in `at`,
+- an ID isn't of the kind that is wanted there, such as a rule's ID in `label`. A moment goes only in `at`,
   or in a module's argument of that kind
 - an action's `message` or `thread` is anything but [what it may act on](#order-and-stop), where that can be told
-- it moves a thread to `day` and sets no timer (proposed)
+- it gives `setTimer` [more of its own](#timers) than it can have, or under a name that isn't written as one or means something
+  else (6.20). That a rule can't move a thread to `day` without setting a timer is **superseded**: that isn't a mistake in how it
+  is written
 - a list is compared with anything but `contains`, `containsNot`, `exists`, `missing`, `startsWith` or `endsWith`, or
   `atLeast` is given anything but a number
 - `startsWith` or `endsWith` is given a value that isn't text, a choice, an address or a list of addresses or texts, or is
@@ -1132,13 +1178,12 @@ Until later steps:
 - an `about` can only be a reference to one that a module gave. Comparing one with anything is `wrongKind` (5.8).
 - the ID of a thread only has to be written as one is, wherever a thread can go: in `joinThread`, which also takes `new`, in
   the other actions, in `run thread` and in an `if` (6.18). It isn't checked that the thread is there.
-- `moveThread` takes the ID of any place but `day`, which needs a timer, until 6.20. Of the places by reference it takes only
-  `thread.next`, which is never `day` (6.25). Any other is refused, as that could be. Comparing with `day` is fine.
+- `moveThread` takes any place, by its ID or by reference (6.20). That it takes any but `day` is **superseded**.
 - `label` takes `flagged` or the ID of a label of your own. It isn't checked that it is there: if not, the rule has the `problem`
   [`labelDeleted`](#turning-a-rule-off).
 - every value in an `if` has to be of the kind that it is compared with, such as a number with a number.
 - a rule has at most 10,000 bytes as JSON, as each message that comes in reads them all.
-- the checks for tags, timers, adding and finishing messages, summaries, notifying, deleting and holding come with those.
+- the checks for tags, adding and finishing messages, summaries, notifying, deleting and holding come with those.
 
 **A change that has no steps isn't checked again, but for its name and size,** unless it turns the rule on.
 
@@ -1227,8 +1272,8 @@ reading](#how-rules-are-shown-here):
 | | Out of Spam (proposed) | `run` message; `run` thread, `thread=message.thread`; `if` `message.type` is email; `if` `thread.place` is spam; `moveThread thread=message.thread place=inbox` |
 | | New thread of yours | `run` message; `run` thread, `thread=message.thread`; `if` `thread.isNew` is true; `moveThread thread=message.thread place=now` |
 | | Summarise what you write | As "Summarise" |
-| `time.comes` | Emptying | `run` thread, `thread=trigger.thread`; `if` `thread.place` is `["trash", "spam"]`; `if` `thread.next` missing; [`deleteForGood thread=trigger.thread`](#deleting-for-good); `stop` |
-| | Its time | `run` thread, `thread=trigger.thread`; `if` `thread.next` exists; `moveThread thread=trigger.thread place=thread.next` |
+| `time.comes` | Emptying | `run` thread, `thread=trigger.thread`; `if` `thread.place` is `["trash", "spam"]`; `run` timer, `thread=trigger.thread`; `if` `timer.next` missing; [`deleteForGood thread=trigger.thread`](#deleting-for-good); `stop` |
+| | Its time | `run` timer, `thread=trigger.thread`; `if` `timer.next` exists; `moveThread thread=trigger.thread place=timer.next` |
 | | Notify when it's back | `run` thread, `thread=trigger.thread`; `if` `thread.place` is now; `notify thread=trigger.thread phone=true` |
 | `thread.moved` | Archived is read (6.26) | [Above](#after-a-thread-moves) |
 | | Keep for 30 days | [Above](#after-a-thread-moves) |
@@ -1252,7 +1297,8 @@ reading](#how-rules-are-shown-here):
 - **"Emptying" or "Keep for 30 days":** nothing in `trash` or `spam` is deleted.
 - **"Where you wrote it":** each reply and note you write starts a thread of its own.
 - **"Its time":** a thread in `day`, or any with a timer, stays where it is, and the timer goes. An account from before 6.25 that
-  has its own copy of the rules doesn't have this rule until somebody [adds it](#when-starting-rules-change).
+  has its own copy of the rules doesn't have this rule until somebody [adds it](#when-starting-rules-change). One that has it from before 6.20 has a copy
+  that reads `thread.next`, which isn't there any more. So nothing comes back until that copy is changed for the new one.
 - **"Archived is read":** a thread that you archive stays unread, if it was. As for "Its time", an account from before 6.26 has
   to add it.
 - **"Out of Spam":** when you answer something in `spam`, the thread stays there, and is deleted with your answer in it.

@@ -62,20 +62,14 @@ func TestThePlaces(t *testing.T) {
 }
 
 func TestTimers(t *testing.T) {
-	var need, after []string
+	var need []string
 	for _, l := range BuiltIn {
 		if NeedsTimer(l.ID) {
 			need = append(need, l.ID)
 		}
-		if l.AfterTimer {
-			after = append(after, l.ID)
-		}
 	}
 	if !slices.Equal(need, []string{"day"}) || NeedsTimer("nowhere") {
 		t.Errorf("%q need a timer", need)
-	}
-	if !slices.Equal(after, []string{"now"}) || AfterTimer() != "now" || !IsPlace(AfterTimer()) {
-		t.Errorf("threads go to %q after a timer", after)
 	}
 }
 
@@ -109,6 +103,9 @@ func TestTheCodeNamesNoOtherPlace(t *testing.T) {
 				return err
 			}
 			ast.Inspect(parsed, func(node ast.Node) bool {
+				if named, ok := node.(*ast.ValueSpec); ok && named.Names[0].Name == "TriggerNow" {
+					return false // it is a moment, and not the place
+				}
 				literal, ok := node.(*ast.BasicLit)
 				if !ok || literal.Kind != token.STRING {
 					return true

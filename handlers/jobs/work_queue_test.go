@@ -16,6 +16,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit/committest"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/modify"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/rules"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/threads/threadstest"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/queue"
 )
@@ -80,8 +81,12 @@ func TestTheJobBringsThreadsBack(t *testing.T) {
 		return *results[0].Thread
 	}
 	due, other := w.Store(contract.Content{}, nil).ThreadID, w.Store(contract.Content{}, nil).ThreadID
-	change("k1", modify.Change{Thread: due, Place: "day", Day: "2026-12-31"})
-	change("k2", modify.Change{Thread: other, Place: "day", Day: time.Now().AddDate(0, 0, 3).Format(time.DateOnly)})
+	until := func(at time.Time) *lists.Timer {
+		timer, _ := lists.NewTimer(at, lists.ByYou, map[string]any{"next": rules.ID("now")}, time.Now())
+		return timer
+	}
+	change("k1", modify.Change{Thread: due, Place: "day", Timer: until(time.Now().Add(-time.Second))})
+	change("k2", modify.Change{Thread: other, Place: "day", Timer: until(time.Now().Add(time.Hour))})
 
 	h, heard := newHandler(t)
 	limits := caller{config: dynamotest.New(t, limited(table)).Config()}

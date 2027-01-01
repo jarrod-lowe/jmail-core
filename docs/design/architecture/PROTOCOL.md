@@ -19,7 +19,7 @@ All under `/v1/accounts/{acct}` except the first five.
 | `GET /threads?list=&before=&at=&fields=` | A page of any [label](ORGANISING.md#labels), places included, newest first. `at` is a date or a position |
 | `GET /threads/{id}?before=&fields=&content=` | The thread and its messages, newest first, 50 at a time. `content=auto` includes the bodies of the latest message and the newest unread ones, up to 5 in all. On an older page that is only unread ones |
 | `GET /messages/{id}/content/{version}` | One body. A version never changes, so a client fetches it once. Only the one that the message has now is there |
-| `POST /threads:modify` | Labels to put on and take off, [`timer`](RULES.md#timers) with a `day`, or `clearTimer`, read, "still wanted", ["later"](CLIENT-NEEDS.md#left-for-later) on up to 100 threads. **Putting on a place is a move,** and says [what the client had seen](ORGANISING.md#moving-a-thread-that-has-just-changed), in `arrived`. **[It cancels the thread's timer](RULES.md#moving-a-thread-cancels-its-timer), unless the same call sets one.** So an undo sends back both the place and the timer. Moving to `day` needs one in the same call. Later a timer can be a moment too, with a `next`. A result for each |
+| `POST /threads:modify` | Labels to put on and take off, [`timer`](RULES.md#timers), with `at` and `values`, or `clearTimer`, read, "still wanted", ["later"](CLIENT-NEEDS.md#left-for-later) on up to 100 threads. **Putting on a place is a move,** and says [what the client had seen](ORGANISING.md#moving-a-thread-that-has-just-changed), in `arrived`. **[It cancels the thread's timer](RULES.md#moving-a-thread-cancels-its-timer), unless the same call sets one.** So an undo sends back both the place and the timer. Moving to `day` needs one in the same call. A result for each |
 | `POST /messages:modify` | [Read state](DATA-MODEL.md#read-state) of single messages of one thread, up to 100. **So far** (5.6) that is all it does. Later also [`done`](ORGANISING.md#messages-to-be-done) on one of a type with `untilDone`. Core records who and when, and a message comes back with `done` as `by`, which is `you` or a rule's ID, and `at` |
 | `POST /threads:delete` | [Delete for good](DATA-MODEL.md#deleting-for-good) |
 | `POST /search` | See [below](#search) |
@@ -267,9 +267,9 @@ doesn't know.
 | `why` | |
 | --- | --- |
 | `missing`, `empty` | It has to be there, or there has to be something in it. `missing` at a step's `args` is for an action that needs at least one of several |
-| `malformed` | It isn't in one of the forms that there are, or isn't written as an ID of that kind is |
+| `malformed` | It isn't in one of the forms that there are, or isn't written as an ID of that kind, or a name, is |
 | `tooLong`, `tooMany` | It is over a limit |
-| `reserved`, `taken` | The ID means something else to core, or another rule has it. `taken` is a 409 |
+| `reserved`, `taken` | The ID means something else to core, or the name of [an argument of the rule's own](RULES.md#timers) does, or another rule has the ID. `taken` is a 409 |
 | `unknownEvent` | No rules run on that event yet |
 | `unknownModule`, `unknownAction`, `unknownComparison` | There is none of that name, or [rules for that event](RULES.md#what-a-rule-can-be-made-of) can't use it |
 | `unknownArgument` | The module or the action doesn't take it |
@@ -278,7 +278,6 @@ doesn't know.
 | `notThere` | It is the ID of nothing that can be there, or a choice that there isn't, such as a `senderKind`. For a `position`, no other rule of the list has it. For a `from`, no starting rule has it |
 | `notCurrent` | The starting rule has another version now |
 | `needsReference` | It is the ID of a message, and has to be a value that a step above or the event gives |
-| `needsTimer` | Nothing can be moved to that place without a timer, and no rule can set one yet |
 
 The statuses so far:
 

@@ -25,11 +25,7 @@ func (h *Handler) Work(ctx context.Context, m queue.Message[Job], caller limits.
 	if err != nil {
 		return err
 	}
-	due, err := timers.New(dynamodb.NewFromConfig(config), h.table, m.Body.Account, h.listeners(config))
-	if err != nil {
-		return err
-	}
-	done, err := due.Come(ctx)
+	done, err := timers.New(dynamodb.NewFromConfig(config), h.table, m.Body.Account, h.listeners(config)).Come(ctx)
 	if done > 0 {
 		slog.InfoContext(ctx, "the time of some threads has come", "threads", done)
 	}

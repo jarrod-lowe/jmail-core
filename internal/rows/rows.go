@@ -174,12 +174,12 @@ func VectorsKey(account string, at time.Time) Item {
 // DuePartition is the partition key of the timers of an account's threads.
 func DuePartition(account string) string { return "A#" + account + "#DUE" }
 
-// DueDay is what the sort key of a timer for a day starts with, before the day, a # and the thread.
-const DueDay = "day#"
+// DueAt is what the sort key of a timer starts with, before the Position of its thread at the time when it comes.
+const DueAt = "at#"
 
-// DueKey is the key of the row that says which day a thread's timer comes. They sort by the day, such as 2027-01-08.
-func DueKey(account, day, thread string) Item {
-	return Item{PK: Text(DuePartition(account)), SK: Text(DueDay + day + "#" + thread)}
+// DueKey is the key of the row that says when a thread's timer comes. They sort by that time, which can't be before 1970.
+func DueKey(account string, at time.Time, thread string) Item {
+	return Item{PK: Text(DuePartition(account)), SK: Text(DueAt + Position(at, thread))}
 }
 
 // LabelsPartition is the partition key of the labels that an account made.

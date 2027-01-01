@@ -10,6 +10,7 @@ package smoke_test
 import (
 	"crypto/rand"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -22,8 +23,9 @@ import (
 )
 
 type timer struct {
-	Day  string `json:"day"`
-	Next string `json:"next"`
+	At     time.Time      `json:"at"`
+	By     string         `json:"by"`
+	Values map[string]any `json:"values"`
 }
 
 type modifiedThreads struct {
@@ -291,13 +293,14 @@ func TestCoreModifyThreadsPutsLabelsOn(t *testing.T) {
 	isNotFound(t, "the list of no such label", loggedIn(t).ListThreads(listOf(madeup.Account, noLabel)))
 }
 
-// A thread is put off until a day, and then another. Moving it clears the day, an undo brings that back, and so it ends with
-// none, in the inbox.
+// A thread is put off until a moment, and then another, with values of the caller's own. Moving it clears the timer, an undo
+// brings that back, and so it ends with none, in the inbox.
 func TestCoreModifyThreadsPutsOneOff(t *testing.T) {
 	stored := storeMessage(t)
 	seen := arrivedOf(t, stored.ThreadID)
 	before := startup(t).Accounts[0].Totals.Inbox
-	change := func(what string, fields map[string]any, place, day string) {
+	values := map[string]any{"next": map[string]any{"id": "now"}, "what": "made up", "days": 7.0, "again": false}
+	change := func(what string, fields map[string]any, place string, at time.Time) {
 		t.Helper()
 		fields["id"] = stored.ThreadID
 		if fields["place"] != nil {
@@ -310,28 +313,34 @@ func TestCoreModifyThreadsPutsOneOff(t *testing.T) {
 			t.Fatalf("%s: the status is %d, or the thread didn't change", what, reply.Status)
 		}
 		thread := got.Threads[0].Thread
-		if thread.Place != place || (thread.Timer != nil) != (day != "") || day != "" && *thread.Timer != (timer{day, "now"}) {
-			t.Errorf("%s: the thread isn't in %s, or its timer isn't %q", what, place, day)
+		if thread.Place != place || (thread.Timer != nil) != !at.IsZero() {
+			t.Fatalf("%s: the thread isn't in %s, or whether it has a timer isn't %t", what, place, !at.IsZero())
+		}
+		if got := thread.Timer; got != nil && (!got.At.Equal(at) || got.By != "you" || !reflect.DeepEqual(got.Values, values)) {
+			t.Errorf("%s: its timer is for %s, by %s, with %v", what, got.At, got.By, got.Values)
 		}
 		if inList(t, "day", stored.ThreadID) != (place == "day") {
 			t.Errorf("%s: whether the list has the thread isn't %t", what, place == "day")
 		}
 	}
-	in := func(days int) string { return time.Now().UTC().AddDate(0, 0, days).Format(time.DateOnly) }
-	until := func(day string) map[string]any { return map[string]any{"day": day} }
+	in := func(days int) time.Time { return time.Now().UTC().AddDate(0, 0, days).Truncate(time.Second) }
+	until := func(at time.Time) map[string]any {
+		return map[string]any{"at": at.Format(time.RFC3339), "values": values}
+	}
+	week, later, none := in(7), in(8), time.Time{}
 	defer func() { // it isn't a Cleanup, as no request can be made in one
 		back := map[string]any{"id": stored.ThreadID, "place": "inbox", "arrived": seen, "clearTimer": true}
 		if reply := loggedIn(t).ModifyThreads(marking(madeup.Account, rand.Text(), back)); reply.Status != http.StatusOK {
 			t.Errorf("the thread may still have a timer: the status is %d", reply.Status)
 		}
 	}()
-	change("put off", map[string]any{"place": "day", "timer": until(in(7))}, "day", in(7))
-	change("another day", map[string]any{"timer": until(in(8))}, "day", in(8))
-	change("moved", map[string]any{"place": "archive", "read": false}, "archive", "") // or a rule can mark it read
-	change("undone", map[string]any{"place": "day", "timer": until(in(8))}, "day", in(8))
-	change("back", map[string]any{"place": "inbox"}, "inbox", "")
-	change("in the inbox", map[string]any{"timer": until(in(7))}, "inbox", in(7))
-	change("cleared", map[string]any{"clearTimer": true}, "inbox", "")
+	change("put off", map[string]any{"place": "day", "timer": until(week)}, "day", week)
+	change("another day", map[string]any{"timer": until(later)}, "day", later)
+	change("moved", map[string]any{"place": "archive", "read": false}, "archive", none) // or a rule can mark it read
+	change("undone", map[string]any{"place": "day", "timer": until(later)}, "day", later)
+	change("back", map[string]any{"place": "inbox"}, "inbox", none)
+	change("in the inbox", map[string]any{"timer": until(week)}, "inbox", week)
+	change("cleared", map[string]any{"clearTimer": true}, "inbox", none)
 	if now := startup(t).Accounts[0].Totals.Inbox; now != before {
 		t.Errorf("the inbox's total is off by %d, and its unread by %d", now.Total-before.Total, now.Unread-before.Unread)
 	}

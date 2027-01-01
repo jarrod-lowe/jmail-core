@@ -61,7 +61,7 @@ type ErrorField struct {
 	// action that needs at least one of several
 	// - `malformed`: it isn't in one of the forms that there are
 	// - `tooLong` and `tooMany`: it is over a limit
-	// - `reserved`: the ID means something else to core, and `taken`: another rule has it
+	// - `reserved`: the ID means something else to core, or the name of an argument does, and `taken`: another rule has the ID
 	// - `unknownEvent`: no rules run on that event yet
 	// - `unknownModule`, `unknownAction`, `unknownComparison`: there is none of that name, or rules for that event can't use it
 	// - `unknownArgument`: the module or the action doesn't take it
@@ -71,7 +71,6 @@ type ErrorField struct {
 	// rule of the list has it. For a `from`, no default rule has it
 	// - `notCurrent`: the default rule has another version now
 	// - `needsReference`: it is an ID, and has to be a value that a step above or the event gives
-	// - `needsTimer`: nothing can be moved to that place without a timer, and no rule can set one yet
 	Why *string `json:"why,omitzero"`
 }
 

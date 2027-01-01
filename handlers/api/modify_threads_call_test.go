@@ -121,18 +121,33 @@ func TestModifyThreadsRefusesWhatIsWrong(t *testing.T) {
 		"a list":          {"k", moveTo(madeUpThread, "unread"), `{"in":"body","name":"/threads/0/place"}`},
 		"it needs a day":  {"k", moveTo(madeUpThread, "day"), `{"in":"body","name":"/threads/0/place"}`},
 		"and has none":    {"k", strings.Replace(moveTo(madeUpThread, "day"), `}`, `,"clearTimer":true}`, 1), `{"in":"body","name":"/threads/0/place"}`},
-		"both of a timer": {"k", timing(`"timer":{"day":"2027-01-08"},"clearTimer":true`), `{"in":"body","name":"/threads/0/clearTimer"}`},
+		"both of a timer": {"k", timing(`"timer":{"at":"2027-01-08T18:00:00Z"},"clearTimer":true`), `{"in":"body","name":"/threads/0/clearTimer"}`},
 		"clears nothing":  {"k", timing(`"clearTimer":false`), `{"in":"body","name":"/threads/0"}`},
-		"no such day":     {"k", timing(`"timer":{"day":"2027-02-29"}`), `{"in":"body","name":"/threads/0/timer/day"}`},
-		"a moment":        {"k", timing(`"timer":{"day":"2027-01-08T05:00:00Z"}`), `/threads/0/timer/day`},
-		"too far ahead":   {"k", timing(`"timer":{"day":"` + inDays(402) + `"}`), `{"in":"body","name":"/threads/0/timer/day"}`},
-		"no day":          {"k", timing(`"timer":{}`), `/threads/0/timer`},
-		"where it goes":   {"k", timing(`"timer":{"day":"2027-01-08","next":"now"}`), `/threads/0/timer`},
+		"no such day":     {"k", timing(`"timer":{"at":"2027-02-29T18:00:00Z"}`), `/threads/0/timer/at`},
+		"only a day":      {"k", timing(`"timer":{"at":"2027-01-08"}`), `/threads/0/timer/at`},
+		"elsewhere":       {"k", timing(`"timer":{"at":"2027-01-08T18:00:00+13:00"}`), `/threads/0/timer/at`},
+		"too far ahead":   {"k", timing(`"timer":{"at":"` + inDays(401) + `"}`), `{"in":"body","name":"/threads/0/timer/at"}`},
+		"before 1970":     {"k", timing(`"timer":{"at":"1969-12-31T23:59:59Z"}`), `{"in":"body","name":"/threads/0/timer/at"}`},
+		"no time":         {"k", timing(`"timer":{"values":{}}`), `/threads/0/timer`},
+		"the old way":     {"k", timing(`"timer":{"day":"2027-01-08"}`), `/threads/0/timer`},
+		"where it goes":   {"k", timing(`"timer":{"at":"2027-01-08T18:00:00Z","next":{"id":"now"}}`), `/threads/0/timer`},
+		"a list as value": {"k", valued(`"what":["a"]`), `{"in":"body","name":"/threads/0/timer/values/what"}`},
+		"no value":        {"k", valued(`"what":null`), `{"in":"body","name":"/threads/0/timer/values/what"}`},
+		"two wrong":       {"k", valued(`"a/b":1,"at":1`), `[{"in":"body","name":"/threads/0/timer/values/a~1b"},{"in":"body","name":"/threads/0/timer/values/at"}]`},
+		"a name too long": {"k", valued(`"` + strings.Repeat("a", 41) + `":1`), `/threads/0/timer/values/aaaa`},
+		"a long text":     {"k", valued(`"what":"` + strings.Repeat("a", 501) + `"`), `{"in":"body","name":"/threads/0/timer/values/what"}`},
+		"a large number":  {"k", valued(`"what":1e126`), `{"in":"body","name":"/threads/0/timer/values/what"}`},
+		"no such ID":      {"k", valued(`"next":{"id":"nowhere"}`), `{"in":"body","name":"/threads/0/timer/values/next"}`},
+		"an ID too long":  {"k", valued(`"next":{"id":"lb_` + strings.Repeat("a", 30) + `"}`), `{"in":"body","name":"/threads/0/timer/values/next"}`},
+		"more than an ID": {"k", valued(`"next":{"id":"now","name":"a"}`), `{"in":"body","name":"/threads/0/timer/values/next"}`},
+		"a reference":     {"k", valued(`"next":{"ref":"timer.next"}`), `{"in":"body","name":"/threads/0/timer/values/next"}`},
+		"too much text":   {"k", valued(sixOf(strings.Repeat("a", 500))), `{"in":"body","name":"/threads/0/timer/values"}`},
+		"eleven values":   {"k", valued(`"a":1,"b":1,"c":1,"d":1,"e":1,"f":1,"g":1,"h":1,"i":1,"j":1,"k":1`), `/threads/0/timer/values`},
 		"a thread twice":  {"k", `{"threads":[` + ids[0] + `,` + ids[1] + `,` + ids[0] + `]}`, `{"in":"body","name":"/threads/2/id"}`},
 		"no threads":      {"k", `{"threads":[]}`, `/threads`},
 		"101 threads":     {"k", `{"threads":[` + strings.Join(ids, ",") + `]}`, `/threads`},
 		"less than none":  {"k", `{"threads":[{"id":"` + madeUpThread + `","read":true,"arrived":-1}]}`, `/threads/0/arrived`},
-		"the old way":     {"k", `{"threads":[{"id":"` + madeUpThread + `","read":true,"seen":"` + storedAt + `"}]}`, `{"in":"body","name":"/threads/0"}`},
+		"the older way":   {"k", `{"threads":[{"id":"` + madeUpThread + `","read":true,"seen":"` + storedAt + `"}]}`, `{"in":"body","name":"/threads/0"}`},
 		"no such field":   {"k", `{"threads":[{"id":"` + madeUpThread + `","read":false,"flagged":true}]}`, `{"in":"body","name":"/threads/0"}`},
 	} {
 		if reply := change(t, caller, "a1", tc.key, tc.body); reply.Status != http.StatusBadRequest || !strings.Contains(reply.Body, tc.place) {
@@ -146,19 +161,23 @@ func timing(change string) string {
 	return fmt.Sprintf(`{"threads":[{"id":%q,%s}]}`, madeUpThread, change)
 }
 
-// inDays is the day, in UTC, that is so many after today.
-func inDays(days int) string { return time.Now().UTC().AddDate(0, 0, days).Format(time.DateOnly) }
+// valued is that with a timer that has these values.
+func valued(values string) string {
+	return timing(`"timer":{"at":"2027-01-08T18:00:00Z","values":{` + values + `}}`)
+}
 
-func TestTheDaysOfATimer(t *testing.T) {
-	now := time.Date(2026, 12, 31, 23, 0, 0, 0, time.UTC) // it is 2027 already in New Zealand
-	for day, want := range map[string]bool{
-		"2027-01-01": true, "2026-12-31": true, "2020-02-29": true, "2028-02-05": true, // 400 days after 2027-01-01
-		"2028-02-06": false, "2027-02-29": false, "2027-1-8": false, "": false, "tomorrow": false,
-	} {
-		if canBeDay(day, now) != want {
-			t.Errorf("%q: whether it can be isn't %t", day, want)
-		}
+// sixOf is six values that are this text.
+func sixOf(text string) string {
+	values := make([]string, 6)
+	for n := range values {
+		values[n] = fmt.Sprintf(`"v%d":%q`, n, text)
 	}
+	return strings.Join(values, ",")
+}
+
+// inDays is the time that is so many days from now.
+func inDays(days int) string {
+	return time.Now().UTC().AddDate(0, 0, days).Format("2006-01-02T15:04:05.000Z")
 }
 
 // A timer is set with a move, changed and cleared, and the reply and the lists say so.
@@ -166,7 +185,7 @@ func TestModifyThreadsPutsThemOff(t *testing.T) {
 	w := threadstest.New(t, "a1")
 	id := w.Store(saying("Hello", ""), nil).ThreadID
 	n := 0
-	is := func(change, place, day string) {
+	is := func(change, place, timer string) {
 		t.Helper()
 		n++
 		reply := change1(t, w, fmt.Sprint("k", n), id, change)
@@ -175,25 +194,30 @@ func TestModifyThreadsPutsThemOff(t *testing.T) {
 			t.Fatalf("%s: the reply is %d %s", change, reply.Status, reply.Body)
 		}
 		thread := got.Threads[0].Thread
-		if thread.Place != place || (thread.Timer == nil) != (day == "") || day != "" && *thread.Timer != (calls.Timer{Day: day, Next: "now"}) {
-			t.Errorf("%s: the thread is in %s, with the timer %+v", change, thread.Place, thread.Timer)
+		has := ""
+		if thread.Timer != nil {
+			has = asJSON(t, thread.Timer)
+		}
+		if thread.Place != place || has != timer {
+			t.Errorf("%s: the thread is in %s, with the timer %s, and not %s", change, thread.Place, has, timer)
 		}
 		if now := threadOf(t, w, id, "").Thread; !reflect.DeepEqual(now, *thread) {
 			t.Errorf("%s: the thread is %+v, not as the reply says", change, now)
 		}
 		listed := sendWith(t, newReader(t, w), getThreads, "list="+place, claims())
 		apitest.Check(t, "listThreads", listed)
-		if strings.Contains(listed.Body, `"timer"`) != (day != "") || !strings.Contains(listed.Body, id) {
+		if strings.Contains(listed.Body, `"timer"`) != (timer != "") || !strings.Contains(listed.Body, id) {
 			t.Errorf("%s: the list is %s", change, listed.Body)
 		}
 	}
-	far := inDays(400)
-	is(`"place":"day","arrived":1,"timer":{"day":"2020-01-08"}`, "day", "2020-01-08")
-	is(`"timer":{"day":"`+far+`"}`, "day", far)
+	far := `"at":"` + inDays(399) + `"`
+	values := `"values":{"extraWeek":false,"label":{"id":"` + travel + `"},"next":{"id":"archive"},"times":2.5,"what":"archive"}`
+	is(`"place":"day","arrived":1,"timer":{"at":"2020-01-08T18:00:00Z"}`, "day", `{"at":"2020-01-08T18:00:00Z","by":"you","values":{}}`)
+	is(`"timer":{`+far+`,`+values+`}`, "day", `{`+far+`,"by":"you",`+values+`}`)
 	is(`"place":"archive","arrived":1`, "archive", "")
-	is(`"place":"day","arrived":1,"timer":{"day":"`+far+`"}`, "day", far)
+	is(`"place":"day","arrived":1,"timer":{`+far+`}`, "day", `{`+far+`,"by":"you","values":{}}`)
 	is(`"clearTimer":true`, "day", "")
-	is(`"timer":{"day":"`+far+`"},"clearTimer":false`, "day", far)
+	is(`"timer":{"at":"2027-01-08T18:00:00.123456789Z","values":{}},"clearTimer":false`, "day", `{"at":"2027-01-08T18:00:00.123Z","by":"you","values":{}}`)
 }
 
 func TestModifyThreadsWithAKeyOfAnotherRequest(t *testing.T) {

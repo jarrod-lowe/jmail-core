@@ -126,6 +126,12 @@ func (n namer) does(what string, all []ownrules.Does) []api.RulePart {
 		parts[i] = api.RulePart{
 			Id: d.Name, Name: n.name(key), About: n.about(key), Takes: make([]api.RuleArgument, len(d.Takes)), NeedsAny: d.NeedsAny, Gives: n.values(key, d.Gives),
 		}
+		if d.TakesOwn > 0 {
+			parts[i].TakesOwn = &api.RuleOwnArguments{Kind: api.RuleKindName(ownrules.AValue), Most: int64(d.TakesOwn), NotNamed: ownrules.ReservedNames}
+		}
+		if d.GivesOwn {
+			parts[i].GivesOwn = new(api.RuleKindName(ownrules.AValue))
+		}
 		for j, a := range d.Takes {
 			argument := "argument." + a.Key
 			parts[i].Takes[j] = api.RuleArgument{
@@ -158,7 +164,7 @@ func (n namer) written(k ownrules.Kind) *api.RuleWritten {
 		return nil
 	}
 	written := &api.RuleWritten{As: string(k.Written), Of: unlessEmpty(string(k.Of))}
-	if k.Written == ownrules.FormYesNo {
+	if k.Written == ownrules.FormYesNo || k.Written == ownrules.FormAny {
 		written.Yes, written.No = new(n.name("yes")), new(n.name("no"))
 	}
 	if k.IDs != nil {

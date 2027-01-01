@@ -8,6 +8,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/modules/account"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownlabels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownrules"
 	"github.com/jarrod-lowe/jmail-core/internal/listeners"
@@ -147,7 +148,7 @@ func (h *Handler) account(ctx context.Context, id string, caller limits.Limits) 
 		names[i] = api.LabelName{Id: api.LabelId(l.ID), Name: api.LabelText(l.Name)}
 	}
 	return api.Account{
-		Id: id, Name: settings.Name, Language: settings.Language, Inbox: threadPage(inbox), Labels: names,
+		Id: id, Name: settings.Name, Language: settings.Language, TimeZone: account.TimeZone, DayStartsAt: account.DayStartsAt, Inbox: threadPage(inbox), Labels: names,
 		LiveChannel: listeners.Channel(h.channels, id),
 		Counts:      counts, Totals: inboxTotals(counts),
 	}, nil

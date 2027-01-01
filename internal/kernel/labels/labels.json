@@ -1,6 +1,6 @@
 [
   { "id": "inbox", "set": "place", "icon": "inbox", "counted": true },
-  { "id": "now", "set": "place", "afterTimer": true, "icon": "list", "counted": true },
+  { "id": "now", "set": "place", "icon": "list", "counted": true },
   { "id": "listen", "set": "place", "icon": "headphones", "tab": "waiting", "counted": true },
   { "id": "desk", "set": "place", "icon": "desk", "tab": "waiting", "counted": true },
   { "id": "think", "set": "place", "icon": "bulb", "tab": "waiting", "counted": true },

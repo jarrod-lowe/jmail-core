@@ -2,12 +2,14 @@ package ownrules
 
 import (
 	"encoding/json/v2"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/jarrod-lowe/jmail-core/contract"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/modules/manifest"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/rules"
 	"github.com/jarrod-lowe/jmail-core/internal/madeup/madeuptype"
@@ -117,12 +119,10 @@ func TestTheMistakesInSteps(t *testing.T) {
 			asksGitHub + `,{"if":["github.about","is",[{"ref":"github.about"}]]},{"if":["github.about","contains",["a"]]},{"if":["github.repo","is",[{"ref":"github.about"}]]}`,
 			[]Mistake{{"/steps/1/if/1", wrongKind}, {"/steps/2/if/1", wrongKind}, {"/steps/3/if/2/0", wrongKind}}},
 		"no arguments": {`{"run":"message"}`, []Mistake{{"/steps/0/args/message", missing}}},
-		"places that it can't move to": {above + `{"do":"moveThread","args":{"thread":{"ref":"message.thread"},"place":{"id":"day"}}}`,
-			[]Mistake{{"/steps/3/args/place", needsTimer}}},
+		"any place":    {above + `{"do":"moveThread","args":{"thread":{"ref":"message.thread"},"place":{"id":"day"}}}`, nil},
 		"a place that isn't there": {above + `{"do":"moveThread","args":{"thread":{"ref":"message.thread"},"place":{"id":"flagged"}}}`,
 			[]Mistake{{"/steps/3/args/place", notThere}}},
-		"a place by reference": {above + `{"do":"moveThread","args":{"thread":{"ref":"message.thread"},"place":{"ref":"thread.place"}}}`,
-			[]Mistake{{"/steps/3/args/place", wrongKind}}},
+		"a place by reference": {above + `{"do":"moveThread","args":{"thread":{"ref":"message.thread"},"place":{"ref":"thread.place"}}}`, nil},
 		"a thread that somebody picked": {
 			asksMessage + `,` + ifIncoming + `,{"do":"joinThread","args":{"message":{"ref":"trigger.message"},"thread":` + picked + `}},` +
 				`{"run":"thread","args":{"thread":{"ref":"joinThread.thread"}}},{"if":["thread.id","is",[` + picked + `]]},` +
@@ -259,9 +259,8 @@ func TestTheStartingRulesHaveNoMistakes(t *testing.T) {
 	}
 }
 
-// Where a thread goes when its time comes can be moved to, but where it is can't: that could be a place that needs a timer.
 func TestRulesForWhenTimeComes(t *testing.T) {
-	const looks = `{"run":"thread","args":{"thread":{"ref":"trigger.thread"}}}`
+	const looks = `{"run":"thread","args":{"thread":{"ref":"trigger.thread"}}},{"run":"timer","args":{"thread":{"ref":"trigger.thread"}}}`
 	moves := func(place string) string {
 		return `{"do":"moveThread","args":{"thread":{"ref":"trigger.thread"},"place":` + place + `}}`
 	}
@@ -269,17 +268,102 @@ func TestRulesForWhenTimeComes(t *testing.T) {
 		steps string
 		want  []Mistake
 	}{
-		"where it goes":     {looks + `,` + moves(`{"ref":"thread.next"}`), nil},
-		"somewhere else":    {looks + `,{"if":["thread.next","is",[{"id":"now"}]]},` + moves(`{"id":"inbox"}`), nil},
+		"where it goes":     {looks + `,` + moves(`{"ref":"timer.next"}`), nil},
+		"somewhere else":    {looks + `,{"if":["timer.next","is",[{"id":"now"}]]},` + moves(`{"id":"inbox"}`), nil},
 		"a label":           {`{"do":"labelThread","args":{"thread":{"ref":"trigger.thread"},"label":{"id":"flagged"}}}`, nil},
-		"where it is":       {looks + `,` + moves(`{"ref":"thread.place"}`), []Mistake{{"/steps/1/args/place", wrongKind}}},
-		"where it waits":    {moves(`{"id":"day"}`), []Mistake{{"/steps/0/args/place", needsTimer}}},
+		"where it is":       {looks + `,` + moves(`{"ref":"thread.place"}`), nil},
+		"where it waits":    {moves(`{"id":"day"}`), nil},
 		"a message":         {`{"run":"message","args":{"message":{"ref":"trigger.message"}}}`, []Mistake{{"/steps/0/run", unknownModule}}},
 		"marking a message": {`{"do":"setMessage","args":{"message":{"ref":"trigger.message"},"read":true}}`, []Mistake{{"/steps/0/do", unknownAction}}},
-		"being there":       {looks + `,{"if":["thread.place","is",[{"ref":"thread.next"}]]}`, nil},
+		"being there":       {looks + `,{"if":["thread.place","is",[{"ref":"timer.next"}]]},{"if":["thread.timer","exists"]}`, nil},
+		"where it went":     {looks + `,` + moves(`{"ref":"thread.next"}`), []Mistake{{"/steps/2/args/place", unknownValue}}},
 	} {
 		if got := mistakes(Rule{ID: "a", When: TimeComes, Name: "A", Steps: steps(t, c.steps)}); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: it gives %v, and not %v", name, got, c.want)
 		}
+	}
+}
+
+// fiveOf is five arguments with this text.
+func fiveOf(text string) (args string) {
+	for _, name := range []string{"a", "b", "c", "d", "e"} {
+		args += `,"` + name + `":"` + text + `"`
+	}
+	return args
+}
+
+// What a timer keeps has names of the rule's own, and nobody knows what is there until a rule runs.
+func TestRulesForTimers(t *testing.T) {
+	const (
+		asks = `{"run":"account"},{"run":"times","args":{"from":{"ref":"trigger.now"},"plusDays":7,"atHour":{"ref":"account.dayStartsAt"},"timeZone":{"ref":"account.timeZone"}}},` +
+			`{"run":"timer","args":{"thread":{"ref":"trigger.thread"}}},{"run":"thread","args":{"thread":{"ref":"trigger.thread"}}}`
+		at = `,"at":{"ref":"times.time"}`
+	)
+	sets := func(more string) string {
+		return asks + `,{"do":"setTimer","args":{"thread":{"ref":"trigger.thread"}` + more + `}}`
+	}
+	compares := func(how string) string { return asks + `,{"if":["timer.what",` + how + `]}` }
+	many := ""
+	for n := range 10 {
+		many += fmt.Sprintf(`,"v%d":%d`, n, n)
+	}
+	long := strings.Repeat("ā", MaxText)
+	for name, c := range map[string]struct {
+		steps string
+		want  []Mistake
+	}{
+		"no values":          {sets(at), nil},
+		"every kind":         {sets(at + `,"what":"newsletter","next":{"id":"archive"},"label":{"id":"lb_a"},"flag":{"id":"flagged"},"extraWeek":false,"times":2.5`), nil},
+		"every reference":    {sets(at + `,"a":{"ref":"account.timeZone"},"b":{"ref":"account.dayStartsAt"},"c":{"ref":"thread.hasUnread"},"d":{"ref":"thread.place"},"e":{"ref":"timer.a"}`), nil},
+		"as many as can be":  {sets(at + many), nil},
+		"one too many":       {sets(at + many + `,"w":1`), []Mistake{{"/steps/4/args", tooMany}}},
+		"no time":            {sets(`,"what":"a"`), []Mistake{{"/steps/4/args/at", missing}}},
+		"a text for a time":  {sets(`,"at":"2027-01-08T18:00:00Z"`), []Mistake{{"/steps/4/args/at", wrongKind}}},
+		"a value for a time": {sets(`,"at":{"ref":"timer.what"}`), []Mistake{{"/steps/4/args/at", wrongKind}}},
+		"the time of one":    {sets(`,"at":{"ref":"timer.at"}`), nil},
+		"a name of core's":   {sets(at + `,"by":"me"`), []Mistake{{"/steps/4/args/by", reserved}}},
+		"badly written": {sets(at + `,"a/b":1,"What":1,"what.next":1,"":1`), []Mistake{
+			{"/steps/4/args/", malformed}, {"/steps/4/args/What", malformed}, {"/steps/4/args/a~1b", malformed}, {"/steps/4/args/what.next", malformed},
+		}},
+		"what it can't keep": {
+			sets(at + `,"a":{"ref":"trigger.now"},"b":{"ref":"trigger.thread"},"c":{"id":"nowhere"},"d":{"ref":"thread.labels"},"e":["a"],"f":1e126,"g":{"id":"lb_` + strings.Repeat("a", 30) + `"}`), []Mistake{
+				{"/steps/4/args/a", wrongKind}, {"/steps/4/args/b", wrongKind}, {"/steps/4/args/c", notThere}, {"/steps/4/args/d", wrongKind},
+				{"/steps/4/args/e", malformed}, {"/steps/4/args/f", wrongKind}, {"/steps/4/args/g", notThere},
+			},
+		},
+		"the longest text": {sets(at + `,"a":"` + long + `"`), nil},
+		"the most text":    {sets(at + fiveOf(long)), nil},
+		"too much of it":   {sets(at + fiveOf(long) + `,"f":"a"`), []Mistake{{"/steps/4/args", tooLong}}},
+		"a longer one":     {sets(at + `,"a":"` + long + `a"`), []Mistake{{"/steps/4/args/a", tooLong}}},
+
+		"compared with anything": {compares(`"is",["a",1,true,{"id":"now"},{"id":"lb_a"},{"ref":"account.timeZone"},{"ref":"timer.other"}]`), nil},
+		"contains":               {compares(`"contains",["a"]`), nil},
+		"at least":               {compares(`"atLeast",[2]`), nil},
+		"being there":            {compares(`"missing"`), nil},
+		"with what isn't there":  {compares(`"is",[{"id":"nowhere"}]`), []Mistake{{"/steps/4/if/2/0", notThere}}},
+		"who set it":             {asks + `,{"if":["timer.by","is",["you","rule:a"]]}`, nil},
+		"when it comes":          {asks + `,{"if":["timer.at","exists"]}`, nil},
+		"comparing that":         {asks + `,{"if":["timer.at","is",[{"ref":"trigger.now"}]]}`, []Mistake{{"/steps/4/if/1", wrongKind}}},
+		"what no name can be":    {asks + `,{"if":["timer.What","exists"]},{"if":["timer.a.b","exists"]},{"if":["timer.thread","exists"]}`, []Mistake{{"/steps/4/if/0", unknownValue}, {"/steps/5/if/0", unknownValue}, {"/steps/6/if/0", unknownValue}}},
+		"as the others want it": {asks + `,{"do":"moveThread","args":{"thread":{"ref":"trigger.thread"},"place":{"ref":"timer.next"}}},` +
+			`{"do":"labelThread","args":{"thread":{"ref":"trigger.thread"},"label":{"ref":"timer.label"}}},` +
+			`{"run":"times","args":{"from":{"ref":"timer.at"},"plusHours":{"ref":"timer.more"},"timeZone":{"ref":"timer.zone"}}}`, nil},
+		"as a thread": {asks + `,{"run":"thread","args":{"thread":{"ref":"timer.other"}}}`, []Mistake{{"/steps/4/args/thread", wrongKind}}},
+		"from another": {`{"run":"times","args":{"from":"now","zone":"a"}}`, []Mistake{
+			{"/steps/0/args/from", wrongKind}, {"/steps/0/args/zone", unknownArgument}, {"/steps/0/args/timeZone", missing},
+		}},
+	} {
+		for _, when := range []string{TimeComes, Moved} {
+			if got := mistakes(Rule{ID: "a", When: when, Name: "A", Steps: steps(t, c.steps)}); !reflect.DeepEqual(got, c.want) {
+				t.Errorf("%s: it gives %v, and not %v", name, got, c.want)
+			}
+		}
+	}
+	arrives := `{"do":"setTimer","args":{"thread":{"id":"` + strings.Repeat("a", 26) + `"},"at":{"ref":"trigger.now"}}}`
+	if got := mistakes(Rule{ID: "a", When: Arrives, Name: "A", Steps: steps(t, arrives)}); got != nil {
+		t.Errorf("when a message arrives, it gives %v", got)
+	}
+	if MaxText != lists.MaxTimerText {
+		t.Error("a text that a rule can write is too long for a timer")
 	}
 }

@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"strings"
 	"time"
-	_ "time/tzdata" // Lambda may not have the time zones
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
@@ -23,9 +22,6 @@ import (
 )
 
 const (
-	// A day starts at this hour there, for every account so far. "When a day starts" in ORGANISING.md says why.
-	zone   = "Pacific/Auckland"
-	starts = 7
 	// enough is the time that there must be left to start on another thread. One has a transaction, which may have to start
 	// again a few times, and the queue needs some after an error.
 	enough = 10 * time.Second
@@ -43,25 +39,20 @@ type Timers struct {
 	table, account string
 	listeners      commit.Listeners
 	now            func() time.Time
-	home           *time.Location
 	atOnce         int32
 }
 
 // New makes them. The client's credentials are what limit it to the account. The listeners hear which threads changed.
-func New(client *dynamodb.Client, table, account string, listeners commit.Listeners) (*Timers, error) {
-	home, err := time.LoadLocation(zone)
-	if err != nil {
-		return nil, fmt.Errorf("the time zone: %w", err)
-	}
-	return &Timers{client: client, table: table, account: account, listeners: listeners, now: time.Now, home: home, atOnce: atOnce}, nil
+func New(client *dynamodb.Client, table, account string, listeners commit.Listeners) *Timers {
+	return &Timers{client: client, table: table, account: account, listeners: listeners, now: time.Now, atOnce: atOnce}
 }
 
-// Come runs the account's rules for each thread whose day has come, or came while nothing looked, the oldest day first. Each
+// Come runs the account's rules for each thread whose time has come, or came while nothing looked, the oldest first. Each
 // thread is a change of its own, which also removes its timer. It says how many threads it did.
 //
 // After an error some threads still have their timers, and Come can be called again. One that fails doesn't stop the others.
 func (t *Timers) Come(ctx context.Context) (done int, err error) {
-	last, failed := t.lastDay(), 0
+	until, failed := t.now(), 0
 	var first error
 	unfinished := func() error {
 		if first == nil {
@@ -73,8 +64,8 @@ func (t *Timers) Come(ctx context.Context) (done int, err error) {
 		TableName:              &t.table,
 		KeyConditionExpression: aws.String(rows.PK + " = :pk AND " + rows.SK + " BETWEEN :from AND :to"),
 		ExpressionAttributeValues: rows.Item{
-			":pk": rows.Text(rows.DuePartition(t.account)), ":from": rows.Text(rows.DueDay),
-			":to": rows.Text(rows.DueDay + last + "#~"), // ~ is after all that an ID has
+			":pk": rows.Text(rows.DuePartition(t.account)), ":from": rows.Text(rows.DueAt),
+			":to": rows.Text(rows.DueAt + rows.Position(until, "~")), // ~ is after all that an ID has
 		},
 		ConsistentRead: aws.Bool(true), Limit: aws.Int32(t.atOnce),
 	})
@@ -87,8 +78,8 @@ func (t *Timers) Come(ctx context.Context) (done int, err error) {
 			if end, ok := ctx.Deadline(); ok && time.Until(end) < enough {
 				return done, errors.Join(ErrUnfinished, unfinished())
 			}
-			_, thread, _ := strings.Cut(strings.TrimPrefix(text(row[rows.SK]), rows.DueDay), "#")
-			came, err := t.one(ctx, thread, last)
+			_, thread, _ := strings.Cut(strings.TrimPrefix(text(row[rows.SK]), rows.DueAt), "#")
+			came, err := t.one(ctx, thread, until)
 			switch {
 			case err != nil:
 				if failed++; first == nil {
@@ -102,20 +93,9 @@ func (t *Timers) Come(ctx context.Context) (done int, err error) {
 	return done, unfinished()
 }
 
-// lastDay is the last day that has started, such as 2027-01-08. It goes by what the clock says there, as a day on which the
-// clocks change has other hours between midnight and its start.
-func (t *Timers) lastDay() string {
-	now := t.now().In(t.home)
-	year, month, day := now.Date()
-	if now.Hour() < starts {
-		day--
-	}
-	return time.Date(year, month, day, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
-}
-
 // one runs the rules for a thread, and says whether it did. It doesn't if the thread has no timer any more, or one for a later
-// day, as somebody was faster.
-func (t *Timers) one(ctx context.Context, thread, last string) (came bool, err error) {
+// time, as somebody was faster.
+func (t *Timers) one(ctx context.Context, thread string, until time.Time) (came bool, err error) {
 	err = commit.New(t.client, t.table, t.account, t.listeners).Do(ctx, func(ctx context.Context, tx *commit.Tx) error {
 		came = false
 		key := rows.ThreadKey(t.account, thread)
@@ -123,7 +103,7 @@ func (t *Timers) one(ctx context.Context, thread, last string) (came bool, err e
 		if err != nil {
 			return err
 		}
-		if timer := lists.TimerOf(before); timer == nil || timer.Day > last {
+		if timer := lists.TimerOf(before); timer == nil || timer.At.After(until) {
 			return nil
 		}
 		own, err := ownrules.Running(ctx, tx, t.client, t.table, t.account)

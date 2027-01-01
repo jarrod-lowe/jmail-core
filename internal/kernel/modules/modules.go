@@ -11,15 +11,21 @@ import (
 	"slices"
 
 	"github.com/jarrod-lowe/jmail-core/contract"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/modules/account"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/modules/github"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/modules/manifest"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/modules/times"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/rules"
 )
 
-// Module is one that a rule can run. Run is only called with all the arguments, and an error of it is one of reading.
+// Module is one that a rule can run. Run is only called with all the arguments that are Needed, and an error of it is one of
+// reading.
 type Module struct {
 	manifest.Manifest
 	Run func(core Core, ctx context.Context, args rules.Values) (rules.Values, error)
+	// GivesOwn says whether it also gives values that its manifest doesn't name, as a rule chose their names. Only a module of
+	// core's own can.
+	GivesOwn bool
 }
 
 // Core is what a module can be given of the message or the thread that the rules run for. The package intake has it, as this
@@ -28,6 +34,7 @@ type Core interface {
 	OfMessage(ctx context.Context, args rules.Values) (rules.Values, error)
 	FindThread(ctx context.Context, args rules.Values) (rules.Values, error)
 	OfThread(ctx context.Context, args rules.Values) (rules.Values, error)
+	OfTimer(ctx context.Context, args rules.Values) (rules.Values, error)
 	// Once gives what a module makes of the parts of the message that its manifest asks for. It runs only once for a message, and
 	// core keeps what it gave.
 	Once(ctx context.Context, m manifest.Manifest, read func(manifest.Parts) map[string]any) rules.Values
@@ -51,22 +58,29 @@ var All = []Module{
 			gives("claimedFrom", manifest.Text), gives("claimedDomains", manifest.Texts),
 			gives("to", manifest.Texts), gives("toCount", manifest.Number), gives("thread", manifest.Thread),
 		},
-	}, Core.OfMessage},
+	}, Core.OfMessage, false},
 	{manifest.Manifest{
 		Module: "findThread", ContractVersion: manifest.Version, Version: 1,
 		Args: []manifest.Arg{needs("message", manifest.Message)},
 		Variables: []manifest.Variable{
 			gives("thread", manifest.Thread), gives("inSpam", manifest.Thread), gives("youWrote", manifest.YesNo),
 		},
-	}, Core.FindThread},
+	}, Core.FindThread, false},
 	{manifest.Manifest{
-		Module: "thread", ContractVersion: manifest.Version, Version: 1,
+		Module: "thread", ContractVersion: manifest.Version, Version: 2,
 		Args: []manifest.Arg{needs("thread", manifest.Thread)},
 		Variables: []manifest.Variable{
 			gives("id", manifest.Thread), gives("place", manifest.Place), gives("labels", manifest.Labels),
-			gives("hasUnread", manifest.YesNo), gives("onlyFrom", manifest.Text), gives("next", manifest.PlaceToMoveTo),
+			gives("hasUnread", manifest.YesNo), gives("onlyFrom", manifest.Text), gives("timer", manifest.YesNo),
 		},
-	}, Core.OfThread},
+	}, Core.OfThread, false},
+	{manifest.Manifest{
+		Module: "timer", ContractVersion: manifest.Version, Version: 1,
+		Args:      []manifest.Arg{needs("thread", manifest.Thread)},
+		Variables: []manifest.Variable{gives("at", manifest.Moment), gives("by", manifest.Text)},
+	}, Core.OfTimer, true},
+	alone(times.Manifest, times.Read),
+	alone(account.Manifest, account.Read),
 	once(github.Manifest, github.Read),
 }
 
@@ -101,7 +115,12 @@ var kindOf = map[contract.VariableKind]manifest.Kind{
 func once(m manifest.Manifest, read func(manifest.Parts) map[string]any) Module {
 	return Module{m, func(core Core, ctx context.Context, _ rules.Values) (rules.Values, error) {
 		return core.Once(ctx, m, read), nil
-	}}
+	}, false}
+}
+
+// alone is a module that needs nothing but its arguments.
+func alone(m manifest.Manifest, read func(args map[string]any) map[string]any) Module {
+	return Module{m, func(_ Core, _ context.Context, args rules.Values) (rules.Values, error) { return read(args), nil }, false}
 }
 
 func needs(key string, kind manifest.Kind) manifest.Arg {

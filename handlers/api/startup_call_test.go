@@ -235,7 +235,7 @@ func TestStartupGivesEachAccountWithItsOwnCredentials(t *testing.T) {
 	}
 	for i, id := range caller.accounts {
 		account := got.Body.Accounts[i]
-		if account.Id != id || account.Name != "Account "+id || account.LiveChannel != "/madeup-live/changes/"+id || account.Language != "en" || account.Totals.Inbox != (calls.Totals{Total: 3, Unread: 2}) {
+		if account.Id != id || account.Name != "Account "+id || account.LiveChannel != "/madeup-live/changes/"+id || account.Language != "en" || account.TimeZone != "Pacific/Auckland" || account.DayStartsAt != 7 || account.Totals.Inbox != (calls.Totals{Total: 3, Unread: 2}) {
 			t.Errorf("the account %s is %+v", id, account)
 		}
 		if !reflect.DeepEqual(account.Inbox, onePage) {

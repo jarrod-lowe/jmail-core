@@ -10,6 +10,7 @@ package smoke_test
 import (
 	"crypto/rand"
 	"net/http"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -236,9 +237,9 @@ func TestCoreRulesForWhenATimeComes(t *testing.T) {
 		body["when"], body["steps"] = "time.comes", steps
 		return createRule(t, request)
 	}
-	thread := map[string]any{"run": "thread", "args": map[string]any{"thread": ref("trigger.thread")}}
-	moved := map[string]any{"do": "moveThread", "args": map[string]any{"thread": ref("trigger.thread"), "place": ref("thread.next")}}
-	is(t, "add a rule", add(thread, map[string]any{"if": []any{"thread.next", "exists"}}, moved), http.StatusOK)
+	timer := map[string]any{"run": "timer", "args": map[string]any{"thread": ref("trigger.thread")}}
+	moved := map[string]any{"do": "moveThread", "args": map[string]any{"thread": ref("trigger.thread"), "place": ref("timer.next")}}
+	is(t, "add a rule", add(timer, map[string]any{"if": []any{"timer.what", "is", []any{"made up"}}}, moved), http.StatusOK)
 	withoutOurs(t)
 	for what, step := range map[string]map[string]any{
 		"a module":  {"run": "findThread", "args": map[string]any{"message": ref("trigger.message")}},
@@ -246,6 +247,57 @@ func TestCoreRulesForWhenATimeComes(t *testing.T) {
 	} {
 		is(t, what+" that needs a message", add(step), http.StatusBadRequest)
 	}
+}
+
+// The done-when of step 6.20, but for the timer's coming, which the test above says why isn't tried here: a rule sets a timer for
+// the account's own hour, a week ahead, with values of its own.
+func TestCoreRulesThatSetATimer(t *testing.T) {
+	beMember(t)
+	beType(t)
+	withoutOurs(t)
+	defer withoutOurs(t)
+	title := "Made up " + rand.Text()
+	request := adding(madeup.Account, rand.Text(), title, "archive")
+	request.Body.(map[string]any)["steps"] = append(stepsFor(title, "archive"),
+		map[string]any{"run": "account"},
+		map[string]any{"run": "times", "args": map[string]any{
+			"from": ref("trigger.now"), "plusDays": 7, "atHour": ref("account.dayStartsAt"), "timeZone": ref("account.timeZone"),
+		}},
+		map[string]any{"do": "setTimer", "args": map[string]any{
+			"thread": ref("message.thread"), "at": ref("times.time"), "next": map[string]any{"id": "trash"}, "what": "made up", "extraWeek": false,
+		}},
+	)
+	is(t, "add a rule", createRule(t, request), http.StatusOK)
+	thread := titled(t, title).ThreadID
+	reply := getThread(t, madeup.Account, thread)
+	is(t, "get the thread", reply, http.StatusOK)
+	var got struct {
+		Thread struct {
+			Place string
+			Timer *timer
+		}
+	}
+	reply.JSON(&got)
+	set := got.Thread.Timer
+	if got.Thread.Place != "archive" || set == nil {
+		t.Fatal("the thread isn't in the archive, or has no timer")
+	}
+	values := map[string]any{"next": map[string]any{"id": "trash"}, "what": "made up", "extraWeek": false}
+	if set.By != ourRule || !reflect.DeepEqual(set.Values, values) {
+		t.Errorf("the timer is by %s, with %v", set.By, set.Values)
+	}
+	account := startup(t).Accounts[0]
+	zone, err := time.LoadLocation(account.TimeZone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// It is a week ahead by the calendar. The clock can change meanwhile, and midnight can pass.
+	at, ahead := set.At.In(zone), time.Until(set.At)
+	if at.Hour() != account.DayStartsAt || at.Minute() != 0 || ahead < 5*24*time.Hour || ahead > 9*24*time.Hour {
+		t.Errorf("the timer is for %s", at)
+	}
+	cleared := map[string]any{"id": thread, "clearTimer": true}
+	is(t, "clear the timer", modifyThreads(t, madeup.Account, rand.Text(), cleared), http.StatusOK)
 }
 
 // The done-when of step 6.26: archiving a thread marks it read, and moving it elsewhere doesn't. The account's copy of the

@@ -790,13 +790,14 @@ type CoreModifyThreadsRequest struct {
 // part of the same change. So the reply has what they did. An account's first rules mark a thread read that a person
 // moves to `archive`. If the change has `read`, no rule marks the thread.
 //
-// A thread in any place can have a timer, which is a day. Moving a thread to another place clears its timer, whoever moves
-// it, unless the same change sets one. A new message clears it only if a rule then moves the thread. A thread can't be moved
-// to `day` without a timer.
+// A thread in any place can have a timer, which is a time and some values. Moving a thread to another place clears its timer,
+// whoever moves it, unless the same change sets one. A new message clears it only if a rule then moves the thread. A rule can
+// set one too, in place of the one that there is. But none that runs as the thread has moved replaces one that came with the
+// move. This call can't move a thread to `day` without a timer.
 //
-// When the day comes, the account's rules for the event `time.comes` run on the thread once, and its timer is gone. That is
-// at 7 am in the account's time zone, or up to an hour or so later. An account's first rules move the thread to `now`. If no
-// rule moves it, it stays where it is, without a timer.
+// When the time comes, or up to an hour or so later, the account's rules for the event `time.comes` run on the thread once,
+// and its timer is gone. They can read its `values`, which mean nothing to core. An account's first rules move the thread to
+// the place whose ID is the value `next`, if it has one. If no rule moves it, it stays where it is, without a timer.
 //
 // A thread is unread if any message that came in to it is. Marking it read marks every message that the client had, as
 // `arrived` says, and those that came later stay as they are. So the thread stays unread if one of them is. Marking it

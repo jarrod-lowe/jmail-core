@@ -600,7 +600,7 @@ func TestRandomMovesAtOnce(t *testing.T) {
 						}
 						switch random.IntN(4) {
 						case 0, 1:
-							change.Day = []string{"2027-01-08", "2027-01-09"}[random.IntN(2)]
+							change.Timer = until([]string{friday, saturday}[random.IntN(2)])
 						case 2:
 							change.ClearTimer = true
 						}

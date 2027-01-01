@@ -336,9 +336,9 @@ func (d *delivery) addMessage(ctx context.Context, tx *commit.Tx) (string, error
 		after["unread"] = &types.AttributeValueMemberBOOL{Value: false}
 	}
 	if p.place != lists.Place(before) {
-		after = lists.Move(after, p.place, p.placeBy, d.now().UnixMilli())
 		message[placeBy] = rows.Text(p.placeBy)
 	}
+	after = p.moved(after)
 	if after, err = p.withLabels(ctx, after); err != nil {
 		return "", err
 	}

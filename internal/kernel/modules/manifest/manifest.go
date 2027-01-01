@@ -28,7 +28,8 @@ type Manifest struct {
 	Variables       []Variable `json:"variables"`
 }
 
-// Arg is something that a rule gives the module.
+// Arg is something that a rule gives the module. One that isn't Needed can be left out. But if a rule gives one that is then
+// missing, the module isn't called, as with any other.
 type Arg struct {
 	Key string `json:"key"`
 	Type
@@ -78,11 +79,10 @@ const (
 	YesNo   Kind = "yesNo"
 	Choice  Kind = "choice" // one of a few texts
 	About   Kind = "about"  // a contract.About, which only a module can give
-	// PlaceToMoveTo is a place that any thread can be moved to. So it is never one that needs a timer, as a Place can be.
-	PlaceToMoveTo Kind = "placeToMoveTo"
+	Moment  Kind = "moment" // a time.Time, which only a module or an event can give
 )
 
-var kinds = []Kind{Message, Thread, Place, Labels, Text, Texts, Number, YesNo, Choice, About, PlaceToMoveTo}
+var kinds = []Kind{Message, Thread, Place, Labels, Text, Texts, Number, YesNo, Choice, About, Moment}
 
 var (
 	name = regexp.MustCompile(`^[a-z][A-Za-z0-9-]{0,39}$`)
@@ -93,6 +93,9 @@ var (
 func IsReserved(name string) bool {
 	return slices.Contains([]string{"my", "trigger", "joinThread"}, name) || strings.HasPrefix(name, "my-")
 }
+
+// IsKey says whether the name of an argument or of a value can be written so.
+func IsKey(name string) bool { return key.MatchString(name) }
 
 // Check gives all that is wrong with a manifest, or nil.
 func (m Manifest) Check() error {
@@ -125,9 +128,6 @@ func (m Manifest) Check() error {
 	args, variables := map[string]bool{}, map[string]bool{}
 	for _, a := range m.Args {
 		check("arg", a.Key, a.Type, args)
-		if !a.Needed { // the engine doesn't call a module if the value for one is missing
-			wrong("arg %q: one that isn't needed can't be had yet", a.Key)
-		}
 		if !areParts(a) {
 			wrong("arg %q: it reads what there isn't, or something twice, or isn't a message", a.Key)
 		}

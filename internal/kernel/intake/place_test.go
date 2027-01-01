@@ -724,7 +724,7 @@ func TestTheRulesCrashOnAMove(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		after, err := PlaceAgain(ctx, tx, nil, "a1", stored.ThreadID, lists.Move(thread, "archive", lists.ByYou, 1), []rows.Item{row}, map[string]bool{}, 2)
+		after, err := PlaceAgain(ctx, tx, nil, "a1", stored.ThreadID, lists.Move(thread, "archive", lists.ByYou, 1), []rows.Item{row}, map[string]bool{}, time.UnixMilli(2))
 		if place := lists.Place(after); err == nil && place != "inbox" {
 			t.Errorf("it is in %s", place)
 		}
@@ -735,13 +735,13 @@ func TestTheRulesCrashOnAMove(t *testing.T) {
 	}
 }
 
-// A thread whose time has come keeps its day, as the change isn't made.
+// A thread whose time has come keeps its timer, as the change isn't made.
 func TestTheRulesCrashWhenTimeComes(t *testing.T) {
 	was := modules["thread"]
 	modules["thread"] = func(*placing, context.Context, rules.Values) (rules.Values, error) { panic("made up") }
 	defer func() { modules["thread"] = was }()
 	looks := rules.Rule{ID: "r", Steps: []rules.Step{{Run: "thread", Args: map[string]any{"thread": ref("trigger.thread")}}}}
-	row := lists.WithTimer(rows.Item{}, "2027-01-08")
+	row := lists.WithTimer(rows.Item{}, &lists.Timer{At: time.UnixMilli(1), By: lists.ByYou})
 	if after, err := AtItsTime(t.Context(), nil, ownrules.Lists{ownrules.TimeComes: {looks}}, "a1", "t", row, time.UnixMilli(1)); err == nil || after != nil {
 		t.Errorf("it gives %v, with the error %v", after, err)
 	}

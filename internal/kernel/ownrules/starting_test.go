@@ -22,7 +22,7 @@ var stepsOfEachRev = map[string][]string{
 	"join":             {"a62206c9517fa1ec"},
 	"answers":          {"ed810d4a8caa1f02"},
 	"back-again":       {"cf495d55332fa429"},
-	"its-time":         {"a30edb541c9beacd"},
+	"its-time":         {"a30edb541c9beacd", "9dd63438a18d5e62"},
 	"archived-is-read": {"55325701639afc5a"},
 }
 

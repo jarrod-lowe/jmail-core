@@ -112,7 +112,7 @@ does its timer, unless one is set with the move.** [Why, and in full](RULES.md#m
 | A client wants | From the place's entry |
 | --- | --- |
 | How long it has been there | `at` |
-| [Its timer](RULES.md#timers), and where the thread goes then | `timer` on the thread, with `day` and `next` |
+| [Its timer](RULES.md#timers), and what the rules are to know then | `timer` on the thread, with `at`, `by` and `values` |
 | Why it came back | `by`, `at` and `from` |
 | When you last said that you still want it | `keptAt`, the same on every device |
 | When it was [left for later](CLIENT-NEEDS.md#left-for-later) | `leftAt` |
@@ -120,11 +120,11 @@ does its timer, unless one is set with the move.** [Why, and in full](RULES.md#m
 The last two are the user's answers, so nothing else can give them.
 
 **So far** (5.2), a person can move a thread to any place, and since 6.12 to `day` too, in a call that also sets its timer. That
-is a field of the thread and not of the entry, with `day` and `next`, as a thread in any place can have one (the owner, 2027-01-01).
+is a field of the thread and not of the entry, as a thread in any place can have one (the owner, 2027-01-01).
 An entry has `by`, `at` and `from`, and each thread that core gives a client has them, in `labels`. To undo a move, a
 client moves the thread to `from`, with the timer that it had. The data file is `internal/kernel/labels/labels.json`. It has only the labels that
 something uses yet, and of each only `set`, `needsTimer`, `icon`, `tab`, `byHand` if a person can put it on
-(`flagged`), `afterTimer` for the place where threads go when their timers come (`now`), and `counted` if startup [counts its threads](CLIENT-NEEDS.md#totals-for-each-place).
+(`flagged`), and `counted` if startup [counts its threads](CLIENT-NEEDS.md#totals-for-each-place).
 
 **Startup gives the places once,** as they are the same for every account: `id`, `icon`, `tab` if it has one, `order`, and
 `canMoveTo`, whether to offer people to move threads there. It is true for all so far, `day` too since 6.25. A move to that one needs a timer. `order` is the place's position in the data file. The
@@ -150,15 +150,16 @@ millisecond, and one that core got late, whose time is earlier than what the cli
 
 - **If newer incoming messages have arrived, the result is as though they came just after the move.** Archiving then
   leaves the thread in `inbox`, and moving it to `desk` leaves it in `now`. Core takes the unseen messages in order,
-  and for each runs [your rules](RULES.md#order-and-stop) again for its place and timer alone (proposed), with the
+  and for each runs [your rules](RULES.md#order-and-stop) again for its place and timer alone, with the
   thread where you moved it. What they said on arrival doesn't count, as the thread was somewhere else then. No plugin
   is called again, as [what it gave is kept](MODULES.md#keeping-results).
 - **So a rule that archives such mail can undo your move,** unless it [looks at the thread's place
   first](RULES.md#when-your-rule-moves-a-thread).
 - **So an automatic reply** leaves a thread you moved to `desk` there, and brings one you archived back to `inbox`,
   just as if it had come later.
-- **A [timer](RULES.md#timers) that a rule sets for an unseen message** counts too, from when that message arrived. If
-  its time has passed, it comes within the hour.
+- **A [timer](RULES.md#timers) that a rule sets for an unseen message** counts too, from when that message arrived (6.20):
+  that is what `trigger.now` is then. If its time has passed, it comes within the hour. It replaces one that you set with the
+  move, as it would if the message had come just after.
 - **[`thread.moved`](RULES.md#after-a-thread-moves) runs once,** after all of that.
 - **Marking read marks only what was seen,** so the newer message and the thread stay unread. Every message that was
   seen is marked read (the owner, 2026-12-31, in 5.6). Before, only the last of those to arrive was.
@@ -170,7 +171,7 @@ millisecond, and one that core got late, whose time is earlier than what the cli
 - Other labels don't need it.
 - After a `conflict` the result has the thread as it is now, and the other threads in the call still move (the owner,
   2026-12-31).
-- **Built** (5.4), with `thread.moved` since 6.26, and less timers by rule, which come later. If a rule moves the thread on, its place says that
+- **Built** (5.4), with `thread.moved` since 6.26, and timers by rule since 6.20. If a rule moves the thread on, its place says that
   rule in `by`, and the place that was asked for in `from`.
 - The reply gives each thread's real new state, which may not be the one asked for.
 
@@ -285,14 +286,17 @@ They have [a page of their own](RULES.md), and so has [what they know](MODULES.m
 
 **A thread comes back at 7 am, not at midnight,** as it may notify your phone. The hour is an account setting,
 `dayStartsAt`, and is 7 unless you change it (the owner, 2026-12-28). It is a whole hour, and a thread can be up to an
-hour late. **At first there are no settings** (the owner, 2027-01-01): it is 7 am in Auckland for every account (6.25). They come when they are needed, and threads that are waiting then follow them.
+hour late. **At first there are no settings** (the owner, 2027-01-01): it is 7 am in Auckland for every account (6.25). They come
+when they are needed.
 
-- **It is one setting for every timer that is a date,** whether you or a rule set it.
+- **A rule gets both from [the module `account`](MODULES.md#account),** and gives them to [`times`](MODULES.md#times), which works
+  out the moment. A client gets them from startup, as `timeZone` and `dayStartsAt` (the owner, 2027-01-02, in 6.20).
+- **So it is for whoever sets a timer to use them,** and a rule can use any other hour. That it is one setting for every timer that is
+  a date is **superseded**.
 - **The time zone is the account's,** another setting. It isn't the device's or the sender's.
-- **Core stores such a timer as the day, and not a moment.** So if you change either setting, threads that are waiting
-  follow it. Friday is then Friday morning where you are now.
-- **A date in a message is used as written.** "Due 15 January" is the 15th in your time zone, wherever it was sent from.
-- **A timer can be a moment instead,** such as 5 pm today, and then this hour doesn't matter.
+- **Core stores every timer as a moment** (the owner, 2027-01-02). That it stores a day is **superseded**, and so threads that are
+  waiting don't follow a change of either setting: they come back at the time that was worked out when they were put off.
+- **A date in a message is to be used as written.** "Due 15 January" is the 15th in your time zone, wherever it was sent from.
 
 ## Undecided
 

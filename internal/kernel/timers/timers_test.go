@@ -24,6 +24,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/modify"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownlabels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownrules"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/rules"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/threads/threadstest"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
@@ -71,10 +72,7 @@ func worldOn(t *testing.T, answer dynamotest.Answer) *world {
 // at gives the timers as they are at this time.
 func (w *world) at(now time.Time) *Timers {
 	w.Helper()
-	timers, err := New(w.client, threadstest.Table, account, w.heard)
-	if err != nil {
-		w.Fatal(err)
-	}
+	timers := New(w.client, threadstest.Table, account, w.heard)
 	timers.now = func() time.Time { return now }
 	return timers
 }
@@ -113,11 +111,18 @@ func (w *world) change(c modify.Change) {
 	}
 }
 
+// until is a timer that a person set for the start of a day, when the thread goes to now.
+func until(t *testing.T, day string) *lists.Timer {
+	t.Helper()
+	timer, _ := lists.NewTimer(seven(t, day), lists.ByYou, map[string]any{"next": rules.ID("now")}, seven(t, day))
+	return timer
+}
+
 // putOff makes a thread that waits for a day.
 func (w *world) putOff(day string) string {
 	w.Helper()
 	id := w.arrives("")
-	w.change(modify.Change{Thread: id, Place: "day", Day: day, Arrived: 1})
+	w.change(modify.Change{Thread: id, Place: "day", Timer: until(w.T, day), Arrived: 1})
 	return id
 }
 
@@ -165,19 +170,21 @@ func (w *world) partition(name string) []rows.Item {
 // isIn fails unless the thread is in a place, and in the list of that, with a timer for this day, or none for no day.
 func (w *world) isIn(what, id, place, day string) {
 	w.Helper()
-	got := w.thread(id)
-	has := ""
-	if got.Timer != nil {
-		has = got.Timer.Day
+	var timer *lists.Timer
+	var row []string
+	if day != "" {
+		timer = until(w.T, day)
+		row = []string{text(rows.DueKey(account, timer.At, id)[rows.SK])}
 	}
-	if got.Place != place || has != day {
-		w.Errorf("%s: the thread is in %s, with the day %q", what, got.Place, has)
+	got := w.thread(id)
+	if got.Place != place || !got.Timer.Is(timer) {
+		w.Errorf("%s: the thread is in %s, with the timer %+v", what, got.Place, got.Timer)
 	}
 	isOf := func(key string) bool { return strings.HasSuffix(key, "#"+id) }
 	if !slices.ContainsFunc(w.keys("L#"+place), isOf) {
 		w.Errorf("%s: it isn't in the list", what)
 	}
-	if due := slices.DeleteFunc(w.keys("DUE"), func(key string) bool { return !isOf(key) }); len(due) > 1 || (len(due) == 1) != (day != "") || day != "" && due[0] != "day#"+day+"#"+id {
+	if due := slices.DeleteFunc(w.keys("DUE"), func(key string) bool { return !isOf(key) }); !slices.Equal(due, row) {
 		w.Errorf("%s: its timers are %q", what, due)
 	}
 }
@@ -228,28 +235,43 @@ func takesOff(label string) ownrules.Step {
 	return ownrules.Step{Do: "unlabelThread", Args: map[string]any{"thread": ref("trigger.thread"), "label": id(label)}}
 }
 
-// A day starts at 7 am in Auckland, whatever its first hours were. In 2027 the clocks go back on 4 April, and forward on 26
-// September.
-func TestWhenADayStarts(t *testing.T) {
+// A timer comes at its time, to the millisecond, and one in the past as soon as anything looks.
+func TestWhenATimerComes(t *testing.T) {
 	w := newWorld(t, dynamotest.Faults{})
-	for start, days := range map[string][2]string{ // in UTC, the day before it and the day itself
-		"2027-01-07T18:00:00Z": {thursday, friday},
-		"2026-12-31T18:00:00Z": {"2026-12-31", "2027-01-01"},
-		"2027-07-01T19:00:00Z": {"2027-07-01", "2027-07-02"},
-		"2027-04-02T18:00:00Z": {"2027-04-02", "2027-04-03"}, "2027-04-03T19:00:00Z": {"2027-04-03", "2027-04-04"}, "2027-04-04T19:00:00Z": {"2027-04-04", "2027-04-05"},
-		"2027-09-24T19:00:00Z": {"2027-09-24", "2027-09-25"}, "2027-09-25T18:00:00Z": {"2027-09-25", "2027-09-26"}, "2027-09-26T18:00:00Z": {"2027-09-26", "2027-09-27"},
-	} {
-		at, err := time.Parse(time.RFC3339, start)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := [2]string{w.at(at.Add(-time.Minute)).lastDay(), w.at(at).lastDay()}; got != days {
-			t.Errorf("a minute before %s and then, the last days are %q, and not %q", start, got, days)
-		}
-		if got := w.at(at.Add(23*time.Hour - time.Minute)).lastDay(); got != days[1] {
-			t.Errorf("most of a day after %s, the last day is %s", start, got)
+	at := seven(t, friday).Add(123 * time.Millisecond)
+	id := w.arrives("")
+	late, _ := lists.NewTimer(at, lists.ByYou, nil, at)
+	w.change(modify.Change{Thread: id, Timer: late})
+	for _, c := range []struct {
+		after time.Duration
+		come  int
+	}{{-time.Millisecond, 0}, {0, 1}, {0, 0}} {
+		if n, err := w.at(at.Add(c.after)).Come(t.Context()); n != c.come || err != nil {
+			t.Errorf("%v after its time, %d came, with the error %v", c.after, n, err)
 		}
 	}
+	w.change(modify.Change{Thread: id, Timer: until(t, "1970-01-02")})
+	w.comes(friday, 1)
+	w.isIn("one from long ago", id, "now", "")
+}
+
+// Those that step 6.12 made only say a day. They are in the test environment, and never come.
+func TestTimersFromBefore(t *testing.T) {
+	w := newWorld(t, dynamotest.Faults{})
+	id := w.putOff(friday)
+	row := w.row(rows.ThreadKey(account, id))
+	old := rows.Item{"date": rows.Text(friday), "next": rows.Text("now")}
+	row["timer"] = &types.AttributeValueMemberM{Value: old}
+	w.Put(row)
+	w.Remove(rows.DueKey(account, seven(t, friday), id))
+	due := rows.DueKey(account, seven(t, friday), id)
+	due[rows.SK] = rows.Text("day#" + friday + "#" + id)
+	w.Put(due)
+	w.comes(saturday, 0)
+	if got := w.thread(id); got.Timer != nil || got.Place != "day" {
+		t.Errorf("it is in %s, with the timer %+v", got.Place, got.Timer)
+	}
+	w.change(modify.Change{Thread: id, Place: "archive", Arrived: 1})
 }
 
 // The done-when of step 6.25.
@@ -296,23 +318,23 @@ func TestWhatChangedMeanwhile(t *testing.T) {
 		place, day string
 	}{
 		"archived":      {modify.Change{Place: "archive", Arrived: 1}, "archive", ""},
-		"another day":   {modify.Change{Day: saturday}, "day", saturday},
-		"an undo":       {modify.Change{Place: "desk", Day: friday, Arrived: 1}, "now", ""},
+		"another day":   {modify.Change{Timer: until(t, saturday)}, "day", saturday},
+		"an undo":       {modify.Change{Place: "desk", Timer: until(t, friday), Arrived: 1}, "now", ""},
 		"cleared":       {modify.Change{ClearTimer: true}, "day", ""},
-		"an older day":  {modify.Change{Day: thursday}, "now", ""},
+		"an older day":  {modify.Change{Timer: until(t, thursday)}, "now", ""},
 		"only labelled": {modify.Change{PutOn: []string{"flagged"}}, "now", ""},
 	} {
 		w := newWorld(t, dynamotest.Faults{})
 		c.change.Thread = w.putOff(friday)
 		w.change(c.change)
-		_, err := w.at(seven(t, friday)).one(t.Context(), c.change.Thread, friday)
+		_, err := w.at(seven(t, friday)).one(t.Context(), c.change.Thread, seven(t, friday))
 		if err != nil {
 			t.Error(err)
 		}
 		w.isIn(name, c.change.Thread, c.place, c.day)
 	}
 	w := newWorld(t, dynamotest.Faults{})
-	if came, err := w.at(seven(t, friday)).one(t.Context(), threadstest.ID(1), friday); came || err != nil {
+	if came, err := w.at(seven(t, friday)).one(t.Context(), threadstest.ID(1), seven(t, friday)); came || err != nil {
 		t.Errorf("a thread that is gone: %v, %v", came, err)
 	}
 }
@@ -343,10 +365,10 @@ func TestATimerInAnyPlace(t *testing.T) {
 	threads := map[string]string{}
 	for _, place := range []string{"desk", "archive", "trash", "spam", "now"} {
 		threads[place] = w.arrives("")
-		w.change(modify.Change{Thread: threads[place], Place: place, Day: friday, Arrived: 1})
+		w.change(modify.Change{Thread: threads[place], Place: place, Timer: until(t, friday), Arrived: 1})
 	}
 	threads["inbox"] = w.arrives("")
-	w.change(modify.Change{Thread: threads["inbox"], Day: friday})
+	w.change(modify.Change{Thread: threads["inbox"], Timer: until(t, friday)})
 	w.comes(friday, 6)
 	for place, thread := range threads {
 		w.isIn("from "+place, thread, "now", "")
@@ -377,13 +399,15 @@ func TestWithoutTheRule(t *testing.T) {
 
 func TestRulesOfTheAccountsOwn(t *testing.T) {
 	w := newWorld(t, dynamotest.Faults{})
-	label := w.makes(1)[0]
-	w.has("labels", looks,
+	both := w.makes(2)
+	label, last := both[0], both[1]
+	asks := ownrules.Step{Run: "timer", Args: map[string]any{"thread": ref("trigger.thread")}}
+	w.has("labels", looks, asks,
 		ownrules.Step{If: []any{"thread.onlyFrom", "is", []any{"one@madeup.example"}}},
-		ownrules.Step{If: []any{"thread.next", "is", []any{id("now")}}}, putsOn(label), takesOff("flagged"))
+		ownrules.Step{If: []any{"timer.next", "is", []any{id("now")}}}, putsOn(label), takesOff("flagged"))
 	w.has("moves", looks, ownrules.Step{If: []any{"thread.labels", "contains", []any{id(label)}}}, moves("desk"))
-	// The thread has moved on, so nothing more is to come.
-	w.has("again", looks, ownrules.Step{If: []any{"thread.next", "missing"}}, moves("trash"), putsOn("flagged"))
+	// The timer that came can still be read, as it is what these rules run for. But the thread has moved already.
+	w.has("again", asks, ownrules.Step{If: []any{"timer.next", "exists"}}, moves("trash"), putsOn(last))
 	thread := w.putOff(friday)
 	w.comes(friday, 1)
 	w.isIn("moved by the first rule", thread, "desk", "")
@@ -391,7 +415,7 @@ func TestRulesOfTheAccountsOwn(t *testing.T) {
 	for _, l := range w.thread(thread).Labels {
 		by[l.ID] = l.By
 	}
-	if want := map[string]string{"desk": "moves", label: "labels"}; !reflect.DeepEqual(by, want) {
+	if want := map[string]string{"desk": "moves", label: "labels", last: "again"}; !reflect.DeepEqual(by, want) {
 		t.Errorf("its labels are by %v, and not %v", by, want)
 	}
 }
@@ -554,7 +578,7 @@ func TestTimersThatComeWhileMuchHappens(t *testing.T) {
 		for n, id := range ids[:6] {
 			c := modify.Change{Thread: id, Place: "archive", Arrived: 1}
 			if n%2 == 0 {
-				c = modify.Change{Thread: id, Day: saturday}
+				c = modify.Change{Thread: id, Timer: until(t, saturday)}
 			}
 			if _, err := modify.New(w.client, threadstest.Table, account, "u1", commit.Nobody).Do(t.Context(), fmt.Sprint("m", n), []modify.Change{c}); err != nil {
 				t.Error(err)
@@ -570,11 +594,11 @@ func TestTimersThatComeWhileMuchHappens(t *testing.T) {
 		got := w.thread(id)
 		in[got.Place]++
 		day := ""
-		if got.Timer != nil {
-			day = got.Timer.Day
+		if got.Timer.Is(until(t, saturday)) {
+			day = saturday
 		}
 		w.isIn("at the end", id, got.Place, day)
-		if n >= 6 && (got.Place != "now" || day != "") || day == friday {
+		if n >= 6 && (got.Place != "now" || day != "") {
 			t.Errorf("thread %d is in %s, with the day %q", n, got.Place, day)
 		}
 	}
@@ -613,7 +637,7 @@ func TestTheMostRowsOfOne(t *testing.T) {
 	sizes = nil
 	w.comes(friday, 1)
 	w.isIn("with many rows", thread, "now", "")
-	// The log, the thread, the rules, the old day, 2 other threads and 5 labels to put on, and for each of 14 lists a row and a month.
+	// The log, the thread, the rules, the old time, 2 other threads and 5 labels to put on, and for each of 14 lists a row and a month.
 	if !slices.Equal(sizes, []int{11 + 2*14}) {
 		t.Errorf("the transactions have %v rows", sizes)
 	}

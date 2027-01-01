@@ -9,7 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/jarrod-lowe/jmail-core/contract"
-	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/modules/manifest"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownlabels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/rules"
@@ -35,7 +35,6 @@ const (
 	malformed         = "malformed"
 	missing           = "missing"
 	needsReference    = "needsReference"
-	needsTimer        = "needsTimer"
 	notCurrent        = "notCurrent"
 	notThere          = "notThere"
 	reserved          = "reserved"
@@ -55,6 +54,7 @@ type checker struct {
 	event   Event
 	modules []Does                         // all that there are
 	gives   map[string][]manifest.Variable // the values that the steps so far give. One that is unknown itself has nil
+	own     map[string]bool                // which of those give values under names of a rule's own too
 	found   []Mistake
 }
 
@@ -82,7 +82,7 @@ func mistakes(r Rule, types ...contract.Manifest) []Mistake {
 		c.add("/when", unknownEvent) // so nothing says what its steps can use
 		return c.found
 	}
-	c.event, c.gives = event, map[string][]manifest.Variable{Trigger: event.Gives}
+	c.event, c.gives, c.own = event, map[string][]manifest.Variable{Trigger: event.Gives}, map[string]bool{}
 	c.steps(r.Steps)
 	return c.found
 }
@@ -130,13 +130,30 @@ func (c *checker) does(at, form, name string, args map[string]any, all []Does, f
 		c.add(at+"/"+form, unknown)
 		return
 	}
+	own := 0
 	for _, arg := range slices.Sorted(maps.Keys(args)) {
 		place := at + "/args/" + strings.NewReplacer("~", "~0", "/", "~1").Replace(arg)
-		if i := slices.IndexFunc(what.Takes, func(a manifest.Arg) bool { return a.Key == arg }); i >= 0 {
+		i := slices.IndexFunc(what.Takes, func(a manifest.Arg) bool { return a.Key == arg })
+		switch {
+		case i >= 0:
 			c.value(place, args[arg], what.Takes[i].Type)
-		} else {
+			continue
+		case what.TakesOwn == 0:
 			c.add(place, unknownArgument)
+			continue
+		case slices.Contains(ReservedNames, arg):
+			c.add(place, reserved)
+		case !IsOwnName(arg):
+			c.add(place, malformed)
 		}
+		own++
+		c.value(place, args[arg], manifest.Type{Kind: AValue})
+	}
+	if own > what.TakesOwn {
+		c.add(at+"/args", tooMany)
+	}
+	if what.TakesOwn > 0 && lists.TextsIn(args) > lists.MaxTimerTexts {
+		c.add(at+"/args", tooLong)
 	}
 	hasAny := false
 	for _, arg := range what.Takes {
@@ -150,7 +167,7 @@ func (c *checker) does(at, form, name string, args map[string]any, all []Does, f
 		c.add(at+"/args", missing)
 	}
 	// Only the steps below can use what it gives, and not its own arguments.
-	c.gives[name] = append([]manifest.Variable{}, what.Gives...)
+	c.gives[name], c.own[name] = append([]manifest.Variable{}, what.Gives...), what.GivesOwn
 }
 
 // condition checks an if: a reference, how to compare it, and what with.
@@ -221,6 +238,9 @@ func (c *checker) value(at string, written any, wanted manifest.Type) {
 		}
 		form = FormText
 	case float64:
+		if wanted.Kind == AValue && !lists.CanKeep(v) {
+			c.add(at, wrongKind)
+		}
 		form = FormNumber
 	case bool:
 		form = FormYesNo
@@ -240,7 +260,7 @@ func (c *checker) value(at string, written any, wanted manifest.Type) {
 		c.add(at, malformed)
 		return
 	}
-	if wanted.Kind != "" && kindOf(wanted.Kind).Written != form {
+	if wanted.Kind != "" && !slices.Contains([]Form{form, FormAny}, kindOf(wanted.Kind).Written) {
 		c.add(at, wrongKind)
 	}
 }
@@ -253,7 +273,7 @@ func (c *checker) ref(at, ref string, wanted manifest.Type) {
 	}
 	// A choice can be used for another only if that has all that it can be.
 	other := func(value string) bool { return !slices.Contains(wanted.Values, value) }
-	if !slices.Contains(kindOf(wanted.Kind).Refs, got.Kind) || slices.ContainsFunc(got.Values, other) {
+	if !slices.Contains(kindOf(wanted.Kind).Refs, got.Kind) || wanted.Kind == manifest.Choice && slices.ContainsFunc(got.Values, other) {
 		c.add(at, wrongKind)
 	}
 }
@@ -268,13 +288,13 @@ func (c *checker) id(at, id string, wanted manifest.Kind) {
 	switch {
 	case wanted == manifest.Message:
 		c.add(at, needsReference)
-	case kind.Written != FormID:
+	case kind.Written != FormID && kind.Written != FormAny:
 		c.add(at, wrongKind)
+	case wanted == AValue && !lists.CanKeep(rules.ID(id)):
+		c.add(at, notThere)
 	case slices.Contains(kind.IDs(), id) || isOwnID(kind.Of, id):
 	case kind.Of == manifest.Thread:
 		c.add(at, malformed)
-	case wanted == manifest.PlaceToMoveTo && labels.IsPlace(id):
-		c.add(at, needsTimer)
 	default:
 		c.add(at, notThere)
 	}
@@ -293,6 +313,9 @@ func (c *checker) typeOf(at, ref string) manifest.Type {
 		return manifest.Type{}
 	}
 	i := slices.IndexFunc(values, func(v manifest.Variable) bool { return v.Key == name })
+	if i < 0 && c.own[from] && IsOwnName(name) { // whether anything sets it is up to other rules
+		return manifest.Type{Kind: AValue}
+	}
 	if i < 0 {
 		c.add(at, unknownValue)
 		return manifest.Type{}

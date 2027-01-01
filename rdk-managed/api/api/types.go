@@ -24,6 +24,11 @@ type Account struct {
 	Name string `json:"name"`
 	// The language that the account's owner chose, as a tag of BCP 47
 	Language string `json:"language"`
+	// The time zone that the account goes by, as the IANA database names it. With `dayStartsAt`, it says at what time to set a
+	// timer for a day. It is the same for every account so far
+	TimeZone string `json:"timeZone"`
+	// The hour there at which a day starts
+	DayStartsAt int64 `json:"dayStartsAt"`
 	// How many threads its lists have, each list once: `unread`, and every place but `archive`, `trash` and `spam`. There
 	// may be new ones
 	Counts []ListCount `json:"counts"`
@@ -162,7 +167,7 @@ type ErrorField struct {
 	// action that needs at least one of several
 	// - `malformed`: it isn't in one of the forms that there are
 	// - `tooLong` and `tooMany`: it is over a limit
-	// - `reserved`: the ID means something else to core, and `taken`: another rule has it
+	// - `reserved`: the ID means something else to core, or the name of an argument does, and `taken`: another rule has the ID
 	// - `unknownEvent`: no rules run on that event yet
 	// - `unknownModule`, `unknownAction`, `unknownComparison`: there is none of that name, or rules for that event can't use it
 	// - `unknownArgument`: the module or the action doesn't take it
@@ -172,7 +177,6 @@ type ErrorField struct {
 	// rule of the list has it. For a `from`, no default rule has it
 	// - `notCurrent`: the default rule has another version now
 	// - `needsReference`: it is an ID, and has to be a value that a step above or the event gives
-	// - `needsTimer`: nothing can be moved to that place without a timer, and no rule can set one yet
 	Why *string `json:"why,omitzero"`
 }
 
@@ -666,12 +670,17 @@ type NewRule struct {
 
 // NewTimer is components.schemas.NewTimer in the API's document.
 //
-// Sets the thread's timer, in place of any that it has. When the day comes, the account's rules say where the thread goes,
-// which is `now` unless they were changed
+// Sets the thread's timer, in place of any that it has. When its time comes, the account's rules say what happens, and can read
+// its `values`. To undo a change, give the `at` and the `values` that the timer had
 type NewTimer struct {
-	// The day, in the account's time zone, at most 400 days ahead. It can be one that has passed, such as when an undo is
-	// late
-	Day string `json:"day"`
+	// The time in UTC, at most 400 days ahead. It can be one that has passed, such as when an undo is late, but not one before 1970.
+	// For a day, use the hour when it starts, as `dayStartsAt` and `timeZone` of the account in startup say
+	At time.Time `json:"at"`
+	// What the rules can read then, by names that the client chooses, each of which starts with a small letter and has up to 40
+	// letters and digits. It can't be `thread`, `at` or `by`. Each value is a text of up to 500 characters, a number, a
+	// boolean, or `{"id": "archive"}` for the ID of a place or of a label. All the texts together have up to 2500 characters. An
+	// account's first rules read only `next`, which is the place to move the thread to
+	Values map[string]json.RawMessage `json:"values,omitzero"`
 }
 
 // Next is components.schemas.Next in the API's document.
@@ -858,8 +867,9 @@ type RuleKind struct {
 	// The comparisons that an `if` can make with it. An argument's kind that no value has, has none
 	Compare []RuleComparisonName `json:"compare"`
 	Written *RuleWritten         `json:"written,omitzero"`
-	// The kinds of value from above that fit where this kind is wanted, as `ref`. A `choice` fits only if the one that is wanted
-	// has all its `values`
+	// The kinds of value from above that fit where this kind is wanted, as `ref`. Where a `choice` is wanted, another one fits
+	// only if that has no other `values`. A value of the kind `value` can be of any sort when the rule runs, and where that
+	// doesn't fit, the step does nothing or the rule ends there
 	Refs []RuleKindName `json:"refs"`
 }
 
@@ -896,6 +906,18 @@ type RuleList struct {
 // What the rule is called, as plain text
 type RuleName string
 
+// RuleOwnArguments is components.schemas.RuleOwnArguments in the API's document.
+//
+// Says that a step can have more arguments in `args`, under names that the rule chooses, and what they can be. Each name
+// starts with a small letter, and has up to 40 letters and digits. It is missing if the step can't
+type RuleOwnArguments struct {
+	Kind RuleKindName `json:"kind"`
+	// How many more a step can have
+	Most int64 `json:"most"`
+	// The names that none of them can have
+	NotNamed []string `json:"notNamed"`
+}
+
 // RulePart is components.schemas.RulePart in the API's document.
 //
 // A module or an action, which a step names
@@ -909,7 +931,11 @@ type RulePart struct {
 	// Whether a step has to have at least one of the arguments that aren't `needed`
 	NeedsAny bool `json:"needsAny"`
 	// The values that the steps below it in the same rule can use. Any of them can be missing when the rule runs
-	Gives []RuleValue `json:"gives"`
+	Gives    []RuleValue       `json:"gives"`
+	TakesOwn *RuleOwnArguments `json:"takesOwn,omitzero"`
+	// Whether it also gives values under names that a rule or a client chose, which are of this kind. It is missing if not.
+	// Nobody can tell which there are until the rule runs, so any name that `takesOwn` allows can be asked for
+	GivesOwn *RuleKindName `json:"givesOwn,omitzero"`
 }
 
 // RulePartName is components.schemas.RulePartName in the API's document.
@@ -1014,7 +1040,8 @@ type RuleStep struct {
 	// `{"ref": "findThread.thread"}` for a value from a step above or from the event, and `{"id": "inbox"}` for the ID of
 	// something that whoever made the rule picked. A thread is usually a value from a step above. It can also be the ID of
 	// one thread, for a rule that always means that one, and nothing checks that it is there. If it isn't, no message
-	// joins it, and the rules below decide. For `joinThread`, the ID can be `new`: a thread of its own for each message
+	// joins it, and the rules below decide. For `joinThread`, the ID can be `new`: a thread of its own for each message.
+	// An action can also take up to 10 more, under names that the rule chooses: see `takesOwn` in listRuleParts
 	Args map[string]json.RawMessage `json:"args,omitzero"`
 }
 
@@ -1045,15 +1072,16 @@ type RuleValue struct {
 // How a person can enter one. A kind with none can only be a value from above
 type RuleWritten struct {
 	// `text`, `number`, `yesNo`, which is `true` or `false`, or `choice`, which is one of its `values`. With `id` it is an
-	// object, such as `{ "id": "inbox" }`. There may be new ones
+	// object, such as `{ "id": "inbox" }`. `any` is a text, a number, `true` or `false`, or an object with an `id`. There may
+	// be new ones
 	As string `json:"as"`
-	// Those that every account has, for `id`
+	// Those that every account has, for `id` and `any`
 	Ids []RulePartName `json:"ids,omitzero"`
 	// Whose ID it can also be, if any, of those that the account has itself. It is `thread` or `label`, and there may be new ones
 	Of *string `json:"of,omitzero"`
-	// The name of `true`, for `yesNo`
+	// The name of `true`, for `yesNo` and `any`
 	Yes *RulePhrase `json:"yes,omitzero"`
-	// The name of `false`, for `yesNo`
+	// The name of `false`, for `yesNo` and `any`
 	No *RulePhrase `json:"no,omitzero"`
 }
 
@@ -1199,13 +1227,20 @@ type ThreadPage struct {
 
 // Timer is components.schemas.Timer in the API's document.
 //
-// When a thread is to come back, and where to. Nothing brings one back yet
+// When the account's rules for the event `time.comes` are to run on a thread, and what whoever set it left for them
 type Timer struct {
-	// The day, in the account's time zone. It may have passed
-	Day string `json:"day"`
-	// The ID of the place that it then goes to
-	Next string `json:"next"`
+	// The time, in UTC. It may have passed
+	At time.Time `json:"at"`
+	// Who set it, which is `you` for a person with access to the account, or the ID of a rule
+	By     string      `json:"by"`
+	Values TimerValues `json:"values"`
 }
+
+// TimerValues is components.schemas.TimerValues in the API's document.
+//
+// What the rules can read when the timer comes, by name, such as `timer.next`. None of the names means anything to core. Each
+// is a text, a number, a boolean, or an ID as `{"id": "archive"}`, which a rule never takes for a text
+type TimerValues map[string]json.RawMessage
 
 // Totals is components.schemas.Totals in the API's document.
 //

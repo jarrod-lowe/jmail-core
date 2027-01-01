@@ -9,6 +9,7 @@ import (
 
 	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/modules"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/modules/manifest"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownlabels"
@@ -28,6 +29,9 @@ const (
 // Trigger is what the values of an event have in front, where those of a step have its module or action.
 const Trigger = "trigger"
 
+// TriggerNow is the one that every event gives: when it happened.
+const TriggerNow = "now"
+
 // StepForms are what a step can be.
 var StepForms = []string{"run", "if", "do", "stop"}
 
@@ -42,19 +46,19 @@ type Event struct {
 // Events are those that there are so far, in the order that they are shown.
 var Events = []Event{{
 	When:    Arrives,
-	Gives:   []manifest.Variable{gives("message", manifest.Message)},
-	Modules: []string{"message", "findThread", "thread", "github"},
-	Actions: []string{"joinThread", "moveThread", "labelThread", "unlabelThread", "setMessage"},
+	Gives:   []manifest.Variable{gives("message", manifest.Message), gives(TriggerNow, manifest.Moment)},
+	Modules: []string{"message", "findThread", "thread", "timer", "times", "account", "github"},
+	Actions: []string{"joinThread", "moveThread", "labelThread", "unlabelThread", "setTimer", "setMessage"},
 }, {
 	When:    TimeComes,
-	Gives:   []manifest.Variable{gives("thread", manifest.Thread)},
-	Modules: []string{"thread"},
-	Actions: []string{"moveThread", "labelThread", "unlabelThread", "setThread"},
+	Gives:   []manifest.Variable{gives("thread", manifest.Thread), gives(TriggerNow, manifest.Moment)},
+	Modules: []string{"thread", "timer", "times", "account"},
+	Actions: []string{"moveThread", "labelThread", "unlabelThread", "setThread", "setTimer"},
 }, {
 	When:    Moved,
-	Gives:   []manifest.Variable{gives("thread", manifest.Thread), gives("movedBy", manifest.Text)},
-	Modules: []string{"thread"},
-	Actions: []string{"moveThread", "labelThread", "unlabelThread", "setThread"},
+	Gives:   []manifest.Variable{gives("thread", manifest.Thread), gives("movedBy", manifest.Text), gives(TriggerNow, manifest.Moment)},
+	Modules: []string{"thread", "timer", "times", "account"},
+	Actions: []string{"moveThread", "labelThread", "unlabelThread", "setThread", "setTimer"},
 }}
 
 // EventOf gives the event that has this name, and says whether there is one. Types of message bring no events.
@@ -74,13 +78,17 @@ type Does struct {
 	Takes    []manifest.Arg
 	NeedsAny bool // whether it needs at least one of those that it Takes but doesn't always need
 	Gives    []manifest.Variable
+	// TakesOwn is how many more arguments a rule can give it, under names of the rule's own: see IsOwnName. GivesOwn says whether
+	// it gives values under such names. Nothing says what kind those are, so each is of the kind AValue.
+	TakesOwn int
+	GivesOwn bool
 }
 
 // Modules are those of the registry, as their manifests say. Types of message bring more: see PartsWith.
 var Modules = func() []Does {
 	all := make([]Does, len(modules.All))
 	for i, m := range modules.All {
-		all[i] = Does{Name: m.Module, Takes: m.Args, Gives: m.Variables}
+		all[i] = Does{Name: m.Module, Takes: m.Args, Gives: m.Variables, GivesOwn: m.GivesOwn}
 	}
 	return all
 }()
@@ -110,10 +118,14 @@ var Actions = []Does{
 		Name: "joinThread", Takes: []manifest.Arg{needs("message", manifest.Message), needs("thread", threadToJoin)},
 		Gives: []manifest.Variable{gives("thread", manifest.Thread)},
 	},
-	{Name: "moveThread", Takes: []manifest.Arg{needs("thread", manifest.Thread), needs("place", manifest.PlaceToMoveTo)}},
+	{Name: "moveThread", Takes: []manifest.Arg{needs("thread", manifest.Thread), needs("place", manifest.Place)}},
 	{Name: "labelThread", Takes: []manifest.Arg{needs("thread", manifest.Thread), needs("label", aLabel)}},
 	{Name: "unlabelThread", Takes: []manifest.Arg{needs("thread", manifest.Thread), needs("label", aLabel)}},
 	{Name: "setThread", Takes: []manifest.Arg{needs("thread", manifest.Thread), needs("read", manifest.YesNo)}},
+	{
+		Name: "setTimer", Takes: []manifest.Arg{needs("thread", manifest.Thread), needs("at", manifest.Moment)},
+		TakesOwn: lists.MaxTimerValues,
+	},
 	{Name: "setMessage", NeedsAny: true, Takes: []manifest.Arg{
 		needs("message", manifest.Message),
 		{Key: "read", Type: manifest.Type{Kind: manifest.YesNo}},
@@ -157,6 +169,7 @@ var Comparisons = []Comparison{
 const (
 	aLabel       manifest.Kind = "label"
 	threadToJoin manifest.Kind = "threadToJoin" // a thread, or a new one
+	AValue       manifest.Kind = "value"        // any that a timer can keep. Which, nobody knows until the rule runs
 )
 
 // Kind is what can be done with a kind of value.
@@ -185,7 +198,16 @@ const (
 	FormYesNo  Form = "yesNo"  // true or false
 	FormChoice Form = "choice" // one of the texts that the module or the action has for it
 	FormID     Form = "id"
+	FormAny    Form = "any" // a text, a number, true or false, or an ID
 )
+
+// ReservedNames are those that no argument or value of a rule's own can have, as the timer module or setTimer has them itself.
+var ReservedNames = []string{"thread", "at", "by"}
+
+// IsOwnName says whether a rule can choose this name for an argument or a value of its own.
+func IsOwnName(name string) bool {
+	return manifest.IsKey(name) && !slices.Contains(ReservedNames, name)
+}
 
 // NewThread is the ID that stands for a thread that isn't there yet.
 const NewThread = "new"
@@ -200,19 +222,14 @@ var Kinds = []Kind{
 	{Kind: manifest.Message, Compare: sameOrNot, Refs: []manifest.Kind{manifest.Message}},
 	{Kind: manifest.Thread, Compare: sameOrNot, Written: FormID, IDs: none, Of: manifest.Thread, Refs: []manifest.Kind{manifest.Thread}},
 	{Kind: threadToJoin, Written: FormID, IDs: func() []string { return []string{NewThread} }, Of: manifest.Thread, Refs: []manifest.Kind{manifest.Thread}},
-	{Kind: manifest.Place, Compare: sameOrNot, Written: FormID, IDs: idsOf(labels.IsPlace), Refs: []manifest.Kind{manifest.Place, manifest.PlaceToMoveTo}},
-	// No rule can set a timer until step 6.20.
-	{
-		Kind: manifest.PlaceToMoveTo, Compare: sameOrNot, Written: FormID, Refs: []manifest.Kind{manifest.PlaceToMoveTo},
-		IDs: idsOf(func(id string) bool { return labels.IsPlace(id) && !labels.NeedsTimer(id) }),
-	},
-	{Kind: aLabel, Written: FormID, IDs: idsOf(labels.IsByHand), Of: aLabel, Refs: []manifest.Kind{aLabel}},
+	{Kind: manifest.Place, Compare: sameOrNot, Written: FormID, IDs: idsOf(labels.IsPlace), Refs: []manifest.Kind{manifest.Place, AValue}},
+	{Kind: aLabel, Written: FormID, IDs: idsOf(labels.IsByHand), Of: aLabel, Refs: []manifest.Kind{aLabel, AValue}},
 	{
 		Kind: manifest.Labels, ListOf: aLabel, Compare: append([]string{"contains", "containsNot"}, whetherIsThere...),
 		Refs: []manifest.Kind{manifest.Labels},
 	},
 	{
-		Kind: manifest.Text, Written: FormText, Refs: []manifest.Kind{manifest.Text},
+		Kind: manifest.Text, Written: FormText, Refs: []manifest.Kind{manifest.Text, AValue},
 		Compare: append([]string{"is", "isNot", "contains", "containsNot", "startsWith", "endsWith"}, whetherIsThere...),
 	},
 	{
@@ -220,12 +237,18 @@ var Kinds = []Kind{
 		Compare: append([]string{"contains", "containsNot", "startsWith", "endsWith"}, whetherIsThere...),
 	},
 	{
-		Kind: manifest.Number, Written: FormNumber, Refs: []manifest.Kind{manifest.Number},
+		Kind: manifest.Number, Written: FormNumber, Refs: []manifest.Kind{manifest.Number, AValue},
 		Compare: append([]string{"is", "isNot", "atLeast"}, whetherIsThere...),
 	},
-	{Kind: manifest.YesNo, Compare: sameOrNot, Written: FormYesNo, Refs: []manifest.Kind{manifest.YesNo}},
-	{Kind: manifest.Choice, Compare: sameOrNot, Written: FormChoice, Refs: []manifest.Kind{manifest.Choice}},
+	{Kind: manifest.YesNo, Compare: sameOrNot, Written: FormYesNo, Refs: []manifest.Kind{manifest.YesNo, AValue}},
+	{Kind: manifest.Choice, Compare: sameOrNot, Written: FormChoice, Refs: []manifest.Kind{manifest.Choice, AValue}},
 	{Kind: manifest.About, Compare: whetherIsThere, Refs: []manifest.Kind{manifest.About}},
+	{Kind: manifest.Moment, Compare: whetherIsThere, Refs: []manifest.Kind{manifest.Moment}},
+	{
+		Kind: AValue, Written: FormAny, IDs: idsOf(func(id string) bool { return labels.IsPlace(id) || labels.IsByHand(id) }), Of: aLabel,
+		Compare: []string{"is", "isNot", "contains", "containsNot", "startsWith", "endsWith", "atLeast", "exists", "missing"},
+		Refs:    []manifest.Kind{manifest.Text, manifest.Number, manifest.YesNo, manifest.Choice, manifest.Place, aLabel, AValue},
+	},
 }
 
 func none() []string { return nil }

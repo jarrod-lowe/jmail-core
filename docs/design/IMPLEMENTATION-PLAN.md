@@ -93,7 +93,7 @@ editor for the rules."** None of this waits for rdk. In this order:
   days" sets a timer, so that comes later. "Archived is read" comes with it.
 - **The [preview](architecture/RULES.md#making-one) waits for the UI editor,** as 6.24. Until then, you try a rule by sending
   an email to test.
-- **After search:** contacts (6.21), tags (6.22), timers set by a rule (6.20), a rule that looks for words in the text of an email,
+- **After search:** contacts (6.21), tags (6.22), timers set by a rule (6.20, now built), a rule that looks for words in the text of an email,
   and the rest of 6.12 to 6.22. Timers set by hand (6.12) were to be here too, and [came before
   it](#rules-in-the-app-days-and-notes) (the owner, 2027-01-01).
 
@@ -124,7 +124,7 @@ files go one at a time:
   2 and 4 add some, so the web app offers them before it has days and notes.
 - **The details of each are settled when it starts.** One for 11.7 is whether its rules can run in the call that saves the
   note, and not in the background.
-- **Left for later:** timers set by a rule (6.20), rules that add or finish a next step (11.5 and 11.6), and
+- **Left for later:** timers set by a rule (6.20, now built), rules that add or finish a next step (11.5 and 11.6), and
   [what you left in Sweep](architecture/CLIENT-NEEDS.md#left-for-later) on every device (10.5).
 
 ## Rules for every pull request
@@ -494,7 +494,7 @@ Bedrock calls cost money, so the first one needs your approval.
 | 6.17 | core | [`setMessage`](architecture/RULES.md#setting-a-field-of-the-message), for `read` and `senderKind`. `read` came with 5.4, and `senderKind` was brought forward to 5.8 | A message that a rule marks read never hides an unread one |
 | 6.18 | core | **Done in test (2026-12-31).** [Rules that join a thread you picked](architecture/RULES.md#joining-a-thread), or give each message its own. New mail only | Its [check](architecture/README.md#checks-to-build-in) passes |
 | 6.19 | core | `hasUnread` and `hasOpen` in the [`thread` module](architecture/MODULES.md#built-in-modules), for a rule that [looks before it moves](architecture/RULES.md#when-your-rule-moves-a-thread). `hasUnread` comes with 6.14, and `hasOpen` with 11.3 | A rule that archives only a thread with nothing else unread or open leaves the others |
-| 6.20 | core | [Timers](architecture/RULES.md#timers) by rule: the `dates` module and `setTimer`. Moments as well as days, and a `next` of your choice, by hand too. Needs 6.25, and [`thread.moved`](architecture/RULES.md#after-a-thread-moves) from 6.26 | The timers [check](architecture/README.md#checks-to-build-in) passes |
+| 6.20 | core | [Timers](architecture/RULES.md#timers) by rule. **Built (2027-01-02), and still to be tried in AWS.** The action `setTimer` sets one for a moment, with values of the rule's own, which the rules read when it comes (the owner, 2027-01-02). The modules [`timer`](architecture/MODULES.md#timer), [`times`](architecture/MODULES.md#times) and [`account`](architecture/MODULES.md#account) come with it, and timers set by hand have the same form. That there are days as well as moments, a `next` that core knows, and a module `dates` is **superseded**. An account that has its own copy of the rules needs the new "Its time" put in its place. "Keep for 30 days" stays in 9.1. Needed 6.25, and [`thread.moved`](architecture/RULES.md#after-a-thread-moves) from 6.26 | The timers [check](architecture/README.md#checks-to-build-in) passes. The one for a time from a message moves to [the first plugin that reads one](#later) |
 | 6.21 | core | [Contacts](architecture/ORGANISING.md#contacts): adding one, whole domains, and labels on people. The `contacts` module | A new shop given a label is picked up by a rule that doesn't change. The label "Blocked" and the starting rule "Blocked senders" work |
 | 6.22 | core | [Tags](architecture/RULES.md#tags): `tagThread`, the `TAG#` rows, and [the questions](architecture/MODULES.md#questions) about them, which are the first, so the [call and its reply](architecture/MODULES.md#a-call-and-its-reply) and [keeping results](architecture/MODULES.md#keeping-results) come here too, with an invented module that runs inside core's tests | The keeping together [check](architecture/README.md#checks-to-build-in) passes, and the biggest commit fits |
 | 6.23 | core | **Done in test (2026-12-31).** [When starting rules change](architecture/RULES.md#when-starting-rules-change): `GET /v1/default-rules`, with a version for all of them and a `rev` for each, and `from` when a rule is added or changed. A client compares and decides (the owner, 2026-12-31), which supersedes core offering each and taking an answer. A step that adds or changes a starting rule tells the owner, until the web app has an editor for rules. Needs 6.14, and comes [straight after it](#your-own-rules-first) | The starting rules that change [check](architecture/README.md#checks-to-build-in) passes |
@@ -692,7 +692,7 @@ Not planned in detail. Each gets its own goals and pull requests when its turn c
 | --- | --- | --- |
 | **The full UI** | [`jmail-web`](https://github.com/jarrod-lowe/jmail-web), on CloudFront. [A simple one](https://github.com/jarrod-lowe/jmail-web/blob/main/docs/PLAN.md) that reads email comes much sooner | Goal 10, and you, on what it should be. That is worked out in its own repo |
 | **What someone is asking** | [Picking out the question](architecture/CLIENT-NEEDS.md#what-someone-is-asking) in a thread | A small paid test, and your approval of it |
-| **Plugins from other repos** | [Registering, calling and turning off one](architecture/MODULES.md#plugins-from-other-repos), then the first: orders, builds or bills | 6.22, and a way in rdk to let one stack's function call another's. For any that calls AI or another service, your decision |
+| **Plugins from other repos** | [Registering, calling and turning off one](architecture/MODULES.md#plugins-from-other-repos), then the first: orders, builds or bills. One that reads a date from a message brings the limits for [a stranger's time](architecture/RULES.md#timers) and its [check](architecture/README.md#checks-to-build-in), which were part of 6.20 | 6.22, and a way in rdk to let one stack's function call another's. For any that calls AI or another service, your decision |
 | **Spam check** | [The rule](architecture/RULES.md#spam-check) and its plugin | Plugins, and 12.2, which knows who you have written to |
 | **Rules that send** | [An automatic reply](architecture/RULES.md#later-sending) | Goal 12, and your decision |
 | **More for rules** | [Patterns of your own](architecture/MODULES.md#later-patterns-of-your-own), [tags of your own](architecture/RULES.md#tags), and [more summarisers](architecture/RULES.md#summaries) | A real need for each. Your decision on any summariser |
