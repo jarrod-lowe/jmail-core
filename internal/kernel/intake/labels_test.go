@@ -221,7 +221,7 @@ func TestTheMostLabelsByRules(t *testing.T) {
 	w.stores(next)
 	delete(want, ids[0])
 	w.hasLabels(got.ThreadID, want)
-	if n := mostRows(w.table.Requests()[had:]); n > 58 { // 4 for each list, and one for the rules, as "Commits" in DATA-MODEL.md says
+	if n := mostRows(w.table.Requests()[had:]); n > 59 { // 4 for each list, one for the rules and one for the vectors, as "Commits" in DATA-MODEL.md says
 		t.Errorf("the biggest transaction has %d rows", n)
 	}
 

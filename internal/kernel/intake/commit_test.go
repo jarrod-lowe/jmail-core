@@ -236,6 +236,7 @@ func (w *world) checkOne(got Committed) {
 	if len(w.rows("PREP")) != 0 {
 		w.Error("the list of promised files is still there")
 	}
+	w.checkVectors(map[string]int64{"2026-12-30": 1})
 }
 
 func TestCommitStoresAMessage(t *testing.T) {
@@ -280,7 +281,7 @@ func TestCommitStoresAMessage(t *testing.T) {
 		}),
 		"type": rows.Text("madeup"), "audience": rows.Text("account"), "thread": rows.Text(got.ThreadID), "arrived": rows.Number(1),
 		"threadBy": rows.Text("join"), "placeBy": rows.Text("core"),
-		"deliveryIds": listOf(texts([]string{"d1"})), "envelope": rows.Text(envelopeName), "fileCount": rows.Number(1),
+		"deliveryIds": listOf(texts([]string{"d1"})), "envelope": rows.Text(envelopeName), "fileCount": rows.Number(1), "vectors": rows.Number(1),
 		"files": listOf([]types.AttributeValue{mapValue(rows.Item{
 			"id": rows.Text("raw"), "role": rows.Text("raw"), "name": rows.Text("raw.txt"), "size": rows.Number(7),
 			"mediaType": rows.Text("text/plain"), "charset": rows.Text("utf-8"), "hash": &types.AttributeValueMemberB{Value: hash("raw")},
@@ -463,6 +464,7 @@ func TestAnotherDelivery(t *testing.T) {
 		}
 	}
 	w.checkLists(map[string]month{"inbox 2026-12": {1, 1}, "all 2026-12": {1, 1}, "unread 2026-12": {1, 1}})
+	w.checkVectors(map[string]int64{"2026-12-30": 1})
 	events := 0
 	logs := w.rows("LOG")
 	slices.SortFunc(logs, func(a, b rows.Item) int { return strings.Compare(text(a[rows.SK]), text(b[rows.SK])) })
@@ -766,6 +768,7 @@ func TestManyAtOnce(t *testing.T) {
 			if len(w.rows("T#")) != 2 {
 				t.Error("there isn't one thread with one message")
 			}
+			w.checkVectors(map[string]int64{"2026-12-30": 1})
 			if lines := strings.Count(said.String(), "stored a message"); lines != 1 {
 				t.Errorf("the log says %d times that it was stored", lines)
 			}
