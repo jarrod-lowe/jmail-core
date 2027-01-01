@@ -48,13 +48,13 @@ type Handler[In, Out any] interface {
 
 var limitManifests = lambdalimits.Limit{
 	Name:   "manifests",
-	Policy: `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["dynamodb:BatchGetItem","dynamodb:ConditionCheckItem","dynamodb:GetItem","dynamodb:Query"],"Resource":"${env:MAIN_TABLE_ARN}","Condition":{"ForAllValues:StringLike":{"dynamodb:LeadingKeys":"MODULES"},"Null":{"dynamodb:LeadingKeys":"false"}}},{"Effect":"Allow","Action":"appsync:EventPublish","Resource":"*"}]}`,
+	Policy: `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["dynamodb:BatchGetItem","dynamodb:ConditionCheckItem","dynamodb:GetItem","dynamodb:Query"],"Resource":"${env:MAIN_TABLE_ARN}","Condition":{"ForAllValues:StringLike":{"dynamodb:LeadingKeys":"MODULES"},"Null":{"dynamodb:LeadingKeys":"false"}}},{"Effect":"Allow","Action":["appsync:EventPublish","bedrock:InvokeModel","bedrock:InvokeModelWithResponseStream"],"Resource":"*"}]}`,
 	Values: []lambdalimits.Value{},
 }
 
 var limitOneAccount = lambdalimits.Limit{
 	Name:   "one-account",
-	Policy: `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["dynamodb:BatchGetItem","dynamodb:ConditionCheckItem","dynamodb:GetItem","dynamodb:Query","dynamodb:BatchWriteItem","dynamodb:DeleteItem","dynamodb:PutItem","dynamodb:UpdateItem"],"Resource":"${env:MAIN_TABLE_ARN}","Condition":{"ForAllValues:StringLike":{"dynamodb:LeadingKeys":"A#${account}#*"},"Null":{"dynamodb:LeadingKeys":"false"}}},{"Effect":"Allow","Action":"appsync:EventPublish","Resource":"*"}]}`,
+	Policy: `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["dynamodb:BatchGetItem","dynamodb:ConditionCheckItem","dynamodb:GetItem","dynamodb:Query","dynamodb:BatchWriteItem","dynamodb:DeleteItem","dynamodb:PutItem","dynamodb:UpdateItem"],"Resource":"${env:MAIN_TABLE_ARN}","Condition":{"ForAllValues:StringLike":{"dynamodb:LeadingKeys":"A#${account}#*"},"Null":{"dynamodb:LeadingKeys":"false"}}},{"Effect":"Allow","Action":["appsync:EventPublish","bedrock:InvokeModel","bedrock:InvokeModelWithResponseStream"],"Resource":"*"}]}`,
 	Values: []lambdalimits.Value{
 		lambdalimits.RowID("account"),
 	},
@@ -62,7 +62,7 @@ var limitOneAccount = lambdalimits.Limit{
 
 var limitOwnLogin = lambdalimits.Limit{
 	Name:   "own-login",
-	Policy: `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["dynamodb:BatchGetItem","dynamodb:ConditionCheckItem","dynamodb:GetItem","dynamodb:Query"],"Resource":"${env:MAIN_TABLE_ARN}","Condition":{"ForAllValues:StringLike":{"dynamodb:LeadingKeys":"LOGIN#${issuer}#${subject}"},"Null":{"dynamodb:LeadingKeys":"false"}}},{"Effect":"Allow","Action":"appsync:EventPublish","Resource":"*"}]}`,
+	Policy: `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["dynamodb:BatchGetItem","dynamodb:ConditionCheckItem","dynamodb:GetItem","dynamodb:Query"],"Resource":"${env:MAIN_TABLE_ARN}","Condition":{"ForAllValues:StringLike":{"dynamodb:LeadingKeys":"LOGIN#${issuer}#${subject}"},"Null":{"dynamodb:LeadingKeys":"false"}}},{"Effect":"Allow","Action":["appsync:EventPublish","bedrock:InvokeModel","bedrock:InvokeModelWithResponseStream"],"Resource":"*"}]}`,
 	Values: []lambdalimits.Value{
 		lambdalimits.JWTClaim("issuer", "iss"),
 		lambdalimits.JWTClaim("subject", "sub"),
@@ -71,7 +71,7 @@ var limitOwnLogin = lambdalimits.Limit{
 
 var limitSearchIndex = lambdalimits.Limit{
 	Name:   "search-index",
-	Policy: `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3vectors:GetIndex","s3vectors:GetVectors","s3vectors:ListVectors","s3vectors:QueryVectors"],"Resource":"${env:SEARCH_VECTOR_BUCKET_ARN}/index/${account}-*"},{"Effect":"Allow","Action":"appsync:EventPublish","Resource":"*"}]}`,
+	Policy: `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3vectors:GetIndex","s3vectors:GetVectors","s3vectors:ListVectors","s3vectors:QueryVectors"],"Resource":"${env:SEARCH_VECTOR_BUCKET_ARN}/index/${account}-*"},{"Effect":"Allow","Action":["appsync:EventPublish","bedrock:InvokeModel","bedrock:InvokeModelWithResponseStream"],"Resource":"*"}]}`,
 	Values: []lambdalimits.Value{
 		lambdalimits.RowID("account"),
 	},
@@ -79,7 +79,7 @@ var limitSearchIndex = lambdalimits.Limit{
 
 var limitStoredFiles = lambdalimits.Limit{
 	Name:   "stored-files",
-	Policy: `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"s3:GetObject","Resource":"${env:FILES_BUCKET_ARN}/mail/${account}/*"},{"Effect":"Allow","Action":"s3:ListBucket","Resource":"${env:FILES_BUCKET_ARN}","Condition":{"StringLike":{"s3:prefix":"mail/${account}/*"}}},{"Effect":"Allow","Action":"appsync:EventPublish","Resource":"*"}]}`,
+	Policy: `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"s3:GetObject","Resource":"${env:FILES_BUCKET_ARN}/mail/${account}/*"},{"Effect":"Allow","Action":"s3:ListBucket","Resource":"${env:FILES_BUCKET_ARN}","Condition":{"StringLike":{"s3:prefix":"mail/${account}/*"}}},{"Effect":"Allow","Action":["appsync:EventPublish","bedrock:InvokeModel","bedrock:InvokeModelWithResponseStream"],"Resource":"*"}]}`,
 	Values: []lambdalimits.Value{
 		lambdalimits.RowID("account"),
 	},

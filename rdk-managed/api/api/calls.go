@@ -153,6 +153,21 @@ type Calls interface {
 	// try again.
 	ChangeRule(ctx context.Context, request ChangeRuleRequest, caller limits.Limits) (ChangeRuleReply, error)
 
+	// Search answers POST /v1/accounts/{acct}/search.
+	//
+	// Gives up to 50, the best first, and there is no next page: to find others, look for something else. Threads in trash or
+	// spam are left out.
+	//
+	// If the text has a code, an address or something in double quotes, the words count for more. A phrase in quotes isn't
+	// always found as a whole.
+	//
+	// By meaning, there is always something that is nearest, however far off it is. So a search can have results when nothing
+	// fits, and `foundBy` says which of them don't have the words.
+	//
+	// A new message can be found a little after it is stored, mostly within seconds. An account with no messages has no
+	// results, and one that isn't the caller's gets a 404. Nothing is changed or kept.
+	Search(ctx context.Context, request SearchRequest, caller limits.Limits) (SearchReply, error)
+
 	// ListThreads answers GET /v1/accounts/{acct}/threads.
 	//
 	// Gives up to 50, the one with the latest message first, and with `before` the next ones. Reading on until `more` is
@@ -1927,6 +1942,130 @@ type ChangeRule500 struct {
 func (r ChangeRule500) replyChangeRule() httpapi.Reply {
 	return httpapi.Reply{
 		Schema:      "reply.ChangeRule500",
+		Status:      500,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// SearchRequest is a request to POST /v1/accounts/{acct}/search, checked against the API's document.
+type SearchRequest struct {
+	Caller httpapi.Login `json:"-"`
+	// The ID of the account that the call is for
+	Acct string
+	// What to look for
+	Body SearchText
+}
+
+// SearchReply is an answer to POST /v1/accounts/{acct}/search: Search200, Search400, Search401, Search403, Search404, Search429 or Search500.
+type SearchReply interface {
+	replySearch() httpapi.Reply
+}
+
+// Search200 is the answer 200 to POST /v1/accounts/{acct}/search.
+//
+// What was found, with each thread as it is now
+type Search200 struct {
+	// The reply says what is in somebody's mail, so nothing on the way may keep it
+	CacheControl Search200CacheControl
+	Body         SearchResults
+}
+
+func (r Search200) replySearch() httpapi.Reply {
+	return httpapi.Reply{
+		Schema: "reply.Search200",
+		Status: 200,
+		Headers: []httpapi.Header{
+			{Name: "Cache-Control", Field: "CacheControl", Value: r.CacheControl},
+		},
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// Search400 is the answer 400 to POST /v1/accounts/{acct}/search.
+//
+// The request is not what this document says. The kind is `invalidRequest`
+type Search400 struct {
+	Body Error
+}
+
+func (r Search400) replySearch() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.Search400",
+		Status:      400,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// Search401 is the answer 401 to POST /v1/accounts/{acct}/search.
+//
+// There is no login token, or it has expired or isn't ours, so AWS refused the request before it reached core
+type Search401 struct {
+	Body AWSRefusal
+}
+
+func (r Search401) replySearch() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.Search401",
+		Status:      401,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// Search403 is the answer 403 to POST /v1/accounts/{acct}/search.
+//
+// The caller may not make this call, or has no account and the call needs one. The kind is `forbidden`
+type Search403 struct {
+	Body Error
+}
+
+func (r Search403) replySearch() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.Search403",
+		Status:      403,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// Search404 is the answer 404 to POST /v1/accounts/{acct}/search.
+//
+// There is no such thing, or the caller may not know that there is. The kind is `notFound`
+type Search404 struct {
+	Body Error
+}
+
+func (r Search404) replySearch() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.Search404",
+		Status:      404,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// Search429 is the answer 429 to POST /v1/accounts/{acct}/search.
+//
+// There are too many requests, so AWS refused this one before it reached core. Try again later
+type Search429 struct {
+	Body AWSRefusal
+}
+
+func (r Search429) replySearch() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.Search429",
+		Status:      429,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// Search500 is the answer 500 to POST /v1/accounts/{acct}/search.
+//
+// Core failed. The kind is `serverFail`
+type Search500 struct {
+	Body Error
+}
+
+func (r Search500) replySearch() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.Search500",
 		Status:      500,
 		ContentType: "application/json", Body: r.Body,
 	}

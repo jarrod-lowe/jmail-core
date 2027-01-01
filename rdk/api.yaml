@@ -9,6 +9,7 @@ connections:
   files:
     - { profile: read-only, folder: mail }
   search: [{ profile: search }]
+  embed: [{}] # every limit below allows this too, as it is no account's
   live: [{ profile: send }] # AWS can't hold this to one account, so the code has to name the right one
 limits:
   # It has no value of the caller's, as this is the same for everyone: nothing in it is private.
@@ -44,7 +45,7 @@ limits:
         sort: "ACCT#${account}"
     allow:
       files: [{ profile: read-only, folder: "mail/${account}" }]
-  # Apart too, for the same reason. So far only the check of the limits uses it.
+  # Apart too, for the same reason. A search takes its rows with one-account.
   search-index:
     description: Searching the index of one of the caller's accounts, and nothing else
     values:

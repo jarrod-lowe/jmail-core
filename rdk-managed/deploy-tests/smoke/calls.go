@@ -24,7 +24,7 @@ func Core(t testing.TB) CoreClient {
 }
 
 // LoggedInAs is a client that sends a token of the test login with each call that takes one:
-// PutBrowserRows CheckLimits PutMadeUpRows LinkFiles ListLabels CreateLabel DeleteLabel RenameLabel RestoreLabel GetContent ModifyMessages ListRules CreateRule DeleteRule ChangeRule ListThreads GetThread ModifyThreads ListDefaultRules ListRuleParts Startup Words. It signs any others.
+// PutBrowserRows CheckLimits PutMadeUpRows LinkFiles ListLabels CreateLabel DeleteLabel RenameLabel RestoreLabel GetContent ModifyMessages ListRules CreateRule DeleteRule ChangeRule Search ListThreads GetThread ModifyThreads ListDefaultRules ListRuleParts Startup Words. It signs any others.
 func (c CoreClient) LoggedInAs(login deploytest.Login) CoreClient {
 	return CoreClient{c.client.LoggedInAs(login)}
 }
@@ -664,6 +664,44 @@ func (c CoreClient) ChangeRule(request CoreChangeRuleRequest) *deploytest.Reply 
 		Variables: map[string]string{
 			"acct": request.Acct,
 			"rule": request.Rule,
+		},
+		Query:       request.Query,
+		Header:      request.Header,
+		Login:       true,
+		Body:        request.Body,
+		ContentType: "application/json",
+	})
+}
+
+// CoreSearchRequest is a request for search.
+type CoreSearchRequest struct {
+	Acct   string // {acct} in the path
+	Query  url.Values
+	Header http.Header
+	// Body is sent as it is if it is a []byte, and in JSON if it is anything else but nil.
+	Body any
+}
+
+// Search sends POST /v1/accounts/{acct}/search. The call takes a login token of people with the scope api: see LoggedInAs.
+//
+// Gives up to 50, the best first, and there is no next page: to find others, look for something else. Threads in trash or
+// spam are left out.
+//
+// If the text has a code, an address or something in double quotes, the words count for more. A phrase in quotes isn't
+// always found as a whole.
+//
+// By meaning, there is always something that is nearest, however far off it is. So a search can have results when nothing
+// fits, and `foundBy` says which of them don't have the words.
+//
+// A new message can be found a little after it is stored, mostly within seconds. An account with no messages has no
+// results, and one that isn't the caller's gets a 404. Nothing is changed or kept.
+func (c CoreClient) Search(request CoreSearchRequest) *deploytest.Reply {
+	return c.client.Send(deploytest.Request{
+		Call:   "search",
+		Method: "POST",
+		Path:   "/v1/accounts/{acct}/search",
+		Variables: map[string]string{
+			"acct": request.Acct,
 		},
 		Query:       request.Query,
 		Header:      request.Header,

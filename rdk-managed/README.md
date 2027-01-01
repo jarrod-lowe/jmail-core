@@ -937,7 +937,7 @@ connects to. A cross-Region profile of AWS's runs each call in one of several Re
 - Description: Turns text into the vectors that search compares
 - Model: `amazon.titan-embed-text-v2:0`
 - Region: `ap-southeast-2`
-- Connected from: `enrich`
+- Connected from: `api`, `enrich`
 
 ## APIs
 
@@ -977,6 +977,7 @@ An API with a domain name answers at AWS's own address too, which its functions 
 - Call: `createRule, POST /v1/accounts/{acct}/rules, to api, for a login to people with the scope api`
 - Call: `deleteRule, DELETE /v1/accounts/{acct}/rules/{rule}, to api, for a login to people with the scope api`
 - Call: `changeRule, PATCH /v1/accounts/{acct}/rules/{rule}, to api, for a login to people with the scope api`
+- Call: `search, POST /v1/accounts/{acct}/search, to api, for a login to people with the scope api`
 - Call: `listThreads, GET /v1/accounts/{acct}/threads, to api, for a login to people with the scope api`
 - Call: `getThread, GET /v1/accounts/{acct}/threads/{thread}, to api, for a login to people with the scope api`
 - Call: `modifyThreads, POST /v1/accounts/{acct}/threads:modify, to api, for a login to people with the scope api`
@@ -1157,6 +1158,8 @@ Publishes for other projects:
 
 Connects to:
 
+- embed (ai-model)
+  - Receives: `EMBED_PROFILE_ARN`, `EMBED_REGION`
 - files (s3-bucket)
   - Settings: `folder: mail`, `profile: read-only`
   - Receives: `FILES_BUCKET_ARN`, `FILES_BUCKET_NAME`
@@ -1178,23 +1181,23 @@ invocation, and never those of its role, which can do all of the above:
 
 - manifests: What each type registered, to read, and nothing else. None of it is an account's
   - Allows, on main: `profile: read-only`, `rows: ["MODULES"]`
-  - Allows, as every limit here does, the use of: live
+  - Allows, as every limit here does, the use of: embed, live
 - one-account: The rows of one of the caller's accounts, and nothing else
   - Allows, on main: `profile: read-write`, `rows: ["A#${account}#*"]`
-  - Allows, as every limit here does, the use of: live
+  - Allows, as every limit here does, the use of: embed, live
   - `${account}` is an id from the caller's own rows of main, which are read for each call: what follows `ACCT#` in the sort key, where the partition key is `LOGIN#${token.iss}#${token.sub}`
 - own-login: The rows of the caller's own login, to read, and nothing else. They say which user it is
   - Allows, on main: `profile: read-only`, `rows: ["LOGIN#${issuer}#${subject}"]`
-  - Allows, as every limit here does, the use of: live
+  - Allows, as every limit here does, the use of: embed, live
   - `${issuer}` is the claim `iss` of the login token, which the API has checked
   - `${subject}` is the claim `sub` of the login token, which the API has checked
 - search-index: Searching the index of one of the caller's accounts, and nothing else
   - Allows, on search: `index: ${account}-*`, `profile: search`
-  - Allows, as every limit here does, the use of: live
+  - Allows, as every limit here does, the use of: embed, live
   - `${account}` is an id from the caller's own rows of main, which are read for each call: what follows `ACCT#` in the sort key, where the partition key is `LOGIN#${token.iss}#${token.sub}`
 - stored-files: Listing and reading the files of one of the caller's accounts, and nothing else
   - Allows, on files: `folder: mail/${account}`, `profile: read-only`
-  - Allows, as every limit here does, the use of: live
+  - Allows, as every limit here does, the use of: embed, live
   - `${account}` is an id from the caller's own rows of main, which are read for each call: what follows `ACCT#` in the sort key, where the partition key is `LOGIN#${token.iss}#${token.sub}`
 
 ### clients (lambda)
@@ -1228,7 +1231,7 @@ Connected from:
 Connected from:
 
 - smoke (deploy-tests)
-  - Settings: `calls: ["getClient","startup","words","listThreads","getThread","getContent","linkFiles","modifyThreads","modifyMessages","listLabels","createLabel","renameLabel","deleteLabel","restoreLabel","listRules","listDefaultRules","listRuleParts","createRule","changeRule","deleteRule","checkLimits","checkAccountLimits","putMadeUpRows","putBrowserRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
+  - Settings: `calls: ["getClient","startup","words","listThreads","getThread","getContent","linkFiles","modifyThreads","modifyMessages","search","listLabels","createLabel","renameLabel","deleteLabel","restoreLabel","listRules","listDefaultRules","listRuleParts","createRule","changeRule","deleteRule","checkLimits","checkAccountLimits","putMadeUpRows","putBrowserRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
 
 Published for other projects:
 
@@ -1239,6 +1242,7 @@ Published for other projects:
 
 Connected from:
 
+- api (lambda)
 - enrich (lambda)
 
 ### enrich (lambda)
@@ -1496,7 +1500,7 @@ Connected from:
 Connects to:
 
 - core (http-api)
-  - Settings: `calls: ["getClient","startup","words","listThreads","getThread","getContent","linkFiles","modifyThreads","modifyMessages","listLabels","createLabel","renameLabel","deleteLabel","restoreLabel","listRules","listDefaultRules","listRuleParts","createRule","changeRule","deleteRule","checkLimits","checkAccountLimits","putMadeUpRows","putBrowserRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
+  - Settings: `calls: ["getClient","startup","words","listThreads","getThread","getContent","linkFiles","modifyThreads","modifyMessages","search","listLabels","createLabel","renameLabel","deleteLabel","restoreLabel","listRules","listDefaultRules","listRuleParts","createRule","changeRule","deleteRule","checkLimits","checkAccountLimits","putMadeUpRows","putBrowserRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
   - Receives: `RDK_API_CORE_URL`
 - people (user-pool)
   - Settings: `test_login: tester`

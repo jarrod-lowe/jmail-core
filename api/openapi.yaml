@@ -370,6 +370,40 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "429": { $ref: "#/components/responses/TooMany" }
         "500": { $ref: "#/components/responses/Failed" }
+  /v1/accounts/{acct}/search:
+    parameters: [{ $ref: "#/components/parameters/Account" }]
+    post:
+      operationId: search
+      security: [{ login: [api] }]
+      tags: [client]
+      summary: Finds threads by the words in their messages, and by what those mean
+      description: |
+        Gives up to 50, the best first, and there is no next page: to find others, look for something else. Threads in trash or
+        spam are left out.
+
+        If the text has a code, an address or something in double quotes, the words count for more. A phrase in quotes isn't
+        always found as a whole.
+
+        By meaning, there is always something that is nearest, however far off it is. So a search can have results when nothing
+        fits, and `foundBy` says which of them don't have the words.
+
+        A new message can be found a little after it is stored, mostly within seconds. An account with no messages has no
+        results, and one that isn't the caller's gets a 404. Nothing is changed or kept.
+      requestBody:
+        required: true
+        description: What to look for
+        content: { application/json: { schema: { $ref: "#/components/schemas/SearchText" } } }
+      responses:
+        "200":
+          description: What was found, with each thread as it is now
+          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
+          content: { application/json: { schema: { $ref: "#/components/schemas/SearchResults" } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/NoLogin" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooMany" }
+        "500": { $ref: "#/components/responses/Failed" }
   /v1/accounts/{acct}/labels:
     parameters: [{ $ref: "#/components/parameters/Account" }]
     get:
@@ -1844,6 +1878,60 @@ components:
       maxLength: 64
       pattern: "^[0-9]{15}-[a-z2-7]{26,}$"
       examples: [001798589700123-mfrggzdfmztwq2lknnwg23tpob]
+    SearchText:
+      type: object
+      description: A search
+      additionalProperties: false
+      required: [text]
+      properties:
+        # Accepted: a person wrote it.
+        text:
+          type: string
+          description: What to look for, in any words. Something else than space has to be in it
+          x-lint-ignore: owasp-string-restricted
+          minLength: 1
+          maxLength: 1000
+          examples: [the quote for the roof]
+    SearchResults:
+      type: object
+      description: What a search found
+      required: [results, searchedByMeaning]
+      properties:
+        results:
+          type: array
+          description: The best is first
+          maxItems: 50
+          items: { $ref: "#/components/schemas/SearchResult" }
+          examples: [[]]
+        searchedByMeaning:
+          type: boolean
+          description: |
+            Whether the search by meaning worked. If not, only threads with the words are here, and the same search may find more
+            later
+          examples: [true]
+    SearchResult:
+      type: object
+      description: A thread that a search found
+      required: [thread, messages, foundBy]
+      properties:
+        thread: { $ref: "#/components/schemas/ListedThread" }
+        messages:
+          type: array
+          description: The IDs of the messages that fit, the best first. There can be more than these
+          minItems: 1
+          maxItems: 10
+          items: { type: string, pattern: "^[a-z2-7]{26}$" }
+          examples: [[mfrggzdfmztwq2lknnwg23tpob]]
+        foundBy:
+          type: array
+          description: |
+            `words` if a message has words of the text, and `meaning` if one is among the nearest to what the text means. A
+            thread with only `meaning` may have nothing to do with it
+          minItems: 1
+          maxItems: 2
+          uniqueItems: true
+          items: { type: string, enum: [words, meaning] }
+          examples: [[words, meaning]]
     ListedThread:
       type: object
       description: What a list shows of a thread
