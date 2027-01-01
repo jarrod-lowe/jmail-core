@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"math"
 	"os"
 	"reflect"
 	"slices"
@@ -86,10 +85,11 @@ type world struct {
 	vectors *vectortest.Vectors
 	titan   *titantest.Titan
 	search  Search
+	days    map[string]int64 // the vectors that from put in, by day
 }
 
 func newWorld(t *testing.T) *world {
-	w := &world{threadstest.New(t, "a1"), t, vectortest.New(t), titantest.New(t), Search{}}
+	w := &world{threadstest.New(t, "a1"), t, vectortest.New(t), titantest.New(t), Search{}, map[string]int64{}}
 	w.search = Search{
 		Account: "a1", Table: threadstest.Table, Model: titantest.Model, Rows: dynamodb.NewFromConfig(w.Config),
 		Models: bedrockruntime.NewFromConfig(w.titan.Config()),
@@ -109,16 +109,7 @@ func (w *world) index(message, says, text string, near ...float64) {
 	var vectors [][]float32
 	for i, n := range near {
 		of = append(of, chunks.Chunk{Key: fmt.Sprint(i)})
-		vector, other := titantest.Vector(text), titantest.Vector(fmt.Sprint(message, i))
-		var squares float64
-		for j := range vector {
-			vector[j] = float32(n)*vector[j] + float32(1-n)*other[j]
-			squares += float64(vector[j]) * float64(vector[j])
-		}
-		for j := range vector {
-			vector[j] /= float32(math.Sqrt(squares))
-		}
-		vectors = append(vectors, vector)
+		vectors = append(vectors, titantest.Near(text, fmt.Sprint(message, i), n))
 	}
 	if err := searchindex.Put(w.t.Context(), w.search.Index.Client, "made-up-bucket", "a1", "en",
 		searchindex.Message{ID: message, Type: "madeup", At: threadstest.At, Text: says}, of, vectors); err != nil {
@@ -135,12 +126,17 @@ func (w *world) store() (message, thread string) {
 // run gives what was found, and what was logged. Nothing of what was looked for may be in the log or the error.
 func (w *world) run(text string) (Found, string, error) {
 	w.t.Helper()
+	return w.runWith(text, searchindex.Filter{})
+}
+
+func (w *world) runWith(text string, filter searchindex.Filter) (Found, string, error) {
+	w.t.Helper()
 	var log bytes.Buffer
 	was := slog.Default()
 	slog.SetDefault(slog.New(slog.NewJSONHandler(&log, nil)))
 	defer slog.SetDefault(was)
-	found, err := w.search.Run(w.t.Context(), text)
-	if said := log.String() + fmt.Sprint(err); strings.Contains(said, "secret") || strings.Contains(said, text) {
+	found, err := w.search.Run(w.t.Context(), text, filter)
+	if said := log.String() + fmt.Sprint(err); strings.Contains(said, "secret") || text != "" && strings.Contains(said, text) || strings.Contains(said, "@madeup") {
 		w.t.Errorf("it gives away what it shouldn't: %s", said)
 	}
 	return found, log.String(), err

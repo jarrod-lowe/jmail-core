@@ -383,13 +383,18 @@ publishes the IDs of the threads that changed, and nothing else: `{"threads":["â
 
 ## Search
 
-**So far** (6.6) `POST /v1/accounts/{acct}/search` takes only `text`, of up to 1,000 characters, and gives up to 50 threads, the best
+**So far** (6.6) `POST /v1/accounts/{acct}/search` takes `text`, of up to 1,000 characters, and `filters`. It gives up to 50 threads, the best
 first, with no second page. [What was agreed](../SEARCH-DESIGN.md#in-production) says why.
 
 - Each result has the `thread`, as in a list, the IDs of up to 10 `messages` of it that fit, and `foundBy`: `words`, `meaning` or
   both.
 - `searchedByMeaning` is false if the search by meaning didn't work, and only words were looked for.
 - Threads in trash and spam are left out.
+- `filters` (6.8) so far has `from`, up to 10 addresses, and `since` and `before`, for a message's `sortAt`. A message has to fit all
+  that are given. [How they work](../SEARCH-DESIGN.md#filters).
+- With `from`, the `text` can be left out. Then the senders' threads are listed, newest first, with an empty `foundBy`.
+- `completeBackTo` is there if the search didn't look at everything that fits the filters: from then on, it did. To go on from there,
+  search again with it as `before`. This was to be called `meaningBackTo`, and is for a list too.
 
 The rest is for later: `POST /search` with text, filters, `as` (threads or messages), `sort` (relevance or date) and
 `fields`.
@@ -400,7 +405,7 @@ The rest is for later: `POST /search` with text, filters, `as` (threads or messa
   core checks every label, trash and spam, read state and deletion against DynamoDB, groups by thread,
   and marks matches.
 - **Filter counts:** by date from the daily rows, by sender or person from their address rows.
-- **The reply says what was left out:** `meaningBackTo` (how far back the search by meaning went),
+- **The reply says what was left out:** `completeBackTo`, as above,
   `reranked: false` if the reranker was slow or down, and `incomplete` when a filter on
   place, read or flagged was applied afterwards, or a label is still being indexed.
 - **Reranking runs in Oregon for every account** (the owner, 2026-12-26). Lookups are never sent.
