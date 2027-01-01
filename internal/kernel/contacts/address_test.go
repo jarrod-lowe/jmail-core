@@ -118,3 +118,25 @@ func TestMatches(t *testing.T) {
 		t.Errorf("an address of another kind matches %q", got)
 	}
 }
+
+// However deep a name is, its own domain and the shortest ones above it can match, which are those that people have as
+// contacts.
+func TestADomainOfVeryManyParts(t *testing.T) {
+	parts := append(slices.Repeat([]string{"a"}, 118), "shop", "example") // 120 in all
+	domain := strings.Join(parts, ".")
+	got := matches(contract.Address{Kind: Email, Value: "ana@" + domain})
+	want := []string{"ana@" + domain, "@" + domain}
+	for above := 10; above > 0; above-- {
+		want = append(want, "@"+strings.Join(parts[120-above:], "."))
+	}
+	values := make([]string, len(got))
+	for i, m := range got {
+		values[i] = m.Value
+	}
+	if !slices.Equal(values, want) {
+		t.Errorf("it matches %q, not %q", values, want)
+	}
+	if all := matches(contract.Address{Kind: Email, Value: "ana@" + strings.Join(parts[109:], ".")}); len(all) != 12 {
+		t.Errorf("one with 11 parts matches %d, and nothing is to be left out of it", len(all))
+	}
+}

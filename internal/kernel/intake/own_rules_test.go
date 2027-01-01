@@ -87,10 +87,12 @@ func TestTheChecksKnowWhatThereIs(t *testing.T) {
 		{Run: "findThread", Args: map[string]any{"message": ref("trigger.message")}},
 		{Run: "thread", Args: map[string]any{"thread": ref("findThread.thread")}},
 		{Run: "timer", Args: map[string]any{"thread": ref("findThread.thread")}},
+		{Run: "contacts", Args: map[string]any{"address": ref("message.from")}},
 		{Run: "account"},
 		{Run: "times", Args: map[string]any{"from": ref("trigger.now"), "timeZone": ref("account.timeZone")}},
 	}
 	w.has(append(starting(), rules.Rule{ID: "looks", Steps: looks})...)
+	w.knows("ana@madeup.example", w.makes(1)...)
 	first := said(t, 0, "ana")
 	first.envelope.Participants[0].Domains = []string{"madeup.example"}
 	first.envelope.Variables[contract.VariableAutomatic] = false

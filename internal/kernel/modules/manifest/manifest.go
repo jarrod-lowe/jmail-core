@@ -75,14 +75,16 @@ const (
 	Labels  Kind = "labels" // a list
 	Text    Kind = "text"   // an address too
 	Texts   Kind = "texts"  // a list
-	Number  Kind = "number"
-	YesNo   Kind = "yesNo"
-	Choice  Kind = "choice" // one of a few texts
-	About   Kind = "about"  // a contract.About, which only a module can give
-	Moment  Kind = "moment" // a time.Time, which only a module or an event can give
+	// AddressOrList is one address as Text, or a list of them as Texts. Only an argument is of this kind.
+	AddressOrList Kind = "addressOrList"
+	Number        Kind = "number"
+	YesNo         Kind = "yesNo"
+	Choice        Kind = "choice" // one of a few texts
+	About         Kind = "about"  // a contract.About, which only a module can give
+	Moment        Kind = "moment" // a time.Time, which only a module or an event can give
 )
 
-var kinds = []Kind{Message, Thread, Place, Labels, Text, Texts, Number, YesNo, Choice, About, Moment}
+var kinds = []Kind{Message, Thread, Place, Labels, Text, Texts, AddressOrList, Number, YesNo, Choice, About, Moment}
 
 var (
 	name = regexp.MustCompile(`^[a-z][A-Za-z0-9-]{0,39}$`)

@@ -244,8 +244,8 @@ addresses. A second kind of group would need its own names, renaming, deleting a
 that. So "Orders" on a shop and "Shopping" on a thread are two labels from one list, and may be the same one.
 
 **So far** (6.21), there are [calls](PROTOCOL.md#calls) to list, add, change and delete contacts, and to find the one that an
-address belongs to. The [module `contacts`](MODULES.md#built-in-modules), the label "Blocked" and the starting rule come next,
-so no rule can go by them yet. The code is [`contacts`](../../../internal/kernel/contacts/contacts.go).
+address belongs to, and rules can go by them with the [module `contacts`](MODULES.md#contacts). The label "Blocked" and its
+starting rule come next. The code is [`contacts`](../../../internal/kernel/contacts/contacts.go).
 
 What core knows about a contact:
 
@@ -268,6 +268,8 @@ What core knows about a contact:
 - **The closest match wins, alone** (the owner, 2027-01-02): the whole address, then its domain `@mail.shop.example`, then each
   domain above, `@shop.example` and `@example`. The labels of matches that are farther away aren't added. So one address of a shop
   can be left without its label. `@shop.example` never matches `evil-shop.example`.
+- **In a name of very many parts, only the 10 shortest domains above its own are looked for,** as each is a read. So
+  `@shop.example` matches however deep the name is.
 - **An address belongs to at most one contact** (the owner, 2027-01-02). If another has it, the change is a 409 that names the
   address and gives the ID of that contact. An address and its domain can belong to two.
 - **Core refuses only what isn't correctly written** (the owner, 2027-01-02). `@gmail.com`, `@co.nz` and `@xyz` are all fine: what

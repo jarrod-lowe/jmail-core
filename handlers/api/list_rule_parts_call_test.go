@@ -275,7 +275,7 @@ func TestRulePartsForWhenTimeComes(t *testing.T) {
 		event.Gives[0].Kind != "thread" || event.Gives[1].Key != "now" || event.Gives[1].Kind != "moment" {
 		t.Errorf("the event is %+v", event)
 	}
-	if got := fmt.Sprint(event.Modules, event.Actions); got != "[thread timer times account] [moveThread labelThread unlabelThread setThread setTimer]" {
+	if got := fmt.Sprint(event.Modules, event.Actions); got != "[contacts thread timer times account] [moveThread labelThread unlabelThread setThread setTimer]" {
 		t.Errorf("its rules can use %s", got)
 	}
 	called := func(id string) func(calls.RulePart) bool { return func(p calls.RulePart) bool { return p.Id == id } }
