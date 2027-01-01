@@ -8,8 +8,8 @@ github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.21 h1:MzPDouqYpOr9enHA/m
 github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.21/go.mod h1:lznX0kLEcs+kgufvLWRzG5qnX8YwdRWFG4t4Aj2Gmds=
 github.com/aws/aws-sdk-go-v2/service/eventbridgev2 v1.3.5 h1:lvHeoxZ+g081k7jO6ojWBvhPdHaAX3q/aW+NLPJN34I=
 github.com/aws/aws-sdk-go-v2/service/eventbridgev2 v1.3.5/go.mod h1:8Bx2/5Mkmyslh5vo2YuCWPzuEQRZLW3boogItwYcS2E=
-github.com/aws/aws-sdk-go-v2/service/sqs v1.53.3 h1:PkFF+rItGYjcOv0lA+J7urMCuLT975nyWUfSQEKVrxw=
-github.com/aws/aws-sdk-go-v2/service/sqs v1.53.3/go.mod h1:9CVhKkG0jPhkV5rtii/+wlxN+SvYjIgcbpKzkVUTkTs=
+github.com/aws/aws-sdk-go-v2/service/sqs v1.55.3 h1:tIpTVpNlAu5GnS1ARtHcDtPcZuh5r8cNrZrcq+vZOps=
+github.com/aws/aws-sdk-go-v2/service/sqs v1.55.3/go.mod h1:6MDgChPCCEQDi/xJ5lEj+Lt/W5Lmf2oovfX3tcj4mTM=
 github.com/aws/smithy-go v1.33.0 h1:92u11Gd/NdJJXwCGXul0w0vdTGQoTcWzV1XtKWOZbCo=
 github.com/aws/smithy-go v1.33.0/go.mod h1:ETKfyR6YQKD5kMM7NCLBFaL1TuQ+X9hLTHdy8IM7JTg=
 github.com/davecgh/go-spew v1.1.1 h1:vj9j/u1bqnvCEfJOwUhtlOARqs3+rkHYY13jYWTU97c=
