@@ -40,6 +40,8 @@ that runs a module by name.
 - **Clients get it too,** with names and explanations in [`GET /v1/rule-parts`](RULES.md#what-a-rule-can-be-made-of) (6.27). Those of
   core's own modules are in `internal/kernel/ownrules/parts.json`, and a test fails if one is missing. An entry there, and one in the
   list of [an event](RULES.md#what-a-rule-can-be-made-of), are all that a new module needs besides its own code.
+- **Each type of message that registered with variables [is one more](#a-message-types-own)** (6.13), after core's own. Its manifest
+  is read from the table with the request. So the list in the code has none of them.
 - **A module in another repo is for later.** It will send the same manifest, as [below](#the-manifest), and its entry will
   call its Lambda.
 
@@ -196,7 +198,9 @@ hash, so that it fits (proposed).
 - **An `about` is [what a message is about](ORGANISING.md#who-sent-it-and-what-its-about),** in one value with all its parts. Only a
   module can give one. A rule can pass it on, and compare it only with `exists` and `missing`.
 - **A name is a small letter and then up to 39 letters, digits or `-`,** as the API takes it. A `key` is the same without `-`.
-- Nothing checks yet that no type has the name of a module, as types have no values for rules until 6.13.
+- **A type can't register with the name of a module of core's,** nor with `my`, `trigger`, `joinThread`, or one that starts `my-`
+  (6.13). That nothing checks it is **superseded**. If core gets a module later with the name of a type that is there, core's
+  counts, and the type's values can't be had until it has another name.
 
 **There is one way to register anything.** (Only types can so far.) A type's manifest has these fields and more, and is
 sent, checked and kept [in the same way](TYPE-CONTRACT.md#1-registration). A plugin has a small function that only
@@ -210,7 +214,11 @@ the last good one stays in use.
 
 - **It takes only `message`,** asks no questions and has no `call`. It gives no `thread`: the keys it supplies are for
   `findThread`.
-- **On a message of another type it gives nothing.**
+- **On a message of another type it gives nothing.** Nor does it if no type with that name is there any more. Such a rule stays
+  as it is, and goes on with the value missing.
+- **It gives what was stored with the message,** so it is the same when [a move runs the rules
+  again](ORGANISING.md#moving-a-thread-that-has-just-changed). `suspect` and `automatic` aren't among it, as `message` gives those.
+- **Built in 6.13,** for the kinds `text`, `choice`, `yesNo` and `number`. A type with no variables brings no module.
 - A rule can [tag](RULES.md#tags) with one, but nothing can look that tag up. So a type that wants more than this adds
   a plugin beside itself.
 
