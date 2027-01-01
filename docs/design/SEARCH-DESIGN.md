@@ -286,7 +286,18 @@ Until the messages are there, as at first and after `make reset`, the test store
 deployment asks only 7, of which 3 are by meaning. To ask all of them again, as after a change to how search ranks:
 `SEARCH_PROOF=all rdk-managed/pipeline/deploy-tests.sh test`, which also runs the other tests. The log has the scores.
 
-**Scores:** not measured yet. The first run comes with the deployment of this test.
+**Scores** (test, 2027-01-02, with about 130 messages beside those of the other tests, and no reranking yet):
+
+| Questions | In the first 10 | First |
+| --- | --- | --- |
+| Codes | 42 of 42 | 41 |
+| Addresses | 30 of 30 | 30 |
+| Other forms of a word | 10 of 10 | 10 |
+| Other languages | 18 of 18 | 15 |
+| By meaning | 29 of 30 | 25 |
+
+Half of the searches took up to 0.49 seconds, and the slowest 0.68, with 4 at once. The trial's messages are found as they were.
+The scores by meaning are for a small account: among more mail, more will be nearer.
 
 ### 1. Decide what kind of search it is
 

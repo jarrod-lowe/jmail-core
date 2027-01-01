@@ -33,6 +33,10 @@ took 2,500 ms, which meets the target.** The median was 1,984. The function used
 calls took 2,529 ms, which meets the target.** The median was 2,289, about 300 more than in the run before. One run can't say
 how much of that is the new read. The function used 104 MB at most.
 
+**And since `api` can search** (6.6, so its program has the client of the embedding model in it), 2027-01-02: **the slowest of 20
+cold calls took 2,569 ms, which meets the target.** The median was 2,415, about 130 more than in the run before. Other steps came
+in between, and one run can't say how much is from which. The function used 109 MB at most.
+
 ## The first measurement (2026-12-30)
 
 Measured with `make cold-start MEMORY="128 256 512 1024 1769" ROUNDS=4`, in `test`: `GET /v1/startup`, on made-up
