@@ -226,8 +226,8 @@ lower-cased and without repeats, to the `codes` field:
 
 **In production** (6.4) the fields are as tested, but for these:
 
-- **No `threadId`**, as [it can change](architecture/README.md), and no `labels` yet. They were to come with 6.8, and now come with 6.5 (the owner, 2027-01-02). None of the
-  fields that are left out above either.
+- **No `threadId`**, as [it can change](architecture/README.md), and no `labels` yet. They were to come with 6.8, and now
+  come with 6.5 (the owner, 2027-01-02). None of the fields that are left out above either.
 - **An address has its kind in front,** such as `email#sam@madeup.example`, as the index has every type of message.
 - **`from` is a list too,** as a message can have several senders. They come before the recipients when a list has to be cut.
 
@@ -247,7 +247,8 @@ a message sent to a very large list.
 Built 2027-01-01, step 6.6 of the plan, in [`internal/kernel/search`](../../internal/kernel/search/search.go). In test, the
 first three searches took 0.5 to 0.9 seconds, with few messages in the index.
 
-It follows the steps below, with [filters](#filters) since 6.8, and without [reranking](#6-rerank), which comes with 6.11. So until 6.11 the merged order is the order, and nothing leaves Australia.
+It follows the steps below, with [filters](#filters) since 6.8, and without [reranking](#6-rerank),
+which comes with 6.11. So until 6.11 the merged order is the order, and nothing leaves Australia.
 
 What was agreed (the owner, 2027-01-01):
 
@@ -275,8 +276,8 @@ And these details:
 Agreed with the owner on 2027-01-02, for step 6.8 of the plan. **Dates and sender are built,** and still to be tried in AWS. Place,
 label, unread and flagged come next.
 
-- **A message has to fit all of them.** A sender is a whole address, and a search can name up to 10, any of which fits. Domains
-  and people come with 6.9.
+- **A message has to fit all of them.** A sender is a whole address, and a search can name up to 10, any of which fits. It is
+  compared as the message's type wrote it, capital letters included. Domains and people come with 6.9.
 - **Times are of `sortAt`, in whole seconds,** as in the index. `since` is included, and `before` isn't.
 - **Words are found over the whole time,** with one query.
 - **By meaning, the newest 3,000 vectors that fit are searched in [windows](#4-date-windows-for-broad-filters),** and all that is
@@ -287,8 +288,8 @@ label, unread and flagged come next.
 - **A lookup** has the filter in its one query. No windows are made for it, so its half by meaning may miss some of a broad filter
   and the reply doesn't say so. Its words are all found.
 - **With no text, a search lists what is from a sender:** up to 50 threads, by their newest such message. This uses only the
-  database, so the index needn't have the messages yet. Trash and spam are left out. It reads up to 20 pages of 50 messages, as many can be in
-  one thread. If it stops at either limit, nothing from before `completeBackTo` is there.
+  database, so the index needn't have the messages yet. Trash and spam are left out. It reads up to 20
+  pages of 50 messages, as many can be in one thread. If it stops at either limit, nothing from before `completeBackTo` is there.
 - **Mail from before 6.7 has no rows for its addresses** until 6.5. So it isn't listed, and isn't counted: a search by meaning may
   then miss some of a sender's oldest mail, and not say so.
 

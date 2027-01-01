@@ -20,8 +20,9 @@ type Found struct {
 	Distance float32
 }
 
-// Searcher searches the index of one account, for messages that fit a filter. AWS takes up to 1,024 characters of text. An account with no index has no mail
-// yet, so nothing is found. An error has nothing of what AWS said but its code, and nothing of what was looked for.
+// Searcher searches the index of one account, for messages that fit a filter. AWS takes up to 1,024 characters of text. An
+// account with no index has no mail yet, so nothing is found. An error has nothing of what AWS said but its code, and nothing
+// of what was looked for.
 type Searcher struct {
 	Client            *s3vectors.Client
 	Bucket            string
