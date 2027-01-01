@@ -102,7 +102,7 @@ compare totals. Core's tests after a deployment write them, and store the one me
 | `L#<list>` | `<lastAt>#<thread>` | List row, with the thread's `rev`. The time has 15 digits here too. One for each of the thread's labels. Called a label row below |
 | `K#<type>#<hash>` | `META` | Thread key → `thread`, the `message` that pointed it there, and `reserved` if it is the key of another, not yet seen. A weak key has `threads`, up to 10 of these, newest first, with the time of the message (`at`). The hash is the SHA-256 of `strong:` or `weak:` and the key, in hex, so neither is taken for the other |
 | `TAG#<key>#<hash of value>` | `META` | A [tag](RULES.md#tags) → its one thread, the value, when, and which rule |
-| `AD#<kind>#<value>` | `<sortAt>#<msg>` | Messages to or from an address, with role and vector count |
+| `AD#<kind>#<value>` | `<sortAt>#<msg>` | A message to or from an address (6.7): `roles`, each that the address has in it (`from`, `to`, `cc`, `bcc`), and its `vectors`. [How they are written](#rows-for-each-address) |
 | `GONE#<msg>` | `META` | Tombstone of a purged message, 90 days |
 
 That includes `all` (everything but trash and spam), `unread`, `sent` and `drafts`, which only core puts on, so those
@@ -149,6 +149,25 @@ roughly twice the size of the mail, at S3 prices.
 
 Under 128 KB: S3 Standard. Larger: Intelligent-Tiering for new mail, Glacier Instant Retrieval for
 imported history.
+
+## Rows for each address
+
+**`ingest` writes them just before it stores a new message, and not in the same transaction** (the owner, 2027-01-02, built in
+6.7). So a message to 1,000 addresses needs nothing special, no message is stored without them, and each row costs half as
+much as in a transaction. The code is [`byaddress`](../../../internal/kernel/byaddress/byaddress.go).
+
+- **Every address in the envelope's `participants` has one,** the account's own too, as in the search index. `deliveredTo` has
+  none. So mail that came by Bcc or a mailing list isn't under your own address, and a forged one is under the
+  address that it claims.
+- **There can be rows of a message that was never stored,** if the transaction failed for good. Whoever reads them looks up each
+  message, and leaves those out. So a page can have fewer than it might.
+- **The stored envelope comes before them,** so every row can be found again from the envelopes under the message's prefix
+  in `mail/`, by their addresses and `sortAt`. Whatever removes a message's files has to remove these rows first: [a
+  purge](#deleting-for-good) (9.3), and the sweep that clears the uploads of messages that were never stored (6.5).
+- **Another delivery of a message that is there writes none,** as what the message says stays as it was.
+- **An address of over 1,024 bytes is hashed,** as DynamoDB takes 2,048 for a key. Its key is then
+  `AD#<kind>:sha256#<hash in hex>`. No kind has a colon in it.
+- **Messages from before 6.7 have none** until 6.5's one-off run.
 
 ## Commits
 
@@ -211,7 +230,8 @@ worst:
 | Messages [added by rules](RULES.md#adding-a-message), at most 2: the message, its membership, a tombstone check and its `PREP` row removed, 4 each | 8 |
 | Open messages [finished by rules](RULES.md#finishing-messages), at most 2 | 2 |
 | **With those** | **99** |
-| People and address rows | what fits, and the rest by `enrich` at once afterwards |
+| Address rows | none: [they are written before it](#rows-for-each-address). "What fits, and the rest by `enrich` at once afterwards" is **superseded** (the owner, 2027-01-02) |
+| People rows | settled in 6.9 |
 
 **A label that a rule puts on is checked by its own row too,** as for `threads:modify` below. That takes none of the room: a
 label that is new on the thread needs 3 rows and not 4, as it has no old ones. So the labels that were there and those that are
@@ -312,7 +332,7 @@ has none of these, and no key leads to it.
 [a timer](RULES.md#when-its-time-comes)), the `messages` and `threads` that
 changed, and the [`events`](TYPE-CONTRACT.md#3-events-from-core).
 
-**Outside the helper:** vectors, overflow address rows, index marks and tokens used. No client syncs
+**Outside the helper:** vectors, [address rows](#rows-for-each-address), index marks and tokens used. No client syncs
 them.
 
 **`contentRev`** on a thread changes only when a message is added, removed or given new content, when [how one counts
@@ -480,7 +500,7 @@ does, trash and spam stay, and take up storage and the search index.
    restart works from it, as the rows it describes are about to go.
 4. **Drafts that ask for this thread aren't in it, so they stay,** and then ask for none. **For each message, `jobs`
    first writes its tombstone, which stays for 90 days.** Then it removes the message, in an order that can restart
-   anywhere: its vectors; its address rows, and **only the keys and tags that still point to this thread** (a weak key
+   anywhere: its vectors; its [address rows](#rows-for-each-address), and **only the keys and tags that still point to this thread** (a weak key
    loses just this thread's entry, and its row goes only when no entry is left); every file under its prefix in
    `mail/`, with the stored envelope last; then its row, lowering the vector count in the same transaction
    so that a repeat can't lower it twice. After the last message go people made automatically who have nothing left,
