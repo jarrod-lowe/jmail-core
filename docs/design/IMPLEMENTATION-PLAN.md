@@ -93,13 +93,13 @@ editor for the rules."** None of this waits for rdk. In this order:
 
 ### Rules in the app, days and notes
 
-Agreed with the owner on 2027-01-01. **These come after 6.1 and before the rest of search.** None needs a change to rdk. In this
-order, one at a time, as they change the same generated files:
+Agreed with the owner on 2027-01-01. **These come after 6.1 and before the rest of search.** None needs a change to rdk:
+the schedule (R23) that 6.25 needs is in v0.5.18, which core has. In this order, one at a time, as they change the same generated files:
 
 | | Step | What | Waits for |
 | --- | --- | --- | --- |
 | 1 | 6.12 | Putting a thread off until a date, by hand | 6.1 |
-| 2 | 6.25 🔑 | Bringing it back that day, by a starting rule | 6.12 |
+| 2 | 6.25 🔑 | Bringing it back that day, by a starting rule. It brings the `jobs` Lambda and its first schedule, which were to come with 6.5 | 6.12 |
 | 3 | 11.1, with 11.7 | Writing a note, and the rules that give it its thread | 6.1 |
 | 4 | 11.2 | Changing, deleting and restoring one | 11.1 |
 | 5 | 11.3 | Next steps, which stay open until they are done | 11.1 |
@@ -456,7 +456,7 @@ feature](architecture/DATA-MODEL.md#import-a-later-version), which stays out.
 | R20 | Kind: **event rule** | Sends matching events from a bus to a queue. **Done,** as a connection of the queue. A queue in another repo can't have one yet | 6.1 |
 | R21 | Kind: **vector bucket** | S3 Vectors. The function makes the indexes itself, so grants are "create an index", "write" and "query" | 6.2 |
 | R22 | `lambda`: AI models | May call named Bedrock models and inference profiles, in named Regions. Oregon for 6.11 | 6.2 |
-| R23 | Kind: **schedule** | Calls a function at a set time, in New Zealand time | 6.5 |
+| R23 | Kind: **schedule** | Calls a function at a set time, in New Zealand time | 6.25 |
 
 Bedrock calls cost money, so the first one needs your approval.
 
@@ -468,7 +468,7 @@ Bedrock calls cost money, so the first one needs your approval.
 | 6.2 🔑 | core | The vector bucket, and permission for the embedding model. Account setup creates the index, from Go | All ten fields, confirmed as `ENHANCED`. Credentials for another account are refused |
 | 6.3 | core | Splitting text into chunks, counted the same way by `ingest` and `enrich`. **Built (2026-12-31)** as [a library](../../internal/kernel/chunks/chunks.go) that nothing uses yet: `ingest` starts saving the counts with 6.4 | Matches [SEARCH-DESIGN.md](SEARCH-DESIGN.md) on made-up mail |
 | 6.4 | core | `enrich` embeds and stores | A new message is in the index within minutes |
-| 6.5 🔑 | core | The `jobs` Lambda and its daily sweep: finds messages not indexed, and queues them. It also clears abandoned uploads. `jobs` has its own input type, as three kinds of caller will use it. A one-off run covers everything, counting each message's chunks first | All mail from before 6.4 is indexed. Embedding cost is recorded for each account, with an alarm |
+| 6.5 🔑 | core | The daily sweep of the `jobs` Lambda, which comes with 6.25: finds messages not indexed, and queues them. It also clears abandoned uploads. `jobs` has its own input type, as three kinds of caller will use it. A one-off run covers everything, counting each message's chunks first | All mail from before 6.4 is indexed. Embedding cost is recorded for each account, with an alarm |
 | 6.6 | core | `POST /search` with text only | The [search spike's](spikes/SEARCH-SPIKE-STATUS.md) made-up questions score as they did |
 | 6.7 | core | Commits write rows for each address and person | Everything from one address can be listed. Mail with 1,000 recipients is still stored |
 | 6.8 | core | Filters: dates, sender, place, label, unread, flagged. Labels go in the index. Broad ones [split into date windows](SEARCH-DESIGN.md) | The reply says how far back it went, and if anything was left out |
@@ -488,7 +488,7 @@ Bedrock calls cost money, so the first one needs your approval.
 | 6.22 | core | [Tags](architecture/RULES.md#tags): `tagThread`, the `TAG#` rows, and [the questions](architecture/MODULES.md#questions) about them, which are the first, so the [call and its reply](architecture/MODULES.md#a-call-and-its-reply) and [keeping results](architecture/MODULES.md#keeping-results) come here too, with an invented module that runs inside core's tests | The keeping together [check](architecture/README.md#checks-to-build-in) passes, and the biggest commit fits |
 | 6.23 | core | **Done in test (2026-12-31).** [When starting rules change](architecture/RULES.md#when-starting-rules-change): `GET /v1/default-rules`, with a version for all of them and a `rev` for each, and `from` when a rule is added or changed. A client compares and decides (the owner, 2026-12-31), which supersedes core offering each and taking an answer. A step that adds or changes a starting rule tells the owner, until the web app has an editor for rules. Needs 6.14, and comes [straight after it](#your-own-rules-first) | The starting rules that change [check](architecture/README.md#checks-to-build-in) passes |
 | 6.24 | core | The [preview](architecture/RULES.md#making-one) of a rule that isn't saved, which was part of 6.14. With the UI editor for rules in `jmail-web` | It gives what the rule matches and its near misses, and changes nothing |
-| 6.25 🔑 | core | [`time.comes`](architecture/RULES.md#when-its-time-comes), looked for hourly, with the starting rule "Its time". Was part of 6.12. Needs 6.12, and [comes straight after it](#rules-in-the-app-days-and-notes) | One due today is back in `now`, once, and says why |
+| 6.25 🔑 | core | [`time.comes`](architecture/RULES.md#when-its-time-comes), looked for hourly by the `jobs` Lambda, which comes here with its first schedule (R23), and the starting rule "Its time". Was part of 6.12. Needs 6.12, and [comes straight after it](#rules-in-the-app-days-and-notes) | One due today is back in `now`, once, and says why |
 
 ## Goal 7: summaries
 

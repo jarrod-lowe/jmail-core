@@ -78,7 +78,7 @@ Nothing new.
 | R17 to R20 | **Events from the table.** When a row of a kind we choose is added, an event reaches the queues that asked for it. None is lost, even if something is down for a while. **It carries only the fields we name,** as rows hold private content. Another repo can ask for events later. **Done** in v0.5.18 (2027-01-01), but for another repo's queue, which can't ask yet | The right row gives one event with those fields and no more. Other rows give none. After a failure is fixed, the events arrive or are waiting in a place with an alarm | 6.1 |
 | R21 | **Vector bucket.** A function can make, fill, search and delete its own indexes, and each of those can be allowed apart. Deploys leave the indexes alone | A function makes an index and searches it, and the next plan shows no change | 6.2 |
 | R22 | **`lambda`: AI models.** A function can use the models we name, in the Regions we name, and no others | Another model or Region is refused | 6.2 |
-| R23 | **Schedule.** Calls a function at a set New Zealand time, summer and winter. A failure is tried again and not lost | It runs at the right time on both sides of a clock change | 6.5 |
+| R23 | **Schedule.** Calls a function at a set New Zealand time, summer and winter. A failure is tried again and not lost | It runs at the right time on both sides of a clock change | 6.25 |
 
 In the plan, R17 is the table's stream, R18 the bus, R19 the link between them and R20 the rule. jmail doesn't
 mind how they are divided. rdk has the kind `event-bus`, and the rest are connections of a table and of a queue. Its link is
