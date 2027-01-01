@@ -2,7 +2,8 @@
 // envelope has one row for it.
 //
 // Intake writes the rows before it stores the message, and not in the same transaction, as a message can have 1,000
-// addresses. So there can be rows of a message that was never stored, and Read leaves those out.
+// addresses. So there can be rows of a message that was never stored, or that have the time of another delivery that came at
+// once with the one that was. Read leaves those out.
 //
 // No error of this package has an address in it, so they can be logged.
 package byaddress
@@ -96,20 +97,29 @@ func Read(ctx context.Context, client *dynamodb.Client, table, account string, o
 		return Page{}, err
 	}
 	page := Page{More: next != "", Next: rows.Cursor(next)}
-	keys := make([]rows.Item, len(found))
-	for i, m := range found {
-		keys[i] = rows.MessageKey(account, m.ID)
+	var keys []rows.Item
+	asked := map[string]bool{}
+	for _, m := range found {
+		if !asked[m.ID] { // DynamoDB takes each key once
+			asked[m.ID] = true
+			keys = append(keys, rows.MessageKey(account, m.ID))
+		}
 	}
-	stored, err := rows.ReadBatch(ctx, client, table, keys, []string{rows.PK, "thread"})
+	stored, err := rows.ReadBatch(ctx, client, table, keys, []string{rows.PK, "thread", "sortAt"})
 	if err != nil {
 		return Page{}, without("the messages of an address", err)
 	}
-	threads := make(map[string]string, len(stored))
+	threads := make(map[string]string, len(stored)) // by the message's position
 	for _, row := range stored {
-		threads[strings.TrimPrefix(text(row[rows.PK]), rows.MessagePartition(account, ""))] = text(row["thread"])
+		at, err := time.Parse(time.RFC3339Nano, text(row["sortAt"]))
+		if err != nil {
+			return Page{}, errors.New("a message has no time")
+		}
+		id := strings.TrimPrefix(text(row[rows.PK]), rows.MessagePartition(account, ""))
+		threads[rows.Position(at, id)] = text(row["thread"])
 	}
 	for _, m := range found {
-		if thread, ok := threads[m.ID]; ok {
+		if thread, ok := threads[rows.Position(m.At, m.ID)]; ok {
 			m.Thread = thread
 			page.Messages = append(page.Messages, m)
 		}

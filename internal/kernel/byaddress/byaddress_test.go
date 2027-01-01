@@ -49,7 +49,7 @@ func (w world) add(message string, stored bool, e contract.Envelope) {
 		return
 	}
 	row := rows.MessageKey("a1", message)
-	row["thread"] = rows.Text("thread-of-" + message)
+	row["thread"], row["sortAt"] = rows.Text("thread-of-"+message), rows.Text(e.SortAt.Format(time.RFC3339Nano))
 	if err := rows.PutAll(w.Context(), w.client, "main", []rows.Item{row}); err != nil {
 		w.Fatal(err)
 	}
@@ -138,6 +138,21 @@ func TestAPageThatIsJustFull(t *testing.T) {
 		if ids, pages := w.all(address("sam"), onlyFrom); len(ids) != pageSize || pages != 1 {
 			t.Errorf("there are %d messages on %d pages", len(ids), pages)
 		}
+	}
+}
+
+// Of two first deliveries at once, each writes its rows, with a time of its own. Only one of them stores the message.
+func TestAMessageHasOnlyTheTimeThatItWasStoredWith(t *testing.T) {
+	w := newWorld(t)
+	w.add("m1", false, with(0, is(contract.RoleFrom, "sam")))
+	w.add("m1", true, with(1, is(contract.RoleFrom, "sam")))
+	w.add("m1", false, with(2, is(contract.RoleFrom, "sam")))
+	page, err := Read(t.Context(), w.client, "main", "a1", address("sam"), false, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Messages) != 1 || !page.Messages[0].At.Equal(start.Add(time.Minute)) {
+		t.Errorf("the page is %+v", page)
 	}
 }
 

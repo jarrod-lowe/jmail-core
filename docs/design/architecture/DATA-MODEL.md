@@ -159,8 +159,10 @@ much as in a transaction. The code is [`byaddress`](../../../internal/kernel/bya
 - **Every address in the envelope's `participants` has one,** the account's own too, as in the search index. `deliveredTo` has
   none. So mail that came by Bcc or a mailing list isn't under your own address, and a forged one is under the
   address that it claims.
-- **There can be rows of a message that was never stored,** if the transaction failed for good. Whoever reads them looks up each
-  message, and leaves those out. So a page can have fewer than it might.
+- **There can be rows of a message that was never stored,** if the transaction failed for good. And if two first deliveries
+  of one message come at once, both write rows, each with its own time, and only one stores the message. Whoever reads
+  them looks up each message, and leaves out a row with no message or with another time than the message has. So a page can have
+  fewer than it might.
 - **The stored envelope comes before them,** so every row can be found again from the envelopes under the message's prefix
   in `mail/`, by their addresses and `sortAt`. Whatever removes a message's files has to remove these rows first: [a
   purge](#deleting-for-good) (9.3), and the sweep that clears the uploads of messages that were never stored (6.5).

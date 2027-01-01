@@ -93,7 +93,12 @@ func (t *Table) batch(r Request) (int, string) {
 			return t.unknown("a read that isn't strongly consistent")
 		}
 		items := []row{}
+		asked := map[string]bool{}
 		for _, key := range ask["Keys"].([]any) {
+			if asked[keyOf(key)] { // DynamoDB takes each key once
+				return refuse("ValidationException", nil)
+			}
+			asked[keyOf(key)] = true
 			item, ok := t.rows[keyOf(key)]
 			if !ok {
 				continue
