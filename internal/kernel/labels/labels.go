@@ -80,11 +80,8 @@ func IsPlace(id string) bool {
 	return slices.ContainsFunc(BuiltIn, func(l Label) bool { return l.ID == id && l.Set == place })
 }
 
-// IsPlaceByHand says whether a client should offer to move threads there. A place that needs a timer isn't one until step 6.25
-// brings threads back, though the call takes it.
-func IsPlaceByHand(id string) bool {
-	return slices.ContainsFunc(BuiltIn, func(l Label) bool { return l.ID == id && l.Set == place && !l.NeedsTimer })
-}
+// IsPlaceByHand says whether a client should offer to move threads there. So far that is every place.
+func IsPlaceByHand(id string) bool { return IsPlace(id) }
 
 // NeedsTimer says whether a label is a place that a person can move a thread to only with a timer.
 func NeedsTimer(id string) bool {

@@ -162,12 +162,24 @@ func MonthKey(account, list string, at time.Time) Item {
 	return Item{PK: Text(MonthPartition(account, list)), SK: Text(at.UTC().Format("2006-01"))}
 }
 
+// VectorsPartition is the partition key of how many vectors an account's messages have, by day.
+func VectorsPartition(account string) string { return "A#" + account + "#VEC" }
+
+// VectorsKey is the key of the row with how many vectors the messages of a day have. A message's day is that of its time, in
+// UTC.
+func VectorsKey(account string, at time.Time) Item {
+	return Item{PK: Text(VectorsPartition(account)), SK: Text(at.UTC().Format(time.DateOnly))}
+}
+
 // DuePartition is the partition key of the timers of an account's threads.
 func DuePartition(account string) string { return "A#" + account + "#DUE" }
 
+// DueDay is what the sort key of a timer for a day starts with, before the day, a # and the thread.
+const DueDay = "day#"
+
 // DueKey is the key of the row that says which day a thread's timer comes. They sort by the day, such as 2027-01-08.
 func DueKey(account, day, thread string) Item {
-	return Item{PK: Text(DuePartition(account)), SK: Text("day#" + day + "#" + thread)}
+	return Item{PK: Text(DuePartition(account)), SK: Text(DueDay + day + "#" + thread)}
 }
 
 // LabelsPartition is the partition key of the labels that an account made.

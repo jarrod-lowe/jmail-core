@@ -129,8 +129,9 @@ messages.
 
 **In production** (built 2026-12-31, step 6.3 of the plan, in
 [`internal/kernel/chunks`](../../internal/kernel/chunks/chunks.go)) it is the same but for these, none of
-which has been measured. `ingest` and `enrich` will both use that code, so that the vector counts are right. Changing what
-it gives needs a new index for every account, and the vectors counted again.
+which has been measured. `ingest` counts a message's vectors with that code as it stores the message, and `enrich` makes
+them with it, so that the counts are right. Changing what it gives needs a new index for every account, and the vectors
+counted again.
 
 - **The body is `text.body` of [`content.json`](architecture/TYPE-CONTRACT.md#contentjson), as it is.** The message's
   type has taken out the HTML, quotes and signatures already. The tested code would also drop all that follows a line
@@ -323,6 +324,10 @@ documented threshold was found.
 matches: each message needs its number of body chunks and whether it has a
 subject vector, saved when it is indexed. Counts that are too high are safe and
 only add queries; counts that are too low can lose results.
+
+**In production** (built 2027-01-01, with step 6.4 of the plan) each message's row has one number, its body chunks and its
+subject vector together. [A row for each day](architecture/DATA-MODEL.md#account-rows-settings-log-and-jobs) has the sum of
+its messages', by their time in UTC. Both are saved in the transaction that adds the message, so before its vectors are there.
 
 **When to split:** as tested, every search in the windows test was split,
 whatever its size. Proposed: one plain query up to about 100 matching vectors,

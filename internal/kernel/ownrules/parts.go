@@ -44,9 +44,15 @@ var Events = []Event{{
 	Gives:   []manifest.Variable{gives("message", manifest.Message)},
 	Modules: []string{"message", "findThread", "thread", "github"},
 	Actions: []string{"joinThread", "moveThread", "labelThread", "unlabelThread", "setMessage"},
+}, {
+	When:    TimeComes,
+	Gives:   []manifest.Variable{gives("thread", manifest.Thread)},
+	Modules: []string{"thread"},
+	Actions: []string{"moveThread", "labelThread", "unlabelThread"},
 }}
 
-func eventOf(when string) (Event, bool) {
+// EventOf gives the event that has this name, and says whether there is one.
+func EventOf(when string) (Event, bool) {
 	i := slices.IndexFunc(Events, func(e Event) bool { return e.When == when })
 	if i < 0 {
 		return Event{}, false
@@ -77,7 +83,7 @@ var Actions = []Does{
 		Name: "joinThread", Takes: []manifest.Arg{needs("message", manifest.Message), needs("thread", threadToJoin)},
 		Gives: []manifest.Variable{gives("thread", manifest.Thread)},
 	},
-	{Name: "moveThread", Takes: []manifest.Arg{needs("thread", manifest.Thread), needs("place", placeToMoveTo)}},
+	{Name: "moveThread", Takes: []manifest.Arg{needs("thread", manifest.Thread), needs("place", manifest.PlaceToMoveTo)}},
 	{Name: "labelThread", Takes: []manifest.Arg{needs("thread", manifest.Thread), needs("label", aLabel)}},
 	{Name: "unlabelThread", Takes: []manifest.Arg{needs("thread", manifest.Thread), needs("label", aLabel)}},
 	{Name: "setMessage", NeedsAny: true, Takes: []manifest.Arg{
@@ -121,9 +127,8 @@ var Comparisons = []Comparison{
 
 // Those kinds that no module gives.
 const (
-	aLabel        manifest.Kind = "label"
-	threadToJoin  manifest.Kind = "threadToJoin"  // a thread, or a new one
-	placeToMoveTo manifest.Kind = "placeToMoveTo" // the ID of a place, and not a value, as that could be one that needs a timer
+	aLabel       manifest.Kind = "label"
+	threadToJoin manifest.Kind = "threadToJoin" // a thread, or a new one
 )
 
 // Kind is what can be done with a kind of value.
@@ -167,9 +172,12 @@ var Kinds = []Kind{
 	{Kind: manifest.Message, Compare: sameOrNot, Refs: []manifest.Kind{manifest.Message}},
 	{Kind: manifest.Thread, Compare: sameOrNot, Written: FormID, IDs: none, Of: manifest.Thread, Refs: []manifest.Kind{manifest.Thread}},
 	{Kind: threadToJoin, Written: FormID, IDs: func() []string { return []string{NewThread} }, Of: manifest.Thread, Refs: []manifest.Kind{manifest.Thread}},
-	{Kind: manifest.Place, Compare: sameOrNot, Written: FormID, IDs: idsOf(labels.IsPlace), Refs: []manifest.Kind{manifest.Place}},
+	{Kind: manifest.Place, Compare: sameOrNot, Written: FormID, IDs: idsOf(labels.IsPlace), Refs: []manifest.Kind{manifest.Place, manifest.PlaceToMoveTo}},
 	// No rule can set a timer until step 6.20.
-	{Kind: placeToMoveTo, Written: FormID, IDs: idsOf(func(id string) bool { return labels.IsPlace(id) && !labels.NeedsTimer(id) })},
+	{
+		Kind: manifest.PlaceToMoveTo, Compare: sameOrNot, Written: FormID, Refs: []manifest.Kind{manifest.PlaceToMoveTo},
+		IDs: idsOf(func(id string) bool { return labels.IsPlace(id) && !labels.NeedsTimer(id) }),
+	},
 	{Kind: aLabel, Written: FormID, IDs: idsOf(labels.IsByHand), Of: aLabel, Refs: []manifest.Kind{aLabel}},
 	{
 		Kind: manifest.Labels, ListOf: aLabel, Compare: append([]string{"contains", "containsNot"}, whetherIsThere...),

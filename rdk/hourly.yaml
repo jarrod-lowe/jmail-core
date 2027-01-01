@@ -1,0 +1,7 @@
+kind: schedule
+name: hourly
+description: Has the threads whose day has come looked for, each hour
+every: 1 hour
+connections:
+  # A run that fails three times is lost. The next one finds everything that it would have.
+  clock: [{}]

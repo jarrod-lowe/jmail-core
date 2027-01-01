@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/jarrod-lowe/jmail-core/internal/apitest"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/rules"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/threads/threadstest"
 	calls "github.com/jarrod-lowe/jmail-core/rdk-managed/api/api"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/lambda/api/limits"
@@ -178,13 +179,13 @@ func TestRulesOfOthers(t *testing.T) {
 
 func TestTheMostRulesOfAnAccount(t *testing.T) {
 	w := threadstest.New(t, "a1")
-	for i := range 200 - len(strings.Fields(order(t, w))) {
+	for i := range 200 - len(rules.Starting) {
 		if reply := ruleCall(t, w, postRule, "", fmt.Sprint(i), aRule(fmt.Sprint("r", i), `{"at":"last"}`)); reply.Status != http.StatusOK {
 			t.Fatalf("rule %d gives %d %s", i, reply.Status, reply.Body)
 		}
 	}
 	isReply(t, "one more", ruleCall(t, w, postRule, "", "more", aRule("more", `{"at":"last"}`)), http.StatusConflict, `{"error":{"kind":"overQuota"}}`)
-	if ids := strings.Fields(order(t, w)); len(ids) != 200 || slices.Contains(ids, "more") {
+	if ids := strings.Fields(order(t, w)); len(ids) != 199 || slices.Contains(ids, "more") { // and the one for when a time comes
 		t.Errorf("there are %d rules", len(ids))
 	}
 }

@@ -186,4 +186,5 @@ func TestTheTotalsAreRight(t *testing.T) {
 	}
 	group.Wait()
 	w.checkLists(want)
+	w.checkVectors(map[string]int64{"2026-12-31": 12, "2027-01-01": 12})
 }

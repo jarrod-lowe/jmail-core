@@ -35,7 +35,7 @@ The owner also agreed on 2026-12-31 that until later steps need more:
 - **There are all the [comparisons](#conditions),** but only the actions `joinThread`, `moveThread`, `labelThread`,
   `unlabelThread` and [`setMessage`](#setting-a-field-of-the-message), and the modules `message`, `findThread`,
   `thread` and, since 5.8, [`github`](MODULES.md#github). They don't give `type`, `text`, `hasFile`, `arrived`,
-  `canSummarise`, `isNew`, `hasOpen` or a timer yet. A step with anything unknown ends its rule, and is logged with the rule's ID.
+  `canSummarise`, `isNew` or `hasOpen` yet, and of a timer only `next`. A step with anything unknown ends its rule, and is logged with the rule's ID.
 - **If the rules' code crashes, an error is logged,** and there is no alarm until step 8.5.
 - **The row of a message says which rule chose its thread, `threadBy`, and which its place, `placeBy`.** Each is `core` for a
   rule after everything. If its thread stayed where it was, there is no `placeBy`.
@@ -264,7 +264,8 @@ wherever a rule has a thread to give it.
   `message.thread`. A rule that joins has [`joinThread.thread`](#joining-a-thread). One above every join has neither, so
   its thread actions are skipped.
 - **In `time.comes` and `thread.moved` there is no message,** so a rule there can only label, move, set a timer, notify
-  and delete (proposed). `holdMessage` is only for `message.preSend`.
+  and delete (proposed). `holdMessage` is only for `message.preSend`. So far, a rule for `time.comes` can run `thread`, and move
+  and label.
 
 **A rule that ends early lets a wider one below act.** If the module that reads bills fails, "Newsletters" might archive
 the bill. So a wide rule names its exceptions, with [`containsNot`](#conditions).
@@ -383,7 +384,8 @@ action appears by itself.
 
 - **An editor doesn't have to know any kind.** `written` says whether to offer a box for text or a number, yes and no, the choices,
   or a list of IDs. `of` says to add the account's own labels to those, or its threads. `refs` says which values from above fit.
-  So the place to move to is a kind of its own, `placeToMoveTo`, without `day`, and `threadToJoin` has `new`.
+  So the place to move to is a kind of its own, `placeToMoveTo`, without `day`. What a module gives can be of that kind too, as
+  `thread.next` is. And `threadToJoin` has `new`.
 - **Names and explanations come from core** (the owner, 2027-01-01). They are core's own names with spaces put in, and a plain
   sentence for each event, module, action and value. Gaps are filled [as in the words](PROTOCOL.md#languages). So far they
   are only in English.
@@ -747,7 +749,7 @@ The owner agreed on 2027-01-01 that:
   come with the timers that rules set (6.20).
 - **It is at most 400 days ahead,** or the call is refused. It can have passed, so that an undo that is late still works, and then it
   comes within the hour.
-- **Nothing happens yet when the day comes.** That is 6.25.
+- **When the day comes,** [the rules for `time.comes` run](#when-its-time-comes) (6.25).
 
 **Putting a thread off is two steps:** move it to `day`, and set a timer to bring it back. The date may come from the
 message (the owner, 2026-12-28):
@@ -784,15 +786,24 @@ to Friday, that you deal with and archive on Wednesday, would pop back on Friday
 
 #### When its time comes
 
-**When a thread's timer comes, the `time.comes` list runs for that thread, once** (the owner, 2026-12-29). The rest is
-proposed. `thread.timer` and `thread.next` are still there for its rules to read.
+**When a thread's timer comes, the `time.comes` list runs for that thread, once** (the owner, 2026-12-29). `thread.next` is
+still there for its rules to read, and `thread.timer` is to come with 6.20. Built in 6.25 (the owner, 2027-01-01):
 
-- **`jobs` looks once an hour,** with [a query for what is due](DATA-MODEL.md#account-rows-settings-log-and-jobs) and
-  never a scan. What an outage left behind is found too.
-- **The commit that carries out the rules removes the timer,** even if none moved the thread, unless one set another.
-  After a crash, or if a rule broke or a module failed, it is tried again an hour later. The other rules still count,
-  and notify only once. A rule with a [`problem`](#turning-a-rule-off) counts as off here, or it would be tried for
-  ever.
+- **The function `clock` starts each hour,** and puts a message on the queue `work` for each account. The function `jobs`
+  takes those. It looks for that account's threads with [a query for what is
+  due](DATA-MODEL.md#account-rows-settings-log-and-jobs), the oldest day first, and never a scan. What an outage left behind is
+  found too.
+- **Each thread is a commit of its own,** which carries out the rules and removes the timer, even if none moved the thread,
+  unless one set another. So to do a job twice does nothing the second time. A thread whose timer was changed meanwhile is left alone.
+- **If core fails, the thread keeps its timer.** That is when a read or the commit fails, or the rules' code crashes. The others
+  are still done. The queue tries the job again a few times, and then sets it aside, with an alarm. The next hour tries again too.
+- **If a rule can't go on, it is done all the same.** As for mail, a rule that has a [`problem`](#turning-a-rule-off), or a step
+  that can't be read, is left out or ends there, and the other rules still count. A thread that no rule moved then stays where it
+  is. That it is tried again an hour later is **superseded**, as it could be for ever. What to do when a module of a plugin fails
+  is open until there are some.
+- **A thread that comes back stays read or unread as it was,** and where its newest message puts it in the list. Its place's entry
+  says by which rule it came, when and from where.
+- **Nothing follows the move yet:** `thread.moved` comes with 6.26.
 
 #### After a thread moves
 
@@ -1084,8 +1095,8 @@ Until later steps:
 - an `about` can only be a reference to one that a module gave. Comparing one with anything is `wrongKind` (5.8).
 - the ID of a thread only has to be written as one is, wherever a thread can go: in `joinThread`, which also takes `new`, in
   the other actions, in `run thread` and in an `if` (6.18). It isn't checked that the thread is there.
-- `moveThread` takes the ID of any place but `day`, which needs a timer, until 6.20. A place by reference is refused, as that could
-  be `day`. Comparing with `day` is fine.
+- `moveThread` takes the ID of any place but `day`, which needs a timer, until 6.20. Of the places by reference it takes only
+  `thread.next`, which is never `day` (6.25). Any other is refused, as that could be. Comparing with `day` is fine.
 - `label` takes `flagged` or the ID of a label of your own. It isn't checked that it is there: if not, the rule has the `problem`
   [`labelDeleted`](#turning-a-rule-off).
 - every value in an `if` has to be of the kind that it is compared with, such as a number with a number.
@@ -1203,7 +1214,8 @@ reading](#how-rules-are-shown-here):
 - **"Spam check":** spam may join a real thread by a reply header.
 - **"Emptying" or "Keep for 30 days":** nothing in `trash` or `spam` is deleted.
 - **"Where you wrote it":** each reply and note you write starts a thread of its own.
-- **"Its time":** a thread in `day`, or any with a timer, stays where it is.
+- **"Its time":** a thread in `day`, or any with a timer, stays where it is, and the timer goes. An account from before 6.25 that
+  has its own copy of the rules doesn't have this rule until somebody [adds it](#when-starting-rules-change).
 - **"Out of Spam":** when you answer something in `spam`, the thread stays there, and is deleted with your answer in it.
 
 **The order matters too,** and core refuses none of these: a rule that joins above "Blocked senders", "Doubtful mail"

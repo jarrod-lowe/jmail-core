@@ -182,11 +182,41 @@ func (e *editor) gives(from string, values []calls.RuleValue) {
 	}
 }
 
-// Each thing that the reply offers can be saved in a rule.
+// When a time comes there is only a thread, so there is less to use, and a place can be the one that the thread is to go to.
+func TestRulePartsForWhenTimeComes(t *testing.T) {
+	parts := partsIn(t, "en")
+	event := parts.Events[slices.IndexFunc(parts.Events, func(e calls.RuleEvent) bool { return e.Id == "time.comes" })]
+	if event.Name == "" || event.About == "" || len(event.Gives) != 1 || event.Gives[0].Key != "thread" || event.Gives[0].Kind != "thread" {
+		t.Errorf("the event is %+v", event)
+	}
+	if got := fmt.Sprint(event.Modules, event.Actions); got != "[thread] [moveThread labelThread unlabelThread]" {
+		t.Errorf("its rules can use %s", got)
+	}
+	thread := parts.Modules[slices.IndexFunc(parts.Modules, func(m calls.RulePart) bool { return m.Id == "thread" })]
+	next := thread.Gives[slices.IndexFunc(thread.Gives, func(v calls.RuleValue) bool { return v.Key == "next" })]
+	if next.Kind != "placeToMoveTo" || next.Name == "" || next.About == "" {
+		t.Errorf("thread.next is %+v", next)
+	}
+}
+
+// Each thing that the reply offers for an event can be saved in a rule.
 func TestWhatIsOfferedCanBeSaved(t *testing.T) {
+	for i, least := range []int{100, 20} {
+		event := partsIn(t, "en").Events[i]
+		t.Run(string(event.Id), func(t *testing.T) { canBeSaved(t, event, least) })
+	}
+}
+
+// canBeSaved tries all that is offered for this event, which is at least so many steps.
+func canBeSaved(t *testing.T, event calls.RuleEvent, least int) {
+	t.Helper()
 	w := threadstest.New(t, "a1")
 	parts := partsIn(t, "en")
-	event := parts.Events[0]
+	notFor := func(ids []string) func(calls.RulePart) bool {
+		return func(p calls.RulePart) bool { return !slices.Contains(ids, p.Id) }
+	}
+	parts.Modules = slices.DeleteFunc(parts.Modules, notFor(event.Modules))
+	parts.Actions = slices.DeleteFunc(parts.Actions, notFor(event.Actions))
 	e := &editor{parts, map[string]calls.RuleValue{}}
 	e.gives(e.Trigger.Id, event.Gives)
 	step := func(form string, part calls.RulePart, argument string, value any) map[string]any {
@@ -252,7 +282,7 @@ func TestWhatIsOfferedCanBeSaved(t *testing.T) {
 			t.Errorf("the steps %s give %d %s", asJSON(t, some), reply.Status, reply.Body)
 		}
 	}
-	if len(tries) < 100 {
+	if len(tries) < least {
 		t.Errorf("only %d steps were tried", len(tries))
 	}
 	stops := slices.Repeat([]map[string]any{{"stop": true}}, int(e.Limits.Steps)+1)

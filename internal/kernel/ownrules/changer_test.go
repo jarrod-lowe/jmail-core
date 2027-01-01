@@ -20,14 +20,16 @@ import (
 
 func (w *world) changer() *Changer { return NewChanger(w.client, "main", account, "u1", commit.Nobody) }
 
-// ids gives those of the rules that are listed, in order.
-func (w *world) ids() (ids []string) {
+// ids gives those of the rules for a message that arrives that are listed, in order.
+func (w *world) ids() (ids []string) { return w.idsFor(Arrives) }
+
+func (w *world) idsFor(when string) (ids []string) {
 	w.Helper()
 	lists, err := Read(w.Context(), w.client, "main", account)
 	if err != nil {
 		w.Fatal(err)
 	}
-	for _, r := range lists[0].Rules {
+	for _, r := range lists[slices.IndexFunc(lists, func(l List) bool { return l.When == when })].Rules {
 		ids = append(ids, r.ID)
 	}
 	return ids
@@ -175,7 +177,7 @@ func TestDeletingRules(t *testing.T) {
 	if ids, _ := w.runs(); len(ids) != 0 {
 		t.Errorf("those that run are %q", ids)
 	}
-	if stored := w.stored(); len(stored) != 1 {
+	if stored := w.stored(); len(stored) != 2 { // the order, and the one for when time comes
 		t.Fatalf("there are %d rows", len(stored))
 	}
 }
@@ -326,7 +328,7 @@ func TestTwoChangesAtOnce(t *testing.T) {
 	})
 	all.Wait()
 	ids := w.ids()
-	if len(ids) != 10 || slices.Contains(ids, "join") || len(w.stored()) != 11 {
+	if len(ids) != 10 || slices.Contains(ids, "join") || len(w.stored()) != 12 {
 		t.Errorf("the rules are %q", ids)
 	}
 }
@@ -395,5 +397,30 @@ func TestAFailedChange(t *testing.T) {
 	c := NewChanger(dynamodb.NewFromConfig(server.Config()), "main", account, "u1", commit.Nobody)
 	if _, err := c.Delete(t.Context(), "a"); err == nil || errors.Is(err, ErrNone) {
 		t.Errorf("the error is %v", err)
+	}
+}
+
+// An account from before there were rules for when time comes has no such list. It gets the default one there as any other.
+func TestTheFirstRuleOfAListThatTheAccountHasNot(t *testing.T) {
+	itsTime := starting()[slices.IndexFunc(starting(), func(r Rule) bool { return r.ID == "its-time" })]
+	for name, to := range map[string]Position{"first": {At: First}, "last": {At: Last}} {
+		w := newWorld(t, dynamotest.Faults{})
+		w.has(startingFor(Arrives)...)
+		before := w.ids()
+		if got := w.idsFor(TimeComes); len(got) != 0 {
+			t.Fatalf("%s: the account has %q already", name, got)
+		}
+		_, err := w.changer().Create(t.Context(), "k0", itsTime, Position{After: "join"})
+		refused(t, name+", beside one of another list", err, Mistake{"/position/after", notThere})
+		r, err := w.changer().Create(t.Context(), "k1", itsTime, to)
+		if err != nil || r.From.Edited {
+			t.Fatalf("%s: it is %+v, with the error %v", name, r, err)
+		}
+		if got := w.idsFor(TimeComes); !slices.Equal(got, []string{"its-time"}) || !slices.Equal(w.ids(), before) {
+			t.Errorf("%s: the rules are %q and %q", name, got, w.ids())
+		}
+		if _, err := w.changer().Delete(t.Context(), "its-time"); err != nil || len(w.idsFor(TimeComes)) != 0 {
+			t.Errorf("%s: it can't be deleted again: %v", name, err)
+		}
 	}
 }

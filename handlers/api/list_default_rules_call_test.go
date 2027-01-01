@@ -31,7 +31,7 @@ func TestListDefaultRules(t *testing.T) {
 	if err := json.Unmarshal([]byte(rulesOf(t, threadstest.New(t, "a1"), "a1").Body), &account); err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Lists) != len(account.Lists) || len(got.Lists[0].Rules) != len(rules.Starting) {
+	if len(got.Lists) != len(account.Lists) || len(got.Lists[0].Rules)+len(got.Lists[1].Rules) != len(rules.Starting) {
 		t.Fatalf("the lists are %+v", got.Lists)
 	}
 	for i, list := range account.Lists {

@@ -127,7 +127,7 @@ something uses yet, and of each only `set`, `needsTimer`, `icon`, `tab`, `byHand
 (`flagged`), `afterTimer` for the place where threads go when their timers come (`now`), and `counted` if startup [counts its threads](CLIENT-NEEDS.md#totals-for-each-place).
 
 **Startup gives the places once,** as they are the same for every account: `id`, `icon`, `tab` if it has one, `order`, and
-`canMoveTo`, whether to offer people to move threads there. It is false for `day` until threads come back from it (6.25). `order` is the place's position in the data file. The
+`canMoveTo`, whether to offer people to move threads there. It is true for all so far, `day` too since 6.25. A move to that one needs a timer. `order` is the place's position in the data file. The
 suggested names are in [the words](PROTOCOL.md#languages): Sweep, Now, Listen, Desk, Think, Day, Archive, Trash and Spam, and
 Waiting for the one tab (the owner, 2026-12-31). `inbox` was named Inbox at first, for a few hours:
 
@@ -284,8 +284,7 @@ They have [a page of their own](RULES.md), and so has [what they know](MODULES.m
 
 **A thread comes back at 7 am, not at midnight,** as it may notify your phone. The hour is an account setting,
 `dayStartsAt`, and is 7 unless you change it (the owner, 2026-12-28). It is a whole hour, and a thread can be up to an
-hour late. **At first there are no settings** (the owner, 2027-01-01): it is 7 am in Auckland for every account, from 6.25, which is the
-first step to use it. They come when they are needed, and threads that are waiting then follow them.
+hour late. **At first there are no settings** (the owner, 2027-01-01): it is 7 am in Auckland for every account (6.25). They come when they are needed, and threads that are waiting then follow them.
 
 - **It is one setting for every timer that is a date,** whether you or a rule set it.
 - **The time zone is the account's,** another setting. It isn't the device's or the sender's.

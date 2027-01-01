@@ -94,11 +94,13 @@ func after(t *testing.T, instead ...rules.Rule) {
 	t.Cleanup(func() { rules.After = was })
 }
 
-// starting are the rules that an account starts with.
+// starting are the rules for a message that arrives that an account starts with.
 func starting() []rules.Rule {
-	list := make([]rules.Rule, len(rules.Starting))
-	for i, r := range rules.Starting {
-		list[i] = r.Rule
+	var list []rules.Rule
+	for _, r := range rules.Starting {
+		if r.When == ownrules.Arrives {
+			list = append(list, r.Rule)
+		}
 	}
 	return list
 }
@@ -730,6 +732,18 @@ func TestTheRulesCrashOnAMove(t *testing.T) {
 	})
 	if err != nil {
 		t.Error(err)
+	}
+}
+
+// A thread whose time has come keeps its day, as the change isn't made.
+func TestTheRulesCrashWhenTimeComes(t *testing.T) {
+	was := modules["thread"]
+	modules["thread"] = func(*placing, context.Context, rules.Values) (rules.Values, error) { panic("made up") }
+	defer func() { modules["thread"] = was }()
+	looks := rules.Rule{ID: "r", Steps: []rules.Step{{Run: "thread", Args: map[string]any{"thread": ref("trigger.thread")}}}}
+	row := lists.WithTimer(rows.Item{}, "2027-01-08")
+	if after, err := AtItsTime(t.Context(), nil, []rules.Rule{looks}, "a1", "t", row, time.UnixMilli(1)); err == nil || after != nil {
+		t.Errorf("it gives %v, with the error %v", after, err)
 	}
 }
 
