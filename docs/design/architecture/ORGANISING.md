@@ -38,7 +38,6 @@ What core knows about a label:
 
 - **`by`**: `you`, `core`, or which rule. One put on by a job carries the job's ID too.
 - **`at`**: when.
-- **`day`**, if the label needs one.
 - **`from`**, for a place: the one before it.
 
 A client can then always answer "why is this here?" and "since when?".
@@ -113,21 +112,22 @@ does its timer, unless one is set with the move.** [Why, and in full](RULES.md#m
 | A client wants | From the place's entry |
 | --- | --- |
 | How long it has been there | `at` |
-| [Its timer](RULES.md#timers), and where the thread goes then | `timer`, with `at`, `next` and `by` |
+| [Its timer](RULES.md#timers), and where the thread goes then | `timer` on the thread, with `day` and `next` |
 | Why it came back | `by`, `at` and `from` |
 | When you last said that you still want it | `keptAt`, the same on every device |
 | When it was [left for later](CLIENT-NEEDS.md#left-for-later) | `leftAt` |
 
 The last two are the user's answers, so nothing else can give them.
 
-**So far** (5.2), a person can move a thread to any place but `day`, which is refused until there are timers (6.12).
+**So far** (5.2), a person can move a thread to any place, and since 6.12 to `day` too, in a call that also sets its timer. That
+is a field of the thread and not of the entry, with `day` and `next`, as a thread in any place can have one (the owner, 2027-01-01).
 An entry has `by`, `at` and `from`, and each thread that core gives a client has them, in `labels`. To undo a move, a
-client moves the thread to `from`. The data file is `internal/kernel/labels/labels.json`. It has only the labels that
+client moves the thread to `from`, with the timer that it had. The data file is `internal/kernel/labels/labels.json`. It has only the labels that
 something uses yet, and of each only `set`, `needsTimer`, `icon`, `tab`, `byHand` if a person can put it on
-(`flagged`), and `counted` if startup [counts its threads](CLIENT-NEEDS.md#totals-for-each-place).
+(`flagged`), `afterTimer` for the place where threads go when their timers come (`now`), and `counted` if startup [counts its threads](CLIENT-NEEDS.md#totals-for-each-place).
 
 **Startup gives the places once,** as they are the same for every account: `id`, `icon`, `tab` if it has one, `order`, and
-`canMoveTo`, which is false for `day` until there are timers. `order` is the place's position in the data file. The
+`canMoveTo`, whether to offer people to move threads there. It is false for `day` until threads come back from it (6.25). `order` is the place's position in the data file. The
 suggested names are in [the words](PROTOCOL.md#languages): Sweep, Now, Listen, Desk, Think, Day, Archive, Trash and Spam, and
 Waiting for the one tab (the owner, 2026-12-31). `inbox` was named Inbox at first, for a few hours:
 
@@ -284,7 +284,8 @@ They have [a page of their own](RULES.md), and so has [what they know](MODULES.m
 
 **A thread comes back at 7 am, not at midnight,** as it may notify your phone. The hour is an account setting,
 `dayStartsAt`, and is 7 unless you change it (the owner, 2026-12-28). It is a whole hour, and a thread can be up to an
-hour late.
+hour late. **At first there are no settings** (the owner, 2027-01-01): it is 7 am in Auckland for every account, from 6.25, which is the
+first step to use it. They come when they are needed, and threads that are waiting then follow them.
 
 - **It is one setting for every timer that is a date,** whether you or a rule set it.
 - **The time zone is the account's,** another setting. It isn't the device's or the sender's.

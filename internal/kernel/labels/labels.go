@@ -26,6 +26,7 @@ type Label struct {
 	ID         string `json:"id"`
 	Set        string `json:"set"`        // a thread has exactly one label from a set. Most labels are in none
 	NeedsTimer bool   `json:"needsTimer"` // by hand, it can only be put on with a timer
+	AfterTimer bool   `json:"afterTimer"` // where a thread goes when its timer comes. One place is that
 	ByHand     bool   `json:"byHand"`     // a person can put it on a thread and take it off. A thread is moved to a place instead
 	Counted    bool   `json:"counted"`    // startup says how many threads it has. Those that only grow would cost ever more
 	// These are suggestions for a client. Core does nothing with them but pass them on.
@@ -79,8 +80,23 @@ func IsPlace(id string) bool {
 	return slices.ContainsFunc(BuiltIn, func(l Label) bool { return l.ID == id && l.Set == place })
 }
 
-// IsPlaceByHand says whether a person can move a thread there. Nobody can set a timer until step 6.12, so a place that
-// needs one isn't.
+// IsPlaceByHand says whether a client should offer to move threads there. A place that needs a timer isn't one until step 6.25
+// brings threads back, though the call takes it.
 func IsPlaceByHand(id string) bool {
 	return slices.ContainsFunc(BuiltIn, func(l Label) bool { return l.ID == id && l.Set == place && !l.NeedsTimer })
+}
+
+// NeedsTimer says whether a label is a place that a person can move a thread to only with a timer.
+func NeedsTimer(id string) bool {
+	return slices.ContainsFunc(BuiltIn, func(l Label) bool { return l.ID == id && l.Set == place && l.NeedsTimer })
+}
+
+// AfterTimer is the ID of the place where a thread goes when its timer comes.
+func AfterTimer() string {
+	for _, l := range BuiltIn {
+		if l.AfterTimer {
+			return l.ID
+		}
+	}
+	return Inbox // a test checks that there is one
 }

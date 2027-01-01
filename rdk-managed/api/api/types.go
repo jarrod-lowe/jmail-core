@@ -365,6 +365,7 @@ type ListedThread struct {
 	// The labels that are on it, in the order of their IDs. Its place is one of them. `all` and `unread` aren't, as they
 	// are worked out
 	Labels []ThreadLabel `json:"labels"`
+	Timer  *Timer        `json:"timer,omitzero"`
 }
 
 // Message is components.schemas.Message in the API's document.
@@ -645,6 +646,15 @@ type NewRule struct {
 	Position RulePosition      `json:"position"`
 }
 
+// NewTimer is components.schemas.NewTimer in the API's document.
+//
+// Sets the thread's timer, in place of any that it has. When the day comes, the thread goes to `now`
+type NewTimer struct {
+	// The day, in the account's time zone, at most 400 days ahead. It can be one that has passed, such as when an undo is
+	// late
+	Day string `json:"day"`
+}
+
 // Next is components.schemas.Next in the API's document.
 //
 // Where the next page starts, to give back as `before`. It is there only if `more` is true. Don't make one, or take
@@ -690,7 +700,8 @@ type Place struct {
 	Tab *string `json:"tab,omitzero"`
 	// Where it goes among the others, from 1
 	Order int64 `json:"order"`
-	// Whether a person can move a thread there yet
+	// Whether to offer a person to move threads there. It is false for `day` for now, as nothing brings threads back from
+	// it yet
 	CanMoveTo bool `json:"canMoveTo"`
 }
 
@@ -872,12 +883,12 @@ type Startup struct {
 
 // ThreadChange is components.schemas.ThreadChange in the API's document.
 //
-// A change to one thread. It has at least one of `place`, `read`, `putOn` and `takeOff`
+// A change to one thread. It has at least one of `place`, `read`, `putOn`, `takeOff`, `timer`, and `clearTimer` that is true
 type ThreadChange struct {
 	// The thread to change
 	Id string `json:"id"`
-	// The ID of the place to move it to: `inbox`, `now`, `listen`, `desk`, `think`, `archive`, `trash` or `spam`. Startup
-	// says which there are, and that nothing can be moved to `day` yet
+	// The ID of the place to move it to: `inbox`, `now`, `listen`, `desk`, `think`, `day`, `archive`, `trash` or `spam`.
+	// Startup says which there are. `day` needs a `timer` too
 	Place *string `json:"place,omitzero"`
 	// Whether to mark it read or unread
 	Read *bool `json:"read,omitzero"`
@@ -891,6 +902,9 @@ type ThreadChange struct {
 	PutOn []LabelOnThread `json:"putOn,omitzero"`
 	// The labels to take off it, each once, as in `putOn`. One that is deleted can be taken off
 	TakeOff []LabelOnThread `json:"takeOff,omitzero"`
+	Timer   *NewTimer       `json:"timer,omitzero"`
+	// Whether to clear its timer. It can't be true with a `timer`. Without a timer, nothing changes
+	ClearTimer *bool `json:"clearTimer,omitzero"`
 }
 
 // ThreadChanges is components.schemas.ThreadChanges in the API's document.
@@ -927,6 +941,16 @@ type ThreadPage struct {
 	// even none, if some left the list just then
 	More bool  `json:"more"`
 	Next *Next `json:"next,omitzero"`
+}
+
+// Timer is components.schemas.Timer in the API's document.
+//
+// When a thread is to come back, and where to. Nothing brings one back yet
+type Timer struct {
+	// The day, in the account's time zone. It may have passed
+	Day string `json:"day"`
+	// The ID of the place that it then goes to
+	Next string `json:"next"`
 }
 
 // Totals is components.schemas.Totals in the API's document.

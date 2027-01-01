@@ -84,7 +84,8 @@ editor for the rules."** None of this waits for rdk. In this order:
 - **There are to be no built-in rules, but for those [after everything](architecture/RULES.md#after-everything)** (the owner,
   2026-12-31). All the others are only what an account starts with.
 - **Rules are kept by trigger from the start,** and only `message.arrives` runs at first. `thread.moved` moves here from 9.1,
-  and comes with 6.20, as its one starting rule sets a timer.
+  and comes with 6.26, so that a rule can mark a thread read as it moves (the owner, 2027-01-01). Its one starting rule sets a
+  timer, so that comes later.
 - **The [preview](architecture/RULES.md#making-one) waits for the UI editor,** as 6.24. Until then, you try a rule by sending
   an email to test.
 - **After search:** contacts (6.21), tags (6.22), timers set by a rule (6.20), a rule that looks for words in the text of an email,
@@ -98,19 +99,20 @@ the schedule (R23) that 6.25 needs is in v0.5.18, which core has. In this order,
 
 | | Step | What | Waits for |
 | --- | --- | --- | --- |
-| 1 | 6.12 | Putting a thread off until a date, by hand | 6.1 |
+| 1 | 6.12 | Putting a thread off until a date, by hand. Built (2027-01-01) | 6.1 |
 | 2 | 6.25 🔑 | Bringing it back that day, by a starting rule. It brings the `jobs` Lambda and its first schedule, which were to come with 6.5 | 6.12 |
-| 3 | 11.1, with 11.7 | Writing a note, and the rules that give it its thread | 6.1 |
-| 4 | 11.2 | Changing, deleting and restoring one | 11.1 |
-| 5 | 11.3 | Next steps, which stay open until they are done | 11.1 |
-| 6 | 6.24 | The preview of a rule | |
+| 3 | 6.26 | Rules for a thread that has moved, which can mark it read, so that archiving can do that too | 6.25 |
+| 4 | 11.1, with 11.7 | Writing a note, and the rules that give it its thread | 6.1 |
+| 5 | 11.2 | Changing, deleting and restoring one | 11.1 |
+| 6 | 11.3 | Next steps, which stay open until they are done | 11.1 |
+| 7 | 6.24 | The preview of a rule | |
 
 - **11.4 is in `jmail-note`,** so it can go beside these, once 11.3 is done.
 - **The web app's steps** are in [its own
   plan](https://github.com/jarrod-lowe/jmail-web/blob/main/docs/PLAN.md#step-6-rules-a-day-batches-shortcuts-and-notes).
   Two of them, Web 10 and Web 14, wait for nothing.
 - **An account that has its rules [gets no new starting rule by itself](architecture/RULES.md#when-starting-rules-change).** Steps
-  2 and 3 add some, so the web app offers them before it has days and notes.
+  2 and 4 add some, so the web app offers them before it has days and notes.
 - **The details of each are settled when it starts.** One for 11.7 is whether its rules can run in the call that saves the
   note, and not in the background.
 - **Left for later:** timers set by a rule (6.20), rules that add or finish a next step (11.5 and 11.6), and
@@ -464,7 +466,7 @@ Bedrock calls cost money, so the first one needs your approval.
 
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
-| 6.1 🔑 | core | Stream → rdk's relay → bus → `index` queue → `enrich` stub, which logs the IDs. The [`correlationId`](architecture/README.md#running-it) comes with it, in the log and the event. It is the `deliveryId`, so the API and `typekit` need no change. **Built (2027-01-01), and still to be tried in AWS** | Storing a message counts one event, holding IDs only |
+| 6.1 🔑 | core | Stream → rdk's relay → bus → `index` queue → `enrich` stub, which logs the IDs. The [`correlationId`](architecture/README.md#running-it) comes with it, in the log and the event. It is the `deliveryId`, so the API and `typekit` need no change. **Done in test (2027-01-01)** | Storing a message counts one event, holding IDs only |
 | 6.2 🔑 | core | The vector bucket, and permission for the embedding model. Account setup creates the index, from Go | All ten fields, confirmed as `ENHANCED`. Credentials for another account are refused |
 | 6.3 | core | Splitting text into chunks, counted the same way by `ingest` and `enrich`. **Built (2026-12-31)** as [a library](../../internal/kernel/chunks/chunks.go) that nothing uses yet: `ingest` starts saving the counts with 6.4 | Matches [SEARCH-DESIGN.md](SEARCH-DESIGN.md) on made-up mail |
 | 6.4 | core | `enrich` embeds and stores | A new message is in the index within minutes |
@@ -475,7 +477,7 @@ Bedrock calls cost money, so the first one needs your approval.
 | 6.9 | core | `GET /people`, and everything from one person | People made from your mail come back, with their messages |
 | 6.10 | core | A limit on searches for each person, answered with `rateLimited`. Before reranking, which is what makes a search cost money | Past the limit, that person is refused and nobody else is. A normal day's use never reaches it |
 | 6.11 🔑 | core | Reranking in Oregon, with its 1-second limit | With it blocked, search still answers, and says so |
-| 6.12 | core | [Timers](architecture/RULES.md#timers) set by hand, so that a thread can be put off until a date. [When a day starts](architecture/ORGANISING.md#when-a-day-starts), with its two account settings. **[Before the rest of search](#rules-in-the-app-days-and-notes).** Bringing it back is now 6.25, and the `thread.moved` list comes with 6.20 (2027-01-01) | [Moving a thread cancels its timer](architecture/RULES.md#moving-a-thread-cancels-its-timer), and an undo brings back both |
+| 6.12 | core | [Timers](architecture/RULES.md#timers) set by hand, in `threads:modify`, so that a thread can be put off until a date. **Built (2027-01-01), and still to be tried in AWS.** [What was agreed](architecture/RULES.md#timers): a thread in any place can have one, only days for now, and it always goes to `now`. Bringing it back is 6.25, with [when a day starts](architecture/ORGANISING.md#when-a-day-starts). Until then startup doesn't offer `day`. The `thread.moved` list comes with 6.26 | [Moving a thread cancels its timer](architecture/RULES.md#moving-a-thread-cancels-its-timer), and an undo brings back both |
 | 6.13 | core, email | A type's own [variables](architecture/TYPE-CONTRACT.md#variables) in its manifest and the envelope, read in a rule as [a module](architecture/MODULES.md#a-message-types-own). Email's `scan` is one, with the starting rule ["Doubtful mail"](architecture/RULES.md#doubtful-mail), turned off. Count first how often SES isn't sure. One PR in each | A pipeline email from GitHub says so. Turned on, "Doubtful mail" puts an email that SES wasn't sure of in spam |
 | 6.14 | core | **Done in test (2026-12-31).** [Your own rules](architecture/RULES.md#the-stored-form), stored as JSON, with a description, `enabled`, a [list for each trigger](architecture/RULES.md#order-and-stop) and the [checks when saving](architecture/RULES.md#checks-when-saving). Each account gets its copy of the starting rules here, which until then all run from core's own file. Those can be edited, moved, turned off and deleted. **In three parts, [before the rest of this goal](#your-own-rules-first),** together with 6.15. The preview is now 6.24 | A rule for GitHub's pipeline emails labels those and no others from GitHub. The starting rules gone [check](architecture/README.md#checks-to-build-in) passes for those there are |
 | 6.15 | core | **Done in test (2026-12-31).** [Your rules may move threads](architecture/RULES.md#when-your-rule-moves-a-thread), in the order you choose. Part of 6.14 | The [checks](architecture/README.md#checks-to-build-in) for a rule that archives, one that trashes, and rules that disagree |
@@ -483,12 +485,13 @@ Bedrock calls cost money, so the first one needs your approval.
 | 6.17 | core | [`setMessage`](architecture/RULES.md#setting-a-field-of-the-message), for `read` and `senderKind`. `read` came with 5.4, and `senderKind` was brought forward to 5.8 | A message that a rule marks read never hides an unread one |
 | 6.18 | core | **Done in test (2026-12-31).** [Rules that join a thread you picked](architecture/RULES.md#joining-a-thread), or give each message its own. New mail only | Its [check](architecture/README.md#checks-to-build-in) passes |
 | 6.19 | core | `hasUnread` and `hasOpen` in the [`thread` module](architecture/MODULES.md#built-in-modules), for a rule that [looks before it moves](architecture/RULES.md#when-your-rule-moves-a-thread). `hasUnread` comes with 6.14, and `hasOpen` with 11.3 | A rule that archives only a thread with nothing else unread or open leaves the others |
-| 6.20 | core | [Timers](architecture/RULES.md#timers) by rule: the `dates` module and `setTimer`. The [`thread.moved`](architecture/RULES.md#after-a-thread-moves) list, which was in 6.12 and before that in 9.1. Needs 6.25 | The timers [check](architecture/README.md#checks-to-build-in) passes |
+| 6.20 | core | [Timers](architecture/RULES.md#timers) by rule: the `dates` module and `setTimer`. Moments as well as days, and a `next` of your choice, by hand too. Needs 6.25, and [`thread.moved`](architecture/RULES.md#after-a-thread-moves) from 6.26 | The timers [check](architecture/README.md#checks-to-build-in) passes |
 | 6.21 | core | [Contacts](architecture/ORGANISING.md#contacts): adding one, whole domains, and labels on people. The `contacts` module | A new shop given a label is picked up by a rule that doesn't change. The label "Blocked" and the starting rule "Blocked senders" work |
 | 6.22 | core | [Tags](architecture/RULES.md#tags): `tagThread`, the `TAG#` rows, and [the questions](architecture/MODULES.md#questions) about them, which are the first, so the [call and its reply](architecture/MODULES.md#a-call-and-its-reply) and [keeping results](architecture/MODULES.md#keeping-results) come here too, with an invented module that runs inside core's tests | The keeping together [check](architecture/README.md#checks-to-build-in) passes, and the biggest commit fits |
 | 6.23 | core | **Done in test (2026-12-31).** [When starting rules change](architecture/RULES.md#when-starting-rules-change): `GET /v1/default-rules`, with a version for all of them and a `rev` for each, and `from` when a rule is added or changed. A client compares and decides (the owner, 2026-12-31), which supersedes core offering each and taking an answer. A step that adds or changes a starting rule tells the owner, until the web app has an editor for rules. Needs 6.14, and comes [straight after it](#your-own-rules-first) | The starting rules that change [check](architecture/README.md#checks-to-build-in) passes |
 | 6.24 | core | The [preview](architecture/RULES.md#making-one) of a rule that isn't saved, which was part of 6.14. With the UI editor for rules in `jmail-web` | It gives what the rule matches and its near misses, and changes nothing |
-| 6.25 🔑 | core | [`time.comes`](architecture/RULES.md#when-its-time-comes), looked for hourly by the `jobs` Lambda, which comes here with its first schedule (R23), and the starting rule "Its time". Was part of 6.12. Needs 6.12, and [comes straight after it](#rules-in-the-app-days-and-notes) | One due today is back in `now`, once, and says why |
+| 6.25 🔑 | core | [`time.comes`](architecture/RULES.md#when-its-time-comes), looked for hourly by the `jobs` Lambda, which comes here with its first schedule (R23), and the starting rule "Its time". [A day starts](architecture/ORGANISING.md#when-a-day-starts) at 7 am in Auckland for every account at first, and the two settings for that come when they are needed (the owner, 2027-01-01). Startup then offers `day`. Was part of 6.12. Needs 6.12, and [comes straight after it](#rules-in-the-app-days-and-notes) | One due today is back in `now`, once, and says why |
+| 6.26 | core | The [`thread.moved`](architecture/RULES.md#after-a-thread-moves) list, with rules that can mark the thread read. They run the `thread` module for what they need to know of it (the owner, 2027-01-01). So a rule, and not the client, decides that archiving marks as read. Changes [the actions](architecture/RULES.md#actions), and that a rule there can't mark anything. Was part of 6.20. Needs 6.25 | A thread that you archive is marked read by a rule, in the same change as the move, and one that you move elsewhere isn't |
 
 ## Goal 7: summaries
 

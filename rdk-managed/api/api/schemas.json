@@ -2403,6 +2403,9 @@
         "subject": {
           "type": "string"
         },
+        "timer": {
+          "$ref": "#/$defs/schema.Timer"
+        },
         "types": {
           "items": {
             "$ref": "#/$defs/schema.TypeCount"
@@ -2816,6 +2819,21 @@
       ],
       "type": "object"
     },
+    "schema.NewTimer": {
+      "additionalProperties": false,
+      "properties": {
+        "day": {
+          "format": "date",
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "day"
+      ],
+      "type": "object"
+    },
     "schema.Next": {
       "maxLength": 64,
       "pattern": "^[0-9]{15}-[a-z2-7]{26,}$",
@@ -3174,6 +3192,9 @@
           "minimum": 0,
           "type": "integer"
         },
+        "clearTimer": {
+          "type": "boolean"
+        },
         "id": {
           "maxLength": 64,
           "pattern": "^[a-z2-7]{26,}$",
@@ -3202,6 +3223,9 @@
           "maxItems": 10,
           "minItems": 1,
           "type": "array"
+        },
+        "timer": {
+          "$ref": "#/$defs/schema.NewTimer"
         }
       },
       "required": [
@@ -3271,6 +3295,23 @@
       "required": [
         "threads",
         "more"
+      ],
+      "type": "object"
+    },
+    "schema.Timer": {
+      "properties": {
+        "day": {
+          "format": "date",
+          "type": "string"
+        },
+        "next": {
+          "pattern": "^[a-z][a-zA-Z0-9]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "day",
+        "next"
       ],
       "type": "object"
     },

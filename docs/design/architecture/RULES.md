@@ -704,6 +704,17 @@ rule codes "Login codes"
 - **It can come up to an hour late.** One that is already past comes within the hour. One more than 400 days ahead isn't
   set (proposed).
 
+**So far** (6.12), a person can set a timer, change it and clear it, [in `threads:modify`](PROTOCOL.md#calls), and rules can't yet.
+The owner agreed on 2027-01-01 that:
+
+- **A thread in any place can have one,** as what it does is a function of the rules. Only `day`
+  [needs one](ORGANISING.md#labels), and only for a move by hand. Clearing that of a thread in `day` leaves it there.
+- **It is a day,** and not a moment yet. `next` is always `now`. It is stored with the timer, so that a choice can come later. Both
+  come with the timers that rules set (6.20).
+- **It is at most 400 days ahead,** or the call is refused. It can have passed, so that an undo that is late still works, and then it
+  comes within the hour.
+- **Nothing happens yet when the day comes.** That is 6.25.
+
 **Putting a thread off is two steps:** move it to `day`, and set a timer to bring it back. The date may come from the
 message (the owner, 2026-12-28):
 
@@ -1039,7 +1050,7 @@ Until later steps:
 - an `about` can only be a reference to one that a module gave. Comparing one with anything is `wrongKind` (5.8).
 - the ID of a thread only has to be written as one is, wherever a thread can go: in `joinThread`, which also takes `new`, in
   the other actions, in `run thread` and in an `if` (6.18). It isn't checked that the thread is there.
-- `moveThread` takes the ID of any place but `day`, which needs a timer, until 6.12. A place by reference is refused, as that could
+- `moveThread` takes the ID of any place but `day`, which needs a timer, until 6.20. A place by reference is refused, as that could
   be `day`. Comparing with `day` is fine.
 - `label` takes `flagged` or the ID of a label of your own. It isn't checked that it is there: if not, the rule has the `problem`
   [`labelDeleted`](#turning-a-rule-off).

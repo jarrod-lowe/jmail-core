@@ -221,19 +221,19 @@ func TestTheMostLabels(t *testing.T) {
 	})
 }
 
-// All that a thread can have is swapped, with a move and a mark: the most rows that one thread can need.
+// All that a thread can have is swapped, its timer too, with a move and a mark: the most rows that one thread can need.
 func TestTheMostRowsOfOneThread(t *testing.T) {
 	table := dynamotest.NewTable(t, dynamotest.Faults{})
 	w := newWorld(t, "a1", table)
 	ids := w.makes(18)
 	first, second := w.said("c", in, start).ThreadID, w.said("d", in, start.Add(-60*24*time.Hour)).ThreadID
-	w.do("k1", forEach([]string{first, second}, Change{PutOn: ids[:9]})...)
+	w.do("k1", forEach([]string{first, second}, Change{PutOn: ids[:9], Day: "2027-01-08"})...)
 	had := len(table.Requests())
 	w.do("k2", forEach([]string{first, second}, Change{
-		Place: "archive", Read: new(true), Arrived: 1, PutOn: append(slices.Clone(ids[9:]), "flagged"), TakeOff: ids[:9],
+		Place: "archive", Read: new(true), Arrived: 1, PutOn: append(slices.Clone(ids[9:]), "flagged"), TakeOff: ids[:9], Day: "2027-01-09",
 	})...)
-	// The key, the log, 9 labels, the thread, and a row and a month in each of 23 lists.
-	if got := transactions(table.Requests()[had:]); !slices.Equal(got, []int{58, 58}) {
+	// The key, the log, 9 labels, the thread, a row and a month in each of 23 lists, and the old day and the new one.
+	if got := transactions(table.Requests()[had:]); !slices.Equal(got, []int{60, 60}) {
 		t.Errorf("the transactions have %v rows", got)
 	}
 	w.check(0, first, second)
@@ -338,6 +338,8 @@ func TestTheHashHasTheLabels(t *testing.T) {
 	for _, c := range []Change{
 		{Read: new(false)}, {PutOn: []string{"flagged"}}, {TakeOff: []string{"flagged"}}, {PutOn: []string{"flagged"}, Read: new(false)},
 		{PutOn: []string{"flagged"}, Read: new(true)}, {PutOn: []string{"flagged"}, Place: "now"}, {Place: "now"},
+		{Day: "2027-01-08"}, {Day: "2027-01-09"}, {Day: "2027-01-08", Read: new(false)}, {Day: "2027-01-08", Place: "now"},
+		{ClearTimer: true}, {ClearTimer: true, Read: new(false)}, {ClearTimer: true, Place: "now"},
 	} {
 		hash, err := hashOf([]Change{c})
 		if err != nil {

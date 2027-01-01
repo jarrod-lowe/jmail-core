@@ -106,6 +106,24 @@ func TestMove(t *testing.T) {
 	}
 }
 
+// A move to another place clears the timer, and nothing else does. No change here is to the row from before.
+func TestTimer(t *testing.T) {
+	before := thread(true, "inbox")
+	if TimerOf(before) != nil || TimerOf(nil) != nil {
+		t.Error("a thread with no timer has one")
+	}
+	timed := WithTimer(before, "2027-01-08")
+	if got := TimerOf(timed); got == nil || *got != (Timer{Day: "2027-01-08", Next: "now"}) || TimerOf(before) != nil {
+		t.Errorf("the timer is %+v, or the row from before changed", got)
+	}
+	if TimerOf(PutOn(timed, "l1", "you", 5)) == nil {
+		t.Error("a label cleared the timer")
+	}
+	if TimerOf(Move(timed, "archive", "you", 5)) != nil || TimerOf(WithTimer(timed, "")) != nil || TimerOf(timed) == nil {
+		t.Error("the timer is still there, or the row from before changed")
+	}
+}
+
 // Core treats a place that is only in the data like any other.
 func TestAnotherPlace(t *testing.T) {
 	was := labels.BuiltIn

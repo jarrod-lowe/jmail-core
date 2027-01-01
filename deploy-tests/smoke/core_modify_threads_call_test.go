@@ -14,11 +14,17 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jarrod-lowe/jmail-core/internal/madeup"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/deploy-tests/smoke"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/deploytest"
 )
+
+type timer struct {
+	Day  string `json:"day"`
+	Next string `json:"next"`
+}
 
 type modifiedThreads struct {
 	Threads []struct {
@@ -28,6 +34,7 @@ type modifiedThreads struct {
 			Unread  bool   `json:"unread"`
 			Arrived int64  `json:"arrived"`
 			Place   string `json:"place"`
+			Timer   *timer `json:"timer"`
 			Labels  []struct {
 				ID   string `json:"id"`
 				By   string `json:"by"`
@@ -283,9 +290,59 @@ func TestCoreModifyThreadsPutsLabelsOn(t *testing.T) {
 	isNotFound(t, "the list of no such label", loggedIn(t).ListThreads(listOf(madeup.Account, noLabel)))
 }
 
+// A thread is put off until a day, and then another. Moving it clears the day, an undo brings that back, and so it ends with
+// none, in the inbox.
+func TestCoreModifyThreadsPutsOneOff(t *testing.T) {
+	stored := storeMessage(t)
+	seen := arrivedOf(t, stored.ThreadID)
+	before := startup(t).Accounts[0].Totals.Inbox
+	change := func(what string, fields map[string]any, place, day string) {
+		t.Helper()
+		fields["id"] = stored.ThreadID
+		if fields["place"] != nil {
+			fields["arrived"] = seen
+		}
+		reply := modifyThreads(t, madeup.Account, rand.Text(), fields)
+		var got modifiedThreads
+		reply.JSON(&got)
+		if reply.Status != http.StatusOK || len(got.Threads) != 1 || got.Threads[0].Thread == nil || got.Threads[0].Problem != "" {
+			t.Fatalf("%s: the status is %d, or the thread didn't change", what, reply.Status)
+		}
+		thread := got.Threads[0].Thread
+		if thread.Place != place || (thread.Timer != nil) != (day != "") || day != "" && *thread.Timer != (timer{day, "now"}) {
+			t.Errorf("%s: the thread isn't in %s, or its timer isn't %q", what, place, day)
+		}
+		if inList(t, "day", stored.ThreadID) != (place == "day") {
+			t.Errorf("%s: whether the list has the thread isn't %t", what, place == "day")
+		}
+	}
+	in := func(days int) string { return time.Now().UTC().AddDate(0, 0, days).Format(time.DateOnly) }
+	until := func(day string) map[string]any { return map[string]any{"day": day} }
+	defer func() { // it isn't a Cleanup, as no request can be made in one
+		back := map[string]any{"id": stored.ThreadID, "place": "inbox", "arrived": seen, "clearTimer": true}
+		if reply := loggedIn(t).ModifyThreads(marking(madeup.Account, rand.Text(), back)); reply.Status != http.StatusOK {
+			t.Errorf("the thread may still have a timer: the status is %d", reply.Status)
+		}
+	}()
+	change("put off", map[string]any{"place": "day", "timer": until(in(7))}, "day", in(7))
+	change("another day", map[string]any{"timer": until(in(8))}, "day", in(8))
+	change("moved", map[string]any{"place": "archive"}, "archive", "")
+	change("undone", map[string]any{"place": "day", "timer": until(in(8))}, "day", in(8))
+	change("back", map[string]any{"place": "inbox"}, "inbox", "")
+	change("in the inbox", map[string]any{"timer": until(in(7))}, "inbox", in(7))
+	change("cleared", map[string]any{"clearTimer": true}, "inbox", "")
+	if now := startup(t).Accounts[0].Totals.Inbox; now != before {
+		t.Errorf("the inbox's total is off by %d, and its unread by %d", now.Total-before.Total, now.Unread-before.Unread)
+	}
+	tooFar := map[string]any{"id": stored.ThreadID, "timer": until(in(500))}
+	if reply := modifyThreads(t, madeup.Account, rand.Text(), tooFar); reply.Status != http.StatusBadRequest {
+		t.Errorf("too far ahead: the status is %d, not 400", reply.Status)
+	}
+}
+
 func TestCoreModifyThreadsToNoPlace(t *testing.T) {
 	beMember(t)
-	for _, place := range []string{"nowhere", "unread", "day"} {
+	for _, place := range []string{"nowhere", "unread", "day"} { // the last needs a timer
 		change := map[string]any{"id": noThread, "place": place, "arrived": 0}
 		if reply := modifyThreads(t, madeup.Account, rand.Text(), change); reply.Status != http.StatusBadRequest {
 			t.Errorf("%s: the status is %d, not 400", place, reply.Status)

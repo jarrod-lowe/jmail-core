@@ -188,7 +188,7 @@ func longestThread() lists.Thread {
 	long := func(n int) string { return strings.Repeat("<", n) }
 	thread := lists.Thread{
 		ID: madeUpThread, Rev: madeUpRev, Subject: long(1000), Preview: long(500), LastAt: threadstest.At, Place: "inbox",
-		SenderKind: contract.SenderOrganisation, Types: map[string]int64{},
+		SenderKind: contract.SenderOrganisation, Types: map[string]int64{}, Timer: &lists.Timer{Day: "2027-01-08", Next: "archive"},
 		About: &contract.About{Key: long(1000), Name: long(500), State: contract.StateWaiting, Says: long(200), Link: "https://" + long(2040)},
 	}
 	for range 5 {

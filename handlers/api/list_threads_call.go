@@ -93,9 +93,13 @@ func listed(t lists.Thread) api.ListedThread {
 	for i, l := range t.Labels {
 		on[i] = api.ThreadLabel{Id: l.ID, By: l.By, At: l.At, From: unlessEmpty(l.From)}
 	}
+	var timer *api.Timer
+	if t.Timer != nil {
+		timer = &api.Timer{Day: t.Timer.Day, Next: t.Timer.Next}
+	}
 	return api.ListedThread{
 		Id: t.ID, Rev: t.Rev, Subject: t.Subject, People: people, Preview: t.Preview, Unread: t.Unread,
 		SenderKind: api.SenderKind(t.SenderKind), About: aboutOf(t.About),
-		LastAt: t.LastAt, Count: t.Count, Types: types, Place: t.Place, Labels: on, Arrived: t.Arrived,
+		LastAt: t.LastAt, Count: t.Count, Types: types, Place: t.Place, Labels: on, Arrived: t.Arrived, Timer: timer,
 	}
 }
