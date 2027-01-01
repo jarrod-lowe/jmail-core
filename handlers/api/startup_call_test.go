@@ -338,7 +338,7 @@ func TestStartupGivesThePlaces(t *testing.T) {
 	var ids []string
 	for i, p := range got.Places {
 		ids = append(ids, p.Id)
-		if p.Order != int64(i+1) || p.Icon == "" || p.CanMoveTo != (p.Id != "day") {
+		if p.Order != int64(i+1) || p.Icon == "" || !p.CanMoveTo {
 			t.Errorf("a place is %+v", p)
 		}
 		waits := slices.Contains([]string{"listen", "desk", "think", "day"}, p.Id)

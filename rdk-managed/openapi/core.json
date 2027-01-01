@@ -2506,7 +2506,7 @@
       },
       "NewTimer": {
         "additionalProperties": false,
-        "description": "Sets the thread's timer, in place of any that it has. When the day comes, the thread goes to `now`",
+        "description": "Sets the thread's timer, in place of any that it has. When the day comes, the account's rules say where the thread goes,\nwhich is `now` unless they were changed\n",
         "properties": {
           "day": {
             "description": "The day, in the account's time zone, at most 400 days ahead. It can be one that has passed, such as when an undo is\nlate\n",
@@ -2687,7 +2687,7 @@
         "description": "A place that threads can be in. Its name is in the words, as `label.` and its ID. There may be new ones. `icon`, `tab`\nand `order` are suggestions for showing it\n",
         "properties": {
           "canMoveTo": {
-            "description": "Whether to offer a person to move threads there. It is false for `day` for now, as nothing brings threads back from\nit yet\n",
+            "description": "Whether to offer a person to move threads there. A move to `day` needs a timer\n",
             "examples": [
               true
             ],
@@ -3827,7 +3827,7 @@
         "type": "array"
       },
       "RuleTrigger": {
-        "description": "The event that the rule runs on. So far there is only `message.arrives`",
+        "description": "The event that the rule runs on. They are `message.arrives` and `time.comes`",
         "examples": [
           "message.arrives"
         ],
@@ -5924,7 +5924,7 @@
         }
       ],
       "post": {
-        "description": "Each thread has at least one of `place`, to move it there, `read`, `putOn`, `takeOff`, `timer`, and `clearTimer` that is\ntrue. The reply gives each one as it is now, which may not be as asked.\n\nA thread is in one place at a time. To undo a move, move it back to where it was, which is `from` in its new place's\nlabel, with the `timer` that it had. A thread that is in the place already stays there.\n\nA thread in any place can have a timer, which is a day. Moving a thread to another place clears its timer, whoever moves\nit, unless the same change sets one. A new message clears it only if a rule then moves the thread. A thread can't be moved\nto `day` without a timer. Nothing happens yet when the day comes.\n\nA thread is unread if any message that came in to it is. Marking it read marks every message that the client had, as\n`arrived` says, and those that came later stay as they are. So the thread stays unread if one of them is. Marking it\nunread marks only the last message that came in, and changes nothing if none did. To mark others, use modifyMessages.\n\nA thread can have `flagged` and up to 9 of the account's own labels. The deleted ones count, until they are taken off.\nPutting on a label that is on already changes nothing, nor does taking off one that isn't. A thread keeps its\nlabels in trash and spam, but isn't in their lists there.\n\nIf a thread isn't there, can't move because a newer message has come in, or would have too many labels, its result has\na `problem`, and nothing of its change is made. The others still change. An account that isn't the caller's gets a\n404.\n\nA 400 names each label that can't be put on or taken off, such as `/threads/0/putOn/1`, and then nothing is changed.\nOnly if a label was deleted while the call ran can some of the threads have it.\n\nThe changes to one thread are saved together, but those to many threads in several steps. So after an error in the\n500s, no answer, or a 409 with no `fields`, some of them may be saved. Send the same request again with the same\n`Idempotency-Key`: that does the rest, changes no thread twice, and gives a result for every thread.\n\nFor 24 hours, a repeat of a request that was finished changes nothing, and gives the same result for each thread, with\nthe thread as it is then.\n\nA 409 that names `Idempotency-Key` means that the key was used for another request. A 409 with no `fields` means that\nother changes kept getting in the way, or that there was no time for all the threads.\n",
+        "description": "Each thread has at least one of `place`, to move it there, `read`, `putOn`, `takeOff`, `timer`, and `clearTimer` that is\ntrue. The reply gives each one as it is now, which may not be as asked.\n\nA thread is in one place at a time. To undo a move, move it back to where it was, which is `from` in its new place's\nlabel, with the `timer` that it had. A thread that is in the place already stays there.\n\nA thread in any place can have a timer, which is a day. Moving a thread to another place clears its timer, whoever moves\nit, unless the same change sets one. A new message clears it only if a rule then moves the thread. A thread can't be moved\nto `day` without a timer.\n\nWhen the day comes, the account's rules for the event `time.comes` run on the thread once, and its timer is gone. That is\nat 7 am in the account's time zone, or up to an hour or so later. An account's first rules move the thread to `now`. If no\nrule moves it, it stays where it is, without a timer.\n\nA thread is unread if any message that came in to it is. Marking it read marks every message that the client had, as\n`arrived` says, and those that came later stay as they are. So the thread stays unread if one of them is. Marking it\nunread marks only the last message that came in, and changes nothing if none did. To mark others, use modifyMessages.\n\nA thread can have `flagged` and up to 9 of the account's own labels. The deleted ones count, until they are taken off.\nPutting on a label that is on already changes nothing, nor does taking off one that isn't. A thread keeps its\nlabels in trash and spam, but isn't in their lists there.\n\nIf a thread isn't there, can't move because a newer message has come in, or would have too many labels, its result has\na `problem`, and nothing of its change is made. The others still change. An account that isn't the caller's gets a\n404.\n\nA 400 names each label that can't be put on or taken off, such as `/threads/0/putOn/1`, and then nothing is changed.\nOnly if a label was deleted while the call ran can some of the threads have it.\n\nThe changes to one thread are saved together, but those to many threads in several steps. So after an error in the\n500s, no answer, or a 409 with no `fields`, some of them may be saved. Send the same request again with the same\n`Idempotency-Key`: that does the rest, changes no thread twice, and gives a result for every thread.\n\nFor 24 hours, a repeat of a request that was finished changes nothing, and gives the same result for each thread, with\nthe thread as it is then.\n\nA 409 that names `Idempotency-Key` means that the key was used for another request. A 409 with no `fields` means that\nother changes kept getting in the way, or that there was no time for all the threads.\n",
         "operationId": "modifyThreads",
         "parameters": [
           {

@@ -176,6 +176,65 @@
       "timeout_seconds": 10,
       "zip_path": "${path.module}/../../.rdk/build/clients.zip"
     },
+    "clock": {
+      "alarm_topic": "${var.deployment.alarm_topic}",
+      "connection_values": {
+        "MAIN_TABLE_ARN": "${module.main.arn}",
+        "MAIN_TABLE_NAME": "${module.main.name}",
+        "WORK_QUEUE_URL": "${module.work.url}"
+      },
+      "description": "Gives each account its jobs at set times, and can read nothing of an account",
+      "environment": "${var.environment}",
+      "errors_alarm_name": "${replace(replace(var.names[\"clock\"][\"errors_alarm_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "log_group_name": "${replace(replace(var.names[\"clock\"][\"log_group_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "memory_mb": 128,
+      "name": "${replace(replace(var.names[\"clock\"][\"name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "policy_statements": [
+        {
+          "actions": [
+            "dynamodb:BatchGetItem",
+            "dynamodb:ConditionCheckItem",
+            "dynamodb:GetItem",
+            "dynamodb:Query"
+          ],
+          "conditions": [
+            {
+              "test": "ForAllValues:StringLike",
+              "values": [
+                "ACCTS"
+              ],
+              "variable": "dynamodb:LeadingKeys"
+            },
+            {
+              "test": "Null",
+              "values": [
+                "false"
+              ],
+              "variable": "dynamodb:LeadingKeys"
+            }
+          ],
+          "effect": "Allow",
+          "resources": [
+            "${module.main.arn}"
+          ]
+        },
+        {
+          "actions": [
+            "sqs:SendMessage"
+          ],
+          "effect": "Allow",
+          "resources": [
+            "${module.work.arn}"
+          ]
+        }
+      ],
+      "role_boundary_name": "${var.roles.boundary}",
+      "role_name": "${replace(replace(var.names[\"clock\"][\"role_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "role_path": "${var.roles.path}",
+      "source": "./modules/lambda",
+      "timeout_seconds": 10,
+      "zip_path": "${path.module}/../../.rdk/build/clock.zip"
+    },
     "core": {
       "alarm_topic": "${var.deployment.alarm_topic}",
       "cors_methods": [
@@ -416,6 +475,28 @@
       "name": "${replace(replace(var.names[\"files\"][\"name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
       "source": "./modules/s3-bucket"
     },
+    "hourly": {
+      "alarm_topic": "${var.deployment.alarm_topic}",
+      "description": "Has the threads whose day has come looked for, each hour",
+      "errors_alarm_name": "${replace(replace(var.names[\"hourly\"][\"errors_alarm_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "expression": "cron(0 * * * ? *)",
+      "function_arns": {
+        "clock": "${module.clock.function_arn}"
+      },
+      "inputs": {
+        "clock": "{\"due_at\":\"\u003caws.scheduler.scheduled-time\u003e\",\"schedule\":\"hourly\"}"
+      },
+      "name": "${replace(replace(var.names[\"hourly\"][\"name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "queue_arns": {},
+      "role_boundary_name": "${var.roles.boundary}",
+      "role_name": "${replace(replace(var.names[\"hourly\"][\"role_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "role_path": "${var.roles.path}",
+      "schedule_names": {
+        "clock": "${replace(replace(var.names[\"hourly\"][\"schedule_names/clock\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}"
+      },
+      "source": "./modules/schedule",
+      "time_zone": "UTC"
+    },
     "index": {
       "alarm_topic": "${var.deployment.alarm_topic}",
       "description": "Messages that were stored, waiting to be made ready for search",
@@ -625,6 +706,77 @@
       "source": "./modules/lambda",
       "timeout_seconds": 10,
       "zip_path": "${path.module}/../../.rdk/build/ingest.zip"
+    },
+    "jobs": {
+      "access_policies": {
+        "live": "${module.live.policy}"
+      },
+      "alarm_topic": "${var.deployment.alarm_topic}",
+      "callers": {
+        "work": "${module.work.for_function}"
+      },
+      "connection_values": {
+        "LIVE_CHANNELS": "${module.live.channels}",
+        "LIVE_HOST": "${module.live.host}",
+        "LIVE_URL": "${module.live.url}",
+        "MAIN_TABLE_ARN": "${module.main.arn}",
+        "MAIN_TABLE_NAME": "${module.main.name}"
+      },
+      "description": "Does what nobody waits for, such as bringing threads back on their day",
+      "environment": "${var.environment}",
+      "errors_alarm_name": "${replace(replace(var.names[\"jobs\"][\"errors_alarm_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "log_group_name": "${replace(replace(var.names[\"jobs\"][\"log_group_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "memory_mb": 128,
+      "name": "${replace(replace(var.names[\"jobs\"][\"name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "policy_statements": [
+        {
+          "actions": [
+            "dynamodb:BatchGetItem",
+            "dynamodb:ConditionCheckItem",
+            "dynamodb:GetItem",
+            "dynamodb:Query",
+            "dynamodb:BatchWriteItem",
+            "dynamodb:DeleteItem",
+            "dynamodb:PutItem",
+            "dynamodb:UpdateItem"
+          ],
+          "conditions": [
+            {
+              "test": "ForAllValues:StringLike",
+              "values": [
+                "A#*"
+              ],
+              "variable": "dynamodb:LeadingKeys"
+            },
+            {
+              "test": "Null",
+              "values": [
+                "false"
+              ],
+              "variable": "dynamodb:LeadingKeys"
+            }
+          ],
+          "effect": "Allow",
+          "resources": [
+            "${module.main.arn}"
+          ]
+        },
+        {
+          "actions": [
+            "sts:GetScopedCredentials"
+          ],
+          "effect": "Allow",
+          "resources": [
+            "*"
+          ]
+        }
+      ],
+      "role_boundary_name": "${var.roles.boundary}",
+      "role_name": "${replace(replace(var.names[\"jobs\"][\"role_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "role_path": "${var.roles.path}",
+      "source": "./modules/lambda",
+      "timeout_seconds": 60,
+      "zip_path": "${path.module}/../../.rdk/build/jobs.zip"
     },
     "live": {
       "alarm_topic": "${var.deployment.alarm_topic}",
@@ -974,6 +1126,28 @@
         "RDK_API_PEOPLE_TEST_LOGIN_TESTER": "${module.people.test_logins[\"tester\"]}",
         "RDK_API_PEOPLE_TEST_LOGIN_WEB": "${module.people.test_logins[\"web\"]}"
       }
+    },
+    "work": {
+      "alarm_topic": "${var.deployment.alarm_topic}",
+      "description": "Jobs for the function jobs, each for one account",
+      "function_arn": "${module.jobs.function_arn}",
+      "function_role_name": "${module.jobs.role_name}",
+      "function_timeout_seconds": "${module.jobs.timeout_seconds}",
+      "max_concurrent": 2,
+      "name": "${replace(replace(var.names[\"work\"][\"name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "retry": {
+        "waits_seconds": [
+          10,
+          20,
+          30,
+          60
+        ]
+      },
+      "set_aside_alarm_name": "${replace(replace(var.names[\"work\"][\"set_aside_alarm_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "set_aside_name": "${replace(replace(var.names[\"work\"][\"set_aside_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "source": "./modules/queue",
+      "stopped_alarm_name": "${replace(replace(var.names[\"work\"][\"stopped_alarm_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "waiting_alarm_name": "${replace(replace(var.names[\"work\"][\"waiting_alarm_name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}"
     }
   },
   "output": {

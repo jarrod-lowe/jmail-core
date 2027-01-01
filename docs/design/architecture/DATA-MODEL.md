@@ -44,7 +44,7 @@ later, typically within two days, so code that cares checks `ttl` itself.
 | `USER#<user>` | `APP#<app>#<name>` | One [setting of one app](PROTOCOL.md#settings-for-each-app) |
 | `INVITE#<hash of a one-time code>` | `META` | Quota, and expiry after 7 days, which the claim checks itself |
 | `ADDR#<kind>#<value>` | `META` | → `account`. `*@domain` allowed |
-| `ACCTS` | `<acct>` | For sweeps and announcements |
+| `ACCTS` | `<acct>` | For sweeps and announcements, such as [the hourly look for timers](RULES.md#when-its-time-comes) |
 | `MODULES` | `<name>` | The [manifest](MODULES.md#the-manifest) each type or plugin registered, whole, as JSON in `manifest`. A type's `audience` is beside it, so that a condition on the write can refuse a change. One list, so no two have the same name |
 | `DIRLOG` | `META`, `<n, zero-padded>` | The last number used (`seq`), and one row for each change to the rows above except `MODULES` and `APP#`, with `at`, `put` and `delete`. Kept 90 days. These changes are rare, so one counter is enough |
 
@@ -307,7 +307,8 @@ membership. **Two things do depend on it: the messages' numbers,** and with them
 had seen](#read-state). A thread stored before 4.4
 has none of these, and no key leads to it.
 
-**A log row has IDs only:** `at` in milliseconds, `who` (such as `type#sample`, or `user#<user>`), the `messages` and `threads` that
+**A log row has IDs only:** `at` in milliseconds, `who` (such as `type#sample`, `user#<user>`, or `core#time.comes` for
+[a timer](RULES.md#when-its-time-comes)), the `messages` and `threads` that
 changed, and the [`events`](TYPE-CONTRACT.md#3-events-from-core).
 
 **Outside the helper:** vectors, overflow address rows, index marks and tokens used. No client syncs

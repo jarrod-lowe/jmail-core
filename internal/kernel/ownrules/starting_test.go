@@ -22,6 +22,7 @@ var stepsOfEachRev = map[string][]string{
 	"join":           {"a62206c9517fa1ec"},
 	"answers":        {"ed810d4a8caa1f02"},
 	"back-again":     {"cf495d55332fa429"},
+	"its-time":       {"a30edb541c9beacd"},
 }
 
 func TestOtherStepsHaveAnotherRev(t *testing.T) {

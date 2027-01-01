@@ -1,0 +1,14 @@
+kind: lambda
+name: jobs
+description: Does what nobody waits for, such as bringing threads back on their day
+memory_mb: 128
+timeout_seconds: 60 # one job can be many threads. If it isn't enough, the queue tries again, and that does the rest
+connections:
+  main: [{ profile: read-write, rows: ["A#*"] }]
+  live: [{ profile: send }] # as for api
+limits:
+  one-account:
+    description: The rows of the account that the message names, and nothing else
+    values: { account: { from: input.account } }
+    allow:
+      main: [{ profile: read-write, rows: ["A#${account}#*"] }]

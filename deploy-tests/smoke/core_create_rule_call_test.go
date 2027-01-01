@@ -54,10 +54,13 @@ func ruleIDs(t *testing.T) (ids []string) {
 	fits(t, "listRules", reply)
 	is(t, "list the rules", reply, http.StatusOK)
 	var got struct {
-		Lists []struct{ Rules []struct{ ID string } }
+		Lists []struct {
+			When  string
+			Rules []struct{ ID string }
+		}
 	}
 	reply.JSON(&got)
-	if len(got.Lists) != 1 {
+	if len(got.Lists) != 2 || got.Lists[0].When != "message.arrives" {
 		t.Fatalf("there are %d lists", len(got.Lists))
 	}
 	for _, r := range got.Lists[0].Rules {
@@ -191,6 +194,31 @@ func TestCoreRulesSayWhatAMessageIsAbout(t *testing.T) {
 	want := sender{"notification", about{name, "bad", "Failed"}}
 	if got.Thread != want || len(got.Messages) != 1 || got.Messages[0] != want {
 		t.Errorf("the reply says %+v", got)
+	}
+}
+
+// A rule for when a time comes can be saved, with only what there is then. No time comes for the made-up account here, as the
+// hourly run goes by the list of accounts, and that one isn't in it.
+func TestCoreRulesForWhenATimeComes(t *testing.T) {
+	beMember(t)
+	withoutOurs(t)
+	defer withoutOurs(t)
+	add := func(steps ...any) *deploytest.Reply {
+		t.Helper()
+		request := adding(madeup.Account, rand.Text(), "", "")
+		body := request.Body.(map[string]any)
+		body["when"], body["steps"] = "time.comes", steps
+		return createRule(t, request)
+	}
+	thread := map[string]any{"run": "thread", "args": map[string]any{"thread": ref("trigger.thread")}}
+	moved := map[string]any{"do": "moveThread", "args": map[string]any{"thread": ref("trigger.thread"), "place": ref("thread.next")}}
+	is(t, "add a rule", add(thread, map[string]any{"if": []any{"thread.next", "exists"}}, moved), http.StatusOK)
+	withoutOurs(t)
+	for what, step := range map[string]map[string]any{
+		"a module":  {"run": "findThread", "args": map[string]any{"message": ref("trigger.message")}},
+		"an action": {"do": "setMessage", "args": map[string]any{"message": ref("trigger.message"), "read": true}},
+	} {
+		is(t, what+" that needs a message", add(step), http.StatusBadRequest)
 	}
 }
 

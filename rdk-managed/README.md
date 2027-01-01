@@ -148,6 +148,14 @@ nothing is deployed yet, run `rdk apply --allow-renames`.
   - log group: `/jmail-core/test/clients`
   - alarm for errors: `jmail-core-test-clients-errors`
 
+### clock
+
+- test
+  - function: `jmail-core-test-clock`
+  - execution role: `jmail-core-test-clock`
+  - log group: `/jmail-core/test/clock`
+  - alarm for errors: `jmail-core-test-clock-errors`
+
 ### core
 
 - test
@@ -173,6 +181,14 @@ nothing is deployed yet, run `rdk apply --allow-renames`.
 - test
   - bucket: `jmail-core-test-files-{account}-{region}-an`
 
+### hourly
+
+- test
+  - schedule group: `jmail-core-test-hourly`
+  - scheduler role: `jmail-core-test-hourly`
+  - alarm for failed starts: `jmail-core-test-hourly-errors`
+  - schedule for clock: `jmail-core-test-hourly-clock`
+
 ### index
 
 - test
@@ -194,6 +210,14 @@ nothing is deployed yet, run `rdk apply --allow-renames`.
   - execution role: `jmail-core-test-ingest`
   - log group: `/jmail-core/test/ingest`
   - alarm for errors: `jmail-core-test-ingest-errors`
+
+### jobs
+
+- test
+  - function: `jmail-core-test-jobs`
+  - execution role: `jmail-core-test-jobs`
+  - log group: `/jmail-core/test/jobs`
+  - alarm for errors: `jmail-core-test-jobs-errors`
 
 ### live
 
@@ -258,6 +282,15 @@ nothing is deployed yet, run `rdk apply --allow-renames`.
 - test
   - role: `jmail-core-test-smoke`
 
+### work
+
+- test
+  - queue: `jmail-core-test-work`
+  - set-aside queue: `jmail-core-test-work-set-aside`
+  - alarm for set-aside messages: `jmail-core-test-work-set-aside`
+  - alarm for messages that wait: `jmail-core-test-work-waiting`
+  - alarm for a stopped queue: `jmail-core-test-work-stopped`
+
 ## Settings from policies
 
 A policy in `rdk/` says what a size, or another name that a definition asks for,
@@ -267,6 +300,7 @@ value in a definition comes before a default.
 - `index`: `retry.waits_seconds` is [10, 20, 30, 60] in every environment (retry `usual`, from `rdk/queues.yaml`, by a default)
 - `main`: `backup.days` is 7 in every environment (backup `a-week`, from `rdk/backups.yaml`, by a default)
 - `people`: `allow_test_logins` is true in every environment (rdk's default)
+- `work`: `retry.waits_seconds` is [10, 20, 30, 60] in every environment (retry `usual`, from `rdk/queues.yaml`, by a default)
 
 ## Alarms
 
@@ -318,13 +352,16 @@ When each goes off:
 
 - `api`: `alarm.errors` is 1 in every environment (rdk's default)
 - `clients`: `alarm.errors` is 1 in every environment (rdk's default)
+- `clock`: `alarm.errors` is 1 in every environment (rdk's default)
 - `core`: `alarm.errors` is 1 in every environment (rdk's default)
 - `enrich`: `alarm.errors` is 1 in every environment (rdk's default)
+- `hourly`: `alarm.errors` is 1 in every environment (rdk's default)
 - `index`: `alarm.set_aside` is 1 in every environment (rdk's default)
 - `index`: `alarm.oldest_minutes` is 15 in every environment (rdk's default)
 - `index`: `alarm.undelivered` is 1 in every environment (rdk's default)
 - `index`: `alarm.unrecorded` is 1 in every environment (rdk's default)
 - `ingest`: `alarm.errors` is 1 in every environment (rdk's default)
+- `jobs`: `alarm.errors` is 1 in every environment (rdk's default)
 - `live`: `alarm.errors` is 5 in every environment (rdk's default)
 - `made-up-rows`: `alarm.errors` is 1 in every environment (rdk's default)
 - `main`: `alarm.unsent` is 1 in every environment (rdk's default)
@@ -332,6 +369,8 @@ When each goes off:
 - `main`: `alarm.behind_minutes` is 15 in every environment (rdk's default)
 - `main`: `alarm.relay_errors` is 1 in every environment (rdk's default)
 - `may-listen`: `alarm.errors` is 1 in every environment (rdk's default)
+- `work`: `alarm.set_aside` is 1 in every environment (rdk's default)
+- `work`: `alarm.oldest_minutes` is 15 in every environment (rdk's default)
 
 ## Events of tables
 
@@ -947,7 +986,7 @@ have login tokens in it.
 - Description: Tells the clients that are open which threads changed
 - Who may listen: `a login to people with the scope api, if may-listen allows it`
 - Channel: `changes/<account>, with a Changes`
-- Connected from: `api`, `clients`, `ingest`
+- Connected from: `api`, `clients`, `ingest`, `jobs`
 
 ## Addresses for other projects
 
@@ -1016,6 +1055,35 @@ the function may not get them any more. Put the definition back, and deploy.
 - Method: `Index, for a Happened`
 - Events: message-stored from events
 - Connected from: nothing
+
+### work Queue
+
+- Description: Jobs for the function jobs, each for one account
+- Function: `jobs`
+- Method: `Work, for a Job`
+- Connected from: `clock`
+
+## Schedules
+
+AWS starts each connection of a schedule separately, at most a minute late. In rare cases a run comes twice, or
+starts while the last one still goes on, so what it starts must bear that.
+
+- **A queue** gets a message. If handling it fails, the queue tries again, and sets it aside at last.
+- **A function** gets a run, with the time that it was due. After an error AWS tries twice more, one and then two
+  minutes later. Then the run is lost, and the function's alarm goes off.
+
+If AWS cannot start something at all, the schedule's alarm goes off. AWS keeps trying for 24 hours if the reason can
+pass, such as a limit. If the role may not start it, that run is lost at once. No alarm tells you of a schedule that is switched off, or that AWS never tried to run.
+
+To stop a schedule at once, disable its schedules in the EventBridge Scheduler console. The next deployment
+switches them on again, so set `enabled: false` as well.
+
+### hourly Schedule
+
+- Description: Has the threads whose day has come looked for, each hour
+- Runs: every 1 hour, from midnight UTC
+- Starts: `clock`
+- Method: `Hourly`
 
 ## User pools
 
@@ -1111,6 +1179,21 @@ Connects to:
   - Settings: `apps: ["web","cli"]`
   - Receives: `PEOPLE_CLI_CLIENT_ID`, `PEOPLE_CLI_SCOPES`, `PEOPLE_ISSUER`, `PEOPLE_LOGIN_URL`, `PEOPLE_WEB_CLIENT_ID`, `PEOPLE_WEB_SCOPES`
 
+### clock (lambda)
+
+Connects to:
+
+- main (dynamodb-table)
+  - Settings: `profile: read-only`, `rows: ["ACCTS"]`
+  - Receives: `MAIN_TABLE_ARN`, `MAIN_TABLE_NAME`
+- work (queue)
+  - Settings: `profile: send`
+  - Receives: `WORK_QUEUE_URL`
+
+Connected from:
+
+- hourly (schedule)
+
 ### core (http-api)
 
 Connected from:
@@ -1149,6 +1232,12 @@ Connected from:
   - Settings: `folder: mail`, `profile: add-only`
 - ingest (lambda)
   - Settings: `folder: mail`, `profile: read-only`
+
+### hourly (schedule)
+
+Connects to:
+
+- clock (lambda)
 
 ### index (queue)
 
@@ -1199,6 +1288,30 @@ invocation, and never those of its role, which can do all of the above:
   - Allows, as every limit here does, the use of: live
   - `${account}` is the field `acct` of the function's input, as its caller sends it
 
+### jobs (lambda)
+
+Connects to:
+
+- live (live-updates)
+  - Settings: `profile: send`
+  - Receives: `LIVE_CHANNELS`, `LIVE_HOST`, `LIVE_URL`
+- main (dynamodb-table)
+  - Settings: `profile: read-write`, `rows: ["A#*"]`
+  - Receives: `MAIN_TABLE_ARN`, `MAIN_TABLE_NAME`
+
+Limits. The function's code gets AWS credentials only by these, for the caller of each
+invocation, and never those of its role, which can do all of the above:
+
+- one-account: The rows of the account that the message names, and nothing else
+  - Allows, on main: `profile: read-write`, `rows: ["A#${account}#*"]`
+  - Allows, as every limit here does, the use of: live
+  - `${account}` is the field `account` of the function's input, as its caller sends it
+
+Connected from:
+
+- work (queue)
+  - Settings: `max_concurrent: 2`, `message: { type: Job }`
+
 ### live (live-updates)
 
 Connected from:
@@ -1208,6 +1321,8 @@ Connected from:
 - clients (lambda)
   - Settings: `profile: address`
 - ingest (lambda)
+  - Settings: `profile: send`
+- jobs (lambda)
   - Settings: `profile: send`
 
 ### made-up-rows (lambda)
@@ -1243,10 +1358,14 @@ Connected from:
   - Settings: `profile: read-write`, `rows: ["A#*"]`
 - api (lambda)
   - Settings: `profile: read-only`, `rows: ["LOGIN#*","MODULES"]`
+- clock (lambda)
+  - Settings: `profile: read-only`, `rows: ["ACCTS"]`
 - ingest (lambda)
   - Settings: `profile: read-only`, `rows: ["ADDR#*"]`
 - ingest (lambda)
   - Settings: `profile: read-write`, `rows: ["A#*","MODULES"]`
+- jobs (lambda)
+  - Settings: `profile: read-write`, `rows: ["A#*"]`
 - made-up-rows (lambda)
   - Settings: `profile: read-write`, `rows: ["LOGIN#*","USER#madeupuser","A#madeup1#STATE","A#madeup2#STATE","A#madeup1#OWN","A#madeup2#OWN","ADDR#madeup#*","USER#madeupbrowser","A#madeup3#STATE","A#madeup3#OWN"]`
 - may-listen (lambda)
@@ -1309,3 +1428,15 @@ Connects to:
 - people (user-pool)
   - Settings: `test_login: web`
   - Receives: `RDK_API_PEOPLE_TEST_LOGIN_WEB`
+
+### work (queue)
+
+Connects to:
+
+- jobs (lambda)
+  - Settings: `max_concurrent: 2`, `message: { type: Job }`
+
+Connected from:
+
+- clock (lambda)
+  - Settings: `profile: send`

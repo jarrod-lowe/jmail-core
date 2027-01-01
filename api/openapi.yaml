@@ -279,7 +279,11 @@ paths:
 
         A thread in any place can have a timer, which is a day. Moving a thread to another place clears its timer, whoever moves
         it, unless the same change sets one. A new message clears it only if a rule then moves the thread. A thread can't be moved
-        to `day` without a timer. Nothing happens yet when the day comes.
+        to `day` without a timer.
+
+        When the day comes, the account's rules for the event `time.comes` run on the thread once, and its timer is gone. That is
+        at 7 am in the account's time zone, or up to an hour or so later. An account's first rules move the thread to `now`. If no
+        rule moves it, it stays where it is, without a timer.
 
         A thread is unread if any message that came in to it is. Marking it read marks every message that the client had, as
         `arrived` says, and those that came later stay as they are. So the thread stays unread if one of them is. Marking it
@@ -1118,8 +1122,7 @@ components:
         canMoveTo:
           type: boolean
           description: |
-            Whether to offer a person to move threads there. It is false for `day` for now, as nothing brings threads back from
-            it yet
+            Whether to offer a person to move threads there. A move to `day` needs a timer
           examples: [true]
     MessageType:
       type: object
@@ -1313,7 +1316,7 @@ components:
       examples: [join]
     RuleTrigger:
       type: string
-      description: The event that the rule runs on. So far there is only `message.arrives`
+      description: The event that the rule runs on. They are `message.arrives` and `time.comes`
       maxLength: 40
       pattern: "^[a-z]+\\.[A-Za-z]+$"
       examples: [message.arrives]
@@ -2266,7 +2269,9 @@ components:
           examples: [true]
     NewTimer:
       type: object
-      description: Sets the thread's timer, in place of any that it has. When the day comes, the thread goes to `now`
+      description: |
+        Sets the thread's timer, in place of any that it has. When the day comes, the account's rules say where the thread goes,
+        which is `now` unless they were changed
       additionalProperties: false
       required: [day]
       properties:
