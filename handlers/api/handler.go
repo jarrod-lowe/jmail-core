@@ -33,8 +33,8 @@ type Handler struct {
 // New runs once per cold start: read config here. An AWS client made here has no credentials, as the
 // function has none of its own: each method gets those of one account.
 //
-// It refuses to start without the names of the table, the buckets, the model and the live updates, so a function that answers has been
-// given them.
+// It refuses to start without the names of the table, the buckets, the model and the live updates, so a function that answers
+// has been given them.
 func New(_ context.Context) (*Handler, error) {
 	h := &Handler{listeners: listeners.New}
 	var host string // where changes are sent, which rdk's own code reads again

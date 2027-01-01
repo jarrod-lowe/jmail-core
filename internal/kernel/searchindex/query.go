@@ -18,8 +18,8 @@ type Found struct {
 	Meaning bool // one of its vectors is among the nearest
 }
 
-// Searcher searches the index of one account. AWS takes up to 1,024 characters of text. An account with no index has no mail yet, so nothing is found. An error has
-// nothing of what AWS said but its code, and nothing of what was looked for.
+// Searcher searches the index of one account. AWS takes up to 1,024 characters of text. An account with no index has no mail
+// yet, so nothing is found. An error has nothing of what AWS said but its code, and nothing of what was looked for.
 type Searcher struct {
 	Client            *s3vectors.Client
 	Bucket            string
