@@ -2,7 +2,7 @@ package madeuptype
 
 import "github.com/jarrod-lowe/jmail-core/contract"
 
-// WithVariables is the manifest of a made-up type with a variable of each kind, for tests. Its scan is as email's.
+// WithVariables is the manifest of a made-up type with a variable of each kind, for tests.
 func WithVariables(name string) contract.Manifest {
 	m := Manifest(name)
 	m.Variables = []contract.Variable{

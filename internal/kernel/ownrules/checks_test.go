@@ -16,7 +16,7 @@ import (
 const (
 	asksMessage = `{"run":"message","args":{"message":{"ref":"trigger.message"}}}`
 	asksGitHub  = `{"run":"github","args":{"message":{"ref":"trigger.message"}}}`
-	asksEmail   = `{"run":"email","args":{"message":{"ref":"trigger.message"}}}`
+	asksMadeUp  = `{"run":"madeup","args":{"message":{"ref":"trigger.message"}}}`
 	asksThread  = `{"run":"thread","args":{"thread":{"ref":"message.thread"}}}`
 	ifIncoming  = `{"if":["message.incoming","is",[true]]}`
 	above       = asksMessage + `,` + asksThread + `,` + ifIncoming + `,` // so what comes after is step 3
@@ -222,10 +222,10 @@ func TestTheMistakesOutsideTheSteps(t *testing.T) {
 
 // A rule can use the variables of a type that registered, and nothing else of one.
 func TestTheMistakesWithATypesVariables(t *testing.T) {
-	email := madeuptype.WithVariables("email")
-	good := `{"run":"email","args":{"message":{"ref":"trigger.message"}}},{"if":["email.scan","is",["unsure"]]},{"if":["email.list","endsWith",["a"]]},` +
-		`{"if":["email.size","atLeast",[2]]},{"if":["email.isUrgent","isNot",[true]]}`
-	later := email
+	madeUp := madeuptype.WithVariables("madeup")
+	good := `{"run":"madeup","args":{"message":{"ref":"trigger.message"}}},{"if":["madeup.scan","is",["unsure"]]},{"if":["madeup.list","endsWith",["a"]]},` +
+		`{"if":["madeup.size","atLeast",[2]]},{"if":["madeup.isUrgent","isNot",[true]]}`
+	later := madeUp
 	later.Variables = append(slices.Clone(later.Variables), contract.Variable{Key: "colour", Kind: "later"})
 	taken := madeuptype.WithVariables("github")
 	for name, c := range map[string]struct {
@@ -233,20 +233,20 @@ func TestTheMistakesWithATypesVariables(t *testing.T) {
 		types   []contract.Manifest
 		want    []Mistake
 	}{
-		"all of them":                   {good, []contract.Manifest{madeuptype.WithVariables("other"), email}, nil},
-		"no such type":                  {asksEmail, nil, []Mistake{{"/steps/0/run", unknownModule}}},
-		"a type with none":              {asksEmail, []contract.Manifest{madeuptype.Manifest("email")}, []Mistake{{"/steps/0/run", unknownModule}}},
-		"another value":                 {asksEmail + `,{"if":["email.scan","is",["fine"]]}`, []contract.Manifest{email}, []Mistake{{"/steps/1/if/2/0", notThere}}},
-		"another variable":              {asksEmail + `,{"if":["email.suspect","is",[true]]}`, []contract.Manifest{email}, []Mistake{{"/steps/1/if/0", unknownValue}}},
-		"a kind that core doesn't know": {asksEmail + `,{"if":["email.colour","exists"]}`, []contract.Manifest{later}, []Mistake{{"/steps/1/if/0", unknownValue}}},
-		"no message":                    {`{"run":"email"}`, []contract.Manifest{email}, []Mistake{{"/steps/0/args/message", missing}}},
+		"all of them":                   {good, []contract.Manifest{madeuptype.WithVariables("other"), madeUp}, nil},
+		"no such type":                  {asksMadeUp, nil, []Mistake{{"/steps/0/run", unknownModule}}},
+		"a type with none":              {asksMadeUp, []contract.Manifest{madeuptype.Manifest("madeup")}, []Mistake{{"/steps/0/run", unknownModule}}},
+		"another value":                 {asksMadeUp + `,{"if":["madeup.scan","is",["fine"]]}`, []contract.Manifest{madeUp}, []Mistake{{"/steps/1/if/2/0", notThere}}},
+		"another variable":              {asksMadeUp + `,{"if":["madeup.suspect","is",[true]]}`, []contract.Manifest{madeUp}, []Mistake{{"/steps/1/if/0", unknownValue}}},
+		"a kind that core doesn't know": {asksMadeUp + `,{"if":["madeup.colour","exists"]}`, []contract.Manifest{later}, []Mistake{{"/steps/1/if/0", unknownValue}}},
+		"no message":                    {`{"run":"madeup"}`, []contract.Manifest{madeUp}, []Mistake{{"/steps/0/args/message", missing}}},
 		"a name that is core's now":     {asksGitHub + `,{"if":["github.scan","exists"]}`, []contract.Manifest{taken}, []Mistake{{"/steps/1/if/0", unknownValue}}},
 	} {
 		if got := mistakes(Rule{ID: "a", When: Arrives, Name: "A", Steps: steps(t, c.written)}, c.types...); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: it gives %v, and not %v", name, got, c.want)
 		}
 	}
-	if slices.ContainsFunc(Modules, func(d Does) bool { return d.Name == "email" }) || slices.Contains(Events[0].Modules, "email") {
+	if slices.ContainsFunc(Modules, func(d Does) bool { return d.Name == "madeup" }) || slices.Contains(Events[0].Modules, "madeup") {
 		t.Error("core's own lists have the type too")
 	}
 }

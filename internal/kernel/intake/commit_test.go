@@ -186,12 +186,7 @@ func (m *message) content(data []byte) {
 // upload does what a type does before it commits: prepares the message and uploads its files, less those that are left out.
 func (w *world) upload(m *message, except ...string) {
 	w.Helper()
-	w.uploadOf("madeup", m, except...)
-}
-
-func (w *world) uploadOf(kind string, m *message, except ...string) {
-	w.Helper()
-	prepared, err := w.intake.Prepare(w.Context(), kind, m.envelope.DedupeKey, m.files)
+	prepared, err := w.intake.Prepare(w.Context(), "madeup", m.envelope.DedupeKey, m.files)
 	w.must(err)
 	for _, u := range prepared.Uploads {
 		if len(except) > 0 && u.ID == except[0] {

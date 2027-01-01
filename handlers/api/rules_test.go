@@ -102,10 +102,10 @@ func TestRules(t *testing.T) {
 // A rule can use what a type of message says of its own, for as long as the type says it. One that is there stays when it stops.
 func TestRulesWithATypesVariables(t *testing.T) {
 	w := threadstest.New(t, "a1")
-	body := strings.Replace(aRule("mine", `{"at":"first"}`), `"steps":[`, `"steps":[{"run":"email","args":{"message":{"ref":"trigger.message"}}},`+
-		`{"if":["email.scan","is",["unsure"]]},`, 1)
+	body := strings.Replace(aRule("mine", `{"at":"first"}`), `"steps":[`, `"steps":[{"run":"madeup","args":{"message":{"ref":"trigger.message"}}},`+
+		`{"if":["madeup.scan","is",["unsure"]]},`, 1)
 	with := newReader(t, w)
-	with.types = typesAre(t, madeuptype.WithVariables("email"))
+	with.types = typesAre(t, madeuptype.WithVariables("madeup"))
 	refused := `{"error":{"fields":[{"in":"body","name":"/steps/0/run","why":"unknownModule"}],"kind":"invalidRequest"}}`
 	isReply(t, "with no such type", ruleCall(t, w, postRule, "", "k1", body), http.StatusBadRequest, refused)
 	if reply := ruleCallAs(t, with, "a1", postRule, "", "k1", body); reply.Status != http.StatusOK {

@@ -84,10 +84,8 @@ func TestVariablesThatTheManifestHasNot(t *testing.T) {
 	}
 }
 
-// An account's own rule puts an email in spam if it couldn't be checked, or if the check couldn't tell. No starting rule does.
+// An account's own rule puts a message in spam if it couldn't be checked, or if the check couldn't tell. No starting rule does.
 func TestAnOwnRuleForDoubtfulMail(t *testing.T) {
-	email := madeUpType
-	email.Type = "email"
 	message := map[string]any{"message": ref("trigger.message")}
 	for name, c := range map[string]struct {
 		scan     any
@@ -100,9 +98,9 @@ func TestAnOwnRuleForDoubtfulMail(t *testing.T) {
 			w := newWorld(t)
 			if c.on {
 				changer := w.ruleChanger()
-				changer.Types = []contract.Manifest{email}
+				changer.Types = []contract.Manifest{madeUpType}
 				_, err := changer.Create(t.Context(), "k", ownrules.Rule{ID: "doubtful", When: ownrules.Arrives, Name: "Doubtful", Steps: []ownrules.Step{
-					{Run: "email", Args: message}, {If: []any{"email.scan", "is", []any{"unsure", "unchecked"}}},
+					{Run: "madeup", Args: message}, {If: []any{"madeup.scan", "is", []any{"unsure", "unchecked"}}},
 					{Do: "joinThread", Args: map[string]any{"message": ref("trigger.message"), "thread": id("new")}},
 					{Do: "moveThread", Args: map[string]any{"thread": ref("joinThread.thread"), "place": id("spam")}},
 					{Stop: true},
@@ -113,10 +111,7 @@ func TestAnOwnRuleForDoubtfulMail(t *testing.T) {
 			if m.envelope.Variables = map[string]any{"suspect": false}; c.scan != nil {
 				m.envelope.Variables["scan"] = c.scan
 			}
-			w.uploadOf("email", m)
-			got, err := w.intake.Commit(t.Context(), w.heard, email, m.envelope)
-			w.must(err)
-			row := w.rows("M#" + got.MessageID)[0]
+			row, got := w.stores(m)
 			if c.spam {
 				decided(t, row, "doubtful", "doubtful")
 				w.isIn(got.ThreadID, "spam", "doubtful", "")

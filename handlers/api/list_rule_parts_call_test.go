@@ -85,9 +85,9 @@ func typesAre(t *testing.T, manifests ...contract.Manifest) map[string]string {
 
 // A type's variables are those of a module with its name, in the words that it registered with.
 func TestRulePartsOfATypeOfMessage(t *testing.T) {
-	email := madeuptype.WithVariables("email")
-	email.Words["mi"] = map[string]string{contract.PhraseName: "Īmēra", contract.PhraseAboutVariable("list"): "Te rārangi."}
-	caller := &member{t: t, types: typesAre(t, email, madeuptype.Manifest("plain"), madeuptype.WithVariables("github"))}
+	madeUp := madeuptype.WithVariables("madeup")
+	madeUp.Words["mi"] = map[string]string{contract.PhraseName: "Īmēra", contract.PhraseAboutVariable("list"): "Te rārangi."}
+	caller := &member{t: t, types: typesAre(t, madeUp, madeuptype.Manifest("plain"), madeuptype.WithVariables("github"))}
 	without, parts := partsIn(t, "en"), partsFor(t, caller, "en")
 	if parts.Version == without.Version {
 		t.Error("the version is as it is without the type")
@@ -96,7 +96,7 @@ func TestRulePartsOfATypeOfMessage(t *testing.T) {
 		t.Fatalf("there are %d modules, and %d without the types", len(parts.Modules), len(without.Modules))
 	}
 	module := parts.Modules[len(without.Modules)]
-	if got := asJSON(t, module.Takes); module.Id != "email" || module.Name != "Made up" || module.About != "What was found out about a made-up message." ||
+	if got := asJSON(t, module.Takes); module.Id != "madeup" || module.Name != "Made up" || module.About != "What was found out about a made-up message." ||
 		got != asJSON(t, without.Modules[slices.IndexFunc(without.Modules, func(m calls.RulePart) bool { return m.Id == "github" })].Takes) {
 		t.Errorf("the module is %+v", module)
 	}
@@ -108,10 +108,10 @@ func TestRulePartsOfATypeOfMessage(t *testing.T) {
 		`{"key":"isUrgent","name":"the isUrgent","about":"The sentence on isUrgent.","kind":"yesNo"}]`; got != want {
 		t.Errorf("it gives %s, not %s", got, want)
 	}
-	if got := parts.Events[0].Modules; !slices.Equal(got, append(slices.Clone(without.Events[0].Modules), "email")) {
+	if got := parts.Events[0].Modules; !slices.Equal(got, append(slices.Clone(without.Events[0].Modules), "madeup")) {
 		t.Errorf("a rule can run %v", got)
 	}
-	if got := parts.Events[1].Modules; slices.Contains(got, "email") { // there is no message then
+	if got := parts.Events[1].Modules; slices.Contains(got, "madeup") { // there is no message then
 		t.Errorf("when a time comes, a rule can run %v", got)
 	}
 
@@ -131,8 +131,8 @@ func TestRulePartsOfATypeOfMessage(t *testing.T) {
 		"a language with a value": {func(m *contract.Manifest) { m.Words["fr"] = map[string]string{"variable.scan.clean": "propre"} }, true},
 		"one value fewer":         {func(m *contract.Manifest) { m.Variables = m.Variables[:3] }, true},
 	} {
-		changed := madeuptype.WithVariables("email")
-		changed.Words["mi"] = maps.Clone(email.Words["mi"])
+		changed := madeuptype.WithVariables("madeup")
+		changed.Words["mi"] = maps.Clone(madeUp.Words["mi"])
 		c.change(&changed)
 		if got := partsFor(t, &member{t: t, types: typesAre(t, changed)}, "en").Version; (got != parts.Version) != c.changes {
 			t.Errorf("with a change of %s, the version is %s, where it was %s", name, got, parts.Version)
@@ -165,7 +165,7 @@ func TestRulePartsThatTheClientHas(t *testing.T) {
 
 func TestRulePartsHaveTheVersionThatStartupGives(t *testing.T) {
 	var startup calls.Startup
-	caller := &member{t: t, accounts: []string{"a1"}, types: typesAre(t, madeuptype.WithVariables("email"))}
+	caller := &member{t: t, accounts: []string{"a1"}, types: typesAre(t, madeuptype.WithVariables("madeup"))}
 	if err := json.Unmarshal([]byte(send(t, caller, getStartup, claims()).Body), &startup); err != nil {
 		t.Fatal(err)
 	}
@@ -276,7 +276,7 @@ func TestRulePartsForWhenTimeComes(t *testing.T) {
 
 // Each thing that the reply offers for an event can be saved in a rule.
 func TestWhatIsOfferedCanBeSaved(t *testing.T) {
-	types := typesAre(t, madeuptype.WithVariables("email")) // as what a type brings is offered too
+	types := typesAre(t, madeuptype.WithVariables("madeup")) // as what a type brings is offered too
 	for i, least := range []int{100, 20} {
 		event := partsFor(t, &member{t: t, types: types}, "en").Events[i]
 		t.Run(string(event.Id), func(t *testing.T) { canBeSaved(t, event, types, least) })
