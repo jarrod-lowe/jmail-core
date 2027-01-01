@@ -4,6 +4,7 @@ package titantest
 import (
 	"encoding/json/v2"
 	"hash/fnv"
+	"io"
 	"math"
 	"math/rand/v2"
 	"net/http"
@@ -86,7 +87,11 @@ func (m *Titan) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Dimensions int    `json:"dimensions"`
 		Normalize  bool   `json:"normalize"`
 	}
-	if err := json.UnmarshalRead(r.Body, &asked, json.RejectUnknownMembers(true)); err != nil {
+	body, err := io.ReadAll(r.Body)
+	if err != nil { // whoever asked has given up, as embed.Texts does with the other texts when one is refused
+		return
+	}
+	if err := json.Unmarshal(body, &asked, json.RejectUnknownMembers(true)); err != nil {
 		m.t.Errorf("the stand-in for Titan can't read the request: %v", err)
 	}
 	if path, err := url.PathUnescape(r.URL.EscapedPath()); err != nil || path != "/model/"+Model+"/invoke" {
