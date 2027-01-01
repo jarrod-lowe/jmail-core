@@ -22,8 +22,8 @@ type Module struct {
 	Run func(core Core, ctx context.Context, args rules.Values) (rules.Values, error)
 }
 
-// Core is what a module can be given of the message that the rules run for. The package intake has it, as this has to read
-// with the change that stores the message.
+// Core is what a module can be given of the message or the thread that the rules run for. The package intake has it, as this
+// has to read with the change that the rules are for.
 type Core interface {
 	OfMessage(ctx context.Context, args rules.Values) (rules.Values, error)
 	FindThread(ctx context.Context, args rules.Values) (rules.Values, error)
@@ -64,7 +64,7 @@ var All = []Module{
 		Args: []manifest.Arg{needs("thread", manifest.Thread)},
 		Variables: []manifest.Variable{
 			gives("id", manifest.Thread), gives("place", manifest.Place), gives("labels", manifest.Labels),
-			gives("hasUnread", manifest.YesNo), gives("onlyFrom", manifest.Text),
+			gives("hasUnread", manifest.YesNo), gives("onlyFrom", manifest.Text), gives("next", manifest.PlaceToMoveTo),
 		},
 	}, Core.OfThread},
 	once(github.Manifest, github.Read),

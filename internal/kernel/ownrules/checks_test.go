@@ -258,3 +258,28 @@ func TestTheStartingRulesHaveNoMistakes(t *testing.T) {
 		}
 	}
 }
+
+// Where a thread goes when its time comes can be moved to, but where it is can't: that could be a place that needs a timer.
+func TestRulesForWhenTimeComes(t *testing.T) {
+	const looks = `{"run":"thread","args":{"thread":{"ref":"trigger.thread"}}}`
+	moves := func(place string) string {
+		return `{"do":"moveThread","args":{"thread":{"ref":"trigger.thread"},"place":` + place + `}}`
+	}
+	for name, c := range map[string]struct {
+		steps string
+		want  []Mistake
+	}{
+		"where it goes":     {looks + `,` + moves(`{"ref":"thread.next"}`), nil},
+		"somewhere else":    {looks + `,{"if":["thread.next","is",[{"id":"now"}]]},` + moves(`{"id":"inbox"}`), nil},
+		"a label":           {`{"do":"labelThread","args":{"thread":{"ref":"trigger.thread"},"label":{"id":"flagged"}}}`, nil},
+		"where it is":       {looks + `,` + moves(`{"ref":"thread.place"}`), []Mistake{{"/steps/1/args/place", wrongKind}}},
+		"where it waits":    {moves(`{"id":"day"}`), []Mistake{{"/steps/0/args/place", needsTimer}}},
+		"a message":         {`{"run":"message","args":{"message":{"ref":"trigger.message"}}}`, []Mistake{{"/steps/0/run", unknownModule}}},
+		"marking a message": {`{"do":"setMessage","args":{"message":{"ref":"trigger.message"},"read":true}}`, []Mistake{{"/steps/0/do", unknownAction}}},
+		"being there":       {looks + `,{"if":["thread.place","is",[{"ref":"thread.next"}]]}`, nil},
+	} {
+		if got := mistakes(Rule{ID: "a", When: TimeComes, Name: "A", Steps: steps(t, c.steps)}); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: it gives %v, and not %v", name, got, c.want)
+		}
+	}
+}

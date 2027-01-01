@@ -666,7 +666,8 @@ type NewRule struct {
 
 // NewTimer is components.schemas.NewTimer in the API's document.
 //
-// Sets the thread's timer, in place of any that it has. When the day comes, the thread goes to `now`
+// Sets the thread's timer, in place of any that it has. When the day comes, the account's rules say where the thread goes,
+// which is `now` unless they were changed
 type NewTimer struct {
 	// The day, in the account's time zone, at most 400 days ahead. It can be one that has passed, such as when an undo is
 	// late
@@ -718,8 +719,7 @@ type Place struct {
 	Tab *string `json:"tab,omitzero"`
 	// Where it goes among the others, from 1
 	Order int64 `json:"order"`
-	// Whether to offer a person to move threads there. It is false for `day` for now, as nothing brings threads back from
-	// it yet
+	// Whether to offer a person to move threads there. A move to `day` needs a timer
 	CanMoveTo bool `json:"canMoveTo"`
 }
 
@@ -1025,7 +1025,7 @@ type RuleSteps []RuleStep
 
 // RuleTrigger is components.schemas.RuleTrigger in the API's document.
 //
-// The event that the rule runs on. So far there is only `message.arrives`
+// The event that the rule runs on. They are `message.arrives` and `time.comes`
 type RuleTrigger string
 
 // RuleValue is components.schemas.RuleValue in the API's document.

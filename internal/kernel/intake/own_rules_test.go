@@ -43,7 +43,7 @@ func moves(place string) ownrules.Step {
 
 // kinds is what each kind of value in a rule is, as a module gives it.
 var kinds = map[manifest.Kind]func(any) bool{
-	manifest.Thread: isA[rules.ID], manifest.Place: isA[rules.ID],
+	manifest.Thread: isA[rules.ID], manifest.Place: isA[rules.ID], manifest.PlaceToMoveTo: isA[rules.ID],
 	manifest.Text: isA[string], manifest.Choice: isA[string], manifest.Number: isA[float64], manifest.YesNo: isA[bool],
 	manifest.About:  isA[contract.About],
 	manifest.Labels: isListOf[rules.ID], manifest.Texts: isListOf[string],
@@ -93,7 +93,7 @@ func TestTheChecksKnowWhatThereIs(t *testing.T) {
 	_, got := w.stores(first)
 	row := w.rowOf(got.ThreadID)
 	fields(row["labels"])["flagged"] = fields(row["labels"])["inbox"]
-	w.put(row)
+	w.put(lists.WithTimer(row, "2027-01-08"))
 	w.stores(said(t, 1, "ana"))
 	w.movedTo(got.ThreadID, "spam")
 	w.stores(said(t, 2, "ben"))

@@ -160,9 +160,12 @@ func MonthKey(account, list string, at time.Time) Item {
 // DuePartition is the partition key of the timers of an account's threads.
 func DuePartition(account string) string { return "A#" + account + "#DUE" }
 
+// DueDay is what the sort key of a timer for a day starts with, before the day, a # and the thread.
+const DueDay = "day#"
+
 // DueKey is the key of the row that says which day a thread's timer comes. They sort by the day, such as 2027-01-08.
 func DueKey(account, day, thread string) Item {
-	return Item{PK: Text(DuePartition(account)), SK: Text("day#" + day + "#" + thread)}
+	return Item{PK: Text(DuePartition(account)), SK: Text(DueDay + day + "#" + thread)}
 }
 
 // LabelsPartition is the partition key of the labels that an account made.

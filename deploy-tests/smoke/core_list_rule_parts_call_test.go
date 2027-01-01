@@ -33,12 +33,18 @@ func TestCoreListRuleParts(t *testing.T) {
 	is(t, "list what a rule can be made of", reply, http.StatusOK)
 	var got struct {
 		Version string
-		Events  []struct{ ID string }
+		Events  []struct {
+			ID               string
+			Modules, Actions []string
+		}
 		Modules []struct{ ID, Name string }
 	}
 	reply.JSON(&got)
 	if len(got.Events) == 0 || got.Events[0].ID != "message.arrives" || len(got.Modules) == 0 || got.Modules[0].Name == "" {
 		t.Error("it has no event or no module, or a module has no name")
+	}
+	if len(got.Events) != 2 || got.Events[1].ID != "time.comes" || len(got.Events[1].Modules) == 0 || len(got.Events[1].Actions) == 0 {
+		t.Error("nothing can be used when a time comes")
 	}
 	tag := reply.Header.Get("ETag")
 	if tag != `"`+got.Version+`"` {

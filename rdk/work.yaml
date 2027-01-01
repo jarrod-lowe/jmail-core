@@ -1,0 +1,7 @@
+kind: queue
+name: work
+description: Jobs for the function jobs, each for one account
+connections:
+  jobs:
+    - message: { type: Job }
+      max_concurrent: 2 # the least there is. Nobody waits for these

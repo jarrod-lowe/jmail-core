@@ -77,7 +77,7 @@ func mistakes(r Rule, types ...contract.Manifest) []Mistake {
 	}
 	var events []Event
 	c.modules, events = PartsWith(types)
-	event, there := eventOf(events, r.When)
+	event, there := eventIn(events, r.When)
 	if !there {
 		c.add("/when", unknownEvent) // so nothing says what its steps can use
 		return c.found
@@ -273,7 +273,7 @@ func (c *checker) id(at, id string, wanted manifest.Kind) {
 	case slices.Contains(kind.IDs(), id) || isOwnID(kind.Of, id):
 	case kind.Of == manifest.Thread:
 		c.add(at, malformed)
-	case wanted == placeToMoveTo && labels.IsPlace(id):
+	case wanted == manifest.PlaceToMoveTo && labels.IsPlace(id):
 		c.add(at, needsTimer)
 	default:
 		c.add(at, notThere)

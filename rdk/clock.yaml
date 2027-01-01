@@ -1,0 +1,8 @@
+kind: lambda
+name: clock
+description: Gives each account its jobs at set times, and can read nothing of an account
+memory_mb: 128
+# It is apart from jobs, as a function with limits has only the credentials of each, and those can't send to a queue.
+connections:
+  main: [{ profile: read-only, rows: ["ACCTS"] }] # the IDs of the accounts
+  work: [{ profile: send }]
