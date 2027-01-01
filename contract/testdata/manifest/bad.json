@@ -61,19 +61,19 @@
   },
   "unknown-field": {
     "path": "",
-    "rule": "additionalProperties false: only addressKinds, audience, contractVersion, detailSchema, icon, summarise, tone, type, words"
+    "rule": "additionalProperties false: only addressKinds, audience, contractVersion, detailSchema, icon, summarise, tone, type, variables, words"
   },
   "field-of-a-later-step": {
     "path": "",
-    "rule": "additionalProperties false: only addressKinds, audience, contractVersion, detailSchema, icon, summarise, tone, type, words"
+    "rule": "additionalProperties false: only addressKinds, audience, contractVersion, detailSchema, icon, summarise, tone, type, variables, words"
   },
   "unknown-phrase": {
     "path": "/words/en",
-    "rule": "additionalProperties false: only count, name"
+    "rule": "propertyNames pattern ^(name|count|about|(about\\.)?variable\\.[a-z][a-zA-Z0-9]{0,39}|variable\\.[a-z][a-zA-Z0-9]{0,39}\\.[a-z][a-zA-Z0-9]{0,39})$"
   },
   "unknown-phrase-other-language": {
     "path": "/words/mi",
-    "rule": "additionalProperties false: only count, name"
+    "rule": "propertyNames pattern ^(name|count|about|(about\\.)?variable\\.[a-z][a-zA-Z0-9]{0,39}|variable\\.[a-z][a-zA-Z0-9]{0,39}\\.[a-z][a-zA-Z0-9]{0,39})$"
   },
   "no-en": {
     "path": "/words",
@@ -240,6 +240,91 @@
   "name-twice": {
     "path": "",
     "rule": "not JSON: a name is there twice",
+    "beyondSchema": true
+  },
+  "variable-no-kind": {
+    "path": "/variables/0",
+    "rule": "required kind"
+  },
+  "variable-kind": {
+    "path": "/variables/1/kind",
+    "rule": "enum text, choice, yesNo, number"
+  },
+  "variable-key": {
+    "path": "/variables/1/key",
+    "rule": "pattern ^[a-z][a-zA-Z0-9]{0,39}$"
+  },
+  "variable-value": {
+    "path": "/variables/0/values/0",
+    "rule": "pattern ^[a-z][a-zA-Z0-9]{0,39}$"
+  },
+  "variable-unknown-field": {
+    "path": "/variables/1",
+    "rule": "additionalProperties false: only key, kind, values"
+  },
+  "variable-suspect": {
+    "path": "/variables/1/key",
+    "rule": "another key than suspect, automatic and those of the other variables",
+    "beyondSchema": true
+  },
+  "variable-twice": {
+    "path": "/variables/1/key",
+    "rule": "another key than suspect, automatic and those of the other variables",
+    "beyondSchema": true
+  },
+  "variable-choice-of-none": {
+    "path": "/variables/0",
+    "rule": "values for a choice, and for nothing else",
+    "beyondSchema": true
+  },
+  "variable-text-with-values": {
+    "path": "/variables/1",
+    "rule": "values for a choice, and for nothing else",
+    "beyondSchema": true
+  },
+  "variable-value-twice": {
+    "path": "/variables/0/values/1",
+    "rule": "another value than those before it",
+    "beyondSchema": true
+  },
+  "variables-no-about": {
+    "path": "/words/en/about",
+    "rule": "required, as the type has variables",
+    "beyondSchema": true
+  },
+  "variable-no-name": {
+    "path": "/words/en/variable.topic",
+    "rule": "required, as the type has variables",
+    "beyondSchema": true
+  },
+  "variable-no-sentence": {
+    "path": "/words/en/about.variable.topic",
+    "rule": "required, as the type has variables",
+    "beyondSchema": true
+  },
+  "variable-value-no-name": {
+    "path": "/words/en/variable.mood.calm",
+    "rule": "required, as the type has variables",
+    "beyondSchema": true
+  },
+  "phrase-of-no-variable": {
+    "path": "/words/en",
+    "rule": "only name, count, and about and the phrases of the type's variables if it has any",
+    "beyondSchema": true
+  },
+  "about-with-no-variables": {
+    "path": "/words/en",
+    "rule": "only name, count, and about and the phrases of the type's variables if it has any",
+    "beyondSchema": true
+  },
+  "variable-placeholder": {
+    "path": "/words/en/variable.topic",
+    "rule": "placeholders none",
+    "beyondSchema": true
+  },
+  "variable-quoted": {
+    "path": "/words/en/variable.topic",
+    "rule": "no {, } or double apostrophe",
     "beyondSchema": true
   }
 }

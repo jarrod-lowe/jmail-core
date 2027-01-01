@@ -1,0 +1,32 @@
+{
+  "type": "sample",
+  "contractVersion": 1,
+  "icon": "envelope",
+  "tone": "plain",
+  "audience": "participants",
+  "summarise": false,
+  "variables": [
+    {
+      "key": "mood",
+      "kind": "choice",
+      "values": [
+        "calm"
+      ]
+    },
+    {
+      "key": "topic",
+      "kind": "text"
+    }
+  ],
+  "words": {
+    "en": {
+      "name": "Sample",
+      "count": "{count, plural, one {# sample} other {# samples}}",
+      "about": "What it says.",
+      "variable.mood": "mood",
+      "about.variable.mood": "A mood.",
+      "variable.topic": "topic",
+      "about.variable.topic": "A topic."
+    }
+  }
+}

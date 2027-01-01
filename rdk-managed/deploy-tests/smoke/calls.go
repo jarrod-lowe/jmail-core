@@ -853,8 +853,8 @@ type CoreListRulePartsRequest struct {
 // ListRuleParts sends GET /v1/rule-parts. The call takes a login token of people with the scope api: see LoggedInAs.
 //
 // This is for an editor of rules, which needs no lists of its own. It has the events, modules, actions, comparisons and kinds
-// of value, and core checks a rule with the same lists when it is saved. It is the same for everyone, and only a release
-// changes it. Names come in the language that is asked for, and are filled as those of `words` are.
+// of value, and core checks a rule with the same lists when it is saved. It is the same for everyone. A release
+// changes it, and so does a type of message that registers with other values of its own. Names come in the language that is asked for, and are filled as those of `words` are.
 //
 // A client may keep the reply, and has to ask whether it is still current before each use. A request with the `ETag` of the
 // reply that it has, in `If-None-Match`, gets a 304 if so. A browser does that by itself. Startup gives the `version` too.

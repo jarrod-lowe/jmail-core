@@ -24,6 +24,10 @@
       "type": "string", "maxLength": 64, "pattern": "^[a-z][a-z0-9-]*/[1-9][0-9]*$"
     },
     "summarise": { "description": "Whether the messages have text worth summarising.", "type": "boolean" },
+    "variables": {
+      "description": "The values that a message of the type can have, for rules to use. suspect and automatic aren't among them, as every type has those.",
+      "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/variable" }
+    },
     "words": {
       "description": "What a person reads, by language tag: a language, and maybe a script and a region. en has every phrase, and another language may leave some out.",
       "type": "object",
@@ -34,13 +38,30 @@
     }
   },
   "$defs": {
-    "name": { "type": "string", "pattern": "^[a-z][a-zA-Z0-9]{0,31}$" },
-    "phrases": {
+    "variable": {
       "type": "object",
+      "required": ["key", "kind"],
       "additionalProperties": false,
       "properties": {
+        "key": { "description": "Its name in the envelope and in a rule. No two have the same.", "$ref": "#/$defs/key" },
+        "kind": { "description": "What sort of thing it is.", "type": "string", "enum": ["text", "choice", "yesNo", "number"] },
+        "values": {
+          "description": "All that a choice can be. A choice has at least one, and nothing else has any.",
+          "type": "array", "maxItems": 50, "items": { "$ref": "#/$defs/key" }
+        }
+      }
+    },
+    "key": { "type": "string", "pattern": "^[a-z][a-zA-Z0-9]{0,39}$" },
+    "name": { "type": "string", "pattern": "^[a-z][a-zA-Z0-9]{0,31}$" },
+    "phrases": {
+      "description": "A type with variables has more than those below. variable.<key> is the name of one, about.variable.<key> a sentence on it, and variable.<key>.<value> the name of a value of a choice.",
+      "type": "object",
+      "propertyNames": { "pattern": "^(name|count|about|(about\\.)?variable\\.[a-z][a-zA-Z0-9]{0,39}|variable\\.[a-z][a-zA-Z0-9]{0,39}\\.[a-z][a-zA-Z0-9]{0,39})$" },
+      "additionalProperties": { "$ref": "#/$defs/phrase" },
+      "properties": {
         "name": { "description": "What the type is called, such as Email.", "$ref": "#/$defs/phrase" },
-        "count": { "description": "How many messages there are, such as 3 emails. A plural of count.", "$ref": "#/$defs/phrase" }
+        "count": { "description": "How many messages there are, such as 3 emails. A plural of count.", "$ref": "#/$defs/phrase" },
+        "about": { "description": "A sentence on what the type's variables are. A type without any has none.", "$ref": "#/$defs/phrase" }
       }
     },
     "phrase": { "description": "Plain text, in ICU MessageFormat.", "type": "string", "minLength": 1, "maxLength": 1000 }

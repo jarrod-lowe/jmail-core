@@ -7,6 +7,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/jarrod-lowe/jmail-core/contract"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/modules"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/registry"
 	api "github.com/jarrod-lowe/jmail-core/rdk-managed/api/ingest"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/lambda/ingest/limits"
@@ -30,8 +31,9 @@ func (h *Handler) PutManifest(
 	if err != nil {
 		return nil, err
 	}
-	// AWS holds the caller to the type in the path, and to nothing in the body.
-	if manifest.Type != request.Type {
+	// AWS holds the caller to the type in the path, and to nothing in the body. In a rule, a type's name has to be one that core
+	// doesn't use itself.
+	if manifest.Type != request.Type || modules.IsTaken(manifest.Type) {
 		return badManifest("/type"), nil
 	}
 	config, err := caller.Manifests(ctx)

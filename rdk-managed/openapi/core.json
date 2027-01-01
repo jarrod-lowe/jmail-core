@@ -1886,6 +1886,25 @@
             "pattern": "^[a-z][a-zA-Z0-9]{0,31}$",
             "type": "string"
           },
+          "variables": {
+            "description": "The values that a message of the type can have, for rules to use. `suspect` and `automatic` aren't among them, as every\ntype has those\n",
+            "examples": [
+              [
+                {
+                  "key": "mood",
+                  "kind": "choice",
+                  "values": [
+                    "calm"
+                  ]
+                }
+              ]
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Variable"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
           "words": {
             "additionalProperties": {
               "$ref": "#/components/schemas/Phrases"
@@ -2670,7 +2689,7 @@
         "type": "object"
       },
       "Phrase": {
-        "description": "Plain text in ICU MessageFormat. `name` is what the type is called. `count` is how many messages there are, with\nthe plural `count`\n",
+        "description": "Plain text in ICU MessageFormat. Only `count` has a placeholder\n",
         "examples": [
           "Made up"
         ],
@@ -2679,16 +2698,16 @@
         "type": "string"
       },
       "Phrases": {
-        "additionalProperties": false,
-        "description": "A type's words in one language",
-        "properties": {
-          "count": {
-            "$ref": "#/components/schemas/Phrase"
-          },
-          "name": {
-            "$ref": "#/components/schemas/Phrase"
-          }
+        "additionalProperties": {
+          "$ref": "#/components/schemas/Phrase"
         },
+        "description": "A type's words in one language. Each type has `name`, which is what it is called, and `count`, which is how many messages\nthere are, with the plural `count`. One with `variables` also has `about`, a sentence on them, and for each of them\n`variable.<key>`, its name, `about.variable.<key>`, a sentence on it, and `variable.<key>.<value>`, the name of each value\nof a choice. Any other is refused\n",
+        "examples": [
+          {
+            "count": "{count, plural, one {# made-up message} other {# made-up messages}}",
+            "name": "Made up"
+          }
+        ],
         "type": "object"
       },
       "Place": {
@@ -4420,6 +4439,54 @@
         ],
         "type": "object"
       },
+      "Variable": {
+        "additionalProperties": false,
+        "description": "A value that a message of the type can have",
+        "properties": {
+          "key": {
+            "description": "Its name in the envelope and in a rule. No two have the same",
+            "examples": [
+              "mood"
+            ],
+            "maxLength": 40,
+            "pattern": "^[a-z][a-zA-Z0-9]{0,39}$",
+            "type": "string"
+          },
+          "kind": {
+            "description": "What sort of thing it is",
+            "enum": [
+              "text",
+              "choice",
+              "yesNo",
+              "number"
+            ],
+            "examples": [
+              "choice"
+            ],
+            "type": "string"
+          },
+          "values": {
+            "description": "All that a choice can be. A choice has at least one, and nothing else has any",
+            "examples": [
+              [
+                "calm"
+              ]
+            ],
+            "items": {
+              "maxLength": 40,
+              "pattern": "^[a-z][a-zA-Z0-9]{0,39}$",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "kind"
+        ],
+        "type": "object"
+      },
       "WantedFile": {
         "additionalProperties": false,
         "description": "A file of a message",
@@ -6107,7 +6174,7 @@
     },
     "/v1/rule-parts": {
       "get": {
-        "description": "This is for an editor of rules, which needs no lists of its own. It has the events, modules, actions, comparisons and kinds\nof value, and core checks a rule with the same lists when it is saved. It is the same for everyone, and only a release\nchanges it. Names come in the language that is asked for, and are filled as those of `words` are.\n\nA client may keep the reply, and has to ask whether it is still current before each use. A request with the `ETag` of the\nreply that it has, in `If-None-Match`, gets a 304 if so. A browser does that by itself. Startup gives the `version` too.\n\nAny login may ask, also one with no account.\n",
+        "description": "This is for an editor of rules, which needs no lists of its own. It has the events, modules, actions, comparisons and kinds\nof value, and core checks a rule with the same lists when it is saved. It is the same for everyone. A release\nchanges it, and so does a type of message that registers with other values of its own. Names come in the language that is asked for, and are filled as those of `words` are.\n\nA client may keep the reply, and has to ask whether it is still current before each use. A request with the `ETag` of the\nreply that it has, in `If-None-Match`, gets a 304 if so. A browser does that by itself. Startup gives the `version` too.\n\nAny login may ask, also one with no account.\n",
         "operationId": "listRuleParts",
         "parameters": [
           {

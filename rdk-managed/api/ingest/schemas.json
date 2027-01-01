@@ -889,6 +889,13 @@
           "pattern": "^[a-z][a-zA-Z0-9]{0,31}$",
           "type": "string"
         },
+        "variables": {
+          "items": {
+            "$ref": "#/$defs/schema.Variable"
+          },
+          "maxItems": 20,
+          "type": "array"
+        },
         "words": {
           "additionalProperties": {
             "$ref": "#/$defs/schema.Phrases"
@@ -981,14 +988,8 @@
       "type": "string"
     },
     "schema.Phrases": {
-      "additionalProperties": false,
-      "properties": {
-        "count": {
-          "$ref": "#/$defs/schema.Phrase"
-        },
-        "name": {
-          "$ref": "#/$defs/schema.Phrase"
-        }
+      "additionalProperties": {
+        "$ref": "#/$defs/schema.Phrase"
       },
       "type": "object"
     },
@@ -1133,6 +1134,39 @@
         "id",
         "url",
         "headers"
+      ],
+      "type": "object"
+    },
+    "schema.Variable": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "maxLength": 40,
+          "pattern": "^[a-z][a-zA-Z0-9]{0,39}$",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "text",
+            "choice",
+            "yesNo",
+            "number"
+          ],
+          "type": "string"
+        },
+        "values": {
+          "items": {
+            "maxLength": 40,
+            "pattern": "^[a-z][a-zA-Z0-9]{0,39}$",
+            "type": "string"
+          },
+          "maxItems": 50,
+          "type": "array"
+        }
+      },
+      "required": [
+        "key",
+        "kind"
       ],
       "type": "object"
     },

@@ -20,7 +20,39 @@ type Manifest struct {
 	AddressKinds    []string                     `json:"addressKinds,omitempty"`
 	DetailSchema    string                       `json:"detailSchema,omitempty"` // what Content.Detail follows
 	Summarise       bool                         `json:"summarise"`
-	Words           map[string]map[string]string `json:"words"` // by language tag, and then by the names in Phrases
+	Variables       []Variable                   `json:"variables,omitempty"` // those of the type's own, and not suspect or automatic
+	Words           map[string]map[string]string `json:"words"`               // by language tag, and then by the names in Phrases, and those of Variables
+}
+
+// Variable is a value that a message of the type can have, for rules to use. Each message has its own in the envelope.
+type Variable struct {
+	Key    string       `json:"key"`
+	Kind   VariableKind `json:"kind"`
+	Values []string     `json:"values,omitempty"` // all that a choice can be. Nothing else has them
+}
+
+// VariableKind is what sort of thing a value is.
+type VariableKind string
+
+// The kinds.
+const (
+	KindText   VariableKind = "text"
+	KindChoice VariableKind = "choice" // one of a few texts
+	KindYesNo  VariableKind = "yesNo"  // true or false
+	KindNumber VariableKind = "number"
+)
+
+// Fits says whether a value in an envelope is what the manifest says of it. Core drops one that isn't.
+func (v Variable) Fits(value any) bool {
+	switch value := value.(type) {
+	case string:
+		return v.Kind == KindText || v.Kind == KindChoice && slices.Contains(v.Values, value)
+	case bool:
+		return v.Kind == KindYesNo
+	case float64:
+		return v.Kind == KindNumber
+	}
+	return false
 }
 
 // Icon is the name of a picture. Each client draws its own.
@@ -54,7 +86,17 @@ const (
 const (
 	PhraseName  = "name"
 	PhraseCount = "count"
+	PhraseAbout = "about" // a sentence on the type's variables. Only for a type that has any
 )
+
+// PhraseVariable is the name of the phrase that is a variable's name.
+func PhraseVariable(key string) string { return "variable." + key }
+
+// PhraseAboutVariable is the name of the phrase that is a sentence on a variable.
+func PhraseAboutVariable(key string) string { return "about.variable." + key }
+
+// PhraseValue is the name of the phrase that is the name of one of the values of a choice.
+func PhraseValue(key, value string) string { return PhraseVariable(key) + "." + value }
 
 // Placeholder is what a client fills in in a phrase. A plural is a number, which also picks the words, as in
 // {count, plural, one {# email} other {# emails}}. Any other is text, as in {name}.
@@ -63,11 +105,13 @@ type Placeholder struct {
 	Plural bool
 }
 
-// Phrases gives a type's phrases, and the placeholders that each has in every language.
+// Phrases gives a type's phrases, and the placeholders that each has in every language. A type with variables has more, without
+// placeholders: see PhraseVariable, PhraseAboutVariable and PhraseValue.
 func Phrases() map[string][]Placeholder {
 	return map[string][]Placeholder{
 		PhraseName:  nil,
 		PhraseCount: {{Name: "count", Plural: true}},
+		PhraseAbout: nil,
 	}
 }
 

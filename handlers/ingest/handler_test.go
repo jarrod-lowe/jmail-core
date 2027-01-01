@@ -30,10 +30,16 @@ func sendWith(t *testing.T, route string, config aws.Config, account, body strin
 
 func sendAs(t *testing.T, caller limits.Limits, route, account, body string) apitest.Reply {
 	t.Helper()
+	return sendOf(t, caller, route, "madeup", account, body)
+}
+
+// sendOf does that for a type of this name.
+func sendOf(t *testing.T, caller limits.Limits, route, kind, account, body string) apitest.Reply {
+	t.Helper()
 	method, _, _ := strings.Cut(route, " ")
 	request := events.APIGatewayV2HTTPRequest{
 		RouteKey:       route,
-		PathParameters: map[string]string{"type": "madeup", "acct": account},
+		PathParameters: map[string]string{"type": kind, "acct": account},
 		Headers:        map[string]string{"content-type": "application/json"},
 		Body:           body,
 	}
