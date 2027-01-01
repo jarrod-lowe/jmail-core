@@ -83,7 +83,7 @@ func (m madeUpMessage) request(account, delivery string) smoke.CoreCommitMessage
 		"contractVersion": 1, "dedupeKey": m.key, "deliveryId": delivery, "direction": "in",
 		"sortAt": time.Now().UTC().Format(time.RFC3339Nano), "senderVerified": "unknown", "title": "Made up",
 		"participants": []any{map[string]any{"role": "from", "address": map[string]any{"kind": madeup.AddressKind, "value": madeup.Address}}},
-		"deliveredTo":  []string{madeup.Address}, "variables": map[string]any{"suspect": false, "size": 1.5},
+		"deliveredTo":  []string{madeup.Address}, "variables": map[string]any{"suspect": false},
 		"files":   []any{map[string]any{"id": "raw", "role": "raw"}},
 		"content": map[string]any{"file": "content", "sha256": hashOf(m.files["content"])},
 	}}
